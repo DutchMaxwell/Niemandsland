@@ -182,7 +182,6 @@ const DIFFICULT_MOVE_CAP_IN := 6.0
 ## exempt. Edge-to-edge, so planner zones are inflated by both bases' radii
 ## (== SeparationChecker.SEPARATION_DISTANCE_INCHES, the shared distance module).
 const UNIT_SPACING_IN := 1.0
-const PILE_IN_MAX_IN := 3.0   # GF v3.5.1 p.9: defender models without contact pile in up to 3"
 ## Target candidates within the same 1" distance band count as "equally near" — tabletop measuring
 ## precision for the official nearest-target key. A GENUINE tie is where the official rules would roll a
 ## die; the hybrid policy (docs/SOLO_AI_PLAN.md) ranks it by the EV metric instead. A documented
@@ -3426,12 +3425,10 @@ func charge_dangerous_toll(unit: GameUnit, target_unit: GameUnit, from: Vector3,
 	return out
 
 
-## Nearest alive-model distance (inches) from `unit` to a world position.
+## Nearest alive-model distance (inches) from `unit` to a world position, the rules core's answer
+## (`CoreActivation.nearest_model_gap_in` over `NmlCore.nearest_model_gap_in`); this adapter decides nothing.
 func _nearest_model_gap_to_in(unit: GameUnit, pos: Vector3) -> float:
-	var best := INF
-	for p in alive_positions(unit):
-		best = minf(best, MoveIntent.distance_inches(p as Vector3, pos))
-	return best
+	return CoreActivation.nearest_model_gap_in(unit, pos)
 
 
 ## OBJECTIVE FIRING ANCHOR: a stop INSIDE the marker's seize ring (2" of 3" — a measuring margin) that
@@ -4731,16 +4728,9 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 
 
 ## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
+## The rules core answers the check (`CoreActivation.spell_already_active` over `NmlCore.spell_already_active`).
 static func _already_active(cand: GameUnit, fields: Dictionary) -> bool:
-	for record: Dictionary in cand.unit_properties.get("spell_records", []):
-		if bool(record.get("used", false)):
-			continue
-		var active := record.duplicate()
-		active.erase("granted_to")
-		active.erase("used")
-		if active == fields:
-			return true
-	return false
+	return CoreActivation.spell_already_active(cand, fields)
 
 
 func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded: bool, unchanged: Array[String]) -> Array:
@@ -6664,36 +6654,10 @@ static func effective_attacks(base_attacks: int, alive: int, max_models: int) ->
 ## p.9) — a weapon whose bearer died must die with it, which the unit-wide alive/max ratio scaling
 ## cannot express. Returns -1 when the unit carries NO per-model loadout data at all (older saves,
 ## ad-hoc units) so the caller falls back to ratio scaling instead of silently zeroing the volley.
-## `attacks_per_copy` >= 0 counts only copies of THAT profile (same name AND same per-weapon attacks —
-## P1: two same-name profiles each counted every bearer); an item without an attacks value still
-## matches by name, so thin per-model data never silences a volley.
+## The rules core answers the count (`CoreActivation.alive_bearers_of` over `NmlCore.combat_alive_bearers_of`);
+## this stays the forwarding adapter its callers read and decides nothing.
 static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_copy: int = -1) -> int:
-	if member == null or weapon_name.is_empty():
-		return -1
-	var any_loadout := false
-	var copies := 0
-	for m in member.models:
-		var mi := m as ModelInstance
-		if mi == null:
-			continue
-		var weapons: Array = mi.properties.get("weapons", [])
-		if weapons.is_empty():
-			continue
-		any_loadout = true
-		if not mi.is_alive:
-			continue
-		for w in weapons:
-			var w_name := ""
-			var w_attacks := 0
-			if w is Dictionary:
-				w_name = str((w as Dictionary).get("name", ""))
-				w_attacks = int((w as Dictionary).get("attacks", 0))
-			elif "name" in w:
-				w_name = str(w.name)
-				w_attacks = int(w.attacks) if "attacks" in w else 0
-			if w_name == weapon_name and (attacks_per_copy < 0 or w_attacks <= 0 or w_attacks == attacks_per_copy):
-				copies += 1
-	return copies if any_loadout else -1
+	return CoreActivation.alive_bearers_of(member, weapon_name, attacks_per_copy)
 
 
 ## The alternating-activation pump's next step (pure state machine — goal 003 P2 + the auto-tail fix).
@@ -7387,219 +7351,6 @@ static func trails_cross_unit_bases(trails: Array, target_models: Array, extra_r
 ## The charge snap of the last move, in inches: the core move door (`NmlCore.unit_move`) snaps a charge into base
 ## contact itself (GF/AoF 3.6 Charge Moves) and reports `snap_in`; CoreActivation.unit_move stores it here.
 var last_core_snap_in := 0.0
-
-
-## PILE-IN (GF v3.5.1 p.9 "Determine Attacks", wording verified — live-test Bug 18): "Once all
-## charging models have moved, all models from the target unit that are not in base contact with a
-## charging model must move by up to 3" to get into base contact with a charging model, or as close
-## as possible, maintaining unit coherency." Mandatory, so it is AUTOMATED for both sides. Greedy
-## per-model step toward the nearest charger model, capped at 3"/contact; a step is legalised by a
-## full→half→quarter ladder against walls (ground units), base overlap and the unit's own coherency
-## (both the 1" chain and the 9" spread — a pile-in may never tear the defender). Returns moved count.
-## NML-208 (maintainer live test: "ich sah keine Bewegung"): pile_in returns the executed MOVES
-## ({model, path, radius_m} — the _solo_animate_move shape) instead of a bare count, so the caller
-## GLIDES the models visibly along their pile-in step instead of teleporting them.
-func pile_in(defender: GameUnit, charger: GameUnit) -> Array:
-	var d_models := _moving_models(defender)
-	var c_models := _moving_models(charger)
-	if d_models.size() == 0 or c_models.is_empty() or _is_regiment(defender):
-		return []
-	var chain_in: float = RulesRegistry.book_chain_in(defender)
-	var flying := defender.has_special_rule("Flying")
-	var walls := [] if flying else _rest_walls()
-	var eps_m: float = SeparationChecker.BASE_CONTACT_EPSILON_INCHES * INCHES_TO_METERS
-	# B4 (test game 1): SLOT-based pile-in — every model gets its OWN legal contact point around the
-	# charger's bases (the Bug-31 charge-slot fan), instead of everyone marching at the same nearest
-	# model and stalling on an occupied spot. ALL defender models feed the slot pick (contact models
-	# claim their arcs first, so newcomers fan AROUND them); only the non-contact ones then step up
-	# to 3" toward THEIR slot — "as close as possible" when the slot is farther than the allowance.
-	var mpos: Array = []
-	var radii_in: Array = []
-	for m in d_models:
-		var mi0 := m as ModelInstance
-		var p0 := mi0.node.global_position if (mi0.node != null and is_instance_valid(mi0.node)) else Vector3.ZERO
-		mpos.append(Vector2(p0.x, p0.z) / INCHES_TO_METERS)
-		radii_in.append(model_base_radius_m(mi0) / INCHES_TO_METERS)
-	var tgt_bases_in: Array = []
-	for c in c_models:
-		var ci := c as ModelInstance
-		if ci.node == null or not is_instance_valid(ci.node):
-			continue
-		var cp := ci.node.global_position
-		tgt_bases_in.append([Vector2(cp.x, cp.z) / INCHES_TO_METERS,
-			model_base_radius_m(ci) / INCHES_TO_METERS])
-	if tgt_bases_in.is_empty():
-		return []
-	var slots: Array = _charge_contact_slots(mpos, radii_in, tgt_bases_in)
-	# Execution order: the model CLOSEST to its own slot settles first (table etiquette) — a farther
-	# model's partial step otherwise parks in a nearer model's lane and blocks its contact.
-	var exec_order := range(d_models.size())
-	exec_order.sort_custom(func(a, b) -> bool:
-		var da := (mpos[a] as Vector2).distance_to(slots[a] as Vector2) if a < slots.size() else INF
-		var db := (mpos[b] as Vector2).distance_to(slots[b] as Vector2) if b < slots.size() else INF
-		if absf(da - db) > 0.0001:
-			return da < db
-		return int(a) < int(b))
-	var moves: Array = []
-	for i in exec_order:
-		var mi := d_models[i] as ModelInstance
-		var node := mi.node
-		if node == null or not is_instance_valid(node):
-			continue
-		var r_i := model_base_radius_m(mi)
-		var pos := node.global_position
-		# Models already kissing a charger base stay put (their slot is claimed above).
-		var nearest_gap := INF
-		for c in c_models:
-			var cn := (c as ModelInstance).node
-			if cn == null or not is_instance_valid(cn):
-				continue
-			nearest_gap = minf(nearest_gap, Vector2(pos.x - cn.global_position.x, pos.z - cn.global_position.z).length() \
-				- r_i - model_base_radius_m(c as ModelInstance))
-		if nearest_gap <= eps_m or i >= slots.size():
-			continue
-		var slot2 := slots[i] as Vector2
-		var to_slot := Vector2(slot2.x * INCHES_TO_METERS - pos.x, slot2.y * INCHES_TO_METERS - pos.z)
-		if to_slot.length() <= 0.0005:
-			continue
-		var dir := to_slot.normalized()
-		var full_step: float = minf(PILE_IN_MAX_IN * INCHES_TO_METERS, maxf(0.0, to_slot.length() - 0.001))
-		if full_step <= 0.0005:
-			continue
-		# AS CLOSE AS POSSIBLE (GF v3.5.1 p.9 + maintainer TC-012: "die Modelle muessen so nah wie
-		# moeglich an den Gegner ranruecken … damit so viele Modelle wie moeglich in den Nahkampf
-		# kommen"). Three coarse fractions used to be the whole search, so a model whose full step
-		# was blocked simply stayed put and sat out the fight. Now the step is scanned finely from
-		# full down to a base-width nudge, and coherency is a PREFERENCE, not a veto: the best
-		# coherent step wins, but if none exists the longest physically legal one is still taken —
-		# touching a friendly base is explicitly fine, pile-in aims at contact.
-		var fracs: Array = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05]
-		var best_coherent: Vector3 = Vector3.INF
-		var best_legal: Vector3 = Vector3.INF
-		var old := node.global_position
-		for frac in fracs:
-			var step: float = full_step * float(frac)
-			var cand := Vector3(pos.x + dir.x * step, pos.y, pos.z + dir.y * step)
-			var wall_ok := true
-			for wseg in walls:
-				if Geom2D.seg_seg_distance(Vector2(pos.x, pos.z), Vector2(cand.x, cand.z),
-						wseg[0] as Vector2, wseg[1] as Vector2) < r_i + 0.001:
-					wall_ok = false
-					break
-			if not wall_ok:
-				continue
-			if not _pile_spot_free(cand, r_i, mi):
-				continue
-			if best_legal == Vector3.INF:
-				best_legal = cand   # fractions descend, so the first legal one is the longest
-			node.global_position = cand
-			var ms2 := _moving_models(defender)
-			var coherent := _config_coherent_world(ms2, _positions_of(ms2), chain_in)
-			node.global_position = old
-			if coherent:
-				best_coherent = cand
-				break
-		var chosen: Vector3 = best_coherent if best_coherent != Vector3.INF else best_legal
-		if chosen != Vector3.INF:
-			node.global_position = chosen
-			moves.append({"model": mi, "path": [old, chosen], "radius_m": r_i})
-	if not moves.is_empty():
-		_broadcast_positions(defender)
-	face_nearest_enemy(defender, charger)   # engaged now, moved or already in contact
-	return moves
-
-
-## Per-model contact slots along the target's near face (moved verbatim from retired movement_planner.gd for pile_in).
-static func _charge_contact_slots(mpos: Array, radii: Array, tgt_bases: Array) -> Array:
-	var out: Array = []
-	if tgt_bases.is_empty():
-		return out
-	var ucentre := Vector2.ZERO
-	for p in mpos:
-		ucentre += p as Vector2
-	ucentre /= maxf(1.0, float(mpos.size()))
-	var order := range(mpos.size())
-	order.sort_custom(func(a, b) -> bool:
-		var da := _nearest_base_dist(mpos[a], tgt_bases)
-		var db := _nearest_base_dist(mpos[b], tgt_bases)
-		return a < b if da == db else da < db)
-	var taken: Array = []
-	for idx in order:
-		var ri := float(radii[idx]) if idx < radii.size() else 0.5
-		var best := Vector2.INF
-		var best_d := INF
-		for tb in tgt_bases:
-			var c: Vector2 = tb[0]
-			var tr := float(tb[1])
-			var face := (ucentre - c).normalized() if (ucentre - c).length() > 0.001 else Vector2.RIGHT
-			var base_ang := face.angle()
-			var fan: Array = [0.0, 0.7, -0.7, 1.4, -1.4]
-			if tgt_bases.size() * 5 < mpos.size() or tgt_bases.size() == 1:
-				fan = [0.0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8, -2.8, PI]
-			for k in fan:
-				var ang: float = base_ang + k
-				var slot := c + Vector2(cos(ang), sin(ang)) * (tr + ri)
-				var free := true
-				for t in taken:
-					var td := t as Dictionary
-					if slot.distance_to(td["p"] as Vector2) < (ri + float(td["r"])) * 0.95:
-						free = false
-						break
-				if not free:
-					continue
-				var d := (mpos[idx] as Vector2).distance_to(slot)
-				if d < best_d:
-					best_d = d
-					best = slot
-		if best == Vector2.INF:
-			var c0: Vector2 = tgt_bases[0][0]
-			var tr0 := float(tgt_bases[0][1])
-			var near_d := INF
-			for tb2 in tgt_bases:
-				var d2: float = (mpos[idx] as Vector2).distance_to(tb2[0] as Vector2) - float(tb2[1])
-				if d2 < near_d:
-					near_d = d2
-					c0 = tb2[0]
-					tr0 = float(tb2[1])
-			var face0 := ((mpos[idx] as Vector2) - c0).normalized()
-			best = c0 + face0 * (tr0 + ri)
-		taken.append({"p": best, "r": ri})
-		out.append([idx, best])
-	out.sort_custom(func(a, b) -> bool: return int(a[0]) < int(b[0]))
-	var slots: Array = []
-	for e in out:
-		slots.append(e[1])
-	return slots
-
-
-static func _nearest_base_dist(p, tgt_bases: Array) -> float:
-	var best := INF
-	for tb in tgt_bases:
-		best = minf(best, (p as Vector2).distance_to(tb[0] as Vector2))
-	return best
-
-
-## Overlap test for one pile-in step: no on-table base may overlap the candidate (contact allowed —
-## the pile-in AIMS at base contact, so only true overlap blocks, not adjacency).
-func _pile_spot_free(cand: Vector3, r: float, moving: ModelInstance) -> bool:
-	for pid in [human_slot, ai_slot]:
-		for u in army_manager.get_game_units_for_player(pid):
-			var gu := u as GameUnit
-			if gu == null:
-				continue
-			var members: Array = [gu]
-			if gu.has_method("get_attached_heroes"):
-				members = members + gu.get_attached_heroes()
-			for mem in members:
-				for m in (mem as GameUnit).get_alive_models():
-					var mi := m as ModelInstance
-					if mi == moving or mi.node == null or not is_instance_valid(mi.node):
-						continue
-					var gap := Vector2(cand.x - mi.node.global_position.x, cand.z - mi.node.global_position.z).length() \
-						- r - model_base_radius_m(mi)
-					if gap < -0.0005:   # true overlap only — base contact is the pile-in's goal
-						return false
-	return true
 
 
 ## Pure given the unit: its alive models' world positions (static so the MP hover LOS path in

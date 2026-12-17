@@ -170,16 +170,6 @@ func test_charging_models_face_the_engaged_enemy_not_a_nearer_bystander() -> voi
 	_assert_all_face(ai, [target], "after the charge")
 
 
-## A human charge: the AI defenders pile in (main's _run_human_attack) and face the charger — the front
-## model that already touches it as well as the rear one that steps around it.
-func test_piled_in_defenders_face_the_charger() -> void:
-	var ai := _unit(2, "Raider", [Vector3(0, 0, 0), Vector3(0.04, 0, 0)])
-	var charger := _unit(1, "Charger", [Vector3(-0.034, 0, 0)])     # in base contact with the front model
-	var solo := _world([ai, charger])
-	solo.pile_in(ai, charger)
-	_assert_all_face(ai, [charger], "after the pile-in")
-
-
 ## An AI unit already on the table at battle start faces straight across toward the opposing deployment half.
 func test_the_ai_army_faces_across_when_the_battle_begins() -> void:
 	var ai := _unit(2, "Raider", [Vector3(0, 0, 0.4), Vector3(0.04, 0, 0.4)], 0.5)
@@ -189,14 +179,13 @@ func test_the_ai_army_faces_across_when_the_battle_begins() -> void:
 	_assert_all_yaw(ai, PI, "at the battle start")
 
 
-## Control: the player's models keep their yaw through the engaged facing of THEIR charge, the AI's
-## pile-in against them, the battle start and the AI's whole activation.
+## Control: the player's models keep their yaw through the engaged facing of THEIR charge, the battle start and the
+## AI's whole activation.
 func test_player_models_keep_their_facing() -> void:
 	var human := _unit(1, "Wall", [Vector3(0, 0, 0), Vector3(-0.04, 0, 0)], 0.7)
 	var ai := _unit(2, "Raider", [Vector3(0.068, 0, 0), Vector3(0.108, 0, 0)])   # ~0.8" from the front model
 	var solo := _world([human, ai])
 	solo.face_nearest_enemy(human, ai)
-	solo.pile_in(ai, human)
 	solo.army_manager.start_game()
 	solo.activate_next_ai_unit()
 	for m in human.models:
