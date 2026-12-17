@@ -113,6 +113,7 @@ const PHASE_OVERLAY_RIM_WIDTH_M := 0.22 * INCHES_TO_METERS
 const PHASE_OVERLAY_RIM_RISE_M := 0.0003
 const PLACEMENT_SCOUT_ZONE := &"scout_zone"   # the Scout band: the allowed area
 const PLACEMENT_SCOUT_GAP := &"scout_gap"     # the Scout gap around enemy units that are not Scouts: a no-go area
+const PLACEMENT_AMBUSH_NO_GO := &"ambush_no_go"   # the arrival rings around enemy units during an Ambush placement
 const SCOUT_EXCLUSION_SEGMENTS := 48
 
 # ==============================================================================
@@ -3933,6 +3934,16 @@ func clear_placement_layer(layer: StringName) -> void:
 				remove_child(mesh)
 			mesh.queue_free()
 	_placement_layers.erase(layer)
+
+
+## Draw the Ambush no-go area (deploy-zone-overlays, the maintainer's look: red tint plus red rim, as the Scout gap):
+## the union of `contours` (world XZ metres, AmbushNoGoOverlay builds them from the rules core's rings) clipped to the
+## table. Returns the drawn geometry ({"fills", "rims"}).
+func show_ambush_no_go(contours: Array) -> Dictionary:
+	var geom := union_and_clip_polygons(contours, _table_rect_polygon_m())
+	show_placement_layer(PLACEMENT_AMBUSH_NO_GO, geom, "AmbushNoGo", SCOUT_EXCLUSION_FILL_COLOR, SCOUT_EXCLUSION_RIM_COLOR,
+		PHASE_OVERLAY_RIM_RISE_M * 2.0, SEIZE_RING_RENDER_PRIORITY)
+	return geom
 
 
 ## Placement layer `layer`'s meshes ([] when it is not drawn).
