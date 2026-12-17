@@ -4490,6 +4490,18 @@ static func pile_in(main, defender: GameUnit, charger: GameUnit) -> Array:
 	return moves
 
 
+## The pile-in contact spots, the rules core's answer (`NmlCore.charge_contact_slots` over
+## `mv::charge::charge_contact_slots`; GF/AoF Core Rules v3.6.1 p.1 Melee): one spot in base contact with a charger base
+## per mover, in mover order, no two overlapping. Inches: `mpos` Vector2 centres, `radii` per mover, `tgt_bases`
+## `[Vector2 centre, radius]`. Packs, decides nothing.
+static func charge_contact_slots(mpos: Array, radii: Array, tgt_bases: Array) -> Array:
+	var bases := PackedFloat64Array()
+	for tb in tgt_bases:
+		var c := tb[0] as Vector2
+		bases.append_array([c.x, c.y, float(tb[1])])
+	return Array(rules_core().charge_contact_slots(PackedVector2Array(mpos), PackedFloat64Array(radii), bases))
+
+
 ## Land a close-in / pile-in answer (`{"ok", "units": {key: positions}}`) on `gu` and its joined heroes: every model that the
 ## core moved gets its new spot (broadcast) and one glide entry {model, path, radius_m}.
 static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) -> Array:

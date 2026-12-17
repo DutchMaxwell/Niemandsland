@@ -48,6 +48,19 @@ func _unit(pid: int, positions: Array) -> GameUnit:
 	return u
 
 
+## The door packs movers, radii and bases and returns the core's spots, nothing of its own: a planted far spot.
+func test_the_contact_spots_are_the_cores_answer() -> void:
+	var probe := SlotsProbe.new()
+	probe.answer = PackedVector2Array([Vector2(40.0, 40.0), Vector2(-40.0, 40.0)])
+	AiEv.core = probe
+	var slots: Array = CoreActivation.charge_contact_slots([Vector2(0.0, 2.0), Vector2(1.0, 2.0)], [0.5, 0.5],
+		[[Vector2.ZERO, 0.5]])
+	AiEv.core = _real_core
+	assert_array(slots).override_failure_message("the pile-in spots must be the core's").is_equal(
+		[Vector2(40.0, 40.0), Vector2(-40.0, 40.0)])
+	assert_array(probe.asked).is_equal([[2, 2, 1]])
+
+
 ## The legacy pile-in (records below the close-in epoch) steps every model toward the core's spot: a planted spot
 ## 1" to the side of each defender moves it sideways, never at the charger as the table's own fan would.
 func test_the_legacy_pile_in_steps_toward_the_cores_spots() -> void:
@@ -72,3 +85,18 @@ func test_the_legacy_pile_in_steps_toward_the_cores_spots() -> void:
 	var end: Vector3 = (defender.models[0] as ModelInstance).node.global_position
 	assert_float(end.x).override_failure_message("the step must head for the core's spot").is_greater(0.9 * INCH)
 	assert_float(end.z).is_equal_approx(0.08, 0.0005)
+
+
+## With the real core every spot lies on its charger base's contact circle (base contact, edge to edge) and no two
+## spots overlap: three 25 mm defenders around one 25 mm charger base.
+func test_the_real_core_puts_every_spot_in_base_contact() -> void:
+	var r := 25.0 / 2.0 / 25.4
+	var mpos := [Vector2(-0.8, 2.4), Vector2(0.0, 2.4), Vector2(0.8, 2.4)]
+	var slots: Array = CoreActivation.charge_contact_slots(mpos, [r, r, r], [[Vector2.ZERO, r]])
+	assert_int(slots.size()).is_equal(3)
+	for i in slots.size():
+		var s := slots[i] as Vector2
+		assert_float(s.length()).override_failure_message("spot %d off the contact circle" % i).is_equal_approx(2.0 * r, 0.0001)
+		for j in range(i + 1, slots.size()):
+			assert_float(s.distance_to(slots[j] as Vector2)).is_greater_equal(2.0 * r * 0.95)
+	assert_array(CoreActivation.charge_contact_slots(mpos, [r, r, r], [])).is_empty()

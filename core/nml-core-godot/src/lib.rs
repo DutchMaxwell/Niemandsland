@@ -1138,6 +1138,17 @@ impl NmlCore {
             u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// The pile-in contact spots (`nml_core::mv::charge::charge_contact_slots`; GF/AoF Core Rules v3.6.1 p.1 Melee,
+    /// "defenders must do the same"): one spot per mover, in mover order, on the contact circle of a charger base (its
+    /// radius plus the mover's from its centre), fanned so no two spots overlap. Inches: `movers` centres, `radii` per
+    /// mover, `bases` `[x, y, radius]` triplets. No base: no spot. The table's legacy pile-in steps toward these.
+    #[func]
+    fn charge_contact_slots(&self, movers: PackedVector2Array, radii: PackedFloat64Array, bases: PackedFloat64Array) -> PackedVector2Array {
+        let mpos: Vec<[f32; 2]> = movers.as_slice().iter().map(|v| [v.x, v.y]).collect();
+        let tgt: Vec<([f32; 2], f64)> = bases.as_slice().as_chunks::<3>().0.iter().map(|b| ([b[0] as f32, b[1] as f32], b[2])).collect();
+        nml_core::mv::charge::charge_contact_slots(&mpos, radii.as_slice(), &tgt).iter().map(|s| Vector2::new(s[0], s[1])).collect()
+    }
+
     /// May the models of the units `unit_ids` (roster keys) REST where they stand on handle `h`?
     /// `{"ok": bool, "illegal": [{"unit", "model", "kind", "other", "other_model", "by_in"}]}` (`nml_core::mv::legal`), or
     /// `{"ok": false, "reason"}` for an unknown handle or key. Reads only; a `done` step carries the same list as `"illegal"`.

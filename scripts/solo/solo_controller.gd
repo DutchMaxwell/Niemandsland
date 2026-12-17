@@ -7735,7 +7735,7 @@ func pile_in(defender: GameUnit, charger: GameUnit) -> Array:
 			model_base_radius_m(ci) / INCHES_TO_METERS])
 	if tgt_bases_in.is_empty():
 		return []
-	var slots: Array = _charge_contact_slots(mpos, radii_in, tgt_bases_in)
+	var slots: Array = CoreActivation.charge_contact_slots(mpos, radii_in, tgt_bases_in)
 	# Execution order: the model CLOSEST to its own slot settles first (table etiquette) — a farther
 	# model's partial step otherwise parks in a nearer model's lane and blocks its contact.
 	var exec_order := range(d_models.size())
@@ -7812,76 +7812,6 @@ func pile_in(defender: GameUnit, charger: GameUnit) -> Array:
 		_broadcast_positions(defender)
 	face_nearest_enemy(defender, charger)   # engaged now, moved or already in contact
 	return moves
-
-
-## Per-model contact slots along the target's near face (moved verbatim from retired movement_planner.gd for pile_in).
-static func _charge_contact_slots(mpos: Array, radii: Array, tgt_bases: Array) -> Array:
-	var out: Array = []
-	if tgt_bases.is_empty():
-		return out
-	var ucentre := Vector2.ZERO
-	for p in mpos:
-		ucentre += p as Vector2
-	ucentre /= maxf(1.0, float(mpos.size()))
-	var order := range(mpos.size())
-	order.sort_custom(func(a, b) -> bool:
-		var da := _nearest_base_dist(mpos[a], tgt_bases)
-		var db := _nearest_base_dist(mpos[b], tgt_bases)
-		return a < b if da == db else da < db)
-	var taken: Array = []
-	for idx in order:
-		var ri := float(radii[idx]) if idx < radii.size() else 0.5
-		var best := Vector2.INF
-		var best_d := INF
-		for tb in tgt_bases:
-			var c: Vector2 = tb[0]
-			var tr := float(tb[1])
-			var face := (ucentre - c).normalized() if (ucentre - c).length() > 0.001 else Vector2.RIGHT
-			var base_ang := face.angle()
-			var fan: Array = [0.0, 0.7, -0.7, 1.4, -1.4]
-			if tgt_bases.size() * 5 < mpos.size() or tgt_bases.size() == 1:
-				fan = [0.0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8, -2.8, PI]
-			for k in fan:
-				var ang: float = base_ang + k
-				var slot := c + Vector2(cos(ang), sin(ang)) * (tr + ri)
-				var free := true
-				for t in taken:
-					var td := t as Dictionary
-					if slot.distance_to(td["p"] as Vector2) < (ri + float(td["r"])) * 0.95:
-						free = false
-						break
-				if not free:
-					continue
-				var d := (mpos[idx] as Vector2).distance_to(slot)
-				if d < best_d:
-					best_d = d
-					best = slot
-		if best == Vector2.INF:
-			var c0: Vector2 = tgt_bases[0][0]
-			var tr0 := float(tgt_bases[0][1])
-			var near_d := INF
-			for tb2 in tgt_bases:
-				var d2: float = (mpos[idx] as Vector2).distance_to(tb2[0] as Vector2) - float(tb2[1])
-				if d2 < near_d:
-					near_d = d2
-					c0 = tb2[0]
-					tr0 = float(tb2[1])
-			var face0 := ((mpos[idx] as Vector2) - c0).normalized()
-			best = c0 + face0 * (tr0 + ri)
-		taken.append({"p": best, "r": ri})
-		out.append([idx, best])
-	out.sort_custom(func(a, b) -> bool: return int(a[0]) < int(b[0]))
-	var slots: Array = []
-	for e in out:
-		slots.append(e[1])
-	return slots
-
-
-static func _nearest_base_dist(p, tgt_bases: Array) -> float:
-	var best := INF
-	for tb in tgt_bases:
-		best = minf(best, (p as Vector2).distance_to(tb[0] as Vector2))
-	return best
 
 
 ## Overlap test for one pile-in step: no on-table base may overlap the candidate (contact allowed —
