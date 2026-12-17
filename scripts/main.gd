@@ -6829,43 +6829,13 @@ func _solo_rule_float(unit: GameUnit, text: String, color: Color = Color(1.0, 0.
 		rule_floats.announce(pos, text, color)
 
 
-## Whether a unit (incl. attached heroes) fights with Counter (GF/AoF v3.5.1 p.13) — a Counter melee
-## weapon or the rule granted unit-wide. Gates the strike-first phase.
-func _solo_has_counter(unit: GameUnit) -> bool:
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		var weapons: Array = []
-		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		if SoloController.has_counter(AiShooting.melee_profiles(weapons), member.get_special_rules()):
-			return true
-		# Coverage wave (resolver audit): Counter DATA aliases (Counter-Attack, Counter in Melee).
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Counter"):
-			if str((e as Dictionary)["name"]) != "Counter":
-				return true
-	return false
-
-
-## Alive models of a unit (incl. attached heroes) that fight with Counter — the shared
-## SoloController.counter_models_of walk (one truth between the dice resolution and the EV metric).
-func _solo_counter_models(unit: GameUnit) -> int:
-	if unit == null or AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return 0
-	return SoloController.counter_models_of(unit)
-
-
 ## Rules 3.6 (`EPOCH_73_V36`): a Counter unit that strikes back but not first gets its line — Fatigued
 ## (a Shaken strike-back counts as Fatigued) or the optional decline. A fresh striker keeps the
 ## existing "Counter: X strikes first" line at its phase.
 func _solo_log_counter_first_decision(unit: GameUnit, counter_first: bool) -> void:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or counter_first or battle_log == null:
 		return
-	if not _solo_has_counter(unit):
+	if not bool(CoreActivation.counter_facts(unit)["has_counter"]):
 		return
 	if unit.is_fatigued or unit.is_shaken:
 		_log_rule_event(BattleLog.Category.COMBAT, "Counter: %s is Fatigued - no strike-first" % unit.get_name(), true)
@@ -7498,7 +7468,8 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		var charger := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
 		if defender == null or charger == null:
 			return ""
-		var first: bool = _solo_has_counter(defender) and SoloController.counter_strikes_first(defender)
+		var counter := CoreActivation.counter_facts(defender)
+		var first: bool = bool(counter["has_counter"]) and bool(counter["strikes_first"])
 		return "strike" if await _solo_confirm_strike_back(defender, charger, first, false) else "hold"
 	if _solo_batch:
 		return ""
@@ -9413,7 +9384,28 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
 		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
 		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
-	await CoreActivation.human_cast(self, unit, cast)
+	# GF 3.6.1 pp. 1-2 Caster(X): the rules core rules on the payment and names the debits; this caller applies them to the
+	# units and broadcasts each payer. The session board was captured before this payment, so the core pays it once there too.
+	var payers: Array[GameUnit] = [member]
+	for src in (cast["boost_sources"] as Array) + (cast["interference_sources"] as Array):
+		var su := (src as Dictionary)["unit"] as GameUnit
+		if su != null and not payers.has(su):
+			payers.append(su)
+	var paid_before := {}
+	for payer in payers:
+		paid_before[payer.unit_id] = payer.casts_current
+	var refusal := solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
+		int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"])
+	if not refusal.is_empty():
+		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
+		CoreActivation.set_cast_pending(unit, false)
+		human_cast_resolved.emit(unit)
+		return
+	var resolved: bool = await CoreActivation.human_cast(self, unit, cast)
+	if not resolved:   # a refusal before any die leaves nothing spent, as the table's payment had not happened yet
+		for payer in payers:
+			payer.set_caster_points(int(paid_before[payer.unit_id]))
+			solo_controller._broadcast_casts(payer)
 	CoreActivation.set_cast_pending(unit, false)
 	human_cast_resolved.emit(unit)
 
@@ -19064,42 +19056,16 @@ func _on_remote_unit_created(game_unit: GameUnit, origin: String) -> void:
 
 # === Coverage wave (2026-07-23): the Utility-Buff family — "once per activation, before attacking" ===
 
-## Extended Buff Range: the BASE-EDGE gap from the relay unit to `target` when the relay clause is
-## satisfied, or -1 when it is not. Edge-measured on purpose — at 24" a centre reading is off by
-## most of a vehicle oval, and the house rule is that ruler and engine agree (24" link, then the
-## hero's own 12" pick is waived for this target).
-func _solo_ebr_relay_gap(relay: GameUnit, target: GameUnit) -> float:
-	if solo_controller == null or relay == null or target == null:
-		return -1.0
-	var params := SoloController.ebr_params_of(target)
-	if params.is_empty():
-		return -1.0   # the TARGET must carry the rule itself — it is "this unit" in the wording
-	var gap: float = CoreActivation.melee_gap_in(relay, target)
-	var ok := SoloController.ebr_relay_ok(true, SoloController.unit_carries_ebr(relay),
-		solo_controller.ebr_relay_has_hero(relay, float(params["hero_link_in"])),
-		gap, float(params["relay_range_in"]))
-	return gap if ok else -1.0
-
-
 ## Rules-must-log, spell half: Extended Buff Range explicitly does NOT extend spells ("except for
 ## spells"), so a friendly carrier sitting outside the spell's own range stays illegal. Said out
 ## loud at the cast door, because "the buff reached it but my spell will not" is exactly the
-## situation a player would otherwise read as a bug.
+## situation a player would otherwise read as a bug. Who the relay reaches is the rules core's answer.
 func _solo_log_ebr_spell_exclusion(caster: GameUnit, spell_name: String, range_in: float, cands: Array) -> void:
-	if battle_log == null or solo_controller == null or opr_army_manager == null or caster == null:
+	if battle_log == null or solo_controller == null or caster == null:
 		return
-	var relay: GameUnit = _solo_combat_unit(caster)
-	if not SoloController.unit_carries_ebr(relay):
-		return
-	var slot := int(caster.unit_properties.get("player_id", 0))
-	for u in opr_army_manager.get_game_units_for_player(slot):
-		var gu := u as GameUnit
-		if gu == null or gu == relay or gu.get_alive_count() == 0 or SoloController.unit_in_reserve(gu):
+	for gu in CoreActivation.ebr_relayed(solo_controller, caster):
+		if cands.has(gu):
 			continue
-		if cands.has(gu) or SoloController.ebr_params_of(gu).is_empty():
-			continue
-		if _solo_ebr_relay_gap(relay, gu) < 0.0:
-			continue   # the relay would not have applied anyway — nothing to explain
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"%s: %s stays out of reach for %s — the relay excludes spells (%.0f\" unchanged)" % [
 				SoloController.RULE_EXTENDED_BUFF_RANGE, gu.get_name(), spell_name, range_in],
@@ -19251,10 +19217,12 @@ func _solo_takedown_bonus_groups(unit: GameUnit, melee: bool) -> Array:
 	return out
 
 
-## Rules 3.6 (SHO-01a): a human unit's Hold = not moved this round (the table stores no Hold action).
+## Rules 3.6 (SHO-01a): a human unit's Hold = not moved this round (the table stores no Hold action), the rules
+## core's answer (`NmlCore.unit_held` via `CoreActivation.unit_held`).
 func _solo_unit_held(unit: GameUnit) -> bool:
-	return opr_army_manager == null or unit == null \
-		or int(unit.unit_properties.get("moved_round", -1)) != opr_army_manager.current_round
+	if opr_army_manager == null or unit == null:
+		return true
+	return CoreActivation.unit_held(unit, opr_army_manager.current_round)
 
 
 ## The house card: one line per legal enemy, then — when a spread is legal — stack vs spread.

@@ -434,3 +434,134 @@ fn vip_defaults_walk_across_the_width_and_stop_six_inches_short() {
         assert!((z_in(&st) - 4.0).abs() < 1e-9);
     }
 }
+
+#[test]
+fn points_advice_rounds_both_roles_and_guards_invalid_inputs() {
+    use nml_core::mission::{points_advice, PointsAdvice};
+    assert_eq!(points_advice(1.25, 1000), PointsAdvice { ai_defends: 800, ai_attacks: 1250 });
+    assert_eq!(points_advice(1.25, 500), PointsAdvice { ai_defends: 400, ai_attacks: 625 });
+    assert_eq!(points_advice(1.25, 750), PointsAdvice { ai_defends: 600, ai_attacks: 938 });
+    assert_eq!(points_advice(1.25, 1003), PointsAdvice { ai_defends: 802, ai_attacks: 1254 });
+    assert_eq!(points_advice(1.0, 1000), PointsAdvice { ai_defends: 1000, ai_attacks: 1000 });
+    for (factor, pts) in [
+        (0.0, 1000),
+        (-1.25, 1000),
+        (f64::NAN, 1000),
+        (f64::INFINITY, 1000),
+        (1.25, 0),
+        (1.25, -200),
+    ] {
+        assert_eq!(points_advice(factor, pts), PointsAdvice { ai_defends: 0, ai_attacks: 0 });
+    }
+}
+
+#[test]
+fn roles_assign_maps_the_roll_off_winners_pick_to_both_slots() {
+    use nml_core::mission::{roles_assign, MissionRoles};
+    assert_eq!(roles_assign(2, 1, "attacker"), MissionRoles { attacker: 2, defender: 1 });
+    assert_eq!(roles_assign(2, 1, "defender"), MissionRoles { attacker: 1, defender: 2 });
+    assert_eq!(roles_assign(1, 2, "attacker"), MissionRoles { attacker: 1, defender: 2 });
+    assert_eq!(roles_assign(1, 2, "defender"), MissionRoles { attacker: 2, defender: 1 });
+    assert_eq!(roles_assign(1, 2, ""), MissionRoles { attacker: 2, defender: 1 });
+}
+
+#[test]
+fn marker_metadata_builds_ordered_records_for_each_mission_flag() {
+    use nml_core::mission::{marker_metadata, CarryMeta, MarkerCount, MarkerMeta, MarkerSpec, OwnedMeta};
+    // Plain missions (no special marker flags) produce no metadata entries.
+    assert!(marker_metadata(&MarkerSpec { count: MarkerCount::Fixed(4), ..Default::default() }).is_empty());
+
+    // Owned destructible markers default to count 2 in 1-based owner order (Sabotage / Demolition).
+    let owned = marker_metadata(&MarkerSpec {
+        owned: true,
+        destructible: true,
+        ..Default::default()
+    });
+    assert_eq!(
+        owned,
+        vec![
+            MarkerMeta {
+                owned: Some(OwnedMeta { owned_by: 1, destructible: true, destroyed: false, destroyed_seq: 0 }),
+                carry: None,
+                secret: false,
+                mobile_deploy_edge: None,
+            },
+            MarkerMeta {
+                owned: Some(OwnedMeta { owned_by: 2, destructible: true, destroyed: false, destroyed_seq: 0 }),
+                carry: None,
+                secret: false,
+                mobile_deploy_edge: None,
+            },
+        ]
+    );
+
+    // Carried markers without drop_in or attacker_only (Relic Hunt / Capture & Hold).
+    let relics = marker_metadata(&MarkerSpec {
+        count: MarkerCount::Fixed(3),
+        carry: true,
+        ..Default::default()
+    });
+    assert_eq!(relics.len(), 3);
+    assert!(relics.iter().all(|m| m.carry == Some(CarryMeta { drop_in: None, attacker_only: false })
+        && m.owned.is_none() && !m.secret && m.mobile_deploy_edge.is_none()));
+
+    // The Rescue: attacker-only carried marker with 6" drop reach.
+    let rescue = marker_metadata(&MarkerSpec {
+        count: MarkerCount::Fixed(1),
+        carry: true,
+        drop_in: Some(6.0),
+        carry_by: "attacker".into(),
+        ..Default::default()
+    });
+    assert_eq!(
+        rescue,
+        vec![MarkerMeta {
+            owned: None,
+            carry: Some(CarryMeta { drop_in: Some(6.0), attacker_only: true }),
+            secret: false,
+            mobile_deploy_edge: None,
+        }]
+    );
+
+    // Smash & Grab: dice-term count ("d3+2") is unsized until placed on the table.
+    assert!(marker_metadata(&MarkerSpec {
+        count: MarkerCount::Unsized,
+        secret: true,
+        ..Default::default()
+    })
+    .is_empty());
+    let secrets = marker_metadata(&MarkerSpec {
+        count: MarkerCount::Fixed(4),
+        secret: true,
+        ..Default::default()
+    });
+    assert_eq!(secrets.len(), 4);
+    assert!(secrets.iter().all(|m| m.secret && m.owned.is_none() && m.carry.is_none() && m.mobile_deploy_edge.is_none()));
+
+    // VIP Escort: mobile marker carrying its starting edge.
+    let vip = marker_metadata(&MarkerSpec {
+        count: MarkerCount::Fixed(1),
+        mobile: true,
+        deploy_edge: -2,
+        ..Default::default()
+    });
+    assert_eq!(
+        vip,
+        vec![MarkerMeta {
+            owned: None,
+            carry: None,
+            secret: false,
+            mobile_deploy_edge: Some(-2),
+        }]
+    );
+
+    // Zero or negative counts yield no markers.
+    for n in [0, -3] {
+        assert!(marker_metadata(&MarkerSpec {
+            count: MarkerCount::Fixed(n),
+            carry: true,
+            ..Default::default()
+        })
+        .is_empty());
+    }
+}

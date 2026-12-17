@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## registry params the core already reads must reach the table folds: Counter
 ## (strikes_first, impact_reduction_per_model), Artillery
 ## (shooter_hit_bonus, target_hit_penalty), Indirect (ignores_los,
-## hold_and_shoot). Every fold's fallback equals the old hard-coded constant
+## hold_and_shoot); the Counter params are read by the rules core now (unit::table_counter_facts tests). Every fold's fallback equals the old hard-coded constant
 ## and every shipped book entry prints exactly that constant — a real-book
 ## replay is byte-identical; only a deviating fixture entry moves the fold
 ## (the RED/GREEN pairs below).
@@ -54,47 +54,6 @@ func _inject(system: String, name: String, primitive: String, params: Dictionary
 	RulesRegistry._cache[system] = {"factions": {"testfac": {name: {
 		"primitive": primitive, "rated": false, "book_version": "3.5.3",
 		"params": params}}}, "common": {}}
-
-
-func test_counter_impact_reduction_param_scales_the_counter_models() -> void:
-	# GF/AoF v3.5.1 p.13: "-1 total Impact rolls per model with Counter" — the
-	# per-model magnitude is the entry's param. A fixture saying 2 must scale 3
-	# alive Counter models to 6; on main the constant 1 wins (3) — RED.
-	_inject("gf", "Counter", "Counter", {"strikes_first": true, "impact_reduction_per_model": 2})
-	var u := _unit_with(["Counter"], "gf", "testfac")
-	assert_int(SoloController.counter_models_of(u)) \
-		.override_failure_message("3 alive Counter models at per-model 2 must scale to 6") \
-		.is_equal(6)
-	RulesRegistry.reset_cache()
-
-
-func test_counter_models_replay_the_old_count_without_a_param() -> void:
-	# No entry (or the shipped 1): the recorded count replays byte-identically.
-	RulesRegistry.reset_cache()
-	var u := _unit_with(["Counter"], "gf", "testfac")
-	assert_int(SoloController.counter_models_of(u)).is_equal(3)
-	RulesRegistry.reset_cache()
-
-
-func test_counter_strikes_first_param_gates_the_strike_first_slot() -> void:
-	# The strike-first gate reads the entry (core twin: strikes_first.unwrap_or(true)):
-	# the default true keeps the recorded order, a false opts the unit out.
-	# Rules 3.5 leg: below EPOCH_73_V36 the entry param alone gates the slot; from 73 the
-	# strike-back policy joins it (test/v36/mel_05e_test.gd).
-	var epoch0: int = AiActRecorder.rules_epoch
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	RulesRegistry.reset_cache()
-	var on := _unit_with(["Counter"], "gf", "testfac")
-	var on_first: bool = SoloController.counter_strikes_first(on)
-	_inject("gf", "Counter", "Counter", {"strikes_first": false, "impact_reduction_per_model": 1})
-	var off := _unit_with(["Counter"], "gf", "testfac")
-	var off_first: bool = SoloController.counter_strikes_first(off)
-	RulesRegistry.reset_cache()
-	AiActRecorder.rules_epoch = epoch0   # restore before asserting: a failed assert stops the case
-	assert_bool(on_first) \
-		.override_failure_message("no param: the recorded strike-first order stands").is_true()
-	assert_bool(off_first) \
-		.override_failure_message("the entry opted Counter out of the strike-first slot").is_false()
 
 
 func test_indirect_hold_and_shoot_param_gates_the_overlay() -> void:

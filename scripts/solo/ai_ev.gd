@@ -215,7 +215,7 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		# Rules 3.6 (`EPOCH_73_V36`): the defender's Counter policy — it Counters first only when
 		# it will strike back at all and is not Fatigued/Shaken. `charge_score` reads this instead of
 		# guessing from the profiles; below the wave it stays unused (old behaviour is unconditional).
-		"counter_strikes_first": SoloController.counter_strikes_first(unit),
+		"counter_strikes_first": CoreActivation.counter_facts(unit)["strikes_first"],
 		"brace_models": facts["brace_models"],
 		"brace_impact_per_model": 1,
 		"parry_dice": facts["parry_dice"],
