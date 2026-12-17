@@ -100,6 +100,12 @@ class TransportCoreProbe extends RefCounted:
 		_hit("deploy_order")
 		return real_core.call("deploy_order", state, units_json) as Dictionary
 
+	func deploy_scout(profile: Dictionary) -> bool:
+		return bool(real_core.call("deploy_scout", profile))
+
+	func reserve_claim(profile: Dictionary, epoch: int) -> Dictionary:
+		return real_core.call("reserve_claim", profile, epoch) as Dictionary
+
 	func last_error() -> String:
 		return str(real_core.call("last_error"))
 
