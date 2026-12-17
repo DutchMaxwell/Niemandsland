@@ -3116,6 +3116,16 @@ impl NmlCore {
         PackedFloat64Array::from(&[gap, height][..])
     }
 
+    /// The nearest base pair of two units, flat (`nml_core::combat::nearest_contact_pair`, GF/AoF Core Rules v3.6.1 p.1
+    /// Melee: a charge closes it). Rows as [`Self::melee_gap`]. Answers `[gap_in, i, j]`: the edge-to-edge gap and the row
+    /// index of each base of the pair; `[INF, -1, -1]` when either side has no row.
+    #[func]
+    fn nearest_contact_pair(&self, a: PackedFloat64Array, b: PackedFloat64Array) -> PackedFloat64Array {
+        let (gap, i, j) = nml_core::combat::nearest_contact_pair(&contact_bases(&a), &contact_bases(&b), None)
+            .map_or((f64::INFINITY, -1.0, -1.0), |(g, i, j)| (g, i as f64, j as f64));
+        PackedFloat64Array::from(&[gap, i, j][..])
+    }
+
     /// Who Can Strike (`nml_core::combat::striking_bases`, GF/AoF Core Rules v3.6.1 p.1 Melee): how many `striker` bases
     /// lie within the epoch's strike reach (across and up) of any `enemy` base, edge to edge. Rows as [`Self::melee_gap`];
     /// no enemy row: every striker row counts. The table's strike count and the AI's "can it strike" read this.
