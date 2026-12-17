@@ -5086,53 +5086,6 @@ func _apply_unit_visible(unit: GameUnit, vis: bool) -> void:
 				node.visible = vis
 
 
-## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): asks the core door
-## `CoreActivation.strafing_pick` (`NmlCore.strafing_pick`) for once-per-round eligibility, carrier Strafing
-## weapons, crossed enemy, rule wording and round stamp, then hands the strike to the player as a free
-## roll. A core unit with an open activation never gets here unless `table_struck` (`_solo_human_strafing`).
-func _solo_apply_strafing(unit: GameUnit, trails: Array, pick: Dictionary = {}) -> void:
-	if pick.is_empty(): pick = CoreActivation.strafing_pick(self, unit, trails)
-	if pick.is_empty(): return
-	var target := pick.get("target") as GameUnit
-	if target == null or not pick.get("strafe_round") is int or int(unit.unit_properties.get("strafe_round", -1)) == int(pick["strafe_round"]): return
-	unit.unit_properties["strafe_round"] = pick["strafe_round"]
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
-			str(pick.get("rule_name", "Strafing")), unit.get_name(), target.get_name()], true)
-	CoreActivation.note_legacy(self, "ai_strafe", unit, [target], "move_through")
-	_solo_human_free_roll(unit, target, _solo_free_roll_why(unit, [target]))
-
-
-## AIG-G2 R3 (EPOCH_73_V36) adapter: groups each human unit's eligible drop trails (asking the core door
-## `CoreActivation.human_strafe_drop_open`) and dispatches non-core / table-struck units to `_solo_apply_strafing`,
-## preserving single-strike core resolution on Fire / End.
-func _solo_human_strafing(moves: Array) -> void:
-	if solo_controller == null or solo_ai_slots.is_empty():
-		return
-	var legs := {}   # unit -> its models' executed paths, as Vector3 legs
-	for mv in moves:
-		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
-		if unit != null and unit.is_attached() and unit.get_attached_to() is GameUnit:
-			unit = unit.get_attached_to()
-		if unit == null or not CoreActivation.human_strafe_drop_open(float((mv as Dictionary).get("inches", 0.0)), _solo_is_ai_unit(unit)):
-			continue
-		var leg: Array = []
-		for p in (mv as Dictionary).get("path", PackedVector2Array()):
-			leg.append(Vector3((p as Vector2).x, 0.0, (p as Vector2).y))
-		legs[unit] = legs.get(unit, []) + [leg]
-	for unit in legs:
-		while _solo_tray_busy:
-			if not is_inside_tree():
-				return
-			await get_tree().process_frame
-		if CoreActivation.is_core_unit(self, unit) and CoreActivation.session_open((unit as GameUnit).unit_id):
-			if not CoreActivation.table_struck(unit as GameUnit):
-				continue   # P4.D-37b: the core strikes with the activation's Fire / End, from the trails the session holds
-			CoreActivation.note_commit(self, unit as GameUnit, "strike")   # P4.D-37c: the table's strike is a die: no Cancel after it
-		await _solo_apply_strafing(unit as GameUnit, legs[unit], CoreActivation.strafe_receipt(unit as GameUnit) if CoreActivation.table_struck(unit as GameUnit) else {})
-
-
 func _run_ai_shooting(report: Dictionary) -> void:
 	report.erase("volley_fired")
 	var unit: GameUnit = report.get("unit")
@@ -9824,6 +9777,10 @@ func _solo_split_commit() -> void:
 ## tray is left to the player (nothing rolls by itself) and the player applies the wounds by hand. The caller then ends the
 ## activation exactly as after any other attack.
 func _solo_human_free_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
+	_solo_hand_roll(attacker, target, why)
+
+
+func _solo_hand_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
 	_log_rule_event(BattleLog.Category.COMBAT, "%s fires at %s: the rules core cannot resolve this shot (%s) - free roll: roll it in the dice tray and apply the wounds by hand" % [
 		attacker.get_name(), target.get_name(), why], true)
 	_set_roll_purpose("Free roll: %s fires at %s - apply the wounds by hand" % [attacker.get_name(), target.get_name()])
@@ -18141,7 +18098,7 @@ func _on_units_dropped(moves: Array) -> void:
 			# Ruling R2 (3.6.1 not-moved rules, from epoch 110): a player's own drag is a move in that unit's own activation.
 			# A push / a place after a push / a fall returned above; the core stamps every move it executes itself.
 			_sync_unit_property(unit, "act_moved_round", opr_army_manager.current_round)
-	await _solo_human_strafing(moves)
+	await CoreActivation.human_strafing(self, moves)
 
 
 ## Plan step 27-pre P2 / GEN-4: the generated board on the table as the rules see it - the record the release door

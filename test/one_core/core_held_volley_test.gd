@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const StrafeFacade := preload("res://test/support/strafe_facade.gd")
 const SIDE := {"quality": 3, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
 	"faction_folder": "soul_snatcher_cults", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 3, "count": 3, "rules": []}
@@ -94,7 +95,7 @@ func test_a_players_bearer_moved_over_an_enemy_still_attacks(timeout := 300000, 
 	_main.seed_tray_rng(7)
 	var rng0: int = _main._tray_rng.state
 	var trails: Array = _legs(0.0, 11.0).map(func(l: Dictionary) -> Array: return l["path"])
-	await _main._solo_apply_strafing(bird, trails)
+	await StrafeFacade.apply_strafing(_main, bird, trails)
 	var text := "\n".join(_main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"])))
 	assert_str(text).override_failure_message(text).contains("Crossing Strike: Zeppelins passes over Warriors — attacks it as if shooting")
 	assert_str(text).not_contains("it is held")

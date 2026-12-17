@@ -43,7 +43,7 @@ const MIXED_FAMILY := "mixed_kit"
 const MIXED_FIXTURE_PATH := "res://test/fixtures/one_core/golden_mixed_kit.json"
 const RUNNER_AI_INTO_HUMAN := "ai_into_human"
 ## P4.D-37: the move-through attacks of an AI activation (Strafing, Crossing Attack) after an executed move, resolved by the
-## table's own `_solo_apply_strafing` / `_solo_apply_crossing_attack`, then (`rifle`) the activation's volley. Runner "ai_move_through".
+## table's own `_solo_apply_crossing_attack` (Strafing is the core door's), then (`rifle`) the activation's volley. Runner "ai_move_through".
 const MOVE_THROUGH_FAMILY := "move_through"
 const MOVE_THROUGH_FIXTURE_PATH := "res://test/fixtures/one_core/golden_move_through.json"
 const RUNNER_AI_MOVE_THROUGH := "ai_move_through"
