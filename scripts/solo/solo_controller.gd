@@ -1137,41 +1137,59 @@ func enemy_slot_of(actor: GameUnit) -> int:
 	return human_slot if pid == ai_slot else ai_slot
 
 
-## B2/B6: WHY does this armed unit end its activation without a volley? One human-readable reason
-## from the same gates best_shoot_target_now applies — range, line of sight, or an empty board.
+## B2/B6: WHY does this armed unit end its activation without a volley? The rules core decides
+## (`NmlCore.no_shot_reason`; GF/AoF 3.6.1 pp. 1-2 Shooting: "Models in range and line of sight
+## may fire all ranged weapons"); this packs the enemy rows and words the answer.
 func _no_shot_reason(unit: GameUnit, base_range: int) -> String:
 	if army_manager == null:
-		return "no enemies"
+		var no_board: Dictionary = CoreActivation.rules_core().no_shot_reason(false, base_range, [],
+			func(_i: int) -> bool: return false)
+		return _no_shot_wording(no_board, base_range)
 	var from := unit_centre(unit)
-	var nearest := INF
-	var in_range_no_los := 0
-	var standing := 0
+	var rows: Array = []
+	var targets: Array = []
 	for h in army_manager.get_game_units_for_player(enemy_slot_of(unit)):
 		var hu := h as GameUnit
-		if hu == null or hu.is_destroyed() or unit_in_reserve(hu):
+		if hu == null:
 			continue
-		if hu.has_method("is_attached") and hu.is_attached():
-			continue
-		standing += 1
-		var reach: int = int(CoreActivation.reach_vs(self, float(base_range), hu))
-		var d := shoot_reach_gap_in(unit, hu, MoveIntent.distance_inches(from, unit_centre(hu)))
-		nearest = minf(nearest, d)
-		if reach > 0 and d <= float(reach) and not _has_los(unit, hu):
-			in_range_no_los += 1
-	if standing == 0:
-		return "no enemies on the table"
-	if in_range_no_los > 0:
-		return "%d enem%s in range but none in line of sight" % [in_range_no_los, ("y" if in_range_no_los == 1 else "ies")]
-	return "nearest enemy %.1f\" away, weapon reach %d\"" % [nearest, base_range]
+		var destroyed := hu.is_destroyed()
+		var reserve := unit_in_reserve(hu)
+		var attached := hu.has_method("is_attached") and hu.is_attached()
+		var reach_in := 0
+		var gap_in := 0.0
+		if not destroyed and not reserve and not attached:
+			reach_in = int(CoreActivation.reach_vs(self, float(base_range), hu))
+			gap_in = shoot_reach_gap_in(unit, hu, MoveIntent.distance_inches(from, unit_centre(hu)))
+		rows.append({"destroyed": destroyed, "reserve": reserve, "attached": attached,
+			"reach_in": reach_in, "gap_in": gap_in})
+		targets.append(hu)
+	var sight := func(i: int) -> bool: return _has_los(unit, targets[i] as GameUnit)
+	var answer: Dictionary = CoreActivation.rules_core().no_shot_reason(true, base_range, rows, sight)
+	return _no_shot_wording(answer, base_range)
 
 
-## The table's Hold read for a TARGET context: the unit has not moved this round (`moved_round`
-## stamp vs the army manager's round — the same source main.gd's `_solo_unit_held` uses). No stamp,
-## no unit or no manager means held, the old default.
+static func _no_shot_wording(answer: Dictionary, base_range: int) -> String:
+	match str(answer.get("cause", "")):
+		"no_enemies":
+			return "no enemies"
+		"empty":
+			return "no enemies on the table"
+		"no_line_of_sight":
+			var n := int(answer.get("count", 0))
+			return "%d enem%s in range but none in line of sight" % [n, ("y" if n == 1 else "ies")]
+		"out_of_reach":
+			return "nearest enemy %.1f\" away, weapon reach %d\"" % [float(answer.get("nearest_in", 0.0)), base_range]
+	push_error("no_shot_reason: unknown cause '%s'" % str(answer.get("cause", "")))
+	return ""
+
+
+## The table's Hold read for a TARGET context: the rules core's answer (`NmlCore.unit_held`)
+## over the unit's `moved_round` stamp and the army manager's round. No unit or no manager
+## means held, the old default.
 func _held_now(unit: GameUnit) -> bool:
 	if unit == null or army_manager == null:
 		return true
-	return int(unit.unit_properties.get("moved_round", -1)) != army_manager.current_round
+	return CoreActivation.unit_held(unit, army_manager.current_round)
 
 
 ## The rules core's verdict per fallback shot candidate (`NmlCore.fallback_shot_eligible`), in `rows` order. Packs

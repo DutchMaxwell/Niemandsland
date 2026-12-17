@@ -994,6 +994,36 @@ impl NmlCore {
         out
     }
 
+    /// GF/AoF 3.6.1 pp. 1-2 Shooting: why an armed unit has no shot (`sim::NoShotExplanation`).
+    /// `candidates` carries the enemy rows; `sight` is asked lazily for an in-range row.
+    #[func(gd_self)]
+    fn no_shot_reason(_this: Gd<Self>, has_board: bool, base_range_in: i64, candidates: VarArray, sight: Callable) -> VarDictionary {
+        let rows: Vec<_> = candidates.iter_shared().map(|value| {
+            let row = value.try_to::<VarDictionary>().unwrap_or_default();
+            let flag = |key: &str| plain::flag(&row.get(key).unwrap_or_default());
+            nml_core::sim::NoShotCandidate {
+                destroyed: flag("destroyed"), reserve: flag("reserve"), attached: flag("attached"),
+                reach_in: plain::int(&row.get("reach_in").unwrap_or_default()),
+                gap_in: plain::num(&row.get("gap_in").unwrap_or_default()),
+            }
+        }).collect();
+        let answer = nml_core::sim::no_shot_reason(has_board, base_range_in, &rows,
+            |i| plain::flag(&sight.call(&[(i as i64).to_variant()])));
+        let cause = answer.cause.code();
+        vdict! {
+            "cause" => cause,
+            "count" => answer.in_range_no_los,
+            "nearest_in" => answer.nearest_in.unwrap_or(0.0),
+            "range_in" => answer.base_range_in,
+        }
+    }
+
+    /// GF/AoF 3.6.1 pp. 1-2 Shooting: the held reading of a unit's round stamp (`sim::unit_held`).
+    #[func]
+    fn unit_held(&self, moved_round: i64, round: i64) -> bool {
+        nml_core::sim::unit_held(moved_round, round)
+    }
+
     /// A range bonus may query this instance again. Hold no borrow across the callback.
     #[func(gd_self)]
     fn joined_shoot_reach(_this: Gd<Self>, members: VarArray, epoch: u32, bonus: Callable) -> i64 {

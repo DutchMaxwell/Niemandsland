@@ -18,6 +18,15 @@ static func rules_core() -> Object:
 	return AiEv.core
 
 
+## WHETHER `unit` counts as held this round (GF/AoF 3.6.1 pp. 1-2 Shooting, Artillery "as long as they haven't moved
+## during this round"): the rules core's answer (`NmlCore.unit_held`) over the unit's `moved_round` stamp and the
+## army manager's round. No unit means held, the old default; a missing stamp is -1.
+static func unit_held(unit: GameUnit, round_no: int) -> bool:
+	if unit == null:
+		return true
+	return bool(rules_core().unit_held(int(unit.unit_properties.get("moved_round", -1)), round_no))
+
+
 ## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
 ## makes the whole set unsuitable for the core's on-table activation query.
 static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
