@@ -3903,6 +3903,17 @@ impl TeleportClearance {
         !self.walls.iter().any(|w| point_seg_distance(p, w[0], w[1]) <= self.radius + 0.002)
             && !self.discs.iter().any(|&(c, r)| distance_to(p, c) < r)
     }
+
+    /// May a base of `radius` REST at `p` (world XZ metres, `y` its height)? GF/AoF Core Rules v3.6.1 p.1 Movement:
+    /// on the table (the move's table clamp leaves it within 0.5 mm), not dipping into ground no model may stand on
+    /// (`is_forbidden_rest`, base edge included; `type_at` = None reads no terrain), clear of every wall and the 1"
+    /// spacing of other units (`allows`).
+    pub fn rest_spot_legal(&self, p: [f32; 2], y: f32, half_m: [f64; 2], type_at: Option<&dyn Fn(V3) -> i32>) -> bool {
+        let w: V3 = [p[0], y, p[1]];
+        geom::length(geom::sub(crate::mv::step::clamp_to_bounds(w, half_m), w)) as f64 <= 0.0005
+            && !type_at.is_some_and(|f| crate::terrain::base_in_terrain_at(w, self.radius, crate::terrain::is_forbidden_rest, &f))
+            && self.allows(p)
+    }
 }
 
 /// The bounded probe set (design §3): objective clamp, away-from-threat,
