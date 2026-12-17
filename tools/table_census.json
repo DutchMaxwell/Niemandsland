@@ -585,7 +585,6 @@
     "scripts/solo/solo_controller.gd:combined_total": "the starting model count of a unit with its joined heroes (Morale, half strength).",
     "scripts/solo/solo_controller.gd:valiant_bonus_of": "the range bonus a unit gets from its rules (Valiant and range bonuses).",
     "scripts/solo/solo_controller.gd:morale_rating_of": "the Quality value a morale test is taken on (Morale).",
-    "scripts/solo/solo_controller.gd:active_mod_net_of": "the net modifier of the spell and ability effects active on a unit (spell effects).",
     "scripts/solo/solo_controller.gd:forces_hold": "whether a unit may only Hold (Immobile, Artillery).",
     "scripts/solo/solo_controller.gd:cumbersome_active": "whether Cumbersome stops a unit from moving and shooting (Cumbersome).",
     "scripts/solo/solo_controller.gd:hold_only_rule": "which rule forces a unit to Hold, by rules epoch (Immobile, Artillery).",
