@@ -11358,6 +11358,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		beacon_hint = "\nAmbush Beacon: within 6\" of %s no enemy distance restriction applies." % beacon_hint
 	# NML-1085: lock all other units to prevent free moves during the placement prompt.
 	_solo_lock_table_to_units(pool)
+	AmbushNoGoOverlay.show(terrain_overlay, solo_controller, pool)   # deploy-zone-overlays: the no-go areas, cleared by the unlock
 	var names: PackedStringArray = []
 	for u in pool:
 		_arrival_pool_ids[(u as GameUnit).unit_id] = true   # cleared by _solo_unlock_table on every exit
@@ -11445,6 +11446,7 @@ func _solo_lock_table_to_units(units: Array) -> void:
 ## Release the placement lock (NML-1085). Idempotent — safe on any exit path.
 func _solo_unlock_table() -> void:
 	_arrival_pool_ids.clear()
+	AmbushNoGoOverlay.clear(terrain_overlay)
 	if object_manager != null:
 		object_manager.placement_only_nodes = {}
 
