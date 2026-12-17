@@ -608,6 +608,13 @@ func test_the_tables_pile_in_is_gone() -> void:
 			assert_array(hits).override_failure_message("%s still has %s: %s" % [path, name, hits]).is_empty()
 
 
+## The table's flat coherency check of a planned layout (and its base-shape helper) went with its last caller, the
+## legacy pile-in; coherency is the core's (`CoreActivation.unit_coherent` -> `NmlCore.unit_coherency`).
+func test_the_tables_coherency_copy_is_gone() -> void:
+	var code := _source(CONTROLLER)
+	for name in ["func _config_coherent_world(", "func _moving_shapes_at("]:
+		assert_bool(code.contains(name)).override_failure_message("%s still has %s" % [CONTROLLER, name]).is_false()
+
 # ---- Rows held by behaviour (the pre-attack beats family, one-core-beats)----------------------------------------------------
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
