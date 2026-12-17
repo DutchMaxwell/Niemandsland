@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## (51) and the correction (52). Real: the main scene, its NetworkManager class with only the transport swapped out (every
 ## frame - the former @rpc calls and the command types alike - lands in ONE ordered list), the NmlCore extension.
 
+const DropLanding := preload("res://test/support/drop_landing.gd")
 const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -804,6 +805,7 @@ func _drag_east(u: GameUnit, dx_in: float) -> void:
 	await _runner.simulate_frames(1)
 	om._stop_dragging()
 	await _runner.simulate_frames(3)
+	await DropLanding.landed(get_tree(), u.models.map(func(m: ModelInstance) -> Node3D: return m.node))
 	await get_tree().create_timer(0.3).timeout
 
 

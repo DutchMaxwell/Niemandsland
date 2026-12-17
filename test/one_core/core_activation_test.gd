@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## Real: the main scene, its network manager class (transport swapped out, the e2e_mp_auto_verbs_test pattern),
 ## the NmlCore extension. Constructed: bare units from E2EBoot.make_unit with an OPRUnit profile of one weapon.
 
+const DropLanding := preload("res://test/support/drop_landing.gd")
 const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -1420,6 +1421,7 @@ func _drag_unit(u: GameUnit, dx_in: float) -> void:
 	await _runner.simulate_frames(1)
 	om._stop_dragging()
 	await _runner.simulate_frames(3)
+	await DropLanding.landed(get_tree(), [_node(u, 0), _node(u, 1)])
 	await get_tree().create_timer(0.3).timeout
 
 

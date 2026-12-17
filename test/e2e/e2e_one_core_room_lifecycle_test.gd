@@ -14,6 +14,7 @@ extends GdUnitTestSuite
 ##  - P4.D-43c: a LOCAL hotseat Automatic table always enters the same door; a Manual room stays on the table.
 ## Real: the main scene, the drag machine, the radial doors, NmlCore. Constructed: plain units (ParityTable).
 
+const DropLanding := preload("res://test/support/drop_landing.gd")
 const INCH := 0.0254
 const GUEST_PEER := 7
 const FEAT := "speed_feat_used_speed_feat"
@@ -151,6 +152,7 @@ func _drag(u: GameUnit, dx_in: float) -> void:
 	await _runner.simulate_frames(1)
 	om._stop_dragging()
 	await _runner.simulate_frames(3)
+	await DropLanding.landed(get_tree(), u.models.map(func(m: ModelInstance) -> Node3D: return m.node))
 	await get_tree().create_timer(0.3).timeout   # a new drop id (a millisecond stamp) for the next drag
 
 
