@@ -2790,10 +2790,11 @@ func _hover_lift_m(rules: Array) -> float:
 	return AIRCRAFT_HOVER_M if _is_aircraft_from_rules(rules) else 0.0
 
 
-## Orients a GLB on an OVAL base relative to the base's long axis (depth/Z when base_depth >=
-## base_width — the AF oval parse always puts the long side into depth, so in-game oval bases are
-## Z-long). Y-only rotation, so it leaves the (rotation-invariant) uniform scale and y-offset
-## intact. No-op for round/square bases.
+## Orients AND centres a GLB on its base. On an OVAL base it rotates the model's long axis relative
+## to the base's long axis (depth/Z when base_depth >= base_width — the AF oval parse always puts the
+## long side into depth, so in-game oval bases are Z-long); on every base shape it translates the
+## mesh footprint centre onto the base centre (translation only, no scale change). Y-only rotation,
+## so it leaves the uniform scale and y-offset intact.
 ##
 ## Vehicles AND mounts (cross_align=false): the MODEL's long axis runs ALONG the base's long axis (a
 ## tank — or a snake / chariot — sits front-to-back down its oval). The model's long axis comes ONLY
@@ -2801,35 +2802,47 @@ func _hover_lift_m(rules: Array) -> float:
 ## legacy +Z convention holds (model long axis = Z → no turn on the standard Z-long oval), keeping
 ## every live model byte-identical.
 ##
-## The AABB is deliberately IGNORED (the `_aabb` parameter is kept so all alignment call sites and
-## suites share one signature). An earlier decisive-aspect inference (QA r4–r7) was removed: an XZ
-## footprint cannot distinguish body LENGTH from WINGSPAN — a 43-faction blob sweep found live
-## wide/winged models (avatars, greater mutated: shoulders/wings spread in X, facing +Z) that the
-## aspect gate would have turned sideways, and the coiled great-snakes blob (X-wide, +Z-facing)
-## already proved geometry cannot express intent. Only the producer knows the authored facing, so
-## rotation is opt-in per manifest entry.
+## The AABB is used ONLY to centre the footprint; it never drives rotation. An earlier
+## decisive-aspect inference (QA r4–r7) was removed: an XZ footprint cannot distinguish body LENGTH
+## from WINGSPAN — a 43-faction blob sweep found live wide/winged models (avatars, greater mutated:
+## shoulders/wings spread in X, facing +Z) that the aspect gate would have turned sideways, and the
+## coiled great-snakes blob (X-wide, +Z-facing) already proved geometry cannot express intent. Only
+## the producer knows the authored facing, so rotation is opt-in per manifest entry.
 ##
 ## Walkers (cross_align=true): sit CROSSWISE ("quer") — DETERMINISTICALLY, ignoring the AABB. A
 ## biped's footprint is near-square (e.g. 0.672 x 0.642), so the AABB "long axis" is just noise
 ## that rotated identical walkers inconsistently. Instead we orient the model's default forward
 ## (+Z) ACROSS the base's long axis purely from the base geometry, so every walker is consistent.
 ## (Near-square means the exact facing barely shows; if it ever reads 90° off, flip the rotate.)
-func _align_to_oval_long_axis(glb: Node3D, _aabb: AABB, base_is_oval: bool,
+func _align_to_oval_long_axis(glb: Node3D, aabb: AABB, base_is_oval: bool,
 		base_width: float, base_depth: float, cross_align: bool = false,
 		long_axis_override: String = "") -> void:
-	if not base_is_oval or glb == null:
+	if glb == null:
 		return
-	var base_long_is_z: bool = base_depth >= base_width
-	if cross_align:
-		# WALKER: faces ACROSS the base's long axis (its +Z onto the SHORT side), deterministic.
-		if base_long_is_z:
-			glb.rotate_y(PI / 2.0)
-		return
-	# VEHICLE / MOUNT: the model's long axis onto the base's long axis, driven ONLY by the manifest
-	# marker; without one the legacy Z-long assumption holds (no turn on the standard Z-long oval).
-	var model_long_is_x: bool = long_axis_override == "x"
-	if model_long_is_x == base_long_is_z:
-		glb.rotate_y(PI / 2.0)
+	if base_is_oval:
+		var base_long_is_z: bool = base_depth >= base_width
+		if cross_align:
+			# WALKER: faces ACROSS the base's long axis (its +Z onto the SHORT side), deterministic.
+			if base_long_is_z:
+				glb.rotate_y(PI / 2.0)
+		else:
+			# VEHICLE / MOUNT: the model's long axis onto the base's long axis, driven ONLY by the
+			# manifest marker; without one the legacy Z-long assumption holds (no turn on the
+			# standard Z-long oval).
+			var model_long_is_x: bool = long_axis_override == "x"
+			if model_long_is_x == base_long_is_z:
+				glb.rotate_y(PI / 2.0)
+	_center_model_footprint(glb, aabb)
+
+
+## Translates the model horizontally so its mesh footprint centre lands on the base centre (the
+## wrapper origin); rotation, scale and the y-offset are untouched. Some GLBs (the havoc bike)
+## author their mesh off the origin, which hung the model over one side of its base.
+func _center_model_footprint(glb: Node3D, aabb: AABB) -> void:
+	var footprint: AABB = glb.transform * aabb
+	var centre: Vector3 = footprint.get_center()
+	glb.position.x -= centre.x
+	glb.position.z -= centre.z
 
 
 ## A walker unit (named "… Walker") sits crosswise ("quer") on its oval base instead of aligned
