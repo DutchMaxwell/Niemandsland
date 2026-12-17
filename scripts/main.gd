@@ -19251,10 +19251,12 @@ func _solo_takedown_bonus_groups(unit: GameUnit, melee: bool) -> Array:
 	return out
 
 
-## Rules 3.6 (SHO-01a): a human unit's Hold = not moved this round (the table stores no Hold action).
+## Rules 3.6 (SHO-01a): a human unit's Hold = not moved this round (the table stores no Hold action), the rules
+## core's answer (`NmlCore.unit_held` via `CoreActivation.unit_held`).
 func _solo_unit_held(unit: GameUnit) -> bool:
-	return opr_army_manager == null or unit == null \
-		or int(unit.unit_properties.get("moved_round", -1)) != opr_army_manager.current_round
+	if opr_army_manager == null or unit == null:
+		return true
+	return CoreActivation.unit_held(unit, opr_army_manager.current_round)
 
 
 ## The house card: one line per legal enemy, then — when a spread is legal — stack vs spread.

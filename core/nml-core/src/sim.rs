@@ -8253,6 +8253,72 @@ pub struct ShotCandidate {
     pub indirect: bool,
 }
 
+/// GF/AoF 3.6.1 pp. 1-2 Shooting: "Models in range and line of sight may fire all ranged weapons."
+/// Why an armed unit has no shot, from the enemy rows the table observed. `reach_in` and `gap_in`
+/// are the core's reach and gap answers; `sight` is asked lazily only for a row in reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoShotCause { NoEnemies, EmptyBoard, NoLineOfSight, OutOfReach }
+
+impl NoShotCause {
+    pub fn code(self) -> &'static str {
+        match self {
+            NoShotCause::NoEnemies => "no_enemies",
+            NoShotCause::EmptyBoard => "empty",
+            NoShotCause::NoLineOfSight => "no_line_of_sight",
+            NoShotCause::OutOfReach => "out_of_reach",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoShotExplanation {
+    pub cause: NoShotCause,
+    pub in_range_no_los: i64,
+    pub nearest_in: Option<f64>,
+    pub base_range_in: i64,
+}
+
+/// One enemy row of the no-shot explanation (`SoloController._no_shot_reason`). A dead, reserve or
+/// attached row is skipped before its geometry is read.
+pub struct NoShotCandidate {
+    pub destroyed: bool,
+    pub reserve: bool,
+    pub attached: bool,
+    pub reach_in: i64,
+    pub gap_in: f64,
+}
+
+pub fn no_shot_reason(
+    has_board: bool, base_range_in: i64, candidates: &[NoShotCandidate],
+    mut sight: impl FnMut(usize) -> bool,
+) -> NoShotExplanation {
+    if !has_board {
+        return NoShotExplanation { cause: NoShotCause::NoEnemies, in_range_no_los: 0,
+            nearest_in: None, base_range_in };
+    }
+    let mut standing = 0_i64;
+    let mut nearest: Option<f64> = None;
+    let mut in_range_no_los = 0_i64;
+    for (i, c) in candidates.iter().enumerate() {
+        if c.destroyed || c.reserve || c.attached { continue; }
+        standing += 1;
+        nearest = Some(nearest.map_or(c.gap_in, |n| n.min(c.gap_in)));
+        if c.reach_in > 0 && c.gap_in <= c.reach_in as f64 && !sight(i) {
+            in_range_no_los += 1;
+        }
+    }
+    let cause = if standing == 0 { NoShotCause::EmptyBoard }
+        else if in_range_no_los > 0 { NoShotCause::NoLineOfSight }
+        else { NoShotCause::OutOfReach };
+    NoShotExplanation { cause, in_range_no_los, nearest_in: nearest, base_range_in }
+}
+
+/// GF/AoF 3.6.1 pp. 1-2 Shooting: a unit that did not move this round counts as held.
+/// `moved_round` is the unit's round stamp (-1 when absent); a stamp of the current round is moved.
+pub fn unit_held(moved_round: i64, round: i64) -> bool {
+    moved_round != round
+}
+
 /// Explicit silence reason for one scaled volley profile (`SoloController.scaled_attacks_report`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolleySilence { None, NoLivingBearers, NoSighted, NoAttacks }
