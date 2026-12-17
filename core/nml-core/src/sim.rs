@@ -2995,7 +2995,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             let mut say = |text: String| if let (true, Some(t)) = (talk, tray.as_deref_mut()) {
                 t.say(|| LogLine { rule: "utility_buff", category: Category::Combat, side, text, detail: None });
             };
-            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA)
+            if rule_on(seams.rules_epoch, crate::acts::EPOCH_148_JOINED_SHOOTING_AURA)
                 && b.name == SHOOTING_AURA
             {
                 // An intrinsic grant. ctx_live checks the bearer at the shot, without a timed buff.
@@ -3294,6 +3294,25 @@ fn ebr_relay_has_hero(
         }
     }
     false
+}
+
+/// Extended Buff Range (Human Defense Force / Human Empire 3.6.1 army books):
+/// the friendly units `caster`'s unit relays the rule to, in roster order.
+/// The relay is the caster's own unit (a joined hero relays through its host,
+/// as in `utility_targets`); a target is every other living, deployed
+/// friendly unit that is not a joined hero and passes `ebr_relay_ok` (both
+/// ends carry the rule, the relay has its Hero, closest-base gap within the
+/// target's own `relay_range_in`; GF Advanced Rulebook v3.6.0 p.5 Measuring
+/// Distances, no height clause). The table's spell door asks this to say that
+/// the relay excludes spells (`NmlCore.ebr_relayed`).
+pub fn ebr_relayed(statics: &[UnitStatic], state: &State, caster: usize, seams: Seams) -> Vec<usize> {
+    let relay = if seams.hero_attach { state.attached_to[caster].unwrap_or(caster) } else { caster };
+    let own = state.player[relay];
+    (0..state.units())
+        .filter(|&u| u != relay && state.player[u] == own && state.alive[u] > 0 && !state.dormant[u])
+        .filter(|&u| !(seams.hero_attach && state.attached_to[u].is_some()))
+        .filter(|&u| ebr_relay_ok(statics, state, relay, u, seams))
+        .collect()
 }
 
 /// `main._solo_consume_once_mods` :3823-3841 — one resolved exchange spends
@@ -6126,7 +6145,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // 37 — the shooting-scoped aura stops bypassing melee Regeneration).
     c.unstoppable_aura = rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA)
         && (grants && mods::granted_shooting_scoped(state, i, "Unstoppable"));
-    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_JOINED_SHOOTING_AURA) {
+    if !melee && rule_on(rules_epoch, crate::acts::EPOCH_148_JOINED_SHOOTING_AURA) {
         let host = state.attached_to[i].unwrap_or(i);
         if std::iter::once(host).chain(state.attached[host].iter().copied()).any(|u| {
             state.alive[u] > 0 && statics[state.roster.profile[u]].utility_buffs.iter().any(|b| b.name == SHOOTING_AURA)
@@ -8254,6 +8273,72 @@ pub struct ShotCandidate {
     pub reach_in: i64,
     pub gap_in: f64,
     pub indirect: bool,
+}
+
+/// GF/AoF 3.6.1 pp. 1-2 Shooting: "Models in range and line of sight may fire all ranged weapons."
+/// Why an armed unit has no shot, from the enemy rows the table observed. `reach_in` and `gap_in`
+/// are the core's reach and gap answers; `sight` is asked lazily only for a row in reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoShotCause { NoEnemies, EmptyBoard, NoLineOfSight, OutOfReach }
+
+impl NoShotCause {
+    pub fn code(self) -> &'static str {
+        match self {
+            NoShotCause::NoEnemies => "no_enemies",
+            NoShotCause::EmptyBoard => "empty",
+            NoShotCause::NoLineOfSight => "no_line_of_sight",
+            NoShotCause::OutOfReach => "out_of_reach",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoShotExplanation {
+    pub cause: NoShotCause,
+    pub in_range_no_los: i64,
+    pub nearest_in: Option<f64>,
+    pub base_range_in: i64,
+}
+
+/// One enemy row of the no-shot explanation (`SoloController._no_shot_reason`). A dead, reserve or
+/// attached row is skipped before its geometry is read.
+pub struct NoShotCandidate {
+    pub destroyed: bool,
+    pub reserve: bool,
+    pub attached: bool,
+    pub reach_in: i64,
+    pub gap_in: f64,
+}
+
+pub fn no_shot_reason(
+    has_board: bool, base_range_in: i64, candidates: &[NoShotCandidate],
+    mut sight: impl FnMut(usize) -> bool,
+) -> NoShotExplanation {
+    if !has_board {
+        return NoShotExplanation { cause: NoShotCause::NoEnemies, in_range_no_los: 0,
+            nearest_in: None, base_range_in };
+    }
+    let mut standing = 0_i64;
+    let mut nearest: Option<f64> = None;
+    let mut in_range_no_los = 0_i64;
+    for (i, c) in candidates.iter().enumerate() {
+        if c.destroyed || c.reserve || c.attached { continue; }
+        standing += 1;
+        nearest = Some(nearest.map_or(c.gap_in, |n| n.min(c.gap_in)));
+        if c.reach_in > 0 && c.gap_in <= c.reach_in as f64 && !sight(i) {
+            in_range_no_los += 1;
+        }
+    }
+    let cause = if standing == 0 { NoShotCause::EmptyBoard }
+        else if in_range_no_los > 0 { NoShotCause::NoLineOfSight }
+        else { NoShotCause::OutOfReach };
+    NoShotExplanation { cause, in_range_no_los, nearest_in: nearest, base_range_in }
+}
+
+/// GF/AoF 3.6.1 pp. 1-2 Shooting: a unit that did not move this round counts as held.
+/// `moved_round` is the unit's round stamp (-1 when absent); a stamp of the current round is moved.
+pub fn unit_held(moved_round: i64, round: i64) -> bool {
+    moved_round != round
 }
 
 /// Explicit silence reason for one scaled volley profile (`SoloController.scaled_attacks_report`).
@@ -11422,10 +11507,11 @@ fn spell_say(tray: &mut Tray, side: i64, text: String) {
     tray.say(|| LogLine { rule: "spell", category: Category::Combat, side, text, detail: None });
 }
 
-fn spend_cast_tokens(state: &mut State, c: &CastInput) {
-    for (key, n) in std::iter::once((&c.caster, &c.threshold)).chain(c.boost_sources.iter().chain(&c.interference_sources).map(|(k, n)| (k, n))) {
+/// U50: apply the ordered debits `cast_payment` ruled for one accepted cast; the tray no longer re-derives the cost.
+fn pay_cast(state: &mut State, debits: &[(String, i64)]) {
+    for (key, n) in debits {
         if let Some(&i) = state.roster.index.get(key.as_str()) {
-            state.casts[i] = (state.casts[i] - (*n).max(0)).max(0);
+            state.casts[i] = (state.casts[i] - *n).max(0);
         }
     }
 }
@@ -11469,8 +11555,8 @@ fn casting_notes(statics: &[UnitStatic], state: &State, ci: usize, conduit_mod: 
 /// result (`AiSpell.cast_target`). `si` is the activating unit (the announce line names it). A hit of a damage spell lands its hits
 /// on each standing target in list order (`tray_spell_damage`, CC-6a); any other effect ends `Hit`, which the step API still refuses.
 #[allow(clippy::too_many_arguments)] // board `cover` joined the existing 7 tray-cast parameters for Demolish near-terrain
-pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c: &CastInput, cover: Cover, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) -> CastEnd {
-    spend_cast_tokens(state, c);
+pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c: &CastInput, debits: &[(String, i64)], cover: Cover, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) -> CastEnd {
+    pay_cast(state, debits);
     let ci = state.roster.index.get(c.caster.as_str()).copied().unwrap_or(si);
     let (side, caster) = (state.player[ci], statics[state.roster.profile[ci]].name.clone());
     let end = cast_ends(state, c);
@@ -14788,10 +14874,11 @@ fn resolve_with(
     // Activating unit wiped by Dangerous or by its own cast ends the activation here (main.gd:1290-1301); host dead + hero alive goes on.
     if let Some((tray, shot)) = dice.as_mut() {
         let casts = if fell { Vec::new() } else { tray.casts().to_vec() };
+        let cast_payments = if fell { Vec::new() } else { tray.cast_payments().to_vec() };
         if !casts.is_empty() {
             if !side_up(&next, si, seams) {
-                for c in casts {
-                    spend_cast_tokens(&mut next, &c);
+                for debits in &cast_payments {
+                    pay_cast(&mut next, debits);
                 }
                 return Ok(if casts_only { next } else { finish_activation(statics, state, next, si, seams, cover) });
             }
@@ -14799,8 +14886,9 @@ fn resolve_with(
                 tray.say(|| LogLine { rule: "hero", category: Category::Combat, side: next.player[si], detail: None,
                     text: format!("{} is destroyed but its joined hero lives - the unit is not destroyed and goes on", statics[pi_s].name) });
             }
-            for c in casts {
-                if tray_cast(statics, &mut next, si, &c, cover, seams, tray, shot) == CastEnd::Hit {
+            for (k, c) in casts.into_iter().enumerate() {
+                let debits = cast_payments.get(k).map_or(&[][..], |p| p.as_slice());
+                if tray_cast(statics, &mut next, si, &c, debits, cover, seams, tray, shot) == CastEnd::Hit {
                     tray.note_cast_refused(c.seq, "casts are not resolved by the core yet".into());
                     break;
                 }

@@ -46,6 +46,12 @@ static func wrap(box: BoxContainer) -> void:
 	_queue(box, _refit_box.bind(box))
 
 
+## Whether box must stack its children in room (UI-scale units): the rule wrap() applies, for a page that knows its
+## room itself. The need does not depend on the orientation, so the answer cannot flip.
+static func stacks(box: BoxContainer, room: float) -> bool:
+	return side_by_side_need(box) > room + 0.5
+
+
 ## The width box's children need side by side, UI-scale units.
 static func side_by_side_need(box: BoxContainer) -> float:
 	var need := 0.0
@@ -84,7 +90,7 @@ static func _refit_sheet(sheet: Control) -> void:
 static func _refit_box(box: BoxContainer) -> void:
 	if not box.is_inside_tree():
 		return
-	var stacked := side_by_side_need(box) > room(box) + 0.5
+	var stacked := stacks(box, room(box))
 	if box.vertical != stacked:
 		box.vertical = stacked
 
