@@ -9591,7 +9591,7 @@ pub fn table_counter_facts(
         f.has_counter |= COUNTER_NAMES.iter().any(|n| has_special_rule(&p.special_rules, n))
             || hits.iter().any(|(name, _, _)| name != "Counter")
             || melee.iter().any(|(_, sp)| sp.counter);
-        f.strikes_back |= melee.iter().any(|(_, sp)| !(sp.limited && cm.limited_used.contains(&sp.name)));
+        f.strikes_back |= melee.iter().any(|(_, sp)| !crate::limited::is_spent(sp.limited, &cm.limited_used, &sp.name));
         if v36 {
             continue;
         }

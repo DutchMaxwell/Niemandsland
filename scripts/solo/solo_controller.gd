@@ -374,10 +374,6 @@ var _door_kind := CoreActivation.CAP_ADVANCE   # the move door's kind of a plain
 var board_clamp_notes: Array = []
 ## Vanguard family: one battle-log line per free placement, naming the BOOK entry that granted it.
 var vanguard_notes: Array = []
-## Limited weapons already fired this game (wave 5, core v3.5.1: "may only be used once per game").
-## Key: "<unit_id>::<weapon name>" (limited_key). Tracked for EVERY unit — AI and human — since both
-## resolve through the shared profile paths; lives with the controller (one game = one controller).
-var limited_used: Dictionary = {}
 ## Albtraum v2 — the OVERKILL LEDGER (per round): expected wounds committed against each target by the
 ## earlier activations of THIS round (target instance_id → claimed EV). Focus fire stays the doctrine,
 ## but a volley is only worth the wounds the target's pool can still absorb — the third unit piling
@@ -6751,33 +6747,25 @@ static func classify_rule_inventory(rule_names: Array, modeled: Array, decision_
 	return {"resolved": resolved, "decision": decision, "unknown": unknown}
 
 
-## The expenditure key of a Limited weapon profile for a unit (wave 5): unit identity + weapon name —
-## a unit's Limited weapon fires once per GAME, whatever target it picked.
-static func limited_key(unit: GameUnit, profile: Dictionary) -> String:
-	return "%s::%s" % [unit.unit_id if unit != null else "?", str(profile.get("name", "?"))]
-
-
-## Whether this unit's Limited profile is already spent. NML-949: the unit's own props are
-## the durable record — the controller dict is a session cache and is rebuilt (slot change,
-## a human taking the AI slot) and lost on a load, which used to re-arm every spent weapon.
+## Whether this unit's Limited profile is already spent (GF/AoF 3.6.1 core rules p. 2: "Limited: May only be
+## used once per game"). The rules core answers from the unit's ledger, `unit_properties["limited_used"]`: the one
+## durable record (NML-949: it travels into the save and the MP state) and the list the core resolves with.
 func is_limited_used(unit: GameUnit, profile: Dictionary) -> bool:
-	if limited_used.has(limited_key(unit, profile)):
-		return true
 	if unit == null:
 		return false
-	return (unit.unit_properties.get("limited_used", []) as Array).has(str(profile.get("name", "?")))
+	return bool(AiEv.core.limited_spent(bool(profile.get("limited", false)),
+		PackedStringArray(unit.unit_properties.get("limited_used", [])), str(profile.get("name", "?"))))
 
 
 ## Mark a Limited profile spent (called after its dice actually rolled) + a dev-mode decision record —
-## the once-per-game state is a DECISION input (an expended weapon stops shaping targeting/EV).
+## the once-per-game state is a DECISION input (an expended weapon stops shaping targeting/EV). The
+## rules core returns the unit's ledger after the spend; this caller stores and broadcasts it.
 func mark_limited_used(unit: GameUnit, profile: Dictionary) -> void:
-	limited_used[limited_key(unit, profile)] = true
 	if unit != null:
-		# NML-949: durable half of the record — travels with the unit into the save and the MP state.
 		var spent: Array = unit.unit_properties.get("limited_used", [])
-		var wname := str(profile.get("name", "?"))
-		if not spent.has(wname):
-			_sync_unit_latch(unit, "limited_used", spent + [wname])   # a NEW array: the sent value must not alias the stored one
+		var after: PackedStringArray = AiEv.core.limited_spend(PackedStringArray(spent), str(profile.get("name", "?")))
+		if after != PackedStringArray(spent):
+			_sync_unit_latch(unit, "limited_used", Array(after))   # a NEW array: the sent value must not alias the stored one
 	record_decision({"kind": "action", "unit": unit.get_name() if unit != null else "?",
 		"rule": "Limited (%s): may only be used once per game" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"candidates": [], "chosen": str(profile.get("name", "?")), "why": "limited weapon expended",
