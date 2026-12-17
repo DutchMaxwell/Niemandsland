@@ -118,3 +118,46 @@ func test_the_both_ai_driver_grants_second_wind(timeout := 120000) -> void:
 	assert_bool((enemy as GameUnit).is_activated) \
 		.override_failure_message("Grenzer never activated — the round did not play out").is_true()
 	await E2EBoot.settle(get_tree())
+
+
+# === a joined hero must carry the rule too (rules epoch 150) ===================================
+
+## Joins a one-model hero to `host`. `carries` gives the hero the host's Second Wind rule. The hero is not
+## registered as its own unit: a joined hero activates with its host.
+func _join_hero(host: GameUnit, carries: bool) -> GameUnit:
+	var hero := E2EBoot.make_unit(_main, int(host.unit_properties["player_id"]), "Captain", [P1_LINE + Vector3(0.0, 0.0, 0.03)])
+	if carries:
+		hero.unit_properties["special_rules"] = ["Inquisitorial Agent"]
+		hero.unit_properties["faction_folder"] = "human_inquisition"
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	return hero
+
+
+## GF v3.6.1 Dark Elf Raiders, Martial Prowess ("if all models in this unit have this rule"; Human Inquisition's
+## Inquisitorial Agent alike): from rules epoch 150 a living joined hero without the rule takes the extra activation
+## away. Recordings through 149 ignored the hero's rules and granted it.
+func test_a_joined_hero_without_the_rule_blocks_second_wind(timeout := 120000) -> void:
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	_join_hero(carrier, false)
+	_register(2, "Grenzer", P2_LINE)
+	await _main._solo_run_both_ai_round(1)
+	assert_int(_count_activations("Missionary")) \
+		.override_failure_message("a joined hero without the rule still granted Second Wind: %s\n%s" % [str(_acted), _log_text()]) \
+		.is_equal(1)
+	assert_bool(bool(carrier.unit_properties.get("second_wind_used", false))).is_false()
+	assert_str(_log_text()).not_contains("activates a SECOND time this round")
+	await E2EBoot.settle(get_tree())
+
+
+## The control: a joined hero that carries the rule keeps the extra activation.
+func test_a_joined_hero_with_the_rule_keeps_second_wind(timeout := 120000) -> void:
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	_join_hero(carrier, true)
+	_register(2, "Grenzer", P2_LINE)
+	await _main._solo_run_both_ai_round(1)
+	assert_int(_count_activations("Missionary")) \
+		.override_failure_message("a joined hero with the rule lost Second Wind: %s\n%s" % [str(_acted), _log_text()]) \
+		.is_equal(2)
+	assert_str(_log_text()).contains("activates a SECOND time this round (once per game — fatigue cleared)")
+	await E2EBoot.settle(get_tree())
