@@ -68,15 +68,7 @@ static func rules_view(unit: GameUnit, heroes: bool = true) -> Dictionary:
 ## does) — so such a profile's `bypass_regen` defaults to OFF. The table's twin: main._solo_profile_lacerate_only.
 ## Below EPOCH_72_PLAYTEST_RULES it answers false (the legacy bypass), as the core's stamp does at 71.
 static func lacerate_only(profile: Dictionary) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_72_PLAYTEST_RULES:
-		return false
-	var lacerate := false
-	for r in profile.get("rules", []):
-		var s := str(r).strip_edges()
-		if s.begins_with("Bane"):
-			return false
-		lacerate = lacerate or s.begins_with("Lacerate")
-	return lacerate
+	return bool(core.estimate_lacerate_only(profile, AiActRecorder.rules_epoch))
 
 
 ## AI-G2 (EPOCH_73_V36): a WEAPON rule the map resolves to the Bane primitive (Smash, Reap, Decimate) re-rolls
@@ -155,20 +147,20 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		return NEUTRAL_DEFENDER.duplicate()
 	# From EPOCH_73_V36 the Banner family share is the table's own read (`valiant_bonus` names its
 	# Valiant part); below 73 the estimate keeps the plain Banner-only number main priced before.
+	# The unit's defence, evasion, Brace, Parry, wound-ignore, Aircraft, Valiant and Morale(X) facts: unit::table_unit_facts.
+	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
 	var morale_bonus := 0
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		morale_bonus = SoloController.morale_bonus_of(unit) - SoloController.morale_rating_of(unit)
+		morale_bonus = SoloController.morale_bonus_of(unit) - int(facts["morale_rating"])
 	elif RulesRegistry.unit_rule_active(unit, "Banner"):
 		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", core.combat_banner_morale_bonus()))
-	# The unit's defence, evasion, Brace, Parry, wound-ignore and Aircraft facts are the core's (unit::table_unit_facts).
-	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
 	var rv := rules_view(unit)
 	return {
 		"quality": unit.get_quality(),
 		"defense": int(core.combat_armored_defense(unit.get_defense(),
 			core.rules_unit_rating(rv, "Armor") if RulesRegistry.unit_rule_active(unit, "Armor") else 0)),
 		"morale_bonus": morale_bonus,
-		"valiant_bonus": SoloController.valiant_bonus_of(unit) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0,
+		"valiant_bonus": int(facts["valiant_bonus"]) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0,
 		"tough": maxi(core.rules_unit_rating(rv, "Tough"), 1),
 		"models": maxi(unit.get_alive_count(), 1),
 		# Rules 3.6 (SHO-09s): the two TARGET-STATE facts, on the same basis as BattleSim._below_half
@@ -266,20 +258,16 @@ static func _below_half_live(unit: GameUnit) -> bool:
 
 
 static func takedown_rule_for_profile(unit: GameUnit, profile_range: int) -> String:
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Takedown"):
-		var sp: Dictionary = (e as Dictionary).get("params", {})
-		if int(sp.get("extra_attack_q", 0)) <= 0 and core.rules_facet_applies(sp, profile_range):
-			return str((e as Dictionary).get("name", ""))
-	return ""
+	if unit == null: return ""
+	var system := RulesRegistry.system_of_unit(unit)
+	var read := func(n: String) -> Dictionary: return RulesRegistry.lookup(system, RulesRegistry.faction_of_unit(unit), n)
+	return str(core.estimate_takedown_rule(_facts_view(unit), profile_range, read))
 
 
 ## Rules 3.6 (DAT-12b-fix): an explicit `over_in: 0` on an entry means "no distance
 ## condition"; below `EPOCH_73_V36` the old 9" default stays, so an epoch-72 record replays.
 static func over_in_gate(params: Dictionary) -> float:
-	var gate := float(params.get("over_in", 9.0))
-	if gate != 0.0:
-		return gate
-	return -1.0 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 9.0
+	return core.estimate_over_in_gate(params, AiActRecorder.rules_epoch)
 
 
 ## Rules 3.6 (SHO-10): does this profile's stamped Bane re-roll window open against THIS target? The

@@ -252,6 +252,45 @@ pub fn beat_buffs_to_land(requested: &[serde_json::Value], held: &[serde_json::V
     out
 }
 
+/// The net of a unit's live spell and token modifiers, the table snapshot's `mods` (`SoloController.active_mod_net_of`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TableNet {
+    pub hit: i64,
+    pub def: i64,
+    pub morale: i64,
+    pub range_in: i64,
+    pub advance: i64,
+    pub rush: i64,
+}
+
+/// The net of `records` (each the table record's mechanical fields and the complete record): per role, every record
+/// either attack type reads (`table_matches`, melee or not), and the same effect once. GF Advanced Rulebook v3.6.0,
+/// Rules Priority & Stacking Effects: "Effects from multiple instances of the same special rule or spell don't stack,
+/// unless it is a rule with (X) in its name" - no spell record carries an (X) name, so an identical record
+/// (`same_spell_record`, the placement's own test) counts once.
+pub fn table_net(records: &[(TableMod, serde_json::Map<String, serde_json::Value>)]) -> TableNet {
+    let read = |role: Role, f: &dyn Fn(&TableMod) -> i64| -> i64 {
+        let mut seen: Vec<&serde_json::Map<String, serde_json::Value>> = Vec::new();
+        let mut sum = 0;
+        for (m, raw) in records {
+            let reads = table_matches(m, role, false, false) || table_matches(m, role, true, false);
+            if reads && !seen.iter().any(|old| same_spell_record(raw, old)) {
+                seen.push(raw);
+                sum += f(m);
+            }
+        }
+        sum
+    };
+    TableNet {
+        hit: read(Role::AttackerOwn, &|m| m.hit_mod),
+        def: read(Role::Defense, &|m| m.def_mod),
+        morale: read(Role::Morale, &|m| m.morale_mod),
+        range_in: read(Role::Range, &|m| m.range_in),
+        advance: read(Role::Speed, &|m| m.advance_in),
+        rush: read(Role::Speed, &|m| m.rush_in),
+    }
+}
+
 /// `AiSpell.mods_for`'s role names; an unknown name reads nothing (the table's `match` has no arm for it).
 pub fn table_role(name: &str) -> Option<Role> {
     Some(match name {
