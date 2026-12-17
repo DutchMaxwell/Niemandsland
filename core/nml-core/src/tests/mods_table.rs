@@ -300,3 +300,18 @@ fn late_once_ids_keep_occurrences_of_the_capture() {
     assert_eq!(late_once_ids(6, 5, &[], &sigs, &records, &[]), Vec::<usize>::new(), "a stale capture says nothing");
     assert_eq!(late_once_ids(0, 0, &[], &sigs, &records, &[]), Vec::<usize>::new(), "no handle says nothing");
 }
+
+#[test]
+fn spell_refresh_matches_a_reloaded_record_by_numeric_value() {
+    use serde_json::json;
+    // A save round trip turns 1 into 1.0; the identical recast still refreshes (bug: it stacked).
+    let rec = json!({"spell": "Mark", "hit_mod": 1, "def_mod": 0, "extra": {"n": [2]}});
+    let loaded = [json!({"spell": "Mark", "hit_mod": 1.0, "def_mod": 0.0, "extra": {"n": [2.0]}, "granted_to": []})];
+    assert!(!spell_refreshed(&rec, &loaded, 94));
+    assert!(spell_refreshed(&rec, &loaded, 95));
+    let mut changed = rec.clone();
+    changed["hit_mod"] = json!(1.5);
+    assert!(!spell_refreshed(&changed, &loaded, 95));
+    changed["hit_mod"] = json!("1");
+    assert!(!spell_refreshed(&changed, &loaded, 95));
+}
