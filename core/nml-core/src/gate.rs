@@ -13,7 +13,7 @@ use crate::acts::{rule_on, EPOCH_73_V36};
 use crate::combat::shrouded_reach;
 use crate::geom::{self, V3};
 use crate::state::State;
-use crate::terrain::{base_in_terrain, is_difficult, Terrain, CELL_IN};
+use crate::terrain::{base_in_terrain_at, is_difficult, Terrain, CELL_IN};
 use crate::unit::UnitStatic;
 
 /// `SoloController.DIFFICULT_MOVE_CAP_IN` solo_controller.gd:63.
@@ -159,7 +159,13 @@ pub(crate) fn melee_shroud_charge_in(rush_in: f64, state: &State, statics: &[Uni
 /// `BattleSim._corridor_forced_through_plain` battle_sim.gd:1580-1594 — the
 /// straight line AND both 4"-offset detours cross difficult ground.
 pub fn corridor_forced_through(from: V3, to: V3, probe_r: f64, terrain: &Terrain) -> bool {
-    if !crosses_difficult(from, to, probe_r, terrain) {
+    terrain.is_valid() && corridor_forced_through_at(from, to, probe_r, is_difficult, &|p| terrain.type_at(p))
+}
+
+/// The corridor probe over any terrain class and any board sampler (the recorded `Terrain` or the table's live
+/// `terrain_type_at`): the straight line AND both 4"-offset detours cross `class` ground, so the move cannot skirt it.
+pub fn corridor_forced_through_at(from: V3, to: V3, probe_r: f64, class: fn(i32) -> bool, type_at: &impl Fn(V3) -> i32) -> bool {
+    if !crosses_at(from, to, probe_r, class, type_at) {
         return false;
     }
     // `Vector2(to.x - from.x, to.z - from.z)` — the Variant subtraction is f64,
@@ -183,9 +189,7 @@ pub fn corridor_forced_through(from: V3, to: V3, probe_r: f64, terrain: &Terrain
             mid[1],
             (mid[2] as f64 + off[1] as f64) as f32,
         ];
-        if !crosses_difficult(from, m2, probe_r, terrain)
-            && !crosses_difficult(m2, to, probe_r, terrain)
-        {
+        if !crosses_at(from, m2, probe_r, class, type_at) && !crosses_at(m2, to, probe_r, class, type_at) {
             return false;
         }
     }
@@ -196,9 +200,12 @@ pub fn corridor_forced_through(from: V3, to: V3, probe_r: f64, terrain: &Terrain
 /// `SoloController._path_crosses_terrain` (:6481) for `PathCheck.DIFFICULT`:
 /// half-a-cell steps, edge-aware base probe, no terrain seam = never crosses.
 pub fn crosses_difficult(a: V3, b: V3, radius_m: f64, terrain: &Terrain) -> bool {
-    if !terrain.is_valid() {
-        return false;
-    }
+    terrain.is_valid() && crosses_at(a, b, radius_m, is_difficult, &|p| terrain.type_at(p))
+}
+
+/// The straight path a->b crosses `class` ground: half-a-cell steps, the base EDGE included (`base_in_terrain_at`;
+/// a zero radius reads the centre alone).
+pub fn crosses_at(a: V3, b: V3, radius_m: f64, class: fn(i32) -> bool, type_at: &impl Fn(V3) -> i32) -> bool {
     let span = v2_length([
         (b[0] as f64 - a[0] as f64) as f32,
         (b[2] as f64 - a[2] as f64) as f32,
@@ -206,12 +213,7 @@ pub fn crosses_difficult(a: V3, b: V3, radius_m: f64, terrain: &Terrain) -> bool
     let cell_m = CELL_IN * INCHES_TO_METERS;
     let steps = ((span / (cell_m * 0.5)).ceil() as i64).max(1);
     for i in 0..=steps {
-        let p = lerp(a, b, i as f64 / steps as f64);
-        if radius_m > 0.0 {
-            if base_in_terrain(p, radius_m, terrain, is_difficult) {
-                return true;
-            }
-        } else if is_difficult(terrain.type_at(p)) {
+        if base_in_terrain_at(lerp(a, b, i as f64 / steps as f64), radius_m, class, type_at) {
             return true;
         }
     }
