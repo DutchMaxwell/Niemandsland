@@ -5067,6 +5067,62 @@ static func _counter_member(u: GameUnit) -> Dictionary:
 		"weapons": weapons, "limited_used": u.unit_properties.get("limited_used", [])}
 
 
+## Whether `unit` or a hero joined to it carries `rule` (`NmlCore.rules_chain_has`, the old
+## the deleted `SoloController._chain_has_special_rule`): the host and each attached hero, living or dead, printed rules only.
+static func chain_has_special_rule(unit: GameUnit, rule: String) -> bool:
+	if unit == null:
+		return false
+	return bool(_boardless_core().rules_chain_has(AiEv.rules_view(unit), rule))
+
+
+## Whether `unit` moves through other units as a Flying unit (`NmlCore.flies_through_units`, `unit::table_flies_through_units`):
+## GF / AoF Core Rules 3.6.1 p.2 Flying, from `EPOCH_75_TABLE_FIXES` on the table.
+static func flies_through_units(unit: GameUnit) -> bool:
+	if unit == null:
+		return false
+	var rules: Array = []
+	rules.assign(unit.get_special_rules())
+	return bool(_boardless_core().flies_through_units(rules, AiActRecorder.rules_epoch))
+
+
+## Whether the AI climbs at the live rules epoch (`NmlCore.climb_on`, `acts::climb_on`: from `EPOCH_70_TRAY_EXACT`).
+static func climb_on() -> bool:
+	return bool(_boardless_core().climb_on(AiActRecorder.rules_epoch))
+
+
+## The unit's teleport rule name (`NmlCore.teleport_rule_name`, `unit::teleport_rule_name`): "Teleport", else the first
+## other Teleport-primitive name carried (Ethereal), else "".
+static func teleport_rule_name(unit: GameUnit) -> String:
+	if unit == null:
+		return ""
+	return str(_boardless_core().teleport_rule_name(_boardless_profile(unit), AiActRecorder.rules_epoch))
+
+
+## Whether the once-per-game Shot Modifier / Piercing Assault `entry` is spent on `unit` (`NmlCore.shot_feat_spent`,
+## `unit::shot_feat_spent`): from `EPOCH_73_V36`, an entry with `uses_per_game > 0` whose latch flag stands.
+static func shot_feat_spent(unit: GameUnit, entry: Dictionary) -> bool:
+	if unit == null:
+		return false
+	var uses := int((entry.get("params", {}) as Dictionary).get("uses_per_game", 0))
+	var latched := bool(unit.unit_properties.get(SoloController.shot_feat_flag(str(entry.get("name", ""))), false))
+	return bool(_boardless_core().shot_feat_spent(AiActRecorder.rules_epoch, uses, latched))
+
+
+## The ordered draw of `total` spell tokens across the `helpers` list (`NmlCore.aura_token_draw`, the core's
+## `spell::draw_aura_tokens`; GF / AoF 3.6.1 p.2 Caster(X)). Returns [{unit, tokens}] for the helpers that pay.
+static func draw_aura_tokens(helpers: Array, total: int) -> Array:
+	var held := PackedInt64Array()
+	for h in helpers:
+		held.append(int((h as Dictionary)["tokens"]))
+	var takes: PackedInt64Array = _boardless_core().aura_token_draw(held, total)
+	var out: Array = []
+	for i in range(mini(helpers.size(), takes.size())):
+		var take := int(takes[i])
+		if take > 0:
+			out.append({"unit": (helpers[i] as Dictionary)["unit"], "tokens": take})
+	return out
+
+
 static func _boardless_profile(unit: GameUnit) -> Dictionary:
 	return {"unit_id": unit.unit_id, "name": unit.get_name(),
 		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),

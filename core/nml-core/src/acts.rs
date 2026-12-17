@@ -1923,6 +1923,12 @@ pub fn rule_on(rules_epoch: u32, since_epoch: u32) -> bool {
     rules_epoch >= since_epoch
 }
 
+/// Heights B2: the AI climbs from `EPOCH_70_TRAY_EXACT` (the one bump of the tray-exact series, which also turns
+/// `Seams::tray_exact` on). Below it every move plays the recorded rules: container edges are walls, y preserved.
+pub fn climb_on(rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, EPOCH_70_TRAY_EXACT)
+}
+
 /// Resolve the epoch a record actually played at. The explicit knob wins;
 /// Gen-2 recorded it beside prescreen.knobs, and later unstamped arena records
 /// identify their playing build under prescreen.core_build. Older records are 0.

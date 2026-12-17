@@ -3924,7 +3924,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 					w.append_array((n as SandboxTerrainProp).wall_segments_world())
 			return w
 		# Heights B2 (GF p.11): container edges are climbs, not walls, and the AI settles on the surface it climbs onto.
-		# The controller applies both from epoch 70 only (SoloController.climb_on).
+		# The controller applies both from epoch 70 only (CoreActivation.climb_on).
 		solo_controller.ledges_provider = func() -> Array:
 			return terrain_overlay.get_ledges_world() if terrain_overlay != null else []
 		solo_controller.surface_y_provider = func(p: Vector2) -> float:
@@ -9338,7 +9338,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		add_child(dlg)
 		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), base_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
-		cast["boost_sources"] = SoloController._draw_aura_tokens(helpers, int(cast["boost"]))
+		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
 		if int(cast["boost"]) > 0:
 			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
@@ -9355,7 +9355,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			ai_pool += int((h as Dictionary)["tokens"])
 		if ai_pool > 0:
 			cast["interference"] = AiSpell.plan_interference(float(threshold), ai_pool, int(cast["boost"]), solo_controller.caster_cast_target(member))
-			cast["interference_sources"] = SoloController._draw_aura_tokens(ai_helpers, int(cast["interference"]))
+			cast["interference_sources"] = CoreActivation.draw_aura_tokens(ai_helpers, int(cast["interference"]))
 			if int(cast["interference"]) > 0:
 				_log_rule_event(BattleLog.Category.COMBAT, "NACHTMAHR interferes with %d token%s — your cast roll worsens to %d+%s" % [
 					int(cast["interference"]), ("" if int(cast["interference"]) == 1 else "s"), AiSpell.cast_target(int(cast["boost"]),
@@ -19341,7 +19341,7 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 		return false
 	unit.unit_properties.erase("teleport_used_this_activation")
 	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
-			and SoloController.teleport_rule_name(unit) == "Teleport":
+			and CoreActivation.teleport_rule_name(unit) == "Teleport":
 		return false
 	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
 	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)

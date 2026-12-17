@@ -1055,6 +1055,7 @@ mod boost_base_pins;
 mod boostbases2;
 mod condap;
 mod counter_facts;
+mod special_rule_facts;
 mod counter_models;
 mod covfix_dice_96;
 mod disintegrate_regen;
