@@ -33,18 +33,3 @@ func test_the_target_overlay_reads_the_exact_names() -> void:
 	for label in ["Takedown Strike", "Takedown when Shooting", "Deadly Gaze", "Deadly Surge"]:
 		assert_int(AiTargeting.weapon_overlay([label])).override_failure_message("%s is no overlay weapon rule" % label).is_equal(AiTargeting.Overlay.NONE)
 
-
-func test_the_counter_model_count_reads_the_exact_weapon_name() -> void:
-	RulesRegistry.reset_cache()
-	for row in [[["Counter"], 3], [["Counter in Melee Aura"], 0], [["Counter in Melee Buff"], 0]]:
-		var gu := GameUnit.new()
-		gu.unit_properties = {"player_id": 1, "name": "Squad", "quality": 4, "defense": 4, "special_rules": [], "game_system": "gf", "faction_folder": "battle_brothers"}
-		for _i in 3:
-			var m := ModelInstance.new()
-			m.is_alive = true
-			gu.models.append(m)
-		var src := OPRApiClient.OPRUnit.new()
-		src.weapons.append(_weapon(0, row[0], 3))
-		gu.source_type = "opr"
-		gu.source_data = src
-		assert_int(SoloController.counter_models_of(gu)).override_failure_message("a melee weapon carrying %s" % [row[0]]).is_equal(row[1])

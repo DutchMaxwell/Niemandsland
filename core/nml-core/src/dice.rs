@@ -188,7 +188,7 @@ impl Tray {
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
@@ -523,6 +523,19 @@ impl Tray {
         }
     }
 
+    /// U50: the ordered debits `spell::cast_payment` returned for each offered cast, in plan order. A supplied tray applies them
+    /// verbatim (`sim::pay_cast`); a seeded tray ignores the call.
+    pub fn offer_cast_payments(&mut self, payments: CastPayments) {
+        if let Some(feed) = self.feed.as_mut() {
+            feed.cast_payments = payments;
+        }
+    }
+
+    /// The payment debits `offer_cast_payments` kept, aligned with `casts()`; empty on every seeded tray.
+    pub fn cast_payments(&self) -> &[CastDebits] {
+        self.feed.as_ref().map_or(&[][..], |f| f.cast_payments.as_slice())
+    }
+
     /// meleefix: the planner's consolidation inputs, one per melee unit: the step path's `Input::Consolidate`, or a replay that
     /// read them off the record's `consolidate` line. Nobody else offers any, so every other path keeps the core's own goal.
     /// A push decided up front (a replay or a test): the same answer as the `push:` + `push_to:` choices.
@@ -658,6 +671,11 @@ impl Tray {
     }
 }
 
+/// U50: the ordered debits `spell::cast_payment` ruled for one accepted cast (`(payer key, tokens)`).
+pub type CastDebits = Vec<(String, i64)>;
+/// One row of `CastDebits` per planned cast in plan order.
+pub type CastPayments = Vec<CastDebits>;
+
 /// Supplied faces for `Tray::supplied`.
 #[derive(Debug, Clone)]
 pub struct Feed {
@@ -692,6 +710,8 @@ pub struct Feed {
     choice_seq: usize,
     /// CC-5a: the transcript's planned casts (`Tray::offer_casts`).
     casts: Vec<CastInput>,
+    /// U50: the ordered debits `cast_payment` ruled for each planned cast, aligned with `casts` (`Tray::offer_cast_payments`).
+    cast_payments: CastPayments,
     /// CC-5c/8b: the first offered cast refused during resolution `(draw, seq, reason)` (`Tray::note_cast_refused`).
     pub cast_refused: Option<(usize, i64, String)>,
     /// D-PAR3 14a: (start, beats, surprise) the table already paid (`Tray::pay`).

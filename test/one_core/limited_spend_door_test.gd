@@ -118,10 +118,7 @@ func test_strikes_back_asks_the_core_about_a_limited_melee_weapon() -> void:
 	var ws: Array[OPRApiClient.OPRWeapon] = [w]
 	data.weapons = ws
 	u.source_data = data
-	assert_bool(SoloController.strikes_back_at_all(u)).is_true()
-	var probe := LimitedProbe.new()
-	probe.spent_answer = true
-	AiEv.core = probe
-	var strikes := SoloController.strikes_back_at_all(u)
-	AiEv.core = _real_core
-	assert_bool(strikes).override_failure_message("strikes_back_at_all must ask the core").is_false()
+	assert_bool(bool(CoreActivation.counter_facts(u)["strikes_back"])).is_true()
+	u.unit_properties["limited_used"] = ["Blade"]
+	assert_bool(bool(CoreActivation.counter_facts(u)["strikes_back"])) \
+		.override_failure_message("the core's Counter facts read the spent ledger (limited::is_spent)").is_false()

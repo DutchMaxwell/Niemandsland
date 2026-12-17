@@ -1054,6 +1054,7 @@ mod boost_aura_tail;
 mod boost_base_pins;
 mod boostbases2;
 mod condap;
+mod counter_facts;
 mod counter_models;
 mod covfix_dice_96;
 mod disintegrate_regen;

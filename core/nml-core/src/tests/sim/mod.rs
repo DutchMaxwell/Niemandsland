@@ -2071,3 +2071,5 @@ mod weapons;
         assert_eq!(reply_threat_opts(&statics, &st, 1, gated)[1], 0.0, "Immobile may only Hold: 17\" is out of reach");
         assert!(reply_threat_opts(&statics, &st, 1, v2)[1] > 0.0, "gate off: unchanged");
     }
+
+mod no_shot_explanation;
