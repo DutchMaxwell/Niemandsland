@@ -4095,9 +4095,9 @@ impl NmlCore {
         self.deploy_call("arrival_window", || deploycall::window(&row_json.to_string(), round))
     }
 
-    /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
+    /// The AI side's deployment partitions and draws after the fill (`deployment::deploy_partitions`).
     /// `state` = the caller's `rng.state`, `units_json` = `[[scout, ambush], ...]`. Returns `{"section_of", "main",
-    /// "scouts", "state"}`; empty dictionary + `last_error()` on a malformed query.
+    /// "scouts", "reserved", "state"}`; empty dictionary + `last_error()` on a malformed query.
     #[func]
     fn deploy_order(&mut self, state: i64, units_json: GString) -> VarDictionary {
         self.deploy_call("deploy_order", || deploycall::order(state, &units_json.to_string()))

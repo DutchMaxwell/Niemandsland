@@ -4889,19 +4889,17 @@ func _solo_log_scout_deployment() -> void:
 		return
 	var names: PackedStringArray = []
 	var rules: PackedStringArray = []
-	for u in opr_army_manager.get_all_game_units():
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or not SoloController.unit_has_scout(gu) \
-				or SoloController.unit_in_reserve(gu) \
-				or (gu.has_method("is_attached") and gu.is_attached()):
-			continue
+	var sc: SoloController = solo_controller if solo_controller != null else SoloController.new()
+	if sc != solo_controller:
+		sc.army_manager = opr_army_manager
+	for gu: GameUnit in sc.scouts_set_aside(opr_army_manager.get_all_game_units()):
 		names.append(gu.get_name())
 		var resolved := RulesRegistry.unit_rules_of_primitive(gu, "Scout")
-		var rule_name := "Scout"
-		if not resolved.is_empty():
-			rule_name = str((resolved[0] as Dictionary).get("name", "Scout"))
+		var rule_name := str((resolved[0] as Dictionary).get("name", "Scout")) if not resolved.is_empty() else "Scout"
 		if not rules.has(rule_name):
 			rules.append(rule_name)
+	if sc != solo_controller:
+		sc.free()
 	if names.is_empty():
 		return
 	_log_rule_event(BattleLog.Category.GENERAL,
