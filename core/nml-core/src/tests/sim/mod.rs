@@ -1806,6 +1806,7 @@ mod feat_speed;
 mod feat_takedown_shot;
 mod fall_regroup;
 mod fatigue_debuff;
+mod fatigued_impact_ev;
 mod fold_gate_fixture;
 mod great_banner;
 mod growth_bonus_score;

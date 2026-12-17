@@ -411,6 +411,7 @@ var sandbox_shapes_provider: Callable = Callable()
 var _sight: Object = null   # NmlSight over this board (sight()); rebuilt when _sight_dirty or its signature moves
 var _sight_dirty := true
 var _sight_sig := 0
+var _sight_revision := 0   # count of sight() rebuilds: the AI's line-of-sight cache key (sight_revision)
 
 
 func _sandbox_shapes() -> Array:
@@ -1301,7 +1302,15 @@ func sight() -> Object:
 		_sight.load_terrain(AiActRecorder.terrain_line_of(self), AiActRecorder.rules_epoch)
 		_sight_dirty = false
 		_sight_sig = sig
+		_sight_revision += 1
 	return _sight
+
+
+## The board's sight revision, rebuilding the sight first when anything it reads moved: equal revisions = the same
+## terrain answers, so the AI's snapshots may reuse their line-of-sight answers (SoloController.sight_revision).
+func sight_revision() -> int:
+	sight()
+	return _sight_revision
 
 
 ## Real height (INCHES) of a terrain type as a 3D volume — the per-piece DATA the elevation program

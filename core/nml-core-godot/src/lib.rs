@@ -3099,12 +3099,12 @@ impl NmlCore {
         d
     }
 
-    /// Are the current movers required to Regroup? Same base rows as unit_coherency, but
-    /// the activation's horizontal check uses neither the display's elevation links nor slack.
+    /// Are the current movers required to Regroup? Same base rows and standing heights as unit_coherency, no slack;
+    /// the core reads the elevation links from its elevation epoch only (the table plane below it).
     #[func]
     fn regroup_required(&self, query_json: GString, system: GString, rules_epoch: i64, regiment: bool) -> bool {
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
-        let bases = coherency_bases(&q, false);
+        let bases = coherency_bases(&q, true);
         nml_core::coherency::regroup_required(&bases, &system.to_string(), u32::try_from(rules_epoch).unwrap_or(0), regiment)
     }
 

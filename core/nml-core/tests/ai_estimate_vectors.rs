@@ -1,6 +1,10 @@
 //! Snapshot pins read from AiEv and AiSpell at 511e43bfa (ADR 0005).
 //! These compare the public estimate APIs, including the script's use of core math helpers.
 
+use nml_core::acts::{
+    EPOCH_145_GROWTH_BALANCES, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36,
+    PENDING_EPOCH_FATIGUED_IMPACT_EV,
+};
 use nml_core::unit::{Ctx, ShootProfile};
 use nml_core::{combat, spell};
 
@@ -217,8 +221,7 @@ fn frozen_melee_ev_vectors() {
         ("M6", vec![prof(0, 4)], vec![4], Ctx { impact: 1, heavy_impact: 1, ..ai_ctx() }, ai_ctx(), true, 5.0, 3.916_666_666_666_667),
         ("M7", vec![prof(0, 0)], vec![0], Ctx { ravage: 2, ..ai_ctx() }, ai_ctx(), false, 0.0, 1.0),
         ("M8", vec![prof(0, 0)], vec![0], Ctx { ravage: 2, ..ai_ctx() }, Ctx { regeneration: true, regen_target: 5, ..ai_ctx() }, false, 0.0, 0.666_666_666_666_666_7),
-        // M9 script = 0.33333333333333331 (Script ravage_ev returns 0 for a Fatigued striker; Rust ravage_ev reads no fatigue).
-        ("M9", vec![prof(0, 4)], vec![4], Ctx { fatigued: true, ravage: 2, ..ai_ctx() }, ai_ctx(), false, 0.0, 1.3333333333333333),
+        ("M9", vec![prof(0, 4)], vec![4], Ctx { fatigued: true, ravage: 2, ..ai_ctx() }, ai_ctx(), false, 0.0, 0.333_333_333_333_333_3),
         ("M10", vec![prof(0, 0)], vec![0], Ctx { models: 0, impact: 0, ravage: 0, ..ai_ctx() }, ai_ctx(), true, 5.0, 0.0),
         ("M11", vec![versatile], vec![4], ai_ctx(), ai_ctx(), true, 7.0, 1.333_333_333_333_333_5),
         ("M12", vec![unknown], vec![4], Ctx { quality: 9, ..ai_ctx() }, Ctx { defense: 9, ..ai_ctx() }, false, 0.0, 0.555_555_555_555_555_6),
@@ -240,8 +243,7 @@ fn frozen_impact_ev_vectors() {
         ("I4", Ctx { impact: 2, ..ai_ctx() }, braced, 1.666_666_666_666_666_7),
         ("I5", Ctx { impact: 1, models: 2, ..ai_ctx() }, braced_big, 0.0),
         ("I6", Ctx { impact: 2, ..ai_ctx() }, Ctx { fatigued: true, ..braced }, 2.5),
-        // I7 script = 2.5 (Script ignores counter_models from epoch 73 on; Rust impact_ev subtracts counter_models at every epoch).
-        ("I7", Ctx { impact: 2, ..ai_ctx() }, Ctx { counter_models: 2, ..ai_ctx() }, 1.6666666666666667),
+        ("I7", Ctx { impact: 2, ..ai_ctx() }, Ctx { counter_models: 2, ..ai_ctx() }, 2.5),
         ("I8", Ctx { impact: 2, models: 0, ..ai_ctx() }, ai_ctx(), 0.0),
         ("I9", Ctx { ..ai_ctx() }, ai_ctx(), 0.0),
         ("I10", Ctx { impact: 2, ..ai_ctx() }, Ctx { regeneration: true, regen_target: 5, ..ai_ctx() }, 1.666_666_666_666_667),
@@ -250,11 +252,48 @@ fn frozen_impact_ev_vectors() {
         ("I13", Ctx { impact: 2, ..ai_ctx() }, Ctx { defense: 2, shielded: true, ..ai_ctx() }, 0.833_333_333_333_333_1),
         ("I14", Ctx { impact: -1, heavy_impact: -1, ..ai_ctx() }, ai_ctx(), 0.0),
         ("I15", Ctx { impact: 2, ..ai_ctx() }, Ctx { defense: 9, ..ai_ctx() }, 4.166_666_666_666_667),
+        ("I16", Ctx { fatigued: true, impact: 2, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() }, ai_ctx(), 0.0),
+        ("I17", Ctx { fatigued: true, heavy_impact: 1, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() }, ai_ctx(), 0.0),
     ];
     for (label, att, def, script) in cases {
         let got = combat::impact_ev(&att, &def);
         close(got, script, label);
     }
+}
+
+#[test]
+fn fatigued_ravage_counter_and_impact_epoch_gates() {
+    let melee_prof = [prof(0, 4)];
+    let fatigued_ravager_72 = Ctx { fatigued: true, ravage: 2, rules_epoch: EPOCH_72_PLAYTEST_RULES, ..ai_ctx() };
+    let fatigued_ravager_73 = Ctx { rules_epoch: EPOCH_73_V36, ..fatigued_ravager_72 };
+    close(combat::ravage_ev(&fatigued_ravager_72, &ai_ctx()), 1.0, "ravage fatigued at 72");
+    close(combat::ravage_ev(&fatigued_ravager_73, &ai_ctx()), 0.0, "ravage fatigued at 73");
+    close(combat::melee_ev(&melee_prof, &[4], &fatigued_ravager_72, &ai_ctx(), false, 0.0), 1.333_333_333_333_333_3, "M9 at 72");
+    close(combat::melee_ev(&melee_prof, &[4], &fatigued_ravager_73, &ai_ctx(), false, 0.0), 0.333_333_333_333_333_3, "M9 at 73");
+
+    let charger = Ctx { impact: 2, ..ai_ctx() };
+    let counter_def_72 = Ctx { counter_models: 2, rules_epoch: EPOCH_72_PLAYTEST_RULES, ..ai_ctx() };
+    let counter_def_73 = Ctx { rules_epoch: EPOCH_73_V36, ..counter_def_72 };
+    close(combat::impact_ev(&charger, &counter_def_72), 1.666_666_666_666_666_7, "I7 counter cut at 72");
+    close(combat::impact_ev(&charger, &counter_def_73), 2.5, "I7 counter ignored at 73");
+
+    // Fatigued charger Impact/Heavy Impact stays byte-identical below PENDING_EPOCH_FATIGUED_IMPACT_EV (161).
+    for epoch in [EPOCH_73_V36, EPOCH_145_GROWTH_BALANCES, PENDING_EPOCH_FATIGUED_IMPACT_EV - 1] {
+        let att_plain = Ctx { fatigued: true, impact: 2, rules_epoch: epoch, ..ai_ctx() };
+        let att_heavy = Ctx { fatigued: true, heavy_impact: 1, rules_epoch: epoch, ..ai_ctx() };
+        close(combat::impact_ev(&att_plain, &ai_ctx()), 2.5, &format!("impact fatigued kept at {epoch}"));
+        close(combat::impact_ev(&att_heavy, &ai_ctx()), 1.666_666_666_666_667, &format!("heavy impact fatigued kept at {epoch}"));
+    }
+    let att_both_161 = Ctx { fatigued: true, impact: 1, heavy_impact: 1, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() };
+    close(combat::impact_ev(&att_both_161, &ai_ctx()), 0.0, "impact + heavy impact fatigued zeroed at 161");
+}
+
+#[test]
+fn fatigued_charger_impact_ev_zeroed_at_pending_epoch_161() {
+    let att_plain = Ctx { fatigued: true, impact: 2, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() };
+    let att_heavy = Ctx { fatigued: true, heavy_impact: 1, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() };
+    close(combat::impact_ev(&att_plain, &ai_ctx()), 0.0, "fatigued Impact(2) at 161");
+    close(combat::impact_ev(&att_heavy, &ai_ctx()), 0.0, "fatigued Heavy Impact(1) at 161");
 }
 
 #[test]

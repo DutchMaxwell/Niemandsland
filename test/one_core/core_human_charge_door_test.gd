@@ -1278,13 +1278,33 @@ func test_m4a_the_chargers_own_retreating_strike_marks_its_wounds_on_the_table()
 	assert_int(CoreActivation.stamp_splits).override_failure_message("the strike's stamp is not a core/table split").is_equal(0)
 
 
-## ... and the charged unit's strike after its step (M4a): the struck one-model charger shows exactly the wounds the
-## strike line says.
-func test_m4a_the_charged_units_retreating_strike_marks_its_wounds_on_the_table() -> void:
+## The rules epoch from which the charger's mandatory pullback separates by 1" (the core's
+## `PENDING_EPOCH_POST_MELEE_SEPARATION`, acts.rs; GF/AoF 3.6.1 p.1 "chargers must move back and separate by 1"").
+const POST_MELEE_SEPARATION_EPOCH := 146
+## Retreating Strike's reach in inches (army book: "ends its move within 3\" of enemy units"; the core's
+## `RETREATING_STRIKE_REACH_IN`).
+const RETREATING_STRIKE_REACH_IN := 3.0
+
+
+## The charged unit's Retreating Strike fixture at `epoch`: a one-model Tough(30) charger and a three-model striker that
+## steps after the melee. Returns [battle log of the charge, the charger, the striker].
+func _charged_unit_strike(epoch: int) -> Array:
+	var epoch0: int = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
 	var att := _unit(1, "Att", 1, 0.0, 1, 30, {"game_system": "aof", "faction_folder": "dark_elves"})
 	var def := _unit(2, "Def", 3, 6.0, 0, 9, STRIKER)
 	CoreActivation.stamp_splits = 0
 	var text := await _fight(att, def)
+	AiActRecorder.rules_epoch = epoch0   # statics leak across gdUnit tests: restore
+	return [text, att, def]
+
+
+## ... and the charged unit's strike after its step (M4a): the struck one-model charger shows exactly the wounds the
+## strike line says. Pinned below the separation epoch, where the charger's pullback leaves the stepped striker in reach.
+func test_m4a_the_charged_units_retreating_strike_marks_its_wounds_on_the_table() -> void:
+	var got := await _charged_unit_strike(POST_MELEE_SEPARATION_EPOCH - 1)
+	var text := str(got[0])
+	var att := got[1] as GameUnit
 	var w := _strike_wounds(text, "Att")
 	assert_int(w).override_failure_message("fixture: one strike line with wounds:\n%s" % text).is_greater(0)
 	var m := att.models[0] as ModelInstance
@@ -1293,6 +1313,21 @@ func test_m4a_the_charged_units_retreating_strike_marks_its_wounds_on_the_table(
 	# The core is the first writer of the strike's round stamp on a charge it resolved: no split is counted (the counter
 	# and the "differs" push_error are one statement pair in `_land_stamps`).
 	assert_int(CoreActivation.stamp_splits).override_failure_message("the strike's stamp is not a core/table split").is_equal(0)
+
+
+## From the separation epoch the charger first pulls back to 1" and the striker then steps up to 3" away: its move ends
+## beyond 3" of every enemy, so the book's condition fails and no strike is rolled - and no wound reaches the table.
+func test_m4a_from_the_separation_epoch_the_charged_unit_strikes_nothing_when_its_step_ends_beyond_3_inches() -> void:
+	var got := await _charged_unit_strike(POST_MELEE_SEPARATION_EPOCH)
+	var text := str(got[0])
+	var att := got[1] as GameUnit
+	var def := got[2] as GameUnit
+	assert_str(text).override_failure_message("fixture: the charger pulls back:\n%s" % text).contains("Consolidation: Att pulls back")
+	var gap := CoreActivation.own_base_gap_in(def, att)
+	assert_float(gap).override_failure_message("fixture: the striker's step ends beyond 3\":\n%s" % text).is_greater(RETREATING_STRIKE_REACH_IN)
+	assert_str(text).override_failure_message("no strike beyond its reach:\n%s" % text).not_contains("strikes while retreating")
+	var m := att.models[0] as ModelInstance
+	assert_int(m.wounds_max - m.wounds_current).override_failure_message("no strike, no wound:\n%s" % text).is_equal(0)
 
 
 func test_defenders_are_in_place_when_the_first_dice_roll() -> void:

@@ -378,6 +378,10 @@ const EPOCH_136_ROUND_START_ORDER := 136
 ## The core's `EPOCH_145_GROWTH_BALANCES` (acts.rs): from it the model's ignored-wound share is kept apart from the
 ## unit's Growth markers for the rules core.
 const EPOCH_145_GROWTH_BALANCES := 145
+## Mirror of the core's `PENDING_EPOCH_FATIGUED_IMPACT_EV` (core/nml-core/src/acts.rs): GF/AoF Core Rules v3.6.1
+## (Impact) — a Fatigued charger rolls no Impact or Heavy Impact dice in the melee EV estimate (`AiEv.impact_ev`).
+## Earlier epochs keep the legacy estimate behaviour.
+const PENDING_EPOCH_FATIGUED_IMPACT_EV := 161
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
