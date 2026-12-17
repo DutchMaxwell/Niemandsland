@@ -180,7 +180,7 @@ func test_nearest_first_draw_keeps_equal_distance_members_in_roster_order() -> v
 	for u in [_unit(2, "tie", -10), near, held, cell]:
 		solo.army_manager.game_units[u.unit_id] = u
 	var pool := solo._aura_casters(2, table.caster, table.caster)
-	var paid := SoloController._draw_aura_tokens(pool, 4)
+	var paid := CoreActivation.draw_aura_tokens(pool, 4)
 	var balance := func(row): return [row.unit.unit_id, row.tokens]
 	assert_array(pool.map(balance)).is_equal([["near", 1], ["helper", 2], ["tie", 2]])
 	assert_array(paid.map(balance)).is_equal([["near", 1], ["helper", 2], ["tie", 1]])

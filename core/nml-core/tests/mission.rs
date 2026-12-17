@@ -614,3 +614,83 @@ fn drop_point_places_marker_past_base_edge_toward_nearest_opponent() {
     drop_carried(&mut st, 0);
     assert_eq!(st.objectives[0].pos, expected);
 }
+
+#[test]
+fn defender_marker_plan_rolls_d3_plus_2_and_checks_hand_placed_counts() {
+    use nml_core::mission::{defender_marker_plan, MarkerCountCheck};
+    use nml_core::objectives::{generate, Cells};
+
+    // Same D3+2 roll as objectives::generate for every seed.
+    let spec = json!("d3+2");
+    let cells = Cells::from_pairs(&[], 24);
+    for (seed, want_roll) in [(0, 5), (1, 3), (2, 4), (7, 5)] {
+        let lay = generate(seed, &spec, &[], &cells, 72.0, 48.0);
+        assert_eq!(lay.count_roll, want_roll);
+
+        assert_eq!(
+            defender_marker_plan(seed, &spec, 0, true),
+            MarkerCountCheck { required: want_roll, placed: 0, delta: want_roll, status: "empty" }
+        );
+        assert_eq!(
+            defender_marker_plan(seed, &spec, 1, true),
+            MarkerCountCheck { required: want_roll, placed: 1, delta: want_roll - 1, status: "short" }
+        );
+        assert_eq!(
+            defender_marker_plan(seed, &spec, 2, true),
+            MarkerCountCheck { required: want_roll, placed: 2, delta: want_roll - 2, status: "short" }
+        );
+        assert_eq!(
+            defender_marker_plan(seed, &spec, want_roll, true),
+            MarkerCountCheck { required: want_roll, placed: want_roll, delta: 0, status: "ready" }
+        );
+        assert_eq!(
+            defender_marker_plan(seed, &spec, want_roll + 2, true),
+            MarkerCountCheck { required: want_roll, placed: want_roll + 2, delta: -2, status: "excess" }
+        );
+    }
+
+    // Secret missions require at least 2 distinct markers (trap and relic cannot share one marker).
+    assert_eq!(
+        defender_marker_plan(0, &json!(1), 1, true),
+        MarkerCountCheck { required: 2, placed: 1, delta: 1, status: "short" }
+    );
+    assert_eq!(
+        defender_marker_plan(0, &json!(1), 1, false),
+        MarkerCountCheck { required: 1, placed: 1, delta: 0, status: "ready" }
+    );
+    assert_eq!(
+        defender_marker_plan(0, &json!(4), -3, true),
+        MarkerCountCheck { required: 4, placed: 0, delta: 4, status: "empty" }
+    );
+}
+
+#[test]
+fn secret_setup_refuses_duplicate_or_out_of_range_picks() {
+    use nml_core::mission::secret_setup;
+    let defaults = ["relic".into(), "".into(), "trap".into()];
+
+    // Duplicate index cannot host both relic and trap: keep defaults instead of dropping the trap.
+    assert_eq!(
+        secret_setup(3, &defaults, 1, 1),
+        [("relic", true), ("", false), ("trap", false)]
+    );
+    // Out-of-range trap or relic keeps defaults.
+    assert_eq!(
+        secret_setup(3, &defaults, 0, 3),
+        [("relic", true), ("", false), ("trap", false)]
+    );
+    assert_eq!(
+        secret_setup(3, &defaults, 3, 2),
+        [("relic", true), ("", false), ("trap", false)]
+    );
+    // Single-marker table cannot satisfy two distinct picks.
+    assert_eq!(
+        secret_setup(1, &["relic".into()], 0, 0),
+        [("relic", true)]
+    );
+    // Distinct in-range picks still apply directly.
+    assert_eq!(
+        secret_setup(3, &defaults, 2, 0),
+        [("trap", false), ("", false), ("relic", true)]
+    );
+}

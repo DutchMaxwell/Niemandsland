@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## weapon (Zeppelins' Drop Bombs) used to answer "no models in range or sight" and roll nothing. From
 ## EPOCH_73_V36 the volley rolls; epoch 72 replays the silence. Twin of
 ## core/nml-core/src/tests/sim/v36_shoot_rows/aig_g2_r3_reach.rs. The flight is the real straight-lane mover
-## (_aircraft_move, and _act_aircraft for the AI's own heading), the trigger the real _solo_apply_strafing.
+## (_aircraft_move, and _act_aircraft for the AI's own heading), the trigger the real CoreActivation.human_strafing.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254

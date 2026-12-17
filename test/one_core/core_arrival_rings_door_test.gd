@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## D7 (M4) — the arrival rings door (`NmlCore.arrival_rings`, core `deployment::arrival_rings`) against the table's three
 ## ring readers: `SoloController._reserve_min_enemy_dist_m` (the arriving unit's own ring), `repel_ambush_dist_m` (Repel
-## Ambushers onto enemy arrivals) and `beacon_radius_m` behind `unit_carries_rule(.., "Ambush Beacon")` (the waiver circle).
+## Ambushers onto enemy arrivals) and `beacon_radius_m` behind the old `unit_carries_rule(.., "Ambush Beacon")` (the waiver circle).
 ## The parity sweep walks every in-repo rules map (gf, aof, aofr, aofs, gff) and army-book carrier list: per faction every
 ## rule name that can reach a ring reader (its entry rides Ambush / Infiltrate / Repel Ambushers, or its name does), carried
 ## as the unit's own rule, as an item grant, and beside a literal Infiltrate; then every unit of the in-repo army lists.
@@ -52,6 +52,22 @@ static func _best_param(unit: GameUnit, primitive: String, key: String, fallback
 	return best if best != null else fallback
 
 
+## FROZEN: the deleted `SoloController.unit_carries_rule` (origin/main 4b62fe43b) - the exact base rule on the unit's
+## printed rules or an item grant, the witness the door tests compare against.
+static func _frozen_carries(gu: GameUnit, rule_name: String) -> bool:
+	if gu == null or rule_name.is_empty():
+		return false
+	for r in gu.get_special_rules():
+		var n: String = (str((r as Dictionary).get("name", "")) if r is Dictionary else str(r))
+		if RulesRegistry.base_rule_name(n) == rule_name:
+			return true
+	for granted_list in (gu.unit_properties.get("item_grants", {}) as Dictionary).values():
+		for granted in granted_list:
+			if RulesRegistry.base_rule_name(str(granted)) == rule_name:
+				return true
+	return false
+
+
 ## FROZEN copies of the table's three readers (solo_controller.gd `_reserve_min_enemy_dist_m`, `repel_ambush_dist_m`,
 ## `beacon_points`' `unit_carries_rule` + `beacon_radius_m`; origin/main b2457a8ed), metres: the witness outlives the door.
 static func _table(gu: GameUnit) -> Array:
@@ -62,7 +78,7 @@ static func _table(gu: GameUnit) -> Array:
 	if RulesRegistry.unit_rule_active(gu, "Repel Ambushers"):
 		repel = float(RulesRegistry.unit_param(gu, "Repel Ambushers", "min_dist_in", 12.0)) * IN
 	var beacon := 0.0
-	if SoloController.unit_carries_rule(gu, "Ambush Beacon"):
+	if _frozen_carries(gu, "Ambush Beacon"):
 		beacon = float(RulesRegistry.unit_param(gu, "Ambush Beacon", "beacon_in", 6.0)) * IN
 	return [ring, repel, beacon]
 
@@ -133,7 +149,7 @@ func _sweep_registry(epoch: int) -> Dictionary:
 					kinds["infiltrate_alias"] += 1
 				if float(SoloController.arrival_rings_of(own)["repel_m"]) > 0.0:
 					kinds["repel"] += 1
-				if SoloController.unit_carries_rule(own, "Ambush Beacon"):
+				if _frozen_carries(own, "Ambush Beacon"):
 					kinds["beacon"] += 1
 	return {"cases": cases, "diffs": diffs, "moved": moved, "kinds": kinds}
 

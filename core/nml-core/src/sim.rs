@@ -11498,12 +11498,11 @@ pub(crate) fn cast_phase(
         let take_own = own.min(left);
         left -= take_own;
         state.casts[ci] = (own - take_own).max(0);
-        for (u, t) in &lenders {
-            if left <= 0 {
-                break;
+        let lender_held: Vec<i64> = lenders.iter().map(|(_, t)| *t).collect();
+        for ((u, _), take) in lenders.iter().zip(crate::spell::draw_aura_tokens(&lender_held, left)) {
+            if take <= 0 {
+                continue;
             }
-            let take = (*t).min(left);
-            left -= take;
             state.casts[*u] = (state.casts[*u] - take).max(0);
             let line = format!(
                 "Spell Accumulator: {} lends {} token(s) to {}",
@@ -11519,13 +11518,11 @@ pub(crate) fn cast_phase(
         // one line per cast that spent tokens (the brief's shape).
         if let Some((boost, bown, bhelp, _, target, _)) = boost_plan.filter(|p| p.0 > 0) {
             state.casts[ci] = (state.casts[ci] - bown).max(0);
-            let mut bleft = bhelp;
-            for (u, t) in &helpers {
-                if bleft <= 0 {
-                    break;
+            let helper_held: Vec<i64> = helpers.iter().map(|(_, t)| *t).collect();
+            for ((u, _), take) in helpers.iter().zip(crate::spell::draw_aura_tokens(&helper_held, bhelp)) {
+                if take <= 0 {
+                    continue;
                 }
-                let take = (*t).min(bleft);
-                bleft -= take;
                 state.casts[*u] = (state.casts[*u] - take).max(0);
             }
             let note = if bhelp > 0 { aura_pool_note(seams.rules_epoch) } else { "" };
@@ -11539,14 +11536,12 @@ pub(crate) fn cast_phase(
         // solo_controller.gd:4387-4397). Rules-must-log: one line per
         // interfered cast (the brief's own line shape).
         if let Some((_, _, _, inter, itarget, ifinal)) = boost_plan.filter(|p| p.3 > 0) {
-            let mut ileft = inter;
+            let enemy_held: Vec<i64> = enemies.iter().map(|(_, t)| *t).collect();
             let mut from: Vec<&str> = Vec::new();
-            for (u, t) in &enemies {
-                if ileft <= 0 {
-                    break;
+            for ((u, _), take) in enemies.iter().zip(crate::spell::draw_aura_tokens(&enemy_held, inter)) {
+                if take <= 0 {
+                    continue;
                 }
-                let take = (*t).min(ileft);
-                ileft -= take;
                 state.casts[*u] = (state.casts[*u] - take).max(0);
                 from.push(statics[state.roster.profile[*u]].name.as_str());
             }

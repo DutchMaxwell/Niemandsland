@@ -653,24 +653,17 @@ def test_the_real_manifest_retires_the_reanimation_start():
     assert not [ln for ln in printed if ln.startswith("owner activation_start ")]
     assert run(REPO, "--check", "--base", "HEAD").returncode == 0
 
-BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
-    "_solo_apply_strafing",))   # DROP-1 deleted _solo_apply_surprise_attack, R5 _solo_resolve_spot;
-# solo_begin_spot (NmlCore.spot_round_open) and _solo_human_strafing (NmlCore.human_strafe_drop_open) are beats adapters
+BEATS_GROUP = []   # S05: the human Strafing resolver moved to CoreActivation; no counted beats lines remain
+# solo_begin_spot (NmlCore.spot_round_open) and CoreActivation.human_strafing (NmlCore.human_strafe_drop_open) are beats adapters
 
 
-def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
-    """Every pre-attack beat root is counted, every prod site has a beats owner (the AI body's beat sites are not charged
-    to its Dangerous owner), and each owner names the one-core-beats step that retires it."""
+def test_the_real_manifest_retires_the_beats_family():
+    """The beats family has no counted table lines left: every pre-attack beat root is either deleted or a core door
+    adapter, so no owner rows remain for it."""
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
     assert sorted(manifest["groups"]["beats"]) == BEATS_GROUP
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner beats ")]
-    owners = {r[2]: r[4] for r in rows if r[2] != "TOTAL"}
-    assert owners and all(step.startswith("one-core-beats/") for step in owners.values())
-    # one-core-beats DOOR-1b: the human activation's Surprise Attack burst goes through `CoreActivation.run_surprise`, so that
-    # owner has no table beat site left.
-    assert "dangerous_ai_activation" not in owners and "beats_human_activation" not in owners
-    total = next(int(r[3]) for r in rows if r[2] == "TOTAL")
-    assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
+    assert not rows
 
 
 def test_movement_board_queries_are_covered_by_the_movement_sweep():

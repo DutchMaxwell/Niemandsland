@@ -39,12 +39,14 @@ mod boardcall;
 mod movecall;
 mod mvcall;
 mod positioncall;
+mod profileevcall;
 mod roundcall;
 mod arrivecall;
 mod deploycall;
 mod estimatecall;
 mod sightcall;
 mod spellcall;
+mod spellevcall;
 mod plain;
 mod brain_transport;
 mod brain;
@@ -597,6 +599,17 @@ impl NmlCore {
     #[func]
     fn teleport_cap_in(&self, rule: GString, rush: bool) -> f64 {
         nml_core::unit::teleport_cap_in(&rule.to_string(), rush)
+    }
+
+    /// The bearer's teleport rule name (`unit::teleport_rule_name`): "Teleport", else the first other Teleport-primitive
+    /// name it carries (printed or granted, e.g. Ethereal), else "". `view` is `BattleSim._unit_profile`-shaped (its
+    /// `game_system`, `faction_folder`, `special_rules`, `item_grants`); the rule is the core's, this only converts.
+    #[func]
+    fn teleport_rule_name(&mut self, view: VarDictionary, rules_epoch: i64) -> GString {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let p = crate::plain::rules_member(&view).p;
+        GString::from(nml_core::unit::teleport_rule_name(reg, &p, rules_epoch.max(0) as u32).as_str())
     }
 
     /// A live probe in world XZ metres, before spacing, terrain and scoring.
@@ -1349,6 +1362,12 @@ impl NmlCore {
     #[func]
     fn first_turn(&self, finished_first: i64, has_first: bool, has_other: bool) -> i64 {
         nml_core::round::first_turn(finished_first, has_first, has_other)
+    }
+
+    /// Whether the AI climbs at `rules_epoch` (`acts::climb_on`: from `EPOCH_70_TRAY_EXACT`).
+    #[func]
+    fn climb_on(&self, rules_epoch: i64) -> bool {
+        nml_core::acts::climb_on(rules_epoch.max(0) as u32)
     }
 
     /// The order of the beats at the start of every round after the first for a record stamped `rules_epoch`
@@ -2434,6 +2453,26 @@ impl NmlCore {
     #[func]
     fn rules_has_exact(&self, view: VarDictionary, rule: GString) -> bool {
         nml_core::unit::has_exact_rule(&crate::plain::rules_member(&view).p.special_rules, &rule.to_string())
+    }
+
+    /// Whether `view` (`AiEv.rules_view`) - the host or any hero joined to it - carries `rule` (`unit::table_chain_has_special_rule`).
+    #[func]
+    fn rules_chain_has(&self, view: VarDictionary, rule: GString) -> bool {
+        let (host, heroes) = crate::plain::rules_unit(&view);
+        nml_core::unit::table_chain_has_special_rule(&host, &heroes, &rule.to_string())
+    }
+
+    /// Whether a Flying unit moves through other units at `rules_epoch` (`unit::table_flies_through_units`): `rules` is
+    /// the unit's special-rule list (strings or `{"name"}` entries).
+    #[func]
+    fn flies_through_units(&self, rules: VarArray, rules_epoch: i64) -> bool {
+        nml_core::unit::table_flies_through_units(&rule_names(&rules), rules_epoch.max(0) as u32)
+    }
+
+    /// Whether a once-per-game Shot Modifier / Piercing Assault entry is spent at `rules_epoch` (`unit::shot_feat_spent`).
+    #[func]
+    fn shot_feat_spent(&self, rules_epoch: i64, uses_per_game: i64, latched: bool) -> bool {
+        nml_core::unit::shot_feat_spent(rules_epoch.max(0) as u32, uses_per_game, latched)
     }
 
     #[func]
@@ -3806,6 +3845,18 @@ impl NmlCore {
         GString::from(nml_core::mission::secret_pick(relic, index))
     }
 
+    /// Roll/parse the defender marker count (`objectives::count_of`) and judge `placed` (`mission::defender_marker_plan`).
+    #[func]
+    fn defender_marker_plan(&self, seed: i64, count_spec: Variant, placed: i64, secret: bool) -> VarDictionary {
+        let spec = match count_spec.get_type() {
+            godot::builtin::VariantType::INT | godot::builtin::VariantType::FLOAT => serde_json::json!(plain::int(&count_spec)),
+            godot::builtin::VariantType::STRING | godot::builtin::VariantType::STRING_NAME if !plain::text(&count_spec).trim().is_empty() => serde_json::json!(plain::text(&count_spec)),
+            _ => serde_json::json!("d3+2"),
+        };
+        let c = nml_core::mission::defender_marker_plan(seed, &spec, placed, secret);
+        vdict! { "required" => c.required, "placed" => c.placed, "delta" => c.delta, "status" => c.status }
+    }
+
     /// Rounded AI target points for both Attack & Defend roles (`mission::points_advice`).
     #[func]
     fn points_advice(&self, factor: f64, human_points: i64) -> VarDictionary {
@@ -4725,6 +4776,14 @@ impl NmlCore {
         nml_core::spell::cast_price(tokens, threshold).unwrap_or(-1)
     }
 
+    /// The ordered draw of `total` spell tokens across the helpers' held counts (`spell::draw_aura_tokens`): one
+    /// payment per helper in input order, 0 for a helper that pays nothing. GF / AoF 3.6.1 p.2 Caster(X).
+    #[func]
+    fn aura_token_draw(&self, held: PackedInt64Array, total: i64) -> PackedInt64Array {
+        let takes = nml_core::spell::draw_aura_tokens(held.as_slice(), total);
+        PackedInt64Array::from(&takes[..])
+    }
+
     /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).
     #[func]
     fn spell_cast_success_chance(&self, boost: i64, interference: i64, base_target: Variant) -> f64 {
@@ -5071,6 +5130,15 @@ impl NmlCore {
     #[func]
     fn reanimation_start_candidate(&self, lines: VarArray, book_empty: bool, mapped: bool) -> bool {
         nml_core::activation::reanimation_start_candidate(&rule_strings(&lines), book_empty, mapped)
+    }
+
+    /// The Reanimation activation-start once-per-round gate (`nml_core::activation::reanimation_round_open`):
+    /// `false` when the unit's `reanimated_round` stamp already names `current_round` (it rolled or was skipped
+    /// this round, so the start is closed). The table passes the stamp and round it reads; no board or session
+    /// needed. Reads only.
+    #[func]
+    fn reanimation_round_open(&self, reanimated_round: i64, current_round: i64) -> bool {
+        nml_core::activation::reanimation_round_open(reanimated_round, current_round)
     }
 
     /// The Battleborn-family recovery target, 4+ (`combat::BATTLEBORN_RECOVER_TARGET`).
