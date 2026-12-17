@@ -2083,7 +2083,7 @@ func _ai_pick_objective(unit: GameUnit, centre: Vector3, rush: float) -> Diction
 	# stood in charge range, wasting whole activations on 0" grinds. Rounds-aware and conservative
 	# (remaining rounds × full rush band + control radius); early-game long marches stay legitimate.
 	if has_obj and game_rounds > 0 and round_provider.is_valid():
-		var rounds_left: int = maxi(1, game_rounds - int(round_provider.call()) + 1)
+		var rounds_left: int = _rounds_left()
 		var reach_in: float = float(rounds_left) * rush + OBJECTIVE_CONTROL_IN
 		if obj_dist > reach_in:
 			has_obj = false
@@ -3035,15 +3035,15 @@ static func winner_side(controller, owners: Array, alive1: int, alive2: int) -> 
 
 
 func _is_final_round() -> bool:
-	return game_rounds > 0 and _current_round() >= game_rounds
+	return game_rounds > 0 and bool(CoreActivation.rules_core().final_round(_current_round(), game_rounds))
 
 
-## Rounds still to play INCLUDING the current one (1 = final round); 99 without round data, so every
-## rounds_left gate stays silent in sandbox/tests exactly like _is_final_round does.
+## Rounds still to play INCLUDING the current one (1 = final round), the rules core's answer
+## (`NmlCore.rounds_left`); 99 without round data, so every rounds_left gate stays silent in sandbox/tests.
 func _rounds_left() -> int:
 	if game_rounds <= 0 or not round_provider.is_valid():
 		return 99
-	return maxi(1, game_rounds - _current_round() + 1)
+	return int(CoreActivation.rules_core().rounds_left(_current_round(), game_rounds))
 
 
 ## This unit's expected shooting wounds against `target` at `dist_in` — the endgame-convergence
@@ -5496,34 +5496,10 @@ static func morale_bonus_named_of(unit: GameUnit) -> Dictionary:
 ## scripts/solo reads the DURABLE mirror (unit.unit_properties["spell_records"], main.gd:3530-3563)
 ## rather than main.gd's live _solo_spell_mods — BattleSim runs off a cloned board, no main.gd instance to ask.
 static func active_mod_net_of(unit: GameUnit) -> Dictionary:
-	var net := {"hit": 0, "def": 0, "morale": 0, "range_in": 0.0, "advance": 0.0, "rush": 0.0}
 	if unit == null:
-		return net
-	var records: Array = unit.unit_properties.get("spell_records", [])
-	if records.is_empty():
-		return net
-	# scope ("melee"/"shooting") splits some records and a capture-time snapshot doesn't know
-	# which attack type is coming, so each role is read for both and deduped — the same union
-	# main.gd:5514 uses to name what a defense mod WOULD have given either attack type.
-	var union := func(role: String) -> Array:
-		var seen: Array = []
-		for melee in [false, true]:
-			for rd in AiSpell.mods_for(records, role, melee):
-				if not seen.has(rd):
-					seen.append(rd)
-		return seen
-	for rd in union.call("attacker_own"):
-		net["hit"] += int((rd as Dictionary).get("hit_mod", 0))
-	for rd in union.call("defense"):
-		net["def"] += int((rd as Dictionary).get("def_mod", 0))
-	for rd in union.call("morale"):
-		net["morale"] += int((rd as Dictionary).get("morale_mod", 0))
-	for rd in union.call("range"):
-		net["range_in"] += float((rd as Dictionary).get("range_in", 0))
-	for rd in union.call("speed"):
-		net["advance"] += float((rd as Dictionary).get("advance_in", 0))
-		net["rush"] += float((rd as Dictionary).get("rush_in", 0))
-	return net
+		return {"hit": 0, "def": 0, "morale": 0, "range_in": 0.0, "advance": 0.0, "rush": 0.0}
+	# The net is the core's (`NmlCore.spell_net`): the same spell effect counts once (GF Advanced 3.6.0, Stacking Effects).
+	return CoreActivation.rules_core().spell_net(unit.unit_properties.get("spell_records", []))
 
 
 # ===== Aircraft (GF Advanced Rules v3.5.1; system-scoped via RulesRegistry — AI plausibility wave 1) =====
@@ -6095,7 +6071,7 @@ func _plan_for_round() -> Dictionary:
 			"ev_best": _plan_ev_of(gu), "capped_markers": capped})
 	# game_rounds is 0 until a game configures it (fixtures, casual flows) — the OPR standard is
 	# 4 rounds; without the default every arrival reads infeasible and the whole army "fights".
-	var total_rounds: int = game_rounds if game_rounds > 0 else 4
+	var rounds_rem: int = int(CoreActivation.rules_core().rounds_left(rnd, game_rounds if game_rounds > 0 else 4))
 	# Lone-runner guard input: the enemy's off-table reserves (on the tray for both players).
 	var enemy_reserves := 0
 	for r in ambush_reserve:
@@ -6103,7 +6079,7 @@ func _plan_for_round() -> Dictionary:
 		if ru != null and not ru.is_destroyed() and int(ru.unit_properties.get("player_id", 0)) == human_slot:
 			enemy_reserves += 1
 	var sol := AiRoundPlanner.solve({"units": units_in, "markers": markers_in,
-		"rounds_left": maxi(total_rounds - rnd + 1, 1), "current_round": rnd,
+		"rounds_left": rounds_rem, "current_round": rnd,
 		"enemy_reserves": enemy_reserves})
 	_round_plans[ai_slot] = {"round": rnd, "tasks": sol.get("tasks", {})}
 	# E2 (test game 1): the plan record fires EVERY round — an all-fight round logs its own line
@@ -6111,7 +6087,7 @@ func _plan_for_round() -> Dictionary:
 	record_decision({"kind": "plan", "unit": "NACHTMAHR",
 		"rule": "Round planner (NML-210): ONE global unit×marker assignment per round — feasible arrivals only, one runner per free marker, pairs+lanes on enemy-held markers, shooters pay their volley EV to walk",
 		"candidates": [], "chosen": str(sol.get("log", "")), "why": "round plan",
-		"data": {"round": rnd, "rounds_left": maxi(total_rounds - rnd + 1, 1)}})
+		"data": {"round": rnd, "rounds_left": rounds_rem}})
 	return sol.get("tasks", {})
 
 
@@ -6887,111 +6863,22 @@ func delayed_action_pass_choice() -> Dictionary:
 	return out
 
 
-## Apply `wounds` whole-wounds to a unit's models back-rank-first (Tough models absorb damage before
-## dying — GF v3.5.1 p.9 casualty removal, defender-optimal). The TESTABLE core of the solo damage
-## application (maintainer field-test: an AI Tough hero soaked wounds with no visible tick — main's seams
-## do the marker/broadcast/park work through the callbacks):
-##   on_changed : Callable(model)         — wounds_current changed and the model is STILL ALIVE
-##   on_died    : Callable(model)         — the model just died
-## Returns the wounds left over (spill into an attached hero is the caller's job).
-## Bug 24 (GF v3.5.1 p.8, wording verified: "the defending player may remove models in any order,
-## keeping unit coherency in mind"): the automated owner removes DEFENDER-OPTIMALLY — plain models
-## first, carriers of special (non-universal) weapons/equipment and elevated Tough as late as
-## possible; among equals the OUTERMOST model goes first, so the survivors' chain never tears from
-## a removal. Deterministic; universal loadout cancels out of the comparison by construction.
+## Living model indices of `unit` in casualty removal order (GF/AoF Core Rules v3.6.1 p.1 Shooting,
+## p.2 Tough): the rules core's answer (`CoreActivation.casualty_order`).
 static func casualty_order(unit: GameUnit) -> Array:
-	var alive: Array = []
-	var base_tough := 99
-	for i in range(unit.models.size()):
-		var m: ModelInstance = unit.models[i]
-		if m == null or not m.is_alive:
-			continue
-		alive.append(i)
-		base_tough = mini(base_tough, maxi(1, int(m.wounds_max)))
-	if alive.size() <= 1:
-		return alive
-	var cx := 0.0
-	var cz := 0.0
-	var n := 0
-	for i in alive:
-		var node := (unit.models[i] as ModelInstance).node
-		if node != null and is_instance_valid(node):
-			cx += node.global_position.x
-			cz += node.global_position.z
-			n += 1
-	if n > 0:
-		cx /= float(n)
-		cz /= float(n)
-	# NML-1034 (match 22.08.): value by weapon COUNT let a Missile Launcher bearer tie a
-	# Rifle body slot-for-slot — the outermost tiebreak then fed the specials to the guns
-	# first (five dead-weapon catches in ONE game). RARITY is the real signal: a weapon
-	# few bodies carry is the one the squad cannot replace.
-	var freq := {}
-	for i in alive:
-		for w in (unit.models[i] as ModelInstance).properties.get("weapons", []) as Array:
-			var wn := str((w as Dictionary).get("name", ""))
-			freq[wn] = int(freq.get(wn, 0)) + 1
-	var rare_cap: int = maxi(alive.size() / 2, 1)
-	var rank := func(idx: int) -> float:
-		var m: ModelInstance = unit.models[idx]
-		var v := float((m.properties.get("weapons", []) as Array).size()) * 2.0 \
-			+ float((m.properties.get("equipment", []) as Array).size()) * 2.0
-		for w in (m.properties.get("weapons", []) as Array):
-			if int(freq.get(str((w as Dictionary).get("name", "")), 0)) <= rare_cap:
-				v += 3.0   # rare weapon: protected like the upgrade it is
-				break      # once per body — rarity marks the bearer, it does not stack
-		if int(m.wounds_max) > base_tough:
-			v += 8.0   # weapon-team / upgraded-Tough: the TOP rung — above any single
-			           # special bearer (count 2x2 + rare 3 = 7 < 8), ladder intact
-		# GF v3.5.1 p.14 Tough(X): "continue to put wounds on the tough model with most wounds in the
-		# unit until it is killed, before starting to put them on the next" — a body an EARLIER volley
-		# already wounded dies first, most wounds taken first, above every value rung (maintainer test
-		# game 21.09.: three Tough(3) mortars took 4 then 2 wounds and still stood at 2/3 — the second
-		# volley landed on a fresh body instead of finishing the wounded one). The core's land_wounds
-		# empties one slot before the next — parity.
-		var taken: int = maxi(int(m.wounds_max) - int(m.wounds_current), 0)
-		var d := 0.0
-		var node := m.node
-		if node != null and is_instance_valid(node):
-			d = Vector2(node.global_position.x - cx, node.global_position.z - cz).length()
-		# lowest rank dies first: already-wounded Tough bodies, then plain models, outermost of them first
-		return v * 1000.0 - d - float(taken) * 1000000.0
-	# Equal ranks (mirror models of a symmetric grid) fall back to the slot index: Godot's sort_custom is unstable from 17
-	# elements, the core's sort is stable (casualty.rs), so without the index a 20-model unit lost a different body (shootpos).
-	var ranks := {}
-	for i in alive:
-		ranks[i] = float(rank.call(i))
-	alive.sort_custom(func(a, b) -> bool: return ranks[a] < ranks[b] or (ranks[a] == ranks[b] and int(a) < int(b)))
-	return alive
+	return CoreActivation.casualty_order(unit)
 
 
-## Bug 25 (Takedown, GF v3.5.1 p.14): the ATTACKER's pick — the most valuable alive model in the
-## target (hero-grade loadout > special weapon > elevated Tough). The exact inverse of casualty_order's
-## defender-optimal ranking: highest rank first. -1 when the unit has no alive model. Attached heroes
-## are their OWN units in this engine, so a Takedown that targets a joined hero picks it as that unit.
+## Attacker's Takedown pick (GF/AoF Core Rules v3.6.1 p.2 Takedown): the model index chosen by the
+## rules core (`CoreActivation.attacker_pick_model`), or -1 when the unit has no living model.
 static func attacker_pick_model(unit: GameUnit) -> int:
-	var order := casualty_order(unit)   # defender-optimal: cheapest → most valuable
-	return int(order.back()) if not order.is_empty() else -1
+	return CoreActivation.attacker_pick_model(unit)
 
 
-## TC-023 (Takedown, GF v3.5.1 p.14: "may pick ANY model in the target unit") — the attacker's pick over
-## the WHOLE joined chain: the host unit's models AND every attached hero's. A joined hero is its own
-## GameUnit in this engine, so the models-only pick above could never name the rulebook's flagship victim
-## (the Stealth hero inside a plain squad). A living attached hero outranks every host body by
-## construction — the same hero-first tiering AiTargeting's Takedown overlay already applies to units —
-## and INSIDE a unit the ranking stays casualty_order's inverse. Returns {"unit": GameUnit, "index": int},
-## {} when nothing in the chain is alive.
+## Attacker's Takedown target dictionary `{"unit": GameUnit, "index": int}` (GF/AoF Core Rules v3.6.1
+## p.2 Takedown), or `{}` when nothing is alive: the rules core's answer (`CoreActivation.attacker_pick_target`).
 static func attacker_pick_target(unit: GameUnit) -> Dictionary:
-	if unit == null:
-		return {}
-	# NO hero-first preference: an 8-seed Schmiede A/B (td_hero_off vs td_hero_on, 27.07.) REJECTED
-	# always-snipe-the-hero for the AI — 8 detectors worse (seized 90->86, congestion .372->.382,
-	# zero-volley .197->.22, neutral 8->5 ...) against only held 16->19. The value ranking below is the
-	# measured arm-A behaviour. The RULES rework stands regardless: whoever is picked is resolved as a
-	# unit of [1] with their own to-hit, cover and Defense. A smarter EV-based hero-vs-host choice
-	# would be NEW behaviour and needs its own A/B before it may replace this.
-	var idx := attacker_pick_model(unit)
-	return {} if idx < 0 else {"unit": unit, "index": idx}
+	return CoreActivation.attacker_pick_target(unit)
 
 
 ## What the P8 targeting mode does with one input event (pure, testable — the event→action resolution).
@@ -7117,31 +7004,10 @@ static func secret_assign(points_in: Array, table_w_in: float, table_d_in: float
 	return out
 
 
-## `drop_in` inches (default one) past the carrier's first base edge, toward the nearest opposing model.
-## The first model stays available after destruction, when get_alive_models() is empty.
+## `drop_in` inches (default one) past the carrier's first base edge, toward the nearest opposing model,
+## decided by the rules core (`CoreActivation.drop_point` over `NmlCore.drop_point`).
 static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0) -> Vector3:
-	if carrier == null or carrier.models.is_empty():
-		return Vector3.ZERO
-	var first := carrier.models[0] as ModelInstance
-	if first == null or first.node == null:
-		return Vector3.ZERO
-	var centre: Vector3 = first.node.global_position
-	var closest := INF
-	var direction := Vector3.RIGHT
-	for opponent in opponent_units:
-		var enemy := opponent as GameUnit
-		if enemy == null:
-			continue
-		for model in enemy.get_alive_models():
-			var target := model as ModelInstance
-			if target.node == null:
-				continue
-			var delta: Vector3 = target.node.global_position - centre
-			delta.y = 0.0
-			if delta.length_squared() < closest and delta.length_squared() > 0.000001:
-				closest = delta.length_squared()
-				direction = delta.normalized()
-	return centre + direction * (model_base_radius_m(first) + drop_in * 0.0254)
+	return CoreActivation.drop_point(carrier, opponent_units, drop_in)
 
 
 ## OPR "Who Can Strike" (GF/AoF Core Rules v3.6.1 p.1 Melee: "Models within 3” of enemies must strike"; 2" across

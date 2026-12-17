@@ -866,7 +866,7 @@ fn landing_of(state: &State, u: usize, at: &[[f64; 3]], wounds: &[i64], gone: &[
 /// The table AI's Takedown pick (`attacker_pick_target`): the host's most valuable living model,
 /// `casualty_order(..).last()`; without kits the core's last slot. Call with a living model.
 fn takedown_pick(state: &State, ti: usize) -> usize {
-    crate::casualty::casualty_order(state, ti).and_then(|o| o.last().copied()).unwrap_or(state.positions[ti].len() - 1)
+    crate::casualty::attacker_pick(state, ti).unwrap_or(state.positions[ti].len() - 1)
 }
 
 /// Table's `_solo_model_label` (main.gd:11009-11021): Tough(X) model, else last weapon name when >1 weapons, else "trooper".
@@ -917,7 +917,7 @@ fn takedown_pick_info_after(
     let mut kits: Vec<crate::state::Kit> = state.kits.get(ti).map(|k| k.to_vec()).unwrap_or_default();
     let pick = |kits: &[crate::state::Kit], pos: &[[f64; 3]], wounds: &[i64]| -> usize {
         if !kits.is_empty() && kits.len() == pos.len() {
-            crate::casualty::casualty_order_of(kits, pos, wounds, state.casualty_f32).last().copied().unwrap_or(pos.len() - 1)
+            crate::casualty::attacker_pick_of(kits, pos, wounds, state.casualty_f32).unwrap_or(pos.len() - 1)
         } else {
             pos.len() - 1
         }
@@ -12994,7 +12994,7 @@ fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i6
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_130_SPEED_FEAT_FAMILY) && seams.human_seat(state.player[si]) {
         return 0.0;
     }
-    let rounds_left = (state.rounds_total - state.round + 1).max(1);
+    let rounds_left = crate::round::rounds_left(state.round, state.rounds_total);
     if rounds_left > 2 || !speed_feat_moves(kind) {
         return 0.0;
     }
@@ -14289,7 +14289,7 @@ fn resolve_with(
     next.cast_buffs.clear(); // CAST-O7: a board that already ran an activation carries no ledger into this one
     next.beat_buffs.clear(); // pre-attack beat ledger is per activation, same lifecycle as cast_buffs
     next.beat_teleported = None;
-    next.casualty_f32 = rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH);
+    next.casualty_f32 = crate::casualty::casualty_f32_at(seams.rules_epoch);
     sc.rules_epoch = seams.rules_epoch; // wave-3 mark consumers read it off Scratch
 
     // --- REANIMATION (main.gd:953-957), the activation trigger BEFORE the

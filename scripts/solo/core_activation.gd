@@ -27,6 +27,31 @@ static func unit_held(unit: GameUnit, round_no: int) -> bool:
 	return bool(rules_core().unit_held(int(unit.unit_properties.get("moved_round", -1)), round_no))
 
 
+## Drop point for a carried marker (`NmlCore.drop_point` over `mission::drop_point`): `drop_in` inches
+## (default 1", 6" in The Rescue — GF/AoF Advanced v3.6.0 pp. 24-26) past the carrier's first base edge
+## toward the nearest living opposing model horizontally. The first model stays readable after destruction.
+static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0) -> Vector3:
+	if carrier == null or carrier.models.is_empty():
+		return Vector3.ZERO
+	var first := carrier.models[0] as ModelInstance
+	if first == null or first.node == null:
+		return Vector3.ZERO
+	var enemies_xz := PackedFloat64Array()
+	for opponent in opponent_units:
+		var enemy := opponent as GameUnit
+		if enemy == null:
+			continue
+		for model in enemy.get_alive_models():
+			var target := model as ModelInstance
+			if target.node == null:
+				continue
+			var pos: Vector3 = target.node.global_position
+			enemies_xz.append(pos.x)
+			enemies_xz.append(pos.z)
+	return Vector3(rules_core().drop_point(first.node.global_position, SoloController.model_base_radius_m(first),
+		enemies_xz, drop_in))
+
+
 ## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
 ## makes the whole set unsuitable for the core's on-table activation query.
 static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
@@ -193,6 +218,43 @@ static func unit_coherent(sc: SoloController, unit: GameUnit) -> bool:
 		return true
 	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0}
 	return bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
+
+
+## Packs a unit's living models for `NmlCore.casualty_order` and `NmlCore.attacker_pick_model`.
+static func _casualty_models(unit: GameUnit) -> Array:
+	var rows: Array = []
+	for i in range(unit.models.size()):
+		var m: ModelInstance = unit.models[i]
+		if m == null or not m.is_alive:
+			continue
+		var row: Dictionary = BattleSim._model_kit(m)
+		row["index"] = i
+		row["wounds"] = int(m.wounds_current)
+		if m.node != null and is_instance_valid(m.node):
+			row["pos"] = m.node.global_position
+		rows.append(row)
+	return rows
+
+
+## Living model indices in removal order (`NmlCore.casualty_order`, GF/AoF 3.6.1 pp.1-2).
+static func casualty_order(unit: GameUnit) -> Array:
+	if unit == null:
+		return []
+	var out: Array = []
+	for i in rules_core().casualty_order(_casualty_models(unit), AiActRecorder.rules_epoch) as PackedInt64Array:
+		out.append(int(i))
+	return out
+
+
+## Model index of the attacker's Takedown pick (`NmlCore.attacker_pick_model`, GF/AoF 3.6.1 p.2), or -1.
+static func attacker_pick_model(unit: GameUnit) -> int:
+	return -1 if unit == null else int(rules_core().attacker_pick_model(_casualty_models(unit), AiActRecorder.rules_epoch))
+
+
+## Target dict `{"unit", "index"}` of the attacker's Takedown pick (GF/AoF 3.6.1 p.2), or `{}`.
+static func attacker_pick_target(unit: GameUnit) -> Dictionary:
+	var idx := attacker_pick_model(unit)
+	return {} if idx < 0 else {"unit": unit, "index": idx}
 
 
 ## The melee target verdict of the target gate, the rules core's answer (`NmlCore.melee_engage_verdict` over
@@ -2022,6 +2084,11 @@ static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> 
 ## Fire and End are the table's too, so the strike is not made twice.
 static func table_struck(gu: GameUnit) -> bool:
 	return bool((_sessions.get(gu.unit_id, {}) as Dictionary).get("table_strike", false))
+
+
+## The core receipt of the denied target `place` stored for a `table_struck` activation; {} before it or on another table.
+static func strafe_receipt(gu: GameUnit) -> Dictionary:
+	return {} if gu == null else (_sessions.get(gu.unit_id, {}) as Dictionary).get("strafe_receipt", {})
 
 
 ## P4.D-3 census: volleys the TABLE resolved instead of the core, door -> reason -> count ("_all" = the door's table
@@ -4066,7 +4133,21 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 		for e in s["start_models"]:
 			from[e["model"]] = e["at"]
 		var alive: Array = gu.get_alive_models()
-		s["table_strike"] = not crossed_plain(main, gu, range(at.size()).map(func(i: int) -> Array: return [from.get(alive[i], at[i]), at[i]]), true)
+		var legs: Array = []
+		for i in alive.size():
+			var a: Vector3 = from.get(alive[i], at[i]) as Vector3
+			var b: Vector3 = at[i] as Vector3
+			var path: PackedVector2Array = trails[i] if i < trails.size() else PackedVector2Array()
+			if path.size() < 2:
+				path = PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, b.z)])
+			var leg: Array = []
+			for p: Vector2 in path:
+				leg.append(Vector3(p.x, 0.0, p.y))
+			legs.append(leg)
+		var pick := strafing_pick(main, gu, legs)
+		s["table_strike"] = not pick.is_empty() and bool(pick.get("unsupported_target", false))
+		if bool(s["table_strike"]):
+			s["strafe_receipt"] = pick
 	for line in r.get("lines", []):
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
 	return r
