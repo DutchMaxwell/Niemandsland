@@ -4603,24 +4603,7 @@ static func charge_close_in(main, charger: GameUnit, target: GameUnit) -> Array:
 	return _land_core_moves(main, charger, r, "charge close-in")
 
 
-## The defender's pile-in: from AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN the core's (`NmlCore.pile_in`, the same close-in
-## with 3"), below it - or without a core - the table's own `SoloController.pile_in`. Returns the moves to glide.
-static func pile_in(main, defender: GameUnit, charger: GameUnit) -> Array:
-	var sc: SoloController = main.solo_controller
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN:
-		return sc.pile_in(defender, charger)
-	var h := capture(main)
-	if h == 0:
-		return sc.pile_in(defender, charger)
-	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.pile_in(h, defender.unit_id, charger.unit_id, AiActRecorder.rules_epoch)
-	core.release(h)
-	var moves := _land_core_moves(main, defender, r, "pile-in")
-	sc.face_nearest_enemy(defender, charger)
-	return moves
-
-
-## Land a close-in / pile-in answer (`{"ok", "units": {key: positions}}`) on `gu` and its joined heroes: every model that the
+## Land a close-in answer (`{"ok", "units": {key: positions}}`) on `gu` and its joined heroes: every model that the
 ## core moved gets its new spot (broadcast) and one glide entry {model, path, radius_m}.
 static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) -> Array:
 	if not bool(r.get("ok", false)):
