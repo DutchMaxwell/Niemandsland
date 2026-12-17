@@ -5,8 +5,9 @@ extends RefCounted
 ## own arrival ring (`NmlCore.arrival_rings` ring_m: Ambush 9", Infiltrate 3", an alias's own) and that unit's Repel
 ## Ambushers ring (repel_m), measured from the true base edge - the edge the arrival warning measures
 ## (`CoreActivation.melee_gap_in`). The Ambush prompt draws it for its own side only (solo, hotseat seat, online
-## owner) and the table unlock clears it; while the player has pool units selected, the ring is theirs. Display only:
-## it changes no warning. GF / AoF Core Rules v3.6.1 p.2, Ambush.
+## owner) and the table unlock clears it; while the player has pool units selected, the ring is theirs. An own Ambush
+## Beacon's circle (`arrival_projection` beacons: "within 6" of this model", centre to centre as `beacon_reads`
+## measures) is cut out and outlined. Display only: it changes no warning. GF / AoF Core Rules v3.6.1 p.2, Ambush.
 
 const TerrainOverlayScript := preload("res://scripts/terrain_overlay.gd")
 
@@ -61,7 +62,7 @@ static func _draw(overlay: Node, controller: SoloController, units: Array) -> fl
 			var shape := SeparationChecker.shape_for_model(m as ModelInstance)
 			if shape != null:
 				contours.append(TerrainOverlayScript.exclusion_contour_for_shape(shape, ring_m))
-	overlay.show_ambush_no_go(contours)
+	overlay.show_ambush_no_go(contours, controller.arrival_projection_of(controller.human_slot)["beacons"], controller.human_slot)
 	return own_m
 
 
@@ -80,3 +81,4 @@ static func clear(overlay: Node) -> void:
 static func _clear_layer(overlay: Node) -> void:
 	if overlay != null and overlay.has_method("clear_placement_layer"):
 		overlay.clear_placement_layer(TerrainOverlayScript.PLACEMENT_AMBUSH_NO_GO)
+		overlay.clear_placement_layer(TerrainOverlayScript.PLACEMENT_AMBUSH_WAIVER)

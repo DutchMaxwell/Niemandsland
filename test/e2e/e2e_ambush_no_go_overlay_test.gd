@@ -155,3 +155,45 @@ func test_the_ring_follows_the_selected_pool_unit(timeout := 120000) -> void:
 	om.select_objects([(infiltrators.models[0] as ModelInstance).node])
 	await _t.runner.simulate_frames(2)
 	assert_array(_meshes()).override_failure_message("a selection after the prompt ended must draw nothing").is_empty()
+
+
+## True when world XZ point `p` lies inside one of the drawn no-go fills (their triangles).
+func _in_no_go(p: Vector2) -> bool:
+	for mi in _meshes():
+		if not mi.name.begins_with("AmbushNoGoFill") or mi.mesh == null:
+			continue
+		var f: PackedVector3Array = mi.mesh.get_faces()
+		for i in range(0, f.size(), 3):
+			var a := f[i] + mi.position
+			var b := f[i + 1] + mi.position
+			var c := f[i + 2] + mi.position
+			if Geometry2D.point_is_inside_triangle(p, Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)):
+				return true
+	return false
+
+
+func test_an_own_ambush_beacon_circle_is_cut_out_and_outlined(timeout := 120000) -> void:
+	var enemy := _round(_t.unit("gff", 2, "Raiders", 1, 1, 0.0, 6.0), 32)
+	var beacon := _round(_t.unit("gff", 1, "Beacon", 1, 1, 0.0, -6.0, {}, ["Ambush Beacon"]), 32)
+	var mine := _reserve(1, "Ambushers")
+	var circles: Array = _t.main.solo_controller.beacon_points(1)
+	assert_int(circles.size()).override_failure_message("the core must field the own beacon's circle").is_equal(1)
+	var radius_in := float((circles[0] as Dictionary)["radius_m"]) / INCH
+	assert_float(radius_in).is_equal_approx(6.0, 0.001)
+	await _open([mine])
+	var centre := (beacon.get_alive_models()[0] as ModelInstance).node.global_position
+	var e := (enemy.get_alive_models()[0] as ModelInstance).node.global_position
+	# Two points on the line from the beacon toward the enemy, both well inside the enemy's 9" ring:
+	# 5.9" from the beacon (the core covers a model there) and 6.1" (it does not).
+	for case: Array in [[5.9, false], [6.1, true]]:
+		var p := Vector2(centre.x, centre.z + float(case[0]) * INCH)
+		assert_float((e.z - p.y) / INCH).is_less(9.0)
+		var covered := bool(SoloController.beacon_reads_of(PackedVector2Array([p]), circles)["cover"].get("covered", false))
+		assert_bool(covered).is_equal(not bool(case[1]))
+		assert_bool(_in_no_go(p)).override_failure_message("%.1f\" from the beacon: expected no-go = %s" % [case[0], case[1]]).is_equal(case[1])
+	assert_int(_t.main.terrain_overlay.placement_layer_meshes(TerrainOverlayScript.PLACEMENT_AMBUSH_WAIVER).size()) \
+		.override_failure_message("the beacon circle must be outlined").is_greater(0)
+	Reserve.keep_waiting(_t.main)
+	await _t.runner.simulate_frames(4)
+	assert_array(_t.main.terrain_overlay.placement_layer_meshes(TerrainOverlayScript.PLACEMENT_AMBUSH_WAIVER)) \
+		.override_failure_message("the outline goes with the prompt").is_empty()
