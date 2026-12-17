@@ -761,24 +761,16 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 
 ## Block probability of one save die at Defense + AP; with the striker's Bane the defender's unmodified
 ## 6s are re-rolled once (GF/AoF v3.5.1 p.13): P = P(2..5 block) + P(6) × P(re-roll blocks).
+## The core answers (`NmlCore.ai_block_chance`, combat.rs).
 static func block_chance(defense: int, ap: int, bane: bool) -> float:
-	var p: float = core.combat_success_chance(core.combat_save_target(defense, ap))
-	if bane:
-		p = (p - SIX_P) + SIX_P * p
-	return clampf(p, 0.0, 1.0)
+	return core.ai_block_chance(defense, ap, bane)
 
 
 ## The widened Bane window (rules 3.6 spell tokens): every successful unmodified save at or above
 ## `from` re-rolls once, in addition to the base sixes. `from >= 6` is exactly block_chance.
+## The core answers (`NmlCore.ai_block_chance_from`, combat.rs).
 static func block_chance_from(defense: int, ap: int, bane: bool, from: int) -> float:
-	if from >= core.combat_unmodified_six():
-		return block_chance(defense, ap, bane)
-	var p: float = core.combat_success_chance(core.combat_save_target(defense, ap))
-	if bane:
-		var target: int = core.combat_modified_hit_target(core.combat_save_target(defense, ap), 0)
-		var first := maxi(core.combat_modified_hit_target(from, 0), target)
-		p -= float(7 - first) / 6.0 * (1.0 - p)
-	return clampf(p, 0.0, 1.0)
+	return core.ai_block_chance_from(defense, ap, bane, from)
 
 
 ## Versatile Attack (army-book): over 9" the unit picks ONE effect for the activation — AP(+1) OR +1 to
@@ -786,14 +778,9 @@ static func block_chance_from(defense: int, ap: int, bane: bool, from: int) -> f
 ## profile AP and Bane, it returns which mode yields more unsaved wounds per attack. BOTH the EV metric
 ## (profile_ev) and the dice resolution (main._solo_shoot) call it with the SAME inputs, so the plan and
 ## the roll always pick the same mode — no over/under-prediction. Returns {"hit_mod": 0|1, "ap": 0|1}.
+## The core answers (`NmlCore.ai_versatile_best_mode`, combat.rs).
 static func versatile_best_mode(hit_target: int, defense: int, ap: int, bane: bool) -> Dictionary:
-	var ev_hit: float = core.combat_success_chance(core.combat_modified_hit_target(hit_target, 1)) \
-		* (1.0 - block_chance(defense, ap, bane))               # +1 to hit
-	var ev_ap: float = core.combat_success_chance(hit_target) \
-		* (1.0 - block_chance(defense, ap + 1, bane))           # AP(+1)
-	if ev_ap >= ev_hit:
-		return {"hit_mod": 0, "ap": 1}
-	return {"hit_mod": 1, "ap": 0}
+	return core.ai_versatile_best_mode(hit_target, defense, ap, bane)
 
 
 # ===== Side totals =====

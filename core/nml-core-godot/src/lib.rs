@@ -39,6 +39,7 @@ mod boardcall;
 mod movecall;
 mod mvcall;
 mod positioncall;
+mod profileevcall;
 mod roundcall;
 mod arrivecall;
 mod deploycall;
