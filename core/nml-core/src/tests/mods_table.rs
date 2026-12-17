@@ -285,3 +285,25 @@ fn late_once_ids_keep_occurrences_of_the_capture() {
     assert_eq!(late_once_ids(6, 5, &[], &sigs, &records, &[]), Vec::<usize>::new(), "a stale capture says nothing");
     assert_eq!(late_once_ids(0, 0, &[], &sigs, &records, &[]), Vec::<usize>::new(), "no handle says nothing");
 }
+
+/// `table_net` (the snapshot's `mods`): GF Advanced Rulebook v3.6.0, Rules Priority & Stacking Effects - the same spell
+/// effect twice counts once (also when only its spent flag differs); two different spells add up; a melee- and a
+/// shooting-scoped record each count once although both attack types are read.
+#[test]
+fn the_spell_net_counts_the_same_effect_once() {
+    let raw = |spell: &str, hit: i64, scope: &str, used: bool| {
+        let v = serde_json::json!({"spell": spell, "hit_mod": hit, "scope": scope, "beneficiary": "self",
+            "duration": "once", "used": used});
+        let m = TableMod { spell: spell.into(), hit_mod: hit, scope: scope.into(), duration: "once".into(), used,
+            ..Default::default() };
+        (m, v.as_object().unwrap().clone())
+    };
+    let twice = [raw("Blessing", 1, "", false), raw("Blessing", 1, "", false), raw("Blessing", 1, "", true)];
+    assert_eq!(table_net(&twice).hit, 1, "the same spell does not stack");
+    assert_eq!(table_net(&[raw("Blessing", 1, "", false), raw("War Cry", 1, "", false)]).hit, 2, "two spells add up");
+    assert_eq!(table_net(&[raw("Fury", 1, "melee", false), raw("Aim", 1, "shooting", false)]).hit, 2);
+    let mut speed = raw("Haste", 0, "", false);
+    speed.0.advance_in = 2;
+    speed.0.rush_in = 4;
+    assert_eq!(table_net(&[speed.clone(), speed]), TableNet { advance: 2, rush: 4, ..Default::default() });
+}
