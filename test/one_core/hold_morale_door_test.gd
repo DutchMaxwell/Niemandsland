@@ -28,6 +28,7 @@ class Probe extends NmlCore:
 		var real: Dictionary = base.ev_unit_facts(view, rules_epoch)
 		real.merge(facts, true)
 		return real
+	@warning_ignore("native_method_override")
 	func rules_combined_total(view):
 		asked.append(["total", int(view["models"]), (view["heroes"] as Array).size()])
 		return total
