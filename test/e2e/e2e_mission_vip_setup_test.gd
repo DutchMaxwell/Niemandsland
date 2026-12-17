@@ -141,7 +141,8 @@ func test_vip_pick_or_cancel_installs_one_owned_disc(defender: int, picked: Vari
 	assert_float(disc.r_in).is_equal(12.0)
 
 
-class VipSetupProbe:
+class VipSetupProbe extends NmlCore:
+	@warning_ignore("native_method_override")
 	func vip_setup(_defender, _start, _edge, _picked, _board) -> Dictionary:
 		return {"pos": Vector2(6, -20), "deploy_edge": -1, "owner": 2, "radius_in": 9.0}
 
