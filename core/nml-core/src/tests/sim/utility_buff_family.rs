@@ -207,6 +207,23 @@ use super::*;
         }
     }
 
+    /// Release pin: a fresh game gives the joined hero's Unstoppable when Shooting Aura to its host without a
+    /// range pick (Robot Legions 3.6.1), so the host's shot ignores Evasive; the previous epoch replays the pick.
+    #[test]
+    fn the_live_epoch_gives_the_joined_shooting_aura_to_its_host() {
+        let live = crate::acts::CURRENT_RULES_EPOCH;
+        let (st, mut statics) = super::buff_line();
+        statics[0].shoot = carrier("gf", "robot_legions", "Unstoppable when Shooting", live).shoot;
+        statics[1].utility_buffs = carrier("gf", "robot_legions", "Unstoppable when Shooting Aura", live).utility_buffs;
+        statics[2].ctx.evasive = true;
+        let seams = Seams { hero_attach: true, rules_epoch: live, ..Seams::default() };
+        let (_, shot) = resolve_stochastic_tray_on_board(
+            &statics, &st, &buff_action(Some("b")), &crate::terrain::Terrain::default(),
+            seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(13),
+        ).unwrap();
+        assert_eq!(shot.rolls[0].target, 4, "epoch {live}: the host's shot ignores Evasive");
+    }
+
     #[test]
     fn shooting_aura_follows_the_living_bearer_only_and_keeps_real_misses() {
         let (mut st, mut statics) = super::buff_line();
