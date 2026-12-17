@@ -63,6 +63,12 @@ pub fn seam_reads_kits(rules_epoch: u32) -> bool {
     rule_on(rules_epoch, EPOCH_75_TABLE_FIXES)
 }
 
+/// Intern raw per-model kits into unit-local weapon ids (shared by `carry_kits` and `casualty`).
+pub(crate) fn intern_raw_kits(raw: Vec<RawKit>) -> (Vec<Kit>, Vec<String>) {
+    let plain = raw.into_iter().map(|(weapons, equipment, wounds_max)| PlainKit { weapons, equipment, wounds_max }).collect();
+    intern_kits(plain)
+}
+
 /// The Godot seam's reader of a unit's `kits`: same interning and mismatch refusal as the loader; none below epoch 75.
 pub fn carry_kits(ui: usize, raw: Vec<RawKit>, n_models: usize, rules_epoch: u32) -> (Vec<Kit>, Vec<String>) {
     if !seam_reads_kits(rules_epoch) {
