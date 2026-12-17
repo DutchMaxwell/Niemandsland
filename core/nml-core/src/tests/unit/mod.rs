@@ -1077,6 +1077,7 @@ mod mentioned2d_pins;
 mod ev_sum_stamp;
 mod mentioned_pins;
 mod playtest_rules;
+mod profile_ev;
 mod rending_shooting_aura;
 mod renames;
 mod rules_alias_gate;
