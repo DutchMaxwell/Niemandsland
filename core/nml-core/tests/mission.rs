@@ -565,3 +565,52 @@ fn marker_metadata_builds_ordered_records_for_each_mission_flag() {
         .is_empty());
     }
 }
+
+#[test]
+fn drop_point_places_marker_past_base_edge_toward_nearest_opponent() {
+    use nml_core::mission::drop_point;
+    let in2m = nml_core::IN2M;
+    let centre = [0.2, 0.07, -0.3];
+    let radius = 0.016;
+
+    // 1" default drop toward the closer of two enemies (ignoring vertical elevation, preserving centre.y).
+    let p1 = drop_point(centre, radius, &[[1.2, -0.3], [0.2, 0.2]], 1.0);
+    assert!((p1[0] - 0.2).abs() < 1e-12);
+    assert!((p1[1] - 0.07).abs() < 1e-12);
+    assert!((p1[2] - (-0.3 + radius + 1.0 * in2m)).abs() < 1e-12);
+
+    // 6" drop (The Rescue) extends the reach from the carrier's base edge to 6".
+    let p6 = drop_point(centre, radius, &[[0.2, 0.2]], 6.0);
+    assert!((p6[2] - p1[2] - 5.0 * in2m).abs() < 1e-12);
+
+    // Coincident enemy (d^2 <= 1e-6) is skipped; no distinct enemy falls back to +X.
+    let fallback = drop_point(centre, radius, &[[0.2, -0.3]], 1.0);
+    assert!((fallback[0] - (0.2 + radius + 1.0 * in2m)).abs() < 1e-12);
+    assert!((fallback[1] - 0.07).abs() < 1e-12);
+    assert!((fallback[2] - (-0.3)).abs() < 1e-12);
+
+    // Non-positive or non-finite drop_in defaults to 1"; negative/NaN radius clamps to 0.
+    for bad_drop in [0.0, -2.0, f64::NAN, f64::INFINITY] {
+        let p = drop_point([0.0, 0.0, 0.0], 0.02, &[[0.0, 1.0]], bad_drop);
+        assert!((p[2] - (0.02 + 1.0 * in2m)).abs() < 1e-12);
+    }
+    let clamped = drop_point([0.0, 0.0, 0.0], -0.5, &[[1.0, 0.0]], 1.0);
+    assert!((clamped[0] - 1.0 * in2m).abs() < 1e-12);
+
+    // Parity with drop_carried on a captured State: one shared core geometry.
+    let mut st = carry_state();
+    st.markers_meta[0].carried_by = 0;
+    st.markers_meta[0].drop_in = 6.0;
+    let enemies_xz: Vec<[f64; 2]> = (0..st.units())
+        .filter(|&e| st.player[e] != st.player[0] && st.alive[e] > 0)
+        .flat_map(|e| st.positions[e].iter().take(st.alive[e] as usize).map(|p| [p[0], p[2]]))
+        .collect();
+    let expected = drop_point(
+        st.positions[0][0],
+        st.radii[0][0],
+        &enemies_xz,
+        st.markers_meta[0].drop_in,
+    );
+    drop_carried(&mut st, 0);
+    assert_eq!(st.objectives[0].pos, expected);
+}

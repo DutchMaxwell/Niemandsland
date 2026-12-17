@@ -126,6 +126,29 @@ pub fn table_drops(markers: &[(bool, String, Option<f64>)], carrier: &str, side:
     }
 }
 
+/// Drop point for a carried marker: `drop_in` inches (default 1", or 6" in The Rescue —
+/// GF/AoF Advanced Rulebook v3.6.0 pp. 24-26) past the carrier's first base edge toward the
+/// nearest living opposing model horizontally, falling back to +X when no opposing model is
+/// horizontally distinct (`d^2 > 1e-6`).
+pub fn drop_point(centre: [f64; 3], radius_m: f64, enemies_xz: &[[f64; 2]], drop_in: f64) -> [f64; 3] {
+    let mut direction = [1.0, 0.0];
+    let mut closest = f64::INFINITY;
+    for &[ex, ez] in enemies_xz {
+        let dx = ex - centre[0];
+        let dz = ez - centre[2];
+        let d2 = dx * dx + dz * dz;
+        if d2 < closest && d2 > 0.000001 {
+            closest = d2;
+            let d = d2.sqrt();
+            direction = [dx / d, dz / d];
+        }
+    }
+    let radius = if radius_m.is_finite() && radius_m > 0.0 { radius_m } else { 0.0 };
+    let reach = if drop_in.is_finite() && drop_in > 0.0 { drop_in } else { 1.0 };
+    let distance = radius + reach * IN2M;
+    [centre[0] + direction[0] * distance, centre[1], centre[2] + direction[1] * distance]
+}
+
 /// Drop every relic held by a unit past its first base edge toward the nearest living opposing model,
 /// measured horizontally (plan amendment M-C1): 1 inch, or the marker's own `drop_in` (D14.5, Rescue: 6").
 /// The distance is the FIRST held marker's, one drop point serves them all.
@@ -133,25 +156,13 @@ pub fn drop_carried(state: &mut State, unit: usize) {
     if unit >= state.units() { return; }
     if !state.markers_meta.iter().any(|m| m.carry && m.carried_by == unit as i64) { return; }
     let Some(&centre) = state.positions[unit].first() else { return; };
-    let mut direction = [1.0, 0.0];
-    let mut closest = f64::INFINITY;
-    for enemy in 0..state.units() {
-        if state.player[enemy] == state.player[unit] || state.alive[enemy] <= 0 { continue; }
-        for p in state.positions[enemy].iter().take(state.alive[enemy] as usize) {
-            let dx = p[0] - centre[0];
-            let dz = p[2] - centre[2];
-            let d2 = dx * dx + dz * dz;
-            if d2 < closest && d2 > 0.000001 {
-                closest = d2;
-                let d = d2.sqrt();
-                direction = [dx / d, dz / d];
-            }
-        }
-    }
+    let enemies_xz: Vec<[f64; 2]> = (0..state.units())
+        .filter(|&enemy| state.player[enemy] != state.player[unit] && state.alive[enemy] > 0)
+        .flat_map(|enemy| state.positions[enemy].iter().take(state.alive[enemy] as usize).map(|p| [p[0], p[2]]))
+        .collect();
     let radius = state.radii[unit].first().copied().unwrap_or(0.016);
     let drop_in = state.markers_meta.iter().find(|m| m.carry && m.carried_by == unit as i64).map_or(0.0, |m| m.drop_in);
-    let distance = radius + if drop_in > 0.0 { drop_in } else { 1.0 } * crate::IN2M;
-    let point = [centre[0] + direction[0] * distance, centre[1], centre[2] + direction[1] * distance];
+    let point = drop_point(centre, radius, &enemies_xz, drop_in);
     for i in 0..state.markers_meta.len() {
         if state.markers_meta[i].carry && state.markers_meta[i].carried_by == unit as i64 {
             state.markers_meta[i].carried_by = -1;

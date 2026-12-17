@@ -357,6 +357,13 @@ pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total
 }
 
+/// Rounds still to play including `round` (1 on the final round or beyond), from the game's
+/// configured length (`final_round`: GF/AoF Core Rules v3.6.1 p. 1, 4 rounds; Advanced v3.6.0
+/// pp. 24-26, 4 or 6 rounds).
+pub fn rounds_left(round: i64, rounds_total: i64) -> i64 {
+    rounds_total.saturating_sub(round).saturating_add(1).max(1)
+}
+
 /// The side to name locally and the correction to send for an off-turn activation.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SeatRefusal {
@@ -814,6 +821,24 @@ mod tests {
         assert!(final_round(4, 4), "After 4 rounds have been played, the game ends");
         assert!(final_round(5, 4));
         assert!(!final_round(4, 6) && final_round(6, 6), "a mission's own round count");
+    }
+
+    #[test]
+    fn rounds_left_counts_remaining_rounds_including_current_with_floor_one() {
+        assert_eq!(super::rounds_left(1, 4), 4);
+        assert_eq!(super::rounds_left(2, 4), 3);
+        assert_eq!(super::rounds_left(3, 4), 2);
+        assert_eq!(super::rounds_left(4, 4), 1);
+        assert_eq!(super::rounds_left(5, 4), 1);
+        assert_eq!(super::rounds_left(1, 6), 6);
+        assert_eq!(super::rounds_left(5, 6), 2);
+        assert_eq!(super::rounds_left(6, 6), 1);
+        assert_eq!(super::rounds_left(1, 0), 1);
+        for total in 1..=6 {
+            for r in 1..=8 {
+                assert_eq!(final_round(r, total), super::rounds_left(r, total) == 1);
+            }
+        }
     }
 
     #[test]

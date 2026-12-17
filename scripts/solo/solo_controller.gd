@@ -2083,7 +2083,7 @@ func _ai_pick_objective(unit: GameUnit, centre: Vector3, rush: float) -> Diction
 	# stood in charge range, wasting whole activations on 0" grinds. Rounds-aware and conservative
 	# (remaining rounds × full rush band + control radius); early-game long marches stay legitimate.
 	if has_obj and game_rounds > 0 and round_provider.is_valid():
-		var rounds_left: int = maxi(1, game_rounds - int(round_provider.call()) + 1)
+		var rounds_left: int = _rounds_left()
 		var reach_in: float = float(rounds_left) * rush + OBJECTIVE_CONTROL_IN
 		if obj_dist > reach_in:
 			has_obj = false
@@ -3032,15 +3032,15 @@ static func winner_side(controller, owners: Array, alive1: int, alive2: int) -> 
 
 
 func _is_final_round() -> bool:
-	return game_rounds > 0 and _current_round() >= game_rounds
+	return game_rounds > 0 and bool(CoreActivation.rules_core().final_round(_current_round(), game_rounds))
 
 
-## Rounds still to play INCLUDING the current one (1 = final round); 99 without round data, so every
-## rounds_left gate stays silent in sandbox/tests exactly like _is_final_round does.
+## Rounds still to play INCLUDING the current one (1 = final round), the rules core's answer
+## (`NmlCore.rounds_left`); 99 without round data, so every rounds_left gate stays silent in sandbox/tests.
 func _rounds_left() -> int:
 	if game_rounds <= 0 or not round_provider.is_valid():
 		return 99
-	return maxi(1, game_rounds - _current_round() + 1)
+	return int(CoreActivation.rules_core().rounds_left(_current_round(), game_rounds))
 
 
 ## This unit's expected shooting wounds against `target` at `dist_in` — the endgame-convergence
@@ -6129,7 +6129,7 @@ func _plan_for_round() -> Dictionary:
 			"ev_best": _plan_ev_of(gu), "capped_markers": capped})
 	# game_rounds is 0 until a game configures it (fixtures, casual flows) — the OPR standard is
 	# 4 rounds; without the default every arrival reads infeasible and the whole army "fights".
-	var total_rounds: int = game_rounds if game_rounds > 0 else 4
+	var rounds_rem: int = int(CoreActivation.rules_core().rounds_left(rnd, game_rounds if game_rounds > 0 else 4))
 	# Lone-runner guard input: the enemy's off-table reserves (on the tray for both players).
 	var enemy_reserves := 0
 	for r in ambush_reserve:
@@ -6137,7 +6137,7 @@ func _plan_for_round() -> Dictionary:
 		if ru != null and not ru.is_destroyed() and int(ru.unit_properties.get("player_id", 0)) == human_slot:
 			enemy_reserves += 1
 	var sol := AiRoundPlanner.solve({"units": units_in, "markers": markers_in,
-		"rounds_left": maxi(total_rounds - rnd + 1, 1), "current_round": rnd,
+		"rounds_left": rounds_rem, "current_round": rnd,
 		"enemy_reserves": enemy_reserves})
 	_round_plans[ai_slot] = {"round": rnd, "tasks": sol.get("tasks", {})}
 	# E2 (test game 1): the plan record fires EVERY round — an all-fight round logs its own line
@@ -6145,7 +6145,7 @@ func _plan_for_round() -> Dictionary:
 	record_decision({"kind": "plan", "unit": "NACHTMAHR",
 		"rule": "Round planner (NML-210): ONE global unit×marker assignment per round — feasible arrivals only, one runner per free marker, pairs+lanes on enemy-held markers, shooters pay their volley EV to walk",
 		"candidates": [], "chosen": str(sol.get("log", "")), "why": "round plan",
-		"data": {"round": rnd, "rounds_left": maxi(total_rounds - rnd + 1, 1)}})
+		"data": {"round": rnd, "rounds_left": rounds_rem}})
 	return sol.get("tasks", {})
 
 
@@ -7195,31 +7195,10 @@ static func secret_assign(points_in: Array, table_w_in: float, table_d_in: float
 	return out
 
 
-## `drop_in` inches (default one) past the carrier's first base edge, toward the nearest opposing model.
-## The first model stays available after destruction, when get_alive_models() is empty.
+## `drop_in` inches (default one) past the carrier's first base edge, toward the nearest opposing model,
+## decided by the rules core (`CoreActivation.drop_point` over `NmlCore.drop_point`).
 static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0) -> Vector3:
-	if carrier == null or carrier.models.is_empty():
-		return Vector3.ZERO
-	var first := carrier.models[0] as ModelInstance
-	if first == null or first.node == null:
-		return Vector3.ZERO
-	var centre: Vector3 = first.node.global_position
-	var closest := INF
-	var direction := Vector3.RIGHT
-	for opponent in opponent_units:
-		var enemy := opponent as GameUnit
-		if enemy == null:
-			continue
-		for model in enemy.get_alive_models():
-			var target := model as ModelInstance
-			if target.node == null:
-				continue
-			var delta: Vector3 = target.node.global_position - centre
-			delta.y = 0.0
-			if delta.length_squared() < closest and delta.length_squared() > 0.000001:
-				closest = delta.length_squared()
-				direction = delta.normalized()
-	return centre + direction * (model_base_radius_m(first) + drop_in * 0.0254)
+	return CoreActivation.drop_point(carrier, opponent_units, drop_in)
 
 
 ## OPR "Who Can Strike" (GF/AoF Core Rules v3.6.1 p.1 Melee: "Models within 3” of enemies must strike"; 2" across
