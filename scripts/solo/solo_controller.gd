@@ -1025,89 +1025,10 @@ func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary
 #     the unit stops relaying (the unit-level rule read follows the unit's live models),
 #   • EXACTLY ONE HOP — never a daisy chain. The registry's old "daisy-chain" note was an
 #     over-reading and is corrected with this wave.
+# The rules core answers the relay (sim.rs ebr_relayed via CoreActivation.ebr_relayed); the table
+# keeps the rule name for its log line.
 
 const RULE_EXTENDED_BUFF_RANGE := "Extended Buff Range"
-const EBR_RELAY_RANGE_IN := 24.0
-const EBR_PICK_RANGE_IN := 12.0
-
-
-## Pure relay predicate — the whole rule in one line, so each clause is red/green testable without
-## a table. `relay_gap_in` is measured BASE EDGE to base edge (see coordinate_candidates for why).
-static func ebr_relay_ok(target_carries_rule: bool, relay_carries_rule: bool,
-		relay_has_hero: bool, relay_gap_in: float, relay_range_in: float) -> bool:
-	return target_carries_rule and relay_carries_rule and relay_has_hero \
-		and relay_gap_in <= relay_range_in
-
-
-## Whether `unit` counts as "a unit with this rule": ANY living member of its joined chain carries
-## Extended Buff Range for its own (system, faction). Maintainer ruling 1 — one living radio
-## operator is enough, and the unit loses the relay when its last carrier dies. Item-granted
-## carriers ride along: RulesRegistry.unit_rules_of_primitive reads item_grants too. HONEST
-## APPROXIMATION (same one the Ambush Beacon documents): the import records grants per UNIT, not
-## per model index, so an item-granted rule lives as long as the unit does.
-static func unit_carries_ebr(unit: GameUnit) -> bool:
-	if unit == null:
-		return false
-	for m in joined_chain_of(unit):
-		var gu := m as GameUnit
-		if gu.get_alive_count() > 0 \
-				and not RulesRegistry.unit_rules_of_primitive(gu, RULE_EXTENDED_BUFF_RANGE).is_empty():
-			return true
-	return false
-
-
-## The living joined unit (host + attached heroes, deduped) — the same chain main._solo_joined_chain
-## walks, as a static so the pure rule readers above need no main.
-static func joined_chain_of(unit: GameUnit) -> Array:
-	var out: Array = []
-	if unit == null:
-		return out
-	var cands: Array = [unit]
-	if unit.has_method("get_attached_to"):
-		cands.append(unit.get_attached_to())
-	if unit.has_method("get_attached_heroes"):
-		cands.append_array(unit.get_attached_heroes())
-	for c in cands:
-		var gu := c as GameUnit
-		if gu != null and is_instance_valid(gu) and not out.has(gu):
-			out.append(gu)
-	return out
-
-
-## Whether the relay unit satisfies the rule's HERO clause. hero_link_in == 0 (GF/AoF/AoFR) means
-## the Hero must be IN the unit; hero_link_in > 0 (GFF/AoFS skirmish wording) means any friendly
-## Hero standing within that many inches of the relay unit will do. Dead heroes never count.
-func ebr_relay_has_hero(relay: GameUnit, hero_link_in: float) -> bool:
-	if relay == null:
-		return false
-	for m in joined_chain_of(relay):
-		var gu := m as GameUnit
-		if gu.get_alive_count() > 0 and gu.is_hero():
-			return true
-	if hero_link_in <= 0.0 or army_manager == null:
-		return false
-	var slot := int(relay.unit_properties.get("player_id", 0))
-	for u in army_manager.get_game_units_for_player(slot):
-		var gu2 := u as GameUnit
-		if gu2 == null or gu2 == relay or gu2.get_alive_count() <= 0 or unit_in_reserve(gu2):
-			continue
-		if not gu2.is_hero():
-			continue
-		if CoreActivation.melee_gap_in(relay, gu2) <= hero_link_in:
-			return true
-	return false
-
-
-## The Extended Buff Range params of a unit (its own entry, so the skirmish books' hero_link_in
-## rides along), with the printed GF numbers as fallback.
-static func ebr_params_of(unit: GameUnit) -> Dictionary:
-	for e in RulesRegistry.unit_rules_of_primitive(unit, RULE_EXTENDED_BUFF_RANGE):
-		var p: Dictionary = (e as Dictionary).get("params", {})
-		return {"relay_range_in": float(p.get("relay_range_in", EBR_RELAY_RANGE_IN)),
-			"pick_range_in": float(p.get("pick_range_in", EBR_PICK_RANGE_IN)),
-			"hero_link_in": float(p.get("hero_link_in", 0.0)),
-			"excludes_spells": bool(p.get("excludes_spells", true))}
-	return {}
 
 
 ## TC-081 (maintainer 31.07.): cargo that activates BEFORE its ride has moved throws the
