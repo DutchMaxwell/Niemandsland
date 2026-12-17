@@ -671,6 +671,47 @@ func _manifest_override_url() -> String:
 	return ""
 
 
+## Skirmish books field their parent faction's models when a sculpt has no own entry.
+## Each value maps a parent folder to the prefix the book puts in front of its unit names.
+const SKIRMISH_PARENT_FOLDERS: Dictionary = {
+	"blood_brothers": {"battle_brothers": "blood "},
+	"watch_brothers": {"battle_brothers": "watch "},
+	"knight_brothers": {"battle_brothers": "knight "},
+	"dark_brothers": {"battle_brothers": "dark "},
+	"wolf_brothers": {"battle_brothers": "wolf "},
+	"blood_prime_brothers": {"prime_brothers": "blood "},
+	"dark_prime_brothers": {"prime_brothers": "dark "},
+	"wolf_prime_brothers": {"prime_brothers": "wolf "},
+	"watch_prime_brothers": {"prime_brothers": "watch "},
+	"knight_prime_brothers": {"prime_brothers": "knight "},
+	"change_disciples": {"havoc_brothers": "change ", "havoc_warriors": "change "},
+	"lust_disciples": {"havoc_brothers": "lust ", "havoc_warriors": "lust "},
+	"plague_disciples": {"havoc_brothers": "plague ", "havoc_warriors": "plague "},
+	"war_disciples": {"havoc_brothers": "war ", "havoc_warriors": "war "},
+	"badland_nomads": {"gangs_of_new_eden": ""},
+	"berserker_clans": {"gangs_of_new_eden": ""},
+	"brute_coalitions": {"gangs_of_new_eden": ""},
+	"city_runners": {"gangs_of_new_eden": ""},
+	"mega_corps": {"gangs_of_new_eden": ""},
+	"psycho_cults": {"gangs_of_new_eden": ""},
+	"security_forces": {"gangs_of_new_eden": ""},
+	"shadow_leagues": {"gangs_of_new_eden": ""},
+	"shortling_federations": {"gangs_of_new_eden": ""},
+	"worker_unions": {"gangs_of_new_eden": ""},
+	"brute_clans": {"guilds_of_the_nexus": ""},
+	"crazed_zealots": {"guilds_of_the_nexus": ""},
+	"furious_tribes": {"guilds_of_the_nexus": ""},
+	"hidden_syndicates": {"guilds_of_the_nexus": ""},
+	"hired_guards": {"guilds_of_the_nexus": ""},
+	"merchant_unions": {"guilds_of_the_nexus": ""},
+	"outskirt_raiders": {"guilds_of_the_nexus": ""},
+	"shortling_alliances": {"guilds_of_the_nexus": ""},
+	"trade_federations": {"guilds_of_the_nexus": ""},
+	"treasure_hunters": {"guilds_of_the_nexus": ""},
+	"mercenaries": {"gangs_of_new_eden": "", "guilds_of_the_nexus": ""},
+}
+
+
 ## Parses a manifest JSON string into the in-memory index (also used by tests).
 func apply_manifest_text(text: String) -> void:
 	var data: Variant = JSON.parse_string(text)
@@ -693,6 +734,28 @@ func apply_manifest_text(text: String) -> void:
 				_unit_stems[singular] = stem if _unit_stems.get(singular, stem) == stem else ""
 			else:
 				_models[k] = models[k]
+		for child: String in SKIRMISH_PARENT_FOLDERS:
+			var parents: Dictionary = SKIRMISH_PARENT_FOLDERS[child]
+			for parent_key in parents:
+				var parent: String = str(parent_key)
+				var prefix: String = str(parents[parent_key])
+				for k: String in models:
+					var parts: PackedStringArray = k.split("/", true, 1)
+					if parts.size() != 2 or canonical_folder(parts[0]) != parent:
+						continue
+					var alias_key := make_key(child, prefix + parts[1])
+					if _models.has(alias_key):
+						continue
+					var alias_stem := alias_key.get_slice("#", 0)
+					var alias_singular := _singular_key(alias_stem)
+					var existing: String = str(_unit_stems.get(alias_singular, alias_stem))
+					if not existing.is_empty() and existing != alias_stem:
+						continue
+					_models[alias_key] = models[k]
+					if existing == alias_stem:
+						_unit_stems[alias_singular] = alias_stem
+					elif existing.is_empty():
+						_unit_stems[alias_singular] = ""
 
 
 ## Additive manifest contract. Missing, unsupported and partial payloads use the static model.
