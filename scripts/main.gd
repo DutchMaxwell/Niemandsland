@@ -5130,7 +5130,7 @@ func _solo_human_strafing(moves: Array) -> void:
 			if not CoreActivation.table_struck(unit as GameUnit):
 				continue   # P4.D-37b: the core strikes with the activation's Fire / End, from the trails the session holds
 			CoreActivation.note_commit(self, unit as GameUnit, "strike")   # P4.D-37c: the table's strike is a die: no Cancel after it
-		await _solo_apply_strafing(unit as GameUnit, legs[unit])
+		await _solo_apply_strafing(unit as GameUnit, legs[unit], CoreActivation.strafe_receipt(unit as GameUnit) if CoreActivation.table_struck(unit as GameUnit) else {})
 
 
 func _run_ai_shooting(report: Dictionary) -> void:
