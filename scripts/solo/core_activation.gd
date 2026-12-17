@@ -134,6 +134,27 @@ static func within_melee_height(y_a_m: float, y_b_m: float) -> bool:
 	return bool(melee_vertical_reach(y_a_m, y_b_m)[1])
 
 
+## Who Can Strike, the rules core's answer (`NmlCore.melee_strikers` over `combat::striking_bases`; GF/AoF Core Rules
+## v3.6.1 p.1 Melee, the epoch's reach across and up): how many of `member`'s OWN living models stand within reach of
+## any living model of `enemy` or its joined heroes, base edge to base edge. Packs the bases, decides nothing.
+static func strikers(member: GameUnit, enemy: GameUnit) -> int:
+	return int(rules_core().melee_strikers(_contact_rows(member, {}, true), _contact_rows(enemy, {}),
+		AiActRecorder.rules_epoch))
+
+
+## Who Can Strike in centre space, the rules core's answer (`NmlCore.melee_strikers_centre` over
+## `combat::striking_models`): world positions in metres; an empty side keeps every striker. Packs, decides nothing.
+static func strikers_centre(striker_positions: Array, enemy_positions: Array) -> int:
+	var flat := func(points: Array) -> PackedFloat64Array:
+		var out := PackedFloat64Array()
+		for p in points:
+			var v := p as Vector3
+			out.append_array([v.x, v.y, v.z])
+		return out
+	return int(rules_core().melee_strikers_centre(flat.call(striker_positions), flat.call(enemy_positions),
+		AiActRecorder.rules_epoch))
+
+
 ## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
 ## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
 static func _contact_rows(unit: GameUnit, start_xz: Dictionary, own_only := false) -> PackedFloat64Array:
