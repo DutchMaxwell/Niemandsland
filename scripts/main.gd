@@ -4064,13 +4064,15 @@ func _on_solo_deploy_pressed() -> void:
 ## The player pressed "Roll off": their die lands in the tray and logs; after a short beat NACHTMAHR's die lands
 ## and logs too, then the core's winner of that pair decides. A tie asks for another press and rolls the next pair.
 func _solo_deploy_roll_off() -> void:
-	if str(_solo_deploy_fsm.get("phase", "")) != "rolloff": return
+	if str(_solo_deploy_fsm.get("phase", "")) != "rolloff":
+		return   # a second press, or no guided deployment waiting
 	_solo_deploy_fsm["phase"] = "rolling"
 	_solo_deploy_ui_hide()
 	var seed_value := int(_solo_deploy_fsm["seed"])
 	var r := DeploymentRollOff.from_seed(seed_value + 7)
 	var p := DeploymentRollOffTable.outcome(r["pairs"], int(r["winner"]), int(_solo_deploy_fsm.get("roll_off_attempt", 0)))
-	var you_roll := int(p["a"]); var ai_roll := int(p["b"])
+	var you_roll := int(p["a"])
+	var ai_roll := int(p["b"])
 	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: you roll a %d." % you_roll, false)
 	_roll_off_show_faces([you_roll], "Roll-off: you roll a %d" % you_roll)
 	await _solo_pace_hold(SoloController.Pace.RESOLVE)
@@ -4089,10 +4091,8 @@ func _solo_deploy_roll_off() -> void:
 	if winner_is_ai:
 		var ai_neg_z := not _solo_human_zone_is_neg_z()
 		if _solo_mission_has_roles():
-			_solo_roles_set(solo_controller.ai_slot, SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)))
-			while not _solo_vip_pick.is_empty() or not _solo_defender_markers_pick.is_empty() or not _solo_secret_pick.is_empty():
-				var deployment := _solo_deploy_fsm; await map_layout_editor.layout_closed
-				if not is_same(deployment, _solo_deploy_fsm) or deployment.get("phase") != "side": return
+			await _solo_roles_chosen(SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)), you_roll, ai_roll, true)
+			return
 		await _solo_deploy_begin_side(ai_neg_z)
 	elif _solo_mission_has_roles():
 		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll], "Attack", func() -> void: _solo_roles_chosen("attacker", you_roll, ai_roll), "Defend", func() -> void: _solo_roles_chosen("defender", you_roll, ai_roll))
@@ -4100,15 +4100,16 @@ func _solo_deploy_roll_off() -> void:
 		_solo_deploy_side_prompt(you_roll, ai_roll)
 
 ## NML-1010 D2a: the human roll-off winner picked a role; the zone choice follows as usual.
-func _solo_roles_chosen(role: String, you_roll: int, ai_roll: int) -> void:
-	_solo_roles_set(solo_controller.human_slot, role)
-	while not _solo_vip_pick.is_empty() or not _solo_defender_markers_pick.is_empty() or not _solo_secret_pick.is_empty():
+func _solo_roles_chosen(role: String, you_roll: int, ai_roll: int, ai_won := false) -> void:
+	_solo_roles_set(solo_controller.ai_slot if ai_won else solo_controller.human_slot, role)
+	while not (_solo_vip_pick.is_empty() and _solo_defender_markers_pick.is_empty() and _solo_secret_pick.is_empty()):
 		_solo_deploy_ui_hide()
 		var deployment := _solo_deploy_fsm
 		await map_layout_editor.layout_closed
 		if not is_same(deployment, _solo_deploy_fsm) or deployment.get("phase") != "side":
 			return
-	_solo_deploy_side_prompt(you_roll, ai_roll)
+	if ai_won: await _solo_deploy_begin_side(not _solo_human_zone_is_neg_z())
+	else: _solo_deploy_side_prompt(you_roll, ai_roll)
 
 
 ## D6a: the catalog's deployment distance gates for the side `slot` plays ({} without roles or gates).

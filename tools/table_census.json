@@ -163,7 +163,7 @@
         "scripts/main.gd:_solo_phase_gates": "returns a deployment phase's own catalog gates, else the slot's role gates: data lookup, decides nothing",
         "scripts/main.gd:_solo_phase_start": "carries out a deployment phase the core door deploy_turn opened: draws its zone, hands the AI its quota (the core's owed count) or opens the player's turn",
         "scripts/main.gd:_solo_phase_zone": "looks up the catalog zone style and player key of a deployment phase: data lookup, decides nothing",
-        "scripts/main.gd:_solo_roles_chosen": "routes the player's attack or defend pick to _solo_roles_set and the side prompt; decides nothing",
+        "scripts/main.gd:_solo_roles_chosen": "routes the roll-off winner's attack or defend pick to _solo_roles_set, waits for any open marker/VIP pick and advances to the side choice; decides nothing",
         "scripts/main.gd:_solo_roles_set": "applies the roll-off winner's role pick (roles_assign), logs it and starts the mission's marker setup steps; decides nothing",
         "scripts/hud/arrival_card.gd:_is_done": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:_text": "HUD arrival card: shows the current step, decides nothing",
