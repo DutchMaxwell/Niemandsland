@@ -994,6 +994,36 @@ impl NmlCore {
         out
     }
 
+    /// GF/AoF 3.6.1 pp. 1-2 Shooting: why an armed unit has no shot (`sim::NoShotExplanation`).
+    /// `candidates` carries the enemy rows; `sight` is asked lazily for an in-range row.
+    #[func(gd_self)]
+    fn no_shot_reason(_this: Gd<Self>, has_board: bool, base_range_in: i64, candidates: VarArray, sight: Callable) -> VarDictionary {
+        let rows: Vec<_> = candidates.iter_shared().map(|value| {
+            let row = value.try_to::<VarDictionary>().unwrap_or_default();
+            let flag = |key: &str| plain::flag(&row.get(key).unwrap_or_default());
+            nml_core::sim::NoShotCandidate {
+                destroyed: flag("destroyed"), reserve: flag("reserve"), attached: flag("attached"),
+                reach_in: plain::int(&row.get("reach_in").unwrap_or_default()),
+                gap_in: plain::num(&row.get("gap_in").unwrap_or_default()),
+            }
+        }).collect();
+        let answer = nml_core::sim::no_shot_reason(has_board, base_range_in, &rows,
+            |i| plain::flag(&sight.call(&[(i as i64).to_variant()])));
+        let cause = answer.cause.code();
+        vdict! {
+            "cause" => cause,
+            "count" => answer.in_range_no_los,
+            "nearest_in" => answer.nearest_in.unwrap_or(0.0),
+            "range_in" => answer.base_range_in,
+        }
+    }
+
+    /// GF/AoF 3.6.1 pp. 1-2 Shooting: the held reading of a unit's round stamp (`sim::unit_held`).
+    #[func]
+    fn unit_held(&self, moved_round: i64, round: i64) -> bool {
+        nml_core::sim::unit_held(moved_round, round)
+    }
+
     /// A range bonus may query this instance again. Hold no borrow across the callback.
     #[func(gd_self)]
     fn joined_shoot_reach(_this: Gd<Self>, members: VarArray, epoch: u32, bonus: Callable) -> i64 {
@@ -1521,6 +1551,22 @@ impl NmlCore {
         nml_core::sim::shaken_spell_lenders(&slot.statics, &slot.cap.state, side)
             .iter()
             .map(|&u| GString::from(slot.cap.state.key(u)))
+            .collect()
+    }
+
+    /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to
+    /// (`nml_core::sim::ebr_relayed`), table order; empty for an unknown handle or unit.
+    #[func]
+    fn ebr_relayed(&mut self, h: i64, caster: GString) -> PackedStringArray {
+        self.last_error.clear();
+        let Some(i) = self.index(h) else { return PackedStringArray::new() };
+        let seams = self.seams_for_step();
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&ci) = state.roster.index.get(&caster.to_string()) else { return PackedStringArray::new() };
+        nml_core::sim::ebr_relayed(&slot.statics, state, ci, seams)
+            .iter()
+            .map(|&u| GString::from(state.key(u)))
             .collect()
     }
 
@@ -2124,6 +2170,34 @@ impl NmlCore {
         d.set("regen_target", f.regen_target);
         d.set("regen_target_spell", f.regen_target_spell);
         d.set("aircraft_hit_penalty", f.aircraft_hit_penalty);
+        d
+    }
+
+    /// The Counter facts of a live unit (`unit::table_counter_facts`): `view` is the host's member dictionary
+    /// (`plain::table_member`, its weapons with `name` and `attacks`) with `limited_used`, `fatigued`, `shaken` and
+    /// `heroes` (one member dictionary with its own `limited_used` per attached hero). Answers `has_counter`,
+    /// `strikes_back`, `strikes_first`, `counter_models`. The rule is the core's; this only converts.
+    #[func]
+    fn counter_facts(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let member = |d: &VarDictionary| nml_core::unit::CounterMember {
+            member: crate::plain::table_member(d),
+            limited_used: crate::plain::any_array(&d.get("limited_used").unwrap_or_default()).iter_shared()
+                .map(|v| crate::plain::text(&v)).collect(),
+        };
+        let members: Vec<nml_core::unit::CounterMember> = std::iter::once(member(&view))
+            .chain(crate::plain::any_array(&view.get("heroes").unwrap_or_default()).iter_shared()
+                .map(|h| member(&h.try_to::<VarDictionary>().unwrap_or_default())))
+            .collect();
+        let flag = |k: &str| crate::plain::flag(&view.get(k).unwrap_or_default());
+        let f = nml_core::unit::table_counter_facts(reg, &members, flag("fatigued"), flag("shaken"),
+            rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("has_counter", f.has_counter);
+        d.set("strikes_back", f.strikes_back);
+        d.set("strikes_first", f.strikes_first);
+        d.set("counter_models", f.counter_models);
         d
     }
 
@@ -3042,6 +3116,24 @@ impl NmlCore {
         PackedFloat64Array::from(&[gap, height][..])
     }
 
+    /// Who Can Strike (`nml_core::combat::striking_bases`, GF/AoF Core Rules v3.6.1 p.1 Melee): how many `striker` bases
+    /// lie within the epoch's strike reach (across and up) of any `enemy` base, edge to edge. Rows as [`Self::melee_gap`];
+    /// no enemy row: every striker row counts. The table's strike count and the AI's "can it strike" read this.
+    #[func]
+    fn melee_strikers(&self, striker: PackedFloat64Array, enemy: PackedFloat64Array, rules_epoch: i64) -> i64 {
+        nml_core::combat::striking_bases(&contact_bases(&striker), &contact_bases(&enemy),
+            u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// Who Can Strike in centre space (`nml_core::combat::striking_models`): the striker positions within the epoch's
+    /// reach plus the 1" base-contact allowance of any enemy position. Each side is `[x, y, z]` triplets in world metres;
+    /// an empty side keeps every striker. The table's fallback for models without base shapes reads this.
+    #[func]
+    fn melee_strikers_centre(&self, striker: PackedFloat64Array, enemy: PackedFloat64Array, rules_epoch: i64) -> i64 {
+        let xyz = |p: &PackedFloat64Array| p.as_slice().as_chunks::<3>().0.to_vec();
+        nml_core::combat::striking_models(&xyz(&striker), &xyz(&enemy), u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// Pre-charge / nearest-model distance (`nml_core::combat::charge_from_distance_in`): returns `centre_in` below
     /// `EPOCH_73_V36` or when no live base pair exists (`INF`), else the flat nearest base-edge gap across `a` and `b`.
     #[func]
@@ -3600,6 +3692,81 @@ impl NmlCore {
         GString::from(nml_core::mission::secret_pick(relic, index))
     }
 
+    /// Rounded AI target points for both Attack & Defend roles (`mission::points_advice`).
+    #[func]
+    fn points_advice(&self, factor: f64, human_points: i64) -> VarDictionary {
+        let adv = nml_core::mission::points_advice(factor, human_points);
+        vdict! { "ai_defends" => adv.ai_defends, "ai_attacks" => adv.ai_attacks }
+    }
+
+    /// Attacker and defender slots from the roll-off winner's role pick (`mission::roles_assign`).
+    #[func]
+    fn roles_assign(&self, winner_slot: i64, other_slot: i64, winner_role: GString) -> VarDictionary {
+        let roles = nml_core::mission::roles_assign(winner_slot, other_slot, &winner_role.to_string());
+        vdict! { "attacker" => roles.attacker, "defender" => roles.defender }
+    }
+
+    /// Ordered per-marker metadata from a mission's marker specification (`mission::marker_metadata`).
+    #[func]
+    fn marker_metadata(&self, spec: VarDictionary) -> VarArray {
+        let count = match spec.get("count") {
+            None => nml_core::mission::MarkerCount::Default,
+            Some(v) if v.get_type() == godot::builtin::VariantType::INT =>
+                nml_core::mission::MarkerCount::Fixed(v.try_to::<i64>().unwrap_or(0)),
+            Some(v) if v.get_type() == godot::builtin::VariantType::FLOAT => {
+                let f = v.try_to::<f64>().unwrap_or(0.0);
+                nml_core::mission::MarkerCount::Fixed(if f.is_finite() { f as i64 } else { 0 })
+            }
+            Some(_) => nml_core::mission::MarkerCount::Unsized,
+        };
+        let flag = |k: &str| spec.get(k).is_some_and(|v| plain::flag(&v));
+        let drop_in = spec.get("drop_in").map(|v| {
+            v.try_to::<GString>()
+                .ok()
+                .and_then(|s| s.to_string().parse::<f64>().ok())
+                .unwrap_or_else(|| plain::num(&v))
+        });
+        let parsed = nml_core::mission::MarkerSpec {
+            count,
+            owned: flag("owned"),
+            destructible: flag("destructible"),
+            carry: flag("carry"),
+            drop_in,
+            carry_by: spec.get("carry_by").map(|v| plain::text(&v)).unwrap_or_default(),
+            secret: flag("secret"),
+            mobile: flag("mobile"),
+            deploy_edge: spec.get("deploy_edge").map(|v| plain::int(&v)).unwrap_or(0),
+        };
+        nml_core::mission::marker_metadata(&parsed).into_iter().map(|m| {
+            let mut d = VarDictionary::new();
+            if let Some(o) = m.owned {
+                d.set("owned_by", o.owned_by);
+                d.set("destructible", o.destructible);
+                d.set("destroyed", o.destroyed);
+                d.set("destroyed_seq", o.destroyed_seq);
+            }
+            if let Some(c) = m.carry {
+                d.set("carry", true);
+                d.set("carried_by", "");
+                if let Some(reach) = c.drop_in {
+                    d.set("drop_in", reach);
+                }
+                if c.attacker_only {
+                    d.set("attacker_only", true);
+                }
+            }
+            if m.secret {
+                d.set("secret", "");
+                d.set("revealed", false);
+            }
+            if let Some(edge) = m.mobile_deploy_edge {
+                d.set("mobile", true);
+                d.set("deploy_edge", edge);
+            }
+            d.to_variant()
+        }).collect()
+    }
+
     /// One sparse update per assigned objective, in marker order.
     #[func]
     fn secret_setup(&self, count: i64, defaults: PackedStringArray, relic: i64, trap: i64) -> VarArray {
@@ -3821,6 +3988,54 @@ impl NmlCore {
             -> VarDictionary {
         let state = nml_core::rng::GodotRng::new(seed).state_i64();
         self.deploy_fill(capacities, needs, state)
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Transport(X): cargo capacity X from a unit's own special rules (0 = not a transport).
+    #[func]
+    fn transport_capacity(&self, rules: godot::builtin::AnyArray) -> i64 {
+        nml_core::deployment::transport_capacity_of_rules(&any_rule_names(&rules))
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Tough(X): Tough rating X from a unit member's own special rules (0 = none).
+    #[func]
+    fn transport_tough(&self, rules: godot::builtin::AnyArray) -> i64 {
+        nml_core::deployment::transport_tough_of_rules(&any_rule_names(&rules))
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Transport(X): spaces one model occupies inside a transport, or -1 if untransportable.
+    #[func]
+    fn transport_model_spaces(&self, hero: bool, tough: i64) -> i64 {
+        nml_core::deployment::model_embark_spaces(hero, tough)
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Transport(X): total spaces a unit's living models (host + joined Heroes) occupy, or -1
+    /// if any model cannot embark. `models` is flattened `[hero (0|1), tough, ...]`; odd length fails closed (-1).
+    #[func]
+    fn transport_unit_spaces(&self, models: PackedInt64Array) -> i64 {
+        let (chunks, rem) = models.as_slice().as_chunks::<2>();
+        if !rem.is_empty() {
+            return nml_core::deployment::UNTRANSPORTABLE;
+        }
+        let pairs: Vec<(bool, i64)> = chunks.iter().map(|&[h, t]| (h != 0, t)).collect();
+        nml_core::deployment::unit_embark_spaces(&pairs)
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Transport(X): whether `models` (`[hero (0|1), tough, ...]`) fit in `capacity` with
+    /// `used` spaces already taken. Odd length fails closed (`false`).
+    #[func]
+    fn transport_fits(&self, models: PackedInt64Array, capacity: i64, used: i64) -> bool {
+        let (chunks, rem) = models.as_slice().as_chunks::<2>();
+        if !rem.is_empty() {
+            return false;
+        }
+        let pairs: Vec<(bool, i64)> = chunks.iter().map(|&[h, t]| (h != 0, t)).collect();
+        nml_core::deployment::transport_fits(&pairs, capacity, used)
+    }
+
+    /// GF Core Rules v3.6.1 p.2 Transport(X): embark legality gate for one candidate unit and transport.
+    #[func]
+    fn transport_can_embark(&self, query: VarDictionary) -> VarDictionary {
+        deploycall::can_embark(&query)
     }
 
     /// P-4 — one side's deployment setup after the roll-off winner picked the edges: `query_json` = `{mission,
@@ -5416,6 +5631,17 @@ fn rule_strings(rules: &VarArray) -> Vec<String> {
 fn rule_names(lines: &VarArray) -> Vec<String> {
     lines
         .iter_shared()
+        .map(|v| match v.try_to::<VarDictionary>() {
+            Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
+            Err(_) => v.to_string(),
+        })
+        .collect()
+}
+
+/// Same as [`rule_names`], accepting both untyped `Array` and typed `Array[String]` (imported rosters).
+fn any_rule_names(lines: &godot::builtin::AnyArray) -> Vec<String> {
+    (0..lines.len())
+        .filter_map(|i| lines.get(i))
         .map(|v| match v.try_to::<VarDictionary>() {
             Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
             Err(_) => v.to_string(),

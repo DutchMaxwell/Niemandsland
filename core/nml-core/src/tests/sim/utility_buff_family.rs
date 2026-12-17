@@ -207,6 +207,30 @@ use super::*;
         }
     }
 
+    /// Release pin: from `EPOCH_148_JOINED_SHOOTING_AURA` a fresh game gives the joined hero's Unstoppable when Shooting
+    /// Aura to its host without a range pick (Robot Legions 3.6.1), so the host's shot ignores Evasive (4+); a game
+    /// recorded at 147 replays the old pick and keeps the Evasive penalty (5+).
+    #[test]
+    fn joined_shooting_aura_is_live_from_epoch_148_and_keeps_the_pick_at_147() {
+        use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_148_JOINED_SHOOTING_AURA};
+        // The host's to-hit target against an Evasive enemy at `rules_epoch`.
+        let host_target = |rules_epoch: u32| {
+            let (st, mut statics) = super::buff_line();
+            statics[0].shoot = carrier("gf", "robot_legions", "Unstoppable when Shooting", rules_epoch).shoot;
+            statics[1].utility_buffs = carrier("gf", "robot_legions", "Unstoppable when Shooting Aura", rules_epoch).utility_buffs;
+            statics[2].ctx.evasive = true;
+            let seams = Seams { hero_attach: true, rules_epoch, ..Seams::default() };
+            let (_, shot) = resolve_stochastic_tray_on_board(
+                &statics, &st, &buff_action(Some("b")), &crate::terrain::Terrain::default(),
+                seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(13),
+            ).unwrap();
+            shot.rolls[0].target
+        };
+        assert_eq!(host_target(EPOCH_148_JOINED_SHOOTING_AURA - 1), 5, "147: the 0\" pick misses the host, Evasive stands");
+        assert_eq!(host_target(EPOCH_148_JOINED_SHOOTING_AURA), 4, "148: the host's shot ignores Evasive");
+        assert_eq!(host_target(CURRENT_RULES_EPOCH), 4, "the live epoch keeps the host grant");
+    }
+
     #[test]
     fn shooting_aura_follows_the_living_bearer_only_and_keeps_real_misses() {
         let (mut st, mut statics) = super::buff_line();
