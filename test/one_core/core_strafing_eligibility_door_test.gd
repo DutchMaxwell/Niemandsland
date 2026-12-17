@@ -42,6 +42,31 @@ func test_manual_strike_lands_the_returned_stamp_instead_of_sampling_the_round_a
 	_cleanup_units([att, foe])
 
 
+func test_replaying_an_absent_session_strafing_receipt_does_not_spend_or_log_twice() -> void:
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Ranger", "models": 1, "x_in": 0.0}), STRAFE_GUN)
+	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Target", "models": 1, "x_in": 3.0}), RIFLE)
+	var saved := CoreActivation._roll_core
+	var probe := StampProbe.new()
+	probe.answer["strafe_round"] = 7
+	CoreActivation._roll_core = probe
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	var counted := int((CoreActivation.legacy.get("ai_strafe", {}) as Dictionary).get("_all", 0))
+	var trails := [[Vector3.ZERO, Vector3(6.0 * INCH, 0.0, 0.0)]]
+	assert_bool(CoreActivation.session_open(att.unit_id)).is_false()
+	await StrafeFacade.apply_strafing(_main, att, trails)
+	await StrafeFacade.apply_strafing(_main, att, trails)
+	_main.battle_log.entry_added.disconnect(tap)
+	CoreActivation._roll_core = saved
+	assert_int(lines.filter(func(l: String) -> bool: return l.contains("passes over Target")).size()) \
+		.override_failure_message("a replayed receipt logged the strike twice: %s" % str(lines)).is_equal(1)
+	assert_int(int((CoreActivation.legacy.get("ai_strafe", {}) as Dictionary).get("_all", 0)) - counted) \
+		.override_failure_message("a replayed receipt counted the handoff twice").is_equal(1)
+	assert_int(int(att.unit_properties.get("strafe_round", -1))).is_equal(7)
+	_cleanup_units([att, foe])
+
+
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
@@ -224,3 +249,45 @@ func test_crossed_target_nearest_pick_once_per_round_and_table_struck_single_str
 	var total2 := lines2.filter(func(l: String) -> bool: return l.contains("passes over SpecialFoe")).size()
 	assert_int(total2).override_failure_message("table_struck drop + End must strike exactly once").is_equal(1)
 	_cleanup_units([att2, special_foe, spare2])
+
+
+func test_receipt_reports_an_unsupported_target_and_a_spent_round() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var w_cross := {"name": "Bombs", "range_value": 0, "attacks": 3, "count": 1, "special_rules": ["Crossing Strike"]}
+	var trails := [[Vector3(0.0, 0.0, 0.0), Vector3(10.0 * INCH, 0.0, 0.0)]]
+	var uc := Vector3(10.0 * INCH, 0.0, 0.0)
+	var row := func(supported: bool) -> Dictionary:
+		return {"alive": true, "in_reserve": false, "attached": false, "supported": supported,
+			"centre": Vector3(7.0 * INCH, 0.0, 0.0), "discs": PackedFloat64Array([7.0 * INCH, 0.0, 0.02])}
+	var supported_pick: Dictionary = core.call("strafing_pick", -1, 2, [w_cross], AiActRecorder.EPOCH_73_V36, uc, trails, [row.call(true)])
+	assert_bool(bool(supported_pick["ok"])).is_true()
+	assert_bool(supported_pick.has("unsupported_target")).override_failure_message("receipt has no unsupported_target field").is_true()
+	assert_bool(supported_pick.has("spent_round")).override_failure_message("receipt has no spent_round field").is_true()
+	assert_bool(bool(supported_pick.get("unsupported_target", false))).is_false()
+	assert_bool(bool(supported_pick.get("spent_round", false))).is_false()
+	assert_int(int(supported_pick["strafe_round"])).is_equal(2)
+	var unsupported_pick: Dictionary = core.call("strafing_pick", -1, 2, [w_cross], AiActRecorder.EPOCH_73_V36, uc, trails, [row.call(false)])
+	assert_bool(bool(unsupported_pick["ok"])).is_true()
+	assert_bool(bool(unsupported_pick.get("unsupported_target", false))).override_failure_message(
+		"the receipt does not name the unsupported crossed target").is_true()
+	assert_bool(bool(unsupported_pick.get("spent_round", false))).is_false()
+	# A second crossing in the round the first one consumed is refused, and the receipt names the spent round.
+	var spent: Dictionary = core.call("strafing_pick", int(supported_pick["strafe_round"]), 2, [w_cross],
+		AiActRecorder.EPOCH_73_V36, uc, trails, [row.call(true)])
+	assert_bool(bool(spent["ok"])).is_false()
+	assert_bool(bool(spent.get("spent_round", false))).override_failure_message(
+		"the receipt does not name the spent round").is_true()
+	assert_bool(spent.has("strafe_round")).is_false()
+
+	# The adapter passes the slice's target support through: a Vengeance-marked enemy is unsupported, a plain one is not.
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Bomber", "models": 1, "x_in": 0.0}), STRAFE_GUN)
+	var plain := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "PlainFoe", "models": 1, "x_in": 7.0}), {})
+	var pick_plain: Dictionary = CoreActivation.strafing_pick(_main, att, trails)
+	assert_bool(pick_plain.is_empty()).override_failure_message("the plain crossed enemy was not picked").is_false()
+	assert_bool(bool(pick_plain.get("unsupported_target", true))).is_false()
+	plain.unit_properties["vengeance_markers"] = 1
+	var pick_unsupported: Dictionary = CoreActivation.strafing_pick(_main, att, trails)
+	assert_bool(pick_unsupported.is_empty()).override_failure_message("the Vengeance crossed enemy was not picked").is_false()
+	assert_bool(bool(pick_unsupported.get("unsupported_target", false))).override_failure_message(
+		"the adapter lost the core's unsupported_target receipt").is_true()
+	_cleanup_units([att, plain])

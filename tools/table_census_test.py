@@ -1401,3 +1401,71 @@ def test_the_committed_manifest_is_in_the_form_write_gives_it():
     spec.loader.exec_module(mod)
     text = (REPO / "tools/table_census.json").read_text()
     assert text == mod.manifest_text(json.loads(text)), "run: python3 tools/table_census.py --write"
+
+
+FACT = "scripts/a.gd:door"
+FACTS = {"groups": {"grp": ["scripts/a.gd:old_a", "scripts/a.gd:old_b"]}, "allowed_callers": MANIFEST["allowed_callers"],
+         "rule_facts": {FACT: "who strikes first   (Counter)"}}
+
+
+def facts_repo(tmp_path, manifest=FACTS):
+    root = git_repo(tmp_path)
+    (root / "tools/table_census.json").write_text(json.dumps(manifest))
+    git(root, "commit", "-qam", "manifest")
+    return root, git(root, "rev-parse", "HEAD")
+
+
+def test_rule_facts_are_counted_apart_from_the_table_counter_and_their_first_list_is_no_growth(tmp_path):
+    root, _ = facts_repo(tmp_path, {k: v for k, v in FACTS.items() if k != "rule_facts"})
+    base = git(root, "rev-parse", "HEAD")
+    before = run(root).stdout
+    assert "RULE FACT" not in before                      # no section: the report is as it was
+    (root / "tools/table_census.json").write_text(json.dumps(FACTS))
+    out = run(root).stdout
+    assert out == before.replace("TABLE LINES LEFT: 7\n", "RULE FACT LINES LEFT: 3\n"
+                                 f"rule_fact {FACT} 3 who strikes first (Counter)\nTABLE LINES LEFT: 7\n")
+    res = run(root, "--check", "--base", base)            # the base had no section: the first list sets the base
+    assert res.returncode == 0 and "RULE FACT LINES LEFT: ? (base " in res.stdout and "-> 3 (this tree)" in res.stdout
+    assert committed(root).read_text().endswith(f"RULE FACT LINES LEFT: 3\nrule_fact {FACT} 3 who strikes first (Counter)\n"
+                                                "TABLE LINES LEFT: 7\n")
+
+
+def test_check_is_red_when_a_rule_fact_function_grows_and_green_when_a_finished_move_drops_its_id(tmp_path):
+    root, base = facts_repo(tmp_path)
+    assert run(root, "--check", "--base", base).returncode == 0
+    grow(root, "door", 1)
+    res = run(root, "--check", "--base", base)
+    assert res.returncode == 1 and "::error::table census grew above the base (local run)" in res.stdout
+    assert "RULE FACT LINES LEFT: 3 (base " in res.stdout and "-> 4 (this tree)" in res.stdout
+    assert f"-rule_fact {FACT} 3 who strikes first (Counter)" in res.stdout and f"+rule_fact {FACT} 4" in res.stdout
+    git(root, "checkout", "-q", "--", "scripts/a.gd")
+    (root / "tools/table_census.json").write_text(json.dumps({**FACTS, "rule_facts": {}}))
+    res = run(root, "--check", "--base", base)            # the function now asks the core: its id leaves, the number falls
+    assert res.returncode == 0 and "-> 0 (this tree)" in res.stdout and "missing" not in res.stdout
+
+
+def test_check_is_red_on_a_rule_fact_whose_function_is_gone(tmp_path):
+    root, base = facts_repo(tmp_path)
+    src = root / "scripts/a.gd"
+    src.write_text(src.read_text().split("func door()")[0])
+    for args in (("--check", "--base", base), ("--write",)):
+        res = run(root, *args)
+        assert res.returncode == 1 and f"::error::rule_fact {FACT} is not a function in the source" in res.stdout, args
+    for ghost in ("scripts/a.gd", "scripts/gone.gd:f"):   # a whole file or a missing file is no function id
+        (root / "tools/table_census.json").write_text(json.dumps({**FACTS, "rule_facts": {ghost: "a fact"}}))
+        assert f"rule_fact {ghost} is not a function in the source" in run(root, "--check", "--base", base).stdout
+
+
+def test_check_is_red_on_a_rule_fact_that_is_also_counted_ai_layer_or_an_adapter(tmp_path):
+    root, base = facts_repo(tmp_path)
+    for extra, kind in (({"ai_layer": {FACT: "picks a target"}}, "ai_layer"),
+                        ({"sweeps": {"s": {"groups": ["grp"], "adapters": {FACT: "asks a door"}}}}, "adapter of sweep s"),
+                        ({"groups": {"grp": [*FACTS["groups"]["grp"], FACT]}}, "group grp"),
+                        ({"groups": {"grp": ["scripts/a.gd"]}}, "group grp")):
+        (root / "tools/table_census.json").write_text(json.dumps({**FACTS, **extra}))
+        res = run(root, "--check", "--base", base)
+        assert res.returncode == 1 and f"::error::rule_fact {FACT} is also listed as " in res.stdout, kind
+        assert f"({kind}): a function is counted once" in res.stdout, kind
+    (root / "tools/table_census.json").write_text(json.dumps({**FACTS, "rule_facts": {FACT: "  "}}))
+    res = run(root, "--check", "--base", base)
+    assert res.returncode == 1 and f"rule_fact {FACT} has no reason" in res.stdout

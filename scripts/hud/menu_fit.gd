@@ -7,20 +7,26 @@ extends RefCounted
 const MARGIN := 24.0          # the least room a page keeps to every window edge, UI-scale units
 const _DESIGN := &"menu_fit_design"   # meta on a capped sheet: its designed minimum size
 const _MARGIN := &"menu_fit_margin"   # meta on a capped sheet: its window margin
+const _SCROLL := &"menu_fit_scroll"   # meta on a capped sheet: [its scroll, the scroll's designed minimum height]
 const _QUEUED := &"menu_fit_queued"   # meta on a sheet or box: a refit is already queued for the next frame
 
 
 ## Keeps sheet inside its window: its minimum size becomes its designed one (the minimum size it has now), but never
-## more than the window minus window_margin on each side. What the sheet's content still needs beyond that is the
-## page's to scroll or to wrap. Follows the window's size and the UI scale. Cap a sheet before wrapping a box in it.
-static func cap(sheet: Control, window_margin := MARGIN) -> void:
+## more than the window minus window_margin (x per side left and right, y top and bottom). scroll, a ScrollContainer in
+## the sheet, gives up height from its designed minimum (the one it has now) when the sheet would be taller than that;
+## what the content still needs beyond it is the page's to scroll or to wrap. Follows the window's size and the UI
+## scale; a second call sets a new design and margin. Cap a sheet before wrapping a box in it.
+static func cap(sheet: Control, window_margin := Vector2(MARGIN, MARGIN), scroll: ScrollContainer = null) -> void:
 	if sheet == null:
 		push_error("MenuFit.cap: no sheet")
 		return
+	var again := sheet.has_meta(_DESIGN)
 	sheet.set_meta(_DESIGN, sheet.custom_minimum_size)
 	sheet.set_meta(_MARGIN, window_margin)
-	_follow(sheet, _window_signal, _refit_sheet.bind(sheet))
-	sheet.tree_entered.connect(_refit_sheet.bind(sheet))
+	sheet.set_meta(_SCROLL, [scroll, scroll.custom_minimum_size.y] if scroll != null else [])
+	if not again:
+		_follow(sheet, _window_signal, _refit_sheet.bind(sheet))
+		sheet.tree_entered.connect(_refit_sheet.bind(sheet))
 	if sheet.is_inside_tree():
 		_refit_sheet(sheet)
 
@@ -63,7 +69,7 @@ static func side_by_side_need(box: BoxContainer) -> float:
 ## (less what the page already overflows them). It is the same side by side and stacked, so the rule cannot flip.
 static func room(box: Control) -> float:
 	var page := _capped_ancestor(box)
-	var margin := float(page.get_meta(_MARGIN)) if page != null else 0.0
+	var margin: float = (page.get_meta(_MARGIN) as Vector2).x if page != null else 0.0
 	var inner := box.get_viewport().get_visible_rect().size.x - margin * 2.0
 	return box.size.x + inner - (page if page != null else box).size.x
 
@@ -72,9 +78,13 @@ static func _refit_sheet(sheet: Control) -> void:
 	if not sheet.is_inside_tree() or not sheet.has_meta(_DESIGN):
 		return
 	var design: Vector2 = sheet.get_meta(_DESIGN)
-	var margin := float(sheet.get_meta(_MARGIN))
-	var window := sheet.get_viewport().get_visible_rect().size - Vector2(margin, margin) * 2.0
+	var window := sheet.get_viewport().get_visible_rect().size - (sheet.get_meta(_MARGIN) as Vector2) * 2.0
 	sheet.custom_minimum_size = Vector2(minf(design.x, maxf(window.x, 0.0)), minf(design.y, maxf(window.y, 0.0)))
+	var scroll: Array = sheet.get_meta(_SCROLL)
+	if not scroll.is_empty() and is_instance_valid(scroll[0]):
+		var held := scroll[0] as ScrollContainer
+		var around := sheet.get_combined_minimum_size().y - held.custom_minimum_size.y   # the sheet without its scroll
+		held.custom_minimum_size.y = clampf(window.y - around, 0.0, float(scroll[1]))
 
 
 static func _refit_box(box: BoxContainer) -> void:

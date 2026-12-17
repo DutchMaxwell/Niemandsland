@@ -143,6 +143,48 @@ func test_a_denied_crossed_target_strikes_once_at_the_drop_and_not_again_at_end(
 	_cleanup_units([att, foe, spare])
 
 
+func test_a_denied_core_drop_routes_bent_executed_legs_to_the_receipt() -> void:
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Bender", "models": 1, "x_in": 0.0}), STRAFE_GUN)
+	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "SpecialFoe", "models": 1, "x_in": 2.0}), {})
+	foe.unit_properties["vengeance_markers"] = 1
+	(foe.models[0] as ModelInstance).node.global_position = Vector3(2.0 * INCH, 0.0, 1.5 * INCH)
+	var spare := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare", "models": 1, "x_in": 40.0}), {})
+	foe.is_activated = true
+	_wire_models(att, 1650)
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(CoreActivation.session_open(att.unit_id)).is_true()
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	_main.seed_tray_rng(7)
+	# The straight chord (0,0) -> (4,0) misses the enemy at (2,1.5); the executed bent path runs through it.
+	var moves := _move(att, Vector2(4.0, 0.0), [Vector2(0.0, 0.0), Vector2(2.0, 1.5), Vector2(4.0, 0.0)], 4.0)
+	var node: Node3D = (att.models[0] as ModelInstance).node
+	var om: ObjectManager = _main.object_manager
+	om._selected_objects = [node]
+	om._drag_start_positions[node] = Vector3(0.0, 0.0, 0.0)
+	om._drag_anchor_position = Vector3(0.0, 0.0, 0.0)
+	om._drag_path_points = PackedVector2Array([Vector2(0.0, 0.0), Vector2(2.0 * INCH, 1.5 * INCH), Vector2(4.0 * INCH, 0.0)])
+	await _real_drop(att, moves, 4.0)
+	assert_bool(CoreActivation.table_struck(att)).override_failure_message(
+		"the bent crossed target must hand the strike to the table").is_true()
+	var receipt: Dictionary = CoreActivation.strafe_receipt(att)
+	assert_bool(receipt.is_empty()).override_failure_message(
+		"the denied branch did not route to the stored receipt").is_false()
+	assert_bool(bool(receipt.get("unsupported_target", false))).is_true()
+	assert_bool(CoreActivation.can_cancel(att.unit_id)).override_failure_message(
+		"the committed strike must close Cancel").is_false()
+	assert_int(_count(lines, "passes over SpecialFoe")).override_failure_message(
+		"the denied drop must strike once at the drop: %s" % str(lines)).is_equal(1)
+	assert_int(_count(lines, FREE_ROLL)).is_equal(1)
+	assert_str("\n".join(PackedStringArray(lines))).contains("this move crossed an enemy the rules core cannot take")
+	assert_bool(await CoreActivation.end(_main, att)).is_false()
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_int(_count(lines, "passes over SpecialFoe")).override_failure_message(
+		"the denied drop must not strike a second time at End: %s" % str(lines)).is_equal(1)
+	_cleanup_units([att, foe, spare])
+
+
 func test_an_absent_session_strikes_at_the_drop_as_a_free_roll_with_no_die() -> void:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Ranger", "models": 1, "x_in": 0.0}), STRAFE_GUN)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Target", "models": 3, "x_in": 3.0}), RIFLE)

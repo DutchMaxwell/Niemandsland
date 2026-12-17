@@ -58,6 +58,57 @@ pub fn casualty_order(state: &State, u: usize) -> Option<Vec<usize>> {
     Some(casualty_order_of(kits, &state.positions[u], &state.wounds[u], state.casualty_f32))
 }
 
+/// Whether `casualty_order_of` measures centroid distances in f32 (`EPOCH_94_PARITY_BATCH`, Godot `Vector2.length()`).
+pub fn casualty_f32_at(rules_epoch: u32) -> bool {
+    crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH)
+}
+
+/// Attacker's Takedown pick (GF/AoF Core Rules v3.6.1 p.2, Takedown): most valuable living model (`casualty_order_of(..).last()`).
+pub fn attacker_pick_of(kits: &[Kit], positions: &[[f64; 3]], wounds: &[i64], f32_dist: bool) -> Option<usize> {
+    casualty_order_of(kits, positions, wounds, f32_dist).last().copied()
+}
+
+/// Unit `u`'s automatic Takedown pick when it carries kits aligned with its slots (`casualty_order(..).last()`).
+pub fn attacker_pick(state: &State, u: usize) -> Option<usize> {
+    casualty_order(state, u).and_then(|o| o.last().copied())
+}
+
+/// One living model for `casualty_order_models` / `attacker_pick_models` (`pos: None` = no node: centroid distance 0).
+#[derive(Clone, Debug)]
+pub struct CasualtyModel {
+    pub index: usize,
+    pub weapons: Vec<String>,
+    pub equipment: u16,
+    pub wounds_max: i64,
+    pub wounds_current: i64,
+    pub pos: Option<[f64; 3]>,
+}
+
+/// Prepare `(kits, positions, wounds)` from table model rows; nodeless models sit at the positioned centroid (distance 0).
+fn prepare_models(models: &[CasualtyModel]) -> (Vec<Kit>, Vec<[f64; 3]>, Vec<i64>) {
+    let raw = models.iter().map(|m| (m.weapons.clone(), m.equipment, m.wounds_max)).collect();
+    let (kits, _) = crate::io::intern_raw_kits(raw);
+    let fallback = if models.iter().any(|m| m.pos.is_none()) {
+        let (sx, sz, k) = models.iter().filter_map(|m| m.pos).fold((0.0, 0.0, 0usize), |(x, z, n), p| (x + p[0], z + p[2], n + 1));
+        if k > 0 { [sx / k as f64, 0.0, sz / k as f64] } else { [0.0; 3] }
+    } else {
+        [0.0; 3]
+    };
+    (kits, models.iter().map(|m| m.pos.unwrap_or(fallback)).collect(), models.iter().map(|m| m.wounds_current).collect())
+}
+
+/// Living model indices in removal order (GF/AoF Core Rules v3.6.1 p.1 Shooting, p.2 Tough), reusing `casualty_order_of`.
+pub fn casualty_order_models(models: &[CasualtyModel], rules_epoch: u32) -> Vec<usize> {
+    let (kits, positions, wounds) = prepare_models(models);
+    casualty_order_of(&kits, &positions, &wounds, casualty_f32_at(rules_epoch)).into_iter().map(|s| models[s].index).collect()
+}
+
+/// Model index of the attacker's Takedown pick (GF/AoF Core Rules v3.6.1 p.2 Takedown), reusing `attacker_pick_of`.
+pub fn attacker_pick_models(models: &[CasualtyModel], rules_epoch: u32) -> Option<usize> {
+    let (kits, positions, wounds) = prepare_models(models);
+    attacker_pick_of(&kits, &positions, &wounds, casualty_f32_at(rules_epoch)).map(|s| models[s].index)
+}
+
 /// `CoherencyChecker._get_edge_distance_in_direction`: a base's edge in metres along (dx, dz),
 /// the AXIS-ALIGNED ellipse of the checker (no yaw), from the recorded circumscribing radius.
 fn edge_m(shape: BaseShape, r: f64, dx: f64, dz: f64) -> f64 {
@@ -391,5 +442,56 @@ mod tests {
         ];
         assert_eq!(line_after("aofr", mixed(), 1, NEW), vec![(0, 3), (1, 1), (2, 1)], "the rare weapon at the back dies first");
         assert_eq!(line_after("aofr", mixed(), 4, NEW), vec![(0, 2)], "the champion, last, soaks the rest");
+    }
+
+    #[test]
+    fn casualty_order_models_preserves_indices_tough_order_and_nodeless_centroid() {
+        use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_94_PARITY_BATCH};
+        assert!(!casualty_f32_at(EPOCH_94_PARITY_BATCH - 1) && casualty_f32_at(EPOCH_94_PARITY_BATCH) && casualty_f32_at(CURRENT_RULES_EPOCH));
+        assert!(casualty_order_models(&[], CURRENT_RULES_EPOCH).is_empty());
+        let mk = |index, w: &[&str], equipment, wounds_max, wounds_current, pos| CasualtyModel {
+            index, weapons: w.iter().map(|s| (*s).to_string()).collect(), equipment, wounds_max, wounds_current, pos,
+        };
+        let squad = vec![
+            mk(0, &["Rifle"], 0, 3, 1, Some([0.0, 0.0, 0.0])),
+            mk(2, &["Rifle"], 0, 1, 1, Some([0.4, 0.0, 0.0])),
+            mk(4, &["Rifle", "Flamer"], 0, 1, 1, Some([-0.1, 0.0, 0.0])),
+            mk(5, &["Rifle"], 0, 3, 3, Some([0.1, 0.0, 0.0])),
+        ];
+        assert_eq!(casualty_order_models(&squad, CURRENT_RULES_EPOCH), vec![0, 2, 4, 5]);
+        let mixed = vec![
+            mk(0, &["Rifle"], 0, 1, 1, Some([-0.3, 0.0, 0.0])),
+            mk(3, &["Rifle"], 0, 1, 1, Some([0.3, 0.0, 0.0])),
+            mk(7, &["Rifle"], 0, 1, 1, None),
+        ];
+        assert_eq!(casualty_order_models(&mixed, CURRENT_RULES_EPOCH), vec![0, 3, 7]);
+        let nodeless = vec![mk(2, &["Rifle"], 0, 1, 1, None), mk(5, &["Rifle"], 0, 1, 1, None)];
+        assert_eq!(casualty_order_models(&nodeless, CURRENT_RULES_EPOCH), vec![2, 5]);
+    }
+
+    #[test]
+    fn attacker_pick_models_and_of_pick_the_most_valuable_living_model() {
+        use crate::acts::CURRENT_RULES_EPOCH;
+        assert_eq!(attacker_pick_models(&[], CURRENT_RULES_EPOCH), None);
+        assert_eq!(attacker_pick_of(&[], &[], &[], true), None);
+        let mk = |index, w: &[&str], wounds_max, wounds_current, pos| CasualtyModel {
+            index, weapons: w.iter().map(|s| (*s).to_string()).collect(), equipment: 0, wounds_max, wounds_current, pos: Some(pos),
+        };
+        let squad = vec![
+            mk(0, &["Rifle"], 1, 1, [-0.3, 0.0, 0.0]),
+            mk(2, &["Rifle", "Flamer"], 1, 1, [0.0, 0.0, 0.0]),
+            mk(4, &["Rifle"], 3, 3, [0.3, 0.0, 0.0]),
+        ];
+        assert_eq!(attacker_pick_models(&squad, CURRENT_RULES_EPOCH), Some(4));
+        let tough = vec![mk(1, &["Mortar"], 3, 1, [0.0, 0.0, 0.0]), mk(3, &["Mortar"], 3, 3, [0.2, 0.0, 0.0])];
+        assert_eq!(attacker_pick_models(&tough, CURRENT_RULES_EPOCH), Some(3));
+        let kits = vec![
+            Kit { weapons: vec![0], equipment: 0, wounds_max: 1 },
+            Kit { weapons: vec![0, 1], equipment: 1, wounds_max: 1 },
+            Kit { weapons: vec![0], equipment: 0, wounds_max: 1 },
+        ];
+        let (pos, wounds) = ([[-0.2, 0.0, 0.0], [0.0, 0.0, 0.0], [0.2, 0.0, 0.0]], [1, 1, 1]);
+        assert_eq!(attacker_pick_of(&kits, &pos, &wounds, true), casualty_order_of(&kits, &pos, &wounds, true).last().copied());
+        assert_eq!(attacker_pick_of(&kits, &pos, &wounds, true), Some(1));
     }
 }

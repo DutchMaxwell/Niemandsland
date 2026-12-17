@@ -185,6 +185,30 @@ pub fn spell_refreshed(rec: &serde_json::Value, held: &[serde_json::Value], rule
     held.iter().filter_map(|r| r.as_object()).any(|old| same_spell_record(want, old))
 }
 
+/// GDScript truthiness of a held record's `used` flag (`bool(record.get("used", false))`).
+fn record_used(old: &serde_json::Map<String, serde_json::Value>) -> bool {
+    match old.get("used") {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::Number(n)) => n.as_f64().is_some_and(|v| v != 0.0),
+        Some(serde_json::Value::String(s)) => !s.is_empty(),
+        Some(serde_json::Value::Array(a)) => !a.is_empty(),
+        Some(serde_json::Value::Object(o)) => !o.is_empty(),
+    }
+}
+
+/// `AiSpell._already_active`: whether `rec` matches an unspent record the target already holds — only a
+/// matching unspent record proves a repeat has no benefit (GF 3.6.1 p.2 Caster "on 4+ resolve the spell's
+/// effect"; the same spell does not stack from EPOCH_95_PARITY_BATCH). Always false below that epoch.
+pub fn spell_already_active(rec: &serde_json::Value, held: &[serde_json::Value], rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH) {
+        return false;
+    }
+    let Some(want) = rec.as_object().filter(|r| !r.is_empty()) else { return false; };
+    held.iter().filter_map(|r| r.as_object()).filter(|old| !record_used(old))
+        .any(|old| same_spell_record(want, old))
+}
+
 /// GF 3.6.1 p.2 Caster ("on 4+ resolve the spell's effect") and the epoch 95
 /// SPELL_NO_STACK boundary: the copies in `requested` (the table records built
 /// from `step_activation`'s `beat_buffs_left`) still to land on a unit holding

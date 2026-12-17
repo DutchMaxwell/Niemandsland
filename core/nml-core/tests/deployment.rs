@@ -3198,3 +3198,58 @@ fn transport_fill_order_preserves_capacities_joined_units_and_list_order() {
     }
     assert!(both_filled_seen && ogres_in_apc_seen, "seeds must exercise both fill orders");
 }
+
+/// GF/AoF Core Rules v3.6.1 p.2 (Ambush & Scout) and GF Advanced Rulebook v3.6.0 p.59-60 (Solo AI Deployment):
+/// `deploy_partitions` assigns sections (1..=3) and partitions drops into `reserved` (Ambush in roster order;
+/// Ambush wins over Scout), `main` and `scouts` on the exact deploy RNG stream, matching all 100 pregame dumps.
+#[test]
+fn deploy_partitions_matches_stream_invariants_and_table_dumps() {
+    use nml_core::deployment::{assign_sections, deploy_partitions, placement_order, split_into_groups, DeployPartitions};
+
+    let mut empty_rng = GodotRng::new(99);
+    let before = empty_rng.state_i64();
+    assert_eq!(deploy_partitions(&[], &mut empty_rng), DeployPartitions::default());
+    assert_eq!(empty_rng.state_i64(), before, "empty roster must draw nothing");
+
+    // 0=normal, 1=scout, 2=ambush, 3=ambush+scout (Ambush wins), 4=normal, 5=scout
+    let flags = [(false, false), (true, false), (false, true), (true, true), (false, false), (true, false)];
+    let specs: Vec<UnitSpec> = flags.iter().map(|&(scout, ambush)| UnitSpec { scout, ambush, ..Default::default() }).collect();
+    for seed in 1_i64..=20 {
+        let mut ra = GodotRng::new(seed);
+        let parts = deploy_partitions(&flags, &mut ra);
+        let mut rb = GodotRng::new(seed);
+        let groups = split_into_groups(specs.len(), &mut rb);
+        let sections = assign_sections(groups.len(), &mut rb);
+        let mut want_sec = vec![0_i64; specs.len()];
+        for (g, members) in groups.iter().enumerate() {
+            for &i in members { want_sec[i] = sections[g]; }
+        }
+        let order = placement_order(&specs, &mut rb);
+        assert_eq!(parts.section_of, want_sec, "seed {seed}: sections");
+        assert_eq!(parts.reserved, vec![2, 3], "seed {seed}: Ambush+Scout must land in reserved in roster order");
+        assert_eq!(parts.main, order.iter().copied().filter(|&i| !specs[i].scout).collect::<Vec<_>>());
+        assert_eq!(parts.scouts, order.iter().copied().filter(|&i| specs[i].scout).collect::<Vec<_>>());
+        assert_eq!(ra.state_i64(), rb.state_i64(), "seed {seed}: RNG cursor");
+        let mut covered: Vec<usize> = parts.reserved.iter().chain(&parts.main).chain(&parts.scouts).copied().collect();
+        covered.sort_unstable();
+        assert_eq!(covered, vec![0, 1, 2, 3, 4, 5], "seed {seed}: disjoint complete partition");
+    }
+
+    let dumps: Vec<serde_json::Value> = serde_json::from_str(include_str!("fixtures/pregame_draw_phases.json")).expect("fixture");
+    assert!(dumps.len() >= 20);
+    for d in &dumps {
+        for slot in ["1", "2"] {
+            let sd = &d["sides"][slot];
+            let rows = sd["units"].as_array().unwrap();
+            let f: Vec<(bool, bool)> = rows.iter().map(|r| (r[1].as_bool().unwrap(), r[2].as_bool().unwrap())).collect();
+            let mut rng = GodotRng::new(sd["seed_value"].as_i64().unwrap());
+            let _ = deployment::transport_fill(&vec![0_i64; f.len()], &mut rng);
+            let parts = deploy_partitions(&f, &mut rng);
+            let want_res: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r[2].as_bool().unwrap()).map(|(i, _)| i).collect();
+            assert_eq!(parts.reserved, want_res);
+            let got: Vec<&str> = parts.main.iter().chain(&parts.scouts).map(|&i| rows[i][0].as_str().unwrap()).collect();
+            let want: Vec<&str> = sd["placement_order"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            assert_eq!(got, want);
+        }
+    }
+}

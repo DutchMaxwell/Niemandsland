@@ -867,7 +867,7 @@ fn landing_of(state: &State, u: usize, at: &[[f64; 3]], wounds: &[i64], gone: &[
 /// The table AI's Takedown pick (`attacker_pick_target`): the host's most valuable living model,
 /// `casualty_order(..).last()`; without kits the core's last slot. Call with a living model.
 fn takedown_pick(state: &State, ti: usize) -> usize {
-    crate::casualty::casualty_order(state, ti).and_then(|o| o.last().copied()).unwrap_or(state.positions[ti].len() - 1)
+    crate::casualty::attacker_pick(state, ti).unwrap_or(state.positions[ti].len() - 1)
 }
 
 /// Table's `_solo_model_label` (main.gd:11009-11021): Tough(X) model, else last weapon name when >1 weapons, else "trooper".
@@ -918,7 +918,7 @@ fn takedown_pick_info_after(
     let mut kits: Vec<crate::state::Kit> = state.kits.get(ti).map(|k| k.to_vec()).unwrap_or_default();
     let pick = |kits: &[crate::state::Kit], pos: &[[f64; 3]], wounds: &[i64]| -> usize {
         if !kits.is_empty() && kits.len() == pos.len() {
-            crate::casualty::casualty_order_of(kits, pos, wounds, state.casualty_f32).last().copied().unwrap_or(pos.len() - 1)
+            crate::casualty::attacker_pick_of(kits, pos, wounds, state.casualty_f32).unwrap_or(pos.len() - 1)
         } else {
             pos.len() - 1
         }
@@ -2442,11 +2442,14 @@ fn bearer_legs(state: &State, next: &State, bidx: usize) -> Vec<([f64; 2], [f64;
 /// Minimum moved distance (inches) for a human drag to qualify for move-through Strafing (`EPOCH_73_V36`).
 pub const HUMAN_STRAFE_MIN_MOVE_IN: f64 = 0.1;
 
-/// Candidate enemy unit for [`strafing_pick`]: living/reserve/attached flags, XZ centre, and base discs `[x, z, r]`.
+/// Candidate enemy unit for [`strafing_pick`]: living/reserve/attached/supported flags, XZ centre, and base discs `[x, z, r]`.
+/// `supported` is the human slice's target support (`CoreActivation.is_plain_target_human`); an unsupported crossed enemy
+/// (for example a Vengeance-marked one) is still named by the core and flagged in the receipt for the table handoff.
 pub struct StrafeEnemy {
     pub alive: bool,
     pub in_reserve: bool,
     pub attached: bool,
+    pub supported: bool,
     pub centre_xz: [f64; 2],
     pub discs: Vec<[f64; 3]>,
 }
@@ -2458,6 +2461,15 @@ pub struct StrafePick {
     pub rule_name: &'static str,
     /// Round consumed by this strike. A refused pick leaves the prior stamp untouched.
     pub strafe_round: i64,
+    /// The picked crossed enemy is outside the human door's supported target slice.
+    pub unsupported_target: bool,
+}
+
+/// Outcome of [`strafing_pick`]: the picked crossed enemy (if any) and whether the refusal was the spent-round gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrafeReceipt {
+    pub pick: Option<StrafePick>,
+    pub spent_round: bool,
 }
 
 /// Pure 2D XZ segment-vs-disc crossing test (world metres), matching `SoloController.trails_cross_unit_bases`.
@@ -2480,19 +2492,25 @@ pub fn human_strafe_drop_open(rules_epoch: u32, inches: f64, is_ai: bool) -> boo
 pub fn strafing_pick(
     strafe_round: i64, current_round: i64, weapons: &[crate::state::Weapon], rules_epoch: u32,
     unit_centre_xz: [f64; 2], legs: &[([f64; 2], [f64; 2])], enemies: &[StrafeEnemy],
-) -> Option<StrafePick> {
-    if strafe_round == current_round || legs.is_empty() { return None; }
+) -> StrafeReceipt {
+    if strafe_round == current_round { return StrafeReceipt { pick: None, spent_round: true }; }
+    if legs.is_empty() { return StrafeReceipt { pick: None, spent_round: false }; }
     let profiles = crate::unit::table_profiles(weapons, crate::unit::TableList::Strafing, rules_epoch);
-    if profiles.is_empty() { return None; }
+    if profiles.is_empty() { return StrafeReceipt { pick: None, spent_round: false }; }
     let rule_name = crate::unit::strafing_rule_name(profiles.iter().map(|(_, p)| p));
     let dist2 = |ti: usize| {
         let (dx, dz) = (enemies[ti].centre_xz[0] - unit_centre_xz[0], enemies[ti].centre_xz[1] - unit_centre_xz[1]);
         dx * dx + dz * dz
     };
-    let target_index = (0..enemies.len())
+    let Some(target_index) = (0..enemies.len())
         .filter(|&ti| enemies[ti].alive && !enemies[ti].in_reserve && !enemies[ti].attached && legs_cross_discs(legs, &enemies[ti].discs))
-        .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))?;
-    Some(StrafePick { target_index, rule_name, strafe_round: current_round })
+        .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))
+    else { return StrafeReceipt { pick: None, spent_round: false }; };
+    let unsupported_target = !enemies[target_index].supported;
+    StrafeReceipt {
+        pick: Some(StrafePick { target_index, rule_name, strafe_round: current_round, unsupported_target }),
+        spent_round: false,
+    }
 }
 
 /// Whether any leg in `legs` crosses an alive model's base disc of `ti`.
@@ -8359,11 +8377,21 @@ pub struct ScaledAttacksReport {
     pub bearers: i64,
 }
 
+/// The table's `SoloController.alive_bearers_of` rule answer: how many entries naming `weapon_name` the LIVING
+/// models' kits hold (duplicates count), or by `attacks_per_copy` when >= 0 (an entry without attacks still
+/// matches by name); -1 when no kit data exists or the name is empty. GF/AoF 3.6.1 Shooting p.1: a dead bearer
+/// carries no gun. Shared with `count_living_bearers` (the scaled-attacks report).
+pub fn alive_bearers_of(weapon_name: &str, attacks_per_copy: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> i64 {
+    if !has_loadout || weapon_name.is_empty() { return -1; }
+    alive_weapons.iter().filter(|&&(n, a)| n == weapon_name
+        && (attacks_per_copy < 0 || a <= 0 || a == attacks_per_copy)).count() as i64
+}
+
 /// Living copies matching `(weapon_name, per_copy)` across living models; `None` when loadout is absent or name empty.
 pub fn count_living_bearers(weapon_name: &str, attacks: i64, count: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> Option<i64> {
     if !has_loadout || weapon_name.is_empty() { return None; }
     let per_copy = (attacks / count.max(1)).max(0);
-    Some(alive_weapons.iter().filter(|&&(n, a)| n == weapon_name && (a <= 0 || a == per_copy)).count() as i64)
+    Some(alive_bearers_of(weapon_name, per_copy, has_loadout, alive_weapons))
 }
 
 /// Per-profile attack scaling + explicit silence cause (`SoloController.scaled_attacks_report`, `bearer_scaled_attacks`).
@@ -12967,7 +12995,7 @@ fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i6
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_130_SPEED_FEAT_FAMILY) && seams.human_seat(state.player[si]) {
         return 0.0;
     }
-    let rounds_left = (state.rounds_total - state.round + 1).max(1);
+    let rounds_left = crate::round::rounds_left(state.round, state.rounds_total);
     if rounds_left > 2 || !speed_feat_moves(kind) {
         return 0.0;
     }
@@ -14262,7 +14290,7 @@ fn resolve_with(
     next.cast_buffs.clear(); // CAST-O7: a board that already ran an activation carries no ledger into this one
     next.beat_buffs.clear(); // pre-attack beat ledger is per activation, same lifecycle as cast_buffs
     next.beat_teleported = None;
-    next.casualty_f32 = rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH);
+    next.casualty_f32 = crate::casualty::casualty_f32_at(seams.rules_epoch);
     sc.rules_epoch = seams.rules_epoch; // wave-3 mark consumers read it off Scratch
 
     // --- REANIMATION (main.gd:953-957), the activation trigger BEFORE the
@@ -16666,6 +16694,21 @@ mod d6a_tests {
             ScaledAttacksReport { bearers: -1, attacks: 0, silence: VolleySilence::NoAttacks }
         );
     }
+
+    #[test]
+    fn alive_bearers_of_keeps_name_only_filtered_and_missing_kits() {
+        let alive = [("Bash", 2), ("Bash", 1), ("Bash", 0)];
+        assert_eq!(alive_bearers_of("Bash", -1, true, &alive), 3, "name only counts every copy");
+        assert_eq!(alive_bearers_of("Bash", 2, true, &alive), 2, "zero attacks matches any profile");
+        assert_eq!(alive_bearers_of("Bash", 1, true, &alive), 2);
+        assert_eq!(alive_bearers_of("Rifle", -1, true, &alive), 0, "no living bearer of another weapon");
+        assert_eq!(alive_bearers_of("Bash", -1, true, &[]), 0);
+        assert_eq!(alive_bearers_of("Bash", -1, false, &[]), -1, "no kit data is -1, not zero");
+        assert_eq!(alive_bearers_of("", -1, true, &alive), -1);
+        // The scaled report's per-copy read shares this answer.
+        assert_eq!(count_living_bearers("Bash", 2, 1, true, &alive), Some(2));
+        assert_eq!(count_living_bearers("Bash", 2, 1, false, &[]), None);
+    }
 }
 
 #[cfg(test)]
@@ -17352,7 +17395,7 @@ mod cast_fold_tests {
         let cross36 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
         let leg = [([0.0, 0.0], [10.0 * IN2M, 0.0])];
         let mk = |alive: bool, in_reserve: bool, attached: bool, x_in: f64, z_in: f64| StrafeEnemy {
-            alive, in_reserve, attached, centre_xz: [x_in * IN2M, z_in * IN2M],
+            alive, in_reserve, attached, supported: true, centre_xz: [x_in * IN2M, z_in * IN2M],
             discs: vec![[x_in * IN2M, z_in * IN2M, 0.02]],
         };
         let enemies = vec![
@@ -17364,26 +17407,60 @@ mod cast_fold_tests {
             mk(true, false, false, 5.0, 5.0),  // not crossed
         ];
         // Once per round gate & empty trails & non-strafing weapons
-        assert_eq!(strafing_pick(2, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
-        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), None);
-        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&plain), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), None);
+        let receipt = |pick| StrafeReceipt { pick, spent_round: false };
+        assert_eq!(strafing_pick(2, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
+            StrafeReceipt { pick: None, spent_round: true });
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &[], &enemies), receipt(None));
+        assert_eq!(strafing_pick(-1, 2, std::slice::from_ref(&plain), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies), receipt(None));
 
         // Picks nearest eligible crossed enemy (index 4) with Crossing Strike wording
         assert_eq!(
             strafing_pick(-1, 2, &[plain, cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            Some(StrafePick { target_index: 4, rule_name: "Crossing Strike", strafe_round: 2 })
+            receipt(Some(StrafePick { target_index: 4, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false }))
         );
         // 3.5 Strafing wording when only Strafing carried
         assert_eq!(
             strafing_pick(-1, 2, &[strafe35], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            Some(StrafePick { target_index: 4, rule_name: "Strafing", strafe_round: 2 })
+            receipt(Some(StrafePick { target_index: 4, rule_name: "Strafing", strafe_round: 2, unsupported_target: false }))
         );
         // Tie breaking: first crossed enemy wins when exactly equidistant (symmetric +/-z around [5", 0])
         let tie_leg = [([5.0 * IN2M, -2.0 * IN2M], [5.0 * IN2M, 2.0 * IN2M])];
         let tied = vec![mk(true, false, false, 5.0, -1.0), mk(true, false, false, 5.0, 1.0)];
         assert_eq!(
             strafing_pick(-1, 2, &[cross36], EPOCH_73_V36, [5.0 * IN2M, 0.0], &tie_leg, &tied),
-            Some(StrafePick { target_index: 0, rule_name: "Crossing Strike", strafe_round: 2 })
+            receipt(Some(StrafePick { target_index: 0, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false }))
         );
+    }
+
+    #[test]
+    fn strafing_pick_receipt_names_unsupported_target_and_spent_round() {
+        use crate::acts::EPOCH_73_V36;
+        use crate::state::Weapon;
+        let cross36 = Weapon { name: "Bombs".into(), range: 0.0, attacks: 3, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] };
+        let leg = [([0.0, 0.0], [10.0 * IN2M, 0.0])];
+        let enemy = |supported: bool| StrafeEnemy {
+            alive: true, in_reserve: false, attached: false, supported,
+            centre_xz: [7.0 * IN2M, 0.0], discs: vec![[7.0 * IN2M, 0.0, 0.02]],
+        };
+        let plain = strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &[enemy(true)]);
+        assert!(!plain.spent_round);
+        let plain_pick = plain.pick.expect("a supported crossed enemy is picked");
+        assert!(!plain_pick.unsupported_target);
+        assert_eq!(plain_pick.strafe_round, 2);
+        // A Vengeance-marked target (outside the supported slice) is still named, with unsupported_target set.
+        let denied = strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &[enemy(false)]);
+        assert!(!denied.spent_round);
+        let denied_pick = denied.pick.expect("an unsupported crossed enemy is still named for the table handoff");
+        assert!(denied_pick.unsupported_target);
+        // A second crossing in the consumed round is rejected, and the receipt represents the spent round.
+        let second = strafing_pick(plain_pick.strafe_round, 2, std::slice::from_ref(&cross36), EPOCH_73_V36,
+            [10.0 * IN2M, 0.0], &leg, &[enemy(true)]);
+        assert!(second.pick.is_none());
+        assert!(second.spent_round);
+        // A refusal that is not the spent-round gate leaves spent_round false.
+        let no_crossing = strafing_pick(-1, 2, std::slice::from_ref(&cross36), EPOCH_73_V36,
+            [10.0 * IN2M, 0.0], &[], &[enemy(true)]);
+        assert!(no_crossing.pick.is_none());
+        assert!(!no_crossing.spent_round);
     }
 }
