@@ -1169,8 +1169,6 @@ pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
 /// - MIRROR: `act_recorder.gd` stamps 141 in the same change.
 pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
-/// Robot Legions 3.6.1: the shooting aura covers the bearer and its unit without a range pick.
-pub const PENDING_EPOCH_JOINED_SHOOTING_AURA: u32 = 148;
 
 /// Human Rush intents allow a shot with Quick Shot. Earlier sessions keep the blanket refusal.
 pub const PENDING_EPOCH_HUMAN_QUICK_SHOT: u32 = 149;
@@ -1252,7 +1250,12 @@ pub const EPOCH_146_POST_MELEE_SEPARATION: u32 = 146;
 /// the once-per-game allowance counts the qualifying units at game start, including reserves, so a
 /// casualty does not shrink it. Earlier recordings keep the count of living carriers.
 pub const EPOCH_147_MARTIAL_PROWESS_START: u32 = 147;
-pub const CURRENT_RULES_EPOCH: u32 = 147;
+
+/// GF v3.6.1 Robot Legions, Unstoppable when Shooting Aura ("This model and its unit get Unstoppable on its weapons when
+/// shooting"): the aura covers the bearer and its unit without a range pick, while a bearer in the joined unit lives.
+/// Earlier recordings keep the 0" friendly pick that missed the host.
+pub const EPOCH_148_JOINED_SHOOTING_AURA: u32 = 148;
+pub const CURRENT_RULES_EPOCH: u32 = 148;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
