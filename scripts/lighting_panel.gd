@@ -216,7 +216,7 @@ func _build_ui() -> void:
 	_close = parts["close"] as Button
 	var columns := HBoxContainer.new()
 	_columns = columns
-	columns.add_theme_constant_override(&"separation", HouseStyle.GAP_SECTION)
+	columns.add_theme_constant_override(&"separation", HouseStyle.GAP_SECTION - UiMotion.LIFT_ROOM_X)   # see _apply_menu_layout
 	(parts["body"] as VBoxContainer).add_child(columns)
 	var rail := VBoxContainer.new()
 	rail.name = "PageRail"
@@ -234,6 +234,7 @@ func _build_ui() -> void:
 	left.add_child(rail)
 	var scroll := ScrollContainer.new()
 	_scroll = scroll
+	UiMotion.give_lift_room(scroll, true)   # the table's pages start with a switch; the menu re-applies its own
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size = Vector2(0, SCROLL_H)
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -671,7 +672,10 @@ func _apply_menu_layout() -> void:
 	var inset := HouseStyle.PAD_SHEET + HouseStyle.GAP_SECTION
 	_rail.custom_minimum_size.x = PAGE_RAIL_MENU_W - inset if on else PAGE_RAIL_W
 	_rail.add_theme_constant_override(&"separation", 0 if on else HouseStyle.GAP_CONTROL)   # the tabs' 56 px pitch
-	_columns.add_theme_constant_override(&"separation", PAGE_PAD_MENU if on else HouseStyle.GAP_SECTION)
+	# The scroll's lift room is part of the pad, so the page's text keeps its place. At the table a page starts with a
+	# switch and gets room above it too; the menu's pages start with a row's title, level with the close box.
+	UiMotion.give_lift_room(_scroll, not on)
+	_columns.add_theme_constant_override(&"separation", (PAGE_PAD_MENU if on else HouseStyle.GAP_SECTION) - UiMotion.LIFT_ROOM_X)
 	for page: Control in _pages.values():   # the rows' 78 px pitch in the menu: a row and its hairline, no gap
 		if on:
 			page.add_theme_constant_override(&"separation", 0)
@@ -737,7 +741,7 @@ func _reach_rail() -> void:
 		+ (_footer.get_parent() as Control).get_theme_constant(&"separation")
 	well.corner_radius_top_left = HouseStyle.RADIUS_SHEET - HouseStyle.BORDER
 	well.corner_radius_bottom_left = HouseStyle.RADIUS_SHEET - HouseStyle.BORDER
-	air.custom_minimum_size.x = _rail_column.size.x + _columns.get_theme_constant(&"separation") \
+	air.custom_minimum_size.x = _rail_column.size.x + _columns.get_theme_constant(&"separation") + UiMotion.LIFT_ROOM_X \
 		- _footer.get_theme_constant(&"separation")
 
 
@@ -861,7 +865,13 @@ func _build_mixed_rows(page_name: String) -> void:
 				control.custom_minimum_size.x = ROW_FRAME_W
 		else:
 			continue   # the "DISPLAY:" heading and the old help lines go with the page's leftovers
-		rows.append(_as_row(control, row_name, str(HELP.get(row_name, ""))))
+		var row := _as_row(control, row_name, str(HELP.get(row_name, "")))
+		# has_meta first: get_meta with a null default counts as no default and logs an engine error.
+		var footer: Variant = n.get_meta("row_footer") if n.has_meta("row_footer") else null
+		if footer is Control:
+			(footer as Control).get_parent().remove_child(footer)
+			row.add_child(footer)
+		rows.append(row)
 	for n: Node in page.get_children():
 		page.remove_child(n)
 		n.queue_free()
@@ -1121,10 +1131,21 @@ func _add_ui_scale_slider(parent: Control) -> void:
 	slider.step = 0.05
 	slider.value = GraphicsSettings.ui_scale
 	slider.set_meta("setting", "ui_scale")
+	# #5085: the slider only proposes a scale; UiScaleConfirm applies it after Apply and keeps it once confirmed.
+	var confirm := UiScaleConfirm.new()
+	add_child(confirm)
 	slider.value_changed.connect(func(v: float) -> void:
-		GraphicsSettings.apply_ui_scale(v)
+		confirm.propose(v)
 		value_label.text = "%.2fx" % v)
+	confirm.settled.connect(func(v: float) -> void:
+		slider.set_value_no_signal(v)
+		value_label.text = "%.2fx" % v)
+	visibility_changed.connect(func() -> void:
+		if not visible:
+			confirm.cancel())
 	container.add_child(slider)
+	container.add_child(confirm.question_row())
+	container.set_meta("row_footer", confirm.question_row())   # kept under the row when the page becomes rows
 
 
 func _add_slider(parent: Control, key: String, data: Dictionary) -> void:

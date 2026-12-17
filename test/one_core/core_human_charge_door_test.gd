@@ -1279,7 +1279,7 @@ func test_m4a_the_chargers_own_retreating_strike_marks_its_wounds_on_the_table()
 
 
 ## The rules epoch from which the charger's mandatory pullback separates by 1" (the core's
-## `PENDING_EPOCH_POST_MELEE_SEPARATION`, acts.rs; GF/AoF 3.6.1 p.1 "chargers must move back and separate by 1"").
+## `EPOCH_146_POST_MELEE_SEPARATION`, acts.rs; GF/AoF 3.6.1 p.1 "chargers must move back and separate by 1"").
 const POST_MELEE_SEPARATION_EPOCH := 146
 ## Retreating Strike's reach in inches (army book: "ends its move within 3\" of enemy units"; the core's
 ## `RETREATING_STRIKE_REACH_IN`).

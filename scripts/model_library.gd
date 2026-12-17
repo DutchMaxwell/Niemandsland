@@ -48,6 +48,7 @@ var _downloader: AssetDownloadManager = null
 var _ctex_tex: AssetDownloadManager = null
 var _idle_assets: AssetDownloadManager = null
 var _models: Dictionary = {}   # key -> { url, sha256, size, ctex? }
+var _unit_stems: Dictionary[String, String] = {}  # singular key -> manifest stem, "" if ambiguous
 var _label_slug: Dictionary = {}   # lowercased AF option label -> part-slug (I2)
 ## Faction-scoped vocabulary (`"_faction_<folder>": {label: slug}` in the map): consulted only for
 ## that faction's models, so one faction's gain names can never re-slug another faction's models.
@@ -205,8 +206,35 @@ static func _normalize_unit(s: String) -> String:
 	return t
 
 
+## Fold only the final noun of a normalised faction/unit key, without its variant.
+static func _singular_key(stem: String) -> String:
+	if stem.ends_with("men"):
+		return stem.trim_suffix("men") + "man"
+	if stem.ends_with("wolves"):
+		return stem.trim_suffix("wolves") + "wolf"
+	if stem.ends_with("ies"):
+		return stem.trim_suffix("ies") + "y"
+	if stem.ends_with("ches") or stem.ends_with("shes") or stem.ends_with("xes") or stem.ends_with("sses"):
+		return stem.trim_suffix("es")
+	if stem.ends_with("ss"):
+		return stem
+	return stem.trim_suffix("s")
+
+
+## Exact entries win. A fallback must identify one unit across all its variants.
+func _lookup_key(faction: String, unit_name: String) -> String:
+	var key := make_key(faction, unit_name)
+	if _models.has(key):
+		return key
+	var stem := key.get_slice("#", 0)
+	var match_stem: String = _unit_stems.get(_singular_key(stem), "")
+	if match_stem.is_empty():
+		return key
+	return match_stem + key.substr(stem.length())
+
+
 func has_model(faction: String, unit_name: String) -> bool:
-	return _models.has(make_key(faction, unit_name))
+	return _models.has(_lookup_key(faction, unit_name))
 
 
 ## Optional per-entry artistic size correction: the manifest entry's `fit_scale` (float), applied
@@ -530,7 +558,7 @@ func _blob_url(blob: Dictionary) -> String:
 # === Private helpers ===
 
 func _entry(faction: String, unit_name: String) -> Dictionary:
-	return _models.get(make_key(faction, unit_name), {})
+	return _models.get(_lookup_key(faction, unit_name), {})
 
 
 func _resolve_url(entry: Dictionary) -> String:
@@ -627,10 +655,15 @@ func apply_manifest_text(text: String) -> void:
 		# Re-key with the same normalisation make_key() uses, so manifest keys built from
 		# slug-derived names still match the canonical OPR names at lookup time.
 		_models = {}
+		_unit_stems.clear()
 		for k: String in models:
 			var parts: PackedStringArray = k.split("/", true, 1)
 			if parts.size() == 2:
-				_models[make_key(parts[0], parts[1])] = models[k]
+				var key := make_key(parts[0], parts[1])
+				_models[key] = models[k]
+				var stem := key.get_slice("#", 0)
+				var singular := _singular_key(stem)
+				_unit_stems[singular] = stem if _unit_stems.get(singular, stem) == stem else ""
 			else:
 				_models[k] = models[k]
 
