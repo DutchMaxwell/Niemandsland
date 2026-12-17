@@ -3,10 +3,14 @@ extends GdUnitTestSuite
 ## asks the core. The NmlCore doors and the AiEv forwarders give every answer the GDScript AiEv gave on the table
 ## before the move (test/fixtures/ai_estimate_math_vectors.json). Floats compare to EPS: Godot's JSON reader can
 ## drop the last bit of a 17-digit float (the core's own witness test reads the same file exactly).
+## AiEv.profile_ev asks the core too (`ai_profile_ev`): door and forwarder give the GDScript answer on every seeded
+## row of test/fixtures/ai_profile_ev_vectors.json (epochs 60-148) to PROFILE_EPS (the core's witness test: exact).
 
 const VECTORS := "res://test/fixtures/ai_estimate_math_vectors.json"
 const EPS := 1e-15
 const DOORS := ["ai_block_chance", "ai_block_chance_from", "ai_versatile_best_mode"]
+const PROFILE_VECTORS := "res://test/fixtures/ai_profile_ev_vectors.json"
+const PROFILE_EPS := 1e-12
 
 var _core: Object
 
@@ -46,3 +50,22 @@ func test_versatile_door_matches_the_frozen_script_answers() -> void:
 		var want := {"hit_mod": int(r[4]), "ap": int(r[5])}
 		assert_dict(_core.call("ai_versatile_best_mode", int(r[0]), int(r[1]), int(r[2]), bool(r[3]))).is_equal(want)
 		assert_dict(AiEv.versatile_best_mode(int(r[0]), int(r[1]), int(r[2]), bool(r[3]))).is_equal(want)
+
+
+func test_profile_ev_door_matches_the_frozen_script_answers() -> void:
+	assert_bool(_core != null and ClassDB.class_has_method("NmlCore", "ai_profile_ev")) \
+		.override_failure_message("NmlCore has no ai_profile_ev door").is_true()
+	if _core == null or not ClassDB.class_has_method("NmlCore", "ai_profile_ev"):
+		return
+	var rows: Array = JSON.parse_string(FileAccess.get_file_as_string(PROFILE_VECTORS))
+	assert_int(rows.size()).is_equal(1200)
+	var epoch_before := AiActRecorder.rules_epoch
+	for r: Dictionary in rows:
+		var want := float(r["ev"])
+		var epoch := int(r["epoch"])
+		assert_float(_core.call("ai_profile_ev", r["profile"], r["att"], r["def"], float(r["dist_in"]),
+			bool(r["charging"]), epoch)).is_equal_approx(want, PROFILE_EPS)
+		AiActRecorder.rules_epoch = epoch
+		assert_float(AiEv.profile_ev(r["profile"], r["att"], r["def"], float(r["dist_in"]), bool(r["charging"]))) \
+			.is_equal_approx(want, PROFILE_EPS)
+	AiActRecorder.rules_epoch = epoch_before

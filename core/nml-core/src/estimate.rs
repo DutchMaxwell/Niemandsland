@@ -88,7 +88,7 @@ fn gd_bool(v: &Value) -> bool {
     }
 }
 
-fn gd_float(v: &Value) -> f64 {
+pub(crate) fn gd_float(v: &Value) -> f64 {
     match v {
         Value::Bool(b) => i64::from(*b) as f64,
         Value::Number(n) => n.as_f64().unwrap_or(0.0),
