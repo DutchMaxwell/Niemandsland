@@ -4358,6 +4358,13 @@ impl NmlCore {
         nml_core::mods::spell_refreshed(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
     }
 
+    /// Whether `rec` already matches an unspent record the target holds (`mods::spell_already_active`).
+    #[func]
+    fn spell_already_active(&self, rec: VarDictionary, held: VarArray, rules_epoch: i64) -> bool {
+        let records: Vec<_> = held.iter_shared().map(|v| mvcall::flat(&v)).collect();
+        nml_core::mods::spell_already_active(&mvcall::flat(&rec.to_variant()), &records, rules_epoch.max(0) as u32)
+    }
+
     /// The copies of `requested` (table records built from `step_activation`'s `beat_buffs_left`) still to land on a
     /// unit holding `held` (`mods::beat_buffs_to_land`), as indices into `requested`.
     #[func]
@@ -4675,6 +4682,17 @@ impl NmlCore {
         nml_core::combat::effective_attacks(base_attacks, alive, max_models)
     }
 
+    /// How many living models' kits carry `weapon_name` (`sim::alive_bearers_of`); -1 when no loadout data.
+    #[func]
+    fn combat_alive_bearers_of(
+        &self, weapon_name: GString, attacks_per_copy: i64, has_loadout: bool,
+        alive_names: PackedStringArray, alive_attacks: PackedInt64Array,
+    ) -> i64 {
+        let owned: Vec<String> = alive_names.as_slice().iter().map(GString::to_string).collect();
+        let pairs: Vec<(&str, i64)> = owned.iter().zip(alive_attacks.as_slice()).map(|(n, &a)| (n.as_str(), a)).collect();
+        nml_core::sim::alive_bearers_of(&weapon_name.to_string(), attacks_per_copy, has_loadout, &pairs)
+    }
+
     // The AI estimate's to-hit side and reach, asked of the core the same way.
 
     /// A to-hit target under a net roll modifier, bounded to 2..6 (`combat::modified_hit_target`); `roll_mod` 0 reads a
@@ -4759,6 +4777,13 @@ impl NmlCore {
     #[func]
     fn profile_waives_sight(&self, indirect: bool, waiver: bool, own_grant: bool, target_grant: bool) -> bool {
         nml_core::sim::profile_waives_sight(indirect, waiver, own_grant, target_grant)
+    }
+
+    /// The nearest living-model gap from a point in inches (`geom::nearest_model_gap_in`), INF when no positions.
+    #[func]
+    fn nearest_model_gap_in(&self, positions: PackedVector3Array, point: Vector3) -> f64 {
+        let ps: Vec<[f64; 3]> = positions.as_slice().iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect();
+        nml_core::geom::nearest_model_gap_in(&ps, [point.x as f64, point.y as f64, point.z as f64])
     }
 
     /// Per-profile scaled attacks and silence cause (`sim::count_living_bearers` + `sim::bearer_scaled_attacks_report`).

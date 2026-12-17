@@ -216,6 +216,21 @@ fn spell_refresh_ignores_only_live_metadata_from_epoch_95() {
 }
 
 #[test]
+fn spell_already_active_skips_spent_records_from_epoch_95() {
+    use serde_json::json;
+    let rec = json!({"spell": "Ward", "def_mod": 1, "duration": "round"});
+    let unspent = json!({"spell": "Ward", "def_mod": 1, "duration": "round", "granted_to": [3], "used": false});
+    let spent = json!({"spell": "Ward", "def_mod": 1, "duration": "round", "used": true});
+    assert!(!spell_already_active(&rec, std::slice::from_ref(&unspent), 94), "the stacking rule starts at epoch 95");
+    assert!(spell_already_active(&rec, std::slice::from_ref(&unspent), 95), "an unspent matching record is already active");
+    assert!(!spell_already_active(&rec, &[spent], 95), "a spent record proves no repeat benefit");
+    assert!(!spell_already_active(&rec, &[], 95));
+    assert!(!spell_already_active(&json!({}), std::slice::from_ref(&unspent), 95));
+    let changed = json!({"spell": "Ward", "def_mod": 2, "duration": "round"});
+    assert!(!spell_already_active(&changed, &[unspent], 95), "a changed value is a different effect");
+}
+
+#[test]
 fn beat_buff_copies_reconcile_requested_and_held_multisets_from_epoch_95() {
     use serde_json::json;
     let rec = json!({"spell": "Courage Buff", "morale_mod": 1});

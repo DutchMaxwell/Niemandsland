@@ -3430,12 +3430,10 @@ func charge_dangerous_toll(unit: GameUnit, target_unit: GameUnit, from: Vector3,
 	return out
 
 
-## Nearest alive-model distance (inches) from `unit` to a world position.
+## Nearest alive-model distance (inches) from `unit` to a world position, the rules core's answer
+## (`CoreActivation.nearest_model_gap_in` over `NmlCore.nearest_model_gap_in`); this adapter decides nothing.
 func _nearest_model_gap_to_in(unit: GameUnit, pos: Vector3) -> float:
-	var best := INF
-	for p in alive_positions(unit):
-		best = minf(best, MoveIntent.distance_inches(p as Vector3, pos))
-	return best
+	return CoreActivation.nearest_model_gap_in(unit, pos)
 
 
 ## OBJECTIVE FIRING ANCHOR: a stop INSIDE the marker's seize ring (2" of 3" — a measuring margin) that
@@ -4735,16 +4733,9 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 
 
 ## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
+## The rules core answers the check (`CoreActivation.spell_already_active` over `NmlCore.spell_already_active`).
 static func _already_active(cand: GameUnit, fields: Dictionary) -> bool:
-	for record: Dictionary in cand.unit_properties.get("spell_records", []):
-		if bool(record.get("used", false)):
-			continue
-		var active := record.duplicate()
-		active.erase("granted_to")
-		active.erase("used")
-		if active == fields:
-			return true
-	return false
+	return CoreActivation.spell_already_active(cand, fields)
 
 
 func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded: bool, unchanged: Array[String]) -> Array:
@@ -6705,36 +6696,10 @@ static func effective_attacks(base_attacks: int, alive: int, max_models: int) ->
 ## p.9) — a weapon whose bearer died must die with it, which the unit-wide alive/max ratio scaling
 ## cannot express. Returns -1 when the unit carries NO per-model loadout data at all (older saves,
 ## ad-hoc units) so the caller falls back to ratio scaling instead of silently zeroing the volley.
-## `attacks_per_copy` >= 0 counts only copies of THAT profile (same name AND same per-weapon attacks —
-## P1: two same-name profiles each counted every bearer); an item without an attacks value still
-## matches by name, so thin per-model data never silences a volley.
+## The rules core answers the count (`CoreActivation.alive_bearers_of` over `NmlCore.combat_alive_bearers_of`);
+## this stays the forwarding adapter its callers read and decides nothing.
 static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_copy: int = -1) -> int:
-	if member == null or weapon_name.is_empty():
-		return -1
-	var any_loadout := false
-	var copies := 0
-	for m in member.models:
-		var mi := m as ModelInstance
-		if mi == null:
-			continue
-		var weapons: Array = mi.properties.get("weapons", [])
-		if weapons.is_empty():
-			continue
-		any_loadout = true
-		if not mi.is_alive:
-			continue
-		for w in weapons:
-			var w_name := ""
-			var w_attacks := 0
-			if w is Dictionary:
-				w_name = str((w as Dictionary).get("name", ""))
-				w_attacks = int((w as Dictionary).get("attacks", 0))
-			elif "name" in w:
-				w_name = str(w.name)
-				w_attacks = int(w.attacks) if "attacks" in w else 0
-			if w_name == weapon_name and (attacks_per_copy < 0 or w_attacks <= 0 or w_attacks == attacks_per_copy):
-				copies += 1
-	return copies if any_loadout else -1
+	return CoreActivation.alive_bearers_of(member, weapon_name, attacks_per_copy)
 
 
 ## The alternating-activation pump's next step (pure state machine — goal 003 P2 + the auto-tail fix).

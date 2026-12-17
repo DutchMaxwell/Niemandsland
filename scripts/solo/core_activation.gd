@@ -83,6 +83,37 @@ static func unit_in_cover(unit: GameUnit, sc: SoloController) -> bool:
 	return bool(rules_core().cover_majority_in(rows, unit.models.size(), sc.terrain_type_at))
 
 
+## The bearer count of `weapon_name` in `member`'s LIVING models' kits, the rules core's answer
+## (`NmlCore.combat_alive_bearers_of` over `sim::alive_bearers_of`; GF/AoF 3.6.1 Shooting p.1: a dead bearer
+## carries no gun); -1 when the unit carries no per-model loadout at all. Packs the kits, decides nothing.
+static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_copy: int = -1) -> int:
+	var has_loadout := false
+	var names := PackedStringArray()
+	var attacks := PackedInt64Array()
+	for m in (member.models if member != null else []):
+		var mi := m as ModelInstance
+		if mi == null:
+			continue
+		var weapons: Array = mi.properties.get("weapons", [])
+		if weapons.is_empty():
+			continue
+		has_loadout = true
+		if not mi.is_alive:
+			continue
+		for w in weapons:
+			var w_name := ""
+			var w_attacks := 0
+			if w is Dictionary:
+				w_name = str((w as Dictionary).get("name", ""))
+				w_attacks = int((w as Dictionary).get("attacks", 0))
+			elif "name" in w:
+				w_name = str(w.name)
+				w_attacks = int(w.attacks) if "attacks" in w else 0
+			names.append(w_name)
+			attacks.append(w_attacks)
+	return int(rules_core().combat_alive_bearers_of(weapon_name, attacks_per_copy, has_loadout, names, attacks))
+
+
 ## The nearest base-edge gap between two units, the rules core's measure (`NmlCore.melee_gap`,
 ## nml_core::combat::contact_gap_in; GF/AoF Advanced Rulebook v3.6.0 p.5: closest model to closest model, base to base):
 ## each side's living models with its joined heroes', through the measuring tool's shapes. `in_reach` counts only the
@@ -109,6 +140,23 @@ static func own_base_gap_in(a: GameUnit, b: GameUnit) -> float:
 ## `melee_gap`'s gap within the vertical strike reach, in inches: 0 or less = touching, INF when no pair is in reach.
 static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 	return float(melee_gap(a, b)["gap_in"])
+
+
+## The nearest living-model gap (inches) from `unit` to a world position, the rules core's measure
+## (`NmlCore.nearest_model_gap_in` over `geom::nearest_model_gap_in`; GF/AoF 3.6.1 p.2 range from the firing
+## models, objectives within 3"): horizontal table-plane distance to the nearest living model, INF when empty.
+## Packs the positions, decides nothing.
+static func nearest_model_gap_in(unit: GameUnit, pos: Vector3) -> float:
+	var points: Array = SoloController.alive_positions(unit) if unit != null else []
+	return float(rules_core().nearest_model_gap_in(PackedVector3Array(points), pos))
+
+
+## True when `target` already carries an unspent record identical to `fields` (`NmlCore.spell_already_active`
+## over `mods::spell_already_active`; GF/AoF 3.6.1 p.2 Caster "on 4+ resolve the spell's effect"; the same
+## spell does not stack from epoch 95): a repeat has no benefit. Packs the records, decides nothing.
+static func spell_already_active(target: GameUnit, fields: Dictionary) -> bool:
+	var held: Array = target.unit_properties.get("spell_records", []) if target != null else []
+	return bool(rules_core().spell_already_active(fields, held, AiActRecorder.rules_epoch))
 
 
 ## Pre-charge / nearest-model measure asked of `NmlCore.charge_from_in` (`combat::charge_from_distance_in`): packs
