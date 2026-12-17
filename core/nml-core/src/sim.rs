@@ -8359,11 +8359,21 @@ pub struct ScaledAttacksReport {
     pub bearers: i64,
 }
 
+/// The table's `SoloController.alive_bearers_of` rule answer: how many entries naming `weapon_name` the LIVING
+/// models' kits hold (duplicates count), or by `attacks_per_copy` when >= 0 (an entry without attacks still
+/// matches by name); -1 when no kit data exists or the name is empty. GF/AoF 3.6.1 Shooting p.1: a dead bearer
+/// carries no gun. Shared with `count_living_bearers` (the scaled-attacks report).
+pub fn alive_bearers_of(weapon_name: &str, attacks_per_copy: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> i64 {
+    if !has_loadout || weapon_name.is_empty() { return -1; }
+    alive_weapons.iter().filter(|&&(n, a)| n == weapon_name
+        && (attacks_per_copy < 0 || a <= 0 || a == attacks_per_copy)).count() as i64
+}
+
 /// Living copies matching `(weapon_name, per_copy)` across living models; `None` when loadout is absent or name empty.
 pub fn count_living_bearers(weapon_name: &str, attacks: i64, count: i64, has_loadout: bool, alive_weapons: &[(&str, i64)]) -> Option<i64> {
     if !has_loadout || weapon_name.is_empty() { return None; }
     let per_copy = (attacks / count.max(1)).max(0);
-    Some(alive_weapons.iter().filter(|&&(n, a)| n == weapon_name && (a <= 0 || a == per_copy)).count() as i64)
+    Some(alive_bearers_of(weapon_name, per_copy, has_loadout, alive_weapons))
 }
 
 /// Per-profile attack scaling + explicit silence cause (`SoloController.scaled_attacks_report`, `bearer_scaled_attacks`).

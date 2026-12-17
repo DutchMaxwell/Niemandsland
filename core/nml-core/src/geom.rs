@@ -240,6 +240,12 @@ pub fn edge_gap_in(
     best / IN2M
 }
 
+/// `_nearest_model_gap_to_in` — the horizontal distance in inches from `point` to the nearest of `positions`
+/// (a model centre, zero base radius), INFINITY when empty. `edge_gap_in` with no radii, same precision path.
+pub fn nearest_model_gap_in(positions: &[[f64; 3]], point: [f64; 3]) -> f64 {
+    edge_gap_in(positions, &[], &[point], &[], 0.0)
+}
+
 // ===== NML-1073 M5 D5-2b — base SHAPE, not just a radius =====
 
 /// `SeparationChecker.EPSILON_M` separation_checker.gd:87 — the near-zero guard
