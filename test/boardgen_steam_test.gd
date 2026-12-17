@@ -1,6 +1,7 @@
 extends GdUnitTestSuite
 ## The vent steam of a boardgen layout (BoardgenSteam): a few vents on bare wall faces, a hood that stays in the wall strip, one plume per
-## vent, two draw calls, nothing physical, one seed always the same, gone with the mist setting. Stands on the recorded seed 42 layout.
+## vent drawn with the ruin town's smoke shader (one draw call each), nothing physical, one seed always the same, gone with the mist setting.
+## Stands on the recorded seed 42 layout.
 
 const FIXTURE := "res://test/fixtures/boardgen/layout_42.txt"
 const CELL_IN := 3.0
@@ -67,19 +68,22 @@ func _board(layout: Dictionary) -> BoardgenGreybox:
 	return node
 
 
-func test_the_steam_is_two_multimeshes_a_hood_with_slats_and_puffs_per_vent_with_nothing_physical() -> void:
+func test_the_steam_is_one_hood_multimesh_and_one_plume_volume_per_vent_with_nothing_physical() -> void:
 	var layout := _fixture()
 	var steam := _board(layout).get_node_or_null("Steam") as BoardgenSteam
 	assert_object(steam).is_not_null()
 	var n := BoardgenSteam.vents(layout).size()
 	var hoods := steam.get_node("Hoods") as MultiMeshInstance3D
-	var plumes := steam.get_node("Plumes") as MultiMeshInstance3D
 	assert_int(hoods.multimesh.instance_count).is_equal(n * (2 + BoardgenSteam.SLATS))   # hood, grille and slats
-	assert_int(plumes.multimesh.instance_count).is_equal(n * BoardgenSteam.PUFFS)   # a handful of billowing puffs per vent
-	assert_int(steam.get_child_count()).is_equal(2)
-	for part in [hoods, plumes]:
-		assert_int((part as GeometryInstance3D).cast_shadow).is_equal(GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-	assert_int(steam.find_children("*", "CollisionObject3D", true, false).size()).is_equal(0)
+	var plumes := steam.find_children("Plume*", "MeshInstance3D", false, false)
+	assert_int(plumes.size()).is_equal(n)   # one draw call per vent, as the town's smoke per source
+	assert_int(steam.get_child_count()).is_equal(1 + n)
+	for part: GeometryInstance3D in [hoods] + plumes:
+		assert_int(part.cast_shadow).is_equal(GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	for p: MeshInstance3D in plumes:
+		assert_bool(p.mesh is BoxMesh and p.mesh.get_surface_count() == 1).is_true()
+		assert_int(p.gi_mode).is_equal(GeometryInstance3D.GI_MODE_DISABLED)
+	assert_int(steam.find_children("*", "CollisionObject3D", true, false).size()).override_failure_message("the steam must stay visual only").is_equal(0)
 
 
 func test_the_setting_removes_and_restores_the_steam_with_the_mist() -> void:
@@ -113,12 +117,43 @@ func test_no_vent_stands_behind_a_landmark() -> void:
 		assert_bool(absi(v["cell"].x - cell.x) <= 1 and absi(v["cell"].y - cell.y) <= 1).override_failure_message("a vent next to a landmark: %s" % str(v["cell"])).is_false()
 
 
-func test_the_puff_shader_faces_the_camera_billows_and_is_lit_by_the_board_lamps() -> void:
-	var src := FileAccess.get_file_as_string("res://shaders/tiefwerk_steam.gdshader")
-	assert_bool(src.contains("INV_VIEW_MATRIX[0].xyz * VERTEX.x + INV_VIEW_MATRIX[1].xyz * VERTEX.y")).is_true()   # a sprite: never edge-on, from any camera
-	assert_bool(src.contains("float size = mix(") and src.contains("pow(t, 0.6)")).is_true()   # a puff swells as it rises
-	assert_bool(src.contains("uniform vec3 lamps[8]") and src.contains("float back = ")).is_true()   # warm backlight
+## A uniform's default in the shader source (vecN read as VectorN).
+func _default(src: String, name: String) -> Variant:
+	var m := RegEx.create_from_string("(?m)^uniform \\w+ %s\\b[^=]*= ([^;]+);" % name).search(src)
+	return str_to_var(m.get_string(1).replace("vec3(", "Vector3(").replace("vec2(", "Vector2(")) if m != null else null
+
+
+func _plume_material(steam: BoardgenSteam) -> ShaderMaterial:
+	return (steam.get_node("Plume0") as MeshInstance3D).mesh.surface_get_material(0) as ShaderMaterial
+
+
+func test_the_plume_is_the_town_smoke_shader_on_steam_parameters_lit_by_the_board_lamps() -> void:
+	assert_bool(FileAccess.file_exists("res://shaders/tiefwerk_steam.gdshader")).override_failure_message("no forked steam shader").is_false()
 	var steam := _board(_fixture()).get_node_or_null("Steam") as BoardgenSteam
-	var lamps: PackedVector3Array = ((steam.get_node("Plumes") as MultiMeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("lamps")
+	var mat := _plume_material(steam)
+	assert_str(mat.shader.resource_path).is_equal(BoardgenTownLife.PLUME_SHADER.resource_path)
+	assert_vector(mat.get_shader_parameter("box_size")).is_equal(BoardgenSteam.PLUME_IN * BoardgenSteam.INCHES_TO_METERS)
+	var src := BoardgenTownLife.PLUME_SHADER.code
+	for key: String in BoardgenSteam.STEAM.keys() + ["lamps", "lamp_count", "drift", "clock", "steps"]:
+		assert_bool(RegEx.create_from_string("(?m)^uniform \\w+ %s\\b" % key).search(src) != null).override_failure_message("uniform %s missing" % key).is_true()
+	# steam, not smoke: paler and gone lower in its box than the shader's (the town's) defaults
+	var smoke_lit: Vector3 = _default(src, "smoke_lit")
+	assert_float(BoardgenSteam.STEAM["smoke_lit"].get_luminance()).is_greater(Color(smoke_lit.x, smoke_lit.y, smoke_lit.z).get_luminance())
+	assert_float(BoardgenSteam.STEAM["top_fade"].y).is_less((_default(src, "top_fade") as Vector2).y)
+	var lamps: PackedVector3Array = mat.get_shader_parameter("lamps")
 	assert_int(lamps.size()).is_equal(BoardgenSteam.LAMP_SLOTS)
-	assert_float(lamps[0].y).is_less(10.0)   # the board has lamps: the first slot is a real one, in metres
+	assert_int(int(mat.get_shader_parameter("lamp_count"))).is_greater(0)   # the board has lamps
+	assert_float(lamps[0].y).is_less(10.0)   # a real one, in metres
+
+
+## The steam moves on its own clock, which a pinned capture stands still.
+func test_the_steam_clock_runs_and_stands_still_when_pinned() -> void:
+	var steam := _board(_fixture()).get_node_or_null("Steam") as BoardgenSteam
+	var mat := _plume_material(steam)
+	steam._process(0.5)
+	steam._process(0.25)
+	assert_float(float(mat.get_shader_parameter("clock"))).is_equal_approx(0.75, 0.0001)
+	BoardgenTownLife.pinned = true
+	steam._process(1.0)
+	BoardgenTownLife.pinned = false
+	assert_float(float(mat.get_shader_parameter("clock"))).is_equal_approx(0.75, 0.0001)

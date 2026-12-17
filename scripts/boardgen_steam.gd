@@ -1,9 +1,10 @@
 class_name BoardgenSteam
 extends Node3D
-## A few steam plumes from wall vents on a seeded boardgen board: each vent is a small hood and a dark grille on a tier wall, and a plume
-## of soft noise rises from it. Hoods are two boxes per vent in one MultiMesh, plumes are one quad per vent in another (billboarded round the
-## vertical in the shader): two draw calls however many vents. VISUAL ONLY: no collider, no shadow, nothing the sight lines read. A vent sits
-## on a wall face with nothing else on it, outside the deployment bands and off ladder feet, and its hood stays inside the wall strip.
+## A few steam plumes from wall vents on a seeded boardgen board: each vent is a small hood and a dark grille on a tier wall, and steam
+## rises from it. Hoods are boxes in one MultiMesh (one draw call); each plume is one box ray-marched with the ruin town's smoke shader
+## (BoardgenTownLife.PLUME_SHADER) on steam parameters: one draw call per vent, as the town's smoke per source. VISUAL ONLY: no collider, no
+## shadow, nothing the sight lines read. A vent sits on a wall face with nothing else on it, outside the deployment bands and off ladder
+## feet, and its hood stays inside the wall strip.
 
 const INCHES_TO_METERS := 0.0254
 const MAX_VENTS := 5
@@ -11,15 +12,23 @@ const MIN_GAP_IN := 12.0
 const VENT_Y_IN := 1.7   # the hood's mid-height over the floor
 const HOOD_IN := Vector3(1.0, 0.6, 0.3)   # width, height, depth off the wall
 const PROP_CLEAR_IN := 1.4
-const PUFFS := 6   # sprites per vent, each on its own cycle
+## The steam volume's box (inches; x / z wide, y tall), its foot at the grille: it leans PLUME_LEAN of its width out from the wall at the top.
+const PLUME_IN := Vector3(3.6, 6.0, 3.6)
+const PLUME_LEAN := 0.35
+## Steam, not smoke (shader units: widen in box widths, top_fade in box heights, density per metre, rise in box heights per second): a pale,
+## column from a narrow foot at the grille that is gone by 3/4 of the box, rising about twice as fast as the town's smoke.
+const STEAM := {"widen": Vector2(0.12, 0.5), "top_fade": Vector2(0.2, 0.75), "density": 160.0, "rise": 0.25,
+	"smoke_lit": Color(0.86, 0.88, 0.90), "smoke_shade": Color(0.50, 0.53, 0.56)}
 const SLATS := 3
 const LAMP_SLOTS := 8
-const SHADER := preload("res://shaders/tiefwerk_steam.gdshader")
 const STEEL := Color(0.20, 0.21, 0.23)
 const SLIT := Color(0.03, 0.03, 0.03)
 const SLAT := Color(0.34, 0.35, 0.37)
 
 var _plume_mat: ShaderMaterial
+var _lamps := PackedVector3Array()   # board-local metres
+var _clock := 0.0   # seconds of steam; stands still in a pinned capture and under reduce-motion
+var _graphics: Node = null
 
 
 ## The vents: {cell: Vector2i (the floor cell), d: Vector2i (floor -> wall), at: Vector2 (on the wall plane, inches off the board centre), phase}.
@@ -67,13 +76,15 @@ func build(layout: Dictionary) -> void:
 	hoods.use_colors = true
 	hoods.mesh = BoxMesh.new()
 	hoods.instance_count = list.size() * parts
-	var plumes := MultiMesh.new()
-	plumes.transform_format = MultiMesh.TRANSFORM_3D
-	plumes.use_custom_data = true
-	var quad := QuadMesh.new()
-	quad.size = Vector2.ONE   # the shader sizes each puff and turns it to the camera
-	plumes.mesh = quad
-	plumes.instance_count = list.size() * PUFFS
+	_plume_mat = ShaderMaterial.new()
+	_plume_mat.shader = BoardgenTownLife.PLUME_SHADER
+	_plume_mat.set_shader_parameter("box_size", PLUME_IN * INCHES_TO_METERS)
+	_plume_mat.set_shader_parameter("drift", Vector2(0.0, -PLUME_LEAN))   # local -z: out from the wall
+	for key: String in STEAM:
+		_plume_mat.set_shader_parameter(key, STEAM[key])
+	var box := BoxMesh.new()
+	box.size = PLUME_IN * INCHES_TO_METERS
+	box.material = _plume_mat
 	for i in list.size():
 		var v: Dictionary = list[i]
 		var d: Vector2i = v["d"]
@@ -85,34 +96,53 @@ func build(layout: Dictionary) -> void:
 			hoods.set_instance_transform(i * parts + k, Transform3D(basis * Basis.from_scale(size * INCHES_TO_METERS), Vector3(p.x, y, p.y) * INCHES_TO_METERS))
 			hoods.set_instance_color(i * parts + k, STEEL if k == 0 else SLIT if k == 1 else SLAT)
 		var foot: Vector2 = v["at"] - Vector2(d) * (HOOD_IN.z + 0.3)
-		for k in PUFFS:
-			plumes.set_instance_transform(i * PUFFS + k, Transform3D(Basis(), Vector3(foot.x, VENT_Y_IN + HOOD_IN.y * 0.5, foot.y) * INCHES_TO_METERS))
-			plumes.set_instance_custom_data(i * PUFFS + k, Color(v["phase"], float(k) / PUFFS, -float(d.x), -float(d.y)))
+		var plume := MeshInstance3D.new()
+		plume.name = "Plume%d" % i
+		plume.mesh = box
+		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		plume.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		plume.transform = Transform3D(basis, Vector3(foot.x, VENT_Y_IN + PLUME_IN.y * 0.5, foot.y) * INCHES_TO_METERS)
+		add_child(plume)
 	var hood_mat := StandardMaterial3D.new()
 	hood_mat.vertex_color_use_as_albedo = true
 	hood_mat.vertex_color_is_srgb = true
 	hood_mat.roughness = 0.6
 	hood_mat.metallic = 0.4
-	_plume_mat = ShaderMaterial.new()
-	_plume_mat.shader = SHADER
-	var lamps := PackedVector3Array()   # the wall lamps of the board light the steam near them (a warm backlight)
+	_lamps.clear()   # the wall lamps of the board light the steam near them (a warm backlight)
 	for p: Dictionary in BoardgenProps.plan(layout):
-		if p["shape"] == "light" and lamps.size() < LAMP_SLOTS:
-			lamps.append(p["xf"].origin)
-	while lamps.size() < LAMP_SLOTS:
-		lamps.append(Vector3(1000.0, 1000.0, 1000.0))
-	_plume_mat.set_shader_parameter("lamps", lamps)
-	for part in [["Hoods", hoods, hood_mat], ["Plumes", plumes, _plume_mat]]:
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = part[0]
-		mmi.multimesh = part[1]
-		mmi.material_override = part[2]
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.extra_cull_margin = 0.5   # the shader moves each puff well off its instance
-		add_child(mmi)
+		if p["shape"] == "light" and _lamps.size() < LAMP_SLOTS:
+			_lamps.append(p["xf"].origin)
+	_plume_mat.set_shader_parameter("lamp_count", _lamps.size())
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Hoods"
+	mmi.multimesh = hoods
+	mmi.material_override = hood_mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
 
 
-## The shader reads the lamps and the puffs in world space: it is told where the board centre is.
+## The shader reads the lamps in world space: they move with the board centre. The march's samples follow the preset as the town's smoke.
 func _enter_tree() -> void:
-	if _plume_mat != null:
-		_plume_mat.set_shader_parameter("board_origin", global_position)
+	if _plume_mat == null:
+		return
+	var world := PackedVector3Array()
+	for p in _lamps:
+		world.append(global_position + p)
+	world.resize(LAMP_SLOTS)
+	_plume_mat.set_shader_parameter("lamps", world)
+	_graphics = BoardgenKit.graphics()
+	if _graphics != null and not _graphics.settings_applied.is_connected(_apply_steps):
+		_graphics.settings_applied.connect(_apply_steps)
+	_apply_steps()
+
+
+func _apply_steps(_preset_name := "") -> void:
+	var high: bool = _graphics == null or int(_graphics.current_preset) >= 3
+	_plume_mat.set_shader_parameter("steps", BoardgenTownLife.PLUME_STEPS[1] if high else BoardgenTownLife.PLUME_STEPS[0])
+
+
+func _process(delta: float) -> void:
+	if _plume_mat == null or BoardgenTownLife.pinned or (_graphics != null and bool(_graphics.reduce_motion)):
+		return
+	_clock += delta
+	_plume_mat.set_shader_parameter("clock", _clock)

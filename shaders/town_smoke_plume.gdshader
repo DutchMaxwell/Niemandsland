@@ -3,6 +3,7 @@ shader_type spatial;
 // the scene depth so a roof in front hides the plume. Per pixel, not on the volumetric-fog grid: at table scale that grid is centimetres
 // deep and smeared a 3 in plume into a dark slab. Box space is metres; UVW is 0..1 inside the box, y = 0 at the source.
 // The plume widens and leans with the wind as it rises; puffs of value noise climb through it and thin out towards the top.
+// The Tiefwerk vent steam (BoardgenSteam) is the same volume with its own parameters: paler, thinner, faster fading, lit by the wall lamps.
 render_mode unshaded, cull_front, depth_test_disabled, depth_draw_never, shadows_disabled, blend_mix;
 
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
@@ -14,6 +15,11 @@ uniform vec3 smoke_lit : source_color = vec3(0.52, 0.53, 0.55);   // the moonlit
 uniform vec3 smoke_shade : source_color = vec3(0.20, 0.20, 0.23);   // its underside
 uniform float rise = 0.12;   // box heights per second the puffs climb
 uniform int steps : hint_range(4, 64) = 24;
+uniform vec2 widen = vec2(0.07, 0.42);   // the plume's radius at its foot and at the top, in box widths
+uniform vec2 top_fade = vec2(0.25, 0.95);   // box heights where the top starts to thin out and where it is gone
+uniform int lamp_count : hint_range(0, 8) = 0;   // lamps near the plume (the Tiefwerk wall lamps); the town's smoke has none
+uniform vec3 lamps[8];   // world metres
+uniform vec3 lamp_glow : source_color = vec3(1.0, 0.6, 0.25);
 
 varying vec3 v_cam;
 varying vec3 v_pos;
@@ -41,14 +47,14 @@ float vnoise(vec3 x) {
 float plume(vec3 u, vec3 seed) {
 	float h = u.y;
 	vec2 centre = vec2(0.5) + drift * h * h;
-	float r = length(u.xz - centre) / mix(0.07, 0.42, sqrt(h));
+	float r = length(u.xz - centre) / mix(widen.x, widen.y, sqrt(h));
 	if (r >= 1.3) {
 		return 0.0;
 	}
 	vec3 q = vec3(u.x * 3.0, (h - clock * rise) * 4.0, u.z * 3.0) + seed;
 	float n = vnoise(q) * 0.55 + vnoise(q * 2.3 + 7.3) * 0.30 + vnoise(q * 5.1 + 3.1) * 0.15;
 	float column = 1.0 - smoothstep(0.2, 1.0, r + (n - 0.5) * 0.6);   // ragged edges, not a tube
-	float fade = smoothstep(0.0, 0.06, h) * (1.0 - smoothstep(0.25, 0.95, h));
+	float fade = smoothstep(0.0, 0.06, h) * (1.0 - smoothstep(top_fade.x, top_fade.y, h));
 	return density * column * smoothstep(0.34, 0.78, n) * fade;
 }
 
@@ -78,12 +84,14 @@ void fragment() {
 	float t = t0 + dt * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));   // interleaved-gradient jitter
 	float trans = 1.0;
 	vec3 col = vec3(0.0);
+	vec3 mid = vec3(0.0);   // the plume's weighted middle along the ray (UVW), where the lamps light it
 	for (int i = 0; i < steps; i++) {
 		vec3 u = (v_cam + dir * t) / box_size + 0.5;
 		float e = plume(u, seed);
 		if (e > 0.0) {
 			float absorb = 1.0 - exp(-e * dt * to_world);
 			col += trans * absorb * mix(smoke_shade, smoke_lit, clamp(u.y * 1.4 + 0.2, 0.0, 1.0));
+			mid += trans * absorb * u;
 			trans *= 1.0 - absorb;
 			if (trans < 0.02) {
 				break;
@@ -95,6 +103,16 @@ void fragment() {
 	if (alpha < 0.004) {
 		discard;
 	}
-	ALBEDO = col / alpha;
+	col /= alpha;
+	if (lamp_count > 0) {   // a lamp near the plume lights it warm, most when it stands behind it (the rim glows)
+		vec3 at = (MODEL_MATRIX * vec4((mid / alpha - 0.5) * box_size, 1.0)).xyz;
+		vec3 view_dir = normalize(at - CAMERA_POSITION_WORLD);
+		for (int i = 0; i < lamp_count; i++) {
+			vec3 to_lamp = lamps[i] - at;
+			float att = pow(clamp(1.0 - length(to_lamp) / 0.4, 0.0, 1.0), 2.0);
+			col += lamp_glow * att * (0.3 + 1.3 * pow(max(dot(normalize(to_lamp), view_dir), 0.0), 2.0));
+		}
+	}
+	ALBEDO = col;
 	ALPHA = alpha;
 }
