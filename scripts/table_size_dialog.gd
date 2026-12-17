@@ -184,6 +184,7 @@ func _build_ui() -> void:
 	background.add_child(_margin)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UiMotion.give_lift_room(_scroll)   # the cards and buttons start and end on the scroll's edge
 	_margin.add_child(_scroll)
 	_page = VBoxContainer.new()
 	_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -901,8 +902,8 @@ func _layout(refill := true) -> void:
 	_header.vertical = area.x < 560
 	_title_row.vertical = area.x < 760
 	_footer.vertical = narrow
-	for side in ["left","right"]:
-		_margin.add_theme_constant_override("margin_"+side,padding)
+	for side in ["left","right"]:   # the scroll's lift room (UiMotion.give_lift_room) is part of the padding
+		_margin.add_theme_constant_override("margin_"+side,padding-UiMotion.LIFT_ROOM_X)
 	for side in ["top","bottom"]:
 		_margin.add_theme_constant_override("margin_"+side,20 if compact else 36)
 	_page.add_theme_constant_override("separation",8 if compact else 24)
