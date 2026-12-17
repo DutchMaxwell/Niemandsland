@@ -17,6 +17,11 @@ extends RefCounted
 
 ## The UI scales the audit runs at (GraphicsSettings.ui_scale, the root's content_scale_factor).
 const SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
+## The window the audit measures in, in px: the project's reference size. A headless run starts at 1280 x 720 and a
+## suite before may leave another size; the table setup sizes itself from the real window, so its layout follows it.
+const WINDOW := Vector2i(1920, 1080)
+## The profile files a page may save while the audit runs (the UI scale among them), put back afterwards.
+const PROFILE_FILES: Array[String] = ["user://graphics_settings.cfg", "user://menu.cfg"]
 ## State -> the stylebox names that draw it, first existing one wins (a panel draws its "panel" as its normal).
 const STATES := {
 	"normal": [&"normal", &"panel"],
@@ -187,7 +192,13 @@ static func _scroll_bound(scroll: ScrollContainer, c: Control) -> Rect2:
 			content = child as Control
 	if content == null:
 		return view
+	# Scrolled to an end, the content stops at the panel's content margin, so that margin is visible room past it.
+	var room := scroll.get_theme_stylebox(&"panel")
+	var k := content.get_global_transform().get_scale()
 	var extent := content.get_global_rect()
+	if room != null:
+		extent = extent.grow_individual(room.get_margin(SIDE_LEFT) * k.x, room.get_margin(SIDE_TOP) * k.y,
+				room.get_margin(SIDE_RIGHT) * k.x, room.get_margin(SIDE_BOTTOM) * k.y)
 	var x0 := view.position.x
 	var x1 := view.end.x
 	var y0 := view.position.y
@@ -211,3 +222,27 @@ static func stable_path(root: Node, c: Node) -> String:
 		parts.push_front("%s#%d" % [n.get_class(), n.get_index()] if name.begins_with("@") else name)
 		n = n.get_parent()
 	return "/".join(parts) if not parts.is_empty() else str(root.name)
+
+
+## Pins the window to WINDOW and keeps what the audit changes (window, UI scale, profile files) for `unpin`.
+static func pin(tree: SceneTree) -> Dictionary:
+	var files := {}
+	for path: String in PROFILE_FILES:
+		files[path] = FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else null
+	var kept := {"size": tree.root.size, "scale": tree.root.content_scale_factor, "ui_scale": GraphicsSettings.ui_scale,
+			"files": files}
+	tree.root.size = WINDOW
+	return kept
+
+
+## Puts back what `pin` kept.
+static func unpin(tree: SceneTree, kept: Dictionary) -> void:
+	tree.root.size = kept["size"]
+	tree.root.content_scale_factor = kept["scale"]
+	GraphicsSettings.ui_scale = kept["ui_scale"]
+	var files: Dictionary = kept["files"]
+	for path: String in files:
+		if files[path] == null:
+			DirAccess.remove_absolute(path)
+		else:
+			FileAccess.open(path, FileAccess.WRITE).store_string(files[path])

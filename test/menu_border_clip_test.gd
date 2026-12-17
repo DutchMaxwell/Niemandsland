@@ -14,22 +14,16 @@ class MenuTransitionProbe extends "res://scripts/startup_menu.gd":
 	func _transition_to_game() -> void:
 		pass
 
-var _scale_before := 1.0
-var _menu_cfg: Variant = null
+var _kept := {}
 
 
 func before_test() -> void:
-	_scale_before = get_tree().root.content_scale_factor
-	_menu_cfg = FileAccess.get_file_as_string(SetupOpponent.MENU_CFG) if FileAccess.file_exists(SetupOpponent.MENU_CFG) else null
+	_kept = Clip.pin(get_tree())
 	GameSystem.remember_pick("gf")
 
 
 func after_test() -> void:
-	_set_scale(_scale_before)
-	if _menu_cfg == null:
-		DirAccess.remove_absolute(SetupOpponent.MENU_CFG)
-	else:
-		FileAccess.open(SetupOpponent.MENU_CFG, FileAccess.WRITE).store_string(_menu_cfg)
+	Clip.unpin(get_tree(), _kept)
 
 
 ## The UI scale as the Settings slider sets it, without saving it to the profile.

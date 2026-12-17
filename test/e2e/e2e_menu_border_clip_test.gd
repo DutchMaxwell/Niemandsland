@@ -9,17 +9,16 @@ const Clip := preload("res://test/support/menu_border_clip.gd")
 const MenuClip := preload("res://test/menu_border_clip_test.gd")
 const AREA := "table"
 
-var _scale_before := 1.0
+var _kept := {}
 
 
 func before_test() -> void:
-	_scale_before = get_tree().root.content_scale_factor
+	_kept = Clip.pin(get_tree())
 	E2EBoot.arm_harness_mode()
 
 
 func after_test() -> void:
-	get_tree().root.content_scale_factor = _scale_before
-	GraphicsSettings.ui_scale = _scale_before
+	Clip.unpin(get_tree(), _kept)
 
 
 func _wait(seconds: float) -> void:
