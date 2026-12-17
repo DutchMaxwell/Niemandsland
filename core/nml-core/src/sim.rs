@@ -13430,7 +13430,7 @@ fn say_melee(tray: &mut Tray, side: i64, text: String) {
 /// the sides counted with their joined heroes, then on the dice path the move's Dangerous terrain test
 /// (`roll_consolidate_dangerous` for the moving unit and its count: one die per affected model; `no_dangerous` is the RED switch of the MOVE's
 /// test, which the gate turns off when the tray already spent that leg, so this later test ignores it).
-/// Result of the epoch-146 post-melee 1" charger separation solver (`PENDING_EPOCH_POST_MELEE_SEPARATION`).
+/// Result of the epoch-146 post-melee 1" charger separation solver (`EPOCH_146_POST_MELEE_SEPARATION`).
 struct PostMeleeSep {
     movers: Vec<crate::mv::step::Mover>,
     end: Vec<geom::V3>,
@@ -13524,7 +13524,7 @@ fn pseg_m(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     (p[0] - (a[0] + abx * t)).hypot(p[1] - (a[1] + abz * t))
 }
 
-/// GF/AoF 3.6.1 p.1 post-melee 1" charger separation (`PENDING_EPOCH_POST_MELEE_SEPARATION`):
+/// GF/AoF 3.6.1 p.1 post-melee 1" charger separation (`EPOCH_146_POST_MELEE_SEPARATION`):
 /// moves the charging chain straight back the minimum legal distance that reaches >= 1" base-edge
 /// separation from every living enemy model (extending past 1" when wrapped flanks require it).
 /// When terrain, table edges, or other units prevent reaching >= 1", picks the legal backward position
@@ -13681,7 +13681,7 @@ fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wna
         let &(u, m) = flat.get(idx).ok_or_else(|| format!("model {} is no living model of {wname}", idx + 1))?;
         cand.positions[u][m] = [v[0], v[1], v[2]];
     }
-    let sep_146 = sep && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_POST_MELEE_SEPARATION);
+    let sep_146 = sep && rule_on(seams.rules_epoch, crate::acts::EPOCH_146_POST_MELEE_SEPARATION);
     let sep_plan = sep_146.then(|| solve_post_melee_separation(next, t, winner, ti, seams)).flatten();
     let (allow_in, sep_possible) = match &sep_plan {
         Some(p) if p.separated_1in => (band_in.max(p.dist_in), true),
@@ -13769,7 +13769,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     let holds = format!("Consolidation: {wname} holds its ground (enemy destroyed, no room to move — {CITE})");
     let wkey = next.roster.keys[winner].clone();
     let pm_id = format!("post_melee:{wkey}");
-    let sep_146 = sep && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_POST_MELEE_SEPARATION);
+    let sep_146 = sep && rule_on(seams.rules_epoch, crate::acts::EPOCH_146_POST_MELEE_SEPARATION);
     let mut auto_pm = false;
     if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
@@ -13900,7 +13900,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         }
         if let Some((tray, shot)) = dice {
             if n > 0 { roll_consolidate_dangerous(statics, next, winner, name, n, seams, (&mut *tray, &mut *shot)); }
-            // From `PENDING_EPOCH_POST_MELEE_SEPARATION` the pullback is the charger's move after melee (GF/AoF 3.6.1 p.1):
+            // From `EPOCH_146_POST_MELEE_SEPARATION` the pullback is the charger's move after melee (GF/AoF 3.6.1 p.1):
             // Retreating Strike ("when this unit ends its move within 3\" of enemy units after being in melee", army book)
             // checks its reach at the pullback's end, once per round, so a later Hit & Run step strikes no second time.
             if sep_146 && moved { tray_retreating_strike(statics, next, winner, seams, tray, shot); }

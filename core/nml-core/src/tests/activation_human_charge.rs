@@ -682,13 +682,13 @@ fn m4a_the_chargers_own_retreating_strike_is_handed_out_as_a_landing() {
     assert_eq!(crate::landing::landing_gaps(&st, &end, &landings), Vec::<String>::new(), "the landings give the core's end state");
 }
 
-/// GF/AoF 3.6.1 p.1: from the pending separation epoch the charger's mandatory pullback is a move after melee, so its
+/// GF/AoF 3.6.1 p.1: from the separation epoch the charger's mandatory pullback is a move after melee, so its
 /// Retreating Strike checks the 3" reach at the pullback's end and strikes there - once per round, so a Hit & Run step
 /// after it strikes no second time. A record stamped below the epoch keeps the old outcome: no strike without the step,
 /// the strike after the step with it.
 #[test]
 fn the_chargers_pullback_fires_its_retreating_strike_at_its_end_from_the_separation_epoch() {
-    use crate::acts::PENDING_EPOCH_POST_MELEE_SEPARATION as SEP;
+    use crate::acts::EPOCH_146_POST_MELEE_SEPARATION as SEP;
     let spec = || vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
     let striker = |_: &mut State, s: &mut Vec<UnitStatic>| {
         s[2].hit_and_run_fighter_active = false;

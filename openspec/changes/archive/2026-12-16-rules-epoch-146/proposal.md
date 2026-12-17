@@ -41,7 +41,7 @@ From rules epoch 146 (`EPOCH_146_POST_MELEE_SEPARATION`):
 - **Human post-melee drag check (`apply_post_melee`):** Accepts the minimum displacement needed to reach at least 1"
   enemy separation even when wrapped flanks require moving more than 1.0", while still refusing travel beyond
   `max(1.0", minimum_required_pullback)` and preserving rest-legality and separation checks.
-- **Replay compatibility:** Guarded behind `PENDING_EPOCH_POST_MELEE_SEPARATION = 146` until rules epochs 144 and 145
+- **Replay compatibility:** Guarded behind `EPOCH_146_POST_MELEE_SEPARATION = 146` until rules epochs 144 and 145
   ship, then activated with core and recorder bumped together to epoch 146. Recordings stamped below 146 replay
   byte-identically.
 
