@@ -612,6 +612,51 @@ impl NmlCore {
         points.as_slice().iter().map(|&p| table.allows(xy(p)).to_variant()).collect()
     }
 
+    /// One rest verdict per point in input order (`TeleportClearance::rest_spot_legal`): on the table of half extents
+    /// `half` (metres), off forbidden rest ground read through `type_at` (Vector3 -> terrain type; invalid = none), clear
+    /// of `walls` and of the spacing `discs` (the `teleport_clearance` packing). Malformed geometry returns no verdicts.
+    #[func]
+    #[allow(clippy::too_many_arguments)] // a Godot binding: the table hands the rest space as plain Godot values
+    fn rest_spots_legal(&self, points: PackedVector2Array, y: f64, radius: f64, walls: VarArray, discs: VarArray,
+        half: Vector2, type_at: Callable) -> VarArray {
+        let Some(table) = actcall::teleport_space(radius, walls, discs) else { return VarArray::new(); };
+        let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
+        let sampler: Option<&dyn Fn([f32; 3]) -> i32> = if type_at.is_valid() { Some(&read) } else { None };
+        let half = [f64::from(half.x), f64::from(half.y)];
+        points.as_slice().iter().map(|&p| table.rest_spot_legal([p.x, p.y], y as f32, half, sampler).to_variant()).collect()
+    }
+
+    /// `p` kept 2 cm inside a table of half extents `half` (metres), its height unchanged (`mv::step::clamp_to_bounds`).
+    #[func]
+    fn clamp_to_table(&self, p: Vector3, half: Vector2) -> Vector3 {
+        let c = nml_core::mv::step::clamp_to_bounds([p.x, p.y, p.z], [f64::from(half.x), f64::from(half.y)]);
+        Vector3::new(c[0], c[1], c[2])
+    }
+
+    /// Does the straight path `from` -> `to` (a base of `probe_r` metres) AND both 4" detours cross Dangerous ground
+    /// read through `type_at` (`gate::corridor_forced_through_at`)? An invalid Callable reads no terrain.
+    #[func]
+    fn dangerous_corridor_forced(&self, from: Vector3, to: Vector3, probe_r: f64, type_at: Callable) -> bool {
+        if !type_at.is_valid() {
+            return false;
+        }
+        let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
+        nml_core::gate::corridor_forced_through_at([from.x, from.y, from.z], [to.x, to.y, to.z], probe_r,
+            nml_core::terrain::is_dangerous, &read)
+    }
+
+    /// Does any leg of `trails` (per model its Vector3 points, world metres) pass over a base disc of `discs`
+    /// (flat `x, z, radius` rows, metres)? `sim::legs_cross_discs`, the strike's own crossing test.
+    #[func]
+    fn legs_cross_discs(&self, trails: VarArray, discs: PackedFloat64Array) -> bool {
+        let mut legs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for t in trails.iter_shared() {
+            let pts: Vec<Vector3> = plain::any_array(&t).iter_shared().filter_map(|p| p.try_to::<Vector3>().ok()).collect();
+            legs.extend(pts.windows(2).map(|p| ([p[0].x as f64, p[0].z as f64], [p[1].x as f64, p[1].z as f64])));
+        }
+        nml_core::sim::legs_cross_discs(&legs, discs.as_slice().as_chunks::<3>().0)
+    }
+
     #[func]
     fn printed_movement(&mut self, system: GString, names: PackedStringArray) -> VarDictionary {
         let root = self.root();

@@ -108,6 +108,44 @@ static func unit_in_cover(unit: GameUnit, sc: SoloController) -> bool:
 	return bool(rules_core().cover_majority_in(rows, unit.models.size(), sc.terrain_type_at))
 
 
+## The table space a base of `radius_m` may rest in, packed once for many `rest_spot_legal` asks: the live wall board and
+## every on-table model's spacing disc with its flags (`sc._spacing_zones_world`; `unit` null = no discs). Decides nothing.
+static func rest_space(sc: SoloController, unit: GameUnit, radius_m: float) -> Dictionary:
+	return {"radius": radius_m, "walls": sc._rest_walls(),
+		"discs": sc._spacing_zones_world(unit, null) if unit != null else []}
+
+
+## GF/AoF Core Rules v3.6.1 p.1 Movement: may the base of `space` rest at world XZ `pt` (height `y`)? The rules core's
+## answer (`NmlCore.rest_spots_legal`): on the table, off ground no model may stand on, clear of every wall and of the
+## other units' 1" spacing (the core drops the mover's own, reserve and Aircraft discs). Packs, decides nothing.
+static func rest_spot_legal(sc: SoloController, space: Dictionary, pt: Vector2, y: float) -> bool:
+	var v: Array = rules_core().rest_spots_legal(PackedVector2Array([pt]), y, float(space["radius"]), space["walls"],
+		space["discs"], sc._table_half_extents(), sc.terrain_type_at)
+	return not v.is_empty() and bool(v[0])
+
+
+## `p` kept inside the table edge (the core's move clamp, `NmlCore.clamp_to_table`), its height unchanged.
+static func clamp_to_table(sc: SoloController, p: Vector3) -> Vector3:
+	return rules_core().clamp_to_table(p, sc._table_half_extents())
+
+
+## GF/AoF Core Rules v3.6.1 p.1 Dangerous Terrain: do the straight path `from` -> `to` and both 4" detours cross
+## Dangerous ground for a base of `probe_r` metres (`NmlCore.dangerous_corridor_forced`, the corridor probe of the
+## Difficult cap)? Read over the controller's board (`sc.terrain_type_at`). Decides nothing.
+static func dangerous_corridor_forced(sc: SoloController, from: Vector3, to: Vector3, probe_r: float) -> bool:
+	return bool(rules_core().dangerous_corridor_forced(from, to, probe_r, sc.terrain_type_at))
+
+
+## Does any leg of `trails` (per model its world points) pass over an alive base of `models`? The core's crossing test
+## (`NmlCore.legs_cross_discs`, the one its strike reads). Packs the bases, decides nothing.
+static func trails_cross_bases(trails: Array, models: Array) -> bool:
+	var discs := PackedFloat64Array()
+	for mi: ModelInstance in models:
+		if mi != null and mi.is_alive and mi.node != null and is_instance_valid(mi.node):
+			discs.append_array([mi.node.global_position.x, mi.node.global_position.z, SoloController.model_base_radius_m(mi)])
+	return bool(rules_core().legs_cross_discs(trails, discs))
+
+
 ## The bearer count of `weapon_name` in `member`'s LIVING models' kits, the rules core's answer
 ## (`NmlCore.combat_alive_bearers_of` over `sim::alive_bearers_of`; GF/AoF 3.6.1 Shooting p.1: a dead bearer
 ## carries no gun); -1 when the unit carries no per-model loadout at all. Packs the kits, decides nothing.
@@ -2075,7 +2113,7 @@ static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> 
 		var eu := e as GameUnit
 		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu) or eu.is_attached():
 			continue
-		if SoloController.trails_cross_unit_bases(chords, eu.models) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
+		if trails_cross_bases(chords, eu.models) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
 			return false
 	return true
 

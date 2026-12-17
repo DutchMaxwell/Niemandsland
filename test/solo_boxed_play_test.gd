@@ -164,7 +164,9 @@ func _flier_move(positions: Array, goal_z_in: float, kind: int, box: Rect2, wall
 func _models_on_forbidden_ground(sc: SoloController, u: GameUnit) -> int:
 	var n := 0
 	for m in u.get_alive_models():
-		if sc._world_forbidden((m as ModelInstance).node.global_position, sc.model_base_radius_m(m as ModelInstance)):
+		var at := (m as ModelInstance).node.global_position
+		if not CoreActivation.rest_spot_legal(sc, CoreActivation.rest_space(sc, null, sc.model_base_radius_m(m as ModelInstance)),
+				Vector2(at.x, at.z), at.y):
 			n += 1
 	return n
 

@@ -59,7 +59,6 @@
     "scripts/main.gd:_solo_pick_overlay_target": "The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.",
     "scripts/solo/battle_sim.gd": "Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.",
     "scripts/solo/ai_planner.gd": "Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.",
-    "scripts/solo/solo_controller.gd:_corridor_forced_through": "Whether every corridor of a charge (straight and both 4-inch doglegs) crosses Dangerous ground, read only by the AI's dangerous-toll preference (charge_dangerous_toll), which weighs a legal charge and refuses nothing a rule refuses; the charge gate and the move cap ask the rules core (NmlCore.charge_gate, NmlCore.reach_capped); no dice.",
     "scripts/solo/ai_position.gd": "Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.",
     "scripts/solo/ai_round_planner.gd": "Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.",
     "scripts/solo/solo_controller.gd:_plan_for_round": "Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.",
@@ -581,15 +580,9 @@
     "scripts/solo/solo_controller.gd:hold_only_param": "the parameter of the rule that forces a unit to Hold (Immobile, Artillery).",
     "scripts/solo/solo_controller.gd:_held_now": "whether a unit has not moved this round (Hold, Indirect).",
     "scripts/solo/solo_controller.gd:nearest_index": "which candidate point is nearest (measuring, nearest enemy).",
-    "scripts/solo/solo_controller.gd:_clamp_to_bounds": "how a move is clamped to the table edge (Movement, table edges).",
     "scripts/solo/solo_controller.gd:nearest_charge_vector": "the direction of a charge toward the nearest enemy model (Charge).",
     "scripts/solo/solo_controller.gd:_config_coherent_world": "whether a model layout keeps unit coherency (Coherency).",
     "scripts/solo/solo_controller.gd:unit_coherent_now": "whether a unit is in coherency now (Coherency).",
-    "scripts/solo/solo_controller.gd:_world_forbidden": "which table space a move may not enter (Movement, impassable terrain).",
-    "scripts/solo/solo_controller.gd:_path_crosses_terrain": "whether a move path crosses a terrain type (Difficult and Dangerous terrain).",
-    "scripts/solo/solo_controller.gd:_terrain_matches": "whether a terrain piece is of the asked terrain type (Terrain types).",
-    "scripts/solo/solo_controller.gd:_spacing_zones_world": "the zones a model must keep clear of enemy units (Movement, 1\" spacing).",
-    "scripts/solo/solo_controller.gd:trails_cross_unit_bases": "whether a move trail crosses another unit's bases (Movement, through units).",
     "scripts/solo/solo_controller.gd:teleport_rule_name": "which rule gives a unit its teleport move (Teleport and its variants).",
     "scripts/solo/solo_controller.gd:unit_carries_rule": "whether a unit carries a rule by itself or by an item grant (special rules).",
     "scripts/solo/solo_controller.gd:_draw_aura_tokens": "how the spell tokens of helpers are spent toward a cast (Casting, spell tokens).",
@@ -1447,9 +1440,6 @@
     ],
     "scripts/solo/solo_controller.gd:_act_regroup": [
       "scripts/solo/solo_controller.gd:_act"
-    ],
-    "scripts/solo/solo_controller.gd:_corridor_forced_through": [
-      "scripts/solo/solo_controller.gd:charge_dangerous_toll"
     ],
     "scripts/solo/solo_controller.gd:_has_los": [
       "scripts/solo/solo_controller.gd:_act",
