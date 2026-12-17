@@ -2143,6 +2143,34 @@ impl NmlCore {
         d
     }
 
+    /// The Counter facts of a live unit (`unit::table_counter_facts`): `view` is the host's member dictionary
+    /// (`plain::table_member`, its weapons with `name` and `attacks`) with `limited_used`, `fatigued`, `shaken` and
+    /// `heroes` (one member dictionary with its own `limited_used` per attached hero). Answers `has_counter`,
+    /// `strikes_back`, `strikes_first`, `counter_models`. The rule is the core's; this only converts.
+    #[func]
+    fn counter_facts(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let member = |d: &VarDictionary| nml_core::unit::CounterMember {
+            member: crate::plain::table_member(d),
+            limited_used: crate::plain::any_array(&d.get("limited_used").unwrap_or_default()).iter_shared()
+                .map(|v| crate::plain::text(&v)).collect(),
+        };
+        let members: Vec<nml_core::unit::CounterMember> = std::iter::once(member(&view))
+            .chain(crate::plain::any_array(&view.get("heroes").unwrap_or_default()).iter_shared()
+                .map(|h| member(&h.try_to::<VarDictionary>().unwrap_or_default())))
+            .collect();
+        let flag = |k: &str| crate::plain::flag(&view.get(k).unwrap_or_default());
+        let f = nml_core::unit::table_counter_facts(reg, &members, flag("fatigued"), flag("shaken"),
+            rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("has_counter", f.has_counter);
+        d.set("strikes_back", f.strikes_back);
+        d.set("strikes_first", f.strikes_first);
+        d.set("counter_models", f.counter_models);
+        d
+    }
+
     /// The unit-rule leg of one member's Brace cut (`unit::table_brace_unit_rule`, the old `AiEv.brace_unit_rule`): the
     /// first UNIT rule resolving to the Brace primitive, `{"x": X, "rule": book name}`; `{}` without one. `view` is the
     /// member dictionary (`plain::profile_of`); the Brace weapon leg stays the caller's. The rule is the core's; this

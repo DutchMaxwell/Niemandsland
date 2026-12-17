@@ -6829,43 +6829,13 @@ func _solo_rule_float(unit: GameUnit, text: String, color: Color = Color(1.0, 0.
 		rule_floats.announce(pos, text, color)
 
 
-## Whether a unit (incl. attached heroes) fights with Counter (GF/AoF v3.5.1 p.13) — a Counter melee
-## weapon or the rule granted unit-wide. Gates the strike-first phase.
-func _solo_has_counter(unit: GameUnit) -> bool:
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		var weapons: Array = []
-		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		if SoloController.has_counter(AiShooting.melee_profiles(weapons), member.get_special_rules()):
-			return true
-		# Coverage wave (resolver audit): Counter DATA aliases (Counter-Attack, Counter in Melee).
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Counter"):
-			if str((e as Dictionary)["name"]) != "Counter":
-				return true
-	return false
-
-
-## Alive models of a unit (incl. attached heroes) that fight with Counter — the shared
-## SoloController.counter_models_of walk (one truth between the dice resolution and the EV metric).
-func _solo_counter_models(unit: GameUnit) -> int:
-	if unit == null or AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return 0
-	return SoloController.counter_models_of(unit)
-
-
 ## Rules 3.6 (`EPOCH_73_V36`): a Counter unit that strikes back but not first gets its line — Fatigued
 ## (a Shaken strike-back counts as Fatigued) or the optional decline. A fresh striker keeps the
 ## existing "Counter: X strikes first" line at its phase.
 func _solo_log_counter_first_decision(unit: GameUnit, counter_first: bool) -> void:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or counter_first or battle_log == null:
 		return
-	if not _solo_has_counter(unit):
+	if not bool(CoreActivation.counter_facts(unit)["has_counter"]):
 		return
 	if unit.is_fatigued or unit.is_shaken:
 		_log_rule_event(BattleLog.Category.COMBAT, "Counter: %s is Fatigued - no strike-first" % unit.get_name(), true)
@@ -7498,7 +7468,8 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		var charger := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
 		if defender == null or charger == null:
 			return ""
-		var first: bool = _solo_has_counter(defender) and SoloController.counter_strikes_first(defender)
+		var counter := CoreActivation.counter_facts(defender)
+		var first: bool = bool(counter["has_counter"]) and bool(counter["strikes_first"])
 		return "strike" if await _solo_confirm_strike_back(defender, charger, first, false) else "hold"
 	if _solo_batch:
 		return ""

@@ -975,17 +975,6 @@ func test_forces_hold_for_immobile_only_at_epoch_73() -> void:
 	assert_bool(artillery).override_failure_message("rules 3.6: Artillery may move").is_false()
 
 
-func test_has_counter_from_weapon_or_unit_rule() -> void:
-	# Counter as a melee-weapon rule (the usual shape) or granted unit-wide; ranged Counter never counts
-	# (melee_profiles drops ranged weapons).
-	var counter_melee := AiShooting.melee_profiles([{"name": "Spear", "range_value": 0, "attacks": 1, "count": 5, "special_rules": ["Counter"]}])
-	var plain_melee := AiShooting.melee_profiles([{"name": "Fists", "range_value": 0, "attacks": 1, "count": 5, "special_rules": []}])
-	assert_bool(SoloController.has_counter(counter_melee, [])).is_true()
-	assert_bool(SoloController.has_counter(plain_melee, [])).is_false()
-	assert_bool(SoloController.has_counter(plain_melee, ["Counter"])).is_true()
-	assert_bool(SoloController.has_counter([], [])).is_false()
-
-
 func test_model_base_radius_falls_back_without_a_shape() -> void:
 	# A model with no live node yields no SeparationChecker shape → the module's shared 32 mm fallback
 	# (one radius truth between the proximity hint and the AI planner).
