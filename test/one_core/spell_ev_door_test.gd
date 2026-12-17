@@ -69,3 +69,65 @@ func test_spell_damage_ev_door() -> void:
 		assert_float(float(core.spell_ev_damage(row[1], row[2], fac, ep))).is_equal_approx(row[4], EPS)
 		assert_float(AiSpell.spell_damage_ev(row[1], row[2], fac)).is_equal_approx(row[4], EPS)
 	AiActRecorder.rules_epoch = saved
+
+
+func test_spell_modifier_delta_and_side_ev_doors() -> void:
+	var core := _core()
+	var saved := AiActRecorder.rules_epoch
+	var ml := [{"attacks": 6, "range": 0, "ap": 0}]
+	var rg := [{"attacks": 4, "range": 18, "ap": 0}]
+	var att := {"quality": 4}
+	var def := {"defense": 4}
+	var reg := {"defense": 4, "regeneration": true, "regen_target": 5}
+	var cov := {"defense": 4, "in_cover": true}
+	var shr := {"defense": 4, "ranged_shrouding": true}
+	var nb := [{"attacks": 6, "range": 0, "ap": 0, "bypass_regen": false}]
+	var d3 := [{"attacks": 6, "range": 0, "ap": 0, "deadly": 3}]
+	var hm := {"modifier": {"hit_mod": 1}}
+	var dm := {"modifier": {"def_mod": -1}}
+	var combo := {"modifier": {"hit_mod": 1, "def_mod": -1}, "grants_rule": "Indirect"}
+	var fat := {"quality": 4, "fatigued": true}
+	var imp := {"quality": 4, "models": 3, "impact": 2}
+	var r14 := [{"attacks": 6, "range": 14}]
+	var hm_m := {"scope": "melee", "modifier": {"hit_mod": 1}}
+	var hm_c := {"scope": "charging", "modifier": {"hit_mod": 1}}
+	var ft := {"defense": 4, "fortified_over_in": 9.0}
+	var r18 := [{"attacks": 6, "range": 18, "ap": 2}]
+	for r: Array in [
+		[148, [], att, def, hm, true, 12.0, false, 0.0, 0.0],
+		[148, rg, att, def, hm_m, true, 12.0, false, 0.0, 1.0],
+		[148, ml, att, def, hm_c, false, 0.0, false, 0.0, 1.5],
+		[148, ml, att, def, hm_c, false, 0.0, true, 0.5, 1.5],
+		[148, ml, {"quality": 4, "spell_hit_mod": 1}, def, hm, false, 0.0, false, 0.5, 2.0],
+		[148, ml, imp, def, dm, false, 0.0, true, 4.0 / 3.0, 4.0],
+		[148, ml, att, reg, {"grants_rule": "Bane"}, false, 0.0, false, 0.75, 1.0],
+		[148, nb, att, reg, {"grants_rule": "Bane"}, false, 0.0, false, 1.0 / 6.0, 1.0],
+		[148, ml, att, def, {"grants_rule": "Shred"}, false, 0.0, false, 0.5, 1.5],
+		[148, ml, att, def, {"grants_rule": "Furious"}, false, 0.0, true, 0.5, 1.5],
+		[148, ml, att, def, {"grants_rule": "Furious"}, false, 0.0, false, 0.0, 1.5],
+		[148, rg, att, def, {"grants_rule": "Relentless"}, true, 12.0, false, 1.0 / 3.0, 1.0],
+		[148, rg, att, def, {"grants_rule": "Relentless"}, true, 9.0, false, 0.0, 1.0],
+		[72, ml, fat, def, {"grants_rule": "Surge"}, false, 0.0, false, 0.5, 0.5],
+		[73, ml, fat, def, {"grants_rule": "Surge"}, false, 0.0, false, 0.0, 0.5],
+		[148, ml, att, reg, {"grants_rule": "Rending"}, false, 0.0, false, 5.0 / 6.0, 1.0],
+		[148, rg, att, cov, {"grants_rule": "Indirect"}, true, 12.0, false, 1.0 / 3.0, 2.0 / 3.0],
+		[148, ml, att, def, {"grants_rule": "Primal Boost"}, false, 0.0, true, 0.0, 1.5],
+		[148, rg, att, cov, combo, true, 12.0, false, 10.0 / 9.0, 2.0 / 3.0],
+		[148, r14, att, shr, hm, true, 8.0, false, 0.5, 1.5],
+		[148, r14, att, shr, hm, true, 8.1, false, 0.0, 0.0],
+		[148, r18, att, ft, hm, true, 12.0, false, 2.0 / 3.0, 2.0],
+		[148, ml, att, {"defense": 4, "parry_dice": 2}, hm, false, 0.0, false, 0.5, 4.0 / 3.0],
+		[71, d3, att, reg, hm, false, 0.0, false, 1.0 / 3.0, 1.0],
+		[72, d3, att, reg, hm, false, 0.0, false, 13.0 / 27.0, 13.0 / 9.0],
+	]:
+		var ep := int(r[0])
+		AiActRecorder.rules_epoch = ep
+		var d0 := float(core.spell_ev_modifier_delta(r[1], r[2], r[3], r[4], r[5], r[6], r[7], ep))
+		assert_float(d0).is_equal_approx(r[8], EPS)
+		var d1 := AiSpell.spell_modifier_delta(r[1], r[2], r[3], r[4], r[5], r[6], r[7])
+		assert_float(d1).is_equal_approx(r[8], EPS)
+		var s0 := float(core.spell_ev_side(r[1], r[2], r[3], r[5], r[6], r[7], ep))
+		assert_float(s0).is_equal_approx(r[9], EPS)
+		var s1 := AiSpell._side_ev(r[1], r[2], r[3], r[5], r[6], r[7])
+		assert_float(s1).is_equal_approx(r[9], EPS)
+	AiActRecorder.rules_epoch = saved
