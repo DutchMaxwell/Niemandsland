@@ -2237,6 +2237,29 @@ impl NmlCore {
         GString::from(nml_core::estimate::takedown_rule_for_profile(&unit, profile_range, &mut read).as_str())
     }
 
+    /// `AiEv._stamp_weapon_bane_alias` (`estimate::stamp_weapon_bane_alias`): mutates the profile in place.
+    #[func]
+    fn estimate_stamp_weapon_bane_alias(&self, profile: VarDictionary, rules_epoch: i64, lookup: Callable) {
+        let mut d = profile;
+        let before = estimatecall::fields_of(&d);
+        let mut after = before.clone();
+        let mut read = |name: &str| estimatecall::lookup_entry(&lookup, name);
+        nml_core::estimate::stamp_weapon_bane_alias(&mut after, rules_epoch.max(0) as u32, &mut read);
+        estimatecall::apply_fields(&mut d, &before, &after);
+    }
+
+    /// `AiEv._stamp_map_cover_regen` (`estimate::stamp_map_cover_regen`): mutates the profile in place.
+    #[func]
+    fn estimate_stamp_map_cover_regen(&self, profile: VarDictionary, view: VarDictionary, lookup: Callable) {
+        let unit = estimatecall::unit_of(&view);
+        let mut d = profile;
+        let before = estimatecall::fields_of(&d);
+        let mut after = before.clone();
+        let mut read = |name: &str| estimatecall::lookup_entry(&lookup, name);
+        nml_core::estimate::stamp_map_cover_regen(&unit, &mut after, &mut read);
+        estimatecall::apply_fields(&mut d, &before, &after);
+    }
+
     /// The expected hits a Parry defender cancels (`estimate::parry_cancels`).
     #[func]
     fn estimate_parry_cancels(&self, def_ctx: VarDictionary, hits: f64, rules_epoch: i64) -> f64 {

@@ -16,6 +16,21 @@ pub(crate) fn fields_of(d: &VarDictionary) -> Fields {
     )
 }
 
+/// Apply a stamp result to the live table dictionary in place: erase removed keys, then write only
+/// the fields whose value changed (untouched values keep their original Variant and position).
+pub(crate) fn apply_fields(d: &mut VarDictionary, before: &Fields, after: &Fields) {
+    for (k, _) in &before.0 {
+        if !after.has(k) {
+            d.remove(k.as_str());
+        }
+    }
+    for (k, v) in &after.0 {
+        if before.get(k) != Some(v) {
+            d.set(k.as_str(), &plain::variant_of(v));
+        }
+    }
+}
+
 /// The estimate unit view: the rule names the table's lookups read, the raw printed lines Ferocious
 /// matches exactly, flattened item grants, living model count and whether the system book is absent.
 pub(crate) fn unit_of(view: &VarDictionary) -> EstimateUnit {
