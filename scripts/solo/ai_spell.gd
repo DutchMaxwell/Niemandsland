@@ -45,9 +45,9 @@ const UNPRICED_EFFECT_VALUE: float = 0.01
 const SIX_P := 1.0 / 6.0
 
 
-## Grant name → the ATTACK-side profile facet AiEv.profile_ev already reads for it. This table adds
-## NO valuation of its own: every entry names a facet with an existing consumer in the EV chain, so a
-## granted rule is worth exactly what the same facet is worth when a weapon carries it natively.
+## The profile facets the estimate PRICES when a spell grants their rule — an AI-layer choice, not a
+## rule fact: each names a facet AiEv.profile_ev already reads for a weapon that carries the rule
+## natively, so a granted rule is worth exactly what the same facet is worth there.
 ##   bane       — defender re-rolls unmodified Defense 6s        (ai_ev.gd, block_chance)
 ##   shred      — +1 wound per unmodified Defense 1              (ai_ev.gd)
 ##   furious    — +1 hit per unmodified 6, melee AND charging     (ai_ev.gd "furious")
@@ -55,37 +55,23 @@ const SIX_P := 1.0 / 6.0
 ##   rending    — unmodified 6s to hit get AP(+4)                 (ai_ev.gd "rending" → on6_ap)
 ##   surge      — +1 hit per unmodified 6, unconditional          (ai_ev.gd "surge")
 ##   indirect   — the target's Cover does not apply to the volley (ai_ev.gd "indirect")
-## MIRROR: tools/spells_mechanics_export.py EV_GRANT_BASES gates which spells reach this function at
-## all (status "modeled"). The two lists must stay identical — a name here that is missing there is
-## dead code, a name there that is missing here exports a mechanic worth a flat 0.
-const GRANT_FACETS := {
-	"Bane": "bane",
-	"Shred": "shred",
-	"Furious": "furious",
-	"Relentless": "relentless",
-	"Rending": "rending",
-	"Surge": "surge",
-	"Indirect": "indirect",
-}
+## The table bridges a granted Unstoppable too; the estimate leaves it unpriced (the value it has
+## always given it).
+const PRICED_GRANT_FACETS: PackedStringArray = [
+	"bane", "shred", "furious", "relentless", "rending", "surge", "indirect"]
 
 
-## The facet a granted rule name maps to, or "" when the EV chain cannot price it (honest 0).
-## Accepts the data's scope suffixes ("Bane in Melee", "Indirect when Shooting") — the same rule.
-## REFUSED on purpose:
-##   "<X> Boost" — an UPGRADE rule (Primal Boost, Devout Boost, …). It only fires when the bearer
-##                 ALREADY has its base rule, and its facets (surge_attack_low, surge_low) are read
-##                 solely by the dice path in main.gd — AiEv.profile_ev has no term for them, so
-##                 pricing one would mean inventing an extra-attack valuation, not reusing a facet.
-##   "<X> Aura"  — grants the rule to OTHER units, not the target; a different effect entirely.
+## The facet a granted rule name maps to, or "" when the estimate does not price it (honest 0).
+## WHICH profile flag a granted rule is (scope suffixes such as "Bane in Melee" name the same rule)
+## is a rule fact the rules core answers (`NmlCore.spell_bridge_flag`, `mods::bridge_flag`). Which
+## flags the estimate prices is this file's choice: PRICED_GRANT_FACETS, and never an upgrade rule
+## ("<X> Boost": its facets are dice-path only) or an aura ("<X> Aura": it grants OTHER units).
 static func grant_facet(grant: String) -> String:
 	var g := grant.strip_edges()
-	if g.is_empty() or g.ends_with(" Boost") or g.ends_with(" Aura"):
+	if g.ends_with(" Boost") or g.ends_with(" Aura"):
 		return ""
-	for base in GRANT_FACETS:
-		var b := str(base)
-		if g == b or g.begins_with(b + " in ") or g.begins_with(b + " when "):
-			return str(GRANT_FACETS[base])
-	return ""
+	var flag := str(AiEv.core.spell_bridge_flag(g))
+	return flag if PRICED_GRANT_FACETS.has(flag) else ""
 
 
 # ===== P1 — cast probability =====
@@ -119,142 +105,27 @@ static func cast_success_chance(boost_tokens: int, interference_tokens: int, bas
 ##   ap_vs_tough3/9, ap_vs_def3 — the conditional AP facets (Shatter / Tear / Disintegrate), resolved
 ##                             against the actual defender by effective_ap().
 ## Rules 3.6 (EPOCH_73_V36) renames/re-points Fracture, Puncture, Disintegrate and Shatter; below it
-## the 3.5 readings stay in force.
+## the 3.5 readings stay in force. A rule fact (GF 3.6.1 p.2 AP(X), Bane, Blast(X), Deadly(X)): the
+## rules core parses the tokens (`NmlCore.spell_facets`, `spell::spell_facets`).
 static func spell_facets(weapon_rules: Array, rules_epoch: int) -> Dictionary:
-	var f := {"ap": 0, "blast": 0, "deadly": 0, "bane": false, "shred": false, "surge": false,
-		"on6_ap": 0, "ignores_regen": false, "ap_vs_tough3": 0, "ap_vs_tough9": 0, "ap_vs_def3": 0,
-		"ap_vs_above_half": 0, "ap_vs_shaken": 0, "bane_above_half": false,
-		"bane_tough3_low": 0, "bane_shaken_low": 0, "bane_def56_low": 0}
-	var v36: bool = rules_epoch >= AiActRecorder.EPOCH_73_V36
-	for r in weapon_rules:
-		var s := str(r).strip_edges()
-		var base := s.get_slice("(", 0).strip_edges()
-		match base:
-			"AP":
-				f["ap"] = maxi(int(f["ap"]), _rating(s))
-			"Blast":
-				f["blast"] = _rating(s)
-			"Deadly":
-				f["deadly"] = _rating(s)
-			"Bane":
-				f["bane"] = true
-				f["ignores_regen"] = true
-			"Lacerate":
-				f["bane"] = true
-			"Shred":
-				f["shred"] = true
-			"Surge":
-				f["surge"] = true
-			"Crack":
-				f["on6_ap"] = maxi(int(f["on6_ap"]), 2)
-			"Destructive":
-				if v36:
-					var ap := _rating(s)
-					f["ap_vs_above_half"] = maxi(int(f["ap_vs_above_half"]), ap if ap > 0 else 1)
-				else:
-					f["on6_ap"] = maxi(int(f["on6_ap"]), AiEv.core.combat_rending_ap_bonus())
-			"Hazardous":
-				# "Gets AP(4), but this model's unit takes one wound on unmodified rolls of 1" — the
-				# AP facet lands here; the self-wound side is the caller's trigger-roll business.
-				f["ap"] = maxi(int(f["ap"]), 4)
-			"Fracture":
-				if v36:
-					f["on6_ap"] = maxi(int(f["on6_ap"]), 2)
-			"Puncture":
-				if v36:
-					f["ignores_regen"] = true
-					f["ap_vs_def3"] = 2
-			"Disintegrate":
-				f["ignores_regen"] = true
-				if v36:
-					f["ap_vs_tough3"] = maxi(int(f["ap_vs_tough3"]), 2)
-				else:
-					f["ap_vs_def3"] = 2
-			"Shatter":
-				if v36:
-					f["on6_ap"] = maxi(int(f["on6_ap"]), 3)
-				else:
-					f["ap_vs_tough3"] = 2
-			"Tear":
-				f["ap_vs_tough9"] = 4
-			# Rules 3.6 (EPOCH_73_V36) — the nine spell tokens of the new weapon family.
-			# Five are priced below; the four no-ops stay explicit:
-			#   Pierce / Smash — over_half_range needs a cast distance (the EV has none)
-			#   Demolish       — near_terrain is unknown here; the EV already ignores Cover
-			#   Scourge        — phantom wounds feed the morale trigger / melee tally, never damage
-			"Pierce", "Smash":
-				pass
-			"Demolish":
-				pass
-			"Scourge":
-				pass
-			"Purge":
-				if v36:
-					f["ap_vs_shaken"] = 2
-			"Decimate":
-				if v36:
-					f["bane_above_half"] = true
-			"Obliterate":
-				if v36:
-					f["bane_tough3_low"] = 5
-					f["ignores_regen"] = true
-			"Reap":
-				if v36:
-					f["bane_shaken_low"] = 5
-			"Fragment":
-				if v36:
-					f["bane_def56_low"] = 5
-			_:
-				pass   # unknown facet: conservative no-op (base hits still count)
-	return f
-
-
-static func _rating(rule: String) -> int:
-	var open := rule.find("(")
-	var close := rule.find(")")
-	if open < 0 or close <= open:
-		return 0
-	return maxi(int(rule.substr(open + 1, close - open - 1).replace("+", "")), 0)
+	return AiEv.core.spell_facets(weapon_rules, rules_epoch)
 
 
 ## The effective AP of a spell against a CONCRETE defender: the flat AP plus the conditional facets
 ## (Shatter: +2 vs majority Tough(3)+; Tear: +4 vs Tough(9)+; Disintegrate: +2 vs Defense 2-3+),
-## each per its official army-book condition.
+## each per its official army-book condition. A rule fact (GF 3.6.1 p.2 AP(X)): the rules core
+## answers it (`NmlCore.spell_effective_ap`, `spell::effective_ap`).
 static func effective_ap(facets: Dictionary, def_ctx: Dictionary) -> int:
-	var ap := int(facets.get("ap", 0))
-	var tough := maxi(int(def_ctx.get("tough", 1)), 1)
-	if int(facets.get("ap_vs_tough3", 0)) > 0 and tough >= 3:
-		ap += int(facets["ap_vs_tough3"])
-	if int(facets.get("ap_vs_tough9", 0)) > 0 and tough >= 9:
-		ap += int(facets["ap_vs_tough9"])
-	if int(facets.get("ap_vs_def3", 0)) > 0 and int(def_ctx.get("defense", 4)) <= 3:
-		ap += int(facets["ap_vs_def3"])
-	if bool(def_ctx.get("above_half_strength", false)):
-		ap += int(facets.get("ap_vs_above_half", 0))
-	if bool(def_ctx.get("shaken_or_fatigued", false)):
-		ap += int(facets.get("ap_vs_shaken", 0))
-	return ap
+	return AiEv.core.spell_effective_ap(facets, def_ctx)
 
 
 ## The Bane window a spell's token list opens against THIS defender — the core's `bane_window`
 ## (spell.rs). `{"bane": bool, "from": int}`: `from` 6 is the base sixes-only leg; Decimate opens it
 ## against a defender above half, Obliterate against Tough(3)+, Reap against Shaken/Fatigued and
-## Fragment against Defense 5+ (each at 5+). One implementation for the EV and the dice path.
+## Fragment against Defense 5+ (each at 5+). One implementation for the EV and the dice path: the
+## rules core answers it (`NmlCore.spell_bane_window`; GF 3.6.1 p.2 Bane).
 static func bane_window(facets: Dictionary, def_ctx: Dictionary) -> Dictionary:
-	var bane := bool(facets.get("bane", false))
-	var from := 6
-	if bool(facets.get("bane_above_half", false)) and bool(def_ctx.get("above_half_strength", false)):
-		bane = true
-	if int(facets.get("bane_tough3_low", 0)) > 1 and maxi(int(def_ctx.get("tough", 1)), 1) >= 3:
-		bane = true
-		from = mini(from, int(facets["bane_tough3_low"]))
-	if int(facets.get("bane_shaken_low", 0)) > 1 and bool(def_ctx.get("shaken_or_fatigued", false)):
-		bane = true
-		from = mini(from, int(facets["bane_shaken_low"]))
-	if int(facets.get("bane_def56_low", 0)) > 1 and int(def_ctx.get("defense", 4)) >= 5:
-		bane = true
-		from = mini(from, int(facets["bane_def56_low"]))
-	return {"bane": bane, "from": from}
+	return AiEv.core.spell_bane_window(facets, def_ctx)
 
 
 # ===== P2 — damage-spell expected wounds =====
@@ -321,7 +192,7 @@ static func spell_damage_ev(hits: int, def_ctx: Dictionary, facets: Dictionary =
 ##   effect.modifier.hit_mod  — ±N to hit rolls (folds into the profile_ev to-hit composition via
 ##                              the att ctx "spell_hit_mod" seam),
 ##   effect.modifier.def_mod  — ±N to defense rolls (a save target N better/worse, clamped [2,6]),
-##   effect.grants_rule       — every name in GRANT_FACETS (the profile facets profile_ev already
+##   effect.grants_rule       — every grant whose flag is in PRICED_GRANT_FACETS (facets profile_ev already
 ##                              reads: Bane / Shred / Furious / Relentless / Rending / Surge /
 ##                              Indirect); scope-gated, and each worth exactly what the same facet
 ##                              is worth on a weapon that carries it natively,
