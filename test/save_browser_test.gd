@@ -156,6 +156,29 @@ func test_the_sheet_fits_a_720p_window() -> void:
 	assert_bool(window.encloses(close.get_global_rect())).is_true()
 
 
+## In a 1280 x 720 window a row keeps its height when it is chosen: the gold box pads like the card it replaces, so the
+## list never jumps (red before: the chosen row 82 px, the others 78).
+func test_a_chosen_row_keeps_its_height_in_a_720p_window() -> void:
+	var small := SubViewport.new()
+	small.size = Vector2i(1280, 720)
+	_host.add_child(small)
+	var host := Control.new()
+	host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	small.add_child(host)
+	_host = host
+	var browser := await _open(DIR)
+	if browser == null:
+		return
+	for _i in 8:   # the fact lines fill one row per frame
+		await get_tree().process_frame
+	var rows := (browser.get("rows") as Node).get_children()
+	((rows[1] as Node).find_children("*", "Button", true, false)[0] as Button).grab_focus()
+	for _i in 3:
+		await get_tree().process_frame
+	var heights: Array = rows.map(func(row: Control) -> float: return row.size.y)
+	assert_array(heights).override_failure_message("row heights %s" % [heights]).is_equal([78.0, 78.0, 78.0, 78.0])
+
+
 ## Sheets 05 and 09: a full menu sheet's close box is 44 px with a drawn thin cross (red before: 26 px with the "×").
 func test_the_sheet_close_box_is_44_px_with_a_drawn_cross() -> void:
 	var browser := await _open(DIR)

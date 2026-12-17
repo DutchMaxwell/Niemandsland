@@ -132,7 +132,7 @@ use super::*;
             }
             let mut tray = Tray::supplied(vec![vec![face]]);
             let mut shot = ShootResult::default();
-            let end = tray_cast(&statics, &mut st, 0, c, Cover::Recorded(None), Seams::default(), &mut tray, &mut shot);
+            let end = tray_cast(&statics, &mut st, 0, c, &[("a".into(), 1)], Cover::Recorded(None), Seams::default(), &mut tray, &mut shot);
             (end, st.casts[0], tray.all_lines().len(), shot.rolls.len())
         };
         let run = |down: Option<usize>, face: u8| run_with(&c, down, face, false);
@@ -141,6 +141,26 @@ use super::*;
         assert_eq!(run(None, 1), (CastEnd::Failed, 1, 2, 1));
         assert_eq!(run(Some(2), 6), (CastEnd::Fizzled, 1, 1, 0), "the fizzle line, no die");
         assert_eq!(run(Some(0), 6), (CastEnd::Skipped, 1, 0, 0), "silent, no die");
+    }
+
+    /// U50: `tray_cast` applies the payment debits it is handed (the core's `cast_payment` result), never a re-derivation.
+    /// RED on main: `tray_cast` recomputed the spend from the cast input, so a free cast still debited one token.
+    #[test]
+    fn tray_cast_applies_the_payment_debits_it_is_handed() {
+        use crate::activation::CastInput;
+        use crate::dice::ShootResult;
+        use crate::sim::{tray_cast, CastEnd};
+        let c = CastInput { seq: 0, caster: "a".into(), spell: "bolt".into(), targets: vec!["b".into()], base: 4, threshold: 1, ..Default::default() };
+        let run = |debits: &[(String, i64)]| {
+            let (mut st, mut statics) = indexed_caster();
+            statics[0].name = "Mystic".into();
+            let mut tray = Tray::supplied(vec![vec![6]]);
+            let mut shot = ShootResult::default();
+            let end = tray_cast(&statics, &mut st, 0, &c, debits, Cover::Recorded(None), Seams::default(), &mut tray, &mut shot);
+            (end, st.casts[0])
+        };
+        assert_eq!(run(&[]), (CastEnd::Landed, 2), "no debits handed: the caster keeps both tokens");
+        assert_eq!(run(&[("a".into(), 2)]), (CastEnd::Landed, 0), "the handed debits are the payment");
     }
 
     /// CC-5a: casts offered on a supplied tray keep the expectation `cast_phase` off the tray path, whatever `seams.cast` says. The

@@ -202,6 +202,8 @@ func _select(selected: PanelContainer) -> void:
 		box.set_border_width_all(HouseStyle.BORDER)
 		box.set_corner_radius_all(HouseStyle.RADIUS_CARD)
 		box.set_content_margin_all(HouseStyle.PAD_CARD_X)
+		box.content_margin_top = HouseStyle.PAD_CARD_Y   # the card's own padding: selecting a row never changes its height
+		box.content_margin_bottom = HouseStyle.PAD_CARD_Y
 		if on:
 			row.add_theme_stylebox_override(&"panel", box)
 		else:

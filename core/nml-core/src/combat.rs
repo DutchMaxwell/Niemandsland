@@ -475,6 +475,19 @@ pub fn contact_gap_in(a: &[ContactBase], b: &[ContactBase], vertical_in: Option<
     out
 }
 
+/// Who Can Strike, base edge to base edge: how many of `striker`'s bases lie within the epoch's strike reach
+/// ([`melee_reach_in`]: across and up) of ANY `enemy` base. GF/AoF Core Rules v3.6.1 p.1 Melee: "Models within 3” of
+/// enemies must strike with all melee weapons"; 2” across and 4” up before `EPOCH_73_V36` (Advanced Rules v3.5.1 p.9).
+/// Each pair is [`contact_gap_in`]'s measure. No enemy base on hand: every striker base counts (the centre form's rule,
+/// [`striking_models`]). The table's former `SoloController.striking_models_for` count (`NmlCore.melee_strikers`).
+pub fn striking_bases(striker: &[ContactBase], enemy: &[ContactBase], rules_epoch: u32) -> i64 {
+    if enemy.is_empty() {
+        return striker.len() as i64;
+    }
+    let (reach_in, vertical_in) = melee_reach_in(rules_epoch);
+    striker.iter().filter(|s| contact_gap_in(std::slice::from_ref(*s), enemy, Some(vertical_in)).0 <= reach_in).count() as i64
+}
+
 /// D-GATE6 (rules 3.6, `EPOCH_73_V36`): pre-charge / nearest-model measure (`SoloController.charge_from_in`).
 /// Below `EPOCH_73_V36` returns the supplied `centre_in` (keeping older games exact, distinct from `distance_in` at
 /// epoch 66 and `charge_estimate_gap_in` which returns 0.0 below 73); from `EPOCH_73_V36` measures the flat nearest
@@ -1456,6 +1469,23 @@ mod contact_gap_tests {
         let near = [base(2.0, 3.5, 0.0), base(6.0, 0.0, 0.0)];
         let (gap, height) = contact_gap_in(&a, &near, Some(v36));
         assert!((gap - (6.0 - 2.0 * R / crate::IN2M)).abs() < 1e-5 && height == 0.0, "{gap} {height}");
+    }
+
+    /// Who Can Strike by base edge: a base 2.5" from the enemy strikes from `EPOCH_73_V36` (3" reach), not before
+    /// (2"); a base 3.5" up strikes before (4" up), not from it (3" up); no enemy base: every striker counts.
+    #[test]
+    fn striking_bases_count_the_bases_within_the_epochs_reach() {
+        let gap = 2.5 + 2.0 * R / crate::IN2M; // centre distance of a 2.5" edge gap
+        let enemy = [base(0.0, 0.0, 0.0)];
+        let line = [base(gap, 0.0, 0.0), base(gap + 10.0, 0.0, 0.0), base(0.0, 3.5, 0.0)];
+        let (v35, v36) = (crate::acts::EPOCH_73_V36 - 1, crate::acts::EPOCH_73_V36);
+        assert_eq!(striking_bases(&line[..1], &enemy, v35), 0, "2\" reach before 3.6");
+        assert_eq!(striking_bases(&line[..1], &enemy, v36), 1, "3\" reach from 3.6");
+        assert_eq!(striking_bases(&line[2..], &enemy, v35), 1, "4\" up before 3.6");
+        assert_eq!(striking_bases(&line[2..], &enemy, v36), 0, "3\" up from 3.6");
+        assert_eq!(striking_bases(&line, &enemy, crate::acts::CURRENT_RULES_EPOCH), 1);
+        assert_eq!(striking_bases(&line, &[], crate::acts::CURRENT_RULES_EPOCH), 3, "no enemy base: all strike");
+        assert_eq!(striking_bases(&[], &enemy, crate::acts::CURRENT_RULES_EPOCH), 0);
     }
 
     /// An oval measures its support along the centre line; an empty side reads INFINITY.

@@ -1181,7 +1181,6 @@
       "scripts/solo/solo_controller.gd:best_shoot_target_now",
       "scripts/solo/solo_controller.gd:caster_conduit",
       "scripts/solo/solo_controller.gd:deploy_finish",
-      "scripts/solo/solo_controller.gd:ebr_relay_has_hero",
       "scripts/solo/solo_controller.gd:face_nearest_enemy",
       "scripts/solo/solo_controller.gd:human_cargo_pending",
       "scripts/solo/solo_controller.gd:is_eligible",

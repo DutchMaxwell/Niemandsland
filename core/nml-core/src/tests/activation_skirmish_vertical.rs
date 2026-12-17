@@ -220,6 +220,7 @@ fn squad_jump(dice: Vec<Vec<u8>>) -> (State, crate::dice::ShootResult) {
         effect_kind: "damage".into(), effect_hits: 1, ..Default::default() }];
     st.casts[0] = 2;
     tray.offer_casts(vec![CastInput { seq: 0, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], base: 4, threshold: 1, ..Default::default() }]);
+    tray.offer_cast_payments(vec![vec![("a".into(), 1)]]);
     let action = Action { kind: ADVANCE, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
     crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &action, &t, seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap()
 }
