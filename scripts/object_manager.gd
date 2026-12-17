@@ -3136,14 +3136,7 @@ func _get_edge_distance_in_direction(obj: Node3D, dir_x: float, dir_z: float) ->
 	if not game_unit or not game_unit.unit_properties:
 		return MINIATURE_RADIUS
 
-	# Use the model's ACTUAL base: a per-model Tough upgrade enlarges it (the mesh stays
-	# natural-sized), so the ruler edge anchors to the base you see, not the suggested one.
-	var edge_tough := 0
-	var edge_mi = UnitUtils.get_model_instance(obj)
-	if edge_mi and edge_mi.properties:
-		edge_tough = int(edge_mi.properties.get("tough", 0))
-	var props = OPRArmyManager.effective_base_props(game_unit.unit_properties, edge_tough)
-
+	var props := OPRArmyManager.model_base_props(game_unit.unit_properties, UnitUtils.get_model_instance(obj))
 	if props.get("base_is_oval", false):
 		# Oval base - calculate actual ellipse edge distance
 		var width_mm = props.get("base_width_mm", 32)
@@ -4762,13 +4755,7 @@ func get_cursor_table_position() -> Vector3:
 func _base_footprint(obj: Node3D) -> Vector2:
 	var game_unit = UnitUtils.get_game_unit(obj)
 	if game_unit and game_unit.unit_properties:
-		# Use the model's ACTUAL base: a per-model Tough upgrade enlarges it (the mesh stays
-		# natural-sized). The per-model Tough lives on the model_instance.
-		var model_tough := 0
-		var mi = UnitUtils.get_model_instance(obj)
-		if mi and mi.properties:
-			model_tough = int(mi.properties.get("tough", 0))
-		var props: Dictionary = OPRArmyManager.effective_base_props(game_unit.unit_properties, model_tough)
+		var props := OPRArmyManager.model_base_props(game_unit.unit_properties, UnitUtils.get_model_instance(obj))
 		if props.get("base_is_oval", false):
 			return Vector2(float(props.get("base_width_mm", 32)), float(props.get("base_depth_mm", 32))) * 0.001
 		var diameter := float(props.get("base_size_round", 32)) * 0.001

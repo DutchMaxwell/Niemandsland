@@ -1399,35 +1399,37 @@ func _unit_base_long_mm(unit: OPRApiClient.OPRUnit) -> int:
 	return int(max(unit.base_width_mm, unit.base_depth_mm)) if (unit.base_is_oval or unit.base_is_square) else unit.base_size_round
 
 
-## Per-model base long axis (mm) for every model of `unit`. A weapon-team / Tough upgrade raises the
-## carrier's base above the squad baseline; plain models return the unit base unchanged. Derived from
-## the SAME distribution distribute() applies, so the bigger base lands on the exact carrier model.
-func _model_base_longs(unit: OPRApiClient.OPRUnit) -> Array:
+## Long axis in mm per slot. The equipment distribution also supplies the explicit
+## dimensions of individual carriers for spawning, keyed by zero-based model index.
+func _model_base_longs(unit: OPRApiClient.OPRUnit, item_bases: Dictionary = {}) -> Array:
 	var loadout := EquipmentDistributor.build_loadout(unit)
-	var toughs := EquipmentDistributor.per_model_toughs(unit.size, loadout, unit.special_rules)
+	var toughs := EquipmentDistributor.per_model_toughs(unit.size, loadout, unit.special_rules, item_bases)
 	var unit_base_long := _unit_base_long_mm(unit)
 	var out: Array = []
 	for i in range(unit.size):
-		out.append(model_base_long_mm(unit_base_long, int(toughs[i])))
+		if item_bases.has(i):
+			out.append(item_bases[i]["base_size_round"])
+		else:
+			out.append(model_base_long_mm(unit_base_long, int(toughs[i]), unit.base_stock_tough))
 	return out
 
 
 ## The army-import row layout: one model per position, left to right from `spawn_pos`. Plain units keep
-## the original fixed diameter spacing (byte-for-byte unchanged); a unit with an enlarged carrier base
+## the original fixed diameter spacing (byte-for-byte unchanged); a unit with a different carrier base
 ## switches to edge-to-edge spacing so the bigger model sits clear.
 func _row_layout_positions(unit: OPRApiClient.OPRUnit, spawn_pos: Vector3) -> Array:
 	var edge_gap := BASE_EDGE_GAP_M
 	var spacing := unit.get_base_diameter_meters() + edge_gap
 	var unit_base_long := _unit_base_long_mm(unit)
 	var model_longs := _model_base_longs(unit)
-	var any_enlarged := false
+	var mixed_bases := false
 	for ml in model_longs:
-		if int(ml) > unit_base_long:
-			any_enlarged = true
+		if int(ml) != unit_base_long:
+			mixed_bases = true
 	var out: Array = []
 	var cursor_x := spawn_pos.x
 	for i in range(unit.size):
-		if any_enlarged:
+		if mixed_bases:
 			if i > 0:
 				cursor_x += (int(model_longs[i - 1]) * 0.5 + int(model_longs[i]) * 0.5) * 0.001 + edge_gap
 			out.append(Vector3(cursor_x, spawn_pos.y, spawn_pos.z))
@@ -1451,19 +1453,19 @@ func _build_unit_model_nodes(unit: OPRApiClient.OPRUnit, faction_folder: String,
 	# into the carrier (model 0) so it contributes a variant slug like any weapon (a composed mount bake
 	# resolves as `<hero>#<weapon>+<mountslug>`); mountless units are byte-unchanged.
 	var labels_per_model := _model_labels_for_unit(unit, faction_folder)
-	var unit_base_long := _unit_base_long_mm(unit)
-	var model_longs := _model_base_longs(unit)
-	var any_enlarged := false
-	for ml in model_longs:
-		if int(ml) > unit_base_long:
-			any_enlarged = true
+	var item_bases := {}
+	var model_longs := _model_base_longs(unit, item_bases)
 
 	# Mount/vehicle upgrade (Combat Bike, ...): fuzzy-pick a faction mount GLB once for the leader
 	# model (model 0). "" when the unit has no mount or no matching faction GLB (keeps the foot model).
 	var mount_glb: String = _find_mount_glb_name(unit.mount_name, faction_folder)
 	for i in range(mini(unit.size, positions.size())):
 		var model_pos: Vector3 = positions[i]
-		var override_mm: int = int(model_longs[i]) if any_enlarged else 0
+		var carrier := unit
+		if item_bases.has(i):
+			carrier = unit.duplicate_unit()
+			for field in item_bases[i]:
+				carrier.set(field, item_bases[i][field])
 		# Model resolution order (go-live): pre-baked loadout VARIANT first — a composed mount bake
 		# (`<hero>#<weapon>+<mountslug>`) resolves here because the mount folds a slug into the carrier's
 		# labels — then, ONLY for the mount carrier (model 0) when no variant key matched, the OLD fuzzy
@@ -1473,7 +1475,7 @@ func _build_unit_model_nodes(unit: OPRApiClient.OPRUnit, faction_folder: String,
 		# A slug was derived but neither a variant bake nor a mount replaced it → base fallback (rare; E6).
 		if mglb.is_empty() and model_library != null and not model_library.variant_slug(labels_per_model[i], faction_folder).is_empty():
 			_variant_missing_count += 1
-		var model = _create_unit_model(unit, player_color, name_suffix, faction_folder, override_mm, mglb, is_mount)
+		var model = _create_unit_model(carrier, player_color, name_suffix, faction_folder, model_longs[i], mglb, is_mount)
 		if model:
 			# Assign a slot-namespaced network_id for multiplayer position sync (no
 			# cross-army collision regardless of import order).
@@ -1635,11 +1637,11 @@ func create_runtime_unit(profile: Dictionary, player_id: int, positions: Array, 
 	return game_unit
 
 
-## Create a visual model for a unit (GLB model if available, otherwise placeholder)
-## Per-model base long-axis (mm): enlarge to the model's Tough-derived size, never shrink. A
-## weapon-team / upgrade that raises a model's Tough above the squad baseline gets a bigger base.
-## Plain models (Tough 1 -> OPRApiClient._base_size_from_tough == 0) keep the unit base unchanged.
-static func model_base_long_mm(unit_base_long_mm: int, model_tough: int) -> int:
+## Use the Tough estimate only for missing recommendations or an unbased carrier
+## whose wounds exceed the stock rating covered by the book. Dimensions in mm.
+static func model_base_long_mm(unit_base_long_mm: int, model_tough: int, stock_tough: int = 0) -> int:
+	if model_tough <= stock_tough:
+		return unit_base_long_mm
 	return maxi(unit_base_long_mm, OPRApiClient._base_size_from_tough(model_tough))
 
 
@@ -1652,14 +1654,21 @@ static func mean_base_radius_m(model: ModelInstance) -> float:
 	var game_unit = model.unit
 	if game_unit.unit_properties == null:
 		return 0.016
-	# Use the model's ACTUAL base (a per-model Tough upgrade enlarges it; mesh stays natural).
-	var model_tough := int(model.properties.get("tough", 0)) if model.properties else 0
-	var props: Dictionary = effective_base_props(game_unit.unit_properties, model_tough)
+	var props := model_base_props(game_unit.unit_properties, model)
 	if props.get("base_is_oval", false):
 		var width_mm: float = props.get("base_width_mm", 32)
 		var depth_mm: float = props.get("base_depth_mm", 32)
 		return (width_mm + depth_mm) / 4.0 * 0.001
 	return float(props.get("base_size_round", 32)) / 2.0 * 0.001
+
+
+## Resolve the same carrier dimensions used for spawn, including an item's own shape.
+static func model_base_props(props: Dictionary, model: ModelInstance) -> Dictionary:
+	if model == null or not model.properties:
+		return props
+	if model.properties.has("item_base"):
+		return props.merged(model.properties["item_base"], true)
+	return effective_base_props(props, int(model.properties.get("tough", 0)))
 
 
 ## Returns a copy of `props` with the base dimensions scaled up to the per-model Tough-enlarged
@@ -1673,16 +1682,15 @@ static func effective_base_props(props: Dictionary, model_tough: int) -> Diction
 	var natural_long: int = int(maxi(int(props.get("base_width_mm", 0)), int(props.get("base_depth_mm", 0)))) if is_oval else int(props.get("base_size_round", 0))
 	if natural_long <= 0:
 		return props
-	var effective: int = model_base_long_mm(natural_long, model_tough)
+	var effective: int = model_base_long_mm(natural_long, model_tough, int(props.get("base_stock_tough", 0)))
 	if effective <= natural_long:
 		return props
 	var copy: Dictionary = props.duplicate()
 	if is_oval:
 		var ratio := float(effective) / float(natural_long)
-		copy["base_width_mm"] = int(round(int(props.get("base_width_mm", 0)) * ratio))
-		copy["base_depth_mm"] = int(round(int(props.get("base_depth_mm", 0)) * ratio))
-	else:
-		copy["base_size_round"] = effective
+		copy["base_width_mm"] = float(props.get("base_width_mm", 0)) * ratio
+		copy["base_depth_mm"] = float(props.get("base_depth_mm", 0)) * ratio
+	copy["base_size_round"] = effective
 	return copy
 
 
@@ -1904,7 +1912,7 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 	var natural_base_short_mm: int = min(int(props.get("base_width_mm", 32)), int(props.get("base_depth_mm", 32))) if base_is_oval else base_size_round
 	var fit_to_base: bool = bool(props.get("base_from_tough", false))
 	var base_long_mm: int = natural_base_long_mm
-	var per_model_override_mm: int = model_base_long_mm(base_long_mm, model_tough)
+	var per_model_override_mm: int = model_base_long_mm(base_long_mm, model_tough, int(props.get("base_stock_tough", 0)))
 	if per_model_override_mm > base_long_mm:
 		var ratio := float(per_model_override_mm) / float(maxi(1, base_long_mm))
 		base_long_mm = per_model_override_mm
@@ -2837,16 +2845,13 @@ func _model_faces_crosswise(unit_name: String, is_mount: bool) -> bool:
 	return _is_walker(unit_name) and not is_mount
 
 
-## Applies optional per-entry manifest base overrides (`base_mm`, shaped like the AF base spec) to an
-## army's units BEFORE spawning. Precedence: MANIFEST OVERRIDE > AF API base > Tough-derived fallback —
-## the parse already resolved API-vs-derived, so a present override simply replaces that result (a
-## deliberate maintainer choice where the AF spec reads wrong on the actual model; first user: Skeleton
-## Giant at 80mm round vs AF's 60). The override lands in the unit's base fields, which save/load and
-## MP sync already carry — guests and reloads stay consistent without re-applying.
+## A manifest base can replace a fallback when the book supplied no usable dimensions.
 func _apply_manifest_base_overrides(army: OPRApiClient.OPRArmy) -> void:
 	if model_library == null or army == null or army.faction_folder.is_empty():
 		return
 	for unit in army.units:
+		if unit.base_stock_tough > 0:
+			continue
 		var spec: Dictionary = model_library.base_override_mm(army.faction_folder, unit.name)
 		if spec.is_empty():
 			continue

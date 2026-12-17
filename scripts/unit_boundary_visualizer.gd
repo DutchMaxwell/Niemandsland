@@ -238,9 +238,8 @@ func _calculate_smooth_hull(positions: Array, radii: Array) -> PackedVector2Arra
 func _model_base_radius(model) -> float:
 	var base_mm := 32
 	if model.unit and model.unit.unit_properties:
-		base_mm = model.unit.unit_properties.get("base_size_round", 32)
-		var model_tough := int(model.properties.get("tough", 1)) if model.properties else 1
-		base_mm = OPRArmyManager.model_base_long_mm(base_mm, model_tough)
+		var props := OPRArmyManager.model_base_props(model.unit.unit_properties, model)
+		base_mm = props.get("base_size_round", 32)
 	return (base_mm / 2.0) * 0.001
 
 

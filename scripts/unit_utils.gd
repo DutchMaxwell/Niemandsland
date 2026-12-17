@@ -72,9 +72,9 @@ static func get_game_unit(obj: Node3D) -> GameUnit:
 
 ## Gets the ModelInstance for a model node.
 static func get_model_instance(obj: Node3D) -> ModelInstance:
-	if not obj:
+	if not obj or not obj.has_meta("model_instance"):
 		return null
-	return obj.get_meta("model_instance", null)
+	return obj.get_meta("model_instance")
 
 
 # ===== Legacy OPR Access =====
