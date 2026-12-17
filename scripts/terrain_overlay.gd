@@ -1801,14 +1801,9 @@ func get_blocker_edges_world() -> Array:
 	return out
 
 
-## Heights B2 (GF p.11): climbable ledges on this board — `{"a","b": Vector2 world m, "dy_in"}`,
-## from the core's board view (containers, Deepworks/Ruin-Town ladders, hand-built sandbox solids,
-## and <=3" walkable floor slabs), falling back to container OBB edges when NmlSight is absent.
+## Heights B2 (GF p.11): the container OBB edges as climbable ledges — `{"a","b": Vector2 world m, "dy_in"}`,
+## each priced at the container's real height. The planner treats a leg crossing one as a climb, not a wall.
 func get_ledges_world() -> Array:
-	if ClassDB.class_exists("NmlSight"):
-		var s := sight()
-		if s != null and s.has_method("world_ledges"):
-			return s.world_ledges(false)
 	var out: Array = []
 	for e in _blocker_edges:
 		out.append({"a": e[0], "b": e[1], "dy_in": CONTAINER_HEIGHT_INCHES})
