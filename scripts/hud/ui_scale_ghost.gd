@@ -7,8 +7,8 @@ extends CanvasLayer
 
 ## Under UiScaleConfirm (125) and above every table and menu layer.
 const LAYER := 124
-## The ghost's opacity and its fade time, in seconds.
-const OPACITY := 0.5
+## The ghost's opacity (faint, so the live UI under it stays easy to read) and its fade time, in seconds.
+const OPACITY := 0.25
 const FADE_SECONDS := 0.4
 ## The ghost is remade at most this often while the slider moves, in seconds (a remake lays the whole UI out twice).
 const REMAKE_SECONDS := 0.15
