@@ -47,8 +47,9 @@ static func solo_activation_start(sc: SoloController, unit: GameUnit, whole := t
 
 
 ## Must `unit` Regroup at activation start? The rules core's answer (`NmlCore.regroup_required`; GF Core 3.6.1 p.1
-## Movement, GF Advanced 3.6.0 p.7 Unit Coherency): the moving chain (own models plus a joined hero) in the table plane,
-## 1" links and the book's span (inches) at the live epoch, no slack; a rigid regiment never diverts. Packs the bases
+## Movement, GF Advanced 3.6.0 p.7 Unit Coherency): the moving chain (own models plus a joined hero), 1" links (3" across a
+## different elevation from the core's elevation epoch, p.12) and the book's span (inches) at the live epoch, no slack; a
+## rigid regiment never diverts. Packs the bases
 ## as the coherency report does (`CoherencyChecker._base_row`), decides nothing.
 static func regroup_required(sc: SoloController, unit: GameUnit) -> bool:
 	var bases := []
@@ -363,7 +364,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 	var round_no: int = sc.army_manager.current_round
 	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
 		maxi(sc.game_rounds, round_no), unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at,
-		int(sc.ai_slot) if viewer < 0 else viewer)
+		int(sc.ai_slot) if viewer < 0 else viewer, sc.los_env_key())
 	if not sc._core_header_done:
 		var head := AiActRecorder._header_line(state, sc.terrain_type_at)
 		if head["terrain"] == null:
@@ -5650,7 +5651,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
 		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
-		if kind == "morale": main._solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
+		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
 		if faces.is_empty():
 			core.release(h); _hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)

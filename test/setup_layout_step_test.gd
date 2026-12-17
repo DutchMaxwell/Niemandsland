@@ -43,25 +43,23 @@ func test_the_folded_rows_show_the_values_of_steps_01_to_03() -> void:
 	assert_array(texts).contains(["01", "Game system", "Grimdark Future", "72 × 48 in", "Lay out the table"])
 
 
-## Step 65.5b: the four ways as cards (red before: no cards).
-func test_four_ways_and_the_default_is_chosen() -> void:
+## Step 65.5b: the ways as cards (red before: no cards).
+func test_the_ways_and_the_default_is_chosen() -> void:
 	var step := _step(Vector2(6, 4))
 	if step == null:
 		return
-	for way: String in ["empty", "generated", "theme", "file"]:
+	for way: String in ["empty", "generated", "file"]:
 		assert_object(_way(step, way)).override_failure_message(way).is_not_null()
 	if _way(step, "empty") == null:
 		return
 	assert_bool(bool(_way(step, SetupLayout.DEFAULT_WAY).get_meta("chosen", false))).is_true()
-	assert_bool(_way(step, "theme").disabled).is_false()
 
 
-func test_the_ready_made_table_is_off_on_4_by_4_and_a_press_chooses_a_way() -> void:
+func test_a_press_chooses_a_way() -> void:
 	var step := _step(Vector2(4, 4))
-	if step == null or _way(step, "theme") == null:
+	if step == null or _way(step, "generated") == null:
 		fail("no way cards")
 		return
-	assert_bool(_way(step, "theme").disabled).is_true()
 	_way(step, "generated").pressed.emit()
 	assert_str(_layout.label()).is_equal("Auto-generated")
 	assert_bool(bool(_way(step, "generated").get_meta("chosen", false))).is_true()
@@ -428,14 +426,3 @@ func test_fresh_layout_clears_the_size_warning_after_an_edit() -> void:
 	assert_str(note.text).contains("6 × 4")
 	_layout.set_deployment(1)
 	assert_str(note.text).contains("6 × 4")
-
-
-func test_theme_rail_counts_the_ready_made_pieces_without_an_empty_grid_percentage() -> void:
-	var step := _step(Vector2(6, 4))
-	_way(step, "theme").pressed.emit()
-	var pieces := TableTheme.load_theme(SetupLayout.THEME_ID).pieces.size()
-	var labels := _rail_texts(step)
-	assert_bool(labels.any(func(l: Label) -> bool: return l.text == "%d PIECES" % pieces)).is_true()
-	assert_bool(labels.any(func(l: Label) -> bool: return l.text.contains("COVERAGE"))).is_false()
-	_way(step, "generated").pressed.emit()
-	assert_bool(_rail_texts(step).any(func(l: Label) -> bool: return l.text.contains(" PIECES · COVERAGE "))).is_true()

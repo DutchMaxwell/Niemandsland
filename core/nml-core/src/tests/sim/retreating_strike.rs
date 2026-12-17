@@ -37,7 +37,7 @@ use super::*;
 
     /// Bearer "a" in CONTACT with a one-model target "b" (2" centres, 1"
     /// radii): the `storm_line` shape shrunk to striking distance.
-    fn rs_line(rules_epoch: u32, rules: &[&str]) -> (State, Vec<UnitStatic>) {
+    pub(super) fn rs_line(rules_epoch: u32, rules: &[&str]) -> (State, Vec<UnitStatic>) {
         let (mut st, _) = storm_line("Storm of Change", "wormhole_daemons_of_change", rules_epoch);
         st.roster = Rc::new(crate::state::Roster {
             keys: st.roster.keys.clone(),
@@ -53,7 +53,7 @@ use super::*;
         (st, vec![bearer, UnitStatic { name: "ah".into(), ..Default::default() }, b, UnitStatic { name: "bh".into(), ..Default::default() }])
     }
 
-    fn run_rs_direct(st: &State, statics: &[UnitStatic], rules_epoch: u32) -> ShootResult {
+    pub(super) fn run_rs_direct(st: &State, statics: &[UnitStatic], rules_epoch: u32) -> ShootResult {
         let mut next = st.clone();
         let mut tray = Tray::seeded(11);
         let mut shot = ShootResult::default();

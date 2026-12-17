@@ -143,3 +143,14 @@ def test_the_loader_ships_both_split_child_templates_with_their_book_size(
     # Rules-must-log: one line per child template shipped.
     out = capsys.readouterr().out
     assert gob_key in out and rat_key in out
+
+def test_the_book_lookup_resolves_a_split_target_named_in_the_plural(capsys):
+    """A skirmish book may name the Split target in the plural while it defines
+    the unit in the singular; the named lookup tries the exact name first, then
+    the number variant, and logs the variant it used."""
+    book = {"units": [{"id": "wisp", "name": "Lesser Wisp"}, {"id": "w2", "name": "Wisps"}]}
+    assert list_to_profile._book_definition(book, "Lesser Wisps")["id"] == "wisp"
+    assert "resolved to the book's 'Lesser Wisp'" in capsys.readouterr().out
+    assert list_to_profile._book_definition(book, "Wisps")["id"] == "w2"
+    assert list_to_profile._book_definition(book, "Wisp")["id"] == "w2"
+    assert list_to_profile._book_definition(book, "Greater Wisps") == {}

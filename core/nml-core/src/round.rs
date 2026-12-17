@@ -469,10 +469,21 @@ impl Default for MoraleArgs {
     }
 }
 
+/// The table's once-record spend for a requested face: the roles the spend query takes and the
+/// spell it keeps. Only the morale test die spends the morale once-mods; a Great Banner the test
+/// did not count is kept (GF 3.6.1 pp. 1-2, Morale Tests and Limited). Every other face spends nothing.
+pub fn morale_face_spend(kind: &str, skip_great_banner: bool) -> (&'static [&'static str], &'static str) {
+    if kind == "morale" {
+        (&["morale"], if skip_great_banner { "Great Banner" } else { "" })
+    } else {
+        (&[], "")
+    }
+}
+
 /// One step of a standalone morale test on supplied dice faces.
 #[derive(Debug)]
 pub enum MoraleStep {
-    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, lines: Vec<LogLine> },
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, spend_roles: &'static [&'static str], keep_spell: &'static str, lines: Vec<LogLine> },
     NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
     Done { outcome: &'static str, self_wounds: i64, already_shaken: bool, skip_great_banner: bool, lines: Vec<LogLine>, landings: Vec<Landing> },
     Refused(String),
@@ -496,7 +507,10 @@ pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &Mora
         let run = crate::sim::tray_morale_step(&mut st, statics, i, args, true, seams, tray, &mut shot);
         (run, shot, crate::dangerous::pending_alloc(tray, &alloc_id))
     }, |(_, s, _)| &s.rolls) {
-        Step::NeedRoll { index, faces, kind, count, target, owner, lines, .. } => MoraleStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, lines },
+        Step::NeedRoll { index, faces, kind, count, target, owner, lines, .. } => {
+            let (spend_roles, keep_spell) = morale_face_spend(kind, skip_gb);
+            MoraleStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, spend_roles, keep_spell, lines }
+        }
         Step::Done((_, _, Some(Err(bad))), ..) => MoraleStep::Refused(bad),
         Step::Done((r, _, Some(Ok(ask))), ..) => {
             let (options, lines, landings) = *ask;

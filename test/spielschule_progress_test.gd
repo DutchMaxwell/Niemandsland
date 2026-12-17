@@ -97,3 +97,39 @@ func test_reset_clears_completions_and_hint() -> void:
 	var reloaded := _new_progress()
 	assert_bool(reloaded.any_completed(CHAPTER_IDS)).is_false()
 	assert_bool(reloaded.hint_seen()).is_false()
+
+
+func test_optional_deployment_results_survive_leave_and_replay_outside_the_track() -> void:
+	var old := ConfigFile.new()
+	old.set_value("meta", "version", 1)
+	old.set_value("meta", "hint_seen", true)
+	old.set_value("chapters", "S-01", true)
+	old.set_value("skipped", "S-02", true)
+	assert_int(old.save(TEST_PATH)).is_equal(OK)
+	var progress := _new_progress()
+	var ids := ["P-GF-AMBUSH", "P-GF-SCOUT", "P-AOF-AMBUSH", "P-AOF-SCOUT"]
+	for id in ids:
+		var exercise := Spielschule.chapter(id)
+		assert_str(exercise.get("id", "")).is_equal(id)
+		assert_bool(id in Spielschule.ids()).is_false()
+		assert_bool(progress.is_completed(id) or progress.is_skipped(id)).is_false()
+	# Leave one untouched, skip GF Scout, complete AoF Scout and replay GF Ambush.
+	progress.mark_skipped("P-GF-SCOUT")
+	progress.mark_completed("P-AOF-SCOUT")
+	progress.mark_skipped("P-GF-AMBUSH")
+	assert_int(progress.save_to_disk()).is_equal(OK)
+	progress = _new_progress()
+	assert_bool(progress.is_skipped("P-GF-AMBUSH")).is_true()
+	progress.mark_completed("P-GF-AMBUSH")
+	progress.mark_skipped("P-AOF-SCOUT")
+	assert_int(progress.save_to_disk()).is_equal(OK)
+	progress = _new_progress()
+	for id in ids:
+		assert_bool(progress.is_skipped(id)).is_equal(id == "P-GF-SCOUT")
+		assert_bool(progress.is_completed(id)).is_equal(id in ["P-GF-AMBUSH", "P-AOF-SCOUT"])
+	assert_bool(progress.hint_seen()).is_true()
+	assert_bool(progress.is_skipped("S-02")).is_true()
+	assert_bool(progress.is_completed("S-01")).is_true()
+	assert_int(progress.completed_count(Spielschule.ids())).is_equal(1)
+	assert_int(Spielschule.ids().size()).is_equal(11)
+	assert_str(Spielschule.ids().back()).is_equal("S-10")

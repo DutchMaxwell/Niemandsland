@@ -861,7 +861,13 @@ func _build_mixed_rows(page_name: String) -> void:
 				control.custom_minimum_size.x = ROW_FRAME_W
 		else:
 			continue   # the "DISPLAY:" heading and the old help lines go with the page's leftovers
-		rows.append(_as_row(control, row_name, str(HELP.get(row_name, ""))))
+		var row := _as_row(control, row_name, str(HELP.get(row_name, "")))
+		# has_meta first: get_meta with a null default counts as no default and logs an engine error.
+		var footer: Variant = n.get_meta("row_footer") if n.has_meta("row_footer") else null
+		if footer is Control:
+			(footer as Control).get_parent().remove_child(footer)
+			row.add_child(footer)
+		rows.append(row)
 	for n: Node in page.get_children():
 		page.remove_child(n)
 		n.queue_free()
@@ -1121,10 +1127,21 @@ func _add_ui_scale_slider(parent: Control) -> void:
 	slider.step = 0.05
 	slider.value = GraphicsSettings.ui_scale
 	slider.set_meta("setting", "ui_scale")
+	# #5085: the slider only proposes a scale; UiScaleConfirm applies it after Apply and keeps it once confirmed.
+	var confirm := UiScaleConfirm.new()
+	add_child(confirm)
 	slider.value_changed.connect(func(v: float) -> void:
-		GraphicsSettings.apply_ui_scale(v)
+		confirm.propose(v)
 		value_label.text = "%.2fx" % v)
+	confirm.settled.connect(func(v: float) -> void:
+		slider.set_value_no_signal(v)
+		value_label.text = "%.2fx" % v)
+	visibility_changed.connect(func() -> void:
+		if not visible:
+			confirm.cancel())
 	container.add_child(slider)
+	container.add_child(confirm.question_row())
+	container.set_meta("row_footer", confirm.question_row())   # kept under the row when the page becomes rows
 
 
 func _add_slider(parent: Control, key: String, data: Dictionary) -> void:

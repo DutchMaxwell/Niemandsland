@@ -232,7 +232,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## The live AI deployment door picks enemy bases as whole-side deployment does (mission gates, Scout, Vanguard)
 ## from EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER.
 ## Piercing Frenzy and Regenerative Strength keep separate Growth balances from EPOCH_145_GROWTH_BALANCES.
-static var rules_epoch: int = 145
+## Surviving chargers pull back to a 1" gap where possible from EPOCH_146_POST_MELEE_SEPARATION.
+static var rules_epoch: int = 146
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -377,6 +378,10 @@ const EPOCH_136_ROUND_START_ORDER := 136
 ## The core's `EPOCH_145_GROWTH_BALANCES` (acts.rs): from it the model's ignored-wound share is kept apart from the
 ## unit's Growth markers for the rules core.
 const EPOCH_145_GROWTH_BALANCES := 145
+## Mirror of the core's `PENDING_EPOCH_FATIGUED_IMPACT_EV` (core/nml-core/src/acts.rs): GF/AoF Core Rules v3.6.1
+## (Impact) — a Fatigued charger rolls no Impact or Heavy Impact dice in the melee EV estimate (`AiEv.impact_ev`).
+## Earlier epochs keep the legacy estimate behaviour.
+const PENDING_EPOCH_FATIGUED_IMPACT_EV := 161
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000

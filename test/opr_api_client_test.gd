@@ -335,6 +335,43 @@ func test_parse_unit_from_list_falls_back_to_derived_without_base() -> void:
 	assert_int(unit.base_depth_mm).is_equal(90)
 
 
+func _wisp_book(names: Array) -> Dictionary:
+	# Synthetic army book: one single-model unit per name, ids derived from the name.
+	var units: Array = []
+	for unit_name in names:
+		units.append({"id": str(unit_name).to_snake_case(), "name": unit_name, "size": 1,
+				"quality": 4, "defense": 5, "cost": 20, "specialRules": [], "equipment": []})
+	return {"units": units}
+
+
+func test_named_unit_resolves_a_target_named_in_the_plural() -> void:
+	# A skirmish book names the Split target in the plural ("... Wisps [1]") while it
+	# defines the unit in the singular; the lookup must still find the unit.
+	var unit := _client()._parse_named_unit(_wisp_book(["Lesser Wisp"]), "gff", "Lesser Wisps", 1)
+	assert_object(unit).is_not_null()
+	assert_str(unit.name).is_equal("Lesser Wisp")
+	assert_int(unit.size).is_equal(1)
+
+
+func test_named_unit_resolves_a_target_named_in_the_singular() -> void:
+	var unit := _client()._parse_named_unit(_wisp_book(["Lesser Wisps"]), "gf", "Lesser Wisp", 5)
+	assert_object(unit).is_not_null()
+	assert_str(unit.name).is_equal("Lesser Wisps")
+	assert_int(unit.size).is_equal(5)
+
+
+func test_named_unit_exact_name_beats_the_number_variant() -> void:
+	var book := _wisp_book(["Wisp", "Wisps"])
+	assert_str(_client()._parse_named_unit(book, "gf", "Wisps", 3).name).is_equal("Wisps")
+	assert_str(_client()._parse_named_unit(book, "gf", "Wisp", 1).name).is_equal("Wisp")
+
+
+func test_named_unit_misses_other_names_and_zero_counts() -> void:
+	var book := _wisp_book(["Lesser Wisp"])
+	assert_object(_client()._parse_named_unit(book, "gf", "Greater Wisps", 1)).is_null()
+	assert_object(_client()._parse_named_unit(book, "gf", "Lesser Wisp", 0)).is_null()
+
+
 # ===== OPRUnit.duplicate_unit() INDEPENDENCE (Reinforcement: the returning copy of a unit must =====
 # ===== not be able to corrupt the original it was cloned from) ===============================
 

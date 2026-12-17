@@ -102,9 +102,11 @@ func test_shell_wall_mesh_still_wears_the_fat_art_depth() -> void:
 	var front := 0.0
 	var back := 0.0
 	for child in body.get_children():
-		if child is MeshInstance3D:
-			front = maxf(front, (child as MeshInstance3D).position.z)
-			back = minf(back, (child as MeshInstance3D).position.z)
+		if child is MeshInstance3D:   # the faces are batched into one mesh per material: read their vertices
+			var mi := child as MeshInstance3D
+			for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				front = maxf(front, (mi.transform * v).z)
+				back = minf(back, (mi.transform * v).z)
 	assert_float(front).is_equal_approx(half_art, 1e-6)
 	assert_float(back).is_equal_approx(-half_art, 1e-6)
 	# ...and the collider is thinner than the art it hides inside.

@@ -198,6 +198,7 @@ var _net_join_url_input: LineEdit = null
 
 # In-game chat + roster (built at runtime; visible only during a session).
 var _chat_panel: PanelContainer = null
+var _chat_dock: ChatDock = null   # keeps the chat beside the side menu (#5096)
 var _chat_log_scroll: ScrollContainer = null
 var _chat_log_vbox: VBoxContainer = null
 var _chat_input: LineEdit = null
@@ -866,9 +867,6 @@ func _ready() -> void:
 	map_layout_editor.layout_updated.connect(_on_map_layout_updated)
 	map_layout_editor.deployment_type_changed.connect(_on_deployment_type_changed)
 	map_layout_editor.objectives_changed.connect(_on_objectives_changed)
-	map_layout_editor.theme_requested.connect(func(theme_id: String) -> void:
-		if apply_table_theme(theme_id):
-			map_layout_editor._on_close_pressed())   # close the editor so the laid-out table shows
 	map_layout_editor.system_requested.connect(func(id: String) -> void:
 		set_table_system(id, "the map editor")
 		_update_system_chip())   # a refusal puts the row back on the real system
@@ -3881,6 +3879,8 @@ func _ensure_solo_controller(geometry := false) -> void:
 		# already judges real heights here — and keeps the per-model reading NML-967 insisted on.
 		solo_controller.unit_los_checker = func(s: GameUnit, t: GameUnit) -> bool:
 			return _solo_sighted_count(s, t, SOLO_LOS_UNBOUNDED_RANGE_IN) > 0
+		solo_controller.sight_revision = func() -> Array:   # the AI's snapshots reuse sight answers until this moves
+			return [terrain_overlay.get_instance_id(), terrain_overlay.sight_revision()] if terrain_overlay != null else []
 		# Real terrain / walls / objectives feed the shared pure modules (decide_solo, MovementPlanner,
 		# TerrainRules) — goal 003 P3. Each is a graceful no-op when the overlay is absent.
 		# (The overlay already reads the free shelf pieces: wired at game start, NML-001.)
@@ -11839,58 +11839,6 @@ func _capture_bug_report() -> void:
 		_show_toast("📸 Bug report saved to your Desktop: %s" % path.get_file())
 
 
-var _theme_action: TableTheme.ThemeAction = null   # the last theme laid out on this table
-
-
-## One-click table theme (S5, maintainer 05.10.: an entry in the map editor). Refused on a table of another size
-## (lead D11; the editor greys the entry out too), on painted grid terrain (D9) and once the game is being played;
-## otherwise the theme replaces the free pieces, sets the biome and the evening light, reaches the other table and is
-## ONE step on the table's undo history.
-func apply_table_theme(theme_id: String) -> bool:
-	var theme := TableTheme.load_theme(theme_id)
-	if theme == null:
-		return false
-	if not theme.fits(table.table_size):
-		_show_toast("%s needs a %d x %d ft table" % [theme.label, int(theme.table_feet.x), int(theme.table_feet.y)])
-		return false
-	var in_the_way := theme.models_in_the_way(get_tree())
-	if in_the_way > 0:   # lead D16: never move models, their positions are rules
-		_show_toast("%d %s where the theme would place terrain - clear %s first" % [in_the_way,
-			"model stands" if in_the_way == 1 else "models stand", "it" if in_the_way == 1 else "them"])
-		return false
-	if terrain_overlay != null and terrain_overlay.grid_cells.values().any(func(v: Variant) -> bool: return int(v) != 0):
-		_show_toast("Clear the grid terrain first, then apply %s" % theme.label)
-		return false
-	if _theme_action != null and _theme_action.is_current(object_manager):   # D15 a: no 14 more hidden pieces
-		_show_toast("%s is already laid out" % theme.label)
-		return false
-	var action := theme.apply(object_manager, {
-		"started": func() -> bool:
-			return opr_army_manager != null and int(opr_army_manager.game_phase) == OPRArmyManager.GamePhase.PLAYING,
-		"biome_get": func() -> String: return table.biome,
-		"biome_set": func(b: String) -> void: table.set_biome(b),
-		"mood_get": func() -> String: return str(atmosphere_controller.get_current_atmosphere()),
-		"mood_set": func(m: String) -> void: atmosphere_controller.choose_atmosphere(m),
-		"relayout": _redress_table_layout,
-		"paths_get": func() -> Array: return TablePaths.of(table).paths,   # the worn paths (D14)
-		"paths_set": func(p: Array) -> void: TablePaths.of(table).set_paths(p),
-		"net": network_manager})
-	if action == null:
-		_show_toast("Table themes can only be applied before the game starts")
-		return false
-	action.peer_id = network_manager.get_my_peer_id() if network_manager else 0
-	_theme_action = action
-	if undo_manager != null:
-		undo_manager.push(action)
-	_show_toast("%s laid out - Ctrl+Z puts the old table back" % theme.label)
-	return true
-
-
-func _redress_table_layout() -> void:
-	if _table_biome_presenter != null:
-		_table_biome_presenter.request_rebuild("layout")
-
-
 ## Brief, non-blocking on-screen message that auto-fades (there was no toast system before).
 func _show_toast(text: String) -> void:
 	_drag_advice_unit = null
@@ -12815,6 +12763,8 @@ func _on_hamburger_pressed() -> void:
 			left_panel_scroll.visible = true
 		var seconds := 0.2 * (1.0 - left_panel_scroll.modulate.a)
 		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 1.0, seconds)
+		if _chat_dock != null:
+			_chat_dock.slide(_menu_fade, true, seconds)
 		_menu_fade.tween_callback(func(): left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP)
 		hamburger_button.text = "×"   # U+00D7: Inter (the UI font) has no U+2715 — it drew a hex box
 	else:
@@ -12823,6 +12773,8 @@ func _on_hamburger_pressed() -> void:
 		# for 0.15 s — a click on the closing menu went through to the table.
 		left_panel_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 		_menu_fade.tween_property(left_panel_scroll, "modulate:a", 0.0, 0.15 * left_panel_scroll.modulate.a)
+		if _chat_dock != null:
+			_chat_dock.slide(_menu_fade, false, 0.15 * left_panel_scroll.modulate.a)
 		_menu_fade.tween_callback(func(): left_panel_scroll.visible = false)
 		hamburger_button.text = "☰"
 
@@ -14617,14 +14569,12 @@ func _build_chat_panel() -> void:
 	_chat_panel = PanelContainer.new()
 	_chat_panel.name = "ChatPanel"
 	HouseStyle.apply(_chat_panel)   # the house window (maintainer D98 = a); no corner brackets
-	# Docked bottom, just right of the LeftPanelScroll column and
-	# left of the bottom-right DiceRollerPanel, so it overlaps neither.
+	# Docked bottom-left; ChatDock slides it right of the LeftPanelScroll column while the menu is open
+	# and keeps it left of the bottom-right DiceRollerPanel, so it overlaps neither.
 	_chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_chat_panel.anchor_top = 1.0
 	_chat_panel.anchor_bottom = 1.0
-	_chat_panel.offset_left = left_panel_scroll.offset_right + 10
-	_chat_panel.offset_top = -310
-	_chat_panel.offset_right = _chat_panel.offset_left + 340
+	_chat_panel.offset_top = -310   # left and right: ChatDock
 	_chat_panel.offset_bottom = -10
 	_chat_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_chat_panel.visible = false
@@ -14662,6 +14612,7 @@ func _build_chat_panel() -> void:
 	vbox.add_child(_chat_input)
 
 	$UI/HUD.add_child(_chat_panel)
+	_chat_dock = ChatDock.new(_chat_panel, left_panel_scroll, _dice_panel)
 
 
 ## Show/hide the chat panel and refresh the roster on a session transition.

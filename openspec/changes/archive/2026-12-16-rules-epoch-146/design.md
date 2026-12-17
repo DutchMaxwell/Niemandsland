@@ -33,7 +33,7 @@ is measured with `geom::pair_gap_m` (exact round/oval/rectangular footprints).
 
 ## Compatibility and risk
 
-- Gating the solver and `apply_post_melee` relaxation behind `PENDING_EPOCH_POST_MELEE_SEPARATION = 146` keeps
+- Gating the solver and `apply_post_melee` relaxation behind `EPOCH_146_POST_MELEE_SEPARATION = 146` keeps
   `CURRENT_RULES_EPOCH` unchanged while epochs 144 and 145 are in flight: a two-way door with zero effect on live
   replays or identity games until epoch 146 ships.
 - Promoting epoch 146 is a one-way door for newly recorded games (medium blast radius: every surviving melee changes

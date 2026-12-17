@@ -857,14 +857,18 @@ static func ravage_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 	return wounds
 
 
-## Expected Impact wounds of a charge (GF/AoF v3.5.1 p.13): X dice per charging model minus the
-## defender's single Brace(X) cut (impact_total_dice), hit on 2+, saved at the Shielded-adjusted
-## Defense (no AP — Impact is not a weapon), Regeneration applies (no bypass). Parry never applies.
+## Expected Impact wounds of a charge (GF/AoF Core Rules v3.6.1, Impact): X dice per charging model
+## minus the defender's single Brace(X) cut (impact_total_dice), hit on 2+, saved at the
+## Shielded-adjusted Defense (no AP — Impact is not a weapon), Regeneration applies (no bypass).
+## Parry never applies. Heavy Impact rides as a second pool whose hits save at AP(1); the cut strips
+## the heavy dice first (defender-optimal — mirrors the dice path). Rules 3.6 (`EPOCH_73_V36`):
+## Counter takes no Impact dice away, so `counter_models` is read below the wave only; Brace joins
+## the same cut, and a Fatigued braced defender removes nothing. Rules 3.6.1
+## (`PENDING_EPOCH_FATIGUED_IMPACT_EV`, 161): a Fatigued charger rolls no Impact or Heavy Impact
+## dice; below 161 the legacy estimate stays.
 static func impact_ev(att: Dictionary, def_ctx: Dictionary) -> float:
-	# Heavy Impact rides as a SECOND pool whose hits save at AP(1); the cut strips the heavy dice
-	# first (defender-optimal — mirrors the dice path). Rules 3.6 (`EPOCH_73_V36`): Counter takes no
-	# Impact dice away, so the injected `counter_models` is read below the wave only; Brace joins the
-	# same cut, and a Fatigued braced defender removes nothing.
+	if bool(att.get("fatigued", false)) and AiActRecorder.rules_epoch >= AiActRecorder.PENDING_EPOCH_FATIGUED_IMPACT_EV:
+		return 0.0
 	var models := maxi(int(att.get("models", 0)), 0)
 	var brace := int(def_ctx.get("brace_models", 0))
 	if bool(def_ctx.get("fatigued", false)):

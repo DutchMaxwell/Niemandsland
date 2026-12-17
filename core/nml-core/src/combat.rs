@@ -5,7 +5,7 @@
 //! :497-505 and the melee branch of `profile_ev` :330-350) arrived with M1-3;
 //! `resolve()` reaches it only on a CHARGE (battle_sim.gd:631-646).
 
-use crate::acts::{rule_on, EPOCH_73_V36, EPOCH_75_TABLE_FIXES};
+use crate::acts::{rule_on, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, PENDING_EPOCH_FATIGUED_IMPACT_EV};
 use crate::unit::{CondAp, Ctx, ShootProfile};
 
 /// `AiEv.SIX_P` ai_ev.gd:27 — P(one specific d6 face).
@@ -1062,9 +1062,15 @@ pub fn shoot_ev(
     total
 }
 
-/// `AiEv.ravage_ev` ai_ev.gd:497-505 — X dice per ALIVE bearer model, each a
+/// `AiEv.ravage_ev` ai_ev.gd:847-857 — X dice per ALIVE bearer model, each a
 /// direct wound on a 6; no hit roll, no save, only Regeneration thins it.
+///
+/// Rules 3.6.1 army books (`EPOCH_73_V36`): a Fatigued striker rolls no Ravage
+/// dice whatever context the caller supplies; below 73 it keeps rolling.
 pub fn ravage_ev(att: &Ctx, def: &Ctx) -> f64 {
+    if att.fatigued && rule_on(att.rules_epoch, EPOCH_73_V36) {
+        return 0.0;
+    }
     let dice = att.ravage * att.models.max(0);
     if dice <= 0 {
         return 0.0;
@@ -1076,31 +1082,42 @@ pub fn ravage_ev(att: &Ctx, def: &Ctx) -> f64 {
     wounds
 }
 
-/// `AiEv.impact_ev` ai_ev.gd:512-529 — the charge's Impact pool (2+ to hit, no
+/// `AiEv.impact_ev` ai_ev.gd:863-891 — the charge's Impact pool (2+ to hit, no
 /// AP) plus the Heavy Impact pool (saves at AP(1)); the defender's Counter
-/// models and Brace carrier strip the HEAVY dice first, defender-optimal.
+/// models (below 73) and Brace carrier strip the HEAVY dice first,
+/// defender-optimal.
 ///
 /// `counter_models` is always 0 in the original sim: its context builder
 /// calls `AiEv.ctx_for(unit, in_cover)` and leaves the third argument at its default
-/// (ai_ev.gd:135; `sim::ctx_of` retains 0 on those records). Modelled anyway so the function is the
+/// (ai_ev.gd:152; `sim::ctx_of` retains 0 on those records). Modelled anyway so the function is the
 /// GDScript's, not a specialisation of it.
 ///
-/// Rules 3.6 (`EPOCH_73_V36`): Counter takes no Impact dice away — `ctx_for`
-/// stamps `counter_models` 0 from the wave on, so this subtraction is the
-/// old-epoch replay path only. Brace is the only 3.6 cut and joins the same
-/// total; it is stamped 0 below the wave, so old records replay byte-exact. A
-/// Fatigued braced defender removes nothing, as in the resolver.
+/// Rules 3.6.1 (`EPOCH_73_V36`): Counter no longer reduces Impact dice (GF/AoF
+/// Core Rules v3.6.1, Counter), so `def.counter_models` is ignored from 73
+/// whatever context the caller supplies; below 73 it still subtracts dice.
+/// Brace is the only 3.6 cut and joins the same total; a Fatigued braced
+/// defender removes nothing, as in the resolver.
+///
+/// Rules 3.6.1 (`PENDING_EPOCH_FATIGUED_IMPACT_EV`, 161): a Fatigued charger
+/// rolls no Impact or Heavy Impact dice (GF/AoF Core Rules v3.6.1, Impact),
+/// matching `dice::impact_pools_with`. Below 161 the legacy estimate stays.
 pub fn impact_ev(att: &Ctx, def: &Ctx) -> f64 {
+    if att.fatigued && rule_on(att.rules_epoch, PENDING_EPOCH_FATIGUED_IMPACT_EV) {
+        return 0.0;
+    }
     let models = att.models.max(0);
     let brace = if def.fatigued || def.brace_models <= 0 {
         0
     } else {
         def.brace_impact_per_model.unwrap_or(1)
     };
-    let counter = def
-        .counter_models
-        .saturating_mul(def.counter_impact_per_model.unwrap_or(1))
-        + brace;
+    let counter_cut = if rule_on(def.rules_epoch, EPOCH_73_V36) {
+        0
+    } else {
+        def.counter_models
+            .saturating_mul(def.counter_impact_per_model.unwrap_or(1))
+    };
+    let counter = counter_cut + brace;
     let heavy_raw = att.heavy_impact * models;
     let heavy_cut = counter.min(heavy_raw);
     let heavy_dice = heavy_raw - heavy_cut;

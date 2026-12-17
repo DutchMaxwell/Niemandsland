@@ -622,3 +622,90 @@ func test_ctx_for_reads_parry_dice_only_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = epoch0
 	assert_int(at73).override_failure_message("Parry(1) adds one die per carrier at 73").is_equal(1)
 	assert_int(at72).override_failure_message("the Parry stamp is off below 73").is_equal(0)
+
+
+# === GF/AoF Core Rules v3.6.1 (Impact): a Fatigued charger rolls no Impact or Heavy Impact dice ===
+
+## Mirrors `PENDING_EPOCH_FATIGUED_IMPACT_EV` (core/nml-core/src/acts.rs).
+const PENDING_EPOCH_FATIGUED_IMPACT_EV := 161
+
+
+func test_fatigued_charger_prices_no_impact_at_pending_epoch_161() -> void:
+	var epoch0: int = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = PENDING_EPOCH_FATIGUED_IMPACT_EV
+	var def := {"defense": 4, "tough": 1, "models": 5}
+	var impact_fatigued := {"quality": 4, "impact": 6, "models": 1, "fatigued": true}
+	var heavy_fatigued := {"quality": 4, "heavy_impact": 6, "models": 1, "fatigued": true}
+	var both_fatigued := {"quality": 4, "impact": 3, "heavy_impact": 3, "models": 2, "fatigued": true}
+	var impact_fresh := {"quality": 4, "impact": 6, "models": 1, "fatigued": false}
+	var heavy_fresh := {"quality": 4, "heavy_impact": 6, "models": 1, "fatigued": false}
+	var no_impact_fatigued := {"quality": 4, "impact": 0, "models": 1, "fatigued": true}
+	var ev_impact_fatigued: float = AiEv.impact_ev(impact_fatigued, def)
+	var ev_heavy_fatigued: float = AiEv.impact_ev(heavy_fatigued, def)
+	var ev_both_fatigued: float = AiEv.impact_ev(both_fatigued, def)
+	var ev_impact_fresh: float = AiEv.impact_ev(impact_fresh, def)
+	var ev_heavy_fresh: float = AiEv.impact_ev(heavy_fresh, def)
+	var melee_with_impact: float = AiEv.melee_ev([_mprof({"attacks": 6})], impact_fatigued, def, true)
+	var melee_without_impact: float = AiEv.melee_ev([_mprof({"attacks": 6})], no_impact_fatigued, def, true)
+	AiActRecorder.rules_epoch = epoch0   # restore before asserting: a failed assert stops the case
+	assert_float(ev_impact_fatigued) \
+		.override_failure_message("epoch 161: a Fatigued charger prices no Impact wounds (got %.4f)" % ev_impact_fatigued) \
+		.is_equal(0.0)
+	assert_float(ev_heavy_fatigued) \
+		.override_failure_message("epoch 161: a Fatigued charger prices no Heavy Impact wounds (got %.4f)" % ev_heavy_fatigued) \
+		.is_equal(0.0)
+	assert_float(ev_both_fatigued) \
+		.override_failure_message("epoch 161: a Fatigued charger with both Impact pools prices 0.0 (got %.4f)" % ev_both_fatigued) \
+		.is_equal(0.0)
+	assert_float(ev_impact_fresh) \
+		.override_failure_message("control: a fresh Impact(6) charger still prices 2.5 wounds") \
+		.is_equal_approx(2.5, 0.0001)
+	assert_float(ev_heavy_fresh) \
+		.override_failure_message("control: a fresh Heavy Impact(6) charger still prices 10/3 wounds") \
+		.is_equal_approx(10.0 / 3.0, 0.0001)
+	assert_float(melee_with_impact) \
+		.override_failure_message("epoch 161: charging melee_ev adds no Impact for a Fatigued charger (got %.4f vs %.4f)" % [melee_with_impact, melee_without_impact]) \
+		.is_equal_approx(melee_without_impact, 0.0001)
+
+
+func test_fatigued_charger_keeps_legacy_impact_below_pending_epoch_161() -> void:
+	var epoch0: int = AiActRecorder.rules_epoch
+	var def := {"defense": 4, "tough": 1, "models": 5}
+	var impact_fatigued := {"quality": 4, "impact": 6, "models": 1, "fatigued": true}
+	var impact_fresh := {"quality": 4, "impact": 6, "models": 1, "fatigued": false}
+	var heavy_fatigued := {"quality": 4, "heavy_impact": 6, "models": 1, "fatigued": true}
+	var heavy_fresh := {"quality": 4, "heavy_impact": 6, "models": 1, "fatigued": false}
+	AiActRecorder.rules_epoch = PENDING_EPOCH_FATIGUED_IMPACT_EV - 1
+	var impact_160_fatigued: float = AiEv.impact_ev(impact_fatigued, def)
+	var impact_160_fresh: float = AiEv.impact_ev(impact_fresh, def)
+	var heavy_160_fatigued: float = AiEv.impact_ev(heavy_fatigued, def)
+	var heavy_160_fresh: float = AiEv.impact_ev(heavy_fresh, def)
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_145_GROWTH_BALANCES
+	var impact_145_fatigued: float = AiEv.impact_ev(impact_fatigued, def)
+	var impact_145_fresh: float = AiEv.impact_ev(impact_fresh, def)
+	var heavy_145_fatigued: float = AiEv.impact_ev(heavy_fatigued, def)
+	var heavy_145_fresh: float = AiEv.impact_ev(heavy_fresh, def)
+	AiActRecorder.rules_epoch = epoch0   # restore before asserting: a failed assert stops the case
+	assert_float(impact_160_fatigued) \
+		.override_failure_message("epoch 160: legacy Impact estimate is unchanged for a Fatigued charger") \
+		.is_equal_approx(impact_160_fresh, 0.0001)
+	assert_float(impact_160_fatigued).is_equal_approx(2.5, 0.0001)
+	assert_float(heavy_160_fatigued) \
+		.override_failure_message("epoch 160: legacy Heavy Impact estimate is unchanged for a Fatigued charger") \
+		.is_equal_approx(heavy_160_fresh, 0.0001)
+	assert_float(impact_145_fatigued) \
+		.override_failure_message("epoch 145: live Impact estimate is unchanged for a Fatigued charger") \
+		.is_equal_approx(impact_145_fresh, 0.0001)
+	assert_float(heavy_145_fatigued) \
+		.override_failure_message("epoch 145: live Heavy Impact estimate is unchanged for a Fatigued charger") \
+		.is_equal_approx(heavy_145_fresh, 0.0001)
+
+
+func test_act_recorder_mirrors_pending_epoch_fatigued_impact_ev() -> void:
+	var rec: Script = load("res://scripts/solo/act_recorder.gd") as Script
+	assert_int(int(rec.get_script_constant_map().get("PENDING_EPOCH_FATIGUED_IMPACT_EV", 0))) \
+		.override_failure_message("AiActRecorder must mirror PENDING_EPOCH_FATIGUED_IMPACT_EV (161)") \
+		.is_equal(PENDING_EPOCH_FATIGUED_IMPACT_EV)
+	assert_bool(AiActRecorder.rules_epoch < PENDING_EPOCH_FATIGUED_IMPACT_EV) \
+		.override_failure_message("pending epoch 161 must stay above the live rules_epoch") \
+		.is_true()
