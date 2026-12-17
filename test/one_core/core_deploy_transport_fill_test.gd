@@ -136,6 +136,11 @@ func test_core_exposes_transport_capacity_spaces_and_embark_gate() -> void:
 	assert_int(int(core.call("transport_capacity", ["Fear", "Transport(11)"]))).is_equal(11)
 	assert_int(int(core.call("transport_capacity", [{"name": "Transport(6)"}]))).is_equal(6)
 	assert_int(int(core.call("transport_capacity", ["Transported(6)"]))).is_equal(0)
+	var typed_rules: Array[String] = ["Fear", "Transport(11)", "Tough(3)"]
+	assert_int(int(core.call("transport_capacity", typed_rules))).is_equal(11)
+	assert_int(int(core.call("transport_tough", typed_rules))).is_equal(3)
+	assert_int(TransportState.capacity_of_rules(typed_rules)).is_equal(11)
+	assert_int(TransportState.tough_of_rules(typed_rules)).is_equal(3)
 	assert_int(int(core.call("transport_tough", ["Tough(3)", "Fearless"]))).is_equal(3)
 	assert_int(int(core.call("transport_tough", ["Toughness(3)"]))).is_equal(0)
 	assert_int(int(core.call("transport_model_spaces", false, 0))).is_equal(1)

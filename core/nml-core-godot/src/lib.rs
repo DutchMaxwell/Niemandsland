@@ -3825,14 +3825,14 @@ impl NmlCore {
 
     /// GF Core Rules v3.6.1 p.2 Transport(X): cargo capacity X from a unit's own special rules (0 = not a transport).
     #[func]
-    fn transport_capacity(&self, rules: VarArray) -> i64 {
-        nml_core::deployment::transport_capacity_of_rules(&rule_names(&rules))
+    fn transport_capacity(&self, rules: godot::builtin::AnyArray) -> i64 {
+        nml_core::deployment::transport_capacity_of_rules(&any_rule_names(&rules))
     }
 
     /// GF Core Rules v3.6.1 p.2 Tough(X): Tough rating X from a unit member's own special rules (0 = none).
     #[func]
-    fn transport_tough(&self, rules: VarArray) -> i64 {
-        nml_core::deployment::transport_tough_of_rules(&rule_names(&rules))
+    fn transport_tough(&self, rules: godot::builtin::AnyArray) -> i64 {
+        nml_core::deployment::transport_tough_of_rules(&any_rule_names(&rules))
     }
 
     /// GF Core Rules v3.6.1 p.2 Transport(X): spaces one model occupies inside a transport, or -1 if untransportable.
@@ -5464,6 +5464,17 @@ fn rule_strings(rules: &VarArray) -> Vec<String> {
 fn rule_names(lines: &VarArray) -> Vec<String> {
     lines
         .iter_shared()
+        .map(|v| match v.try_to::<VarDictionary>() {
+            Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
+            Err(_) => v.to_string(),
+        })
+        .collect()
+}
+
+/// Same as [`rule_names`], accepting both untyped `Array` and typed `Array[String]` (imported rosters).
+fn any_rule_names(lines: &godot::builtin::AnyArray) -> Vec<String> {
+    (0..lines.len())
+        .filter_map(|i| lines.get(i))
         .map(|v| match v.try_to::<VarDictionary>() {
             Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
             Err(_) => v.to_string(),
