@@ -40,6 +40,10 @@ const CTEX_ACTIVE_TEXTURE_ROLES: Array[String] = ["albedo", "normal"]
 ## Model Forge and the game share one vocabulary; see variant_slug().
 const VARIANT_SLUG_MAP_PATH: String = "res://assets/label_slug_map.json"
 
+## Stock loadout slugs for published families without a bare key. Only a single
+## matching standalone sculpt can supply the base model for its own family.
+const FAMILY_DEFAULT_SLUGS: Array[String] = ["dual", "hammer"]
+
 # === Private variables ===
 
 var _downloader: AssetDownloadManager = null
@@ -230,7 +234,17 @@ func _lookup_key(faction: String, unit_name: String) -> String:
 	var match_stem: String = _unit_stems.get(_singular_key(stem), "")
 	if match_stem.is_empty():
 		return key
-	return match_stem + key.substr(stem.length())
+	# Keep variant probes strict so the importer can still try partial loadouts and mounts.
+	if key != stem or _models.has(match_stem):
+		return match_stem + key.substr(stem.length())
+	var fallback := ""
+	for slug in FAMILY_DEFAULT_SLUGS:
+		var candidate := match_stem + "#" + slug
+		if _models.has(candidate):
+			if not fallback.is_empty():
+				return key
+			fallback = candidate
+	return key if fallback.is_empty() else fallback
 
 
 func has_model(faction: String, unit_name: String) -> bool:
