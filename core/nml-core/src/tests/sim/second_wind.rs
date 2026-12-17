@@ -269,21 +269,36 @@ use super::*;
         assert!(pool.open(0, None) && !pool.open(1, None));
     }
 
+    /// Whether the joined carrier spends Second Wind at `rules_epoch` when its living hero `shares` the rule.
+    fn joined_second_wind_used(rules_epoch: u32, shares: bool) -> bool {
+        let (mut st, mut statics) = buff_line();
+        statics[0].second_wind_active = true;
+        statics[1].second_wind_active = shares;
+        st.activated = vec![false, true, true, true];
+        let seams = Seams { rules_epoch, hero_attach: true, ..Default::default() };
+        let (next, _) = resolve_stochastic_tray_on_board(
+            &statics, &st, &buff_action(None), &crate::terrain::Terrain::default(),
+            seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11),
+        ).unwrap();
+        assert!(!next.second_wind_used[1]);
+        next.second_wind_used[0]
+    }
+
     #[test]
     fn second_wind_checks_the_living_joined_hero_from_150() {
-        for rules_epoch in [149, 150] {
+        let epoch = crate::acts::EPOCH_150_MARTIAL_PROWESS_MEMBERS;
+        for rules_epoch in [epoch - 1, epoch] {
             for shares in [false, true] {
-                let (mut st, mut statics) = buff_line();
-                statics[0].second_wind_active = true;
-                statics[1].second_wind_active = shares;
-                st.activated = vec![false, true, true, true];
-                let seams = Seams { rules_epoch, hero_attach: true, ..Default::default() };
-                let (next, _) = resolve_stochastic_tray_on_board(
-                    &statics, &st, &buff_action(None), &crate::terrain::Terrain::default(),
-                    seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11),
-                ).unwrap();
-                assert_eq!(next.second_wind_used[0], shares || rules_epoch == 149, "{rules_epoch} {shares}");
-                assert!(!next.second_wind_used[1]);
+                assert_eq!(joined_second_wind_used(rules_epoch, shares), shares || rules_epoch < epoch, "{rules_epoch} {shares}");
             }
         }
+    }
+
+    /// Release pin: a joined hero without Martial Prowess blocks the extra activation at 150 and at the live epoch.
+    #[test]
+    fn martial_prowess_members_are_live_from_epoch_150_and_open_at_149() {
+        assert!(joined_second_wind_used(crate::acts::EPOCH_150_MARTIAL_PROWESS_MEMBERS - 1, false), "recordings through 149 ignore the joined hero's rules");
+        assert!(!joined_second_wind_used(crate::acts::EPOCH_150_MARTIAL_PROWESS_MEMBERS, false), "from 150 every living joined hero must carry the rule");
+        assert!(!joined_second_wind_used(CURRENT_RULES_EPOCH, false), "the live epoch checks every joined hero");
+        assert!(joined_second_wind_used(CURRENT_RULES_EPOCH, true), "a joined hero with the rule keeps the use");
     }

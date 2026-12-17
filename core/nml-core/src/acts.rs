@@ -1170,9 +1170,6 @@ pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
 pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
 
-/// GF v3.6.1 Martial Prowess also requires every living joined hero to carry the rule.
-pub const PENDING_EPOCH_MARTIAL_PROWESS_MEMBERS: u32 = 150;
-
 /// Hit & Run requires a weapon to fire or a melee to take place. Older records keep the declared action.
 pub const PENDING_EPOCH_HIT_AND_RUN_ATTACK: u32 = 151;
 
@@ -1272,7 +1269,12 @@ pub const EPOCH_148_JOINED_SHOOTING_AURA: u32 = 148;
 /// human Rush intent that declares a shot passes when the unit carries the rule, printed or granted, and the shot names
 /// the rule in the battle log. Earlier recordings keep the blanket refusal of every shot after a Rush.
 pub const EPOCH_149_HUMAN_QUICK_SHOT: u32 = 149;
-pub const CURRENT_RULES_EPOCH: u32 = 149;
+
+/// GF v3.6.1 Dark Elf Raiders, Martial Prowess ("if all models in this unit have this rule"; Human Inquisition,
+/// Inquisitorial Agent alike): from 150 every living joined hero must carry the rule too, checked at setup and again
+/// at use. Earlier recordings ignore the joined heroes' rules.
+pub const EPOCH_150_MARTIAL_PROWESS_MEMBERS: u32 = 150;
+pub const CURRENT_RULES_EPOCH: u32 = 150;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2677,7 +2679,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 149, "the live epoch is EPOCH_149_HUMAN_QUICK_SHOT");
+        assert_eq!(CURRENT_RULES_EPOCH, 150, "the live epoch is EPOCH_150_MARTIAL_PROWESS_MEMBERS");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2687,7 +2689,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":149}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":150}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
