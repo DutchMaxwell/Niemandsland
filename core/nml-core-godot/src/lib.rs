@@ -46,6 +46,7 @@ mod deploycall;
 mod estimatecall;
 mod sightcall;
 mod spellcall;
+mod spellevcall;
 mod plain;
 mod brain_transport;
 mod brain;

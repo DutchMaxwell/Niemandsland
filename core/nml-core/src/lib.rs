@@ -48,6 +48,7 @@ pub mod score;
 pub mod sight;
 pub mod sim;
 pub mod spell;
+pub mod spell_ev;
 pub mod step;
 pub mod state;
 pub mod terrain;
