@@ -193,3 +193,126 @@ func test_roll_off_stream_null_rng_fails_closed() -> void:
 	var result: Dictionary = core.call("roll_off_stream", null)
 	assert_bool(result.is_empty()).is_true()
 	assert_str(str(core.call("last_error"))).contains("null")
+
+
+# === Per-die roll-off: each player presses for their own single die, in turn ======================
+
+func _shown(t: Table) -> Array:
+	var v: Variant = t.wire.get("shown")
+	return v if v is Array else []
+
+
+func _seed_host(h: Table, seed_value: int) -> bool:
+	if not h.wire.has_method("seed_with"):
+		return false
+	h.wire.call("seed_with", seed_value)
+	return true
+
+
+func _find_seed(want_tie: bool) -> int:
+	for s in range(1, 500):
+		var r := DeploymentRollOff.from_seed(s)
+		if ((r["ties"] as Array).size() > 0) == want_tie:
+			return s
+	return -1
+
+
+func _pairs_of(r: Dictionary) -> Array:
+	var pairs: Array = (r["ties"] as Array).duplicate(true)
+	pairs.append([int(r["a"]), int(r["b"])])
+	return pairs
+
+
+func test_host_reveals_one_die_per_press_in_seeded_order_and_the_guest_sees_each_die() -> void:
+	var seed_value := _find_seed(false)
+	var want: Dictionary = DeploymentRollOff.from_seed(seed_value)
+	var t := _pair()
+	var h: Table = t[0]
+	var g: Table = t[1]
+	if not _seed_host(h, seed_value):
+		fail("DeploymentRollOff has no per-die host step")
+		return
+	h.wire.press()
+	assert_array(_shown(h)).override_failure_message("host did not reveal player 1's die first").is_equal(
+		[{"side": 1, "die": int(want["a"])}])
+	assert_bool(h.wire.result.is_empty()).override_failure_message("one press finished the roll-off").is_true()
+	assert_array(_shown(g)).override_failure_message("the guest did not receive player 1's die").is_equal(
+		[{"side": 1, "die": int(want["a"])}])
+	assert_bool(g.wire.result.is_empty()).override_failure_message("the guest finished the roll-off on one die").is_true()
+	assert_int(h.applied.size()).is_equal(0)
+	var sent_after_one := h.sent.size()
+	h.wire.press()   # the host pressed again out of turn
+	assert_int(h.sent.size()).override_failure_message("an out-of-turn press rolled a die").is_equal(sent_after_one)
+	g.wire.press()   # now player 2 presses their own die
+	assert_array(_shown(h)).override_failure_message("host did not reveal player 2's die on the guest's press").is_equal(
+		[{"side": 1, "die": int(want["a"])}, {"side": 2, "die": int(want["b"])}])
+	assert_array(_shown(g)).override_failure_message("guest did not see player 2's die").is_equal(_shown(h))
+	assert_int(h.applied.size()).is_equal(1)
+	assert_int(g.applied.size()).is_equal(1)
+	var res: Dictionary = h.wire.result
+	for k: String in ["p1", "p2", "winner", "ties"]:
+		assert_str(str(res.get(k))).override_failure_message(k).is_equal(str(want.get(k)))
+	assert_int(int(res["winner"])).is_equal(1 if int(want["a"]) > int(want["b"]) else 2)
+	var core: Object = ClassDB.instantiate("NmlCore")
+	assert_int(int(res["winner"])).is_equal(int(core.call("roll_off_winner", int(want["a"]), int(want["b"]))))
+
+
+func test_a_tie_rolls_both_again_in_turn_with_the_cores_seeded_values() -> void:
+	var seed_value := _find_seed(true)
+	assert_int(seed_value).override_failure_message("no seed below 500 ties").is_greater(0)
+	var want: Dictionary = DeploymentRollOff.from_seed(seed_value)
+	var pairs := _pairs_of(want)
+	var t := _pair()
+	var h: Table = t[0]
+	var g: Table = t[1]
+	if not _seed_host(h, seed_value):
+		fail("DeploymentRollOff has no per-die host step")
+		return
+	var shown_want: Array = []
+	var core: Object = ClassDB.instantiate("NmlCore")
+	for i in pairs.size():
+		var pair: Array = pairs[i]
+		h.wire.press()
+		shown_want.append({"side": 1, "die": int(pair[0])})
+		assert_array(_shown(h)).override_failure_message("pair %d: player 1 die" % i).is_equal(shown_want)
+		g.wire.press()
+		shown_want.append({"side": 2, "die": int(pair[1])})
+		assert_array(_shown(h)).override_failure_message("pair %d: player 2 die" % i).is_equal(shown_want)
+		assert_array(_shown(g)).override_failure_message("pair %d: guest dice" % i).is_equal(shown_want)
+		var winner := int(core.call("roll_off_winner", int(pair[0]), int(pair[1])))
+		if i < pairs.size() - 1:
+			assert_bool(h.wire.result.is_empty()).override_failure_message(
+				"pair %d tied: the roll-off finished early" % i).is_true()
+		else:
+			assert_int(h.applied.size()).is_equal(1)
+			assert_int(int(h.wire.result["p1"])).is_equal(int(pair[0]))
+			assert_int(int(h.wire.result["p2"])).is_equal(int(pair[1]))
+			assert_int(int(h.wire.result["winner"])).is_equal(winner if winner != 0 else 1)
+			assert_array(h.wire.result["ties"]).is_equal(want["ties"])
+	assert_int(winner_of_last(pairs)).is_not_equal(0)
+
+
+func winner_of_last(pairs: Array) -> int:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var last: Array = pairs.back()
+	return int(core.call("roll_off_winner", int(last[0]), int(last[1])))
+
+
+func test_a_guest_that_gets_an_unknown_command_does_not_hang_and_still_applies_the_result() -> void:
+	var seed_value := _find_seed(false)
+	var want: Dictionary = DeploymentRollOff.from_seed(seed_value)
+	var t := _pair()
+	var h: Table = t[0]
+	var g: Table = t[1]
+	if not _seed_host(h, seed_value):
+		fail("DeploymentRollOff has no per-die host step")
+		return
+	h.wire.press()
+	g.wire.on_command("roll_off_from_a_newer_guest", {"x": 1}, 1)
+	g.wire.on_command("roll_off_something_unknown", {}, 2)
+	assert_bool(g.wire.result.is_empty()).override_failure_message("an unknown command applied a result").is_true()
+	g.wire.press()
+	assert_int(g.applied.size()).is_equal(1)
+	assert_int(int(g.wire.result["p1"])).is_equal(int(want["a"]))
+	assert_int(int(g.wire.result["p2"])).is_equal(int(want["b"]))
+	assert_str(str(g.wire.result["winner"])).is_equal(str(want["winner"]))

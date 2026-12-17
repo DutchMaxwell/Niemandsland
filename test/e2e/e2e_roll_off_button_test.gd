@@ -258,3 +258,233 @@ func test_vip_attacker_wins_the_choice_but_the_defender_deploys_first() -> void:
 	assert_str(_log_since(n)).contains("defender deploys first").not_contains("picks a table edge and deploys first")
 	SoloController.mission_reset("end", {})
 	DeploymentCatalog.reset_cache()
+
+
+# === Per-die roll-off: each player rolls their own single die, in turn ==========================
+
+func _tray_values() -> Array:
+	var r: Dictionary = _main.dice_roller_control.per_dice_result()
+	var out: Array = []
+	for i in range(r.size()):
+		out.append(int(r.get("die_%d" % i, 0)))
+	return out
+
+
+func _find_roll_off_seed(offset: int, want_tie: bool) -> int:
+	for s in range(0, 500):
+		var r := DeploymentRollOff.from_seed(s + offset)
+		if ((r["ties"] as Array).size() > 0) == want_tie:
+			return s
+	return -1
+
+
+func _pairs_of(r: Dictionary) -> Array:
+	var pairs: Array = (r["ties"] as Array).duplicate(true)
+	pairs.append([int(r["a"]), int(r["b"])])
+	return pairs
+
+
+func _core_winner(a: int, b: int) -> int:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	return int(core.call("roll_off_winner", a, b))
+
+
+func test_solo_reveals_the_humans_die_then_the_ai_die_follows_after_a_beat(timeout := 120000) -> void:
+	_reg(1, "Rifles", -TRAY_P2)
+	_reg(2, "Raiders", TRAY_P2)
+	_f.tick_ai(2)
+	await _f.press_start_deployment()
+	var seed_value := _find_roll_off_seed(7, false)
+	assert_int(seed_value).override_failure_message("no non-tie seed below 500").is_greater(-1)
+	if seed_value < 0:
+		return
+	var fsm := _f.solo_fsm().duplicate()
+	fsm["seed"] = seed_value
+	_f.set_solo_fsm(fsm)
+	var want := DeploymentRollOff.from_seed(seed_value + 7)
+	SoloHarness.instant(_main, false)
+	SoloHarness.fast(_main, true)
+	var n: int = _main.battle_log.entries().size()
+	_f.press_strip()
+	var first := _log_since(n)
+	assert_str(first).override_failure_message("the human die was not shown first:\n%s" % first) \
+		.contains("you roll a %d." % int(want["a"]))
+	assert_str(first).override_failure_message("the AI die landed with the human's press:\n%s" % first) \
+		.not_contains("NACHTMAHR rolls")
+	assert_array(_tray_values()).override_failure_message("the tray does not show the human's single die") \
+		.is_equal([int(want["a"])])
+	await get_tree().create_timer(0.25).timeout
+	await E2EBoot.settle(get_tree())
+	var second := _log_since(n)
+	assert_str(second).override_failure_message("the AI die did not follow:\n%s" % second) \
+		.contains("NACHTMAHR rolls a %d." % int(want["b"]))
+	var winner_phrase := ("you win %d to %d" if int(want["winner"]) == 1 else "NACHTMAHR wins %d to %d") % [
+		int(want["a"]), int(want["b"])]
+	assert_str(second).override_failure_message("no winner line after the two dice:\n%s" % second) \
+		.contains(winner_phrase)
+	assert_array(_tray_values()).override_failure_message("the final tray does not show both dice") \
+		.is_equal([int(want["a"]), int(want["b"])])
+	assert_bool(_f.solo_winner_is_ai()).is_equal(int(want["winner"]) == 2)
+	assert_str(_f.solo_phase()).is_not_equal("rolloff")
+
+
+func test_solo_tie_asks_for_another_press_and_rolls_the_next_pair_in_order(timeout := 120000) -> void:
+	_reg(1, "Rifles", -TRAY_P2)
+	_reg(2, "Raiders", TRAY_P2)
+	_f.tick_ai(2)
+	await _f.press_start_deployment()
+	var seed_value := _find_roll_off_seed(7, true)
+	assert_int(seed_value).override_failure_message("no tie seed below 500").is_greater(-1)
+	if seed_value < 0:
+		return
+	var fsm := _f.solo_fsm().duplicate()
+	fsm["seed"] = seed_value
+	_f.set_solo_fsm(fsm)
+	var want := DeploymentRollOff.from_seed(seed_value + 7)
+	var pairs := _pairs_of(want)
+	var n: int = _main.battle_log.entries().size()
+	for i in pairs.size():
+		var pair: Array = pairs[i]
+		_f.press_strip()
+		await E2EBoot.settle(get_tree())
+		var text := _log_since(n)
+		assert_str(text).override_failure_message("pair %d: human die missing\n%s" % [i, text]) \
+			.contains("you roll a %d." % int(pair[0]))
+		assert_str(text).override_failure_message("pair %d: AI die missing\n%s" % [i, text]) \
+			.contains("NACHTMAHR rolls a %d." % int(pair[1]))
+		if i < pairs.size() - 1:
+			assert_str(_f.solo_phase()).override_failure_message(
+				"pair %d tied: the flow went on" % i).is_equal("rolloff")
+			assert_str(text).override_failure_message("a tied pair logged a winner").not_contains(" wins ")
+		else:
+			assert_str(_f.solo_phase()).is_not_equal("rolloff")
+			assert_bool(_f.solo_winner_is_ai()).is_equal(int(want["winner"]) == 2)
+			assert_array(_tray_values()).is_equal([int(pair[0]), int(pair[1])])
+
+
+func test_hotseat_each_press_rolls_the_next_players_own_die(timeout := 120000) -> void:
+	_reg(1, "Rifles", -TRAY_P2)
+	_reg(2, "Raiders", TRAY_P2)
+	_f.refresh_phase_ui()
+	var seed_value := _find_roll_off_seed(0, true)
+	assert_int(seed_value).override_failure_message("no tie seed below 500").is_greater(-1)
+	if seed_value < 0:
+		return
+	assert_bool(_f.seed_roll_off(seed_value)).override_failure_message("the wire cannot take a test seed").is_true()
+	var want := DeploymentRollOff.from_seed(seed_value)
+	var pairs := _pairs_of(want)
+	var btn := _main.find_child("RollOffButton", true, false) as Button
+	assert_object(btn).is_not_null()
+	if btn == null:
+		return
+	var n: int = _main.battle_log.entries().size()
+	for i in pairs.size():
+		var pair: Array = pairs[i]
+		btn.pressed.emit()
+		await E2EBoot.settle(get_tree())
+		var after_one := _log_since(n)
+		assert_str(after_one).override_failure_message("pair %d: P1's die missing\n%s" % [i, after_one]) \
+			.contains("Player 1 rolls a %d." % int(pair[0]))
+		assert_bool(_f.online_result().is_empty()).override_failure_message(
+			"pair %d: one press finished the roll-off" % i).is_true()
+		assert_array(_tray_values()).override_failure_message("P1's own single die is not shown").is_equal([int(pair[0])])
+		btn.pressed.emit()
+		await E2EBoot.settle(get_tree())
+		var after_two := _log_since(n)
+		assert_str(after_two).override_failure_message("pair %d: P2's die missing\n%s" % [i, after_two]) \
+			.contains("Player 2 rolls a %d." % int(pair[1]))
+		assert_array(_tray_values()).override_failure_message("the pair is not both dice").is_equal(
+			[int(pair[0]), int(pair[1])])
+		if i < pairs.size() - 1:
+			assert_bool(_f.online_result().is_empty()).override_failure_message(
+				"pair %d tied: the hot-seat roll-off finished" % i).is_true()
+	var res := _f.online_result()
+	assert_int(int(res.get("p1", 0))).is_equal(int(want["a"]))
+	assert_int(int(res.get("p2", 0))).is_equal(int(want["b"]))
+	assert_int(int(res.get("winner", 0))).is_equal(int(want["winner"]))
+	assert_int(_f.deploy_first_slot()).is_equal(int(want["winner"]))
+	assert_int(_log_since(n).count("Player 1 rolls a")).is_equal(pairs.size())
+	assert_int(_log_since(n).count("Player 2 rolls a")).is_equal(pairs.size())
+	assert_str(_log_since(n)).contains("P%d wins %d to %d" % [int(want["winner"]), int(want["a"]), int(want["b"])])
+	assert_bool(btn.disabled).is_true()
+	assert_str(btn.text).is_equal("Roll-off: P%d won" % int(want["winner"]))
+
+
+func test_online_each_player_presses_only_their_own_die_and_both_tables_show_it(timeout := 120000) -> void:
+	_reg(1, "Rifles", -TRAY_P2)
+	_reg(2, "Raiders", TRAY_P2)
+	var real_net: Node = _main.network_manager
+	var host: WireNet = auto_free(WireNet.new())
+	host.is_host = true
+	host.me = 1
+	_main.network_manager = host
+	_f.refresh_phase_ui()
+	var seed_value := _find_roll_off_seed(0, false)
+	assert_int(seed_value).override_failure_message("no non-tie seed below 500").is_greater(-1)
+	if seed_value < 0:
+		_main.network_manager = real_net
+		return
+	assert_bool(_f.seed_roll_off(seed_value)).override_failure_message("the wire cannot take a test seed").is_true()
+	var want := DeploymentRollOff.from_seed(seed_value)
+	var btn := _main.find_child("RollOffButton", true, false) as Button
+	assert_object(btn).is_not_null()
+	if btn == null:
+		_main.network_manager = real_net
+		return
+	var n: int = _main.battle_log.entries().size()
+	btn.pressed.emit()
+	await E2EBoot.settle(get_tree())
+	assert_str(_log_since(n)).override_failure_message("host P1 die missing:\n%s" % _log_since(n)) \
+		.contains("Player 1 rolls a %d." % int(want["a"]))
+	assert_bool(_f.online_result().is_empty()).override_failure_message("the host finished on P1's press").is_true()
+	var host_dice := host.wire.filter(func(w: Dictionary) -> bool: return w["t"] == "roll_off_die")
+	assert_int(host_dice.size()).override_failure_message("the host did not send the first die").is_equal(1)
+	btn.pressed.emit()   # the host cannot roll player 2's die
+	await E2EBoot.settle(get_tree())
+	assert_int(_log_since(n).count("Player 2 rolls a")).override_failure_message("host rolled P2's die").is_equal(0)
+	_f.deliver("request_roll_off", {"side": 2}, 2)   # player 2 presses their own die
+	await E2EBoot.settle(get_tree())
+	assert_str(_log_since(n)).override_failure_message("P2 die or winner line missing:\n%s" % _log_since(n)) \
+		.contains("Player 2 rolls a %d." % int(want["b"])).contains(
+			"P%d wins %d to %d" % [int(want["winner"]), int(want["a"]), int(want["b"])])
+	var host_res := _f.online_result()
+	assert_int(int(host_res.get("p1", 0))).is_equal(int(want["a"]))
+	assert_int(int(host_res.get("p2", 0))).is_equal(int(want["b"]))
+	assert_int(int(host_res.get("winner", 0))).is_equal(int(want["winner"]))
+	assert_array(_tray_faces()).is_equal([int(want["a"]), int(want["b"])])
+	assert_int(_f.deploy_first_slot()).is_equal(int(want["winner"]))
+	var frames := host.wire.duplicate(true)
+	assert_int(frames.filter(func(w: Dictionary) -> bool: return w["t"] == "roll_off_result").size()).is_equal(1)
+	# The guest table: it cannot press before P1's die, then its press asks the host for its own die.
+	var guest: WireNet = auto_free(WireNet.new())
+	guest.me = 2
+	guest.is_host = false
+	_main.network_manager = guest
+	_f.forget_roll_off()
+	_f.refresh_phase_ui()
+	btn.pressed.emit()
+	assert_int(guest.wire.size()).override_failure_message("the guest pressed out of turn and sent a request").is_equal(0)
+	var host_die_frames := frames.filter(func(w: Dictionary) -> bool: return w["t"] == "roll_off_die")
+	assert_int(host_die_frames.size()).is_equal(2)
+	_f.deliver(host_die_frames[0]["t"], host_die_frames[0]["p"], 1)
+	await E2EBoot.settle(get_tree())
+	assert_bool(_f.online_result().is_empty()).is_true()
+	assert_array(_tray_values()).override_failure_message("the guest does not show P1's die").is_equal([int(want["a"])])
+	btn.pressed.emit()
+	var reqs := guest.wire.filter(func(w: Dictionary) -> bool: return w["t"] == "request_roll_off")
+	assert_int(reqs.size()).override_failure_message("the guest did not ask the host for P2's die").is_equal(1)
+	assert_int(int(reqs[0]["to"])).is_equal(1)
+	assert_int(int(reqs[0]["p"].get("side", 0))).override_failure_message("the guest asked for the wrong side").is_equal(2)
+	_f.deliver(host_die_frames[1]["t"], host_die_frames[1]["p"], 1)
+	var result_frame: Dictionary = frames.filter(func(w: Dictionary) -> bool: return w["t"] == "roll_off_result")[0]
+	_f.deliver(result_frame["t"], result_frame["p"], 1)
+	await E2EBoot.settle(get_tree())
+	var guest_res := _f.online_result()
+	assert_int(int(guest_res.get("winner", 0))).is_equal(int(want["winner"]))
+	assert_array(_tray_faces()).is_equal([int(want["a"]), int(want["b"])])
+	assert_int(_f.deploy_first_slot()).is_equal(int(want["winner"]))
+	assert_bool(btn.disabled).is_true()
+	assert_str(btn.text).is_equal("Roll-off: P%d won" % int(want["winner"]))
+	assert_bool(guest.wire.any(func(w: Dictionary) -> bool: return w["t"] == "roll_off_result" or w["t"] == "roll_off_die")) \
+		.override_failure_message("a guest broadcast roll-off state").is_false()
+	_main.network_manager = real_net
