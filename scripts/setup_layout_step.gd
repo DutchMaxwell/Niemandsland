@@ -45,6 +45,8 @@ var _rail: PanelContainer
 var _picture: LayoutPreview
 var _keys: HBoxContainer
 var _body_scroll: ScrollContainer   # the left column and the rail, under the setup's title and over the key legend
+var _left_clip: Control   # the left column's window in the body: from the column's top, so it never draws over the title
+var _left_top := Vector2.ZERO   # where the left column stands in the body, unscrolled
 var _body: Control                  # their page inside it: as tall as they reach, so a short window scrolls them
 var _stacked := false               # the rail under the left column: the two do not fit side by side
 var _folded: Array[Control] = []
@@ -71,7 +73,13 @@ func setup(layout: SetupLayout, values: Array) -> void:
 	_body_scroll.add_child(_body)
 	left = VBoxContainer.new()
 	left.add_theme_constant_override(&"separation", 8)
-	_body.add_child(left)
+	_left_clip = Control.new()   # nml-4wzz: cuts the scrolled column at its own top, under the setup's title
+	_left_clip.clip_contents = true
+	_left_clip.mouse_filter = MOUSE_FILTER_IGNORE
+	_body.add_child(_left_clip)
+	_left_clip.add_child(left)
+	_body_scroll.get_v_scroll_bar().value_changed.connect(_clip_left.unbind(1))
+	left.resized.connect(_clip_left)
 	var folded_rows := VBoxContainer.new()   # sheet 03c .done: 8 px apart, whatever the column's rhythm below
 	folded_rows.name = "FoldedRows"
 	folded_rows.add_theme_constant_override(&"separation", 8)
@@ -140,7 +148,7 @@ func _place() -> void:
 	var top := 100.0 if compact else 108.0   # the body starts with the rail's top; the left column 20 / 124 px lower
 	_rail.position = Vector2(size.x - pad - rail_w, 0.0)
 	_picture.custom_minimum_size.y = maxf(200.0, size.y - 460.0) if compact else 456.0   # the rest of the rail ~340
-	left.position = Vector2(pad, (120.0 if compact else 232.0) - top)   # under the setup's own title
+	_left_top = Vector2(pad, (120.0 if compact else 232.0) - top)   # under the setup's own title
 	# menu/ui-scale-fit: the rail goes under the left column where the column's content and the rail do not fit side
 	# by side (a high UI scale); the need is the content's, whatever the orientation, so the page cannot flip.
 	var gap := 24.0 if compact else 44.0
@@ -189,9 +197,20 @@ func _place() -> void:
 ## too short for them the body scrolls; where they fit, nothing scrolls and nothing moves.
 func _fit_body() -> void:
 	if _stacked:
-		_rail.position.y = left.position.y + left.get_combined_minimum_size().y + 24.0
-	var reach := maxf(left.position.y + left.get_combined_minimum_size().y, _rail.position.y + _rail.get_combined_minimum_size().y)
+		_rail.position.y = _left_top.y + left.get_combined_minimum_size().y + 24.0
+	var reach := maxf(_left_top.y + left.get_combined_minimum_size().y, _rail.position.y + _rail.get_combined_minimum_size().y)
 	_body.custom_minimum_size.y = reach + UiMotion.LIFT_ROOM_Y   # its width: the scroll's
+	_clip_left()
+
+
+## The body scrolls from the rail's top, the left column starts lower, under the setup's title: the column's window
+## starts where the column starts on the page, so what scrolls above it is cut (with room for a lifted control's edge).
+func _clip_left() -> void:
+	var lift := Vector2(UiMotion.LIFT_ROOM_X, UiMotion.LIFT_ROOM_Y)
+	var scrolled := float(_body_scroll.scroll_vertical)
+	_left_clip.position = _left_top - lift + Vector2(0.0, scrolled)
+	_left_clip.size = left.size + 2 * lift - Vector2(0.0, minf(scrolled, left.size.y))
+	left.position = lift - Vector2(0.0, scrolled)
 
 
 ## The tools card: Generate again and the mirror (the generated way only), and the layout editor.
@@ -395,12 +414,22 @@ func _refresh_rail() -> void:
 	_layout_row.text = _layout.label() + DEPLOYMENT[_layout.editor.deployment_type]
 
 
+## The key legend's promise: ← → choose, Enter creates the table. A focused way or who card took Enter as its own press
+## (choosing again; on the generated way a new board, nml-1v1e); Space still presses the card.
+static func enter_creates(card: Button, create: Callable) -> void:
+	card.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventKey and event.is_pressed() and (event as InputEventKey).keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			card.accept_event()
+			create.call())
+
+
 func _way_card(way: String, title: String, caption: String, icon: StringName) -> Button:
 	var card := Button.new()
 	card.name = "Way_" + way
 	card.custom_minimum_size = Vector2(0, 196)
 	card.size_flags_horizontal = SIZE_EXPAND_FILL
 	card.focus_mode = FOCUS_ALL
+	enter_creates(card, create_requested.emit)
 	card.pressed.connect(func() -> void:
 		if way == "file":
 			_file.popup_centered_ratio(0.6)

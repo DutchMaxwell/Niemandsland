@@ -7,6 +7,20 @@ extends Node
 const DIR := "res://assets/ai_lists"          # dev/arena bundle — NEVER in the public repo
 const CDN_PATH := "ai_lists_v36"               # <AssetCdn.HOST>/ai_lists_v36/… (rules 3.6; 0.3.14 keeps ai_lists/)
 const CACHE_DIR := "user://ai_lists_cache_v36" # offline replay of fetched 3.6 lists (a 3.5 cache is never read)
+## The list generator's retired German strength words, which the CDN list names still carry ("Orc Marauders
+## kriegsherr 800pts"). The game UI is English only, so the table drops them from every army name it shows.
+const GERMAN_GRADE_WORDS := ["rekrut", "kriegsherr", "albtraum"]
+
+
+## `army_name` without the generator's German strength word: "Orc Marauders kriegsherr 800pts" -> "Orc Marauders 800pts".
+## Any other name, a player's own list included, comes back unchanged.
+static func display_army_name(army_name: String) -> String:
+	var words := army_name.split(" ", false)
+	var kept := PackedStringArray()
+	for w in words:
+		if not GERMAN_GRADE_WORDS.has(w.to_lower()):
+			kept.append(w)
+	return army_name if kept.size() == words.size() else " ".join(kept)
 
 
 ## One-shot CDN text fetch (browser UA — the R2 host rejects bare clients). "" on any failure.

@@ -77,6 +77,28 @@ use super::*;
         (st, statics, seams)
     }
 
+    /// Release pin (epoch 156): Regeneration ignores Dangerous Terrain wounds from 156 and at the live
+    /// epoch; recordings through 155 allocate every terrain wound without a Regeneration roll.
+    #[test]
+    fn dangerous_regeneration_is_live_from_epoch_156_and_ignored_at_155() {
+        use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+        let (st, statics, base) = dangerous_regen_line();
+        let args = DangerousArgs { dice: 3, check_morale: true, ..Default::default() };
+        let run = |rules_epoch| {
+            let seams = Seams { rules_epoch, ..base };
+            let groups = vec![vec![1, 1, 1], vec![4, 5, 6]];
+            match step_dangerous(&statics, &st, "a", &dangerous_bar_board(), &args, seams, &groups, "auto") {
+                DangerousStep::Done { wounds_landed, lines, .. } => {
+                    (wounds_landed, lines.iter().filter(|l| l.rule == "regeneration").count())
+                }
+                other => panic!("expected Done at epoch {rules_epoch}: {other:?}"),
+            }
+        };
+        assert_eq!(run(crate::acts::EPOCH_156_DANGEROUS_REGENERATION - 1), (3, 0), "155 skips Regeneration on Dangerous Terrain");
+        assert_eq!(run(crate::acts::EPOCH_156_DANGEROUS_REGENERATION), (1, 2), "156 rolls Regeneration on Dangerous Terrain");
+        assert_eq!(run(crate::acts::CURRENT_RULES_EPOCH), (1, 2), "the live epoch ships Dangerous Terrain Regeneration");
+    }
+
     #[test]
     fn dangerous_regeneration_mixed_table() {
         use crate::dangerous::{step_dangerous, DangerousStep, DangerousArgs};

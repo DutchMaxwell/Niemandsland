@@ -34,6 +34,34 @@ fn an_ally_within_reach_by_base_is_available_for_the_buff_from_epoch_159() {
     assert!(!ally_picked(7.5, CLOSEST), "a 6.5\" gap exceeds the reach");
 }
 
+/// Zero-inch self/unit auras (`range_in == 0.0`, e.g. Rending when Shooting Aura, Thrust in Melee Aura) must not pick
+/// another friendly unit just because its base touches the bearer (`range_gap_in == 0.0`) at epoch 159.
+#[test]
+fn zero_range_aura_does_not_pick_touching_friendly_unit_at_epoch_159() {
+    let mut st = four_unit_line();
+    half_inch_bases(&mut st);
+    // Unit 0 at 0", unit 1 at 1.0" -> 0.5" + 0.5" bases touch (edge gap 0.0", centre dist 1.0").
+    st.positions = [0.0, 1.0, 40.0, 44.0].iter().map(|x| vec![[x * IN2M, 0.0, 0.0]]).collect();
+    let zero_aura = UtilityBuff { range_in: 0.0, max_targets: 4, ..ub("Rending when Shooting Aura") };
+    let statics = vec![UnitStatic::default()];
+    assert_eq!(
+        utility_targets(&statics, &st, 0, &zero_aura, seams(CLOSEST), None),
+        vec![0],
+        "touching friendly neighbor must not be picked by a 0\" aura at epoch 159"
+    );
+    // Joined hero 1 touching its host 0: hero is attached so only host 0 is a candidate; 0" aura must not pick host 0.
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    let s159 = Seams { hero_attach: true, rules_epoch: CLOSEST, ..Seams::default() };
+    let s158 = Seams { hero_attach: true, rules_epoch: CLOSEST - 1, ..Seams::default() };
+    assert_eq!(utility_targets(&statics, &st, 1, &zero_aura, s158, None), Vec::<usize>::new());
+    assert_eq!(
+        utility_targets(&statics, &st, 1, &zero_aura, s159, None),
+        Vec::<usize>::new(),
+        "joined hero 0\" aura must not pick its touching host via utility_targets at epoch 159"
+    );
+}
+
 /// Spec "Precision Spotter": the table asks the core for the explicit picks where the chain stands before it moves
 /// (`spot_targets`); an enemy 30.5" from the 30" spotter by centre and 29.5" by base is offered from the epoch and not
 /// below it.

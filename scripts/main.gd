@@ -405,7 +405,7 @@ var _solo_ai_banner: Label = null            # non-blocking "NACHTMAHR is taking
 var _solo_dream_overlay: Control = null      # centred "NACHTMAHR dreams…" + spinner while the AI computes
 var opponent_list_missing := false   # the failure may precede the First Steps card
 var _ai_lists: AiLists = null               # where NACHTMAHR's lists come from (bundle, cache, CDN)
-var _solo_fast: bool = false                 # fast-forward: shrink pacing holds + skip move animation
+var _solo_fast: bool = SoloGrade.load_fast_ai()   # local pacing preference across tables
 var _solo_auto_saves: bool = false           # A3 (NML-202): skip _solo_prompt_saves' dialog, roll straight to the tray
 var _solo_batch: bool = false                # headless sweeps: instant (non-physics) dice + zero pacing holds (implies fast)
 var _solo_core_ai_h: int = 0                 # one-core P3 step 42: the AI activation's board before its move (0 = none)
@@ -2034,6 +2034,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		return
 	_solo_ai_busy = true
 	_solo_resuming_reply = restart != null
+	if camera_pivot != null and camera_pivot.has_method("begin_away"):
+		camera_pivot.begin_away()
 	_show_dream_overlay()   # centred "NACHTMAHR dreams…" for the WHOLE AI compute phase (maintainer)
 	# Community #163: pay the round-start whole-army plan on its own frame (cached — the
 	# first activation would otherwise build it lazily inside its synchronous burst).
@@ -2077,6 +2079,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	_hide_dream_overlay()
 	_solo_resuming_reply = false
 	_solo_ai_busy = false
+	if camera_pivot != null and camera_pivot.has_method("end_away"):
+		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
 	await _solo_after_activation()
 
 
@@ -3882,6 +3886,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		_solo_game_finished = false
 		var human_slot: int = 1 if ai_slot != 1 else 2
 		solo_controller.setup(opr_army_manager, network_manager, movement_range_controller, human_slot, ai_slot)
+		solo_controller.deploy_settle_illegal.connect(_on_deploy_settle_illegal)
 		# Bound the per-model any-angle search (see MovementPlanner.fast_planner). The UNBOUNDED planner
 		# floods ~1000 cells per blocked search over an O(V²) open list → interactive AI turns took MINUTES
 		# on 2000pt boards (field report "dauert Ewigkeiten"). The bound is the ~11× headless win with a
@@ -7698,6 +7703,8 @@ func _solo_focus_on_unit(unit: GameUnit, lesson_reply := false) -> void:
 		var centre := MoveIntent.anchor_of(positions)
 		if lesson_reply:
 			_lesson_return_view = camera_pivot.focus_for_reply(centre)
+		elif _solo_ai_busy and camera_pivot.has_method("focus_away"):
+			camera_pivot.focus_away(centre)   # NACHTMAHR's turn: end_away brings the player's view back
 		else:
 			camera_pivot.focus_on(centre)
 
@@ -12282,6 +12289,7 @@ func _on_next_round() -> void:
 func _do_next_round() -> void:
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.charge_pending(self):
 		return
+	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).
 	if _online_turn_room() and not _turn_is_host():
@@ -12782,6 +12790,24 @@ func _on_movement_capped(consumed_inches: float, cap_inches: float, dry: bool, r
 			if not reason.is_empty() else "%.1f/%.1f\"" % [consumed_inches, cap_inches]
 	distance_label.add_theme_color_override("font_color",
 			HouseStyle.tone_ink(HouseStyle.TONE_DANGER if dry else HouseStyle.TONE_WARN))
+	if dry and reason.is_empty():
+		_charge_hint(consumed_inches)
+
+
+## Whether this drag already showed the charge hint (ChargeHint); the drag's end clears it.
+var _charge_hint_shown := false
+
+
+## A drag that ran dry at the Advance distance: say once how to charge an enemy still within reach (ChargeHint).
+func _charge_hint(consumed_in: float) -> void:
+	if _charge_hint_shown or object_manager == null or opr_army_manager == null \
+			or object_manager._movement_cap != ObjectManager.MovementCap.ADVANCE:
+		return
+	var foe := ChargeHint.foe_for_capped_drag(object_manager.get_selected_objects(),
+			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in)
+	if foe != null:
+		_charge_hint_shown = true
+		_show_toast(ChargeHint.text(foe.get_name()))
 
 
 ## Clear distance display after measurement finishes
@@ -12799,6 +12825,7 @@ func _on_measurement_finished(distance_inches: float) -> void:
 
 ## Clear distance display after drag ends
 func _on_drag_ended() -> void:
+	_charge_hint_shown = false
 	# Clear any strict-cap colour so the next plain measurement reads in the default colour.
 	distance_label.remove_theme_color_override("font_color")
 	# Fade out after 1 second
@@ -15374,7 +15401,7 @@ func _load_player_save(path: String) -> Error:
 		add_child(loading)
 		_army_loading_overlay = loading
 		prep.loading = loading
-		prep.ready = await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading)
+		prep.ready = await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading, state)
 	var error: Error = await save_manager.load_game(path, prepare)
 	if prep.has("loading"):
 		if _army_loading_overlay == prep.loading:
@@ -15533,7 +15560,7 @@ func _load_pending_battle(path: String) -> void:
 			loading.fade_in = false
 			add_child(loading)
 			_army_loading_overlay = loading
-			if await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading):
+			if await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading, state):
 				break
 			# Release any pending catalogue update before retrying.
 			_army_loading_overlay = null
@@ -15995,6 +16022,7 @@ func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void
 		return
 	opponent_list_missing = false
 	army.player_id = slot
+	army.name = AiLists.display_army_name(army.name)
 	# Same path an imported army takes, flagged AI-controlled → the AI slot + difficulty wire up.
 	await _on_opr_army_imported(army, slot, true)
 	# A refused list may leave an older army in this seat.
@@ -17005,7 +17033,10 @@ func _refresh_solo_panel() -> void:
 	fast_cb.tooltip_text = "Skips the move animation and shrinks the announce/outcome pauses of AI actions."
 	fast_cb.button_pressed = _solo_fast
 	fast_cb.focus_mode = Control.FOCUS_NONE
-	fast_cb.toggled.connect(func(pressed: bool) -> void: _solo_fast = pressed)
+	fast_cb.toggled.connect(func(pressed: bool) -> void:
+		_solo_fast = pressed
+		SoloGrade.save_fast_ai(pressed)
+	)
 	solo_panel_box.add_child(fast_cb)
 	# A3 (NML-202): the switch _run_player_intent flips ON after a player's first executed auto
 	# intent — an experienced player can also just tick it up front.
@@ -17524,6 +17555,15 @@ func _deployment_gate_refuses_start() -> bool:
 		return true
 	var left := _units_still_on_tray(slot)
 	if left.is_empty():
+		var stuck := _deployment_forbidden_rest(slot)
+		if not stuck.is_empty():
+			_solo_show_toast("%d unit(s) stand where no model may stand (impassable terrain): %s — move them, then start." % [
+				stuck.size(), _tray_names(stuck)])
+			if battle_log != null:
+				battle_log.log_event(BattleLog.Category.GENERAL,
+					"Start refused — %d unit(s) on forbidden rest: %s (%s)." % [stuck.size(),
+						_tray_names(stuck, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
+			return true
 		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
 			_table_warn_deployment(opr_army_manager.get_game_units_for_player(slot) if slot >= 0 \
 					else opr_army_manager.get_all_game_units())
@@ -17539,7 +17579,9 @@ func _deployment_gate_refuses_start() -> bool:
 				opponent.append(unit)
 			else:
 				human.append(unit)
-		var guide := "Open the top-left menu and scroll to Start Deployment"
+		var guided: bool = not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
+		var guide := "Place your remaining units from the tray, then press ✓ Done — close the phase again" \
+			if guided else "Open the top-left menu and scroll to Start Deployment"
 		message = "Only NACHTMAHR has units left to deploy." if human.is_empty() else "Your units to deploy: %s" % _tray_names(human)
 		detail = "Units to deploy — You: %s. NACHTMAHR: %s. %s" % [
 			"none" if human.is_empty() else _tray_names(human, 99),
@@ -17548,11 +17590,46 @@ func _deployment_gate_refuses_start() -> bool:
 	else:
 		message = "%d unit(s) are still on the tray: %s — place them, then start." % [left.size(), _tray_names(left)]
 		detail = "%d unit(s) still on the tray: %s. Deploy them first" % [left.size(), _tray_names(left, 99)]
-	_solo_show_toast(message)
+	_solo_show_toast(message, REFUSAL_TOAST_HIDE_S)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Start refused — %s (%s)." % [detail, OPRApiClient.rules_cite(_solo_rules_system())], false)
 	return true
+
+
+## Units of `slot` (all when slot < 0) whose models stand on forbidden rest on the table as it stands; read by the
+## Start gate and the settlement warning through the core's strict deployment check, never a move.
+func _deployment_forbidden_rest(slot: int) -> Array:
+	if solo_controller == null:
+		return []
+	var out: Array = []
+	for entry in solo_controller.deploy_finish(true):
+		var unit := entry.get("unit") as GameUnit
+		if unit == null or (slot >= 0 and int(unit.unit_properties.get("player_id", 0)) != slot):
+			continue
+		for reason in entry.get("reasons", PackedStringArray()):
+			if str(reason).contains("forbidden rest"):
+				out.append(unit)
+				break
+	return out
+
+
+## The rules core settled the deployment and left human units on forbidden ground (rest overlap past the touch
+## tolerance): warn at the table, because the core does not move a player's fixed units and Start must refuse them.
+func _on_deploy_settle_illegal(offenders: Array) -> void:
+	var names: Array = []
+	for entry in offenders:
+		var unit := entry.get("unit") as GameUnit
+		if unit == null or _solo_is_ai_unit(unit):
+			continue
+		for reason in entry.get("reasons", PackedStringArray()):
+			if str(reason).contains("forbidden rest"):
+				names.append(unit.get_name())
+				break
+	if names.is_empty():
+		return
+	_warn_table_rule("⚠ %d unit(s) stand where no model may stand (forbidden rest): %s — move them before starting (%s)" % [
+		names.size(), ", ".join(names), OPRApiClient.rules_cite(_solo_rules_system())])
 
 
 ## Issue #4645: sync the Scout deployment phase overlay from the existing rules-core legality queries.
@@ -18690,6 +18767,8 @@ func _init_radial_menu() -> void:
 	control_hints.name = "ControlHintsController"
 	add_child(control_hints)
 	control_hints.set_dock(unit_dock)
+	if radial_menu_controller != null and radial_menu_controller.radial_menu != null:
+		control_hints.set_occluder(radial_menu_controller.radial_menu)   # the wheel is never drawn over
 	object_manager.hover_changed.connect(control_hints.on_hover_changed)
 	# #162: HUMAN drops arm a take-back (the AI's direct choreography call never does).
 	object_manager.selection_dropped.connect(func(moves: Array) -> void:

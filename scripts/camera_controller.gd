@@ -149,6 +149,37 @@ func focus_for_reply(world_pos: Vector3) -> Callable:
 			frame_view(previous, get_zoom())
 
 
+## NACHTMAHR's turn (acceptance 0.3.16, maintainer 18.12.): the player's centre before the turn and the last centre
+## the AI looked at. When the turn ends, the view goes back to the player's centre unless the player moved it away from
+## the AI's last centre in the meantime. null outside an AI turn / before its first focus.
+var _away_home: Variant = null
+var _away_last: Variant = null
+
+
+## The AI's turn begins: remember the player's centre (a nested begin keeps the first).
+func begin_away() -> void:
+	if _away_home == null:
+		_away_home = _target_position
+		_away_last = null
+
+
+## The AI looks at `world_pos` during its turn (outside a turn this is a plain focus_on).
+func focus_away(world_pos: Vector3) -> void:
+	if _away_home != null:
+		_away_last = world_pos
+	focus_on(world_pos)
+
+
+## The AI's turn ends: back to the player's centre at the current zoom, unless the player panned or nothing was focused.
+func end_away() -> void:
+	var home: Variant = _away_home
+	var last: Variant = _away_last
+	_away_home = null
+	_away_last = null
+	if home != null and last != null and _target_position.is_equal_approx(last):
+		frame_view(home, get_zoom())
+
+
 ## Check if mouse is over a scrollable UI element (to prevent zoom when scrolling menus).
 ##
 ## SURVIVES the move to _unhandled_input, unlike every other hand-rolled UI guard in this project.

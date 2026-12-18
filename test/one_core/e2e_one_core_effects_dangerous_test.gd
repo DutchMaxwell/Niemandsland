@@ -1071,11 +1071,14 @@ const REGEN_GRANT := {"spell": "Regeneration Buff", "grants_rule": "Regeneration
 
 
 ## U62 — the core's standalone Dangerous answer reports the Regeneration grant receipt at every
-## epoch (the old caller gate was `w > 0`), and the caller acts on it exactly where the old caller
-## did: the grant is marked used on a landed wound from epoch 73, never on zero or below 73.
+## epoch (the old caller gate was `w > 0`), and the caller acts on it on the pre-156 protocol
+## (73..155: grant marked `used` in place on a landed wound, never on zero or below 73; from
+## EPOCH_156_DANGEROUS_REGENERATION the grant rolls Regeneration and is spent via `regen_spent`,
+## covered directly below).
 func test_dangerous_core_reports_regen_grant_receipt() -> void:
+	const PRE_156 := 155
 	# zero wounds: receipt false, grant untouched.
-	_reset_board([2], _epoch0)
+	_reset_board([2], PRE_156)
 	var zero := _make_unit(2, "RegenZero", 4, 0.0, {}, RIFLE)
 	SoloHarness.set_spell_mods(_main, zero, [REGEN_GRANT.duplicate(true)])
 	_seed_faces([2, 3, 4, 6])
@@ -1087,7 +1090,7 @@ func test_dangerous_core_reports_regen_grant_receipt() -> void:
 	assert_int(zero.get_alive_count()).is_equal(4)
 
 	# one landed wound: receipt true, grant marked used, one casualty.
-	_reset_board([2], _epoch0)
+	_reset_board([2], PRE_156)
 	var one := _make_unit(2, "RegenOne", 4, 0.0, {}, RIFLE)
 	SoloHarness.set_spell_mods(_main, one, [REGEN_GRANT.duplicate(true)])
 	_seed_faces([1, 4, 5, 6])
@@ -1098,7 +1101,7 @@ func test_dangerous_core_reports_regen_grant_receipt() -> void:
 	assert_int(one.get_alive_count()).is_equal(3)
 
 	# lethal: the last model dies, receipt true, grant marked used.
-	_reset_board([2], _epoch0)
+	_reset_board([2], PRE_156)
 	var dead := _make_unit(2, "RegenLast", 1, 0.0, {}, RIFLE)
 	SoloHarness.set_spell_mods(_main, dead, [REGEN_GRANT.duplicate(true)])
 	_seed_faces([1])
@@ -1119,6 +1122,16 @@ func test_dangerous_core_reports_regen_grant_receipt() -> void:
 	assert_bool(bool(ro.get("spent_regen_grant", false))).is_true()
 	assert_bool(bool(SoloHarness.spell_mods_of(_main, old)[0].get("used", true))).is_false()
 	assert_int(old.get_alive_count()).is_equal(3)
+
+
+func test_dangerous_regeneration_is_live_at_the_live_epoch(timeout := 120000) -> void:
+	var live := AiActRecorder.rules_epoch
+	_reset_board([2], live)
+	var u := _make_unit(2, "Survivors", 3, 0.0, {"rules": ["Regeneration"]})
+	_seed_faces([1, 1, 1, 4, 5, 6])
+	await CoreActivation.run_dangerous(_main, u, 3, {"check_morale": true})
+	assert_int(u.get_alive_count()).override_failure_message("live epoch (%d) must roll Dangerous Regeneration" % live).is_equal(2)
+	assert_int(_ignored_terrain_lines()).is_equal(2)
 
 
 func test_dangerous_regeneration_mixed(timeout := 120000) -> void:
