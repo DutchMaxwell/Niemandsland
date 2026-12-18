@@ -51,7 +51,7 @@ const SWITCH_FIELDS := {"Fullscreen": "fullscreen", "Calm Mode": "calm_mode", "R
 	"Tilt-Shift (Depth of Field)": "tilt_shift", "Board Mist and Steam": "show_board_mist",
 	"Combat Stage (paces the resolution)": "show_combat_stage", "Enforce Movement Limit": "enforce_movement_limit",
 	"AI Explanations Stay Up": "ai_explain_persistent",
-	"Assisted Move and Attack": "auto_action_verbs"}
+	"Assisted Move and Attack": "auto_action_verbs", "Show FPS counter": "show_fps_counter"}
 
 var lighting_controller: Node
 var atmosphere_controller: Node = null
@@ -112,6 +112,7 @@ const HELP := {
 	"Ambience Volume": "Wind, rain and the sound of the table.",
 	"UI Volume": "Clicks and confirmations in the menus.",
 	"Show Move Trails": "Chalk lines of this round's moves. The T key switches them too.",
+	"Show FPS counter": "Shows the FPS, object count and zoom chip at the top of the table.",
 	"Show Rule Texts at the Table": "A short rule text floats over the table when a rule applies.",
 	"Combat Stage (paces the resolution)": "Plays a fight step by step instead of all at once.",
 	"Enforce Movement Limit": "A move stops at the model's legal range. Off: free drag.",
@@ -422,6 +423,21 @@ func _build_ui() -> void:
 	fs_cb.toggled.connect(func(on: bool) -> void:
 		GraphicsSettings.apply_fullscreen(on))
 	_page("Display").add_child(fs_cb)
+
+	# FPS chip at the top centre (FPS | Objects | zoom): off by default from 0.3.16.
+	# Persisted; applied live on the table and hidden in lessons regardless.
+	var fps_cb := CheckButton.new()
+	fps_cb.text = "Show FPS counter"
+	fps_cb.tooltip_text = "Shows the FPS, object count and zoom chip at the top of the table."
+	fps_cb.button_pressed = GraphicsSettings.show_fps_counter
+	fps_cb.toggled.connect(func(on: bool) -> void:
+		GraphicsSettings.show_fps_counter = on
+		GraphicsSettings.save_settings()
+		var main := get_node_or_null("/root/Main")
+		if main != null and main.has_method("_apply_fps_counter_visibility"):
+			main.call("_apply_fps_counter_visibility"))
+	_page("Display").add_child(fps_cb)
+	_switch_toggles["show_fps_counter"] = fps_cb
 
 	# Monitor (NML-1078 / GH #363): pick which screen the window opens/moves to. Only shown
 	# with more than one screen attached — nothing to choose between on a single monitor.
