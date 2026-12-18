@@ -124,6 +124,10 @@ var screen_index: int = -1
 ## move ledger always records for MP proof). Persisted; bound to the T hotkey and the
 ## Settings "Show Move Trails" toggle. Default on; auto-suppressed during deployment.
 var show_move_trails: bool = true
+## Performance chip at the top centre (FPS | Objects | zoom): OFF by default from
+## 0.3.16; persisted; bound to the Settings "Show FPS counter" toggle. Lessons keep
+## it hidden and restore this setting on exit.
+var show_fps_counter: bool = false
 ## Transparency stage 2: rising rule texts at the table ("Blast ×3", "Artillery +1").
 var show_rule_floats: bool = true
 ## Low ground mist and wall steam on a generated board (dev flag NML_BOARDGEN_SEED; shader-only, a few draw calls): on by default,
@@ -598,6 +602,7 @@ func save_settings() -> void:
 	config.set_value("graphics", "fullscreen", fullscreen)
 	config.set_value("graphics", "screen_index", screen_index)
 	config.set_value("graphics", "show_move_trails", show_move_trails)
+	config.set_value("graphics", "show_fps_counter", show_fps_counter)
 	config.set_value("graphics", "show_rule_floats", show_rule_floats)
 	config.set_value("graphics", "show_board_mist", show_board_mist)
 	config.set_value("graphics", "show_combat_effects", show_combat_effects)
@@ -636,6 +641,7 @@ func load_settings() -> void:
 	fullscreen = config.get_value("graphics", "fullscreen", true)
 	screen_index = config.get_value("graphics", "screen_index", -1)
 	show_move_trails = config.get_value("graphics", "show_move_trails", true)
+	show_fps_counter = bool(config.get_value("graphics", "show_fps_counter", false))
 	show_rule_floats = config.get_value("graphics", "show_rule_floats", true)
 	show_board_mist = config.get_value("graphics", "show_board_mist", true)
 	show_combat_effects = config.get_value("graphics", "show_combat_effects", true)

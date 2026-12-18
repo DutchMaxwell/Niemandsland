@@ -611,6 +611,7 @@ func _ready() -> void:
 		readout.theme = HouseStyle.theme()
 	performance_label.theme_type_variation = HouseStyle.BAR_TEXT
 	distance_label.theme_type_variation = HouseStyle.READOUT
+	_apply_fps_counter_visibility()
 
 	# Connect Dice Roller Plugin
 	roll_button.pressed.connect(_on_roll_button_pressed)
@@ -1020,7 +1021,7 @@ func _ready() -> void:
 		if not scenario_path.is_empty() and FileAccess.file_exists(scenario_path) \
 				and str(ProjectSettings.get_setting("niemandsland/pending_load_path", "")).is_empty():
 			_scenario_mode = true  # skips the table-size chooser + intro (see the harness short-circuit)
-			performance_label.hide()
+			_apply_fps_counter_visibility()
 			_scenario_chapter = scenario_chapter
 			ProjectSettings.set_setting("niemandsland/pending_load_path", scenario_path)
 			# Pause autosave for the whole lesson so the lesson table can NEVER overwrite the player's
@@ -7864,6 +7865,13 @@ func _position_lesson_notice() -> void:
 		_solo_toast.position.y = lane
 	if is_instance_valid(_plain_toast):
 		_plain_toast.position.y = lane
+
+
+## The FPS/objects/zoom chip follows the user's Settings toggle (default off) and stays
+## hidden during a Game School lesson; exit restores the user's setting.
+func _apply_fps_counter_visibility() -> void:
+	if performance_label != null:
+		performance_label.visible = GraphicsSettings.show_fps_counter and not _scenario_mode
 
 
 ## Transient top-centre toast for AI-action attribution/outcomes (below the AI-turn banner).
@@ -15424,7 +15432,7 @@ func _on_load_file_selected(path: String) -> void:
 		_scenario_mode = false
 		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
-		performance_label.show()
+		_apply_fps_counter_visibility()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
 	# game, whether or not the tutorial goes on, so it gets its autosave back.
 	if _tutorial_mode and _autosave_controller != null and path != TutorialDirector.BOARD_PATH:
