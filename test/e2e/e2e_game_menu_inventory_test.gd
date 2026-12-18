@@ -40,8 +40,9 @@ const DEPLOY_LABELS := ["Deployment Zones:", "(Configure in Map Layout)"]
 const SOLO_BUTTONS := ["Fast AI (short pauses)", "AI reasoning in the log", "AI plays P1 — Army",
 	"AI plays P2 — Army", "Start Deployment"]
 const SOLO_LABELS := ["NACHTMAHR:", "Mission:"]
-## A picked grade is saved: to a test file, never the player's own user://solo.cfg (as e2e_solo_grade_test).
+## Solo preferences are saved: to a test file, never the player's own user://solo.cfg (as e2e_solo_grade_test).
 const SOLO_CFG := "user://e2e_game_menu_solo.cfg"
+const FAST_AI_SAVE := "user://e2e_game_menu_fast_ai.nml"
 const SOLO_CFG_OVERRIDE := "niemandsland/solo_cfg_override"
 
 var _runner: GdUnitSceneRunner
@@ -57,8 +58,16 @@ func before_test() -> void:
 	_peer_before = get_tree().get_multiplayer().multiplayer_peer
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SOLO_CFG))
 	ProjectSettings.set_setting(SOLO_CFG_OVERRIDE, SOLO_CFG)
+	await _mount_table()
+
+
+func _mount_table(save_path: String = "") -> void:
+	if not save_path.is_empty():
+		ProjectSettings.set_setting("niemandsland/pending_load_path", save_path)
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
+	if not save_path.is_empty():
+		await _main.save_manager.load_completed
 	await _runner.simulate_frames(4)
 
 
@@ -71,6 +80,7 @@ func after_test() -> void:
 	get_tree().get_multiplayer().multiplayer_peer = _peer_before
 	ProjectSettings.set_setting(SOLO_CFG_OVERRIDE, "")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SOLO_CFG))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(FAST_AI_SAVE))
 	_main = null
 	_runner = null
 
@@ -649,6 +659,31 @@ func test_deployment_zones_host_tools_and_start_game_do_what_they_do_today(timeo
 	assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("Start Game did not start the game").is_false()
 	assert_bool(start.visible).is_false()
 	await E2EBoot.settle(get_tree())
+
+
+func test_fast_ai_survives_loading_a_battle_and_starting_a_new_table(timeout := 120000) -> void:
+	const FAST := "Fast AI (short pauses)"
+	# A battle saved before changing the local preference must not undo the choice.
+	assert_int(_main.save_manager.save_game(FAST_AI_SAVE)).is_equal(OK)
+	await _show_solo_section()
+	assert_bool(_button(FAST).button_pressed).is_false()
+	await _click(_button(FAST))
+
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	await _mount_table(FAST_AI_SAVE)
+	await _show_solo_section()
+	assert_bool(_button(FAST).button_pressed).override_failure_message("Fast AI reset on load").is_true()
+
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	await _mount_table()
+	await _show_solo_section()
+	assert_bool(_button(FAST).button_pressed).override_failure_message("Fast AI reset on a new table").is_true()
+	await _click(_button(FAST))
+
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	await _mount_table()
+	await _show_solo_section()
+	assert_bool(_button(FAST).button_pressed).override_failure_message("Fast AI stayed on after switching it off").is_false()
 
 
 func test_the_solo_section_appears_with_armies_and_every_control_works(timeout := 120000) -> void:

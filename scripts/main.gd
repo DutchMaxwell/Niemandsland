@@ -405,7 +405,7 @@ var _solo_ai_banner: Label = null            # non-blocking "NACHTMAHR is taking
 var _solo_dream_overlay: Control = null      # centred "NACHTMAHR dreams…" + spinner while the AI computes
 var opponent_list_missing := false   # the failure may precede the First Steps card
 var _ai_lists: AiLists = null               # where NACHTMAHR's lists come from (bundle, cache, CDN)
-var _solo_fast: bool = false                 # fast-forward: shrink pacing holds + skip move animation
+var _solo_fast: bool = SoloGrade.load_fast_ai()   # local pacing preference across tables
 var _solo_auto_saves: bool = false           # A3 (NML-202): skip _solo_prompt_saves' dialog, roll straight to the tray
 var _solo_batch: bool = false                # headless sweeps: instant (non-physics) dice + zero pacing holds (implies fast)
 var _solo_core_ai_h: int = 0                 # one-core P3 step 42: the AI activation's board before its move (0 = none)
@@ -16999,7 +16999,10 @@ func _refresh_solo_panel() -> void:
 	fast_cb.tooltip_text = "Skips the move animation and shrinks the announce/outcome pauses of AI actions."
 	fast_cb.button_pressed = _solo_fast
 	fast_cb.focus_mode = Control.FOCUS_NONE
-	fast_cb.toggled.connect(func(pressed: bool) -> void: _solo_fast = pressed)
+	fast_cb.toggled.connect(func(pressed: bool) -> void:
+		_solo_fast = pressed
+		SoloGrade.save_fast_ai(pressed)
+	)
 	solo_panel_box.add_child(fast_cb)
 	# A3 (NML-202): the switch _run_player_intent flips ON after a player's first executed auto
 	# intent — an experienced player can also just tick it up front.
