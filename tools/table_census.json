@@ -181,6 +181,7 @@
         "scripts/hud/table_arrival.gd:_reopen": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/table_arrival.gd:_second_line": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/table_arrival.gd:_show_arrival": "HUD arrival card: shows the current step, decides nothing",
+        "scripts/hud/table_arrival.gd:_starts_guided_deployment": "HUD arrival card: routes the Deploy and start line to the guided deployment, decides nothing",
         "scripts/hud/table_arrival.gd:_watch": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/table_arrival.gd:play_hud": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/table_arrival.gd:start": "HUD arrival card: shows the current step, decides nothing",
