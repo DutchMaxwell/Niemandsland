@@ -115,7 +115,7 @@ static func build_loadout(opr_unit: Variant) -> Array:
 			replacement_targets.append(weapon.replacement_target)
 	for weapon in opr_unit.weapons:
 		if not weapon.from_item.is_empty():
-			continue  # item-granted: display-only, or (bundle factions) carried by their item bundle below
+			continue  # item-granted: carried by their item bundle below, else by _carry_item_printed_weapons
 		var target: String = weapon.replacement_target
 		# A combined half may contain only unchanged base weapons and thus no
 		# selected-upgrade metadata. Its target still joins the other half's group.
@@ -432,11 +432,38 @@ static func create_from_opr_unit(opr_unit: Variant, nodes: Array[Node3D], player
 	# spawner's per-model base sizing, so the carrier model's elevated Tough matches its bigger base.
 	var loadout: Array = build_loadout(opr_unit)
 	distribute(game_unit, loadout, opr_unit.special_rules)
+	_carry_item_printed_weapons(game_unit, opr_unit)
 
 	# Initialize caster points if unit has Caster rule
 	game_unit.initialize_caster_points()
 
 	return game_unit
+
+
+## Weapons printed inside an upgrade item (Army Forge carries them only in the item's "content": a
+## hero's mount, a drone, a song) ride with the item: every model that carries the item gets one
+## copy, with the weapon's own rules (Limited included). A unit-wide item (no per-model entry) is
+## carried by every model. GF / AoF 3.6.1 army books print each such weapon once per item (568 of
+## 568 item weapons in the 3.6.1 books), so the carrier takes exactly one copy. Skipped: weapons a
+## loadout bundle already hands to its carrier (an entry with "weapons"), and bundle-swap markers.
+## After distribute(), so labels, per-model Tough and bases stay as build_loadout derives them.
+static func _carry_item_printed_weapons(game_unit: GameUnit, opr_unit: Variant) -> void:
+	var per_model: Dictionary = {}   # item name -> true when a per-model entry pins it to carriers
+	var bundled: Dictionary = {}     # item name -> true when that entry already carries its weapons
+	for entry in opr_unit.equipment_items:
+		var entry_name := str(entry.get("name", ""))
+		per_model[entry_name] = true
+		if not (entry.get("weapons", []) as Array).is_empty():
+			bundled[entry_name] = true
+	for weapon in opr_unit.weapons:
+		var item_name: String = weapon.from_item
+		if item_name.is_empty() or item_name.begins_with("__weapon_bundle__:") or bundled.has(item_name):
+			continue
+		var profile := {"name": weapon.name, "range": weapon.range_value, "attacks": weapon.attacks,
+			"count": 1, "specialRules": weapon.special_rules.duplicate()}
+		for model in game_unit.models:
+			if not per_model.has(item_name) or item_name in model.get_equipment():
+				_add_weapon_to_model(model, profile.duplicate(true))
 
 
 ## The descriptions of the unit's EFFECTIVE rules — direct special rules, item/upgrade-granted
