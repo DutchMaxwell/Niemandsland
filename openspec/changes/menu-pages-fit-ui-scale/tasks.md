@@ -48,6 +48,9 @@ it touches headless with zero script errors.
   and scroll; the lesson page as in the MODIFIED `menu/lesson-page` requirements, keeping its compact
   form below 800 px of window height. Depends on 1.1 and 2.1; parallel with 4.x and 5.1. Proof: the list loses every line
   of these pages.
+- [ ] 6.2 The Load page (the saved games sheet) wraps and is capped and scrolls: its sheet is capped to the window,
+  a save's fact line takes a second line and the footer stacks where one line does not fit. Depends on 1.1 and 2.1;
+  parallel with 5.1. Proof: the list loses every Load line (UI scale 2.0 in both windows).
 
 ## 7. Close-out
 
