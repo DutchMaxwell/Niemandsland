@@ -77,6 +77,8 @@ const PLAYER_COLOR_NAMES := {1: "Blue", 2: "Red", 3: "Green", 4: "Gold"}
 ## of the greyed entries).
 const AI_UNIT_ACTIVATE_REFUSAL := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
 const AI_UNIT_REMOVE_REFUSAL := "NACHTMAHR plays this unit. Its casualties come from the rules."
+## AoF:R v3.5.1 p.6 Unit Formations: a player re-forms their own unit.
+const AI_UNIT_FRONTAGE_REFUSAL := "NACHTMAHR plays this unit. It sets its own formation."
 
 ## Current selection context
 var _current_selection: Array = []
@@ -353,7 +355,7 @@ func _apply_attack_refusal(unit: GameUnit, items: Array) -> void:
 				item.tooltip = reason
 
 
-## Solo (acceptance 0.3.16): NACHTMAHR plays its own units, so its wheel offers no Activate and no Remove. The entries
+## Solo (acceptance 0.3.16): NACHTMAHR plays its own units, so its wheel offers no Activate, no Remove and no Frontage. The entries
 ## stay in place, greyed, with the reason as their tooltip; the Activated chip on the unit card still corrects the marker.
 func _apply_computer_unit_refusal(unit: GameUnit, items: Array) -> void:
 	if unit == null or not _is_ai_unit(unit):
@@ -365,6 +367,9 @@ func _apply_computer_unit_refusal(unit: GameUnit, items: Array) -> void:
 		elif item.id in ["delete_model", "delete_unit"]:
 			item.enabled = false
 			item.tooltip = AI_UNIT_REMOVE_REFUSAL
+		elif item.id == "regiment_frontage":
+			item.enabled = false
+			item.tooltip = AI_UNIT_FRONTAGE_REFUSAL
 
 
 ## Closes the radial menu.

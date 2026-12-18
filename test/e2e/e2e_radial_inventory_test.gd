@@ -358,7 +358,8 @@ func test_the_wheel_offers_no_activate_or_remove_on_a_computer_unit() -> void:
 
 
 ## The AoF: Regiments branch builds its own wheel for a pooled-Tough tray and opened it before the refusal ran, so a
-## regiment NACHTMAHR plays still offered Activate and Delete.
+## regiment NACHTMAHR plays still offered Activate and Delete. Frontage too: AoF:R v3.5.1 p.6 Unit Formations lets a player
+## re-form their OWN unit, and a click re-ranked the computer's regiment on the board the core reads.
 func test_a_computer_regiment_tray_offers_no_activate_or_remove() -> void:
 	var enemy := _unit(2, "Spearmen", [Vector3.ZERO, Vector3(0.03, 0, 0)])
 	enemy.unit_properties["game_system"] = "aofr"
@@ -376,12 +377,15 @@ func test_a_computer_regiment_tray_offers_no_activate_or_remove() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	await _open(enemy)
 	assert_object(_item("regiment_wounds")).override_failure_message("not the regiment wheel").is_not_null()
-	for id: String in ["toggle_activate", "delete_unit"]:
+	for id: String in ["toggle_activate", "delete_unit", "regiment_frontage"]:
 		var item := _item(id)
 		assert_object(item).override_failure_message("no %s entry on the regiment's wheel" % id).is_not_null()
 		if item != null:
 			assert_bool(item.enabled).override_failure_message("%s is offered on a regiment NACHTMAHR plays" % id) \
 				.is_false()
+	assert_bool(await _pick("regiment_frontage")).is_false()
+	var regiment: Regiment = tray.get_meta("regiment")
+	assert_int(regiment.frontage).override_failure_message("a click re-formed NACHTMAHR's regiment").is_equal(2)
 	tray.queue_free()
 
 
