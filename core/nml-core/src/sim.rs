@@ -6530,6 +6530,16 @@ pub fn ctx_live_vs(
     if melee && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.pierce_melee_grant = c.pierce_melee_grant || mods::granted_vs_exact(state, target, "AP(+1) in melee");
     }
+    // PENDING_EPOCH_MARKED_TARGET_SPELLS: a marked-target spell's record on the target hands the next friendly volley AP(+1)
+    // (Coordinated Aggression) or Indirect weapons (Ancestral Guidance); the volley's exchange spends it (GrantVs).
+    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) {
+        let ap_from = mark_vs_source(state, target, crate::spell::MARK_AP_SHOOTING);
+        if !ap_from.is_empty() {
+            c.pierce_shooting_grant = true;
+            c.pierce_shooting_from = ap_from;
+        }
+        c.indirect_weapons_from = mark_vs_source(state, target, crate::spell::MARK_INDIRECT_WEAPONS);
+    }
     // G4R3 F-SURGE-GRANT (EPOCH_73_V36): a spell's once-grant of Surge to the target's attackers (the table's
     // `_solo_bridge_granted_flags`) pays like the Surge mark; the exchange spends the record.
     c.surge_mark_grant = c.surge_mark_grant
@@ -8545,6 +8555,9 @@ fn sighted_profiles_of(
     let mark_indirect = epoch6 && mods::granted_vs(state, ti, "Indirect");
     // EPOCH_94_PARITY_BATCH: an Indirect in the shooter's own store waives the sight test of every weapon (`_solo_shot_eligibility`).
     let own_indirect = rule_on(sc.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && mods::granted_own_indirect(state, mi);
+    // Ancestral Guidance's mark: every weapon of the volley is an Indirect weapon (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    let guided = rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS)
+        && !mark_vs_source(state, ti, crate::spell::MARK_INDIRECT_WEAPONS).is_empty();
     let mark_range = if epoch6 && mods::granted_vs(state, ti, "+6\" shooting range") {
         INCREASED_SHOOTING_RANGE_MARK_IN
     } else {
@@ -8558,7 +8571,11 @@ fn sighted_profiles_of(
             .map(|(i, _)| i).collect();
         share = BearerShare::new(&us.shoot, &keep_pre, sc.rules_epoch);
     }
-    for (i, p) in us.shoot.iter().enumerate() {
+    let guided_shoot: Option<Vec<ShootProfile>> = guided.then(|| us.shoot.iter().cloned().map(|mut p| {
+        us.indirect_stamp.apply(&mut p);
+        p
+    }).collect());
+    for (i, p) in guided_shoot.as_deref().unwrap_or(&us.shoot).iter().enumerate() {
         let bonus = p.reach_bonus_in.max(granted);
         if (p.range as f64) + bonus + mark_range < d {
             continue;
@@ -10991,6 +11008,11 @@ fn pick_cast(
             if !rule_on(rules_epoch, EPOCH_52_UTILITY_SPELLS) {
                 continue;
             }
+            if matches!(a, crate::spell::UtilityArchetype::MarkVs { .. })
+                && !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS)
+            {
+                continue; // cast without an effect before the marked-target spells
+            }
             if a.friendly() {
                 return Some((idx, si, origins[0].0)); // a friendly utility takes the caster's unit
             }
@@ -11127,6 +11149,9 @@ fn apply_utility_effect(
         crate::spell::UtilityArchetype::FatigueOnFailedMorale => {
             state.fatigued[ti] = true;
         }
+        crate::spell::UtilityArchetype::MarkVs { grant } => {
+            state.buffs[ti].push(mark_vs_record(&entry.name, grant));
+        }
         crate::spell::UtilityArchetype::ApOwn { ap, scope } => {
             state.buffs[ti].push(mods::LiveMod {
                 hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: ap,
@@ -11145,6 +11170,43 @@ fn apply_utility_effect(
         &format!("Spell {}", entry.name),
         &format!("{} applied to {}", a.label(), statics[state.roster.profile[ti]].name),
     );
+}
+
+/// `PENDING_EPOCH_MARKED_TARGET_SPELLS`: the record a marked-target spell leaves on each picked enemy unit — it belongs to
+/// whoever shoots at that unit next (`attackers`), applies once and is spent by that volley's exchange (the GrantVs spend).
+fn mark_vs_record(spell: &str, grant: &'static str) -> mods::LiveMod {
+    mods::LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
+        def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+        grants_rule: Rc::from(grant),
+        scope: Rc::from("shooting"),
+        attackers: true,
+        once: true,
+        game: false,
+        name: Rc::from(spell),
+    }
+}
+
+/// Ancestral Guidance (`PENDING_EPOCH_MARKED_TARGET_SPELLS`): "friendly units get Indirect on their weapons against [the
+/// marked unit] once" — each member whose volley reads the mark (`Ctx::indirect_weapons_from`) fires copies of its weapons
+/// that carry the Indirect flag, so every native-Indirect read of the volley (cover from sight obstructions, the -1 to hit
+/// after moving) applies; `None` keeps the member's own profiles.
+fn indirect_weapons_of(parts: &[(usize, Scratch, Ctx)], statics: &[UnitStatic], state: &State) -> Vec<Option<Vec<ShootProfile>>> {
+    parts.iter().map(|(mi, _, att)| (!att.indirect_weapons_from.is_empty()).then(|| {
+        let us = &statics[state.roster.profile[*mi]];
+        us.shoot.iter().cloned().map(|mut p| {
+            us.indirect_stamp.apply(&mut p);
+            p
+        }).collect()
+    })).collect()
+}
+
+/// The marked-target spell whose record with exactly `grant` waits on `target`'s joined chain for its attackers; "" when none.
+pub(crate) fn mark_vs_source(state: &State, target: usize, grant: &str) -> &'static str {
+    let chain = std::iter::once(target).chain(state.attached_to[target]).chain(state.attached[target].iter().copied());
+    chain.into_iter()
+        .find_map(|u| state.buffs[u].iter().find(|r| r.attackers && r.once && &*r.grants_rule == grant))
+        .map_or("", |r| crate::rules::intern(&r.name))
 }
 
 /// SEAM 1 (Utility Buff, docs/plans/UTILITY_BUFF_SEAMS_2026-09-05.md §1) —
@@ -11780,7 +11842,13 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
         beneficiary: spell.beneficiary.clone(),
         duration: if c.once { "once" } else { "round" }.into(),
     };
-    let live = rec.to_live_mod(rules_epoch);
+    let mark = match crate::spell::utility_archetype_of(&spell.name) {
+        Some(crate::spell::UtilityArchetype::MarkVs { grant })
+            if spell.effect_kind == "utility" && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) => Some(grant),
+        _ => None,
+    };
+    let effect_less = effect_less && mark.is_none();
+    let live = mark.map_or_else(|| rec.to_live_mod(rules_epoch), |grant| mark_vs_record(&spell.name, grant));
     for &t in targets {
         // EPOCH_95_PARITY_BATCH: the same spell does not stack (GF 3.6), an identical record already on the target is refreshed, none is added
         if !effect_less && rule_on(rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH) && state.buffs[t].contains(&live) {
@@ -12774,13 +12842,15 @@ fn shooters_of<'a>(
     parts: &'a [(usize, Scratch, Ctx)],
     statics: &'a [UnitStatic],
     state: &State,
+    marked: &'a [Option<Vec<ShootProfile>>],
 ) -> Vec<crate::dice::Shooter<'a>> {
     parts
         .iter()
-        .map(|(mi, msc, att)| {
+        .enumerate()
+        .map(|(n, (mi, msc, att))| {
             let um = &statics[state.roster.profile[*mi]];
             crate::dice::Shooter {
-                profiles: &um.shoot,
+                profiles: marked.get(n).and_then(|m| m.as_deref()).unwrap_or(&um.shoot),
                 keep: &msc.keep,
                 attacks: &msc.attacks,
                 att,
@@ -15157,6 +15227,12 @@ fn resolve_with(
             // a record below epoch 6 never waives anything here.
             let mark_indirect = rule_on(sc.rules_epoch, EPOCH_6_TABLE_RULES)
                 && mods::granted_vs(&next, ti, "Indirect");
+            // Ancestral Guidance: the volley's weapons are Indirect weapons, so the target needs no sight (as a native one).
+            let stamp = statics[pi_s].indirect_stamp;
+            let guided = rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS)
+                && !mark_vs_source(&next, ti, crate::spell::MARK_INDIRECT_WEAPONS).is_empty()
+                && !stamp.los_waiver_off
+                && !(stamp.los_needs_hold && kind != HOLD);
             // G4R5 F-HOSTDEAD-SHOOT (`EPOCH_73_V36`): a MOVED volley probes sight and range from the first living chain member
             // once the host's own Dangerous test took its last model (`lone_hero_of`); the host's key finds no model to probe.
             let probe = if moved { lone_hero_of(&next, si, seams).unwrap_or(si) } else { si };
@@ -15181,9 +15257,9 @@ fn resolve_with(
                         seams.rules_epoch,
                     ),
                     _ => next.los[si].is_none() && next.los_pairs.is_none(),
-                }) || mark_indirect
+                }) || mark_indirect || guided
             } else {
-                (next.sees(si, &shoot_key) && los_clear(&next, si, ti)) || mark_indirect
+                (next.sees(si, &shoot_key) && los_clear(&next, si, ti)) || mark_indirect || guided
             };
             // EPOCH_85_INDIRECT_GATE: a weapon's own Indirect opens the pooled gate (the per-weapon sight counts decide what fires).
             let indirect_held = dice.as_ref().and_then(|(tray, _)| tray.indirect_held).unwrap_or(kind == HOLD);
@@ -15717,7 +15793,7 @@ fn resolve_with(
                                     std::iter::once(g.ti).chain(spread.iter().map(|n| n.0)).map(|u| next.key(u).to_string()).collect());
                             }
                             let mut r = crate::dice::resolve_volley_with_pick_label(
-                                &shooters_of(&parts, statics, &next),
+                                &shooters_of(&parts, statics, &next, &indirect_weapons_of(&parts, statics, &next)),
                                 &def, &ut_g.name, g.d, g.mod_d,
                                 seams.cond_ap_dice || rule_on(seams.rules_epoch, 1),
                                 // Surge's own gates: the CLASS FIX

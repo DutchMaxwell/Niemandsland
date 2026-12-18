@@ -190,9 +190,27 @@ use super::*;
     fn the_unmapped_names_stay_unmapped() {
         assert!(crate::spell::utility_archetype_of("Berserker Frenzy").is_none());
         assert!(crate::spell::utility_archetype_of("Furious Frenzy").is_none());
-        assert!(crate::spell::utility_archetype_of("Coordinated Aggression").is_none());
         assert!(crate::spell::utility_archetype_of("Deep Hypnosis").is_none());
         assert!(crate::spell::utility_archetype_of("Seductive Invocation").is_none());
         assert!(crate::spell::utility_archetype_of("Psy-Emowerment").is_some());
         assert!(crate::spell::utility_archetype_of("Psy-Empowerment").is_some());
+    }
+
+    /// GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: from the pending epoch, Coordinated Aggression and Ancestral
+    /// Guidance leave an attackers-side once-record ("AP(+1) when shooting" / "Indirect weapons") on the picked enemy unit;
+    /// one below they are cast without an effect and the target keeps nothing.
+    #[test]
+    fn the_marked_target_spells_mark_the_enemy_from_the_pending_epoch_only() {
+        let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+        for (name, grant) in [("Coordinated Aggression", crate::spell::MARK_AP_SHOOTING),
+                ("Ancestral Guidance", crate::spell::MARK_INDIRECT_WEAPONS)] {
+            let (mut st, statics) = utility_line(name);
+            let los = vec![true; st.units()];
+            cast_phase(&statics, &mut st, 0, &los, epoch(e), None);
+            assert!(st.buffs[3].iter().any(|r| r.attackers && r.once && &*r.grants_rule == grant && &*r.scope == "shooting"
+                && &*r.name == name), "{name} at {e}: {:?}", st.buffs[3]);
+            let (mut st, statics) = utility_line(name);
+            cast_phase(&statics, &mut st, 0, &los, epoch(e - 1), None);
+            assert!(st.buffs.iter().all(|b| b.is_empty()), "{name} below {e}: no record: {:?}", st.buffs);
+        }
     }

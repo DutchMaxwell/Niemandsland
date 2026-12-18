@@ -579,7 +579,18 @@ pub enum UtilityArchetype {
     /// — a `Role::Ap` ledger record, folded by `ctx_live`'s ap_mod net and
     /// dice's `att.ap_mod`.
     ApOwn { ap: i64, scope: &'static str },
+    /// "Pick up to two enemy units ..., which friendly units get <grant> on their weapons [when shooting] against once"
+    /// — an attackers-side once-record on the picked unit, read by the next friendly volley against it and spent by that
+    /// exchange (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    MarkVs { grant: &'static str },
 }
+
+/// The grant Coordinated Aggression's mark hands a volley against the marked unit: the Piercing Shooting mark's own
+/// "AP(+1) when shooting" record, so the volley's existing AP leg reads it.
+pub const MARK_AP_SHOOTING: &str = "AP(+1) when shooting";
+/// The grant Ancestral Guidance's mark hands a volley against the marked unit: its weapons shoot as Indirect weapons.
+/// Its own name, so the older sight-only "Indirect" mark reader (`mods::granted_vs(.., "Indirect")`) never reads it.
+pub const MARK_INDIRECT_WEAPONS: &str = "Indirect weapons";
 
 impl UtilityArchetype {
     /// The friendly-utility pick takes the caster's unit (the buff
@@ -596,6 +607,7 @@ impl UtilityArchetype {
             UtilityArchetype::TerrainHazard { dangerous: true } => "dangerous-terrain mark",
             UtilityArchetype::FatigueOnFailedMorale => "fatigue",
             UtilityArchetype::ApOwn { .. } => "attacker-side AP record",
+            UtilityArchetype::MarkVs { .. } => "mark for friendly attackers",
         }
     }
 }
@@ -619,6 +631,10 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // "Pick up to three enemy units within 18", which loses AP(1) when
         // shooting once ..." — the Piercing Debuff shape.
         "Corrode Weapons" => Some(UtilityArchetype::ApOwn { ap: -1, scope: "shooting" }),
+        // GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: "Pick up to two enemy units within 18\" in line of sight,
+        // which friendly units get AP(1) ... when shooting against once" / "... Indirect on their weapons against once".
+        "Coordinated Aggression" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_SHOOTING }),
+        "Ancestral Guidance" => Some(UtilityArchetype::MarkVs { grant: MARK_INDIRECT_WEAPONS }),
         _ => None,
     }
 }

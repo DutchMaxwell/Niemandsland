@@ -29,3 +29,25 @@ use crate::rules::Spell;
         let below = run(GATE - 1);
         assert_eq!(below.buffs[2].len(), 4, "below the pending epoch the old stacking replays byte-exact");
     }
+
+    /// The table's cast (`tray_spell_effect`, the live path): from `PENDING_EPOCH_MARKED_TARGET_SPELLS` a landed Coordinated Aggression /
+    /// Ancestral Guidance leaves on each picked enemy unit the same attackers-side once-record the sim's cast leaves, and the delta names it; one
+    /// below, the utility spell lands as before (announced, nothing on the board).
+    #[test]
+    fn the_tables_cast_of_a_marked_target_spell_lands_the_mark_from_the_pending_epoch() {
+        let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+        for (name, grant) in [("Coordinated Aggression", crate::spell::MARK_AP_SHOOTING),
+                ("Ancestral Guidance", crate::spell::MARK_INDIRECT_WEAPONS)] {
+            let spell = Spell { name: name.into(), effect_kind: "utility".into(), threshold: 2, target_count: 2, ..Default::default() };
+            let cast = CastInput { spell: spell.name.clone(), once: true, base: 2, threshold: 2, ..Default::default() };
+            let (mut st, _) = buff_line();
+            tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e);
+            for t in [2, 3] {
+                assert!(st.buffs[t].iter().any(|r| r.attackers && r.once && &*r.grants_rule == grant && &*r.scope == "shooting"), "{name}: {:?}", st.buffs[t]);
+            }
+            assert_eq!(st.cast_buffs.len(), 2, "{name}: the delta names both marks");
+            let (mut st, _) = buff_line();
+            tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e - 1);
+            assert!(st.buffs[2].is_empty() && st.buffs[3].is_empty(), "{name} below {e}: nothing on the board");
+        }
+    }

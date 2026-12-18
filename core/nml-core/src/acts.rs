@@ -1227,6 +1227,13 @@ pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
 /// to the casting unit and the exact-unit exclusion.
 pub const PENDING_EPOCH_SPELL_LENDER_UNITS: u32 = 165;
 
+/// GF v3.6.1 DAO Union, Coordinated Aggression ("Pick up to two enemy units within 18\" in line of sight, which friendly
+/// units get AP(1) on their weapons when shooting against once"), and AoF v3.6.1 Dragon Empire, Ancestral Guidance ("...
+/// which friendly units get Indirect on their weapons against once"): from 170 a cast leaves an attackers-side once-record
+/// on each picked unit; the next friendly volley against it shoots with AP(+1), or as if its weapons had Indirect. Earlier
+/// recordings cast both without an effect.
+pub const PENDING_EPOCH_MARKED_TARGET_SPELLS: u32 = 170;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
