@@ -1,8 +1,9 @@
 extends GdUnitTestSuite
 ## A weapon printed inside an upgrade ITEM (the Army Forge export carries it only in the item's
 ## "content": a hero's mount, a drone, a song) is carried by the model that takes the item, with
-## its own rules. Before, the import listed it on the unit card but no model carried it, so it was
-## never fired. Fixture names and values are invented; the shape is the Army Forge export's.
+## its own rules. Before, no model carried it: an item bought for part of a squad left its weapon
+## silent ("no living bearers"), and a one-model hero or a whole-unit item fired it only through the
+## unit-wide fallback. Fixture names and values are invented; the shape is the Army Forge export's.
 
 
 func _unit(unit_data: Dictionary, bundles := false) -> GameUnit:
