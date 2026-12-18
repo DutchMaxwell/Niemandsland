@@ -579,6 +579,11 @@ pub enum UtilityArchetype {
     /// — a `Role::Ap` ledger record, folded by `ctx_live`'s ap_mod net and
     /// dice's `att.ap_mod`.
     ApOwn { ap: i64, scope: &'static str },
+    /// GF / GFF / AoF / AoFS v3.6.1 ("Shifting Form", "Aether-Cloud Rune",
+    /// "Burn the Heretic"): enemy unit loses `tokens` spell tokens in total
+    /// (host first, then living joined heroes in join order, floor 0); the
+    /// target may not spend those `tokens` spell tokens to prevent the effect.
+    TokenDrain { tokens: i64 },
 }
 
 impl UtilityArchetype {
@@ -589,6 +594,14 @@ impl UtilityArchetype {
         matches!(self, UtilityArchetype::ApOwn { ap: 1.., .. })
     }
 
+    /// The epoch at which this utility archetype activates.
+    pub fn since_epoch(self) -> u32 {
+        match self {
+            UtilityArchetype::TokenDrain { .. } => crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN,
+            _ => crate::acts::EPOCH_52_UTILITY_SPELLS,
+        }
+    }
+
     /// The rules-must-log line's archetype label.
     pub fn label(self) -> &'static str {
         match self {
@@ -596,6 +609,7 @@ impl UtilityArchetype {
             UtilityArchetype::TerrainHazard { dangerous: true } => "dangerous-terrain mark",
             UtilityArchetype::FatigueOnFailedMorale => "fatigue",
             UtilityArchetype::ApOwn { .. } => "attacker-side AP record",
+            UtilityArchetype::TokenDrain { .. } => "spell token loss",
         }
     }
 }
@@ -619,9 +633,22 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // "Pick up to three enemy units within 18", which loses AP(1) when
         // shooting once ..." — the Piercing Debuff shape.
         "Corrode Weapons" => Some(UtilityArchetype::ApOwn { ap: -1, scope: "shooting" }),
+        // GF / GFF / AoF / AoFS v3.6.1: utility spells that drain 2 spell tokens.
+        "Shifting Form" | "Aether-Cloud Rune" | "Burn the Heretic" => Some(UtilityArchetype::TokenDrain { tokens: 2 }),
         _ => None,
     }
 }
+
+/// Spell tokens drained by a utility spell at `rules_epoch` (0 for aofr 3.5 debuffs or below gate).
+pub fn token_drain_of(name: &str, effect_kind: &str, rules_epoch: u32) -> i64 {
+    match (effect_kind == "utility").then(|| utility_archetype_of(name)).flatten() {
+        Some(a @ UtilityArchetype::TokenDrain { tokens }) if rule_on(rules_epoch, a.since_epoch()) => tokens,
+        _ => 0,
+    }
+}
+
+/// Splits a unit-wide loss of `drain` spell tokens host-first across living casters, floor 0.
+pub fn token_drain_split(held: &[i64], drain: i64) -> Vec<i64> { draw_aura_tokens(held, drain) }
 
 #[cfg(test)]
 mod tests {
@@ -767,3 +794,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/spell_payment.rs"]
 mod spell_payment_tests;
+
+#[cfg(test)]
+#[path = "tests/spell_token_drain.rs"]
+mod spell_token_drain_tests;

@@ -1236,6 +1236,13 @@ pub const PENDING_EPOCH_BRACE_STACKS: u32 = 166;
 /// goblins, halflings and shadow_stalkers; earlier recordings keep no row.
 pub const PENDING_EPOCH_HUMAN_EMPIRE_GOOD_FIGHTER: u32 = 167;
 
+/// GF / GFF / AoF / AoFS v3.6.1 army books ("Shifting Form", "Aether-Cloud Rune", "Burn the Heretic"):
+/// utility token-drain spells remove up to 2 spell tokens from the target enemy unit (host first, then living
+/// joined heroes in join order, floor 0) and reserve those 2 spell tokens at risk so the target may not spend
+/// them to interfere (excess tokens beyond those 2 remain spendable, and other enemy casters interfere
+/// normally). Earlier epochs keep the pre-drain utility behaviour byte-exact.
+pub const PENDING_EPOCH_SPELL_TOKEN_DRAIN: u32 = 168;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
