@@ -1255,6 +1255,12 @@ pub const PENDING_EPOCH_MARKED_TARGET_SPELLS: u32 = 170;
 /// and a Difficult Terrain debuff caps on clear ground too, matching the solo core's drop check.
 pub const PENDING_EPOCH_DRAG_DIFFICULT_UNIFY: u32 = 172;
 
+/// GF / AoF v3.6.1 Indirect ("When using Hold actions and shooting, may target enemies that are not in line of sight as if
+/// in line of sight, and ignores Cover from Sight Blockers"), granted against a marked unit by Indirect Mark, Triangulation
+/// Bots and Nature's Guidance: from 173 the next friendly volley at that unit shoots as native Indirect weapons, so both
+/// waivers need Hold. Earlier recordings waive sight and sight-blocker cover for any volley, moved or not.
+pub const PENDING_EPOCH_INDIRECT_MARK_HOLD: u32 = 173;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

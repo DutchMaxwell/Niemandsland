@@ -6420,7 +6420,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // epoch 6 keeps today's inert reading, and the EV imagination (`ctx_of`)
     // stays blind, the sighting seam's own asymmetry.
     if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
-        c.indirect_mark = grants && mods::granted_vs(state, i, "Indirect");
+        // From PENDING_EPOCH_INDIRECT_MARK_HOLD the mark rides the volley as native Indirect weapons instead (`indirect_weapons_source`).
+        c.indirect_mark = grants && mods::granted_vs(state, i, "Indirect")
+            && !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD);
         c.indirect_own = grants && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && mods::granted_own_indirect(state, i);
         c.range_mark_in = if grants && mods::granted_vs(state, i, "+6\" shooting range") {
             INCREASED_SHOOTING_RANGE_MARK_IN
@@ -6601,7 +6603,7 @@ pub fn ctx_live_vs(
             c.pierce_shooting_grant = true;
             c.pierce_shooting_from = ap_from;
         }
-        c.indirect_weapons_from = mark_vs_source(state, target, crate::spell::MARK_INDIRECT_WEAPONS);
+        c.indirect_weapons_from = indirect_weapons_source(state, target, rules_epoch);
     }
     // G4R3 F-SURGE-GRANT (EPOCH_73_V36): a spell's once-grant of Surge to the target's attackers (the table's
     // `_solo_bridge_granted_flags`) pays like the Surge mark; the exchange spends the record.
@@ -8617,12 +8619,12 @@ fn sighted_profiles_of(
     // Indirect flag rides. A record stamped below epoch 6 keeps today's
     // inert reading — the grant lands on the ledger but no resolver reads it.
     let epoch6 = rule_on(sc.rules_epoch, EPOCH_6_TABLE_RULES);
-    let mark_indirect = epoch6 && mods::granted_vs(state, ti, "Indirect");
+    let mark_indirect = epoch6 && mods::granted_vs(state, ti, "Indirect")
+        && !rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD);
     // EPOCH_94_PARITY_BATCH: an Indirect in the shooter's own store waives the sight test of every weapon (`_solo_shot_eligibility`).
     let own_indirect = rule_on(sc.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && mods::granted_own_indirect(state, mi);
-    // Ancestral Guidance's mark: every weapon of the volley is an Indirect weapon (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
-    let guided = rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS)
-        && !mark_vs_source(state, ti, crate::spell::MARK_INDIRECT_WEAPONS).is_empty();
+    // Ancestral Guidance's mark (and from 173 an Indirect mark): every weapon of the volley is an Indirect weapon.
+    let guided = !indirect_weapons_source(state, ti, sc.rules_epoch).is_empty();
     let mark_range = if epoch6 && mods::granted_vs(state, ti, "+6\" shooting range") {
         INCREASED_SHOOTING_RANGE_MARK_IN
     } else {
@@ -11281,6 +11283,24 @@ fn indirect_weapons_of(parts: &[(usize, Scratch, Ctx)], statics: &[UnitStatic], 
         let us = &statics[state.roster.profile[*mi]];
         us.indirect_stamp.indirect_copies(&us.shoot)
     })).collect()
+}
+
+/// The record that makes the next friendly volley at `target` shoot as native Indirect weapons (`Ctx::indirect_weapons_from`);
+/// "" when none. Ancestral Guidance's mark from `PENDING_EPOCH_MARKED_TARGET_SPELLS`; from `PENDING_EPOCH_INDIRECT_MARK_HOLD`
+/// also a granted "Indirect" (Indirect Mark, Triangulation Bots, Nature's Guidance): GF / AoF v3.6.1 Indirect works "When
+/// using Hold actions", so that mark needs Hold as a native Indirect weapon does instead of waiving sight for any volley.
+pub(crate) fn indirect_weapons_source(state: &State, target: usize, rules_epoch: u32) -> &'static str {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) {
+        return "";
+    }
+    let guided = mark_vs_source(state, target, crate::spell::MARK_INDIRECT_WEAPONS);
+    if !guided.is_empty() || !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD) {
+        return guided;
+    }
+    let chain = std::iter::once(target).chain(state.attached_to[target]).chain(state.attached[target].iter().copied());
+    chain.into_iter()
+        .find_map(|u| state.buffs[u].iter().find(|r| r.attackers && crate::rules::base_rule_is(&r.grants_rule, "Indirect")))
+        .map_or("", |r| crate::rules::intern(&r.name))
 }
 
 /// The marked-target spell whose record with exactly `grant` waits on `target`'s joined chain for its attackers; "" when none.
@@ -15304,11 +15324,11 @@ fn resolve_with(
             // per-target validity check), so the pooled gate consults it —
             // a record below epoch 6 never waives anything here.
             let mark_indirect = rule_on(sc.rules_epoch, EPOCH_6_TABLE_RULES)
-                && mods::granted_vs(&next, ti, "Indirect");
+                && mods::granted_vs(&next, ti, "Indirect")
+                && !rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD);
             // Ancestral Guidance: the volley's weapons are Indirect weapons, so the target needs no sight (as a native one).
             let stamp = statics[pi_s].indirect_stamp;
-            let guided = rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS)
-                && !mark_vs_source(&next, ti, crate::spell::MARK_INDIRECT_WEAPONS).is_empty()
+            let guided = !indirect_weapons_source(&next, ti, sc.rules_epoch).is_empty()
                 && !stamp.los_waiver_off
                 && !(stamp.los_needs_hold && kind != HOLD);
             // G4R5 F-HOSTDEAD-SHOOT (`EPOCH_73_V36`): a MOVED volley probes sight and range from the first living chain member
