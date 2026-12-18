@@ -8,7 +8,10 @@
 use serde_json::{Map, Value};
 
 use crate::acts::{rule_on, EPOCH_110_EDITION_361, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
-use crate::combat::{cond_met, conditional_ap_bonus_vs, profile_ev, CondApTarget, LONG_RANGE_IN, REGENERATION_TARGET};
+use crate::combat::{
+    cond_met, conditional_ap_bonus_vs, impact_ev, profile_ev, ravage_ev, shoot_ev, CondApTarget, LONG_RANGE_IN,
+    REGENERATION_TARGET, SHROUD_FLOOR_IN, SHROUD_RANGE_PENALTY_IN,
+};
 use crate::estimate::{gd_float, lacerate_only, Fields};
 use crate::unit::{CondAp, Ctx, ShootProfile};
 
@@ -205,6 +208,17 @@ fn weapon(profile: &Fields, def: &Ctx, dist_in: f64, rules_epoch: u32, cond_ap: 
     }
 }
 
+/// One profile's attack as the core reads it: the weapon, its attack count and both contexts.
+fn attack_of(profile: &Fields, att: &Fields, def: &Fields, dist_in: f64, charging: bool, rules_epoch: u32)
+        -> (ShootProfile, i64, Ctx, Ctx) {
+    let melee = int(profile, "range", 0) <= 0;
+    let a = attacker(att, profile, rules_epoch);
+    let d = defender(def, dist_in, melee, charging, rules_epoch);
+    let cond_ap = cond_ap_resolved(profile, def, &d, dist_in, charging);
+    let p = weapon(profile, &d, dist_in, rules_epoch, cond_ap);
+    (p, int(profile, "attacks", 0).max(0), a, d)
+}
+
 /// `AiEv.profile_ev`: the expected wounds `profile` deals to the defender `def` when `att` attacks from
 /// `dist_in` inches (`charging` only on a melee charge), at the rules epoch `rules_epoch`.
 pub fn estimate_profile_ev(
@@ -215,14 +229,93 @@ pub fn estimate_profile_ev(
     charging: bool,
     rules_epoch: u32,
 ) -> f64 {
-    let attacks = int(profile, "attacks", 0).max(0);
-    if attacks <= 0 {
+    if int(profile, "attacks", 0) <= 0 {
         return 0.0;
     }
-    let melee = int(profile, "range", 0) <= 0;
-    let a = attacker(att, profile, rules_epoch);
-    let d = defender(def, dist_in, melee, charging, rules_epoch);
-    let cond_ap = cond_ap_resolved(profile, def, &d, dist_in, charging);
-    let p = weapon(profile, &d, dist_in, rules_epoch, cond_ap);
+    let (p, attacks, a, d) = attack_of(profile, att, def, dist_in, charging, rules_epoch);
     profile_ev(&p, attacks, &a, &d, dist_in, charging)
+}
+
+/// `AiEv.shoot_ev`: every ranged profile that reaches `dist_in` (Ranged Shrouding on the defender shortens
+/// the reach) fires; the totals add up. Each profile goes through `combat::shoot_ev` on its own, because the
+/// table's estimate reads Furious and Versatile Expert per weapon.
+pub fn estimate_shoot_ev(profiles: &[Fields], att: &Fields, def: &Fields, dist_in: f64, rules_epoch: u32) -> f64 {
+    let mut total = 0.0;
+    for profile in profiles {
+        let (p, attacks, a, mut d) = attack_of(profile, att, def, dist_in, false, rules_epoch);
+        d.ranged_shrouding = flag(def, "ranged_shrouding");
+        d.ranged_shroud_penalty_in = SHROUD_RANGE_PENALTY_IN;
+        d.ranged_shroud_floor_in = SHROUD_FLOOR_IN;
+        total += shoot_ev(&[p], &[0], &[attacks], &a, &d, dist_in);
+    }
+    total
+}
+
+/// The Impact and Ravage contexts: the attacker's models, ratings and Fatigue, the defender's saves.
+fn melee_side(att: &Fields, def: &Fields, rules_epoch: u32) -> (Ctx, Ctx) {
+    let a = Ctx {
+        models: int(att, "models", 0),
+        fatigued: flag(att, "fatigued"),
+        impact: int(att, "impact", 0),
+        heavy_impact: int(att, "heavy_impact", 0),
+        ravage: int(att, "ravage", 0),
+        rules_epoch,
+        ..Default::default()
+    };
+    // Known difference kept: the table's estimate cuts as many Impact dice as `brace_models` says, the engine
+    // one Brace(X) per braced unit; the engine's per-model cut carries the table's count.
+    let brace = int(def, "brace_models", 0);
+    let d = Ctx {
+        defense: int(def, "defense", 4),
+        shielded: flag(def, "shielded"),
+        regeneration: flag(def, "regeneration"),
+        regen_target: int(def, "regen_target", REGENERATION_TARGET),
+        fatigued: flag(def, "fatigued"),
+        brace_models: i64::from(brace > 0),
+        brace_impact_per_model: Some(brace),
+        counter_models: int(def, "counter_models", 0),
+        counter_impact_per_model: Some(1),
+        // Known difference kept: the table's estimate never parries Impact hits; the engine's does below
+        // `EPOCH_75_TABLE_FIXES`. No Parry dice reach the engine's Impact estimate.
+        parry_dice: 0,
+        modifier_sum: true,
+        v36_rules: rule_on(rules_epoch, EPOCH_73_V36),
+        rules_epoch,
+        ..Default::default()
+    };
+    (a, d)
+}
+
+/// `AiEv.ravage_ev`: Ravage(X) dice per living bearer model, each 6+ one direct wound, thinned by Regeneration.
+pub fn estimate_ravage_ev(att: &Fields, def: &Fields, rules_epoch: u32) -> f64 {
+    let (a, d) = melee_side(att, def, rules_epoch);
+    ravage_ev(&a, &d)
+}
+
+/// `AiEv.impact_ev`: the charge's Impact and Heavy Impact wounds after the defender's Brace (and, below
+/// rules 3.6, Counter) cut.
+pub fn estimate_impact_ev(att: &Fields, def: &Fields, rules_epoch: u32) -> f64 {
+    let (a, d) = melee_side(att, def, rules_epoch);
+    impact_ev(&a, &d)
+}
+
+/// `AiEv.melee_ev`: every melee profile strikes (from the charge gap `charge_dist_in` on a charge), plus the
+/// charge's Impact and every melee turn's Ravage.
+pub fn estimate_melee_ev(
+    profiles: &[Fields],
+    att: &Fields,
+    def: &Fields,
+    charging: bool,
+    charge_dist_in: f64,
+    rules_epoch: u32,
+) -> f64 {
+    let dist_in = if charging { charge_dist_in } else { 0.0 };
+    let mut total = 0.0;
+    for profile in profiles.iter().filter(|p| int(p, "range", 0) <= 0) {
+        total += estimate_profile_ev(profile, att, def, dist_in, charging, rules_epoch);
+    }
+    if charging {
+        total += estimate_impact_ev(att, def, rules_epoch);
+    }
+    total + estimate_ravage_ev(att, def, rules_epoch)
 }

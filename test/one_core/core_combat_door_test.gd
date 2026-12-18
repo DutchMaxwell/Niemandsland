@@ -249,6 +249,12 @@ class PlantedCore extends RefCounted:
 	func combat_shroud_floor_in() -> float:
 		return 6.0
 
+	func ai_ravage_ev(_att: Dictionary, _def_ctx: Dictionary, _rules_epoch: int) -> float:
+		return 1.5
+
+	func ai_shoot_ev(_profiles: Array, _att: Dictionary, _def_ctx: Dictionary, _dist_in: float, _rules_epoch: int) -> float:
+		return 0.0
+
 
 func test_the_estimate_asks_the_rules_core() -> void:
 	assert_str(core.get_class()).is_equal("NmlCore")
