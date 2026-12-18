@@ -1227,6 +1227,13 @@ pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
 /// to the casting unit and the exact-unit exclusion.
 pub const PENDING_EPOCH_SPELL_LENDER_UNITS: u32 = 165;
 
+/// AoF Core Rules v3.6.1, Brace(X): "Enemies charging this unit get -X total Impact rolls, unless this unit is Fatigued."
+/// GF/AoF Advanced Rulebook v3.6.0 p.13, Rules Priority & Stacking Effects: "Effects from multiple instances of the same
+/// special rule or spell don't stack, unless it is a rule with (X) in its name". The army books print Brace(1) on every
+/// model's weapon (Peasant Levy [10]: Spear with Counter, Brace(1)), so the charge loses the SUM of X over the living
+/// carriers of the unit and its joined heroes (`Ctx::brace_cut`). Earlier recordings keep the single best X per unit.
+pub const PENDING_EPOCH_BRACE_STACKS: u32 = 166;
+
 /// GF / GFF / AoF / AoFS v3.6.1 army books ("Shifting Form", "Aether-Cloud Rune", "Burn the Heretic"):
 /// utility token-drain spells remove up to 2 spell tokens from the target enemy unit (host first, then living
 /// joined heroes in join order, floor 0) and reserve those 2 spell tokens at risk so the target may not spend
