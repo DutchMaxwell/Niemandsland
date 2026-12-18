@@ -211,7 +211,7 @@ var _peer_busy_banner: Label = null
 @onready var save_manager: Node = %SaveManager
 @onready var save_game_btn: Button = %SaveGameBtn
 @onready var load_game_btn: Button = %LoadGameBtn
-@onready var save_game_dialog: FileDialog = %SaveGameDialog
+@onready var save_game_dialog: SaveGameDialog = %SaveGameDialog
 @onready var load_game_dialog: FileDialog = %LoadGameDialog
 
 # Graphics Settings UI
@@ -711,11 +711,13 @@ func _ready() -> void:
 	# Connect Save/Load UI
 	save_game_btn.pressed.connect(_on_save_game)
 	load_game_btn.pressed.connect(_on_load_game)
+	MenuDialog.attach_scrim(save_game_dialog)
 	save_game_dialog.file_selected.connect(_on_save_file_selected)
 	load_game_dialog.file_selected.connect(_on_load_file_selected)
 	save_manager.save_completed.connect(_on_save_completed)
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
+	save_manager.table_replacing.connect(_on_load_replacing_table)
 
 	# Initialize SaveManager references
 	save_manager.object_manager = object_manager
@@ -15386,21 +15388,7 @@ func _update_network_ui(connected: bool, _is_host: bool) -> void:
 ## Open save dialog
 func _on_save_game() -> void:
 	# Match the file writer’s snapshot condition, including computer turns.
-	var box := save_game_dialog.get_vbox()
-	var warning := box.get_node_or_null("ActivationWarning") as Label
-	if warning == null:
-		warning = HouseStyle.label("Loading this save restarts the entire activation.\n" +
-			"All moves, attacks and spells from this activation will be undone.", HouseStyle.BODY)
-		warning.name = "ActivationWarning"
-		# A fixed break keeps the initial minimum height independent of the dialog's layout pass.
-		warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(warning)
-		box.move_child(warning, 0)
-	warning.visible = not save_manager.activation_start.is_empty()
-	# Set default directory
-	save_game_dialog.current_dir = SaveManager.get_default_save_dir()
-	save_game_dialog.current_file = "game_%s.nml" % Time.get_datetime_string_from_system().replace(":", "-")
-	save_game_dialog.popup_centered()
+	save_game_dialog.open(not save_manager.activation_start.is_empty())
 
 
 ## Open load dialog
@@ -15415,10 +15403,6 @@ func _on_load_game() -> void:
 
 ## Save file selected
 func _on_save_file_selected(path: String) -> void:
-	# Ensure .nml extension
-	if not path.ends_with(".nml"):
-		path += ".nml"
-
 	var error = save_manager.save_game(path)
 	if error != OK:
 		push_error("Failed to save game: %d" % error)
@@ -15489,6 +15473,13 @@ func _load_player_save(path: String) -> Error:
 func _on_save_completed(path: String) -> void:
 	print("Game saved successfully: %s" % path.get_file())
 	# Could show a toast notification here
+
+
+## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
+## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
+func _on_load_replacing_table() -> void:
+	_solo_deploy_fsm = {}
+	_solo_deploy_ui_hide()
 
 
 ## Load completed callback
@@ -16033,8 +16024,7 @@ func _apply_ui_theme() -> void:
 	# The dice window carries its own house-style theme (HouseStyle.apply in _build_dice_panel_frame),
 	# so it gets no tactical corner brackets and keeps its look whatever the HUD theme is.
 
-	# Apply to all file dialogs
-	save_game_dialog.theme = HouseStyle.theme()   # native FileDialogs take the theme only
+	# The native Load dialog takes the theme only.
 	load_game_dialog.theme = HouseStyle.theme()
 
 
