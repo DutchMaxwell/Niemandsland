@@ -81,3 +81,17 @@ func test_a_unit_inside_its_drawn_zone_says_nothing(timeout := 120000) -> void:
 	assert_bool(await _place_at(spot.x, spot.y)).override_failure_message("taken: %s" % [_t.lines]).is_true()
 	assert_array(_t.lines.filter(func(l: String) -> bool: return l.begins_with("⚠ Alpha"))) \
 		.override_failure_message("no warning inside the drawn zone: %s" % [_t.lines]).is_empty()
+
+
+## A drawn corner reaches the core in whole inches as drawn: the corners at 9" sit at 8.9999998" after the editor's metre
+## frame, and the core reads whole inches, so they must be rounded, not cut to 8". Alpha's 32 mm base (0.63" radius) in
+## the 3" wide notch of player 1's zone (x -3" to 0", lower edge z 9"): flush inside says nothing, 0.3" past the edge warns.
+func test_a_base_flush_inside_the_drawn_edge_says_nothing(timeout := 120000) -> void:
+	assert_bool(await _place_at(-1.5, 9.0 + 0.63 + 0.03)).override_failure_message("taken: %s" % [_t.lines]).is_true()
+	assert_array(_t.lines.filter(func(l: String) -> bool: return l.begins_with("⚠ Alpha"))) \
+		.override_failure_message("no warning flush inside the drawn edge: %s" % [_t.lines]).is_empty()
+
+
+func test_a_base_just_past_the_drawn_edge_warns(timeout := 120000) -> void:
+	assert_bool(await _place_at(-1.5, 9.0 + 0.63 - 0.3)).override_failure_message("taken: %s" % [_t.lines]).is_true()
+	assert_int(_t.count(OUTSIDE_LINE)).override_failure_message("0.3 in past the drawn edge warns: %s" % [_t.lines]).is_equal(1)
