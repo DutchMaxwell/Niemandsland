@@ -1,7 +1,7 @@
 //! `PENDING_EPOCH_RELIABLE_WHEN_SHOOTING`: AoFS v3.6.1 Saurians, Reliable when Shooting - the model's weapons are Reliable
 //! when shooting. From 177 every ranged profile stamps `reliable` (with the log-only `reliable_alias`), whether the rule is
-//! printed or granted by the item; melee profiles and earlier recordings stay unread. RED: the stamp's gate dropped -> the
-//! 176 leg reads Reliable; the `range > 0` filter dropped -> the melee profile reads it.
+//! printed or granted by the item; melee profiles (`UnitStatic::melee`) and earlier recordings stay unread. RED: the stamp's
+//! gate dropped -> the 176 leg reads Reliable; the stamp reaching the melee profiles too -> the Spear reads it.
 use super::*;
 use crate::acts::PENDING_EPOCH_RELIABLE_WHEN_SHOOTING as REL;
 
@@ -22,7 +22,7 @@ fn carrier(rules: &str, items: &str, epoch: u32) -> UnitStatic {
 /// (ranged reliable, ranged alias, melee reliable).
 fn reads(us: &UnitStatic) -> (bool, bool, bool) {
     let ranged = us.shoot.iter().find(|s| s.range > 0).expect("the Bow");
-    let melee = us.shoot.iter().find(|s| s.range == 0).map(|s| s.reliable).unwrap_or(false);
+    let melee = us.melee.iter().find(|s| s.name == "Spear").expect("the Spear").reliable;
     (ranged.reliable, ranged.reliable_alias, melee)
 }
 
