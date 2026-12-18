@@ -69,3 +69,13 @@ func cancel_on_wire(req: int, rs: String, peer: int) -> void:
 ## Number of dice-log rows currently rendered on the table.
 func dice_log_count() -> int:
 	return _main._dice_log_vbox.get_child_count()
+
+
+## The table's live OwnerRequests wire (created on demand).
+func wire() -> OwnerRequests:
+	return _main._owner_requests_instance()
+
+
+## End the table's online session (the path End Battle and Host Left run before leaving main).
+func end_online_session(notify: bool = true) -> void:
+	_main._end_online_session(notify)

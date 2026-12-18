@@ -795,3 +795,77 @@ func test_request_cancelled_closes_interference_dialog_and_keeps_stored_answer(t
 	if _results().size() >= 2:
 		assert_array((_results()[1] as Array)[1].get("faces", [])).is_equal(first_faces)
 	_end_session()
+
+
+class _ReusedNode3D extends Node3D:
+	var tag: int = 9
+	var label: String = "reused"
+
+
+func _drive_wire_request(wire: OwnerRequests, peer: int, out: Dictionary) -> void:
+	out["reply"] = await wire.request(peer, {"unit": "u1", "kind": "morale", "count": 1,
+		"target": 4, "purpose": "morale test"})
+	out["done"] = true
+
+
+## Leaving the table mid-owner-request (End Battle -> startup_menu, Host Left -> Back to
+## menu, or scene teardown) must close main's OwnerRequests in _exit_tree() so no 120 s coroutine
+## outlives main and later dereferences freed main memory in OwnerRequests._net().
+func test_leaving_the_table_closes_pending_owner_requests_without_crashing(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	var wire: OwnerRequests = _rejoin.wire()
+	var out := {"done": false, "reply": {}}
+	_drive_wire_request(wire, GUEST_PEER, out)
+	for _i in 4:
+		await get_tree().process_frame
+	assert_int(wire.waiters.size()).override_failure_message("request is pending on main").is_equal(1)
+	# Detach and free main (the same _exit_tree -> free lifecycle change_scene_to_file runs).
+	_end_session()
+	_main.free()
+	_main = null
+	assert_bool(wire.waiters.is_empty()).override_failure_message(
+		"main._exit_tree() must close pending OwnerRequests waiters immediately").is_true()
+	var others: Array = []
+	for _i in 2000:
+		others.append(_ReusedNode3D.new())
+	for _i in 6:
+		if bool(out["done"]):
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_bool(bool(out["done"])).override_failure_message(
+		"the 120 s OwnerRequests.request() coroutine must stop after main exits the tree").is_true()
+	assert_bool(bool((out["reply"] as Dictionary).get("done", true))).is_false()
+	# Post-teardown wire calls must be safe no-ops even after Node3D heap reuse.
+	wire.release()
+	assert_bool(wire.handshake_pending()).is_false()
+	wire.resend(GUEST_PEER)
+	for other in others:
+		(other as Node).free()
+
+
+## Ending an online session (End Battle, Host Left -> Stay) must release pending owner
+## requests immediately instead of leaving the table stalled for 120 s.
+func test_ending_an_online_session_releases_pending_owner_requests(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	var wire: OwnerRequests = _rejoin.wire()
+	var out := {"done": false, "reply": {}}
+	_drive_wire_request(wire, GUEST_PEER, out)
+	for _i in 4:
+		await get_tree().process_frame
+	assert_int(wire.waiters.size()).is_equal(1)
+	_end_session()
+	_rejoin.end_online_session(false)
+	for _i in 6:
+		if bool(out["done"]):
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_bool(bool(out["done"])).override_failure_message(
+		"_end_online_session() must release pending owner requests").is_true()
+	assert_bool(wire.waiters.is_empty()).is_true()
+	assert_bool(bool((out["reply"] as Dictionary).get("done", true))).is_false()

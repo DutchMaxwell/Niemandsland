@@ -544,6 +544,8 @@ var _import_await_guard := ImportAwaitGuard.new()
 ## One-core P3 R4: the open activations live in CoreActivation's static store, which outlives this scene; the table
 ## that leaves the tree (quit to menu, before any new game) closes them.
 func _exit_tree() -> void:
+	if _owner_requests != null:
+		_owner_requests.close()
 	CoreActivation.reset_all(self)
 
 
@@ -7308,14 +7310,21 @@ var _solo_remote_save_waiters: Dictionary:
 		return _owner_requests_instance().waiters
 
 
+func _owner_requests_net() -> Variant:
+	return network_manager
+
+
+func _owner_requests_log(text: String) -> void:
+	if battle_log != null:
+		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
+
+
 func _owner_requests_instance() -> OwnerRequests:
 	if _owner_requests == null:
 		_owner_requests = OwnerRequests.new(
-			func() -> Variant: return network_manager,
-			func(peer: int) -> int: return _slot_for_peer(peer),
-			func(text: String) -> void:
-				if battle_log != null:
-					battle_log.log_event(BattleLog.Category.COMBAT, text, true))
+			Callable(self, &"_owner_requests_net"),
+			Callable(self, &"_slot_for_peer"),
+			Callable(self, &"_owner_requests_log"))
 	return _owner_requests
 
 
@@ -12783,6 +12792,8 @@ func _end_online_session(notify: bool = true) -> void:
 	if network_manager:
 		network_manager.disconnect_game()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()   # the engine default, not null
+	if _owner_requests != null:
+		_owner_requests.release()
 
 
 ## Closing the game window on an online table ends the session like End Battle (the engine quits right
