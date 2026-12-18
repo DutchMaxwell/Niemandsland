@@ -3266,6 +3266,11 @@ fn utility_targets(
         if b.target == "friendly_artillery" && !uc.artillery {
             continue;
         }
+        if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING)
+            && b.range_in <= 0.0 && u != bearer
+        {
+            continue;
+        }
         if utility_reach_in(state, bearer, u, seams.rules_epoch) > b.range_in {
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
