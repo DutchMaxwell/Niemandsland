@@ -6,15 +6,15 @@ signal file_selected(path: String)
 
 const CONTENT_WIDTH := 480  # table UI pixels
 
-var name_field := LineEdit.new()
 var browse_button: Button
 var _warning: Label
 var _hint: Label
-var _replace := ConfirmationDialog.new()
 var _replace_name: Label
 var _pending_path := ""
 
 @onready var file_dialog: FileDialog = $SaveFileDialog
+@onready var name_field := LineEdit.new()
+@onready var _replace := ConfirmationDialog.new()
 
 
 func _ready() -> void:
