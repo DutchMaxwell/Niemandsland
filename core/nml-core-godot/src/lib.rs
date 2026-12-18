@@ -4886,6 +4886,13 @@ impl NmlCore {
         PackedInt64Array::from(&takes[..])
     }
 
+    /// Number of spell tokens this utility spell drains at `rules_epoch` (`spell::token_drain_of`),
+    /// or 0 when not a token-drain utility spell or below `PENDING_EPOCH_SPELL_TOKEN_DRAIN`.
+    #[func]
+    fn spell_token_drain(&self, spell_name: GString, effect_kind: GString, rules_epoch: i64) -> i64 {
+        nml_core::spell::token_drain_of(&spell_name.to_string(), &effect_kind.to_string(), u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).
     #[func]
     fn spell_cast_success_chance(&self, boost: i64, interference: i64, base_target: Variant) -> f64 {
