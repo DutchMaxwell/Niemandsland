@@ -10,13 +10,15 @@ extends GdUnitTestSuite
 const DropLanding := preload("res://test/support/drop_landing.gd")
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 const INCH := 0.0254
-## The maintainer's board (Tiefwerk, digest b8a92b35492e218e).
+## The maintainer's board seed (Tiefwerk; its generator-version-2 digest b8a92b35492e218e, the board he played).
 const TIEFWERK_SEED := 972487912
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
 		"faction_folder": "robot_legions", "rules": []}
 
 var _main: Node
+var _deploy: RollOffFacade
 var _root_before: Array
 var _enforce_before: bool
 
@@ -26,7 +28,8 @@ func before_test() -> void:
 	_root_before = Boot.root_children(get_tree())
 	_main = scene_runner(Boot.MAIN_SCENE).scene()
 	await Boot.settle(get_tree(), 6)
-	_main._on_table_size_chosen(Vector2(4, 4))   # the game's own table-size path: the overlay takes the size too
+	_deploy = RollOffFacade.new(_main)
+	SoloHarness.table_size(_main, Vector2(4, 4))   # the game's own table-size path: the overlay takes the size too
 	SoloHarness.start(_main, [2], 1)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
@@ -166,12 +169,11 @@ func test_a_deploy_on_a_tiefwerk_tank_is_refused_at_the_tick(timeout := 120000) 
 	var at := Vector2((float(tank % nx) + 0.5 - float(nx) * 0.5) * 3.0, (float(tank / nx) + 0.5 - float(nx) * 0.5) * 3.0)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
 	var u := _unit(1, "Squatter", at)
-	_main._solo_deploy_fsm = {"phase": "main", "human_turn": true, "human_placed": {}}
-	await _main._solo_deploy_human_done_one()
-	assert_bool(bool((_main._solo_deploy_fsm.get("human_placed", {}) as Dictionary).has(u.unit_id))) \
+	_deploy.set_solo_fsm({"phase": "main", "human_turn": true, "human_placed": {}})
+	await _deploy.human_done_one()
+	assert_bool(bool((_deploy.solo_fsm().get("human_placed", {}) as Dictionary).has(u.unit_id))) \
 		.override_failure_message("the ✓ took a unit standing in a tank at %s" % at).is_false()
-	assert_bool(_main._solo_toast != null and _main._solo_toast.visible and _main._solo_toast.text.contains("Squatter")) \
-		.override_failure_message("no toast names the unit: %s" % (_main._solo_toast.text if _main._solo_toast != null else "none")).is_true()
+	assert_str(_deploy.toast_text()).override_failure_message("no toast names the unit: '%s'" % _deploy.toast_text()).contains("Squatter")
 
 
 ## Guided deployment: a drop that would leave a model inside a solid piece goes back to where the drag began, with a
@@ -183,7 +185,7 @@ func test_a_deploy_drop_into_a_tiefwerk_piece_goes_back(timeout := 120000) -> vo
 	var from: Vector2 = cross["from_in"]
 	var into: Vector2 = from + (cross["dir"] as Vector2) * (float(cross["near_in"]) + 1.5)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
-	_main._solo_deploy_fsm = {"phase": "main", "human_turn": true, "human_placed": {}}
+	_deploy.set_solo_fsm({"phase": "main", "human_turn": true, "human_placed": {}})
 	var u := _unit(1, "Dropper", from)
 	var node: Node3D = (u.models[0] as ModelInstance).node
 	var log_n: int = _main.battle_log.entries().size()

@@ -3375,7 +3375,10 @@ static func new_breaks(core: Object, h: int, after: Array) -> Array:
 ## Deployment's ground check (GF Core Rules v3.6.1, Terrain: no model stands in impassable terrain): "" when the core's
 ## rest checker finds every living model of `gu` (and its joined heroes) on ground it may stand on, else the refusal text.
 ## The board is the table's as it stands; a board the core cannot capture reads as unchecked and refuses nothing.
-static func ground_break(main, gu: GameUnit) -> String:
+## `earlier`: a refusal the caller already found (a mission gate); it is returned as it is, ahead of the ground check.
+static func ground_break(main, gu: GameUnit, earlier := "") -> String:
+	if not earlier.is_empty():
+		return earlier
 	var bad := CoreShadow.table_illegal(main, [gu]).filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "forbidden_rest")
 	if bad.is_empty():
 		return ""
