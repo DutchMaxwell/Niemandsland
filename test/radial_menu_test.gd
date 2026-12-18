@@ -114,3 +114,16 @@ func test_auto_move_tooltips_explain_the_point_before_any_shot() -> void:
 		assert_str(tips.get(id, "")).not_contains("pick the enemy")
 	assert_str(tips.get("solo_auto_advance", "")).contains("lit enemy")
 	assert_str(tips.get("solo_auto_rush", "")).contains("Quick Shot")
+
+
+func test_auto_charge_tooltip_explains_hover_preview_and_click() -> void:
+	var tips := {}
+	for item in RadialMenu.solo_combat_items(GameUnit.new(), true):
+		tips[item.id] = item.tooltip
+	var charge_tip: String = tips.get("solo_auto_charge", "")
+	assert_str(charge_tip).contains("lit enemy")
+	assert_str(charge_tip).contains("preview")
+	assert_str(charge_tip).contains("Click that enemy to charge")
+	assert_str(charge_tip).contains("Esc cancels")
+	assert_str(charge_tip).not_contains("the engine moves")
+	assert_str(charge_tip).not_contains("pick the enemy")

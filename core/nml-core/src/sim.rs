@@ -8103,7 +8103,7 @@ fn sight_def(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32)
 }
 
 pub(crate) fn live_darkborn(statics: &[UnitStatic], state: &State, i: usize, epoch: u32) -> Option<crate::unit::DarkbornShroud> {
-    if !rule_on(epoch, crate::acts::PENDING_EPOCH_DARKBORN_MAJORITY) { return None; }
+    if !rule_on(epoch, crate::acts::EPOCH_153_DARKBORN_MAJORITY) { return None; }
     let choices = statics.get(state.roster.profile[i])?.darkborn.as_ref()?;
     let on = live_shroud_majority(state, i, "Darkborn", epoch)?;
     Some(choices[usize::from(on)])
@@ -9605,17 +9605,23 @@ fn impact_phase(
         // Rules 3.6 — Counter no longer cuts Impact dice; Brace is the only cut.
         cut_by.counter_models = 0;
         // The Brace walk, host AND living attached heroes: the unit's single
-        // rating X, never multiplied by models or carriers. A Fatigued braced
-        // unit removes nothing; Shaken does not switch it off.
-        let (brace, brace_rule): (i64, &str) = std::iter::once(ti).chain(next.attached[ti].iter().copied())
+        // rating X, never multiplied by models or carriers; from
+        // `PENDING_EPOCH_BRACE_STACKS` the sum over the living carriers
+        // (`Ctx::brace_cut`). A Fatigued braced unit removes nothing; Shaken
+        // does not switch it off.
+        let members: Vec<(i64, &str)> = std::iter::once(ti).chain(next.attached[ti].iter().copied())
             .filter(|&m| next.alive[m] > 0)
             .map(|m| {
                 let su = &statics[next.roster.profile[m]];
-                let c = ctx_of(su, next, m);
-                (if c.brace_models > 0 { c.brace_impact_per_model.unwrap_or(1) } else { 0 }, su.brace_rule.as_str())
+                (ctx_of(su, next, m).brace_cut(rules_epoch), su.brace_rule.as_str())
             })
-            .max_by_key(|b| b.0)
-            .unwrap_or((0, ""));
+            .collect();
+        let best = members.iter().copied().max_by_key(|b| b.0).unwrap_or((0, ""));
+        let (brace, brace_rule) = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_BRACE_STACKS) {
+            (members.iter().map(|b| b.0).sum::<i64>(), best.1)
+        } else {
+            best
+        };
         let braced = next.fatigued[ti];
         if brace > 0 {
             let line = if braced {

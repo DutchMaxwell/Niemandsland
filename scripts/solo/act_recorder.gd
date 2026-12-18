@@ -238,7 +238,9 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## A Quick Shot carrier's human Rush may declare a shot from EPOCH_149_HUMAN_QUICK_SHOT.
 ## Martial Prowess and Inquisitorial Agent check every living joined hero from EPOCH_150_MARTIAL_PROWESS_MEMBERS.
 ## Hit & Run and Harassing need a weapon fired or a melee from EPOCH_151_HIT_AND_RUN_ATTACK.
-static var rules_epoch: int = 151
+## Aircraft add 30" to Advance (a Shaken Aircraft flies only those 30") from EPOCH_152_AIRCRAFT_ADVANCE.
+## Darkborn needs most living models for its reach penalties from EPOCH_153_DARKBORN_MAJORITY.
+static var rules_epoch: int = 153
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are

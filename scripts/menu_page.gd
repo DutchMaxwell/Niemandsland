@@ -3,6 +3,8 @@ extends Control
 ## A page of the main menu in place of its list (the lesson page, the online hub): the backdrop stays, the
 ## wordmark stands small top left, then the way back "Main menu" (Esc), an eyebrow and a title over a `left`
 ## column; a `right` panel fills the rest of the width. MenuView.open_page shows it, `closed` takes it away.
+## Where column and panel do not fit side by side the panel goes under the column (MenuFit's rule), and the page below
+## the masthead scrolls as one inside the window's margin (menu/ui-scale-fit).
 
 signal closed
 
@@ -12,6 +14,8 @@ const RIGHT_X := 640      # the right panel's left edge
 const EDGE := 64          # the right panel ends this far from the right edge
 const AIR_AFTER_BACK := 26   # sheet 07 .back margin-bottom
 const AIR_AFTER_TITLE := 22  # sheet 07 h1 margin-bottom
+const STACK_GAP := 26        # the right panel under the column: the header's 26 px rhythm (sheet 07)
+const FOOT := 62             # the page ends 12 px above the menu's version line (50 px above the bottom, MenuView)
 
 var back: Button
 var eyebrow: Label
@@ -19,8 +23,14 @@ var title: Label
 var left: VBoxContainer
 var right: PanelContainer
 var column_width := 470
+var right_x := RIGHT_X      # where the right panel starts beside the column, UI-scale units
+var right_drop := 0         # how far below TOP the right panel starts beside the column
+var right_width := 0        # the right panel's width; 0: it ends EDGE before the right edge
 var _wordmark: VBoxContainer
 var _head: VBoxContainer
+var _frame: MarginContainer   # the page below the masthead, inside its scroll
+var _columns: BoxContainer    # the header column and the right panel: side by side, or stacked
+var _drop: Control            # right_drop above the right panel while it stands beside the column
 
 
 func _init() -> void:
@@ -37,9 +47,22 @@ func _init() -> void:
 	_wordmark.add_child(word)
 	_wordmark.add_child(HouseStyle.signature_rule(250))
 	add_child(_wordmark)
+	var scroll := ScrollContainer.new()   # a window too small for the page scrolls it (menu/ui-scale-fit)
+	scroll.name = "PageScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true   # keys and pad walk the page's controls into view
+	scroll.mouse_filter = MOUSE_FILTER_PASS
+	add_child(scroll)
+	_frame = MarginContainer.new()
+	_frame.size_flags_horizontal = SIZE_EXPAND_FILL
+	scroll.add_child(_frame)
+	_columns = BoxContainer.new()
+	_frame.add_child(_columns)
 	_head = VBoxContainer.new()
 	_head.add_theme_constant_override(&"separation", HouseStyle.GAP_SECTION)
-	add_child(_head)
+	_head.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	_head.size_flags_vertical = SIZE_SHRINK_BEGIN
+	_columns.add_child(_head)
 	# chevron, label and Esc cap in one frame; the frame's padding hangs outside the column so the chevron and the
 	# label's line stand where the sheet draws them
 	var way := MarginContainer.new()
@@ -62,10 +85,18 @@ func _init() -> void:
 	left = VBoxContainer.new()
 	left.add_theme_constant_override(&"separation", 18)
 	_head.add_child(left)
+	var right_column := VBoxContainer.new()
+	right_column.add_theme_constant_override(&"separation", 0)
+	right_column.size_flags_vertical = SIZE_SHRINK_BEGIN
+	_columns.add_child(right_column)
+	_drop = Control.new()
+	right_column.add_child(_drop)
 	right = PanelContainer.new()
 	right.theme_type_variation = HouseStyle.PANEL_VARIANT
-	add_child(right)
+	right_column.add_child(right)
 	resized.connect(_layout)
+	for part: Control in [_head, right]:   # a new track's lessons or a longer line can change what fits
+		part.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -74,14 +105,31 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		closed.emit()
 
 
-## Left margin as the menu's (5 % of the width, at least 28 px); the wordmark at the menu's masthead height.
+## Left margin as the menu's (5 % of the width, at least 28 px); the wordmark at the menu's masthead height. The
+## column starts at TOP and the right panel at right_x where both fit side by side before EDGE; else the panel goes
+## under the column, as wide as the page between its margins. The scroll ends above the menu's version line.
 func _layout() -> void:
+	if size.x <= 0.0:
+		return
 	var margin := maxf(28, size.x * 0.05)
 	_wordmark.position = Vector2(margin, 58)
-	_head.position = Vector2(margin, TOP)
-	_head.size = Vector2(column_width, 0)
-	right.position = Vector2(RIGHT_X, TOP)
-	right.size = Vector2(maxf(0, size.x - EDGE - RIGHT_X), 0)
+	var scroll := _frame.get_parent() as ScrollContainer
+	scroll.position = Vector2(0, TOP - MenuFit.MARGIN)   # the way back's frame and focus ring keep room above it
+	scroll.size = Vector2(size.x, maxf(0, size.y - FOOT - TOP + MenuFit.MARGIN))
+	_head.custom_minimum_size.x = column_width
+	right.custom_minimum_size.x = right_width
+	var column := maxf(column_width, _head.get_combined_minimum_size().x)   # a wider line keeps the panel at right_x
+	_columns.add_theme_constant_override(&"separation", maxi(0, right_x - int(margin + column)))
+	var stacked := MenuFit.stacks(_columns, size.x - margin - EDGE)
+	_columns.vertical = stacked
+	if stacked:
+		_columns.add_theme_constant_override(&"separation", STACK_GAP)
+	_drop.custom_minimum_size.y = 0 if stacked else right_drop
+	var fill := stacked or right_width == 0
+	(right.get_parent() as Control).size_flags_horizontal = SIZE_EXPAND_FILL if fill else SIZE_SHRINK_BEGIN
+	for side: Array in [[&"margin_left", margin], [&"margin_top", MenuFit.MARGIN],
+			[&"margin_right", margin if stacked else EDGE], [&"margin_bottom", UiMotion.LIFT_ROOM_Y]]:
+		_frame.add_theme_constant_override(side[0], int(side[1]))
 
 
 ## Extra height between two header parts, on top of the header's own separation.

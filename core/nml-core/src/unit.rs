@@ -33,7 +33,7 @@ use crate::acts::{
     EPOCH_50_SURGE_LOW, EPOCH_54_DEFENSE_RATING, EPOCH_55_FORTIFIED_AURA,
     EPOCH_56_GROUNDED_PROTECTION, EPOCH_58_PRECISION_DEBUFF, EPOCH_60_GROUNDED_STEALTH,
     EPOCH_61_PRECISION_MARKERS, EPOCH_65_MELEE_TRUTH, EPOCH_66_DISTANCE_TRUTH,
-    EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES,
+    EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, PENDING_EPOCH_BRACE_STACKS,
 };
 use crate::combat::{
     armored_defense, BANNER_MORALE_BONUS, LONG_RANGE_IN, REGENERATION_TARGET, RESISTANCE_TARGET,
@@ -892,6 +892,19 @@ impl Ctx {
     /// forms), else 3.6.1's closest enemy for a `versatile_closest` bearer, else the old gap test.
     pub fn versatile_gate_open(&self, gap_in: f64, gate_in: f64) -> bool {
         self.versatile_no_gate || if self.versatile_closest { self.target_closest } else { gap_in > gate_in }
+    }
+
+    /// The Impact dice this defender's Brace takes off a charge (the caller skips it while the unit is Fatigued). From
+    /// `PENDING_EPOCH_BRACE_STACKS` (at `rules_epoch`) Brace(X) stacks: `brace_models` carriers times their X; below it
+    /// the flag adds X once.
+    pub fn brace_cut(&self, rules_epoch: u32) -> i64 {
+        if self.brace_models <= 0 {
+            0
+        } else if rule_on(rules_epoch, PENDING_EPOCH_BRACE_STACKS) {
+            self.brace_models.saturating_mul(self.brace_impact_per_model.unwrap_or(1))
+        } else {
+            self.brace_impact_per_model.unwrap_or(1)
+        }
     }
 
     /// Does the Guarded family's +1 Defense open for an attack from `gap_in` (`gate_in` = its over-X gate)? Below 3.6.1
@@ -3339,7 +3352,7 @@ pub struct DarkbornShroud {
 // Either side can lose a model after capture. Resolve both possibilities in the
 // usual book order so a change of majority never displaces a higher priority rule.
 fn darkborn_choices(reg: &mut Registries, p: &Profile, epoch: u32) -> Option<Box<[DarkbornShroud; 2]>> {
-    if !rule_on(epoch, crate::acts::PENDING_EPOCH_DARKBORN_MAJORITY) || !unit_rule_active(reg, p, "Darkborn") {
+    if !rule_on(epoch, crate::acts::EPOCH_153_DARKBORN_MAJORITY) || !unit_rule_active(reg, p, "Darkborn") {
         return None;
     }
     Some(Box::new([false, true].map(|on| DarkbornShroud {
@@ -3349,7 +3362,7 @@ fn darkborn_choices(reg: &mut Registries, p: &Profile, epoch: u32) -> Option<Box
 }
 
 fn darkborn_majority(name: &str, epoch: u32) -> bool {
-    name == "Darkborn" && rule_on(epoch, crate::acts::PENDING_EPOCH_DARKBORN_MAJORITY)
+    name == "Darkborn" && rule_on(epoch, crate::acts::EPOCH_153_DARKBORN_MAJORITY)
 }
 
 fn shroud_alias_on(p: &Profile, name: &str, epoch: u32, live: Option<bool>) -> bool {
@@ -4028,6 +4041,22 @@ fn brace_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<(Stri
     Some((hit.name, x.max(1)))
 }
 
+/// The models of `p` that carry its Brace (`PENDING_EPOCH_BRACE_STACKS`): the counts of its Brace weapons (each at
+/// least 1), capped at the model count; every model when the Brace is a unit rule (Brace in Melee); 0 without one.
+fn brace_carriers_of(reg: &mut Registries, p: &Profile) -> i64 {
+    match brace_weapon_carriers(p) {
+        0 if rules_of_primitive(reg, p, "Brace").is_empty() => 0,
+        0 => p.model_count.max(1),
+        weapons => weapons.min(p.model_count.max(1)),
+    }
+}
+
+/// The models of `p` whose weapons carry Brace: the counts of its Brace weapons (each at least 1), uncapped (the caller
+/// caps it at the model count or the living models); 0 without a Brace weapon.
+fn brace_weapon_carriers(p: &Profile) -> i64 {
+    p.weapons.iter().filter(|w| weapon_has(w, "Brace")).map(|w| w.count.max(1)).sum()
+}
+
 /// `UnitStatic::parry_weapons` (`EPOCH_75_TABLE_FIXES`, `parry_weapons_of`): one entry
 /// per melee weapon with a `Parry(X)` rating, its `count` floored at 1; none when the unit rule rates.
 fn parry_weapons_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<(i64, i64)> {
@@ -4286,9 +4315,10 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     } else {
         None
     };
-    // Rules 3.6 (`EPOCH_73_V36`) — a Brace(X) weapon bearer blunts a charge:
-    // the unit takes X Impact dice off ONCE, however many models carry it.
+    // Rules 3.6 (`EPOCH_73_V36`) — a Brace(X) weapon bearer blunts a charge: the unit takes X Impact dice off ONCE,
+    // however many models carry it; from `PENDING_EPOCH_BRACE_STACKS` every carrier's X counts (`Ctx::brace_cut`).
     let brace = brace_of(reg, p, rules_epoch);
+    let brace_carriers = if rule_on(rules_epoch, PENDING_EPOCH_BRACE_STACKS) { brace_carriers_of(reg, p) } else { 1 };
     // AIG-G2 (`EPOCH_73_V36`): Unwieldy is a WEAPON rule, but the strike order is per unit, so the unit
     // strikes last only when EVERY melee weapon it carries has it; a mix keeps the normal order (logged).
     let melee = || p.weapons.iter().filter(|w| w.range <= 0.0 && w.count > 0);
@@ -4515,8 +4545,9 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         } else {
             None
         },
-        // Rules 3.6 — `sim::ctx_of` trims the carrier flag to the living models.
-        brace_models: if brace.is_some() { 1 } else { 0 },
+        // Rules 3.6 — `sim::ctx_of` trims the carrier flag (the carrier count from `PENDING_EPOCH_BRACE_STACKS`) to the
+        // living models.
+        brace_models: if brace.is_some() { brace_carriers } else { 0 },
         brace_impact_per_model: brace.map(|b| b.1),
         parry_dice,
         parry_dice_total: None,
@@ -9561,16 +9592,23 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
             fortified_over_in = t;
         }
     }
-    // `brace_models`: the single best Brace(X) of the living members (a Brace weapon, else a unit rule on the primitive).
+    // `brace_models`: the Impact dice the unit's Brace takes off - the single best Brace(X) of the living members (a Brace
+    // weapon, else a unit rule on the primitive); from `PENDING_EPOCH_BRACE_STACKS` the sum of X over the living carriers.
     let mut brace_models = 0;
     if v36 {
+        let stacks = rule_on(rules_epoch, PENDING_EPOCH_BRACE_STACKS);
         for m in std::iter::once(host).chain(heroes.iter()).filter(|m| m.alive > 0) {
+            // (X, carriers): a Brace weapon's X on the models carrying it, a unit rule's X on every model.
+            let mut x = (0, 0);
             if let Some(w) = m.p.weapons.iter().find(|w| weapon_has(w, "Brace")) {
-                brace_models = brace_models.max(weapon_rating(w, "Brace").max(1));
+                x = (weapon_rating(w, "Brace").max(1), brace_weapon_carriers(&m.p));
             }
-            if let Some((_, x)) = table_brace_unit_rule(reg, &m.p) {
-                brace_models = brace_models.max(x);
+            if let Some((_, rule_x)) = table_brace_unit_rule(reg, &m.p) {
+                if rule_x > x.0 {
+                    x = (rule_x, m.alive);
+                }
             }
+            brace_models = if stacks { brace_models + x.0 * x.1.min(m.alive) } else { brace_models.max(x.0) };
         }
     }
     // `parry_dice` / `parry_carrier_dice`: the unit rule's X, else the best melee Parry weapon; the carriers' dice.

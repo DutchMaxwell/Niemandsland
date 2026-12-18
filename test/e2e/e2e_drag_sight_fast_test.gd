@@ -111,6 +111,46 @@ func test_bench_drag_sight_at_80_and_150_bases() -> void:
 			_main.opr_army_manager.get_all_game_units().size() * 10, foes.size(), seen, full_ms / reps, fast_ms / reps])
 
 
+## Frame-time gate for the shared OD 7 round-robin line stepper (reused by both manual drag and
+## auto-point Advance hover): measures per-tick cost at 80 and 150 bases and checks line_count
+## matches the full volley sight truth.
+func test_bench_shared_landing_line_ticks_at_80_and_150_bases() -> void:
+	_main.solo_ai_slots = {2: true}
+	var mover := _block(Vector3(-0.09, 0.0, -0.40), "TickMover", 1)
+	var landing: Array = []
+	var drop := {}
+	for m in mover.get_alive_models():
+		var pos: Vector3 = (m as ModelInstance).node.global_position
+		landing.append({"model": m, "pos": pos, "radius_m": 0.016})
+		drop[(m as ModelInstance).node] = pos
+	var own := 0
+	var foes: Array = []
+	for step in [[3, 4], [7, 7]]:
+		for k in range(own, int(step[0])):
+			_block(Vector3(-0.85 + k * 0.25, 0.0, -0.12 + (k % 2) * 0.1), "TickOwn%d" % k, 1)
+		own = int(step[0])
+		for e in range(foes.size(), int(step[1])):
+			foes.append(_block(Vector3(-0.85 + (e % 7) * 0.25, 0.0, 0.10 + (e / 7) * 0.25 + (e % 2) * 0.08), "TickFoe%d" % e, 2))
+		var expected := foes.filter(func(f: GameUnit) -> bool: return int(_counts(mover, f)[0]) > 0).size()
+		var total_ms := 0.0
+		var max_ms := 0.0
+		var ticks := 0
+		var reps := 5
+		for r in reps:
+			_main.object_manager.begin_landing_preview(landing, drop, mover, _main, AiDecision.Action.ADVANCE)
+			for _i in foes.size():
+				var t0 := Time.get_ticks_usec()
+				_main.object_manager.step_landing_lines(_main)
+				var dt := (Time.get_ticks_usec() - t0) / 1000.0
+				total_ms += dt
+				max_ms = maxf(max_ms, dt)
+				ticks += 1
+			assert_int(_main.landing_preview.line_count()).is_equal(expected)
+			_main.object_manager.clear_landing_preview()
+		print("AUTO_LINE_TICK_BENCH bases=%d enemies=%d seen=%d avg_ms=%.3f max_ms=%.3f" % [
+			_main.opr_army_manager.get_all_game_units().size() * 10, foes.size(), expected, total_ms / maxf(ticks, 1), max_ms])
+
+
 ## A 10-model block (2 rows of 5) with 24" guns.
 func _block(origin: Vector3, unit_name: String, pid: int) -> GameUnit:
 	var spots: Array = []

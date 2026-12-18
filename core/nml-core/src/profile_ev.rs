@@ -262,8 +262,8 @@ fn melee_side(att: &Fields, def: &Fields, rules_epoch: u32) -> (Ctx, Ctx) {
         rules_epoch,
         ..Default::default()
     };
-    // Known difference kept: the table's estimate cuts as many Impact dice as `brace_models` says, the engine
-    // one Brace(X) per braced unit; the engine's per-model cut carries the table's count.
+    // `brace_models` is the unit's whole Brace cut (`table_unit_facts`: the best X, from `PENDING_EPOCH_BRACE_STACKS` the
+    // sum over the living carriers), carried as one carrier with that X so `Ctx::brace_cut` takes it off once.
     let brace = int(def, "brace_models", 0);
     let d = Ctx {
         defense: int(def, "defense", 4),

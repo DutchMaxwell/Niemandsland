@@ -1530,6 +1530,21 @@ func test_the_core_rechecks_a_drop_at_the_declared_mode() -> void:
 	GraphicsSettings.enforce_movement_limit = was
 
 
+## Release pin (rules epoch 152; GF Core Rules v3.6.1 pp.1-2, Aircraft): at the live recorder epoch an Aircraft unit
+## Advances its own 6" plus 30", so the core's recheck passes a 20" Advance drop it refuses for an ordinary unit.
+func test_an_aircraft_advance_drop_gets_thirty_more_inches_at_the_live_epoch() -> void:
+	var was: bool = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = true
+	var u := _human("Jets", ["Aircraft"])
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	_shift(u, 20.0)
+	var refused: bool = _main.attacked_unit_drag_refused(u, 20.0)
+	GraphicsSettings.enforce_movement_limit = was
+	assert_bool(refused).override_failure_message("a 20\" Aircraft Advance was refused: %s" % str(_main.battle_log.entries().slice(-3))) \
+		.is_false()
+	assert_int(_placed(u).size()).override_failure_message("the session's placement").is_equal(1)
+
+
 ## A refused drop snaps back through the drag's own restore: the other table gets one move batch with the drag's start
 ## positions (#2665's broadcast; this step adds none) and the refusal's log event.
 func test_a_refused_drop_snaps_back_and_tells_the_other_table() -> void:
