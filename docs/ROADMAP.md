@@ -342,7 +342,7 @@ morale, consolidation) and the complete **spell flow for both sides** with mecha
 honest per-unit notice for what is *not* automated; **one measuring truth** (base-edge to base-edge for
 shooting, charges, spells and marker control; per-model line of sight from the base edge); **transports
 stage 1** (capacity, embark/disembark with 6″ auto-formation, rule-exact cargo spill, MP-synced, save
-format 1.7); the **tutorial course at 64 steps / 11 chapters**; the **sight & range fan** (`F`);
+format 1.7); the **tutorial course at 62 steps / 11 chapters**; the **sight & range fan** (`F`);
 **autosave** ([#139](../../../pull/139)); **battle-log export & copy** (F8); measure-on-pickup origin ghost
 + hover hotkey hints ([#140](../../../pull/140)); Ctrl+R 90° snap on every selectable
 ([#148](../../../pull/148)); the unit-card strip fix wave ([#144](../../../pull/144)–[#147](../../../pull/147));

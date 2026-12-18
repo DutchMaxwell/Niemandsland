@@ -89,7 +89,7 @@ fan, the engine and the AI can never disagree.
 edition 3.6.1 (rules epoch 110); Firefight, Skirmish and
 Regiments stay on 3.5.1 until they are ported. The rules version shows next to the game version, an older book
 imports with a warning, and a save or an online room on other rules is refused. The 3.6 port began at rules
-epoch 73 and the live rules epoch is 154; every recording replays at its own stamp. Examples: ruins no longer block sight (they
+epoch 73, and every later rules change gets its own rules epoch, so a recording replays at its own stamp. Examples: ruins no longer block sight (they
 are Unstable), Cumbersome units may only Hold or Advance, charges are measured edge to edge before the move, and
 the battle log names every applied rule as the book does. The player-facing list is in `CHANGELOG.md`.
 
