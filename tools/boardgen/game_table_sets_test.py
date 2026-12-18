@@ -32,5 +32,5 @@ def test_a_grade_darkens_and_desaturates_in_linear_light_and_leaves_grey_grey():
     assert g.graded(Image.new("RGB", (4, 4), (128, 128, 128)), 1.0, 0.3).getpixel((0, 0)) == (128, 128, 128)
     assert g.graded(amber, 1.0, 1.0).getpixel((0, 0)) == (200, 110, 30)
     files = {m: {"url": m + ".ctex", "sha256": m, "size": 1} for m in ("albedo", "normal", "orm")}
-    assert g.set_entry("old_wooden_floor_02", 2.03, [0.1, 0.1, 0.1], files, (0.38, 0.64))["albedo_grade"] == {"brightness": 0.38, "saturation": 0.64}
+    assert g.set_entry("old_wooden_floor_02", 2.03, [0.1, 0.1, 0.1], files, (0.38, 0.64))["albedo_grade"] == [0.38, 0.64]
     assert "albedo_grade" not in g.set_entry("old_wooden_floor_02", 2.03, [0.1, 0.1, 0.1], files)

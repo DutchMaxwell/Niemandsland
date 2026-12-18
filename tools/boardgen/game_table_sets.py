@@ -110,10 +110,10 @@ def mean_srgb(path):
 
 def set_entry(asset, real_m, mean, files, grade=None):
     """The manifest's set entry. tile_in = inches of board one repeat covers (the TiefwerkLibrary unit); grade = the albedo's
-    (brightness, saturation) when GRADE changed it."""
+    [brightness, saturation] when GRADE changed it (a list: in a kit manifest a dictionary inside a set is one of its files)."""
     entry = {"tile_in": round(real_m / 0.0254, 2), "source": "polyhaven:" + asset, "license": LICENCE, "px": PX, "albedo_mean_srgb": mean}
     if grade is not None:
-        entry["albedo_grade"] = {"brightness": grade[0], "saturation": grade[1]}
+        entry["albedo_grade"] = [grade[0], grade[1]]
     entry.update(files)
     return entry
 

@@ -113,7 +113,7 @@
   },
   "sets": {
     "game_table": {
-      "tile_in": 79.92, "source": "polyhaven:old_wooden_floor_02", "license": "CC0-1.0", "px": 2048, "albedo_mean_srgb": [0.1322, 0.0881, 0.0546], "albedo_grade": {"brightness": 0.23, "saturation": 0.6},
+      "tile_in": 79.92, "source": "polyhaven:old_wooden_floor_02", "license": "CC0-1.0", "px": 2048, "albedo_mean_srgb": [0.1322, 0.0881, 0.0546], "albedo_grade": [0.23, 0.6],
       "albedo": {"url": "1bbd4f09cfd9130d318666b912ff21170ee623103bbb975e1bdd8dc7a89473fa.ctex", "sha256": "1bbd4f09cfd9130d318666b912ff21170ee623103bbb975e1bdd8dc7a89473fa", "size": 5592484},
       "normal": {"url": "d2bd62acda711c01976d1e4c6a2a4cf0bf838db9333ee8ec2685ec337617dcf2.ctex", "sha256": "d2bd62acda711c01976d1e4c6a2a4cf0bf838db9333ee8ec2685ec337617dcf2", "size": 5592484},
       "orm": {"url": "c0d8f47e97808cf7b606d1e83c5d40905de1d3ef6b08ba1d7845f4d5762e86ee.ctex", "sha256": "c0d8f47e97808cf7b606d1e83c5d40905de1d3ef6b08ba1d7845f4d5762e86ee", "size": 1398180}
