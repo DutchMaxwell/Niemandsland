@@ -206,8 +206,13 @@ func press_button(text: String) -> bool:
 
 ## A table of `feet` (the size the setup screen hands the table: 4 x 4 ft for the skirmish systems).
 func table_feet(feet: Vector2) -> void:
-	main._set_table_size(feet)
+	set_table_feet(main, feet)
 	await runner.simulate_frames(2)
+
+
+## The table size the setup screen hands `main` (feet), for suites that boot the main scene without a SkirmishTable.
+static func set_table_feet(main_node: Node, feet: Vector2) -> void:
+	main_node._set_table_size(feet)
 
 
 ## The table's Start Game / Ready button (its deployment gate included).
