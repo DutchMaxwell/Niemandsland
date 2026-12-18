@@ -134,17 +134,26 @@ func _replay_on_the_other_table(unit: GameUnit, key: String) -> void:
 
 func test_takedown_bonus_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
 	var bearer := _bearer("Sergeant", "Takedown Strike", "alien_hives")
-	assert_int(_main._solo_takedown_bonus_groups(bearer, true).size()) \
-		.override_failure_message("fixture check: the first melee grants the extra attack") \
-		.is_equal(1)
+	assert_array(CoreActivation.takedown_feats_of(bearer)) \
+		.override_failure_message("fixture check: Sergeant carries the once-per-game Takedown feat") \
+		.contains(["Takedown Strike"])
+	CoreActivation._land_feats(_main, bearer, {"feats_used": ["Takedown Strike"]})
+	assert_bool(bool(bearer.unit_properties.get("takedown_bonus_used_Takedown Strike", false))) \
+		.override_failure_message("fixture check: the first melee closes the latch") \
+		.is_true()
 	assert_array(_values("takedown_bonus_used_Takedown Strike")) \
 		.override_failure_message("the once-per-game latch never reached the wire (frames: %s)" % str(_frames())) \
 		.is_equal([true])
 	assert_str(_first_unit("takedown_bonus_used_Takedown Strike")).is_equal(bearer.unit_id)
 
 	_replay_on_the_other_table(bearer, "takedown_bonus_used_Takedown Strike")
-	assert_array(_main._solo_takedown_bonus_groups(bearer, true)) \
-		.override_failure_message("the other table granted the once-per-game extra attack a second time") \
+	assert_bool(bool(bearer.unit_properties.get("takedown_bonus_used_Takedown Strike", false))) \
+		.override_failure_message("the other table never received the latch") \
+		.is_true()
+	_fake.wire.clear()
+	CoreActivation._land_feats(_main, bearer, {"feats_used": ["Takedown Strike"]})
+	assert_array(_frames()) \
+		.override_failure_message("the other table granted the once-per-game feat a second time: %s" % str(_frames())) \
 		.is_empty()
 
 
@@ -192,7 +201,7 @@ func test_a_landing_preview_sends_no_latch_frame(timeout := 120000) -> void:
 		.override_failure_message("a look-ahead sent hidden state to the other table: %s" % str(_frames())) \
 		.is_empty()
 	# CONTROL: the same recording does see a real door.
-	_main._solo_takedown_bonus_groups(sergeant, true)
+	CoreActivation._land_feats(_main, sergeant, {"feats_used": ["Takedown Strike"]})
 	assert_array(_values("takedown_bonus_used_Takedown Strike")).is_equal([true])
 
 	SoloController.fast_planner = fast0

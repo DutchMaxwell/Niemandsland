@@ -47,7 +47,7 @@ impl EffectHitsArgs {
 /// GF Advanced v3.6.0 pp.4,26: halve each D6 separately, rounding up. A generic
 /// D6+1 effect has no mission epoch and keeps its die even in a new recording.
 pub(crate) fn roll_hits(tray: &mut Tray, trap_epoch: Option<u32>) -> (Vec<u8>, i64) {
-    if trap_epoch.is_some_and(|e| crate::acts::rule_on(e, crate::acts::PENDING_EPOCH_TRAP_HITS)) {
+    if trap_epoch.is_some_and(|e| crate::acts::rule_on(e, crate::acts::EPOCH_155_TRAP_HITS)) {
         let faces = tray.roll(2);
         let hits = faces.iter().copied().map(crate::sim::mend_d3).sum();
         (faces, hits)
@@ -379,6 +379,40 @@ mod tests {
             panic!("expected done");
         };
         assert_eq!((wounds_landed, next.alive[0], landings.len()), (1, 4, 1));
+    }
+
+    /// Release pin: Smash and Grab trap hits roll 2D3 (two raw D6 halved up) from 155 and at the
+    /// live epoch; recordings through 154 keep one D6+1 hit die.
+    #[test]
+    fn trap_hits_are_two_d3_from_epoch_155_and_d6_plus_one_at_154() {
+        let (st, statics) = trap_board(8, 1, 4, false, false);
+        let args = EffectHitsArgs::mission_trap(false);
+        let req_faces = |rules_epoch| {
+            let seams = Seams { rules_epoch, ..Seams::default() };
+            let (EffectStep::NeedRoll { kind, faces, .. }, _) =
+                step_effect_hits(&statics, &st, "a", &args, seams, &[], None)
+            else {
+                panic!("expected effect_hits roll at epoch {rules_epoch}");
+            };
+            assert_eq!(kind, "effect_hits");
+            faces
+        };
+        let save_faces = |rules_epoch, hit_dice: Vec<u8>| {
+            let seams = Seams { rules_epoch, ..Seams::default() };
+            let (EffectStep::NeedRoll { kind, faces, .. }, _) =
+                step_effect_hits(&statics, &st, "a", &args, seams, &[hit_dice], None)
+            else {
+                panic!("expected defense roll at epoch {rules_epoch}");
+            };
+            assert_eq!(kind, "defense");
+            faces
+        };
+        assert_eq!(req_faces(crate::acts::EPOCH_155_TRAP_HITS - 1), 1, "recordings through 154 draw one D6+1 hit die");
+        assert_eq!(save_faces(crate::acts::EPOCH_155_TRAP_HITS - 1, vec![6]), 7, "154 turns raw 6 into 7 hits (D6+1)");
+        assert_eq!(req_faces(crate::acts::EPOCH_155_TRAP_HITS), 2, "from 155 a Smash and Grab trap draws two D3 dice");
+        assert_eq!(save_faces(crate::acts::EPOCH_155_TRAP_HITS, vec![1, 3]), 3, "155 turns raw [1, 3] into 3 hits (2D3)");
+        assert_eq!(req_faces(crate::acts::CURRENT_RULES_EPOCH), 2, "the live epoch ships 2D3 trap hits");
+        assert_eq!(save_faces(crate::acts::CURRENT_RULES_EPOCH, vec![1, 3]), 3, "the live epoch resolves 2D3 hits");
     }
 
     #[test]

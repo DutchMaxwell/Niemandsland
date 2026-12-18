@@ -2215,6 +2215,25 @@ impl NmlCore {
         UnitStatic::build_for(reg, &p, rules_epoch.max(0) as u32).spell_amplifier_casting_mod
     }
 
+    /// The caster's casting net and its cast roll's base target (`spell::casting_net`, `spell::cast_base_target`): `chain`
+    /// holds the `spell_records` of the caster, then of the unit it joined, each read as the capture reads a ledger's
+    /// `buffs`; `amplifier` is the caster's Spell Amplifier mod, `conduit_mod` the Spell Conduit's, `base` the Caster
+    /// entry's cast target. Returns `{"net", "target"}`; unreadable records are reported and count nothing.
+    #[func]
+    fn casting_net(&self, chain: VarArray, amplifier: i64, conduit_mod: i64, base: i64, rules_epoch: i64) -> VarDictionary {
+        let epoch = rules_epoch.max(0) as u32;
+        let mods: Vec<Vec<nml_core::mods::LiveMod>> = chain.iter_shared().map(|records| {
+            let json = serde_json::json!({ "buffs": plain::integral(crate::mvcall::flat(&records)) });
+            serde_json::from_value::<nml_core::io::PlainLedger>(json).map_or_else(|e| {
+                godot_error!("NmlCore.casting_net: unreadable spell records ({e})");
+                Vec::new()
+            }, |l| nml_core::io::ledger_buffs(&l, epoch))
+        }).collect();
+        let rows: Vec<(&[nml_core::mods::LiveMod], i64)> = mods.iter().map(|m| (&m[..], 0)).collect();
+        let net = nml_core::spell::casting_net("the caster", &rows, amplifier, epoch) + conduit_mod;
+        vdict! { "net" => net, "target" => nml_core::spell::cast_base_target(base, net) }
+    }
+
     /// A1: whether a profile's Bane flag comes from Lacerate alone at `rules_epoch` (`estimate::lacerate_only`).
     #[func]
     fn estimate_lacerate_only(&self, profile: VarDictionary, rules_epoch: i64) -> bool {
@@ -2282,6 +2301,38 @@ impl NmlCore {
         let before = fields.clone();
         let mut read = |name: &str| estimatecall::lookup_entry(&lookup, name);
         nml_core::estimate::stamp_profile_surge(
+            &unit,
+            &mut fields,
+            rules_epoch.max(0) as u32,
+            &mut read,
+        );
+        for ((d, b), a) in handles.iter_mut().zip(&before).zip(&fields) {
+            estimatecall::apply_fields(d, b, a);
+        }
+    }
+
+    /// `AiEv.stamp_sergeant`'s remaining passes (`estimate::stamp_profile_tail`): mutates the
+    /// table profile dictionaries in place.
+    #[func]
+    fn estimate_stamp_profile_tail(
+        &self,
+        view: VarDictionary,
+        profiles: VarArray,
+        rules_epoch: i64,
+        lookup: Callable,
+    ) {
+        let unit = estimatecall::unit_of(&view);
+        let mut fields: Vec<nml_core::estimate::Fields> = Vec::new();
+        let mut handles: Vec<VarDictionary> = Vec::new();
+        for v in profiles.iter_shared() {
+            if let Ok(d) = v.try_to::<VarDictionary>() {
+                fields.push(estimatecall::fields_of(&d));
+                handles.push(d);
+            }
+        }
+        let before = fields.clone();
+        let mut read = |name: &str| estimatecall::lookup_entry(&lookup, name);
+        nml_core::estimate::stamp_profile_tail(
             &unit,
             &mut fields,
             rules_epoch.max(0) as u32,
@@ -2542,6 +2593,21 @@ impl NmlCore {
     #[func]
     fn rules_unit_rating(&self, view: VarDictionary, rule_name: GString) -> i64 {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
+    }
+
+    /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
+    /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
+    /// `view` is `AiEv.rules_view` (its `special_rules` and `alive`).
+    #[func]
+    fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64) -> VarDictionary {
+        let rules = &crate::plain::table_member(&view).p.special_rules;
+        let alive = view.get("alive").map_or(0, |v| plain::int(&v));
+        let group = nml_core::caster_tokens::is_group(rules);
+        vdict! {
+            "value" => nml_core::caster_tokens::value(rules, alive),
+            "group" => group,
+            "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive),
+        }
     }
 
     /// The per-activation charge exemption from the live unit's own rule entries.
@@ -3936,10 +4002,11 @@ impl NmlCore {
         plain::variant_of(&boardcall::layout_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
     }
 
-    /// GEN-15: [`boardgen_tiers`]'s value of a carried layout JSON (the core's ledges, cover cells, digest of that board).
+    /// GEN-15: [`boardgen_tiers_versioned`]'s value of a carried layout JSON (the core's ledges, cover cells, digest of that
+    /// board) as generator `version` (the board record's; -1 = the current one) reads it.
     #[func]
-    fn boardgen_tiers_of(&self, layout_json: GString) -> VarDictionary {
-        plain::variant_of(&boardcall::tiers_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
+    fn boardgen_tiers_of(&self, layout_json: GString, version: i64) -> VarDictionary {
+        plain::variant_of(&boardcall::tiers_value_from_json(&layout_json.to_string(), version)).try_to::<VarDictionary>().unwrap_or_default()
     }
 
     #[func]

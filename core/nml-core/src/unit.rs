@@ -9119,7 +9119,7 @@ impl UnitStatic {
             base_radius: p.base_radius,
             is_caster,
             spells,
-            caster_group: has_special_rule(&p.special_rules, "Caster Group"),
+            caster_group: crate::caster_tokens::is_group(&p.special_rules),
             casts_per_round: p.caster_value,
             // Wave 4 follow-up (port-spell-accumulator), gated on the FROZEN
             // `EPOCH_7_TABLE_RULES`: a record below 7 keeps the flag off and

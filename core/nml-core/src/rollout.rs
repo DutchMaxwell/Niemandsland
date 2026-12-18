@@ -37,8 +37,7 @@ use crate::geom;
 /// The leaf's hand-eval arm (`score::score_hand_variant` 4: the held-marker currency) with the presence
 /// term weighted by points — the shipped eval; the other arms stay as eval functions for the tools.
 pub const LEAF_EVAL_VARIANT: i64 = 4;
-/// `GameUnit.CASTER_POINTS_CAP` game_unit.gd:56.
-pub const CASTER_POINTS_CAP: i64 = 6;
+pub use crate::caster_tokens::CASTER_POINTS_CAP;
 
 /// PRIMITIVE "Coordinate", wave 4 — an ACTIVATION-ORDER effect, not a stat
 /// change (`main.gd:7954` classifies it exactly so): "At the end of this unit's
@@ -293,12 +292,7 @@ pub(crate) fn round_start_refresh(statics: &[UnitStatic], state: &mut State, i: 
     state.activated[i] = false;
     state.fatigued[i] = false;
     let us = &statics[state.roster.profile[i]];
-    if us.caster_group {
-        // A Caster Group resets to its BEARER COUNT, it does not accumulate.
-        state.casts[i] = state.alive[i];
-    } else if us.casts_per_round > 0 {
-        state.casts[i] = (state.casts[i] + us.casts_per_round).min(CASTER_POINTS_CAP);
-    }
+    state.casts[i] = crate::caster_tokens::refill(state.casts[i], us.casts_per_round, us.caster_group, state.alive[i]);
     if state.shaken[i]
         && ((!us.battleborn_recovery_rolls && us.battleborn_active)
             || (!us.steadfast_recovery_rolls

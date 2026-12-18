@@ -358,41 +358,16 @@ func is_caster() -> bool:
 	return has_special_rule("Caster") or has_special_rule("Caster Group")
 
 
-## Gets the Caster(X) value from special rules.
-## Returns 0 if unit is not a caster.
-func get_caster_value() -> int:
-	var rules = get_special_rules()
-	for r in rules:
-		var rule_name = ""
-		if r is String:
-			rule_name = r
-		elif r is Dictionary:
-			rule_name = r.get("name", "")
+## The rules core's answer for this unit's spell tokens (`NmlCore.caster_tokens`, Caster(X) / Caster Group / Spell
+## Accumulator(X)): {value: tokens per round and at the start, group: a Caster Group, refill: the tokens after the round
+## start's refill}. The table holds the numbers; the core decides them.
+func _caster_tokens() -> Dictionary:
+	return CoreActivation.rules_core().caster_tokens(AiEv.rules_view(self, false), casts_current, casts_per_round)
 
-		if rule_name.begins_with("Caster("):
-			# Parse "Caster(3)" -> 3
-			var start = rule_name.find("(") + 1
-			var end = rule_name.find(")")
-			if start > 0 and end > start:
-				return int(rule_name.substr(start, end - start))
-	# NML-216 wave B — Caster Group (army-book): "pick one model with this rule to have
-	# Caster(X), where X is the total number of models with this rule in this unit. If the
-	# model is killed, pick another and transfer all spell tokens" — our tokens live on the
-	# UNIT, so the transfer is inherent; X follows the ALIVE count (re-evaluated per grant).
-	if has_special_rule("Caster Group"):
-		return maxi(get_alive_count(), 0)
-	# Wave B — Spell Accumulator(X): "gets X accumulator tokens at the start of each round,
-	# but can't hold more than 6" — a token BATTERY: it stores via the same casts machinery
-	# (accumulating grant, cap 6) but is_caster() stays false (it never casts itself;
-	# neighbours within 12" spend its stock — see the pool builder).
-	for r2 in rules:
-		var rn := str(r2 if r2 is String else (r2 as Dictionary).get("name", "")) if (r2 is String or r2 is Dictionary) else ""
-		if rn.begins_with("Spell Accumulator("):
-			var s2 := rn.find("(") + 1
-			var e2 := rn.find(")")
-			if s2 > 0 and e2 > s2:
-				return int(rn.substr(s2, e2 - s2))
-	return 0
+
+## The unit's spell tokens per round (0 = no caster), the rules core's number.
+func get_caster_value() -> int:
+	return int(_caster_tokens()["value"])
 
 
 ## Initializes caster points based on Caster(X) rule.
@@ -403,21 +378,18 @@ func initialize_caster_points() -> void:
 		casts_current = casts_per_round
 
 
-## Adds caster points for a new round (accumulates, capped at 6).
+## The round-start refill, the rules core's number: a Caster Group resets to its living models, any other caster adds
+## its income up to 6.
 func add_round_caster_points() -> void:
-	if has_special_rule("Caster Group"):
-		# Wave B: "the caster loses all unspent spell tokens at the end of the round" — the
-		# grant RESETS to the current bearer count instead of accumulating.
-		casts_per_round = get_caster_value()
-		casts_current = casts_per_round
-		# Rules-must-log (DAT-16a): the refill is a rule effect, so it names the rule and the new
-		# token count. GameUnit is a RefCounted, so it writes through the live collector.
-		if BattleLog.live != null and casts_current > 0:
-			BattleLog.live.log_event(BattleLog.Category.GENERAL,
-				"Caster Group: %s refills to %d spell token(s)" % [get_name(), casts_current])
-		return
-	if casts_per_round > 0:
-		casts_current = mini(casts_current + casts_per_round, CASTER_POINTS_CAP)
+	var t := _caster_tokens()
+	if bool(t["group"]):
+		casts_per_round = int(t["value"])
+	casts_current = int(t["refill"])
+	# Rules-must-log (DAT-16a): the refill is a rule effect, so it names the rule and the new
+	# token count. GameUnit is a RefCounted, so it writes through the live collector.
+	if bool(t["group"]) and BattleLog.live != null and casts_current > 0:
+		BattleLog.live.log_event(BattleLog.Category.GENERAL,
+			"Caster Group: %s refills to %d spell token(s)" % [get_name(), casts_current])
 
 
 ## Spends caster points. Returns true if successful, false if not enough points.

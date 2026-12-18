@@ -7,7 +7,7 @@ extends GdUnitTestSuite
 ## line of sight, which friendly units get Indirect against once (next time the effect would
 ## apply)." The pick already lands its once-record on the MARKED ENEMY (#845 option (b),
 ## beneficiary "attackers", main.gd _solo_apply_vs_marks) — but nothing read it: "Indirect" was
-## not in AiSpell.BRIDGE_FLAGS and the targeting-time gates only read the shooter's own token
+## not in the core's granted rules and the targeting-time gates only read the shooter's own token
 ## (SoloController.granted_indirect_of). The marked enemy stayed untargetable without line of
 ## sight and the mark was spent for nothing.
 ##
@@ -148,20 +148,19 @@ func test_a_marked_enemy_behind_a_sight_blocker_becomes_a_legal_shooting_target(
 
 
 func test_the_marks_record_arms_the_volleys_indirect_facet() -> void:
-	# The volley half: with the mark on the target the shooter's profiles carry the plain
-	# "indirect" facet (AiSpell.BRIDGE_FLAGS → _solo_bridge_granted_flags) — the same facet
-	# weapon-level Indirect rides (sight waiver, cover ignored, moved -1), once.
+	# The volley half: with the mark on the target the shooter's granted rules carry "Indirect"
+	# (AiSpell.granted_rules_of -> the core's table_granted_rules), the rule weapon-level Indirect
+	# rides (sight waiver, cover ignored, moved -1), once.
 	_inject_mark_map()
 	var pair := _bearer_and_target()
 	var bearer: GameUnit = pair[0]
 	var target: GameUnit = pair[1]
 	SoloHarness.land_vs_mark(_main, bearer, target)
-	var profile: Dictionary = _main._solo_bridge_granted_flags(bearer, {}, target)
-	assert_bool(bool(profile.get("indirect", false))) \
-		.override_failure_message("STANDALONE_SWEEP Indirect Mark — the mark's attackers-side record " +
-			"must arm the volley's indirect facet via the bridge (profile: %s) — LOS waiver, cover " +
-			"ignored and moved -1 all read that facet" % str(profile)) \
-		.is_true()
+	var granted: PackedStringArray = AiSpell.granted_rules_of(bearer, target, true)
+	assert_array(Array(granted)).override_failure_message(
+		"STANDALONE_SWEEP Indirect Mark — the mark's attackers-side record must grant Indirect to " +
+		"the shooter (grants: %s) — LOS waiver, cover ignored and moved -1 all read that rule" % str(granted)) \
+		.contains(["Indirect"])
 
 
 func test_the_ai_can_pick_the_marked_enemy_without_line_of_sight() -> void:

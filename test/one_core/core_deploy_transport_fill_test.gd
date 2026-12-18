@@ -49,6 +49,9 @@ class TransportCoreProbe extends RefCounted:
 	func _hit(method: String) -> void:
 		calls[method] = int(calls.get(method, 0)) + 1
 
+	func caster_tokens(view: Dictionary, current: int, per_round: int) -> Dictionary:
+		return real_core.call("caster_tokens", view, current, per_round) as Dictionary
+
 	func transport_capacity(rules: Array) -> int:
 		_hit("transport_capacity")
 		if plant_answers:

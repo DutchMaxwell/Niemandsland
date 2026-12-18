@@ -1710,9 +1710,9 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 		return {}
 	var caster: GameUnit = c["caster"]
 	var base := int(c.get("base_target", 4))   # the planner always sets it; 4 is the book's base cast target
-	var net := int(SoloController.caster_casting_net(caster, int(main.solo_controller.caster_conduit(caster).get("mod", 0)))["net"])
+	var conduit := int(main.solo_controller.caster_conduit(caster).get("mod", 0))
 	var ctx := {"caster": caster.get_name(), "spell": str(c.get("name", "?")), "targets": main._solo_cast_target_label(_cast_targets(c)),
-		"base": clampi(base - net, 2, 6) if net != 0 else base, "boost": int(c.get("boost", 0))}
+		"base": int(SoloController.caster_casting_net(caster, conduit, base)["target"]), "boost": int(c.get("boost", 0))}
 	var desc := _cast_spell_book_text(main, c)
 	if not desc.is_empty():
 		ctx["effect_text"] = desc
@@ -2984,7 +2984,7 @@ static func _human_shots(main, unit: GameUnit, target: GameUnit, h: int, t: Arra
 	var out: Array = []
 	for shot in volley_record(main, unit, target, h, t):
 		if int(shot["attacks"]) > 0:
-			out.append({"member": shot["member"], "profile": main._solo_bridge_granted_flags(shot["member"], shot["profile"], target)})
+			out.append({"member": shot["member"], "profile": shot["profile"]})
 	return out
 
 
@@ -3382,6 +3382,19 @@ static func new_breaks(core: Object, h: int, after: Array) -> Array:
 	return after.filter(func(e: Dictionary) -> bool: return not had.has(_break_key(e)))
 
 
+## Deployment's ground check (GF Core Rules v3.6.1, Terrain: no model stands in impassable terrain): "" when the core's
+## rest checker finds every living model of `gu` (and its joined heroes) on ground it may stand on, else the refusal text.
+## The board is the table's as it stands; a board the core cannot capture reads as unchecked and refuses nothing.
+## `earlier`: a refusal the caller already found (a mission gate); it is returned as it is, ahead of the ground check.
+static func ground_break(main, gu: GameUnit, earlier := "") -> String:
+	if not earlier.is_empty():
+		return earlier
+	var bad := CoreShadow.table_illegal(main, [gu]).filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "forbidden_rest")
+	if bad.is_empty():
+		return ""
+	return "stands where no model may stand (impassable terrain, %s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))
+
+
 static func _break_key(e: Dictionary) -> String:
 	var kind := str(e.get("kind", ""))
 	if kind == "coherency":
@@ -3668,7 +3681,7 @@ static func _land_feats(main, gu: GameUnit, d: Dictionary) -> void:
 			main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s spends its once-per-game feat on this attack" % [name, gu.get_name()], true)
 			continue
 		# Coverage ledger m2 (gf_811): the once-per-game Takedown bonus attack (Takedown Shot / Strike) closes the table's own latch
-		# (main.gd `_solo_takedown_bonus_groups`, raw rule name); the core's volley already named the extra attack, so no second line.
+		# (the raw rule name); the core's volley already named the extra attack, so no second line.
 		if takedown_feats_of(gu).has(str(name)):
 			main._sync_unit_property(gu, "takedown_bonus_used_%s" % str(name), true)
 			continue
