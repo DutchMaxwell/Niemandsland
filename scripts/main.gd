@@ -17569,7 +17569,9 @@ func _deployment_gate_refuses_start() -> bool:
 				opponent.append(unit)
 			else:
 				human.append(unit)
-		var guide := "Open the top-left menu and scroll to Start Deployment"
+		var guided: bool = not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
+		var guide := "Place your remaining units from the tray, then press ✓ Done — close the phase again" \
+			if guided else "Open the top-left menu and scroll to Start Deployment"
 		message = "Only NACHTMAHR has units left to deploy." if human.is_empty() else "Your units to deploy: %s" % _tray_names(human)
 		detail = "Units to deploy — You: %s. NACHTMAHR: %s. %s" % [
 			"none" if human.is_empty() else _tray_names(human, 99),
@@ -17578,7 +17580,7 @@ func _deployment_gate_refuses_start() -> bool:
 	else:
 		message = "%d unit(s) are still on the tray: %s — place them, then start." % [left.size(), _tray_names(left)]
 		detail = "%d unit(s) still on the tray: %s. Deploy them first" % [left.size(), _tray_names(left, 99)]
-	_solo_show_toast(message)
+	_solo_show_toast(message, REFUSAL_TOAST_HIDE_S)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Start refused — %s (%s)." % [detail, OPRApiClient.rules_cite(_solo_rules_system())], false)
