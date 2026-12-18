@@ -91,3 +91,63 @@ func test_recent_lists_only_remember_the_army_the_table_accepted() -> void:
 	assert_str(recent[0].link).is_equal("Accepted")
 	assert_str(recent[1].link).is_equal("prior4")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+
+
+func _preview_texts(dialog: OPRImportDialog) -> Array:
+	var labels := dialog.army_preview.find_children("*", "Label", true, false)
+	return labels.map(func(l: Node) -> String: return (l as Label).text)
+
+
+func _preview_army(abbrev: String, army_name: String, book_version: String) -> OPRApiClient.OPRArmy:
+	var army := _army(abbrev, army_name)
+	army.game_system = GameSystem.label(abbrev)
+	army.book_version = book_version
+	var unit := OPRApiClient.OPRUnit.new()
+	unit.name = "Squad"
+	army.units.append(unit)
+	return army
+
+
+## nml-oe1d: the preview names the core rules separately from the list's Army Forge book,
+## so a spin-off never reads as if the build plays the 3.6.1 book.
+func test_spin_off_preview_names_core_and_book_and_warns() -> void:
+	assert_bool(_main.set_table_system("aofs", "P1")).is_true()
+	var dialog: OPRImportDialog = _main.opr_import_dialog
+	dialog._preview_army = _preview_army("aofs", "Goblin Skirmishers", "3.6.1")
+	dialog._show_loaded()
+	dialog._update_preview()
+	var texts := _preview_texts(dialog)
+	assert_array(texts).override_failure_message("the spin-off preview does not name its core: %s" % [texts]).contains(["Core 3.5.1"])
+	assert_array(texts).override_failure_message("the spin-off preview does not name the book: %s" % [texts]).contains(["Book 3.6.1"])
+	var joined := "\n".join(texts)
+	assert_str(joined).override_failure_message("the spin-off preview has no rules warning: '%s'" % joined).contains(
+		"Army Forge serves 3.6.1 books, this build plays the 3.5.1 core rules")
+
+
+func test_gf_preview_names_core_36_with_book_361_and_no_warning() -> void:
+	assert_bool(_main.set_table_system("gf", "P1")).is_true()
+	var dialog: OPRImportDialog = _main.opr_import_dialog
+	dialog._preview_army = _preview_army("gf", "Battle Brothers", "3.6.1")
+	dialog._show_loaded()
+	dialog._update_preview()
+	var texts := _preview_texts(dialog)
+	assert_array(texts).override_failure_message("the GF preview does not name its core: %s" % [texts]).contains(["Core 3.6"])
+	assert_array(texts).override_failure_message("the GF preview does not name the book: %s" % [texts]).contains(["Book 3.6.1"])
+	assert_str("\n".join(texts)).override_failure_message("a 3.6.1 book on GF must be silent: %s" % [texts]).not_contains(
+		"Army Forge serves")
+
+
+## nml-fh8o: the preview itself names a list/table system mismatch and refuses the import there,
+## not only as a short toast after the click.
+func test_preview_warns_about_a_list_table_system_mismatch() -> void:
+	assert_bool(_main.set_table_system("aofs", "P1")).is_true()
+	var dialog: OPRImportDialog = _main.opr_import_dialog
+	dialog._preview_army = _preview_army("gf", "Grim List", "3.6.1")
+	dialog._show_loaded()
+	dialog._update_preview()
+	var texts := _preview_texts(dialog)
+	var joined := "\n".join(texts)
+	assert_str(joined).override_failure_message("the preview does not name the mismatched systems: '%s'" % joined).contains(
+		"This list is for Grimdark Future, this table plays Age of Fantasy: Skirmish")
+	assert_bool(dialog.import_btn.disabled).override_failure_message(
+		"the preview still offers Import army for a mismatched list").is_true()

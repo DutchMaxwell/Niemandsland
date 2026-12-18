@@ -766,18 +766,34 @@ static func _rules_system_label(system: String) -> String:
 ## play on, the refusal for online rooms and saves follows in 0.3.15. Same major.minor = same rules,
 ## silent (3.6.1 books are fine on 3.6.0). "" when compatible or when either side says nothing.
 ## The sentence names the older side: a newer book plays on old rules, an older list may not match.
-static func rules_version_warning(book_version: String, core_version: String) -> String:
+static func rules_version_warning(book_version: String, core_version: String, system_abbrev: String = "") -> String:
 	if book_version.is_empty() or core_version.is_empty():
 		return ""
 	var book_mm := _major_minor(book_version)
 	var core_mm := _major_minor(core_version)
 	if book_mm.is_empty() or core_mm.is_empty() or book_mm == core_mm:
 		return ""
+	if _is_spin_off_system(system_abbrev):
+		return "Army Forge serves %s books, this build plays the %s core rules" % [book_version, core_version]
 	if book_mm.naturalnocasecmp_to(core_mm) < 0:
 		return "Army Forge serves rules %s, this build plays %s — this list was built for the older rules, some units or rules may not match." % [
 			book_version, core_version]
 	return "Army Forge serves rules %s, this build plays %s — the game runs on the old rules." % [
 		book_version, core_version]
+
+
+## Spin-offs (GFF / AoFS / AoF:R) stay on their own core (3.5.1) while Army Forge serves 3.6.1
+## books: a mismatch there is a book/core difference, not an old game running on old core rules.
+static func _is_spin_off_system(system_abbrev: String) -> bool:
+	return system_abbrev.strip_edges().to_lower() in ["gff", "aofs", "aofr"]
+
+
+## "3.6.0" -> "3.6", "3.5.1" stays "3.5.1": drops a trailing zero patch only for display.
+static func _display_version(version: String) -> String:
+	var parts := version.strip_edges().split(".")
+	while parts.size() > 2 and parts[parts.size() - 1] == "0":
+		parts.remove_at(parts.size() - 1)
+	return ".".join(parts)
 
 
 ## "3.6.0.1" -> "3.6"; "" when there is no dot to compare (a bare "3" says nothing about the rules).

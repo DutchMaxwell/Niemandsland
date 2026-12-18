@@ -15,7 +15,7 @@ const LIST_FIXTURE := "res://test/fixtures/wolf_brothers_3000.json"
 ## The book id the wolf fixture's units carry (and the offline index resolves).
 const WOLF_BOOK_ID := "yxjboa8oma9bbdck"
 ## Marks a rules-version warning; every case looks for THIS phrase, never for the gate symbols.
-const WARNING_MARKER := "Army Forge serves rules"
+const WARNING_MARKER := "Army Forge serves"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -36,7 +36,7 @@ func after_test() -> void:
 	_runner = null
 
 
-func _import(book_version: String) -> OPRApiClient.OPRArmy:
+func _import(book_version: String, system: String = "gf") -> OPRApiClient.OPRArmy:
 	var client: OPRApiClient = ApiScript.new()
 	client._army_books[WOLF_BOOK_ID] = {
 		"name": "Wolf Brothers", "versionString": book_version, "units": [],
@@ -49,14 +49,16 @@ func _import(book_version: String) -> OPRApiClient.OPRArmy:
 	# ~300 MB from the CDN on a fresh CI runner (5 min timeout; a warm laptop cache hid it).
 	if army != null:
 		army.units.clear()
+		army.game_system_abbrev = system
+		army.game_system = system
 	return army
 
 
 ## Import one book through the real handler; a stale toast (and its text) is cleared first, so a
 ## silent import can never inherit the warning of the previous one.
-func _import_and_hide_old_toast(book_version: String) -> OPRApiClient.OPRArmy:
+func _import_and_hide_old_toast(book_version: String, system: String = "gf") -> OPRApiClient.OPRArmy:
 	_main._solo_hide_toast(true)
-	var army := await _import(book_version)
+	var army := await _import(book_version, system)
 	await _main._on_opr_army_imported(army, 1, false)
 	await E2EBoot.settle(get_tree())
 	return army
@@ -127,3 +129,18 @@ func test_an_old_35_book_imports_with_a_visible_warning() -> void:
 			"an older book is told the game runs on old rules: %s" % toast.text).not_contains("runs on the old rules")
 		assert_str(toast.text).override_failure_message(
 			"the toast promises a refusal that is not built: %s" % toast.text).not_contains("refuse")
+
+
+## nml-oe1d (decision: spin-offs keep core 3.5.1): a 3.6.1 Army Forge book on a spin-off
+## says the books are 3.6.1 and the build plays the 3.5.1 core rules, never the old generic sentence.
+func test_a_spin_off_book_warning_names_the_book_and_the_core() -> void:
+	assert_bool(_main.set_table_system("aofs", "P1")).is_true()
+	var army := await _import_and_hide_old_toast("3.6.1", "aofs")
+	assert_object(army).override_failure_message("a 3.6.1 aofs book did not import").is_not_null()
+	var warning := _visible_warning()
+	assert_str(warning).override_failure_message(
+		"a spin-off book warning names neither side: '%s'" % warning).contains("Army Forge serves 3.6.1 books")
+	assert_str(warning).override_failure_message(
+		"a spin-off book warning does not name the core rules: '%s'" % warning).contains("this build plays the 3.5.1 core rules")
+	assert_str(warning).override_failure_message(
+		"a spin-off book warning still calls the game old: '%s'" % warning).not_contains("the game runs on the old rules")

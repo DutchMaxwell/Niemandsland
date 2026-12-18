@@ -86,3 +86,17 @@ func test_control_hud_first_line_is_unchanged_without_a_map() -> void:
 	main.call("_apply_version_to_info_label")
 	var label := main.get_node("UI/HUD/InfoLabel") as Label
 	assert_str(label.text.split("\n")[0]).is_equal("Niemandsland v%s" % _game_version())
+
+
+## nml-oe1d (decision: spin-offs keep core 3.5.1): the HUD rules line follows the table's
+## system, so an AoF: Skirmish table never claims the GF 3.6 core.
+func test_the_hud_first_line_follows_a_spin_off_table() -> void:
+	var main := _main_with_info_label("old first line\n- WASD: move")
+	var manager: OPRArmyManager = auto_free(OPRArmyManager.new())
+	manager.table_system = "aofs"
+	main.set("opr_army_manager", manager)
+	main.call("_apply_version_to_info_label")
+	var label := main.get_node("UI/HUD/InfoLabel") as Label
+	var first := label.text.split("\n")[0]
+	assert_str(first).override_failure_message(
+		"the HUD claims the GF core on a spin-off table: '%s'" % first).ends_with(" · rules 3.5.1")
