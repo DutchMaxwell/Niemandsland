@@ -155,3 +155,21 @@ fn regroup_reads_the_elevation_link_from_its_epoch() {
     assert!(regroup_required(&[at(0.0, 0.0), at(2.0, 1.0)], "gf", ELEV, false), "a 1\" step is the same elevation");
     assert!(regroup_required(&[at(0.0, 0.0), at(3.5, 2.0)], "gf", ELEV, false), "beyond 3\"");
 }
+
+#[test]
+fn firefight_chain_returns_to_six_inches_at_175() {
+    // One-inch links keep the unit connected, so only the end-to-end span can force regrouping.
+    let six = line(7, 1.0);
+    let seven = line(8, 1.0);
+    let nine = line(10, 1.0);
+    for epoch in [161, 174] {
+        assert!(!regroup_required(&nine, "gff", epoch, false));
+        assert!(!regroup_required(&seven, "gff", epoch, false));
+    }
+    assert!(!regroup_required(&six, "gff", 175, false));
+    assert!(regroup_required(&seven, "gff", 175, false));
+    for epoch in [161, 175] {
+        assert!(!regroup_required(&six, "aofs", epoch, false));
+        assert!(regroup_required(&seven, "aofs", epoch, false));
+    }
+}
