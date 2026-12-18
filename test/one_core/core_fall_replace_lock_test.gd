@@ -51,7 +51,8 @@ func _count(prefix: String) -> int:
 
 
 ## A 6 in ledge with no ladder: [high, low] cell centres in world metres, or [] (as core_fall_on_table_test).
-func _ledge(layout: Dictionary) -> Array:
+## Neither cell is one of `solid` (the board's solid cells: a tank cluster or a crane foot is no ground).
+func _ledge(layout: Dictionary, solid: Array) -> Array:
 	var nx := int(layout["nx"])
 	var cell := float(layout["cell_in"])
 	var cells: Array = layout["cells"]
@@ -60,7 +61,8 @@ func _ledge(layout: Dictionary) -> Array:
 		ladders[[int(c["low"]), int(c["high"])]] = true
 	for i in cells.size():
 		var x := i % nx
-		if x + 1 >= nx or int(cells[i]["level"]) != 2 or int(cells[i + 1]["level"]) != 0 or ladders.has([i + 1, i]):
+		if x + 1 >= nx or int(cells[i]["level"]) != 2 or int(cells[i + 1]["level"]) != 0 or ladders.has([i + 1, i]) \
+				or solid.has(i) or solid.has(i + 1):
 			continue
 		var centre := func(k: int) -> Vector3:
 			return Vector3(((k % nx) + 0.5 - nx / 2.0) * cell * INCH, 0.0, ((k / nx) + 0.5 - int(layout["nz"]) / 2.0) * cell * INCH)
@@ -76,7 +78,7 @@ func _fallen_leaper(foe := false) -> Array:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var layout: Dictionary = core.boardgen_layout_themed(7, "")
 	SoloHarness.generated_board(_main, 7, "")
-	var ledge := _ledge(layout)
+	var ledge := _ledge(layout, Array(core.boardgen_tiers(7, "")["solid_cells"]))
 	var att := ParityTable._make_unit(_main, {"player": 1, "name": "Leaper", "models": 3, "x_in": 0.0, "z_step_in": 0.0,
 		"quality": 4, "defense": 4, "tough": 3, "game_system": "gff", "faction_folder": "robot_legions", "rules": []},
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
