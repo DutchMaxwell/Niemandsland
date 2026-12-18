@@ -201,6 +201,53 @@ func test_start_button_starts_play_once_every_unit_stands_on_the_table(timeout :
 		.is_false()
 
 
+## Fields are off by a hair? An acceptance game settled with 2 units on forbidden rest and still started.
+## A 32 mm base whose edge dips 1 mm into an impassable cell is inside it (TerrainRules.base_in_terrain: "a base
+## even slightly inside ... is in it"): the drop/✓ must refuse it and Start must not begin over it. RED on main:
+## the rest checker's 2.5 mm touch tolerance reads the spot clean and the gate only looks at the tray.
+func test_a_base_just_inside_an_impassable_cell_is_refused_and_never_started_over(timeout := 120000) -> void:
+	SoloHarness.start(_main)
+	var o: Node3D = _main.terrain_overlay
+	var cell_m := 3.0 * 0.0254   # GRID_SIZE_INCHES
+	o.grid_cells[o.world_to_cell(Vector3(cell_m * 0.5, 0.0, cell_m * 0.5))] = o.TerrainType.CONTAINER
+	var r := 0.016   # 32 mm round base (DEFAULT_BASE_MM)
+	# Centre 15 mm left of the cell border, edge 1 mm inside the container.
+	var stuck := _register(1, "Interloper", Vector3(-r + 0.001, 0.0, cell_m * 0.5), 1)
+	_main._solo_deploy_fsm = {"phase": "main"}
+	assert_str(CoreActivation.ground_break(_main, stuck)) \
+		.override_failure_message("a base 1 mm inside a container read clean") \
+		.is_not_empty()
+	assert_bool(_main.deploy_drop_refused(stuck)) \
+		.override_failure_message("the drop was allowed onto forbidden ground") \
+		.is_true()
+	_main._solo_deploy_fsm = {}
+	_register(2, "Pathfinders", ON_TABLE_2)
+
+	_main._on_start_game_pressed()
+
+	assert_bool(_is_deployment()) \
+		.override_failure_message("Start began play with a unit standing in impassable terrain") \
+		.is_true()
+	assert_str(_toast_text()) \
+		.override_failure_message("the forbidden-rest refusal was silent: no toast") \
+		.contains("Interloper")
+	assert_str(_log_text()) \
+		.override_failure_message("the forbidden-rest refusal never reached the battle log") \
+		.contains("Start refused").contains("Interloper")
+
+	_main.solo_controller.deploy_finish()
+	assert_str(_log_text()) \
+		.override_failure_message("the deployment settlement left a forbidden-rest unit with no table warning") \
+		.contains("forbidden rest").contains("Interloper")
+
+	E2EBoot.place_unit_at(stuck, Vector3(-0.5, 0.0, 0.4))
+	assert_str(CoreActivation.ground_break(_main, stuck)).is_empty()
+	_main._on_start_game_pressed()
+	assert_bool(_is_deployment()) \
+		.override_failure_message("the unit is on open ground and Start still refuses") \
+		.is_false()
+
+
 # ===== Door 2 — the first solo activation =====
 
 func test_first_solo_activation_refuses_and_does_not_spend_the_unit(timeout := 120000) -> void:
