@@ -50,7 +50,8 @@ const SWITCH_FIELDS := {"Fullscreen": "fullscreen", "Calm Mode": "calm_mode", "R
 	"Show Rule Texts at the Table": "show_rule_floats", "Combat Effects": "show_combat_effects",
 	"Tilt-Shift (Depth of Field)": "tilt_shift", "Board Mist and Steam": "show_board_mist",
 	"Combat Stage (paces the resolution)": "show_combat_stage", "Enforce Movement Limit": "enforce_movement_limit",
-	"AI Explanations Stay Up": "ai_explain_persistent"}
+	"AI Explanations Stay Up": "ai_explain_persistent",
+	"Assisted Move and Attack": "auto_action_verbs"}
 
 var lighting_controller: Node
 var atmosphere_controller: Node = null
@@ -115,6 +116,7 @@ const HELP := {
 	"Combat Stage (paces the resolution)": "Plays a fight step by step instead of all at once.",
 	"Enforce Movement Limit": "A move stops at the model's legal range. Off: free drag.",
 	"AI Explanations Stay Up": "The opponent's explanation stays until the next event.",
+	"Assisted Move and Attack": "Adds Charge, Advance & Shoot and Rush to the radial with a landing preview. Online rooms must be Automatic.",
 	"Gore": "How wounds and casualties look. Off shows dust instead of blood.",
 	"Calm Mode": "Turns down effects, motion and pulsing selection aids in one click.",
 	"Reduce Motion": "Interface movements become short fades.",
@@ -594,6 +596,17 @@ func _build_ui() -> void:
 		GraphicsSettings.ai_explain_persistent = on
 		GraphicsSettings.save_settings())
 	_page("Gameplay").add_child(explain_cb)
+
+	# #1828: player switch for engine-executed move/attack radial verbs (Charge, Advance & Shoot,
+	# Rush) with landing preview. DEFAULT OFF everywhere; online rooms must be Automatic (or co-op).
+	var auto_verbs_cb := CheckButton.new()
+	auto_verbs_cb.text = "Assisted Move and Attack"
+	auto_verbs_cb.tooltip_text = "Off by default. Adds Charge, Advance & Shoot and Rush to the unit radial menu with a landing preview. Online, they appear only in agreed Automatic rooms or co-op."
+	auto_verbs_cb.button_pressed = GraphicsSettings.auto_action_verbs
+	auto_verbs_cb.toggled.connect(func(on: bool) -> void:
+		GraphicsSettings.auto_action_verbs = on
+		GraphicsSettings.save_settings())
+	_page("Gameplay").add_child(auto_verbs_cb)
 
 
 ## Graphics > Quality: the five presets as a segment row. It sets the preset like the in-game dropdown does and

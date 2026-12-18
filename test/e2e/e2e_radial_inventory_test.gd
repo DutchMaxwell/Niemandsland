@@ -377,14 +377,17 @@ func test_hidden_auto_entries_dispatch_inside_the_open_activation(timeout := 120
 
 
 func test_the_auto_verbs_are_hidden_while_the_switch_is_off(timeout := 120000) -> void:
+	var prev_auto := GraphicsSettings.auto_action_verbs
+	GraphicsSettings.auto_action_verbs = false
 	var squad := _unit(1, "Wardens", [Vector3.ZERO, Vector3(1.2 * INCH, 0, 0)])
 	_solo_playing_on()
 	assert_bool(_main.solo_combat_available(squad)).override_failure_message("fixture: the unit must be eligible for Shoot / Fight").is_true()
 	await _open(squad)
 	var offered := _ids() + _tier_ids()
 	for id in AUTO:
-		assert_bool(offered.has(id)).override_failure_message("'%s' is still offered (PLAYER_AUTO_VERBS_ENABLED is false)" % id).is_false()
+		assert_bool(offered.has(id)).override_failure_message("'%s' is still offered (auto_action_verbs is false)" % id).is_false()
 	assert_bool(_main.solo_auto_available(squad)).is_false()
+	GraphicsSettings.auto_action_verbs = prev_auto
 
 
 # === the check can fail ======================================================================

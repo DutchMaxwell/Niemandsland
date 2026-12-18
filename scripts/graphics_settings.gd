@@ -208,6 +208,12 @@ var enforce_movement_limit: bool = true
 ## path, autosave, a refused button) keep their fade either way — this switch does not touch them.
 var ai_explain_persistent: bool = true
 
+## #1828: engine-executed radial move/attack verbs (Charge, Advance & Shoot, Rush) with landing
+## preview. OFF by default everywhere (including online rooms); persisted; bound to the Settings >
+## Gameplay "Assisted Move and Attack" toggle. Online, solo_auto_eligible still requires an agreed
+## Automatic room or co-op AI seat.
+var auto_action_verbs: bool = false
+
 # Preset configurations - optimized for tabletop gaming performance
 const PRESETS = {
 	QualityPreset.PERFORMANCE: {
@@ -601,6 +607,7 @@ func save_settings() -> void:
 	config.set_value("graphics", "gore_level", gore_level)
 	config.set_value("graphics", "enforce_movement_limit", enforce_movement_limit)
 	config.set_value("graphics", "ai_explain_persistent", ai_explain_persistent)
+	config.set_value("graphics", "auto_action_verbs", auto_action_verbs)
 	config.set_value("graphics", "calm_mode", calm_mode)
 	# Persist the pre-Calm choices so a reload while Calm is ON still knows what to
 	# restore when the player turns it OFF (their real preferences are never lost).
@@ -638,6 +645,7 @@ func load_settings() -> void:
 	gore_level = clampi(int(config.get_value("graphics", "gore_level", 1)), 0, 2)
 	enforce_movement_limit = config.get_value("graphics", "enforce_movement_limit", true)
 	ai_explain_persistent = config.get_value("graphics", "ai_explain_persistent", true)
+	auto_action_verbs = bool(config.get_value("graphics", "auto_action_verbs", false))
 	calm_mode = bool(config.get_value("graphics", "calm_mode", false))
 	if calm_mode:
 		# Restore the saved pre-Calm choices, then re-force the quiet values so the
