@@ -1,6 +1,6 @@
 # Getting Started with Niemandsland
 
-Niemandsland is a 3D tabletop sandbox for [OnePageRules](https://onepagerules.com/) miniature games (Grimdark Future, Age of Fantasy, and related systems). Between two human players it follows a **"show, don't decide"** design philosophy: it presents ranges, coherency, and unit state on the table; it does not enforce rules or automate turns. **The exception is solo play against the built-in AI opponent, NACHTMAHR** — that mode *does* resolve activations, dice, shooting, melee, morale, spells, terrain effects and hundreds of special rules for both sides (see [Play solo vs NACHTMAHR](#play-solo-vs-nachtmahr)).
+Niemandsland is a 3D tabletop sandbox for [OnePageRules](https://onepagerules.com/) miniature games (Grimdark Future, Age of Fantasy, and related systems). A human-vs-human table runs **Automatic or Manual**: on Automatic the game resolves turns, shooting, melee, morale and the modelled special rules for both sides; on Manual it follows a **"show, don't decide"** design: it presents ranges, coherency, and unit state on the table and does not enforce rules or automate turns. **Solo play against the built-in AI opponent, NACHTMAHR, is always Automatic** — it resolves activations, dice, shooting, melee, morale, spells, terrain effects and hundreds of special rules for both sides (see [Play solo vs NACHTMAHR](#play-solo-vs-nachtmahr)).
 
 ---
 
@@ -43,7 +43,7 @@ The start menu shows the version number. The first line of the log reads `[Boot]
 
 ### Trial by Fire — First steps
 
-From the start menu, choose **Learn → Trial by Fire → First steps** to open a small practice table with one squad.
+From the start menu, choose **Learn to play → Trial by Fire → First steps** to open a small practice table with one squad.
 Follow the six lesson-card steps to turn, zoom and pan the camera, select and move the squad, then measure a distance.
 The chapter earns a check mark only after the last step; you can replay it or leave early from the lesson card.
 
@@ -53,7 +53,7 @@ The same menu entry lists eleven lessons in total, each on its own prepared tabl
 
 ### Start a game
 
-From the start menu, choose **Prepare a new table**. Start with the **Game system** (top right: Grimdark Future, Grimdark Future: Firefight, Age of Fantasy, Age of Fantasy: Skirmish or Age of Fantasy: Regiments; your last pick is remembered): it decides which biomes, terrain and army lists the table offers and which board it starts on. Then pick a biome (six to choose from on a Grimdark table, four on a fantasy one) and the table size — Standard 6×4 ft, Square 4×4 ft (the start for the two skirmish games) or Custom (12–240 in) — then press **Create table**. An army list of another game system than the table's is refused at the import; until the first list is on the table the system can be changed in the **Map Layout…** editor. The size is fixed once the table exists. Terrain comes after that: open **Map Layout…** in the left panel (☰) to lay it out, or generate one automatically.
+From the start menu, choose **Prepare a new table**. The setup walks numbered steps. Step **01** is the **Game system** (Grimdark Future, Grimdark Future: Firefight, Age of Fantasy, Age of Fantasy: Skirmish or Age of Fantasy: Regiments; your last pick is remembered): it decides which biomes, terrain and army lists the table offers and which board it starts on. Step **02** picks a biome (six to choose from on a Grimdark table, four on a fantasy one; Firefight and Skirmish lay their own generated board and skip it), step **03** the table size — Standard 6×4 ft, Square 4×4 ft (the start for the two skirmish games) or Custom (12–240 in) —, step **04 Who is at the table?** the opponent (solo, local or online) and step **05 Lay out the table** the terrain (or none); then press **Create table**. An army list of another game system than the table's is refused at the import; until the first list is on the table the system can be changed in the **Map Layout…** editor. The size is fixed once the table exists. Terrain can still be changed on the table: open **Map Layout…** in the left panel (☰) to lay it out, or generate one automatically.
 
 The table opens in the **Deployment** phase — place your army, then press **Start Game** (left panel) to begin play. In multiplayer both players signal ready and the host starts once both are. During play, dragging a model paints a measured **move trail** (`T` hides / `Shift`+`T` clears); the *Enforce Movement Limit* setting (on by default) stops the drag at the model's Advance/Rush-Charge band.
 
@@ -75,7 +75,7 @@ The solo panel has a **Mission** picker: the plain Duel, or one of the catalogue
 
 What a resolved attack or cast did is drawn at the table: result marks over the models, shots, falls, spell effects and hero auras. They only show what the rules decided. In Settings, **Combat Effects** switches them all off and **Gore** (Off / Normal / Extra) sets how bloody they look. **Calm Mode**, also in Settings and off by default, turns down combat effects, motion, tilt-shift and pulsing selection aids in one click; switching it off restores your own choices.
 
-After an update the start menu shows a short **What's new** sheet once (English / Deutsch button); **Help & feedback → What's new?** reopens it.
+After an update the start menu shows a short **What's new** sheet once (English); **Help & feedback → What's new?** reopens it.
 
 ### Camera
 
@@ -122,7 +122,7 @@ For the full control reference, see the **Controls** section in [`README.md`](..
 2. In Niemandsland, open the left panel (☰) on your table, choose **Import OPR Army…** and paste the link.
 3. The game fetches the list via the OPR API and downloads the faction's 3D models from the asset CDN on first use (internet required; cached afterwards).
 
-The game plays OnePageRules **3.6** for Grimdark Future and Age of Fantasy (Firefight, Skirmish and Regiments still play 3.5.1). A book on other rules still imports, with a warning that names both versions; a save made on other rules, or a player on other rules in an online room, is refused.
+The game plays OnePageRules **3.6** for Grimdark Future and Age of Fantasy, from the **3.6.1** army books (Firefight, Skirmish and Regiments still play 3.5.1). A book on other rules still imports, with a warning that names both versions; a save made on other rules, or a player on other rules in an online room, is refused.
 
 Each model appears on the table with its base size, wound counter, and status tokens. Units show coherency indicators and a docked info card.
 
