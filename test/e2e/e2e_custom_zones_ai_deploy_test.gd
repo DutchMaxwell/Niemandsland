@@ -86,7 +86,7 @@ func test_aof_skirmish_ai_deploys_inside_its_drawn_zone(timeout := 180000) -> vo
 
 ## `sys` (a 4 x 4 ft skirmish system) on its 4 x 4 ft table: every NACHTMAHR model it deploys stands in its drawn zone.
 func _ai_deploys_inside_its_drawn_zone(sys: String) -> void:
-	_main._set_table_size(Vector2(4, 4))
+	SkirmishTable.set_table_feet(_main, Vector2(4, 4))
 	_main.map_layout_editor.set_game_system(sys, "")
 	await _runner.simulate_frames(2)
 	assert_vector(_main.map_layout_editor.table_size_feet).is_equal(Vector2(4, 4))

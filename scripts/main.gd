@@ -4436,10 +4436,11 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 	_solo_deploy_fsm["ai_neg_z"] = ai_neg_z   # D14.2: the phases' "own" zone follows the side actually chosen
 	var z: PackedFloat64Array = setup["zone"]
 	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
+	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
+		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
-	var queued: int = solo_controller.deploy_begin(drawn.get("rect", zone), _solo_deploy_fsm.get("objectives", []),
-		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot),
-		drawn.get("shapes", []))
+	if not drawn.is_empty():   # through the zone door a phase uses: the core places and judges under the drawn polygon
+		solo_controller.deploy_set_zone(drawn["rect"], drawn["shapes"])
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
 		queued, solo_controller.deploy_scouts_pending()])
 	# Ambush reserves on BOTH sides (GF/AoF v3.5.1 p.13 "May be set aside before deployment") —
