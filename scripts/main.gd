@@ -599,6 +599,7 @@ func _ready() -> void:
 	object_manager.selection_changed.connect(_on_selection_changed_update_card)
 	object_manager.selection_changed.connect(_refresh_movement_cap_row)
 	object_manager.selection_changed.connect(_on_selection_changed_for_separation)
+	object_manager.selection_changed.connect(func(_s: Array) -> void: sync_scout_phase_overlay())   # a selected own Scout's band
 
 	# Hide distance label initially
 	distance_label.text = ""
@@ -17595,23 +17596,24 @@ func _deployment_gate_refuses_start() -> bool:
 	return true
 
 
-## Issue #4645 (Part 1/2): sync the Scout deployment phase overlay from the existing rules-core legality queries.
-## Active only during DEPLOYMENT in the Scout stage: shows the player's own zone extended by NmlCore.scout_band's
+## Issue #4645: sync the Scout deployment phase overlay from the existing rules-core legality queries.
+## Active only during DEPLOYMENT, in the solo Scout stage or (hotseat, online) while the local player has an own Scout
+## unit selected (`ScoutSelectionOverlay.scout_owner`): shows that player's zone extended by NmlCore.scout_band's
 ## band_in plus red base-edge exclusion rings (gap_in) around on-table non-Scout enemy units; clears at phase end.
 func sync_scout_phase_overlay() -> void:
 	if terrain_overlay == null or not terrain_overlay.has_method("show_scout_phase_overlay"):
 		return
 	var in_deploy := opr_army_manager != null and int(opr_army_manager.game_phase) == OPRArmyManager.GamePhase.DEPLOYMENT
 	var is_scout_stage := str(_solo_deploy_fsm.get("phase", "")) == "scout"
-	var sb := CoreActivation.scout_band() if in_deploy and is_scout_stage else {}   # {} = no band: reported, nothing drawn
+	var slot: int = (solo_controller.human_slot if solo_controller != null else 1) if is_scout_stage else ScoutSelectionOverlay.scout_owner(self)
+	var sb := CoreActivation.scout_band() if in_deploy and slot > 0 else {}   # {} = no band: reported, nothing drawn
 	if sb.is_empty() or opr_army_manager == null:
 		terrain_overlay.clear_scout_phase_overlay()
 		return
 	var band_in := float(sb["band_in"])
 	var gap_in := float(sb["gap_in"])
-	var own_neg_z := _solo_human_zone_is_neg_z()
-	var human_slot: int = solo_controller.human_slot if solo_controller != null else 1
-	var enemy_slot: int = 3 - human_slot
+	var own_neg_z := (slot == 1) != bool(terrain_overlay.deployment_colors_flipped)
+	var enemy_slot: int = 3 - slot
 	var trect := _table_rect()
 	var enemy_shapes: Array = []
 	if gap_in > 0.0:
