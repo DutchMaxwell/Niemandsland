@@ -308,6 +308,8 @@ func _run() -> void:
 		# placement has no headless equivalent), so NML_MISSION=duel keeps the
 		# centre-line approximation above and stays comparable with legacy runs.
 		var mission := MissionCatalog.get_mission(_mission_id)
+		if bool(mission.get("roles", false)):
+			main.set("_solo_mission_id", _mission_id)
 		# NML-1010 W2: arm the live VP ledger with the mission's scoring —
 		# "end" for Face-Off keeps every consumer as before; round_vp switches
 		# main's round-end bookkeeping, the planner state and the winner call.
@@ -481,6 +483,19 @@ func _run() -> void:
 	# so the winner is reproducible per seed): the winner deploys FIRST and takes round 1's first turn.
 	var opener: int = solo.roll_off()
 	printerr("[ARENA] roll-off: P%d wins — deploys first, opens round 1 (official rule)" % opener)
+	var roll_winner: int = opener
+	if not _mission_id.is_empty() and bool(MissionCatalog.get_mission(_mission_id).get("roles", false)):
+		var prev_ai: int = solo.ai_slot
+		var prev_human: int = solo.human_slot
+		solo.ai_slot = roll_winner
+		solo.human_slot = 3 - roll_winner
+		main._solo_deploy_fsm["seed"] = _seed
+		main._solo_roles_set(roll_winner, SoloController.roles_ai_pick(MissionCatalog.get_mission(_mission_id)))
+		solo.ai_slot = prev_ai
+		solo.human_slot = prev_human
+		_objectives_placed = terrain_overlay.get_objectives().size()
+		printerr("[ARENA] roles: P%d attacks, P%d defends" % [
+			int(SoloController.mission_roles["attacker"]), int(SoloController.mission_roles["defender"])])
 	# RESEARCH KNOBS (NML-995 seat decomposition, env-gated, ladder-inert when
 	# unset): decouple the roll-off's two prizes — NML_DEPLOY_FIRST forces who
 	# deploys first (counter-deploy edge), NML_OPEN_FIRST forces who takes
@@ -542,8 +557,12 @@ func _run() -> void:
 
 	# Run the whole match unattended to the SOLO_GAME_ROUNDS scoring end, opened by the roll-off winner.
 	army_manager.current_round = 1
-	battle_log.log_event(0, "=== AI ARENA: %s (P1) vs %s (P2) — seed %d dice %d, P%d opens ===" % [
-		_p1_grade, _p2_grade, _seed, _dice_seed, opener], true)
+	var roles_note := ""
+	if not SoloController.mission_roles.is_empty():
+		roles_note = " — P%d attacks, P%d defends" % [
+			int(SoloController.mission_roles["attacker"]), int(SoloController.mission_roles["defender"])]
+	battle_log.log_event(0, "=== AI ARENA: %s (P1) vs %s (P2) — seed %d dice %d, P%d opens%s ===" % [
+		_p1_grade, _p2_grade, _seed, _dice_seed, opener, roles_note], true)
 	log_deployment_notes(main)
 	await main._solo_run_both_ai_game(opener)
 
@@ -674,6 +693,9 @@ func _write_capture_outputs() -> void:
 	if _capture_dir.is_empty():
 		return
 	var title := "AI ARENA %s (P1) vs %s (P2) — seed %d dice %d" % [_p1_grade, _p2_grade, _seed, _dice_seed]
+	if not SoloController.mission_roles.is_empty():
+		title += " — P%d attacks, P%d defends" % [
+			int(SoloController.mission_roles["attacker"]), int(SoloController.mission_roles["defender"])]
 	var log_f := FileAccess.open(_capture_dir.path_join("battlelog.txt"), FileAccess.WRITE)
 	if log_f != null:
 		log_f.store_string(BattleLog.export_text(_log_entries, [], title))
