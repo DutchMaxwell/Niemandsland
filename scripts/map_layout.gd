@@ -1603,7 +1603,7 @@ func _update_stats() -> void:
 
 	# Calculate coverage percentages
 	var terrain_cells = counts[TerrainType.RUINS] + counts[TerrainType.FOREST] + counts[TerrainType.CONTAINER] + counts[TerrainType.DANGEROUS]
-	var coverage_pct = (float(terrain_cells) / total_cells) * 100.0 if total_cells > 0 else 0.0
+	var coverage_pct := table_coverage_pct()
 
 	# Blocking LOS = everything that provides cover (Ruins, Forest, Container)
 	var blocking_pieces = piece_counts[TerrainType.RUINS] + piece_counts[TerrainType.FOREST] + piece_counts[TerrainType.CONTAINER]
@@ -1752,6 +1752,18 @@ func _rebuild_guideline_rows() -> void:
 
 func _update_recommendations() -> void:
 	_update_stats()
+
+
+## The share of the table covered by terrain cells, in percent: cells on the table only, over the table's own cells (the
+## square grid's rotation padding is no table). The guideline line's figure and the setup rail's (SetupLayout.facts).
+func table_coverage_pct() -> float:
+	var dims = _calculate_grid_dimensions()
+	var total := _get_valid_cell_range().get_area()
+	var covered := 0
+	for cell_pos in grid_cells:
+		if grid_cells[cell_pos] != TerrainType.NONE and _is_cell_within_table_bounds(cell_pos, dims):
+			covered += 1
+	return 100.0 * covered / total if total > 0 else 0.0
 
 
 func _update_recommendations_with_values(total_pieces: int, coverage_pct: float, blocking_pct: float, cover_pct: float, difficult_pct: float, dangerous_pieces: int) -> void:
