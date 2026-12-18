@@ -2034,6 +2034,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		return
 	_solo_ai_busy = true
 	_solo_resuming_reply = restart != null
+	if camera_pivot != null and camera_pivot.has_method("begin_away"):
+		camera_pivot.begin_away()
 	_show_dream_overlay()   # centred "NACHTMAHR dreams…" for the WHOLE AI compute phase (maintainer)
 	# Community #163: pay the round-start whole-army plan on its own frame (cached — the
 	# first activation would otherwise build it lazily inside its synchronous burst).
@@ -2077,6 +2079,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	_hide_dream_overlay()
 	_solo_resuming_reply = false
 	_solo_ai_busy = false
+	if camera_pivot != null and camera_pivot.has_method("end_away"):
+		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
 	await _solo_after_activation()
 
 
@@ -7698,6 +7702,8 @@ func _solo_focus_on_unit(unit: GameUnit, lesson_reply := false) -> void:
 		var centre := MoveIntent.anchor_of(positions)
 		if lesson_reply:
 			_lesson_return_view = camera_pivot.focus_for_reply(centre)
+		elif _solo_ai_busy and camera_pivot.has_method("focus_away"):
+			camera_pivot.focus_away(centre)   # NACHTMAHR's turn: end_away brings the player's view back
 		else:
 			camera_pivot.focus_on(centre)
 
@@ -12282,6 +12288,7 @@ func _on_next_round() -> void:
 func _do_next_round() -> void:
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.charge_pending(self):
 		return
+	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).
 	if _online_turn_room() and not _turn_is_host():
@@ -17569,7 +17576,9 @@ func _deployment_gate_refuses_start() -> bool:
 				opponent.append(unit)
 			else:
 				human.append(unit)
-		var guide := "Open the top-left menu and scroll to Start Deployment"
+		var guided: bool = not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
+		var guide := "Place your remaining units from the tray, then press ✓ Done — close the phase again" \
+			if guided else "Open the top-left menu and scroll to Start Deployment"
 		message = "Only NACHTMAHR has units left to deploy." if human.is_empty() else "Your units to deploy: %s" % _tray_names(human)
 		detail = "Units to deploy — You: %s. NACHTMAHR: %s. %s" % [
 			"none" if human.is_empty() else _tray_names(human, 99),
@@ -17578,7 +17587,7 @@ func _deployment_gate_refuses_start() -> bool:
 	else:
 		message = "%d unit(s) are still on the tray: %s — place them, then start." % [left.size(), _tray_names(left)]
 		detail = "%d unit(s) still on the tray: %s. Deploy them first" % [left.size(), _tray_names(left, 99)]
-	_solo_show_toast(message)
+	_solo_show_toast(message, REFUSAL_TOAST_HIDE_S)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Start refused — %s (%s)." % [detail, OPRApiClient.rules_cite(_solo_rules_system())], false)
@@ -18755,6 +18764,8 @@ func _init_radial_menu() -> void:
 	control_hints.name = "ControlHintsController"
 	add_child(control_hints)
 	control_hints.set_dock(unit_dock)
+	if radial_menu_controller != null and radial_menu_controller.radial_menu != null:
+		control_hints.set_occluder(radial_menu_controller.radial_menu)   # the wheel is never drawn over
 	object_manager.hover_changed.connect(control_hints.on_hover_changed)
 	# #162: HUMAN drops arm a take-back (the AI's direct choreography call never does).
 	object_manager.selection_dropped.connect(func(moves: Array) -> void:

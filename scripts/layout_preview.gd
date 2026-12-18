@@ -45,16 +45,23 @@ func _init() -> void:
 	tagline.add_theme_stylebox_override(&"normal", plate)
 	add_child(tagline)
 	var toggle := HouseStyle.button_row(["Terrain", "Zones"], HouseStyle.SEGMENT, 32)
-	toggle.size_flags_horizontal = SIZE_SHRINK_END
-	toggle.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
-	toggle.grow_horizontal = GROW_DIRECTION_BEGIN
+	# a resting segment is 3 % white: on a square board the switch stands over the grid, so it gets the caption's dark
+	# plate, or the grid's lines run through "Zones" (nml-tbfa)
+	var switch_plate := PanelContainer.new()
+	var under := StyleBoxFlat.new()
+	under.bg_color = HouseStyle.SHEET_FILL
+	under.set_corner_radius_all(HouseStyle.RADIUS_CONTROL)
+	switch_plate.add_theme_stylebox_override(&"panel", under)
+	switch_plate.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
+	switch_plate.grow_horizontal = GROW_DIRECTION_BEGIN
+	switch_plate.add_child(toggle)
 	for i in 2:
 		var b := toggle.get_child(i) as Button
 		b.name = ["ViewTerrain", "ViewZones"][i]
 		b.focus_mode = FOCUS_ALL
 		b.pressed.connect(set_view.bind(i))
 		_view_buttons.append(b)
-	add_child(toggle)
+	add_child(switch_plate)
 	_mark_view()
 
 

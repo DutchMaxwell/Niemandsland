@@ -10,6 +10,8 @@ extends RefCounted
 
 ## Above every table and menu layer for the two frames a capture draws.
 const COVER_LAYER := 128
+## Canvas visibility layer for transient controls that disappear when the proposed scale takes effect.
+const LIVE_ONLY := 1 << 19
 ## Frames a capture may take before it ends anyway (a window that stops drawing, e.g. minimised).
 const MAX_FRAMES := 4
 
@@ -24,11 +26,13 @@ class Cover extends CanvasLayer:
 ## Draw the UI of `root` at content scale `value` without the board and hand the picture to `done` (null when the
 ## renderer draws nothing, as headless). `skip` = canvas layers left out. The live scale is back when `done` runs;
 ## it goes back to GraphicsSettings.ui_scale, so an Apply during the capture keeps the applied scale.
-static func make(root: Window, value: float, skip: Array, done: Callable) -> void:
+## The optional clear area is in live window pixels, so controls under it stay unobscured.
+static func make(root: Window, value: float, skip: Array, done: Callable, clear_area := Rect2i()) -> void:
 	var draws := DisplayServer.get_name() != "headless"   # headless never draws and has no images to read
 	var cover := _cover(root) if draws else null
 	var sv := SubViewport.new()
 	sv.transparent_bg = true
+	sv.canvas_cull_mask = root.canvas_cull_mask & ~LIVE_ONLY
 	sv.disable_3d = true
 	sv.size = root.size
 	sv.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -62,7 +66,12 @@ static func make(root: Window, value: float, skip: Array, done: Callable) -> voi
 		if cover:
 			cover.queue_free()
 		if done.is_valid():
-			done.call(ImageTexture.create_from_image(image) if image != null and not image.is_empty() else null)
+			if image == null or image.is_empty():
+				done.call(null)
+				return
+			if clear_area.has_area():
+				image.fill_rect(clear_area, Color.TRANSPARENT)
+			done.call(ImageTexture.create_from_image(image))
 	if not draws:
 		finish.call_deferred()   # nothing is ever drawn: undo within this process step
 		return
