@@ -2,6 +2,8 @@
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(__file__))
 import game_table_sets as g  # noqa: E402
 
@@ -25,12 +27,15 @@ def test_the_normal_map_imports_as_a_normal_map_and_the_others_in_high_quality()
 
 
 def test_a_grade_darkens_and_desaturates_in_linear_light_and_leaves_grey_grey():
-    from PIL import Image
+    Image = pytest.importorskip("PIL.Image")  # the bake needs Pillow; CI's tools job does not install it
     amber = Image.new("RGB", (4, 4), (200, 110, 30))
     out = g.graded(amber, 0.5, 0.5).getpixel((0, 0))
     assert sum(out) < sum((200, 110, 30)) and (out[0] - out[2]) < (200 - 30)
     assert g.graded(Image.new("RGB", (4, 4), (128, 128, 128)), 1.0, 0.3).getpixel((0, 0)) == (128, 128, 128)
     assert g.graded(amber, 1.0, 1.0).getpixel((0, 0)) == (200, 110, 30)
+
+
+def test_a_graded_set_names_its_grade_as_a_list():
     files = {m: {"url": m + ".ctex", "sha256": m, "size": 1} for m in ("albedo", "normal", "orm")}
     assert g.set_entry("old_wooden_floor_02", 2.03, [0.1, 0.1, 0.1], files, (0.38, 0.64))["albedo_grade"] == [0.38, 0.64]
     assert "albedo_grade" not in g.set_entry("old_wooden_floor_02", 2.03, [0.1, 0.1, 0.1], files)
