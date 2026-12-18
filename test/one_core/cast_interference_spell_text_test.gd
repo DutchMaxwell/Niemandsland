@@ -60,7 +60,7 @@ const FOE := {
 const STAFF := {"name": "Staff", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const BLOODTHIRST := {
 	"name": "Infuse Bloodthirst",
-	"threshold": 1,
+	"threshold": 3,
 	"range_in": 12,
 	"target": {"side": "enemy", "count": 3, "kind": "unit"},
 	"effect":
@@ -183,7 +183,7 @@ func _scenario(book_text: String) -> Dictionary:
 	var foe := ParityTable._make_unit(_main, FOE, {})
 	if not book_text.is_empty():
 		_main.opr_army_manager.merge_player_spells(
-			{2: [{"name": "Infuse Bloodthirst", "threshold": 1, "effect": book_text}]}
+			{2: [{"name": "Infuse Bloodthirst", "threshold": 3, "effect": book_text}]}
 		)
 	var pool_units: Array = [{"unit": helper, "tokens": 2}]
 	var cast := {
@@ -195,7 +195,7 @@ func _scenario(book_text: String) -> Dictionary:
 		"boost": 0,
 		"interference": 0,
 		"base_target": 4,
-		"threshold": 1,
+		"threshold": 3,
 		"owner_label": "AI (Mystic)",
 		"interference_open": true,
 		"boost_sources": [],
@@ -210,7 +210,7 @@ func _scenario(book_text: String) -> Dictionary:
 	caster.casts_current = 3
 	helper.casts_current = 2
 	var h := CoreActivation.capture(_main)
-	caster.spend_caster_points(1)
+	caster.spend_caster_points(3)
 	_main.seed_tray_rng(3)
 	return {"caster": caster, "helper": helper, "foe": foe, "report": report, "h": h}
 
@@ -405,7 +405,7 @@ func test_missing_book_text_falls_back_to_name_only_in_dialog_and_log(timeout :=
 		if l.contains("Infuse Bloodthirst") and l.contains(" — needs "):
 			needs_line = l
 			break
-	assert_str(needs_line).is_equal("Mystic casts Infuse Bloodthirst at Foe — needs 4+ (1 token)")
+	assert_str(needs_line).is_equal("Mystic casts Infuse Bloodthirst at Foe — needs 4+ (3 tokens)")
 
 	card.resolve(0)
 	await _finish(sc, out)

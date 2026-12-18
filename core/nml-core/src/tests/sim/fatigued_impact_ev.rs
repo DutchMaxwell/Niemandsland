@@ -1,9 +1,9 @@
 //! GF/AoF Core Rules v3.6.1 (Impact): a Fatigued charger rolls no Impact or Heavy Impact dice.
-//! `PENDING_EPOCH_FATIGUED_IMPACT_EV` (161) gates this fix in the EV paths (`resolve_with` with
+//! `EPOCH_161_FATIGUED_IMPACT_EV` (161) gates this fix in the EV paths (`resolve_with` with
 //! `dice = None` and `melee_threat_at_epoch`), keeping shipped epochs (145 and below) byte-identical.
 
 use super::*;
-use crate::acts::{EPOCH_145_GROWTH_BALANCES, PENDING_EPOCH_FATIGUED_IMPACT_EV};
+use crate::acts::{EPOCH_145_GROWTH_BALANCES, EPOCH_161_FATIGUED_IMPACT_EV};
 use crate::state::Weapon;
 use crate::Registries;
 
@@ -114,24 +114,24 @@ fn melee_threat_keeps_fatigued_impact_and_heavy_impact_at_epoch_145() {
 
 #[test]
 fn melee_threat_zeroes_fatigued_impact_and_heavy_impact_at_pending_epoch_161() {
-    let (statics, st) = fixture(PENDING_EPOCH_FATIGUED_IMPACT_EV, "Impact(2)", true);
-    let plain = melee_threat_at_epoch(&statics, &st, 0, 1, PENDING_EPOCH_FATIGUED_IMPACT_EV);
+    let (statics, st) = fixture(EPOCH_161_FATIGUED_IMPACT_EV, "Impact(2)", true);
+    let plain = melee_threat_at_epoch(&statics, &st, 0, 1, EPOCH_161_FATIGUED_IMPACT_EV);
     close(plain, 1.0 / 3.0, "Impact(2) fatigued threat at 161");
 
-    let (statics_h, st_h) = fixture(PENDING_EPOCH_FATIGUED_IMPACT_EV, "Heavy Impact(1)", true);
-    let heavy = melee_threat_at_epoch(&statics_h, &st_h, 0, 1, PENDING_EPOCH_FATIGUED_IMPACT_EV);
+    let (statics_h, st_h) = fixture(EPOCH_161_FATIGUED_IMPACT_EV, "Heavy Impact(1)", true);
+    let heavy = melee_threat_at_epoch(&statics_h, &st_h, 0, 1, EPOCH_161_FATIGUED_IMPACT_EV);
     close(heavy, 1.0 / 3.0, "Heavy Impact(1) fatigued threat at 161");
 
     // Control: a fresh (non-Fatigued) charger keeps full Impact and Heavy Impact at 161.
-    let (statics_f, st_f) = fixture(PENDING_EPOCH_FATIGUED_IMPACT_EV, "Impact(2)", false);
+    let (statics_f, st_f) = fixture(EPOCH_161_FATIGUED_IMPACT_EV, "Impact(2)", false);
     close(
-        melee_threat_at_epoch(&statics_f, &st_f, 0, 1, PENDING_EPOCH_FATIGUED_IMPACT_EV),
+        melee_threat_at_epoch(&statics_f, &st_f, 0, 1, EPOCH_161_FATIGUED_IMPACT_EV),
         1.0 + 2.5,
         "Impact(2) fresh threat at 161",
     );
-    let (statics_fh, st_fh) = fixture(PENDING_EPOCH_FATIGUED_IMPACT_EV, "Heavy Impact(1)", false);
+    let (statics_fh, st_fh) = fixture(EPOCH_161_FATIGUED_IMPACT_EV, "Heavy Impact(1)", false);
     close(
-        melee_threat_at_epoch(&statics_fh, &st_fh, 0, 1, PENDING_EPOCH_FATIGUED_IMPACT_EV),
+        melee_threat_at_epoch(&statics_fh, &st_fh, 0, 1, EPOCH_161_FATIGUED_IMPACT_EV),
         1.0 + 5.0 / 3.0,
         "Heavy Impact(1) fresh threat at 161",
     );
@@ -150,16 +150,30 @@ fn resolve_with_ev_charge_keeps_fatigued_impact_and_heavy_impact_at_epoch_145() 
 
 #[test]
 fn resolve_with_ev_charge_zeroes_fatigued_impact_and_heavy_impact_at_pending_epoch_161() {
-    let (landed, total) = ev_charge_wounds(PENDING_EPOCH_FATIGUED_IMPACT_EV, "Impact(2)", true);
+    let (landed, total) = ev_charge_wounds(EPOCH_161_FATIGUED_IMPACT_EV, "Impact(2)", true);
     assert_eq!(landed, 0, "Impact(2) fatigued EV charge lands 0 whole wounds at 161");
     close(total, 1.0 / 3.0, "Impact(2) fatigued EV charge total at 161");
 
-    let (landed_h, total_h) = ev_charge_wounds(PENDING_EPOCH_FATIGUED_IMPACT_EV, "Heavy Impact(1)", true);
+    let (landed_h, total_h) = ev_charge_wounds(EPOCH_161_FATIGUED_IMPACT_EV, "Heavy Impact(1)", true);
     assert_eq!(landed_h, 0, "Heavy Impact(1) fatigued EV charge lands 0 whole wounds at 161");
     close(total_h, 1.0 / 3.0, "Heavy Impact(1) fatigued EV charge total at 161");
 
     // Control: a fresh (non-Fatigued) charger still lands Impact wounds at 161.
-    let (landed_f, total_f) = ev_charge_wounds(PENDING_EPOCH_FATIGUED_IMPACT_EV, "Impact(2)", false);
+    let (landed_f, total_f) = ev_charge_wounds(EPOCH_161_FATIGUED_IMPACT_EV, "Impact(2)", false);
     assert_eq!(landed_f, 3, "Impact(2) fresh EV charge lands 3 whole wounds at 161");
     close(total_f, 1.0 + 2.5, "Impact(2) fresh EV charge total at 161");
+}
+
+#[test]
+fn fatigued_impact_ev_is_live_from_epoch_161_and_kept_at_160() {
+    let live = crate::acts::CURRENT_RULES_EPOCH;
+    let (s160, st160) = fixture(EPOCH_161_FATIGUED_IMPACT_EV - 1, "Impact(2)", true);
+    let (s161, st161) = fixture(EPOCH_161_FATIGUED_IMPACT_EV, "Impact(2)", true);
+    let (slive, stlive) = fixture(live, "Impact(2)", true);
+    assert!((melee_threat_at_epoch(&s160, &st160, 0, 1, EPOCH_161_FATIGUED_IMPACT_EV - 1) - (1.0 / 3.0 + 2.5)).abs() < 1e-9,
+        "160 keeps fatigued Impact EV");
+    assert!((melee_threat_at_epoch(&s161, &st161, 0, 1, EPOCH_161_FATIGUED_IMPACT_EV) - 1.0 / 3.0).abs() < 1e-9,
+        "161 zeroes fatigued Impact EV");
+    assert!((melee_threat_at_epoch(&slive, &stlive, 0, 1, live) - 1.0 / 3.0).abs() < 1e-9,
+        "live epoch must zero fatigued Impact EV");
 }

@@ -13,6 +13,7 @@ const FADE_SECONDS := 0.4
 ## The ghost is remade at most this often while the slider moves, in seconds (a remake lays the whole UI out twice).
 const REMAKE_SECONDS := 0.15
 
+var _sheet: Control
 var _picture: TextureRect
 var _timer: Timer
 var _tween: Tween
@@ -22,7 +23,8 @@ var _busy := false      # a remake is drawing
 var _last_ms := -1000000
 
 
-func _init() -> void:
+func _init(sheet: Control) -> void:
+	_sheet = sheet
 	name = "UiScaleGhost"
 	layer = LAYER
 	_picture = UiScaleCapture.full_screen(self, null)
@@ -64,7 +66,10 @@ func _remake() -> void:
 		return
 	_busy = true
 	_last_ms = Time.get_ticks_msec()
-	UiScaleCapture.make(get_tree().root, _wanted, [self], _made.bind(_wanted))
+	# Keep the entire live sheet readable. Measure it in window pixels before the temporary scale change.
+	var root := get_tree().root
+	var live_sheet := root.get_final_transform() * _sheet.get_global_rect()
+	UiScaleCapture.make(root, _wanted, [self], _made.bind(_wanted), Rect2i(live_sheet.grow(1.0)))
 
 
 func _made(picture: Texture2D, value: float) -> void:

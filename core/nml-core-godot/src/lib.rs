@@ -3433,7 +3433,7 @@ impl NmlCore {
 
     #[func]
     fn indirect_uses_declaration(&self, rules_epoch: i64) -> bool {
-        nml_core::acts::rule_on(rules_epoch as u32, nml_core::acts::PENDING_EPOCH_INDIRECT_DECLARED_HOLD)
+        nml_core::acts::rule_on(rules_epoch as u32, nml_core::acts::EPOCH_157_INDIRECT_DECLARED_HOLD)
     }
 
     /// Solo Hold instruction on the ordered OPRWeapon objects, before any planner replacement.

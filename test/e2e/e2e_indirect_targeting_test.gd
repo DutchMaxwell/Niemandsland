@@ -69,8 +69,9 @@ func test_indirect_may_target_without_los_plain_weapon_may_not() -> void:
 	# here only the refusal itself is the claim.
 	var plain := _armed_unit(1, "PlainGun", Vector3(-0.3, 0, 0), ["AP(1)"])
 	assert_str(SoloHarness.target_check(_main, plain, target)).contains("no model has line of sight")
-	# ...the Indirect gun may target as if in line of sight (#182, the community case).
+	# ...the Indirect gun may target as if in line of sight (#182, the community case) on a declared Hold.
 	var arty := _armed_unit(1, "Arty", Vector3(-0.3, 0, 0), ["Indirect", "Blast(3)"])
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
 	assert_str(SoloHarness.target_check(_main, arty, target)).is_equal("")
 
 

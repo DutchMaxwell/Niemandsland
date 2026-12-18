@@ -2304,10 +2304,13 @@ func test_a_battery_within_twelve_by_base_joins_the_lender_choices_from_epoch_15
 			return ((h as Dictionary)["unit"] as GameUnit).unit_id)
 	var at_159: Array = lenders.call(159)
 	var at_158: Array = lenders.call(158)
+	var at_live: Array = lenders.call(was)
 	AiActRecorder.rules_epoch = was
 	assert_array(at_159).override_failure_message("11.24\" by base is inside the battery's 12\": %s" % str(at_159)) \
 		.contains_exactly(["battery"])
 	assert_array(at_158).override_failure_message("older records keep the 12.5\" centre: %s" % str(at_158)).is_empty()
+	assert_array(at_live).override_failure_message("live epoch (%d) must measure battery reach by base: %s" % [was, str(at_live)]) \
+		.contains_exactly(["battery"])
 
 
 func test_spell_conduit_extends_the_cast_origin() -> void:

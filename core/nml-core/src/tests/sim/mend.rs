@@ -118,13 +118,13 @@ use super::*;
     }
 
     /// Spec "Mend": the only wounded friendly model stands 3.5" from the bearer by centre and 2.5" by base
-    /// (0.5" radius bases, GF/AoF Advanced Rulebook v3.6.0 p.5). From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` Mend
+    /// (0.5" radius bases, GF/AoF Advanced Rulebook v3.6.0 p.5). From `EPOCH_159_CLOSEST_BASE_MEASURING` Mend
     /// heals it; the epoch below keeps the centre and draws nothing. The reach is measured to the wounded model
     /// itself: a healthy squadmate 2" away does not pull a patient 3.5" away by base into the 3" reach. A gap of
     /// exactly 3" is in reach.
     #[test]
     fn mend_reaches_the_wounded_model_by_base_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let heal = |wounded_at_in: f64, rules_epoch: u32| {
             let (mut st, statics) = mend_line();
             st.wounds[1] = vec![4];

@@ -25,11 +25,12 @@ var _card_label: Label
 var _ghost: UiScaleGhost
 
 
-func _init() -> void:
+func _init(sheet: Control) -> void:
 	name = "UiScaleConfirm"
 	layer = LAYER
 	set_process(false)
 	_question = HBoxContainer.new()
+	_question.visibility_layer = UiScaleCapture.LIVE_ONLY
 	_question.add_theme_constant_override(&"separation", HouseStyle.GAP_CONTROL)
 	_question_label = HouseStyle.label("", HouseStyle.BODY)
 	_question_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -55,7 +56,7 @@ func _init() -> void:
 	_card.theme = HouseStyle.theme()
 	centre.add_child(_card)
 	_card.hide()
-	_ghost = UiScaleGhost.new()   # the new layout over the live UI while the question shows
+	_ghost = UiScaleGhost.new(sheet)   # the new layout over the live UI while the question shows
 	add_child(_ghost)
 
 

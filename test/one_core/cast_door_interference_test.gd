@@ -16,7 +16,7 @@ const HELPER := {"key": "hp", "player": 1, "name": "Helper", "models": 1, "quali
 const FOE := {"key": "foe", "player": 1, "name": "Foe", "models": 6, "quality": 4, "defense": 4, "tough": 1,
 	"x_in": 8.0, "z_step_in": 1.3, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives", "rules": []}
 const STAFF := {"name": "Staff", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
-const BLOODTHIRST := {"name": "Infuse Bloodthirst", "threshold": 1, "range_in": 12,
+const BLOODTHIRST := {"name": "Infuse Bloodthirst", "threshold": 3, "range_in": 12,
 	"target": {"side": "enemy", "count": 3, "kind": "unit"},
 	"effect": {"kind": "debuff", "grants_rule": "Unpredictable Fighter", "duration": "once", "beneficiary": "attackers"}}
 const SEEDS: Array[int] = [0, 1, 2, 3, 8, 11]
@@ -102,13 +102,13 @@ func _run(seed: int, answer: int, net := false) -> Dictionary:
 	helper.casts_current = 2
 	var pool: Array = _main.solo_controller._aura_casters(1, caster, null)   # the planner's own pool for this cast
 	var cast := {"caster": caster, "caster_unit": caster, "name": "Infuse Bloodthirst", "spell": BLOODTHIRST, "targets": [foe],
-		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Mystic)", "interference_open": true,
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": 3, "owner_label": "AI (Mystic)", "interference_open": true,
 		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": [[1, pool]]}
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
 	_main._solo_spell_tokens_active.clear()
 	assert_int(pool.size()).override_failure_message("the planner's pool is empty").is_equal(1)
 	var h := CoreActivation.capture(_main)   # the tokens BEFORE the plan's spend: the core pays them itself
-	caster.spend_caster_points(1)   # the planner pays the attempt at plan time
+	caster.spend_caster_points(3)   # the planner pays the attempt at plan time
 	_main._solo_act_flags = _main._solo_unit_flags()
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)

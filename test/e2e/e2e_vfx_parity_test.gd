@@ -8,7 +8,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 const SEED := 4711
-const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 1, "range_in": 18,
+const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 3, "range_in": 18,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 3, "weapon_rules": ["AP(1)"]}}
 
@@ -95,14 +95,14 @@ func _arm(effects_on: bool) -> Dictionary:
 	_main.seed_tray_rng(SEED)
 	await _door_volley(shooters)
 	var caster := _unit(1, "Seer", 1, 0.0)   # a fresh caster: the volley spent the shooters' activation
-	caster.unit_properties["special_rules"] = ["Caster(1)"]
+	caster.unit_properties["special_rules"] = ["Caster(3)"]
 	caster.unit_properties["game_system"] = "gf"
 	caster.unit_properties["faction_folder"] = "alien_hives"
-	caster.casts_current = 1
+	caster.casts_current = 3
 	var h := CoreActivation.capture(_main)
 	_main._solo_core_ai_h = h
 	var cast := {"caster": caster, "caster_unit": caster, "name": "Psychic Blast", "spell": PSYCHIC_BLAST,
-		"targets": [target], "boost": 0, "interference": 0, "base_target": 4, "threshold": 1}
+		"targets": [target], "boost": 0, "interference": 0, "base_target": 4, "threshold": 3}
 	assert_bool(await CoreActivation.run_casts(_main, caster, {"casts": [cast]})).override_failure_message(
 		"the cast door did not resolve the cast").is_true()
 	_main.solo_controller._core_node_ready().release(h)

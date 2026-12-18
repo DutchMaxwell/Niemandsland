@@ -11,7 +11,8 @@ extends RefCounted
 ##
 ## "board" sits above the grading: while a generated Tiefwerk board is on the table (BoardgenMood) its SSAO scale, glow and colour
 ## grade replace the biome's, since a board is the whole playing surface. Calm mode still wins over it.
-const LAYERS: Array[String] = ["preset", "light", "reference", "world", "grading", "board", "calm"]
+## "game_table" sits above the board: while a small-system board lies on its game table (BoardgenSetting) the background is black.
+const LAYERS: Array[String] = ["preset", "light", "reference", "world", "grading", "board", "game_table", "calm"]
 
 var _env: Environment
 var _base := {}

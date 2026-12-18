@@ -13,7 +13,7 @@ const SEER := {"key": "seer", "player": 1, "name": "Seer", "models": 1, "quality
 const FOE := {"key": "foe", "player": 2, "name": "Mark", "models": 1, "quality": 4, "defense": 4, "tough": 1,
 	"x_in": 8.0, "z_step_in": 1.3, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives",
 	"rules": []}
-const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 1, "range_in": 18,
+const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 3, "range_in": 18,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 3, "weapon_rules": []}}
 const UNKNOWN_BOLT := {"name": "Unknown Bolt", "threshold": 1, "range_in": 18,
@@ -57,8 +57,8 @@ func _foe() -> GameUnit:
 	return ParityTable._make_unit(_main, FOE, {})
 
 
-func _started(caster: GameUnit) -> void:
-	caster.casts_current = 1
+func _started(caster: GameUnit, tokens := 3) -> void:
+	caster.casts_current = tokens
 	assert_bool(CoreActivation.open_session(_main, caster)).override_failure_message("no session").is_true()
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
 
@@ -107,7 +107,7 @@ func test_the_seal_sits_on_the_preview_ring_and_follows_the_roll(timeout := 2400
 func test_a_refused_cast_draws_no_seal(timeout := 240000) -> void:
 	var caster := _caster()
 	var target := _foe()
-	_started(caster)
+	_started(caster, 1)
 	await SoloHarness.cast(_main, caster, UNKNOWN_BOLT, [target])   # the core refuses it before any die
 	CoreActivation.close_session(_main, caster.unit_id)
 	assert_int(_seals.size()).override_failure_message("a refused cast drew a seal").is_equal(0)
