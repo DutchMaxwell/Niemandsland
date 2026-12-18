@@ -479,3 +479,133 @@ pub fn stamp_profile_surge(
         }
     }
 }
+
+/// The remaining passes of `AiEv.stamp_sergeant`: Rending/Shred/Bane aliases, the Bane condition
+/// boost, Indirect cover, the 3.6 map aliases and the Sergeant / Great Sergeant AP share.
+pub fn stamp_profile_tail(
+    unit: &EstimateUnit,
+    profiles: &mut [Fields],
+    rules_epoch: u32,
+    lookup: &mut dyn FnMut(&str) -> Option<Entry>,
+) {
+    let v36 = rule_on(rules_epoch, EPOCH_73_V36);
+    for (name, _, e) in rows(unit, "Rending", lookup) {
+        if name == "Rending" {
+            continue;
+        }
+        for p in profiles.iter_mut() {
+            if facet_applies(
+                e.param_b("melee_only"),
+                e.param_b("shooting_only"),
+                p.int("range", 0),
+            ) {
+                p.set("rending", Value::Bool(true));
+            }
+        }
+    }
+    for (_, _, e) in rows(unit, "Shred", lookup) {
+        for p in profiles.iter_mut() {
+            if facet_applies(
+                e.param_b("melee_only"),
+                e.param_b("shooting_only"),
+                p.int("range", 0),
+            ) {
+                p.set("shred", Value::Bool(true));
+                p.set("shred_alias", Value::Bool(true));
+            }
+        }
+    }
+    for (name, _, e) in rows(unit, "Bane", lookup) {
+        if name.starts_with("Bane") || name.ends_with("Aura") || !e.param_b("reroll_save_sixes") {
+            continue;
+        }
+        for p in profiles.iter_mut() {
+            if !facet_applies(
+                e.param_b("melee_only"),
+                e.param_b("shooting_only"),
+                p.int("range", 0),
+            ) {
+                continue;
+            }
+            let default_bypass = !lacerate_only(p, rules_epoch);
+            let existing_bypass = p.bool("bane", false) && p.bool("bypass_regen", default_bypass);
+            p.set("bane", Value::Bool(true));
+            p.set(
+                "bypass_regen",
+                Value::Bool(existing_bypass || e.param_b("bypass_regen")),
+            );
+        }
+    }
+    for (_, _, e) in rows(unit, "Bane", lookup) {
+        let low = e
+            .param_i("reroll_save_low", 0)
+            .max(e.param_i("reroll_save_from", 0));
+        if low <= 1
+            || e.params.get("condition").is_none()
+            || !v36
+            || !has_exact_rule(&unit.names, &entry_text(&e, "upgrades", ""))
+        {
+            continue;
+        }
+        let mut m = Map::new();
+        m.insert(
+            "condition".to_string(),
+            Value::String(entry_text(&e, "condition", "")),
+        );
+        m.insert(
+            "threshold".to_string(),
+            Value::from(e.param_i("threshold", 0)),
+        );
+        let condition = Value::Object(m);
+        for p in profiles.iter_mut() {
+            p.set("bane_condition", condition.clone());
+        }
+    }
+    for (name, _, e) in rows(unit, "Indirect", lookup) {
+        if name != "Indirect" && e.param_b("cover_only") && e.param_b("ignores_cover") {
+            for p in profiles.iter_mut() {
+                if p.int("range", 0) > 0 {
+                    p.set("ignores_cover", Value::Bool(true));
+                }
+            }
+        }
+    }
+    if v36 {
+        for p in profiles.iter_mut() {
+            stamp_map_cover_regen(unit, p, lookup);
+            stamp_weapon_bane_alias(p, rules_epoch, lookup);
+        }
+    }
+    if active(unit, "Indirect when Shooting", lookup) {
+        for p in profiles.iter_mut() {
+            if p.int("range", 0) > 0 {
+                p.set("indirect", Value::Bool(true));
+            }
+        }
+    }
+    let sgt_rule = if v36 && active(unit, "Great Sergeant", lookup) {
+        "Great Sergeant"
+    } else {
+        "Sergeant"
+    };
+    if !active(unit, sgt_rule, lookup) {
+        return;
+    }
+    let alive = f64::from(unit.alive.max(1) as i32);
+    for p in profiles.iter_mut() {
+        let attacks = p.int("attacks", 0);
+        if attacks <= 0 {
+            continue;
+        }
+        let share = ((attacks as f64 / alive).round() as i64).max(1);
+        if v36 {
+            let ap = lookup(sgt_rule).map_or(1, |e| e.param_i("ap_bonus", 1));
+            p.set("sergeant_ap_attacks", Value::from(share));
+            p.set("sergeant_ap", Value::from(ap));
+            p.set("sergeant_rule", Value::String(sgt_rule.to_string()));
+        } else {
+            p.set("sergeant_attacks", Value::from(share));
+        }
+        break;
+    }
+}
