@@ -22,6 +22,7 @@ var _question: HBoxContainer
 var _question_label: Label
 var _card: Control
 var _card_label: Label
+var _ghost: UiScaleGhost
 
 
 func _init() -> void:
@@ -54,6 +55,8 @@ func _init() -> void:
 	_card.theme = HouseStyle.theme()
 	centre.add_child(_card)
 	_card.hide()
+	_ghost = UiScaleGhost.new()   # the new layout over the live UI while the question shows
+	add_child(_ghost)
 
 
 ## The inline question row; the Settings window puts it under the slider.
@@ -66,8 +69,10 @@ func propose(value: float) -> void:
 	if is_equal_approx(value, GraphicsSettings.ui_scale):
 		_pending = -1.0
 		_question.hide()
+		_ghost.fade_out()
 		return
 	_pending = value
+	_ghost.follow(value)
 	_question_label.text = "Apply UI scale %.2fx?" % value
 	_question.show()
 
@@ -76,6 +81,7 @@ func apply() -> void:
 	if _pending < 0.0:
 		return
 	_previous = GraphicsSettings.ui_scale
+	_ghost.fade_out()
 	GraphicsSettings.apply_ui_scale(_pending)
 	_pending = -1.0
 	_question.hide()
@@ -88,6 +94,7 @@ func apply() -> void:
 func cancel() -> void:
 	if _pending < 0.0:
 		return
+	_ghost.fade_out()
 	_pending = -1.0
 	_question.hide()
 	settled.emit(GraphicsSettings.ui_scale)
