@@ -105,12 +105,12 @@ func test_renamed_folders_get_their_faction_rules_in_the_modeled_list() -> void:
 			.override_failure_message("fixture drift: %s/%s has no primitive for %s" % [
 				system, folder, rule_name]) \
 			.is_true()
-		var modeled: Array = _main._solo_modeled_rules_for(_unit(system, folder, []))
+		var modeled: Array = SoloHarness.modeled_rules_for(_main, _unit(system, folder, []))
 		assert_bool(modeled.has(rule_name)) \
 			.override_failure_message("%s/%s: %s missing from the modeled list" % [
 				system, folder, rule_name]) \
 			.is_true()
-		_main._solo_log_unmodeled_rules(_unit(system, folder, [rule_name]))
+		SoloHarness.log_unmodeled_rules(_main, _unit(system, folder, [rule_name]))
 	assert_array(_noted_rules()) \
 		.override_failure_message("aliased faction rules the table resolves were logged as manual: %s" % [
 			_noted_rules()]) \
