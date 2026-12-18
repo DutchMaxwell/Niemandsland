@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::acts::{rule_on, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 use crate::combat::{cond_met, CondApTarget};
-use crate::rules::{base_rule_name, primitive_rows, Entry};
+use crate::rules::{base_rule_name, has_special_rule, primitive_rows, Entry};
 use crate::unit::{facet_applies, CondAp};
 
 /// The unit facts the table's estimate stamp reads. `printed` keeps the raw lines (Ferocious is an exact
@@ -335,6 +335,56 @@ pub fn stamp_map_cover_regen(
                 p.set("cover_rule", Value::String(name));
                 break;
             }
+        }
+    }
+}
+
+
+/// The leading passes of `AiEv.stamp_sergeant`: the 3.6 destructive erase, Takedown, Versatile
+/// Attack (with the map's no-gate switch from epoch 73) and the exact-line Ferocious facet.
+pub fn stamp_profile_basics(
+    unit: &EstimateUnit,
+    profiles: &mut [Fields],
+    rules_epoch: u32,
+    versatile_enabled: bool,
+    lookup: &mut dyn FnMut(&str) -> Option<Entry>,
+) {
+    let v36 = rule_on(rules_epoch, EPOCH_73_V36);
+    if v36 {
+        for p in profiles.iter_mut() {
+            p.erase("destructive");
+        }
+    }
+    for p in profiles.iter_mut() {
+        let takedown = takedown_rule_for_profile(unit, p.int("range", 0), lookup);
+        if !takedown.is_empty() {
+            p.set("takedown", Value::Bool(true));
+            let mut rules = p.strings("rules");
+            if !rules.iter().any(|r| r == &takedown) {
+                rules.push(takedown);
+            }
+            p.set(
+                "rules",
+                Value::Array(rules.into_iter().map(Value::String).collect()),
+            );
+        }
+    }
+    if versatile_enabled {
+        let vrows = rows(unit, "Versatile Attack", lookup);
+        if has_special_rule(&unit.names, "Versatile Attack") || !vrows.is_empty() {
+            let no_gate = v36 && vrows.iter().any(|(_, _, e)| e.param_b("no_gate_v36"));
+            for p in profiles.iter_mut() {
+                p.set("versatile_attack", Value::Bool(true));
+                if no_gate {
+                    p.set("versatile_no_gate", Value::Bool(true));
+                }
+            }
+        }
+    }
+    if unit.printed.iter().any(|r| r.trim() == "Ferocious") {
+        for p in profiles.iter_mut() {
+            p.set("surge", Value::Bool(true));
+            p.set("surge_alias", Value::Bool(true));
         }
     }
 }

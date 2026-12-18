@@ -2237,6 +2237,34 @@ impl NmlCore {
         GString::from(nml_core::estimate::takedown_rule_for_profile(&unit, profile_range, &mut read).as_str())
     }
 
+    /// `AiEv.stamp_sergeant`'s leading passes (`estimate::stamp_profile_basics`): mutates the table
+    /// profile dictionaries in place.
+    #[func]
+    fn estimate_stamp_profile_basics(&self, view: VarDictionary, profiles: VarArray, rules_epoch: i64,
+            versatile_enabled: bool, lookup: Callable) {
+        let unit = estimatecall::unit_of(&view);
+        let mut fields: Vec<nml_core::estimate::Fields> = Vec::new();
+        let mut handles: Vec<VarDictionary> = Vec::new();
+        for v in profiles.iter_shared() {
+            if let Ok(d) = v.try_to::<VarDictionary>() {
+                fields.push(estimatecall::fields_of(&d));
+                handles.push(d);
+            }
+        }
+        let before = fields.clone();
+        let mut read = |name: &str| estimatecall::lookup_entry(&lookup, name);
+        nml_core::estimate::stamp_profile_basics(
+            &unit,
+            &mut fields,
+            rules_epoch.max(0) as u32,
+            versatile_enabled,
+            &mut read,
+        );
+        for ((d, b), a) in handles.iter_mut().zip(&before).zip(&fields) {
+            estimatecall::apply_fields(d, b, a);
+        }
+    }
+
     /// `AiEv._stamp_weapon_bane_alias` (`estimate::stamp_weapon_bane_alias`): mutates the profile in place.
     #[func]
     fn estimate_stamp_weapon_bane_alias(&self, profile: VarDictionary, rules_epoch: i64, lookup: Callable) {
