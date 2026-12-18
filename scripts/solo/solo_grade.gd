@@ -11,6 +11,7 @@ const NAMES := {"nachtmahr": "NACHTMAHR"}
 const CONFIG_PATH := "user://solo.cfg"
 const CONFIG_SECTION := "solo"
 const CONFIG_KEY := "solo_grade"
+const FAST_AI_KEY := "fast_ai"
 const CFG_OVERRIDE_SETTING := "niemandsland/solo_cfg_override"   # tests: their own file
 const DESCRIPTIONS := {"nachtmahr": "Erlkönig: thinks several moves ahead"}
 
@@ -79,17 +80,43 @@ static func _path() -> String:
 
 
 static func load_saved() -> String:
-	var config := ConfigFile.new()
-	if _path().is_empty() or config.load(_path()) != OK:
-		return DEFAULT
-	return sanitize(str(config.get_value(CONFIG_SECTION, CONFIG_KEY, DEFAULT)))
+	return sanitize(str(_load_setting(CONFIG_KEY, DEFAULT)))
 
 
 ## Persists a selectable opponent choice; retired or unknown grades are refused.
 static func save(grade: String) -> void:
-	if not selectable(grade) or _path().is_empty():
+	if selectable(grade):
+		_save_setting(CONFIG_KEY, grade)
+
+
+## AI pacing belongs to this player, independent of the battle and the opponent preset.
+static func load_fast_ai() -> bool:
+	var value: Variant = _load_setting(FAST_AI_KEY, false)
+	return value is bool and value
+
+
+static func save_fast_ai(enabled: bool) -> void:
+	_save_setting(FAST_AI_KEY, enabled)
+
+
+static func _load_setting(key: String, fallback: Variant) -> Variant:
+	var path := _path()
+	var config := ConfigFile.new()
+	if path.is_empty() or config.load(path) != OK:
+		return fallback
+	return config.get_value(CONFIG_SECTION, key, fallback)
+
+
+static func _save_setting(key: String, value: Variant) -> void:
+	var path := _path()
+	if path.is_empty():
 		return
 	var config := ConfigFile.new()
-	config.load(_path())   # keep any other keys; ignore "not found"
-	config.set_value(CONFIG_SECTION, CONFIG_KEY, grade)
-	config.save(_path())
+	var error := config.load(path)
+	if error != OK and error != ERR_FILE_NOT_FOUND:
+		push_warning("Could not read solo settings: %s" % error_string(error))
+		return
+	config.set_value(CONFIG_SECTION, key, value)
+	error = config.save(path)
+	if error != OK:
+		push_warning("Could not save solo settings: %s" % error_string(error))
