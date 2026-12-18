@@ -49,6 +49,8 @@ func open_editor(mode := "") -> void:
 	editor.show()
 	if mode == "deployment":
 		(editor.find_child("TabDeploymentButton", true, false) as Button).pressed.emit()
+		if not editor.custom_zone_editing:
+			editor._custom_zone_start_btn.pressed.emit()   # Custom Zones opens on drawing the zones, as Deploy Objectives on placing
 	elif mode == "objectives":
 		(editor.find_child("TabObjectivesButton", true, false) as Button).pressed.emit()
 		editor._objectives_toggle_btn.button_pressed = true

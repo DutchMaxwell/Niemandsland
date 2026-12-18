@@ -114,6 +114,7 @@ var _preview_cell := Vector2i.ZERO
 var _preview_rotation := 0       # 0/90/180/270, cycled with R
 var _preview_flip := false       # mirrored wall-L, toggled with F
 var _preview_active := false     # true while the cursor is over the grid
+var _terrain_tab_open := true    # the Terrain tab is the one shown: only there do the terrain tools place anything
 
 ## Selected / dragged placed piece (MOVE_PIECES mode).
 var _selected_piece_id := -1
@@ -390,7 +391,12 @@ func _setup_tabs() -> void:
 		tab_buttons[i].pressed.connect(func() -> void:
 			for j in 3:
 				HouseStyle.set_selected(tab_buttons[j], j == i)
-				bodies[j].visible = (j == i))
+				bodies[j].visible = (j == i)
+			_terrain_tab_open = i == 0
+			if not _terrain_tab_open and _preview_active:   # no terrain piece follows the cursor on another tab
+				_preview_active = false
+				if grid_container:
+					grid_container.queue_redraw())
 	tabs.add_child(tab_row)
 	tabs.add_child(gelaende)
 	tabs.add_child(ziele)
@@ -1969,7 +1975,7 @@ func _input(event: InputEvent) -> void:
 	# Keyboard shortcuts (skip while a text field is focused so filenames type normally)
 	if event is InputEventKey and event.pressed and not event.echo \
 			and not (get_viewport().gui_get_focus_owner() is LineEdit):
-		var placing := editor_mode == EditorMode.PLACE_PREFAB or editor_mode == EditorMode.MOVE_PIECES
+		var placing := _terrain_tab_open and (editor_mode == EditorMode.PLACE_PREFAB or editor_mode == EditorMode.MOVE_PIECES)
 		if event.ctrl_pressed and event.keycode == KEY_Y:
 			redo()
 			get_viewport().set_input_as_handled()
@@ -2055,6 +2061,8 @@ func _input(event: InputEvent) -> void:
 				# edits inside the viewport, and leave the press for the control there.
 				elif not mouse_in_grid or not grid_container.get_global_rect().has_point(event.position):
 					return
+				elif not _terrain_tab_open:   # the Objectives / Deployment tab: a click places no terrain
+					return
 				elif editor_mode == EditorMode.MOVE_PIECES:
 					var grab_cell := _get_cell_at_screen_pos(event.global_position)
 					var grab_idx := _piece_index_at_cell(grab_cell)
@@ -2094,7 +2102,7 @@ func _input(event: InputEvent) -> void:
 
 		# Right-click to remove walls in PLACE_WALLS mode
 		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			if editor_mode == EditorMode.PLACE_WALLS:
+			if editor_mode == EditorMode.PLACE_WALLS and _terrain_tab_open:
 				var edge := _get_edge_at_screen_pos(event.global_position)
 				if edge.x >= 0:
 					remove_wall_segment(Vector2i(edge.x, edge.y), edge.z)
@@ -2108,11 +2116,15 @@ func _input(event: InputEvent) -> void:
 			_drag_selected_piece(event.global_position)
 		elif is_painting:
 			_paint_at_position(event.global_position)
-		elif editor_mode == EditorMode.PLACE_PREFAB and mouse_in_grid \
-				and not objectives_editing and not custom_zone_editing:
+		elif editor_mode == EditorMode.PLACE_PREFAB and mouse_in_grid and terrain_tool_live():
 			_preview_cell = _get_cell_at_screen_pos(event.global_position)
 			_preview_active = true
 			grid_container.queue_redraw()
+
+
+## Whether the terrain tools act: the Terrain tab is shown and no objective or zone is being placed.
+func terrain_tool_live() -> bool:
+	return _terrain_tab_open and not objectives_editing and not custom_zone_editing
 
 
 func _paint_at_position(screen_pos: Vector2) -> void:

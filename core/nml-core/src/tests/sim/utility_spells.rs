@@ -182,8 +182,9 @@ use super::*;
     /// The 9 unmapped instances stay skipped: charging-scoped AP (the
     /// ledger's scope reader refuses "charging" records — the GDScript's own
     /// v1 limitation), attackers-side AP when shooting against (no
-    /// defender-side AP fold) and the forced 6" displacements (the
-    /// expectation path has no geometry to move an enemy unit). Both
+    /// defender-side AP fold); the forced 6" displacements (Deep Hypnosis,
+    /// Seductive Invocation) map from `PENDING_EPOCH_MORALE_TEST_SPELLS` only
+    /// and stay off below it (`UtilityArchetype::on_at`). Both
     /// spellings of the shadow_leagues entry map (the committed map carries
     /// the book's own "Psy-Emowerment").
     #[test]
@@ -191,8 +192,221 @@ use super::*;
         assert!(crate::spell::utility_archetype_of("Berserker Frenzy").is_none());
         assert!(crate::spell::utility_archetype_of("Furious Frenzy").is_none());
         assert!(crate::spell::utility_archetype_of("Coordinated Aggression").is_none());
-        assert!(crate::spell::utility_archetype_of("Deep Hypnosis").is_none());
-        assert!(crate::spell::utility_archetype_of("Seductive Invocation").is_none());
+        for name in ["Deep Hypnosis", "Seductive Invocation"] {
+            let a = crate::spell::utility_archetype_of(name).expect("mapped from the morale-test spells epoch");
+            assert!(!a.on_at(crate::acts::CURRENT_RULES_EPOCH), "{name} stays off below the pending epoch");
+            assert!(a.on_at(crate::acts::PENDING_EPOCH_MORALE_TEST_SPELLS), "{name} lands from it");
+        }
         assert!(crate::spell::utility_archetype_of("Psy-Emowerment").is_some());
         assert!(crate::spell::utility_archetype_of("Psy-Empowerment").is_some());
+    }
+
+    // --- 3.6.1 utility token-drain spells (PENDING_EPOCH_SPELL_TOKEN_DRAIN) ---
+    //
+    // Shifting Form (Change Disciples / Daemons of Change / Giant Tribes & Titan Lords Change Disciples),
+    // Aether-Cloud Rune (Sky-City Dwarves), Burn the Heretic (Blessed Sisters): enemy unit within 18" and
+    // LoS loses 2 spell tokens in total (host first, then living joined heroes in join order, floor 0), and
+    // the target cannot spend those 2 tokens at risk to interfere (excess tokens beyond those 2 remain
+    // spendable; other enemy casters interfere normally).
+
+    fn drain_line(spell_name: &str) -> (State, Vec<UnitStatic>) {
+        let (mut st, mut statics) = utility_line(spell_name);
+        statics[0].name = "Change Sorcerer".into();
+        statics[2].name = "Far Enemy Caster".into();
+        statics[2].is_caster = true;
+        statics[2].casts_per_round = 3;
+        statics[3].name = "Near Enemy Caster".into();
+        statics[3].is_caster = true;
+        statics[3].casts_per_round = 3;
+        st.casts = vec![2, 0, 0, 3];
+        (st, statics)
+    }
+
+    /// Per-spell RED-first test 1: Shifting Form drains 2 tokens once (never 3x across D3 faces) at
+    /// PENDING_EPOCH_SPELL_TOKEN_DRAIN, logs who lost how many, stays skipped below the pending epoch,
+    /// and never hijacks the aofr 3.5 debuff version of the same name.
+    #[test]
+    fn shifting_form_drains_two_tokens_at_pending_epoch_and_none_below() {
+        use crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN as DRAIN;
+        let (mut st, statics) = drain_line("Shifting Form");
+        let los = vec![true; st.units()];
+        cast_phase(&statics, &mut st, 0, &los, epoch(DRAIN), None);
+        // Near enemy caster (unit 3) held 3 tokens: 1 excess token spent on interference, 2 drained -> 0.
+        // Without excess interference (target holding 2): 0 interference, 2 drained -> 0.
+        assert_eq!(st.casts[3], 0, "Shifting Form drains the 2 reserved tokens after the 1 excess counter");
+        let logs: Vec<&str> = st.cast_events.iter().filter_map(|e| e.get("log").and_then(|v| v.as_str())).collect();
+        assert!(
+            logs.iter().any(|l| l.contains("Shifting Form") && l.contains("Near Enemy Caster") && l.contains("2 spell tokens")),
+            "battle log must name spell, victim, and count: {logs:?}"
+        );
+
+        // Single target holding 5 tokens (no interference seam — epoch below 51 doesn't apply, so check
+        // exact single drain by setting target to 5 and measuring interference + drain <= 5, specifically
+        // at most 2 drained, not 6 across 3 D3 faces):
+        let (mut st5, statics5) = drain_line("Shifting Form");
+        st5.casts = vec![2, 0, 0, 5];
+        cast_phase(&statics5, &mut st5, 0, &los, epoch(DRAIN), None);
+        let inter_spent: i64 = st5.cast_events.iter()
+            .find_map(|e| e.get("interference").and_then(|v| v.as_i64()))
+            .unwrap_or(0);
+        assert_eq!(
+            5 - inter_spent - st5.casts[3], 2,
+            "Shifting Form must drain exactly 2 tokens once per cast_phase, never 6 across D3 faces (inter={inter_spent}, left={})",
+            st5.casts[3]
+        );
+
+        // Old legs: DRAIN - 1 and live epoch stay byte-exact (skipped, purse untouched).
+        for old_ep in [DRAIN - 1, crate::acts::CURRENT_RULES_EPOCH] {
+            let (mut st_old, statics_old) = drain_line("Shifting Form");
+            cast_phase(&statics_old, &mut st_old, 0, &los, epoch(old_ep), None);
+            assert_eq!(st_old.casts[3], 3, "epoch {old_ep}: Shifting Form must not drain below pending epoch");
+            assert_eq!(st_old.casts[0], 2, "epoch {old_ep}: caster purse untouched below pending epoch");
+            assert!(st_old.cast_events.is_empty(), "epoch {old_ep}: no cast event below pending epoch");
+        }
+    }
+
+    /// Per-spell RED-first test 2: Aether-Cloud Rune drains and floors at 0 (1 -> 0 and 0 -> 0) and logs both.
+    #[test]
+    fn aether_cloud_rune_drains_with_zero_floor_and_logs() {
+        use crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN as DRAIN;
+        let los = vec![true; 4];
+
+        // Target holding 1 token -> loses 1, floors at 0.
+        let (mut st, statics) = drain_line("Aether-Cloud Rune");
+        st.casts = vec![2, 0, 0, 1];
+        cast_phase(&statics, &mut st, 0, &los, epoch(DRAIN), None);
+        assert_eq!(st.casts[3], 0, "Aether-Cloud Rune floors at 0 from 1 token");
+        let logs: Vec<&str> = st.cast_events.iter().filter_map(|e| e.get("log").and_then(|v| v.as_str())).collect();
+        assert!(
+            logs.iter().any(|l| l.contains("Aether-Cloud Rune") && l.contains("Near Enemy Caster") && l.contains("1 spell token")),
+            "battle log names 1 lost token: {logs:?}"
+        );
+
+        // Target holding 0 tokens -> stays 0, logs no spell tokens to lose.
+        let (mut st0, statics0) = drain_line("Aether-Cloud Rune");
+        st0.casts = vec![2, 0, 0, 0];
+        cast_phase(&statics0, &mut st0, 0, &los, epoch(DRAIN), None);
+        assert_eq!(st0.casts[3], 0, "Aether-Cloud Rune stays at 0");
+        let logs0: Vec<&str> = st0.cast_events.iter().filter_map(|e| e.get("log").and_then(|v| v.as_str())).collect();
+        assert!(
+            logs0.iter().any(|l| l.contains("Aether-Cloud Rune") && l.contains("no spell tokens")),
+            "battle log names zero-token outcome: {logs0:?}"
+        );
+
+        // Below pending epoch: untouched.
+        let (mut st_old, statics_old) = drain_line("Aether-Cloud Rune");
+        st_old.casts = vec![2, 0, 0, 2];
+        cast_phase(&statics_old, &mut st_old, 0, &los, epoch(DRAIN - 1), None);
+        assert_eq!(st_old.casts[3], 2, "below pending epoch: target untouched");
+        assert_eq!(st_old.casts[0], 2, "below pending epoch: caster untouched");
+    }
+
+    /// Per-spell RED-first test 3: Burn the Heretic splits 2 total across a joined unit (host first, then
+    /// living joined heroes in join order, skipping dead heroes, floor 0) and names each drained member.
+    #[test]
+    fn burn_the_heretic_drains_host_first_then_living_joined_heroes() {
+        use crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN as DRAIN;
+        // Part A: host caster (unit 2, 1 token) + dead joined hero (unit 1, stale 2 tokens, skipped)
+        // + living joined hero A (unit 3, 1 token) -> total living = 2 (no excess interference).
+        let (mut st, mut statics) = drain_line("Burn the Heretic");
+        st.player[1] = 1;
+        st.alive[1] = 0;
+        st.wounds[1] = vec![0];
+        st.positions[1] = st.positions[2].clone();
+        st.positions[3] = st.positions[2].clone();
+        statics[1].name = "Fallen Hero".into();
+        statics[1].is_caster = true;
+        statics[2].name = "Host Psyker".into();
+        statics[2].is_caster = true;
+        statics[3].name = "Joined Hero A".into();
+        statics[3].is_caster = true;
+        st.casts = vec![2, 2, 1, 1];
+        st.attached = Rc::new(vec![vec![], vec![], vec![1, 3], vec![]]);
+        st.attached_to = Rc::new(vec![None, Some(2), None, Some(2)]);
+
+        let los = vec![true; st.units()];
+        cast_phase(&statics, &mut st, 0, &los, epoch(DRAIN), None);
+        assert_eq!(st.casts[2], 0, "Host Psyker loses its 1 token first");
+        assert_eq!(st.casts[1], 2, "dead joined hero is skipped");
+        assert_eq!(st.casts[3], 0, "first living joined hero loses the remaining 1 token");
+        let logs: Vec<&str> = st.cast_events.iter().filter_map(|e| e.get("log").and_then(|v| v.as_str())).collect();
+        assert!(
+            logs.iter().any(|l| l.contains("Burn the Heretic")
+                && l.contains("Host Psyker loses 1 spell token")
+                && l.contains("Joined Hero A loses 1 spell token")),
+            "battle log names each drained member and amount: {logs:?}"
+        );
+
+        // Part B: non-caster host (unit 2, 0 tokens) + two living joined caster heroes in join order
+        // (unit 1 = Hero A holding 1, unit 3 = Hero B holding 2 -> 1 excess spent by Hero B on interference,
+        // then Hero A loses 1 and Hero B loses 1 in join order).
+        let (mut st2, mut statics2) = drain_line("Burn the Heretic");
+        st2.player[1] = 1;
+        st2.alive[1] = 1;
+        st2.wounds[1] = vec![1];
+        st2.positions[1] = st2.positions[2].clone();
+        st2.positions[3] = st2.positions[2].clone();
+        statics2[2].name = "Non-Caster Host".into();
+        statics2[2].is_caster = false;
+        statics2[1].name = "Joined Hero A".into();
+        statics2[1].is_caster = true;
+        statics2[3].name = "Joined Hero B".into();
+        statics2[3].is_caster = true;
+        st2.casts = vec![2, 1, 0, 2];
+        st2.attached = Rc::new(vec![vec![], vec![], vec![1, 3], vec![]]);
+        st2.attached_to = Rc::new(vec![None, Some(2), None, Some(2)]);
+        cast_phase(&statics2, &mut st2, 0, &los, epoch(DRAIN), None);
+        assert_eq!(st2.casts[1], 0, "Joined Hero A loses 1 in join order");
+        assert_eq!(st2.casts[3], 0, "Joined Hero B spends 1 excess + loses 1");
+        let logs2: Vec<&str> = st2.cast_events.iter().filter_map(|e| e.get("log").and_then(|v| v.as_str())).collect();
+        assert!(
+            logs2.iter().any(|l| l.contains("Burn the Heretic")
+                && l.contains("Joined Hero A loses 1 spell token")
+                && l.contains("Joined Hero B loses 1 spell token")),
+            "join-order split across non-caster host's living heroes logs both: {logs2:?}"
+        );
+    }
+
+    /// Target selection & interference reservation:
+    /// - prefers an enemy caster holding tokens over a closer 0-token unit;
+    /// - target holding 2 cannot spend those 2 to interfere;
+    /// - target holding 3 spends ONLY 1 excess token to interfere, then loses the remaining 2;
+    /// - another enemy caster within 18" interferes normally while the target's 2 tokens stay reserved.
+    #[test]
+    fn token_drain_picks_caster_target_and_enforces_q2_interference_reservation() {
+        use crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN as DRAIN;
+        let los = vec![true; 4];
+
+        // 1) Target selection: unit 3 at 9" has 0 tokens (non-caster), unit 2 at 12" is a caster holding 2.
+        let (mut st, mut statics) = drain_line("Shifting Form");
+        statics[3].is_caster = false;
+        st.casts = vec![2, 0, 2, 0];
+        cast_phase(&statics, &mut st, 0, &los, epoch(DRAIN), None);
+        assert_eq!(st.casts[2], 0, "picks enemy caster at 12\" over 0-token unit at 9\" and drains its 2 tokens");
+        let inter_0 = st.cast_events.iter()
+            .find_map(|e| e.get("interference").and_then(|v| v.as_i64()))
+            .unwrap_or(-1);
+        assert_eq!(inter_0, 0, "target holding 2 tokens may not spend them to interfere");
+
+        // 2) Target holding 3 tokens (unit 3 at 9"): reserves 2, interferes with 1 excess token, then loses 2 -> 0.
+        let (mut st3, statics3) = drain_line("Shifting Form");
+        st3.casts = vec![2, 0, 0, 3];
+        cast_phase(&statics3, &mut st3, 0, &los, epoch(DRAIN), None);
+        let inter_1 = st3.cast_events.iter()
+            .find_map(|e| e.get("interference").and_then(|v| v.as_i64()))
+            .unwrap_or(-1);
+        assert_eq!(inter_1, 1, "target holding 3 tokens may interfere with its 1 excess token beyond the 2 at risk");
+        assert_eq!(st3.casts[3], 0, "target loses 1 to interference + 2 to drain = 0 left");
+
+        // 3) Target (unit 3 at 9") holds 2 tokens + second enemy caster (unit 2 at 12") holds 2 tokens:
+        //    target spends 0, second enemy caster interferes normally (spends 2), target loses its 2 tokens.
+        let (mut st_other, statics_other) = drain_line("Shifting Form");
+        st_other.casts = vec![2, 0, 2, 2];
+        cast_phase(&statics_other, &mut st_other, 0, &los, epoch(DRAIN), None);
+        let inter_other = st_other.cast_events.iter()
+            .find_map(|e| e.get("interference").and_then(|v| v.as_i64()))
+            .unwrap_or(-1);
+        assert!(inter_other > 0, "other enemy caster within 18\" interferes normally (inter={inter_other})");
+        assert_eq!(st_other.casts[2], 2 - inter_other, "interference comes from the other enemy caster");
+        assert_eq!(st_other.casts[3], 0, "target loses its 2 reserved tokens to the drain");
     }

@@ -563,7 +563,9 @@ pub fn official_pick_order(list_size: usize, d3: i64, caster_x: i64) -> Vec<usiz
 /// mapping keys on the exact spell NAME; the effects were grouped off the
 /// pinned army-book texts. 47 of the 56 castable instances land; the 9 that
 /// stay skipped (Berserker Frenzy, Furious Frenzy, Coordinated Aggression,
-/// Deep Hypnosis, Seductive Invocation) have no read side in this sim.
+/// Deep Hypnosis, Seductive Invocation) have no read side in this sim. From
+/// `PENDING_EPOCH_MORALE_TEST_SPELLS` Deep Hypnosis and Seductive Invocation
+/// land too (`PushOnFailedMorale`, `on_at`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UtilityArchetype {
     /// "counts as being in Difficult/Dangerous Terrain once (next time the
@@ -579,6 +581,16 @@ pub enum UtilityArchetype {
     /// — a `Role::Ap` ledger record, folded by `ctx_live`'s ap_mod net and
     /// dice's `att.ap_mod`.
     ApOwn { ap: i64, scope: &'static str },
+    /// "must take a Morale Test. If failed you may move it by up to 6" in a straight line in any direction. Each unit
+    /// may only be moved once per round in this way." (Deep Hypnosis, Seductive Invocation) - the Mind Control test
+    /// and push (`sim::mind_control_on`) on the tray; the expectation path lands the Shaken whole at cast success and
+    /// declines the optional push. From `PENDING_EPOCH_MORALE_TEST_SPELLS` only (`on_at`).
+    PushOnFailedMorale { move_in: i64 },
+    /// GF / GFF / AoF / AoFS v3.6.1 ("Shifting Form", "Aether-Cloud Rune",
+    /// "Burn the Heretic"): enemy unit loses `tokens` spell tokens in total
+    /// (host first, then living joined heroes in join order, floor 0); the
+    /// target may not spend those `tokens` spell tokens to prevent the effect.
+    TokenDrain { tokens: i64 },
 }
 
 impl UtilityArchetype {
@@ -589,6 +601,25 @@ impl UtilityArchetype {
         matches!(self, UtilityArchetype::ApOwn { ap: 1.., .. })
     }
 
+    /// Does this archetype land at `rules_epoch` on the tray and expectation paths? Every archetype from
+    /// `EPOCH_52_UTILITY_SPELLS` (the callers' own gate) except the morale-test push, which waits for its own
+    /// `since_epoch` (`PENDING_EPOCH_MORALE_TEST_SPELLS`).
+    pub fn on_at(self, rules_epoch: u32) -> bool {
+        match self {
+            UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::rule_on(rules_epoch, self.since_epoch()),
+            _ => true,
+        }
+    }
+
+    /// The epoch at which this utility archetype activates.
+    pub fn since_epoch(self) -> u32 {
+        match self {
+            UtilityArchetype::TokenDrain { .. } => crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN,
+            UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::PENDING_EPOCH_MORALE_TEST_SPELLS,
+            _ => crate::acts::EPOCH_52_UTILITY_SPELLS,
+        }
+    }
+
     /// The rules-must-log line's archetype label.
     pub fn label(self) -> &'static str {
         match self {
@@ -596,6 +627,8 @@ impl UtilityArchetype {
             UtilityArchetype::TerrainHazard { dangerous: true } => "dangerous-terrain mark",
             UtilityArchetype::FatigueOnFailedMorale => "fatigue",
             UtilityArchetype::ApOwn { .. } => "attacker-side AP record",
+            UtilityArchetype::PushOnFailedMorale { .. } => "Shaken (failed Morale Test)",
+            UtilityArchetype::TokenDrain { .. } => "spell token loss",
         }
     }
 }
@@ -619,9 +652,26 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // "Pick up to three enemy units within 18", which loses AP(1) when
         // shooting once ..." — the Piercing Debuff shape.
         "Corrode Weapons" => Some(UtilityArchetype::ApOwn { ap: -1, scope: "shooting" }),
+        // "... which must take a Morale Test. If failed you may move it by up
+        // to 6" in a straight line in any direction." (GF Soul-Snatcher Cults,
+        // AoF Vampiric Undead v3.6.1).
+        "Deep Hypnosis" | "Seductive Invocation" => Some(UtilityArchetype::PushOnFailedMorale { move_in: 6 }),
+        // GF / GFF / AoF / AoFS v3.6.1: utility spells that drain 2 spell tokens.
+        "Shifting Form" | "Aether-Cloud Rune" | "Burn the Heretic" => Some(UtilityArchetype::TokenDrain { tokens: 2 }),
         _ => None,
     }
 }
+
+/// Spell tokens drained by a utility spell at `rules_epoch` (0 for aofr 3.5 debuffs or below gate).
+pub fn token_drain_of(name: &str, effect_kind: &str, rules_epoch: u32) -> i64 {
+    match (effect_kind == "utility").then(|| utility_archetype_of(name)).flatten() {
+        Some(a @ UtilityArchetype::TokenDrain { tokens }) if rule_on(rules_epoch, a.since_epoch()) => tokens,
+        _ => 0,
+    }
+}
+
+/// Splits a unit-wide loss of `drain` spell tokens host-first across living casters, floor 0.
+pub fn token_drain_split(held: &[i64], drain: i64) -> Vec<i64> { draw_aura_tokens(held, drain) }
 
 #[cfg(test)]
 mod tests {
@@ -767,3 +817,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/spell_payment.rs"]
 mod spell_payment_tests;
+
+#[cfg(test)]
+#[path = "tests/spell_token_drain.rs"]
+mod spell_token_drain_tests;
