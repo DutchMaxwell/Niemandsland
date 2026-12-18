@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## dev folder (the TiefwerkLibrary dev override), the manifest entries are the shipped ones.
 
 const KITS := {"tiefwerk": {"source": "polyhaven:metal_plate_02", "repeat_m": 2.0},
-		BoardgenTheme.TOWN_LIBRARY: {"source": "polyhaven:weathered_brown_planks", "repeat_m": 1.8}}
+		BoardgenTheme.TOWN_LIBRARY: {"source": "polyhaven:old_wooden_floor_02", "repeat_m": 2.03}}
 const STUB_DIR := "user://game_table_sets_test"
 
 
@@ -22,7 +22,7 @@ func test_each_kit_lists_its_game_table_set_with_source_licence_and_size() -> vo
 		assert_str(e["source"]).is_equal(KITS[theme]["source"])
 		assert_str(e["license"]).is_equal("CC0-1.0")
 		assert_int(int(e["px"])).is_equal(2048)
-		# Real scale: one texture repeat in inches of board (a plate about 2 ft, a plank about 6 in wide at 1.8 m per repeat).
+		# Real scale: one texture repeat in inches of board (a plate about 2 ft, one repeat of the town planks 2.03 m).
 		assert_float(float(e["tile_in"])).is_equal_approx(float(KITS[theme]["repeat_m"]) / 0.0254, 0.01)
 		assert_int((e["albedo_mean_srgb"] as Array).size()).is_equal(3)
 		for c: float in e["albedo_mean_srgb"]:

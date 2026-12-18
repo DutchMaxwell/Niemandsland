@@ -7,7 +7,8 @@ import game_table_sets as g  # noqa: E402
 
 
 def test_each_kit_gets_its_set_at_real_scale():
-    assert g.SETS == {"tiefwerk": ("metal_plate_02", 2.0), "ruintown": ("weathered_brown_planks", 1.8)}
+    assert g.SETS == {"tiefwerk": ("metal_plate_02", 2.0), "ruintown": ("old_wooden_floor_02", 2.03)}
+    assert set(g.GRADE) <= set(g.SETS)
     files = {m: {"url": m + ".ctex", "sha256": m, "size": 1} for m in ("albedo", "normal", "orm")}
     e = g.set_entry("metal_plate_02", 2.0, [0.3, 0.2, 0.1], files)
     assert e["tile_in"] == 78.74 and e["px"] == 2048 and e["license"] == "CC0-1.0"
