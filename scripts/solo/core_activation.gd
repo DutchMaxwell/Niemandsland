@@ -1817,6 +1817,8 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 	var caster: GameUnit = c["caster"]
 	var name := str(c.get("name", "?"))
 	var effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
+	if spell_token_drain(name, str(effect.get("kind", ""))) > 0:
+		return   # instantaneous token loss is applied and logged directly by the rules core
 	main._solo_announce_spell_effect(caster, name, effect, targets)
 	var placed := effect.duplicate()
 	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
@@ -3842,13 +3844,24 @@ static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {
 		if main.radial_menu_controller != null:
 			main.radial_menu_controller.card_toggle_fatigued(gu)
 	if d.has("casts") and int(d["casts"]) != gu.casts_current:
-		# one-core-cast DOOR: on a player's cast the core is the first and only spender (nothing pre-spent on the table).
-		if not bool((done.get("cx", {}) as Dictionary).get("human", false)):
+		var cx: Dictionary = done.get("cx", {})
+		var host: GameUnit = gu.get_attached_to() as GameUnit if gu.has_method("get_attached_to") and gu.get_attached_to() is GameUnit else gu
+		var drained := (cx.get("casts", []) as Array).any(func(c: Variant) -> bool:
+			var cd := c as Dictionary
+			var eff: Dictionary = (cd.get("spell", {}) as Dictionary).get("effect", {})
+			var tgs: Array = cd.get("targets", [])
+			return spell_token_drain(str(cd.get("name", "")), str(eff.get("kind", ""))) > 0 \
+				and (tgs.has(gu) or tgs.has(host)))
+		# one-core-cast DOOR: on a player's cast the core is the first and only spender (nothing pre-spent on the table);
+		# on a 3.6.1 token-drain cast the core also drains the targeted unit chain directly.
+		if not bool(cx.get("human", false)) and not drained:
 			push_error("CoreActivation.land_delta: %s casts differ (table %d, core %d)" % [
 				gu.get_name(), gu.casts_current, int(d["casts"])])
 		gu.set_caster_points(int(d["casts"]))
 		if main.network_manager != null and main.network_manager.has_method("broadcast_unit_casts"):
 			main.network_manager.broadcast_unit_casts(gu)
+		if main.has_method("_solo_refresh_caster_markers"):
+			main._solo_refresh_caster_markers()
 
 
 ## Step 28: the open activations, unit_id -> {handle, transcript, start_models, start_pos, start_rot, moved_round_before
@@ -5143,6 +5156,41 @@ static func draw_aura_tokens(helpers: Array, total: int) -> Array:
 		var take := int(takes[i])
 		if take > 0:
 			out.append({"unit": (helpers[i] as Dictionary)["unit"], "tokens": take})
+	return out
+
+
+## Number of spell tokens a utility token-drain spell removes at the current rules epoch (0 below the pending epoch).
+static func spell_token_drain(spell_name: String, effect_kind: String) -> int:
+	return int(_boardless_core().spell_token_drain(spell_name, effect_kind, AiActRecorder.rules_epoch))
+
+
+## 3.6.1 utility token-drain reservation: caps an opposing interference pool via the core's drain & draw doors.
+static func cap_interference_helpers(spell_name: String, effect_kind: String, targets: Array, helpers: Array) -> Array:
+	var drain := spell_token_drain(spell_name, effect_kind)
+	if drain <= 0 or helpers.is_empty() or targets.is_empty():
+		return helpers
+	var reserved := {}
+	for t in targets:
+		var host := t as GameUnit
+		if host != null and host.has_method("get_attached_to") and host.get_attached_to() is GameUnit:
+			host = host.get_attached_to() as GameUnit
+		if host == null:
+			continue
+		var members: Array = []
+		var held := PackedInt64Array()
+		for m in [host] + (host.get_attached_heroes() if host.has_method("get_attached_heroes") else []):
+			if m is GameUnit and not (m as GameUnit).is_destroyed() and (m as GameUnit).is_caster():
+				members.append(m)
+				held.append(maxi(int((m as GameUnit).casts_current), 0))
+		var takes: PackedInt64Array = _boardless_core().aura_token_draw(held, drain)
+		for i in range(mini(members.size(), takes.size())):
+			reserved[(members[i] as GameUnit).unit_id] = maxi(int(reserved.get((members[i] as GameUnit).unit_id, 0)), int(takes[i]))
+	var out: Array = []
+	for h in helpers:
+		var hu := (h as Dictionary)["unit"] as GameUnit
+		var cap := mini(int((h as Dictionary)["tokens"]), maxi(int(hu.casts_current) - int(reserved.get(hu.unit_id, 0)), 0))
+		if cap > 0:
+			out.append((h as Dictionary).merged({"tokens": cap}, true))
 	return out
 
 
