@@ -832,3 +832,8 @@ static func spend_once_mods(
 
 static func spend_once_kind(main: Node, member: GameUnit, roles: Array, keep_spell := "") -> void:
 	main._solo_spend_once_kind(member, roles, keep_spell)
+
+
+## Rebuild the side menu's Solo section (NACHTMAHR switches, Mission picker) from the table's seats.
+static func refresh_panel(main: Node) -> void:
+	main._refresh_solo_panel()

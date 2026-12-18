@@ -154,3 +154,22 @@ func test_the_empty_seat_is_dashed_and_the_tag_is_a_chip() -> void:
 		func(l: Node) -> bool: return (l as Label).text == "Not ready")
 	assert_bool(not tag.is_empty() and (tag[0] as Node).get_parent() is PanelContainer \
 		and (tag[0] as Node).get_parent() != _player_rows(card)[0]).override_failure_message("the tag is not a chip").is_true()
+
+
+## Acceptance 0.3.16: with both sides seated the card no longer says it waits for a player, and its line follows a
+## change of the rules level.
+func test_two_seated_players_are_not_waiting_and_the_line_follows_the_rules() -> void:
+	var parts := await _hosted_card(true)
+	if parts.is_empty():
+		return
+	var card: Control = parts[0]
+	var nm: Node = parts[1]
+	nm.connected_peers.append(10)
+	nm.validated_peers[10] = true
+	nm.peer_to_slot[10] = 2
+	nm.player_connected.emit(10)
+	assert_array(_texts(card)).not_contains(["Waiting for a player …"])
+	assert_array(_texts(card)).contains(["More players can join with the code"])
+	card.call("set_caption", TableArrival.AUTOMATIC)
+	assert_array(_texts(card)).contains([TableArrival.AUTOMATIC])
+	assert_array(_texts(card)).not_contains(["Multiplayer is manual play."])

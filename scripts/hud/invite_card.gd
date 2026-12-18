@@ -18,6 +18,7 @@ var _copy: Button
 var _count: Label
 var _players: VBoxContainer
 var _waiting: PanelContainer
+var _waiting_text: Label
 var _ready: Button
 var _main: Node
 
@@ -70,7 +71,8 @@ func _init() -> void:
 	seat_box.content_margin_top = 14
 	seat_box.content_margin_bottom = 14
 	_waiting.add_theme_stylebox_override(&"panel", seat_box)
-	_waiting.add_child(_text("Waiting for a player …", HouseStyle.MENU_FONT_BODY, HouseStyle.font(400), HouseStyle.MUTED))
+	_waiting_text = _text("Waiting for a player …", HouseStyle.MENU_FONT_BODY, HouseStyle.font(400), HouseStyle.MUTED)
+	_waiting.add_child(_waiting_text)
 	_waiting.draw.connect(func() -> void:
 		var r := Rect2(Vector2.ZERO, _waiting.size).grow(-0.5)
 		for edge: Array in [[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.end.x, r.position.y), r.end],
@@ -163,6 +165,8 @@ func _refresh() -> void:
 		_players.add_child(row)
 	_count.text = "AT THE TABLE · %d / %d" % [ids.size(), InternetLobby.MAX_ROOM_PLAYERS]
 	_waiting.visible = ids.size() < InternetLobby.MAX_ROOM_PLAYERS
+	# Acceptance 0.3.16: with both sides seated nobody is awaited; the row only says the code still lets players in.
+	_waiting_text.text = "Waiting for a player …" if ids.size() < 2 else "More players can join with the code"
 	_ready.text = "Cancel Ready" if nm.is_local_ready() else "Ready"
 
 
@@ -174,6 +178,12 @@ func open(code: String, caption := "") -> void:
 	_caption.visible = not caption.is_empty()
 	show()
 	_copy.grab_focus.call_deferred()
+
+
+## The session's own line under the card (the rules level), set again when it changes while the card is open.
+func set_caption(caption: String) -> void:
+	_caption.text = caption
+	_caption.visible = not caption.is_empty()
 
 
 func close() -> void:
