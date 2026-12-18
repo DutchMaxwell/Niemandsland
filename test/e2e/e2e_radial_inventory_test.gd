@@ -357,6 +357,34 @@ func test_the_wheel_offers_no_activate_or_remove_on_a_computer_unit() -> void:
 	assert_bool(enemy.is_activated).is_true()
 
 
+## The AoF: Regiments branch builds its own wheel for a pooled-Tough tray and opened it before the refusal ran, so a
+## regiment NACHTMAHR plays still offered Activate and Delete.
+func test_a_computer_regiment_tray_offers_no_activate_or_remove() -> void:
+	var enemy := _unit(2, "Spearmen", [Vector3.ZERO, Vector3(0.03, 0, 0)])
+	enemy.unit_properties["game_system"] = "aofr"
+	enemy.unit_properties["regiment_mode"] = true
+	_unit(1, "Wardens", [Vector3(0, 0, 6 * INCH)])
+	var footprints: Array = []
+	for m in enemy.models:
+		(m as ModelInstance).wounds_max = 1
+		footprints.append(Vector2(0.025, 0.025))
+	var tray := RegimentTray.new()
+	_main.add_child(tray)
+	tray.form(_nodes(enemy), footprints, 2)
+	tray.set_meta("regiment", Regiment.new(enemy, tray, 2))
+	SoloHarness.start(_main, [2])
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	await _open(enemy)
+	assert_object(_item("regiment_wounds")).override_failure_message("not the regiment wheel").is_not_null()
+	for id: String in ["toggle_activate", "delete_unit"]:
+		var item := _item(id)
+		assert_object(item).override_failure_message("no %s entry on the regiment's wheel" % id).is_not_null()
+		if item != null:
+			assert_bool(item.enabled).override_failure_message("%s is offered on a regiment NACHTMAHR plays" % id) \
+				.is_false()
+	tray.queue_free()
+
+
 func test_auto_offer_requires_an_open_activation_for_the_selected_unit(timeout := 120000) -> void:
 	var squad := _unit(1, "Wardens", [Vector3.ZERO, Vector3(1.2 * INCH, 0, 0)])
 	var other := _unit(1, "Scouts", [Vector3(-0.2, 0, 0)])

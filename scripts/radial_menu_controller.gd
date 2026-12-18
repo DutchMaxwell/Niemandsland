@@ -286,6 +286,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 						_apply_attack_refusal(game_unit, solo_items)
 						for si in range(solo_items.size()):
 							items.insert(si, solo_items[si])
+					_apply_computer_unit_refusal(game_unit, items)   # this branch opens its own wheel
 					radial_menu.open(screen_position, items, context)
 					return
 
