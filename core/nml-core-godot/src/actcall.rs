@@ -632,7 +632,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         }
         ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip, volley_fired } => {
             out.set("step", "done");
-            if nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::PENDING_EPOCH_HIT_AND_RUN_ATTACK) {
+            if nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::EPOCH_151_HIT_AND_RUN_ATTACK) {
                 out.set("volley_fired", volley_fired);
             }
             out.set("lines", &lines_of(&lines));

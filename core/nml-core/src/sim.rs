@@ -5292,7 +5292,7 @@ pub struct HitAndRunAnswer {
 // Harassing and the two Hit & Run halves say "after shooting" or "being in melee". An all-miss volley counts.
 fn missing_attack(us: &UnitStatic, after_shoot: bool, attacked: bool, epoch: u32) -> Option<&'static str> {
     let carries = us.hit_and_run_active || if after_shoot { us.hit_and_run_shooter_active } else { us.hit_and_run_fighter_active };
-    if attacked || !carries || !rule_on(epoch, crate::acts::PENDING_EPOCH_HIT_AND_RUN_ATTACK) {
+    if attacked || !carries || !rule_on(epoch, crate::acts::EPOCH_151_HIT_AND_RUN_ATTACK) {
         return None;
     }
     Some(if after_shoot { "no weapon fired" } else { "no melee" })

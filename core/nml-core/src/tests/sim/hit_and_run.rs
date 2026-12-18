@@ -13,16 +13,35 @@ use super::*;
             ).unwrap();
             (end, report, tray)
         };
-        let (miss, _, tray) = run(&statics, 151);
+        let (miss, _, tray) = run(&statics, crate::acts::EPOCH_151_HIT_AND_RUN_ATTACK);
         assert!(tray.shots().iter().any(|s| s.attacks > 0));
         assert_eq!(miss.wounds[2], st.wounds[2]);
         assert_eq!(miss.hit_and_run_round[0], st.round);
         statics[0].shoot.clear();
-        assert_eq!(run(&statics, 150).0.hit_and_run_round[0], st.round);
-        let (held, report, _) = run(&statics, 151);
+        assert_eq!(run(&statics, crate::acts::EPOCH_151_HIT_AND_RUN_ATTACK - 1).0.hit_and_run_round[0], st.round);
+        let (held, report, _) = run(&statics, crate::acts::EPOCH_151_HIT_AND_RUN_ATTACK);
         assert_eq!(held.positions[0], st.positions[0]);
         assert_eq!(held.hit_and_run_round[0], st.hit_and_run_round[0]);
         assert_eq!(report.log.iter().filter(|l| l.contains("Hit & Run: a stays put - no weapon fired")).count(), 1);
+    }
+
+    /// Release pin: a Hit & Run carrier that fired no weapon steps at 150, stays put at 151 and at the live epoch.
+    #[test]
+    fn hit_and_run_needs_an_attack_from_epoch_151_and_steps_at_150() {
+        let (st, mut statics) = buff_line();
+        statics[0].hit_and_run_active = true;
+        statics[1].hit_and_run_active = true;
+        statics[0].shoot.clear();
+        let stepped = |rules_epoch| {
+            let (end, _) = resolve_stochastic_tray_on_board(
+                &statics, &st, &buff_action(Some("b")), &crate::terrain::Terrain::default(),
+                Seams { rules_epoch, ..Seams::default() }, &mut crate::rng::GodotRng::new(0), &mut Tray::supplied(vec![vec![1, 1]]),
+            ).unwrap();
+            end.hit_and_run_round[0] == st.round
+        };
+        assert!(stepped(crate::acts::EPOCH_151_HIT_AND_RUN_ATTACK - 1), "recordings through 150 step on the rule alone");
+        assert!(!stepped(crate::acts::EPOCH_151_HIT_AND_RUN_ATTACK), "from 151 the step needs a weapon fired");
+        assert!(!stepped(CURRENT_RULES_EPOCH), "the live epoch needs an attack");
     }
 
     // ------------------------------------------------- BLOCK B5: Hit & Run ---
