@@ -250,52 +250,10 @@ static func bane_applies(profile: Dictionary, target_tough: int, target_defense:
 static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 	if unit == null:
 		return profiles
-	# SHO-11 (rules 3.6): "Destructive" is the above-half-strength AP(+1) rule now,
-	# not the 3.5 unmodified-six AP(+4). Its 3.6 map entry reaches the conditional-AP
-	# pass; the old fixed on-6 flag must not double it from 73.
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		for fp in profiles:
-			(fp as Dictionary).erase("destructive")
-	for fp in profiles:
-		var fpd := fp as Dictionary
-		var takedown_name := takedown_rule_for_profile(unit, int(fpd.get("range", 0)))
-		if not takedown_name.is_empty():
-			fpd["takedown"] = true
-			var rules: Array = fpd.get("rules", []).duplicate()
-			if not rules.has(takedown_name):
-				rules.append(takedown_name)
-			fpd["rules"] = rules
-	# Versatile Attack (army-book, unit-level): flag every profile so the >9" AP(+1)/+1-to-hit mode
-	# choice reaches BOTH the EV metric and the dice path (one stamping, one truth — like Sergeant
-	# below). Unit-level approximation, mirroring Royal Legion: applied unit-wide when the unit carries
-	# the rule. Shooting facet only for now (the melee/charge >9" facet is a tracked follow-up).
-	if versatile_enabled and (unit.has_special_rule("Versatile Attack")
-			or not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty()):
-		# Coverage wave: DATA aliases (Watchborn — same over-9\" AP(+1)/+1-to-hit pick) stamp the
-		# same facet; the shooting half fires here, the charge half stays the tracked follow-up.
-		# Rules 3.6 (SHO-19): the family's map entries own the no-gate switch (Versatile Expert /
-		# Warrior); below the epoch the old over-9\" band stays.
-		var no_gate := false
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			for e in RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack"):
-				var ep: Dictionary = (e as Dictionary).get("params", {})
-				if bool(ep.get("no_gate_v36", false)):
-					no_gate = true
-					break
-		for vp in profiles:
-			var vpd := vp as Dictionary
-			vpd["versatile_attack"] = true
-			if no_gate:
-				vpd["versatile_no_gate"] = true
-	# Ferocious (unit rule: "when attacking, unmodified 6s deal 1 extra hit") = every weapon the unit
-	# uses gets Surge. Stamp the surge facet the EV metric and the dice path already read. Exact match so
-	# "Ferocious Boost" (a different rule) does not trigger it.
-	for r in unit.get_special_rules():
-		if str(r).strip_edges() == "Ferocious":
-			for fp in profiles:
-				(fp as Dictionary)["surge"] = true
-				(fp as Dictionary)["surge_alias"] = true
-			break
+	var system := RulesRegistry.system_of_unit(unit)
+	var faction := RulesRegistry.faction_of_unit(unit)
+	var read := func(n: String) -> Dictionary: return RulesRegistry.lookup(system, faction, n)
+	core.estimate_stamp_profile_basics(_facts_view(unit), profiles, AiActRecorder.rules_epoch, versatile_enabled, read)
 	# Coverage wave (2026-07-23): Surge-family DATA aliases via the generic primitive layer —
 	# Devout (exact), Point-Blank Surge (within 12\"), Bloodborn/Clan Warrior/Primal (extra ATTACK
 	# on 6s, rolled not auto-hit), Predator Fighter (melee-only extra attack), Devout Boost

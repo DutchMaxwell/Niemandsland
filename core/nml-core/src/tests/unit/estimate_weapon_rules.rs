@@ -212,7 +212,7 @@ fn stamp_profile_basics_matches_the_frozen_script_vectors() {
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .collect();
-    assert_eq!(rows.len(), 18);
+    assert_eq!(rows.len(), 19);
     for r in rows {
         let v = &r["result"];
         let map = fixture_entries(v);
