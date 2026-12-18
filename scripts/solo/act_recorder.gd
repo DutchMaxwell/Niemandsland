@@ -241,7 +241,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Aircraft add 30" to Advance (a Shaken Aircraft flies only those 30") from EPOCH_152_AIRCRAFT_ADVANCE.
 ## Darkborn needs most living models for its reach penalties from EPOCH_153_DARKBORN_MAJORITY.
 ## Aircraft fly over units and terrain and cannot engage in melee from EPOCH_154_AIRCRAFT_PASSAGE.
-static var rules_epoch: int = 154
+## Smash & Grab traps deal 2D3 hits (two raw D6 halved up) from EPOCH_155_TRAP_HITS.
+static var rules_epoch: int = 155
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -946,8 +947,9 @@ static func tiers_of_board(board: Dictionary) -> Dictionary:
 	if board.is_empty():
 		return {}
 	var core := ClassDB.instantiate("NmlCore") as Object
-	var t: Dictionary = core.call("boardgen_tiers_of", str(board.get("layout", ""))) if bool(board.get("from_layout", false)) \
-		else GeneratedBoard.tiers(board)   # GEN-15: a board laid from its carried layout; else its seed at its generator version
+	var t: Dictionary = core.call("boardgen_tiers_of", str(board.get("layout", "")), int(board.get("version", -1))) \
+		if bool(board.get("from_layout", false)) else GeneratedBoard.tiers(board)   # GEN-15: a board laid from its carried
+	# layout, else its seed - both as the board's generator version reads them (an older board code keeps its board)
 	if not t.has("tiers"):
 		return {}
 	var out := {"tiers": t["tiers"], "solid_cells": t["solid_cells"]}

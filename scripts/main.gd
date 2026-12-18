@@ -3581,6 +3581,18 @@ func _hotseat_verb_refused(unit: GameUnit) -> bool:
 	return true
 
 
+## Whether a deployment DROP of `unit` must snap back: one of its models would stand in impassable terrain (a solid
+## board cell - a tank cluster, a crane foot, an intact house; `CoreActivation.ground_break`). Engine-play deployment
+## only, where the ✓ refuses the same placement; logs the line and toasts; true means the drop commits nothing.
+func deploy_drop_refused(unit: GameUnit) -> bool:
+	if unit == null or _solo_deploy_fsm.get("phase", "done") == "done" or _solo_is_ai_unit(unit):
+		return false
+	var why := CoreActivation.ground_break(self, unit)
+	if not why.is_empty():
+		_warn_table_rule("⚠ %s %s; the drop goes back" % [unit.get_name(), why])
+	return not why.is_empty()
+
+
 ## Step 2.T2b (Q7): whether an off-turn unit's DRAG must snap back — only during the PLAYING phase, so
 ## deployment stays free. Logs the line and toasts; true means the drag commits nothing.
 func hotseat_off_turn_drag(unit: GameUnit) -> bool:
@@ -4807,7 +4819,7 @@ func _solo_deploy_human_done_one() -> void:
 		_solo_deploy_show_human_turn()
 		return
 	for gu in placed:   # D6a: a roles mission's distance gates
-		var broken := _solo_human_gate_violation(gu as GameUnit)
+		var broken := CoreActivation.ground_break(self, gu as GameUnit, _solo_human_gate_violation(gu as GameUnit))
 		if not broken.is_empty():
 			_solo_show_toast("%s %s — move it, then ✓" % [(gu as GameUnit).get_name(), broken])
 			_solo_deploy_show_human_turn()
@@ -8587,16 +8599,12 @@ func solo_combat_available(unit: GameUnit) -> bool:
 	return false
 
 
-## 0.3.14: the player's Charge / Advance & Shoot / Rush verbs are hidden — the executor gives no
-## landing preview and the target pick is invisible. The 0.3.15 rework (landing preview + a real
-## target selection) flips this back on. The AI's own use of execute_intent is unaffected.
-const PLAYER_AUTO_VERBS_ENABLED := false
-
-
-## Radial gate for the engine-executed verbs (A1, NML-202): the same eligibility as Shoot/Fight, plus
-## solo_auto_eligible (step 3.1: solo, co-op, Automatic online rooms, hotseat Automatic tables).
+## Radial gate for the engine-executed verbs (Charge, Advance & Shoot, Rush): off by default
+## everywhere until the player switches on Settings > Gameplay > "Assisted Move and Attack", then
+## solo_auto_eligible gates the mode (solo after Activate, co-op AI seat, agreed online Automatic
+## room for own units, hotseat Automatic table for the side on turn).
 func solo_auto_available(unit: GameUnit) -> bool:
-	if not PLAYER_AUTO_VERBS_ENABLED:
+	if not GraphicsSettings.auto_action_verbs:
 		return false
 	return solo_auto_eligible(unit)
 

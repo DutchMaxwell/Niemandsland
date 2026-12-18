@@ -190,6 +190,10 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   before starting the game brings the old, narrower slice back for this release. (#3043)
 
 ### Changed — activations
+- **Assisted Move and Attack (Charge, Advance & Shoot, Rush) is now a switch in Settings → Gameplay.** Off by default
+  everywhere, including online games. Turning it on adds **Charge**, **Advance (& Shoot)** and **Rush** (with landing
+  preview and shooting-line hover) to the unit radial menu in solo after Activate, co-op, hotseat Automatic tables and
+  agreed online Automatic rooms; Manual online rooms never show them. (#1828)
 - **Your spells are resolved by the rules core, and you may still shoot after a cast.** At every seat (against the AI,
   hotseat on Automatic, online on Automatic) your cast, its boost, the opponent's interference and the spell's damage go
   through the rules core, which pays every token once. A spell is measured from where your caster stands when it casts,

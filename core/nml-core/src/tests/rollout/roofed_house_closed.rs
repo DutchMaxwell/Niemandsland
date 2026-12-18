@@ -45,7 +45,9 @@ type Lane = (usize, usize, (usize, usize), (usize, usize));
 
 /// Every straight lane through a roofed house with bare level-0 ground on both sides.
 fn lanes(l: &Layout) -> Vec<Lane> {
-    let ground = |x: i64, z: i64| (0..l.nx as i64).contains(&x) && (0..l.nz as i64).contains(&z)
+    // bare ground: no house, no tower, no hazard, and (generator version 3) no solid landmark - a lane may not begin or end in one
+    let solid = crate::boardgen::landmarks::solid_cells(&l.cells, &l.landmarks);
+    let ground = |x: i64, z: i64| (0..l.nx as i64).contains(&x) && (0..l.nz as i64).contains(&z) && !solid[z as usize * l.nx + x as usize]
         && { let c = l.cell(x as usize, z as usize); c.level == 0 && !matches!(c.lot_kind, LotKind::Roofed | LotKind::Hazard | LotKind::Tower) };
     let mut out = Vec::new();
     for lot in l.lots.iter().filter(|lot| lot.kind == LotKind::Roofed) {
@@ -59,7 +61,9 @@ fn lanes(l: &Layout) -> Vec<Lane> {
 
 /// Both diagonals, both ways, through every house of at least 2 x 2 cells, corner cell to corner cell (ground on both).
 fn diagonals(l: &Layout) -> Vec<Lane> {
-    let ground = |x: i64, z: i64| (0..l.nx as i64).contains(&x) && (0..l.nz as i64).contains(&z)
+    // bare ground: no house, no tower, no hazard, and (generator version 3) no solid landmark - a lane may not begin or end in one
+    let solid = crate::boardgen::landmarks::solid_cells(&l.cells, &l.landmarks);
+    let ground = |x: i64, z: i64| (0..l.nx as i64).contains(&x) && (0..l.nz as i64).contains(&z) && !solid[z as usize * l.nx + x as usize]
         && { let c = l.cell(x as usize, z as usize); c.level == 0 && !matches!(c.lot_kind, LotKind::Roofed | LotKind::Hazard | LotKind::Tower) };
     let mut out = Vec::new();
     for lot in l.lots.iter().filter(|lot| lot.kind == LotKind::Roofed && lot.w >= 2 && lot.h >= 2) {
@@ -166,6 +170,7 @@ fn open_readers(seeds: std::ops::RangeInclusive<i64>, solid: bool) -> (usize, Ve
             plain.solid_cells.clear();
         }
         let t = Terrain::build(&plain);
+        let solid_landmark = crate::boardgen::landmarks::solid_mask(&l.landmarks);
         let marks = crate::objectives::Cells::from_terrain(&t);
         let ladders = &plain.tiers.as_ref().unwrap().ladders;
         let half = [l.nx as f64 * 1.5, l.nz as f64 * 1.5];
@@ -186,6 +191,7 @@ fn open_readers(seeds: std::ops::RangeInclusive<i64>, solid: bool) -> (usize, Ve
                 if !(0..l.nx as i64).contains(&nx) || !(0..l.nz as i64).contains(&nz) { continue; }
                 let n = l.cell(nx as usize, nz as usize);
                 if n.level != 0 || matches!(n.lot_kind, LotKind::Roofed | LotKind::Tower) { continue; }   // (towers plan T2: a tall tower is no open ground either)
+                if solid_landmark[nz as usize * l.nx + nx as usize] { continue; }   // (generator version 3: nor is a solid landmark)
                 if !wall_blocked(&t, m(x + dx as f64 * 1.5, z + dz as f64 * 1.5)) { say("border wall"); }
                 let (a, b) = (m(x + dx as f64 * 3.0, z + dz as f64 * 3.0), m(x - dx as f64 * 3.0, z - dz as f64 * 3.0));
                 let lifted = |p: (f64, f64)| [p.0 as f32, 0.02, p.1 as f32];

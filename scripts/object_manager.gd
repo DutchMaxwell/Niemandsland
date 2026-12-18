@@ -1703,6 +1703,9 @@ func _snapback_off_turn_drag() -> bool:
 	# Only a REAL move counts, so a plain click on an activated unit logs no refusal.
 	if not snap and _drag_moved_at_all() and main.has_method("attacked_unit_drag_refused"):
 		snap = bool(main.call("attacked_unit_drag_refused", gu, _drag_distance_in()))
+	# A deployment drop into impassable terrain (a solid board cell) goes back too.
+	if not snap and _drag_moved_at_all() and main.has_method("deploy_drop_refused"):
+		snap = bool(main.call("deploy_drop_refused", gu))
 	if not snap:
 		return false
 	var restore_batch: Array = []
