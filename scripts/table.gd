@@ -451,10 +451,12 @@ func _apply_frame_finish(_preset_name: String = "") -> void:
 				original, child.get_meta("graphics_frame_axis"))
 
 
+## The visual rim only: no collider. The invisible 15 cm walls that once kept rolled dice on the table are gone - dice
+## roll in the dice roller's own world - because they caught the pick ray aimed at a model just past the edge, on an
+## army tray (Player 2's Heroes could not be lifted off the tray; test/table_rim_pick_test.gd).
 func _create_table_border(size_meters: Vector2) -> void:
 	var border_height = 0.05
 	var border_width = 0.015  # thin rim (halved from 0.03)
-	var wall_height = 0.15  # Invisible wall height to catch dice
 	var border_material = StandardMaterial3D.new()
 	border_material.albedo_color = Color(0.3, 0.2, 0.1)  # Wood color
 	border_material.roughness = 0.7
@@ -473,21 +475,6 @@ func _create_table_border(size_meters: Vector2) -> void:
 		Vector3(border_width, border_height, size_meters.y),
 	]
 
-	# Wall collision positions (taller invisible walls)
-	var wall_positions = [
-		Vector3(0, wall_height / 2, -size_meters.y / 2 - border_width / 2),
-		Vector3(0, wall_height / 2, size_meters.y / 2 + border_width / 2),
-		Vector3(-size_meters.x / 2 - border_width / 2, wall_height / 2, 0),
-		Vector3(size_meters.x / 2 + border_width / 2, wall_height / 2, 0),
-	]
-
-	var wall_sizes = [
-		Vector3(size_meters.x + border_width * 2, wall_height, border_width),
-		Vector3(size_meters.x + border_width * 2, wall_height, border_width),
-		Vector3(border_width, wall_height, size_meters.y),
-		Vector3(border_width, wall_height, size_meters.y),
-	]
-
 	for i in range(4):
 		# Visual border
 		var border_mesh = BoxMesh.new()
@@ -500,18 +487,3 @@ func _create_table_border(size_meters: Vector2) -> void:
 		border_instance.material_override = GraphicsSettings.table_frame_material(border_material, i >= 2)
 		border_instance.position = positions[i]
 		add_child(border_instance)
-
-		# Invisible collision wall
-		var wall = StaticBody3D.new()
-		wall.name = "Wall_%d" % i
-		wall.collision_layer = 1
-		wall.collision_mask = 1
-
-		var wall_collision = CollisionShape3D.new()
-		var wall_shape = BoxShape3D.new()
-		wall_shape.size = wall_sizes[i]
-		wall_collision.shape = wall_shape
-		wall.add_child(wall_collision)
-
-		wall.position = wall_positions[i]
-		add_child(wall)

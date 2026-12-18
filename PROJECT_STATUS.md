@@ -66,10 +66,12 @@ automatically for both sides: the core combat set (Deadly, Blast, Takedown, Coun
 Fear, Rending, Furious, Relentless …), the modifier families (Stealth / Evasive / Shielded /
 Fortified / Guarded, the conditional-AP family, the "X Aura" variants) and the behaviour rules
 (Aircraft, Strider / Flying terrain, Hit & Run, Retaliate, Strafing, Re-Deployment, Vanguard,
-Bounding, Teleport …) — **100 % coverage over the bundled opponent lists**, and book-wide
-**446 of 452 rule names (98.7 %) resolve at every layer**: registry, table mechanics, Rust core and
-the value encoder. Measured 2026-09-13 on the 3.5 books with `core/nml-core-py/tools/rule_universe_census.py`; two of
-the six remaining (`Unique`, `Sniper REMOVE`) are not table primitives at all.
+Bounding, Teleport …) — **100 % coverage over the bundled opponent lists**. The last book-wide census
+(`core/nml-core-py/tools/rule_universe_census.py`, 2026-09-13) counted **446 of 452 rule names (98.7 %)**
+at every layer of that time (registry, table mechanics, Rust core, value encoder) on the 3.5 books. It
+predates the 3.6.1 army books and the move of every rule into the rules core (the table-side rule copies
+it counted are gone), so it has to be re-run before a current figure can be quoted; two of the six names
+it missed (`Unique`, `Sniper REMOVE`) are not table primitives at all.
 **That figure is GrimDark Future and Age of Fantasy only** — the census walks those two book
 families (`SYSTEMS = ("gf", "aof")`), so Firefight, Skirmish and Regiments have registry entries and
 **no measured coverage number**. The registry itself loads per system for all five.
@@ -77,16 +79,17 @@ families (`SYSTEMS = ("gf", "aof")`), so Firefight, Skirmish and Regiments have 
 reads like a broken one), and any rule the automation does *not* cover is named per unit in the
 log. Measurement has a single truth: shooting gates, charge reach, melee reach, spell range and
 objective control all measure **base edge to base edge** like the ruler, and line of sight is
-**one volumetric truth** (`VolumetricLos`, `scripts/solo/volumetric_los.gd`): every model is a
+**one volumetric truth in the rules core** (`NmlSight`): every model is a
 cylinder whose height comes off the official base-size table, every terrain piece is a real 3D
 volume, and a sight query is a single 3D eye-to-eye segment — so the ruler's verdict, the sight
 fan, the engine and the AI can never disagree.
 
 **Rules 3.6 (shipped in 0.3.15.0)** — Grimdark Future and Age of Fantasy play OnePageRules 3.6
-(`_meta.core_version` 3.6.0 in `assets/solo/rules_mechanics_gf.json` and `_aof.json`); Firefight, Skirmish and
+(`_meta.core_version` 3.6.0 in `assets/solo/rules_mechanics_gf.json` and `_aof.json`), from army books at
+edition 3.6.1 (rules epoch 110); Firefight, Skirmish and
 Regiments stay on 3.5.1 until they are ported. The rules version shows next to the game version, an older book
-imports with a warning, and a save or an online room on other rules is refused. 3.6 runs under its own rules
-epoch (73), so recordings and reference runs below it are unchanged. Examples: ruins no longer block sight (they
+imports with a warning, and a save or an online room on other rules is refused. The 3.6 port began at rules
+epoch 73, and every later rules change gets its own rules epoch, so a recording replays at its own stamp. Examples: ruins no longer block sight (they
 are Unstable), Cumbersome units may only Hold or Advance, charges are measured edge to edge before the move, and
 the battle log names every applied rule as the book does. The player-facing list is in `CHANGELOG.md`.
 
@@ -227,8 +230,7 @@ save format are untouched (`scripts/visual/table_biome_presenter.gd`, `scripts/v
 **Terrain reference aids (Asgard tournament standard, display only)**:
 always-visible effect labels per terrain zone (Cover / Difficult / Dangerous /
 Impassable / Height) and height-aware line-of-sight in the measure tool — since `0.3.12` this
-runs on the same **volumetric** truth as everything else (`VolumetricLos`,
-`scripts/solo/volumetric_los.gd`): every model is a cylinder whose height comes off the official
+runs on the same **volumetric** truth as everything else, the rules core's sight (`NmlSight`): every model is a cylinder whose height comes off the official
 base-size table, every terrain piece is a real 3D volume, and a sight query is one 3D eye-to-eye
 segment (a 🚫 marker on the measure line when LOS is blocked). **Units also block sight lines**:
 a model blocks the line when it stands tall enough to, gaps under 1″ inside a unit count as
@@ -308,7 +310,7 @@ and tilt-shift off and reduce-motion on, and restores them exactly when switched
 (`scripts/graphics_settings.gd`). The solo Mission picker lists the 18 missions of the catalogue
 (`assets/solo/missions.json`). **Trial by Fire** (the Game School, working name Spielschule) offers eleven
 isolated, replayable lessons, each with its own bundled scenario, and plays against the gentlest difficulty
-grade (`scripts/spielschule.gd`). After an update the start menu shows a bilingual **What's new** sheet once
+grade (`scripts/spielschule.gd`). After an update the start menu shows an English **What's new** sheet once
 (`scripts/whats_new_content.gd`, `data/whats_new.json`).
 
 **Presentation** — a built-in dark-panel UI style (house style: muted teal accents, gold for primary actions), atmosphere
@@ -319,10 +321,10 @@ presets (2 s blends, rain particles, lightning + delayed thunder), a "war-torn" 
 — audio is real CC0 recordings delivered from R2 with procedural synth fallback
 (`ambience_synth.gd`), persisted per player. Scatter decor: brick-rubble piles at ruin
 wall bases + grassland grass field (one MultiMesh each, quality-gated). **Main menu**:
-native Godot UI over a live night-time diorama of the six biomes (two groups of miniatures, a slow
-camera drift); a still of the finished backdrop covers the view until the live scene is complete,
-then crossfades away. Entries: **Continue** (the newest save), **Prepare a new table** (biome and
-table size before the match), **Play online**, **Load game**, **Learn to play**; **Help & feedback**,
+native Godot UI over the whole 4×4 ft board as one lit object on a table in the dark (both forces
+deployed, two hero squads meeting in the lit middle); a still of the finished backdrop covers the view until the live scene is complete,
+then crossfades away. Entries: **Continue** (the newest save), **Prepare a new table** (game system,
+biome and table size before the match), **Play online**, **Load game**, **Learn to play**, **Settings**; **Help & feedback**,
 **Credits & licenses** and **Quit** below; menu soundscape + CC0 dark-ambient drone.
 **Tilt-shift depth of field** on the table camera (on by default; Settings → lighting panel): sharp at the normal play distance, with the blur fading in only as the camera zooms close, and weaker on Medium and higher graphics presets. The
 **dice window** is built in the new house style (`scripts/hud/house_style.gd`): classic white dice on
@@ -402,7 +404,7 @@ and `hero_attachment_dialog.gd` were removed as dead code in January 2026 — th
 
 - **Solo is alpha.** Four selectable difficulty grades (see above); co-op against the AI is
   a first version; the rules listed under *Not automated* above must be
-  applied by hand; the game UI is English (the What's-new sheet has an English/Deutsch switch). The macOS rules core
+  applied by hand; the game UI and every game window are English. The macOS rules core
   is verified on GitHub's macOS runners only (no real-Mac test yet); AI thinking time has been measured on one machine.
 - Dice can occasionally jitter at miniature scale (mitigated by the scaled-SubViewport
   dice approach; see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#scaling)).
@@ -414,19 +416,18 @@ and `hero_attachment_dialog.gd` were removed as dead code in January 2026 — th
 
 ## Tests
 
-gdUnit4: about **6,000 test functions** across **981 suites** in `test/` and its subfolders (incl. `coherency_checker`,
+gdUnit4: about **8,300 test functions** across **1,371 suites** in `test/` and its subfolders (incl. `coherency_checker`,
 `save_manager`, `startup_menu`, `internet_lobby`, `relay_multiplayer_peer`, `network_manager` /
 `network_version_handshake`, `dice_rules`, `player_identity`, the movement/spacing
 suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_ledger` /
 `move_trails`, `game_phase`, `object_manager`, the guided-tutorial flow, and the solo
-suites — `solo_controller`, `turn_manager`, `movement_planner`, `ai_decision` /
-`ai_targeting` / `ai_position` / `ai_round_planner` / `ai_combat_math` / `ai_spell`,
-`rules_registry`, `spells_registry`, `terrain_rules`, `sight_fan`, `volumetric_los`,
-`los_volumes`, `transport_state` / `transport_embark`, `autosave_controller`). The
-**end-to-end layer** (`test/e2e/`, **291 suites**)
+suites — `solo_controller`, `ai_decision` /
+`ai_targeting` / `ai_position` / `ai_round_planner` / `ai_spell`,
+`rules_registry`, `spells_registry`, `terrain_rules`, `sight_fan`, `transport_state` / `transport_embark`, `autosave_controller`). The
+**end-to-end layer** (`test/e2e/`, **369 suites**)
 boots the real `scenes/main.tscn` and drives the real menu / deployment-gate / click-ownership
 / battle-log-export / AI-path-label flows that unit tests skip. Python: the nml-core-py bindings
-suite (**153 pytest files**) and `relay/test_relay_server.py` (79 test functions); the Rust workspace tests
+suite (**166 pytest files**) and `relay/test_relay_server.py` (83 test functions); the Rust workspace tests
 run in `.github/workflows/rust.yml`. How to run: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). Coverage of the
 solo / movement / MP / tutorial paths is solid; some older gameplay scripts are still
 untested.

@@ -2962,46 +2962,33 @@ func _update_drag(screen_pos: Vector2) -> void:
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): the core's drop check decides for a unit whose activation is open on the core move
 ## path - its answer for the models where this frame's head (`b`, after `committed`) puts them, the same test that refuses
-## the drop (any model, any drop of this move, the Difficult debuff). Every other drag keeps the table's leg test below.
+## the drop (any model, any drop of this move, the Difficult debuff). Every other drag asks the stateless core door with the
+## unit's rules, the shifted legs and the terrain overlay: the same question without an open session.
 func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vector2) -> bool:
 	var main := get_node_or_null("/root/Main")
-	var core := -1
+	var gu := _drag_unit_of(_cap_anchor_model_node())
 	if main != null and main.has_method("core_drag_difficult"):
-		core = int(main.call("core_drag_difficult", _drag_unit_of(_cap_anchor_model_node()), drag_paths(b, committed)))
-	return core == 1 if core >= 0 else _leg_touches_difficult(a, b)
-
-
-## MOVE_GAPS D2: does a dragged piece's base touch Difficult terrain on the anchor's leg a -> b,
-## shifted by the piece's start offset and sampled every half cell (the drag tint's sampler)?
-## Pieces without a base (terrain, dice) and units with Strider or Flying never count.
-func _leg_touches_difficult(a: Vector2, b: Vector2) -> bool:
-	if terrain_overlay == null or not terrain_overlay.has_method("get_terrain_at_world_position"):
+		var core := int(main.call("core_drag_difficult", gu, drag_paths(b, committed)))
+		if core >= 0:
+			return core == 1
+	if gu == null or terrain_overlay == null or not terrain_overlay.has_method("get_terrain_at_world_position"):
 		return false
-	var sample := Callable(terrain_overlay, "get_terrain_at_world_position")
-	var steps := maxi(1, ceili(a.distance_to(b) * METERS_TO_INCHES / (TerrainRules.CELL_IN * 0.5)))
+	var legs := PackedFloat64Array()
 	for obj in _drag_start_positions:
-		if not is_instance_valid(obj) or _ignores_difficult(obj):
+		if not is_instance_valid(obj):
 			continue
 		var radius := _trail_radius_for(obj)
 		if radius <= 0.0:
 			continue
 		var start: Vector3 = _drag_start_positions[obj]
 		var off := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
-		for i in range(steps + 1):
-			var p := a.lerp(b, float(i) / float(steps)) + off
-			if TerrainRules.base_in_terrain_id(Vector3(p.x, 0.0, p.y), radius, sample,
-					TerrainRules.TerrainClass.DIFFICULT):
-				return true
-	return false
-
-
-## Strider and Flying units ignore Difficult terrain; a regiment tray asks its members' unit.
-func _ignores_difficult(obj: Node3D) -> bool:
-	var gu = obj.get_meta("game_unit", null)
-	for child in obj.get_children():
-		if gu == null and child.has_meta("game_unit"):
-			gu = child.get_meta("game_unit")
-	return gu is GameUnit and ((gu as GameUnit).has_special_rule("Strider") or (gu as GameUnit).has_special_rule("Flying"))
+		legs.append_array(PackedFloat64Array([a.x + off.x, a.y + off.y, b.x + off.x, b.y + off.y, radius]))
+	if legs.is_empty():
+		return false
+	var rules: Array = []
+	rules.assign(gu.get_special_rules())
+	return bool(CoreActivation.rules_core().drag_difficult(rules, legs,
+		Callable(terrain_overlay, "get_terrain_at_world_position"), AiActRecorder.rules_epoch))
 
 
 ## Start measuring distance from a point on the table

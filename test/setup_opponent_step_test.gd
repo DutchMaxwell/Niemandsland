@@ -309,3 +309,23 @@ func test_a_cards_words_fit_inside_the_card() -> void:
 			var words := card.get_child(0) as Control
 			assert_float(words.get_combined_minimum_size().y + 36.0).override_failure_message("%s at %s: the words need %d px, the card has %d" % [
 				id, page, int(words.get_combined_minimum_size().y + 36.0), int(card.size.y)]).is_less_equal(card.size.y + 0.5)
+
+
+## nml-1v1e (acceptance 0.3.16): Enter on a focused who card creates the table, as the key legend says, and does not
+## take it as the card's press (red before: the card was pressed again, nothing was created).
+func test_enter_on_a_focused_who_card_creates_the_table() -> void:
+	var step := _step()
+	var created := [0]
+	step.connect("create_requested", func() -> void: created[0] += 1)
+	var pressed := [0]
+	_card(step, "online").pressed.connect(func() -> void: pressed[0] += 1)
+	_card(step, "online").grab_focus()
+	for down: bool in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = KEY_ENTER
+		key.physical_keycode = KEY_ENTER
+		key.pressed = down
+		get_viewport().push_input(key)
+	await get_tree().process_frame
+	assert_int(created[0]).override_failure_message("Enter did not create the table").is_equal(1)
+	assert_int(pressed[0]).override_failure_message("Enter pressed the card").is_equal(0)

@@ -4587,9 +4587,15 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 			boost_why = "no boost: the next token's marginal EV stays under the token floor"
 	# — Interference (the enemy's officially-open counter-choice): auto-planned ONLY in both-AI mode
 	#   (the defending AI spends deterministically); in human-vs-AI main prompts the human instead. —
+	var target_units: Array = []
+	for t in chosen_targets:
+		target_units.append((t as Dictionary)["unit"])
 	var interference := 0
 	var interference_sources: Array = []
-	var enemy_helpers := _aura_casters(human_slot, unit, null)
+	var raw_enemy_helpers := _aura_casters(human_slot, unit, null)
+	var chosen_kind := str((chosen.get("effect", {}) as Dictionary).get("kind", ""))
+	var enemy_helpers := CoreActivation.cap_interference_helpers(
+		str(chosen.get("name", "")), chosen_kind, target_units, raw_enemy_helpers)
 	if auto_interference and not enemy_helpers.is_empty():
 		var ediff: SoloDifficulty = difficulty_by_slot.get(human_slot)
 		if ediff == null or ediff.spend_boosts():
@@ -4623,9 +4629,6 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 			"ev": chosen_ev, "boost": boost, "interference": interference, "p_cast": p_cast,
 			"boost_pool": boost_pool, "boost_why": boost_why,
 			"tokens_before": tokens_before, "tokens_after": member.casts_current}})
-	var target_units: Array = []
-	for t in chosen_targets:
-		target_units.append((t as Dictionary)["unit"])
 	# CC-10a: what the core's cast input needs and the table already computed here — who paid the boost and the
 	# interference (in draw order), the conduit the cast rides (its unit, or none) with the Shaken ones that sat
 	# it out, and the foe slot's eligible interferers. Nothing reads them through a door yet (CC-13).
@@ -4634,7 +4637,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 		"name": str(chosen.get("name", "?")), "threshold": threshold,
 		"targets": target_units, "ev": chosen_ev, "boost": boost, "interference": interference,
 		"target_num": AiSpell.cast_target(boost, interference, priced_target), "base_target": base_target,
-		"interference_open": not auto_interference and not enemy_helpers.is_empty(),
+		"interference_open": not auto_interference and not raw_enemy_helpers.is_empty(),
 		"boost_sources": boost_sources, "interference_sources": interference_sources,
 		"conduit": conduit.get("unit"), "conduit_shaken": conduit.get("shaken", []),
 		"pools": [[human_slot, enemy_helpers]],
@@ -4715,6 +4718,14 @@ func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded:
 func _spell_ev_for(unit: GameUnit, _member: GameUnit, entry: Dictionary, cand: GameUnit) -> float:
 	var effect: Dictionary = entry.get("effect", {})
 	var kind := str(effect.get("kind", ""))
+	var drain := CoreActivation.spell_token_drain(str(entry.get("name", "")), kind)
+	if drain > 0:
+		var held := 0
+		for m in [cand] + (cand.get_attached_heroes() if cand.has_method("get_attached_heroes") else []):
+			var mu := m as GameUnit
+			if mu != null and not mu.is_destroyed() and mu.is_caster():
+				held += maxi(int(mu.casts_current), 0)
+		return 0.5 * float(mini(drain, held))
 	if str(entry.get("status", "")) != "modeled":
 		return 0.0
 	if kind == "damage":

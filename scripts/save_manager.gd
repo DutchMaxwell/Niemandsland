@@ -96,7 +96,7 @@ func restore_army_trays_after_load(army_names: Dictionary) -> void:
 	# A JSON save keys the names by STRING ("1"), a live state sync by int: normalise once, accept both.
 	var names_by_pid := {}
 	for k in army_names:
-		names_by_pid[int(k)] = str(army_names[k])
+		names_by_pid[int(k)] = AiLists.display_army_name(str(army_names[k]))   # a save written before the table cleaned AI names
 	var seen := {}
 	for unit_id in _loaded_game_units:
 		var gu = _loaded_game_units[unit_id].get("game_unit")

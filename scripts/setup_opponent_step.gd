@@ -227,6 +227,7 @@ func _who_card(id: String, title: String, caption: String, icon: String) -> Butt
 	card.size_flags_horizontal = SIZE_EXPAND_FILL
 	card.focus_mode = FOCUS_ALL
 	card.pressed.connect(func() -> void: _opponent.choose_who(id))
+	SetupLayoutStep.enter_creates(card, create_requested.emit)
 	var words := VBoxContainer.new()
 	words.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, CARD_PAD)
 	words.mouse_filter = MOUSE_FILTER_IGNORE

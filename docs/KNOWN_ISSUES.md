@@ -25,15 +25,15 @@ not there yet and what to watch for. The full done / in-progress / planned break
 - **Solo against NACHTMAHR is the automated baseline.** When an army is AI-controlled the game
   resolves activations, dice, wounds, morale, terrain effects and hundreds of special rules for
   both sides (see [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md)). Solo is **alpha**: four selectable difficulty grades
-  (Dämmerung, Zwielicht, Finsternis, Albtraum; Albtraum is the default), co-op against the AI in multiplayer is a first version, and the UI is English
-  (the privacy & data screens also come in German).
+  (Dämmerung, Zwielicht, Finsternis, Albtraum; Albtraum is the default), co-op against the AI in multiplayer is a first version, and the UI and every game window are
+  English.
 - **Assisted Move and Attack (Charge / Advance & Shoot / Rush) is off by default.** Switch it on
   under **Settings → Gameplay → Assisted Move and Attack** to add those three engine-executed verbs
   (with a landing preview) to the radial menu in solo after Activate, co-op, hotseat Automatic
   tables and agreed online Automatic rooms; they never appear by default or in Manual online rooms.
   NACHTMAHR's own activations are unaffected.
 - **Rules 3.6 for Grimdark Future and Age of Fantasy only.** Firefight, Skirmish and Regiments still
-  play rules 3.5.1. Army Forge serves their 3.6 books, which import with a warning that names both
+  play rules 3.5.1. Army Forge serves their 3.6.1 books, which import with a warning that names both
   versions; a save, or a player in an online room, on other rules is refused.
 - **AI thinking time has been measured on one machine only** (a developer laptop). On a slower PC
   the opponent may take longer per decision — if it feels slow, send a diagnostics report (below);
@@ -62,10 +62,6 @@ not there yet and what to watch for. The full done / in-progress / planned break
 - **Reconnect after a drop isn't seamless yet.** If a guest loses connection mid-game, the
   cleanest recovery is to rejoin the room. The deep reconnect-sync issues are fixed (no more
   "reconnected but nothing syncs"); fully *graceful* guest reconnect is post-Alpha.
-- **Online rules automation after the host's connection drops (#1887, #1886).** Right after the
-  host's link comes back, a question the host stopped waiting for can stay open on the other screen;
-  close it with ×. A fix is planned. (The spell that was cast without asking for interference after a
-  rejoin is fixed on main, #1890.)
 - **Import while a guest is mid-join** was a source of missing/duplicated models — fixed; if you
   ever see it, send a diagnostics report (below).
 
@@ -85,7 +81,7 @@ not there yet and what to watch for. The full done / in-progress / planned break
   (`nml_core_godot.dll`) from the downloaded update next to the game and restarts once by itself.
   If the diagnostics report (below) still names the decision tree after that, download the 0.3.13.0
   Windows zip and unzip it over your game folder. Updates from 0.3.13.0 onward install every file.
-- **Windows: from 0.3.12.0 or older, download the 0.3.15.0 zip by hand once.** Since 0.3.15.0 the game
+- **Windows: from 0.3.12.0 or older, download the newest zip by hand once.** Since 0.3.15.0 the game
   data ships as `Niemandsland.pck` next to `Niemandsland.exe`, and the in-game updater of 0.3.12.0 and
   older replaces only the executable. Unzip the Windows zip over your game folder; keep
   `Niemandsland.pck` and `nml_core_godot.dll` beside the executable. From 0.3.13.0 on, the in-game
@@ -96,10 +92,6 @@ not there yet and what to watch for. The full done / in-progress / planned break
 - **Walker orientation** on oval bases is decided by the unit **name** containing "Walker" (the
   only signal available at runtime). A walker-type unit named otherwise won't be auto-oriented
   crosswise — tell us the name and we'll extend it.
-- **Dangerous terrain on a fantasy table still looks like a minefield.** The game system decides
-  which terrain looks a table offers, but a fantasy look for dangerous terrain (a stake pit or a
-  thorn thicket) does not exist yet; until it ships, the anti-tank mine and warning sign show on
-  grassland, desert and tundra tables of every system. The rules are the same either way.
 - **Auto buff-tokens** from special rules use a curated list + a heuristic (auras / buffs /
   `+1`-`-1` / re-rolls). It won't catch every faction's custom rule; missed ones are a one-line map
   addition.

@@ -414,12 +414,22 @@ func _refresh_rail() -> void:
 	_layout_row.text = _layout.label() + DEPLOYMENT[_layout.editor.deployment_type]
 
 
+## The key legend's promise: ← → choose, Enter creates the table. A focused way or who card took Enter as its own press
+## (choosing again; on the generated way a new board, nml-1v1e); Space still presses the card.
+static func enter_creates(card: Button, create: Callable) -> void:
+	card.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventKey and event.is_pressed() and (event as InputEventKey).keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			card.accept_event()
+			create.call())
+
+
 func _way_card(way: String, title: String, caption: String, icon: StringName) -> Button:
 	var card := Button.new()
 	card.name = "Way_" + way
 	card.custom_minimum_size = Vector2(0, 196)
 	card.size_flags_horizontal = SIZE_EXPAND_FILL
 	card.focus_mode = FOCUS_ALL
+	enter_creates(card, create_requested.emit)
 	card.pressed.connect(func() -> void:
 		if way == "file":
 			_file.popup_centered_ratio(0.6)

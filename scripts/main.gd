@@ -405,7 +405,7 @@ var _solo_ai_banner: Label = null            # non-blocking "NACHTMAHR is taking
 var _solo_dream_overlay: Control = null      # centred "NACHTMAHR dreams…" + spinner while the AI computes
 var opponent_list_missing := false   # the failure may precede the First Steps card
 var _ai_lists: AiLists = null               # where NACHTMAHR's lists come from (bundle, cache, CDN)
-var _solo_fast: bool = false                 # fast-forward: shrink pacing holds + skip move animation
+var _solo_fast: bool = SoloGrade.load_fast_ai()   # local pacing preference across tables
 var _solo_auto_saves: bool = false           # A3 (NML-202): skip _solo_prompt_saves' dialog, roll straight to the tray
 var _solo_batch: bool = false                # headless sweeps: instant (non-physics) dice + zero pacing holds (implies fast)
 var _solo_core_ai_h: int = 0                 # one-core P3 step 42: the AI activation's board before its move (0 = none)
@@ -9269,9 +9269,11 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			_solo_log_accumulator_lends(cast["boost_sources"], member.get_name())
 	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
+	var effect_kind := str((entry.get("effect", {}) as Dictionary).get("kind", ""))
 	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
 		_solo_log_shaken_lenders(solo_controller.ai_slot)
-		var ai_helpers: Array = solo_controller._aura_casters(solo_controller.ai_slot, unit, null)
+		var ai_helpers: Array = CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets,
+			solo_controller._aura_casters(solo_controller.ai_slot, unit, null))
 		var ai_pool := 0
 		for h in ai_helpers:
 			ai_pool += int((h as Dictionary)["tokens"])
@@ -9283,7 +9285,8 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 					int(cast["interference"]), ("" if int(cast["interference"]) == 1 else "s"), AiSpell.cast_target(int(cast["boost"]),
 					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true)
 	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
-		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
+		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot),
+			CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets, solo_controller._aura_casters(int(slot), unit, null))])
 		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
 	# GF 3.6.1 pp. 1-2 Caster(X): the rules core rules on the payment and names the debits; this caller applies them to the
 	# units and broadcasts each payer. The session board was captured before this payment, so the core pays it once there too.
@@ -15991,6 +15994,7 @@ func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void
 		return
 	opponent_list_missing = false
 	army.player_id = slot
+	army.name = AiLists.display_army_name(army.name)
 	# Same path an imported army takes, flagged AI-controlled → the AI slot + difficulty wire up.
 	await _on_opr_army_imported(army, slot, true)
 	# A refused list may leave an older army in this seat.
@@ -16999,7 +17003,10 @@ func _refresh_solo_panel() -> void:
 	fast_cb.tooltip_text = "Skips the move animation and shrinks the announce/outcome pauses of AI actions."
 	fast_cb.button_pressed = _solo_fast
 	fast_cb.focus_mode = Control.FOCUS_NONE
-	fast_cb.toggled.connect(func(pressed: bool) -> void: _solo_fast = pressed)
+	fast_cb.toggled.connect(func(pressed: bool) -> void:
+		_solo_fast = pressed
+		SoloGrade.save_fast_ai(pressed)
+	)
 	solo_panel_box.add_child(fast_cb)
 	# A3 (NML-202): the switch _run_player_intent flips ON after a player's first executed auto
 	# intent — an experienced player can also just tick it up front.
