@@ -716,6 +716,7 @@ func _ready() -> void:
 	save_manager.save_completed.connect(_on_save_completed)
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
+	save_manager.table_replacing.connect(_on_load_replacing_table)
 
 	# Initialize SaveManager references
 	save_manager.object_manager = object_manager
@@ -15424,6 +15425,13 @@ func _on_save_completed(path: String) -> void:
 	# Could show a toast notification here
 
 
+## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
+## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
+func _on_load_replacing_table() -> void:
+	_solo_deploy_fsm = {}
+	_solo_deploy_ui_hide()
+
+
 ## Load completed callback
 func _on_load_completed(object_count: int) -> void:
 	print("Game loaded: %d objects" % object_count)
@@ -15432,9 +15440,6 @@ func _on_load_completed(object_count: int) -> void:
 		battle_log.current_round = opr_army_manager.current_round
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()   # Every open pick refers to units on the previous table.
-	# The guided deployment is not saved: a running one belongs to the previous table, so its prompt goes with it.
-	_solo_deploy_fsm = {}
-	_solo_deploy_ui_hide()
 	_solo_rebind_carried_after_load()
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.
