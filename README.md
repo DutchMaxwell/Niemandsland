@@ -14,12 +14,13 @@ Fantasy). Built in Godot.
 > **Status: public alpha (`0.3.15.0`).** The tabletop sandbox, OPR army import, multiplayer
 > and the 3D-model pipeline work. Each table runs **Automatic or Manual**: on Automatic the game
 > resolves turns, combat, spells and terrain effects for both sides — solo against the built-in AI
-> (NACHTMAHR) as well as human-vs-human online; on Manual it is a sandbox that shows but does not
+> (NACHTMAHR), human-vs-human online, or two players at one screen (hot-seat); on Manual it is a sandbox that shows but does not
 > decide. See [`PROJECT_STATUS.md`](PROJECT_STATUS.md) for the honest
 > done / in-progress / planned breakdown, and [`docs/ROADMAP.md`](docs/ROADMAP.md) for what's
 > planned next.
 >
-> **Rules version:** Grimdark Future and Age of Fantasy play OnePageRules **3.6**; Firefight, Skirmish and
+> **Rules version:** Grimdark Future and Age of Fantasy play OnePageRules **3.6** (army books at edition
+> **3.6.1**); Firefight, Skirmish and
 > Regiments still play 3.5.1. The game shows the rules version next to the game version.
 
 ## Features
@@ -34,9 +35,10 @@ What the code actually does today:
   or let NACHTMAHR bring one of its own pre-built lists (fetched at runtime, cached locally).
   Deployment is a click-guided rulebook flow (roll-off, alternating placement, scouts, ambush
   arrivals), and you shoot, fight and cast through the radial menu with real dice in the tray.
-  Hundreds of special rules resolve automatically across all five systems — the coverage has been
-  measured for GrimDark Future and Age of Fantasy on the 3.5 books (446 of 452 rule names at every layer, 2026-09-13); Firefight,
-  Skirmish and Regiments load the same registry but carry no measured figure yet. **Every applied
+  Hundreds of special rules resolve automatically across all five systems. The last measured coverage
+  (446 of 452 rule names for GrimDark Future and Age of Fantasy, 2026-09-13) was taken on the 3.5 books,
+  before the 3.6.1 army books and before every rule moved into the rules core; it has not been
+  re-measured since. Firefight, Skirmish and Regiments load the same registry but carry no measured figure yet. **Every applied
   rule writes its own battle-log line** — the remaining uncovered special rules are a small
   residue, and the battle log names any rule it applies (or asks for manual handling) per unit, so
   you can apply the rest by hand. When your unit takes wounds and the choice matters (Tough models,
@@ -52,8 +54,11 @@ What the code actually does today:
   (accessibility, off by default) turns down combat effects, motion, tilt-shift and pulsing selection
   aids in one click and puts your own choices back when you switch it off.
 - **3D tabletop** — choose the table size (6×4 ft default, 4×4, or custom 12–240 in) and one of six
-  biomes before the match; on the Medium preset and above the biome also dresses the table (display
-  only). Orbit/pan/zoom camera.
+  biomes before the match (Firefight and Skirmish lay their own board and ask for no biome); on the
+  Medium preset and above the biome also dresses the table (display only). Orbit/pan/zoom camera.
+- **Generated battlefields** — Tiefwerk for Firefight and the ruined town for Skirmish: the game builds
+  a whole 4×4 ft board, a pasted board code lays the same board again, **New board** redraws it
+  (online both players must agree), and a save keeps it.
 - **Object handling** — click / Alt-click / box select, drag, rotate, copy / paste /
   duplicate, formation arrangement (rows `1`–`9`, arrow `Shift`+`A`) with constant base-edge
   spacing across base sizes.
@@ -106,8 +111,8 @@ What the code actually does today:
   each on its own prepared table: First Steps, Build the Table, Bring Your Army, Activate & Move,
   Shooting, Melee, Morale & Shaken, Terrain, Spellcasting, Mission Objectives and a short game against
   NACHTMAHR. Lessons always play against the gentlest difficulty grade.
-- **What's new** — after an update the start menu shows a short release sheet once (English / Deutsch
-  switch); **Help & feedback → What's new?** shows it again.
+- **What's new** — after an update the start menu shows a short release sheet once (English);
+  **Help & feedback → What's new?** shows it again.
 - **Asset pipeline** — the offline pipeline that generates the 3D miniatures
   (image generation → TRELLIS mesh) lives in a separate private repository; the
   game consumes only its R2-delivered outputs.
@@ -135,8 +140,8 @@ Download the latest build from the [**Releases**](../../releases) page, unzip an
 > ```
 > This is expected for an unnotarized app — the file is not actually damaged.
 
-- **Start a table**: **Prepare a new table** in the start menu, pick a biome and the table size, then
-  **Create table**. **Continue** reopens your newest save; **Load game** opens any other.
+- **Start a table**: **Prepare a new table** in the start menu, pick the game system, the biome and the
+  table size, choose who is at the table and lay out the terrain (or leave it empty), then **Create table**. **Continue** reopens your newest save; **Load game** opens any other.
 - **Host or join** a multiplayer game from **Play online** in the start menu (Create a room / Join
   with a code / Public tables) — the host shares a room code, the guest enters it. **Both players
   must run the same version** (the exact-match handshake won't connect otherwise).
@@ -211,7 +216,7 @@ Niemandsland/
 ├── scenes/            # startup_menu.tscn (main), main.tscn, dialogs
 ├── core/              # Rust rules core (Cargo workspace: nml-core, the Godot
 │                      # extension nml-core-godot, Python bindings nml-core-py)
-├── scripts/           # ~200 GDScript files, incl. scripts/solo/ (see docs/ARCHITECTURE.md)
+├── scripts/           # ~340 GDScript files, incl. scripts/solo/ (see docs/ARCHITECTURE.md)
 ├── tools/             # developer and CI tools
 ├── addons/            # gdUnit4 (tests)
 ├── test/              # gdUnit4 test suites

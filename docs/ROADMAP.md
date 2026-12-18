@@ -24,16 +24,16 @@ planned and where ideas go. For what already works see
 
 - **Sight-fan performance follow-up (NML-986).** Phase A shipped the single volumetric
   line-of-sight truth in `0.3.12.0-alpha` — every sight question resolves through one 3D eye-to-eye
-  check (`VolumetricLos`) shared by the ruler, the sight fan, the engine and the AI. This follow-up is a
+  check, now the rules core's sight (`NmlSight`), shared by the ruler, the sight fan, the engine and the AI. This follow-up is a
   performance pass on the sight fan's own drawn overlay, so it can walk that same volumetric truth
   on wide tables without a frame-cost regression. _M_
 - **Elevation — Phase B/C/D (NML-972).** Heights are rules, not scenery: Phase B1 (climbing pays its
   inches, melee reaches only 4" up/down, coherency's 3" allowance is real elevation, the player can
-  pick a ruin floor) shipped; Phase B2 lets the AI movement planner climb pieces up to 3"; Phase C ports skirmish jump/fall (GFF p.14/p.55); Phase D lets the AI value elevated
+  pick a ruin floor) shipped; Phase B2 lets the AI movement planner climb pieces up to 3"; Phase C, skirmish jump/fall and ruin ledges (GFF p.14/p.55), shipped in the rules core (rules epochs 100, 106, 107); Phase D lets the AI value elevated
   firing spots by sight gain only. _L_
 - **Guided tutorial — course expanded in `0.3.10.0-alpha`.** Event-gated guided play on the real table
   (coach-mark spotlight overlay; steps advance on real signals, never a "Next" button). The course now
-  runs **64 steps across 11 chapters**: camera & table · selecting · moving/rotating/arranging ·
+  runs **62 steps across 11 chapters**: camera & table · selecting · moving/rotating/arranging ·
   measuring & rings · the full dice tray · unit cards & the radial menu · wounds, casualties & revive ·
   a real army import · table & casual terrain · the competitive map-layout editor · movement & trails —
   with a bundled offline board (`assets/tutorial/tutorial_board.nml`, no Army Forge dependency), the
