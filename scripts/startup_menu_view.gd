@@ -604,7 +604,7 @@ func set_save(info: Dictionary) -> void:
 	if resume.visible:
 		save_name.text = str(info.name)
 		save_name.tooltip_text = str(info.name)
-		var picture := TableSizeDialog.preview_path(str(info.get("biome","")))
+		var picture := save_picture_path(info)
 		save_picture.texture = load(picture) if not picture.is_empty() else null
 		save_picture.visible = save_picture.texture != null
 		var lines := facts_lines(info)
@@ -626,6 +626,11 @@ func set_save(info: Dictionary) -> void:
 	set_focus_chain(main_buttons())
 
 
+## The Continue card's picture: the save's biome photo; none for a generated board (that photo is another table).
+static func save_picture_path(info: Dictionary) -> String:
+	return "" if info.has("board") else TableSizeDialog.preview_path(str(info.get("biome","")))
+
+
 ## The Continue card's two mono lines, e.g. "GRIMDARK FUTURE · ROUND 1" and "GRASSLAND · 6 x 4 FT"; a line
 ## whose facts the save does not hold is left out.
 static func facts_lines(info: Dictionary) -> Array[String]:
@@ -637,7 +642,9 @@ static func facts_lines(info: Dictionary) -> Array[String]:
 		first.append("ROUND %d" % int(info.round))
 	var second: Array[String] = []
 	var biome := TableSizeDialog.table_biome(str(info.get("biome","")))
-	if TableSizeDialog.BIOMES.has(biome):
+	if info.has("board"):   # a generated board is named for itself, not for the fixed biome under it (nml-1ye2)
+		second.append(str(SetupLayoutStep.BOARD_NAMES.get(info.board,info.board)).to_upper())
+	elif TableSizeDialog.BIOMES.has(biome):
 		second.append(str(TableSizeDialog.BIOMES[biome][0]).to_upper())
 	if info.has("size_feet"):
 		second.append("%s x %s FT" % [String.num(info.size_feet[0],1).trim_suffix(".0"),String.num(info.size_feet[1],1).trim_suffix(".0")])

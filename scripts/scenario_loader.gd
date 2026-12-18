@@ -54,9 +54,21 @@ static func model_specs(state: Dictionary) -> Array:
 	return specs.values()
 
 
+## The loading picture of a saved or lesson table: its biome's photo, as a new table's loading shows it (nml-37p2: the
+## caption stood over an empty half); none for a generated board, whose photo would be another table.
+static func picture_the_table(loading: LoadingOverlay, state: Dictionary) -> void:
+	var table: Variant = state.get("table", {})
+	if not table is Dictionary or (table as Dictionary).has("generated_board"):
+		return
+	var picture := TableSizeDialog.preview_path(str(table.get("biome", "")))
+	if not picture.is_empty():
+		loading.set_backdrop(load(picture) as Texture2D)
+
+
 ## Hold model keys stable until the board has finished spawning or this attempt fails.
-static func prepare_models(library: ModelLibrary, specs: Array, loading: LoadingOverlay) -> bool:
+static func prepare_models(library: ModelLibrary, specs: Array, loading: LoadingOverlay, state := {}) -> bool:
 	loading.set_title("Preparing the table")
+	picture_the_table(loading, state)
 	loading.set_indeterminate()
 	# Live-only keys need the initial refresh before we freeze the catalogue. Bound the
 	# wait even for a trickling response that never trips the download stall guard.

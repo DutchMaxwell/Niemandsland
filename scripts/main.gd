@@ -15373,7 +15373,7 @@ func _load_player_save(path: String) -> Error:
 		add_child(loading)
 		_army_loading_overlay = loading
 		prep.loading = loading
-		prep.ready = await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading)
+		prep.ready = await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading, state)
 	var error: Error = await save_manager.load_game(path, prepare)
 	if prep.has("loading"):
 		if _army_loading_overlay == prep.loading:
@@ -15532,7 +15532,7 @@ func _load_pending_battle(path: String) -> void:
 			loading.fade_in = false
 			add_child(loading)
 			_army_loading_overlay = loading
-			if await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading):
+			if await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading, state):
 				break
 			# Release any pending catalogue update before retrying.
 			_army_loading_overlay = null

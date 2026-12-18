@@ -332,7 +332,7 @@ func set_title(text: String) -> void:
 		_title.visible = not text.is_empty()
 	if _tip_card != null:
 		_tip_card.visible = not text.is_empty() and tip_fits(get_viewport().get_visible_rect().size.y)
-		_where.visible = _tip_card.visible
+		_where.visible = _tip_card.visible and _content.has_node("Backdrop")   # it names the picture: none, no caption
 
 
 ## Full mode: the line under the title (the game system and the table size); an empty text hides it.
@@ -372,6 +372,8 @@ func set_backdrop(texture: Texture2D) -> void:
 		layers[i].mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_content.add_child(layers[i])
 		_content.move_child(layers[i], 1 + i)   # above the cover, under the text
+	if _where != null:
+		_where.visible = _tip_card != null and _tip_card.visible
 
 
 ## Full mode: the stage line under the bar, in mono capitals; the marks follow it (see set_stages).

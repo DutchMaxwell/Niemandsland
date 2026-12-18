@@ -983,7 +983,7 @@ static func list_saves(dir_path: String = "") -> Array[Dictionary]:
 
 
 ## What the save browser tells about a save, read from its plain JSON: { "system", "round", "biome",
-## "size_feet" }, each only when the save holds it. A file above `max_bytes` or one that does not parse
+## "size_feet", "board" (a generated board's id) }, each only when the save holds it. A file above `max_bytes` or one that does not parse
 ## leaves them all out.
 static func save_facts(path: String, max_bytes: int = 8 * 1024 * 1024) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -1008,6 +1008,9 @@ static func _save_facts_from_state(state: Dictionary) -> Dictionary:
 		var size: Variant = table.get("size_feet", [])
 		if size is Array and size.size() == 2:
 			facts["size_feet"] = [float(size[0]), float(size[1])]
+		var board: Variant = table.get("generated_board", {})
+		if board is Dictionary and not str(board.get("id", "")).is_empty():
+			facts["board"] = str(board["id"])   # the table is that board; its biome is only the ground under it
 	return facts
 
 
