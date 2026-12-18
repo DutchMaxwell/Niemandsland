@@ -4814,7 +4814,7 @@ func _solo_deploy_human_done_one() -> void:
 	# verified this; the main phase did not, so a stray click handed NACHTMAHR a free extra unit
 	# while the player still had his own on the tray.
 	var presence := _solo_deploy_presence()
-	var placed: Array = presence["placed"] as Array
+	var placed: Array = _solo_deploy_newly_placed_human()
 	var partial: Array = presence["partial"] as Array
 	if placed.is_empty():
 		if not partial.is_empty():
