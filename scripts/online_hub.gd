@@ -35,6 +35,9 @@ var _gen := 0
 func _init() -> void:
 	super()
 	column_width = 520
+	right_x = 720   # the list panel stands right of the column as drawn: from x = 720, y = 196, 760 px wide
+	right_drop = 196 - TOP
+	right_width = 760
 	eyebrow.text = "PLAY ONLINE"
 	title.text = "Meet around the table."
 	var caption := _text("YOUR NAME", HouseStyle.MENU_FONT_EYEBROW, HouseStyle.eyebrow_font())
@@ -280,13 +283,6 @@ func _drop_lobby() -> void:
 
 func _exit_tree() -> void:
 	_drop_lobby()
-
-
-## The list panel stands right of the column as drawn: from x = 720, y = 196, 760 px wide.
-func _layout() -> void:
-	super()
-	right.position = Vector2(720, 196)
-	right.size.x = 760
 
 
 ## A block of the left column (panel box, 18 px padding): a drawn icon, its title and a line under it.

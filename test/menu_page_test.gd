@@ -25,8 +25,8 @@ func test_the_page_has_its_way_back_and_its_two_columns() -> void:
 		return
 	assert_str((page.get("back") as Button).text).is_equal("Main menu")
 	var right := page.get("right") as Control
-	assert_float(right.position.x).is_equal(640.0)
-	assert_float(right.position.x + right.size.x).is_equal(1920.0 - 64.0)
+	assert_float(right.get_global_rect().position.x).is_equal(640.0)   # on screen: the panel sits in the page's columns
+	assert_float(right.get_global_rect().end.x).is_equal(1920.0 - 64.0)
 	assert_object(page.get("left")).is_not_null()
 
 
