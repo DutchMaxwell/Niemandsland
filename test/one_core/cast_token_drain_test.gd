@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## 3.6.1 utility token-drain spells on the live table (`PENDING_EPOCH_SPELL_TOKEN_DRAIN`):
+## 3.6.1 utility token-drain spells on the live table (`EPOCH_168_SPELL_TOKEN_DRAIN`):
 ## Shifting Form (change_disciples), Aether-Cloud Rune (sky_city_dwarves), Burn the Heretic (blessed_sisters).
 ## Tests both human casts (`SoloHarness.cast` -> `CoreActivation.human_cast`) and AI casts
 ## (`SoloController._plan_member_cast` -> `CoreActivation.run_casts`) on the real main scene with the real
@@ -9,14 +9,14 @@ extends GdUnitTestSuite
 ##   lands `delta["casts"]` cleanly without script errors.
 ## - Interference reservation: reserves only the 2 spell tokens at risk; target holding 2 spends
 ##   0 to interfere, target holding 3 may spend its 1 excess token, and another enemy caster interferes normally.
-## - Below `PENDING_EPOCH_SPELL_TOKEN_DRAIN`: old effect-less utility behaviour stays unchanged.
+## - Below `EPOCH_168_SPELL_TOKEN_DRAIN`: old effect-less utility behaviour stays unchanged.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 
-## Mirrors `PENDING_EPOCH_SPELL_TOKEN_DRAIN` (core/nml-core/src/acts.rs).
-const PENDING_EPOCH_SPELL_TOKEN_DRAIN := 168
+## Mirrors `EPOCH_168_SPELL_TOKEN_DRAIN` (core/nml-core/src/acts.rs).
+const EPOCH_168_SPELL_TOKEN_DRAIN := 168
 
 const SHIFTING_CASTER := {
 	"key": "seer",
@@ -237,13 +237,12 @@ func _collect_buttons(n: Node, out: Array) -> void:
 
 
 func test_core_door_recognizes_all_three_utility_spells_and_excludes_aofr_debuff() -> void:
-	AiActRecorder.rules_epoch = PENDING_EPOCH_SPELL_TOKEN_DRAIN
 	for name in ["Shifting Form", "Aether-Cloud Rune", "Burn the Heretic"]:
 		assert_int(CoreActivation.spell_token_drain(name, "utility")).is_equal(2)
 		assert_int(CoreActivation.spell_token_drain(name, "debuff")).is_equal(0)
 	assert_int(CoreActivation.spell_token_drain("Cursed Stride", "utility")).is_equal(0)
 
-	AiActRecorder.rules_epoch = PENDING_EPOCH_SPELL_TOKEN_DRAIN - 1
+	AiActRecorder.rules_epoch = EPOCH_168_SPELL_TOKEN_DRAIN - 1
 	for name in ["Shifting Form", "Aether-Cloud Rune", "Burn the Heretic"]:
 		assert_int(CoreActivation.spell_token_drain(name, "utility")).is_equal(0)
 
@@ -256,8 +255,7 @@ func test_human_cast_shifting_form_drains_and_reserves_tokens_at_pending_epoch(t
 	var spell := SpellsRegistry.entry_for("gf", "change_disciples", "Shifting Form")
 	assert_bool(spell.is_empty()).override_failure_message("Shifting Form entry missing").is_false()
 
-	# 1) Pending epoch, target holds 2: AI spends 0 interference, hit drains 2 -> 0, no manual note.
-	AiActRecorder.rules_epoch = PENDING_EPOCH_SPELL_TOKEN_DRAIN
+	# 1) Live epoch, target holds 2: AI spends 0 interference, hit drains 2 -> 0, no manual note.
 	var seer := _unit(SHIFTING_CASTER)
 	var foe := _unit(ENEMY_HOST)
 	seer.casts_current = 1
@@ -310,8 +308,8 @@ func test_human_cast_shifting_form_drains_and_reserves_tokens_at_pending_epoch(t
 	Harness._free_units(_main, _units)
 	_units.clear()
 
-	# 4) Below pending epoch, target holds 2: old behaviour (AI interferes with 2, no drain).
-	AiActRecorder.rules_epoch = PENDING_EPOCH_SPELL_TOKEN_DRAIN - 1
+	# 4) Below epoch 168, target holds 2: old behaviour (AI interferes with 2, no drain).
+	AiActRecorder.rules_epoch = EPOCH_168_SPELL_TOKEN_DRAIN - 1
 	var seer_old := _unit(SHIFTING_CASTER)
 	var foe_old := _unit(ENEMY_HOST)
 	seer_old.casts_current = 1
@@ -333,7 +331,6 @@ func test_human_cast_shifting_form_drains_and_reserves_tokens_at_pending_epoch(t
 func test_ai_cast_burn_the_heretic_drains_human_chain_and_caps_open_dialog(timeout := 120000) -> void:
 	var spell := SpellsRegistry.entry_for("gf", "blessed_sisters", "Burn the Heretic")
 	assert_bool(spell.is_empty()).override_failure_message("Burn the Heretic entry missing").is_false()
-	AiActRecorder.rules_epoch = PENDING_EPOCH_SPELL_TOKEN_DRAIN
 
 	# 1) Solo human holding 2: dialog never opens, hit drains 2 -> 0 without push_error.
 	var ai := _unit(AI_CASTER)
@@ -430,7 +427,6 @@ func test_ai_cast_burn_the_heretic_drains_human_chain_and_caps_open_dialog(timeo
 func test_human_cast_aether_cloud_rune_floors_at_zero_and_logs(timeout := 120000) -> void:
 	var spell := SpellsRegistry.entry_for("aof", "sky_city_dwarves", "Aether-Cloud Rune")
 	assert_bool(spell.is_empty()).override_failure_message("Aether-Cloud Rune entry missing").is_false()
-	AiActRecorder.rules_epoch = PENDING_EPOCH_SPELL_TOKEN_DRAIN
 	var caster := _unit(AETHER_CASTER)
 	var foe := _unit(AETHER_FOE)
 	caster.casts_current = 1

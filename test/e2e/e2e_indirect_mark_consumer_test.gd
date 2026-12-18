@@ -178,3 +178,29 @@ func test_the_ai_can_pick_the_marked_enemy_without_line_of_sight() -> void:
 			"marked enemy behind the sight blocker (the mark's once-record names \"Indirect\"); got: %s"
 			% (str(picked.get_name()) if picked != null else "null")) \
 		.is_equal(target)
+
+
+func test_human_hold_selector_stays_available_for_indirect_marks_and_advance_still_refuses() -> void:
+	_inject_mark_map()
+	var pair := _bearer_and_target()
+	var bearer: GameUnit = pair[0]
+	var target: GameUnit = pair[1]
+	assert_bool(CoreActivation.can_select_hold(bearer, _main)).is_false()
+	SoloHarness.land_vs_mark(_main, bearer, target)
+	assert_bool(CoreActivation.can_select_hold(bearer, _main)).is_true()
+	_wall_between(_main.terrain_overlay)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var why_adv: String = SoloHarness.target_check(_main, bearer, target)
+	assert_str(why_adv).contains("Indirect needs a declared Hold")
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
+	assert_str(SoloHarness.target_check(_main, bearer, target)).is_empty()
+	# Ancestral Guidance ("Indirect weapons", EPOCH_170_MARKED_TARGET_SPELLS) opens the same Hold selector.
+	var ag_target := E2EBoot.make_unit(_main, 2, "Guided", [Vector3(0.3, 0, 0.2)])
+	ag_target.unit_properties["game_system"] = "aof"
+	_main.opr_army_manager.game_units[ag_target.unit_id] = ag_target
+	target.unit_properties.erase("spell_records")
+	_main._solo_spell_mods.erase(target.get_instance_id())
+	assert_bool(CoreActivation.can_select_hold(bearer, _main)).is_false()
+	ag_target.unit_properties["spell_records"] = [{"spell": "Ancestral Guidance", "grants_rule": "Indirect weapons",
+		"beneficiary": "attackers", "scope": "shooting", "duration": "once"}]
+	assert_bool(CoreActivation.can_select_hold(bearer, _main)).is_true()

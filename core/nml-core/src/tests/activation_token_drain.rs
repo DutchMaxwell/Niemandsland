@@ -39,10 +39,10 @@ fn util_spell(name: &str) -> crate::rules::Spell {
 /// Shifting Form, Aether-Cloud Rune, Burn the Heretic drain up to 2 spell tokens across the
 /// target unit (host first, then living joined heroes in join order, floor 0), name who lost
 /// how many in the battle log, leave no lingering buff record, and preserve pre-drain behavior
-/// below `PENDING_EPOCH_SPELL_TOKEN_DRAIN`.
+/// below `EPOCH_168_SPELL_TOKEN_DRAIN`.
 #[test]
 fn token_drain_tray_cast_drains_unit_chain_logs_and_gates_on_pending_epoch() {
-    let pending = crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN;
+    let pending = crate::acts::EPOCH_168_SPELL_TOKEN_DRAIN;
     for spell_name in ["Shifting Form", "Aether-Cloud Rune", "Burn the Heretic"] {
         let (st, mut statics) = token_drain_line();
         statics[0].spells.push(util_spell(spell_name));
@@ -57,8 +57,8 @@ fn token_drain_tray_cast_drains_unit_chain_logs_and_gates_on_pending_epoch() {
         };
         let t = vec![Begin, Input::Casts, Input::Cast(cast.clone()), Faces(vec![6])];
 
-        // At PENDING_EPOCH_SPELL_TOKEN_DRAIN: drains host first then living joined hero, logs both, no fake buff.
-        let got = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: pending, ..seams() }, &t, true);
+        // At the live epoch: drains host first then living joined hero, logs both, no fake buff.
+        let got = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
         let ActStep::Done { state, lines, .. } = got else { panic!("{spell_name}: expected Done, got {got:?}") };
         let delta = unit_deltas(&st, &state, None);
         assert_eq!((state.casts[2], state.casts[3]), (0, 1), "{spell_name}: host loses 1, joined hero loses 1");
@@ -80,7 +80,7 @@ fn token_drain_tray_cast_drains_unit_chain_logs_and_gates_on_pending_epoch() {
         let ActStep::Done { state: st_fail, .. } = got_fail else { panic!("{spell_name} fail: {got_fail:?}") };
         assert_eq!((st_fail.casts[2], st_fail.casts[3]), (1, 2), "{spell_name}: failed roll leaves tokens untouched");
 
-        // Below PENDING_EPOCH_SPELL_TOKEN_DRAIN: old effect-less utility behavior (no token loss, buffs_gained carries spell).
+        // Below EPOCH_168_SPELL_TOKEN_DRAIN: old effect-less utility behavior (no token loss, buffs_gained carries spell).
         let got_old = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: pending - 1, ..seams() }, &t, true);
         let ActStep::Done { state: st_old, .. } = got_old else { panic!("{spell_name} old: {got_old:?}") };
         let delta_old = unit_deltas(&st, &st_old, None);
@@ -97,7 +97,7 @@ fn token_drain_tray_cast_drains_unit_chain_logs_and_gates_on_pending_epoch() {
 /// with excess tokens beyond 2, and other enemy casters interfere normally.
 #[test]
 fn token_drain_tray_cast_enforces_interference_reservation_planned_and_open() {
-    let pending = crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN;
+    let pending = crate::acts::EPOCH_168_SPELL_TOKEN_DRAIN;
     let (mut st, mut statics) = token_drain_line();
     statics[0].spells.push(util_spell("Shifting Form"));
     statics[3].name = "Other Caster".into();
