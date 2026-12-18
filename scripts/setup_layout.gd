@@ -217,14 +217,12 @@ func facts() -> Dictionary:
 	var pieces := 0
 	for count: int in by_type.values():
 		pieces += count
-	var dims: Vector2i = editor._calculate_grid_dimensions()
-	var cells: int = editor.grid_cells.values().filter(func(t: int) -> bool: return t != 0).size()
 	var lines: Array[Dictionary] = []
 	for line: String in str(editor.recommendations_label.text).split("\n"):
 		if line.begins_with(CHECK) or line.begins_with(CROSS):
 			lines.append({"ok": line.begins_with(CHECK), "text": line.substr(2)})
 	return {"pieces_by_type": by_type, "pieces": pieces, "lines": lines,
-		"coverage_pct": 100.0 * cells / maxi(1, dims.x * dims.y)}
+		"coverage_pct": editor.table_coverage_pct()}   # the guideline line's own figure (nml-cafq)
 
 
 ## Create table: the empty way hands over {}, every other way the editor's own file of the layout.

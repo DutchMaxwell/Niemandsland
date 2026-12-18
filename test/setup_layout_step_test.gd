@@ -426,3 +426,30 @@ func test_fresh_layout_clears_the_size_warning_after_an_edit() -> void:
 	assert_str(note.text).contains("6 × 4")
 	_layout.set_deployment(1)
 	assert_str(note.text).contains("6 × 4")
+
+
+## Enter on the focused card: one key press as the player's keyboard sends it.
+func _press_enter() -> void:
+	for down: bool in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = KEY_ENTER
+		key.physical_keycode = KEY_ENTER
+		key.pressed = down
+		get_viewport().push_input(key)
+	await get_tree().process_frame
+
+
+## nml-1v1e (acceptance 0.3.16): the key legend says "Enter create table", but a clicked way card kept the focus and took
+## Enter as its own press: the generated way drew a new board and no table came (red before: a new board, no create).
+func test_enter_on_a_focused_way_card_creates_the_table_and_keeps_the_board() -> void:
+	var step := _step(Vector2(6, 4))
+	if step == null:
+		return
+	_way(step, "generated").pressed.emit()
+	var cells: Dictionary = _layout.editor.grid_cells.duplicate()
+	var created := [0]
+	step.connect("create_requested", func() -> void: created[0] += 1)
+	_way(step, "generated").grab_focus()
+	await _press_enter()
+	assert_int(created[0]).override_failure_message("Enter did not create the table").is_equal(1)
+	assert_bool(_layout.editor.grid_cells == cells).override_failure_message("Enter drew a new board").is_true()
