@@ -68,10 +68,10 @@ fn impact_and_heavy_impact_emit_landings_and_lines() {
     let (mut statics, mut st) = two_unit_melee(3, 5, 1);
     statics[0].ctx.impact = 2;
     statics[0].ctx.heavy_impact = 1;
-    statics[1].ctx.brace_models = 5;
+    statics[1].ctx.brace_models = 1;
     statics[1].ctx.brace_impact_per_model = Some(1);
     statics[1].brace_rule = "Brace".into();
-    // Brace(1) strips 1 die from Heavy Impact(1)*3=3 -> 2 heavy dice, plain stays 6 dice.
+    // One Brace(1) carrier strips 1 die from Heavy Impact(1)*3=3 -> 2 heavy dice, plain stays 6 dice.
     // Plain: 6 dice -> 4 hits, Def saves 4 dice -> 2 fail -> 2 dead.
     // Heavy: 2 dice -> 2 hits, Def saves 2 dice (AP 1 -> 5+) -> 2 fail -> 2 dead.
     let mut tray = Tray::supplied(vec![

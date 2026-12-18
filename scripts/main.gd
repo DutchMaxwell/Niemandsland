@@ -8362,8 +8362,11 @@ func _solo_modeled_rules_for(unit: GameUnit) -> Array:
 	var m := RulesRegistry.map_for(system)
 	var sections: Array = [m.get("common", {})]
 	var factions: Dictionary = m.get("factions", {})
-	if factions.has(faction):
-		sections.append(factions[faction])
+	var key := faction
+	if not faction.is_empty() and faction != RulesRegistry.COMMON and not factions.has(faction):
+		key = SpellsRegistry.book_key(system, faction)
+	if factions.has(key):
+		sections.append(factions[key])
 	for section in sections:
 		for rule_name in (section as Dictionary):
 			if not tokens.has(rule_name) and RulesRegistry.has_primitive(system, faction, str(rule_name)):
@@ -12094,7 +12097,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		# selected RegimentTray blocks are affected; loose models are ignored.
 		elif event.keycode == KEY_B and not event.shift_pressed and not event.ctrl_pressed:
 			if opr_army_manager:
-				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(object_manager.get_selected_objects()))
+				var own := radial_menu_controller.drop_computer_units(object_manager.get_selected_objects(),
+					RadialMenuController.AI_UNIT_FRONTAGE_REFUSAL)
+				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(own))
 			get_viewport().set_input_as_handled()
 		# Rotate selected group around first object (Shift+R) - continuous rotation
 		elif event.keycode == KEY_R and event.shift_pressed:
@@ -12168,7 +12173,8 @@ func _delete_selected_objects() -> void:
 	var selected: Array[Node3D] = object_manager.get_selected_objects()
 	if selected.is_empty():
 		return
-	radial_menu_controller.delete_objects(selected.duplicate())
+	radial_menu_controller.delete_objects(radial_menu_controller.drop_computer_units(selected.duplicate(),
+		RadialMenuController.AI_UNIT_REMOVE_REFUSAL))
 	object_manager.deselect_all()
 
 
@@ -12339,9 +12345,15 @@ func _on_next_round() -> void:
 		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
+	# Solo (acceptance 0.3.16): the question names the player's activations still open, which moving on skips.
+	var left := 0
+	if _solo_alternation_active():
+		_ensure_solo_controller()   # a loaded game builds it lazily, on the first activation
+		if solo_controller != null:
+			left = solo_controller.units_left_for(solo_controller.human_slot)
 	_show_action_confirm(
 		next_round_button_label(rnd, fin),
-		next_round_confirm_body(rnd, fin),
+		next_round_confirm_body(rnd, fin, left),
 		next_round_button_label(rnd, fin), _do_next_round)
 
 
@@ -12433,10 +12445,16 @@ static func next_round_button_label(current_round: int, final_round: bool) -> St
 
 
 ## The confirm dialog body for the round advance (see next_round_button_label).
-static func next_round_confirm_body(current_round: int, final_round: bool) -> String:
+## `activations_left`: the player's activations still open this round (0 = none, or not a solo table); moving on skips them.
+static func next_round_confirm_body(current_round: int, final_round: bool, activations_left := 0) -> String:
+	var body := "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
 	if final_round:
-		return "End Round %d?\nThis is the final round — the game ends and the summary is shown." % current_round
-	return "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
+		body = "End Round %d?\nThis is the final round — the game ends and the summary is shown." % current_round
+	if activations_left == 1:
+		body += "\nYou still have 1 activation left this round; moving on skips it."
+	elif activations_left > 1:
+		body += "\nYou still have %d activations left this round; moving on skips them." % activations_left
+	return body
 
 
 ## Use the same match length as settlement even before a loaded table creates its controller.

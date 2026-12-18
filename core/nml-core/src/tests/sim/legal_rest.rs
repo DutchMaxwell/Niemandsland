@@ -191,11 +191,11 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
 
     /// GF/AoF Advanced Rulebook v3.6.0 p.12 Climbable Terrain: "a coherency of 3\" is allowed to models at different
     /// elevations". Two 1" bases 2" apart edge to edge, one standing 2" up on a ruin floor: the gate refuses the rest
-    /// below `PENDING_EPOCH_ELEVATION_COHERENCY` and accepts it from it. One floor, a 1" step (same elevation) or a
+    /// below `EPOCH_162_ELEVATION_COHERENCY` and accepts it from it. One floor, a 1" step (same elevation) or a
     /// 3.5" gap stay refused.
     #[test]
     fn a_pair_on_two_floors_2_in_apart_rests_coherent_from_the_elevation_epoch() {
-        use crate::acts::PENDING_EPOCH_ELEVATION_COHERENCY as ELEV;
+        use crate::acts::EPOCH_162_ELEVATION_COHERENCY as ELEV;
         let foe: &[[f64; 2]] = &[[30.0, 0.0]];
         let raised = |gap_in: f64, up_in: f64| {
             let mut st = placed(&[(0, 0.5, &[[0.0, 0.0], [0.0, 1.0 + gap_in]]), (1, 0.5, foe)]);
@@ -224,10 +224,10 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
 
     /// GF/AoF 3.6.1 (Heroes joining units): when the host is in base contact with an enemy and its
     /// joined hero stands within 1" of that enemy, the joined formation is one engaged unit from
-    /// `PENDING_EPOCH_JOINED_ENGAGED` (163). Below 163 the hero is still evaluated alone and refused.
+    /// `EPOCH_163_JOINED_ENGAGED` (163). Below 163 the hero is still evaluated alone and refused.
     #[test]
     fn a_joined_hero_counts_as_engaged_when_its_host_is_in_contact_at_epoch_163() {
-        use crate::acts::{CURRENT_RULES_EPOCH, PENDING_EPOCH_JOINED_ENGAGED};
+        use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_163_JOINED_ENGAGED};
         // Host (0, r=1.0") at (0, 0) touches enemy (2, r=1.0") at (2.0, 0) (gap = 0.0").
         // Joined hero (1, r=0.5") at (0.1, 0.0) would overlap host; place hero at (0.6, 1.8):
         // gap to enemy at (2.0, 0.0) = hypot(1.4, 1.8) - 1.5 = 2.2804 - 1.5 = 0.7804" (< 1"),
@@ -235,26 +235,30 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
         let mut st = placed(&[(0, 1.0, &[[0.0, 0.0]]), (0, 0.5, &[[0.6, 1.8]]), (1, 1.0, &[[2.0, 0.0]])]);
         join(&mut st, 0, 1);
 
-        for old_epoch in [CURRENT_RULES_EPOCH, PENDING_EPOCH_JOINED_ENGAGED - 1] {
-            let found = rest_illegal(&st, &small_board(), &[0, 1], old_epoch);
-            assert_eq!(found.len(), 1, "epoch {old_epoch}: {found:?}");
-            assert_eq!((found[0].unit, found[0].model, found[0].kind, found[0].other), (1, 0, "enemy_within_1in", Some((2, 0))));
-        }
+        let old_epoch = EPOCH_163_JOINED_ENGAGED - 1;
+        let found = rest_illegal(&st, &small_board(), &[0, 1], old_epoch);
+        assert_eq!(found.len(), 1, "epoch {old_epoch}: {found:?}");
+        assert_eq!((found[0].unit, found[0].model, found[0].kind, found[0].other), (1, 0, "enemy_within_1in", Some((2, 0))));
 
-        assert_eq!(rest_illegal(&st, &small_board(), &[0, 1], PENDING_EPOCH_JOINED_ENGAGED), vec![]);
+        assert_eq!(rest_illegal(&st, &small_board(), &[0, 1], EPOCH_163_JOINED_ENGAGED), vec![]);
         assert_eq!(
-            rest_illegal(&st, &small_board(), &[1], PENDING_EPOCH_JOINED_ENGAGED),
+            rest_illegal(&st, &small_board(), &[0, 1], CURRENT_RULES_EPOCH),
+            vec![],
+            "live epoch ({CURRENT_RULES_EPOCH}) must treat joined hero as engaged via host contact"
+        );
+        assert_eq!(
+            rest_illegal(&st, &small_board(), &[1], EPOCH_163_JOINED_ENGAGED),
             vec![],
             "querying only the attached hero still sees its host in contact"
         );
     }
 
     /// Symmetric formation engagement: when the joined hero is in base contact and the host stands
-    /// within 1", the host also counts as engaged from `PENDING_EPOCH_JOINED_ENGAGED` and stays
+    /// within 1", the host also counts as engaged from `EPOCH_163_JOINED_ENGAGED` and stays
     /// refused below it.
     #[test]
     fn a_host_counts_as_engaged_when_its_joined_hero_is_in_contact_at_epoch_163() {
-        use crate::acts::{CURRENT_RULES_EPOCH, PENDING_EPOCH_JOINED_ENGAGED};
+        use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_163_JOINED_ENGAGED};
         // Hero (1, r=0.5") at (0.5, 0.0) touches enemy (2, r=1.0") at (2.0, 0.0) (gap = 0.0").
         // Host (0, r=1.0") at (-0.6, 1.7): gap to enemy = hypot(2.6, 1.7) - 2.0 = 3.1064 - 2.0 > 1";
         // use host at (-0.2, 1.7): gap to enemy = hypot(2.2, 1.7) - 2.0 = 2.7803 - 2.0 = 0.7803" (< 1"),
@@ -262,29 +266,33 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
         let mut st = placed(&[(0, 1.0, &[[-0.2, 1.7]]), (0, 0.5, &[[0.5, 0.0]]), (1, 1.0, &[[2.0, 0.0]])]);
         join(&mut st, 0, 1);
 
-        for old_epoch in [CURRENT_RULES_EPOCH, PENDING_EPOCH_JOINED_ENGAGED - 1] {
-            let found = rest_illegal(&st, &small_board(), &[0, 1], old_epoch);
-            assert_eq!(found.len(), 1, "epoch {old_epoch}: {found:?}");
-            assert_eq!((found[0].unit, found[0].model, found[0].kind, found[0].other), (0, 0, "enemy_within_1in", Some((2, 0))));
-        }
+        let old_epoch = EPOCH_163_JOINED_ENGAGED - 1;
+        let found = rest_illegal(&st, &small_board(), &[0, 1], old_epoch);
+        assert_eq!(found.len(), 1, "epoch {old_epoch}: {found:?}");
+        assert_eq!((found[0].unit, found[0].model, found[0].kind, found[0].other), (0, 0, "enemy_within_1in", Some((2, 0))));
 
-        assert_eq!(rest_illegal(&st, &small_board(), &[0, 1], PENDING_EPOCH_JOINED_ENGAGED), vec![]);
-        assert_eq!(rest_illegal(&st, &small_board(), &[0], PENDING_EPOCH_JOINED_ENGAGED), vec![]);
+        assert_eq!(rest_illegal(&st, &small_board(), &[0, 1], EPOCH_163_JOINED_ENGAGED), vec![]);
+        assert_eq!(
+            rest_illegal(&st, &small_board(), &[0, 1], CURRENT_RULES_EPOCH),
+            vec![],
+            "live epoch ({CURRENT_RULES_EPOCH}) must treat host as engaged via hero contact"
+        );
+        assert_eq!(rest_illegal(&st, &small_board(), &[0], EPOCH_163_JOINED_ENGAGED), vec![]);
     }
 
     /// Pin: a joined unit whose host is NOT engaged and whose attached hero ends within 1" of an enemy
-    /// is still refused at `PENDING_EPOCH_JOINED_ENGAGED` (and below), as is an unjoined unit next to
+    /// is still refused at `EPOCH_163_JOINED_ENGAGED` (and below), as is an unjoined unit next to
     /// an engaged friendly unit or a surviving hero whose host is dead.
     #[test]
     fn an_unengaged_joined_formation_still_refuses_hero_within_one_inch_at_epoch_163() {
-        use crate::acts::{CURRENT_RULES_EPOCH, PENDING_EPOCH_JOINED_ENGAGED};
+        use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_163_JOINED_ENGAGED};
         // Host (0, r=1.0") at (-1.5, 0.0): gap to enemy (2, r=1.0") at (2.0, 0.0) is 1.5" (not engaged).
         // Joined hero (1, r=0.5") at (0.1, 0.0): gap to host = 1.6 - 1.5 = 0.1" (coherent, no overlap);
         // gap to enemy = 1.9 - 1.5 = 0.4" (within 1", not in contact).
         let mut st = placed(&[(0, 1.0, &[[-1.5, 0.0]]), (0, 0.5, &[[0.1, 0.0]]), (1, 1.0, &[[2.0, 0.0]])]);
         join(&mut st, 0, 1);
 
-        for epoch in [CURRENT_RULES_EPOCH, PENDING_EPOCH_JOINED_ENGAGED - 1, PENDING_EPOCH_JOINED_ENGAGED] {
+        for epoch in [CURRENT_RULES_EPOCH, EPOCH_163_JOINED_ENGAGED - 1, EPOCH_163_JOINED_ENGAGED] {
             let found = rest_illegal(&st, &small_board(), &[0, 1], epoch);
             assert_eq!(found.len(), 1, "epoch {epoch}: {found:?}");
             assert_eq!((found[0].unit, found[0].model, found[0].kind, found[0].other), (1, 0, "enemy_within_1in", Some((2, 0))));
@@ -293,7 +301,7 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
 
         // Separate unjoined friendly unit (0) in base contact does NOT exempt unit (1) standing 0.4" away.
         let unjoined = placed(&[(0, 1.0, &[[0.0, 0.0]]), (0, 0.5, &[[0.6, 1.8]]), (1, 1.0, &[[2.0, 0.0]])]);
-        let found = rest_illegal(&unjoined, &small_board(), &[0, 1], PENDING_EPOCH_JOINED_ENGAGED);
+        let found = rest_illegal(&unjoined, &small_board(), &[0, 1], EPOCH_163_JOINED_ENGAGED);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!((found[0].unit, found[0].kind), (1, "enemy_within_1in"));
 
@@ -301,7 +309,7 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
         let mut dead_host = placed(&[(0, 1.0, &[[0.0, 0.0]]), (0, 0.5, &[[0.6, 1.8]]), (1, 1.0, &[[2.0, 0.0]])]);
         join(&mut dead_host, 0, 1);
         dead_host.alive[0] = 0;
-        let found = rest_illegal(&dead_host, &small_board(), &[1], PENDING_EPOCH_JOINED_ENGAGED);
+        let found = rest_illegal(&dead_host, &small_board(), &[1], EPOCH_163_JOINED_ENGAGED);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!((found[0].unit, found[0].kind), (1, "enemy_within_1in"));
     }

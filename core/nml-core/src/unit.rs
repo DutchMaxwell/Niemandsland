@@ -33,7 +33,7 @@ use crate::acts::{
     EPOCH_50_SURGE_LOW, EPOCH_54_DEFENSE_RATING, EPOCH_55_FORTIFIED_AURA,
     EPOCH_56_GROUNDED_PROTECTION, EPOCH_58_PRECISION_DEBUFF, EPOCH_60_GROUNDED_STEALTH,
     EPOCH_61_PRECISION_MARKERS, EPOCH_65_MELEE_TRUTH, EPOCH_66_DISTANCE_TRUTH,
-    EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, PENDING_EPOCH_BRACE_STACKS,
+    EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, EPOCH_166_BRACE_STACKS,
 };
 use crate::combat::{
     armored_defense, BANNER_MORALE_BONUS, LONG_RANGE_IN, REGENERATION_TARGET, RESISTANCE_TARGET,
@@ -901,12 +901,12 @@ impl Ctx {
     }
 
     /// The Impact dice this defender's Brace takes off a charge (the caller skips it while the unit is Fatigued). From
-    /// `PENDING_EPOCH_BRACE_STACKS` (at `rules_epoch`) Brace(X) stacks: `brace_models` carriers times their X; below it
+    /// `EPOCH_166_BRACE_STACKS` (at `rules_epoch`) Brace(X) stacks: `brace_models` carriers times their X; below it
     /// the flag adds X once.
     pub fn brace_cut(&self, rules_epoch: u32) -> i64 {
         if self.brace_models <= 0 {
             0
-        } else if rule_on(rules_epoch, PENDING_EPOCH_BRACE_STACKS) {
+        } else if rule_on(rules_epoch, EPOCH_166_BRACE_STACKS) {
             self.brace_models.saturating_mul(self.brace_impact_per_model.unwrap_or(1))
         } else {
             self.brace_impact_per_model.unwrap_or(1)
@@ -4074,7 +4074,7 @@ fn brace_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<(Stri
     Some((hit.name, x.max(1)))
 }
 
-/// The models of `p` that carry its Brace (`PENDING_EPOCH_BRACE_STACKS`): the counts of its Brace weapons (each at
+/// The models of `p` that carry its Brace (`EPOCH_166_BRACE_STACKS`): the counts of its Brace weapons (each at
 /// least 1), capped at the model count; every model when the Brace is a unit rule (Brace in Melee); 0 without one.
 fn brace_carriers_of(reg: &mut Registries, p: &Profile) -> i64 {
     match brace_weapon_carriers(p) {
@@ -4349,9 +4349,9 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         None
     };
     // Rules 3.6 (`EPOCH_73_V36`) — a Brace(X) weapon bearer blunts a charge: the unit takes X Impact dice off ONCE,
-    // however many models carry it; from `PENDING_EPOCH_BRACE_STACKS` every carrier's X counts (`Ctx::brace_cut`).
+    // however many models carry it; from `EPOCH_166_BRACE_STACKS` every carrier's X counts (`Ctx::brace_cut`).
     let brace = brace_of(reg, p, rules_epoch);
-    let brace_carriers = if rule_on(rules_epoch, PENDING_EPOCH_BRACE_STACKS) { brace_carriers_of(reg, p) } else { 1 };
+    let brace_carriers = if rule_on(rules_epoch, EPOCH_166_BRACE_STACKS) { brace_carriers_of(reg, p) } else { 1 };
     // AIG-G2 (`EPOCH_73_V36`): Unwieldy is a WEAPON rule, but the strike order is per unit, so the unit
     // strikes last only when EVERY melee weapon it carries has it; a mix keeps the normal order (logged).
     let melee = || p.weapons.iter().filter(|w| w.range <= 0.0 && w.count > 0);
@@ -4578,7 +4578,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         } else {
             None
         },
-        // Rules 3.6 — `sim::ctx_of` trims the carrier flag (the carrier count from `PENDING_EPOCH_BRACE_STACKS`) to the
+        // Rules 3.6 — `sim::ctx_of` trims the carrier flag (the carrier count from `EPOCH_166_BRACE_STACKS`) to the
         // living models.
         brace_models: if brace.is_some() { brace_carriers } else { 0 },
         brace_impact_per_model: brace.map(|b| b.1),
@@ -9632,10 +9632,10 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
         }
     }
     // `brace_models`: the Impact dice the unit's Brace takes off - the single best Brace(X) of the living members (a Brace
-    // weapon, else a unit rule on the primitive); from `PENDING_EPOCH_BRACE_STACKS` the sum of X over the living carriers.
+    // weapon, else a unit rule on the primitive); from `EPOCH_166_BRACE_STACKS` the sum of X over the living carriers.
     let mut brace_models = 0;
     if v36 {
-        let stacks = rule_on(rules_epoch, PENDING_EPOCH_BRACE_STACKS);
+        let stacks = rule_on(rules_epoch, EPOCH_166_BRACE_STACKS);
         for m in std::iter::once(host).chain(heroes.iter()).filter(|m| m.alive > 0) {
             // (X, carriers): a Brace weapon's X on the models carrying it, a unit rule's X on every model.
             let mut x = (0, 0);
