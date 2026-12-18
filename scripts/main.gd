@@ -3581,6 +3581,18 @@ func _hotseat_verb_refused(unit: GameUnit) -> bool:
 	return true
 
 
+## Whether a deployment DROP of `unit` must snap back: one of its models would stand in impassable terrain (a solid
+## board cell - a tank cluster, a crane foot, an intact house; `CoreActivation.ground_break`). Engine-play deployment
+## only, where the ✓ refuses the same placement; logs the line and toasts; true means the drop commits nothing.
+func deploy_drop_refused(unit: GameUnit) -> bool:
+	if unit == null or _solo_deploy_fsm.get("phase", "done") == "done" or _solo_is_ai_unit(unit):
+		return false
+	var why := CoreActivation.ground_break(self, unit)
+	if not why.is_empty():
+		_warn_table_rule("⚠ %s %s; the drop goes back" % [unit.get_name(), why])
+	return not why.is_empty()
+
+
 ## Step 2.T2b (Q7): whether an off-turn unit's DRAG must snap back — only during the PLAYING phase, so
 ## deployment stays free. Logs the line and toasts; true means the drag commits nothing.
 func hotseat_off_turn_drag(unit: GameUnit) -> bool:
