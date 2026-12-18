@@ -4294,12 +4294,12 @@ static func human_shot_mode(main, unit: GameUnit) -> int:
 	return declared_mode(main)
 
 
-## Movement placement still needs a band with Off selected. Only a shot can declare Hold.
+## Movement placement still needs a band with Off selected (matching ObjectManager's max Rush band). Only a shot can declare Hold.
 static func declared_mode(main) -> int:
 	match int(main.object_manager._movement_cap):
 		CAP_OFF:
 			if indirect_uses_declaration():
-				return AiDecision.Action.ADVANCE
+				return AiDecision.Action.RUSH
 		CAP_ADVANCE:
 			return 1
 		CAP_RUSH:
