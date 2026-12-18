@@ -8571,10 +8571,7 @@ fn sighted_profiles_of(
             .map(|(i, _)| i).collect();
         share = BearerShare::new(&us.shoot, &keep_pre, sc.rules_epoch);
     }
-    let guided_shoot: Option<Vec<ShootProfile>> = guided.then(|| us.shoot.iter().cloned().map(|mut p| {
-        us.indirect_stamp.apply(&mut p);
-        p
-    }).collect());
+    let guided_shoot = guided.then(|| us.indirect_stamp.indirect_copies(&us.shoot));
     for (i, p) in guided_shoot.as_deref().unwrap_or(&us.shoot).iter().enumerate() {
         let bonus = p.reach_bonus_in.max(granted);
         if (p.range as f64) + bonus + mark_range < d {
@@ -11200,10 +11197,7 @@ fn mark_vs_record(spell: &str, grant: &'static str) -> mods::LiveMod {
 fn indirect_weapons_of(parts: &[(usize, Scratch, Ctx)], statics: &[UnitStatic], state: &State) -> Vec<Option<Vec<ShootProfile>>> {
     parts.iter().map(|(mi, _, att)| (!att.indirect_weapons_from.is_empty()).then(|| {
         let us = &statics[state.roster.profile[*mi]];
-        us.shoot.iter().cloned().map(|mut p| {
-            us.indirect_stamp.apply(&mut p);
-            p
-        }).collect()
+        us.indirect_stamp.indirect_copies(&us.shoot)
     })).collect()
 }
 

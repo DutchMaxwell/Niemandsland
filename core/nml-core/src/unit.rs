@@ -1518,14 +1518,17 @@ pub struct IndirectStamp {
 }
 
 impl IndirectStamp {
-    /// `p` as a native Indirect weapon of the unit: a weapon already Indirect keeps its own stamp.
-    pub fn apply(self, p: &mut ShootProfile) {
-        if !p.indirect {
-            p.indirect = true;
-            p.indirect_ignores_los = Some(!self.los_waiver_off);
-            p.indirect_los_needs_hold = self.los_needs_hold;
-            p.indirect_cover_needs_hold = self.cover_needs_hold;
-        }
+    /// `shoot` as native Indirect weapons of the unit: a weapon already Indirect keeps its own stamp.
+    pub fn indirect_copies(self, shoot: &[ShootProfile]) -> Vec<ShootProfile> {
+        shoot.iter().cloned().map(|mut p| {
+            if !p.indirect {
+                p.indirect = true;
+                p.indirect_ignores_los = Some(!self.los_waiver_off);
+                p.indirect_los_needs_hold = self.los_needs_hold;
+                p.indirect_cover_needs_hold = self.cover_needs_hold;
+            }
+            p
+        }).collect()
     }
 }
 
