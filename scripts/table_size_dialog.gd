@@ -55,6 +55,7 @@ var _biome_buttons: Dictionary = {}
 var _system_option: OptionButton   # hidden twin of the system cards (item index = index into GameSystem.IDS)
 var _system_buttons: Dictionary = {}   # GameSystem id -> its card in step 01
 var _system_step: BoxContainer   # heading over the cards; one line below 800 px window height
+var _system_row: GridContainer   # the system cards: one line where they fit, more lines where they do not (UI scale)
 var _intro_line: Label           # the intro's second line; hidden below 800 px so the page fits without scrolling
 var _title_row: BoxContainer
 var _size_buttons: Dictionary = {}
@@ -509,6 +510,7 @@ func _add_layout_row(column: VBoxContainer) -> void:
 	add_child(layout)
 	var row := _button("")
 	row.name = "LayoutRow"
+	row.set_meta(UiMotion.META_FLAT, true)   # a column-wide row: its hover / focus lift outgrew the scroll's lift room
 	row.custom_minimum_size.y = 52
 	row.pressed.connect(_show_state.bind("layout"))
 	var line := HBoxContainer.new()
@@ -532,6 +534,7 @@ func _add_opponent_row(column: VBoxContainer) -> void:
 	opponent = SetupOpponent.new()
 	var row := _button("")
 	row.name = "OpponentRow"
+	row.set_meta(UiMotion.META_FLAT, true)   # a column-wide row: its hover / focus lift outgrew the scroll's lift room
 	row.custom_minimum_size.y = 52
 	row.pressed.connect(_show_state.bind("who"))
 	var line := HBoxContainer.new()
@@ -585,6 +588,27 @@ func _show_state(state: String) -> void:
 		_step04.connect("layout_requested", _show_state.bind("layout"))
 
 
+## The width every system card needs side by side on one line (UI-scale units): their minimum widths and the gaps.
+func _system_line_need() -> float:
+	var need := 0.0
+	for card: Control in _system_row.get_children():
+		need += card.get_combined_minimum_size().x
+	return need+10.0*maxi(_system_row.get_child_count()-1,0)
+
+
+## As many system cards on a line as fit in width (UI-scale units): every card on one line where they fit (the grid then
+## shares the width out as the box row did), else as many of the widest card as fit, and at least one.
+func _fit_system_columns(width: float, line: float) -> void:
+	var count := _system_row.get_child_count()
+	if line <= width:
+		_system_row.columns = count
+		return
+	var widest := 0.0
+	for card: Control in _system_row.get_children():
+		widest = maxf(widest,card.get_combined_minimum_size().x)
+	_system_row.columns = clampi(int((width+10.0)/(widest+10.0)),1,count)
+
+
 ## Step 01 of the setup: one card per game system (its name, Battle or Skirmish, the board it starts on).
 func _add_system_cards() -> void:
 	var step := BoxContainer.new()
@@ -596,10 +620,13 @@ func _add_system_cards() -> void:
 		"Sets the terrain on offer, the starting table size and the army lists the table accepts.")
 	heading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	step.add_child(heading)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation",10)
+	var row := GridContainer.new()   # menu/ui-scale-fit: the cards take a second line where one line does not fit
+	row.columns = GameSystem.IDS.size()
+	row.add_theme_constant_override("h_separation",10)
+	row.add_theme_constant_override("v_separation",10)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	step.add_child(row)
+	_system_row = row
 	for id: String in GameSystem.IDS:
 		var button := _button(GameSystem.label(id))
 		button.set_meta("visual_card",true)
@@ -923,7 +950,12 @@ func _layout(refill := true) -> void:
 		button.custom_minimum_size.y = 76 if compact else 106
 	for button in _system_buttons.values():
 		button.custom_minimum_size.y = 38 if compact else 64
-	_system_step.vertical = not compact or MenuFit.stacks(_system_step,room)   # below 800 px: the heading shares the cards' line ...
+	# below 800 px: the heading shares the cards' line where the heading and every card fit on one line ...
+	var line := _system_line_need()
+	var heading := (_system_step.get_child(0) as Control).get_combined_minimum_size().x
+	var step_gap := float(_system_step.get_theme_constant("separation"))
+	_system_step.vertical = not compact or heading+step_gap+line > room
+	_fit_system_columns(room if _system_step.vertical else room-heading-step_gap,line)
 	_intro_line.visible = not compact     # ... and the intro's second line goes, so nothing scrolls at 720
 	if _opponent_key != null:   # row 04 names the opponent; the one-line summary has no room for it below 800 px
 		_opponent_key.visible = not compact
