@@ -122,7 +122,7 @@ fn the_indirect_door_reads_the_volley_waiver() {
     assert!(w(&statics, false, true) && !w(&statics, false, false), "a joined hero's mortar counts only with the chain");
 }
 
-fn darkborn_reaches(epoch: u32, carriers: i64, hero: i64, moved: bool, enhanced: bool, active: bool) {
+fn darkborn_reaches(epoch: u32, carriers: i64, hero: i64, moved: bool, enhanced: bool, active: bool) -> f64 {
     let mut reg = crate::rules::Registries::new(&repo_root());
     let (mut st, mut statics) = shrouded_with_plain_hero();
     let mut list = st.profiles.list.clone();
@@ -149,6 +149,7 @@ fn darkborn_reaches(epoch: u32, carriers: i64, hero: i64, moved: bool, enhanced:
         "epoch {epoch}, carriers {carriers}, hero {hero}, moved {moved}, enhanced {enhanced}");
     assert_eq!(ctx_live(statics[2].ctx, &statics, &st, 2, false, epoch).ranged_shrouding, active);
     assert_eq!(crate::gate::melee_shroud_charge_in(7.0, &st, &statics, 2), if active { 6.0 } else { 7.0 });
+    shot.reach_in
 }
 
 #[test]
@@ -181,9 +182,10 @@ fn darkborn_enhancement_waives_movement_only() {
 /// at 153 and at the live epoch; 152 keeps the all-models gate.
 #[test]
 fn darkborn_majority_is_live_from_epoch_153_and_all_models_at_152() {
-    darkborn_reaches(152, 2, 1, false, false, false);
-    darkborn_reaches(153, 2, 1, false, false, true);
-    darkborn_reaches(crate::acts::CURRENT_RULES_EPOCH, 2, 1, false, false, true);
+    use crate::acts::EPOCH_153_DARKBORN_MAJORITY;
+    assert_eq!(darkborn_reaches(EPOCH_153_DARKBORN_MAJORITY - 1, 2, 1, false, false, false), 12.0, "152 keeps the all-models gate");
+    assert_eq!(darkborn_reaches(EPOCH_153_DARKBORN_MAJORITY, 2, 1, false, false, true), 8.0, "153 shrouds the shooting reach by 4 inches");
+    assert_eq!(darkborn_reaches(crate::acts::CURRENT_RULES_EPOCH, 2, 1, false, false, true), 8.0, "the live epoch ships it");
 }
 
 #[test]

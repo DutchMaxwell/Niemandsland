@@ -3339,7 +3339,7 @@ pub struct DarkbornShroud {
 // Either side can lose a model after capture. Resolve both possibilities in the
 // usual book order so a change of majority never displaces a higher priority rule.
 fn darkborn_choices(reg: &mut Registries, p: &Profile, epoch: u32) -> Option<Box<[DarkbornShroud; 2]>> {
-    if !rule_on(epoch, crate::acts::PENDING_EPOCH_DARKBORN_MAJORITY) || !unit_rule_active(reg, p, "Darkborn") {
+    if !rule_on(epoch, crate::acts::EPOCH_153_DARKBORN_MAJORITY) || !unit_rule_active(reg, p, "Darkborn") {
         return None;
     }
     Some(Box::new([false, true].map(|on| DarkbornShroud {
@@ -3349,7 +3349,7 @@ fn darkborn_choices(reg: &mut Registries, p: &Profile, epoch: u32) -> Option<Box
 }
 
 fn darkborn_majority(name: &str, epoch: u32) -> bool {
-    name == "Darkborn" && rule_on(epoch, crate::acts::PENDING_EPOCH_DARKBORN_MAJORITY)
+    name == "Darkborn" && rule_on(epoch, crate::acts::EPOCH_153_DARKBORN_MAJORITY)
 }
 
 fn shroud_alias_on(p: &Profile, name: &str, epoch: u32, live: Option<bool>) -> bool {
