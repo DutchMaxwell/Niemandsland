@@ -6420,9 +6420,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // epoch 6 keeps today's inert reading, and the EV imagination (`ctx_of`)
     // stays blind, the sighting seam's own asymmetry.
     if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
-        // From PENDING_EPOCH_INDIRECT_MARK_HOLD the mark rides the volley as native Indirect weapons instead (`indirect_weapons_source`).
-        c.indirect_mark = grants && mods::granted_vs(state, i, "Indirect")
-            && !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD);
+        c.indirect_mark = grants && mods::granted_vs(state, i, "Indirect");
         c.indirect_own = grants && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && mods::granted_own_indirect(state, i);
         c.range_mark_in = if grants && mods::granted_vs(state, i, "+6\" shooting range") {
             INCREASED_SHOOTING_RANGE_MARK_IN
@@ -15326,7 +15324,7 @@ fn resolve_with(
             let mark_indirect = rule_on(sc.rules_epoch, EPOCH_6_TABLE_RULES)
                 && mods::granted_vs(&next, ti, "Indirect")
                 && !rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD);
-            // Ancestral Guidance: the volley's weapons are Indirect weapons, so the target needs no sight (as a native one).
+            // Ancestral Guidance (and from 173 an Indirect mark): the volley's weapons are Indirect weapons, held as a native one.
             let stamp = statics[pi_s].indirect_stamp;
             let guided = !indirect_weapons_source(&next, ti, sc.rules_epoch).is_empty()
                 && !stamp.los_waiver_off
