@@ -784,7 +784,7 @@ pub fn drop_difficult(statics: &[UnitStatic], state: &State, si: usize, terrain:
 
 /// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
 pub fn aircraft_passage(aircraft: bool, epoch: u32) -> bool {
-    aircraft && rule_on(epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_PASSAGE)
+    aircraft && rule_on(epoch, crate::acts::EPOCH_154_AIRCRAFT_PASSAGE)
 }
 
 const AIRCRAFT_ADVANCE_ONLY: &str = "Aircraft may only Advance.";
@@ -5519,8 +5519,8 @@ mod tests {
         st.positions[2] = east(4.0);
         let t = container_board();
         let overlaps = |rules_epoch| crate::mv::legal::rest_illegal(&st, &t, &[0], rules_epoch).iter().any(|i| i.kind == "overlap");
-        assert!(overlaps(153), "recordings through 153 keep the ground checks");
-        assert!(!overlaps(154), "from 154 an Aircraft passes over units");
+        assert!(overlaps(crate::acts::EPOCH_154_AIRCRAFT_PASSAGE - 1), "recordings through 153 keep the ground checks");
+        assert!(!overlaps(crate::acts::EPOCH_154_AIRCRAFT_PASSAGE), "from 154 an Aircraft passes over units");
         assert!(!overlaps(crate::acts::CURRENT_RULES_EPOCH), "the live epoch ships the Aircraft passage");
     }
 
