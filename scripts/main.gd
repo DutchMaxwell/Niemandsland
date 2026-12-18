@@ -4805,6 +4805,8 @@ func _solo_deploy_human_done_one() -> void:
 		return
 	for gu in placed:   # D6a: a roles mission's distance gates
 		var broken := _solo_human_gate_violation(gu as GameUnit)
+		if broken.is_empty():
+			broken = CoreActivation.ground_break(self, gu as GameUnit)
 		if not broken.is_empty():
 			_solo_show_toast("%s %s — move it, then ✓" % [(gu as GameUnit).get_name(), broken])
 			_solo_deploy_show_human_turn()
