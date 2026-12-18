@@ -118,12 +118,12 @@ func _kit_out(att: GameUnit, sh: Dictionary) -> void:
 
 
 ## One seed's activation on fresh units, through the door. Returns the door's checks, its timing and the foe's outcome.
-func _run(s: int, advance: bool, board: bool) -> Dictionary:
+func _run(s: int, advance: bool, board: bool, step_in := 4.0) -> Dictionary:
 	var sh := _shape(s)
 	# One name (roster key) per shape: the binding keeps the statics it built for a set of unit keys, so a shape that
 	# reused seed 0's key would be resolved with seed 0's profile.
 	var att: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Att%d" % (s % SHAPES.size()),
-		"models": sh["models"], "x_in": 0.0}), RIFLE.merged({"count": sh["copies"]}, true))
+		"models": sh["models"], "x_in": 4.0 - step_in if advance else 0.0}), RIFLE.merged({"count": sh["copies"]}, true))
 	_kit_out(att, sh)
 	var foe: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Def", "models": 5, "x_in": 12.0}),
 		{})
@@ -131,8 +131,8 @@ func _run(s: int, advance: bool, board: bool) -> Dictionary:
 	for m in att.models + foe.models if board else []:   # the board's lanes: shooters 0.4", targets 1.6" up the table
 		m.node.global_position.z += (0.4 if m.unit == att else 1.6) * INCH
 	var paths: Array = []
-	for m in att.get_alive_models() if advance else []:   # every shooter 4" toward the foe
-		var to: Vector3 = m.node.global_position + Vector3(4.0 * INCH, 0, 0)
+	for m in att.get_alive_models() if advance else []:   # every shooter toward the foe to x = 4"
+		var to: Vector3 = m.node.global_position + Vector3(step_in * INCH, 0, 0)
 		to.y = _main.terrain_overlay.surface_y_at(Vector2(to.x, to.z)) if board else 0.0   # stands on a roof or a floor
 		paths.append({"model": m, "path": [m.node.global_position, to]})
 	_main.seed_tray_rng(s)
@@ -201,7 +201,7 @@ const WANT_AGGREGATES := {
 }
 
 
-func _gate(advance: bool, board: bool, label := "", fewer := 0) -> void:
+func _gate(advance: bool, board: bool, label := "", fewer := 0, step_in := 4.0) -> void:
 	var seeds := int(OS.get_environment("NML_ONE_CORE_SEEDS")) if OS.has_environment("NML_ONE_CORE_SEEDS") else 200
 	seeds = mini(seeds, fewer) if fewer > 0 else seeds
 	var bad: Array = []
@@ -212,7 +212,7 @@ func _gate(advance: bool, board: bool, label := "", fewer := 0) -> void:
 	var shaken := 0
 	var case_name := label if not label.is_empty() else "terrain" if board else "advance" if advance else "hold"
 	for s in seeds:
-		var core := await _run(s, advance, board)
+		var core := await _run(s, advance, board, step_in)
 		steps += int(core.get("steps", 0))
 		core_us += int(core.get("core_us", 0))
 		max_us = maxi(max_us, int(core.get("max_us", 0)))
@@ -337,16 +337,18 @@ func test_advance_on_a_board_with_a_free_blocker_equals_the_table() -> void:
 	await _gate(true, true, "free_blocker", 28)
 
 
-## Shooters 1 and 2 end their Advance (x 4", z 1.6" and 2.8") on the roof of a free blocker (x 1..7", z 0.7..3.7").
+## Shooters 1 and 2 end their Advance (x 4", z 1.6" and 2.8") on the roof of a free blocker (x 1..7", z 0.7..3.7");
+## from EPOCH_164_CLIMB_LEDGES the 2.5" climb counts toward Advance, so they start at x 0.6" and step 3.4" (5.9" <= 6").
 func test_advance_onto_the_roof_of_a_free_blocker_equals_the_table() -> void:
 	_painted_board()
 	await _spawn("blocker_6x3", ObjectManager.SandboxPropKind.BLOCKER, Vector2(4.0, 2.2), 0.0)
 	assert_float(_stand_in()).is_equal_approx(2.5, 0.01)   # the roof: the shooters really are lifted
-	await _gate(true, true, "free_roof", 28)
+	await _gate(true, true, "free_roof", 28, 3.4)
 
 
 ## Shooters 2 and 3 end their Advance (x 4", z 2.8" and 4.0") on the third floor (6") of a free three-storey ruin: from
-## 6" up they see over the painted forest, from 3" or the ground they do not.
+## 6" up they see over the painted forest, from 3" or the ground they do not. From EPOCH_164_CLIMB_LEDGES the 3.0"
+## slab climb counts toward Advance, so they start at x 1.5" and step 2.5" (5.5" <= 6").
 func test_advance_onto_the_floor_of_a_free_ruin_equals_the_table() -> void:
 	_painted_board()
 	var ruin := await _spawn("ruin_large_3f", ObjectManager.SandboxPropKind.RUIN, Vector2(0.0, 0.0), 0.0)
@@ -356,4 +358,4 @@ func test_advance_onto_the_floor_of_a_free_ruin_equals_the_table() -> void:
 	await _runner.simulate_frames(2)
 	assert_float(_stand_in(2.8)).is_equal_approx(6.0, 0.01)   # the floor slab: the shooters really are lifted
 	assert_float(_stand_in(4.0)).is_equal_approx(6.0, 0.01)
-	await _gate(true, true, "free_floor", 28)
+	await _gate(true, true, "free_floor", 28, 2.5)

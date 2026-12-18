@@ -248,7 +248,12 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Range and proximity run between closest living model bases from EPOCH_159_CLOSEST_BASE_MEASURING.
 ## Cast payments must cover the spell's printed cost from EPOCH_160_CAST_UNDERPAID.
 ## Fatigued chargers price zero Impact / Heavy Impact EV from EPOCH_161_FATIGUED_IMPACT_EV.
-static var rules_epoch: int = 161
+## Move gate and Regroup allow 3" coherency across elevations (>1" step) from EPOCH_162_ELEVATION_COHERENCY.
+## Joined hero and host share base-contact engagement in rest_illegal from EPOCH_163_JOINED_ENGAGED.
+## Sandbox slabs and container ledges join climbable ledges from EPOCH_164_CLIMB_LEDGES.
+## Spell Accumulator and Spell Conduit enforce other-unit / non-Shaken caster scope from EPOCH_165_SPELL_LENDER_UNITS.
+## Brace(X) stacks across living carriers in unit + joined heroes from EPOCH_166_BRACE_STACKS.
+static var rules_epoch: int = 166
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are

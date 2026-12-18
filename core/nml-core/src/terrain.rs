@@ -539,7 +539,7 @@ impl Terrain {
         cliffs.map(|e| self.tier_seg_in(e)).collect()
     }
 
-    /// GF/AoF v3.6.0 p.11 Climbable Terrain (`PENDING_EPOCH_CLIMB_LEDGES` and live table drag/range queries):
+    /// GF/AoF v3.6.0 p.11 Climbable Terrain (`EPOCH_164_CLIMB_LEDGES` and live table drag/range queries):
     /// climbable ledges and >3" impassable slab walls in WORLD METRES that `walls_and_ledges()` alone does not
     /// carry — placed `containers` without matching wall segments, climbable painted `CONTAINER` cells without
     /// matching wall segments, freely placed solid pieces (`SandboxSolidProp`, `sandbox` with `kind == CONTAINER`),

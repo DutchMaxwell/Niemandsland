@@ -6,12 +6,12 @@
 //! (`gf_s7`, `gf_s13`, `aof_s20`). The test runs the move door's exact charge landing pipeline
 //! (`charge_move` -> `snap_charge` -> `table_charge_close_in` with legality revert ->
 //! `legal::move_new_illegal`):
-//! - Below `PENDING_EPOCH_JOINED_ENGAGED` (163), the move door still refuses all three charges
+//! - Below `EPOCH_163_JOINED_ENGAGED` (163), the move door still refuses all three charges
 //!   with `enemy_within_1in` on the attached hero (byte-identical legacy behaviour).
-//! - From `PENDING_EPOCH_JOINED_ENGAGED` (163), the joined formation counts as one engaged unit
+//! - From `EPOCH_163_JOINED_ENGAGED` (163), the joined formation counts as one engaged unit
 //!   and all three charges land legally.
 
-use nml_core::acts::{read_acts, CURRENT_RULES_EPOCH, PENDING_EPOCH_JOINED_ENGAGED};
+use nml_core::acts::{read_acts, CURRENT_RULES_EPOCH, EPOCH_163_JOINED_ENGAGED};
 use nml_core::mv::close_in::table_charge_close_in;
 use nml_core::mv::legal::{self, Illegal};
 use nml_core::mv::step::{Landing, MoveRules};
@@ -97,45 +97,46 @@ fn assert_refused_below_and_legal_at_163(raw: &str, label: &str, expected_by_in:
 
     // Pre-charge board is clean at both legs: the joined unit starts well outside 1" of all enemies.
     assert_eq!(
-        legal::rest_illegal(&fx.state, &fx.terrain, &[fx.host, fx.hero], PENDING_EPOCH_JOINED_ENGAGED - 1),
+        legal::rest_illegal(&fx.state, &fx.terrain, &[fx.host, fx.hero], EPOCH_163_JOINED_ENGAGED - 1),
         vec![],
         "{label}: pre-charge board should be clean below 163"
     );
     assert_eq!(
-        legal::rest_illegal(&fx.state, &fx.terrain, &[fx.host, fx.hero], PENDING_EPOCH_JOINED_ENGAGED),
+        legal::rest_illegal(&fx.state, &fx.terrain, &[fx.host, fx.hero], EPOCH_163_JOINED_ENGAGED),
         vec![],
         "{label}: pre-charge board should be clean at 163"
     );
 
-    // Below PENDING_EPOCH_JOINED_ENGAGED: legacy refusal on the attached hero is unchanged.
-    for old_epoch in [CURRENT_RULES_EPOCH, PENDING_EPOCH_JOINED_ENGAGED - 1] {
-        let (_, illegal) = move_door_charge(&fx, old_epoch);
+    // Below EPOCH_163_JOINED_ENGAGED: legacy refusal on the attached hero is unchanged.
+    let old_epoch = EPOCH_163_JOINED_ENGAGED - 1;
+    let (_, illegal) = move_door_charge(&fx, old_epoch);
+    assert_eq!(
+        illegal.len(),
+        1,
+        "{label} @ epoch {old_epoch}: expected single enemy_within_1in refusal, got {illegal:?}"
+    );
+    let hit = &illegal[0];
+    assert_eq!(
+        (hit.unit, hit.model, hit.kind, hit.other),
+        (fx.hero, 0, "enemy_within_1in", Some((fx.target, 0))),
+        "{label} @ epoch {old_epoch}: unexpected illegal entry {hit:?}"
+    );
+    assert!(
+        (hit.by_in - expected_by_in).abs() < 1e-3,
+        "{label} @ epoch {old_epoch}: expected by_in ~ {expected_by_in:.4}, got {:.6}",
+        hit.by_in
+    );
+
+    // At EPOCH_163_JOINED_ENGAGED (163) and the live epoch: the joined unit's host is in base
+    // contact with the charge target, so the attached hero counts as engaged and the move door accepts.
+    for live_ep in [EPOCH_163_JOINED_ENGAGED, CURRENT_RULES_EPOCH] {
+        let (_, illegal_live) = move_door_charge(&fx, live_ep);
         assert_eq!(
-            illegal.len(),
-            1,
-            "{label} @ epoch {old_epoch}: expected single enemy_within_1in refusal, got {illegal:?}"
-        );
-        let hit = &illegal[0];
-        assert_eq!(
-            (hit.unit, hit.model, hit.kind, hit.other),
-            (fx.hero, 0, "enemy_within_1in", Some((fx.target, 0))),
-            "{label} @ epoch {old_epoch}: unexpected illegal entry {hit:?}"
-        );
-        assert!(
-            (hit.by_in - expected_by_in).abs() < 1e-3,
-            "{label} @ epoch {old_epoch}: expected by_in ~ {expected_by_in:.4}, got {:.6}",
-            hit.by_in
+            illegal_live,
+            vec![],
+            "{label} @ epoch {live_ep}: joined charge should be legal, got {illegal_live:?}"
         );
     }
-
-    // At PENDING_EPOCH_JOINED_ENGAGED (163): the joined unit's host is in base contact with the
-    // charge target, so the attached hero counts as engaged and the move door accepts the landing.
-    let (_, illegal_163) = move_door_charge(&fx, PENDING_EPOCH_JOINED_ENGAGED);
-    assert_eq!(
-        illegal_163,
-        vec![],
-        "{label} @ epoch {PENDING_EPOCH_JOINED_ENGAGED}: joined charge should be legal, got {illegal_163:?}"
-    );
 }
 
 #[test]

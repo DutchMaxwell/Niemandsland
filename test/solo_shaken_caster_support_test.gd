@@ -115,8 +115,8 @@ func test_a_shaken_accumulator_battery_does_not_lend_tokens() -> void:
 	RulesRegistry.reset_cache()
 
 
-## Mirrors `PENDING_EPOCH_SPELL_LENDER_UNITS` (core/nml-core/src/acts.rs).
-const PENDING_EPOCH_SPELL_LENDER_UNITS := 165
+## Mirrors `EPOCH_165_SPELL_LENDER_UNITS` (core/nml-core/src/acts.rs).
+const EPOCH_165_SPELL_LENDER_UNITS := 165
 
 
 ## The pool names of `slot` for a cast by `member` of `unit` at `epoch` (the epoch is restored before returning).
@@ -132,7 +132,7 @@ func _pool_at(solo: SoloController, slot: int, unit: GameUnit, member: GameUnit,
 
 ## GF v3.6.1 Spell Accumulator: "Casters from other friendly units within 12\" may spend this model's accumulator tokens".
 ## An enemy caster 5" from the battery: with no caster on the battery's side the battery opposes nothing from
-## PENDING_EPOCH_SPELL_LENDER_UNITS (the epoch below let it); a friendly caster 10" from it spends its tokens.
+## EPOCH_165_SPELL_LENDER_UNITS (the epoch below let it); a friendly caster 10" from it spends its tokens.
 func test_a_battery_opposes_an_enemy_cast_only_through_a_friendly_caster() -> void:
 	_inject_accumulator_map()
 	var battery: GameUnit = _caster_and_battery(false)["battery"]
@@ -144,13 +144,16 @@ func test_a_battery_opposes_an_enemy_cast_only_through_a_friendly_caster() -> vo
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	assert_array(_pool_at(solo, 2, enemy, null, PENDING_EPOCH_SPELL_LENDER_UNITS)).is_empty()
-	assert_array(_pool_at(solo, 2, enemy, null, PENDING_EPOCH_SPELL_LENDER_UNITS - 1)).contains_exactly(["battery"])
+	assert_array(_pool_at(solo, 2, enemy, null, EPOCH_165_SPELL_LENDER_UNITS)).is_empty()
+	assert_array(_pool_at(solo, 2, enemy, null, AiActRecorder.rules_epoch)) \
+		.override_failure_message("live epoch (%d) must block lone battery interference without a caster" % AiActRecorder.rules_epoch) \
+		.is_empty()
+	assert_array(_pool_at(solo, 2, enemy, null, EPOCH_165_SPELL_LENDER_UNITS - 1)).contains_exactly(["battery"])
 	var relay := _unit(2, [Vector3(20.0 * INCH_M, 0, 0)])
 	relay.unit_id = "relay"
 	relay.unit_properties["special_rules"] = ["Caster(1)"]
 	army.game_units[relay.unit_id] = relay
-	assert_array(_pool_at(solo, 2, enemy, null, PENDING_EPOCH_SPELL_LENDER_UNITS)).contains_exactly(["battery"])
+	assert_array(_pool_at(solo, 2, enemy, null, EPOCH_165_SPELL_LENDER_UNITS)).contains_exactly(["battery"])
 	RulesRegistry.reset_cache()
 
 
@@ -167,6 +170,6 @@ func test_a_caster_joined_to_the_battery_unit_cannot_spend_its_tokens() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	assert_array(_pool_at(solo, 2, battery, caster, PENDING_EPOCH_SPELL_LENDER_UNITS)).is_empty()
-	assert_array(_pool_at(solo, 2, battery, caster, PENDING_EPOCH_SPELL_LENDER_UNITS - 1)).contains(["battery"])
+	assert_array(_pool_at(solo, 2, battery, caster, EPOCH_165_SPELL_LENDER_UNITS)).is_empty()
+	assert_array(_pool_at(solo, 2, battery, caster, EPOCH_165_SPELL_LENDER_UNITS - 1)).contains(["battery"])
 	RulesRegistry.reset_cache()
