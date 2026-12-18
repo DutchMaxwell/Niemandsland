@@ -7,7 +7,8 @@ import game_table_sets as g  # noqa: E402
 
 
 def test_each_kit_gets_its_set_at_real_scale():
-    assert g.SETS == {"tiefwerk": ("metal_plate_02", 2.0), "ruintown": ("weathered_brown_planks", 1.8)}
+    assert g.SETS == {"tiefwerk": ("metal_plate_02", 2.0), "ruintown": ("old_wooden_floor_02", 2.03)}
+    assert set(g.GRADE) <= set(g.SETS)
     files = {m: {"url": m + ".ctex", "sha256": m, "size": 1} for m in ("albedo", "normal", "orm")}
     e = g.set_entry("metal_plate_02", 2.0, [0.3, 0.2, 0.1], files)
     assert e["tile_in"] == 78.74 and e["px"] == 2048 and e["license"] == "CC0-1.0"
@@ -31,5 +32,5 @@ def test_a_grade_darkens_and_desaturates_in_linear_light_and_leaves_grey_grey():
     assert g.graded(Image.new("RGB", (4, 4), (128, 128, 128)), 1.0, 0.3).getpixel((0, 0)) == (128, 128, 128)
     assert g.graded(amber, 1.0, 1.0).getpixel((0, 0)) == (200, 110, 30)
     files = {m: {"url": m + ".ctex", "sha256": m, "size": 1} for m in ("albedo", "normal", "orm")}
-    assert g.set_entry("old_wooden_floor_02", 2.03, [0.1, 0.1, 0.1], files, (0.38, 0.64))["albedo_grade"] == {"brightness": 0.38, "saturation": 0.64}
+    assert g.set_entry("old_wooden_floor_02", 2.03, [0.1, 0.1, 0.1], files, (0.38, 0.64))["albedo_grade"] == [0.38, 0.64]
     assert "albedo_grade" not in g.set_entry("old_wooden_floor_02", 2.03, [0.1, 0.1, 0.1], files)

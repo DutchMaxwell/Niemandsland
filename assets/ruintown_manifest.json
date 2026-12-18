@@ -113,10 +113,10 @@
   },
   "sets": {
     "game_table": {
-      "tile_in": 70.87, "source": "polyhaven:weathered_brown_planks", "license": "CC0-1.0", "px": 2048, "albedo_mean_srgb": [0.3805, 0.3003, 0.2311],
-      "albedo": {"url": "43e90fe3b39b1bbae57e52013c065b7a245935fc20e231c1094de330ab582815.ctex", "sha256": "43e90fe3b39b1bbae57e52013c065b7a245935fc20e231c1094de330ab582815", "size": 5592484},
-      "normal": {"url": "b722bf3ac4cdbb42ed16e22f8a1c53507e4a551b2636192b3d98d9d00d69656d.ctex", "sha256": "b722bf3ac4cdbb42ed16e22f8a1c53507e4a551b2636192b3d98d9d00d69656d", "size": 5592484},
-      "orm": {"url": "ce7de3366cbaf749061fd6936715727e72417e20a0d8dcf4cf0f96bdbc085592.ctex", "sha256": "ce7de3366cbaf749061fd6936715727e72417e20a0d8dcf4cf0f96bdbc085592", "size": 1398180}
+      "tile_in": 79.92, "source": "polyhaven:old_wooden_floor_02", "license": "CC0-1.0", "px": 2048, "albedo_mean_srgb": [0.1322, 0.0881, 0.0546], "albedo_grade": [0.23, 0.6],
+      "albedo": {"url": "1bbd4f09cfd9130d318666b912ff21170ee623103bbb975e1bdd8dc7a89473fa.ctex", "sha256": "1bbd4f09cfd9130d318666b912ff21170ee623103bbb975e1bdd8dc7a89473fa", "size": 5592484},
+      "normal": {"url": "d2bd62acda711c01976d1e4c6a2a4cf0bf838db9333ee8ec2685ec337617dcf2.ctex", "sha256": "d2bd62acda711c01976d1e4c6a2a4cf0bf838db9333ee8ec2685ec337617dcf2", "size": 5592484},
+      "orm": {"url": "c0d8f47e97808cf7b606d1e83c5d40905de1d3ef6b08ba1d7845f4d5762e86ee.ctex", "sha256": "c0d8f47e97808cf7b606d1e83c5d40905de1d3ef6b08ba1d7845f4d5762e86ee", "size": 1398180}
     },
     "coursed_stone": {
       "tile_in": 3.0, "source": "polyhaven:medieval_blocks_05", "license": "CC0-1.0", "px": 1024,

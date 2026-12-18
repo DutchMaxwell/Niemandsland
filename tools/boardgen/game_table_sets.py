@@ -2,7 +2,7 @@
 """game_table_sets.py REPO OUT [--collect]: the game table's texture sets (openspec/changes/skirmish-game-table, task 1.1).
 
 One CC0 Poly Haven set per board kit, in the TiefwerkLibrary set format (GPU-compressed .ctex):
-  tiefwerk -> metal_plate_02 (worn metal plates, one repeat 2.0 m), ruintown -> weathered_brown_planks (planks, 1.8 m).
+  tiefwerk -> metal_plate_02 (worn metal plates, one repeat 2.0 m), ruintown -> old_wooden_floor_02 (dark planks, 2.03 m, graded).
 Step 1 (without --collect): downloads Diffuse, nor_gl and arm at 2k into OUT/src/<id>/ (kept on a re-run) and writes albedo and normal
 at 2048 px and orm at 1024 px as PNGs with VRAM-compressed import settings into REPO/game_table_sets_scratch/ (a scratch folder the project
 imports; never committed). Then: `godot --headless --path REPO --import`. Step 2 (--collect): copies each imported .ctex to
@@ -18,11 +18,11 @@ import sys
 import urllib.request
 
 LICENCE = "CC0-1.0"
-## theme -> (Poly Haven id, size of one texture repeat in metres). Real scale: a plate about 2 ft, a plank about 6 in wide.
-SETS = {"tiefwerk": ("metal_plate_02", 2.0), "ruintown": ("weathered_brown_planks", 1.8)}
+## theme -> (Poly Haven id, size of one texture repeat in metres). Real scale: a plate about 2 ft, a plank a few inches wide.
+SETS = {"tiefwerk": ("metal_plate_02", 2.0), "ruintown": ("old_wooden_floor_02", 2.03)}
 ## theme -> (brightness, saturation kept), applied to the albedo in linear light: out = brightness * (Y + saturation * (rgb - Y)), Y its
 ## luminance. Darkens and desaturates a set the board's warm lamps would push to amber. Empty: every set as Poly Haven ships it.
-GRADE = {}
+GRADE = {"ruintown": (0.23, 0.60)}   # (maintainer pick 18.12., step C3 of three): a deep brown under the town's warm lamps, not amber
 PX = 2048          # albedo and normal edge
 ORM_PX = PX // 2   # the kits' orm maps are half the set's edge
 API = "https://api.polyhaven.com/files/"
@@ -110,10 +110,10 @@ def mean_srgb(path):
 
 def set_entry(asset, real_m, mean, files, grade=None):
     """The manifest's set entry. tile_in = inches of board one repeat covers (the TiefwerkLibrary unit); grade = the albedo's
-    (brightness, saturation) when GRADE changed it."""
+    [brightness, saturation] when GRADE changed it (a list: in a kit manifest a dictionary inside a set is one of its files)."""
     entry = {"tile_in": round(real_m / 0.0254, 2), "source": "polyhaven:" + asset, "license": LICENCE, "px": PX, "albedo_mean_srgb": mean}
     if grade is not None:
-        entry["albedo_grade"] = {"brightness": grade[0], "saturation": grade[1]}
+        entry["albedo_grade"] = [grade[0], grade[1]]
     entry.update(files)
     return entry
 
