@@ -148,10 +148,10 @@ func _make_victim(spec: Dictionary) -> Dictionary:
 
 func _golden_specs() -> Array[Dictionary]:
 	return [
-		# D6=3 -> 4 hits, 4+ saves [6, 5, 2, 1] -> 2 wounds -> 3/5 alive
-		{"name": "plain_ai_victim", "models": 5, "defense": 4, "faces": [3, 6, 5, 2, 1]},
+		# Pre-155 frozen table golden (D6+1): D6=3 -> 4 hits, 4+ saves [6, 5, 2, 1] -> 2 wounds -> 3/5 alive
+		{"name": "plain_ai_victim", "epoch": 154, "models": 5, "defense": 4, "faces": [3, 6, 5, 2, 1]},
 		# Shielded (+1 def -> 2+): D6=4 -> 5 hits, saves [6, 5, 2, 1, 1] -> only 1s fail -> 2 wounds -> 3/5 alive
-		{"name": "high_defense_shielded", "models": 5, "defense": 3, "rules": ["Shielded"], "faces": [4, 6, 5, 2, 1, 1]},
+		{"name": "high_defense_shielded", "epoch": 154, "models": 5, "defense": 3, "rules": ["Shielded"], "faces": [4, 6, 5, 2, 1, 1]},
 		# Regeneration (5+) at EPOCH_73+: D6=2 -> 3 hits, 5+ saves [1, 1, 6] -> 2 unsaved, regen [6, 2] -> 1 wound -> 4/5 alive
 		{"name": "regen_epoch73", "epoch": AiActRecorder.EPOCH_73_V36, "models": 5, "defense": 5,
 			"rules": ["Regeneration"], "faces": [2, 1, 1, 6, 6, 2]},
@@ -159,12 +159,12 @@ func _golden_specs() -> Array[Dictionary]:
 		{"name": "regen_pre73", "epoch": 70, "models": 5, "defense": 5,
 			"rules": ["Regeneration"], "faces": [2, 1, 1, 6, 6, 2]},
 		# Tough(3) partial: D6=2 -> 3 hits, 4+ saves [1, 2, 6] -> 2 wounds -> [1, 3, 3]
-		{"name": "tough3_partial", "models": 3, "tough": 3, "defense": 4, "faces": [2, 1, 2, 6]},
+		{"name": "tough3_partial", "epoch": 154, "models": 3, "tough": 3, "defense": 4, "faces": [2, 1, 2, 6]},
 		# Lethal wipe + hero spill at EPOCH_73+: 2x 1W host + Tough(3) hero; D6=4 -> 5 hits, 5+ saves [1, 1, 1, 1, 6] -> 4 wounds -> host 0, hero 1/3
 		{"name": "lethal_wipe_hero_spill_e73", "epoch": AiActRecorder.EPOCH_73_V36, "models": 2, "defense": 5,
 			"hero_tough": 3, "faces": [4, 1, 1, 1, 1, 6]},
 		# Zero wounds: D6=1 -> 2 hits, 2+ saves [6, 5] -> 0 wounds -> 5/5 alive
-		{"name": "zero_wounds_all_saved", "models": 5, "defense": 2, "faces": [1, 6, 5]},
+		{"name": "zero_wounds_all_saved", "epoch": 154, "models": 5, "defense": 2, "faces": [1, 6, 5]},
 	]
 
 
@@ -260,7 +260,7 @@ func test_human_wound_alloc_solo_hotseat_and_ai_gate(timeout := 120000) -> void:
 		return
 	var core: Object = _main.solo_controller._core_node_ready()
 	assert_bool(core.has_method("step_effect_hits")).override_failure_message("NmlCore.step_effect_hits missing").is_true()
-	# 1. Solo P1 human Tough(3) victim: D6=2 -> 3 hits, 4+ saves [1, 2, 6] -> 2 wounds.
+	# 1. Solo P1 human Tough(3) victim: 2D3=[1, 3] -> 3 hits, 4+ saves [1, 2, 6] -> 2 wounds.
 	# Auto puts both wounds on slot 0 ([1, 3, 3]); owner clicks model 1 twice (p.15 Tough: one model at a time) -> [3, 1, 3].
 	_clear_board()
 	_main.solo_ai_slots = {2: true}
@@ -269,7 +269,7 @@ func test_human_wound_alloc_solo_hotseat_and_ai_gate(timeout := 120000) -> void:
 		.override_failure_message("solo human effect must probe wound_alloc:effect:<unit>:0") \
 		.contains(["wound_alloc:effect:%s:0" % u1.unit_id])
 	var seen1 := []
-	await _run_seeded_local_trap_prompt(u1, [2, 1, 2, 6], [{"unit": u1, "index": 1}, {"unit": u1, "index": 1}], seen1)
+	await _run_seeded_local_trap_prompt(u1, [1, 3, 1, 2, 6], [{"unit": u1, "index": 1}, {"unit": u1, "index": 1}], seen1)
 	assert_bool(not seen1.is_empty()).override_failure_message("solo P1 trap prompt never opened").is_true()
 	assert_array(_wounds_of(u1)).override_failure_message("solo P1 picks must land both wounds on slot 1").is_equal([3, 1, 3])
 	# 2. Hotseat P2 human victim: seat 2 is human, must also open the prompt.
@@ -279,7 +279,7 @@ func test_human_wound_alloc_solo_hotseat_and_ai_gate(timeout := 120000) -> void:
 	assert_array(CoreActivation.pending_choices(_main, u2, [{"t": "begin"}, {"t": "effect"}])) \
 		.contains(["wound_alloc:effect:%s:0" % u2.unit_id])
 	var seen2 := []
-	await _run_seeded_local_trap_prompt(u2, [2, 1, 2, 6], [{"unit": u2, "index": 2}, {"unit": u2, "index": 2}], seen2)
+	await _run_seeded_local_trap_prompt(u2, [1, 3, 1, 2, 6], [{"unit": u2, "index": 2}, {"unit": u2, "index": 2}], seen2)
 	assert_bool(not seen2.is_empty()).override_failure_message("hotseat P2 trap prompt never opened").is_true()
 	assert_array(_wounds_of(u2)).override_failure_message("hotseat P2 picks must land both wounds on slot 2").is_equal([3, 3, 1])
 	# 3. AI victim: never probed.
@@ -323,7 +323,7 @@ func test_online_host_authority_remote_wound_alloc_and_peer_drop(timeout := 1200
 	_main.network_manager = net
 	_main.solo_ai_slots = {}
 	var u: GameUnit = _make_victim({"player": 2, "unit_name": "RemoteTough", "models": 3, "tough": 3, "defense": 4})["unit"]
-	_seed_faces([2, 1, 2, 6])
+	_seed_faces([1, 3, 1, 2, 6])
 	var done_a := []
 	var run_a := func() -> void:
 		await _main.call("_solo_secret_trap_hits", u)
@@ -357,7 +357,7 @@ func test_online_host_authority_remote_wound_alloc_and_peer_drop(timeout := 1200
 	var old_timeout: Variant = _main.get("_owner_roll_timeout_s")
 	_main.set("_owner_roll_timeout_s", 0.2)
 	var u_drop: GameUnit = _make_victim({"player": 2, "unit_name": "DropTough", "models": 3, "tough": 3, "defense": 4})["unit"]
-	_seed_faces([2, 1, 2, 6])
+	_seed_faces([1, 3, 1, 2, 6])
 	var done_b := []
 	var run_b := func() -> void:
 		await _main.call("_solo_secret_trap_hits", u_drop)
@@ -393,20 +393,30 @@ func test_trap_source_owns_hits_and_ap_even_with_stale_options() -> void:
 	var stale := trap.merged({"hits_dice": "", "hits": 9})
 	var start: Dictionary = core.step_effect_hits(h, victim.unit_id, stale, [], "")
 	assert_str(start["kind"]).is_equal("effect_hits")
-	for face in [1, 6]:
-		var r: Dictionary = core.step_effect_hits(h, victim.unit_id, trap, [[face]], "")
+	assert_int(start.get("faces", 0)).is_equal(2)
+	for row in [[[1, 1], 2], [[6, 6], 6]]:
+		var r: Dictionary = core.step_effect_hits(h, victim.unit_id, trap, [row[0]], "")
 		assert_str(r["step"]).is_equal("need_roll")
-		assert_int(r.get("faces", 0)).is_equal(face + 1)
+		assert_int(r.get("faces", 0)).is_equal(row[1])
 		assert_int(r.get("target", 0)).is_equal(4)
 	core.release(h)
 
 
 func test_table_trap_uses_the_minimum_and_maximum_hit_die() -> void:
-	# First die 1 or 6, followed by two or seven saves. A 4 saves at AP 0.
-	for row in [[[1, 1, 4], 7], [[6, 4, 3, 1, 4, 1, 6, 6], 5]]:
+	# 2D3 at the live epoch: [1, 1] -> 2 hits or [6, 6] -> 6 hits, followed by saves. A 4 saves at AP 0.
+	for row in [[[1, 1, 1, 4], 7], [[6, 6, 4, 3, 1, 4, 1, 6], 5]]:
 		var faces: Array = row[0]
 		var got := await _run_golden_case({"models": 8, "defense": 4, "faces": faces})
 		assert_int(got["alive"]).is_equal(row[1])
+
+
+func test_trap_hits_are_2d3_at_the_live_epoch_and_d6_plus_1_at_154() -> void:
+	var live := await _run_golden_case({"models": 8, "defense": 4, "faces": [1, 3, 1, 4, 6]})
+	assert_int(live.alive).override_failure_message("live epoch (%d) must roll 2D3: %s" % [_saved_epoch, live.lines]).is_equal(7)
+	assert_int(live.lines.count("Trap: Victim takes 3 hits (2D3)")).override_failure_message("live epoch (%d) log: %s" % [_saved_epoch, live.lines]).is_equal(1)
+	var old := await _run_golden_case({"epoch": 154, "models": 8, "defense": 4, "faces": [6, 4, 3, 1, 4, 1, 6, 6]})
+	assert_int(old.alive).is_equal(5)
+	assert_int(old.lines.count("Trap: Victim takes 7 hits")).is_equal(1)
 
 
 func test_trap_155_halves_each_die_and_logs_the_total_once() -> void:

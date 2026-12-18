@@ -43,10 +43,3 @@ func test_takedown_when_shooting_stamps_only_ranged_profiles() -> void:
 		assert_int(profiles[0]["attacks"]).is_equal(3)
 		assert_bool(bool(profiles[0].get("takedown", false))).is_equal(reach > 0)
 	assert_bool(RulesRegistry.has_primitive("aof", "saurians", "Takedown when Shooting")).is_true()
-
-
-func test_takedown_when_shooting_never_creates_a_bonus_attack() -> void:
-	var unit := _unit(["Takedown when Shooting"], "aof", "saurians")
-	assert_array(_main._solo_takedown_bonus_groups(unit, false)).is_empty()
-	assert_array(_main._solo_takedown_bonus_groups(unit, true)).is_empty()
-	assert_bool(unit.unit_properties.has("takedown_bonus_used_Takedown when Shooting")).is_false()

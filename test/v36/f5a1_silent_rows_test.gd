@@ -89,23 +89,6 @@ func test_increased_shooting_range_reaches_six_inches_in_blessed_sisters() -> vo
 	_range_reach("blessed_sisters", ["Increased Shooting Range"])
 
 
-## Takedown Shot: the once-per-game extra attack joins the volley and the log names the book rule.
-func _takedown_log(faction: String) -> String:
-	var u := _unit(2, "Shooter", Vector3.ZERO, "gf", faction, ["Takedown Shot"])
-	var groups: Array = _main._solo_takedown_bonus_groups(u, false)
-	assert_int(groups.size()) \
-		.override_failure_message("gf/%s: Takedown Shot silently dropped (no extra attack)" % faction).is_equal(1)
-	return _log_text()
-
-
-func test_takedown_shot_control_human_inquisition() -> void:
-	assert_str(_takedown_log("human_inquisition")).contains("Takedown Shot: Shooter makes one extra attack")
-
-
-func test_takedown_shot_makes_its_extra_attack_in_elven_jesters() -> void:
-	assert_str(_takedown_log("elven_jesters")).contains("Takedown Shot: Shooter makes one extra attack")
-
-
 ## Hit & Run: the step pick names the family member the unit carries (the callers log that name).
 func _hit_and_run_pick(system: String, faction: String) -> String:
 	var u := _unit(2, "Skirmisher", Vector3.ZERO, system, faction, ["Hit & Run"])

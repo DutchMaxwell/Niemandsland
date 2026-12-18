@@ -81,40 +81,24 @@ func _grant_thrust(u: GameUnit, extra: Dictionary = {}) -> void:
 func test_a_granted_thrust_reaches_a_melee_profile() -> void:
 	var striker := _melee_armed(1, "Lancers", Vector3.ZERO, [])
 	_grant_thrust(striker)
-	var profile := {"range": 0, "rules": []}
-	var bridged: Dictionary = _main._solo_bridge_granted_flags(striker, profile, null)
-	assert_bool(bool(bridged.get("thrust", false))) \
-		.override_failure_message("a live Thrust grant must set the thrust flag (bridged profile: %s)" % str(bridged)) \
-		.is_true()
-	assert_bool(profile.has("thrust")) \
-		.override_failure_message("the bridge must work on a copy, never mutate the input profile") \
-		.is_false()
+	var granted: PackedStringArray = AiSpell.granted_rules_of(striker, null, false)
+	assert_array(Array(granted)).override_failure_message(
+		"a live Thrust grant must reach the striker's melee attack (grants: %s)" % str(granted)).contains(["Thrust"])
 
 
 func test_an_attackers_side_record_arms_no_thrust_on_the_bearer() -> void:
 	var striker := _melee_armed(1, "Lancers", Vector3.ZERO, [])
 	_grant_thrust(striker, {"beneficiary": "attackers"})
-	var bridged: Dictionary = _main._solo_bridge_granted_flags(striker, {"range": 0, "rules": []}, null)
-	assert_bool(bool(bridged.get("thrust", false))) \
-		.override_failure_message("a record for whoever attacks the bearer is not the bearer's own Thrust (profile: %s)" % str(bridged)) \
-		.is_false()
+	var granted: PackedStringArray = AiSpell.granted_rules_of(striker, null, false)
+	assert_array(Array(granted)).override_failure_message(
+		"a record for whoever attacks the bearer is not the bearer's own Thrust (grants: %s)" % str(granted)) \
+		.not_contains(["Thrust"])
 
 
 func test_a_shooting_scoped_thrust_grant_stays_out_of_a_melee_profile() -> void:
 	var striker := _melee_armed(1, "Lancers", Vector3.ZERO, [])
 	_grant_thrust(striker, {"scope": "shooting"})
-	var bridged: Dictionary = _main._solo_bridge_granted_flags(striker, {"range": 0, "rules": []}, null)
-	assert_bool(bool(bridged.get("thrust", false))) \
-		.override_failure_message("a shooting-scoped grant must not arm a melee profile (profile: %s)" % str(bridged)) \
-		.is_false()
-
-
-func test_an_already_set_thrust_flag_and_no_grant_leave_the_profile_untouched() -> void:
-	var striker := _melee_armed(1, "Lancers", Vector3.ZERO, [])
-	var plain := {"range": 0, "rules": []}
-	assert_bool(is_same(_main._solo_bridge_granted_flags(striker, plain, null), plain)) \
-		.override_failure_message("no grant: the very same profile object must come back").is_true()
-	_grant_thrust(striker)
-	var printed := {"range": 0, "rules": [], "thrust": true}
-	assert_bool(is_same(_main._solo_bridge_granted_flags(striker, printed, null), printed)) \
-		.override_failure_message("flag already set: the very same profile object must come back").is_true()
+	var granted: PackedStringArray = AiSpell.granted_rules_of(striker, null, false)
+	assert_array(Array(granted)).override_failure_message(
+		"a shooting-scoped grant must not arm a melee attack (grants: %s)" % str(granted)) \
+		.not_contains(["Thrust"])

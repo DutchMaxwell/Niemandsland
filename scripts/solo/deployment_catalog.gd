@@ -106,6 +106,32 @@ static func get_style(id: String, board_in: Vector2 = DEFAULT_BOARD_IN) -> Dicti
 	return c.get("front_line", FRONT_LINE)
 
 
+## A player-drawn deployment zone (Custom Zones: its corners in world metres, the table's centre at the origin) as the
+## AI's deployment reads a catalog zone: `rect`, its bounding box in world XZ metres (what the placer scans), and `shapes`,
+## the one polygon in centred table inches (what the rules core judges a base against). {} for fewer than three corners.
+static func drawn_zone(corners_m: Array) -> Dictionary:
+	if corners_m.size() < 3:
+		return {}
+	var poly: Array = []
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for c: Vector3 in corners_m:
+		poly.append([c.x / 0.0254, c.z / 0.0254])
+		lo = Vector2(minf(lo.x, c.x), minf(lo.y, c.z))
+		hi = Vector2(maxf(hi.x, c.x), maxf(hi.y, c.z))
+	return {"rect": Rect2(lo, hi - lo), "shapes": [poly]}
+
+
+## The player-drawn zone of `slot` on the table `overlay` (a TerrainOverlay) as `drawn_zone` gives it, {} unless the table
+## shows Custom Zones: the zone drawn in that slot's colour, the other player's once the colours are swapped at the side
+## pick (`TerrainOverlay._zone_color`).
+static func drawn_zone_of(overlay: Node, slot: int) -> Dictionary:
+	if overlay == null or int(overlay.get("current_deployment_type")) != 2:   # TerrainOverlay.DeploymentType.CUSTOM
+		return {}
+	var key: int = 3 - slot if bool(overlay.get("deployment_colors_flipped")) else slot
+	return drawn_zone(overlay.get("custom_zone_player1") if key == 1 else overlay.get("custom_zone_player2"))
+
+
 ## One player's catalog zone elements (polygons and/or disc objects in table inches) for the rules core.
 static func zone_shapes(id: String, player: int, board_in: Vector2 = DEFAULT_BOARD_IN) -> Array:
 	var polys: Variant = (get_style(id, board_in).get("zones", {}) as Dictionary).get(str(player))

@@ -1174,9 +1174,6 @@ pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
 
 
-/// GF Advanced v3.6.0 p.26: a Smash and Grab trap deals 2D3 hits. Earlier tapes draw one D6.
-pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
-
 /// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
 pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
 
@@ -1241,6 +1238,14 @@ pub const PENDING_EPOCH_HUMAN_EMPIRE_GOOD_FIGHTER: u32 = 167;
 /// normally). Earlier epochs keep the pre-drain utility behaviour byte-exact.
 pub const PENDING_EPOCH_SPELL_TOKEN_DRAIN: u32 = 168;
 
+/// GF Soul-Snatcher Cults v3.6.1 Deep Hypnosis and AoF Vampiric Undead v3.6.1 Seductive Invocation: "Pick one enemy unit
+/// within 18" in line of sight, which must take a Morale Test. If failed you may move it by up to 6" in a straight line in
+/// any direction. Each unit may only be moved once per round in this way." GF/AoF Core Rules v3.6.1 Morale: "To take a
+/// Morale Test, take a Quality Test, and if failed the unit is Shaken." From this epoch a hit of either spell runs the
+/// Mind Control test and push on its target (`spell::UtilityArchetype::PushOnFailedMorale`). Earlier recordings keep the
+/// cast without an effect.
+pub const PENDING_EPOCH_MORALE_TEST_SPELLS: u32 = 169;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
@@ -1302,7 +1307,11 @@ pub const EPOCH_153_DARKBORN_MAJORITY: u32 = 153;
 /// ends, Aircraft may only Advance, and they cannot charge, be charged or engage in melee. Earlier recordings keep the
 /// ground checks.
 pub const EPOCH_154_AIRCRAFT_PASSAGE: u32 = 154;
-pub const CURRENT_RULES_EPOCH: u32 = 154;
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.26, Smash & Grab: from 155 a revealed trap deals 2D3 hits (two raw D6
+/// halved up). Earlier recordings draw one D6+1 die.
+pub const EPOCH_155_TRAP_HITS: u32 = 155;
+pub const CURRENT_RULES_EPOCH: u32 = 155;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2707,7 +2716,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 154, "the live epoch is EPOCH_154_AIRCRAFT_PASSAGE");
+        assert_eq!(CURRENT_RULES_EPOCH, 155, "the live epoch is EPOCH_155_TRAP_HITS");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2717,7 +2726,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":154}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":155}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,

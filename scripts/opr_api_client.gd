@@ -1201,6 +1201,12 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 			var item_weapons: Array = _item_weapon_profiles(item) if bundles else []
 			if not item_weapons.is_empty():
 				equipment_entry["weapons"] = item_weapons
+			elif not bundles:
+				# Every other faction: the weapons printed in THIS item ride on this entry's carriers, one copy each
+				# (EquipmentDistributor), so two separate same-named items arm two carriers once. Not "weapons": no label.
+				var printed: Array = _item_weapon_profiles(item)
+				if not printed.is_empty():
+					equipment_entry["item_weapons"] = printed
 			unit.equipment_items.append(equipment_entry)
 			if not item_name.is_empty() and item_name not in unit.equipment:
 				unit.equipment.append(item_name)
@@ -2098,6 +2104,8 @@ static func _merge_equipment_items(target: Array, extra: Array, bundles: bool = 
 		for t in target:
 			if str(t.get("name", "")) != item_name:
 				continue
+			if t.get("item_weapons", []) != item.get("item_weapons", []):
+				continue   # two items of one name that print different weapons stay two entries
 			if bundles and not (t.get("weapons", []) == item.get("weapons", []) \
 					and t.get("rules", []) == item.get("rules", []) \
 					and t.get("replacement_slot", "") == item.get("replacement_slot", "") \
