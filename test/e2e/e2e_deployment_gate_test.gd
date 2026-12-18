@@ -213,17 +213,17 @@ func test_a_base_just_inside_an_impassable_cell_is_refused_and_never_started_ove
 	var r := 0.016   # 32 mm round base (DEFAULT_BASE_MM)
 	# Centre 15 mm left of the cell border, edge 1 mm inside the container.
 	var stuck := _register(1, "Interloper", Vector3(-r + 0.001, 0.0, cell_m * 0.5), 1)
-	_main._solo_deploy_fsm = {"phase": "main"}
+	_roll.set_solo_fsm({"phase": "main"})
 	assert_str(CoreActivation.ground_break(_main, stuck)) \
 		.override_failure_message("a base 1 mm inside a container read clean") \
 		.is_not_empty()
 	assert_bool(_main.deploy_drop_refused(stuck)) \
 		.override_failure_message("the drop was allowed onto forbidden ground") \
 		.is_true()
-	_main._solo_deploy_fsm = {}
+	_roll.set_solo_fsm({})
 	_register(2, "Pathfinders", ON_TABLE_2)
 
-	_main._on_start_game_pressed()
+	ReserveFacade.press_start(_main)
 
 	assert_bool(_is_deployment()) \
 		.override_failure_message("Start began play with a unit standing in impassable terrain") \
@@ -242,7 +242,7 @@ func test_a_base_just_inside_an_impassable_cell_is_refused_and_never_started_ove
 
 	E2EBoot.place_unit_at(stuck, Vector3(-0.5, 0.0, 0.4))
 	assert_str(CoreActivation.ground_break(_main, stuck)).is_empty()
-	_main._on_start_game_pressed()
+	ReserveFacade.press_start(_main)
 	assert_bool(_is_deployment()) \
 		.override_failure_message("the unit is on open ground and Start still refuses") \
 		.is_false()
