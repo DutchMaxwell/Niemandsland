@@ -125,7 +125,7 @@ const DICE_COUNT_STEPS: Array[int] = [-10, -5, -1, 1, 5, 10]
 const NO_DICE_TINT := Color.TRANSPARENT      # sentinel: no colour-tag tint on a result count (#77)
 # The dice window is the house-style prototype (23.09.): every colour, radius and font size comes
 # from HouseStyle — no literals here. Collapsed = folded to its header at the bottom-right corner.
-var _dice_collapsed: bool = false
+var _dice_collapsed: bool = true
 var _dice_collapse_button: Button = null   # the dice window's × — closes it into the tool rail
 var _tool_rail: ToolRail = null
 var _top_bar: TopBar = null
@@ -211,7 +211,7 @@ var _peer_busy_banner: Label = null
 @onready var save_manager: Node = %SaveManager
 @onready var save_game_btn: Button = %SaveGameBtn
 @onready var load_game_btn: Button = %LoadGameBtn
-@onready var save_game_dialog: FileDialog = %SaveGameDialog
+@onready var save_game_dialog: SaveGameDialog = %SaveGameDialog
 @onready var load_game_dialog: FileDialog = %LoadGameDialog
 
 # Graphics Settings UI
@@ -611,6 +611,7 @@ func _ready() -> void:
 		readout.theme = HouseStyle.theme()
 	performance_label.theme_type_variation = HouseStyle.BAR_TEXT
 	distance_label.theme_type_variation = HouseStyle.READOUT
+	_apply_fps_counter_visibility()
 
 	# Connect Dice Roller Plugin
 	roll_button.pressed.connect(_on_roll_button_pressed)
@@ -711,11 +712,13 @@ func _ready() -> void:
 	# Connect Save/Load UI
 	save_game_btn.pressed.connect(_on_save_game)
 	load_game_btn.pressed.connect(_on_load_game)
+	MenuDialog.attach_scrim(save_game_dialog)
 	save_game_dialog.file_selected.connect(_on_save_file_selected)
 	load_game_dialog.file_selected.connect(_on_load_file_selected)
 	save_manager.save_completed.connect(_on_save_completed)
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
+	save_manager.table_replacing.connect(_on_load_replacing_table)
 
 	# Initialize SaveManager references
 	save_manager.object_manager = object_manager
@@ -1019,7 +1022,7 @@ func _ready() -> void:
 		if not scenario_path.is_empty() and FileAccess.file_exists(scenario_path) \
 				and str(ProjectSettings.get_setting("niemandsland/pending_load_path", "")).is_empty():
 			_scenario_mode = true  # skips the table-size chooser + intro (see the harness short-circuit)
-			performance_label.hide()
+			_apply_fps_counter_visibility()
 			_scenario_chapter = scenario_chapter
 			ProjectSettings.set_setting("niemandsland/pending_load_path", scenario_path)
 			# Pause autosave for the whole lesson so the lesson table can NEVER overwrite the player's
@@ -2035,6 +2038,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		return
 	_solo_ai_busy = true
 	_solo_resuming_reply = restart != null
+	if camera_pivot != null and camera_pivot.has_method("begin_away"):
+		camera_pivot.begin_away()
 	_show_dream_overlay()   # centred "NACHTMAHR dreams…" for the WHOLE AI compute phase (maintainer)
 	# Community #163: pay the round-start whole-army plan on its own frame (cached — the
 	# first activation would otherwise build it lazily inside its synchronous burst).
@@ -2078,6 +2083,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	_hide_dream_overlay()
 	_solo_resuming_reply = false
 	_solo_ai_busy = false
+	if camera_pivot != null and camera_pivot.has_method("end_away"):
+		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
 	await _solo_after_activation()
 
 
@@ -4385,8 +4392,9 @@ func _solo_deploy_panel_relayout() -> void:
 		# occupies (tab / open card fan / presented card) — the box must never cover
 		# the cards. A player-dragged spot still wins unconditionally.
 		var dock_clear: float = 54.0
-		if unit_dock != null and unit_dock.has_method("occupied_height"):
-			dock_clear = maxf(dock_clear, float(unit_dock.occupied_height()) + 14.0)
+		if unit_dock != null and unit_dock.has_method("occupied_height_under"):
+			var under := float(unit_dock.occupied_height_under((vp.x - sz.x) * 0.5, (vp.x + sz.x) * 0.5))
+			dock_clear = maxf(dock_clear, under + 14.0)
 		_solo_deploy_ui_pos = Vector2((vp.x - sz.x) * 0.5, vp.y - sz.y - dock_clear)
 	_solo_deploy_ui_pos = _solo_deploy_ui_pos.clamp(Vector2.ZERO, (vp - sz).max(Vector2.ZERO))
 	_solo_deploy_ui_panel.position = _solo_deploy_ui_pos
@@ -4815,11 +4823,20 @@ func _solo_deploy_human_done_one() -> void:
 	# a row, because a hand-over was accepted without anything having been placed). Ambush already
 	# verified this; the main phase did not, so a stray click handed NACHTMAHR a free extra unit
 	# while the player still had his own on the tray.
-	var placed := _solo_deploy_newly_placed_human()
+	var presence := _solo_deploy_presence()
+	var placed: Array = _solo_deploy_newly_placed_human()
+	var partial: Array = presence["partial"] as Array
 	if placed.is_empty():
-		_solo_show_toast("Nothing new on the table — place a unit first, then ✓")
+		if not partial.is_empty():
+			var pe := partial[0] as Dictionary
+			_hint_partial_squad(pe["unit"] as GameUnit, int(pe["on"]), int(pe["total"]), true)
+		else:
+			_solo_show_toast("Nothing new on the table — place a unit first, then ✓")
 		_solo_deploy_show_human_turn()
 		return
+	elif not partial.is_empty():
+		var pe2 := partial[0] as Dictionary
+		_hint_partial_squad(pe2["unit"] as GameUnit, int(pe2["on"]), int(pe2["total"]), true)
 	for gu in placed:   # D6a: a roles mission's distance gates
 		var broken := CoreActivation.ground_break(self, gu as GameUnit, _solo_human_gate_violation(gu as GameUnit))
 		if not broken.is_empty():
@@ -4849,6 +4866,34 @@ func _solo_deploy_human_done_one() -> void:
 	_solo_deploy_phase_advance(slot)
 
 
+## Human units newly standing WHOLE on the table since the last hand-over (nml-6n0i). Same
+## all-models standard as the Ambush hand-over (#190): a 1-of-5 squad on the table is partial,
+## not placed, and is reported with counts so the ✓ can name the models still on the tray.
+## Returns {"placed": Array[GameUnit], "partial": Array[{unit, on, total}]}.
+func _solo_deploy_presence() -> Dictionary:
+	var res := {"placed": [], "partial": []}
+	if solo_controller == null or opr_army_manager == null or table == null:
+		return res
+	if not _solo_deploy_fsm.has("human_placed"):
+		_solo_deploy_fsm["human_placed"] = {}
+	var seen: Dictionary = _solo_deploy_fsm["human_placed"]
+	var trect := _table_rect()
+	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
+		var gu := u as GameUnit
+		if gu == null or gu.is_destroyed() or seen.has(gu.unit_id):
+			continue
+		if gu.has_method("is_attached") and gu.is_attached():
+			continue
+		var cnt := _unit_presence_on_table(gu, trect)
+		var on := int(cnt["on"])
+		var total := int(cnt["total"])
+		if total > 0 and on == total:
+			(res["placed"] as Array).append(gu)
+		elif on > 0:
+			(res["partial"] as Array).append({"unit": gu, "on": on, "total": total})
+	return res
+
+
 ## Human units that have newly arrived ON THE TABLE since the last hand-over. Deliberately the
 ## TABLE, not the deployment zone: that band is never DRAWN for the player, so gating on it
 ## rejected units he had placed perfectly reasonably and the hand-over never went through at all
@@ -4856,26 +4901,9 @@ func _solo_deploy_human_done_one() -> void:
 ## The button's job is only "did the table change" — zone legality is the rules' business.
 ## Same standard the ambush hand-over has always used.
 func _solo_deploy_newly_placed_human() -> Array:
-	var out: Array = []
-	if solo_controller == null or opr_army_manager == null:
-		return out
-	if not _solo_deploy_fsm.has("human_placed"):
-		_solo_deploy_fsm["human_placed"] = {}
-	var seen: Dictionary = _solo_deploy_fsm["human_placed"]
-	if table == null:
-		return out
-	var tw: float = table.table_size.x * 0.3048
-	var td: float = table.table_size.y * 0.3048
-	var trect := Rect2(Vector2(-tw / 2.0, -td / 2.0), Vector2(tw, td))
-	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
+	var out: Array = _solo_deploy_presence()["placed"] as Array
+	for u in out:
 		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or seen.has(gu.unit_id):
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		var c := solo_controller.unit_centre(gu)
-		if not trect.has_point(Vector2(c.x, c.z)):
-			continue
 		if SoloController.unit_in_reserve(gu):
 			# #187 (TC-039 find, rule truth): Ambush is the OWNER'S choice — "MAY be set
 			# aside" (GF/AoF v3.5.1 p.13). Physically deploying the unit during the main
@@ -4887,9 +4915,7 @@ func _solo_deploy_newly_placed_human() -> Array:
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL,
 					"%s deploys normally — Ambush not used (%s: 'may be set aside')." % [gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
-		out.append(gu)
 	return out
-
 
 func _solo_deploy_human_out() -> void:
 	_solo_deploy_fsm["human_turn"] = false
@@ -7699,6 +7725,8 @@ func _solo_focus_on_unit(unit: GameUnit, lesson_reply := false) -> void:
 		var centre := MoveIntent.anchor_of(positions)
 		if lesson_reply:
 			_lesson_return_view = camera_pivot.focus_for_reply(centre)
+		elif _solo_ai_busy and camera_pivot.has_method("focus_away"):
+			camera_pivot.focus_away(centre)   # NACHTMAHR's turn: end_away brings the player's view back
 		else:
 			camera_pivot.focus_on(centre)
 
@@ -7838,6 +7866,13 @@ func _position_lesson_notice() -> void:
 		_solo_toast.position.y = lane
 	if is_instance_valid(_plain_toast):
 		_plain_toast.position.y = lane
+
+
+## The FPS/objects/zoom chip follows the user's Settings toggle (default off) and stays
+## hidden during a Game School lesson; exit restores the user's setting.
+func _apply_fps_counter_visibility() -> void:
+	if performance_label != null:
+		performance_label.visible = GraphicsSettings.show_fps_counter and not _scenario_mode
 
 
 ## Transient top-centre toast for AI-action attribution/outcomes (below the AI-turn banner).
@@ -8328,8 +8363,11 @@ func _solo_modeled_rules_for(unit: GameUnit) -> Array:
 	var m := RulesRegistry.map_for(system)
 	var sections: Array = [m.get("common", {})]
 	var factions: Dictionary = m.get("factions", {})
-	if factions.has(faction):
-		sections.append(factions[faction])
+	var key := faction
+	if not faction.is_empty() and faction != RulesRegistry.COMMON and not factions.has(faction):
+		key = SpellsRegistry.book_key(system, faction)
+	if factions.has(key):
+		sections.append(factions[key])
 	for section in sections:
 		for rule_name in (section as Dictionary):
 			if not tokens.has(rule_name) and RulesRegistry.has_primitive(system, faction, str(rule_name)):
@@ -11408,6 +11446,61 @@ func _solo_unlock_table() -> void:
 		object_manager.placement_only_nodes = {}
 
 
+## Alive models of `gu` (attached heroes included) standing on the table plane vs its total live models.
+func _unit_presence_on_table(gu: GameUnit, trect: Rect2) -> Dictionary:
+	var on := 0
+	var total := 0
+	if gu == null:
+		return {"on": 0, "total": 0}
+	var chain: Array = [gu]
+	if gu.has_method("get_attached_heroes"):
+		chain.append_array(gu.get_attached_heroes())
+	for c in chain:
+		var member := c as GameUnit
+		if member == null:
+			continue
+		for m in member.get_alive_models():
+			var mi := m as ModelInstance
+			if mi == null or mi.node == null or not is_instance_valid(mi.node):
+				continue
+			total += 1
+			var p := mi.node.global_position
+			if trect.has_point(Vector2(p.x, p.z)):
+				on += 1
+	return {"on": on, "total": total}
+
+
+## A partial squad (nml-6n0i): some models on the table, the rest still on the tray. Names the count
+## and how to grab the whole unit (double-click selects every model of the unit); the placement stands.
+func _hint_partial_squad(gu: GameUnit, on: int, total: int, then_tick: bool) -> void:
+	if gu == null or on <= 0 or on >= total:
+		return
+	var text := "⚠ %s: %d of %d models stand on the table — place the WHOLE unit (double-click a model to grab all of it)%s" % [
+		gu.get_name(), on, total, ", then ✓" if then_tick else ""]
+	_log_rule_event(BattleLog.Category.GENERAL, text)
+	_solo_show_toast(text)
+
+
+## The same partial-squad hint at a deployment drop (hand-placed / online tables; nml-6n0i).
+func _warn_partial_squad_drop(moves: Array) -> void:
+	if table == null or opr_army_manager == null:
+		return
+	var trect := _table_rect()
+	var seen := {}
+	for mv in moves:
+		var gu := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
+		if gu == null or seen.has(gu.unit_id) or gu.is_destroyed() or _solo_is_ai_unit(gu):
+			continue
+		if gu.has_method("is_attached") and gu.is_attached():
+			continue
+		seen[gu.unit_id] = true
+		var cnt := _unit_presence_on_table(gu, trect)
+		var on := int(cnt["on"])
+		var total := int(cnt["total"])
+		if on > 0 and on < total:
+			_hint_partial_squad(gu, on, total, false)
+
+
 ## Human reserve units by their CURRENT table presence — the Ambush ✓ click's detection.
 ## #190 (community, jetpack leader): a unit counts as PLACED only when EVERY alive model —
 ## attached heroes included — stands on the table plane. The old unit-CENTRE test failed
@@ -11420,28 +11513,12 @@ func _solo_reserve_table_presence() -> Dictionary:
 	var res := {"placed": [], "partial": []}
 	if table == null or solo_controller == null:
 		return res
-	var w: float = table.table_size.x * 0.3048
-	var d: float = table.table_size.y * 0.3048
-	var trect := Rect2(Vector2(-w / 2.0, -d / 2.0), Vector2(w, d))
+	var trect := _table_rect()
 	for u in solo_controller.human_reserve_units():
 		var gu := u as GameUnit
-		var chain: Array = [gu]
-		if gu.has_method("get_attached_heroes"):
-			chain.append_array(gu.get_attached_heroes())
-		var on := 0
-		var total := 0
-		for c in chain:
-			var member := c as GameUnit
-			if member == null:
-				continue
-			for m in member.get_alive_models():
-				var mi := m as ModelInstance
-				if mi == null or mi.node == null or not is_instance_valid(mi.node):
-					continue
-				total += 1
-				var p := mi.node.global_position
-				if trect.has_point(Vector2(p.x, p.z)):
-					on += 1
+		var cnt := _unit_presence_on_table(gu, trect)
+		var on := int(cnt["on"])
+		var total := int(cnt["total"])
 		if total > 0 and on == total:
 			(res["placed"] as Array).append(gu)
 		elif on > 0:
@@ -12021,7 +12098,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		# selected RegimentTray blocks are affected; loose models are ignored.
 		elif event.keycode == KEY_B and not event.shift_pressed and not event.ctrl_pressed:
 			if opr_army_manager:
-				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(object_manager.get_selected_objects()))
+				var own := radial_menu_controller.drop_computer_units(object_manager.get_selected_objects(),
+					RadialMenuController.AI_UNIT_FRONTAGE_REFUSAL)
+				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(own))
 			get_viewport().set_input_as_handled()
 		# Rotate selected group around first object (Shift+R) - continuous rotation
 		elif event.keycode == KEY_R and event.shift_pressed:
@@ -12095,7 +12174,8 @@ func _delete_selected_objects() -> void:
 	var selected: Array[Node3D] = object_manager.get_selected_objects()
 	if selected.is_empty():
 		return
-	radial_menu_controller.delete_objects(selected.duplicate())
+	radial_menu_controller.delete_objects(radial_menu_controller.drop_computer_units(selected.duplicate(),
+		RadialMenuController.AI_UNIT_REMOVE_REFUSAL))
 	object_manager.deselect_all()
 
 
@@ -12266,9 +12346,15 @@ func _on_next_round() -> void:
 		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
+	# Solo (acceptance 0.3.16): the question names the player's activations still open, which moving on skips.
+	var left := 0
+	if _solo_alternation_active():
+		_ensure_solo_controller()   # a loaded game builds it lazily, on the first activation
+		if solo_controller != null:
+			left = solo_controller.units_left_for(solo_controller.human_slot)
 	_show_action_confirm(
 		next_round_button_label(rnd, fin),
-		next_round_confirm_body(rnd, fin),
+		next_round_confirm_body(rnd, fin, left),
 		next_round_button_label(rnd, fin), _do_next_round)
 
 
@@ -12283,6 +12369,7 @@ func _on_next_round() -> void:
 func _do_next_round() -> void:
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.charge_pending(self):
 		return
+	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).
 	if _online_turn_room() and not _turn_is_host():
@@ -12359,10 +12446,16 @@ static func next_round_button_label(current_round: int, final_round: bool) -> St
 
 
 ## The confirm dialog body for the round advance (see next_round_button_label).
-static func next_round_confirm_body(current_round: int, final_round: bool) -> String:
+## `activations_left`: the player's activations still open this round (0 = none, or not a solo table); moving on skips them.
+static func next_round_confirm_body(current_round: int, final_round: bool, activations_left := 0) -> String:
+	var body := "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
 	if final_round:
-		return "End Round %d?\nThis is the final round — the game ends and the summary is shown." % current_round
-	return "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
+		body = "End Round %d?\nThis is the final round — the game ends and the summary is shown." % current_round
+	if activations_left == 1:
+		body += "\nYou still have 1 activation left this round; moving on skips it."
+	elif activations_left > 1:
+		body += "\nYou still have %d activations left this round; moving on skips them." % activations_left
+	return body
 
 
 ## Use the same match length as settlement even before a loaded table creates its controller.
@@ -12536,6 +12629,9 @@ func _update_rules_chip() -> void:
 	if _rules_proposal_pending:
 		_rules_chip.text = "Asking the other player…"
 	_update_game_phase_ui()   # the deployment line names the real level
+	var arrival := get_node_or_null("TableArrival")
+	if arrival != null and arrival.has_method("refresh_caption"):
+		arrival.refresh_caption()   # the open invite card's line names it too
 
 
 ## The Rules automation switch, in the "Rules" section. Local: immediate. Online: Automatic is proposed and the
@@ -13223,7 +13319,7 @@ func _build_tool_rail() -> void:
 	$UI/HUD.add_child(_tool_rail)
 	_tool_rail.setup(self, _dice_panel)
 	_tool_rail.tool_changed.connect(_on_tool_rail_changed)
-	_tool_rail.set_open(&"dice", true)   # the dice window opens as it always stood open
+	_set_dice_collapsed(true)   # the table starts clear (maintainer 18.12.); every roll opens the dice window
 
 
 ## The top bar (house style, 23.09.): ☰, round and phase / turn left, Battle Log, "? Controls" (the key
@@ -14410,6 +14506,12 @@ func _ask_rules_start_question() -> void:
 		"The game can roll and apply the rules it models for both players. The other player has to agree too.",
 		"Yes", "Not now")
 	add_child(card)
+	var ui := get_node_or_null("UI")
+	if ui != null:
+		for child in ui.get_children():
+			if child is InviteCard and (child as InviteCard).visible:
+				card.beside_rect((child as InviteCard).card_rect())
+				break
 	if bool(await card.answer(false)):
 		propose_rules_automation()
 
@@ -15313,21 +15415,7 @@ func _update_network_ui(connected: bool, _is_host: bool) -> void:
 ## Open save dialog
 func _on_save_game() -> void:
 	# Match the file writer’s snapshot condition, including computer turns.
-	var box := save_game_dialog.get_vbox()
-	var warning := box.get_node_or_null("ActivationWarning") as Label
-	if warning == null:
-		warning = HouseStyle.label("Loading this save restarts the entire activation.\n" +
-			"All moves, attacks and spells from this activation will be undone.", HouseStyle.BODY)
-		warning.name = "ActivationWarning"
-		# A fixed break keeps the initial minimum height independent of the dialog's layout pass.
-		warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(warning)
-		box.move_child(warning, 0)
-	warning.visible = not save_manager.activation_start.is_empty()
-	# Set default directory
-	save_game_dialog.current_dir = SaveManager.get_default_save_dir()
-	save_game_dialog.current_file = "game_%s.nml" % Time.get_datetime_string_from_system().replace(":", "-")
-	save_game_dialog.popup_centered()
+	save_game_dialog.open(not save_manager.activation_start.is_empty())
 
 
 ## Open load dialog
@@ -15342,10 +15430,6 @@ func _on_load_game() -> void:
 
 ## Save file selected
 func _on_save_file_selected(path: String) -> void:
-	# Ensure .nml extension
-	if not path.ends_with(".nml"):
-		path += ".nml"
-
 	var error = save_manager.save_game(path)
 	if error != OK:
 		push_error("Failed to save game: %d" % error)
@@ -15367,7 +15451,7 @@ func _on_load_file_selected(path: String) -> void:
 		_scenario_mode = false
 		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
-		performance_label.show()
+		_apply_fps_counter_visibility()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
 	# game, whether or not the tutorial goes on, so it gets its autosave back.
 	if _tutorial_mode and _autosave_controller != null and path != TutorialDirector.BOARD_PATH:
@@ -15416,6 +15500,13 @@ func _load_player_save(path: String) -> Error:
 func _on_save_completed(path: String) -> void:
 	print("Game saved successfully: %s" % path.get_file())
 	# Could show a toast notification here
+
+
+## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
+## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
+func _on_load_replacing_table() -> void:
+	_solo_deploy_fsm = {}
+	_solo_deploy_ui_hide()
 
 
 ## Load completed callback
@@ -15960,8 +16051,7 @@ func _apply_ui_theme() -> void:
 	# The dice window carries its own house-style theme (HouseStyle.apply in _build_dice_panel_frame),
 	# so it gets no tactical corner brackets and keeps its look whatever the HUD theme is.
 
-	# Apply to all file dialogs
-	save_game_dialog.theme = HouseStyle.theme()   # native FileDialogs take the theme only
+	# The native Load dialog takes the theme only.
 	load_game_dialog.theme = HouseStyle.theme()
 
 
@@ -16632,7 +16722,9 @@ func _start_tutorial() -> void:
 		"map_layout": map_layout_editor,
 		"terrain_shelf": _sandbox_shelf,   # usually still null here — late-bound on first Terrain Mode
 		"terrain_mode_btn": _terrain_mode_btn,
+		"open_dice": _set_dice_collapsed.bind(false),
 	})
+	_set_dice_collapsed(true)   # the board stays clear behind the welcome dialog; a dice step opens it
 	_tutorial_director.begin(progress, _tutorial_start_lesson)
 
 
@@ -17014,11 +17106,19 @@ func _refresh_solo_panel() -> void:
 	solo_panel_box.visible = not pids.is_empty()
 	if pids.is_empty():
 		return
+	# Acceptance 0.3.16 (#196): a seat a connected human holds is never NACHTMAHR's, so it gets no "AI plays" switch;
+	# an online room of two humans shows no NACHTMAHR switches at all (a co-op seat, or a stale tick, still shows). The
+	# Mission picker below stays: it is not NACHTMAHR's.
+	var ai_pids: Array = pids
+	if network_manager != null:
+		ai_pids = pids.filter(func(p: Variant) -> bool:
+			return solo_ai_slots.has(int(p)) or not network_manager.slot_has_human_peer(int(p)))
 	var label := Label.new()
 	label.text = "NACHTMAHR:"
 	label.tooltip_text = "Mark the army the AI controls. The AI answers each of your activations with one of its own (alternating activation); after %d rounds the game is scored. F11 runs the whole remaining AI side at once (debug)." % SOLO_GAME_ROUNDS
 	label.mouse_filter = Control.MOUSE_FILTER_STOP   # labels ignore the mouse by default — needed for the tooltip
 	solo_panel_box.add_child(label)
+	label.visible = not ai_pids.is_empty()
 	var fast_cb := CheckButton.new()
 	fast_cb.text = "Fast AI (short pauses)"
 	fast_cb.tooltip_text = "Skips the move animation and shrinks the announce/outcome pauses of AI actions."
@@ -17029,6 +17129,7 @@ func _refresh_solo_panel() -> void:
 		SoloGrade.save_fast_ai(pressed)
 	)
 	solo_panel_box.add_child(fast_cb)
+	fast_cb.visible = label.visible
 	# A3 (NML-202): the switch _run_player_intent flips ON after a player's first executed auto
 	# intent — an experienced player can also just tick it up front.
 	var auto_saves_cb := CheckButton.new()
@@ -17038,9 +17139,10 @@ func _refresh_solo_panel() -> void:
 	auto_saves_cb.focus_mode = Control.FOCUS_NONE
 	auto_saves_cb.toggled.connect(func(pressed: bool) -> void: _solo_auto_saves = pressed)
 	solo_panel_box.add_child(auto_saves_cb)
+	auto_saves_cb.visible = label.visible
 	# NML-1084: the AI log is a player-facing option again (see ai_reasoning_toggle_visible).
 	var dev_cb := CheckButton.new()
-	dev_cb.visible = ai_reasoning_toggle_visible(OS.is_debug_build(), OS.get_environment("NML_AI_TRACE"))
+	dev_cb.visible = label.visible and ai_reasoning_toggle_visible(OS.is_debug_build(), OS.get_environment("NML_AI_TRACE"))
 	dev_cb.text = "AI reasoning in the log"
 	dev_cb.tooltip_text = "Log WHY the AI decides: deployment spots, activation picks, tree branches, target EV scores, move budgets. Off = zero rendering cost."
 	dev_cb.button_pressed = _solo_dev
@@ -17050,7 +17152,7 @@ func _refresh_solo_panel() -> void:
 	# The difficulty ladder (grill 25.09.2026): the grade picker sits in the AI seat's row — the one slot
 	# the controller plays — and only where the AI runs (solo, or the co-op host).
 	var mp: bool = network_manager != null and network_manager.is_multiplayer_active()
-	for pid in pids:
+	for pid in ai_pids:
 		var cb := CheckButton.new()
 		var seat_name := _solo_army_name(int(pid))
 		cb.text = "AI plays P%d — %s" % [int(pid), seat_name if not seat_name.is_empty() else _remote_seat_label(int(pid))]
@@ -17993,7 +18095,7 @@ func _update_game_phase_ui() -> void:
 				# MP deployment so it is read BEFORE both players are waiting on each other.
 				_game_phase_status_label.text = ("Rules automation is on — deploy, ready up,\nthen the game applies the rules it models"
 					if _solo_engine_automatic()
-					else "Multiplayer is manual play — deploy, ready up,\nthen take turns like at a real table (no automation)")
+					else "Manual play for now — deploy, ready up, then take turns\nlike at a real table. Rules automation starts once both agree.")
 				_game_phase_status_label.visible = true
 	else:
 		_start_game_button.text = "Start Game"
@@ -18021,7 +18123,7 @@ func _update_roll_off_button(playing: bool) -> void:
 	_roll_off_button.disabled = not can_press
 	var rolled: bool = _roll_off != null and not _roll_off.shown.is_empty()
 	if not can_press:
-		_roll_off_button.text = "Waiting for Player %d" % next_side
+		_roll_off_button.text = "Roll-off: waiting for Player %d" % next_side   # the die, not the Ready (acceptance 0.3.16)
 	elif own == 0 and rolled:
 		_roll_off_button.text = "Player %d: Roll" % next_side
 	elif rolled:
@@ -18138,6 +18240,8 @@ func _on_unit_moved() -> void:
 ## payload to models moved over 0.1", while drag_ended also fires on a plain click.
 func _on_units_dropped(moves: Array) -> void:
 	if opr_army_manager == null or opr_army_manager.is_deployment_phase():
+		if opr_army_manager != null and opr_army_manager.is_deployment_phase():
+			_warn_partial_squad_drop(moves)   # nml-6n0i: a partial squad drop names the models left on the tray
 		if opr_army_manager != null and solo_ai_slots.is_empty():
 			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return
@@ -18758,6 +18862,8 @@ func _init_radial_menu() -> void:
 	control_hints.name = "ControlHintsController"
 	add_child(control_hints)
 	control_hints.set_dock(unit_dock)
+	if radial_menu_controller != null and radial_menu_controller.radial_menu != null:
+		control_hints.set_occluder(radial_menu_controller.radial_menu)   # the wheel is never drawn over
 	object_manager.hover_changed.connect(control_hints.on_hover_changed)
 	# #162: HUMAN drops arm a take-back (the AI's direct choreography call never does).
 	object_manager.selection_dropped.connect(func(moves: Array) -> void:

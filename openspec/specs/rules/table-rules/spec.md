@@ -421,3 +421,244 @@ Every recording below epoch 156 SHALL replay byte for byte as before.
 #### Scenario: A previous recording includes a terrain wound
 - **WHEN** a pre-156 recording replays a failed terrain die for a unit with Regeneration
 - **THEN** no Regeneration die is drawn and the original grant state, wounds, log and subsequent rolls are preserved
+
+### Requirement: Indirect fire requires a declared Hold
+
+This requirement applies on the table and in simulation in every game
+system that prints Indirect, including Grimdark Future, Age of Fantasy,
+Grimdark Future: Firefight, Age of Fantasy: Skirmish and
+Age of Fantasy: Regiments.
+
+From rules epoch 157, a weapon with Indirect that requires Hold SHALL
+allow shots without line of sight and ignore Cover from Sight Blockers
+only when the unit declared Hold. Limited SHALL still allow only one
+use per game.
+
+#### Scenario: An Advance ends where it started
+- **WHEN** a unit declares Advance, moves zero inches and relies solely on Indirect to shoot an unseen enemy in range
+- **THEN** the enemy is ineligible and the shot is refused before any attack dice are rolled
+
+#### Scenario: A stationary Advance in Grimdark Future: Firefight
+- **WHEN** a unit declares Advance, moves zero inches and relies solely on Indirect to target an unseen enemy in range
+- **THEN** both the table and the simulation refuse the shot before any attack dice are rolled
+
+#### Scenario: An Advance still allows ordinary shooting
+- **WHEN** a unit declares Advance, moves zero inches and fires an Indirect weapon at a visible enemy in range
+- **THEN** the shot is allowed and the enemy keeps any Cover from Sight Blockers
+
+#### Scenario: A stationary Rush with permission to shoot
+- **WHEN** a unit declares Rush, moves zero inches and may shoot under a separate rule that still requires sight
+- **THEN** its Indirect weapon cannot target an unseen enemy or ignore Cover from Sight Blockers on a visible enemy
+
+#### Scenario: A declared Hold allows the shot
+- **WHEN** a unit declares Hold and fires an available Indirect weapon at an unseen enemy in range
+- **THEN** the shot is allowed and ignores Cover from Sight Blockers
+- **AND** the enemy keeps any cover from occupying cover terrain
+
+#### Scenario: A Limited weapon still fires only once
+- **WHEN** a Limited Indirect weapon is refused a shot after a stationary Advance
+- **THEN** it remains available for a legal shot on a later Hold
+- **AND** once fired it cannot fire again that game, even on another Hold
+
+### Requirement: Earlier Indirect replays
+
+Every recording below epoch 157 SHALL replay byte for byte as before,
+including recordings without an epoch.
+
+#### Scenario: An earlier recording allowed a stationary Advance to fire indirectly
+- **WHEN** a pre-157 recording replays that shot at an unseen enemy
+- **THEN** the shot still fires with the original cover, Limited state, battle log and subsequent rolls
+
+### Requirement: Aircraft volley range after flight
+
+From rules epoch 158, on the table and in simulation, an Aircraft SHALL
+test its chosen target after flight using the shortest distance between
+the bases of living models in the two units. An otherwise legal volley
+SHALL be allowed when that gap is at most the effective weapon range.
+
+#### Scenario: Only the base edges are in range
+- **WHEN** an Aircraft with an 18-inch gun finishes its flight with a visible target 18.5 inches away by centre and 17.5 inches away by base edge
+- **THEN** it may fire directly at that target without searching for a replacement
+
+#### Scenario: The closest pair is exactly in range
+- **WHEN** the closest living target model is 18 inches from the Aircraft by base edge and the rest are farther away
+- **THEN** an otherwise legal shot with an 18-inch gun is allowed
+
+#### Scenario: Even the closest bases are too far apart
+- **WHEN** the only target is visible but its nearest base edge is 18.1 inches away after flight
+- **THEN** an Aircraft armed only with an 18-inch gun cannot fire and rolls no attack dice
+
+### Requirement: Earlier Aircraft replays
+
+Every recording below epoch 158, including one without an epoch, SHALL
+replay byte for byte as before.
+
+#### Scenario: The centre distance previously prevented direct fire
+- **WHEN** an earlier recording replays a flight where only the base edges were in range
+- **THEN** the original direct refusal, fallback decision, battle log and subsequent rolls are preserved
+
+### Requirement: Closest bases determine range and proximity
+From epoch 159, table and simulation SHALL use the closest points of the closest eligible living models' bases in Grimdark Future, Grimdark Future Firefight, Age of Fantasy, Age of Fantasy Skirmish and Age of Fantasy Regiments. A gap SHALL be in range exactly when it is at most the reach. Every replay below 159, including unstamped games, SHALL remain byte-identical.
+
+Examples use inches on level ground with reach R and all other prerequisites met.
+
+#### Scenario: Spell target
+- **WHEN** the only enemy is 18.5 from the casting origin by centre and 17.5 by base
+- **THEN** an 18-inch damage spell can target it
+
+#### Scenario: Cast origin through a conduit
+- **WHEN** only a steady conduit can reach the target and the conduit is R + 0.5 from the caster by centre and R − 0.5 by base
+- **THEN** the caster can use that conduit as the origin
+
+#### Scenario: Interference
+- **WHEN** an enemy caster with a token is 18.5 from the caster by centre and 17.5 by base
+- **THEN** it can spend the token to reduce the casting roll
+
+#### Scenario: Caster boost
+- **WHEN** an allied caster with a token is 18.5 from the caster by centre and 17.5 by base
+- **THEN** it can spend the token to boost the casting roll
+
+#### Scenario: Battery funds a cast
+- **WHEN** the caster lacks one token and a steady Spell Accumulator with one token is 12.5 away by centre and 11.5 by base
+- **THEN** the caster can pay for the spell using that token
+
+#### Scenario: Mend
+- **WHEN** the only wounded friendly model is 3.5 from a Mend bearer by centre and 2.5 by base
+- **THEN** Mend selects that model within its 3-inch reach
+
+#### Scenario: Utility buff
+- **WHEN** an ally is R + 0.5 from the granting unit by centre and R − 0.5 by base with no relay
+- **THEN** the ally is available for the buff
+
+#### Scenario: Precision Spotter
+- **WHEN** the player picks a visible enemy R + 0.5 from the spotter by centre and R − 0.5 by base
+- **THEN** Precision Spotter accepts the pick
+
+#### Scenario: Artillery reposition pick
+- **WHEN** the only eligible artillery is 6.5 from the granting unit by centre and 5.5 by base
+- **THEN** the 6-inch reposition ability can select it before it moves
+
+#### Scenario: Individual shooters in no-dice resolution
+- **WHEN** two stationary models with one 18-inch attack each are 17.5 and 18.6 from the target by centre and 16.5 and 17.6 by base
+- **THEN** the simulation counts both attacks when resolving wounds without dice
+
+#### Scenario: Table lender choices
+- **WHEN** the table offers boost choices and a steady Spell Accumulator with a token is 12.5 from the caster by centre and 11.5 by base
+- **THEN** the prompt includes that lender within its 12-inch reach
+
+#### Scenario: Retreating Strike
+- **WHEN** enemies A and B on opposite sides are 4.2 and 5 from the retreating unit by centre and 3.2 and 2.5 by base respectively
+- **THEN** Retreating Strike selects B and passes its 3-inch reach check
+
+#### Scenario: Closest valid target bonus
+- **WHEN** valid enemies A and B are 8 and 7 from the attacker by centre and 5 and 6 by base respectively
+- **THEN** shooting or charging A earns the closest valid target bonus
+
+#### Scenario: Instinctive
+- **WHEN** the only enemies A and B are 8 and 7 from the attacker by centre and 5 and 6 by base respectively
+- **THEN** attacking A earns the Instinctive hit bonus
+
+### Requirement: Aircraft Advance allowance
+
+Grimdark Future Core Rules v3.6.1 p.2, Aircraft: “May only use Advance actions, moving
+in a straight line, and adding 30” to its total move (even if Shaken).”
+
+From rules epoch 152, a unit with Aircraft SHALL add 30 inches to its Advance allowance,
+including while Shaken. A legal flight SHALL leave any otherwise permitted volley available.
+Earlier recordings SHALL retain the previous movement check.
+
+#### Scenario: An Aircraft can shoot after a straight Advance
+- **WHEN** an unshaken Aircraft with a six-inch Advance flies 36 inches straight on open ground
+- **THEN** the flight passes the movement check
+- **AND** the unit can fire at an eligible target in range
+
+#### Scenario: The bonus has a limit
+- **WHEN** the same Aircraft flies 37 inches on open ground
+- **THEN** the movement check refuses the flight against a 36-inch limit
+
+#### Scenario: Shaken flight
+- **WHEN** a Shaken Aircraft with a six-inch Advance flies 30 inches straight
+- **THEN** the flight passes the movement check
+- **AND** the unit still spends its activation recovering without firing
+
+#### Scenario: An older recording
+- **WHEN** a recording made before epoch 152 refused a 30-inch flight against a six-inch limit
+- **THEN** replay reproduces the refusal and the same dice sequence
+
+### Requirement: Darkborn counts the living majority
+
+GF Dark Brothers v3.6.1, Darkborn: “If most models in this unit have this rule”.
+
+From rules epoch 153, Darkborn SHALL require more than half the living models in the
+target unit, counting each joined hero once. Until the unit activates and moves that
+round, it SHALL reduce enemy shooting range by 4 inches and charge reach by 2 inches,
+to a minimum of 6 inches.
+
+#### Scenario: Two carriers and one joined hero without Darkborn
+- **WHEN** an enemy targets this unmoved unit with a 12-inch shot or a 12-inch charge
+- **THEN** the shot reaches 8 inches and the charge reaches 10 inches
+
+#### Scenario: A casualty leaves a tie
+- **WHEN** one carrier dies and the other carrier and the hero survive
+- **THEN** Darkborn no longer reduces either distance
+
+#### Scenario: A joined hero is no longer alive
+- **WHEN** only the carrier remains alive and the unit has not moved
+- **THEN** Darkborn applies and a 7-inch charge reaches 6 inches
+
+#### Scenario: The target moves
+- **WHEN** the majority still has Darkborn without its enhancement and the unit activates and moves
+- **THEN** neither distance is reduced for the rest of that round
+
+#### Scenario: Enhanced Darkborn
+- **WHEN** a qualifying unit with Enhanced Darkborn activates and moves
+- **THEN** the reductions still apply
+
+#### Scenario: Earlier recording
+- **WHEN** a game recorded at epoch 152 replays the two carriers and the living hero without Darkborn
+- **THEN** the shot and the charge both retain their original 12-inch reach
+
+### Requirement: Aircraft action and straight route
+
+Grimdark Future Core Rules v3.6.1 p.2, Aircraft, “May only use Advance actions,
+moving in a straight line”. From epoch 154 the core SHALL apply this constraint
+to manual declarations and placed routes as well as computer flights.
+
+#### Scenario: An indirect flight
+- **WHEN** an Aircraft declares Rush or Charge, or its Advance bends across two pickups
+- **THEN** enforced play refuses the action or route
+- **AND** a straight Advance split into two forward segments remains legal
+
+### Requirement: Aircraft passage and landing
+
+Aircraft, “Aircraft ignore all units and terrain when moving and stopping”.
+From epoch 154 the core SHALL ignore unit and terrain obstructions, terrain
+costs and Dangerous rolls for a moving Aircraft, including at the endpoint.
+
+#### Scenario: A legal flight across a container
+- **WHEN** an unshaken Aircraft with a six-inch Advance flies 36 inches straight across a container and stops over terrain or another base
+- **THEN** human and computer resolution both measure 36 inches without a Dangerous roll
+- **AND** the Aircraft may fire an otherwise legal volley
+
+#### Scenario: A longer flight
+- **WHEN** that Aircraft flies 37 inches, or a Shaken Aircraft flies 31 inches
+- **THEN** the core refuses the flight against the respective 36 or 30 inch allowance
+
+### Requirement: Aircraft cannot be engaged
+
+Aircraft, “can’t be moved in contact with or charged”. From epoch 154 the
+core SHALL reject a charge or an attempt to engage an Aircraft in contact.
+
+#### Scenario: A nearby Aircraft
+- **WHEN** a human selects an Aircraft within charge distance or tries to engage it by placing a model
+- **THEN** enforced play refuses engagement just as the computer excludes the target
+- **AND** passing beneath the Aircraft does not establish contact
+
+#### Scenario: Human table modes
+- **WHEN** a player attempts a prohibited action, route or engagement
+- **THEN** an advisory table warns and permits manual placement
+- **AND** free play remains unrestricted
+
+#### Scenario: A recording below 154
+- **WHEN** an earlier flight incurred terrain costs or a Dangerous roll
+- **THEN** replay retains the same verdict, log and dice

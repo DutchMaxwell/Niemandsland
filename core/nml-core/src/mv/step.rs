@@ -27,7 +27,7 @@ use crate::state::State;
 use crate::terrain::{self, Terrain};
 use crate::IN2M;
 use crate::acts::{rule_on, EPOCH_133_REGROUP_BEST_EFFORT, EPOCH_6_TABLE_RULES, EPOCH_74_CLIMB_COST, EPOCH_8_PLANNER_MENU, EPOCH_73_V36, EPOCH_77_CHARGE_CAP,
-    EPOCH_78_FLIER_CUT, EPOCH_87_WALKED_DANGEROUS, EPOCH_92_MELEE_CAUSES, EPOCH_93_DANGER_RULES_RIDER, EPOCH_94_PARITY_BATCH, PENDING_EPOCH_CLIMB_LEDGES};
+    EPOCH_78_FLIER_CUT, EPOCH_87_WALKED_DANGEROUS, EPOCH_92_MELEE_CAUSES, EPOCH_93_DANGER_RULES_RIDER, EPOCH_94_PARITY_BATCH, EPOCH_164_CLIMB_LEDGES};
 
 use super::cost::{
     ledge_cost, ledge_crossings_indexed, polyline_ledge_cost_dedup, trim_polyline_priced,
@@ -635,7 +635,7 @@ pub(crate) fn walls_and_ledges_of(t: &Terrain, flying: bool, rules_epoch: u32) -
         walls.extend(t.tier_walls_in());
         ledges.extend(t.tier_ledges_in().into_iter().map(|(s, dy_in)| Ledge { a: s[0], b: s[1], dy_in }));
     }
-    if rule_on(rules_epoch, PENDING_EPOCH_CLIMB_LEDGES) {
+    if rule_on(rules_epoch, EPOCH_164_CLIMB_LEDGES) {
         let (extra_ledges, extra_walls) = t.extra_ledges_world_m();
         walls.extend(extra_walls.into_iter().map(|w| [t.to_inch([w[0][0], 0.0, w[0][1]]), t.to_inch([w[1][0], 0.0, w[1][1]])]));
         ledges.extend(extra_ledges.into_iter().map(|l| Ledge { a: t.to_inch([l.a[0], 0.0, l.a[1]]), b: t.to_inch([l.b[0], 0.0, l.b[1]]), dy_in: l.dy_in }));
@@ -663,7 +663,7 @@ pub(crate) fn trail_walk_in(trail: &[[f64; 2]], ledges_w: &[Ledge]) -> (f64, f64
 }
 
 pub(crate) fn trail_walk_in_epoch(trail: &[[f64; 2]], ledges_w: &[Ledge], rules_epoch: u32) -> (f64, f64) {
-    if !rule_on(rules_epoch, PENDING_EPOCH_CLIMB_LEDGES) { return trail_walk_in(trail, ledges_w); }
+    if !rule_on(rules_epoch, EPOCH_164_CLIMB_LEDGES) { return trail_walk_in(trail, ledges_w); }
     let flat: f64 = trail.windows(2).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1]) / IN2M).sum();
     let pts: Vec<V2> = trail.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
     let (climb, _) = polyline_ledge_cost_dedup(&pts, ledges_w);
@@ -677,7 +677,7 @@ pub struct PathWalk { pub flat_in: f64, pub climb_in: f64, pub total_in: f64, pu
 pub struct TrimmedPath { pub points: Vec<V2>, pub walk: PathWalk, pub capped: bool }
 
 pub fn table_world_ledges(t: &Terrain, flying: bool, rules_epoch: u32) -> Vec<Ledge> {
-    if flying || !rule_on(rules_epoch, EPOCH_74_CLIMB_COST) { vec![] } else { world_ledges_of(t, false, rules_epoch.max(PENDING_EPOCH_CLIMB_LEDGES)) }
+    if flying || !rule_on(rules_epoch, EPOCH_74_CLIMB_COST) { vec![] } else { world_ledges_of(t, false, rules_epoch.max(EPOCH_164_CLIMB_LEDGES)) }
 }
 
 #[derive(Clone, Debug)]
@@ -687,7 +687,7 @@ struct TableClimbCtx<'a> { t: &'a Terrain, ledges_w: Vec<Ledge>, extra_w: Vec<Le
 
 impl<'a> TableClimbCtx<'a> {
     fn new(t: &'a Terrain, flying: bool, skirmish: bool, rules_epoch: u32) -> Self {
-        let (ui_epoch, on) = (rules_epoch.max(PENDING_EPOCH_CLIMB_LEDGES), !flying && rule_on(rules_epoch, EPOCH_74_CLIMB_COST));
+        let (ui_epoch, on) = (rules_epoch.max(EPOCH_164_CLIMB_LEDGES), !flying && rule_on(rules_epoch, EPOCH_74_CLIMB_COST));
         let extra_w = if on { t.extra_ledges_world_m().1.into_iter().map(|w| Ledge { a: w[0], b: w[1], dy_in: 0.0 }).collect() } else { vec![] };
         Self { t, ledges_w: if on { world_ledges_of(t, false, ui_epoch) } else { vec![] }, extra_w, flying, skirmish, ui_epoch }
     }
@@ -1042,7 +1042,7 @@ fn trim_to_band(&self, leg: &mut Vec<V2>, reach_in: f64) -> Option<(V2, V2)> {
         if Self::priced_len_m(&world, &ledges_w) <= budget_m + OVERLAP_EPS_M {
             return None;
         }
-        let cut = if rule_on(self.rules_epoch, PENDING_EPOCH_CLIMB_LEDGES) {
+        let cut = if rule_on(self.rules_epoch, EPOCH_164_CLIMB_LEDGES) {
             trim_polyline_priced_strict(&world, budget_m, &ledges_w, IN2M)
         } else {
             trim_polyline_priced(&world, budget_m, &ledges_w, IN2M)

@@ -142,8 +142,9 @@ func _select_a_unit() -> Array:
 func test_the_rail_has_four_tools_and_opens_exactly_one(timeout := 120000) -> void:
 	var rail := _rail()
 	assert_object(rail).is_not_null()
-	assert_that(rail.active_tool()).is_equal(&"dice")   # the dice window opens as it always stood open
-	for tool: StringName in [&"measure", &"terrain", &"view", &"dice"]:   # dice last: it starts open
+	# The table starts with every tool closed (maintainer 18.12.: the dice window opens on a roll, not by itself).
+	assert_that(rail.active_tool()).is_equal(&"")
+	for tool: StringName in [&"measure", &"terrain", &"view", &"dice"]:   # dice last: the close below needs it open
 		var b := rail.button(tool)
 		assert_bool(b.is_visible_in_tree()).override_failure_message("rail button %s" % tool).is_true()
 		await _click(b)

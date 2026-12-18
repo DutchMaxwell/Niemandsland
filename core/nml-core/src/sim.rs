@@ -1325,12 +1325,12 @@ pub(crate) fn tray_mend(
     }
 }
 
-/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` Mend's
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` Mend's
 /// reach (inches) runs between the closest points of any bearer model's base and the patient model's OWN base, so a
 /// closer squadmate never stands in for the patient. Older recordings keep the nearest bearer model-centre distance.
 fn mend_reach_in(state: &State, bearers: &[usize], bearer_pos: &[[f64; 3]], (pu, pm): (usize, usize), rules_epoch: u32) -> f64 {
     let at = [state.positions[pu][pm]];
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         return geom::dist_in(bearer_pos, &at);
     }
     let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
@@ -3266,7 +3266,7 @@ fn utility_targets(
         if b.target == "friendly_artillery" && !uc.artillery {
             continue;
         }
-        if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING)
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING)
             && b.range_in <= 0.0 && u != bearer
         {
             continue;
@@ -4987,7 +4987,7 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
 }
 
 /// `nearest_enemy_of`'s skips and first-wins ties, measured between the closest points of the living bases
-/// (`range_gap_in`, inches): Retreating Strike's pick from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`, with its gap.
+/// (`range_gap_in`, inches): Retreating Strike's pick from `EPOCH_159_CLOSEST_BASE_MEASURING`, with its gap.
 fn nearest_enemy_by_gap(state: &State, si: usize) -> Option<(usize, f64)> {
     let pid = state.player[si];
     let mut best: Option<(usize, f64)> = None;
@@ -5016,11 +5016,11 @@ fn nearest_enemy_by_gap(state: &State, si: usize) -> Option<(usize, f64)> {
 /// is a valid target for THIS attack (a shot: in line of sight and in range of a firing weapon; a charge: inside the charge
 /// band). The closeness test is Instinctive's (centre to centre, the half-inch tie band) over the VALID enemies only; the
 /// attacked unit itself is valid by being attacked. Unattached, living, deployed enemies only (`nearest_enemy_of`'s skips).
-/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the closeness runs
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` the closeness runs
 /// between the closest points of the living bases (`range_gap_in`, inches), the same half-inch band; older records keep the
 /// centres below.
 pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_epoch: u32, valid: impl Fn(usize) -> bool) -> bool {
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let d = range_gap_in(state, &state.positions[from], from, ti);
         return !(0..state.units()).any(|e| {
             e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
@@ -5054,11 +5054,11 @@ pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: u
 /// "closest" away (main.gd:5792-5793).
 const CLOSEST_TIE_BAND_IN: f64 = 0.5;
 
-/// From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) Instinctive's closeness runs between
+/// From `EPOCH_159_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) Instinctive's closeness runs between
 /// the closest points of the living bases (`range_gap_in`, inches) with the same band and skips; older records keep the
 /// centres below.
 fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) -> bool {
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let d = range_gap_in(state, &state.positions[from], from, ti);
         return !(0..state.units()).any(|e| {
             e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
@@ -5114,9 +5114,9 @@ pub(crate) fn tray_retreating_strike(
     if next.alive[si] <= 0 { return; }
     // The pick is the FORMATION's (main.gd:5863-5865 measure `unit` to the
     // target), the dice are per MEMBER -- so the target is found once here.
-    // From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) the nearest enemy is the one
+    // From `EPOCH_159_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) the nearest enemy is the one
     // nearest by base gap, picked before the reach test; older records pick by centre and test the round-base gap.
-    let (ti, gap) = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    let (ti, gap) = if rule_on(seams.rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let Some(pick) = nearest_enemy_by_gap(next, si) else { return; };
         pick
     } else {
@@ -5776,22 +5776,22 @@ pub fn range_gap_in(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize) -> 
     )
 }
 
-/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the spell
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` the spell
 /// reaches (target, conduit, boost, interference, battery) run between the closest points of the two units' living
 /// bases (`range_gap_in`, inches). Older recordings keep the nearest model-centre distance (`geom::dist_in`).
 fn spell_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         range_gap_in(state, &state.positions[from], from, to)
     } else {
         geom::dist_in(&state.positions[from], &state.positions[to])
     }
 }
 
-/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the utility
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` the utility
 /// buff, Precision Spotter and artillery reposition picks reach (inches) between the closest points of the two units'
 /// living bases (`range_gap_in`). Older recordings keep the unit-centre distance in f32, byte for byte.
 fn utility_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         return range_gap_in(state, &state.positions[from], from, to);
     }
     let d = geom::sub(geom::centre(&state.positions[from]), geom::centre(&state.positions[to]));
@@ -6601,7 +6601,7 @@ pub fn ctx_live_vs(
             c.pierce_shooting_grant = true;
             c.pierce_shooting_from = ap_from;
         }
-        c.indirect_weapons_from = mark_vs_source(state, target, crate::spell::MARK_INDIRECT_WEAPONS);
+        c.indirect_weapons_from = indirect_weapons_source(state, target, rules_epoch);
     }
     // G4R3 F-SURGE-GRANT (EPOCH_73_V36): a spell's once-grant of Surge to the target's attackers (the table's
     // `_solo_bridge_granted_flags`) pays like the Surge mark; the exchange spends the record.
@@ -6897,7 +6897,7 @@ const SPELL_ACCUMULATOR_REACH_IN: f64 = 12.0;
 pub struct SpellLender {
     pub id: i64,
     pub tokens: i64,
-    /// Centre distance in inches, the measure below `PENDING_EPOCH_CLOSEST_BASE_MEASURING`.
+    /// Centre distance in inches, the measure below `EPOCH_159_CLOSEST_BASE_MEASURING`.
     pub d: f64,
     /// Closest-base gap in inches (GF/AoF Advanced Rulebook v3.6.0 p.5), the measure from that epoch.
     pub gap: f64,
@@ -6912,7 +6912,7 @@ pub struct SpellLender {
     pub unit: i64,
 }
 
-/// GF v3.6.1 Spell Accumulator from `PENDING_EPOCH_SPELL_LENDER_UNITS`: a living, placed caster of another unit within
+/// GF v3.6.1 Spell Accumulator from `EPOCH_165_SPELL_LENDER_UNITS`: a living, placed caster of another unit within
 /// 12" of battery row `b` (`near[b][c]`, closest bases) and within `aura_in` of the casting model (its own `gap`).
 fn battery_relayed(rows: &[SpellLender], near: &[Vec<f64>], b: usize, aura_in: f64) -> bool {
     let gaps = near.get(b).map_or(&[][..], Vec::as_slice);
@@ -6929,8 +6929,8 @@ fn battery_relayed(rows: &[SpellLender], near: &[Vec<f64>], b: usize, aura_in: f
 pub fn spell_lenders(
     rows: &[SpellLender], near: &[Vec<f64>], exclude: i64, aura_in: f64, epoch: u32, mut visible: impl FnMut(usize) -> bool,
 ) -> Vec<usize> {
-    let closest = rule_on(epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING);
-    let relay = rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
+    let closest = rule_on(epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING);
+    let relay = rule_on(epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let d = |r: &SpellLender| if closest { r.gap } else { r.d };
     let mut seen = std::collections::HashSet::new();
     let mut found = Vec::new();
@@ -6963,12 +6963,12 @@ pub fn shaken_battery_blocked(s: &UnitStatic, shaken: bool) -> bool {
     !s.is_caster && s.spell_accumulator && shaken
 }
 
-/// GF v3.6.1 Spell Accumulator from `PENDING_EPOCH_SPELL_LENDER_UNITS`: battery `b` feeds the cast of `ci` only through
+/// GF v3.6.1 Spell Accumulator from `EPOCH_165_SPELL_LENDER_UNITS`: battery `b` feeds the cast of `ci` only through
 /// a living, placed caster of another friendly unit within 12" of it (a joined hero is part of its host's unit, GF Core
 /// Rules v3.6.1 p.2 Hero): `ci` itself, or with `assist` any such caster within the Caster aura of `ci`. Earlier
 /// recordings keep the battery's own 12" reach `d` to `ci`.
 fn battery_reaches(statics: &[UnitStatic], state: &State, b: usize, ci: usize, d: f64, assist: bool, epoch: u32) -> bool {
-    if !rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS) {
+    if !rule_on(epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS) {
         return d <= SPELL_ACCUMULATOR_REACH_IN;
     }
     let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
@@ -7571,7 +7571,7 @@ fn rescale_by_gaps(us: &UnitStatic, alive: i64, gaps: &[f64], sc: &mut Scratch) 
 
 /// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: each model of `si`'s own gap (inches) between the closest
 /// points of its base and the bases of `targets`, the no-dice reach of `member_profiles_reach` from
-/// `PENDING_EPOCH_CLOSEST_BASE_MEASURING`.
+/// `EPOCH_159_CLOSEST_BASE_MEASURING`.
 fn model_gaps_in(state: &State, si: usize, targets: &[usize]) -> Vec<f64> {
     let shape = |u: usize| state.roster.profile.get(u)
         .and_then(|&p| state.profiles.list.get(p))
@@ -7612,8 +7612,8 @@ pub fn member_profiles_reach(
             b_pos.extend(state.positions[h].iter().copied());
         }
     }
-    // From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` each firing model's reach runs to the closest living target base.
-    let closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING);
+    // From `EPOCH_159_CLOSEST_BASE_MEASURING` each firing model's reach runs to the closest living target base.
+    let closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING);
     let mut targets = vec![ti];
     if seams.hero_attach {
         targets.extend(state.attached[ti].iter().copied().filter(|&h| state.alive[h] > 0));
@@ -8350,7 +8350,7 @@ pub struct FireIntent {
 }
 
 pub(crate) fn aircraft_volley_by_edge(epoch: u32) -> bool {
-    rule_on(epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP)
+    rule_on(epoch, crate::acts::EPOCH_158_AIRCRAFT_VOLLEY_EDGE_GAP)
 }
 
 /// Permission at the settled position, before the volley chooses weapons or rolls.
@@ -8617,12 +8617,12 @@ fn sighted_profiles_of(
     // Indirect flag rides. A record stamped below epoch 6 keeps today's
     // inert reading — the grant lands on the ledger but no resolver reads it.
     let epoch6 = rule_on(sc.rules_epoch, EPOCH_6_TABLE_RULES);
-    let mark_indirect = epoch6 && mods::granted_vs(state, ti, "Indirect");
+    let mark_indirect = epoch6 && mods::granted_vs(state, ti, "Indirect")
+        && !rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD);
     // EPOCH_94_PARITY_BATCH: an Indirect in the shooter's own store waives the sight test of every weapon (`_solo_shot_eligibility`).
     let own_indirect = rule_on(sc.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && mods::granted_own_indirect(state, mi);
-    // Ancestral Guidance's mark: every weapon of the volley is an Indirect weapon (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
-    let guided = rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS)
-        && !mark_vs_source(state, ti, crate::spell::MARK_INDIRECT_WEAPONS).is_empty();
+    // Ancestral Guidance's mark (and from 173 an Indirect mark): every weapon of the volley is an Indirect weapon.
+    let guided = !indirect_weapons_source(state, ti, sc.rules_epoch).is_empty();
     let mark_range = if epoch6 && mods::granted_vs(state, ti, "+6\" shooting range") {
         INCREASED_SHOOTING_RANGE_MARK_IN
     } else {
@@ -9685,7 +9685,7 @@ fn impact_phase(
         cut_by.counter_models = 0;
         // The Brace walk, host AND living attached heroes: the unit's single
         // rating X, never multiplied by models or carriers; from
-        // `PENDING_EPOCH_BRACE_STACKS` the sum over the living carriers
+        // `EPOCH_166_BRACE_STACKS` the sum over the living carriers
         // (`Ctx::brace_cut`). A Fatigued braced unit removes nothing; Shaken
         // does not switch it off.
         let members: Vec<(i64, &str)> = std::iter::once(ti).chain(next.attached[ti].iter().copied())
@@ -9696,7 +9696,7 @@ fn impact_phase(
             })
             .collect();
         let best = members.iter().copied().max_by_key(|b| b.0).unwrap_or((0, ""));
-        let (brace, brace_rule) = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_BRACE_STACKS) {
+        let (brace, brace_rule) = if rule_on(rules_epoch, crate::acts::EPOCH_166_BRACE_STACKS) {
             (members.iter().map(|b| b.0).sum::<i64>(), best.1)
         } else {
             best
@@ -11283,6 +11283,24 @@ fn indirect_weapons_of(parts: &[(usize, Scratch, Ctx)], statics: &[UnitStatic], 
     })).collect()
 }
 
+/// The record that makes the next friendly volley at `target` shoot as native Indirect weapons (`Ctx::indirect_weapons_from`);
+/// "" when none. Ancestral Guidance's mark from `PENDING_EPOCH_MARKED_TARGET_SPELLS`; from `PENDING_EPOCH_INDIRECT_MARK_HOLD`
+/// also a granted "Indirect" (Indirect Mark, Triangulation Bots, Nature's Guidance): GF / AoF v3.6.1 Indirect works "When
+/// using Hold actions", so that mark needs Hold as a native Indirect weapon does instead of waiving sight for any volley.
+pub(crate) fn indirect_weapons_source(state: &State, target: usize, rules_epoch: u32) -> &'static str {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) {
+        return "";
+    }
+    let guided = mark_vs_source(state, target, crate::spell::MARK_INDIRECT_WEAPONS);
+    if !guided.is_empty() || !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD) {
+        return guided;
+    }
+    let chain = std::iter::once(target).chain(state.attached_to[target]).chain(state.attached[target].iter().copied());
+    chain.into_iter()
+        .find_map(|u| state.buffs[u].iter().find(|r| r.attackers && crate::rules::base_rule_is(&r.grants_rule, "Indirect")))
+        .map_or("", |r| crate::rules::intern(&r.name))
+}
+
 /// The marked-target spell whose record with exactly `grant` waits on `target`'s joined chain for its attackers; "" when none.
 pub(crate) fn mark_vs_source(state: &State, target: usize, grant: &str) -> &'static str {
     let chain = std::iter::once(target).chain(state.attached_to[target]).chain(state.attached[target].iter().copied());
@@ -11329,9 +11347,9 @@ pub struct TableConduit {
 /// GF 3.6.1 p.2 Caster and High Elf Fleets, Spell Conduit. A committed cast
 /// uses the first qualifying source and logs earlier Shaken sources in order.
 /// Unlike the planner's cast_origins menu, the table uses the exact gap. From
-/// `PENDING_EPOCH_SPELL_LENDER_UNITS` only casters from other friendly units use it.
+/// `EPOCH_165_SPELL_LENDER_UNITS` only casters from other friendly units use it.
 pub fn table_conduit(rows: &[TableConduit], epoch: u32) -> (Option<(usize, i64)>, Vec<usize>) {
-    let other_units = rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
+    let other_units = rule_on(epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let mut skipped = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         if row.caster || (other_units && row.same) || row.alive == 0 || row.reserve || row.gap_in > row.range_in {
@@ -11372,7 +11390,7 @@ fn cast_origins(
         if !s.spell_conduit || u == si || state.player[u] != player || state.alive[u] <= 0 {
             continue;
         }
-        if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS) && root(u) == root(si) {
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS) && root(u) == root(si) {
             continue;
         }
         if s.spell_conduit_needs_steady && state.shaken[u] {
@@ -11415,13 +11433,13 @@ pub struct TableCast {
 /// GF 3.6.1 p.2 Caster, High Elf Fleets Spell Conduit. Preserve the table's
 /// target walk: all origins, even Shaken or attached bearers. The separate
 /// casting bonus checks steadiness. Sight is sampled only for reachable pairs. From
-/// `PENDING_EPOCH_SPELL_LENDER_UNITS` a conduit in the caster's own unit or a Shaken steady one is no origin.
+/// `EPOCH_165_SPELL_LENDER_UNITS` a conduit in the caster's own unit or a Shaken steady one is no origin.
 pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
     use crate::combat::{contact_gap_in, melee_reach_in};
     let Some(caster) = units.get(cast.caster) else { return Vec::new() };
     let vertical = Some(melee_reach_in(cast.epoch).1);
     let gap = |a: &SpellUnit, b: &SpellUnit| contact_gap_in(&a.bases, &b.bases, vertical).0;
-    let other_units = rule_on(cast.epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
+    let other_units = rule_on(cast.epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let mut origins = vec![cast.caster];
     for (i, u) in units.iter().enumerate() {
         if other_units && (u.unit == caster.unit || (u.shaken && u.conduit_needs_steady)) { continue; }
@@ -15304,11 +15322,11 @@ fn resolve_with(
             // per-target validity check), so the pooled gate consults it —
             // a record below epoch 6 never waives anything here.
             let mark_indirect = rule_on(sc.rules_epoch, EPOCH_6_TABLE_RULES)
-                && mods::granted_vs(&next, ti, "Indirect");
-            // Ancestral Guidance: the volley's weapons are Indirect weapons, so the target needs no sight (as a native one).
+                && mods::granted_vs(&next, ti, "Indirect")
+                && !rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD);
+            // Ancestral Guidance (and from 173 an Indirect mark): the volley's weapons are Indirect weapons, held as a native one.
             let stamp = statics[pi_s].indirect_stamp;
-            let guided = rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS)
-                && !mark_vs_source(&next, ti, crate::spell::MARK_INDIRECT_WEAPONS).is_empty()
+            let guided = !indirect_weapons_source(&next, ti, sc.rules_epoch).is_empty()
                 && !stamp.los_waiver_off
                 && !(stamp.los_needs_hold && kind != HOLD);
             // G4R5 F-HOSTDEAD-SHOOT (`EPOCH_73_V36`): a MOVED volley probes sight and range from the first living chain member
@@ -15914,7 +15932,7 @@ fn resolve_with(
                                 // A refused Indirect profile stays in the shot report with zero attacks.
                                 for (slot, &i) in msc.keep.iter().enumerate() {
                                     if shoot[i].indirect_los_needs_hold && !indirect_held && msc.attacks.get(slot) == Some(&0)
-                                        && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_DECLARED_HOLD) {
+                                        && rule_on(seams.rules_epoch, crate::acts::EPOCH_157_INDIRECT_DECLARED_HOLD) {
                                         continue;
                                     }
                                     mark_spent_limited(shoot, &[i], &mut next.limited_used, *mi);

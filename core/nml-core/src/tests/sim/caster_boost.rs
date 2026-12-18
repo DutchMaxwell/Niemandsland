@@ -304,11 +304,11 @@ use super::*;
     }
 
     /// Spec "Spell target": the only enemy in reach is 18.5" from the caster by centre and 17.5" by base, so the
-    /// 18" bolt targets it from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and
+    /// 18" bolt targets it from `EPOCH_159_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and
     /// finds no target.
     #[test]
     fn an_enemy_within_reach_by_base_but_not_by_centre_is_a_spell_target_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let board = || {
             let (mut st, statics) = lone_caster();
             half_inch_bases(&mut st);
@@ -327,10 +327,10 @@ use super::*;
     }
 
     /// Spec "Caster boost": an allied caster holding a token 18.5" from the caster by centre and 17.5" by base
-    /// spends it on the boost from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`, and keeps it below.
+    /// spends it on the boost from `EPOCH_159_CLOSEST_BASE_MEASURING`, and keeps it below.
     #[test]
     fn an_allied_caster_within_the_aura_by_base_boosts_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let board = || {
             let (mut st, mut statics) = caster_and_battery();
             half_inch_bases(&mut st);
@@ -348,10 +348,10 @@ use super::*;
     }
 
     /// Spec "Table lender choices": the table sends both measures per row; a battery 12.5" away by centre and 11.5"
-    /// by base lends from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` and not below, and nearest-first follows the gap.
+    /// by base lends from `EPOCH_159_CLOSEST_BASE_MEASURING` and not below, and nearest-first follows the gap.
     #[test]
     fn spell_lenders_measure_the_base_gap_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let cell = SpellLender { id: 1, tokens: 1, d: 12.5, gap: 11.5, live: true, host_live: true, battery: true, ..Default::default() };
         let near = SpellLender { id: 2, d: 12.0, gap: 11.9, ..cell };
         assert_eq!(spell_lenders(&[near, cell], &[], 0, 18.0, CLOSEST, |_| true), [1, 0]);
@@ -359,12 +359,12 @@ use super::*;
     }
 
     /// GF v3.6.1 Spell Accumulator: "Casters from other friendly units within 12\" may spend this model's accumulator
-    /// tokens as if they were their own spell tokens". From `PENDING_EPOCH_SPELL_LENDER_UNITS` the table's battery row
+    /// tokens as if they were their own spell tokens". From `EPOCH_165_SPELL_LENDER_UNITS` the table's battery row
     /// lends only through a caster of another unit within 12" of it (`near`) that is within the casting model's aura
     /// (its own `gap`, GF Core Rules v3.6.1 p.2 Caster). The epoch below keeps the battery's 12" to the casting unit.
     #[test]
     fn spell_lenders_spend_a_battery_only_through_a_caster_of_another_unit_from_epoch_165() {
-        use crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS as LEND;
+        use crate::acts::EPOCH_165_SPELL_LENDER_UNITS as LEND;
         let bat = SpellLender { id: 2, tokens: 2, d: 5.0, gap: 5.0, live: true, host_live: true, battery: true, unit: 10, ..Default::default() };
         let caster = SpellLender { id: 1, tokens: 0, d: 0.0, gap: 0.0, caster: true, battery: false, unit: 20, ..bat };
         let near = |g: f64| vec![vec![], vec![g, f64::INFINITY]];
@@ -389,14 +389,16 @@ use super::*;
         assert_eq!(spell_lenders(&[caster, SpellLender { blocked: true, ..bat }], &near(0.0), 1, 18.0, LEND, |_| true), none);
         for r in [SpellLender { live: false, ..caster }, SpellLender { held: true, ..caster }, SpellLender { host_live: false, ..caster }] {
             assert_eq!(spell_lenders(&[r, bat], &near(0.0), 1, 18.0, LEND, |_| true), none);
+            assert_eq!(spell_lenders(&[r, bat], &near(0.0), 1, 18.0, crate::acts::CURRENT_RULES_EPOCH, |_| true), none,
+                "live epoch ({}) must enforce spell lender unit scope", crate::acts::CURRENT_RULES_EPOCH);
         }
     }
 
     /// The same rule in the search's boost pool: a battery joined to the caster's own unit lends nothing from
-    /// `PENDING_EPOCH_SPELL_LENDER_UNITS`, a battery of another unit 2" away still does; the epoch below lent both.
+    /// `EPOCH_165_SPELL_LENDER_UNITS`, a battery of another unit 2" away still does; the epoch below lent both.
     #[test]
     fn a_battery_joined_to_the_casters_unit_never_boosts_from_epoch_165() {
-        use crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS as LEND;
+        use crate::acts::EPOCH_165_SPELL_LENDER_UNITS as LEND;
         let board = |joined: bool| {
             let (mut st, statics) = caster_and_battery();
             if joined {

@@ -322,13 +322,13 @@ func test_r4_auto_charge_runs_through_core() -> void:
 
 ## R5 caster charge (cast then charge): casts a real book spell through the core cast door then charges through core (not refused as cast_this_activation).
 func test_r5_caster_charge_after_cast_uses_core_with_pre_melee() -> void:
-	var att := _unit(1, "SeerCharger", 5, 0.0, 2, 1, {"faction_folder": "alien_hives", "rules": ["Caster(1)"]})
+	var att := _unit(1, "SeerCharger", 5, 0.0, 2, 1, {"faction_folder": "alien_hives", "rules": ["Caster(3)"]})
 	var foe := _unit(2, "Defender", 5, 6.0, 1, 1, {"faction_folder": "alien_hives"})
 	var anchor := _unit(1, "Anchor5", 1, -20.0, 1, 1)
-	att.casts_current = 1
+	att.casts_current = 3
 	_start_charge(att)
 	var casts_before: int = CoreActivation.human_casts
-	var spell := {"name": "Infuse Bloodthirst", "threshold": 1, "range_in": 12,
+	var spell := {"name": "Infuse Bloodthirst", "threshold": 3, "range_in": 12,
 		"target": {"side": "enemy", "count": 3, "kind": "unit"},
 		"effect": {"kind": "debuff", "grants_rule": "Unpredictable Fighter", "duration": "once", "beneficiary": "attackers"}}
 	await SoloHarness.cast(_main, att, spell, [foe])

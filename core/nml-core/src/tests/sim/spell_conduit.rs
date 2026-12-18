@@ -349,11 +349,11 @@ fn table_conduit_takes_the_first_ready_source_at_the_exact_base_gap() {
 
 /// Spec "Cast origin through a conduit": only a steady conduit reaches the enemy, and the conduit is R + 0.5 from the
 /// caster by centre and R - 0.5 by base (GF/AoF Advanced Rulebook v3.6.0 p.5, 0.5" radius bases). From
-/// `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the caster casts through it; the epoch below keeps the centre and casts
+/// `EPOCH_159_CLOSEST_BASE_MEASURING` the caster casts through it; the epoch below keeps the centre and casts
 /// nothing.
 #[test]
 fn a_conduit_within_its_reach_by_base_is_a_cast_origin_from_epoch_159() {
-    use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+    use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
     let reach = conduit_bearer("c1", CLOSEST).spell_conduit_reach_in;
     assert!(reach > 0.0, "the registry gives Spell Conduit a reach");
     let board = |epoch: u32| {
@@ -372,11 +372,11 @@ fn a_conduit_within_its_reach_by_base_is_a_cast_origin_from_epoch_159() {
 
 /// GF v3.6.1 High Elf Fleets, Spell Conduit: "Casters within 12\" that are from other friendly units ... Friendly casters
 /// may only use this rule if this unit isn't Shaken"; a joined hero is part of its unit (GF Core Rules v3.6.1 p.2 Hero).
-/// From `PENDING_EPOCH_SPELL_LENDER_UNITS` a bearer of the caster's own unit is no conduit for the casting bonus, the
+/// From `EPOCH_165_SPELL_LENDER_UNITS` a bearer of the caster's own unit is no conduit for the casting bonus, the
 /// target walk or the search's origins, and a Shaken steady bearer is no target origin. The epoch below used them.
 #[test]
 fn a_conduit_of_the_casters_own_unit_or_a_shaken_one_is_no_origin_from_epoch_165() {
-    use crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS as LEND;
+    use crate::acts::EPOCH_165_SPELL_LENDER_UNITS as LEND;
     use crate::combat::ContactBase;
     use crate::sim::{SpellUnit, TableCast, table_spell_targets};
     let joined = TableConduit {

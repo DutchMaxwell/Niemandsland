@@ -134,13 +134,9 @@ static func attach_built(table: Node, node: BoardgenGreybox, with_setting := tru
 	var layout := node._layout
 	var feet: Variant = table.get("table_size")
 	var table_feet: Vector2 = feet if feet is Vector2 else Vector2(layout["nx"], layout["nz"]) * float(layout["cell_in"]) / 12.0
-	if node.layout_theme == BoardgenTheme.RUIN_TOWN:   # the gaming table round the town instead of the void (texture plan step 8)
-		node.add_to_group(HIDES_WORLD_GROUP)   # the table round the town, no land beyond it
-		var surround := BoardgenSurround.make(layout, table_feet)
-		node.add_child(surround)
-		if table.has_signal("table_resized"):
-			table.connect("table_resized", surround.fit_table)
-	var setting := BoardgenSetting.make(node.layout_theme, table_feet, node.layout_seed) if with_setting else null   # the hall or the square round the table (High / Ultra)
+	if node.layout_theme in [BoardgenTheme.RUIN_TOWN, BoardgenTheme.DEEPWORKS]:   # the game table and the dark round the board: no land beyond it
+		node.add_to_group(HIDES_WORLD_GROUP)
+	var setting := BoardgenSetting.make(node.layout_theme, table_feet, node.layout_seed) if with_setting else null   # the game table round the board
 	if setting != null:
 		node.add_child(setting)
 		if table.has_signal("table_resized"):

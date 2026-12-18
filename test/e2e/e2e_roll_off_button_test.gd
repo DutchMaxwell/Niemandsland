@@ -536,6 +536,8 @@ func test_online_each_player_presses_only_their_own_die_and_both_tables_show_it(
 	_main.network_manager = guest
 	_f.forget_roll_off()
 	_f.refresh_phase_ui()
+	# Acceptance 0.3.16: the waiting button names the roll-off, so it does not read as waiting for P1's Ready.
+	assert_str(btn.text).is_equal("Roll-off: waiting for Player 1")
 	btn.pressed.emit()
 	assert_int(guest.wire.size()).override_failure_message("the guest pressed out of turn and sent a request").is_equal(0)
 	var host_die_frames := frames.filter(func(w: Dictionary) -> bool: return w["t"] == "roll_off_die")

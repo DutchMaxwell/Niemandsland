@@ -245,10 +245,10 @@ use crate::rules::{Spell, SpellModifier};
 
     /// Spec "Interference": an enemy caster with tokens 18.5" from the caster by centre and 17.5" by base (GF/AoF
     /// Advanced Rulebook v3.6.0 p.5, 0.5" radius bases) can reduce the roll from
-    /// `PENDING_EPOCH_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and the foe keeps its tokens.
+    /// `EPOCH_159_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and the foe keeps its tokens.
     #[test]
     fn an_enemy_caster_within_the_aura_by_base_interferes_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let board = || {
             let (mut st, statics) = caster_and_foe();
             st.radii = Rc::new(vec![vec![0.5 * IN2M]; st.units()]);
@@ -265,12 +265,12 @@ use crate::rules::{Spell, SpellModifier};
     }
 
     /// GF v3.6.1 Spell Accumulator: only "Casters from other friendly units within 12\"" spend a battery's tokens. From
-    /// `PENDING_EPOCH_SPELL_LENDER_UNITS` an enemy battery 9" from the caster with no caster of its own side keeps its
+    /// `EPOCH_165_SPELL_LENDER_UNITS` an enemy battery 9" from the caster with no caster of its own side keeps its
     /// tokens; an enemy caster 3" from it and 12" from the casting model spends them against the cast. The epoch below
     /// let the battery oppose alone.
     #[test]
     fn an_enemy_battery_opposes_only_through_a_caster_of_its_side_from_epoch_165() {
-        use crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS as LEND;
+        use crate::acts::EPOCH_165_SPELL_LENDER_UNITS as LEND;
         let board = |relay: bool| {
             let (st, mut statics) = caster_and_foe();
             statics[3] = UnitStatic { name: "battery".into(), spell_accumulator: true, casts_per_round: 2, ..def4() };

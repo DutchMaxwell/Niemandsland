@@ -243,7 +243,17 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Aircraft fly over units and terrain and cannot engage in melee from EPOCH_154_AIRCRAFT_PASSAGE.
 ## Smash & Grab traps deal 2D3 hits (two raw D6 halved up) from EPOCH_155_TRAP_HITS.
 ## Dangerous Terrain rolls Regeneration before allocation from EPOCH_156_DANGEROUS_REGENERATION.
-static var rules_epoch: int = 156
+## Indirect requires a declared Hold (not a stationary Advance or Rush) from EPOCH_157_INDIRECT_DECLARED_HOLD.
+## Aircraft post-flight volleys measure closest living base edges from EPOCH_158_AIRCRAFT_VOLLEY_EDGE_GAP.
+## Range and proximity run between closest living model bases from EPOCH_159_CLOSEST_BASE_MEASURING.
+## Cast payments must cover the spell's printed cost from EPOCH_160_CAST_UNDERPAID.
+## Fatigued chargers price zero Impact / Heavy Impact EV from EPOCH_161_FATIGUED_IMPACT_EV.
+## Move gate and Regroup allow 3" coherency across elevations (>1" step) from EPOCH_162_ELEVATION_COHERENCY.
+## Joined hero and host share base-contact engagement in rest_illegal from EPOCH_163_JOINED_ENGAGED.
+## Sandbox slabs and container ledges join climbable ledges from EPOCH_164_CLIMB_LEDGES.
+## Spell Accumulator and Spell Conduit enforce other-unit / non-Shaken caster scope from EPOCH_165_SPELL_LENDER_UNITS.
+## Brace(X) stacks across living carriers in unit + joined heroes from EPOCH_166_BRACE_STACKS.
+static var rules_epoch: int = 166
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -388,10 +398,10 @@ const EPOCH_136_ROUND_START_ORDER := 136
 ## The core's `EPOCH_145_GROWTH_BALANCES` (acts.rs): from it the model's ignored-wound share is kept apart from the
 ## unit's Growth markers for the rules core.
 const EPOCH_145_GROWTH_BALANCES := 145
-## Mirror of the core's `PENDING_EPOCH_FATIGUED_IMPACT_EV` (core/nml-core/src/acts.rs): GF/AoF Core Rules v3.6.1
+## Mirror of the core's `EPOCH_161_FATIGUED_IMPACT_EV` (core/nml-core/src/acts.rs): GF/AoF Core Rules v3.6.1
 ## (Impact) — a Fatigued charger rolls no Impact or Heavy Impact dice in the melee EV estimate (`AiEv.impact_ev`).
 ## Earlier epochs keep the legacy estimate behaviour.
-const PENDING_EPOCH_FATIGUED_IMPACT_EV := 161
+const EPOCH_161_FATIGUED_IMPACT_EV := 161
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000

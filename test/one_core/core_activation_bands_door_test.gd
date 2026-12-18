@@ -316,7 +316,8 @@ func test_regroup_start_matches_one_real_activation() -> void:
 		["oval", [0.0, 0.080], false],
 		["rotated", [0.0, 0.080], true],
 		["regiment", [0.0, 0.12], false],
-		["height", [0.0, 0.085], true],
+		["height 1in", [0.0, 0.085], true],
+		["height >3in", [0.0, 0.125], true],
 	]:
 		var label: String = row[0]
 		var expected: bool = row[2]
@@ -330,9 +331,12 @@ func test_regroup_start_matches_one_real_activation() -> void:
 				m.node.rotation.y = PI / 2 if label == "rotated" else 0.0
 		if label == "casualty":
 			u.models[1].is_alive = false
-		if label == "height":
-			u.models[1].node.position.y = 2 * IN2M
-			assert_bool(CoherencyChecker.check_unit_coherency(u).valid).is_true()
+		if label == "height 1in":
+			u.models[1].node.position.y = IN2M
+			assert_bool(CoherencyChecker.check_unit_coherency(u).valid).is_false()
+		if label == "height >3in":
+			u.models[1].node.position.y = 2.0 * IN2M
+			assert_bool(CoherencyChecker.check_unit_coherency(u).valid).is_false()
 		var units := [u, _unit(1, "Target", 32.0, [])]
 		if label == "joined":
 			var hero := _unit(2, "Hero", 5.0, ["Hero"])
@@ -354,6 +358,19 @@ func test_regroup_start_matches_one_real_activation() -> void:
 			assert_bool(str(actions[0].chosen).begins_with("regroup")).override_failure_message(label).is_equal(expected)
 		assert_int(sc.core_move_landed).override_failure_message(label + " landed moves").is_equal(1)
 		assert_bool(verdict == regroup).override_failure_message(label + " core decision").is_true()
+	# GF/AoF Advanced 3.6.0 p.12 (EPOCH_162_ELEVATION_COHERENCY): 1.77" gap across a 2" step links at 3" from 162,
+	# matching CoherencyChecker, while pre-162 recordings keep the flat 1" link and require Regroup.
+	var elev := _unit(2, "Escort", 0.0, [])
+	elev.unit_properties.merge({"game_system": "gf", "base_size_round": 40}, true)
+	_add_model(elev, 0.085 / IN2M)
+	elev.models[1].node.position.y = 2.0 * IN2M
+	assert_bool(CoherencyChecker.check_unit_coherency(elev).valid).is_true()
+	var elev_sc := _controller([elev, _unit(1, "Target", 32.0, [])])
+	assert_bool(CoreActivation.regroup_required(elev_sc, elev)).override_failure_message("height 2in at live epoch").is_false()
+	var saved_epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 161
+	assert_bool(CoreActivation.regroup_required(elev_sc, elev)).override_failure_message("height 2in below 162").is_true()
+	AiActRecorder.rules_epoch = saved_epoch
 
 
 ## The activation takes its Regroup verdict from the door alone: no GDScript coherency walk decides the start.

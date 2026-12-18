@@ -137,6 +137,14 @@ func _open(u: GameUnit) -> void:
 	await _runner.simulate_frames(2)
 
 
+## The open wheel's entry `id`, null when it has none.
+func _item(id: String) -> RadialMenu.RadialMenuItem:
+	for it in _menu()._items:
+		if (it as RadialMenu.RadialMenuItem).id == id:
+			return it
+	return null
+
+
 func _ids() -> Array:
 	var out: Array = []
 	for it in _menu()._items:
@@ -322,23 +330,80 @@ func test_a_transport_and_its_neighbour_reach_every_entry(timeout := 240000) -> 
 
 # === 0.3.14: the player's Automodus verbs are hidden ==========================================
 
-func test_wheel_activate_cannot_spend_the_computer_turn() -> void:
+func test_the_wheel_offers_no_activate_or_remove_on_a_computer_unit() -> void:
 	var enemy := _unit(2, "Sentries", [Vector3.ZERO])
 	_unit(1, "Wardens", [Vector3(0, 0, 6 * INCH)])
 	SoloHarness.start(_main, [2])
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	await _open(enemy)
+	# Acceptance 0.3.16: the wheel no longer offers what it would refuse. Activate and Remove stand greyed, the reason
+	# is their tooltip, and a click on them does nothing.
+	var reason := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
+	for id: String in ["toggle_activate", "delete_model"]:
+		var item := _item(id)
+		assert_object(item).override_failure_message("no %s entry on the computer unit's wheel" % id).is_not_null()
+		assert_bool(item.enabled).override_failure_message("%s is offered on a unit NACHTMAHR plays" % id).is_false()
+	assert_str(_item("toggle_activate").tooltip).is_equal(reason)
+	assert_str(_item("delete_model").tooltip).contains("NACHTMAHR plays this unit")
 	var before := _log_count()
-	assert_bool(await _pick("toggle_activate")).is_true()
+	assert_bool(await _pick("toggle_activate")).is_false()
+	assert_bool(await _pick("delete_model")).is_false()
 	assert_bool(enemy.is_activated).is_false()
 	assert_bool(CoreActivation.session_open(enemy.unit_id)).is_false()
-	var reason := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
-	assert_str(_log_since(before)).is_equal(reason + "\n")
-	var toast := _main.get_node_or_null("UI/SoloActionToast") as Label
-	assert_bool(toast != null and toast.is_visible_in_tree() and toast.text == reason).is_true()
+	assert_bool((enemy.models[0] as ModelInstance).is_alive).is_true()
+	assert_str(_log_since(before)).is_empty()
 	_rmc().card_toggle_activation(enemy)   # the explicit Activated chip can still correct the marker
 	await _runner.simulate_frames(3)
 	assert_bool(enemy.is_activated).is_true()
+
+
+## The AoF: Regiments branch builds its own wheel for a pooled-Tough tray and opened it before the refusal ran, so a
+## regiment NACHTMAHR plays still offered Activate and Delete. Frontage too: AoF:R v3.5.1 p.6 Unit Formations lets a player
+## re-form their OWN unit, and a click re-ranked the computer's regiment on the board the core reads.
+func test_a_computer_regiment_tray_offers_no_activate_or_remove() -> void:
+	var enemy := _unit(2, "Spearmen", [Vector3.ZERO, Vector3(0.03, 0, 0)])
+	enemy.unit_properties["game_system"] = "aofr"
+	enemy.unit_properties["regiment_mode"] = true
+	_unit(1, "Wardens", [Vector3(0, 0, 6 * INCH)])
+	var footprints: Array = []
+	for m in enemy.models:
+		(m as ModelInstance).wounds_max = 1
+		footprints.append(Vector2(0.025, 0.025))
+	var tray := RegimentTray.new()
+	_main.add_child(tray)
+	tray.form(_nodes(enemy), footprints, 2)
+	tray.set_meta("regiment", Regiment.new(enemy, tray, 2))
+	SoloHarness.start(_main, [2])
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	await _open(enemy)
+	assert_object(_item("regiment_wounds")).override_failure_message("not the regiment wheel").is_not_null()
+	for id: String in ["toggle_activate", "delete_unit", "regiment_frontage"]:
+		var item := _item(id)
+		assert_object(item).override_failure_message("no %s entry on the regiment's wheel" % id).is_not_null()
+		if item != null:
+			assert_bool(item.enabled).override_failure_message("%s is offered on a regiment NACHTMAHR plays" % id) \
+				.is_false()
+	assert_bool(await _pick("regiment_frontage")).is_false()
+	var regiment: Regiment = tray.get_meta("regiment")
+	assert_int(regiment.frontage).override_failure_message("a click re-formed NACHTMAHR's regiment").is_equal(2)
+	# The doors past the wheel refuse it too: B (frontage) and Delete act on the selected tray.
+	var before := _log_count()
+	for key: Key in [KEY_B, KEY_DELETE]:
+		_main.object_manager.select_objects([tray])
+		assert_array(_main.object_manager.get_selected_objects()).contains([tray])
+		var ev := InputEventKey.new()
+		ev.keycode = key
+		ev.physical_keycode = key
+		ev.pressed = true
+		_main.get_viewport().push_input(ev)
+		await _runner.simulate_frames(3)
+	assert_int(regiment.frontage).override_failure_message("B re-formed NACHTMAHR's regiment").is_equal(2)
+	var kept := is_instance_valid(tray) and not tray.is_queued_for_deletion() \
+		and enemy.models.all(func(m: ModelInstance) -> bool: return is_instance_valid(m.node) and not m.node.is_queued_for_deletion())
+	assert_bool(kept).override_failure_message("Delete removed NACHTMAHR's regiment").is_true()
+	assert_str(_log_since(before)).contains("NACHTMAHR plays this unit")
+	if is_instance_valid(tray):
+		tray.queue_free()
 
 
 func test_auto_offer_requires_an_open_activation_for_the_selected_unit(timeout := 120000) -> void:

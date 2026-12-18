@@ -21,7 +21,6 @@ class FakeMain extends Node:
 func _harness() -> Node:
 	var harness: Node = auto_free(load(HARNESS).new())
 	harness.set("_main", auto_free(FakeMain.new()))
-	harness.set("_started_ms", Time.get_ticks_msec())   # no connect timeout inside the test
 	if harness.has_method("_listen_net_status"):
 		harness.call("_listen_net_status")
 	return harness

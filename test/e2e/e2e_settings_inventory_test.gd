@@ -9,7 +9,7 @@ extends GdUnitTestSuite
 
 const PRESETS := ["Day", "Sunset", "Night", "Overcast", "Rain"]
 const TOGGLES := ["War-torn (fires at ruins)", "Distant war sounds", "Calm Mode", "Reduce Motion", "Fullscreen", "Show Move Trails",
-	"Show Rule Texts at the Table", "Tilt-Shift (Depth of Field)", "Combat Stage (paces the resolution)",
+	"Show FPS counter", "Show Rule Texts at the Table", "Tilt-Shift (Depth of Field)", "Combat Stage (paces the resolution)",
 	"Enforce Movement Limit", "AI Explanations Stay Up", "Assisted Move and Attack", "Combat Effects"]
 const LABELS := ["ATMOSPHERE:", "PARAMETERS:", "Sun Color", "Ambient Color", "AUDIO:", "DISPLAY:", "UI Scale",
 	"Master Volume", "Music Volume", "SFX Volume", "Ambience Volume", "UI Volume"]
@@ -257,7 +257,7 @@ func test_settings_carry_one_line_of_help_each() -> void:
 	assert_bool(help.is_empty()).override_failure_message("no help lines").is_false()
 	if help.is_empty():
 		return
-	for name: String in ["Fullscreen", "Calm Mode", "Combat Effects", "Gore", "UI Scale", "Master Volume"]:
+	for name: String in ["Fullscreen", "Show FPS counter", "Calm Mode", "Combat Effects", "Gore", "UI Scale", "Master Volume"]:
 		var found := _panel.find_children("*", "Label", true, false).filter(func(l: Node) -> bool: return (l as Label).text == help.get(name, "?"))
 		assert_int(found.size()).override_failure_message("%s has %d help lines" % [name, found.size()]).is_equal(1)
 		if found.size() == 1:
@@ -320,7 +320,7 @@ func test_no_slider_of_the_sheet_takes_the_mouse_wheel() -> void:
 
 func test_display_toggles_reach_graphics_settings_and_are_put_back() -> void:
 	var fields := {"Reduce Motion": "reduce_motion", "Show Move Trails": "show_move_trails",
-		"Show Rule Texts at the Table": "show_rule_floats", "Tilt-Shift (Depth of Field)": "tilt_shift",
+		"Show FPS counter": "show_fps_counter", "Show Rule Texts at the Table": "show_rule_floats", "Tilt-Shift (Depth of Field)": "tilt_shift",
 		"Combat Stage (paces the resolution)": "show_combat_stage", "Enforce Movement Limit": "enforce_movement_limit",
 		"AI Explanations Stay Up": "ai_explain_persistent", "Assisted Move and Attack": "auto_action_verbs",
 		"Combat Effects": "show_combat_effects", "Board Mist and Steam": "show_board_mist"}
@@ -619,7 +619,7 @@ func test_the_menus_audio_page_is_one_row_per_volume() -> void:
 ## the old list with the help under each control).
 func test_the_menus_display_and_gameplay_pages_are_one_row_per_setting() -> void:
 	_panel.set_modal(true)
-	var expected := {"Display": ["RowUIScale", "RowFullscreen"], "Gameplay": ["RowShowMoveTrails",
+	var expected := {"Display": ["RowUIScale", "RowFullscreen", "RowShowFPScounter"], "Gameplay": ["RowShowMoveTrails",
 		"RowShowRuleTextsattheTable", "RowGore", "RowCombatStage(pacestheresolution)", "RowStagebeat",
 		"RowEnforceMovementLimit", "RowAIExplanationsStayUp", "RowAssistedMoveandAttack"]}
 	for page_name: String in expected:
@@ -630,7 +630,7 @@ func test_the_menus_display_and_gameplay_pages_are_one_row_per_setting() -> void
 		var colon := page.find_children("*", "Label", true, false).filter(func(l: Node) -> bool: return (l as Label).text.ends_with(":"))
 		assert_array(colon).override_failure_message("%s keeps a heading with a colon" % page_name).is_empty()
 	var help: Dictionary = _panel.get_script().get_script_constant_map().get("HELP", {})
-	for key: String in ["UI Scale", "Fullscreen", "Gore", "Show Move Trails"]:
+	for key: String in ["UI Scale", "Fullscreen", "Show FPS counter", "Gore", "Show Move Trails"]:
 		var lines := _panel.find_children("*", "Label", true, false).filter(func(l: Node) -> bool: return (l as Label).text == help[key])
 		assert_int(lines.size()).override_failure_message("%s has %d help lines" % [key, lines.size()]).is_equal(1)
 	var beat: HSlider = null
@@ -891,6 +891,7 @@ func test_an_applied_ui_scale_reverts_unless_kept() -> void:
 
 func test_the_menus_ui_scale_row_keeps_its_question() -> void:
 	_panel.set_modal(true)
+	await get_tree().process_frame   # the old slider block has been freed
 	var page: Node = _panel._page("Display")
 	var slider: HSlider = null
 	for n: Node in page.find_children("*", "HSlider", true, false):
@@ -902,6 +903,10 @@ func test_the_menus_ui_scale_row_keeps_its_question() -> void:
 	var apply := _button("Apply")
 	assert_bool(apply != null and page.is_ancestor_of(apply) and apply.is_visible_in_tree()) \
 		.override_failure_message("the Apply question is not on the Display page's UI Scale row").is_true()
+	var question := _label("Apply UI scale %.2fx?" % slider.value)
+	assert_bool(question != null and apply != null and question.get_parent() == apply.get_parent()) \
+		.override_failure_message("the question must stay beside Apply, separate from the slider value").is_true()
+	assert_object(_label("%.2fx" % slider.value)).is_not_null()
 	_assert_scale(before, "menu slider moved")
 	if _button("Cancel") != null:
 		_button("Cancel").pressed.emit()
@@ -945,3 +950,26 @@ func test_the_ui_scale_ghost_follows_the_slider_and_leaves_the_live_scale() -> v
 	_assert_scale(other, "applied and kept")
 	GraphicsSettings.apply_ui_scale(before)
 	slider.set_value_no_signal(before)
+
+
+## The question belongs to the live slider only. Headless can check which canvas items the capture will draw
+## while the root is at the proposed scale, even though it cannot read back the pixels.
+func test_the_ui_scale_ghost_excludes_the_live_apply_and_cancel_row() -> void:
+	var slider := _scale_slider()
+	var other := _other_scale(slider)
+	var root := get_tree().root
+	var row := _button("Apply").get_parent() as Control
+	assert_object(_button("Cancel").get_parent()).is_same(row)
+	var captured: Array[bool] = []
+	var inspect := func() -> void:
+		if is_equal_approx(root.content_scale_factor, other):
+			for child in root.get_children():
+				if child is SubViewport:
+					captured.append((child.canvas_cull_mask & row.visibility_layer) != 0)
+	root.size_changed.connect(inspect)
+	slider.value = other
+	await get_tree().create_timer(0.3).timeout
+	root.size_changed.disconnect(inspect)
+	assert_array(captured).override_failure_message("the ghost also draws Apply and Cancel: %s" % [captured]).is_equal([false])
+	assert_bool(row.is_visible_in_tree() and (root.canvas_cull_mask & row.visibility_layer) != 0).is_true()
+	_button("Cancel").pressed.emit()

@@ -158,6 +158,36 @@ func test_the_start_question_is_due_once_per_online_room_without_an_ai_seat() ->
 	assert_bool(_main._rules_start_question_due()).is_false()   # asked once in this room
 
 
+func test_the_start_question_keeps_the_invite_player_list_readable() -> void:
+	_main.opr_army_manager.rules_automation = MANUAL
+	_main.solo_ai_slots = {}
+	_fake.is_host = true
+	_fake.connected_peers.append(2)
+	_fake.peer_to_slot[2] = 2
+	var invite: Control = (load("res://scripts/hud/invite_card.gd") as GDScript).new()
+	_main.get_node("UI").add_child(invite)
+	invite.call("setup", _main)
+	invite.call("open", "ABC123", "Multiplayer is manual play.")
+	await _runner.simulate_frames(4)
+	SoloHarness.ask_rules_start_question(_main)
+	await _runner.simulate_frames(4)
+	var prompt: PromptCard = null
+	for child in _main.get_children():
+		if child is PromptCard and (child as PromptCard).title == "Play with rules automation?":
+			prompt = child as PromptCard
+	assert_object(prompt).override_failure_message("no rules automation prompt").is_not_null()
+	if prompt == null:
+		return
+	var prompt_rect := (prompt.find_child("Card", true, false) as Control).get_global_rect()
+	var rows := invite.find_children("Player*", "PanelContainer", true, false)
+	assert_int(rows.size()).is_greater_equal(2)
+	for row in rows:
+		var row_rect := (row as Control).get_global_rect()
+		assert_bool(prompt_rect.intersects(row_rect)) \
+			.override_failure_message("the prompt covers a player row: %s vs %s" % [prompt_rect, row_rect]) \
+			.is_false()
+
+
 func test_the_start_question_is_due_again_after_recreating_a_room() -> void:
 	# Room A: the start question was shown → _rules_start_asked is true.
 	_main.opr_army_manager.rules_automation = MANUAL

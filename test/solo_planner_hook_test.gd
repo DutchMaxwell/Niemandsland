@@ -254,6 +254,23 @@ func test_act_executes_the_planned_rush() -> void:
 	assert_float(pos.distance_to(Vector3(0, 0, 12.0 * IN2M)) / IN2M).is_less(3.5)
 
 
+## nml-2ez1: the planner intent is an AI decision record (shown only with the reasoning toggle);
+## it leaked into report rule notes, so main printed it as a battle-log line with the toggle OFF.
+func test_planner_intent_stays_in_decision_records_not_rule_notes() -> void:
+	var sc := _controller()
+	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	var taker: GameUnit = sc.army_manager.game_units["Taker"]
+	assert_object(sc._select_ai_unit([taker])).is_same(taker)
+	var report := sc._act(taker)
+	var notes := ""
+	for n in report.get("rule_notes", []):
+		notes += str((n as Dictionary).get("text", n)) + "\n"
+	assert_bool(notes.contains("win ") or notes.contains("round played out")) \
+		.override_failure_message("planner decision line leaked into rule notes: %s" % notes) \
+		.is_false()
+	assert_that(_kinds(sc)).contains(["planner"])
+
+
 func test_tree_paths_stay_planner_free() -> void:
 	for preset in ["", "nachtmahr"]:
 		var sc := _controller()

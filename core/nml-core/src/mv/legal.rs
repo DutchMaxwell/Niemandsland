@@ -50,10 +50,10 @@ fn gap_in(st: &State, u: usize, k: usize, v: usize, j: usize) -> f64 {
 }
 
 /// Every rule the models of `units` break where they stand. A pair of named units is read once; a unit in base contact
-/// with an enemy (melee) skips the 1" enemy test (from `PENDING_EPOCH_JOINED_ENGAGED`, across the whole joined
+/// with an enemy (melee) skips the 1" enemy test (from `EPOCH_163_JOINED_ENGAGED`, across the whole joined
 /// formation `host` + attached heroes; below it, per single unit index); coherency reads the host with its joined
 /// heroes, at the host's rules book chain from `EPOCH_120_REST_BOOK_CHAIN` (9" for every unit below it) and with the
-/// 3" link across a different elevation from `PENDING_EPOCH_ELEVATION_COHERENCY` (flat 1" links below it).
+/// 3" link across a different elevation from `EPOCH_162_ELEVATION_COHERENCY` (flat 1" links below it).
 pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) -> Vec<Illegal> {
     let (mut out, mut hosts) = (Vec::new(), Vec::new());
     let named = |v: usize| units.iter().position(|&w| w == v);
@@ -91,7 +91,7 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
             }
         }
         let host = host_of(st, u);
-        if !engaged && crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_JOINED_ENGAGED) {
+        if !engaged && crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_163_JOINED_ENGAGED) {
             engaged = formation_units(st, host).any(|w| w != u && unit_in_contact(st, w, rules_epoch));
         }
         for (k, n) in near.iter().enumerate().filter(|_| !engaged) {
@@ -111,7 +111,7 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
             super::MAX_CHAIN_IN
         };
         // GF/AoF Advanced Rulebook v3.6.0 p.12: from the elevation epoch a pair at a different elevation links at 3".
-        let heights_in: Vec<f64> = if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_ELEVATION_COHERENCY) {
+        let heights_in: Vec<f64> = if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_162_ELEVATION_COHERENCY) {
             members.iter().map(|&(w, k)| st.positions[w][k][1] / IN2M).collect()
         } else {
             Vec::new()

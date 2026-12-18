@@ -72,6 +72,9 @@ func before_test() -> void:
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
+	# The table starts with the dice window closed; this inventory reads the open window (opened as its rail button does).
+	(_main.get_node("UI/HUD/ToolRail") as ToolRail).set_open(&"dice", true)
+	await _runner.simulate_frames(2)
 
 
 func after_test() -> void:
