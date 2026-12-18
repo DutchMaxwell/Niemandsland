@@ -46,9 +46,8 @@ static func make(theme: String, table_feet: Vector2) -> BoardgenGameTable:
 	return node
 
 
-## THE delivery seam (one place): the GAME_TABLE_SET maps of `theme` ({albedo, normal, orm} Texture2D) and its repeat ("tile_m",
-## metres), or {} while they are not available. Today: the board kit's library cache (the kit downloads its sets); how the six files ship (CDN or bundled) is still open,
-## and only this function changes with that choice.
+## The GAME_TABLE_SET maps of `theme` ({albedo, normal, orm} Texture2D) and its repeat ("tile_m", metres), or {} while they are not
+## cached. Delivered like every kit set: the CDN files the kit manifest names, downloaded into the kit's cache before a board is laid.
 static func textures(theme: String) -> Dictionary:
 	if not LOOK.has(theme):
 		return {}
