@@ -31,6 +31,9 @@ var _faction: OptionButton
 var _points: OptionButton
 var _seat: OptionButton
 var _rail: PanelContainer
+var _body_scroll: ScrollContainer   # the left column and the rail, under the setup's title and over the key legend
+var _body: Control                  # their page inside it: as tall as they reach, so a short window scrolls them
+var _stacked := false               # the rail under the left column: the two do not fit side by side
 var _opponent_row: Label
 var _layout_row: Button
 var _keys: HBoxContainer
@@ -44,9 +47,16 @@ var human_seats: Array = []   # set before setup: seats a connected human holds 
 func setup(opponent: SetupOpponent, values: Array) -> void:
 	_opponent = opponent
 	theme = HouseStyle.menu_theme()
+	_body_scroll = ScrollContainer.new()   # menu/ui-scale-fit: a window too short for the page scrolls it (as the layout page)
+	_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_body_scroll.follow_focus = true
+	add_child(_body_scroll)
+	_body = Control.new()
+	_body.mouse_filter = MOUSE_FILTER_IGNORE   # like the page: the way back under it stays clickable
+	_body_scroll.add_child(_body)
 	left = VBoxContainer.new()
 	left.add_theme_constant_override(&"separation", 8)
-	add_child(left)
+	_body.add_child(left)
 	var steps := SetupLayoutStep.shown_steps(values, 3)   # steps 01-03 (the layout page also folds this step, 04)
 	for n in steps.size():
 		var i: int = steps[n]
@@ -102,9 +112,20 @@ func _place() -> void:
 	var pad := maxf(28.0, size.x * 0.04)   # the setup's own margin, so the rows stand under its title (720p too)
 	var rail_w := 504.0 if compact else minf(RAIL_W, size.x * RAIL_SHARE)
 	_rail.custom_minimum_size.x = rail_w
-	_rail.position = Vector2(size.x - pad - rail_w, 100.0 if compact else 232.0)   # level with row 01 (sheet 03b)
-	left.position = Vector2(pad, 120.0 if compact else 232.0)
-	left.custom_minimum_size.x = size.x - 2 * pad - rail_w - (24.0 if compact else 44.0)
+	var top := 100.0 if compact else 232.0   # the body starts with the rail's top, level with row 01 (sheet 03b)
+	_rail.position = Vector2(size.x - pad - rail_w, 0.0)
+	left.position = Vector2(pad, (120.0 if compact else 232.0) - top)
+	# menu/ui-scale-fit: the rail goes under the left column where the column's content and the rail do not fit side
+	# by side (a high UI scale); the need is the content's, whatever the orientation, so the page cannot flip.
+	var gap := 24.0 if compact else 44.0
+	var content := 0.0
+	for child in left.get_children():
+		content = maxf(content, (child as Control).get_combined_minimum_size().x)
+	_stacked = content + gap + rail_w > size.x - 2 * pad + 0.5
+	left.custom_minimum_size.x = size.x - 2 * pad - (0.0 if _stacked else rail_w + gap)
+	if _stacked:
+		_rail.custom_minimum_size.x = size.x - 2 * pad
+		_rail.position.x = pad
 	left.add_theme_constant_override(&"separation", 8 if compact else 10)   # sheet 03b .done: 56 px + 10
 	for row: Control in left.get_children().slice(0, 3) + [_layout_row]:
 		if row is PanelContainer:
@@ -118,8 +139,20 @@ func _place() -> void:
 		(card.get_child(0).get_child(2) as Control).visible = not compact   # the caption
 	SetupLayoutStep.fit_rail_lines(_rail, compact)
 	_keys.position = Vector2(pad, size.y - (44.0 if compact else 60.0))
+	_body_scroll.position = Vector2(0.0, top)
+	_body_scroll.size = Vector2(size.x, _keys.position.y - 8.0 - top)
 	for box: Control in [left, _rail]:
 		box.reset_size.call_deferred()
+	_fit_body.call_deferred()
+
+
+## The body is as tall as the left column or the rail reaches (plus room for a hover lift), so where the window is
+## too short for them the body scrolls; where they fit, nothing scrolls and nothing moves (SetupLayoutStep's rule).
+func _fit_body() -> void:
+	if _stacked:
+		_rail.position.y = left.position.y + left.get_combined_minimum_size().y + 24.0
+	var reach := maxf(left.position.y + left.get_combined_minimum_size().y, _rail.position.y + _rail.get_combined_minimum_size().y)
+	_body.custom_minimum_size.y = reach + UiMotion.LIFT_ROOM_Y   # its width: the scroll's
 
 
 ## Step 05 under the cards, in the look of a folded row: "05", its name, the chosen way, Change.
@@ -151,7 +184,7 @@ func _build_rail(values: Array) -> void:
 	_rail = PanelContainer.new()
 	_rail.name = "Rail"
 	_rail.theme_type_variation = HouseStyle.PANEL_VARIANT
-	add_child(_rail)
+	_body.add_child(_rail)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override(&"separation", 12)
 	_rail.add_child(box)
