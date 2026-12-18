@@ -60,3 +60,23 @@ use super::*;
         assert_eq!(out.rolls[0].faces, Tray::seeded(27).roll(2),
             "the hit dice are the tray's first two draws, byte for byte");
     }
+
+    #[test]
+    fn a_human_empire_good_fighter_hits_one_better_in_melee_from_the_pending_epoch() {
+        let header = read_act_header(&C2_HEADER.replace("goblins", "human_empire")).expect("header");
+        let p = header.profiles.get("good_fighter").expect("good_fighter");
+        let epoch = crate::acts::PENDING_EPOCH_HUMAN_EMPIRE_GOOD_FIGHTER;
+        let us = UnitStatic::build_for(&mut Registries::new(&repo_root()), p, epoch);
+        let def = defender(4, 5);
+        assert_eq!(melee_hit_target(&us.melee[0], &us.ctx, &def, false, 0, 0.0, false).0, 3,
+            "Human Empire Good Fighter +1 in melee");
+        assert_eq!(melee_hit_target(&us.melee[0], &us.ctx, &def, true, 0, 0.0, false).0, 3,
+            "and on the charge");
+        let mut tray = Tray::seeded(27);
+        let volley = resolve_shooting_with_tray(
+            &us.shoot, &[0], &[1], &us.ctx, &defender(4, 5), 12.0, &mut tray);
+        assert_eq!(volley.rolls[0].target, 4, "the rifle stays at Quality 4+");
+        let old = UnitStatic::build_for(&mut Registries::new(&repo_root()), p, epoch - 1);
+        assert_eq!(melee_hit_target(&old.melee[0], &old.ctx, &def, false, 0, 0.0, false).0, 4,
+            "below the pending gate the faction row is invisible");
+    }
