@@ -1211,6 +1211,14 @@ pub const PENDING_EPOCH_DRAG_DIFFICULT_UNIFY: u32 = 172;
 /// waivers need Hold. Earlier recordings waive sight and sight-blocker cover for any volley, moved or not.
 pub const PENDING_EPOCH_INDIRECT_MARK_HOLD: u32 = 173;
 
+/// Firefight / AoF: Skirmish army books 3.6.1: the skirmish rows of the rules gf / aof re-read at `EPOCH_110_EDITION_361`
+/// (the Stealth, Surge, Shred, Versatile, Piercing and Regeneration aliases, Targeting Visor / Buccaneer, the Shrouding
+/// family) and core rules 3.6.1 Immobile get the sibling's 3.6.1 edition as `next` in `rules_mechanics_gff/aofs.json`
+/// (`tools/rules_mechanics_export.py` SPINOFF_361_EPOCH): their 3.6.1 skirmish text reads word for word like the sibling's.
+/// Earlier recordings of gff / aofs games keep the 3.5.3 skirmish reads (Shrouding -6"/-3" unconditional, the over-9"/6"
+/// gaps, Knightborn 4+ against spells). 171 stays free for another lane.
+pub const PENDING_EPOCH_SPINOFF_361: u32 = 174;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
