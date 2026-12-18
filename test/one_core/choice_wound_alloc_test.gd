@@ -21,7 +21,7 @@ const CAST_MYSTIC := {"player": 2, "name": "Mystic", "models": 1, "quality": 2, 
 	"rules": ["Caster"]}
 const CAST_RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 6, "count": 1, "rules": []}
 const CAST_STAFF := {"name": "Staff", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
-const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 1, "range_in": 18,
+const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 3, "range_in": 18,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(2)"]}}
 const TERROR_SEEKER := {"name": "Terror Seeker", "threshold": 1, "range_in": 12,
@@ -476,7 +476,7 @@ func test_failed_saves_follow_the_cores_rule() -> void:
 
 func _cast_report(caster: GameUnit, spell: Dictionary, targets: Array, door := false) -> Dictionary:
 	var cast := {"caster": caster, "caster_unit": caster, "name": str(spell["name"]), "spell": spell,
-		"targets": targets, "boost": 0, "interference": 0, "base_target": 2, "threshold": 1,
+		"targets": targets, "boost": 0, "interference": 0, "base_target": 2, "threshold": int(spell.get("threshold", 1)),
 		"owner_label": "AI (Mystic)", "interference_open": false, "boost_sources": [], "interference_sources": [],
 		"conduit": null, "conduit_shaken": [], "pools": []}
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
@@ -540,7 +540,7 @@ func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout :
 		"run_casts transcript must probe cast wound_alloc").contains(
 			["wound_alloc:%s:%s:cast:0" % [caster.unit_id, wall.unit_id]])
 	caster.casts_current = 3
-	caster.spend_caster_points(1)
+	caster.spend_caster_points(3)
 	var seen: Array = []
 	var took: bool = await _run_casts_seeded_prompt(caster, report, wall, [2, 2, 2, -1], seen)
 	assert_bool(took).override_failure_message("run_casts did not take the cast").is_true()
@@ -571,10 +571,10 @@ func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved
 	for pr in AiShooting.profiles_in_range([(caster.source_data as OPRApiClient.OPRUnit).weapons[0]], 8.0):
 		shots.append({"member": caster, "quality": caster.get_quality(), "alive": caster.get_alive_count(),
 			"max": caster.models.size(), "reach": float(CAST_RIFLE["range_in"]), "profile": pr})
-	caster.casts_current = 1
+	caster.casts_current = 3
 	var h: int = CoreActivation.capture(_main)
 	assert_int(h).is_greater(0)
-	caster.spend_caster_points(1)
+	caster.spend_caster_points(3)
 	SoloHarness.instant(_main, true)   # defender is remote (GUEST_PEER: 1), so batch mode keeps AI rolls 100% deterministic
 	_main.seed_tray_rng(CAST_SEED)
 	var out := {}
@@ -645,7 +645,7 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_takes_the_cast(ti
 	# Switch ON: mixed-loadout 1W human defender opens wound_alloc prompt in run_casts and honours chosen model 7 (Machinegun).
 	var report := _cast_report(caster, PSYCHIC_BLAST, [squad])
 	caster.casts_current = 3
-	caster.spend_caster_points(1)
+	caster.spend_caster_points(3)
 	var seen: Array = []
 	assert_bool(await _run_casts_seeded_prompt(caster, report, squad, [7, -1], seen)).is_true()
 	assert_int(seen.size()).override_failure_message("mixed-loadout defender was not prompted: %s" % str(seen)).is_equal(2)
@@ -660,7 +660,7 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_takes_the_cast(ti
 	var buff_report := _cast_report(caster, TERROR_SEEKER, [caster])
 	caster.casts_current = 3
 	var h: int = CoreActivation.capture(_main)
-	caster.spend_caster_points(1)
+	caster.spend_caster_points(3)
 	assert_bool(SoloHarness.probe_casts(_main, caster, dmg_report, h)).override_failure_message(
 		"probe_casts must take a damage cast at a human defender when the wound_alloc switch is OFF").is_true()
 	assert_bool(SoloHarness.probe_casts(_main, caster, buff_report, h)).override_failure_message(

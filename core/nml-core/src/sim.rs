@@ -1325,12 +1325,12 @@ pub(crate) fn tray_mend(
     }
 }
 
-/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` Mend's
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` Mend's
 /// reach (inches) runs between the closest points of any bearer model's base and the patient model's OWN base, so a
 /// closer squadmate never stands in for the patient. Older recordings keep the nearest bearer model-centre distance.
 fn mend_reach_in(state: &State, bearers: &[usize], bearer_pos: &[[f64; 3]], (pu, pm): (usize, usize), rules_epoch: u32) -> f64 {
     let at = [state.positions[pu][pm]];
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         return geom::dist_in(bearer_pos, &at);
     }
     let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
@@ -3266,7 +3266,7 @@ fn utility_targets(
         if b.target == "friendly_artillery" && !uc.artillery {
             continue;
         }
-        if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING)
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING)
             && b.range_in <= 0.0 && u != bearer
         {
             continue;
@@ -4987,7 +4987,7 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
 }
 
 /// `nearest_enemy_of`'s skips and first-wins ties, measured between the closest points of the living bases
-/// (`range_gap_in`, inches): Retreating Strike's pick from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`, with its gap.
+/// (`range_gap_in`, inches): Retreating Strike's pick from `EPOCH_159_CLOSEST_BASE_MEASURING`, with its gap.
 fn nearest_enemy_by_gap(state: &State, si: usize) -> Option<(usize, f64)> {
     let pid = state.player[si];
     let mut best: Option<(usize, f64)> = None;
@@ -5016,11 +5016,11 @@ fn nearest_enemy_by_gap(state: &State, si: usize) -> Option<(usize, f64)> {
 /// is a valid target for THIS attack (a shot: in line of sight and in range of a firing weapon; a charge: inside the charge
 /// band). The closeness test is Instinctive's (centre to centre, the half-inch tie band) over the VALID enemies only; the
 /// attacked unit itself is valid by being attacked. Unattached, living, deployed enemies only (`nearest_enemy_of`'s skips).
-/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the closeness runs
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` the closeness runs
 /// between the closest points of the living bases (`range_gap_in`, inches), the same half-inch band; older records keep the
 /// centres below.
 pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_epoch: u32, valid: impl Fn(usize) -> bool) -> bool {
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let d = range_gap_in(state, &state.positions[from], from, ti);
         return !(0..state.units()).any(|e| {
             e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
@@ -5054,11 +5054,11 @@ pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: u
 /// "closest" away (main.gd:5792-5793).
 const CLOSEST_TIE_BAND_IN: f64 = 0.5;
 
-/// From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) Instinctive's closeness runs between
+/// From `EPOCH_159_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) Instinctive's closeness runs between
 /// the closest points of the living bases (`range_gap_in`, inches) with the same band and skips; older records keep the
 /// centres below.
 fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) -> bool {
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let d = range_gap_in(state, &state.positions[from], from, ti);
         return !(0..state.units()).any(|e| {
             e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
@@ -5114,9 +5114,9 @@ pub(crate) fn tray_retreating_strike(
     if next.alive[si] <= 0 { return; }
     // The pick is the FORMATION's (main.gd:5863-5865 measure `unit` to the
     // target), the dice are per MEMBER -- so the target is found once here.
-    // From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) the nearest enemy is the one
+    // From `EPOCH_159_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) the nearest enemy is the one
     // nearest by base gap, picked before the reach test; older records pick by centre and test the round-base gap.
-    let (ti, gap) = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    let (ti, gap) = if rule_on(seams.rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let Some(pick) = nearest_enemy_by_gap(next, si) else { return; };
         pick
     } else {
@@ -5776,22 +5776,22 @@ pub fn range_gap_in(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize) -> 
     )
 }
 
-/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the spell
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` the spell
 /// reaches (target, conduit, boost, interference, battery) run between the closest points of the two units' living
 /// bases (`range_gap_in`, inches). Older recordings keep the nearest model-centre distance (`geom::dist_in`).
 fn spell_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         range_gap_in(state, &state.positions[from], from, to)
     } else {
         geom::dist_in(&state.positions[from], &state.positions[to])
     }
 }
 
-/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` the utility
+/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` the utility
 /// buff, Precision Spotter and artillery reposition picks reach (inches) between the closest points of the two units'
 /// living bases (`range_gap_in`). Older recordings keep the unit-centre distance in f32, byte for byte.
 fn utility_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         return range_gap_in(state, &state.positions[from], from, to);
     }
     let d = geom::sub(geom::centre(&state.positions[from]), geom::centre(&state.positions[to]));
@@ -6897,7 +6897,7 @@ const SPELL_ACCUMULATOR_REACH_IN: f64 = 12.0;
 pub struct SpellLender {
     pub id: i64,
     pub tokens: i64,
-    /// Centre distance in inches, the measure below `PENDING_EPOCH_CLOSEST_BASE_MEASURING`.
+    /// Centre distance in inches, the measure below `EPOCH_159_CLOSEST_BASE_MEASURING`.
     pub d: f64,
     /// Closest-base gap in inches (GF/AoF Advanced Rulebook v3.6.0 p.5), the measure from that epoch.
     pub gap: f64,
@@ -6929,7 +6929,7 @@ fn battery_relayed(rows: &[SpellLender], near: &[Vec<f64>], b: usize, aura_in: f
 pub fn spell_lenders(
     rows: &[SpellLender], near: &[Vec<f64>], exclude: i64, aura_in: f64, epoch: u32, mut visible: impl FnMut(usize) -> bool,
 ) -> Vec<usize> {
-    let closest = rule_on(epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING);
+    let closest = rule_on(epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING);
     let relay = rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
     let d = |r: &SpellLender| if closest { r.gap } else { r.d };
     let mut seen = std::collections::HashSet::new();
@@ -7571,7 +7571,7 @@ fn rescale_by_gaps(us: &UnitStatic, alive: i64, gaps: &[f64], sc: &mut Scratch) 
 
 /// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: each model of `si`'s own gap (inches) between the closest
 /// points of its base and the bases of `targets`, the no-dice reach of `member_profiles_reach` from
-/// `PENDING_EPOCH_CLOSEST_BASE_MEASURING`.
+/// `EPOCH_159_CLOSEST_BASE_MEASURING`.
 fn model_gaps_in(state: &State, si: usize, targets: &[usize]) -> Vec<f64> {
     let shape = |u: usize| state.roster.profile.get(u)
         .and_then(|&p| state.profiles.list.get(p))
@@ -7612,8 +7612,8 @@ pub fn member_profiles_reach(
             b_pos.extend(state.positions[h].iter().copied());
         }
     }
-    // From `PENDING_EPOCH_CLOSEST_BASE_MEASURING` each firing model's reach runs to the closest living target base.
-    let closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING);
+    // From `EPOCH_159_CLOSEST_BASE_MEASURING` each firing model's reach runs to the closest living target base.
+    let closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING);
     let mut targets = vec![ti];
     if seams.hero_attach {
         targets.extend(state.attached[ti].iter().copied().filter(|&h| state.alive[h] > 0));
@@ -8350,7 +8350,7 @@ pub struct FireIntent {
 }
 
 pub(crate) fn aircraft_volley_by_edge(epoch: u32) -> bool {
-    rule_on(epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP)
+    rule_on(epoch, crate::acts::EPOCH_158_AIRCRAFT_VOLLEY_EDGE_GAP)
 }
 
 /// Permission at the settled position, before the volley chooses weapons or rolls.
@@ -15914,7 +15914,7 @@ fn resolve_with(
                                 // A refused Indirect profile stays in the shot report with zero attacks.
                                 for (slot, &i) in msc.keep.iter().enumerate() {
                                     if shoot[i].indirect_los_needs_hold && !indirect_held && msc.attacks.get(slot) == Some(&0)
-                                        && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_DECLARED_HOLD) {
+                                        && rule_on(seams.rules_epoch, crate::acts::EPOCH_157_INDIRECT_DECLARED_HOLD) {
                                         continue;
                                     }
                                     mark_spent_limited(shoot, &[i], &mut next.limited_used, *mi);

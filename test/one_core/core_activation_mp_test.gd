@@ -259,7 +259,7 @@ const HELPER := {"key": "hp", "player": 2, "name": "Helper", "models": 1, "quali
 const FOE := {"key": "foe", "player": 1, "name": "Foe", "models": 6, "quality": 4, "defense": 4, "tough": 1,
 	"x_in": 8.0, "z_step_in": 1.3, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives", "rules": []}
 const STAFF := {"name": "Staff", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
-const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 1, "range_in": 18,
+const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 3, "range_in": 18,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(2)"]}}
 
@@ -289,14 +289,14 @@ func test_a_core_cast_announces_its_target_and_payer_and_a_planted_target_differ
 	var helper := ParityTable._make_unit(_main, HELPER, STAFF)
 	var foe := ParityTable._make_unit(_main, FOE, {})
 	var cast := {"caster": caster, "caster_unit": caster, "name": "Psychic Blast", "spell": PSYCHIC_BLAST, "targets": [foe],
-		"boost": 1, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Mystic)", "interference_open": false,
+		"boost": 1, "interference": 0, "base_target": 4, "threshold": 3, "owner_label": "AI (Mystic)", "interference_open": false,
 		"boost_sources": [{"unit": helper, "tokens": 1}], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []}
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast], "cast_door": true}
 	_main._solo_spell_tokens_active.clear()
 	caster.casts_current = 3
 	helper.casts_current = 2
 	var h := CoreActivation.capture(_main)   # the tokens BEFORE the plan's spend: the core pays them itself
-	caster.spend_caster_points(1)
+	caster.spend_caster_points(3)
 	helper.spend_caster_points(1)
 	_main._solo_act_flags = _main._solo_unit_flags()
 	_main.seed_tray_rng(3)

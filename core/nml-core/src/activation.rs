@@ -2916,6 +2916,23 @@ mod tests {
 
     // GF and AoF 3.6.1 p.2, Indirect. Exercise the table query and the actual supplied dice.
     #[test]
+    fn indirect_declared_hold_is_live_from_epoch_157_and_open_at_156() {
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let (st, statics) = indirect_line(&mut reg, "gf", 157);
+        let hidden = indirect_screen(0.2);
+        let ask = |rules_epoch| {
+            let t = vec![Begin, placed(st.positions[0].clone()), intent(ADVANCE, Some("b"))];
+            volley_shots(&statics, &st, "a", &hidden,
+                Seams { sighting: true, shelf_sight: true, moved_shoot: true, rules_epoch, ..seams() }, &t, true)
+        };
+        assert!(matches!(ask(crate::acts::EPOCH_157_INDIRECT_DECLARED_HOLD - 1).0, ActStep::NeedRoll { .. }), "156 keeps the zero-move waiver");
+        assert!(matches!(ask(crate::acts::EPOCH_157_INDIRECT_DECLARED_HOLD).0, ActStep::Done { volley_fired: false, .. }), "157 refuses stationary Advance");
+        assert!(matches!(ask(crate::acts::CURRENT_RULES_EPOCH).0, ActStep::Done { volley_fired: false, .. }),
+            "live epoch ({}) must require declared Hold for Indirect", crate::acts::CURRENT_RULES_EPOCH);
+    }
+
+    // GF and AoF 3.6.1 p.2, Indirect. Exercise the table query and the actual supplied dice.
+    #[test]
     fn indirect_requires_declared_hold_at_epoch_157() {
         let epoch = 157;
         let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
@@ -3161,7 +3178,7 @@ mod tests {
         let ask = |rules_epoch| {
             step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch, ..seams() }, &t, true)
         };
-        let pending = crate::acts::PENDING_EPOCH_CAST_UNDERPAID;
+        let pending = crate::acts::EPOCH_160_CAST_UNDERPAID;
         assert!(matches!(ask(pending - 1), ActStep::Done { .. }));
         assert!(matches!(ask(pending), ActStep::Refused { index: 2, reason } if reason == "cast 0: Bolt costs 1 token(s) but the plan asks 0"));
     }

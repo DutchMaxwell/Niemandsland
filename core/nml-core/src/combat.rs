@@ -5,7 +5,7 @@
 //! :497-505 and the melee branch of `profile_ev` :330-350) arrived with M1-3;
 //! `resolve()` reaches it only on a CHARGE (battle_sim.gd:631-646).
 
-use crate::acts::{rule_on, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, PENDING_EPOCH_FATIGUED_IMPACT_EV};
+use crate::acts::{rule_on, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, EPOCH_161_FATIGUED_IMPACT_EV};
 use crate::unit::{CondAp, Ctx, ShootProfile};
 
 /// `AiEv.SIX_P` ai_ev.gd:27 — P(one specific d6 face).
@@ -1122,11 +1122,11 @@ pub fn ravage_ev(att: &Ctx, def: &Ctx) -> f64 {
 /// Brace is the only 3.6 cut and joins the same total; a Fatigued braced
 /// defender removes nothing, as in the resolver.
 ///
-/// Rules 3.6.1 (`PENDING_EPOCH_FATIGUED_IMPACT_EV`, 161): a Fatigued charger
+/// Rules 3.6.1 (`EPOCH_161_FATIGUED_IMPACT_EV`, 161): a Fatigued charger
 /// rolls no Impact or Heavy Impact dice (GF/AoF Core Rules v3.6.1, Impact),
 /// matching `dice::impact_pools_with`. Below 161 the legacy estimate stays.
 pub fn impact_ev(att: &Ctx, def: &Ctx) -> f64 {
-    if att.fatigued && rule_on(att.rules_epoch, PENDING_EPOCH_FATIGUED_IMPACT_EV) {
+    if att.fatigued && rule_on(att.rules_epoch, EPOCH_161_FATIGUED_IMPACT_EV) {
         return 0.0;
     }
     let models = att.models.max(0);
