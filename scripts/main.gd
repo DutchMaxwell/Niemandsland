@@ -12778,6 +12778,24 @@ func _on_movement_capped(consumed_inches: float, cap_inches: float, dry: bool, r
 			if not reason.is_empty() else "%.1f/%.1f\"" % [consumed_inches, cap_inches]
 	distance_label.add_theme_color_override("font_color",
 			HouseStyle.tone_ink(HouseStyle.TONE_DANGER if dry else HouseStyle.TONE_WARN))
+	if dry and reason.is_empty():
+		_charge_hint(consumed_inches)
+
+
+## Whether this drag already showed the charge hint (ChargeHint); the drag's end clears it.
+var _charge_hint_shown := false
+
+
+## A drag that ran dry at the Advance distance: say once how to charge an enemy still within reach (ChargeHint).
+func _charge_hint(consumed_in: float) -> void:
+	if _charge_hint_shown or object_manager == null or opr_army_manager == null \
+			or object_manager._movement_cap != ObjectManager.MovementCap.ADVANCE:
+		return
+	var foe := ChargeHint.foe_for_capped_drag(object_manager.get_selected_objects(),
+			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in)
+	if foe != null:
+		_charge_hint_shown = true
+		_show_toast(ChargeHint.text(foe.get_name()))
 
 
 ## Clear distance display after measurement finishes
@@ -12795,6 +12813,7 @@ func _on_measurement_finished(distance_inches: float) -> void:
 
 ## Clear distance display after drag ends
 func _on_drag_ended() -> void:
+	_charge_hint_shown = false
 	# Clear any strict-cap colour so the next plain measurement reads in the default colour.
 	distance_label.remove_theme_color_override("font_color")
 	# Fade out after 1 second

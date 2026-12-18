@@ -10,11 +10,12 @@ extends RefCounted
 const GROUPS := [
 	["Camera", ["WASD", "Q/E", "Scroll"]],
 	["Selection", ["Left Click", "Alt + Click", "Double Click", "Right Click"]],
+	["Actions", ["Right Click (unit)", "Dice > Movement"]],
 	["Unit", ["R (hold)", "Shift+R", "1-9", "+ / -", "B", "Shift+A", "Ctrl+C/V/D", "L", "Del", "Ctrl+Z / Ctrl+Y"]],
 	["Measure & view", ["Shift + Click", "P", "K / Shift+K", "G / Shift+G", "F / Shift+F", "M / Shift+M", "T / Shift+T"]],
 	["Game", ["F7", "F8"]],
 ]
-const LEFT_COLUMN := ["Camera", "Selection", "Game", "More"]
+const LEFT_COLUMN := ["Camera", "Selection", "Actions", "Game", "More"]
 const SHEET_W := 820
 const KEYS_W := 170
 const TEXT_W := 190   # the text beside the caps: half the sheet minus the caps column
@@ -107,7 +108,7 @@ func _rebuild() -> void:
 	var right := _column()
 	cols.add_child(left)
 	cols.add_child(right)
-	for g: String in ["Camera", "Selection", "Unit", "Measure & view", "Game", "More"]:
+	for g: String in ["Camera", "Selection", "Actions", "Unit", "Measure & view", "Game", "More"]:
 		if by_group.has(g):
 			_add_group(left if g in LEFT_COLUMN else right, g, by_group[g])
 	_body.add_child(cols)
