@@ -5670,6 +5670,16 @@
      "once": true
     }
    },
+   "Good Fighter": {
+    "primitive": "Shot Modifier",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_bonus": 1,
+     "melee_only": true
+    },
+    "since_epoch": 166
+   },
    "Hold the Line": {
     "primitive": "Banner",
     "rated": false,

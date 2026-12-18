@@ -1229,6 +1229,10 @@ pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
 /// to the casting unit and the exact-unit exclusion.
 pub const PENDING_EPOCH_SPELL_LENDER_UNITS: u32 = 165;
 
+/// AoF v3.6.1 Human Empire army book, Good Fighter: +1 to melee hit rolls. The human_empire faction row joins
+/// goblins, halflings and shadow_stalkers; earlier recordings keep no row.
+pub const PENDING_EPOCH_HUMAN_EMPIRE_GOOD_FIGHTER: u32 = 166;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

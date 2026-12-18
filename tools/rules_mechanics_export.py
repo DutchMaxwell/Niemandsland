@@ -608,6 +608,25 @@ def add_edition_new_rows(system: str, common: dict, factions: dict) -> None:
             target[name] = dict(entry, params=dict(entry["params"]), since_epoch=EDITION_361_EPOCH)
 
 
+# Rows that belong to a system/faction but wait on a pending epoch (mirrors `core/nml-core/src/acts.rs`):
+# (system, faction or "common", rule) -> (entry, epoch).
+PENDING_NEW_ROWS = {
+    ("aof", "human_empire", "Good Fighter"): (
+        {"primitive": "Shot Modifier", "rated": False, "book_version": "3.6.1",
+         "params": {"hit_bonus": 1, "melee_only": True}},
+        166,
+    ),
+}
+
+
+def add_pending_new_rows(system: str, common: dict, factions: dict) -> None:
+    """PENDING_NEW_ROWS: each missing row, gated on its pending epoch."""
+    for (s, faction, name), (entry, epoch) in PENDING_NEW_ROWS.items():
+        target = common if faction == "common" else factions.setdefault(faction, {})
+        if s == system and name not in target:
+            target[name] = dict(entry, params=dict(entry["params"]), since_epoch=epoch)
+
+
 def add_edition_rows(system: str, common: dict, factions: dict) -> None:
     """EDITION_361_PARAMS: each named row of the system gets its 3.6.1 edition as `next` (old rows stay as they are)."""
     for section in [common] + list(factions.values()):
@@ -798,6 +817,7 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
     add_edition_rows(system, common, factions)
     add_skirmish_text_next(system, common, factions)
     add_edition_new_rows(system, common, factions)
+    add_pending_new_rows(system, common, factions)
     relabel_edition_361(system, common, factions)
 
     for name, entry in common.items():
