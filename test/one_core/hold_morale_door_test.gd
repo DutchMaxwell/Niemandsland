@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ##   3.6 only Immobile) and Cumbersome (rules 3.6: only Hold or Advance, no shot after moving): the player's intent and
 ##   the post-move fire ask `NmlCore.action_gate`, the gate the AI's own `_act` already asks.
 ## - Valiant (army books 3.6.1: "+1 to morale test rolls ... if most models in this unit have this rule") and the
-##   Morale(X) rating: the estimate context reads `NmlCore.ev_unit_facts`.
+##   Morale(X) rating: the estimate context reads `NmlCore.ev_estimate_ctx`.
 ## - The starting size of a joined unit (Core Rules v3.6.1 p.2, Hero: a joined hero is part of the unit): the loss
 ##   line's "(alive/total)" reads `NmlCore.rules_combined_total`.
 
@@ -23,9 +23,9 @@ class Probe extends NmlCore:
 		asked.append(["gate", int(action)])
 		return gate
 	@warning_ignore("native_method_override")
-	func ev_unit_facts(view, rules_epoch):
-		asked.append(["facts"])
-		var real: Dictionary = base.ev_unit_facts(view, rules_epoch)
+	func ev_estimate_ctx(view, rules_epoch):
+		asked.append(["ctx"])
+		var real: Dictionary = base.ev_estimate_ctx(view, rules_epoch)
 		real.merge(facts, true)
 		return real
 	@warning_ignore("native_method_override")
@@ -109,21 +109,19 @@ func test_the_player_intent_asks_the_core_for_the_action_limits() -> void:
 		.contains("Cumbersome")
 
 
-## The estimate's Valiant share and the Morale(X) rating it splits off are the core's: planted 1 and 2 on a unit
-## without either rule land in the context.
+## The estimate's Valiant share and Banner-family morale bonus are the core's: planted 1 and 3 on a unit without
+## either rule land in the context.
 func test_the_estimate_reads_valiant_and_the_morale_rating_from_the_core() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var squad := _unit(2, "Squad", 0.0)
-	var plain := AiEv.ctx_for(squad)
 	var probe := Probe.new()
-	probe.facts = {"valiant_bonus": 1, "morale_rating": 2}
+	probe.facts = {"valiant_bonus": 1, "morale_bonus": 3}
 	AiEv.core = probe
 	var ctx := AiEv.ctx_for(squad)
 	AiEv.core = _real_ev
-	assert_bool(probe.asked.has(["facts"])).is_true()
+	assert_bool(probe.asked.has(["ctx"])).is_true()
 	assert_int(int(ctx["valiant_bonus"])).override_failure_message("the core's Valiant share").is_equal(1)
-	assert_int(int(ctx["morale_bonus"])).override_failure_message("the core's rating is split off") \
-		.is_equal(int(plain["morale_bonus"]) - 2)
+	assert_int(int(ctx["morale_bonus"])).override_failure_message("the core's Banner-family share").is_equal(3)
 
 
 ## With the real core: the skirmish Battle-Hardened reads like Valiant from the skirmish texts epoch (army books 3.6.1

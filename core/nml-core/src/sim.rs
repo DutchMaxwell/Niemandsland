@@ -11787,24 +11787,31 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     tokens += &(if c.interference > 0 { format!(", -{} interference", c.interference) } else { String::new() });
     let host = if ci == si { String::new() } else { format!(" (with {})", name(si)) };
     cast_say(tray, side, format!("{caster}{host} casts {} at {} — needs {target}+ ({tokens})", c.spell, standing.join(", ")));
+    let drain = statics[state.roster.profile[ci]].spells.iter().find(|s| s.name == c.spell)
+        .map_or(0, |s| crate::spell::token_drain_of(&s.name, &s.effect_kind, seams.rules_epoch));
     // CC-9c: open human interference per foe slot in `c.pools`, spending in list order and logging the table's lines (`main.gd:6490-6542`).
     if c.open {
         let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
         let reach = if v36 { "within 18\", no line of sight needed" } else { "within 18\" and line of sight" };
         let pool_note = if v36 { format!(" (casters {reach})") } else { String::new() };
+        let reserved = token_drain_reserved(statics, state, &standing_idx, drain, true);
         for (slot, payers) in &c.pools {
             say_shaken_batteries(statics, state, *slot, tray);
             let eligible: Vec<(usize, i64)> = payers
                 .iter()
                 .filter_map(|(k, n)| {
                     let &u = state.roster.index.get(k.as_str())?;
-                    let avail = if state.alive[u] > 0 && !state.dormant[u] { state.casts[u].min(*n).max(0) } else { 0 };
+                    let avail = if state.alive[u] > 0 && !state.dormant[u] {
+                        (state.casts[u] - reserved.get(&u).copied().unwrap_or(0)).max(0).min(*n).max(0)
+                    } else { 0 };
                     (avail > 0).then_some((u, avail))
                 })
                 .collect();
             let pool: i64 = eligible.iter().map(|&(_, a)| a).sum();
             if pool == 0 {
-                if side_has_caster_tokens(statics, state, *slot) {
+                if drain > 0 && reserved.iter().any(|(&u, &r)| r > 0 && state.player[u] == *slot && state.alive[u] > 0 && !state.dormant[u] && state.casts[u] > 0) {
+                    cast_say(tray, *slot, format!("{}: target may not spend the spell tokens at risk \u{2014} no interference", c.spell));
+                } else if side_has_caster_tokens(statics, state, *slot) {
                     cast_say(tray, *slot, format!("{}: no caster of P{slot} {reach} \u{2014} no interference", c.spell));
                 }
                 continue;
@@ -11856,14 +11863,22 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
             CastEnd::Landed
         }
         "buff" | "debuff" | "utility" => {
-            tray_spell_effect(state, &standing_idx, c, spell, seams.rules_epoch);
-            // PENDING_EPOCH_MORALE_TEST_SPELLS: Deep Hypnosis / Seductive Invocation run the Mind Control test and push
-            // on each standing target, the caster as the bearer.
-            if let Some(crate::spell::UtilityArchetype::PushOnFailedMorale { move_in }) =
-                crate::spell::utility_archetype_of(&spell.name).filter(|a| spell.effect_kind == "utility" && a.on_at(seams.rules_epoch))
-            {
+            if drain > 0 {
                 for &t in &standing_idx {
-                    mind_control_on(statics, state, ci, t, &spell.name, move_in as f64, "this spell", seams, tray, shot, cover);
+                    let line = apply_token_drain_chain(statics, state, t, &c.spell, drain, true);
+                    trace_rule("cast", &format!("Spell {}", c.spell), &line);
+                    cast_say(tray, side, line);
+                }
+            } else {
+                tray_spell_effect(state, &standing_idx, c, spell, seams.rules_epoch);
+                // PENDING_EPOCH_MORALE_TEST_SPELLS: Deep Hypnosis / Seductive Invocation run the Mind Control test and push
+                // on each standing target, the caster as the bearer.
+                if let Some(crate::spell::UtilityArchetype::PushOnFailedMorale { move_in }) =
+                    crate::spell::utility_archetype_of(&spell.name).filter(|a| spell.effect_kind == "utility" && a.on_at(seams.rules_epoch))
+                {
+                    for &t in &standing_idx {
+                        mind_control_on(statics, state, ci, t, &spell.name, move_in as f64, "this spell", seams, tray, shot, cover);
+                    }
                 }
             }
             CastEnd::Landed

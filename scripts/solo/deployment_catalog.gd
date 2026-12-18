@@ -108,7 +108,8 @@ static func get_style(id: String, board_in: Vector2 = DEFAULT_BOARD_IN) -> Dicti
 
 ## A player-drawn deployment zone (Custom Zones: its corners in world metres, the table's centre at the origin) as the
 ## AI's deployment reads a catalog zone: `rect`, its bounding box in world XZ metres (what the placer scans), and `shapes`,
-## the one polygon in centred table inches (what the rules core judges a base against). {} for fewer than three corners.
+## the one polygon in centred table inches, rounded to whole inches (what the rules core judges a base against). {} for
+## fewer than three corners.
 static func drawn_zone(corners_m: Array) -> Dictionary:
 	if corners_m.size() < 3:
 		return {}
@@ -116,7 +117,9 @@ static func drawn_zone(corners_m: Array) -> Dictionary:
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
 	for c: Vector3 in corners_m:
-		poly.append([c.x / 0.0254, c.z / 0.0254])
+		# Whole inches, rounded: the core reads a polygon's corners as whole inches (it cuts the fraction), and a corner
+		# snapped to the editor's 3" grid comes back from metres a hair short (8.9999998"), which a cut moves a full inch.
+		poly.append([roundf(c.x / 0.0254), roundf(c.z / 0.0254)])
 		lo = Vector2(minf(lo.x, c.x), minf(lo.y, c.z))
 		hi = Vector2(maxf(hi.x, c.x), maxf(hi.y, c.z))
 	return {"rect": Rect2(lo, hi - lo), "shapes": [poly]}
