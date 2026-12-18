@@ -28,6 +28,8 @@ func test_the_staged_library_keeps_the_contract(
 	var sets: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("manifest.json")))["sets"]
 	var total := 0
 	for name: String in sets:
+		if name == BoardgenTheme.GAME_TABLE_SET:   # the game table round the board, not a board surface (see the const)
+			continue
 		var s: Dictionary = sets[name]
 		for map in ["albedo", "normal", "orm"]:
 			total += int(s[map]["size"])

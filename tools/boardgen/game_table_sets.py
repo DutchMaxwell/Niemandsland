@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""game_table_sets.py REPO OUT [--collect]: the game table's texture sets (openspec/changes/skirmish-game-table, task 1.1).
+
+One CC0 Poly Haven set per board kit, in the TiefwerkLibrary set format (GPU-compressed .ctex):
+  tiefwerk -> metal_plate_02 (worn metal plates, one repeat 2.0 m), ruintown -> weathered_brown_planks (planks, 1.8 m).
+Step 1 (without --collect): downloads Diffuse, nor_gl and arm at 2k into OUT/src/<id>/ (kept on a re-run) and writes albedo and normal
+at 2048 px and orm at 1024 px as PNGs with VRAM-compressed import settings into REPO/game_table_sets_scratch/ (a scratch folder the project
+imports; never committed). Then: `godot --headless --path REPO --import`. Step 2 (--collect): copies each imported .ctex to
+OUT/pack/<sha256>.ctex, writes OUT/pack/game_table_sets.json ({theme: set entry}) and OUT/pack/UPLOAD.tsv (file, R2 folder, set/map,
+source, licence, bytes). orm is Poly Haven's arm map as it is: R occlusion, G roughness, B metallic (the plates are metal).
+Needs Pillow."""
+import glob
+import hashlib
+import json
+import os
+import shutil
+import sys
+import urllib.request
+
+LICENCE = "CC0-1.0"
+## theme -> (Poly Haven id, size of one texture repeat in metres). Real scale: a plate about 2 ft, a plank about 6 in wide.
+SETS = {"tiefwerk": ("metal_plate_02", 2.0), "ruintown": ("weathered_brown_planks", 1.8)}
+PX = 2048          # albedo and normal edge
+ORM_PX = PX // 2   # the kits' orm maps are half the set's edge
+API = "https://api.polyhaven.com/files/"
+HEADERS = {"User-Agent": "game-table-sets/1.0"}
+SCRATCH = "game_table_sets_scratch"
+## Poly Haven file key -> our map name.
+MAPS = (("Diffuse", "albedo"), ("nor_gl", "normal"), ("arm", "orm"))
+IMPORT = """[remap]
+importer="texture"
+type="CompressedTexture2D"
+
+[params]
+compress/mode=2
+compress/high_quality={hq}
+compress/normal_map={normal}
+mipmaps/generate=true
+"""
+
+
+def _get(url):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=120).read()
+
+
+def fetch(out):
+    for theme, (asset, _) in SETS.items():
+        files = json.loads(_get(API + asset))
+        for key, map_name in MAPS:
+            path = os.path.join(out, "src", asset, map_name + ".jpg")
+            if not os.path.exists(path):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path + ".part", "wb") as f:
+                    f.write(_get(files[key]["2k"]["jpg"]["url"]))
+                os.replace(path + ".part", path)
+            print("fetched", theme, asset, map_name, os.path.getsize(path), flush=True)
+
+
+def import_settings(map_name):
+    """The .import text of one map: high-quality BC7 for albedo and orm, BC5 (normal-map mode) for the normal."""
+    return IMPORT.format(hq="false" if map_name == "normal" else "true", normal=int(map_name == "normal"))
+
+
+def prepare(repo, out):
+    from PIL import Image
+    scratch = os.path.join(repo, SCRATCH)
+    os.makedirs(scratch, exist_ok=True)
+    open(os.path.join(scratch, ".gitignore"), "w").write("*\n")
+    for asset, _ in SETS.values():
+        for _, map_name in MAPS:
+            px = ORM_PX if map_name == "orm" else PX
+            image = Image.open(os.path.join(out, "src", asset, map_name + ".jpg")).convert("RGB").resize((px, px), Image.LANCZOS)
+            path = os.path.join(scratch, "%s_%s.png" % (asset, map_name))
+            image.save(path)
+            open(path + ".import", "w").write(import_settings(map_name))
+
+
+def mean_srgb(path):
+    """The albedo's mean colour (averaged in linear light, written back as sRGB 0..1): the flat tone while the kit is not cached."""
+    from PIL import Image
+    lin = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (i / 255 for i in range(256))]
+    pixels = list(Image.open(path).convert("RGB").resize((256, 256)).getdata())
+    out = []
+    for c in range(3):
+        m = sum(lin[p[c]] for p in pixels) / len(pixels)
+        out.append(round(12.92 * m if m <= 0.0031308 else 1.055 * m ** (1 / 2.4) - 0.055, 4))
+    return out
+
+
+def set_entry(asset, real_m, mean, files):
+    """The manifest's set entry. tile_in = inches of board one repeat covers (the TiefwerkLibrary unit)."""
+    entry = {"tile_in": round(real_m / 0.0254, 2), "source": "polyhaven:" + asset, "license": LICENCE, "px": PX, "albedo_mean_srgb": mean}
+    entry.update(files)
+    return entry
+
+
+def collect(repo, out):
+    pack = os.path.join(out, "pack")
+    os.makedirs(pack, exist_ok=True)
+    sets, rows = {}, []
+    for theme, (asset, real_m) in SETS.items():
+        files = {}
+        for _, map_name in MAPS:
+            found = sorted(glob.glob(os.path.join(repo, ".godot", "imported", "%s_%s.png-*.ctex" % (asset, map_name))))
+            found = [f for f in found if ".s3tc." in f or ".bptc." in f] or found
+            if not found:
+                print("missing", asset, map_name)
+                return 1
+            data = open(found[0], "rb").read()
+            sha = hashlib.sha256(data).hexdigest()
+            shutil.copyfile(found[0], os.path.join(pack, sha + ".ctex"))
+            files[map_name] = {"url": sha + ".ctex", "sha256": sha, "size": len(data)}
+            rows.append("\t".join([sha + ".ctex", "terrain-source/" + theme, "game_table/" + map_name,
+                                   "https://polyhaven.com/a/" + asset, LICENCE, str(len(data))]))
+        sets[theme] = set_entry(asset, real_m, mean_srgb(os.path.join(out, "src", asset, "albedo.jpg")), files)
+    json.dump(sets, open(os.path.join(pack, "game_table_sets.json"), "w"), indent="\t")
+    with open(os.path.join(pack, "UPLOAD.tsv"), "w") as f:
+        f.write("file\tr2_folder\tset/map\tsource\tlicence\tbytes\n" + "\n".join(rows) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if len(args) != 2:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    if "--collect" in sys.argv:
+        sys.exit(collect(args[0], args[1]))
+    fetch(args[1])
+    prepare(args[0], args[1])
