@@ -614,7 +614,7 @@ PENDING_NEW_ROWS = {
     ("aof", "human_empire", "Good Fighter"): (
         {"primitive": "Shot Modifier", "rated": False, "book_version": "3.6.1",
          "params": {"hit_bonus": 1, "melee_only": True}},
-        166,
+        167,
     ),
 }
 

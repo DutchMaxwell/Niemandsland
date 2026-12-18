@@ -5678,7 +5678,7 @@
      "hit_bonus": 1,
      "melee_only": true
     },
-    "since_epoch": 166
+    "since_epoch": 167
    },
    "Hold the Line": {
     "primitive": "Banner",
