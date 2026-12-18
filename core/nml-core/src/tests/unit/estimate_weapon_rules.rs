@@ -1,8 +1,8 @@
 use crate::acts::{EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 use crate::estimate::{
     alias_gate_fires, bane_applies, lacerate_only, over_in_gate, parry_cancels,
-    stamp_map_cover_regen, stamp_profile_basics, stamp_weapon_bane_alias, takedown_rule_for_profile,
-    EstimateUnit, Fields,
+    stamp_map_cover_regen, stamp_profile_basics, stamp_profile_surge, stamp_weapon_bane_alias,
+    takedown_rule_for_profile, EstimateUnit, Fields,
 };
 use crate::rules::Entry;
 use serde_json::{json, Value};
@@ -226,6 +226,33 @@ fn stamp_profile_basics_matches_the_frozen_script_vectors() {
             v["versatile_enabled"].as_bool().unwrap(),
             &mut read,
         );
+        let got: Vec<Value> = profiles.into_iter().map(|p| Value::Object(p.0.into_iter().collect())).collect();
+        assert_eq!(Value::Array(got), v["result"], "{}", r["name"]);
+    }
+}
+
+
+const STAMP_SURGE_VECTORS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/estimate_stamp_surge_vectors.jsonl"
+));
+
+#[test]
+fn stamp_profile_surge_matches_the_frozen_script_vectors() {
+    let rows: Vec<Value> = STAMP_SURGE_VECTORS
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .collect();
+    assert_eq!(rows.len(), 26);
+    for r in rows {
+        let v = &r["result"];
+        let map = fixture_entries(v);
+        let mut read = |name: &str| map.get(name).cloned();
+        let unit = fixture_unit(&v["view"]);
+        let epoch = v["epoch"].as_u64().unwrap() as u32;
+        let mut profiles: Vec<Fields> = v["profiles"].as_array().unwrap().iter().map(fixture_profile).collect();
+        stamp_profile_basics(&unit, &mut profiles, epoch, true, &mut read);
+        stamp_profile_surge(&unit, &mut profiles, epoch, &mut read);
         let got: Vec<Value> = profiles.into_iter().map(|p| Value::Object(p.0.into_iter().collect())).collect();
         assert_eq!(Value::Array(got), v["result"], "{}", r["name"]);
     }
