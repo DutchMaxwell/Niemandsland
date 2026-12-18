@@ -59,7 +59,7 @@ static var _core: Object = null
 
 ## The unit's coherency as the rules core judges it (`NmlCore.unit_coherency`, nml_core::coherency::unit_report): GF/AoF
 ## v3.6.0 p.11, one uninterrupted chain of 1" links and every model within its rules book's chain of all others (the
-## core's `RulesRegistry.book_chain_in` for every unit: 9", an AoF: Skirmish unit 6"); p.12, 3" links between models at a
+## core's `RulesRegistry.book_chain_in` for the recorded epoch); p.12, 3" links between models at a
 ## different elevation (heights more than 1" apart). The isolated models are those outside the largest link group (on a
 ## tie, the group holding the first model). Joined Heroes count as models of the unit. This packs the bases and words
 ## the answer; it decides nothing.

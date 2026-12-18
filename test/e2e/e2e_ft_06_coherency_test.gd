@@ -1,7 +1,6 @@
 extends GdUnitTestSuite
-## Feature test FT-6: unit coherency on a hot-seat table, Firefight (gff) and Skirmish (aofs). FF36 p.7 l.517-521 / AS36
-## p.7 l.542: every model within 1 in of another model of its unit and within the chain of all others - 9 in gff, 6 in
-## aofs (read from CHAIN below, per book).
+## Feature test FT-6: unit coherency on a hot-seat table, Firefight (gff) and Skirmish (aofs).
+## Both Core Rules v3.6.1 p.1 require 1 in links and a 6 in chain at epoch 175.
 ## Scene: a row of models with every link under 1 in, spanning (chain - 1) in. Start; the player drags the last two models
 ## 0.5 in along the row, then the last one 0.5 in more, so the row spans `span` with every link still under 1 in. Third
 ## case: a 3-model row whose last model is dragged 1.5 in off model 2.
@@ -11,15 +10,17 @@ extends GdUnitTestSuite
 
 const INCH := 0.0254
 const BASE_IN := 32.0 / 25.4   # the fixture's default round base
-const CHAIN := {"gff": 9.0, "aofs": 6.0}   # FF36 p.7 l.518-519; AS36 p.7 l.542
-const MODELS := {"gff": 7, "aofs": 5}      # enough models to span the chain with every link under 1 in
+const CHAIN_IN := 6.0
+const MODELS := 5   # enough models to span the chain with every link under 1 in
 const FLAG := "Out of coherency"
 const WARN := "ends its activation out of coherency"
 
 var _t: SkirmishTable
+var _epoch_before: int
 
 
 func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
 	_t = await SkirmishTable.boot(self, "H")
 
 
@@ -27,6 +28,7 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	AiActRecorder.rules_epoch = _epoch_before
 
 
 ## A row of `n` models of `sys` spanning `span_in` (edge to edge), plus two P2 units far off.
@@ -42,16 +44,17 @@ func _row(sys: String, n: int, span_in: float) -> GameUnit:
 
 ## The row spanning `span` after the two drags (every link stays under 1 in).
 func _stretch(sys: String, span: float) -> GameUnit:
-	var n: int = MODELS[sys]
+	var n: int = MODELS
 	var u := _row(sys, n, span - 1.0)
 	assert_bool(await _t.start(u)).override_failure_message("%s: Start" % sys).is_true()
+	AiActRecorder.rules_epoch = 175
 	await _t.walk(u, 0.0, 0.5, CoreActivation.CAP_ADVANCE, [u.models[n - 2], u.models[n - 1]])
 	await _t.walk(u, 0.0, 0.5, CoreActivation.CAP_ADVANCE, [u.models[n - 1]])
 	return u
 
 
 func _within(sys: String) -> void:
-	var u := await _stretch(sys, CHAIN[sys] - 0.5)
+	var u := await _stretch(sys, CHAIN_IN - 0.5)
 	assert_bool(_t.card_shows(u, FLAG)).override_failure_message("%s: no flag at chain - 0.5 in" % sys).is_false()
 	await _t.end(u)
 	assert_bool(u.is_activated).override_failure_message("%s: End spends it: %s" % [sys, _t.lines]).is_true()
@@ -61,7 +64,7 @@ func _within(sys: String) -> void:
 
 ## The table's flag (green today): the card warns at chain + 0.5 in.
 func _flagged(sys: String) -> void:
-	var u := await _stretch(sys, CHAIN[sys] + 0.5)
+	var u := await _stretch(sys, CHAIN_IN + 0.5)
 	assert_bool(_t.card_shows(u, FLAG)).override_failure_message("%s: the card warns at chain + 0.5 in" % sys).is_true()
 
 
@@ -75,7 +78,7 @@ func _warned(sys: String, u: GameUnit, reason: String) -> void:
 	assert_bool(_t.toast_shows(WARN)).override_failure_message("%s: the warning shows on screen" % sys).is_true()
 
 
-func test_gff_within_9_in_ends(timeout := 120000) -> void:
+func test_gff_within_6_in_ends(timeout := 120000) -> void:
 	await _within("gff")
 
 
@@ -83,7 +86,7 @@ func test_aofs_within_6_in_ends(timeout := 120000) -> void:
 	await _within("aofs")
 
 
-func test_gff_over_9_in_is_flagged(timeout := 120000) -> void:
+func test_gff_over_6_in_is_flagged(timeout := 120000) -> void:
 	await _flagged("gff")
 
 
@@ -91,8 +94,8 @@ func test_aofs_over_6_in_is_flagged(timeout := 120000) -> void:
 	await _flagged("aofs")
 
 
-func test_gff_over_9_in_warns_and_ends(timeout := 120000) -> void:
-	await _warned("gff", await _stretch("gff", 9.5), "Unit spread exceeds 9\" (9.5\")")
+func test_gff_over_6_in_warns_and_ends(timeout := 120000) -> void:
+	await _warned("gff", await _stretch("gff", 6.5), "Unit spread exceeds 6\" (6.5\")")
 
 
 func test_aofs_over_6_in_warns_and_ends(timeout := 120000) -> void:

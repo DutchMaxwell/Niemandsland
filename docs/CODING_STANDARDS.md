@@ -189,13 +189,11 @@ We **display and measure** rules; we do not auto-resolve them. Any constant or m
 that encodes a rule carries a comment pointing at the exact OnePageRules source, so it can
 be verified and updated when OPR changes.
 
-Real example — `coherency_checker.gd`:
+For example, `core/nml-core/src/mv/mod.rs` cites the rules for the skirmish chain.
 
-```gdscript
-## Maximum chain distance for Skirmish mode (Grimdark Future: Firefight /
-## Age of Fantasy: Skirmish). Verified: GF: Firefight Beginner's Guide v3.5.1, p.7
-## ("within 6" of all other models").
-const SKIRMISH_CHAIN_DISTANCE_INCHES := 6.0
+```rust
+/// Firefight and AoF: Skirmish Core Rules v3.6.1 p.1, Movement. Read the recorded limit via `Book::chain_in_at`.
+pub const SKIRMISH_CHAIN_IN: f64 = 6.0;
 ```
 
 Real example — `equipment_distributor.gd`:
@@ -207,14 +205,9 @@ Real example — `equipment_distributor.gd`:
 
 ### 4.2 Named constants for rules
 
-Real example — `coherency_checker.gd`:
-
-```gdscript
-const COHERENCY_DISTANCE_INCHES := 1.0      # standard coherency
-const ELEVATED_COHERENCY_INCHES := 3.0      # across different elevation
-const MAX_CHAIN_DISTANCE_INCHES := 9.0      # standard game spread
-const SKIRMISH_CHAIN_DISTANCE_INCHES := 6.0 # Firefight / Skirmish spread
-```
+Use `Book::chain_in_at(rules_epoch)` for a unit's maximum spread. Firefight uses
+`SKIRMISH_CHAIN_IN` (6 inches) before epoch 98 and from epoch 175. Epochs 98–174
+keep `MAX_CHAIN_IN` (9 inches, Firefight Advanced v3.6.0 p.7) for replay.
 
 ---
 

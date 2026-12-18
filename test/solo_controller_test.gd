@@ -3017,21 +3017,23 @@ func test_auto_saves_after_intent_latches_on() -> void:
 	assert_bool(SoloController.auto_saves_after_intent(true, true)).is_true()
 
 
-## PLANNER-CHAIN: the AI planner's coherency cap reads the unit's book chain (CoherencyChecker.book_chain_in), not a fixed
-## 6 in for both skirmish games: a 7-model line of 32 mm bases (0.3 in links, 8.2 in edge to edge) is coherent for a
-## Firefight unit (9 in), torn for an AoF: Skirmish unit (6 in), coherent for Grimdark Future (9 in).
+## The AI reads the recorded chain. Seven 32 mm bases span 8.2 in with 0.3 in links.
+## Firefight changes from 9 to 6 in at epoch 175. AoF: Skirmish stays at 6 and GF at 9.
 @warning_ignore('unused_parameter')
 func test_the_planner_chain_is_the_book_chain(do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
 	var line: Array = []
 	for k in 7:
 		line.append(Vector3(k * 0.04, 0, 0))
 	var solo: SoloController = auto_free(SoloController.new())
-	for sys_want in [["gff", true], ["aofs", false], ["gf", true]]:
+	var epoch_before := AiActRecorder.rules_epoch
+	for sys_want in [["gff", true, 174], ["gff", false, 175], ["aofs", false, 175], ["gf", true, 175]]:
+		AiActRecorder.rules_epoch = int(sys_want[2])
 		var u := _unit(2, line)
 		u.unit_properties["game_system"] = sys_want[0]
 		assert_bool(solo.unit_coherent_now(u)).override_failure_message("%s" % sys_want[0]).is_equal(sys_want[1])
 		for m in u.models:
 			(m as ModelInstance).node.free()
+	AiActRecorder.rules_epoch = epoch_before
 
 
 func test_teleport_clearance_matches_live_zones_and_wall_provider_in_order() -> void:

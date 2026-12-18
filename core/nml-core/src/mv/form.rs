@@ -38,7 +38,7 @@ use super::pull::board_clamp;
 use super::theta::board_extents;
 use super::{
     COH_PULL_IN, EPS, LINK_IN, MAX_CHAIN_IN, PLAN_CELL_IN, RADIAL_DIRS, SOLVE_PASSES,
-    SPREAD_IN, TERRAIN_PUSH_MAX_IN, TERRAIN_PUSH_STEP_IN, W_COHERENCY, W_OVERLAP, W_TERRAIN, W_ZONE,
+    BASE_CONTACT_IN, TERRAIN_PUSH_MAX_IN, TERRAIN_PUSH_STEP_IN, W_COHERENCY, W_OVERLAP, W_TERRAIN, W_ZONE,
 };
 
 /// `TAU` — Godot's `Math_TAU`, the value `nearest_clear_of_terrain` and
@@ -51,6 +51,8 @@ pub const TAU: f64 = std::f64::consts::TAU;
 /// flow-local variable and never reaches the solver.
 #[derive(Clone, Copy, Debug)]
 pub struct SolveOpts<'a> {
+    /// Maximum edge-to-edge spread in inches.
+    pub chain_in: f64,
     /// `opts["clearance"]` — read by `wall_zone_blocked`.
     pub clearance: f64,
     /// `opts["zones"]` (:1589) — scored AND projected out of.
@@ -65,6 +67,7 @@ impl<'a> SolveOpts<'a> {
     /// The options one recorded call was made with.
     pub fn of(call: &'a MoveCall) -> SolveOpts<'a> {
         SolveOpts {
+            chain_in: call.opts.chain_in.unwrap_or(MAX_CHAIN_IN),
             clearance: call.opts.clearance,
             zones: &call.opts.zones,
             forbid_cells: &call.opts.forbid_cells,
@@ -230,8 +233,8 @@ pub fn spread(out: &[V2]) -> f64 {
 
 /// `MovementPlanner._coherency_penalty` — movement_planner.gd:1690. Models
 /// outside the largest link component count ONE each; an over-spread adds the
-/// inches over `MAX_CHAIN_IN`.
-pub fn coherency_penalty(out: &[V2], radii: &[f64]) -> f64 {
+/// inches over the formation chain.
+pub fn coherency_penalty(out: &[V2], radii: &[f64], chain_in: f64) -> f64 {
     if out.len() <= 1 {
         return 0.0;
     }
@@ -242,9 +245,9 @@ pub fn coherency_penalty(out: &[V2], radii: &[f64]) -> f64 {
         pen += (out.len() - largest(&comps).len()) as f64;
     }
     let over = if use_r {
-        max_edge_spread_r(out, radii) - MAX_CHAIN_IN
+        max_edge_spread_r(out, radii) - chain_in
     } else {
-        spread(out) - SPREAD_IN
+        spread(out) - (BASE_CONTACT_IN + chain_in)
     };
     if over > 0.0 {
         pen += over;
@@ -258,7 +261,7 @@ pub fn coherency_penalty(out: &[V2], radii: &[f64]) -> f64 {
 /// violation sum, accumulated in f64 IN THIS ORDER: terrain rests, then the
 /// coherency penalty, then every overlapping own pair, then every zone dip.
 /// Zero means fully legal, and `solve_formation` short-circuits on it.
-pub fn formation_score(out: &[V2], radii: &[f64], forbid: &CellSet, zones: &[Zone]) -> f64 {
+pub fn formation_score(out: &[V2], radii: &[f64], forbid: &CellSet, zones: &[Zone], chain_in: f64) -> f64 {
     let mut score = 0.0f64;
     if !forbid.is_empty() {
         for p in out {
@@ -267,7 +270,7 @@ pub fn formation_score(out: &[V2], radii: &[f64], forbid: &CellSet, zones: &[Zon
             }
         }
     }
-    score += coherency_penalty(out, radii) * W_COHERENCY;
+    score += coherency_penalty(out, radii, chain_in) * W_COHERENCY;
     if radii.len() == out.len() {
         for i in 0..out.len() {
             for j in (i + 1)..out.len() {
@@ -377,6 +380,7 @@ pub fn project_separate(
 /// furthest from the centroid 1" inward.
 pub fn project_coherency(
     out: &mut [V2],
+    chain_in: f64,
     radii: &[f64],
     walls: &[Wall],
     clearance: f64,
@@ -424,7 +428,7 @@ pub fn project_coherency(
             }
         }
     }
-    if max_edge_spread_r(out, radii) > MAX_CHAIN_IN + EPS {
+    if max_edge_spread_r(out, radii) > chain_in + EPS {
         let c = super::flow::centroid(out);
         let mut far: i64 = -1;
         let mut fd = -1.0f64;
@@ -538,7 +542,7 @@ pub fn solve_formation(
     let zones = opts.zones;
     let board = board_extents(board_in, opts.board_y_in);
     let mut best = out.clone();
-    let mut best_score = formation_score(&out, radii, forbid, zones);
+    let mut best_score = formation_score(&out, radii, forbid, zones, opts.chain_in);
     if best_score <= EPS {
         // :1596 — `return out`, i.e. `desired` verbatim, and NOT a single sweep
         // is traced.
@@ -550,9 +554,9 @@ pub fn solve_formation(
         project_separate(&mut out, radii, walls, opts.clearance, zones, board, bend.reverse_pairs);
         project_out_of_terrain(&mut out, forbid, walls, opts.clearance, zones, board);
         if !allow_contact {
-            project_coherency(&mut out, radii, walls, opts.clearance, zones, board);
+            project_coherency(&mut out, opts.chain_in, radii, walls, opts.clearance, zones, board);
         }
-        let s = formation_score(&out, radii, forbid, zones);
+        let s = formation_score(&out, radii, forbid, zones, opts.chain_in);
         res.passes.push(FormPass { positions: out.clone(), score: s });
         if s < best_score - EPS {
             best_score = s;

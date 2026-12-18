@@ -909,6 +909,7 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
     } else {
         super::charge::charge_contact_slots(&mpos, &radii, &tgt_bases)
     };
+    let book = state.book(si);
     MoveCall {
         unit: state.key(si).to_string(),
         act: 0,
@@ -922,6 +923,9 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
         allow_contact: self.allow_contact,
         board_in: board[0],
         opts: CallOpts {
+            // The solver historically used nine inches for every book. Only Firefight changes here.
+            chain_in: (book.system == "gff" && rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_GFF_CHAIN_361))
+                .then(|| book.chain_in_at(self.rules_epoch)),
             radii,
             clearance: own_r_m / IN2M + super::CLEARANCE_EPS_IN,
             zones: spacing_zones(state, t, si, ci, own_r_m, self.rules_epoch),
@@ -3701,8 +3705,7 @@ pub(crate) mod tests {
         assert!(!new, "at the gate the unit keeps out (centroid x {cx:.2}\")");
     }
 
-    /// Firefight step 5: `generated-skirmish-chain` through `MoveRules` reads `rules::book(..).chain_in`.
-    /// Forcing `gff` chain to 9 turns this test red.
+    /// The movement gate and the AI formation solver use the recorded Firefight chain at the 3.6.1 transition.
     #[test]
     fn skirmish_chain_reads_book_on_generated_fixture() {
         let fixtures: serde_json::Value = serde_json::from_str(include_str!(
@@ -3736,6 +3739,13 @@ pub(crate) mod tests {
         let ad = case["action"]["dest"].as_array().unwrap();
         let dest = [ad[0].as_f64().unwrap() as f32, ad[1].as_f64().unwrap() as f32, ad[2].as_f64().unwrap() as f32];
         let band = case["action"]["band_in"].as_f64().unwrap();
+        for (rules_epoch, chain_in) in [(174, 9.0), (175, 6.0)] {
+            let rules = MoveRules { rules_epoch };
+            assert_eq!(rules.unit_coherent_now(&gff, &t, 0, true), rules_epoch == 174);
+            let landing = rules.plain_move(&gff, &t, 0, dest, band, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
+            let call = landing.call.unwrap();
+            assert_eq!(crate::mv::SolveOpts::of(&call).chain_in, chain_in);
+        }
         let gff_land = MoveRules { rules_epoch: EPOCH_6_TABLE_RULES }
             .plain_move(&gff, &t, 0, dest, band, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
         let gf_land = MoveRules { rules_epoch: EPOCH_6_TABLE_RULES }
@@ -3791,10 +3801,9 @@ pub(crate) mod tests {
         assert!((gff - 3.0).abs() < 0.05, "gff takes the full 3 in step: {gff:.2} in");
     }
 
-    /// From `EPOCH_98_FIREFIGHT_CHAIN` a gff unit chains at 9 in; one epoch below it keeps the recorded 6 in. gf
-    /// reads 9 in and aofs 6 in on both sides. Five in a row spread 8 in: torn under 6 in, whole under 9 in.
+    /// At epoch 98 only Firefight moves from 6 to 9 inches. Five in a row span 8 inches.
     #[test]
-    fn firefight_chain_is_nine_inches_from_its_epoch() {
+    fn firefight_chain_is_nine_inches_at_epoch_98() {
         let e = crate::acts::EPOCH_98_FIREFIGHT_CHAIN;
         let whole = |sys: &str, epoch: u32| {
             MoveRules { rules_epoch: epoch }.unit_coherent_now(&five_in_a_row(sys, vec![]), &board(vec![]), 0, true)

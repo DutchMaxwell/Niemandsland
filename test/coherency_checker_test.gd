@@ -87,10 +87,19 @@ func test_skirmish_spread_is_the_rules_book_chain(do_skip := not ClassDB.class_e
 	var skirmish_res = CoherencyChecker.check_unit_coherency(unit)
 	assert_bool(skirmish_res.valid).override_failure_message("aofs: 6 in").is_false()
 	assert_int(_chain(skirmish_res).size()).is_greater(0)
-	# Firefight's book (ruling D8): 9" from its chain epoch on, 6" in a record below it.
+	# Firefight uses 9" only for epochs 98–174. The 3.6.1 chain is 6" again.
 	unit.unit_properties["game_system"] = "gff"
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_98_FIREFIGHT_CHAIN
 	assert_bool(CoherencyChecker.check_unit_coherency(unit).valid).override_failure_message("gff: 9 in").is_true()
+	AiActRecorder.rules_epoch = 174
+	assert_bool(CoherencyChecker.check_unit_coherency(unit).valid).is_true()
+	AiActRecorder.rules_epoch = 175
+	var firefight := CoherencyChecker.check_unit_coherency(unit)
+	assert_bool(firefight.valid).is_false()
+	var chain := _chain(firefight)
+	assert_int(chain.size()).is_equal(1)
+	if chain.size() == 1:
+		assert_float(float((chain[0] as Dictionary)["max_allowed"])).is_equal(6.0)
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_98_FIREFIGHT_CHAIN - 1
 	assert_bool(CoherencyChecker.check_unit_coherency(unit).valid).override_failure_message("gff below 98: 6 in").is_false()
 	AiActRecorder.rules_epoch = epoch_before
@@ -105,7 +114,7 @@ func test_the_chain_is_the_units_book_for_every_caller(do_skip := not ClassDB.cl
 	var consts: Dictionary = load("res://scripts/coherency_checker.gd").get_script_constant_map()
 	assert_bool(consts.has("MAX_CHAIN_DISTANCE_INCHES")).override_failure_message("a table chain of its own").is_false()
 	var unit := _make_unit(_line(9, 0.9))   # one 1" chain spanning 7.2"
-	for gs in ["gf", "aof", "aofr", "gff"]:
+	for gs in ["gf", "aof", "aofr"]:
 		unit.unit_properties["game_system"] = gs
 		assert_bool(CoherencyChecker.check_unit_coherency(unit).valid).override_failure_message("%s: 9 in" % gs).is_true()
 	unit.unit_properties["game_system"] = "aofs"

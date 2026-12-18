@@ -1243,6 +1243,10 @@ pub const PENDING_EPOCH_DRAG_DIFFICULT_UNIFY: u32 = 172;
 /// waivers need Hold. Earlier recordings waive sight and sight-blocker cover for any volley, moved or not.
 pub const PENDING_EPOCH_INDIRECT_MARK_HOLD: u32 = 173;
 
+/// Firefight Core Rules v3.6.1 p.1, Movement. Restore the 6" chain for legality and formation planning.
+/// Epochs 98–174 keep the 9" chain from Firefight Advanced v3.6.0 p.7.
+pub const PENDING_EPOCH_GFF_CHAIN_361: u32 = 175;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

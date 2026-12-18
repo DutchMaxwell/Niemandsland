@@ -161,8 +161,7 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
     for &h in state.attached[host].iter() {
         group.extend((0..state.positions[h].len()).map(|m| (h, m)));
     }
-    // The unit's chain at this epoch (`Book::chain_in_at`): the Firefight 9 in from its own placeholder on, so records
-    // stamped before it keep the 6 in they played with.
+    // Before epoch 102 casualty removal always used the original chain, even in Firefight epochs 98–101.
     let max_chain = if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_102_CASUALTY_CHAIN) { state.book(host).chain_in_at(rules_epoch) } else { state.book(host).chain_in };
     let r = |uu: usize, mm: usize| state.radii[uu].get(mm).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
     let bases: Vec<ChainBase> =

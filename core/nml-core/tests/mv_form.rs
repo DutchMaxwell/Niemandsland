@@ -222,6 +222,19 @@ fn red_n_moving_the_difficult_cap_by_one_cell_moves_recorded_calls() {
 
 // === Unit tests — the hand-built 3-model formation ==========================
 
+/// Five one-inch bases with one-inch gaps span seven inches edge to edge.
+#[test]
+fn formation_scores_and_pulls_to_the_recorded_chain() {
+    let line: Vec<V2> = (0..5).map(|i| [10.0 + i as f32 * 2.0, 10.0]).collect();
+    let radii = [0.5; 5];
+    let forbid = CellSet::default();
+    for (chain_in, expected_span) in [(9.0, 7.0), (6.0, 6.0)] {
+        let opts = SolveOpts { chain_in, clearance: 0.0, zones: &[], forbid_cells: &forbid, board_y_in: 40.0 };
+        let got = solve_formation(&line, &radii, &[], &opts, 40.0, false, FormBend::default());
+        assert_eq!(max_edge_spread_r(&got.best, &radii), expected_span);
+    }
+}
+
 /// Three overlapping 1" bases in a row, nothing else on the table: the solver
 /// must separate them, and it must STOP the moment the configuration is legal
 /// rather than spending all 24 sweeps.
@@ -230,9 +243,9 @@ fn a_three_model_formation_is_separated_and_the_solver_stops_early() {
     let (pos, radii) = triple();
     let walls: Vec<Wall> = Vec::new();
     let forbid = CellSet::default();
-    let opts = SolveOpts { clearance: 0.0, zones: &[], forbid_cells: &forbid, board_y_in: 40.0 };
+    let opts = SolveOpts { chain_in: 9.0, clearance: 0.0, zones: &[], forbid_cells: &forbid, board_y_in: 40.0 };
     // The desired formation is illegal: two overlaps of exactly 1" each.
-    assert!((formation_score(&pos, &radii, &forbid, &[]) - 2.0 * 40.0).abs() < 1e-9);
+    assert!((formation_score(&pos, &radii, &forbid, &[], opts.chain_in) - 2.0 * 40.0).abs() < 1e-9);
     let got = solve_formation(&pos, &radii, &walls, &opts, 40.0, false, FormBend::default());
     assert!(!got.passes.is_empty(), "the solver short-circuited on an illegal formation");
     assert!(
@@ -250,7 +263,7 @@ fn a_three_model_formation_is_separated_and_the_solver_stops_early() {
         }
     }
     assert_eq!(components_r(&got.best, &radii).len(), 1, "the row broke into pieces");
-    assert!(coherency_penalty(&got.best, &radii) == 0.0);
+    assert!(coherency_penalty(&got.best, &radii, opts.chain_in) == 0.0);
     assert!(max_edge_spread_r(&got.best, &radii) <= 9.0);
     // The last sweep IS the adopted one here — it is the first legal sweep, and
     // the loop breaks on it.
@@ -276,8 +289,8 @@ fn a_legal_formation_short_circuits_before_the_first_sweep() {
     let pos: Vec<V2> = vec![[10.0, 10.0], [12.5, 10.0], [15.0, 10.0]];
     let radii = vec![1.0, 1.0, 1.0];
     let forbid = CellSet::default();
-    let opts = SolveOpts { clearance: 0.0, zones: &[], forbid_cells: &forbid, board_y_in: 40.0 };
-    assert_eq!(formation_score(&pos, &radii, &forbid, &[]), 0.0);
+    let opts = SolveOpts { chain_in: 9.0, clearance: 0.0, zones: &[], forbid_cells: &forbid, board_y_in: 40.0 };
+    assert_eq!(formation_score(&pos, &radii, &forbid, &[], opts.chain_in), 0.0);
     let got = solve_formation(&pos, &radii, &[], &opts, 40.0, false, FormBend::default());
     assert!(got.passes.is_empty(), "a legal formation must not run a sweep");
     assert_eq!(got.best, pos);
@@ -292,8 +305,8 @@ fn the_forbid_set_is_the_solvers_own_and_a_charge_ignores_it() {
     let radii = vec![0.5];
     let mut forbid = CellSet::default();
     forbid.insert((10, 10));
-    let opts = SolveOpts { clearance: 0.0, zones: &[], forbid_cells: &forbid, board_y_in: 40.0 };
-    assert_eq!(formation_score(&pos, &radii, &forbid, &[]), 100.0);
+    let opts = SolveOpts { chain_in: 9.0, clearance: 0.0, zones: &[], forbid_cells: &forbid, board_y_in: 40.0 };
+    assert_eq!(formation_score(&pos, &radii, &forbid, &[], opts.chain_in), 100.0);
     let got = solve_formation(&pos, &radii, &[], &opts, 40.0, false, FormBend::default());
     assert!(!forbid.contains(&nml_core::mv::cell_of(got.best[0], 1.0)), "still in the forbidden cell");
     assert!(distance_to(got.best[0], pos[0]) <= 0.5 + EPS, "pushed further than one ring");

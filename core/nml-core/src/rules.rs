@@ -37,8 +37,8 @@ pub struct HeroAura {
 pub struct Book {
     pub system: &'static str,
     pub chain_in: f64,
-    /// A later chain length and the epoch it starts at (`chain_in_at`); `None` = `chain_in` at every epoch.
-    pub chain_in_from: Option<(u32, f64)>,
+    /// Changes to the base chain in ascending order of (first epoch, length in inches).
+    pub chain_in_from: &'static [(u32, f64)],
     pub hero_aura: HeroAura,
     /// A later hero aura and the epoch it starts at (`hero_aura_at`); `None` = `hero_aura` at every epoch.
     pub hero_aura_from: Option<(u32, HeroAura)>,
@@ -70,7 +70,7 @@ const SKIRMISH_BLAST_FROM: Option<(u32, f64)> = Some((crate::acts::EPOCH_99_SKIR
 const BOOK_GF: Book = Book {
     system: "gf",
     chain_in: crate::mv::MAX_CHAIN_IN,
-    chain_in_from: None,
+    chain_in_from: &[],
     hero_aura: DEFAULT_HERO_AURA,
     hero_aura_from: None,
     blast_spread_in: None,
@@ -81,14 +81,17 @@ const BOOK_GF: Book = Book {
     auras_pick_from: None,
 };
 
-// The 3.6 Firefight book prints a 9 in chain (p.7); the recorded 6 in stays below `EPOCH_98_FIREFIGHT_CHAIN`,
-// because a different chain changes how a `gff` game plays.
+// Firefight Core Rules v3.6.1 p.1, Movement, restores the 6" chain from epoch 175.
+// Only epochs 98–174 use the 9" chain from Firefight Advanced v3.6.0 p.7.
 // The Firefight and Skirmish books print jumps and drops (beginner's guide p.15): `vertical_moves` is true for these two
 // only. Read by the heightfield drop rule behind `EPOCH_94_PARITY_BATCH` (`activation::check_move`) and nothing else yet.
 const BOOK_GFF: Book = Book {
     system: "gff",
     chain_in: crate::mv::SKIRMISH_CHAIN_IN,
-    chain_in_from: Some((crate::acts::EPOCH_98_FIREFIGHT_CHAIN, crate::mv::MAX_CHAIN_IN)),
+    chain_in_from: &[
+        (crate::acts::EPOCH_98_FIREFIGHT_CHAIN, crate::mv::MAX_CHAIN_IN),
+        (crate::acts::PENDING_EPOCH_GFF_CHAIN_361, crate::mv::SKIRMISH_CHAIN_IN),
+    ],
     hero_aura: DEFAULT_HERO_AURA,
     hero_aura_from: SKIRMISH_HERO_FROM,
     blast_spread_in: None,
@@ -102,7 +105,7 @@ const BOOK_GFF: Book = Book {
 const BOOK_AOF: Book = Book {
     system: "aof",
     chain_in: crate::mv::MAX_CHAIN_IN,
-    chain_in_from: None,
+    chain_in_from: &[],
     hero_aura: DEFAULT_HERO_AURA,
     hero_aura_from: None,
     blast_spread_in: None,
@@ -117,7 +120,7 @@ const BOOK_AOF: Book = Book {
 const BOOK_AOFS: Book = Book {
     system: "aofs",
     chain_in: crate::mv::SKIRMISH_CHAIN_IN,
-    chain_in_from: None,
+    chain_in_from: &[],
     hero_aura: DEFAULT_HERO_AURA,
     hero_aura_from: SKIRMISH_HERO_FROM,
     blast_spread_in: None,
@@ -131,7 +134,7 @@ const BOOK_AOFS: Book = Book {
 const BOOK_AOFR: Book = Book {
     system: "aofr",
     chain_in: crate::mv::MAX_CHAIN_IN,
-    chain_in_from: None,
+    chain_in_from: &[],
     hero_aura: DEFAULT_HERO_AURA,
     hero_aura_from: None,
     blast_spread_in: None,
@@ -143,12 +146,14 @@ const BOOK_AOFR: Book = Book {
 };
 
 impl Book {
-    /// The coherency chain a game at `rules_epoch` plays: `chain_in`, or the later length from its starting epoch on.
+    /// Use the newest change enabled for this recording, falling back to the original chain in inches.
     pub fn chain_in_at(&self, rules_epoch: u32) -> f64 {
-        match self.chain_in_from {
-            Some((since, chain)) if crate::acts::rule_on(rules_epoch, since) => chain,
-            _ => self.chain_in,
+        for &(since, chain) in self.chain_in_from.iter().rev() {
+            if crate::acts::rule_on(rules_epoch, since) {
+                return chain;
+            }
         }
+        self.chain_in
     }
 
     /// The Blast spread distance a game at `rules_epoch` plays: `blast_spread_in`, or the later one from its starting epoch
@@ -1565,17 +1570,21 @@ mod tests {
         }
     }
 
-    /// The Firefight 9 in chain starts at epoch 98: a record at 97 and every other book play as recorded.
+    /// Only Firefight changes chain length, and only epochs 98–174 use the longer chain.
     #[test]
-    fn firefight_chain_starts_at_98() {
+    fn firefight_chain_follows_the_recorded_epoch() {
         let e = crate::acts::EPOCH_98_FIREFIGHT_CHAIN;
         assert_eq!(e, 98);
         assert!(!crate::acts::rule_on(97, e), "a record at 97 plays 6 in");
         assert!(crate::acts::rule_on(crate::acts::CURRENT_RULES_EPOCH, e), "a fresh play_game() stamps it on");
         assert_eq!(book("gff").chain_in_at(e - 1), crate::mv::SKIRMISH_CHAIN_IN);
         assert_eq!(book("gff").chain_in_at(e), 9.0);
+        assert_eq!(book("gff").chain_in_at(161), 9.0);
+        assert_eq!(book("gff").chain_in_at(174), 9.0);
+        assert_eq!(book("gff").chain_in_at(175), 6.0);
+        assert_eq!(book("gff").chain_in_at(176), 6.0);
         for sys in SYSTEMS.iter().filter(|s| **s != "gff") {
-            assert_eq!(book(sys).chain_in_from, None, "{sys} has one chain");
+            assert!(book(sys).chain_in_from.is_empty(), "{sys} has one chain");
             assert_eq!(book(sys).chain_in_at(e), book(sys).chain_in, "{sys} at the epoch");
         }
     }

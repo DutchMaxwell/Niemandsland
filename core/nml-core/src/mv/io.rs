@@ -176,6 +176,8 @@ struct PlainHeader {
 /// (see `call_of`).
 #[derive(Clone, Debug, Default)]
 pub struct CallOpts {
+    /// Formation chain in inches. Historical planner calls always used nine inches.
+    pub chain_in: Option<f64>,
     pub radii: Vec<f64>,
     pub clearance: f64,
     pub zones: Vec<Zone>,
@@ -472,6 +474,7 @@ fn call_of(pc: PlainCall, header: &MoveHeader, path: &str, ln: usize) -> Result<
         ));
     }
     let opts = CallOpts {
+        chain_in: None,
         radii: o.radii,
         clearance: o.clearance,
         zones: o.zones.iter().map(|z| Zone { c: v2(z.c), r: z.r }).collect(),
