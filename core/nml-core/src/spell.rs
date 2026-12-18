@@ -650,6 +650,43 @@ pub fn token_drain_of(name: &str, effect_kind: &str, rules_epoch: u32) -> i64 {
 /// Splits a unit-wide loss of `drain` spell tokens host-first across living casters, floor 0.
 pub fn token_drain_split(held: &[i64], drain: i64) -> Vec<i64> { draw_aura_tokens(held, drain) }
 
+/// SEAM 1 (Utility Buff, docs/plans/UTILITY_BUFF_SEAMS_2026-09-05.md §1): the caster's casting net over its chain (itself,
+/// then the unit it joined; each with its records and its rounded spell-side snapshot slot, `EPOCH_62_CASTING_MOD`) plus
+/// the weapon-borne Spell Amplifier of the caster itself (MOR-15, stamped from `EPOCH_73_V36`). Below
+/// `EPOCH_6_TABLE_RULES` it is 0: the recorded corpora before it cast on the flat base. Rules-must-log: each
+/// contributing record names itself under `NML_TRACE_RULES`. The sim's cast (`sim::casting_net_of`) and the table
+/// (`NmlCore.casting_net`) both ask here.
+pub fn casting_net(caster: &str, chain: &[(&[crate::mods::LiveMod], i64)], amplifier: i64, rules_epoch: u32) -> i64 {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_6_TABLE_RULES) {
+        return 0;
+    }
+    let mut net = 0;
+    let say = |m: i64, net: i64, rule: &str| {
+        crate::sim::trace_rule("cast", rule, &format!("{m:+} to {caster}'s cast target (casting_net now {net})"));
+    };
+    for &(records, snapshot) in chain {
+        for r in records.iter().filter(|r| crate::mods::matches(r, crate::mods::Role::Casting, false)) {
+            net += r.casting_mod;
+            say(r.casting_mod, net, "Casting modifier");
+        }
+        if snapshot != 0 {
+            net += snapshot;
+            say(snapshot, net, "Casting modifier");
+        }
+    }
+    if amplifier != 0 {
+        net += amplifier;
+        say(amplifier, net, "Spell Amplifier");
+    }
+    net
+}
+
+/// The cast roll's base target after the casting net: unchanged at a net of 0, else moved by it within 2+..6+
+/// (GF / AoF Core Rules v3.6.1, Caster(X): "on 4+ resolve the spell's effect"; a roll target stays between 2+ and 6+).
+pub fn cast_base_target(base: i64, net: i64) -> i64 {
+    if net != 0 { (base - net).clamp(2, 6) } else { base }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

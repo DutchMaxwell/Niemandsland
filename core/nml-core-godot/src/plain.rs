@@ -794,7 +794,7 @@ pub fn build_state(
 
 /// A JSON number that is a whole float becomes an integer, recursively: the
 /// ledger's integer fields refuse `1.0`, which is what a Godot float reads as.
-fn integral(v: serde_json::Value) -> serde_json::Value {
+pub(crate) fn integral(v: serde_json::Value) -> serde_json::Value {
     use serde_json::Value;
     match v {
         Value::Number(n) => match n.as_f64() {
