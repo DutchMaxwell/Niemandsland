@@ -140,6 +140,27 @@ func test_a_phase_boundary_clear_leaves_the_explanation_standing() -> void:
 	assert_bool(_toast().visible).is_false()
 
 
+func _click_next_round() -> PromptCard:
+	(_main.get_node("UI/HUD/TopBar").items()["next"] as Button).pressed.emit()
+	await _runner.simulate_frames(2)
+	return SoloHarness.action_confirm(_main)
+
+
+func test_the_players_next_round_closes_the_explanation() -> void:
+	# Maintainer 18.12. (acceptance 0.3.16): the explanation stays through phase boundaries (case above), but the
+	# player's own Next Round is a decision to move on, and it takes the explanation down.
+	SoloHarness.show_explanation(_main, "NACHTMAHR: Grunts shoot Riders")
+	var cancelled := await _click_next_round()
+	assert_object(cancelled).is_not_null()
+	cancelled.cancel_button.pressed.emit()
+	await _runner.simulate_frames(2)
+	assert_bool(_toast().visible).override_failure_message("a cancelled Next Round closed the explanation").is_true()
+	var confirm := await _click_next_round()
+	confirm.ok_button.pressed.emit()
+	await _runner.simulate_frames(4)
+	assert_bool(_toast().visible).override_failure_message("Next Round left the explanation standing").is_false()
+
+
 func test_the_setting_hands_the_fade_back() -> void:
 	# The switch exists so a player who does NOT want a standing explanation gets the old fade.
 	GraphicsSettings.ai_explain_persistent = false

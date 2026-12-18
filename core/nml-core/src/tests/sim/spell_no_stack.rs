@@ -29,3 +29,63 @@ use crate::rules::Spell;
         let below = run(GATE - 1);
         assert_eq!(below.buffs[2].len(), 4, "below the pending epoch the old stacking replays byte-exact");
     }
+
+    /// The table's cast (`tray_spell_effect`, the live path): from `PENDING_EPOCH_MARKED_TARGET_SPELLS` a landed Coordinated Aggression /
+    /// Ancestral Guidance leaves on each picked enemy unit the same attackers-side once-record the sim's cast leaves, and the delta names it; one
+    /// below, the utility spell lands as before (announced, nothing on the board).
+    #[test]
+    fn the_tables_cast_of_a_marked_target_spell_lands_the_mark_from_the_pending_epoch() {
+        let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+        for (name, grant) in [("Coordinated Aggression", crate::spell::MARK_AP_SHOOTING),
+                ("Ancestral Guidance", crate::spell::MARK_INDIRECT_WEAPONS)] {
+            let spell = Spell { name: name.into(), effect_kind: "utility".into(), threshold: 2, target_count: 2, ..Default::default() };
+            let cast = CastInput { spell: spell.name.clone(), once: true, base: 2, threshold: 2, ..Default::default() };
+            let (mut st, _) = buff_line();
+            tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e);
+            for t in [2, 3] {
+                assert!(st.buffs[t].iter().any(|r| r.attackers && r.once && &*r.grants_rule == grant && &*r.scope == "shooting"), "{name}: {:?}", st.buffs[t]);
+            }
+            assert_eq!(st.cast_buffs.len(), 2, "{name}: the delta names both marks");
+            let (mut st, _) = buff_line();
+            tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e - 1);
+            assert!(st.buffs[2].is_empty() && st.buffs[3].is_empty(), "{name} below {e}: nothing on the board");
+        }
+    }
+
+    /// The table's record of a marked-target spell (`NmlCore.marked_target_grant` + the table's `spell_record` + the capture's
+    /// `PlainBuff`) is the record the core's tray cast places, so the next volley the core resolves from the table reads the mark.
+    #[test]
+    fn the_tables_record_of_a_marked_target_spell_is_the_cores_record() {
+        let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+        assert_eq!(crate::spell::marked_target_grant("Coordinated Aggression", e - 1), "");
+        assert_eq!(crate::spell::marked_target_grant("Psy-Empowerment", e), "");
+        for name in ["Coordinated Aggression", "Ancestral Guidance"] {
+            let grant = crate::spell::marked_target_grant(name, e);
+            let table = crate::io::PlainBuff { spell: name.into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0,
+                defense_mod: 0, range_in: 0, grants_rule: grant.into(), scope: "shooting".into(), beneficiary: "attackers".into(),
+                duration: "once".into() }.to_live_mod(e);
+            let spell = Spell { name: name.into(), effect_kind: "utility".into(), threshold: 2, target_count: 1, ..Default::default() };
+            let cast = CastInput { spell: spell.name.clone(), once: true, base: 2, threshold: 2, ..Default::default() };
+            let (mut st, _) = buff_line();
+            tray_spell_effect(&mut st, &[2], &cast, &spell, e);
+            assert_eq!(st.buffs[2], vec![table], "{name}");
+        }
+    }
+
+    /// The AoF Regiments map carries Ancestral Guidance as a debuff granting "Indirect when Shooting", a name no mark reader
+    /// matches. From the pending epoch the tray cast places the marked-target record instead (as the table's record does);
+    /// below it, the old inert record replays.
+    #[test]
+    fn the_regiments_ancestral_guidance_entry_lands_the_same_mark_from_the_pending_epoch() {
+        let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+        let spell = Spell { name: "Ancestral Guidance".into(), effect_kind: "debuff".into(), threshold: 3, target_count: 3,
+            beneficiary: "attackers".into(), grants_rule: "Indirect when Shooting".into(), ..Default::default() };
+        let cast = CastInput { spell: spell.name.clone(), once: true, base: 3, threshold: 3, ..Default::default() };
+        let grant_at = |epoch: u32| {
+            let (mut st, _) = buff_line();
+            tray_spell_effect(&mut st, &[2], &cast, &spell, epoch);
+            st.buffs[2].iter().map(|r| r.grants_rule.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(grant_at(e), vec![crate::spell::MARK_INDIRECT_WEAPONS.to_string()]);
+        assert_eq!(grant_at(e - 1), vec!["Indirect when Shooting".to_string()]);
+    }

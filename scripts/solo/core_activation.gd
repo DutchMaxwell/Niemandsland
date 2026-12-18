@@ -1819,13 +1819,24 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 		return
 	var caster: GameUnit = c["caster"]
 	var name := str(c.get("name", "?"))
-	var effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
-	if spell_token_drain(name, str(effect.get("kind", ""))) > 0:
+	var spell_effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
+	if spell_token_drain(name, str(spell_effect.get("kind", ""))) > 0:
 		return   # instantaneous token loss is applied and logged directly by the rules core
+	var effect := cast_effect_of(name, spell_effect, AiActRecorder.rules_epoch)
 	main._solo_announce_spell_effect(caster, name, effect, targets)
 	var placed := effect.duplicate()
 	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
+
+
+## The effect a landed spell leaves on the table: the spell entry's own, and for a marked-target spell (Coordinated Aggression,
+## Ancestral Guidance; `NmlCore.marked_target_grant`) the attackers-side once-record scoped to shooting the core's cast placed.
+static func cast_effect_of(spell_name: String, effect: Dictionary, rules_epoch: int) -> Dictionary:
+	var grant := str(rules_core().marked_target_grant(spell_name, rules_epoch))
+	if grant.is_empty():
+		return effect
+	return effect.merged({"grants_rule": grant, "scope": "shooting", "beneficiary": "attackers", "duration": "once",
+		"once": true}, true)
 
 
 ## CC-12b: the volley's stage opens once the cast leg is over (the table's casts run in their own stages before it), BEFORE the
@@ -3384,7 +3395,14 @@ static func new_breaks(core: Object, h: int, after: Array) -> Array:
 static func ground_break(main, gu: GameUnit, earlier := "") -> String:
 	if not earlier.is_empty():
 		return earlier
-	var bad := CoreShadow.table_illegal(main, [gu]).filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "forbidden_rest")
+	var bad: Array = []
+	if main.solo_controller != null:
+		for entry in main.solo_controller.deploy_finish(true):
+			var named: Array = [entry.get("unit")] + (entry.get("unit") as GameUnit).get_attached_heroes()
+			if named.has(gu) and Array(entry.get("reasons", PackedStringArray())).any(func(r: Variant) -> bool: return str(r).contains("forbidden rest")):
+				bad.append(entry)
+	else:
+		bad = CoreShadow.table_illegal(main, [gu]).filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "forbidden_rest")
 	if bad.is_empty():
 		return ""
 	return "stands where no model may stand (impassable terrain, %s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))

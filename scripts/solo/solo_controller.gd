@@ -12,6 +12,7 @@ extends Node
 ## broadcast_move_batch / broadcast_unit_activation (MP sync).
 
 signal ai_unit_activated(unit: GameUnit)   # emitted after the AI moves + activates a unit (for UI/log)
+signal deploy_settle_illegal(offenders: Array)   # [{unit: GameUnit, reasons: PackedStringArray}] after a finish
 
 const BOUNDS_MARGIN_M := 0.02   # keep models a hair inside the table edge
 const INCHES_TO_METERS := 0.0254
@@ -7384,9 +7385,9 @@ var deploy_settle_held := 0   # units the finish held this game (none since the 
 ## The finishing pass after the LAST placement, decided by the rules core (`NmlCore.deploy_settle`): the overlap
 ## resolve and the coherency repair over every on-table unit. A player's units are fixed obstacles (never moved); a
 ## unit the core does not model yet comes back as held, is counted, logged and left as placed. Host only online.
-func deploy_finish() -> void:
-	if army_manager == null or (is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
-		return
+func deploy_finish(dry_run: bool = false) -> Array:
+	if army_manager == null or (not dry_run and is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
+		return []
 	var half := _table_half_extents()
 	var ai_slots: Array = difficulty_by_slot.keys() if not difficulty_by_slot.is_empty() else [ai_slot]
 	var units: Array = []
@@ -7414,12 +7415,22 @@ func deploy_finish() -> void:
 			"flying": kind["ignores_terrain"], "skirmish": kind["skirmish"], "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
 			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
 		units.append(unit)
+	if dry_run:
+		for row in rows:
+			(row as Dictionary)["fixed"] = true   # judge the table as it stands; never move a model
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var q := {"units": rows, "tray": tray, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048], "rules_epoch": AiActRecorder.rules_epoch}
 	var res: Dictionary = core.call("deploy_settle", JSON.stringify(q, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
 	if res.is_empty():
 		push_error("NmlCore.deploy_settle refused the finish: %s" % str(core.call("last_error")))
-		return
+		return []
+	var offenders: Array = []
+	for i in range(units.size()):
+		var why: PackedStringArray = res["verdicts"][i]
+		if not why.is_empty():
+			offenders.append({"unit": units[i], "reasons": why})
+	if dry_run:
+		return offenders
 	var held: Array = []
 	for h in res["held"]:
 		held.append(units[int(h[0])])
@@ -7445,13 +7456,13 @@ func deploy_finish() -> void:
 				"candidates": [], "chosen": "settled", "why": "overlap or coherency after the last placement",
 				"data": {"slot": int(rows[i]["side"])}})
 	var illegal: Array = []
-	for i in range(units.size()):
-		var why: PackedStringArray = res["verdicts"][i] if not res.is_empty() else PackedStringArray(["not judged"])
-		if not why.is_empty():
-			illegal.append("%s: %s" % [(units[i] as GameUnit).get_name(), ", ".join(why)])
+	for entry in offenders:
+		illegal.append("%s: %s" % [(entry["unit"] as GameUnit).get_name(), ", ".join(entry["reasons"])])
 	print("[CORE] deploy_settle: %d units, %d moved, %d left illegal (%s), deploy_settle_held=%d" % [units.size(), moved,
 		illegal.size(), "; ".join(illegal), deploy_settle_held])
+	emit_signal("deploy_settle_illegal", offenders)
 	face_army_at_enemy()   # the cleanup nudged models; the human may have placed more since
+	return offenders
 
 
 ## One `[is_oval, w_mm, d_mm, tough]` row per model, the base the core's deployment doors measure.

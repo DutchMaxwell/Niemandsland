@@ -187,7 +187,19 @@ func _on_line(index: int) -> void:
 				_main.opr_import_dialog.set_player(2)
 				_main.opr_import_dialog.show()
 		2:
-			_main._on_start_game_pressed()
+			if _starts_guided_deployment():
+				_main._on_solo_deploy_pressed()
+			else:
+				_main._on_start_game_pressed()
+
+
+## Solo against NACHTMAHR before the guided deployment has begun: the card's third line starts
+## the roll-off flow instead of pressing Start Game into the deployment gate.
+func _starts_guided_deployment() -> bool:
+	if _online() or _main.solo_ai_slots.is_empty() or not _deploying():
+		return false
+	var fsm: Dictionary = _main.get("_solo_deploy_fsm")
+	return fsm.is_empty() or str(fsm.get("phase", "")) == "done"
 
 
 func _online() -> bool:

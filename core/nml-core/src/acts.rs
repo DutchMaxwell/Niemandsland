@@ -1243,6 +1243,13 @@ pub const PENDING_EPOCH_SPELL_TOKEN_DRAIN: u32 = 168;
 /// cast without an effect.
 pub const PENDING_EPOCH_MORALE_TEST_SPELLS: u32 = 169;
 
+/// GF v3.6.1 DAO Union, Coordinated Aggression ("Pick up to two enemy units within 18\" in line of sight, which friendly
+/// units get AP(1) on their weapons when shooting against once"), and AoF v3.6.1 Dragon Empire, Ancestral Guidance ("...
+/// which friendly units get Indirect on their weapons against once"): from 170 a cast leaves an attackers-side once-record
+/// on each picked unit; the next friendly volley against it shoots with AP(+1), or as if its weapons had Indirect. Earlier
+/// recordings cast both without an effect.
+pub const PENDING_EPOCH_MARKED_TARGET_SPELLS: u32 = 170;
+
 /// GF / AoF v3.6.1 p.11 Difficult Terrain: the table's drag band asks the core without an open move session.
 /// Earlier epochs keep the old HvH answer (Strider / Flying only); from 172 an Aircraft ignores Difficult terrain
 /// and a Difficult Terrain debuff caps on clear ground too, matching the solo core's drop check.
