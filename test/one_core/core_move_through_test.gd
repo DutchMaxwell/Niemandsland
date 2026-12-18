@@ -236,20 +236,23 @@ func _body(s: int) -> Dictionary:
 	return out
 
 
-## The real body, the refusal path: the core's move check does not know an Aircraft's mandatory 30" run (P4.D-29), so the call
-## is refused before any die and `_solo_pay_dangerous` HOLDS the strafe (OD-B1): no "passes over" line, one held line naming
-## the rule (Crossing Strike). RED: a table strafe call back in the fallback -> a "passes over" line. When D-29 teaches the core Aircraft this run is
-## the success path: flip `core` to 1.
-func test_a_refused_core_call_holds_the_strafe_with_one_line() -> void:
+## The real body at the live epoch (rules epoch 152, GF Core Rules v3.6.1 pp.1-2, Aircraft: +30" to Advance): the core
+## flies an Aircraft's mandatory 30" run (P4.D-29), so the strafe resolves in one core call with one "passes over" line and
+## no held line. Through 151 the core's move check refused that run before any die and `_solo_pay_dangerous` HELD the
+## strafe (OD-B1) with one "Crossing Strike is held" line; that leg is pinned in the core
+## (`aircraft_advance_is_live_from_epoch_152_and_ordinary_at_151`), because the AI activation reads the epoch stamped at
+## game start, not a value set afterwards.
+func test_the_core_flies_the_aircraft_strafe_at_the_live_epoch() -> void:
 	_slice_with({"aircraft_test": ["Aircraft"]})
 	var bad: Array = []
 	for s in 10:
 		var core := await _body(s)
 		var held: int = (core["lines"] as Array).filter(func(l: String) -> bool: return l.contains("Att: Crossing Strike is held - the rules core")).size()
-		if int(core["core"]) != 0 or int(core["strafes"]) != 0 or held != 1:
-			bad.append("seed %d: core runs %d, strafe lines core %d (report %s)" % [s, core["core"], core["strafes"], core["report"].get("action")])
+		if int(core["core"]) != 1 or int(core["strafes"]) != 1 or held != 0:
+			bad.append("seed %d: core runs %d, strafe lines %d, held lines %d (report %s)" % [
+				s, core["core"], core["strafes"], held, core["report"].get("action")])
 	print("MOVE_THROUGH body mismatches=%d" % bad.size())
-	assert_array(bad).override_failure_message("the refused call:\n" + "\n".join(bad.slice(0, 6))).is_empty()
+	assert_array(bad).override_failure_message("the Aircraft strafe:\n" + "\n".join(bad.slice(0, 6))).is_empty()
 
 
 ## The human door (P4.D-37b): a Strafing bearer and a Crossing Attack bearer are core units (the strike comes with the activation's
