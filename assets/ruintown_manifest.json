@@ -112,6 +112,12 @@
     "dr_yard_wallstub_b": {"url": "cce1beeef78043b4c44db9685424c068b0c5f497e9c8a44cba27861f45338cd3.glb", "sha256": "cce1beeef78043b4c44db9685424c068b0c5f497e9c8a44cba27861f45338cd3", "size": 16400}
   },
   "sets": {
+    "game_table": {
+      "tile_in": 70.87, "source": "polyhaven:weathered_brown_planks", "license": "CC0-1.0", "px": 2048, "albedo_mean_srgb": [0.3805, 0.3003, 0.2311],
+      "albedo": {"url": "43e90fe3b39b1bbae57e52013c065b7a245935fc20e231c1094de330ab582815.ctex", "sha256": "43e90fe3b39b1bbae57e52013c065b7a245935fc20e231c1094de330ab582815", "size": 5592484},
+      "normal": {"url": "b722bf3ac4cdbb42ed16e22f8a1c53507e4a551b2636192b3d98d9d00d69656d.ctex", "sha256": "b722bf3ac4cdbb42ed16e22f8a1c53507e4a551b2636192b3d98d9d00d69656d", "size": 5592484},
+      "orm": {"url": "ce7de3366cbaf749061fd6936715727e72417e20a0d8dcf4cf0f96bdbc085592.ctex", "sha256": "ce7de3366cbaf749061fd6936715727e72417e20a0d8dcf4cf0f96bdbc085592", "size": 1398180}
+    },
     "coursed_stone": {
       "tile_in": 3.0, "source": "polyhaven:medieval_blocks_05", "license": "CC0-1.0", "px": 1024,
       "albedo": {"url": "bfa7a6b8d8ec7feb0e75ade7ae0895f4799c39c518f0c555dbcf6d78b20d263a.ctex", "sha256": "bfa7a6b8d8ec7feb0e75ade7ae0895f4799c39c518f0c555dbcf6d78b20d263a", "size": 1398180},
