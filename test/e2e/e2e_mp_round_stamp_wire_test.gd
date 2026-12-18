@@ -344,54 +344,11 @@ func _reckless_bearer() -> GameUnit:
 	return bearer
 
 
-func test_vengeance_markers_ride_the_wire_and_hold_on_the_other_table(timeout := 120000) -> void:
-	var fallen := _unit(2, "Honour Guard", AI_LINE, 3)
-	fallen.unit_properties["game_system"] = "gf"
-	fallen.unit_properties["faction_folder"] = "eternal_dynasty"
-	fallen.unit_properties["special_rules"] = ["Vengeance"]
-	var slayer := _unit(1, "Slayers", HUMAN_LINE, 2)
-	_main._solo_vengeance_on_destroyed(fallen, slayer)
-	assert_array(_values("vengeance_markers")) \
-		.override_failure_message("the markers never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([3])
-	assert_str(_first_unit("vengeance_markers")).is_equal(slayer.unit_id)
-
-	# The other table holds the markers on the slayer once the frames arrive.
-	var frames := _take_frames()
-	slayer.unit_properties.erase("vengeance_markers")
-	_replay(frames)
-	assert_int(int(slayer.unit_properties.get("vengeance_markers", 0))) \
-		.override_failure_message("the other table never received the slayer's Vengeance markers") \
-		.is_equal(3)
-
-
-# === 6. Growth Markers: the on-kill accrual =========================================================
-
-func test_the_on_kill_growth_marker_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var u := _unit(2, "Berserkers", AI_LINE)
-	u.unit_properties["game_system"] = "gf"
-	u.unit_properties["faction_folder"] = "daemons_of_war"
-	u.unit_properties["special_rules"] = ["Defensive Frenzy"]
-	_main._solo_growth_on_kill(u)
-	assert_array(_values("growth_defensive_frenzy")) \
-		.override_failure_message("the marker never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([1])
-
-	# The unit is defended on the other table: its save reads the marker there.
-	var frames := _take_frames()
-	u.unit_properties.erase("growth_defensive_frenzy")
-	assert_int(_main._solo_growth_markers(u, "Defensive Frenzy")).override_failure_message("control: a table that heard nothing has none").is_equal(0)
-	_replay(frames)
-	assert_int(_main._solo_growth_markers(u, "Defensive Frenzy")) \
-		.override_failure_message("the other table does not know the marker earned for the kill") \
-		.is_equal(1)
-
-
 # === 7. A look-ahead never speaks ====================================================================
 
 ## `_sync_unit_property` writes AND broadcasts, so no door may run inside a preview. The writers are the human drop,
-## the executed AI move, the melee strike phase, the Reckless / Mind Control / Vengeance doors and the kill seam: all
-## real resolutions; the only look-ahead main has is `_solo_preview_for` (the controller under `_preview_depth`).
+## the executed AI move, the melee strike phase, the Reckless / Mind Control doors: all real resolutions; the only
+## look-ahead main has is `_solo_preview_for` (the controller under `_preview_depth`).
 ## Runtime proof with a control that a real door in the same test does send a frame.
 func test_a_landing_preview_sends_no_stamp_frame(timeout := 120000) -> void:
 	var fast0: bool = SoloController.fast_planner
@@ -439,14 +396,8 @@ func test_a_solo_game_stamps_without_a_frame(timeout := 120000) -> void:
 	_fake.active = false
 	var u := _unit(1, "Riflemen", HUMAN_LINE)
 	await _main._on_units_dropped([{"node": (u.models[0] as ModelInstance).node, "inches": 3.0}])
-	var berserkers := _unit(2, "Berserkers", AI_LINE)
-	berserkers.unit_properties["game_system"] = "gf"
-	berserkers.unit_properties["faction_folder"] = "daemons_of_war"
-	berserkers.unit_properties["special_rules"] = ["Defensive Frenzy"]
-	_main._solo_growth_on_kill(berserkers)
 
 	assert_int(int(u.unit_properties.get("moved_round", -1))).is_equal(1)
-	assert_int(int(berserkers.unit_properties.get("growth_defensive_frenzy", 0))).is_equal(1)
 	assert_array(_frames()).override_failure_message("an offline game broadcast hidden state").is_empty()
 
 

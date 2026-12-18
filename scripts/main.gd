@@ -4438,6 +4438,9 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
+	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
+	if not drawn.is_empty():   # through the zone door a phase uses: the core places and judges under the drawn polygon
+		solo_controller.deploy_set_zone(drawn["rect"], drawn["shapes"])
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
 		queued, solo_controller.deploy_scouts_pending()])
 	# Ambush reserves on BOTH sides (GF/AoF v3.5.1 p.13 "May be set aside before deployment") —
@@ -5159,17 +5162,6 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		AiEv.stamp_sergeant(member_profiles, member)
 		# Conditional AP (Shatter/Tear/Slayer/Disintegrate/...): the core stamps the member's specs, the estimate prices them.
 		CoreActivation.rules_core().combat_cond_ap_stamp(BattleSim._unit_profile(member), member_profiles, AiActRecorder.rules_epoch)
-		# Growth markers belong to the carrier and enrich the carrier's OWN attacks (lead ruling 18.11.; the core
-		# folds them the same way: core/nml-core/src/sim.rs:4403 growth_bonus_of into core/nml-core/src/dice.rs:1715 ap).
-		# The human/melee path already does this per member (scripts/main.gd:6979); without it the AI volley body
-		# rolled a joined hero's own gun at its printed AP while the core added his markers.
-		var growth := _solo_growth_attack_bonus(member)
-		var growth_ap: int = int(growth.get("ap", 0))
-		if growth_ap > 0:
-			var growth_names: String = ", ".join(PackedStringArray(growth.get("ap_names", [])))
-			for prof in member_profiles:
-				(prof as Dictionary)["ap"] = int((prof as Dictionary).get("ap", 0)) + growth_ap
-				(prof as Dictionary)["_growth_ap"] = {"name": growth_names, "bonus": growth_ap}
 	if shots.is_empty():
 		_solo_log_limited_spent(limited_notices)
 		_solo_log_no_volley(unit, report, "no ready ranged weapon")
@@ -6763,31 +6755,6 @@ func _solo_terrain_sampler() -> Callable:
 	return Callable()
 
 
-## Vengeance placement ("when this unit is fully destroyed, place as many Vengeance markers on the
-## unit that destroyed it as models with this rule in this unit at the beginning of the game"):
-## fires at the three shared kill seams (both volley paths + melee consolidation). Marker count =
-## the START size of every chain member carrying the rule (unit-level rules put it on all models).
-func _solo_vengeance_on_destroyed(dead: GameUnit, destroyer: GameUnit) -> void:
-	if dead == null or destroyer == null or not is_instance_valid(destroyer):
-		return
-	var markers := 0
-	var rule_name := ""
-	for m in _solo_joined_chain(dead):
-		var member := m as GameUnit
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Vengeance"):
-			rule_name = str((e as Dictionary)["name"])
-			markers += maxi(member.get_size(), 1)
-			break
-	if markers <= 0:
-		return
-	var host := _solo_joined_chain(destroyer)[0] as GameUnit
-	_sync_unit_property(host, "vengeance_markers", int(host.unit_properties.get("vengeance_markers", 0)) + markers)   # MP: read by whoever attacks it next
-	if battle_log != null:
-		_log_rule_event(BattleLog.Category.COMBAT,
-			"%s: %s falls — %d Vengeance marker%s on %s (its enemies get +1 to hit per marker)" % [
-			rule_name, dead.get_name(), markers, ("" if markers == 1 else "s"), destroyer.get_name()], true)
-
-
 ## Transparency stage 2: float one rule text over a unit's table position (cascades in
 ## FloatingRuleText). Safe no-op headless-batch or when the unit has no live node.
 func _solo_rule_float(unit: GameUnit, text: String, color: Color = Color(1.0, 0.92, 0.5)) -> void:
@@ -6821,40 +6788,6 @@ func _solo_log_counter_first_decision(unit: GameUnit, counter_first: bool) -> vo
 		_log_rule_event(BattleLog.Category.COMBAT, "Counter: %s declines to strike first" % unit.get_name(), true)
 
 
-## Rules 3.6 (`EPOCH_73_V36`) — the single Brace(X) rating of a unit (incl. attached heroes) whose
-## weapons carry Brace: X Impact dice off a unit charging it, ONCE per unit, however many models
-## carry it. 0 below 73 or without a carrier. AI-G2: a UNIT rule the map resolves to the Brace primitive
-## ("Brace in Melee") counts like a Brace weapon; `_solo_brace_rule` is the book name of the rule that gave the cut.
-var _solo_brace_rule := "Brace"
-func _solo_brace_models(unit: GameUnit) -> int:
-	_solo_brace_rule = "Brace"
-	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return 0
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var best := 0
-	for m in members:
-		var member := m as GameUnit
-		if member == null:
-			continue
-		var alive: int = member.get_alive_count()
-		if alive <= 0:
-			continue
-		var weapons: Array = []
-		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		for w in weapons:
-			if w is Object and AiShooting._has_rule(w, "Brace"):
-				if maxi(AiShooting._rating_of(w, "Brace"), 1) > best:
-					_solo_brace_rule = "Brace"
-				best = maxi(best, maxi(AiShooting._rating_of(w, "Brace"), 1))
-				break
-		var unit_rule: Dictionary = CoreActivation.rules_core().ev_brace_unit_rule(AiEv._facts_member(member), AiActRecorder.rules_epoch)
-		if int(unit_rule.get("x", 0)) > best:
-			best = int(unit_rule["x"])
-			_solo_brace_rule = str(unit_rule["rule"])
-	return best
 
 
 ## Resolve one side's melee strikes against `defender` and LAND the wounds (Regeneration-bucketed): the
@@ -6883,35 +6816,6 @@ func _solo_alias_family_over(dist_in: float) -> bool:
 		return true
 	if dist_in <= 0.0:
 		return false
-	return dist_in > CoreActivation.rules_core().combat_long_range_in()
-
-
-## SHO-19 / SHO-19b (rules 3.6): the Versatile Expert pick and an Enhanced Watchborn carrier or
-## token skip the distance gate from EPOCH_73_V36; the base spellings keep the 9"/6" bands.
-func _solo_versatile_no_gate(unit: GameUnit) -> bool:
-	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return false
-	for n in ["Versatile Expert"]:
-		if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), n):
-			return true
-	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), "Enhanced Watchborn"):
-		return true
-	return AiSpell.granted_rules_of(unit, null, true).has("Enhanced Watchborn") \
-		or AiSpell.granted_rules_of(unit, null, false).has("Enhanced Watchborn")
-
-
-## SHO-19: one shared gate for the Versatile pick -- 9" shooting, 6" charging at 73, and no
-## gate at all for the Expert and Enhanced Watchborn spellings.
-func _solo_versatile_over(unit: GameUnit, dist_in: float, charging: bool, charge_from_in: float) -> bool:
-	if _solo_versatile_no_gate(unit):
-		return true
-	# Army books 3.6.1 (EPOCH_110_EDITION_361): a bearer of a `closest` row (Versatile Warrior, Watchborn, Vinci Tech) picks on a
-	# charge at the closest valid target only (the core's versatile_closest), judged before the move.
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361 and RulesRegistry.unit_rules_of_primitive(unit,
-			"Versatile Attack").any(func(e: Variant) -> bool: return bool(((e as Dictionary).get("params", {}) as Dictionary).get("closest", false))):
-		return charging and _solo_strike_closest
-	if charging:
-		return charge_from_in > CoreActivation.rules_core().combat_charge_gate_in(AiActRecorder.rules_epoch)
 	return dist_in > CoreActivation.rules_core().combat_long_range_in()
 
 
@@ -19114,136 +19018,6 @@ func _solo_utility_record(sp: Dictionary) -> Dictionary:
 		"duration": str(sp.get("duration", "once" if bool(sp.get("once", true)) else "round"))}
 
 
-## Bridge unit-level rule GRANTS (spell/mark overlays, NML-006) onto a weapon profile's parsed
-## flags: a unit granted Relentless/Furious/Rending fights as if its weapons carried the rule —
-## the hit/save readers are profile-flag based, the overlay is unit-level. No double counting
-## (bridged only when the flag is not already set); the readers' own gates (charging, range,
-## unmodified 6s) still decide whether anything fires. NML-987: when a `target` is given, every
-## flag-shaped rule (AiSpell.BRIDGE_FLAGS: relentless/furious/rending/surge/bane/shred/
-## unstoppable) also folds in from that target's `beneficiary: "attackers"` spell records
-## (Calculated Foresight → Relentless, Unstoppable Aura, ...) — the bridge is the seam that
-## lets the shooter/charger see the enemy's attackers-side grants.
-func _solo_bridge_granted_flags(unit: GameUnit, profile: Dictionary, target: GameUnit = null) -> Dictionary:
-	if unit == null:
-		return profile
-	var out := profile
-	for flag in ["relentless", "furious", "rending"]:
-		var rule: String = flag.capitalize()
-		if not bool(out.get(flag, false)) and unit.has_special_rule(rule):
-			if out == profile:
-				out = profile.duplicate()
-			out[flag] = true
-	# EPOCH 37 UNSTOPPABLE AURA — the own-store "Unstoppable" grant arms the
-	# to-hit clamp like the weapon's own flag (the #951 mark leg bridged the
-	# TARGET side; the aura sits on the BEARER's own store). Read from the live
-	# records, never the suffix-marked overlay: the record carries the entry's
-	# scope, so the shooting-scoped aura folds at the shooting seam only and an
-	# unscoped grant at both — has_special_rule's prefix would answer for the
-	# aura (and for "Unstoppable in Melee") at every seam alike. No
-	# `_unstoppable_from_spell` tag on this path: the tag answers
-	# _solo_ignores_regen unconditionally, and the aura's Regeneration half
-	# must stay shooting-only.
-	var bridge_shooting := int(out.get("range", 0)) > 0
-	for m in _solo_joined_chain(unit):
-		var gu := m as GameUnit
-		if gu == null or bool(out.get("unstoppable", false)):
-			break
-		for rd in gu.unit_properties.get(SOLO_SPELL_RECORDS_KEY, []):
-			var rec := rd as Dictionary
-			if str(rec.get("beneficiary", "")) == "attackers":
-				continue
-			var scope := str(rec.get("scope", ""))
-			if (scope == "shooting" and not bridge_shooting) \
-					or (scope == "melee" and bridge_shooting):
-				continue
-			var grant_base := RulesRegistry.base_rule_name(str(rec.get("grants_rule", "")))
-			var grant_cut := grant_base.find(" when ")
-			if grant_cut < 0:
-				grant_cut = grant_base.find(" in ")
-			if grant_cut >= 0:
-				grant_base = grant_base.substr(0, grant_cut)
-			if grant_base == "Unstoppable":
-				if out == profile:
-					out = profile.duplicate()
-				out["unstoppable"] = true
-				break
-	# A granted Thrust (own-store record, e.g. "Thrust in Melee") arms the charge bonus like the
-	# weapon's own flag — the same live-record walk and scope split as the Unstoppable leg above. The
-	# charge readers (to-hit +1, AP +1, the battle-log line) only look at the profile flag, so the
-	# bridge is the only place a unit-level grant can reach them. Attackers-side records stay out.
-	for m in _solo_joined_chain(unit):
-		var gu := m as GameUnit
-		if gu == null or bool(out.get("thrust", false)):
-			break
-		for rd in gu.unit_properties.get(SOLO_SPELL_RECORDS_KEY, []):
-			var rec := rd as Dictionary
-			if str(rec.get("beneficiary", "")) == "attackers":
-				continue
-			var scope := str(rec.get("scope", ""))
-			if (scope == "shooting" and not bridge_shooting) \
-					or (scope == "melee" and bridge_shooting):
-				continue
-			var grant_base := RulesRegistry.base_rule_name(str(rec.get("grants_rule", "")))
-			var grant_cut := grant_base.find(" when ")
-			if grant_cut < 0:
-				grant_cut = grant_base.find(" in ")
-			if grant_cut >= 0:
-				grant_base = grant_base.substr(0, grant_cut)
-			if grant_base == "Thrust":
-				if out == profile:
-					out = profile.duplicate()
-				out["thrust"] = true
-				break
-	if target != null and _solo_spell_mods.has(target.get_instance_id()):
-		var records := _solo_spell_mods[target.get_instance_id()] as Array
-		for rule_name in AiSpell.attacker_grants_from_target(records):
-			var flag := AiSpell.bridge_flag_for(str(rule_name))
-			if not flag.is_empty() and not bool(out.get(flag, false)):
-				if out == profile:
-					out = profile.duplicate()
-				out[flag] = true
-				out["_" + flag + "_from_spell"] = AiSpell.attacker_grant_source(records, rule_name)
-	return out
-
-
-## Takedown Shot / Takedown Strike (resolver wave A — "once per game, when this model shoots /
-## when it's this model's turn to attack in melee, it may make one extra attack at Quality 2+
-## with AP(2), Deadly(3), and Takedown"): appended as its OWN synthetic group so it rolls at its
-## own Quality and never scales with the unit; the existing Takedown/Deadly landing (incl. the
-## human's model-pick, B5) resolves it. `melee` selects the "… Strike" vs "… Shot" family member;
-## the once-per-game flag lives on the bearer's props (uses_per_game pattern).
-func _solo_takedown_bonus_groups(unit: GameUnit, melee: bool) -> Array:
-	var out: Array = []
-	if unit == null:
-		return out
-	for m in _solo_joined_chain(unit):
-		var member := m as GameUnit
-		if member.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Takedown"):
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			var sp: Dictionary = ed.get("params", {})
-			if int(sp.get("extra_attack_q", 0)) <= 0:
-				continue
-			if melee != n.ends_with("Strike"):
-				continue
-			var flag := "takedown_bonus_used_%s" % n
-			if bool(member.unit_properties.get(flag, false)):
-				continue
-			_sync_unit_property(member, flag, true)   # MP (online co-op): the AI answers each human on that human's machine, so the latch rides the wire
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s: %s makes one extra attack at Quality %d+ with AP(%d), Deadly(3), Takedown (once per game)" % [
-					n, member.get_name(), int(sp.get("extra_attack_q", 2)), int(sp.get("ap", 2))], true)
-			out.append({"name": member.get_name(), "quality": int(sp.get("extra_attack_q", 2)),
-				"fatigued": member.is_fatigued or unit.is_shaken or member.is_shaken, "member": member,
-				"profiles": [{"name": n, "attacks": 1, "count": 1, "ap": int(sp.get("ap", 2)),
-					"deadly": int(sp.get("deadly", 3)), "takedown": true, "range": 0, "rules": []}]})
-			break   # one bonus attack per member even if books duplicate the rule
-	return out
-
-
 ## Rules 3.6 (SHO-01a): a human unit's Hold = not moved this round (the table stores no Hold action), the rules
 ## core's answer (`NmlCore.unit_held` via `CoreActivation.unit_held`).
 func _solo_unit_held(unit: GameUnit) -> bool:
@@ -19272,11 +19046,6 @@ func _solo_precision_tag_pick_dialog(member: GameUnit, legal: Array, markers: in
 			"%d tokens: stack all on %s, or spread one on each of up to %d units?" % [
 				markers, picked.get_name(), markers], "Spread 1 each", "Stack on %s" % picked.get_name())
 	return {"target": picked, "spread": spread}
-
-
-## Marker count for one growth rule (state: unit_properties["growth_<rule>"], capped by the rule).
-func _solo_growth_markers(unit: GameUnit, rule_name: String) -> int:
-	return int(unit.unit_properties.get("growth_%s" % rule_name.to_snake_case(), 0))
 
 
 ## Round-start accrual: +1 marker per per_round growth rule while the unit stands and isn't Shaken
@@ -19310,65 +19079,6 @@ func _solo_growth_round_start(opening := false) -> void:
 			if battle_log != null:
 				_log_rule_event(BattleLog.Category.GENERAL,
 					line % [n, gu.get_name(), award.after, award.cap], _solo_is_ai_unit(gu))
-
-
-## On-kill accrual (Defensive Frenzy: "place one marker when it fully destroys an enemy unit"). AIG-G2 R2
-## (EPOCH_73_V36): the chain's kill also credits each living joined hero who carries the rule himself.
-func _solo_growth_on_kill(attacker: GameUnit) -> void:
-	if attacker == null:
-		return
-	var members: Array = [attacker]
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		members.append_array(attacker.get_attached_heroes().filter(func(h: Variant) -> bool: return (h as GameUnit).get_alive_count() > 0))
-	for m in members:
-		var who := m as GameUnit
-		for e in RulesRegistry.unit_rules_of_primitive(who, "Growth Markers"):
-			var ed := e as Dictionary
-			var sp: Dictionary = ed.get("params", {})
-			if not bool(sp.get("on_kill", false)):
-				continue
-			var n := str(ed["name"])
-			var key := "growth_%s" % n.to_snake_case()
-			var cur := int(who.unit_properties.get(key, 0))
-			var cap := int(sp.get("max_markers", 2))
-			if cur < cap:
-				_sync_unit_property(who, key, cur + 1)   # MP: the per-round tick runs on both tables, the kill only where it resolves
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.COMBAT, "%s: %s gains a marker for the kill (%d/%d)" % [
-						n, who.get_name(), cur + 1, cap], _solo_is_ai_unit(who))
-
-
-## One growth facet's bonus for `markers`, in BOTH registry generations (NML-937). The older books
-## grant "+1 per marker" (`<facet>_per_marker`, 2-marker cap, earned on a kill); the v3.5.3 Growth
-## rework grants "+1 per TWO markers" (`<facet>_per_two`, 4-marker cap, earned at round start).
-## Reading only one shape silently zeroed the other half of the family: Defensive Growth
-## (defense_per_two) granted no Defense at all, Piercing/Precision Frenzy (ap/hit_per_marker) no
-## AP/hit. The registry is the truth, so both keys count — a rule carries exactly one of them.
-static func _growth_facet_bonus(params: Dictionary, facet: String, markers: int) -> int:
-	if markers <= 0:
-		return 0
-	return int(params.get("%s_per_marker" % facet, 0)) * markers \
-		+ int(params.get("%s_per_two" % facet, 0)) * int(markers / 2)
-
-
-## Attack-side growth bonuses: {"ap": int, "hit": int} (Piercing/Precision Growth per two markers,
-## Piercing/Precision Frenzy per marker). `ap_names` / `hit_names` carry the rule names that actually
-## contributed, so the batch that reads the numbers can name the rule it applied (AIG-G2-L4).
-func _solo_growth_attack_bonus(unit: GameUnit) -> Dictionary:
-	var out := {"ap": 0, "hit": 0, "ap_names": [], "hit_names": []}
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Growth Markers"):
-		var ed := e as Dictionary
-		var sp: Dictionary = ed.get("params", {})
-		var markers: int = _solo_growth_markers(unit, str(ed["name"]))
-		var ap_bonus: int = _growth_facet_bonus(sp, "ap", markers)
-		var hit_bonus: int = _growth_facet_bonus(sp, "hit", markers)
-		out["ap"] += ap_bonus
-		out["hit"] += hit_bonus
-		if ap_bonus > 0:
-			(out["ap_names"] as Array).append(str(ed["name"]))
-		if hit_bonus > 0:
-			(out["hit_names"] as Array).append(str(ed["name"]))
-	return out
 
 
 ## Shared table writer for Teleport / Ethereal stamps, used by `_solo_apply_teleport` and `CoreActivation._land_teleport`.
