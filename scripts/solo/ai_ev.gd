@@ -185,6 +185,7 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 ## per attached hero (dead ones too; the core's quantifiers skip them). Reads the unit; decides nothing.
 static func _facts_view(unit: GameUnit) -> Dictionary:
 	var view := _facts_member(unit)
+	view["book_empty"] = RulesRegistry.map_for(RulesRegistry.system_of_unit(unit)).is_empty()
 	view["fatigued"] = unit.is_fatigued
 	var heroes: Array = []
 	for h in unit.get_attached_heroes():
