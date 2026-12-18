@@ -4451,11 +4451,7 @@ pub fn impact_pools_with(att: &Ctx, def: &Ctx, hero_dice: (i64, i64)) -> [(i64, 
     let counter_cut = def
         .counter_models
         .saturating_mul(def.counter_impact_per_model.unwrap_or(1));
-    let brace_cut = if def.brace_models > 0 {
-        def.brace_impact_per_model.unwrap_or(1)
-    } else {
-        0
-    };
+    let brace_cut = def.brace_cut(def.rules_epoch);
     let cut = counter_cut + brace_cut;
     if trace_counter && counter_cut > 0 {
         crate::sim::trace_rule("counter-in-melee", "Counter in Melee", &format!(

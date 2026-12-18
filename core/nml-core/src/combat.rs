@@ -1130,11 +1130,7 @@ pub fn impact_ev(att: &Ctx, def: &Ctx) -> f64 {
         return 0.0;
     }
     let models = att.models.max(0);
-    let brace = if def.fatigued || def.brace_models <= 0 {
-        0
-    } else {
-        def.brace_impact_per_model.unwrap_or(1)
-    };
+    let brace = if def.fatigued { 0 } else { def.brace_cut(def.rules_epoch) };
     let counter_cut = if rule_on(def.rules_epoch, EPOCH_73_V36) {
         0
     } else {
