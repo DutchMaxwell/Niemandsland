@@ -2544,6 +2544,21 @@ impl NmlCore {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
     }
 
+    /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
+    /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
+    /// `view` is `AiEv.rules_view` (its `special_rules` and `alive`).
+    #[func]
+    fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64) -> VarDictionary {
+        let rules = &crate::plain::table_member(&view).p.special_rules;
+        let alive = view.get("alive").map_or(0, |v| plain::int(&v));
+        let group = nml_core::caster_tokens::is_group(rules);
+        vdict! {
+            "value" => nml_core::caster_tokens::value(rules, alive),
+            "group" => group,
+            "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive),
+        }
+    }
+
     /// The per-activation charge exemption from the live unit's own rule entries.
     #[func]
     fn charge_ignores_difficult(&self, rules: VarArray) -> bool {

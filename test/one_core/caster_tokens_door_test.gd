@@ -1,0 +1,65 @@
+extends GdUnitTestSuite
+## Spell tokens are the rules core's (`NmlCore.caster_tokens`, core caster_tokens.rs; the core's own round start refills
+## through the same `refill`). GF / AoF Core Rules v3.6.1, Caster(X): "Gets X spell tokens at the start of each round, but
+## can't have more than 6 at once." Army books v3.6.1, Caster Group: X = "the total number of models with this rule in this
+## unit", and "the caster loses all unspent spell tokens at the end of the round". Spell Accumulator(X): X per round, at
+## most 6. The table's GameUnit shows the core's numbers at the start, at every round-start refill and after a save/load.
+## RED on main: the table parsed and refilled on its own, and a unit with both Caster(2) and Caster Group refilled to 2
+## where the core's round start resets to the living models (3).
+
+
+func _unit(rules: Array, models: int, dead: int = 0) -> GameUnit:
+	var u := GameUnit.new()
+	u.unit_id = "u"
+	u.unit_properties = {"player_id": 1, "name": "u", "quality": 4, "defense": 4, "special_rules": rules,
+		"game_system": "gf", "faction_folder": "battle_brothers"}
+	for i in models:
+		var m := ModelInstance.new()
+		m.is_alive = i >= dead
+		u.models.append(m)
+	u.initialize_caster_points()
+	return u
+
+
+func _refilled(u: GameUnit, held: int) -> int:
+	u.casts_current = held
+	u.add_round_caster_points()
+	return u.casts_current
+
+
+func test_a_caster_starts_with_x_and_refills_up_to_six() -> void:
+	var u := _unit(["Caster(2)"], 1)
+	assert_int(u.casts_current).is_equal(2)
+	assert_int(u.get_caster_value()).is_equal(2)
+	assert_int(_refilled(u, 1)).is_equal(3)
+	assert_int(_refilled(u, 5)).is_equal(6)
+
+
+func test_a_caster_group_with_a_dead_member_resets_to_its_living_models() -> void:
+	var u := _unit(["Caster Group"], 4, 1)
+	assert_int(u.casts_current).is_equal(3)
+	assert_int(_refilled(u, 1)).is_equal(3)
+	assert_int(u.casts_per_round).is_equal(3)
+
+
+func test_a_spell_accumulator_banks_x_up_to_six() -> void:
+	var u := _unit(["Spell Accumulator(2)"], 1)
+	assert_int(u.casts_current).is_equal(2)
+	assert_int(_refilled(u, 5)).is_equal(6)
+
+
+func test_caster_and_caster_group_refill_as_the_cores_round_start() -> void:
+	var u := _unit(["Caster(2)", "Caster Group"], 3)
+	assert_int(u.get_caster_value()).is_equal(2)
+	assert_int(_refilled(u, 1)).override_failure_message("the core's round start resets a Caster Group to its living models") \
+		.is_equal(3)
+
+
+func test_the_tokens_survive_a_save_and_load_and_refill_alike() -> void:
+	for rules in [["Caster(2)"], ["Caster Group"], ["Spell Accumulator(2)"]]:
+		var u := _unit(rules, 4, 1)
+		u.casts_current = 4
+		var back := GameUnit.from_dict(JSON.parse_string(JSON.stringify(u.to_dict())))
+		assert_int(back.casts_current).is_equal(4)
+		assert_int(back.casts_per_round).is_equal(u.casts_per_round)
+		assert_int(_refilled(back, 4)).override_failure_message(str(rules)).is_equal(_refilled(u, 4))

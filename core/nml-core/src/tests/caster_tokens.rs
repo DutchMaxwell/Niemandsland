@@ -1,0 +1,51 @@
+use super::*;
+
+fn rules(names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| n.to_string()).collect()
+}
+
+/// Caster(X): X per round and at the start, accumulating up to 6.
+#[test]
+fn a_caster_gets_x_per_round_up_to_six() {
+    let r = rules(&["Hero", "Caster(2)"]);
+    assert_eq!(value(&r, 1), 2);
+    assert!(!is_group(&r));
+    assert_eq!(refill(1, 2, false, 1), 3);
+    assert_eq!(refill(5, 2, false, 1), CASTER_POINTS_CAP);
+}
+
+/// Caster Group: X is the living models carrying the rule, and the unspent tokens go at the end of the round, so the
+/// refill resets to the living models instead of accumulating.
+#[test]
+fn a_caster_group_resets_to_its_living_models() {
+    let r = rules(&["Caster Group"]);
+    assert!(is_group(&r));
+    assert_eq!(value(&r, 3), 3);
+    assert_eq!(refill(2, 4, true, 3), 3, "one of four models dead, two unspent tokens lost");
+}
+
+/// Spell Accumulator(X): X per round up to 6, as a Caster(X).
+#[test]
+fn a_spell_accumulator_banks_x_up_to_six() {
+    let r = rules(&["Spell Accumulator(2)"]);
+    assert_eq!(value(&r, 1), 2);
+    assert_eq!(refill(5, 2, false, 1), CASTER_POINTS_CAP);
+}
+
+/// A unit printing both Caster(X) and Caster Group (none in the 3.6.1 books): the income is its Caster(X), the refill
+/// follows the Caster Group reset, as the core's round start always did.
+#[test]
+fn caster_and_caster_group_income_is_x_and_the_refill_resets() {
+    let r = rules(&["Caster(2)", "Caster Group"]);
+    assert_eq!(value(&r, 3), 2);
+    assert!(is_group(&r));
+    assert_eq!(refill(2, 2, true, 3), 3);
+}
+
+/// A unit without any of the rules has no income and keeps what it holds.
+#[test]
+fn a_plain_unit_has_no_tokens() {
+    let r = rules(&["Tough(3)", "Caster Group Leader"]);
+    assert_eq!(value(&r, 5), 0);
+    assert_eq!(refill(1, 0, false, 5), 1);
+}

@@ -568,6 +568,15 @@
         "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": "forwards to the core estimate stamp; no decision of its own",
         "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "forwards to the core estimate stamp; no decision of its own"
       }
+    },
+    "caster_tokens": {
+      "groups": [],
+      "adapters": {
+        "scripts/game_unit.gd:_caster_tokens": "asks the rules core's door caster_tokens (Caster(X), Caster Group, Spell Accumulator(X); income, group flag, round-start refill) with the unit's rules, living models and held tokens; decides nothing",
+        "scripts/game_unit.gd:get_caster_value": "returns the core door caster_tokens' income per round; decides nothing",
+        "scripts/game_unit.gd:initialize_caster_points": "stores the core door caster_tokens' income as the unit's starting tokens; decides nothing",
+        "scripts/game_unit.gd:add_round_caster_points": "stores the core door caster_tokens' round-start refill (and a Caster Group's income) and writes the Caster Group refill line; decides nothing"
+      }
     }
   },
   "rule_facts": {
