@@ -28,12 +28,28 @@ func after_test() -> void:
 	get_tree().root.size = _root_size
 
 
-func _renderer(feet: Vector2) -> TablePreviewRender:
+## Explicit async gate for the fake render builder so the test checks the schematic placeholder
+## before releasing the build, instead of racing a wall-clock debounce timer against frame time.
+class _BuildGate extends RefCounted:
+	signal release
+	var released := false
+
+	func hold() -> void:
+		if not released:
+			await release
+
+	func finish() -> void:
+		released = true
+		release.emit()
+
+
+func _renderer(feet: Vector2, gate: _BuildGate) -> TablePreviewRender:
 	var renderer: TablePreviewRender = auto_free(TablePreviewRender.new())
-	renderer.debounce_s = 0.05
+	renderer.debounce_s = 0.0
 	var image := Image.create(int(feet.x * RENDER_PX_PER_FT.x), int(feet.y * RENDER_PX_PER_FT.y), false, Image.FORMAT_RGBA8)
 	image.fill(Color.RED)
 	renderer.builder = func(_spec: Dictionary, _current: Callable) -> Texture2D:
+		await gate.hold()
 		return ImageTexture.create_from_image(image)
 	add_child(renderer)
 	return renderer
@@ -78,7 +94,8 @@ func test_the_editor_shows_the_render_once_ready_and_aligned(do_skip := not Clas
 			layout.set_table(Vector2(4, 4), system)
 			assert_bool(layout.choose("board")).override_failure_message(system).is_true()
 			layout.editor.table_size_feet = feet
-			var renderer := _renderer(feet)
+			var gate := _BuildGate.new()
+			var renderer := _renderer(feet, gate)
 			layout.set("renderer", renderer)   # (set/get: red on main without a parse error)
 			var monitor := monitor_signals(renderer)
 			for mode: String in ["deployment", "objectives"]:
@@ -92,6 +109,7 @@ func test_the_editor_shows_the_render_once_ready_and_aligned(do_skip := not Clas
 						faults.append("%s: a render showed before it was built" % label)
 					if (grid.call("board_underlay_rects", Rect2(0, 0, 480, 480)) as Array).is_empty():
 						faults.append("%s: no schematic as the placeholder" % label)
+					gate.finish()
 					await assert_signal(monitor).wait_until(3000).is_emitted("rendered", [TablePreviewRender.key_of(layout.preview_spec())])
 				for _i in 2:
 					await get_tree().process_frame
