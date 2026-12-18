@@ -1848,11 +1848,11 @@ func test_the_reinforcement_landing_flag_is_the_cores() -> void:
 		assert_bool(pick.contains(token)).override_failure_message("_reinforcement_pick_spots names the rule itself: %s" % token).is_false()
 
 
-## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_unit_facts`,
-## `unit::table_unit_facts`); `AiEv.ctx_for` reads the unit into the door's view and asks. RED: put a twin back.
+## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_estimate_ctx`,
+## `unit::table_estimate_ctx`); `AiEv.ctx_for` reads the unit into the door's view and asks. RED: put a twin back.
 func test_the_estimate_unit_facts_are_the_cores() -> void:
 	var src := _source("res://scripts/solo/ai_ev.gd")
-	assert_bool(_span(src, "static func ctx_for(").contains("core.ev_unit_facts(")).override_failure_message("ctx_for must ask the core").is_true()
+	assert_bool(_span(src, "static func ctx_for(").contains("core.ev_estimate_ctx(")).override_failure_message("ctx_for must ask the core").is_true()
 	for gone in ["static func regen_family_on(", "static func rule_on_defence_family(", "static func guarded_family_on(",
 			"static func melee_evasion_on(", "static func _brace_cut(", "static func _parry_dice(", "static func _parry_carrier_dice(",
 			"static func aircraft_hit_penalty(", "static func _fortified_over_in(", "static func _regen_target(",
@@ -1962,8 +1962,11 @@ func test_the_rule_reads_are_the_cores() -> void:
 	assert_bool(_source(CONTROLLER).contains("static func has_exact_rule(")) \
 		.override_failure_message("solo_controller.gd still reads the exact rule name itself").is_false()
 	var ctx := _span(ev, "static func ctx_for(")
-	for door in ["core.ev_rule_on_all(", "core.ev_rule_on_most(", "core.ev_rule_on_family(", "core.rules_unit_rating("]:
-		assert_bool(ctx.contains(door)).override_failure_message("ctx_for does not ask %s" % door).is_true()
+	assert_bool(ctx.contains("core.ev_estimate_ctx(")).override_failure_message("ctx_for must ask the one estimate-ctx door").is_true()
+	for gone_call in ["core.ev_unit_facts(", "core.ev_rule_on_all(", "core.ev_rule_on_most(", "core.ev_rule_on_family(",
+			"core.rules_unit_rating(", "core.combat_armored_defense(", "core.combat_charge_over_in(",
+			"CoreActivation.counter_facts(", "SoloController.morale_bonus_of(", "RulesRegistry."]:
+		assert_bool(ctx.contains(gone_call)).override_failure_message("ctx_for still reads %s" % gone_call).is_false()
 	assert_bool(_span(_source(MAIN), "func _solo_rule_on_all_models(").contains(".ev_rule_on_all(")) \
 		.override_failure_message("the dice path's all-models read does not ask the core").is_true()
 	assert_bool(_span(_source(CONTROLLER), "static func reinforcement_offered(").contains(".rules_has_exact(")) \
