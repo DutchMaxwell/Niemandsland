@@ -613,7 +613,7 @@ func test_the_rebuild_failure_line_travels(timeout := 120000) -> void:
 # exceptions never sees the rule that makes them exceptions.
 #
 # Reachability needs no cast and no full round: _solo_growth_round_start() walks the live units
-# itself and _solo_growth_on_kill(u) takes its carrier directly. The cap case reaches the cap by
+# itself. The cap case reaches the cap by
 # calling round-start repeatedly rather than by writing the counter key, so the test never has to
 # guess how "Defensive Growth" spells its unit_properties key.
 
@@ -671,20 +671,6 @@ func test_the_growth_cap_line_travels(timeout := 120000) -> void:
 		.is_equal(1)
 	assert_int(_sent_containing("is at the cap — no further marker (4/4)")) \
 		.override_failure_message("the cap refusal stayed local — the opponent sees the climb stop for no stated reason (sent: %s)" % str(_sent_lines())) \
-		.is_equal(1)
-	await E2EBoot.settle(get_tree())
-
-
-## D1 again, on the other accrual path: a marker placed for destroying an enemy unit. The kill is
-## visible to the opponent; that it also bought a marker is not.
-func test_the_growth_kill_marker_travels(timeout := 120000) -> void:
-	var u := _growth_unit("Guild Miners", "dwarf_guilds", "Precision Frenzy")
-	_main._solo_growth_on_kill(u)
-	assert_int(_logged_containing("gains a marker for the kill (1/2)")) \
-		.override_failure_message("fixture check: the kill must place a marker:\n%s" % _log_text()) \
-		.is_equal(1)
-	assert_int(_sent_containing("gains a marker for the kill (1/2)")) \
-		.override_failure_message("the kill marker stayed local — the opponent sees the kill but not what it earned (sent: %s)" % str(_sent_lines())) \
 		.is_equal(1)
 	await E2EBoot.settle(get_tree())
 

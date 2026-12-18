@@ -2974,7 +2974,7 @@ static func _human_shots(main, unit: GameUnit, target: GameUnit, h: int, t: Arra
 	var out: Array = []
 	for shot in volley_record(main, unit, target, h, t):
 		if int(shot["attacks"]) > 0:
-			out.append({"member": shot["member"], "profile": main._solo_bridge_granted_flags(shot["member"], shot["profile"], target)})
+			out.append({"member": shot["member"], "profile": shot["profile"]})
 	return out
 
 
@@ -3658,7 +3658,7 @@ static func _land_feats(main, gu: GameUnit, d: Dictionary) -> void:
 			main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s spends its once-per-game feat on this attack" % [name, gu.get_name()], true)
 			continue
 		# Coverage ledger m2 (gf_811): the once-per-game Takedown bonus attack (Takedown Shot / Strike) closes the table's own latch
-		# (main.gd `_solo_takedown_bonus_groups`, raw rule name); the core's volley already named the extra attack, so no second line.
+		# (the raw rule name); the core's volley already named the extra attack, so no second line.
 		if takedown_feats_of(gu).has(str(name)):
 			main._sync_unit_property(gu, "takedown_bonus_used_%s" % str(name), true)
 			continue

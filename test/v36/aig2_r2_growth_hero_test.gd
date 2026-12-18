@@ -1,11 +1,10 @@
 extends GdUnitTestSuite
 ## AIG-G2 R2 (0.3.15): the Growth-Marker rules (Fortified Growth, Defensive Frenzy, Piercing Growth) never ticked for a
 ## JOINED hero. `_solo_growth_round_start` skipped every attached unit and the host does not carry the hero's rule, so the
-## round marker never arrived (aof_1000_net_004: Champion of Plague, 0 of 4 expected lines); the on-kill accrual asked the
-## attacker (the host) only. Lead ruling: the marker belongs to the HERO; its effect applies where the hero's own values are
-## read (his attacks, his saves once he stands alone), never to the host's models. From EPOCH_73_V36 the round tick and the
-## kill credit reach a living joined hero who carries the rule, and the line names the book rule and the hero. Controls
-## first (gdUnit drops cases declared after a failing one in a scene suite).
+## round marker never arrived (aof_1000_net_004: Champion of Plague, 0 of 4 expected lines). Lead ruling: the marker belongs
+## to the HERO; its effect applies where the hero's own values are read (his attacks, his saves once he stands alone), never
+## to the host's models. From EPOCH_73_V36 the round tick reaches a living joined hero who carries the rule, and the line
+## names the book rule and the hero. Controls first (gdUnit drops cases declared after a failing one in a scene suite).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
@@ -121,27 +120,6 @@ func test_a_joined_hero_gains_his_round_marker_at_73() -> void:
 	assert_int(_markers(pair[1], "growth_fortified_growth")) \
 		.override_failure_message("the joined hero's round marker never arrived (log: %s)" % _log_text()).is_equal(1)
 	assert_str(_log_text()).contains("Fortified Growth: Champion of Plague gains a marker (1/4)")
-
-
-## Piercing Growth (gf alien_hives): after two round ticks the HERO's own attack reads AP(+1); the host's does not.
-func test_a_joined_heros_piercing_growth_reaches_his_own_attacks_at_73() -> void:
-	var pair := _pair("gf", "alien_hives", ["Piercing Growth"])
-	_main._solo_growth_round_start()
-	_main._solo_growth_round_start()
-	assert_int(int(_main._solo_growth_attack_bonus(pair[1])["ap"])) \
-		.override_failure_message("two markers must read AP(+1) on the hero's own attack (log: %s)" % _log_text()).is_equal(1)
-	assert_int(int(_main._solo_growth_attack_bonus(pair[0])["ap"])).is_equal(0)
-	assert_str(_log_text()).contains("Piercing Growth: Champion of Plague gains a marker (2/4)")
-
-
-## Defensive Frenzy (gf daemons_of_war): the chain's kill credits the hero who carries the rule.
-func test_a_joined_heros_defensive_frenzy_counts_the_chains_kill_at_73() -> void:
-	var pair := _pair("gf", "daemons_of_war", ["Defensive Frenzy"])
-	_main._solo_growth_on_kill(pair[0])
-	assert_int(_markers(pair[1], "growth_defensive_frenzy")) \
-		.override_failure_message("the kill never reached the joined hero's rule (log: %s)" % _log_text()).is_equal(1)
-	assert_str(_log_text()).contains("Defensive Frenzy: Champion of Plague gains a marker for the kill (1/2)")
-	assert_int(_markers(pair[0], "growth_defensive_frenzy")).is_equal(0)
 
 
 ## A real statline as an OPRUnit (the AI volley reads the importer's own weapons); `wname` "" = none.

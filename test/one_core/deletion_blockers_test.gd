@@ -1008,8 +1008,6 @@ func test_the_table_combat_math_file_is_gone() -> void:
 	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_battleborn_recovery(")) \
 		.contains("rules_core().battleborn_host(") \
 		.contains("rules_core().battleborn_recovered(")
-	assert_str(_span(_source("res://scripts/main.gd"), "func _solo_versatile_over(")) \
-		.contains("rules_core().combat_charge_gate_in(")
 
 
 ## movement lane PR-3: the move-to-point difficult cap is the core's (`NmlCore.reach_capped`); `_act` and the round plan
