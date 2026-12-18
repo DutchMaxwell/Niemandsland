@@ -13,6 +13,11 @@ fn push_game(sys: &str, epoch: u32, seed: i64, target: &str, shaken_before: bool
 
 /// `push_game` with the state after it.
 fn push_game_at(sys: &str, epoch: u32, seed: i64, target: &str, shaken_before: bool) -> (State, ShootResult) {
+    push_game_with(sys, epoch, seed, target, shaken_before, false)
+}
+
+/// `push_game_at` with the target's `UnitStatic::unmovable` (core rules 3.6.1 Immobile) set from `target_unmovable`.
+fn push_game_with(sys: &str, epoch: u32, seed: i64, target: &str, shaken_before: bool, target_unmovable: bool) -> (State, ShootResult) {
     let mut st = four_unit_line();
     let keys = st.roster.keys.clone();
     st.roster = Rc::new(Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 2, 3] });
@@ -30,7 +35,8 @@ fn push_game_at(sys: &str, epoch: u32, seed: i64, target: &str, shaken_before: b
         name: name.into(), shoot, model_count: n, wounds_max: vec![1; n as usize],
         ctx: Ctx { quality: q, defense: 6, models: n, ..Default::default() }, ..Default::default()
     };
-    let statics = vec![unit("Gunners", 1, 2, vec![gun]), unit("Spare", 1, 4, vec![]), unit("Target", 2, 6, vec![]), unit("Far", 1, 4, vec![])];
+    let mut statics = vec![unit("Gunners", 1, 2, vec![gun]), unit("Spare", 1, 4, vec![]), unit("Target", 2, 6, vec![]), unit("Far", 1, 4, vec![])];
+    statics[2].unmovable = target_unmovable;
     let action = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
     let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
     let mut tray = Tray::seeded(seed);
@@ -339,3 +345,28 @@ fn an_undeclared_push_is_said_and_declined() {
         assert!(declined(&push_game(sys, epoch, shook, "", false)).is_empty(), "{sys} at {epoch}");
     }
 }
+
+/// `PENDING_EPOCH_SPINOFF_361`: core rules 3.6.1 Immobile ("may not move or be moved") reaches a Firefight / AoF: Skirmish
+/// unit through the skirmish catalogue's `next` row, and the push skips it and says so. Below the pending epoch the gff row
+/// stamps no `unmovable`, so the push stands as recorded.
+#[test]
+fn a_skirmish_push_skips_an_immobile_target_from_the_spinoff_epoch() {
+    let new = crate::acts::PENDING_EPOCH_SPINOFF_361;
+    let stamp = |sys: &str, epoch: u32| {
+        let p = Profile { special_rules: vec!["Immobile".into()], game_system: sys.into(), faction_folder: "jackals".into(),
+                          ..four_unit_line().profiles.list[0].clone() };
+        UnitStatic::build_for(&mut crate::rules::Registries::new(&repo_root()), &p, epoch).unmovable
+    };
+    let shook = (0..200).find(|&s| push_line(&push_game("gff", new - 1, s, "b", false)).is_some_and(|l| l.starts_with("Push: Gunners rolls")))
+        .expect("a seed where the volley shakes b");
+    for sys in ["gff", "aofs"] {
+        assert!(stamp(sys, new) && !stamp(sys, new - 1), "{sys}: Immobile stamps unmovable from the pending epoch only");
+        let (after, shot) = push_game_with(sys, new, shook, "b", false, stamp(sys, new));
+        assert_eq!(push_line(&shot).map(String::as_str), Some("Push: Target is Immobile — it may not be moved"), "{sys}");
+        assert!(!shot.rolls.iter().any(|r| r.kind == "push"), "{sys}: no push die for an Immobile target");
+        assert_eq!(after.positions[2][0], [12.0 * IN2M, 0.0, 0.0], "{sys}: b stays put");
+        let below = push_game_with(sys, new - 1, shook, "b", false, stamp(sys, new - 1)).1;
+        assert!(push_line(&below).is_some_and(|l| l.starts_with("Push: Gunners rolls")), "{sys} one below: the push stands");
+    }
+}
+
