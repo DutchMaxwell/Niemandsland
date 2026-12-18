@@ -172,3 +172,32 @@ func test_a_deploy_on_a_tiefwerk_tank_is_refused_at_the_tick(timeout := 120000) 
 		.override_failure_message("the ✓ took a unit standing in a tank at %s" % at).is_false()
 	assert_bool(_main._solo_toast != null and _main._solo_toast.visible and _main._solo_toast.text.contains("Squatter")) \
 		.override_failure_message("no toast names the unit: %s" % (_main._solo_toast.text if _main._solo_toast != null else "none")).is_true()
+
+
+## Guided deployment: a drop that would leave a model inside a solid piece goes back to where the drag began, with a
+## battle-log line naming the unit (the ✓ would refuse the same placement).
+func test_a_deploy_drop_into_a_tiefwerk_piece_goes_back(timeout := 120000) -> void:
+	var layout := await _board("deepworks", TIEFWERK_SEED)
+	var cross := _crossing(layout, _solid_of(layout))
+	assert_bool(cross.is_empty()).override_failure_message("no straight crossing of a solid piece").is_false()
+	var from: Vector2 = cross["from_in"]
+	var into: Vector2 = from + (cross["dir"] as Vector2) * (float(cross["near_in"]) + 1.5)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	_main._solo_deploy_fsm = {"phase": "main", "human_turn": true, "human_placed": {}}
+	var u := _unit(1, "Dropper", from)
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	var log_n: int = _main.battle_log.entries().size()
+	var om: ObjectManager = _main.object_manager
+	om.select_objects([node])
+	om._start_dragging(_screen(from.x * INCH, from.y * INCH))
+	for k in range(1, 9):
+		var p := from.lerp(into, float(k) / 8.0)
+		om._update_drag(_screen(p.x * INCH, p.y * INCH))
+	om._stop_dragging()
+	await DropLanding.landed(get_tree(), [node])
+	var now := Vector2(node.global_position.x, node.global_position.z) / INCH
+	assert_float(now.distance_to(from)).override_failure_message("the drop into the %s at %s stood at %s, not back at %s" % [
+		cross["kind"], into, now, from]).is_less(0.1)
+	var lines: Array = _main.battle_log.entries().slice(log_n).map(func(e: Variant) -> String: return str(e))
+	assert_bool(lines.any(func(t: String) -> bool: return t.contains("Dropper") and t.contains("impassable"))) \
+		.override_failure_message("no battle-log line names the refused drop: %s" % [lines]).is_true()
