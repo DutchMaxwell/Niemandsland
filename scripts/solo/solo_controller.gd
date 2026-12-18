@@ -2652,11 +2652,13 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 	return ActIntent.make(unit, action, target, unit_centre(target), band_in, do_shoot, extra)
 
 
-## A2 (NML-202) — the suggested target for the radial's Charge / Advance & Shoot / Rush click: named
-## in the log (main.solo_begin_auto) and taken by a PICK on the unit's own base. Pure read, no state
-## change. Charge picks the nearest enemy the charge gate would actually accept; Rush picks by the
-## same base-to-base gap the charge gate itself measures; Advance/Hold prefer whatever the AI's own
-## volley picker would shoot right now, falling back to the nearest enemy when nothing is in reach.
+## Suggested target for the auto-verb pickers: highlights its ring and names it in the log for
+## Charge (main.solo_begin_auto, where only a click on a lit enemy executes) and for the
+## post-Advance shot (main._solo_open_shot_pick, where Enter or a click shoots it). Pure read, no
+## state change. Charge picks the nearest enemy the charge gate would actually accept; Rush picks by
+## the same base-to-base gap the charge gate itself measures; Advance/Hold prefer whatever the AI's
+## own volley picker would shoot right now, falling back to the nearest enemy when nothing is in
+## reach.
 func suggest_target(unit: GameUnit, verb: int) -> GameUnit:
 	match verb:
 		AiDecision.Action.CHARGE:
