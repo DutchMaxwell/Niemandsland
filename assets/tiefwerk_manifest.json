@@ -37,6 +37,12 @@
     "valve": {"url": "e4d71603fa3adcec5efaad63f1d8e172087b84cb2906996bcabb5131427509d4.glb", "sha256": "e4d71603fa3adcec5efaad63f1d8e172087b84cb2906996bcabb5131427509d4", "size": 22484}
   },
   "sets": {
+    "game_table": {
+      "tile_in": 78.74, "source": "polyhaven:metal_plate_02", "license": "CC0-1.0", "px": 2048, "albedo_mean_srgb": [0.3314, 0.2865, 0.2433],
+      "albedo": {"url": "82293465a57042c80258add2bf0f6b0ae4b7ce258e49726d38982f90648350c2.ctex", "sha256": "82293465a57042c80258add2bf0f6b0ae4b7ce258e49726d38982f90648350c2", "size": 5592484},
+      "normal": {"url": "5c7364485ba63c864cf40d5c134c80bcb3406b67f9aed2445d9bfbc6e5419f3e.ctex", "sha256": "5c7364485ba63c864cf40d5c134c80bcb3406b67f9aed2445d9bfbc6e5419f3e", "size": 5592484},
+      "orm": {"url": "5d5b9dcd72517f433c641f2e2ebad87acdaeaa62ce2cc0564e480a1b0347f4b1.ctex", "sha256": "5d5b9dcd72517f433c641f2e2ebad87acdaeaa62ce2cc0564e480a1b0347f4b1", "size": 1398180}
+    },
     "painted_steel": {
       "tile_in": 3.0, "source": "polyhaven:green_metal_rust", "license": "CC0-1.0",
       "albedo": {"url": "9e062b86513cf931788041a1eb5c7cf4f7902d47d77f827d0da88342ee512c47.ctex", "sha256": "9e062b86513cf931788041a1eb5c7cf4f7902d47d77f827d0da88342ee512c47", "size": 1398180},

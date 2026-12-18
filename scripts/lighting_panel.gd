@@ -882,7 +882,9 @@ func _build_mixed_rows(page_name: String) -> void:
 			row_name = (labels[0] as Label).text.get_slice(":", 0)   # "Stage beat: 2.0s" names its row "Stage beat"
 			_drop_help_line(labels[0])
 			if control is HSlider:
-				control = _slider_with_value(control as HSlider, labels[-1] as Label)
+				# The UI Scale footer has its own question label. Leave it with Apply and Cancel.
+				var value_label := control.get_meta("value_label", labels[-1]) as Label
+				control = _slider_with_value(control as HSlider, value_label)
 			else:
 				control.get_parent().remove_child(control)
 				control.custom_minimum_size.x = ROW_FRAME_W
@@ -1157,8 +1159,9 @@ func _add_ui_scale_slider(parent: Control) -> void:
 	slider.step = 0.05
 	slider.value = GraphicsSettings.ui_scale
 	slider.set_meta("setting", "ui_scale")
+	slider.set_meta("value_label", value_label)
 	# #5085: the slider only proposes a scale; UiScaleConfirm applies it after Apply and keeps it once confirmed.
-	var confirm := UiScaleConfirm.new()
+	var confirm := UiScaleConfirm.new(_sheet)
 	add_child(confirm)
 	slider.value_changed.connect(func(v: float) -> void:
 		confirm.propose(v)

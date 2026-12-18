@@ -421,3 +421,139 @@ Every recording below epoch 156 SHALL replay byte for byte as before.
 #### Scenario: A previous recording includes a terrain wound
 - **WHEN** a pre-156 recording replays a failed terrain die for a unit with Regeneration
 - **THEN** no Regeneration die is drawn and the original grant state, wounds, log and subsequent rolls are preserved
+
+### Requirement: Indirect fire requires a declared Hold
+
+This requirement applies on the table and in simulation in every game
+system that prints Indirect, including Grimdark Future, Age of Fantasy,
+Grimdark Future: Firefight, Age of Fantasy: Skirmish and
+Age of Fantasy: Regiments.
+
+From rules epoch 157, a weapon with Indirect that requires Hold SHALL
+allow shots without line of sight and ignore Cover from Sight Blockers
+only when the unit declared Hold. Limited SHALL still allow only one
+use per game.
+
+#### Scenario: An Advance ends where it started
+- **WHEN** a unit declares Advance, moves zero inches and relies solely on Indirect to shoot an unseen enemy in range
+- **THEN** the enemy is ineligible and the shot is refused before any attack dice are rolled
+
+#### Scenario: A stationary Advance in Grimdark Future: Firefight
+- **WHEN** a unit declares Advance, moves zero inches and relies solely on Indirect to target an unseen enemy in range
+- **THEN** both the table and the simulation refuse the shot before any attack dice are rolled
+
+#### Scenario: An Advance still allows ordinary shooting
+- **WHEN** a unit declares Advance, moves zero inches and fires an Indirect weapon at a visible enemy in range
+- **THEN** the shot is allowed and the enemy keeps any Cover from Sight Blockers
+
+#### Scenario: A stationary Rush with permission to shoot
+- **WHEN** a unit declares Rush, moves zero inches and may shoot under a separate rule that still requires sight
+- **THEN** its Indirect weapon cannot target an unseen enemy or ignore Cover from Sight Blockers on a visible enemy
+
+#### Scenario: A declared Hold allows the shot
+- **WHEN** a unit declares Hold and fires an available Indirect weapon at an unseen enemy in range
+- **THEN** the shot is allowed and ignores Cover from Sight Blockers
+- **AND** the enemy keeps any cover from occupying cover terrain
+
+#### Scenario: A Limited weapon still fires only once
+- **WHEN** a Limited Indirect weapon is refused a shot after a stationary Advance
+- **THEN** it remains available for a legal shot on a later Hold
+- **AND** once fired it cannot fire again that game, even on another Hold
+
+### Requirement: Earlier Indirect replays
+
+Every recording below epoch 157 SHALL replay byte for byte as before,
+including recordings without an epoch.
+
+#### Scenario: An earlier recording allowed a stationary Advance to fire indirectly
+- **WHEN** a pre-157 recording replays that shot at an unseen enemy
+- **THEN** the shot still fires with the original cover, Limited state, battle log and subsequent rolls
+
+### Requirement: Aircraft volley range after flight
+
+From rules epoch 158, on the table and in simulation, an Aircraft SHALL
+test its chosen target after flight using the shortest distance between
+the bases of living models in the two units. An otherwise legal volley
+SHALL be allowed when that gap is at most the effective weapon range.
+
+#### Scenario: Only the base edges are in range
+- **WHEN** an Aircraft with an 18-inch gun finishes its flight with a visible target 18.5 inches away by centre and 17.5 inches away by base edge
+- **THEN** it may fire directly at that target without searching for a replacement
+
+#### Scenario: The closest pair is exactly in range
+- **WHEN** the closest living target model is 18 inches from the Aircraft by base edge and the rest are farther away
+- **THEN** an otherwise legal shot with an 18-inch gun is allowed
+
+#### Scenario: Even the closest bases are too far apart
+- **WHEN** the only target is visible but its nearest base edge is 18.1 inches away after flight
+- **THEN** an Aircraft armed only with an 18-inch gun cannot fire and rolls no attack dice
+
+### Requirement: Earlier Aircraft replays
+
+Every recording below epoch 158, including one without an epoch, SHALL
+replay byte for byte as before.
+
+#### Scenario: The centre distance previously prevented direct fire
+- **WHEN** an earlier recording replays a flight where only the base edges were in range
+- **THEN** the original direct refusal, fallback decision, battle log and subsequent rolls are preserved
+
+### Requirement: Closest bases determine range and proximity
+From epoch 159, table and simulation SHALL use the closest points of the closest eligible living models' bases in Grimdark Future, Grimdark Future Firefight, Age of Fantasy, Age of Fantasy Skirmish and Age of Fantasy Regiments. A gap SHALL be in range exactly when it is at most the reach. Every replay below 159, including unstamped games, SHALL remain byte-identical.
+
+Examples use inches on level ground with reach R and all other prerequisites met.
+
+#### Scenario: Spell target
+- **WHEN** the only enemy is 18.5 from the casting origin by centre and 17.5 by base
+- **THEN** an 18-inch damage spell can target it
+
+#### Scenario: Cast origin through a conduit
+- **WHEN** only a steady conduit can reach the target and the conduit is R + 0.5 from the caster by centre and R − 0.5 by base
+- **THEN** the caster can use that conduit as the origin
+
+#### Scenario: Interference
+- **WHEN** an enemy caster with a token is 18.5 from the caster by centre and 17.5 by base
+- **THEN** it can spend the token to reduce the casting roll
+
+#### Scenario: Caster boost
+- **WHEN** an allied caster with a token is 18.5 from the caster by centre and 17.5 by base
+- **THEN** it can spend the token to boost the casting roll
+
+#### Scenario: Battery funds a cast
+- **WHEN** the caster lacks one token and a steady Spell Accumulator with one token is 12.5 away by centre and 11.5 by base
+- **THEN** the caster can pay for the spell using that token
+
+#### Scenario: Mend
+- **WHEN** the only wounded friendly model is 3.5 from a Mend bearer by centre and 2.5 by base
+- **THEN** Mend selects that model within its 3-inch reach
+
+#### Scenario: Utility buff
+- **WHEN** an ally is R + 0.5 from the granting unit by centre and R − 0.5 by base with no relay
+- **THEN** the ally is available for the buff
+
+#### Scenario: Precision Spotter
+- **WHEN** the player picks a visible enemy R + 0.5 from the spotter by centre and R − 0.5 by base
+- **THEN** Precision Spotter accepts the pick
+
+#### Scenario: Artillery reposition pick
+- **WHEN** the only eligible artillery is 6.5 from the granting unit by centre and 5.5 by base
+- **THEN** the 6-inch reposition ability can select it before it moves
+
+#### Scenario: Individual shooters in no-dice resolution
+- **WHEN** two stationary models with one 18-inch attack each are 17.5 and 18.6 from the target by centre and 16.5 and 17.6 by base
+- **THEN** the simulation counts both attacks when resolving wounds without dice
+
+#### Scenario: Table lender choices
+- **WHEN** the table offers boost choices and a steady Spell Accumulator with a token is 12.5 from the caster by centre and 11.5 by base
+- **THEN** the prompt includes that lender within its 12-inch reach
+
+#### Scenario: Retreating Strike
+- **WHEN** enemies A and B on opposite sides are 4.2 and 5 from the retreating unit by centre and 3.2 and 2.5 by base respectively
+- **THEN** Retreating Strike selects B and passes its 3-inch reach check
+
+#### Scenario: Closest valid target bonus
+- **WHEN** valid enemies A and B are 8 and 7 from the attacker by centre and 5 and 6 by base respectively
+- **THEN** shooting or charging A earns the closest valid target bonus
+
+#### Scenario: Instinctive
+- **WHEN** the only enemies A and B are 8 and 7 from the attacker by centre and 5 and 6 by base respectively
+- **THEN** attacking A earns the Instinctive hit bonus

@@ -96,9 +96,12 @@ func test_a_charge_selector_is_refused_with_a_reason_and_nothing_rolls(timeout :
 	_free([att, foe])
 
 
-## An undeclared movement mode (selector Off) is refused with a reason; declared_mode still reports the defect.
+## An undeclared movement mode (selector Off below EPOCH_157_INDIRECT_DECLARED_HOLD, or an invalid selector at
+## 157+) is refused with a reason; declared_mode still reports the defect.
 @warning_ignore('unused_parameter')
 func test_an_undeclared_mode_is_refused_with_a_reason(timeout := 120000) -> void:
+	var saved_epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 156
 	var att := _unit(1, "Rifles", 5, 0.0, [{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []}])
 	var foe := _unit(2, "Foe", 5, 12.0, [{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []}])
 	_started(att, ObjectManager.MovementCap.OFF)
@@ -108,10 +111,18 @@ func test_an_undeclared_mode_is_refused_with_a_reason(timeout := 120000) -> void
 	await assert_error(func() -> void:
 		got[0] = await CoreActivation.human_shoot(_main, att, foe, func(_k: String, _i: int) -> void: throws[0] += 1)) \
 		.is_push_error("declared_mode: the movement selector is 0 - not Advance, Rush or Charge")
+	AiActRecorder.rules_epoch = saved_epoch
 	assert_bool(bool(got[0])).override_failure_message("the door left the undeclared shot to the table").is_true()
 	assert_int(throws[0]).override_failure_message("an undeclared shot threw dice").is_equal(0)
 	assert_int(_toasts(MODE_TOAST).size()).override_failure_message("no mode toast").is_equal(1)
 	assert_bool(CoreActivation.session_open(att.unit_id)).override_failure_message("the session closed").is_true()
+	assert_int(foe.get_alive_count()).is_equal(5)
+	# At the live epoch (157+), Off declares Hold, while an out-of-range selector is still refused.
+	_main.object_manager._movement_cap = 99
+	await assert_error(func() -> void:
+		got[0] = await CoreActivation.human_shoot(_main, att, foe, func(_k: String, _i: int) -> void: throws[0] += 1)) \
+		.is_push_error("declared_mode: the movement selector is 99 - not Advance, Rush or Charge")
+	assert_int(throws[0]).override_failure_message("an invalid selector shot threw dice").is_equal(0)
 	assert_int(foe.get_alive_count()).is_equal(5)
 	CoreActivation.close_session(_main, att.unit_id)
 	_free([att, foe])

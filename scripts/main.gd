@@ -2034,6 +2034,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		return
 	_solo_ai_busy = true
 	_solo_resuming_reply = restart != null
+	if camera_pivot != null and camera_pivot.has_method("begin_away"):
+		camera_pivot.begin_away()
 	_show_dream_overlay()   # centred "NACHTMAHR dreams…" for the WHOLE AI compute phase (maintainer)
 	# Community #163: pay the round-start whole-army plan on its own frame (cached — the
 	# first activation would otherwise build it lazily inside its synchronous burst).
@@ -2077,6 +2079,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	_hide_dream_overlay()
 	_solo_resuming_reply = false
 	_solo_ai_busy = false
+	if camera_pivot != null and camera_pivot.has_method("end_away"):
+		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
 	await _solo_after_activation()
 
 
@@ -3882,6 +3886,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		_solo_game_finished = false
 		var human_slot: int = 1 if ai_slot != 1 else 2
 		solo_controller.setup(opr_army_manager, network_manager, movement_range_controller, human_slot, ai_slot)
+		solo_controller.deploy_settle_illegal.connect(_on_deploy_settle_illegal)
 		# Bound the per-model any-angle search (see MovementPlanner.fast_planner). The UNBOUNDED planner
 		# floods ~1000 cells per blocked search over an O(V²) open list → interactive AI turns took MINUTES
 		# on 2000pt boards (field report "dauert Ewigkeiten"). The bound is the ~11× headless win with a
@@ -4813,11 +4818,20 @@ func _solo_deploy_human_done_one() -> void:
 	# a row, because a hand-over was accepted without anything having been placed). Ambush already
 	# verified this; the main phase did not, so a stray click handed NACHTMAHR a free extra unit
 	# while the player still had his own on the tray.
-	var placed := _solo_deploy_newly_placed_human()
+	var presence := _solo_deploy_presence()
+	var placed: Array = _solo_deploy_newly_placed_human()
+	var partial: Array = presence["partial"] as Array
 	if placed.is_empty():
-		_solo_show_toast("Nothing new on the table — place a unit first, then ✓")
+		if not partial.is_empty():
+			var pe := partial[0] as Dictionary
+			_hint_partial_squad(pe["unit"] as GameUnit, int(pe["on"]), int(pe["total"]), true)
+		else:
+			_solo_show_toast("Nothing new on the table — place a unit first, then ✓")
 		_solo_deploy_show_human_turn()
 		return
+	elif not partial.is_empty():
+		var pe2 := partial[0] as Dictionary
+		_hint_partial_squad(pe2["unit"] as GameUnit, int(pe2["on"]), int(pe2["total"]), true)
 	for gu in placed:   # D6a: a roles mission's distance gates
 		var broken := CoreActivation.ground_break(self, gu as GameUnit, _solo_human_gate_violation(gu as GameUnit))
 		if not broken.is_empty():
@@ -4847,6 +4861,34 @@ func _solo_deploy_human_done_one() -> void:
 	_solo_deploy_phase_advance(slot)
 
 
+## Human units newly standing WHOLE on the table since the last hand-over (nml-6n0i). Same
+## all-models standard as the Ambush hand-over (#190): a 1-of-5 squad on the table is partial,
+## not placed, and is reported with counts so the ✓ can name the models still on the tray.
+## Returns {"placed": Array[GameUnit], "partial": Array[{unit, on, total}]}.
+func _solo_deploy_presence() -> Dictionary:
+	var res := {"placed": [], "partial": []}
+	if solo_controller == null or opr_army_manager == null or table == null:
+		return res
+	if not _solo_deploy_fsm.has("human_placed"):
+		_solo_deploy_fsm["human_placed"] = {}
+	var seen: Dictionary = _solo_deploy_fsm["human_placed"]
+	var trect := _table_rect()
+	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
+		var gu := u as GameUnit
+		if gu == null or gu.is_destroyed() or seen.has(gu.unit_id):
+			continue
+		if gu.has_method("is_attached") and gu.is_attached():
+			continue
+		var cnt := _unit_presence_on_table(gu, trect)
+		var on := int(cnt["on"])
+		var total := int(cnt["total"])
+		if total > 0 and on == total:
+			(res["placed"] as Array).append(gu)
+		elif on > 0:
+			(res["partial"] as Array).append({"unit": gu, "on": on, "total": total})
+	return res
+
+
 ## Human units that have newly arrived ON THE TABLE since the last hand-over. Deliberately the
 ## TABLE, not the deployment zone: that band is never DRAWN for the player, so gating on it
 ## rejected units he had placed perfectly reasonably and the hand-over never went through at all
@@ -4854,26 +4896,9 @@ func _solo_deploy_human_done_one() -> void:
 ## The button's job is only "did the table change" — zone legality is the rules' business.
 ## Same standard the ambush hand-over has always used.
 func _solo_deploy_newly_placed_human() -> Array:
-	var out: Array = []
-	if solo_controller == null or opr_army_manager == null:
-		return out
-	if not _solo_deploy_fsm.has("human_placed"):
-		_solo_deploy_fsm["human_placed"] = {}
-	var seen: Dictionary = _solo_deploy_fsm["human_placed"]
-	if table == null:
-		return out
-	var tw: float = table.table_size.x * 0.3048
-	var td: float = table.table_size.y * 0.3048
-	var trect := Rect2(Vector2(-tw / 2.0, -td / 2.0), Vector2(tw, td))
-	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
+	var out: Array = _solo_deploy_presence()["placed"] as Array
+	for u in out:
 		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or seen.has(gu.unit_id):
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		var c := solo_controller.unit_centre(gu)
-		if not trect.has_point(Vector2(c.x, c.z)):
-			continue
 		if SoloController.unit_in_reserve(gu):
 			# #187 (TC-039 find, rule truth): Ambush is the OWNER'S choice — "MAY be set
 			# aside" (GF/AoF v3.5.1 p.13). Physically deploying the unit during the main
@@ -4885,9 +4910,7 @@ func _solo_deploy_newly_placed_human() -> Array:
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL,
 					"%s deploys normally — Ambush not used (%s: 'may be set aside')." % [gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
-		out.append(gu)
 	return out
-
 
 func _solo_deploy_human_out() -> void:
 	_solo_deploy_fsm["human_turn"] = false
@@ -7697,6 +7720,8 @@ func _solo_focus_on_unit(unit: GameUnit, lesson_reply := false) -> void:
 		var centre := MoveIntent.anchor_of(positions)
 		if lesson_reply:
 			_lesson_return_view = camera_pivot.focus_for_reply(centre)
+		elif _solo_ai_busy and camera_pivot.has_method("focus_away"):
+			camera_pivot.focus_away(centre)   # NACHTMAHR's turn: end_away brings the player's view back
 		else:
 			camera_pivot.focus_on(centre)
 
@@ -11406,6 +11431,61 @@ func _solo_unlock_table() -> void:
 		object_manager.placement_only_nodes = {}
 
 
+## Alive models of `gu` (attached heroes included) standing on the table plane vs its total live models.
+func _unit_presence_on_table(gu: GameUnit, trect: Rect2) -> Dictionary:
+	var on := 0
+	var total := 0
+	if gu == null:
+		return {"on": 0, "total": 0}
+	var chain: Array = [gu]
+	if gu.has_method("get_attached_heroes"):
+		chain.append_array(gu.get_attached_heroes())
+	for c in chain:
+		var member := c as GameUnit
+		if member == null:
+			continue
+		for m in member.get_alive_models():
+			var mi := m as ModelInstance
+			if mi == null or mi.node == null or not is_instance_valid(mi.node):
+				continue
+			total += 1
+			var p := mi.node.global_position
+			if trect.has_point(Vector2(p.x, p.z)):
+				on += 1
+	return {"on": on, "total": total}
+
+
+## A partial squad (nml-6n0i): some models on the table, the rest still on the tray. Names the count
+## and how to grab the whole unit (double-click selects every model of the unit); the placement stands.
+func _hint_partial_squad(gu: GameUnit, on: int, total: int, then_tick: bool) -> void:
+	if gu == null or on <= 0 or on >= total:
+		return
+	var text := "⚠ %s: %d of %d models stand on the table — place the WHOLE unit (double-click a model to grab all of it)%s" % [
+		gu.get_name(), on, total, ", then ✓" if then_tick else ""]
+	_log_rule_event(BattleLog.Category.GENERAL, text)
+	_solo_show_toast(text)
+
+
+## The same partial-squad hint at a deployment drop (hand-placed / online tables; nml-6n0i).
+func _warn_partial_squad_drop(moves: Array) -> void:
+	if table == null or opr_army_manager == null:
+		return
+	var trect := _table_rect()
+	var seen := {}
+	for mv in moves:
+		var gu := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
+		if gu == null or seen.has(gu.unit_id) or gu.is_destroyed() or _solo_is_ai_unit(gu):
+			continue
+		if gu.has_method("is_attached") and gu.is_attached():
+			continue
+		seen[gu.unit_id] = true
+		var cnt := _unit_presence_on_table(gu, trect)
+		var on := int(cnt["on"])
+		var total := int(cnt["total"])
+		if on > 0 and on < total:
+			_hint_partial_squad(gu, on, total, false)
+
+
 ## Human reserve units by their CURRENT table presence — the Ambush ✓ click's detection.
 ## #190 (community, jetpack leader): a unit counts as PLACED only when EVERY alive model —
 ## attached heroes included — stands on the table plane. The old unit-CENTRE test failed
@@ -11418,28 +11498,12 @@ func _solo_reserve_table_presence() -> Dictionary:
 	var res := {"placed": [], "partial": []}
 	if table == null or solo_controller == null:
 		return res
-	var w: float = table.table_size.x * 0.3048
-	var d: float = table.table_size.y * 0.3048
-	var trect := Rect2(Vector2(-w / 2.0, -d / 2.0), Vector2(w, d))
+	var trect := _table_rect()
 	for u in solo_controller.human_reserve_units():
 		var gu := u as GameUnit
-		var chain: Array = [gu]
-		if gu.has_method("get_attached_heroes"):
-			chain.append_array(gu.get_attached_heroes())
-		var on := 0
-		var total := 0
-		for c in chain:
-			var member := c as GameUnit
-			if member == null:
-				continue
-			for m in member.get_alive_models():
-				var mi := m as ModelInstance
-				if mi == null or mi.node == null or not is_instance_valid(mi.node):
-					continue
-				total += 1
-				var p := mi.node.global_position
-				if trect.has_point(Vector2(p.x, p.z)):
-					on += 1
+		var cnt := _unit_presence_on_table(gu, trect)
+		var on := int(cnt["on"])
+		var total := int(cnt["total"])
 		if total > 0 and on == total:
 			(res["placed"] as Array).append(gu)
 		elif on > 0:
@@ -12287,6 +12351,7 @@ func _on_next_round() -> void:
 func _do_next_round() -> void:
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.charge_pending(self):
 		return
+	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).
 	if _online_turn_room() and not _turn_is_host():
@@ -17556,6 +17621,15 @@ func _deployment_gate_refuses_start() -> bool:
 		return true
 	var left := _units_still_on_tray(slot)
 	if left.is_empty():
+		var stuck := _deployment_forbidden_rest(slot)
+		if not stuck.is_empty():
+			_solo_show_toast("%d unit(s) stand where no model may stand (impassable terrain): %s — move them, then start." % [
+				stuck.size(), _tray_names(stuck)])
+			if battle_log != null:
+				battle_log.log_event(BattleLog.Category.GENERAL,
+					"Start refused — %d unit(s) on forbidden rest: %s (%s)." % [stuck.size(),
+						_tray_names(stuck, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
+			return true
 		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
 			_table_warn_deployment(opr_army_manager.get_game_units_for_player(slot) if slot >= 0 \
 					else opr_army_manager.get_all_game_units())
@@ -17571,7 +17645,9 @@ func _deployment_gate_refuses_start() -> bool:
 				opponent.append(unit)
 			else:
 				human.append(unit)
-		var guide := "Open the top-left menu and scroll to Start Deployment"
+		var guided: bool = not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
+		var guide := "Place your remaining units from the tray, then press ✓ Done — close the phase again" \
+			if guided else "Open the top-left menu and scroll to Start Deployment"
 		message = "Only NACHTMAHR has units left to deploy." if human.is_empty() else "Your units to deploy: %s" % _tray_names(human)
 		detail = "Units to deploy — You: %s. NACHTMAHR: %s. %s" % [
 			"none" if human.is_empty() else _tray_names(human, 99),
@@ -17580,11 +17656,46 @@ func _deployment_gate_refuses_start() -> bool:
 	else:
 		message = "%d unit(s) are still on the tray: %s — place them, then start." % [left.size(), _tray_names(left)]
 		detail = "%d unit(s) still on the tray: %s. Deploy them first" % [left.size(), _tray_names(left, 99)]
-	_solo_show_toast(message)
+	_solo_show_toast(message, REFUSAL_TOAST_HIDE_S)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Start refused — %s (%s)." % [detail, OPRApiClient.rules_cite(_solo_rules_system())], false)
 	return true
+
+
+## Units of `slot` (all when slot < 0) whose models stand on forbidden rest on the table as it stands; read by the
+## Start gate and the settlement warning through the core's strict deployment check, never a move.
+func _deployment_forbidden_rest(slot: int) -> Array:
+	if solo_controller == null:
+		return []
+	var out: Array = []
+	for entry in solo_controller.deploy_finish(true):
+		var unit := entry.get("unit") as GameUnit
+		if unit == null or (slot >= 0 and int(unit.unit_properties.get("player_id", 0)) != slot):
+			continue
+		for reason in entry.get("reasons", PackedStringArray()):
+			if str(reason).contains("forbidden rest"):
+				out.append(unit)
+				break
+	return out
+
+
+## The rules core settled the deployment and left human units on forbidden ground (rest overlap past the touch
+## tolerance): warn at the table, because the core does not move a player's fixed units and Start must refuse them.
+func _on_deploy_settle_illegal(offenders: Array) -> void:
+	var names: Array = []
+	for entry in offenders:
+		var unit := entry.get("unit") as GameUnit
+		if unit == null or _solo_is_ai_unit(unit):
+			continue
+		for reason in entry.get("reasons", PackedStringArray()):
+			if str(reason).contains("forbidden rest"):
+				names.append(unit.get_name())
+				break
+	if names.is_empty():
+		return
+	_warn_table_rule("⚠ %d unit(s) stand where no model may stand (forbidden rest): %s — move them before starting (%s)" % [
+		names.size(), ", ".join(names), OPRApiClient.rules_cite(_solo_rules_system())])
 
 
 ## Issue #4645: sync the Scout deployment phase overlay from the existing rules-core legality queries.
@@ -18102,6 +18213,8 @@ func _on_unit_moved() -> void:
 ## payload to models moved over 0.1", while drag_ended also fires on a plain click.
 func _on_units_dropped(moves: Array) -> void:
 	if opr_army_manager == null or opr_army_manager.is_deployment_phase():
+		if opr_army_manager != null and opr_army_manager.is_deployment_phase():
+			_warn_partial_squad_drop(moves)   # nml-6n0i: a partial squad drop names the models left on the tray
 		if opr_army_manager != null and solo_ai_slots.is_empty():
 			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return
@@ -18722,6 +18835,8 @@ func _init_radial_menu() -> void:
 	control_hints.name = "ControlHintsController"
 	add_child(control_hints)
 	control_hints.set_dock(unit_dock)
+	if radial_menu_controller != null and radial_menu_controller.radial_menu != null:
+		control_hints.set_occluder(radial_menu_controller.radial_menu)   # the wheel is never drawn over
 	object_manager.hover_changed.connect(control_hints.on_hover_changed)
 	# #162: HUMAN drops arm a take-back (the AI's direct choreography call never does).
 	object_manager.selection_dropped.connect(func(moves: Array) -> void:

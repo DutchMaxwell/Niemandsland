@@ -68,6 +68,41 @@ func test_the_relay_field_stays_folded_until_its_line_is_pressed() -> void:
 		"wss://example.invalid")
 
 
+func test_the_relay_summary_follows_edits_folding_and_the_default() -> void:
+	var hub := await _hub()
+	var field := hub.get("relay_field") as LineEdit
+	var address := hub.find_child("RelayAddress", true, false) as Button
+	assert_str(address.text).is_equal(InternetLobby.DEFAULT_RELAY_URL)
+	address.pressed.emit()
+	field.text = "  ws://127.0.0.1:9777  "
+	field.text_changed.emit(field.text)
+	assert_str(address.text).is_equal("ws://127.0.0.1:9777")
+	address.pressed.emit()
+	assert_bool(field.visible).is_false()
+	assert_str(address.text).is_equal("ws://127.0.0.1:9777")
+	address.pressed.emit()
+	field.text = "   "
+	field.text_changed.emit(field.text)
+	assert_str(address.text).is_equal(InternetLobby.DEFAULT_RELAY_URL)
+
+
+func test_a_long_relay_address_stays_in_the_column() -> void:
+	var hub := await _hub()
+	var field := hub.get("relay_field") as LineEdit
+	var address := hub.find_child("RelayAddress", true, false) as Button
+	address.pressed.emit()
+	await get_tree().process_frame
+	var width := field.size.x
+	var url := "wss://example.invalid/" + "path/".repeat(24)
+	field.text = url
+	field.text_changed.emit(field.text)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_str(address.text).is_equal(url)
+	assert_float(field.size.x).is_equal(width)
+	assert_float(address.get_global_rect().end.x).is_less_equal(field.get_global_rect().end.x + 1.0)
+
+
 func test_an_emptied_relay_field_gives_the_default_address() -> void:
 	var hub := await _hub()
 	if hub == null or hub.get("relay_field") == null:

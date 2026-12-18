@@ -1174,24 +1174,6 @@ pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
 
 
-/// GF and AoF 3.6.1 p.2, Indirect. A stationary Advance or Rush is not a declared Hold.
-pub const PENDING_EPOCH_INDIRECT_DECLARED_HOLD: u32 = 157;
-
-/// GF and AoF Advanced v3.6.0 p.5: measure the post-flight volley between the closest bases.
-pub const PENDING_EPOCH_AIRCRAFT_VOLLEY_EDGE_GAP: u32 = 158;
-
-/// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: range and proximity run between the closest points of the
-/// closest models' bases. Older recordings keep the model-centre measures.
-pub const PENDING_EPOCH_CLOSEST_BASE_MEASURING: u32 = 159;
-
-/// GF v3.6.1 p.2 Caster(X): spend the spell's value before rolling. Earlier casts keep their planned spend.
-pub const PENDING_EPOCH_CAST_UNDERPAID: u32 = 160;
-
-/// GF/AoF Core Rules v3.6.1 (Impact): a Fatigued charger rolls no Impact or Heavy Impact dice in the
-/// melee EV estimates (`combat::impact_ev`, matching `dice::impact_pools_with`). Earlier recordings
-/// keep the legacy estimate behaviour.
-pub const PENDING_EPOCH_FATIGUED_IMPACT_EV: u32 = 161;
-
 /// GF/AoF Advanced Rulebook v3.6.0 p.12 Climbable Terrain: models at different elevations (standing heights more than
 /// 1" apart) keep coherency within 3". The move gate and the activation's Regroup check read that link as the coherency
 /// report does. Older recordings keep the flat 1" link in both.
@@ -1242,6 +1224,13 @@ pub const PENDING_EPOCH_SPELL_TOKEN_DRAIN: u32 = 168;
 /// Mind Control test and push on its target (`spell::UtilityArchetype::PushOnFailedMorale`). Earlier recordings keep the
 /// cast without an effect.
 pub const PENDING_EPOCH_MORALE_TEST_SPELLS: u32 = 169;
+
+/// GF v3.6.1 DAO Union, Coordinated Aggression ("Pick up to two enemy units within 18\" in line of sight, which friendly
+/// units get AP(1) on their weapons when shooting against once"), and AoF v3.6.1 Dragon Empire, Ancestral Guidance ("...
+/// which friendly units get Indirect on their weapons against once"): from 170 a cast leaves an attackers-side once-record
+/// on each picked unit; the next friendly volley against it shoots with AP(+1), or as if its weapons had Indirect. Earlier
+/// recordings cast both without an effect.
+pub const PENDING_EPOCH_MARKED_TARGET_SPELLS: u32 = 170;
 
 /// GF / AoF v3.6.1 p.11 Difficult Terrain: the table's drag band asks the core without an open move session.
 /// Earlier epochs keep the old HvH answer (Strider / Flying only); from 172 an Aircraft ignores Difficult terrain
@@ -1318,7 +1307,28 @@ pub const EPOCH_155_TRAP_HITS: u32 = 155;
 /// Dangerous Terrain wounds (and spends a once-only Regeneration grant when terrain causes wounds). Earlier
 /// recordings allocate terrain wounds without a Regeneration roll.
 pub const EPOCH_156_DANGEROUS_REGENERATION: u32 = 156;
-pub const CURRENT_RULES_EPOCH: u32 = 156;
+
+/// GF/AoF Core Rules v3.6.1, Indirect: from 157 Indirect waives line of sight and Sight-Blocker cover only on a
+/// declared Hold action (a stationary Advance or Rush is not a Hold). Earlier recordings keep the zero-move waiver.
+pub const EPOCH_157_INDIRECT_DECLARED_HOLD: u32 = 157;
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5, Measuring Distances: from 158 an Aircraft's post-flight volley checks the
+/// closest living base-edge gap rather than unit centres. Earlier recordings keep the centre check.
+pub const EPOCH_158_AIRCRAFT_VOLLEY_EDGE_GAP: u32 = 158;
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.5, Measuring Distances: from 159 range and proximity (spells, conduits,
+/// boosts, interference, batteries, Mend, utility buffs, Spotter, reposition, no-dice reach, Retreating Strike,
+/// closest-valid bonus, Instinctive) run between the closest living bases. Earlier recordings keep centre distances.
+pub const EPOCH_159_CLOSEST_BASE_MEASURING: u32 = 159;
+
+/// GF/AoF Core Rules v3.6.1, Caster(X): from 160 a cast payment must spend at least the spell's value before rolling.
+/// Earlier casts keep their planned spend.
+pub const EPOCH_160_CAST_UNDERPAID: u32 = 160;
+
+/// GF/AoF Core Rules v3.6.1, Impact(X): from 161 a Fatigued charger rolls no Impact or Heavy Impact dice in melee EV
+/// estimates (`combat::impact_ev`, matching `dice::impact_pools_with`). Earlier recordings keep the legacy estimate.
+pub const EPOCH_161_FATIGUED_IMPACT_EV: u32 = 161;
+pub const CURRENT_RULES_EPOCH: u32 = 161;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2723,7 +2733,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 156, "the live epoch is EPOCH_156_DANGEROUS_REGENERATION");
+        assert_eq!(CURRENT_RULES_EPOCH, 161, "the live epoch is EPOCH_161_FATIGUED_IMPACT_EV");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2733,7 +2743,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":156}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":161}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,

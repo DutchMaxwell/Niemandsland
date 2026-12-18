@@ -19,7 +19,7 @@ const HELPER := {"key": "hp", "player": 1, "name": "Helper", "models": 1, "quali
 const FOE := {"key": "foe", "player": 1, "name": "Foe", "models": 6, "quality": 4, "defense": 4, "tough": 1,
 	"x_in": 8.0, "z_step_in": 1.3, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives", "rules": []}
 const STAFF := {"name": "Staff", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
-const BLOODTHIRST := {"name": "Infuse Bloodthirst", "threshold": 1, "range_in": 12,
+const BLOODTHIRST := {"name": "Infuse Bloodthirst", "threshold": 3, "range_in": 12,
 	"target": {"side": "enemy", "count": 3, "kind": "unit"},
 	"effect": {"kind": "debuff", "grants_rule": "Unpredictable Fighter", "duration": "once", "beneficiary": "attackers"}}
 
@@ -104,21 +104,21 @@ func _log_text(since: int) -> String:
 
 
 ## The AI caster (seat 2), the foe unit and the foe's token holder (seat 1, 2 tokens); one planned Infuse Bloodthirst with its
-## interference OPEN and the holder as the pool. The planner has paid the 1-token threshold; the capture is the state before.
+## interference OPEN and the holder as the pool. The planner has paid the 3-token threshold; the capture is the state before.
 func _scenario(open := true) -> Dictionary:
 	var caster := ParityTable._make_unit(_main, MYSTIC, STAFF)
 	var helper := ParityTable._make_unit(_main, HELPER, STAFF)
 	var foe := ParityTable._make_unit(_main, FOE, {})
 	var pool_units: Array = [{"unit": helper, "tokens": 2}]
 	var cast := {"caster": caster, "caster_unit": caster, "name": "Infuse Bloodthirst", "spell": BLOODTHIRST, "targets": [foe],
-		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Mystic)", "interference_open": open,
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": 3, "owner_label": "AI (Mystic)", "interference_open": open,
 		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": [[1, pool_units]]}
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast], "cast_door": true}
 	_main._solo_spell_tokens_active.clear()
 	caster.casts_current = 3
 	helper.casts_current = 2
 	var h := CoreActivation.capture(_main)   # the tokens BEFORE the plan's spend: the core pays them itself
-	caster.spend_caster_points(1)
+	caster.spend_caster_points(3)
 	_main._solo_act_flags = _main._solo_unit_flags()
 	_main.seed_tray_rng(3)
 	return {"caster": caster, "helper": helper, "foe": foe, "report": report, "h": h}

@@ -146,3 +146,29 @@ use crate::rules::Registries;
             assert_eq!((menu[0].shoot.is_some(), rolled), (allowed, allowed), "epoch {epoch}, gap {gap}");
         }
     }
+
+    #[test]
+    fn aircraft_volley_edge_gap_is_live_from_epoch_158_and_centre_at_157() {
+        let board = small_board();
+        let live = crate::acts::CURRENT_RULES_EPOCH;
+        for (epoch, allowed) in [(157, false), (158, true), (live, true)] {
+            let (mut st, mut statics) = buff_line();
+            st.aircraft[0] = true;
+            statics[0].rules_epoch = epoch;
+            statics[0].shoot = vec![gun("Cannon", 1, 18)];
+            st.attached = Rc::new(vec![vec![]; 4]);
+            st.attached_to = Rc::new(vec![None; 4]);
+            let x = (5.0 + 17.5 + 1.0) * IN2M;
+            st.positions[0] = vec![[-25.0 * IN2M, 0.0, 0.0]];
+            st.alive[0] = 1;
+            st.wounds[0] = vec![1];
+            st.positions[2] = vec![[x, 0.0, 0.0], [x, 0.0, IN2M], [x, 0.0, -IN2M]];
+            st.radii = Rc::new(vec![vec![IN2M / 2.0], vec![IN2M], vec![IN2M / 2.0; 3], vec![]]);
+            let action = Action { kind: ADVANCE, ..buff_action(Some("b")) };
+            let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &board,
+                Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, ..Seams::default() },
+                &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+            let rolled = shot.rolls.iter().any(|r| r.kind == "attack");
+            assert_eq!(rolled, allowed, "epoch {epoch}: 17.5\" base gap (18.5\" centre)");
+        }
+    }

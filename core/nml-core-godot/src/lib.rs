@@ -3433,7 +3433,7 @@ impl NmlCore {
 
     #[func]
     fn indirect_uses_declaration(&self, rules_epoch: i64) -> bool {
-        nml_core::acts::rule_on(rules_epoch as u32, nml_core::acts::PENDING_EPOCH_INDIRECT_DECLARED_HOLD)
+        nml_core::acts::rule_on(rules_epoch as u32, nml_core::acts::EPOCH_157_INDIRECT_DECLARED_HOLD)
     }
 
     /// Solo Hold instruction on the ordered OPRWeapon objects, before any planner replacement.
@@ -4893,6 +4893,14 @@ impl NmlCore {
         let mut granted_to = VarArray::new();
         for id in ids { granted_to.push(&id.to_variant()); }
         vdict! { "rule" => r.grants_rule.as_str(), "granted_to" => &granted_to }
+    }
+
+    /// The rule a landed marked-target spell (Coordinated Aggression, Ancestral Guidance) hands friendly attackers of the picked
+    /// unit at `rules_epoch`, "" otherwise (`spell::marked_target_grant`): the table's record carries it as an attackers-side
+    /// once-record scoped to shooting, the same record the core's cast places.
+    #[func]
+    fn marked_target_grant(&self, spell: GString, rules_epoch: i64) -> GString {
+        GString::from(nml_core::spell::marked_target_grant(&spell.to_string(), rules_epoch.max(0) as u32))
     }
 
     /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).

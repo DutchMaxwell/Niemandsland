@@ -304,11 +304,11 @@ use super::*;
     }
 
     /// Spec "Spell target": the only enemy in reach is 18.5" from the caster by centre and 17.5" by base, so the
-    /// 18" bolt targets it from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and
+    /// 18" bolt targets it from `EPOCH_159_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and
     /// finds no target.
     #[test]
     fn an_enemy_within_reach_by_base_but_not_by_centre_is_a_spell_target_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let board = || {
             let (mut st, statics) = lone_caster();
             half_inch_bases(&mut st);
@@ -327,10 +327,10 @@ use super::*;
     }
 
     /// Spec "Caster boost": an allied caster holding a token 18.5" from the caster by centre and 17.5" by base
-    /// spends it on the boost from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`, and keeps it below.
+    /// spends it on the boost from `EPOCH_159_CLOSEST_BASE_MEASURING`, and keeps it below.
     #[test]
     fn an_allied_caster_within_the_aura_by_base_boosts_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let board = || {
             let (mut st, mut statics) = caster_and_battery();
             half_inch_bases(&mut st);
@@ -348,10 +348,10 @@ use super::*;
     }
 
     /// Spec "Table lender choices": the table sends both measures per row; a battery 12.5" away by centre and 11.5"
-    /// by base lends from `PENDING_EPOCH_CLOSEST_BASE_MEASURING` and not below, and nearest-first follows the gap.
+    /// by base lends from `EPOCH_159_CLOSEST_BASE_MEASURING` and not below, and nearest-first follows the gap.
     #[test]
     fn spell_lenders_measure_the_base_gap_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let cell = SpellLender { id: 1, tokens: 1, d: 12.5, gap: 11.5, live: true, host_live: true, battery: true, ..Default::default() };
         let near = SpellLender { id: 2, d: 12.0, gap: 11.9, ..cell };
         assert_eq!(spell_lenders(&[near, cell], &[], 0, 18.0, CLOSEST, |_| true), [1, 0]);

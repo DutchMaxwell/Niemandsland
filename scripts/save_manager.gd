@@ -84,6 +84,11 @@ func _army_names_by_player() -> Dictionary:
 			var a = army_manager.armies[pid]
 			if a:
 				names[pid] = a.name
+		# A CONTINUED game (fresh process) or a remote seat has no parsed list in armies[]; its tray carries the name.
+		for pid in army_manager.army_trays:
+			var tray = army_manager.army_trays[pid]
+			if not names.has(pid) and is_instance_valid(tray) and tray.has_meta("army_name"):
+				names[pid] = str(tray.get_meta("army_name"))
 	return names
 
 

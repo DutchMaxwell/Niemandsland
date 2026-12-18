@@ -29,7 +29,7 @@ const ON_GOLD := Color("1a1408")      # text on a gold fill
 const ON_ACCENT := Color("dff2f2")    # text on a selected pip
 const PANEL := Color(0.047, 0.075, 0.098, 0.92)   # rgba(12,19,25): .86 in the mockup, denser in-game (no backdrop blur)
 const LINE := Color("334047")         # control rims
-const CHECK_RIM := Color("6f8087")    # an empty menu check box's rim: LINE lifted to 3:1 on every menu ground (WCAG 1.4.11)
+const CHECK_RIM := Color("6f8087")    # empty check box and off switch rim: LINE lifted to 3:1 on every menu ground (WCAG 1.4.11)
 const LINE_SOFT := Color(0.529, 0.729, 0.737, 0.22)   # window rim (accent at 22 %)
 const FILL := Color(1, 1, 1, 0.03)    # a resting control
 const ROW_HOVER := Color(0.529, 0.729, 0.737, 0.10)   # a menu row under the pointer or focus (accent at 10 %)
@@ -137,8 +137,8 @@ const MENU_CAP_INSET := 14       # a key cap's distance from its button's right 
 const MENU_BACK_GAP := 10        # the way back: chevron, label and Esc cap 10 px apart (sheets 02, 07 .back gap)
 const MENU_BACK_PAD_Y := 6       # the bare way back's frame above and below its label (hover, focus ring)
 const MENU_SHEET_CLOSE := 44     # the close box of a full menu sheet (settings, saves): sheets 05 and 09
-const SWITCH_W := 46             # the menu's switch (CheckButton): a pill 46 x 26 with a 18 px knob
-const SWITCH_H := 26
+const MENU_SWITCH := Vector2i(46, 26)   # switch size in px, with an 18 px knob
+const TABLE_SWITCH := Vector2i(32, 16)  # keep the table's compact CheckButton footprint in px
 const MENU_KNOB := 20            # the menu's slider knob; its groove is 8 px high
 const H_PAGE_ROW := 56           # a page row of the settings rail (sheet 05)
 const FONT_PAGE_ROW := 19
@@ -324,12 +324,7 @@ static func menu_theme() -> Theme:
 		t.set_icon(&"arrow", v, chevron)
 		t.set_constant(&"arrow_margin", v, 14)
 	t.set_stylebox(&"panel", PANEL_VARIANT, _box(PANEL, LINE_SOFT, RADIUS_PANEL, MENU_PAD_PANEL, MENU_PAD_PANEL))
-	# Switches (settings): the pill of the mockups - off a well with a rim and a muted knob, on a gold 25 % fill, gold rim
-	# and gold knob; sliders: an 8 px groove and a 20 px gold knob.
-	for pair: Array in [[&"unchecked", false, 1.0], [&"checked", true, 1.0], [&"unchecked_disabled", false, 0.4],
-			[&"checked_disabled", true, 0.4]]:
-		t.set_icon(pair[0], &"CheckButton", _switch(pair[1], pair[2]))
-		t.set_icon(StringName(String(pair[0]) + "_mirrored"), &"CheckButton", _switch(pair[1], pair[2]))
+	_set_switches(t, MENU_SWITCH)
 	# The menu's check box (sheet 02 .check): 22 px, radius 4, a well with the sheet's fine 1 px rim (maintainer 29.11.,
 	# sheets 02, 04, 08), in CHECK_RIM so the empty box keeps 3:1 (maintainer 03.12.); checked = gold, dark tick.
 	for pair: Array in [[&"unchecked", false], [&"checked", true]]:
@@ -401,6 +396,8 @@ static func theme() -> Theme:
 	t.set_color(&"font_readonly_color", &"TextEdit", INK)
 	for c: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color"]:
 		t.set_color(c, &"CheckButton", INK)
+
+	_set_switches(t, TABLE_SWITCH)
 
 	# Sliders (Settings): a sunken track, the filled part in gold.
 	t.set_stylebox(&"slider", &"HSlider", _box(WELL, LINE, RADIUS_CONTROL, 0, 2))
@@ -530,18 +527,27 @@ static func theme() -> Theme:
 	return t
 
 
-## The menu's switch: a pill SWITCH_W x SWITCH_H with a knob at its left (off) or right (on), at `alpha`.
-static func _switch(on: bool, alpha: float) -> ImageTexture:
-	var img := Image.create(SWITCH_W, SWITCH_H, false, Image.FORMAT_RGBA8)
-	var radius := SWITCH_H * 0.5
+## Draw the same switch at each theme's native size in pixels so the rim stays one pixel wide.
+static func _set_switches(t: Theme, size: Vector2i) -> void:
+	for pair: Array in [[&"unchecked", false, 1.0], [&"checked", true, 1.0], [&"unchecked_disabled", false, 0.4],
+			[&"checked_disabled", true, 0.4]]:
+		var icon := _switch(pair[1], pair[2], size)
+		t.set_icon(pair[0], &"CheckButton", icon)
+		t.set_icon(StringName(String(pair[0]) + "_mirrored"), &"CheckButton", icon)
+
+
+static func _switch(on: bool, alpha: float, size: Vector2i) -> ImageTexture:
+	var img := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	var radius := size.y * 0.5
+	var knob_radius := roundf(radius * 0.7)
 	var fill := _alpha(GOLD, 0.25) if on else WELL
-	var rim := GOLD if on else LINE
-	var knob_at := Vector2(SWITCH_W - radius if on else radius, radius)
+	var rim := GOLD if on else CHECK_RIM
+	var knob_at := Vector2(size.x - radius if on else radius, radius)
 	var knob_colour := GOLD if on else MUTED
-	for y in SWITCH_H:
-		for x in SWITCH_W:
+	for y in size.y:
+		for x in size.x:
 			var p := Vector2(x + 0.5, y + 0.5)
-			var along := clampf(p.x, radius, SWITCH_W - radius)
+			var along := clampf(p.x, radius, size.x - radius)
 			var d := p.distance_to(Vector2(along, radius)) - radius   # the pill's signed distance
 			var colour := Color(0, 0, 0, 0)
 			var cover := clampf(0.5 - d, 0.0, 1.0)
@@ -549,7 +555,7 @@ static func _switch(on: bool, alpha: float) -> ImageTexture:
 				var edge := clampf(d + 1.5, 0.0, 1.0)   # the outer pixel of the pill is its rim
 				colour = fill.lerp(rim, edge)
 				colour.a *= cover
-			var knob := clampf(0.5 - (p.distance_to(knob_at) - (radius - 4.0)), 0.0, 1.0)
+			var knob := clampf(0.5 - (p.distance_to(knob_at) - knob_radius), 0.0, 1.0)
 			if knob > 0.0:
 				colour = colour.blend(Color(knob_colour, knob))
 			img.set_pixel(x, y, Color(colour.r, colour.g, colour.b, colour.a * alpha))

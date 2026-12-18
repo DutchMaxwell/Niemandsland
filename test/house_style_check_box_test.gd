@@ -32,6 +32,12 @@ func _lum(c: Color) -> float:
 	return 0.2126 * lin.call(c.r) + 0.7152 * lin.call(c.g) + 0.0722 * lin.call(c.b)
 
 
+func _pixel_contrast(pixel: Color, ground: Color) -> float:
+	var a := _lum(ground.lerp(Color(pixel.r, pixel.g, pixel.b), pixel.a))
+	var b := _lum(ground)
+	return (maxf(a, b) + 0.05) / (minf(a, b) + 0.05)
+
+
 ## The strongest contrast any pixel of `icon` reaches against `ground` (WCAG ratio).
 func _contrast(icon: Texture2D, ground: Color) -> float:
 	var img := icon.get_image()
@@ -40,10 +46,7 @@ func _contrast(icon: Texture2D, ground: Color) -> float:
 	var best := 1.0
 	for y in img.get_height():
 		for x in img.get_width():
-			var p := img.get_pixel(x, y)
-			var a := _lum(ground.lerp(Color(p.r, p.g, p.b), p.a))
-			var b := _lum(ground)
-			best = maxf(best, (maxf(a, b) + 0.05) / (minf(a, b) + 0.05))
+			best = maxf(best, _pixel_contrast(img.get_pixel(x, y), ground))
 	return best
 
 
@@ -124,8 +127,29 @@ func test_the_empty_menu_box_rim_reaches_three_to_one_on_every_menu_ground() -> 
 		"chosen card": HouseStyle.CARD_CHOSEN}
 	for ground_name: String in grounds:
 		var g: Color = grounds[ground_name]
-		var a := _lum(g.lerp(Color(rim.r, rim.g, rim.b), rim.a))
-		var b := _lum(g)
-		var c := (maxf(a, b) + 0.05) / (minf(a, b) + 0.05)
+		var c := _pixel_contrast(rim, g)
 		assert_float(c).override_failure_message("the empty menu box's rim reaches %.2f:1 on the %s" % [c, ground_name]) \
 			.is_greater_equal(MIN_CONTRAST)
+
+
+## Sample the far end of the track so a bright knob on the left cannot pass for a visible switch.
+func _check_off_switch(theme: Theme, ground: Color) -> void:
+	var toggle: CheckButton = auto_free(CheckButton.new())
+	toggle.theme = theme
+	add_child(toggle)
+	await get_tree().process_frame
+	var off := toggle.get_theme_icon(&"unchecked")
+	assert_object(off.get_size()).is_equal(toggle.get_theme_icon(&"checked").get_size())
+	var img := off.get_image()
+	var rim := img.get_pixel(img.get_width() - 1, img.get_height() / 2)
+	var contrast := _pixel_contrast(rim, ground)
+	assert_float(contrast).override_failure_message("off switch track reaches %.2f:1" % contrast) \
+		.is_greater_equal(MIN_CONTRAST)
+
+
+func test_the_table_off_switch_has_a_visible_track() -> void:
+	await _check_off_switch(HouseStyle.theme(), _card())
+
+
+func test_the_menu_off_switch_has_a_visible_track() -> void:
+	await _check_off_switch(HouseStyle.menu_theme(), HouseStyle.SHEET_FILL)

@@ -76,6 +76,14 @@ func test_stationary_advance_and_rush_lose_only_the_indirect_waiver() -> void:
 	assert_bool(rush).is_false()
 
 
+func test_stationary_advance_loses_indirect_waiver_at_the_live_epoch() -> void:
+	var mortar := _armed(1, "human_inquisition", [], [["Mortar", 24, ["Indirect", "Limited"]]])
+	assert_bool(SoloHarness.volley_indirect(_main, mortar, null, AiDecision.Action.HOLD)).is_true()
+	assert_bool(SoloHarness.volley_indirect(_main, mortar, null, AiDecision.Action.ADVANCE)) \
+		.override_failure_message("live epoch (%d) must deny Indirect waiver on stationary Advance" % AiActRecorder.rules_epoch) \
+		.is_false()
+
+
 ## The weapon's exact rule name waives the sight test (NML-1112); a rule that only labels a grant, a melee weapon with
 ## Indirect and a plain rifle do not.
 func test_only_a_ranged_indirect_weapon_waives_the_sight_test() -> void:
@@ -142,6 +150,7 @@ func test_the_previews_read_the_door() -> void:
 	var plain := _armed(1, "human_inquisition", [], [["Mortar", 24, ["Indirect"]]])
 	var foe := _armed(2, "robot_legions", [], [["Rifle", 24, []]])
 	plain.unit_properties["moved_round"] = 2
+	plain.unit_properties["act_moved_round"] = 2
 	var held := SoloHarness.unit_held(_main, plain)
 	assert_bool(SoloHarness.volley_indirect(_main, plain, foe)).is_equal(_waives(plain, held, true))
 	SoloHarness.record_spell_mod(_main, foe, "Indirect Mark", {"grants_rule": "Indirect",
