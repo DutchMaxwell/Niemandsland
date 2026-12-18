@@ -784,6 +784,7 @@ func _ready() -> void:
 	opr_army_manager.name = "OPRArmyManager"
 	opr_army_manager.table = table
 	add_child(opr_army_manager)
+	opr_army_manager.table_system_changed.connect(func(_system: String) -> void: _apply_version_to_info_label())
 
 	# Model caching (R2 download) progress — model_library is created in the manager's
 	# _ready above, so it exists now.
@@ -12186,7 +12187,7 @@ func _apply_version_to_info_label() -> void:
 	if info == null:
 		return
 	var version := str(ProjectSettings.get_setting("application/config/version", "?"))
-	var rules := OPRApiClient._major_minor(OPRApiClient.rules_core_version("gf"))
+	var rules := OPRApiClient._display_version(OPRApiClient.rules_core_version(_table_system()))
 	var lines := info.text.split("\n")
 	if lines.is_empty():
 		return
@@ -16159,7 +16160,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# (3.5.3 on 3.5.1) says nothing. The rules version is the maps' own _meta.core_version, never a
 	# second constant.
 	var version_warning: String = OPRApiClient.rules_version_warning(
-		army.book_version, OPRApiClient.rules_core_version(army.game_system_abbrev))
+		army.book_version, OPRApiClient.rules_core_version(army.game_system_abbrev), army.game_system_abbrev)
 	if not version_warning.is_empty():
 		print("VERSION WARNING: %s" % version_warning)
 		_solo_show_toast(version_warning, 8.0)
