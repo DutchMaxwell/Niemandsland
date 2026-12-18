@@ -12,6 +12,8 @@ const ROW_H_SMALL := 78   # below 800 px of window height (three rows show at 72
 const PICTURE := Vector2(150, 78)
 const PICTURE_SMALL := Vector2(120, 62)
 const LOAD_W := 130
+const SHEET := Vector2(1200, 780)          # the sheet as drawn (sheet 09), UI-scale units
+const SHEET_MARGIN := Vector2(64, 60)     # its least room to the window's edges, per side
 const FONT_NAME := 22
 const MenuView = preload("res://scripts/startup_menu_view.gd")
 
@@ -36,7 +38,9 @@ func open(host: Node, dir := "") -> void:
 	add_child(root)
 	var view := host.get_viewport().get_visible_rect().size if host.is_inside_tree() else Vector2(1920, 1080)
 	_small = view.y < 800
-	(parts["sheet"] as Control).custom_minimum_size = Vector2(minf(1200, view.x - 128), minf(780, view.y - 120))
+	# menu/ui-scale-fit: the sheet as drawn, capped to the window less its margins and following the window's size
+	(parts["sheet"] as Control).custom_minimum_size = SHEET
+	MenuFit.cap(parts["sheet"] as Control, SHEET_MARGIN)
 	(parts["close"] as Button).pressed.connect(close)
 	HouseStyle.sheet_close_box(parts["close"] as Button)
 	var body := parts["body"] as VBoxContainer
@@ -88,8 +92,8 @@ func open(host: Node, dir := "") -> void:
 
 
 ## "<n> SAVES IN YOUR SAVES FOLDER", then "Open saves folder" and "Browse files…" (any folder, any .nml).
-func _footer(count: int) -> HBoxContainer:
-	var footer := HBoxContainer.new()
+func _footer(count: int) -> BoxContainer:
+	var footer := BoxContainer.new()   # menu/ui-scale-fit: the count over the buttons where they do not fit on one line
 	footer.add_theme_constant_override(&"separation", HouseStyle.GAP_ROW)
 	var line := "%d SAVE%s IN YOUR SAVES FOLDER" % [count, "" if count == 1 else "S"]
 	var count_label := _text(line, HouseStyle.CAPTION, HouseStyle.MENU_FONT_EYEBROW, HouseStyle.mono())
@@ -104,6 +108,7 @@ func _footer(count: int) -> HBoxContainer:
 		b.focus_mode = FOCUS_ALL
 		b.size_flags_horizontal = SIZE_SHRINK_END
 		footer.add_child(b)
+	MenuFit.wrap(footer)
 	return footer
 
 
@@ -165,6 +170,7 @@ func _row(info: Dictionary) -> PanelContainer:
 	words.add_child(title)
 	var facts := _text("", HouseStyle.CAPTION, HouseStyle.MENU_FONT_EYEBROW, HouseStyle.mono())
 	facts.name = "Facts"
+	facts.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # menu/ui-scale-fit: a second line where one does not fit
 	words.add_child(facts)
 	_facts.append(facts)
 	line.add_child(_text(_date(int(info.modified_unix)), HouseStyle.CAPTION, 16))

@@ -31,7 +31,7 @@ use crate::acts::{
     EPOCH_22_SCREENED_MELEE, EPOCH_23_INERT_MARKS, EPOCH_32_STRAFING,
     EPOCH_34_UNSTOPPABLE_MARK, EPOCH_37_UNSTOPPABLE_AURA, EPOCH_38_WATCHBORN_LATCH,
     EPOCH_41_SELF_DESTRUCT_SURVIVORS, EPOCH_44_SURGE_MARK, EPOCH_48_CASTER_BOOST,
-    EPOCH_51_CASTER_INTERFERENCE, EPOCH_52_UTILITY_SPELLS, EPOCH_56_GROUNDED_PROTECTION,
+    EPOCH_51_CASTER_INTERFERENCE, EPOCH_56_GROUNDED_PROTECTION,
     EPOCH_61_PRECISION_MARKERS, EPOCH_62_CASTING_MOD, EPOCH_65_MELEE_TRUTH,
     EPOCH_134_SPELL_RAPID_CHARGE, EPOCH_66_DISTANCE_TRUTH, EPOCH_67_MARKERS_BURSTS, EPOCH_68_MODIFIER_SUM,
     EPOCH_71_RAPID_CHARGE_MARK, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES,
@@ -3162,6 +3162,51 @@ fn caster_member_of(statics: &[UnitStatic], state: &State, u: usize, seams: Seam
         .iter()
         .copied()
         .find(|&h| state.alive[h] > 0 && statics[state.roster.profile[h]].is_caster)
+}
+
+/// Living caster members of `target`'s unit in drain order: host first, then living joined heroes.
+pub(crate) fn caster_members_of(statics: &[UnitStatic], state: &State, target: usize, hero_attach: bool) -> Vec<usize> {
+    let host = if hero_attach { state.attached_to.get(target).copied().flatten().unwrap_or(target) } else { target };
+    let extra = if hero_attach { state.attached[host].as_slice() } else { &[] };
+    std::iter::once(host).chain(extra.iter().copied())
+        .filter(|&u| state.alive[u] > 0 && statics[state.roster.profile[u]].is_caster)
+        .collect()
+}
+
+/// Per-member spell-token reservation against interference: reserves up to `drain` tokens per targeted unit chain.
+pub(crate) fn token_drain_reserved(statics: &[UnitStatic], state: &State, targets: &[usize], drain: i64, hero_attach: bool) -> std::collections::HashMap<usize, i64> {
+    let mut reserved = std::collections::HashMap::new();
+    if drain <= 0 { return reserved; }
+    let mut seen = Vec::new();
+    for &t in targets {
+        let host = if hero_attach { state.attached_to.get(t).copied().flatten().unwrap_or(t) } else { t };
+        if seen.contains(&host) { continue; }
+        seen.push(host);
+        let members = caster_members_of(statics, state, host, hero_attach);
+        let held: Vec<i64> = members.iter().map(|&m| state.casts[m].max(0)).collect();
+        reserved.extend(members.into_iter().zip(crate::spell::token_drain_split(&held, drain)).filter(|&(_, r)| r > 0));
+    }
+    reserved
+}
+
+/// EV stand-in for a utility token-drain spell: 0.5 per drainable token across the target unit's living casters.
+fn token_drain_ev_of(statics: &[UnitStatic], state: &State, ti: usize, drain: i64, hero_attach: bool) -> f64 {
+    let held: Vec<i64> = caster_members_of(statics, state, ti, hero_attach).iter().map(|&m| state.casts[m].max(0)).collect();
+    0.5 * (crate::spell::token_drain_split(&held, drain).into_iter().sum::<i64>() as f64)
+}
+
+/// Drains up to `drain` spell tokens from `target`'s unit (host first, then living joined heroes, floor 0) and formats the log line.
+fn apply_token_drain_chain(statics: &[UnitStatic], state: &mut State, target: usize, spell_name: &str, drain: i64, hero_attach: bool) -> String {
+    let members = caster_members_of(statics, state, target, hero_attach);
+    let held: Vec<i64> = members.iter().map(|&m| state.casts[m].max(0)).collect();
+    let mut parts = Vec::new();
+    for (m, loss) in members.into_iter().zip(crate::spell::token_drain_split(&held, drain)) {
+        if loss <= 0 { continue; }
+        state.casts[m] = (state.casts[m] - loss).max(0);
+        parts.push(format!("{} loses {loss} spell token{}", statics[state.roster.profile[m]].name, if loss == 1 { "" } else { "s" }));
+    }
+    if parts.is_empty() { format!("{spell_name}: {} has no spell tokens to lose", statics[state.roster.profile[target]].name) }
+    else { format!("{spell_name}: {}", parts.join(", ")) }
 }
 
 
@@ -7043,6 +7088,8 @@ pub(crate) fn cast_ev_of(
 ) -> f64 {
     if entry.effect_kind == "damage" {
         spell_damage_ev_of(entry, &ctx_of(&statics[state.roster.profile[ti]], state, ti), rules_epoch)
+    } else if let drain @ 1.. = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, rules_epoch) {
+        token_drain_ev_of(statics, state, ti, drain, true)
     } else {
         modifier_cast_ev_of(statics, state, si, entry, ti)
     }
@@ -10923,11 +10970,16 @@ fn best_spell_target(
 ) -> Option<(usize, usize)> {
     let player = state.player[si];
     let sight_required = !rule_on(rules_epoch, EPOCH_73_V36) || entry.needs_los;
+    let drain = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, rules_epoch);
     let mut best: Option<(usize, usize)> = None;
     let mut best_ev = -1.0f64;
     let mut best_d = f64::INFINITY;
     for ti in 0..state.units() {
         if state.player[ti] == player || state.alive[ti] <= 0 {
+            continue;
+        }
+        // Unit-targeted token drain targets the living host unit (which includes joined heroes).
+        if drain > 0 && state.attached_to.get(ti).copied().flatten().is_some_and(|h| state.alive[h] > 0) {
             continue;
         }
         // The official walk (spell_candidates, PR 1's twin): the FIRST
@@ -10954,7 +11006,11 @@ fn best_spell_target(
         }
         let Some((ou, d)) = reach else { continue; };
         let ut = &statics[state.roster.profile[ti]];
-        let ev = spell_damage_ev_of(entry, &ctx_of(ut, state, ti), rules_epoch);
+        let ev = if drain > 0 {
+            token_drain_ev_of(statics, state, ti, drain, true)
+        } else {
+            spell_damage_ev_of(entry, &ctx_of(ut, state, ti), rules_epoch)
+        };
         if ev > best_ev + CONTROL_EPS || ((ev - best_ev).abs() <= CONTROL_EPS && d < best_d) {
             best_ev = ev;
             best_d = d;
@@ -10994,7 +11050,7 @@ fn pick_cast(
             let Some(a) = crate::spell::utility_archetype_of(&entry.name) else {
                 continue;
             };
-            if !rule_on(rules_epoch, EPOCH_52_UTILITY_SPELLS) {
+            if !rule_on(rules_epoch, a.since_epoch()) {
                 continue;
             }
             if a.friendly() {
@@ -11145,6 +11201,8 @@ fn apply_utility_effect(
                 name: Rc::from(entry.name.as_str()),
             });
         }
+        // Applied once post-interference in `cast_phase` (never 3x across the D3 loop).
+        crate::spell::UtilityArchetype::TokenDrain { .. } => return,
     }
     trace_rule(
         "cast",
@@ -11422,6 +11480,8 @@ pub(crate) fn cast_phase(
     // target), planned ONCE at the first face that produces a pick (the
     // face that names the attempt and pays for it, like the threshold).
     let mut boost_plan: Option<(i64, i64, i64, i64, i64, i64)> = None;
+    let mut enemies_for_plan: Vec<(usize, i64)> = Vec::new();
+    let mut token_drain_pending: Option<(String, usize, i64)> = None;
     for d3 in 1..=3i64 {
         let Some((idx, ti, ou)) =
             pick_cast(statics, state, si, &spells, tokens, d3, caster_x, los, &origins, seams.rules_epoch)
@@ -11434,6 +11494,7 @@ pub(crate) fn cast_phase(
         // below the gate it stays blind (net 0) so every recorded corpus
         // keeps its exact boost/interference decision.
         let priced_net = if rule_on(seams.rules_epoch, EPOCH_73_V36) { casting_net } else { 0 };
+        let drain_for_pick = crate::spell::token_drain_of(&spells[idx].name, &spells[idx].effect_kind, seams.rules_epoch);
         // Wave 6 (port-caster-boost) — the boost plan lands at the FIRST
         // pick; the purse was read once before the loop, so later faces
         // shop with (and roll with) the attempt's one boost decision.
@@ -11444,13 +11505,23 @@ pub(crate) fn cast_phase(
                 } else {
                     (0, 0, 0)
                 };
+                enemies_for_plan = if drain_for_pick > 0 {
+                    let reserved = token_drain_reserved(statics, state, &[ti], drain_for_pick, seams.hero_attach);
+                    enemies.iter().filter_map(|&(u, avail)| {
+                        let res = reserved.get(&u).copied().unwrap_or(0);
+                        let cap = avail.min((state.casts[u] - res).max(0));
+                        (cap > 0).then_some((u, cap))
+                    }).collect()
+                } else {
+                    enemies.clone()
+                };
                 // Wave 6 (port-caster-interference) — the counter plans
                 // AGAINST the committed boost, at the cast's own EV (an
                 // unpriced cast draws no counter, ai_spell.gd:518-527).
                 let i = if rule_on(seams.rules_epoch, EPOCH_51_CASTER_INTERFERENCE) {
                     plan_interference(
                         cast_ev_of(statics, state, si, &spells[idx], ti, seams.rules_epoch),
-                        enemies.iter().map(|(_, t)| *t).sum(),
+                        enemies_for_plan.iter().map(|(_, t)| *t).sum(),
                         b,
                         priced_net,
                     )
@@ -11463,6 +11534,9 @@ pub(crate) fn cast_phase(
             });
         let boost = plan.0;
         let p_success = cast_success_chance_vs(casting_net, boost, plan.3);
+        if drain_for_pick > 0 && weight * p_success > 0.0 {
+            token_drain_pending.get_or_insert_with(|| (spells[idx].name.clone(), ti, drain_for_pick));
+        }
         // The cast ATTEMPT event, the table's own shape (`cast_phase`):
         // the FIRST face's spell names it, and it is the only entry the
         // `_spells_by_kind_tally` counts (the log lines below carry no kind).
@@ -11542,9 +11616,9 @@ pub(crate) fn cast_phase(
         // solo_controller.gd:4387-4397). Rules-must-log: one line per
         // interfered cast (the brief's own line shape).
         if let Some((_, _, _, inter, itarget, ifinal)) = boost_plan.filter(|p| p.3 > 0) {
-            let enemy_held: Vec<i64> = enemies.iter().map(|(_, t)| *t).collect();
+            let enemy_held: Vec<i64> = enemies_for_plan.iter().map(|(_, t)| *t).collect();
             let mut from: Vec<&str> = Vec::new();
-            for ((u, _), take) in enemies.iter().zip(crate::spell::draw_aura_tokens(&enemy_held, inter)) {
+            for ((u, _), take) in enemies_for_plan.iter().zip(crate::spell::draw_aura_tokens(&enemy_held, inter)) {
                 if take <= 0 {
                     continue;
                 }
@@ -11557,6 +11631,11 @@ pub(crate) fn cast_phase(
             );
             trace_rule("cast", "Caster", &line);
             state.cast_events.push(Rc::new(serde_json::json!({ "rule": "Caster", "log": line })));
+        }
+        if let Some((spell_name, target_idx, drain)) = token_drain_pending {
+            let line = apply_token_drain_chain(statics, state, target_idx, &spell_name, drain, seams.hero_attach);
+            trace_rule("cast", &format!("Spell {spell_name}"), &line);
+            state.cast_events.push(Rc::new(serde_json::json!({ "rule": spell_name, "log": line })));
         }
     }
 }
