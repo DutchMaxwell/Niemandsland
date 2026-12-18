@@ -1241,6 +1241,11 @@ pub const PENDING_EPOCH_HUMAN_EMPIRE_GOOD_FIGHTER: u32 = 167;
 /// normally). Earlier epochs keep the pre-drain utility behaviour byte-exact.
 pub const PENDING_EPOCH_SPELL_TOKEN_DRAIN: u32 = 168;
 
+/// GF / AoF v3.6.1 p.11 Difficult Terrain: the table's drag band asks the core without an open move session.
+/// Earlier epochs keep the old HvH answer (Strider / Flying only); from 172 an Aircraft ignores Difficult terrain
+/// and a Difficult Terrain debuff caps on clear ground too, matching the solo core's drop check.
+pub const PENDING_EPOCH_DRAG_DIFFICULT_UNIFY: u32 = 172;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
