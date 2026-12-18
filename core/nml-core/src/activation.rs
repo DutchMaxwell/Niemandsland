@@ -784,7 +784,7 @@ pub fn drop_difficult(statics: &[UnitStatic], state: &State, si: usize, terrain:
 
 /// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
 pub fn aircraft_passage(aircraft: bool, epoch: u32) -> bool {
-    aircraft && rule_on(epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_PASSAGE)
+    aircraft && rule_on(epoch, crate::acts::EPOCH_154_AIRCRAFT_PASSAGE)
 }
 
 const AIRCRAFT_ADVANCE_ONLY: &str = "Aircraft may only Advance.";
@@ -5508,6 +5508,20 @@ mod tests {
         assert_eq!(advance(crate::acts::EPOCH_152_AIRCRAFT_ADVANCE - 1), 6.0, "recordings through 151 keep the ordinary Advance");
         assert_eq!(advance(crate::acts::EPOCH_152_AIRCRAFT_ADVANCE), 36.0, "from 152 Aircraft add 30 inches");
         assert_eq!(advance(crate::acts::CURRENT_RULES_EPOCH), 36.0, "the live epoch ships the Aircraft Advance");
+    }
+
+    /// Release pin: an Aircraft flight may end on occupied ground from 154 and at the live epoch; 153 keeps the ground checks.
+    #[test]
+    fn aircraft_passage_is_live_from_epoch_154_and_ground_bound_at_153() {
+        let (mut st, _) = squad_line();
+        st.aircraft[0] = true;
+        st.positions[0] = east(4.0);
+        st.positions[2] = east(4.0);
+        let t = container_board();
+        let overlaps = |rules_epoch| crate::mv::legal::rest_illegal(&st, &t, &[0], rules_epoch).iter().any(|i| i.kind == "overlap");
+        assert!(overlaps(crate::acts::EPOCH_154_AIRCRAFT_PASSAGE - 1), "recordings through 153 keep the ground checks");
+        assert!(!overlaps(crate::acts::EPOCH_154_AIRCRAFT_PASSAGE), "from 154 an Aircraft passes over units");
+        assert!(!overlaps(crate::acts::CURRENT_RULES_EPOCH), "the live epoch ships the Aircraft passage");
     }
 
     #[test]

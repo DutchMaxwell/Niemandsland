@@ -1173,8 +1173,6 @@ pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
 
 
-/// GF Core Rules v3.6.1 p.2: Aircraft fly straight over units and terrain and cannot engage in melee.
-pub const PENDING_EPOCH_AIRCRAFT_PASSAGE: u32 = 154;
 
 /// GF Advanced v3.6.0 p.26: a Smash and Grab trap deals 2D3 hits. Earlier tapes draw one D6.
 pub const PENDING_EPOCH_TRAP_HITS: u32 = 155;
@@ -1299,7 +1297,12 @@ pub const EPOCH_152_AIRCRAFT_ADVANCE: u32 = 152;
 /// GF Dark Brothers / Dark Prime Brothers 3.6.1, Darkborn: from 153 both reach penalties (-4" shooting reach, -2"
 /// charge, 6" floor) apply when most living models of the unit have the rule. Earlier recordings keep the all-models gate.
 pub const EPOCH_153_DARKBORN_MAJORITY: u32 = 153;
-pub const CURRENT_RULES_EPOCH: u32 = 153;
+
+/// GF Core Rules v3.6.1 p.2, Aircraft: from 154 an Aircraft flight ignores units and terrain on its way and where it
+/// ends, Aircraft may only Advance, and they cannot charge, be charged or engage in melee. Earlier recordings keep the
+/// ground checks.
+pub const EPOCH_154_AIRCRAFT_PASSAGE: u32 = 154;
+pub const CURRENT_RULES_EPOCH: u32 = 154;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2704,7 +2707,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 153, "the live epoch is EPOCH_153_DARKBORN_MAJORITY");
+        assert_eq!(CURRENT_RULES_EPOCH, 154, "the live epoch is EPOCH_154_AIRCRAFT_PASSAGE");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2714,7 +2717,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":153}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":154}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
