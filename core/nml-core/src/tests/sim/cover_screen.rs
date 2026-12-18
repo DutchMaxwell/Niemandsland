@@ -89,7 +89,49 @@ fn board_with_boxes(boxes: Vec<([f64; 2], [f64; 2], i32)>) -> crate::terrain::Te
 }
 
 fn container_volley(weapon: ShootProfile, kind: i64, target_in_cover: bool, epoch: u32) -> (ShootResult, Vec<String>) {
+    container_volley_marked(weapon, kind, target_in_cover, epoch, None, false)
+}
+
+/// `UnitStatic::build_for` on the real catalogue of a plain rifle unit (no Indirect rule) of `system`: the stamp its weapons
+/// would carry as native Indirect weapons.
+fn shipped_stamp(system: &str, epoch: u32) -> crate::unit::IndirectStamp {
+    let header = format!(r#"{{"kind":"header","knobs":{{}},"profiles":{{"p":{{"unit_id":"p","name":"Rifles","quality":4,"defense":4,
+        "tough":1,"wounds_max":[1],"model_count":1,"caster_value":0,"base_radius":0.016,"game_system":"{system}",
+        "faction_folder":"","special_rules":[],"item_grants":[],"attached_hero_rules":[],"move_bands":{{"advance":6.0,"rush":12.0}},
+        "weapons":[{{"name":"Rifle","range":24,"attacks":6,"count":1,"ap":0,"rules":[]}}]}}}}}}"#);
+    let header = crate::acts::read_act_header(&header).expect("header");
+    let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    crate::unit::UnitStatic::build_for(&mut reg, header.profiles.get("p").expect("p"), epoch).indirect_stamp
+}
+
+/// GF / AoF Core Rules v3.6.1, Indirect: "When using Hold actions and shooting, may target enemies that are not in line of
+/// sight as if in line of sight, and ignores Cover from Sight Blockers." The shipped catalogues stamp exactly that on a
+/// weapon that gets Indirect: both waivers need Hold, the sight waiver is on.
+#[test]
+fn the_shipped_indirect_stamp_needs_hold_for_both_waivers() {
+    let held = crate::unit::IndirectStamp { los_waiver_off: false, los_needs_hold: true, cover_needs_hold: true };
+    for system in ["gf", "aof"] {
+        assert_eq!(shipped_stamp(system, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS), held, "{system}");
+    }
+}
+
+thread_local! {
+    /// The attackers-side records left on b after the last `container_volley_marked` volley.
+    static MARKS_LEFT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+
+/// `container_volley` with a marked-target spell's record waiting on the target `b` (`spell`, `grant`).
+fn container_volley_marked(
+    weapon: ShootProfile, kind: i64, target_in_cover: bool, epoch: u32, mark: Option<(&str, &str)>, hidden: bool,
+) -> (ShootResult, Vec<String>) {
     let (mut st, mut statics) = buff_line();
+    if let Some((spell, grant)) = mark {
+        st.buffs[2].push(crate::mods::LiveMod {
+            hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+            grants_rule: Rc::from(grant), scope: Rc::from("shooting"), attackers: true, once: true, game: false,
+            name: Rc::from(spell),
+        });
+    }
     st.attached = Rc::new(vec![vec![]; 4]);
     st.attached_to = Rc::new(vec![None; 4]);
     st.positions[0] = vec![[0.0, 0.0, 0.0], [0.0, 0.0, 1.5 * IN2M], [0.0, 0.0, 3.0 * IN2M]];
@@ -112,11 +154,15 @@ fn container_volley(weapon: ShootProfile, kind: i64, target_in_cover: bool, epoc
     statics[2].model_count = 5;
     statics[2].ctx.models = 5;
     statics[2].ctx.rules_epoch = epoch;
-    let terrain = board_with_boxes(vec![([9.0, -1.5], [0.5, 2.25], crate::terrain::CONTAINER)]);
+    // the stamp the shipped catalogue gives a plain gf rifle unit: the waivers need Hold
+    statics[0].indirect_stamp = shipped_stamp("gf", epoch);
+    // `hidden`: a longer container hides every model of b from every model of a
+    let terrain = board_with_boxes(vec![if hidden { ([9.0, 0.0], [0.5, 6.0], crate::terrain::CONTAINER) } else { ([9.0, -1.5], [0.5, 2.25], crate::terrain::CONTAINER) }]);
     let action = Action { kind, dest: if kind == ADVANCE { Some([1.0 * IN2M, 0.0, 3.0 * IN2M]) } else { None }, ..buff_action(Some("b")) };
     let seams = Seams { sighting: true, shelf_sight: true, moved_shoot: true, rules_epoch: epoch, ..Default::default() };
     let (mut tray, mut rng) = (Tray::seeded(11), crate::rng::GodotRng::new(0));
-    let shot = resolve_stochastic_tray_on_board(&statics, &st, &action, &terrain, seams, &mut rng, &mut tray).unwrap().1;
+    let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &terrain, seams, &mut rng, &mut tray).unwrap();
+    MARKS_LEFT.with(|m| m.set(after.buffs[2].iter().filter(|r| r.attackers).count()));
     let mut door = Tray::supplied(shot.rolls.iter().map(|r| r.faces.clone()).collect());
     let mut rng = crate::rng::GodotRng::new(0);
     resolve_stochastic_tray_on_board(&statics, &st, &action, &terrain, seams, &mut rng, &mut door).unwrap();
@@ -220,4 +266,65 @@ fn indirect_lifts_sight_blocker_cover_on_takedown_picks_from_epoch_141() {
     let (forest_ind, forest_said) = takedown_container_volley(&indirect_sniper, HOLD, true, EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT);
     assert!(!saves(&forest_ind).is_empty() && saves(&forest_ind).iter().all(|&t| t == 3), "terrain cover stays on Indirect Takedown -> 3+: {:?}", forest_ind.log);
     assert!(forest_said.iter().any(|l| l == "Indirect: Indirect Sniper ignores b's cover from sight blockers"), "{forest_said:?}");
+}
+
+/// GF v3.6.1 DAO Union, Coordinated Aggression ("... which friendly units get AP(1) on their weapons when shooting against
+/// once"): from the pending epoch a volley at the marked unit saves one worse and the log names the spell; one below, the
+/// record waits and nothing changes.
+#[test]
+fn coordinated_aggression_hands_the_next_volley_ap_one() {
+    let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+    let saves = |r: &ShootResult| r.rolls.iter().filter(|r| r.kind == "defense").map(|r| r.target).collect::<Vec<_>>();
+    let mark = Some(("Coordinated Aggression", crate::spell::MARK_AP_SHOOTING));
+    let (before, before_said) = container_volley_marked(gun("Rifle", 10, 24), HOLD, false, e - 1, mark, false);
+    let (after, said) = container_volley_marked(gun("Rifle", 10, 24), HOLD, false, e, mark, false);
+    assert!(!saves(&before).is_empty() && saves(&before).iter().all(|&t| t == 3), "{:?}", before.rolls);
+    assert!(!saves(&after).is_empty() && saves(&after).iter().all(|&t| t == 4), "AP(+1): 3+ becomes 4+: {:?}", after.rolls);
+    assert!(said.iter().any(|l| l == "Coordinated Aggression: a shoots with AP(+1) against b (once)"), "{said:?}");
+    assert_eq!(MARKS_LEFT.with(|m| m.get()), 0, "the volley spends the mark (once)");
+    assert!(!before_said.iter().any(|l| l.contains("Coordinated Aggression")), "{before_said:?}");
+}
+
+/// AoF v3.6.1 Dragon Empire, Ancestral Guidance ("... which friendly units get Indirect on their weapons against once"),
+/// read with GF v3.6.1 Indirect ("When using Hold actions and shooting, may target enemies that are not in line of sight as
+/// if in line of sight, and ignores Cover from Sight Blockers"): from the pending epoch a plain rifle fires at the marked
+/// unit exactly as a native Indirect weapon of the unit — held, it shoots a unit no model sees and ignores the sight
+/// blocker's cover; moved, neither, and no to-hit penalty (3.6.1 prints none) — and the log names the spell. One below,
+/// the rifle fires as a rifle.
+#[test]
+fn ancestral_guidance_makes_the_next_volley_indirect() {
+    let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+    let saves = |r: &ShootResult| r.rolls.iter().filter(|r| r.kind == "defense").map(|r| r.target).collect::<Vec<_>>();
+    let hits = |r: &ShootResult| r.rolls.iter().filter(|r| r.kind == "attack").map(|r| (r.count, r.target)).collect::<Vec<_>>();
+    let mark = Some(("Ancestral Guidance", crate::spell::MARK_INDIRECT_WEAPONS));
+    let native = ShootProfile { indirect: true, indirect_ignores_los: Some(true), indirect_los_needs_hold: true,
+        indirect_cover_needs_hold: true, ..gun("Mortar", 10, 24) };
+    let rifle = || gun("Rifle", 10, 24);
+    let run = |w: ShootProfile, kind: i64, epoch: u32, m: Option<(&str, &str)>, hidden: bool| {
+        container_volley_marked(w, kind, false, epoch, m, hidden)
+    };
+    // sight: no model of b is seen
+    let (plain_hidden, _) = run(rifle(), HOLD, e - 1, mark, true);
+    let (guided_hidden, said) = run(rifle(), HOLD, e, mark, true);
+    let (native_hidden, _) = run(native.clone(), HOLD, e, None, true);
+    assert!(hits(&plain_hidden).is_empty(), "one below: a rifle cannot shoot an unseen unit: {:?}", plain_hidden.rolls);
+    assert!(!hits(&guided_hidden).is_empty(), "held: the guided rifle shoots the unseen unit: {:?}", guided_hidden.rolls);
+    assert_eq!((hits(&guided_hidden), saves(&guided_hidden)), (hits(&native_hidden), saves(&native_hidden)));
+    assert!(said.iter().any(|l| l == "Ancestral Guidance: a's weapons shoot as Indirect against b (once)"), "{said:?}");
+    let (moved_hidden, _) = run(rifle(), ADVANCE, e, mark, true);
+    assert!(hits(&moved_hidden).is_empty(), "moved: no sight waiver without Hold: {:?}", moved_hidden.rolls);
+    let (_, _) = run(rifle(), HOLD, e, mark, true);
+    assert_eq!(MARKS_LEFT.with(|m| m.get()), 0, "the volley spends the mark (once)");
+    // cover: 3 of 5 models behind the blocker
+    let (plain_held, _) = run(rifle(), HOLD, e - 1, mark, false);
+    let (guided_held, _) = run(rifle(), HOLD, e, mark, false);
+    let (native_held, _) = run(native.clone(), HOLD, e, None, false);
+    assert!(!saves(&plain_held).is_empty() && saves(&plain_held).iter().all(|&t| t == 3), "{:?}", plain_held.rolls);
+    assert!(!saves(&guided_held).is_empty() && saves(&guided_held).iter().all(|&t| t == 4), "held: cover goes: {:?}", guided_held.rolls);
+    assert_eq!(saves(&guided_held), saves(&native_held));
+    // moved: the waivers need Hold, so the blocker's cover stays — as for the native weapon
+    let (guided_moved, _) = run(rifle(), ADVANCE, e, mark, false);
+    let (native_moved, _) = run(native, ADVANCE, e, None, false);
+    assert!(!saves(&guided_moved).is_empty() && saves(&guided_moved).iter().all(|&t| t == 3), "{:?}", guided_moved.rolls);
+    assert_eq!((hits(&guided_moved), saves(&guided_moved)), (hits(&native_moved), saves(&native_moved)));
 }

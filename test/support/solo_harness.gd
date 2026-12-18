@@ -832,3 +832,16 @@ static func spend_once_mods(
 
 static func spend_once_kind(main: Node, member: GameUnit, roles: Array, keep_spell := "") -> void:
 	main._solo_spend_once_kind(member, roles, keep_spell)
+
+
+## NACHTMAHR owes the player one reply and plays it: the alternation pump runs once,
+## as after a human activation.
+static func ai_reply(main: Node) -> void:
+	main._solo_pending_replies = 1
+	await main._solo_pump()
+
+
+## The open action confirmation (Next Round, End Battle …); null when none is open.
+static func action_confirm(main: Node) -> PromptCard:
+	var card: Variant = main._action_confirm_card
+	return card as PromptCard if is_instance_valid(card) else null

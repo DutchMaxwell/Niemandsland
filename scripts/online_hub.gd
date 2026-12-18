@@ -85,7 +85,10 @@ func _init() -> void:
 	address.name = "RelayAddress"
 	address.flat = true
 	address.focus_mode = FOCUS_NONE   # one stop for the line: the words before it hold the focus
-	address.text = InternetLobby.DEFAULT_RELAY_URL
+	address.size_flags_horizontal = SIZE_EXPAND_FILL
+	address.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	address.clip_text = true
+	address.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	address.add_theme_font_override(&"font", HouseStyle.mono())
 	address.add_theme_font_size_override(&"font_size", HouseStyle.MENU_FONT_MONO)
 	address.add_theme_color_override(&"font_color", HouseStyle.MUTED)
@@ -96,6 +99,8 @@ func _init() -> void:
 	relay_row.add_child(address)
 	left.add_child(relay_row)
 	relay_field = NetDialog.line_edit(InternetLobby.DEFAULT_RELAY_URL, InternetLobby.DEFAULT_RELAY_URL)
+	address.text = _relay()
+	relay_field.text_changed.connect(func(_text: String) -> void: address.text = _relay())
 	relay_field.visible = false
 	left.add_child(relay_field)
 
@@ -352,19 +357,15 @@ func _on_join() -> void:
 			"An invitation code has %d characters, for example ABC-123." % JOIN_CODE_LEN
 		join_error.visible = true
 		return
-	var url := relay_field.text.strip_edges()
-	join_requested.emit(code, url if not url.is_empty() else InternetLobby.DEFAULT_RELAY_URL,
-		PlayerIdentity.sanitize(name_field.text), join_button)
+	join_requested.emit(code, _relay(), PlayerIdentity.sanitize(name_field.text), join_button)
 
 
 ## Today's settings of an online table (the menu's create window had the same five).
 func _on_prepare() -> void:
-	var url := relay_field.text.strip_edges()
 	var player_name := PlayerIdentity.sanitize(name_field.text)
 	PlayerIdentity.save_name(player_name)
 	_drop_lobby()
-	host_requested.emit(host_settings(player_name, url if not url.is_empty() else InternetLobby.DEFAULT_RELAY_URL,
-		public_check.button_pressed))
+	host_requested.emit(host_settings(player_name, _relay(), public_check.button_pressed))
 
 
 ## The settings that make the next table an online room hosted by this player.

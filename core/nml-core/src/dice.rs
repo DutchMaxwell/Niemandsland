@@ -3011,7 +3011,14 @@ pub(crate) fn resolve_volley_with_pick_label(
             if att.feat_ap_bonus > 0 {
                 say_rule(tray, "cond_ap", att.side, || format!("Piercing Feat: AP(+{}) against {def_owner}", att.feat_ap_bonus));
             }
-            if att.pierce_shooting_grant {
+            if !att.indirect_weapons_from.is_empty() {
+                say_rule(tray, "mark", att.side, || format!("{}: {}'s weapons shoot as Indirect against {def_owner} (once)",
+                    att.indirect_weapons_from, sh.owner));
+            }
+            if att.pierce_shooting_grant && !att.pierce_shooting_from.is_empty() {
+                say_rule(tray, "mark", att.side, || format!("{}: {} shoots with AP(+1) against {def_owner} (once)",
+                    att.pierce_shooting_from, sh.owner));
+            } else if att.pierce_shooting_grant {
                 say_rule(tray, "mark", att.side, || format!("Piercing Mark: friendly attackers get AP(+1) against {def_owner} (once)"));
             }
             // Wave 2 — the Slayer mark's granted conditional (epoch-gated).

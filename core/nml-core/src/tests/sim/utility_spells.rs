@@ -181,8 +181,7 @@ use super::*;
 
     /// The 9 unmapped instances stay skipped: charging-scoped AP (the
     /// ledger's scope reader refuses "charging" records — the GDScript's own
-    /// v1 limitation), attackers-side AP when shooting against (no
-    /// defender-side AP fold); the forced 6" displacements (Deep Hypnosis,
+    /// v1 limitation); the forced 6" displacements (Deep Hypnosis,
     /// Seductive Invocation) map from `PENDING_EPOCH_MORALE_TEST_SPELLS` only
     /// and stay off below it (`UtilityArchetype::on_at`). Both
     /// spellings of the shadow_leagues entry map (the committed map carries
@@ -191,7 +190,6 @@ use super::*;
     fn the_unmapped_names_stay_unmapped() {
         assert!(crate::spell::utility_archetype_of("Berserker Frenzy").is_none());
         assert!(crate::spell::utility_archetype_of("Furious Frenzy").is_none());
-        assert!(crate::spell::utility_archetype_of("Coordinated Aggression").is_none());
         for name in ["Deep Hypnosis", "Seductive Invocation"] {
             let a = crate::spell::utility_archetype_of(name).expect("mapped from the morale-test spells epoch");
             assert!(!a.on_at(crate::acts::CURRENT_RULES_EPOCH), "{name} stays off below the pending epoch");
@@ -199,6 +197,25 @@ use super::*;
         }
         assert!(crate::spell::utility_archetype_of("Psy-Emowerment").is_some());
         assert!(crate::spell::utility_archetype_of("Psy-Empowerment").is_some());
+    }
+
+    /// GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: from the pending epoch, Coordinated Aggression and Ancestral
+    /// Guidance leave an attackers-side once-record ("AP(+1) when shooting" / "Indirect weapons") on the picked enemy unit;
+    /// one below they are cast without an effect and the target keeps nothing.
+    #[test]
+    fn the_marked_target_spells_mark_the_enemy_from_the_pending_epoch_only() {
+        let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+        for (name, grant) in [("Coordinated Aggression", crate::spell::MARK_AP_SHOOTING),
+                ("Ancestral Guidance", crate::spell::MARK_INDIRECT_WEAPONS)] {
+            let (mut st, statics) = utility_line(name);
+            let los = vec![true; st.units()];
+            cast_phase(&statics, &mut st, 0, &los, epoch(e), None);
+            assert!(st.buffs[3].iter().any(|r| r.attackers && r.once && &*r.grants_rule == grant && &*r.scope == "shooting"
+                && &*r.name == name), "{name} at {e}: {:?}", st.buffs[3]);
+            let (mut st, statics) = utility_line(name);
+            cast_phase(&statics, &mut st, 0, &los, epoch(e - 1), None);
+            assert!(st.buffs.iter().all(|b| b.is_empty()), "{name} below {e}: no record: {:?}", st.buffs);
+        }
     }
 
     // --- 3.6.1 utility token-drain spells (PENDING_EPOCH_SPELL_TOKEN_DRAIN) ---

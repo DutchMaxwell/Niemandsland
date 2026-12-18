@@ -4895,6 +4895,14 @@ impl NmlCore {
         vdict! { "rule" => r.grants_rule.as_str(), "granted_to" => &granted_to }
     }
 
+    /// The rule a landed marked-target spell (Coordinated Aggression, Ancestral Guidance) hands friendly attackers of the picked
+    /// unit at `rules_epoch`, "" otherwise (`spell::marked_target_grant`): the table's record carries it as an attackers-side
+    /// once-record scoped to shooting, the same record the core's cast places.
+    #[func]
+    fn marked_target_grant(&self, spell: GString, rules_epoch: i64) -> GString {
+        GString::from(nml_core::spell::marked_target_grant(&spell.to_string(), rules_epoch.max(0) as u32))
+    }
+
     /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
     #[func]
     fn spell_bridge_flag(&self, grant: GString) -> GString {

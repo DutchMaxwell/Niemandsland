@@ -18,6 +18,8 @@ const HINTS := {
 
 ## The Units dock (injected by main.gd): the line sits ABOVE its tab / open strip, never on it.
 var dock: Node = null
+## A menu the line must never draw across (the radial wheel): while it is visible the line stays hidden.
+var occluder: CanvasItem = null
 const DOCK_GAP := 6.0
 const LINE_H := 24.0
 
@@ -88,7 +90,7 @@ func on_hover_changed(obj: Node3D) -> void:
 
 
 func _on_dwell() -> void:
-	if _pending_text.is_empty():
+	if _pending_text.is_empty() or _occluded():
 		return
 	_label.text = _pending_text
 	_panel.visible = true
@@ -109,6 +111,20 @@ func set_dock(p_dock: Node) -> void:
 	dock = p_dock
 	if dock != null and dock.has_signal("occupied_changed"):
 		dock.occupied_changed.connect(_place)
+
+
+## Acceptance 0.3.16: a radial wheel opened low on the screen sat under this line and lost its upper
+## wedges. The wheel wins: the line hides when it opens and does not come back while it is up.
+func set_occluder(p_occluder: CanvasItem) -> void:
+	occluder = p_occluder
+	if occluder != null:
+		occluder.visibility_changed.connect(func() -> void:
+			if _occluded():
+				_hide())
+
+
+func _occluded() -> bool:
+	return occluder != null and is_instance_valid(occluder) and occluder.is_visible_in_tree()
 
 
 func _hide() -> void:

@@ -591,7 +591,18 @@ pub enum UtilityArchetype {
     /// (host first, then living joined heroes in join order, floor 0); the
     /// target may not spend those `tokens` spell tokens to prevent the effect.
     TokenDrain { tokens: i64 },
+    /// "Pick up to two enemy units ..., which friendly units get <grant> on their weapons [when shooting] against once"
+    /// — an attackers-side once-record on the picked unit, read by the next friendly volley against it and spent by that
+    /// exchange (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    MarkVs { grant: &'static str },
 }
+
+/// The grant Coordinated Aggression's mark hands a volley against the marked unit: the Piercing Shooting mark's own
+/// "AP(+1) when shooting" record, so the volley's existing AP leg reads it.
+pub const MARK_AP_SHOOTING: &str = "AP(+1) when shooting";
+/// The grant Ancestral Guidance's mark hands a volley against the marked unit: its weapons shoot as Indirect weapons.
+/// Its own name, so the older sight-only "Indirect" mark reader (`mods::granted_vs(.., "Indirect")`) never reads it.
+pub const MARK_INDIRECT_WEAPONS: &str = "Indirect weapons";
 
 impl UtilityArchetype {
     /// The friendly-utility pick takes the caster's unit (the buff
@@ -616,6 +627,7 @@ impl UtilityArchetype {
         match self {
             UtilityArchetype::TokenDrain { .. } => crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN,
             UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::PENDING_EPOCH_MORALE_TEST_SPELLS,
+            UtilityArchetype::MarkVs { .. } => crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS,
             _ => crate::acts::EPOCH_52_UTILITY_SPELLS,
         }
     }
@@ -629,6 +641,7 @@ impl UtilityArchetype {
             UtilityArchetype::ApOwn { .. } => "attacker-side AP record",
             UtilityArchetype::PushOnFailedMorale { .. } => "Shaken (failed Morale Test)",
             UtilityArchetype::TokenDrain { .. } => "spell token loss",
+            UtilityArchetype::MarkVs { .. } => "mark for friendly attackers",
         }
     }
 }
@@ -658,6 +671,10 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         "Deep Hypnosis" | "Seductive Invocation" => Some(UtilityArchetype::PushOnFailedMorale { move_in: 6 }),
         // GF / GFF / AoF / AoFS v3.6.1: utility spells that drain 2 spell tokens.
         "Shifting Form" | "Aether-Cloud Rune" | "Burn the Heretic" => Some(UtilityArchetype::TokenDrain { tokens: 2 }),
+        // GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: "Pick up to two enemy units within 18\" in line of sight,
+        // which friendly units get AP(1) ... when shooting against once" / "... Indirect on their weapons against once".
+        "Coordinated Aggression" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_SHOOTING }),
+        "Ancestral Guidance" => Some(UtilityArchetype::MarkVs { grant: MARK_INDIRECT_WEAPONS }),
         _ => None,
     }
 }
@@ -708,6 +725,17 @@ pub fn casting_net(caster: &str, chain: &[(&[crate::mods::LiveMod], i64)], ampli
 /// (GF / AoF Core Rules v3.6.1, Caster(X): "on 4+ resolve the spell's effect"; a roll target stays between 2+ and 6+).
 pub fn cast_base_target(base: i64, net: i64) -> i64 {
     if net != 0 { (base - net).clamp(2, 6) } else { base }
+}
+
+/// The rule a landed marked-target spell hands friendly attackers of the picked unit, "" when `spell` is none or the record's
+/// epoch is below `PENDING_EPOCH_MARKED_TARGET_SPELLS`. The one answer for the sim's cast, the core's tray cast and the table's
+/// record (`NmlCore.marked_target_grant`), so all three place the same attackers-side once-record.
+pub fn marked_target_grant(spell: &str, rules_epoch: u32) -> &'static str {
+    match utility_archetype_of(spell) {
+        Some(UtilityArchetype::MarkVs { grant })
+            if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) => grant,
+        _ => "",
+    }
 }
 
 #[cfg(test)]

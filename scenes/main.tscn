@@ -140,6 +140,7 @@ anchor_right = 1.0
 offset_left = -300.0
 offset_bottom = 100.0
 grow_horizontal = 0
+autowrap_mode = 3
 text = "Niemandsland
 Controls:
 - WASD: Move Camera
@@ -149,6 +150,8 @@ Controls:
 - Alt + Click: Multi-Select
 - Double Click: Select Whole Unit
 - Right Click: Menu / Remove Ruler
+- Right Click (unit): Shoot, Fight, Cast - against NACHTMAHR, or with Rules automation on
+- Dice > Movement: Advance, Rush or Charge - how far the next drag may go
 - Shift + Click: Measure
 - R (hold): Rotate to face cursor
 - Shift+R: Rotate Group (Ctrl=rev)

@@ -665,6 +665,12 @@ pub struct Ctx {
     pub versatile_closest: bool,
     /// A live `grants_rule: "AP(+1) when shooting"` (Piercing Shooting Mark).
     pub pierce_shooting_grant: bool,
+    /// The marked-target spell behind `pierce_shooting_grant` (Coordinated Aggression), named by the AP line; "" for the
+    /// Piercing Shooting Mark (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    pub pierce_shooting_from: &'static str,
+    /// Ancestral Guidance's mark on the target: this volley's weapons shoot as Indirect weapons
+    /// (`PENDING_EPOCH_MARKED_TARGET_SPELLS`); "" when no such mark waits on the target.
+    pub indirect_weapons_from: &'static str,
     /// A live `grants_rule: "AP(+1) in melee"` (Piercing Fighting Mark).
     pub pierce_melee_grant: bool,
     /// A live `grants_rule: "Piercing Assault"` — AP(+1) while charging.
@@ -1502,6 +1508,30 @@ pub const REPEL_AMBUSHERS_DIST_IN: f64 = 12.0;
 /// table's own `coordinate_range_of` shape.
 pub const COORDINATE_RANGE_IN: f64 = 12.0;
 
+/// What the "Indirect" stamp of `UnitStatic::build_for` gives a weapon: the entry's `ignores_los` switched off, and the
+/// rules-3.6 `los_needs_hold` / `cover_needs_hold`. The default is the shipped entry's answer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IndirectStamp {
+    pub los_waiver_off: bool,
+    pub los_needs_hold: bool,
+    pub cover_needs_hold: bool,
+}
+
+impl IndirectStamp {
+    /// `shoot` as native Indirect weapons of the unit: a weapon already Indirect keeps its own stamp.
+    pub fn indirect_copies(self, shoot: &[ShootProfile]) -> Vec<ShootProfile> {
+        shoot.iter().cloned().map(|mut p| {
+            if !p.indirect {
+                p.indirect = true;
+                p.indirect_ignores_los = Some(!self.los_waiver_off);
+                p.indirect_los_needs_hold = self.los_needs_hold;
+                p.indirect_cover_needs_hold = self.cover_needs_hold;
+            }
+            p
+        }).collect()
+    }
+}
+
 /// The immutable per-unit closure of `resolve`/`reply_threat`.
 #[derive(Debug, Clone, Default)]
 pub struct UnitStatic {
@@ -1529,6 +1559,9 @@ pub struct UnitStatic {
     /// sees them: `profiles_in_range`'s Strafing filter (ai_shooting.gd:20-21)
     /// IS `weapon_only` ("This weapon may only be used in this way").
     pub strafe_shoot: Vec<ShootProfile>,
+    /// The stamp a weapon of this unit would carry if it had Indirect (the system's "Indirect" entry), for Ancestral
+    /// Guidance's granted Indirect (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    pub indirect_stamp: IndirectStamp,
     /// WAVE 3 — the Fortified family's own registry names as carried (unit.rs
     /// ::fortified_alias_of, gated `EPOCH_6_TABLE_RULES`), for the
     /// rules-must-log line the volley/melee orchestrators push. "" = none.
@@ -4617,6 +4650,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         versatile_no_gate,
         versatile_closest,
         pierce_shooting_grant: false,
+        pierce_shooting_from: "",
+        indirect_weapons_from: "",
         pierce_melee_grant: false,
         pierce_assault_grant: false,
         surge_mark_grant: false,
@@ -8514,6 +8549,7 @@ impl UnitStatic {
         let p = &p;
         let trace73 = rule_on(rules_epoch, EPOCH_73_V36) && crate::mv::plain_memo::trace_rules_on();
         let mut shoot = profiles_in_range(&p.weapons, 0.0);
+        let mut indirect_stamp = IndirectStamp::default();
         // Rules 3.6: the table bridges a unit's own Relentless onto its weapon
         // profile at the reading seam, so the weapon does not have to print it.
         // Mirror that on the shoot array only; the melee array carries range 0
@@ -8978,6 +9014,7 @@ impl UnitStatic {
             // the true every fold assumed, so replays stay byte-exact.
             let ignores_los =
                 entry.as_ref().is_none_or(|e| e.param_b_or("ignores_los", true));
+            indirect_stamp.los_waiver_off = !ignores_los;
             for sp in shoot.iter_mut() {
                 if sp.indirect {
                     sp.indirect_ignores_los = Some(ignores_los);
@@ -8995,6 +9032,7 @@ impl UnitStatic {
             };
             let los = needs_hold("los_needs_hold");
             let cover = needs_hold("cover_needs_hold");
+            (indirect_stamp.los_needs_hold, indirect_stamp.cover_needs_hold) = (los, cover);
             for sp in shoot.iter_mut().filter(|sp| sp.indirect) {
                 sp.indirect_los_needs_hold = los;
                 sp.indirect_cover_needs_hold = cover;
@@ -9067,6 +9105,7 @@ impl UnitStatic {
             shoot,
             melee,
             strafe_shoot,
+            indirect_stamp,
             model_count: p.model_count,
             wounds_max: p.wounds_max.clone(),
             quality: p.quality,

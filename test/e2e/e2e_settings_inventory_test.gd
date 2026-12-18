@@ -891,6 +891,7 @@ func test_an_applied_ui_scale_reverts_unless_kept() -> void:
 
 func test_the_menus_ui_scale_row_keeps_its_question() -> void:
 	_panel.set_modal(true)
+	await get_tree().process_frame   # the old slider block has been freed
 	var page: Node = _panel._page("Display")
 	var slider: HSlider = null
 	for n: Node in page.find_children("*", "HSlider", true, false):
@@ -902,6 +903,10 @@ func test_the_menus_ui_scale_row_keeps_its_question() -> void:
 	var apply := _button("Apply")
 	assert_bool(apply != null and page.is_ancestor_of(apply) and apply.is_visible_in_tree()) \
 		.override_failure_message("the Apply question is not on the Display page's UI Scale row").is_true()
+	var question := _label("Apply UI scale %.2fx?" % slider.value)
+	assert_bool(question != null and apply != null and question.get_parent() == apply.get_parent()) \
+		.override_failure_message("the question must stay beside Apply, separate from the slider value").is_true()
+	assert_object(_label("%.2fx" % slider.value)).is_not_null()
 	_assert_scale(before, "menu slider moved")
 	if _button("Cancel") != null:
 		_button("Cancel").pressed.emit()
@@ -945,3 +950,26 @@ func test_the_ui_scale_ghost_follows_the_slider_and_leaves_the_live_scale() -> v
 	_assert_scale(other, "applied and kept")
 	GraphicsSettings.apply_ui_scale(before)
 	slider.set_value_no_signal(before)
+
+
+## The question belongs to the live slider only. Headless can check which canvas items the capture will draw
+## while the root is at the proposed scale, even though it cannot read back the pixels.
+func test_the_ui_scale_ghost_excludes_the_live_apply_and_cancel_row() -> void:
+	var slider := _scale_slider()
+	var other := _other_scale(slider)
+	var root := get_tree().root
+	var row := _button("Apply").get_parent() as Control
+	assert_object(_button("Cancel").get_parent()).is_same(row)
+	var captured: Array[bool] = []
+	var inspect := func() -> void:
+		if is_equal_approx(root.content_scale_factor, other):
+			for child in root.get_children():
+				if child is SubViewport:
+					captured.append((child.canvas_cull_mask & row.visibility_layer) != 0)
+	root.size_changed.connect(inspect)
+	slider.value = other
+	await get_tree().create_timer(0.3).timeout
+	root.size_changed.disconnect(inspect)
+	assert_array(captured).override_failure_message("the ghost also draws Apply and Cancel: %s" % [captured]).is_equal([false])
+	assert_bool(row.is_visible_in_tree() and (root.canvas_cull_mask & row.visibility_layer) != 0).is_true()
+	_button("Cancel").pressed.emit()

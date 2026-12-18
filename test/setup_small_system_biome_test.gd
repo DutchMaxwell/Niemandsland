@@ -25,7 +25,7 @@ static func _shown_texts(root: Node) -> Array:
 func _open_layout(dialog: TableSizeDialog) -> Control:
 	(dialog.find_child("LayoutRow", true, false) as Button).pressed.emit()
 	await get_tree().process_frame
-	return dialog.find_child("FoldedRows", true, false).get_parent().get_parent() as Control
+	return dialog.get("_step04") as Control   # the layout page (its left column now sits in a clip, nml-4wzz)
 
 
 func _generate_cards(page: Control) -> Array:
