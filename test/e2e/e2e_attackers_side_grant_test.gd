@@ -7,7 +7,7 @@ extends GdUnitTestSuite
 ##   2. the target's own attack then spent the once-record (mods_for "grant" never split the
 ##      beneficiary), so the friendly attackers never got it — the cast was wasted.
 ## The Rust core keeps the roles apart (mods.rs:104-105: Grant = !attackers, GrantVs = attackers).
-## The attackers get the rule TARGET-AWARE through the bridge (attacker_grants_from_target).
+## The attackers get the rule TARGET-AWARE through the core door (AiSpell.granted_rules_of).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
@@ -75,10 +75,9 @@ func test_the_debuffed_enemys_own_attack_gets_no_flag_from_it() -> void:
 	var foe := _unit(2, "Grunts", Vector3.ZERO)
 	var friend := _unit(1, "Hunters", Vector3(2.0 * INCH, 0, 0))
 	_debuff_rending_on(foe)
-	var own_attack: Dictionary = _main._solo_bridge_granted_flags(foe, {"range": 0, "rules": []}, friend)
-	assert_bool(bool(own_attack.get("rending", false))) \
-		.override_failure_message("S1-05 — the debuffed enemy's own attack got Rending (profile: %s)" % str(own_attack)) \
-		.is_false()
+	var own_attack: PackedStringArray = AiSpell.granted_rules_of(foe, friend, false)
+	assert_array(Array(own_attack)).override_failure_message(
+		"S1-05 — the debuffed enemy's own attack got Rending (grants: %s)" % str(own_attack)).not_contains(["Rending"])
 
 
 ## CONTROL (the actual purpose of the spell): whoever attacks the target DOES get the rule, via the bridge.
@@ -86,10 +85,9 @@ func test_the_friendly_attacker_still_gets_the_rule_against_the_target() -> void
 	var foe := _unit(2, "Grunts", Vector3.ZERO)
 	var friend := _unit(1, "Hunters", Vector3(2.0 * INCH, 0, 0))
 	_debuff_rending_on(foe)
-	var attack: Dictionary = _main._solo_bridge_granted_flags(friend, {"range": 0, "rules": []}, foe)
-	assert_bool(bool(attack.get("rending", false))) \
-		.override_failure_message("the attackers-side grant must reach the friendly attacker (profile: %s)" % str(attack)) \
-		.is_true()
+	var attack: PackedStringArray = AiSpell.granted_rules_of(friend, foe, false)
+	assert_array(Array(attack)).override_failure_message(
+		"the attackers-side grant must reach the friendly attacker (grants: %s)" % str(attack)).contains(["Rending"])
 
 
 ## CONTROL: an own-store buff (`beneficiary` empty) still lands on its holder — only the attackers-side

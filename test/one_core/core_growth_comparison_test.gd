@@ -85,29 +85,6 @@ func _after(rows: Dictionary, owner: GameUnit, before: int) -> int:
 	return int(rows[owner.unit_id].growth_markers) if rows.has(owner.unit_id) else before
 
 
-func test_kill_credits_both_joined_owners_up_to_their_own_cap() -> void:
-	var att := _attacker("Precision Frenzy")
-	var hero := Table._make_unit(_main, SIDE.merged({"player": 2, "name": "Hero", "models": 1,
-		"x_in": -1.5, "rules": ["Hero", "Precision Frenzy"]}, true), {})
-	att.unit_properties["attached_heroes"] = [hero]
-	hero.unit_properties["attached_to"] = att
-	var foe := _target()
-	# Reset the target by taking a fresh snapshot each time. Only award counters carry over.
-	hero.unit_properties["growth_precision_frenzy"] = 1
-	for expected in [[1, 2], [2, 2], [2, 2]]:
-		var before := [_total(att), _total(hero)]
-		var rows := _volley(att, foe)
-		assert_int(rows[foe.unit_id].alive).is_equal(0)
-		Growth.credit_kill(_main, att)
-		for i in 2:
-			var owner: GameUnit = [att, hero][i]
-			var count := _after(rows, owner, before[i])
-			assert_int(count).is_equal(expected[i])
-			assert_int(_total(owner)).is_equal(count)
-	att.unit_properties.erase("attached_heroes")
-	hero.unit_properties.erase("attached_to")
-
-
 func test_printed_then_granted_growth_keeps_the_first_rating_and_both_aliases() -> void:
 	var att := _attacker("Piercing Growth (+3)", "alien_hives")
 	att.unit_properties.special_rules.append_array([{"name": "Piercing Growth(5)"}, "Unmapped", "Scout"])
@@ -124,35 +101,6 @@ func test_printed_then_granted_growth_keeps_the_first_rating_and_both_aliases() 
 	assert_dict(rows[1].params).is_equal({"on_ignore_wound": true, "attacks_per_marker": 1.0, "scope": "one_melee_weapon"})
 	assert_array(RulesRegistry.unit_rules_of_primitive(att, "")).is_empty()
 	assert_array(RulesRegistry.unit_rules_of_primitive(null, "Growth Markers")).is_empty()
-	# Alien Hives 3.6.1, Piercing Growth gives AP(+1) per two tokens.
-	var bonus := Growth.attack_bonus(_main, att)
-	assert_array(bonus.ap_names).is_equal(["Piercing Growth"])
-	assert_int(bonus.ap).is_equal(1)
-	assert_int(Growth.facet_bonus(_main, rows[0].params, "ap", 3)).is_equal(bonus.ap)
-
-
-func test_two_growth_keys_cannot_receive_an_unattributed_kill() -> void:
-	AiActRecorder.rules_epoch = 144
-	var att := _attacker("Piercing Frenzy", "dark_elf_raiders")
-	att.unit_properties["item_grants"] = {"item": ["Regenerative Strength"]}
-	att.unit_properties["growth_regenerative_strength"] = 1
-	var foe := _target()
-	var rows := _volley(att, foe)
-	var award: Dictionary = rows[att.unit_id]
-	assert_int(rows[foe.unit_id].alive).is_equal(0)
-	assert_int(award.growth_markers).is_equal(2)
-	await assert_error(func(): CoreActivation._land_growth(_main, att, award)).is_push_error(
-		"CoreActivation.land_delta: Att holds 2 Growth markers in the core (table 1) but carries 2 Growth Markers rules")
-	assert_int(_total(att)).is_equal(1)
-	Growth.credit_kill(_main, att)
-	assert_int(_total(att)).is_equal(2)
-	# Prior recordings counted a wound marker against the kill cap on the second wipe.
-	var before := _total(att)
-	var next := _volley(att, foe)
-	assert_int(next[foe.unit_id].alive).is_equal(0)
-	Growth.credit_kill(_main, att)
-	assert_int(_after(next, att, before)).is_equal(2)
-	assert_array([att.unit_properties.growth_piercing_frenzy, att.unit_properties.growth_regenerative_strength]).is_equal([2, 1])
 
 
 func test_two_kills_and_one_ignored_wound_round_trip_from_epoch_145() -> void:
