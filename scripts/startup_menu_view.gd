@@ -27,6 +27,7 @@ var _news_title: Label
 var _news_count: Label
 var _news_picture: TextureRect
 var _news_shown := false   # the release notes have cards
+var _news_room := true     # the news card keeps clear of the list (menu/ui-scale-fit); the list has What's new too
 var _scroll: ScrollContainer
 var _main: VBoxContainer
 var _actions: VBoxContainer
@@ -282,6 +283,8 @@ func _ready() -> void:
 	_build_news_card()
 	buttons.HelpBtn.pressed.connect(func() -> void: show_route("help"))
 	resized.connect(_layout)
+	for line: Label in [version,status]:   # the caption follows the background's name and the version text
+		line.minimum_size_changed.connect(_place_caption,CONNECT_DEFERRED)
 	_layout()
 
 
@@ -368,7 +371,7 @@ static func count_words(count: int, noun: String) -> String:
 
 
 func _sync_news_card() -> void:
-	news_card.visible = _news_shown and not route_panel.visible
+	news_card.visible = _news_shown and _news_room and not route_panel.visible and page_open == null
 
 
 ## The Continue card's two gold corner brackets (sheet 01 .cont.brackets): the house's thin bent ones on the card's frame.
@@ -680,7 +683,19 @@ func _layout() -> void:
 	status.size.x = 354
 	news_card.size = Vector2(NEWS_W,NEWS_H)
 	news_card.position = Vector2(size.x-64-NEWS_W,size.y-96-NEWS_H)
+	_news_room = not Rect2(_scroll.position,_scroll.size).grow(WINDOW_MARGIN).intersects(Rect2(news_card.position,news_card.size))
+	_sync_news_card()
+	_place_caption()
 	_fit_route()
+
+
+## The scene caption stands on the version line's row, 64 px from the right edge (sheet 01 .scene); where the version
+## line would run into it, the caption stands over the footer links' row instead.
+func _place_caption() -> void:
+	var line := version.get_combined_minimum_size()
+	var caption_x := size.x-64-status.get_combined_minimum_size().x
+	var clear := version.position.x+line.x+WINDOW_MARGIN <= caption_x
+	status.position.y = size.y-50 if clear else _footer.position.y-status.get_combined_minimum_size().y-4
 
 
 ## The route panel beside the list where the window has room for it, in the list's place where it has not, and never
