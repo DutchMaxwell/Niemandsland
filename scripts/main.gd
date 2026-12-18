@@ -9425,8 +9425,10 @@ func _solo_end_targeting() -> void:
 		_solo_los_label.queue_free()
 	_solo_los_label = null
 	_solo_los_cache = {}
-	if landing_preview != null:
-		landing_preview.clear()   # Automodus 1.7: the hover ghosts end with the mode (click, Esc, right-click)
+	if object_manager != null and object_manager.has_method("clear_landing_preview"):
+		object_manager.clear_landing_preview()   # Automodus 1.7: the hover ghosts and lines end with the mode
+	elif landing_preview != null:
+		landing_preview.clear()
 
 
 ## Targeting-mode input, driven by the pure SoloController.targeting_route router. Mouse events reach it
@@ -9595,7 +9597,12 @@ func _solo_hover_auto_point(point: Variant) -> void:
 
 func _solo_auto_point_dwell() -> void:
 	if _solo_now_ms() - int(_solo_target_mode.get("auto_pending_ms", 0)) >= SOLO_AUTO_DWELL_MS:
-		_solo_show_auto_point(_solo_target_mode.get("auto_pending"))
+		var pending: Variant = _solo_target_mode.get("auto_pending")
+		if pending != _solo_target_mode.get("auto_hovered"):
+			_solo_show_auto_point(pending)
+			return
+	if object_manager != null and object_manager.has_method("step_landing_lines"):
+		object_manager.step_landing_lines(self)
 
 
 func _solo_now_ms() -> int:
@@ -9611,20 +9618,43 @@ func _solo_on_own_base(unit: GameUnit, point: Vector3) -> bool:
 	return false
 
 
-## Automodus steps 1.8b/1.8f: the Rush/Advance ghosts for a table point (clamped to the reach along the engine path),
-## one planner run per grid cell (cached in auto_previews), rebuilt only when the hovered cell changes.
+## Pure gate for OD 7 shooting lines during a hovered point move: Advance shoots (unless Shaken
+## or Cumbersome under rules 3.6); Rush shoots only with Quick Shot.
+func _solo_auto_point_can_shoot(unit: GameUnit, verb: int) -> bool:
+	if unit == null or unit.is_shaken or cumbersome_active(unit):
+		return false
+	return verb == AiDecision.Action.ADVANCE \
+		or (verb == AiDecision.Action.RUSH and CoreActivation.quick_shot(unit, null))
+
+
+## Automodus steps 1.8b/1.8f + OD 2/4/7: the Rush/Advance ghosts for a table point (clamped to the
+## reach along the engine path), one planner run per grid cell (cached in auto_previews), rebuilt
+## only when the hovered cell changes. Reuses object_manager's drag shooting-line queue for Advance
+## (and Quick Shot Rush).
 func _solo_show_auto_point(point: Variant) -> void:
 	if landing_preview == null or point == _solo_target_mode.get("auto_hovered"):
 		return
 	_solo_target_mode["auto_hovered"] = point
 	_solo_target_mode["auto_preview_frame"] = Engine.get_process_frames()
+	var unit: GameUnit = _solo_target_mode.get("unit")
+	var verb: int = int(_solo_target_mode.get("auto_verb", AiDecision.Action.RUSH))
 	var cache: Dictionary = _solo_target_mode.get("auto_previews", {})
 	if point != null and not cache.has(point):
-		cache[point] = _solo_preview_for(_solo_target_mode.get("unit"),
-			int(_solo_target_mode.get("auto_verb", AiDecision.Action.RUSH)), null, point)
+		cache[point] = _solo_preview_for(unit, verb, null, point)
 	var preview: Dictionary = cache.get(point, {}) if point != null else {}
 	if preview.has("landing"):
-		landing_preview.show_preview(preview["landing"], preview.get("lines", []))
+		if object_manager != null and object_manager.has_method("begin_landing_preview"):
+			var drop := {}
+			for spot in preview["landing"]:
+				var m: ModelInstance = (spot as Dictionary).get("model")
+				if m != null and is_instance_valid(m.node):
+					drop[m.node] = (spot as Dictionary)["pos"]
+			var shooter: GameUnit = unit if _solo_auto_point_can_shoot(unit, verb) else null
+			object_manager.begin_landing_preview(preview["landing"], drop, shooter, self, verb)
+		else:
+			landing_preview.show_preview(preview["landing"], preview.get("lines", []))
+	elif object_manager != null and object_manager.has_method("clear_landing_preview"):
+		object_manager.clear_landing_preview()
 	else:
 		landing_preview.clear()
 
@@ -10689,10 +10719,10 @@ func drag_line_targets(unit: GameUnit) -> Array:
 
 ## The line's end (enemy centre) when `unit`, its dragged bases stood on the landing, has range + sight to `enemy`
 ## (the volley's sight truth, 2.3a first hit; `cache` keeps the landing's shared blockers); null otherwise.
-func drag_line_to(unit: GameUnit, enemy: GameUnit, cache: Dictionary) -> Variant:
+func drag_line_to(unit: GameUnit, enemy: GameUnit, cache: Dictionary, declared := -1) -> Variant:
 	if not cache.has("blockers"):
 		cache["blockers"] = _solo_los_blockers(unit, null)
-	if _solo_volley_sighted(unit, enemy, null, true, cache["blockers"]) <= 0:
+	if _solo_volley_sighted(unit, enemy, null, true, cache["blockers"], declared) <= 0:
 		return null
 	return MoveIntent.anchor_of(SoloController.alive_positions(enemy))
 
