@@ -8599,16 +8599,12 @@ func solo_combat_available(unit: GameUnit) -> bool:
 	return false
 
 
-## 0.3.14: the player's Charge / Advance & Shoot / Rush verbs are hidden — the executor gives no
-## landing preview and the target pick is invisible. The 0.3.15 rework (landing preview + a real
-## target selection) flips this back on. The AI's own use of execute_intent is unaffected.
-const PLAYER_AUTO_VERBS_ENABLED := false
-
-
-## Radial gate for the engine-executed verbs (A1, NML-202): the same eligibility as Shoot/Fight, plus
-## solo_auto_eligible (step 3.1: solo, co-op, Automatic online rooms, hotseat Automatic tables).
+## Radial gate for the engine-executed verbs (Charge, Advance & Shoot, Rush): off by default
+## everywhere until the player switches on Settings > Gameplay > "Assisted Move and Attack", then
+## solo_auto_eligible gates the mode (solo after Activate, co-op AI seat, agreed online Automatic
+## room for own units, hotseat Automatic table for the side on turn).
 func solo_auto_available(unit: GameUnit) -> bool:
-	if not PLAYER_AUTO_VERBS_ENABLED:
+	if not GraphicsSettings.auto_action_verbs:
 		return false
 	return solo_auto_eligible(unit)
 

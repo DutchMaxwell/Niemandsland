@@ -731,8 +731,8 @@ func _speed_feat_offered(game_unit: GameUnit) -> bool:
 
 
 ## Radial gate for the engine-executed verbs (Charge / Advance & Shoot / Rush) — delegates to
-## main.solo_auto_available (PLAYER_AUTO_VERBS_ENABLED plus solo_auto_eligible: solo after Activate,
-## co-op and agreed online Automatic rooms for own units, and hotseat Automatic tables on turn).
+## main.solo_auto_available (GraphicsSettings.auto_action_verbs plus solo_auto_eligible: solo after
+## Activate, co-op and agreed online Automatic rooms for own units, and hotseat Automatic tables on turn).
 func _solo_auto_available(game_unit: GameUnit) -> bool:
 	var main_node := get_node_or_null("/root/Main")
 	if main_node == null or game_unit == null:

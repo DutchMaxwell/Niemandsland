@@ -10,7 +10,7 @@ extends GdUnitTestSuite
 const PRESETS := ["Day", "Sunset", "Night", "Overcast", "Rain"]
 const TOGGLES := ["War-torn (fires at ruins)", "Distant war sounds", "Calm Mode", "Reduce Motion", "Fullscreen", "Show Move Trails",
 	"Show Rule Texts at the Table", "Tilt-Shift (Depth of Field)", "Combat Stage (paces the resolution)",
-	"Enforce Movement Limit", "AI Explanations Stay Up", "Combat Effects"]
+	"Enforce Movement Limit", "AI Explanations Stay Up", "Assisted Move and Attack", "Combat Effects"]
 const LABELS := ["ATMOSPHERE:", "PARAMETERS:", "Sun Color", "Ambient Color", "AUDIO:", "DISPLAY:", "UI Scale",
 	"Master Volume", "Music Volume", "SFX Volume", "Ambience Volume", "UI Volume"]
 const SLIDER_KEYS := ["sun_energy", "sun_angle_h", "sun_angle_v", "ambient_energy", "exposure", "shadow_opacity",
@@ -169,12 +169,14 @@ func test_reset_puts_a_page_back_to_the_shipped_defaults() -> void:
 	assert_bool(_panel.has_method("reset_page")).override_failure_message("no reset").is_true()
 	if not _panel.has_method("reset_page"):
 		return
-	var fields := ["show_move_trails", "show_rule_floats", "gore_level", "combat_stage_hold_s", "enforce_movement_limit"]
+	var fields := ["show_move_trails", "show_rule_floats", "gore_level", "combat_stage_hold_s", "enforce_movement_limit",
+		"auto_action_verbs"]
 	var before := {}
 	for f: String in fields:
 		before[f] = GraphicsSettings.get(f)
 	_toggle("Show Move Trails").button_pressed = false
 	_toggle("Enforce Movement Limit").button_pressed = false
+	_toggle("Assisted Move and Attack").button_pressed = true
 	var gore := _label("Gore").get_parent().get_child(1) as OptionButton
 	gore.select(2)
 	gore.item_selected.emit(2)
@@ -185,7 +187,7 @@ func test_reset_puts_a_page_back_to_the_shipped_defaults() -> void:
 		GraphicsSettings.set(f, before[f])
 	GraphicsSettings.save_settings()
 	assert_dict(after).is_equal({"show_move_trails": true, "show_rule_floats": true, "gore_level": 1,
-		"combat_stage_hold_s": 2.5, "enforce_movement_limit": true})
+		"combat_stage_hold_s": 2.5, "enforce_movement_limit": true, "auto_action_verbs": false})
 	_panel.show_page("Audio")
 	assert_bool(_panel._reset_button.visible).override_failure_message("Audio offers a reset").is_false()
 	_panel.show_page("Gameplay")
@@ -320,7 +322,8 @@ func test_display_toggles_reach_graphics_settings_and_are_put_back() -> void:
 	var fields := {"Reduce Motion": "reduce_motion", "Show Move Trails": "show_move_trails",
 		"Show Rule Texts at the Table": "show_rule_floats", "Tilt-Shift (Depth of Field)": "tilt_shift",
 		"Combat Stage (paces the resolution)": "show_combat_stage", "Enforce Movement Limit": "enforce_movement_limit",
-		"AI Explanations Stay Up": "ai_explain_persistent", "Combat Effects": "show_combat_effects", "Board Mist and Steam": "show_board_mist"}
+		"AI Explanations Stay Up": "ai_explain_persistent", "Assisted Move and Attack": "auto_action_verbs",
+		"Combat Effects": "show_combat_effects", "Board Mist and Steam": "show_board_mist"}
 	for text: String in fields:
 		var t := _toggle(text)
 		var field: String = fields[text]
@@ -357,7 +360,7 @@ func test_graphics_audio_and_gameplay_hold_their_controls() -> void:
 	var pages := {"Graphics": ["Tilt-Shift (Depth of Field)", "Board Mist and Steam", "Combat Effects", "Miniature Idle Motion"],
 		"Audio": ["Distant war sounds"],
 		"Gameplay": ["Show Move Trails", "Show Rule Texts at the Table", "Combat Stage (paces the resolution)",
-			"Enforce Movement Limit", "AI Explanations Stay Up"]}
+			"Enforce Movement Limit", "AI Explanations Stay Up", "Assisted Move and Attack"]}
 	for page: String in pages:
 		for text: String in pages[page]:
 			assert_bool(_panel._page(page).is_ancestor_of(_toggle(text))).override_failure_message("%s is not on %s" % [text, page]).is_true()
@@ -618,7 +621,7 @@ func test_the_menus_display_and_gameplay_pages_are_one_row_per_setting() -> void
 	_panel.set_modal(true)
 	var expected := {"Display": ["RowUIScale", "RowFullscreen"], "Gameplay": ["RowShowMoveTrails",
 		"RowShowRuleTextsattheTable", "RowGore", "RowCombatStage(pacestheresolution)", "RowStagebeat",
-		"RowEnforceMovementLimit", "RowAIExplanationsStayUp"]}
+		"RowEnforceMovementLimit", "RowAIExplanationsStayUp", "RowAssistedMoveandAttack"]}
 	for page_name: String in expected:
 		var page: Node = _panel._page(page_name)
 		var names: Array = page.get_children().filter(func(n: Node) -> bool: return String(n.name).begins_with("Row")).map(

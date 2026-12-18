@@ -27,10 +27,11 @@ not there yet and what to watch for. The full done / in-progress / planned break
   both sides (see [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md)). Solo is **alpha**: four selectable difficulty grades
   (Dämmerung, Zwielicht, Finsternis, Albtraum; Albtraum is the default), co-op against the AI in multiplayer is a first version, and the UI is English
   (the privacy & data screens also come in German).
-- **Automodus (Charge / Advance & Shoot / Rush) is switched off in this version.** The radial does not
-  offer the three verbs while their move preview and target selection are reworked (issue #1828);
-  move and attack by hand (the radial's Shoot / Fight, or drag). NACHTMAHR's own activations are
-  unaffected.
+- **Assisted Move and Attack (Charge / Advance & Shoot / Rush) is off by default.** Switch it on
+  under **Settings → Gameplay → Assisted Move and Attack** to add those three engine-executed verbs
+  (with a landing preview) to the radial menu in solo after Activate, co-op, hotseat Automatic
+  tables and agreed online Automatic rooms; they never appear by default or in Manual online rooms.
+  NACHTMAHR's own activations are unaffected.
 - **Rules 3.6 for Grimdark Future and Age of Fantasy only.** Firefight, Skirmish and Regiments still
   play rules 3.5.1. Army Forge serves their 3.6 books, which import with a warning that names both
   versions; a save, or a player in an online room, on other rules is refused.
@@ -54,9 +55,10 @@ not there yet and what to watch for. The full done / in-progress / planned break
   on different builds won't connect. The first log line `[Boot] Niemandsland <version> build
   <hash>` tells you exactly which build you're on.
 - **Built and validated for 2 players.** 3+ players may work but isn't hardened for this Alpha.
-- **Automodus online (once switched back on, see above).** In an agreed Automatic room the player whose
-  turn it is runs the verb on their own machine; only that player sees the landing preview, the other
-  player sees the move and rolls their own saves. A two-machine test covers Advance & Shoot only.
+- **Assisted Move and Attack online.** Off by default; when switched on in **Settings → Gameplay**
+  in an agreed Automatic room, the player whose turn it is runs the verb on their own machine; only
+  that player sees the landing preview, the other player sees the move and rolls their own saves. A
+  two-machine test covers Advance & Shoot only.
 - **Reconnect after a drop isn't seamless yet.** If a guest loses connection mid-game, the
   cleanest recovery is to rejoin the room. The deep reconnect-sync issues are fixed (no more
   "reconnected but nothing syncs"); fully *graceful* guest reconnect is post-Alpha.
