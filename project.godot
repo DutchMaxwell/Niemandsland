@@ -135,3 +135,7 @@ idle_freeze_time={
 "type": "float",
 "value": -1.0
 }
+
+[threading]
+
+worker_pool/low_priority_thread_ratio=1.0
