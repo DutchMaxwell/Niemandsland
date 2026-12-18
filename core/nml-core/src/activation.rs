@@ -5499,6 +5499,17 @@ mod tests {
         assert_eq!(fly(&st, epoch, 31.0), refusal("Squad: a model moved 31.0\" - the Advance allowance is 30.0\"."));
     }
 
+    /// Release pin: an Aircraft unit's Advance allowance is its own at 151 and gains 30" at 152 and at the live epoch.
+    #[test]
+    fn aircraft_advance_is_live_from_epoch_152_and_ordinary_at_151() {
+        let (mut st, statics) = squad_line();
+        st.aircraft[0] = true;
+        let advance = |rules_epoch| allowance(&statics, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default()).advance;
+        assert_eq!(advance(151), 6.0, "recordings through 151 keep the ordinary Advance");
+        assert_eq!(advance(152), 36.0, "from 152 Aircraft add 30 inches");
+        assert_eq!(advance(crate::acts::CURRENT_RULES_EPOCH), 36.0, "the live epoch ships the Aircraft Advance");
+    }
+
     #[test]
     fn aircraft_passage_may_share_ground_but_not_leave_the_table() {
         let (mut st, _) = squad_line();
