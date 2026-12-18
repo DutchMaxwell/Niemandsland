@@ -586,6 +586,11 @@ pub enum UtilityArchetype {
     /// and push (`sim::mind_control_on`) on the tray; the expectation path lands the Shaken whole at cast success and
     /// declines the optional push. From `PENDING_EPOCH_MORALE_TEST_SPELLS` only (`on_at`).
     PushOnFailedMorale { move_in: i64 },
+    /// GF / GFF / AoF / AoFS v3.6.1 ("Shifting Form", "Aether-Cloud Rune",
+    /// "Burn the Heretic"): enemy unit loses `tokens` spell tokens in total
+    /// (host first, then living joined heroes in join order, floor 0); the
+    /// target may not spend those `tokens` spell tokens to prevent the effect.
+    TokenDrain { tokens: i64 },
 }
 
 impl UtilityArchetype {
@@ -596,14 +601,22 @@ impl UtilityArchetype {
         matches!(self, UtilityArchetype::ApOwn { ap: 1.., .. })
     }
 
-    /// Does this archetype land at `rules_epoch`? Every archetype from `EPOCH_52_UTILITY_SPELLS` (the callers' own
-    /// gate) except the morale-test push, which waits for `PENDING_EPOCH_MORALE_TEST_SPELLS`.
+    /// Does this archetype land at `rules_epoch` on the tray and expectation paths? Every archetype from
+    /// `EPOCH_52_UTILITY_SPELLS` (the callers' own gate) except the morale-test push, which waits for its own
+    /// `since_epoch` (`PENDING_EPOCH_MORALE_TEST_SPELLS`).
     pub fn on_at(self, rules_epoch: u32) -> bool {
         match self {
-            UtilityArchetype::PushOnFailedMorale { .. } => {
-                crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MORALE_TEST_SPELLS)
-            }
+            UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::rule_on(rules_epoch, self.since_epoch()),
             _ => true,
+        }
+    }
+
+    /// The epoch at which this utility archetype activates.
+    pub fn since_epoch(self) -> u32 {
+        match self {
+            UtilityArchetype::TokenDrain { .. } => crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN,
+            UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::PENDING_EPOCH_MORALE_TEST_SPELLS,
+            _ => crate::acts::EPOCH_52_UTILITY_SPELLS,
         }
     }
 
@@ -615,6 +628,7 @@ impl UtilityArchetype {
             UtilityArchetype::FatigueOnFailedMorale => "fatigue",
             UtilityArchetype::ApOwn { .. } => "attacker-side AP record",
             UtilityArchetype::PushOnFailedMorale { .. } => "Shaken (failed Morale Test)",
+            UtilityArchetype::TokenDrain { .. } => "spell token loss",
         }
     }
 }
@@ -642,9 +656,22 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // to 6" in a straight line in any direction." (GF Soul-Snatcher Cults,
         // AoF Vampiric Undead v3.6.1).
         "Deep Hypnosis" | "Seductive Invocation" => Some(UtilityArchetype::PushOnFailedMorale { move_in: 6 }),
+        // GF / GFF / AoF / AoFS v3.6.1: utility spells that drain 2 spell tokens.
+        "Shifting Form" | "Aether-Cloud Rune" | "Burn the Heretic" => Some(UtilityArchetype::TokenDrain { tokens: 2 }),
         _ => None,
     }
 }
+
+/// Spell tokens drained by a utility spell at `rules_epoch` (0 for aofr 3.5 debuffs or below gate).
+pub fn token_drain_of(name: &str, effect_kind: &str, rules_epoch: u32) -> i64 {
+    match (effect_kind == "utility").then(|| utility_archetype_of(name)).flatten() {
+        Some(a @ UtilityArchetype::TokenDrain { tokens }) if rule_on(rules_epoch, a.since_epoch()) => tokens,
+        _ => 0,
+    }
+}
+
+/// Splits a unit-wide loss of `drain` spell tokens host-first across living casters, floor 0.
+pub fn token_drain_split(held: &[i64], drain: i64) -> Vec<i64> { draw_aura_tokens(held, drain) }
 
 #[cfg(test)]
 mod tests {
@@ -790,3 +817,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/spell_payment.rs"]
 mod spell_payment_tests;
+
+#[cfg(test)]
+#[path = "tests/spell_token_drain.rs"]
+mod spell_token_drain_tests;

@@ -243,7 +243,7 @@ func _draw() -> void:
 
 	# Draw the prefab placement preview (ghost) following the cursor
 	if map_layout.editor_mode == map_layout.EditorMode.PLACE_PREFAB and map_layout._preview_active \
-			and not map_layout.objectives_editing and not map_layout.custom_zone_editing:
+			and map_layout.terrain_tool_live():
 		_draw_prefab_preview(grid_rect, cell_size, grid_dims)
 
 	# Outline the selected piece in move mode
