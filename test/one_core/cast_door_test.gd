@@ -804,3 +804,23 @@ func test_the_indirect_note_keeps_the_tables_place_behind_the_casts() -> void:
 		if results.size() != 1 or texts.count(INDIRECT_NOTE) != 1 or texts.find(INDIRECT_NOTE) <= texts.find(results[0]):
 			bad.append("seed %d: the note is not written once after the casts: %s" % [s, str(texts)])
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
+
+
+## At pending epoch 157 (Indirect requires declared Hold), the rules core emits the Indirect note itself right before
+## the volley announce even for a stationary Advance; the cast door must finish the cast before it and drop the
+## buffered table copy so the note appears once, after the cast's effect lines and before the volley announce.
+func test_the_indirect_note_is_written_once_after_casts_at_epoch_157() -> void:
+	var saved := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 157
+	var bad: Array = []
+	for s in [0, 1]:
+		var door := await _run_note(s)
+		var texts := door.map(func(l: Variant) -> String: return str(l).get_slice("|", 1))
+		var note_at := texts.find(INDIRECT_NOTE)
+		var fires_at := texts.find("Mystic fires at Foe")
+		var active_at := texts.find("Infuse Bloodthirst on Foe is ACTIVE: grants Unpredictable Fighter — applies ONCE")
+		if texts.count(INDIRECT_NOTE) != 1 or note_at <= active_at or note_at >= fires_at:
+			bad.append("seed %d: count=%d note=%d active=%d fires=%d lines=%s" % [
+				s, texts.count(INDIRECT_NOTE), note_at, active_at, fires_at, str(texts)])
+	AiActRecorder.rules_epoch = saved
+	assert_array(bad).override_failure_message("\n".join(bad)).is_empty()

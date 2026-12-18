@@ -1588,9 +1588,12 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -
 		return
 	var rule := str(line["rule"])
 	var text := str(line["text"])
-	if bool(cx["began"]) and text.begins_with("%s fires" % unit.get_name()):
+	if bool(cx["began"]) and (rule == "indirect" or text.begins_with("%s fires" % unit.get_name())):
 		await _cast_finish(main, cx)
-		main._solo_flush_volley_note(cx["report"])   # the table's order: casts, the volley's note, then its first line
+		if rule == "indirect":
+			(cx["report"] as Dictionary).erase("volley_note")
+		else:
+			main._solo_flush_volley_note(cx["report"])   # the table's order: casts, the volley's note, then its first line
 		_cast_open_volley(cx)
 		cx["pre_due"] = true   # the casts' casualties of this very step land after its lines: `drive` writes the `pre` block then
 		return
