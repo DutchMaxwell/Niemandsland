@@ -116,3 +116,20 @@ func test_stamp_profile_basics_door_stamps_the_leading_facets() -> void:
 	assert_bool(profiles[1]["surge"]).is_true()
 	assert_bool(profiles[1]["surge_alias"]).is_true()
 	assert_bool(profiles[1]["takedown"]).is_true()
+
+
+func test_stamp_profile_surge_door_stamps_the_surge_family() -> void:
+	var core := _core()
+	var entries := {
+		"Devout": {"primitive": "Surge", "params": {"bonus_hits_per_six": 1}},
+		"Enhanced Devout": {"primitive": "Surge", "params": {"upgrades": "Devout", "over_in": 0}},
+	}
+	var read := func(n: String) -> Dictionary: return entries.get(n, {})
+	var view := {"special_rules": ["Devout", "Enhanced Devout"], "item_grants": [], "alive": 1}
+	var profiles := [{"range": 24, "attacks": 4, "rules": []}]
+	core.estimate_stamp_profile_surge(view, profiles, E73, read)
+	assert_bool(profiles[0]["surge"]).is_true()
+	assert_bool(profiles[0]["surge_alias"]).is_true()
+	assert_int(int(profiles[0]["bonus_hits_per_six"])).is_equal(1)
+	assert_int(int(profiles[0]["surge_low"])).is_equal(6)
+	assert_float(float(profiles[0]["surge_over_in"])).is_equal_approx(-1.0, 0.0001)
