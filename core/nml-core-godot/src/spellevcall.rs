@@ -61,7 +61,7 @@ fn ev_def_of(d: &VarDictionary, ranged: bool, dist_in: f64, charging: bool, ep: 
         aircraft_hit_penalty: di(d, "aircraft_hit_penalty", 0), guarded: guard_ok, guarded_charge_over_in: g_ch, fortified,
         near_terrain: db(d, "near_terrain"), parry_dice: di(d, "parry_dice", 0),
         parry_carrier_dice: di(d, "parry_carrier_dice", 0), fatigued: db(d, "fatigued"),
-        brace_models: bm, brace_impact_per_model: (bm > 0).then_some(bm), counter_models: di(d, "counter_models", 0),
+        brace_models: i64::from(bm > 0), brace_impact_per_model: (bm > 0).then_some(bm), counter_models: di(d, "counter_models", 0),
         rules_epoch: ep, v36_rules: rule_on(ep, EPOCH_73_V36), modifier_sum: true, ..damage_defender_of(d, ep)
     }
 }
