@@ -2,7 +2,11 @@ extends CanvasLayer
 ## Settings Panel — Lighting & Audio controls
 ## Interactive UI with sliders for all lighting and volume parameters
 
-const LAYER := 0   # under the HUD layer (1): the menu, rail and top bar stay clickable, as with the old OS window
+const LAYER := 0   # in the menu (set_modal(true)): the menu's own layer
+## At the table: above the HUD (1) and the deployment hand-over panel (85), under the prompt cards (90), so the sheet
+## covers the Dice Roller where they overlap and a confirm question still comes on top. Outside the sheet the root lets
+## the clicks through, so the top bar and the game menu stay clickable.
+const TABLE_LAYER := 88
 const SHEET_W := 760
 const SCROLL_H := 620
 const PAGE_RAIL_W := 200   # the column of page buttons left of the content (sheet 05)
@@ -209,7 +213,7 @@ func set_privacy_menu(menu: PrivacyMenu) -> void:
 
 
 func _build_ui() -> void:
-	layer = LAYER
+	layer = TABLE_LAYER
 	var parts := HouseStyle.overlay_sheet("Settings", SHEET_W)
 	(parts["close"] as Button).pressed.connect(hide)
 	_sheet = parts["sheet"] as Control
@@ -618,6 +622,7 @@ func _on_preset_applied(_preset_name: String) -> void:
 ## letting the clicks through (the lighting is tuned by eye there).
 func set_modal(on: bool) -> void:
 	_modal = on
+	layer = LAYER if on else TABLE_LAYER
 	var root := get_child(0) as Control
 	root.theme = HouseStyle.menu_theme() if on else HouseStyle.theme()
 	_apply_menu_layout()
