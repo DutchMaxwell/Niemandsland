@@ -14476,6 +14476,12 @@ func _ask_rules_start_question() -> void:
 		"The game can roll and apply the rules it models for both players. The other player has to agree too.",
 		"Yes", "Not now")
 	add_child(card)
+	var ui := get_node_or_null("UI")
+	if ui != null:
+		for child in ui.get_children():
+			if child is InviteCard and (child as InviteCard).visible:
+				card.beside_rect((child as InviteCard).card_rect())
+				break
 	if bool(await card.answer(false)):
 		propose_rules_automation()
 

@@ -850,3 +850,8 @@ static func ai_reply(main: Node) -> void:
 static func action_confirm(main: Node) -> PromptCard:
 	var card: Variant = main._action_confirm_card
 	return card as PromptCard if is_instance_valid(card) else null
+
+
+## Open the online room's one-time "Play with rules automation?" prompt (layout tests).
+static func ask_rules_start_question(main: Node) -> void:
+	main._ask_rules_start_question()

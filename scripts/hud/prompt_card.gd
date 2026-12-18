@@ -78,6 +78,34 @@ func _init(title_text: String, text: String = "", ok_text: String = "OK", cancel
 	close.pressed.connect(func() -> void: _press(cancel_button))
 
 
+## Centre the prompt beside `rect` (right when it fits, else below/above), keeping that card readable.
+## The transparent shield still intercepts clicks over the whole table.
+func beside_rect(rect: Rect2, gap: float = 16.0) -> void:
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var vp := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1080)
+	_holder.anchor_left = 0.0
+	_holder.anchor_top = 0.0
+	_holder.anchor_right = 0.0
+	_holder.anchor_bottom = 0.0
+	if vp.x - rect.end.x - gap * 2.0 >= WIDTH:
+		_holder.offset_left = rect.end.x + gap
+		_holder.offset_top = 0.0
+		_holder.offset_right = vp.x
+		_holder.offset_bottom = vp.y
+		return
+	var below := vp.y - rect.end.y - gap * 2.0
+	var above := rect.position.y - gap * 2.0
+	_holder.offset_left = 0.0
+	_holder.offset_right = vp.x
+	if above > below:
+		_holder.offset_top = 0.0
+		_holder.offset_bottom = rect.position.y - gap
+	else:
+		_holder.offset_top = rect.end.y + gap
+		_holder.offset_bottom = vp.y
+
+
 ## Centre the prompt in the space to the right of a card of the same width.
 ## The transparent shield still intercepts clicks over the whole table.
 func beside_centre_card() -> void:

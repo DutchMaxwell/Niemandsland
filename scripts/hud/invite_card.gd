@@ -21,6 +21,7 @@ var _waiting: PanelContainer
 var _waiting_text: Label
 var _ready: Button
 var _main: Node
+var _panel: PanelContainer
 
 
 func _init() -> void:
@@ -36,6 +37,7 @@ func _init() -> void:
 	centre.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(centre)
 	var card := PanelContainer.new()
+	_panel = card
 	card.theme_type_variation = HouseStyle.PANEL_VARIANT
 	card.custom_minimum_size.x = WIDTH
 	card.draw.connect(_draw_corners.bind(card))
@@ -99,6 +101,13 @@ func _init() -> void:
 	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD
 	body.add_child(_caption)
 	visible = false
+
+
+## The card panel's screen rectangle, so a prompt can stand beside it instead of over its player list.
+func card_rect() -> Rect2:
+	if not is_instance_valid(_panel):
+		return Rect2()
+	return _panel.get_global_rect()
 
 
 ## The seats from the game's own sources (`main`: network_manager, _peer_display_name, _get_player_color,
