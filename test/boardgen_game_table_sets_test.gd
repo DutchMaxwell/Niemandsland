@@ -38,6 +38,8 @@ func test_the_kit_loader_resolves_the_game_table_set_from_its_cache() -> void:
 	for theme: String in KITS:
 		var dir := "%s/%s" % [STUB_DIR, theme]
 		DirAccess.make_dir_recursive_absolute(dir)
+		for old: String in DirAccess.get_files_at(dir):   # a run before this one left its stubs: start empty
+			DirAccess.remove_absolute(dir.path_join(old))
 		var m := _manifest(theme)
 		var only := {"version": 1, "godot_version": m["godot_version"], "base_url": m["base_url"],
 				"sets": {BoardgenTheme.GAME_TABLE_SET: m["sets"][BoardgenTheme.GAME_TABLE_SET]}}
