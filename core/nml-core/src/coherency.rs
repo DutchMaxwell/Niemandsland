@@ -170,14 +170,14 @@ pub fn unit_report(bases: &[Base], max_chain_in: f64, slack_in: f64) -> Report {
 }
 
 /// GF Advanced 3.6.0 p.7, Unit Coherency. The activation checks the moving chain before choosing an action, from
-/// `PENDING_EPOCH_ELEVATION_COHERENCY` with the p.12 3" link across a different elevation at the bases' standing
+/// `EPOCH_162_ELEVATION_COHERENCY` with the p.12 3" link across a different elevation at the bases' standing
 /// heights; earlier recordings check it in the table plane. Rigid regiments keep their block move.
 pub fn regroup_required(bases: &[Base], system: &str, rules_epoch: u32, regiment: bool) -> bool {
     if regiment {
         return false;
     }
     let chain = crate::rules::book(system).chain_in_at(rules_epoch);
-    if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_ELEVATION_COHERENCY) {
+    if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_162_ELEVATION_COHERENCY) {
         return !unit_report(bases, chain, 0.0).valid;
     }
     let flat: Vec<Base> = bases.iter().map(|b| Base { y_in: 0.0, ..*b }).collect();

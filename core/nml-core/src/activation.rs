@@ -900,8 +900,8 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
             let level = |p: [f64; 2]| terrain.tier_in_at(p[0] / terrain.in2m(), p[1] / terrain.in2m());
             flown = flown.max(level(a) - level(b));
         }
-        // From PENDING_EPOCH_CLIMB_LEDGES, <=3" slab drops are already priced in `world_ledges_of`: avoid charging twice.
-        let slab_priced: f64 = if !flying && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CLIMB_LEDGES) {
+        // From EPOCH_164_CLIMB_LEDGES, <=3" slab drops are already priced in `world_ledges_of`: avoid charging twice.
+        let slab_priced: f64 = if !flying && rule_on(seams.rules_epoch, crate::acts::EPOCH_164_CLIMB_LEDGES) {
             floor_y.map_or(0.0, |y| terrain.slab_drops(&path, y).into_iter()
                 .filter(|d| d.dy_in > crate::mv::cost::CLIMB_FREE_IN + 1e-6 && d.dy_in <= crate::mv::cost::LEDGE_CLIMB_MAX_IN + 1e-3).map(|d| d.dy_in).sum())
         } else { 0.0 };
