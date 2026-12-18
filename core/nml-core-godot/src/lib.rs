@@ -3936,10 +3936,11 @@ impl NmlCore {
         plain::variant_of(&boardcall::layout_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
     }
 
-    /// GEN-15: [`boardgen_tiers`]'s value of a carried layout JSON (the core's ledges, cover cells, digest of that board).
+    /// GEN-15: [`boardgen_tiers_versioned`]'s value of a carried layout JSON (the core's ledges, cover cells, digest of that
+    /// board) as generator `version` (the board record's; -1 = the current one) reads it.
     #[func]
-    fn boardgen_tiers_of(&self, layout_json: GString) -> VarDictionary {
-        plain::variant_of(&boardcall::tiers_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
+    fn boardgen_tiers_of(&self, layout_json: GString, version: i64) -> VarDictionary {
+        plain::variant_of(&boardcall::tiers_value_from_json(&layout_json.to_string(), version)).try_to::<VarDictionary>().unwrap_or_default()
     }
 
     #[func]

@@ -59,18 +59,19 @@ pub fn tiers_value_themed(seed: i64, theme: &str) -> Value { tiers_value_version
 /// the current board, `version` the current one, and the extra problem "unknown generator version".
 pub fn tiers_value_versioned(seed: i64, theme: &str, version: i64) -> Value {
     let (known, v) = (theme_of(theme), version_of(version));
-    let mut out = tiers_value_of(&boardgen::generate_versioned(seed, Symmetry::Point180, known.unwrap_or_default(), v.unwrap_or(GENERATOR_VERSION)), known.is_none());
-    out["version"] = json!(v.unwrap_or(GENERATOR_VERSION));
+    let at = v.unwrap_or(GENERATOR_VERSION);
+    let mut out = tiers_value_of(&boardgen::generate_versioned(seed, Symmetry::Point180, known.unwrap_or_default(), at), known.is_none(), at);
     if v.is_none() { out["problems"].as_array_mut().expect("problems").push(json!("unknown generator version")); }
     out
 }
 
-/// [`tiers_value_themed`] of a layout already in hand; `unknown` adds the "unknown theme" problem.
-fn tiers_value_of(layout: &Layout, unknown: bool) -> Value {
-    let plain = boardgen::plain::to_plain(layout);
+/// [`tiers_value_themed`] of a layout already in hand, as generator `version` reads it (`plain::to_plain_at`: an older
+/// board code keeps its board); `unknown` adds the "unknown theme" problem.
+fn tiers_value_of(layout: &Layout, unknown: bool, version: u32) -> Value {
+    let plain = boardgen::plain::to_plain_at(layout, version);
     let problems: Vec<&str> = layout.problems().into_iter().chain(unknown.then_some("unknown theme")).collect();
     json!({ "tiers": plain.tiers, "solid_cells": plain.solid_cells, "cells": plain.cells,
-            "version": boardgen::plain::GENERATOR_VERSION, "digest": format!("{:016x}", boardgen::plain::board_hash(&plain)), "problems": problems })
+            "version": version, "digest": format!("{:016x}", boardgen::plain::board_hash(&plain)), "problems": problems })
 }
 
 /// GEN-15, the layout fallback (D-GEN6 / 7): the board a save or an MP host carries as its layout JSON (`layout_value_themed`'s
@@ -80,10 +81,12 @@ pub fn layout_value_from_json(text: &str) -> Value {
     serde_json::from_str::<Layout>(text).map_or_else(|_| json!({ "problems": ["not a layout"] }), |l| layout_value_of(&l, false))
 }
 
-/// GEN-15: [`tiers_value_themed`]'s value of the layout JSON `text` (the core's ledges, cover cells and digest of a carried
-/// board), or `{"problems": ["not a layout"]}`.
-pub fn tiers_value_from_json(text: &str) -> Value {
-    serde_json::from_str::<Layout>(text).map_or_else(|_| json!({ "problems": ["not a layout"] }), |l| tiers_value_of(&l, false))
+/// GEN-15: [`tiers_value_versioned`]'s value of the layout JSON `text` (the core's ledges, cover cells and digest of a
+/// carried board) as generator `version` (the record's) reads it - outside 1 ..= `GENERATOR_VERSION` the current one -,
+/// or `{"problems": ["not a layout"]}`.
+pub fn tiers_value_from_json(text: &str, version: i64) -> Value {
+    let at = version_of(version).unwrap_or(GENERATOR_VERSION);
+    serde_json::from_str::<Layout>(text).map_or_else(|_| json!({ "problems": ["not a layout"] }), |l| tiers_value_of(&l, false, at))
 }
 
 #[cfg(test)]
@@ -125,8 +128,8 @@ mod tests {
             assert_eq!(v["digest"], json!(format!("{:016x}", boardgen::plain::board_hash(&plain))));
             assert_eq!(v["problems"], layout_value_themed(seed, theme)["problems"]);
         }
-        assert_eq!(tiers_value_themed(42, "")["digest"], json!("cbcd64fada596527"), "PINNED_SEED_42 of plain.rs");
-        assert_eq!(tiers_value_themed(42, "ruintown")["digest"], json!("2372b74e20a083f5"), "PINNED_TOWN_42_V2 of plain.rs");
+        assert_eq!(tiers_value_versioned(42, "", 2)["digest"], json!("cbcd64fada596527"), "PINNED_SEED_42 of plain.rs");
+        assert_eq!(tiers_value_versioned(42, "ruintown", 2)["digest"], json!("2372b74e20a083f5"), "PINNED_TOWN_42_V2 of plain.rs");
         assert_eq!(tiers_value_themed(42, "castle")["problems"], json!(["unknown theme"]));
     }
 
@@ -137,9 +140,11 @@ mod tests {
         for (seed, theme) in [(42, ""), (42, "ruintown"), (913_825, "deepworks")] {
             let text = layout_value_themed(seed, theme).to_string();
             assert_eq!(layout_value_from_json(&text), layout_value_themed(seed, theme), "seed {seed} {theme}");
-            assert_eq!(tiers_value_from_json(&text), tiers_value_themed(seed, theme), "seed {seed} {theme}");
+            assert_eq!(tiers_value_from_json(&text, -1), tiers_value_themed(seed, theme), "seed {seed} {theme}");
+            let old = layout_value_versioned(seed, theme, 2).to_string();
+            assert_eq!(tiers_value_from_json(&old, 2), tiers_value_versioned(seed, theme, 2), "seed {seed} {theme} at version 2");
         }
-        assert_eq!(tiers_value_from_json("{}")["problems"], json!(["not a layout"]));
+        assert_eq!(tiers_value_from_json("{}", -1)["problems"], json!(["not a layout"]));
         assert_eq!(layout_value_from_json("not json")["problems"], json!(["not a layout"]));
     }
 
@@ -150,7 +155,11 @@ mod tests {
         let old = tiers_value_versioned(42, "ruintown", 1);
         assert_eq!((old["version"].clone(), old["digest"].clone()), (json!(1), json!("acda780062931af3")), "PINNED_TOWN_42 of plain.rs");
         assert_eq!(layout_value_versioned(42, "ruintown", i64::from(GENERATOR_VERSION)), layout_value_themed(42, "ruintown"));
-        assert_eq!(tiers_value_versioned(42, "", 1)["digest"], tiers_value_themed(42, "")["digest"], "the Deepworks board is the same at both versions");
+        assert_eq!(tiers_value_versioned(42, "", 1)["digest"], tiers_value_versioned(42, "", 2)["digest"], "the Deepworks board is the same at versions 1 and 2");
+        // version 3: the same Deepworks layout, its solid landmarks (tank clusters, crane feet) written as solid cells
+        let (v2, v3) = (tiers_value_versioned(42, "", 2), tiers_value_themed(42, ""));
+        assert_eq!(v2["tiers"]["level_in"], v3["tiers"]["level_in"], "version 3 keeps the Deepworks layout");
+        assert_eq!((v2["solid_cells"].clone(), v3["solid_cells"].as_array().map_or(0, Vec::len) > 0), (json!([]), true), "version 3 makes its tanks solid");
         for v in [0, i64::from(GENERATOR_VERSION) + 1] {
             assert_eq!(tiers_value_versioned(42, "ruintown", v)["problems"], json!(["unknown generator version"]), "version {v}");
             assert_eq!(layout_value_versioned(42, "ruintown", v)["problems"], json!(["unknown generator version"]), "version {v}");

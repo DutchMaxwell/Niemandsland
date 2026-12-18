@@ -9,7 +9,13 @@ use super::levels::LotKind;
 use super::{Layout, Theme, LEVEL_IN};
 
 /// 2 (town square plan): a town's square piece is a seeded pick off the middle instead of the fixed centre fountain.
-pub const GENERATOR_VERSION: u32 = 2;
+/// 3: the solid landmarks (a Deepworks tank cluster, a crane foot, a monument) are `solid_cells` on every theme
+/// ([`SOLID_LANDMARKS_FROM`]); the layouts themselves are version 2's.
+pub const GENERATOR_VERSION: u32 = 3;
+/// The generator version from which [`to_plain_at`] writes the solid landmarks as `solid_cells` (GF Core Rules v3.6.1,
+/// Terrain: no unit moves through or stands in impassable terrain; `landmarks::solid_cells`, "the cells no walker may
+/// enter"). An older board code keeps its board as that version wrote it: only the intact houses and towers of a town.
+pub const SOLID_LANDMARKS_FROM: u32 = 3;
 /// Height of a tall scenery tower (`LotKind::Tower`) to the core, inches: above every eye on a board (9 in + 1.25 in), so nobody sees over it.
 pub const TOWER_IN: f64 = 12.0;
 /// Height of an intact house to the core, inches (sight plan S2, G1 of 04.08.: terrain is a volume of its real height): the drawn roof ridge. From the ground and a
@@ -28,7 +34,10 @@ fn grid_margin(l: &Layout) -> i64 {
 /// the terrain class of their kind (`LandmarkKind::terrain_class`); on a ruin town also the level-0 rest of a Terrace lot reads RUINS (cover, sight in and
 /// out, Unstable), a garden plot and a wall breach FOREST (Difficult + cover) and an intact house CONTAINER (solid, 2.5 in); the table is the board
 /// (4 x 4 ft, 3 in cells, yaw 0), and `tiers` carries every level (inches) and every ladder. No stairs exist.
-pub fn to_plain(l: &Layout) -> PlainTerrain {
+pub fn to_plain(l: &Layout) -> PlainTerrain { to_plain_at(l, GENERATOR_VERSION) }
+
+/// [`to_plain`] as generator `version` wrote it (the version of the board code that laid `l`).
+pub fn to_plain_at(l: &Layout, version: u32) -> PlainTerrain {
     let m = grid_margin(l);
     // one class per cell, row-major: a Hazard lot is DANGEROUS, a landmark's footprint carries the class of its kind
     // (a classless pump house leaves the cell as it was)
@@ -59,9 +68,17 @@ pub fn to_plain(l: &Layout) -> PlainTerrain {
         table_size_feet: [f64::from(l.board_in[0]) / 12.0, f64::from(l.board_in[1]) / 12.0],
         grid_rotation_degrees: 0.0, grid_size_inches: f64::from(l.cell_in), inches_to_meters: crate::IN2M,
     };
-    // L-RF1: an intact house is Impassable - its cells are solid (cliffs all round, nobody on the roof). Town only; the
-    // solid landmarks (wells, crane feet, Deepworks tanks) are D-F2's own step.
-    let solid_cells = if l.theme == Theme::RuinTown { (0..l.cells.len()).filter(|&i| matches!(l.cells[i].lot_kind, LotKind::Roofed | LotKind::Tower)).map(|i| i as u16).collect() } else { Vec::new() };
+    // L-RF1: an intact house is Impassable - its cells are solid (cliffs all round, nobody on the roof). From
+    // SOLID_LANDMARKS_FROM the solid landmarks are alike on every theme (`landmarks::solid_cells`); an older version wrote
+    // the town's houses and towers only.
+    let solid_cells = if version >= SOLID_LANDMARKS_FROM {
+        let walls = super::landmarks::solid_cells(&l.cells, &l.landmarks);
+        (0..l.cells.len()).filter(|&i| walls[i]).map(|i| i as u16).collect()
+    } else if l.theme == Theme::RuinTown {
+        (0..l.cells.len()).filter(|&i| matches!(l.cells[i].lot_kind, LotKind::Roofed | LotKind::Tower)).map(|i| i as u16).collect()
+    } else {
+        Vec::new()
+    };
     PlainTerrain { cells, tiers: Some(tiers), solid_cells, cell_params, ..Default::default() }
 }
 
@@ -182,7 +199,10 @@ mod tests {
             let l = generate_themed(seed, Symmetry::Point180, Theme::RuinTown);
             let p = to_plain(&l);
             let roofed: Vec<u16> = l.cells.iter().filter(|c| matches!(c.lot_kind, LotKind::Roofed | LotKind::Tower)).map(|c| (c.z * l.nx + c.x) as u16).collect();
-            assert_eq!(p.solid_cells, roofed, "seed {seed}: every intact house and tall tower cell and nothing else is solid");
+            assert_eq!(to_plain_at(&l, 2).solid_cells, roofed, "seed {seed}: version 2 writes every intact house and tall tower cell and nothing else");
+            let walls = crate::boardgen::landmarks::solid_cells(&l.cells, &l.landmarks);
+            let solid: Vec<u16> = (0..l.cells.len()).filter(|&i| walls[i]).map(|i| i as u16).collect();
+            assert_eq!(p.solid_cells, solid, "seed {seed}: every house, tower and solid landmark cell and nothing else is solid");
             assert!(l.cells.iter().enumerate().filter(|(_, c)| c.lot_kind == LotKind::Roofed).all(|(i, _)| p.tiers.as_ref().unwrap().level_in[i] == HOUSE_TOP_IN), "seed {seed}: a house is not its ridge high to the core (sight plan S2)");
             let board = Terrain::build(&p);
             let landmark = |c: &crate::boardgen::Cell| l.landmarks.iter().find(|m| m.cells().any(|i| i == c.z * 16 + c.x)).map(|m| m.kind.terrain_class()).filter(|&k| k != NONE);
@@ -203,7 +223,9 @@ mod tests {
             // the same cells on a Deepworks layout of the same seed never read the town classes
             let d = generate(seed, Symmetry::Point180);
             let deep_plain = to_plain(&d);
-            assert!(deep_plain.solid_cells.is_empty(), "seed {seed}: a Deepworks board writes no solid cells (D-F2 is its own step)");
+            assert!(to_plain_at(&d, 2).solid_cells.is_empty(), "seed {seed}: a version-2 Deepworks board writes no solid cells");
+            let tanks: Vec<u16> = crate::boardgen::landmarks::solid_mask(&d.landmarks).iter().enumerate().filter(|(_, &w)| w).map(|(i, _)| i as u16).collect();
+            assert_eq!(deep_plain.solid_cells, tanks, "seed {seed}: a Deepworks board writes its tank clusters and crane feet as solid");
             let deep = Terrain::build(&deep_plain);
             assert!(d.cells.iter().all(|c| ![RUINS, FOREST].contains(&deep.type_at(ground(c.x, c.z)))), "seed {seed}: a Deepworks board reads a town class");
         }
@@ -220,9 +242,9 @@ mod tests {
 
     #[test]
     fn the_hash_pins_seed_42_version_1_and_sees_one_level() {
-        let p = to_plain(&generate(42, Symmetry::Point180));
-        assert_eq!(GENERATOR_VERSION, 2);
-        assert_eq!(board_hash(&p), board_hash(&to_plain(&generate_versioned(42, Symmetry::Point180, Theme::Deepworks, 1))), "version 2 leaves the Deepworks board as it was");
+        let p = to_plain_at(&generate(42, Symmetry::Point180), 2);
+        assert_eq!(GENERATOR_VERSION, 3);
+        assert_eq!(board_hash(&p), board_hash(&to_plain_at(&generate_versioned(42, Symmetry::Point180, Theme::Deepworks, 1), 1)), "version 2 leaves the Deepworks board as it was");
         assert_eq!(format!("{:016x}", board_hash(&p)), PINNED_SEED_42, "the generator or the plain mapping changed: bump GENERATOR_VERSION and re-pin");
         let again: PlainTerrain = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(board_hash(&again), board_hash(&p), "a board that went through JSON keeps its hash");
@@ -235,9 +257,9 @@ mod tests {
     #[test]
     fn the_town_hash_pins_seed_42_and_a_class_change_moves_it() {
         let l = generate_themed(42, Symmetry::Point180, Theme::RuinTown);
-        let p = to_plain(&l);
+        let p = to_plain_at(&l, 2);
         assert_eq!(format!("{:016x}", board_hash(&p)), PINNED_TOWN_42_V2, "the town generator or its class mapping changed: re-pin on purpose");
-        let old = to_plain(&generate_versioned(42, Symmetry::Point180, Theme::RuinTown, 1));
+        let old = to_plain_at(&generate_versioned(42, Symmetry::Point180, Theme::RuinTown, 1), 1);
         assert_eq!(format!("{:016x}", board_hash(&old)), PINNED_TOWN_42, "the board code RT-1-42 must lay the board it always laid: never re-pin");
         let mut moved = p.clone();
         moved.cells.pop();
@@ -249,12 +271,14 @@ mod tests {
     /// any of those boards without bumping GENERATOR_VERSION fails here. A bump ADDS rows for the new version; the rows
     /// of an older version stay as they are (they name what that version made) - never re-pin one.
     const VERSION_PINS: &[(u32, Theme, &str)] = &[(1, Theme::Deepworks, "759d9b6b3cb2147d"), (1, Theme::RuinTown, "ba7b7fd02dea30e5"),
-        (2, Theme::Deepworks, "759d9b6b3cb2147d"), (2, Theme::RuinTown, "d734972124f9bdec")];
+        (2, Theme::Deepworks, "759d9b6b3cb2147d"), (2, Theme::RuinTown, "d734972124f9bdec"),
+        // version 3 (Tiefwerk impassable): the same layouts, their solid landmarks written as solid_cells
+        (3, Theme::Deepworks, "0abf4c76f7c5c8ed"), (3, Theme::RuinTown, "beb0bce3fb8ad4e3")];
 
     fn boards_fold(theme: Theme) -> String { boards_fold_at(theme, GENERATOR_VERSION) }
 
     fn boards_fold_at(theme: Theme, version: u32) -> String {
-        let bytes: Vec<u8> = (0..16).flat_map(|s| board_hash(&to_plain(&generate_versioned(s, Symmetry::Point180, theme, version))).to_le_bytes()).collect();
+        let bytes: Vec<u8> = (0..16).flat_map(|s| board_hash(&to_plain_at(&generate_versioned(s, Symmetry::Point180, theme, version), version)).to_le_bytes()).collect();
         format!("{:016x}", fnv1a64(&bytes))
     }
 
