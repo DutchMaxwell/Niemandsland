@@ -78,3 +78,46 @@ func test_a_bundle_import_carries_the_item_weapon_once() -> void:
 	for i in gu.models.size():
 		total += _carried(gu, i, "Test Drill").size()
 	assert_int(total).is_equal(1)
+
+
+func test_two_separate_items_of_one_name_arm_two_carriers_once_each() -> void:
+	# The Army Forge export lists each bought item as its own entry: two drones bought for two of five models are two count-1 entries.
+	var gu := _unit({"name": "Test Scouts", "size": 5, "quality": 4, "defense": 4, "loadout": [
+		{"type": "ArmyBookWeapon", "name": "Test Rifle", "range": 24, "attacks": 1, "count": 5},
+		_item("Test Drone", 1, "Test Drone Gun", 18, 1),
+		_item("Test Drone", 1, "Test Drone Gun", 18, 1),
+	]})
+	var per_model: Array = []
+	for i in gu.models.size():
+		per_model.append(_carried(gu, i, "Test Drone Gun").size())
+	assert_int(per_model.reduce(func(a: int, b: int) -> int: return a + b, 0)).override_failure_message("copies per model %s" % [per_model]).is_equal(2)
+	assert_int(per_model.max()).override_failure_message("copies per model %s" % [per_model]).is_equal(1)
+
+
+func test_two_items_of_one_name_with_different_weapons_each_arm_their_own_carrier() -> void:
+	# One drone with a laser, one with a heavier gun (two options of one upgrade): each carrier takes only its own item's weapon.
+	var gu := _unit({"name": "Test Scouts", "size": 5, "quality": 4, "defense": 4, "loadout": [
+		{"type": "ArmyBookWeapon", "name": "Test Rifle", "range": 24, "attacks": 1, "count": 5},
+		_item("Test Drone", 1, "Test Drone Laser", 18, 1),
+		_item("Test Drone", 1, "Test Drone Cannon", 24, 1),
+	]})
+	var lasers := 0
+	var cannons := 0
+	for i in gu.models.size():
+		var l := _carried(gu, i, "Test Drone Laser").size()
+		var c := _carried(gu, i, "Test Drone Cannon").size()
+		assert_bool(l + c <= 1).override_failure_message("model %d carries %d lasers and %d cannons" % [i, l, c]).is_true()
+		lasers += l
+		cannons += c
+	assert_int(lasers).is_equal(1)
+	assert_int(cannons).is_equal(1)
+
+
+func test_an_item_the_whole_unit_takes_listed_twice_arms_each_model_once() -> void:
+	var gu := _unit({"name": "Test Riders", "size": 5, "quality": 4, "defense": 4, "loadout": [
+		{"type": "ArmyBookWeapon", "name": "Test Blade", "range": 0, "attacks": 1, "count": 5},
+		_item("Test Mounts", 5, "Test Fangs", 0, 1),
+		_item("Test Mounts", 5, "Test Fangs", 0, 1),
+	]})
+	for i in gu.models.size():
+		assert_int(_carried(gu, i, "Test Fangs").size()).is_equal(1)
