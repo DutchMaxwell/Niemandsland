@@ -114,6 +114,8 @@ func test_capture_preserves_shroud_priority_joined_carriers_and_the_floor() -> v
 		[152, ["Darkborn"], true, [], 12.0],
 		[153, ["Darkborn"], true, [2.0, 6.0], 10.0],
 		[153, ["Enhanced Darkborn"], true, [], 12.0],
+		# Release pin (rules epoch 153): the live recorder epoch ships the Darkborn majority.
+		[_epoch0, ["Darkborn"], true, [2.0, 6.0], 10.0],
 		[_epoch0, ["Ranged Shrouding"], false, [], 12.0],
 	]:
 		AiActRecorder.rules_epoch = row[0]
@@ -136,7 +138,7 @@ func test_capture_preserves_shroud_priority_joined_carriers_and_the_floor() -> v
 		assert_float(float(d["charge_band"])).is_equal(row[4])
 		if row[2] and row[1] == ["Darkborn"]:
 			var shot := CoreActivation.shoot_reach(sc, charger, target, 12.0)
-			assert_float(float(shot["reach_in"])).is_equal(8.0 if row[0] >= 153 else 12.0)
+			assert_float(float(shot["reach_in"])).override_failure_message(str([row, shot])).is_equal(8.0 if row[0] >= 153 else 12.0)
 			assert_str(str(shot["shroud"])).is_equal("Darkborn" if row[0] >= 153 else "")
 		var short := CoreActivation.charge_band_vs(sc, charger, target, 7.0)
 		assert_float(float(short["charge_band"])).is_equal(7.0 if row[3].is_empty() else 6.0)

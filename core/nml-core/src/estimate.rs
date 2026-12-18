@@ -6,10 +6,13 @@
 
 use serde_json::{Map, Value};
 
-use crate::acts::{rule_on, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
+use crate::acts::{
+    rule_on, EPOCH_17_SURGE_SCOPE, EPOCH_44_SURGE_MARK, EPOCH_50_SURGE_LOW,
+    EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36,
+};
 use crate::combat::{cond_met, CondApTarget};
 use crate::rules::{base_rule_name, has_special_rule, primitive_rows, Entry};
-use crate::unit::{facet_applies, CondAp};
+use crate::unit::{facet_applies, has_exact_rule, CondAp};
 
 /// The unit facts the table's estimate stamp reads. `printed` keeps the raw lines (Ferocious is an exact
 /// line compare), `names` the name each line carries (a `{"name"}` entry yields its name), `grants` the
@@ -127,6 +130,15 @@ fn gd_text(v: &Value) -> String {
 }
 fn entry_text(e: &Entry, key: &str, default: &str) -> String {
     e.params.get(key).map_or_else(|| default.to_string(), gd_text)
+}
+
+fn active(
+    unit: &EstimateUnit,
+    name: &str,
+    lookup: &mut dyn FnMut(&str) -> Option<Entry>,
+) -> bool {
+    let printed = has_special_rule(&unit.names, name);
+    printed && (unit.book_empty || lookup(name).is_some_and(|e| e.has_primitive()))
 }
 
 fn rows(
@@ -385,6 +397,85 @@ pub fn stamp_profile_basics(
         for p in profiles.iter_mut() {
             p.set("surge", Value::Bool(true));
             p.set("surge_alias", Value::Bool(true));
+        }
+    }
+}
+
+/// The Surge-family data aliases of `AiEv.stamp_sergeant`: Devout, Point-Blank Surge,
+/// Bloodborn/Primal extra attacks, the Surge Mark pre-44 self-buff and the Boost upgrades.
+pub fn stamp_profile_surge(
+    unit: &EstimateUnit,
+    profiles: &mut [Fields],
+    rules_epoch: u32,
+    lookup: &mut dyn FnMut(&str) -> Option<Entry>,
+) {
+    let v36 = rule_on(rules_epoch, EPOCH_73_V36);
+    let surge_rows = rows(unit, "Surge", lookup);
+    for (name, _, e) in &surge_rows {
+        if name == "Surge" || name == "Ferocious" {
+            continue;
+        }
+        if !entry_text(e, "upgrades", "").is_empty() {
+            continue;
+        }
+        if name == "Great Sergeant" && v36 {
+            continue;
+        }
+        let mut melee_only = e.param_b("melee_only");
+        let mut shooting_only = e.param_b("shooting_only");
+        if name == "Surge when Shooting" && !rule_on(rules_epoch, EPOCH_17_SURGE_SCOPE) {
+            melee_only = false;
+            shooting_only = false;
+        }
+        for p in profiles.iter_mut() {
+            if !facet_applies(melee_only, shooting_only, p.int("range", 0)) {
+                continue;
+            }
+            if e.param_b("extra_attack") {
+                p.set("surge_attack", Value::Bool(true));
+                p.set("surge_attack_rule", Value::String(name.clone()));
+            } else {
+                p.set("surge", Value::Bool(true));
+                p.set("surge_alias", Value::Bool(true));
+                p.set(
+                    "bonus_hits_per_six",
+                    Value::from(e.param_i("bonus_hits_per_six", 1)),
+                );
+                let within = e.param_f("within_in", 0.0);
+                if within > 0.0 {
+                    p.set("surge_within_in", Value::from(within));
+                }
+                if rule_on(rules_epoch, EPOCH_50_SURGE_LOW) {
+                    p.set("surge_low", Value::from(e.param_i("surge_low", 6)));
+                    p.set("surge_over_in", Value::from(e.param_f("over_in", -1.0)));
+                }
+            }
+        }
+    }
+    if active(unit, "Surge Mark", lookup) && !rule_on(rules_epoch, EPOCH_44_SURGE_MARK) {
+        for p in profiles.iter_mut() {
+            p.set("surge", Value::Bool(true));
+        }
+    }
+    for (_, _, e) in &surge_rows {
+        let base_rule = entry_text(e, "upgrades", "");
+        if base_rule.is_empty() || !has_exact_rule(&unit.names, &base_rule) {
+            continue;
+        }
+        for p in profiles.iter_mut() {
+            if e.param_b("extra_attack") && p.bool("surge_attack", false) {
+                p.set(
+                    "surge_attack_low",
+                    Value::from(e.param_i("surge_low", 5)),
+                );
+            } else if p.bool("surge", false) {
+                let mut low = e.param_i("surge_low", 5);
+                if v36 && e.param_f("over_in", 9.0) == 0.0 {
+                    low = lookup(&base_rule).map_or(6, |b| b.param_i("surge_low", 6));
+                }
+                p.set("surge_low", Value::from(low));
+                p.set("surge_over_in", Value::from(over_in_gate(&e.params, rules_epoch)));
+            }
         }
     }
 }
