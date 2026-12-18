@@ -32,3 +32,26 @@ func test_hover_flow_dwell_then_show_then_instant_hide() -> void:
 	# Hover end hides instantly.
 	c.on_hover_changed(null)
 	assert_bool((c.get_node("ControlHints") as PanelContainer).visible).is_false()
+
+
+## Acceptance 0.3.16: an open menu the line is told about (the radial wheel) keeps it hidden,
+## and hides it when it opens.
+func test_an_open_occluder_keeps_the_line_hidden() -> void:
+	var c: ControlHintsController = auto_free(ControlHintsController.new())
+	add_child(c)
+	var wheel: Control = auto_free(Control.new())
+	add_child(wheel)
+	wheel.visible = false   # the wheel starts closed
+	c.set_occluder(wheel)
+	var obj: Node3D = auto_free(Node3D.new())
+	obj.add_to_group("selectable")
+	add_child(obj)
+	var line := c.get_node("ControlHints") as PanelContainer
+	c.on_hover_changed(obj)
+	await get_tree().create_timer(ControlHintsController.DWELL_SEC + 0.1).timeout
+	assert_bool(line.visible).is_true()
+	wheel.visible = true   # the wheel opens over a shown line
+	assert_bool(line.visible).override_failure_message("line over the open wheel").is_false()
+	c.on_hover_changed(obj)
+	await get_tree().create_timer(ControlHintsController.DWELL_SEC + 0.1).timeout
+	assert_bool(line.visible).override_failure_message("line back over the wheel").is_false()
