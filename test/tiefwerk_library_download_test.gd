@@ -2,12 +2,22 @@ extends GdUnitTestSuite
 ## KIT-DL-SPEED: a board kit's texture sets download side by side, not one file after another. The game's HTTPRequest is
 ## non-threaded: every request walks connect / request / body over several frames and reads one TLS record per frame,
 ## so 42 town set files one by one took most of the 86 s an empty cache needed. Measured in FRAMES, so a slow CI
-## runner cannot make it flaky, and against the same files fetched one after another in the same run. Files come from a local `python3 -m http.server`, stopped by its own pid.
+## runner cannot make it flaky, and against the same files fetched one after another in the same run. Files come from a
+## local Python `http.server` on a port the system picks (a guessed port could be taken), stopped by its own pid.
 
 const SERVE_DIR := "user://kitdl_test_serve"
 const THEME := "kitdltest"
 const FILES := 24
 const SERIAL_DIR := "user://kitdl_test_serial"
+const PORT_FILE := "user://kitdl_test_port.txt"
+## Serves argv[1] on 127.0.0.1 at a port the system picks (port 0) and writes that port to argv[2] in one rename, so the
+## test never reads half a number.
+const SERVE_PY := "import functools, http.server, os, sys\n" \
+	+ "d, out = sys.argv[1], sys.argv[2]\n" \
+	+ "s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=d))\n" \
+	+ "open(out + '.tmp', 'w').write(str(s.server_address[1]))\n" \
+	+ "os.replace(out + '.tmp', out)\n" \
+	+ "s.serve_forever()\n"
 
 var _server_pid := -1
 
@@ -23,26 +33,25 @@ func after_test() -> void:
 	if _server_pid > 0:
 		OS.kill(_server_pid)
 		_server_pid = -1
+	DirAccess.remove_absolute(PORT_FILE)
 	for dir: String in [SERVE_DIR, SERIAL_DIR, BoardgenKit.cache_dir_of(THEME)]:
 		for f in DirAccess.get_files_at(dir):
 			DirAccess.remove_absolute(dir.path_join(f))
 
 
+## The server's base URL once it listens ("" when it did not start within 10 s). The port file appears only after the
+## socket is bound and listening, so nothing else can hold that port.
 func _start_server() -> String:
-	var port := 20000 + randi() % 20000
-	_server_pid = OS.create_process("python3", ["-m", "http.server", str(port), "--bind", "127.0.0.1",
-		"--directory", ProjectSettings.globalize_path(SERVE_DIR)])
+	DirAccess.remove_absolute(PORT_FILE)
+	_server_pid = OS.create_process("python3", ["-c", SERVE_PY, ProjectSettings.globalize_path(SERVE_DIR),
+		ProjectSettings.globalize_path(PORT_FILE)])
 	var deadline := Time.get_ticks_msec() + 10000
-	while _server_pid > 0 and Time.get_ticks_msec() < deadline:
-		var tcp := StreamPeerTCP.new()
-		tcp.connect_to_host("127.0.0.1", port)
-		for _i in range(20):
-			tcp.poll()
-			if tcp.get_status() == StreamPeerTCP.STATUS_CONNECTED:
-				tcp.disconnect_from_host()
+	while _server_pid > 0 and OS.is_process_running(_server_pid) and Time.get_ticks_msec() < deadline:
+		if FileAccess.file_exists(PORT_FILE):
+			var port := FileAccess.get_file_as_string(PORT_FILE).to_int()
+			if port > 0:
 				return "http://127.0.0.1:%d" % port
-			OS.delay_msec(10)
-		OS.delay_msec(100)
+		OS.delay_msec(20)
 	return ""
 
 

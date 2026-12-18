@@ -18,50 +18,96 @@ var waiters: Dictionary = {}  # request id -> {"faces": Array, "done": bool}
 var session := "%08x%08x" % [randi(), Time.get_ticks_usec() & 0xffffffff]
 var seq := 0
 
+var _closed := false
 var _net_of: Callable
 var _slot_of: Callable
 var _log_line: Callable
+var _net_owner_id: int = 0
+var _slot_owner_id: int = 0
+var _log_owner_id: int = 0
 
 
 func _init(net_of: Callable, slot_of: Callable, log_line: Callable) -> void:
 	_net_of = net_of
 	_slot_of = slot_of
 	_log_line = log_line
+	_net_owner_id = net_of.get_object_id()
+	_slot_owner_id = slot_of.get_object_id()
+	_log_owner_id = log_line.get_object_id()
+
+
+## Check the recorded ObjectID before touching Callable.is_valid(): in Godot 4.6 a self-capturing
+## lambda keeps a raw Object* pointer, so calling is_valid() after the owner is freed and its heap
+## slot is reused dereferences freed memory.
+func _callable_alive(cb: Callable, owner_id: int) -> bool:
+	if _closed or (owner_id != 0 and not is_instance_id_valid(owner_id)):
+		return false
+	return cb.is_valid()
 
 
 func _net() -> Variant:
-	return _net_of.call() if _net_of.is_valid() else null
+	return _net_of.call() if _callable_alive(_net_of, _net_owner_id) else null
 
 
 func _tree() -> SceneTree:
 	return Engine.get_main_loop() as SceneTree
 
 
+## End the wire with its owning scene: mark every pending waiter aborted, drop them and clear the
+## host callbacks so no sleeping request coroutine (or deferred flush) outlives the table.
+func close() -> void:
+	_closed = true
+	for req in waiters:
+		var waiter: Dictionary = waiters[req]
+		waiter["aborted"] = true
+	waiters.clear()
+	_net_of = Callable()
+	_slot_of = Callable()
+	_log_line = Callable()
+	_net_owner_id = 0
+	_slot_owner_id = 0
+	_log_owner_id = 0
+
+
 ## `request_roll` to `owner_peer`, then a bounded wait for its `roll_result`. Returns the reply
 ## ({"faces", "done"}); "done" false = no answer within the timeout.
 func request(owner_peer: int, rq: Dictionary) -> Dictionary:
+	if _closed:
+		return {"faces": [], "done": false, "aborted": true}
+	var net: Variant = _net()
+	if net == null:
+		return {"faces": [], "done": false, "aborted": true}
 	seq += 1
 	var req := seq
 	var payload := {"req": req, "rs": session}
 	payload.merge(rq)
+	var slot: int = _slot_of.call(owner_peer) if _callable_alive(_slot_of, _slot_owner_id) else 0
 	waiters[req] = {
 		"faces": [],
 		"done": false,
 		"peer": owner_peer,
 		"aborted": false,
-		"slot": _slot_of.call(owner_peer),
+		"slot": slot,
 		"payload": payload
 	}
-	_net().send_command("request_roll", payload, owner_peer)
+	net.send_command("request_roll", payload, owner_peer)
 	var waiter: Dictionary = waiters[req]
 	var waited := 0.0
 	while (
-		not bool(waiter.get("done", false))
+		not _closed
+		and (_net_owner_id == 0 or is_instance_id_valid(_net_owner_id))
+		and not bool(waiter.get("done", false))
 		and not bool(waiter.get("aborted", false))
 		and waited < timeout_s
 	):
-		await _tree().create_timer(0.1).timeout
+		var tree := _tree()
+		if tree == null:
+			break
+		await tree.create_timer(0.1).timeout
 		waited += 0.1
+	if _closed or (_net_owner_id != 0 and not is_instance_id_valid(_net_owner_id)):
+		waiters.erase(req)
+		return {"faces": [], "done": false, "aborted": true}
 	var reply: Dictionary = waiters.get(req, {})
 	if not bool(reply.get("done", false)) and not bool(reply.get("aborted", false)):
 		reply["aborted"] = true
@@ -108,7 +154,12 @@ func handshake_pending() -> bool:
 ## (relay_multiplayer_peer.gd _emit_peer_connected). One frame later the peer is back, so the
 ## request release is deferred: only a peer that stays away is a leave (#1867 still holds).
 func release_after_flush(peer_id: int) -> void:
-	await _tree().process_frame
+	var tree := _tree()
+	if _closed or tree == null:
+		return
+	await tree.process_frame
+	if _closed:
+		return
 	var net: Variant = _net()
 	if net != null and net.connected_peers.has(peer_id):
 		return
@@ -120,7 +171,7 @@ func release_after_flush(peer_id: int) -> void:
 ## every still-pending request with the SAME id — the owner replays its stored answer.
 func resend(peer_id: int) -> void:
 	var net: Variant = _net()
-	if net == null or waiters.is_empty():
+	if net == null or waiters.is_empty() or not _callable_alive(_slot_of, _slot_owner_id):
 		return
 	var slot: int = _slot_of.call(peer_id)
 	if slot <= 0:
@@ -131,7 +182,8 @@ func resend(peer_id: int) -> void:
 			continue
 		waiter["peer"] = peer_id
 		net.send_command("request_roll", waiter.get("payload", {}), peer_id)
-		_log_line.call("Roll request sent again after the rejoin")
+		if _callable_alive(_log_line, _log_owner_id):
+			_log_line.call("Roll request sent again after the rejoin")
 
 
 ## Resolver side: the owner's faces arrived — release the waiting roll.
