@@ -512,8 +512,9 @@ static func skip_relic_drop(main: Node) -> void:
 	main._solo_relic_drop_timeout(main._solo_relic_drop_gen)
 
 
-## The game's own table-size path (the table, the layout editor and the terrain overlay - the core's board frame - all
-## take the size). It clears the table: call it before any unit.
+## The game's own table-size path: the table, the layout editor and the terrain
+## overlay (the core's board frame) all take the size. It clears the table: call
+## it before any unit.
 static func table_size(main: Node, feet: Vector2) -> void:
 	main._on_table_size_chosen(feet)
 
