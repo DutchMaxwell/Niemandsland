@@ -158,10 +158,13 @@ fn regroup_reads_the_elevation_link_from_its_epoch() {
 
 #[test]
 fn firefight_chain_returns_to_six_inches_at_175() {
-    // One-inch links keep the unit connected, so only the end-to-end span can force regrouping.
-    let six = line(7, 1.0);
-    let seven = line(8, 1.0);
-    let nine = line(10, 1.0);
+    // Five 2" bases span the requested edge gap with links of at most 0.75".
+    let row = |span_in: f64| -> Vec<Base> {
+        (0..5).map(|i| Base { r: 1.0, ..at(i as f64 * (span_in + 2.0) / 4.0, 0.0) }).collect()
+    };
+    let six = row(6.0);
+    let seven = row(7.0);
+    let nine = row(9.0);
     for epoch in [161, 174] {
         assert!(!regroup_required(&nine, "gff", epoch, false));
         assert!(!regroup_required(&seven, "gff", epoch, false));
