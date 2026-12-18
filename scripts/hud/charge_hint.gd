@@ -43,5 +43,5 @@ static func enemy_in_reach(unit: GameUnit, all_units: Array, reach_in: float) ->
 
 ## The hint line for `enemy_name`, in the words of the dice roller's Movement row.
 static func text(enemy_name: String) -> String:
-	return "Advance ends here. To charge %s, pick Charge (or Rush) under Movement in the dice roller, then drag again." \
+	return "Advance ends here. To charge %s, pick Charge under Movement in the dice roller, then drag again." \
 			% enemy_name
