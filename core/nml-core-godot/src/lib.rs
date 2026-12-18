@@ -2422,6 +2422,80 @@ impl NmlCore {
         d
     }
 
+    /// The AI estimate context's rule facts (`unit::table_estimate_ctx`, `AiEv.ctx_for`'s rule keys): `view` is
+    /// `AiEv._facts_view` (host member + `fatigued`, `shaken`, `heroes`, each with `limited_used`). Answers the
+    /// estimate rule keys. The rule is the core's; this only converts.
+    #[func]
+    fn ev_estimate_ctx(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let member = |d: &VarDictionary| nml_core::unit::CounterMember {
+            member: crate::plain::table_member(d),
+            limited_used: crate::plain::any_array(&d.get("limited_used").unwrap_or_default())
+                .iter_shared()
+                .map(|v| crate::plain::text(&v))
+                .collect(),
+        };
+        let members: Vec<nml_core::unit::CounterMember> = std::iter::once(member(&view))
+            .chain(
+                crate::plain::any_array(&view.get("heroes").unwrap_or_default())
+                    .iter_shared()
+                    .map(|h| member(&h.try_to::<VarDictionary>().unwrap_or_default())),
+            )
+            .collect();
+        let flag = |k: &str| crate::plain::flag(&view.get(k).unwrap_or_default());
+        let f = nml_core::unit::table_estimate_ctx(
+            reg,
+            &members,
+            flag("fatigued"),
+            flag("shaken"),
+            rules_epoch.max(0) as u32,
+        );
+        let mut d = VarDictionary::new();
+        d.set("defense", f.defense);
+        d.set("morale_bonus", f.morale_bonus);
+        d.set("valiant_bonus", f.valiant_bonus);
+        d.set("tough", f.tough);
+        d.set("artillery", f.artillery);
+        d.set("artillery_shooter_over_in", f.artillery_shooter_over_in);
+        d.set(
+            "artillery_shooter_needs_hold",
+            f.artillery_shooter_needs_hold,
+        );
+        d.set("artillery_target_over_in", f.artillery_target_over_in);
+        d.set(
+            "artillery_target_hit_penalty_v36",
+            f.artillery_target_hit_penalty_v36,
+        );
+        d.set(
+            "artillery_target_most_models",
+            f.artillery_target_most_models,
+        );
+        d.set("furious", f.furious);
+        d.set("fearless", f.fearless);
+        d.set("impact", f.impact);
+        d.set("heavy_impact", f.heavy_impact);
+        d.set("ravage", f.ravage);
+        d.set("stealth", f.stealth);
+        d.set("evasive", f.evasive);
+        d.set("melee_evasion", f.melee_evasion);
+        d.set("fortified", f.fortified);
+        d.set("fortified_over_in", f.fortified_over_in);
+        d.set("guarded", f.guarded);
+        d.set("guarded_charge_over_in", f.guarded_charge_over_in);
+        d.set("ranged_shrouding", f.ranged_shrouding);
+        d.set("shielded", f.shielded);
+        d.set("counter_strikes_first", f.counter_strikes_first);
+        d.set("brace_models", f.brace_models);
+        d.set("parry_dice", f.parry_dice);
+        d.set("parry_carrier_dice", f.parry_carrier_dice);
+        d.set("regeneration", f.regeneration);
+        d.set("regen_target", f.regen_target);
+        d.set("regen_target_spell", f.regen_target_spell);
+        d.set("aircraft_hit_penalty", f.aircraft_hit_penalty);
+        d
+    }
+
     /// The Counter facts of a live unit (`unit::table_counter_facts`): `view` is the host's member dictionary
     /// (`plain::table_member`, its weapons with `name` and `attacks`) with `limited_used`, `fatigued`, `shaken` and
     /// `heroes` (one member dictionary with its own `limited_used` per attached hero). Answers `has_counter`,
