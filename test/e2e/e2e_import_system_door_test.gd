@@ -108,20 +108,37 @@ func _preview_army(abbrev: String, army_name: String, book_version: String) -> O
 	return army
 
 
-## nml-oe1d: the preview names the core rules separately from the list's Army Forge book,
-## so a spin-off never reads as if the build plays the 3.6.1 book.
-func test_spin_off_preview_names_core_and_book_and_warns() -> void:
-	assert_bool(_main.set_table_system("aofs", "P1")).is_true()
+## The preview names the core rules separately from the list's Army Forge book, so AoF: Regiments
+## (3.5.1 core in this release) never reads as if the build plays the 3.6.1 book.
+func test_aofr_preview_names_core_351_and_book_361_and_warns() -> void:
+	assert_bool(_main.set_table_system("aofr", "P1")).is_true()
 	var dialog: OPRImportDialog = _main.opr_import_dialog
-	dialog._preview_army = _preview_army("aofs", "Goblin Skirmishers", "3.6.1")
+	dialog._preview_army = _preview_army("aofr", "Goblin Regiments", "3.6.1")
 	dialog._show_loaded()
 	dialog._update_preview()
 	var texts := _preview_texts(dialog)
-	assert_array(texts).override_failure_message("the spin-off preview does not name its core: %s" % [texts]).contains(["Core 3.5.1"])
-	assert_array(texts).override_failure_message("the spin-off preview does not name the book: %s" % [texts]).contains(["Book 3.6.1"])
+	assert_array(texts).override_failure_message("the aofr preview does not name its core: %s" % [texts]).contains(["Core 3.5.1"])
+	assert_array(texts).override_failure_message("the aofr preview does not name the book: %s" % [texts]).contains(["Book 3.6.1"])
 	var joined := "\n".join(texts)
-	assert_str(joined).override_failure_message("the spin-off preview has no rules warning: '%s'" % joined).contains(
+	assert_str(joined).override_failure_message("the aofr preview has no rules warning: '%s'" % joined).contains(
 		"Army Forge serves 3.6.1 books, this build plays the 3.5.1 core rules")
+
+
+## GFF and AoFS play the 3.6.1 core: their preview shows Core 3.6.1 + Book 3.6.1 and no warning.
+func test_gff_and_aofs_previews_name_core_361_with_book_361_and_no_warning() -> void:
+	for system: String in ["gff", "aofs"]:
+		assert_bool(_main.set_table_system(system, "P1")).is_true()
+		var dialog: OPRImportDialog = _main.opr_import_dialog
+		dialog._preview_army = _preview_army(system, "Skirmish Squad", "3.6.1")
+		dialog._show_loaded()
+		dialog._update_preview()
+		var texts := _preview_texts(dialog)
+		assert_array(texts).override_failure_message(
+			"the %s preview does not name its core: %s" % [system, texts]).contains(["Core 3.6.1"])
+		assert_array(texts).override_failure_message(
+			"the %s preview does not name the book: %s" % [system, texts]).contains(["Book 3.6.1"])
+		assert_str("\n".join(texts)).override_failure_message(
+			"a 3.6.1 book on %s must be silent: %s" % [system, texts]).not_contains("Army Forge serves")
 
 
 func test_gf_preview_names_core_36_with_book_361_and_no_warning() -> void:
@@ -137,8 +154,8 @@ func test_gf_preview_names_core_36_with_book_361_and_no_warning() -> void:
 		"Army Forge serves")
 
 
-## nml-fh8o: the preview itself names a list/table system mismatch and refuses the import there,
-## not only as a short toast after the click.
+## The preview itself names a list/table system mismatch and refuses the import there, not only as
+## a short toast after the click.
 func test_preview_warns_about_a_list_table_system_mismatch() -> void:
 	assert_bool(_main.set_table_system("aofs", "P1")).is_true()
 	var dialog: OPRImportDialog = _main.opr_import_dialog

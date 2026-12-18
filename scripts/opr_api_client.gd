@@ -739,7 +739,7 @@ static func rules_core_version(system_abbrev: String) -> String:
 
 
 ## O-CITE: the player-visible rules citation for the CURRENT GAME's system - "GF 3.6", "AoF 3.6",
-## "GFF 3.5", "AoFS 3.5", "AoF:R 3.5" - version from THAT system's rules_core_version (major.minor
+## "GFF 3.6", "AoFS 3.6", "AoF:R 3.5" - version from THAT system's rules_core_version (major.minor
 ## only), never a second constant. Callers pass RulesRegistry.system_of_unit(unit) for unit-scoped
 ## text and the army's game_system_abbrev (normalised) for game-scoped text. "gf/aof" stays for the
 ## legacy two-book wording.
@@ -773,17 +773,17 @@ static func rules_version_warning(book_version: String, core_version: String, sy
 	var core_mm := _major_minor(core_version)
 	if book_mm.is_empty() or core_mm.is_empty() or book_mm == core_mm:
 		return ""
-	if _is_spin_off_system(system_abbrev):
-		return "Army Forge serves %s books, this build plays the %s core rules" % [book_version, core_version]
 	if book_mm.naturalnocasecmp_to(core_mm) < 0:
 		return "Army Forge serves rules %s, this build plays %s — this list was built for the older rules, some units or rules may not match." % [
 			book_version, core_version]
+	if _is_spin_off_system(system_abbrev):
+		return "Army Forge serves %s books, this build plays the %s core rules" % [book_version, core_version]
 	return "Army Forge serves rules %s, this build plays %s — the game runs on the old rules." % [
 		book_version, core_version]
 
 
-## Spin-offs (GFF / AoFS / AoF:R) stay on their own core (3.5.1) while Army Forge serves 3.6.1
-## books: a mismatch there is a book/core difference, not an old game running on old core rules.
+## Spin-offs (GFF / AoFS / AoF:R): when Army Forge serves a newer book edition than the core
+## rules the build plays, the warning names the book and the core instead of calling the game old.
 static func _is_spin_off_system(system_abbrev: String) -> bool:
 	return system_abbrev.strip_edges().to_lower() in ["gff", "aofs", "aofr"]
 
