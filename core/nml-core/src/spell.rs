@@ -639,6 +639,17 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
     }
 }
 
+/// The rule a landed marked-target spell hands friendly attackers of the picked unit, "" when `spell` is none or the record's
+/// epoch is below `PENDING_EPOCH_MARKED_TARGET_SPELLS`. The one answer for the sim's cast, the core's tray cast and the table's
+/// record (`NmlCore.marked_target_grant`), so all three place the same attackers-side once-record.
+pub fn marked_target_grant(spell: &str, rules_epoch: u32) -> &'static str {
+    match utility_archetype_of(spell) {
+        Some(UtilityArchetype::MarkVs { grant })
+            if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) => grant,
+        _ => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

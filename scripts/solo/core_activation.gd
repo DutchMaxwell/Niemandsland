@@ -1816,11 +1816,21 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 		return
 	var caster: GameUnit = c["caster"]
 	var name := str(c.get("name", "?"))
-	var effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
+	var effect := cast_effect_of(name, (c.get("spell", {}) as Dictionary).get("effect", {}), AiActRecorder.rules_epoch)
 	main._solo_announce_spell_effect(caster, name, effect, targets)
 	var placed := effect.duplicate()
 	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
+
+
+## The effect a landed spell leaves on the table: the spell entry's own, and for a marked-target spell (Coordinated Aggression,
+## Ancestral Guidance; `NmlCore.marked_target_grant`) the attackers-side once-record scoped to shooting the core's cast placed.
+static func cast_effect_of(spell_name: String, effect: Dictionary, rules_epoch: int) -> Dictionary:
+	var grant := str(rules_core().marked_target_grant(spell_name, rules_epoch))
+	if grant.is_empty():
+		return effect
+	return effect.merged({"grants_rule": grant, "scope": "shooting", "beneficiary": "attackers", "duration": "once",
+		"once": true}, true)
 
 
 ## CC-12b: the volley's stage opens once the cast leg is over (the table's casts run in their own stages before it), BEFORE the

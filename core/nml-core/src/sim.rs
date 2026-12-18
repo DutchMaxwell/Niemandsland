@@ -11848,11 +11848,8 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
         beneficiary: spell.beneficiary.clone(),
         duration: if c.once { "once" } else { "round" }.into(),
     };
-    let mark = match crate::spell::utility_archetype_of(&spell.name) {
-        Some(crate::spell::UtilityArchetype::MarkVs { grant })
-            if spell.effect_kind == "utility" && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) => Some(grant),
-        _ => None,
-    };
+    let mark = Some(crate::spell::marked_target_grant(&spell.name, rules_epoch))
+        .filter(|g| !g.is_empty() && spell.effect_kind == "utility");
     let effect_less = effect_less && mark.is_none();
     let live = mark.map_or_else(|| rec.to_live_mod(rules_epoch), |grant| mark_vs_record(&spell.name, grant));
     for &t in targets {

@@ -51,3 +51,23 @@ use crate::rules::Spell;
             assert!(st.buffs[2].is_empty() && st.buffs[3].is_empty(), "{name} below {e}: nothing on the board");
         }
     }
+
+    /// The table's record of a marked-target spell (`NmlCore.marked_target_grant` + the table's `spell_record` + the capture's
+    /// `PlainBuff`) is the record the core's tray cast places, so the next volley the core resolves from the table reads the mark.
+    #[test]
+    fn the_tables_record_of_a_marked_target_spell_is_the_cores_record() {
+        let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+        assert_eq!(crate::spell::marked_target_grant("Coordinated Aggression", e - 1), "");
+        assert_eq!(crate::spell::marked_target_grant("Psy-Empowerment", e), "");
+        for name in ["Coordinated Aggression", "Ancestral Guidance"] {
+            let grant = crate::spell::marked_target_grant(name, e);
+            let table = crate::io::PlainBuff { spell: name.into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0,
+                defense_mod: 0, range_in: 0, grants_rule: grant.into(), scope: "shooting".into(), beneficiary: "attackers".into(),
+                duration: "once".into() }.to_live_mod(e);
+            let spell = Spell { name: name.into(), effect_kind: "utility".into(), threshold: 2, target_count: 1, ..Default::default() };
+            let cast = CastInput { spell: spell.name.clone(), once: true, base: 2, threshold: 2, ..Default::default() };
+            let (mut st, _) = buff_line();
+            tray_spell_effect(&mut st, &[2], &cast, &spell, e);
+            assert_eq!(st.buffs[2], vec![table], "{name}");
+        }
+    }
