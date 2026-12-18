@@ -50,13 +50,19 @@ static func _flat(v: Vector3) -> Vector3:
 	return Vector3(v.x, 0.0, v.z)
 
 
-func test_an_ai_advance_of_a_regiment_lands_on_its_tray(timeout := 120000) -> void:
+## A 10-model AoF:R regiment of the AI, formed on its tray (frontage 5, 25 mm bases).
+func _regiment() -> Regiment:
 	var side := {"game_system": "aofr", "faction_folder": "vampiric_undead", "defense": 5, "tough": 1, "z_step_in": 1.0}
 	var gu := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Block", "quality": 5, "models": 10,
 		"x_in": 0.0, "rules": []}, true), {})
 	gu.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
-	var reg: Regiment = _main.opr_army_manager.form_regiment(gu)
+	return _main.opr_army_manager.form_regiment(gu)
+
+
+func test_an_ai_advance_of_a_regiment_lands_on_its_tray(timeout := 120000) -> void:
+	var reg := _regiment()
 	assert_object(reg).is_not_null()
+	var gu: GameUnit = reg.game_unit
 	var tray: RegimentTray = reg.tray
 	var tray0 := _flat(tray.global_position)
 	var c0 := _centroid(gu)
@@ -86,3 +92,4 @@ func test_an_ai_advance_of_a_regiment_lands_on_its_tray(timeout := 120000) -> vo
 	# A casualty closes the ranks from the back: the block's centre may shift by half a rank, never back to the start.
 	assert_float(c2.distance_to(c1) / IN2M).override_failure_message("the re-rank snapped the block back: " + report) \
 		.is_less(1.0)
+

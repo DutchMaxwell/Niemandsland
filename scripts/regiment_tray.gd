@@ -123,6 +123,40 @@ func reform_from_unit(game_unit) -> void:
 		return
 	reform(members.nodes, members.footprints)
 
+## A landing (the core's move answer) set the members' world positions, but the members are
+## this tray's children and the tray is the block: a later re-rank (`reform`) lays them out
+## around the tray. So the tray goes under the live members' centroid, its height and facing
+## kept, and every member keeps its world transform: the core's positions stand.
+func follow_members(members: Array) -> void:
+	if members.is_empty():
+		return
+	var centroid := Vector3.ZERO
+	for m in members:
+		centroid += (m as Node3D).global_position
+	centroid /= float(members.size())
+	var kept := {}
+	for c in get_children():
+		if c is Node3D and c.has_meta(MEMBER_META):
+			kept[c] = (c as Node3D).global_transform
+	global_position = Vector3(centroid.x, global_position.y, centroid.z)
+	for c: Node3D in kept:
+		c.global_transform = kept[c]
+
+
+## The trays of the regiments among the landed `models` (ModelInstance) follow their members;
+## loose models have none.
+static func follow_landing(models: Array) -> void:
+	var trays := {}
+	for m in models:
+		var node: Node3D = (m as ModelInstance).node if m is ModelInstance else null
+		if node != null and is_instance_valid(node) and node.get_parent() is RegimentTray:
+			trays[node.get_parent()] = true
+	for tray: RegimentTray in trays:
+		var reg: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
+		if reg != null and reg.game_unit != null:
+			tray.follow_members(collect_members(reg.game_unit).nodes)
+
+
 ## Adopt already-positioned model nodes WITHOUT re-laying them out — each keeps its
 ## current world transform, the tray just becomes their rigid parent. Used on load to
 ## reproduce the exact saved block (including any casualty gaps); the tray transform
