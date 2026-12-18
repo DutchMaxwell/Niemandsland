@@ -81,3 +81,30 @@ func test_loaded_tray_shows_the_army_name_as_a_3d_label() -> void:
 	if tag == null:
 		return
 	assert_str(tag.text).is_equal("Synthetic Host 1")
+
+
+## Acceptance 0.3.16: a game CONTINUED in a fresh process has no armies[] entries (the load rebuilds units and trays,
+## never the parsed lists), so the next save - an autosave included - wrote no names and the load after it called
+## NACHTMAHR's tray "Army". A save after a load keeps every seat's name from its tray.
+func test_a_save_after_a_load_keeps_every_army_name() -> void:
+	var src := _table()
+	for pid in [1, 2]:
+		var army = OPRApiClientScript.OPRArmy.new()
+		army.name = "Synthetic Host %d" % pid
+		src["army"].armies[pid] = army
+		var unit := _unit(pid)
+		src["army"].game_units[unit.unit_id] = unit
+	assert_int(src["save"].save_game(SAVE_PATH)).is_equal(OK)
+
+	var mid := _table()   # the fresh process: CONTINUE loads, then the game autosaves
+	assert_int(await mid["save"].load_game(SAVE_PATH)).is_equal(OK)
+	for uid in mid["save"]._loaded_game_units:   # the table's own restore puts the loaded units back in play
+		mid["army"].game_units[uid] = mid["save"]._loaded_game_units[uid]["game_unit"]
+	assert_bool(mid["army"].armies.is_empty()).is_true()   # a load never refills the parsed lists
+	assert_int(mid["save"].save_game(SAVE_PATH)).is_equal(OK)
+
+	var dst := _table()
+	assert_int(await dst["save"].load_game(SAVE_PATH)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	assert_str(_tray_name(dst, 1)).is_equal("Synthetic Host 1")
+	assert_str(_tray_name(dst, 2)).is_equal("Synthetic Host 2")
