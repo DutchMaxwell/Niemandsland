@@ -100,93 +100,66 @@ static func _parry_cancels(def_ctx: Dictionary, hits: float) -> float:
 
 ## Build the EV context for a live unit. `in_cover` / `counter_models` come from the caller's terrain /
 ## weapon knowledge (cover is a terrain read, counter models a weapon walk — injected, not divined).
-## Wave 5: `defense` is the Armor(X)-adjusted value ("counts as having Defense X+", best-of — the same
-## core door (combat_armored_defense) the dice path asks) and `morale_bonus` carries the Banner-family share
-## (`valiant_bonus` names its Valiant part; both gated by the system-scoped RulesRegistry).
+## Every rule read is the core's (`unit::table_estimate_ctx` through the one `ev_estimate_ctx` door);
+## below it only shapes the context dict.
 static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int = 0,
 		held: bool = true) -> Dictionary:
 	if unit == null:
 		return NEUTRAL_DEFENDER.duplicate()
-	# From EPOCH_73_V36 the Banner family share is the table's own read (`valiant_bonus` names its
-	# Valiant part); below 73 the estimate keeps the plain Banner-only number main priced before.
-	# The unit's defence, evasion, Brace, Parry, wound-ignore, Aircraft, Valiant and Morale(X) facts: unit::table_unit_facts.
-	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
-	var morale_bonus := 0
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		morale_bonus = SoloController.morale_bonus_of(unit) - int(facts["morale_rating"])
-	elif RulesRegistry.unit_rule_active(unit, "Banner"):
-		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", core.combat_banner_morale_bonus()))
-	var rv := rules_view(unit)
+	var f: Dictionary = core.ev_estimate_ctx(_facts_view(unit), AiActRecorder.rules_epoch)
 	return {
 		"quality": unit.get_quality(),
-		"defense": int(core.combat_armored_defense(unit.get_defense(),
-			core.rules_unit_rating(rv, "Armor") if RulesRegistry.unit_rule_active(unit, "Armor") else 0)),
-		"morale_bonus": morale_bonus,
-		"valiant_bonus": int(facts["valiant_bonus"]) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0,
-		"tough": maxi(core.rules_unit_rating(rv, "Tough"), 1),
+		"defense": int(f["defense"]),
+		"morale_bonus": int(f["morale_bonus"]),
+		"valiant_bonus": int(f["valiant_bonus"]),
+		"tough": int(f["tough"]),
 		"models": maxi(unit.get_alive_count(), 1),
 		# Rules 3.6 (SHO-09s): the two TARGET-STATE facts, on the same basis as BattleSim._below_half
 		# so the snapshot ctx and this live ctx stay dict-identical (sim_parity_core_test).
 		"above_half_strength": not _below_half_live(unit),
 		"shaken_or_fatigued": unit.is_shaken or unit.is_fatigued,
 		"near_terrain": false,
-		"artillery": unit.has_special_rule("Artillery"),
-		# SHO-05 (rules 3.6): the Artillery shooter's own +1 needs a Hold and a target past
-		# `shooter_over_in`; both read off the entry below epoch 73 (0/false = over-9" alone).
-		"artillery_shooter_over_in": 0.0 if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-			else float(RulesRegistry.unit_param(unit, "Artillery", "shooter_over_in", 0.0)),
-		"artillery_shooter_needs_hold": AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and bool(RulesRegistry.unit_param(unit, "Artillery", "shooter_requires_hold", false)),
-		# SHO-06e (rules 3.6): the target-side Artillery keys SHO-06's dice leg reads; 0/0/false
-		# below epoch 73 keeps the old over-9" -2 leg.
-		"artillery_target_over_in": 0.0 if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-			else float(RulesRegistry.unit_param(unit, "Artillery", "target_over_in", 0.0)),
-		"artillery_target_hit_penalty_v36": 0 if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-			else int(RulesRegistry.unit_param(unit, "Artillery", "target_hit_penalty_v36", 1)),
-		"artillery_target_most_models": AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and core.ev_rule_on_most(rv, "Artillery"),
+		"artillery": bool(f["artillery"]),
+		"artillery_shooter_over_in": float(f["artillery_shooter_over_in"]),
+		"artillery_shooter_needs_hold": bool(f["artillery_shooter_needs_hold"]),
+		"artillery_target_over_in": float(f["artillery_target_over_in"]),
+		"artillery_target_hit_penalty_v36": int(f["artillery_target_hit_penalty_v36"]),
+		"artillery_target_most_models": bool(f["artillery_target_most_models"]),
 		"held": held,
-		"furious": unit.has_special_rule("Furious"),
-		"fearless": core.ev_rule_on_all(rv, "Fearless"),
-		"impact": core.rules_unit_rating(rv, "Impact"),
-		"heavy_impact": core.rules_unit_rating(rv, "Heavy Impact"),
-		"ravage": core.rules_unit_rating(rv, "Ravage"),
-		"stealth": core.ev_rule_on_most(rv, "Stealth") if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			else core.ev_rule_on_all(rv, "Stealth"),
-		"evasive": core.ev_rule_on_family(rv, "Evasive", AiActRecorder.rules_epoch),
-		"melee_evasion": facts["melee_evasion"],
-		"fortified": facts["fortified"],
-		"fortified_over_in": facts["fortified_over_in"],
-		"guarded": facts["guarded"],
-		# SHO-17e (rules 3.6): the Guarded family's charge-leg gate — the shared 6" charge threshold
-		# from EPOCH_73_V36, 0.0 below it (the old estimate numbers). The melee EV reads the W1.5b
-		# pre-charge gap against it; the shot leg keeps the over-9" gate.
-		"guarded_charge_over_in": core.combat_charge_over_in(AiActRecorder.rules_epoch),
-		"ranged_shrouding": core.ev_rule_on_family(rv, "Ranged Shrouding", AiActRecorder.rules_epoch),
-		"shielded": facts["shielded"],
+		"furious": bool(f["furious"]),
+		"fearless": bool(f["fearless"]),
+		"impact": int(f["impact"]),
+		"heavy_impact": int(f["heavy_impact"]),
+		"ravage": int(f["ravage"]),
+		"stealth": bool(f["stealth"]),
+		"evasive": bool(f["evasive"]),
+		"melee_evasion": bool(f["melee_evasion"]),
+		"fortified": bool(f["fortified"]),
+		"fortified_over_in": float(f["fortified_over_in"]),
+		"guarded": bool(f["guarded"]),
+		"guarded_charge_over_in": float(f["guarded_charge_over_in"]),
+		"ranged_shrouding": bool(f["ranged_shrouding"]),
+		"shielded": bool(f["shielded"]),
 		"in_cover": in_cover,
 		"counter_models": counter_models,
-		# Rules 3.6 (`EPOCH_73_V36`): the defender's Counter policy — it Counters first only when
-		# it will strike back at all and is not Fatigued/Shaken. `charge_score` reads this instead of
-		# guessing from the profiles; below the wave it stays unused (old behaviour is unconditional).
-		"counter_strikes_first": CoreActivation.counter_facts(unit)["strikes_first"],
-		"brace_models": facts["brace_models"],
+		"counter_strikes_first": bool(f["counter_strikes_first"]),
+		"brace_models": int(f["brace_models"]),
 		"brace_impact_per_model": 1,
-		"parry_dice": facts["parry_dice"],
-		"parry_carrier_dice": facts["parry_carrier_dice"],
-		"regeneration": int(facts["regen_target"]) > 0,
-		"regen_target": facts["regen_target"],
-		"regen_target_spell": facts["regen_target_spell"],
-		"aircraft_hit_penalty": facts["aircraft_hit_penalty"],
+		"parry_dice": int(f["parry_dice"]),
+		"parry_carrier_dice": int(f["parry_carrier_dice"]),
+		"regeneration": bool(f["regeneration"]),
+		"regen_target": int(f["regen_target"]),
+		"regen_target_spell": int(f["regen_target_spell"]),
+		"aircraft_hit_penalty": int(f["aircraft_hit_penalty"]),
 	}
 
-
-## The view of `unit` the core door `ev_unit_facts` reads: the host's member keys, its Fatigued state and one member
-## per attached hero (dead ones too; the core's quantifiers skip them). Reads the unit; decides nothing.
+## The view of `unit` the core estimate-context door reads: the host's member keys, its Fatigued/Shaken state and one
+## member per attached hero (dead ones too; the core's quantifiers skip them). Reads the unit; decides nothing.
 static func _facts_view(unit: GameUnit) -> Dictionary:
 	var view := _facts_member(unit)
 	view["book_empty"] = RulesRegistry.map_for(RulesRegistry.system_of_unit(unit)).is_empty()
 	view["fatigued"] = unit.is_fatigued
+	view["shaken"] = unit.is_shaken
 	var heroes: Array = []
 	for h in unit.get_attached_heroes():
 		if h is GameUnit:
@@ -195,15 +168,19 @@ static func _facts_view(unit: GameUnit) -> Dictionary:
 	return view
 
 
-## One member of that view: its rules, item grants, system, faction, OPR weapons and living model count.
+## One member of that view: its stats, rules, item grants, system, faction, OPR weapons, living model count and
+## Limited-fired names.
 static func _facts_member(u: GameUnit) -> Dictionary:
 	var weapons: Array = []
 	if u.source_type == "opr" and u.source_data is OPRApiClient.OPRUnit:
 		for w in (u.source_data as OPRApiClient.OPRUnit).weapons:
-			weapons.append({"range": w.range_value, "count": w.count, "rules": w.special_rules})
-	return {"alive": u.get_alive_count(), "special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
+			weapons.append({"name": w.name, "range": w.range_value, "attacks": w.attacks, "count": w.count,
+				"rules": w.special_rules})
+	return {"unit_id": u.unit_id, "name": str(u.unit_properties.get("name", "")),
+		"alive": u.get_alive_count(), "quality": u.get_quality(), "defense": u.get_defense(),
+		"special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
 		"game_system": RulesRegistry.system_of_unit(u), "faction_folder": RulesRegistry.faction_of_unit(u),
-		"weapons": weapons}
+		"weapons": weapons, "limited_used": u.unit_properties.get("limited_used", [])}
 
 
 ## Rules 3.6 (SHO-09s): the LIVE half-strength read, the twin of `BattleSim._below_half`'s snapshot

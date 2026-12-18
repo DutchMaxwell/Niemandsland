@@ -61,7 +61,7 @@ fn table_estimate_ctx_matches_the_frozen_script_vectors() {
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .collect();
-    assert_eq!(rows.len(), 42);
+    assert_eq!(rows.len(), 44);
     let mut reg = Registries::new(&repo_root());
     let mut checked = 0;
     for r in rows {
@@ -86,5 +86,5 @@ fn table_estimate_ctx_matches_the_frozen_script_vectors() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 41, "one frozen row per non-null ctx_for case");
+    assert_eq!(checked, 43, "one frozen row per non-null ctx_for case");
 }
