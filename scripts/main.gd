@@ -17587,7 +17587,8 @@ func sync_scout_phase_overlay() -> void:
 
 ## Warn and allow (29.11., #3864): why a hand-placed unit breaks deployment ("" = fine), in inches as the book measures:
 ## fully within 12" of the own table edge (a catalogue style's zone instead when the table draws one), a Scout fully within
-## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone is not checked.
+## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone (Custom Zones) is
+## judged like a catalogue style's: the zone drawn in the unit's colour (`DeploymentCatalog.drawn_zone_of`).
 ## The rules core judges it (`NmlCore.deploy_break`, a style zone base edge to base edge); this asks and words the answer.
 func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
@@ -17614,11 +17615,13 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 		if not base.is_empty():
 			unit_bases.append(base)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
+	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases,
 		"scout": scout, "enemies": enemies, "enemy_facts": facts, "epoch": AiActRecorder.rules_epoch,
-		"area": "custom" if kind == 2 else ("style" if kind == 3 else "edge"),   # terrain_overlay DeploymentType CUSTOM / STYLE
+		"area": "style" if kind == 3 or not drawn.is_empty() else ("custom" if kind == 2 else "edge"),   # DeploymentType STYLE / CUSTOM
 		"board_d_in": _deploy_board_in().y, "neg_z": neg_z,
-		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 else []}
+		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 \
+			else drawn.get("shapes", [])}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
 	if observe.is_valid():
 		observe.call(why)
