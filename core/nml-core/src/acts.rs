@@ -1227,6 +1227,13 @@ pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
 /// to the casting unit and the exact-unit exclusion.
 pub const PENDING_EPOCH_SPELL_LENDER_UNITS: u32 = 165;
 
+/// AoF Core Rules v3.6.1, Brace(X): "Enemies charging this unit get -X total Impact rolls, unless this unit is Fatigued."
+/// GF/AoF Advanced Rulebook v3.6.0 p.13, Rules Priority & Stacking Effects: "Effects from multiple instances of the same
+/// special rule or spell don't stack, unless it is a rule with (X) in its name". The army books print Brace(1) on every
+/// model's weapon (Peasant Levy [10]: Spear with Counter, Brace(1)), so the charge loses the SUM of X over the living
+/// carriers of the unit and its joined heroes (`Ctx::brace_cut`). Earlier recordings keep the single best X per unit.
+pub const PENDING_EPOCH_BRACE_STACKS: u32 = 166;
+
 /// GF Soul-Snatcher Cults v3.6.1 Deep Hypnosis and AoF Vampiric Undead v3.6.1 Seductive Invocation: "Pick one enemy unit
 /// within 18" in line of sight, which must take a Morale Test. If failed you may move it by up to 6" in a straight line in
 /// any direction. Each unit may only be moved once per round in this way." GF/AoF Core Rules v3.6.1 Morale: "To take a

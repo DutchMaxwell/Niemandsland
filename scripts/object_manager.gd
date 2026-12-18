@@ -183,6 +183,7 @@ var _landing_head := Vector3.INF
 var _landing: Array = []
 var _landing_drop: Dictionary = {}
 var _line_shooter: GameUnit = null
+var _line_declared: int = -1
 var _line_queue: Array = []
 var _line_sight: Dictionary = {}
 var _lines: Array = []
@@ -1541,8 +1542,7 @@ func _stop_dragging() -> void:
 	# The drop ends the origin preview whatever else happens below (ghost is drag-scoped).
 	if pickup_ghosts != null:
 		pickup_ghosts.end()
-	if landing_preview != null:
-		landing_preview.clear()
+	clear_landing_preview()
 	# Step 2.T2b (Q7): on a hotseat Automatic table an off-turn drag snaps back on release — no trail,
 	# undo, wound, marker or activation change (corrections go through Manual). Only the restore batch goes out.
 	if _is_dragging and not _selected_objects.is_empty() and _snapback_off_turn_drag():
@@ -1841,49 +1841,78 @@ func _show_landing_ghosts() -> void:
 	var gu := _drag_unit_of(_drag_anchor_object)
 	if gu != null and main != null and main.has_method("hotseat_turn_refusal") \
 			and main.hotseat_turn_refusal(main.unit_owner_slot(gu.unit_properties)) != "":
-		landing_preview.clear()
+		clear_landing_preview()
 		return
 	_landing_turn = not _landing_turn or _landing_head == Vector3.INF
 	if not _landing_turn:
-		_landing_line_step(main)
+		step_landing_lines(main)
 		return
 	var head := _drag_anchor_object.global_position
 	if Vector2(head.x - _landing_head.x, head.z - _landing_head.z).length() < LANDING_REFRESH_M:
 		return
 	_landing_head = head
-	_landing = []
-	_landing_drop = preview_drop_landing()
+	var landing: Array = []
+	var landing_drop: Dictionary = preview_drop_landing()
 	var shooter: GameUnit = gu.get_attached_to() if gu != null and gu.is_attached() else gu
-	for obj in _landing_drop:
+	for obj in landing_drop:
 		var radius := _trail_radius_for(obj)
 		if radius > 0.0:
-			_landing.append({"pos": _landing_drop[obj], "radius_m": radius})
+			landing.append({"pos": landing_drop[obj], "radius_m": radius})
 		var ou := _drag_unit_of(obj)
 		if ou == null or (ou != shooter and ou.get_attached_to() != shooter):
 			shooter = null
+	begin_landing_preview(landing, landing_drop, shooter, main)
+
+
+## Shared OD 2 / OD 4 / OD 7 landing preview starter (used by both manual drag and auto-point hover):
+## draws the landing ghosts at once and queues every candidate enemy unit for round-robin sight checks
+## (one enemy per tick via step_landing_lines, shared sight blockers built once per landing).
+func begin_landing_preview(landing: Array, landing_drop: Dictionary, shooter: GameUnit, main: Node,
+		declared := -1) -> void:
+	_landing = landing
+	_landing_drop = landing_drop
 	_line_shooter = shooter
-	_line_queue = main.drag_line_targets(shooter) if shooter != null and main.has_method("drag_line_targets") else []
+	_line_declared = declared
+	_line_queue = main.drag_line_targets(shooter) if shooter != null and main != null \
+		and main.has_method("drag_line_targets") else []
 	_line_sight = {}
 	_lines = []
-	landing_preview.show_preview(_landing, [])
+	if landing_preview != null:
+		landing_preview.show_preview(_landing, [])
 
 
 ## Step 2.3b: ONE enemy unit of the landing's queue per lines-tick (round-robin). Its verdict comes from
-## main's volley sight truth while the dragged bases stand on the landing (put back at once).
-func _landing_line_step(main: Node) -> void:
-	if _line_queue.is_empty() or _line_shooter == null:
+## main's volley sight truth while the landing's bases stand on the landing (put back at once).
+func step_landing_lines(main: Node) -> void:
+	if _line_queue.is_empty() or _line_shooter == null or main == null or landing_preview == null:
 		return
 	var enemy: GameUnit = _line_queue.pop_front()
+	if enemy == null or enemy.is_destroyed():
+		return
 	var before: Dictionary = {}
 	for obj in _landing_drop:
-		before[obj] = obj.global_position
-		obj.global_position = _landing_drop[obj]
-	var to: Variant = main.drag_line_to(_line_shooter, enemy, _line_sight)
+		if is_instance_valid(obj):
+			before[obj] = obj.global_position
+			obj.global_position = _landing_drop[obj]
+	var to: Variant = main.drag_line_to(_line_shooter, enemy, _line_sight, _line_declared)
 	for obj in before:
 		obj.global_position = before[obj]
 	if to != null:
 		_lines.append({"from": MoveIntent.anchor_of(_landing_drop.values()), "to": to})
 		landing_preview.show_preview(_landing, _lines)
+
+
+## Clears the landing preview and resets any pending round-robin shooting-line queue.
+func clear_landing_preview() -> void:
+	_landing = []
+	_landing_drop = {}
+	_line_shooter = null
+	_line_declared = -1
+	_line_queue = []
+	_line_sight = {}
+	_lines = []
+	if landing_preview != null:
+		landing_preview.clear()
 
 
 func _resolve_drop_separation() -> void:
@@ -2137,8 +2166,7 @@ func _cancel_drag() -> void:
 		move_trails.end_live()
 	if pickup_ghosts != null:
 		pickup_ghosts.end()
-	if landing_preview != null:
-		landing_preview.clear()
+	clear_landing_preview()
 
 	_is_dragging = false
 	_move_broadcast_timer = 0.0
