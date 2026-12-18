@@ -115,7 +115,7 @@ static func build_loadout(opr_unit: Variant) -> Array:
 			replacement_targets.append(weapon.replacement_target)
 	for weapon in opr_unit.weapons:
 		if not weapon.from_item.is_empty():
-			continue  # item-granted: display-only, or (bundle factions) carried by their item bundle below
+			continue  # item-granted: carried by their item's entry below (weapons / item_weapons) or, unit-wide, by _carry_item_printed_weapons
 		var target: String = weapon.replacement_target
 		# A combined half may contain only unchanged base weapons and thus no
 		# selected-upgrade metadata. Its target still joins the other half's group.
@@ -140,7 +140,7 @@ static func build_loadout(opr_unit: Variant) -> Array:
 			"count": equip_item.get("count", 1),
 			"specialRules": equip_item.get("rules", [])
 		}
-		for field in ["item_base", "weapons", "replacement_slot", "replacement_target", "bundle_only"]:
+		for field in ["item_base", "weapons", "item_weapons", "replacement_slot", "replacement_target", "bundle_only"]:
 			if equip_item.has(field):
 				entry[field] = equip_item[field].duplicate(true) if equip_item[field] is Array else equip_item[field]
 		loadout.append(entry)
@@ -352,6 +352,10 @@ static func _add_loadout_item_to_model(model: ModelInstance, item: Variant) -> v
 					var profile: Dictionary = weapon.duplicate(true)
 					profile["count"] = 1
 					_add_weapon_to_model(model, profile)
+			for weapon in item.get("item_weapons", []):   # printed once per item (3.6.1 books: 568 of 568): one copy per carrier
+				var printed: Dictionary = weapon.duplicate(true)
+				printed["count"] = 1
+				_add_weapon_to_model(model, printed)
 
 
 ## Adds an equipment/tool name to a model's equipment list (deduped per model).
@@ -432,11 +436,37 @@ static func create_from_opr_unit(opr_unit: Variant, nodes: Array[Node3D], player
 	# spawner's per-model base sizing, so the carrier model's elevated Tough matches its bigger base.
 	var loadout: Array = build_loadout(opr_unit)
 	distribute(game_unit, loadout, opr_unit.special_rules)
+	_carry_item_printed_weapons(game_unit, opr_unit)
 
 	# Initialize caster points if unit has Caster rule
 	game_unit.initialize_caster_points()
 
 	return game_unit
+
+
+## Weapons printed inside an item the WHOLE unit takes (Army Forge carries them only in the item's "content": a hero's mount, a song,
+## the mounts of a squad) ride on every model, one copy each, with the weapon's own rules (Limited included): GF / AoF 3.6.1 army
+## books print each such weapon once per item (568 of 568). An item only part of the unit carries has a per-model entry whose
+## "weapons" (bundle factions) or "item_weapons" (every other faction) arm its own carriers in distribute(), so it is skipped here,
+## like the bundle-swap markers. Two entries of one unit-wide item add nothing twice (one copy per distinct profile).
+## After distribute(), so labels, per-model Tough and bases stay as build_loadout derives them.
+static func _carry_item_printed_weapons(game_unit: GameUnit, opr_unit: Variant) -> void:
+	var per_model: Dictionary = {}   # item name -> true when per-model entries pin it to their own carriers
+	for entry in opr_unit.equipment_items:
+		per_model[str(entry.get("name", ""))] = true
+	var added: Dictionary = {}       # item name + profile -> true once every model carries it
+	for weapon in opr_unit.weapons:
+		var item_name: String = weapon.from_item
+		if item_name.is_empty() or item_name.begins_with("__weapon_bundle__:") or per_model.has(item_name):
+			continue
+		var profile := {"name": weapon.name, "range": weapon.range_value, "attacks": weapon.attacks,
+			"count": 1, "specialRules": weapon.special_rules.duplicate()}
+		var key := item_name + "|" + JSON.stringify(profile)
+		if added.has(key):
+			continue
+		added[key] = true
+		for model in game_unit.models:
+			_add_weapon_to_model(model, profile.duplicate(true))
 
 
 ## The descriptions of the unit's EFFECTIVE rules — direct special rules, item/upgrade-granted
