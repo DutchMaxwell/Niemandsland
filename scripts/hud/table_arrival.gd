@@ -19,7 +19,9 @@ const HUD_WITHIN_S := 0.9
 const HUD_REDUCED_S := 0.12
 
 static var _hud_last_piece_ms := 0   # when play_hud starts its last piece (the arrival card follows it)
-const MANUAL := "Multiplayer is manual play — deploy, ready up, then take turns like at a real table (no automation)."
+## Acceptance 0.3.16: the room is manual until both players agree to rules automation, so the line says that, not
+## "no automation", while the automation question is on screen.
+const MANUAL := "Manual play for now — deploy, ready up, then take turns like at a real table. Rules automation starts once both players agree."
 
 var _main: Node
 var _invite: InviteCard
@@ -97,13 +99,23 @@ func _reopen() -> void:
 		_open(code)
 
 
+## The rules level changed (agreed, declined or set back to manual): an open invite card's line follows it.
+func refresh_caption() -> void:
+	if is_instance_valid(_invite) and _invite.visible:
+		_invite.set_caption(_caption())
+
+
+func _caption() -> String:
+	var automatic: bool = _main.has_method("_solo_engine_automatic") and _main._solo_engine_automatic()
+	return AUTOMATIC if automatic else MANUAL
+
+
 func _open(code: String) -> void:
 	if not is_instance_valid(_invite):
 		_invite = InviteCard.new()
 		_main.get_node("UI").add_child(_invite)
 		_invite.setup(_main)
-	var automatic: bool = _main.has_method("_solo_engine_automatic") and _main._solo_engine_automatic()
-	_invite.open(code, AUTOMATIC if automatic else MANUAL)
+	_invite.open(code, _caption())
 
 
 func _show_arrival() -> void:

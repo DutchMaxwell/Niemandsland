@@ -12599,6 +12599,9 @@ func _update_rules_chip() -> void:
 	if _rules_proposal_pending:
 		_rules_chip.text = "Asking the other player…"
 	_update_game_phase_ui()   # the deployment line names the real level
+	var arrival := get_node_or_null("TableArrival")
+	if arrival != null and arrival.has_method("refresh_caption"):
+		arrival.refresh_caption()   # the open invite card's line names it too
 
 
 ## The Rules automation switch, in the "Rules" section. Local: immediate. Online: Automatic is proposed and the
@@ -17077,11 +17080,19 @@ func _refresh_solo_panel() -> void:
 	solo_panel_box.visible = not pids.is_empty()
 	if pids.is_empty():
 		return
+	# Acceptance 0.3.16 (#196): a seat a connected human holds is never NACHTMAHR's, so it gets no "AI plays" switch;
+	# an online room of two humans shows no NACHTMAHR switches at all (a co-op seat, or a stale tick, still shows). The
+	# Mission picker below stays: it is not NACHTMAHR's.
+	var ai_pids: Array = pids
+	if network_manager != null:
+		ai_pids = pids.filter(func(p: Variant) -> bool:
+			return solo_ai_slots.has(int(p)) or not network_manager.slot_has_human_peer(int(p)))
 	var label := Label.new()
 	label.text = "NACHTMAHR:"
 	label.tooltip_text = "Mark the army the AI controls. The AI answers each of your activations with one of its own (alternating activation); after %d rounds the game is scored. F11 runs the whole remaining AI side at once (debug)." % SOLO_GAME_ROUNDS
 	label.mouse_filter = Control.MOUSE_FILTER_STOP   # labels ignore the mouse by default — needed for the tooltip
 	solo_panel_box.add_child(label)
+	label.visible = not ai_pids.is_empty()
 	var fast_cb := CheckButton.new()
 	fast_cb.text = "Fast AI (short pauses)"
 	fast_cb.tooltip_text = "Skips the move animation and shrinks the announce/outcome pauses of AI actions."
@@ -17092,6 +17103,7 @@ func _refresh_solo_panel() -> void:
 		SoloGrade.save_fast_ai(pressed)
 	)
 	solo_panel_box.add_child(fast_cb)
+	fast_cb.visible = label.visible
 	# A3 (NML-202): the switch _run_player_intent flips ON after a player's first executed auto
 	# intent — an experienced player can also just tick it up front.
 	var auto_saves_cb := CheckButton.new()
@@ -17101,9 +17113,10 @@ func _refresh_solo_panel() -> void:
 	auto_saves_cb.focus_mode = Control.FOCUS_NONE
 	auto_saves_cb.toggled.connect(func(pressed: bool) -> void: _solo_auto_saves = pressed)
 	solo_panel_box.add_child(auto_saves_cb)
+	auto_saves_cb.visible = label.visible
 	# NML-1084: the AI log is a player-facing option again (see ai_reasoning_toggle_visible).
 	var dev_cb := CheckButton.new()
-	dev_cb.visible = ai_reasoning_toggle_visible(OS.is_debug_build(), OS.get_environment("NML_AI_TRACE"))
+	dev_cb.visible = label.visible and ai_reasoning_toggle_visible(OS.is_debug_build(), OS.get_environment("NML_AI_TRACE"))
 	dev_cb.text = "AI reasoning in the log"
 	dev_cb.tooltip_text = "Log WHY the AI decides: deployment spots, activation picks, tree branches, target EV scores, move budgets. Off = zero rendering cost."
 	dev_cb.button_pressed = _solo_dev
@@ -17113,7 +17126,7 @@ func _refresh_solo_panel() -> void:
 	# The difficulty ladder (grill 25.09.2026): the grade picker sits in the AI seat's row — the one slot
 	# the controller plays — and only where the AI runs (solo, or the co-op host).
 	var mp: bool = network_manager != null and network_manager.is_multiplayer_active()
-	for pid in pids:
+	for pid in ai_pids:
 		var cb := CheckButton.new()
 		var seat_name := _solo_army_name(int(pid))
 		cb.text = "AI plays P%d — %s" % [int(pid), seat_name if not seat_name.is_empty() else _remote_seat_label(int(pid))]
@@ -18056,7 +18069,7 @@ func _update_game_phase_ui() -> void:
 				# MP deployment so it is read BEFORE both players are waiting on each other.
 				_game_phase_status_label.text = ("Rules automation is on — deploy, ready up,\nthen the game applies the rules it models"
 					if _solo_engine_automatic()
-					else "Multiplayer is manual play — deploy, ready up,\nthen take turns like at a real table (no automation)")
+					else "Manual play for now — deploy, ready up, then take turns\nlike at a real table. Rules automation starts once both agree.")
 				_game_phase_status_label.visible = true
 	else:
 		_start_game_button.text = "Start Game"
@@ -18084,7 +18097,7 @@ func _update_roll_off_button(playing: bool) -> void:
 	_roll_off_button.disabled = not can_press
 	var rolled: bool = _roll_off != null and not _roll_off.shown.is_empty()
 	if not can_press:
-		_roll_off_button.text = "Waiting for Player %d" % next_side
+		_roll_off_button.text = "Roll-off: waiting for Player %d" % next_side   # the die, not the Ready (acceptance 0.3.16)
 	elif own == 0 and rolled:
 		_roll_off_button.text = "Player %d: Roll" % next_side
 	elif rolled:
