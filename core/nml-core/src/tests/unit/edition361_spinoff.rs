@@ -107,15 +107,16 @@ fn spinoff_361_knightborn_holds_while_unmoved_and_ignores_spells_on_2_plus() {
 
 #[test]
 fn spinoff_361_shrouding_holds_while_unmoved_at_the_3_6_1_numbers() {
-    for (sys, fac, rule) in [("gff", "custodian_brothers", "Ranged Shrouding"), ("gff", "dark_brothers", "Darkborn"),
-                             ("aofs", "war_disciples", "Ranged Shrouding"), ("aofs", "shadow_stalkers", "Shadowborn"),
-                             ("aofs", "wood_elves", "Wild Veil")] {
+    // The aliases already read -4" in their skirmish rows; Ranged Shrouding itself still read the 3.5.3 skirmish -6".
+    for (sys, fac, rule, old_pen) in [("gff", "custodian_brothers", "Ranged Shrouding", 6.0), ("gff", "dark_brothers", "Darkborn", 4.0),
+                                      ("aofs", "war_disciples", "Ranged Shrouding", 6.0), ("aofs", "shadow_stalkers", "Shadowborn", 4.0),
+                                      ("aofs", "wood_elves", "Wild Veil", 4.0)] {
         let new = carrier(sys, fac, rule, NEW).ctx;
         assert!(new.ranged_shrouding && new.ranged_shroud_unmoved, "{sys}/{fac} {rule} at the pending epoch");
         assert_eq!(new.ranged_shroud_penalty_in, 4.0, "{sys}/{fac} {rule}: -4\" at the pending epoch");
         let old = carrier(sys, fac, rule, OLD).ctx;
         assert!(old.ranged_shrouding && !old.ranged_shroud_unmoved, "{sys}/{fac} {rule} one below: unconditional");
-        assert_eq!(old.ranged_shroud_penalty_in, 6.0, "{sys}/{fac} {rule}: the 3.5.3 skirmish -6\" one below");
+        assert_eq!(old.ranged_shroud_penalty_in, old_pen, "{sys}/{fac} {rule}: its skirmish row one below");
     }
     for (sys, fac) in [("gff", "battle_brothers"), ("gff", "city_runners"), ("aofs", "orcs"), ("aofs", "treasure_hunters")] {
         assert!(carrier(sys, fac, "Melee Shrouding", NEW).melee_shroud_unmoved, "{sys}/{fac} Melee Shrouding at the pending epoch");
@@ -137,6 +138,7 @@ fn spinoff_361_leaves_the_mass_battle_reads_alone() {
     for (sys, fac, rule) in [("gf", "custodian_brothers", "Ranged Shrouding"), ("gf", "knight_brothers", "Knightborn"),
                              ("aof", "havoc_dwarves", "Havocbound"), ("aof", "halflings", "Lucky")] {
         let (new, old) = (carrier(sys, fac, rule, NEW), carrier(sys, fac, rule, OLD));
-        assert_eq!(format!("{:?}{:?}", new.ctx, new.shoot), format!("{:?}{:?}", old.ctx, old.shoot), "{sys}/{fac} {rule}");
+        let same_epoch = Ctx { rules_epoch: OLD, ..new.ctx };   // the stamp itself differs by design
+        assert_eq!(format!("{:?}{:?}", same_epoch, new.shoot), format!("{:?}{:?}", old.ctx, old.shoot), "{sys}/{fac} {rule}");
     }
 }

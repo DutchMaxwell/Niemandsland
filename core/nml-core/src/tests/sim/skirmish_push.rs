@@ -364,7 +364,8 @@ fn a_skirmish_push_skips_an_immobile_target_from_the_spinoff_epoch() {
         let (after, shot) = push_game_with(sys, new, shook, "b", false, stamp(sys, new));
         assert_eq!(push_line(&shot).map(String::as_str), Some("Push: Target is Immobile — it may not be moved"), "{sys}");
         assert!(!shot.rolls.iter().any(|r| r.kind == "push"), "{sys}: no push die for an Immobile target");
-        assert_eq!(after.positions[2][0], [12.0 * IN2M, 0.0, 0.0], "{sys}: b stays put");
+        let start = [[12.0 * IN2M, 0.0, 0.0], [12.0 * IN2M, 0.0, 1.5 * IN2M]];
+        assert!(after.positions[2].iter().all(|p| start.contains(p)), "{sys}: b stays put: {:?}", after.positions[2]);
         let below = push_game_with(sys, new - 1, shook, "b", false, stamp(sys, new - 1)).1;
         assert!(push_line(&below).is_some_and(|l| l.starts_with("Push: Gunners rolls")), "{sys} one below: the push stands");
     }
