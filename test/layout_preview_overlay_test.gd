@@ -148,3 +148,21 @@ func test_the_toggle_buttons_switch_the_view() -> void:
 	assert_int(int(preview.get("view"))).is_equal(1)
 	terrain.pressed.emit()
 	assert_int(int(preview.get("view"))).is_equal(0)
+
+
+## nml-tbfa (acceptance 0.3.16): on a square board the Terrain / Zones switch stands over the board's grid, and a resting
+## segment is 3 % white, so the grid's lines ran through "Zones" (red before: nothing opaque behind the switch).
+func test_the_view_switch_stands_on_an_opaque_plate() -> void:
+	var preview: LayoutPreview = auto_free(LayoutPreview.new())
+	preview.size = Vector2(456, 456)
+	add_child(preview)
+	await get_tree().process_frame
+	var zones := preview.find_child("ViewZones", true, false) as Button
+	var plated := false
+	var up := zones.get_parent()
+	while up != preview:
+		var box := (up as Control).get_theme_stylebox(&"panel") if up is PanelContainer else null
+		plated = plated or (box is StyleBoxFlat and (box as StyleBoxFlat).bg_color.a >= 1.0
+			and (up as Control).get_global_rect().encloses(zones.get_global_rect()))
+		up = up.get_parent()
+	assert_bool(plated).override_failure_message("no opaque plate behind the Terrain / Zones switch").is_true()

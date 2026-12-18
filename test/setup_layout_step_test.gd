@@ -428,6 +428,37 @@ func test_fresh_layout_clears_the_size_warning_after_an_edit() -> void:
 	assert_str(note.text).contains("6 × 4")
 
 
+## What of `c` is drawn: its rect cut by every clipping ancestor.
+func _shown(c: Control) -> Rect2:
+	var shown := c.get_global_rect()
+	var up := c.get_parent()
+	while up is Control:
+		if (up as Control).clip_contents:
+			shown = shown.intersection((up as Control).get_global_rect())
+		up = up.get_parent()
+	return shown
+
+
+## nml-4wzz (acceptance 0.3.16): the body scrolls from the rail's top (108 px), the left column starts 124 px lower, under
+## the setup's title; scrolled, the column was drawn over the title and its line (red before: nothing cut it there).
+func test_a_scrolled_left_column_stays_under_the_title() -> void:
+	var step := await _sized_step(Vector2(1600, 900))
+	if step == null:
+		return
+	var left: Control = step.get("left")
+	var head_end := left.get_global_rect().position.y
+	var scroll: ScrollContainer = step.get("_body_scroll")
+	scroll.scroll_vertical = 10000
+	for _i in 3:
+		await get_tree().process_frame
+	assert_int(scroll.scroll_vertical).override_failure_message("the page does not scroll at 1600 x 900").is_greater(0)
+	for c: Control in left.find_children("*", "Control", true, false):
+		var shown := _shown(c)
+		if c.is_visible_in_tree() and shown.has_area():
+			assert_float(shown.position.y).override_failure_message("%s is drawn at %d, over the title (the column starts at %d)" % [
+				c.name, int(shown.position.y), int(head_end)]).is_greater_equal(head_end - UiMotion.LIFT_ROOM_Y - 0.5)
+
+
 ## Enter on the focused card: one key press as the player's keyboard sends it.
 func _press_enter() -> void:
 	for down: bool in [true, false]:

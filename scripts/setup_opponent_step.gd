@@ -21,6 +21,7 @@ const MenuView = preload("res://scripts/startup_menu_view.gd")
 const TABLE_ACTIONS := {"solo": "Bring NACHTMAHR", "local": "Bring the second army", "online": "Host an online room"}
 
 const FIELD_H := 46
+const CARD_PAD := 18.0   # a card's words stand this far inside its rim
 var left: VBoxContainer
 var _opponent: SetupOpponent
 var _cards: Dictionary = {}
@@ -134,9 +135,10 @@ func _place() -> void:
 			row.custom_minimum_size.y = 38 if compact else 52
 	_head.custom_minimum_size.y = 40 if compact else 72
 	for card: Button in _cards.values():
-		card.custom_minimum_size.y = 96 if compact else 150   # sheet 03b .w: 150 px, the name at 22 px
+		card.set_meta(&"rest_h", 96.0 if compact else 150.0)   # sheet 03b .w: 150 px, the name at 22 px
 		(card.get_child(0).get_child(1) as Label).add_theme_font_size_override(&"font_size", 16 if compact else 22)
 		(card.get_child(0).get_child(2) as Control).visible = not compact   # the caption
+		_fit_card(card)
 	SetupLayoutStep.fit_rail_lines(_rail, compact)
 	_keys.position = Vector2(pad, size.y - (44.0 if compact else 60.0))
 	_body_scroll.position = Vector2(0.0, top)
@@ -153,6 +155,13 @@ func _fit_body() -> void:
 		_rail.position.y = left.position.y + left.get_combined_minimum_size().y + 24.0
 	var reach := maxf(left.position.y + left.get_combined_minimum_size().y, _rail.position.y + _rail.get_combined_minimum_size().y)
 	_body.custom_minimum_size.y = reach + UiMotion.LIFT_ROOM_Y   # its width: the scroll's
+
+
+## A card is its sheet height or as tall as its words need, whichever is more: below 1920 px of width the Solo card's
+## name wraps to two lines, and a Button does not grow with its words (nml-x58n: the caption was cut off).
+func _fit_card(card: Button) -> void:
+	var need := (card.get_child(0) as Control).get_combined_minimum_size().y + 2 * CARD_PAD
+	card.custom_minimum_size.y = maxf(float(card.get_meta(&"rest_h", 132.0)), need)
 
 
 ## Step 05 under the cards, in the look of a folded row: "05", its name, the chosen way, Change.
@@ -220,8 +229,9 @@ func _who_card(id: String, title: String, caption: String, icon: String) -> Butt
 	card.pressed.connect(func() -> void: _opponent.choose_who(id))
 	SetupLayoutStep.enter_creates(card, create_requested.emit)
 	var words := VBoxContainer.new()
-	words.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 18)
+	words.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, CARD_PAD)
 	words.mouse_filter = MOUSE_FILTER_IGNORE
+	words.minimum_size_changed.connect(_fit_card.bind(card))   # a wrap that changes with the width
 	var mark := TextureRect.new()
 	mark.texture = HouseStyle.svg_icon(MenuView.ICON_SVG % icon)
 	mark.custom_minimum_size = Vector2(28, 28)
