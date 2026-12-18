@@ -8,7 +8,7 @@ at 2048 px and orm at 1024 px as PNGs with VRAM-compressed import settings into 
 imports; never committed). Then: `godot --headless --path REPO --import`. Step 2 (--collect): copies each imported .ctex to
 OUT/pack/<sha256>.ctex, writes OUT/pack/game_table_sets.json ({theme: set entry}) and OUT/pack/UPLOAD.tsv (file, R2 folder, set/map,
 source, licence, bytes). orm is Poly Haven's arm map as it is: R occlusion, G roughness, B metallic (the plates are metal).
-Needs Pillow."""
+A theme in GRADE gets its albedo graded before the import (baked into the set, no runtime tint). Needs Pillow and numpy."""
 import glob
 import hashlib
 import json
@@ -20,6 +20,9 @@ import urllib.request
 LICENCE = "CC0-1.0"
 ## theme -> (Poly Haven id, size of one texture repeat in metres). Real scale: a plate about 2 ft, a plank about 6 in wide.
 SETS = {"tiefwerk": ("metal_plate_02", 2.0), "ruintown": ("weathered_brown_planks", 1.8)}
+## theme -> (brightness, saturation kept), applied to the albedo in linear light: out = brightness * (Y + saturation * (rgb - Y)), Y its
+## luminance. Darkens and desaturates a set the board's warm lamps would push to amber. Empty: every set as Poly Haven ships it.
+GRADE = {}
 PX = 2048          # albedo and normal edge
 ORM_PX = PX // 2   # the kits' orm maps are half the set's edge
 API = "https://api.polyhaven.com/files/"
@@ -70,9 +73,27 @@ def prepare(repo, out):
         for _, map_name in MAPS:
             px = ORM_PX if map_name == "orm" else PX
             image = Image.open(os.path.join(out, "src", asset, map_name + ".jpg")).convert("RGB").resize((px, px), Image.LANCZOS)
+            if map_name == "albedo" and theme_of(asset) in GRADE:
+                image = graded(image, *GRADE[theme_of(asset)])
             path = os.path.join(scratch, "%s_%s.png" % (asset, map_name))
             image.save(path)
             open(path + ".import", "w").write(import_settings(map_name))
+
+
+def theme_of(asset):
+    return next(theme for theme, (a, _) in SETS.items() if a == asset)
+
+
+def graded(image, brightness, saturation):
+    """`image` (sRGB) with brightness and saturation scaled in linear light around its luminance (Rec. 709 weights)."""
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(image, dtype=np.float64) / 255.0
+    lin = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+    y = (lin * np.array([0.2126, 0.7152, 0.0722])).sum(-1, keepdims=True)
+    lin = np.clip(brightness * (y + saturation * (lin - y)), 0.0, 1.0)
+    a = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
+    return Image.fromarray(np.round(a * 255.0).astype(np.uint8))
 
 
 def mean_srgb(path):
@@ -87,9 +108,12 @@ def mean_srgb(path):
     return out
 
 
-def set_entry(asset, real_m, mean, files):
-    """The manifest's set entry. tile_in = inches of board one repeat covers (the TiefwerkLibrary unit)."""
+def set_entry(asset, real_m, mean, files, grade=None):
+    """The manifest's set entry. tile_in = inches of board one repeat covers (the TiefwerkLibrary unit); grade = the albedo's
+    (brightness, saturation) when GRADE changed it."""
     entry = {"tile_in": round(real_m / 0.0254, 2), "source": "polyhaven:" + asset, "license": LICENCE, "px": PX, "albedo_mean_srgb": mean}
+    if grade is not None:
+        entry["albedo_grade"] = {"brightness": grade[0], "saturation": grade[1]}
     entry.update(files)
     return entry
 
@@ -112,7 +136,7 @@ def collect(repo, out):
             files[map_name] = {"url": sha + ".ctex", "sha256": sha, "size": len(data)}
             rows.append("\t".join([sha + ".ctex", "terrain-source/" + theme, "game_table/" + map_name,
                                    "https://polyhaven.com/a/" + asset, LICENCE, str(len(data))]))
-        sets[theme] = set_entry(asset, real_m, mean_srgb(os.path.join(out, "src", asset, "albedo.jpg")), files)
+        sets[theme] = set_entry(asset, real_m, mean_srgb(os.path.join(repo, SCRATCH, "%s_albedo.png" % asset)), files, GRADE.get(theme))
     json.dump(sets, open(os.path.join(pack, "game_table_sets.json"), "w"), indent="\t")
     with open(os.path.join(pack, "UPLOAD.tsv"), "w") as f:
         f.write("file\tr2_folder\tset/map\tsource\tlicence\tbytes\n" + "\n".join(rows) + "\n")
