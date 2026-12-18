@@ -238,6 +238,68 @@ class LeaveStateRaceTest(unittest.TestCase):
         self.assertIn("guest notice after infs", str(caught.exception))
 
 
+class StartupWaitTest(unittest.TestCase):
+    def test_slow_guest_boot_and_handshake_are_waited_for_without_raising_the_timeout(self):
+        class FakeClock:
+            def __init__(self) -> None:
+                self.now = 0.0
+
+            def monotonic(self) -> float:
+                return self.now
+
+            def sleep(self, seconds: float) -> None:
+                self.now += seconds
+
+        class TimedClient:
+            def __init__(self, state_fn) -> None:
+                self.room_code: str | None = None
+                self._state_fn = state_fn
+
+            def state(self) -> dict:
+                return self._state_fn(clock.now)
+
+            def assert_alive(self) -> None:
+                return None
+
+        clock = FakeClock()
+        guest_spawn = [0.0]
+
+        def start_client(run, role: str, _relay_url: str, _room: str = "") -> TimedClient:
+            if role == "host":
+                client = TimedClient(lambda _now: {
+                    "room": "ABC123",
+                    "session_ready": clock.now >= 45.0,
+                    "slot": 1,
+                    "occupied_slots": [1, 2] if clock.now >= 45.0 else [1],
+                })
+                client.room_code = "ABC123"
+            else:
+                guest_spawn[0] = clock.now
+                client = TimedClient(lambda now: {
+                    "room": "ABC123" if now >= guest_spawn[0] + 35.0 else "",
+                    "session_ready": now >= guest_spawn[0] + 45.0,
+                    "slot": 2 if now >= guest_spawn[0] + 45.0 else 0,
+                    "occupied_slots": [1, 2] if now >= guest_spawn[0] + 45.0 else [],
+                })
+            run.clients[role] = client
+            return client
+
+        args = mock.Mock(port=0, relay_python=sys.executable, memory_timeout=1.0)
+        with tempfile.TemporaryDirectory() as raw:
+            run = driver.Run(args, Path(raw))
+            with mock.patch.object(driver, "wait_for_memory"), \
+                    mock.patch.object(driver, "wait_for_port"), \
+                    mock.patch.object(driver.subprocess, "Popen"), \
+                    mock.patch.object(driver.time, "monotonic", clock.monotonic), \
+                    mock.patch.object(driver.time, "sleep", clock.sleep), \
+                    mock.patch.object(driver.Run, "_start_client", new=start_client):
+                try:
+                    run.start()
+                finally:
+                    if run.relay_log:
+                        run.relay_log.close()
+
+
 class LinkCutFlagTest(unittest.TestCase):
     def test_include_link_cut_parses(self):
         argv = ["run_two_instance.py", "--run-dir", "/tmp/mp2", "--include-link-cut"]
