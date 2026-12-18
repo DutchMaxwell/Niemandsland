@@ -1174,9 +1174,6 @@ pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
 
 
-/// Resolve Regeneration before allocating Dangerous Terrain wounds. Older recordings have no ignore roll.
-pub const PENDING_EPOCH_DANGEROUS_REGENERATION: u32 = 156;
-
 /// GF and AoF 3.6.1 p.2, Indirect. A stationary Advance or Rush is not a declared Hold.
 pub const PENDING_EPOCH_INDIRECT_DECLARED_HOLD: u32 = 157;
 
@@ -1311,7 +1308,12 @@ pub const EPOCH_154_AIRCRAFT_PASSAGE: u32 = 154;
 /// GF/AoF Advanced Rulebook v3.6.0 p.26, Smash & Grab: from 155 a revealed trap deals 2D3 hits (two raw D6
 /// halved up). Earlier recordings draw one D6+1 die.
 pub const EPOCH_155_TRAP_HITS: u32 = 155;
-pub const CURRENT_RULES_EPOCH: u32 = 155;
+
+/// GF/AoF Core Rules v3.6.1, Dangerous Terrain + Regeneration: from 156 Regeneration rolls before allocating
+/// Dangerous Terrain wounds (and spends a once-only Regeneration grant when terrain causes wounds). Earlier
+/// recordings allocate terrain wounds without a Regeneration roll.
+pub const EPOCH_156_DANGEROUS_REGENERATION: u32 = 156;
+pub const CURRENT_RULES_EPOCH: u32 = 156;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2716,7 +2718,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 155, "the live epoch is EPOCH_155_TRAP_HITS");
+        assert_eq!(CURRENT_RULES_EPOCH, 156, "the live epoch is EPOCH_156_DANGEROUS_REGENERATION");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2726,7 +2728,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":155}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":156}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
