@@ -15994,6 +15994,7 @@ func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void
 		return
 	opponent_list_missing = false
 	army.player_id = slot
+	army.name = AiLists.display_army_name(army.name)
 	# Same path an imported army takes, flagged AI-controlled → the AI slot + difficulty wire up.
 	await _on_opr_army_imported(army, slot, true)
 	# A refused list may leave an older army in this seat.
