@@ -717,6 +717,7 @@ func _ready() -> void:
 	save_manager.save_completed.connect(_on_save_completed)
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
+	save_manager.table_replacing.connect(_on_load_replacing_table)
 
 	# Initialize SaveManager references
 	save_manager.object_manager = object_manager
@@ -15472,6 +15473,13 @@ func _load_player_save(path: String) -> Error:
 func _on_save_completed(path: String) -> void:
 	print("Game saved successfully: %s" % path.get_file())
 	# Could show a toast notification here
+
+
+## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
+## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
+func _on_load_replacing_table() -> void:
+	_solo_deploy_fsm = {}
+	_solo_deploy_ui_hide()
 
 
 ## Load completed callback
