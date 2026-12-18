@@ -512,6 +512,30 @@ func test_ferocious_stamps_surge_onto_every_profile() -> void:
 	assert_bool(bool((profs2[0] as Dictionary).get("surge", false))).is_false()
 
 
+func test_surge_mark_is_active_when_the_system_book_is_empty() -> void:
+	# An empty mechanics map means every printed rule is active; the core needs the view's
+	# book_empty flag to see Surge Mark before epoch 44 and stamp Surge on every profile.
+	var epoch0: int = AiActRecorder.rules_epoch
+	var override0: Variant = RulesRegistry.map_path_override.get("gf", null)
+	RulesRegistry.map_path_override["gf"] = "res://assets/solo/__missing_empty_book__.json"
+	RulesRegistry.reset_cache()
+	AiActRecorder.rules_epoch = 43
+	var u := GameUnit.new()
+	u.unit_properties = {"player_id": 2, "name": "U", "quality": 4, "special_rules": ["Surge Mark"],
+		"game_system": "gf", "faction_folder": "", "item_grants": {}}
+	var mi := ModelInstance.new(); mi.is_alive = true; u.models.append(mi)
+	var profs := [_rprof(), _mprof()]
+	AiEv.stamp_sergeant(profs, u)
+	AiActRecorder.rules_epoch = epoch0
+	if override0 == null:
+		RulesRegistry.map_path_override.erase("gf")
+	else:
+		RulesRegistry.map_path_override["gf"] = override0
+	RulesRegistry.reset_cache()
+	assert_bool(bool((profs[0] as Dictionary).get("surge", false))).is_true()
+	assert_bool(bool((profs[1] as Dictionary).get("surge", false))).is_true()
+
+
 func test_ignores_cover_weapon_skips_the_cover_save_in_ev() -> void:
 	# Head wave 1: the dice path grants Ignores Cover the base defense (main.gd save_def gate);
 	# the EV judge must value the same volley the same way — covered target, flagged weapon,

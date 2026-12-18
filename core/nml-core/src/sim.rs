@@ -8116,7 +8116,7 @@ fn sight_def(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32)
 }
 
 pub(crate) fn live_darkborn(statics: &[UnitStatic], state: &State, i: usize, epoch: u32) -> Option<crate::unit::DarkbornShroud> {
-    if !rule_on(epoch, crate::acts::PENDING_EPOCH_DARKBORN_MAJORITY) { return None; }
+    if !rule_on(epoch, crate::acts::EPOCH_153_DARKBORN_MAJORITY) { return None; }
     let choices = statics.get(state.roster.profile[i])?.darkborn.as_ref()?;
     let on = live_shroud_majority(state, i, "Darkborn", epoch)?;
     Some(choices[usize::from(on)])

@@ -185,6 +185,7 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 ## per attached hero (dead ones too; the core's quantifiers skip them). Reads the unit; decides nothing.
 static func _facts_view(unit: GameUnit) -> Dictionary:
 	var view := _facts_member(unit)
+	view["book_empty"] = RulesRegistry.map_for(RulesRegistry.system_of_unit(unit)).is_empty()
 	view["fatigued"] = unit.is_fatigued
 	var heroes: Array = []
 	for h in unit.get_attached_heroes():
@@ -254,92 +255,7 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 	var faction := RulesRegistry.faction_of_unit(unit)
 	var read := func(n: String) -> Dictionary: return RulesRegistry.lookup(system, faction, n)
 	core.estimate_stamp_profile_basics(_facts_view(unit), profiles, AiActRecorder.rules_epoch, versatile_enabled, read)
-	# Coverage wave (2026-07-23): Surge-family DATA aliases via the generic primitive layer —
-	# Devout (exact), Point-Blank Surge (within 12\"), Bloodborn/Clan Warrior/Primal (extra ATTACK
-	# on 6s, rolled not auto-hit), Predator Fighter (melee-only extra attack), Devout Boost
-	# (upgrade: successful 5s count too when engaging over 9\").
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Surge"):
-		var ed := e as Dictionary
-		var n := str(ed["name"])
-		if n == "Surge" or n == "Ferocious":
-			continue
-		var sp: Dictionary = ed.get("params", {})
-		if not str(sp.get("upgrades", "")).is_empty():
-			continue   # upgrade entries (Devout Boost) ride the base facet below, never stamp alone
-		if n == "Great Sergeant" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			continue   # rules 3.6: the bearer's AP share below replaces the 5-6 window
-		# EPOCH_17_SURGE_SCOPE (sweep B, row "Surge when Shooting"): the entry
-		# carries `shooting_only` now — the book's own printed scope, so the
-		# melee twin stays silent from 17. Only THIS name's scope is
-		# epoch-gated: every other `shooting_only` entry (Predator Shooter et
-		# al.) was honoured at every epoch and keeps its reading; below 17 the
-		# entry replays the unscooped walk every corpus was recorded with.
-		var scope: Dictionary = sp
-		if n == "Surge when Shooting" and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_17_SURGE_SCOPE:
-			var masked: Dictionary = sp.duplicate()
-			masked.erase("shooting_only")
-			masked.erase("melee_only")
-			scope = masked
-		for fp in profiles:
-			var fpd := fp as Dictionary
-			# Dead-aura wave: the shooting half of the gate was missing here, so "Predator Shooter"
-			# (Surge, shooting_only) also spawned its extra attack in melee.
-			if not core.rules_facet_applies(scope, int(fpd.get("range", 0))):
-				continue
-			if bool(sp.get("extra_attack", false)):
-				fpd["surge_attack"] = true
-				fpd["surge_attack_rule"] = n
-			else:
-				fpd["surge"] = true
-				fpd["surge_alias"] = true
-				# The entry's own per-six bonus (dead-parameter recount 2026-09-15,
-				# family 2): every shipped row prints 1, the constant the fold
-				# hard-coded before this read.
-				fpd["bonus_hits_per_six"] = int(sp.get("bonus_hits_per_six", 1))
-				if float(sp.get("within_in", 0.0)) > 0.0:
-					fpd["surge_within_in"] = float(sp.get("within_in", 0.0))
-				# EPOCH_50_SURGE_LOW (sweep F, row "Great Sergeant"): the entry's own printed low
-				# window — `surge_low` was read only off `upgrades` carriers (the Boost loop
-				# below), so the plain auto-hit entry's printed 5-6 stayed dead data and the
-				# dice path (main.gd:4532-4543) paid the natural 6s alone. From 50 the alias
-				# stamps its printed window (default 6) plus the ungated sentinel over_in (-1:
-				# the entry prints no distance gate, melee 0.0" included — the consumer's strict
-				# `dist_in > surge_over_in` opens; the Boost's own 9.0 default stays in its
-				# loop below). Below the gate nothing is stamped and every recorded corpus
-				# replays byte-exact.
-				if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_50_SURGE_LOW:
-					fpd["surge_low"] = int(sp.get("surge_low", 6))
-					fpd["surge_over_in"] = float(sp.get("over_in", -1.0))
-	# EPOCH_44_SURGE_MARK (sweep C, row "Surge Mark"): the entry left the Surge
-	# primitive — it is a vs_target Utility Buff now (the Precision marks'
-	# #929 family), placed at the attack seam (_solo_apply_vs_marks) and
-	# consumed by _solo_hits against the marked target only, once. Below the
-	# gate every corpus replays the permanent self-Surge the alias loop
-	# stamped, read BY NAME off the flipped entry.
-	if RulesRegistry.unit_rule_active(unit, "Surge Mark") \
-			and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_44_SURGE_MARK:
-		for fp in profiles:
-			(fp as Dictionary)["surge"] = true
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Surge"):
-		var ed := e as Dictionary
-		var sp: Dictionary = ed.get("params", {})
-		var base_rule := str(sp.get("upgrades", ""))
-		if base_rule.is_empty() or not core.rules_has_exact(rules_view(unit, false), base_rule):
-			continue
-		for fp in profiles:
-			var fpd := fp as Dictionary
-			if bool(sp.get("extra_attack", false)) and bool(fpd.get("surge_attack", false)):
-				fpd["surge_attack_low"] = int(sp.get("surge_low", 5))   # Primal Boost: 5-6 spawn attacks
-			elif bool(fpd.get("surge", false)):
-				var low := int(sp.get("surge_low", 5))
-				# DAT-12b-fix (lead review): an Enhanced entry drops the distance
-				# condition and keeps the BASE rule's window, not the 3.5 Boost's 5.
-				# From 73 only; below the gate the old Boost defaults stay byte-identical.
-				if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-						and float(sp.get("over_in", 9.0)) == 0.0:
-					low = int(RulesRegistry.unit_param(unit, base_rule, "surge_low", 6))
-				fpd["surge_low"] = low
-				fpd["surge_over_in"] = over_in_gate(sp)
+	core.estimate_stamp_profile_surge(_facts_view(unit), profiles, AiActRecorder.rules_epoch, read)
 	# Coverage wave (resolver audit): unit-level RENDING aliases ("Rending in Melee" / "when
 	# Shooting" — granted or direct): stamp the rending facet onto the gated profile set.
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Rending"):
