@@ -1227,6 +1227,13 @@ pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
 /// to the casting unit and the exact-unit exclusion.
 pub const PENDING_EPOCH_SPELL_LENDER_UNITS: u32 = 165;
 
+/// GF / GFF / AoF / AoFS v3.6.1 army books ("Shifting Form", "Aether-Cloud Rune", "Burn the Heretic"):
+/// utility token-drain spells remove up to 2 spell tokens from the target enemy unit (host first, then living
+/// joined heroes in join order, floor 0) and reserve those 2 spell tokens at risk so the target may not spend
+/// them to interfere (excess tokens beyond those 2 remain spendable, and other enemy casters interfere
+/// normally). Earlier epochs keep the pre-drain utility behaviour byte-exact.
+pub const PENDING_EPOCH_SPELL_TOKEN_DRAIN: u32 = 168;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
