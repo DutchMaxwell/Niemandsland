@@ -1921,7 +1921,6 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 					unit.get_name(), target_unit.get_name(), charge_deny])
 				_rule_note(report, "%s: the adopted charge on %s was rejected (%s); rushes instead" % [
 					unit.get_name(), target_unit.get_name(), charge_deny], true)
-		_rule_note(report, str(pl["why"]), false)
 	if not planner_used and (action == AiDecision.Action.RUSH or action == AiDecision.Action.ADVANCE) and _position_solver_active():
 		var sol := _solve_position(unit, target_unit, weapons, archetype, advance, rush, obj_pos, has_obj, int(dec["toward"]), do_shoot)
 		if bool(sol.get("used", false)):
