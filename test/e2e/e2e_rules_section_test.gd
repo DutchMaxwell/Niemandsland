@@ -91,7 +91,8 @@ func test_online_deployment_text_follows_the_real_level() -> void:
 	assert_str(text).override_failure_message("online Automatic still says: %s" % text).not_contains("no automation")
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	_main._update_game_phase_ui()
-	assert_str(_main._game_phase_status_label.text).contains("no automation")
+	# Acceptance 0.3.16: manual until both agree - the line no longer says "no automation" while it is on offer.
+	assert_str(_main._game_phase_status_label.text).contains("Manual play for now").not_contains("no automation")
 	# Frames keep running while the fake session is installed: main's presence broadcast
 	# (cursor ~15 Hz, camera 5 Hz) sends through it. 250 ms frames make the camera broadcast
 	# fire every frame, so this is not left to timing.

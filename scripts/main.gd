@@ -125,7 +125,7 @@ const DICE_COUNT_STEPS: Array[int] = [-10, -5, -1, 1, 5, 10]
 const NO_DICE_TINT := Color.TRANSPARENT      # sentinel: no colour-tag tint on a result count (#77)
 # The dice window is the house-style prototype (23.09.): every colour, radius and font size comes
 # from HouseStyle — no literals here. Collapsed = folded to its header at the bottom-right corner.
-var _dice_collapsed: bool = false
+var _dice_collapsed: bool = true
 var _dice_collapse_button: Button = null   # the dice window's × — closes it into the tool rail
 var _tool_rail: ToolRail = null
 var _top_bar: TopBar = null
@@ -211,7 +211,7 @@ var _peer_busy_banner: Label = null
 @onready var save_manager: Node = %SaveManager
 @onready var save_game_btn: Button = %SaveGameBtn
 @onready var load_game_btn: Button = %LoadGameBtn
-@onready var save_game_dialog: FileDialog = %SaveGameDialog
+@onready var save_game_dialog: SaveGameDialog = %SaveGameDialog
 @onready var load_game_dialog: FileDialog = %LoadGameDialog
 
 # Graphics Settings UI
@@ -611,6 +611,7 @@ func _ready() -> void:
 		readout.theme = HouseStyle.theme()
 	performance_label.theme_type_variation = HouseStyle.BAR_TEXT
 	distance_label.theme_type_variation = HouseStyle.READOUT
+	_apply_fps_counter_visibility()
 
 	# Connect Dice Roller Plugin
 	roll_button.pressed.connect(_on_roll_button_pressed)
@@ -711,11 +712,13 @@ func _ready() -> void:
 	# Connect Save/Load UI
 	save_game_btn.pressed.connect(_on_save_game)
 	load_game_btn.pressed.connect(_on_load_game)
+	MenuDialog.attach_scrim(save_game_dialog)
 	save_game_dialog.file_selected.connect(_on_save_file_selected)
 	load_game_dialog.file_selected.connect(_on_load_file_selected)
 	save_manager.save_completed.connect(_on_save_completed)
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
+	save_manager.table_replacing.connect(_on_load_replacing_table)
 
 	# Initialize SaveManager references
 	save_manager.object_manager = object_manager
@@ -1018,7 +1021,7 @@ func _ready() -> void:
 		if not scenario_path.is_empty() and FileAccess.file_exists(scenario_path) \
 				and str(ProjectSettings.get_setting("niemandsland/pending_load_path", "")).is_empty():
 			_scenario_mode = true  # skips the table-size chooser + intro (see the harness short-circuit)
-			performance_label.hide()
+			_apply_fps_counter_visibility()
 			_scenario_chapter = scenario_chapter
 			ProjectSettings.set_setting("niemandsland/pending_load_path", scenario_path)
 			# Pause autosave for the whole lesson so the lesson table can NEVER overwrite the player's
@@ -4388,8 +4391,9 @@ func _solo_deploy_panel_relayout() -> void:
 		# occupies (tab / open card fan / presented card) — the box must never cover
 		# the cards. A player-dragged spot still wins unconditionally.
 		var dock_clear: float = 54.0
-		if unit_dock != null and unit_dock.has_method("occupied_height"):
-			dock_clear = maxf(dock_clear, float(unit_dock.occupied_height()) + 14.0)
+		if unit_dock != null and unit_dock.has_method("occupied_height_under"):
+			var under := float(unit_dock.occupied_height_under((vp.x - sz.x) * 0.5, (vp.x + sz.x) * 0.5))
+			dock_clear = maxf(dock_clear, under + 14.0)
 		_solo_deploy_ui_pos = Vector2((vp.x - sz.x) * 0.5, vp.y - sz.y - dock_clear)
 	_solo_deploy_ui_pos = _solo_deploy_ui_pos.clamp(Vector2.ZERO, (vp - sz).max(Vector2.ZERO))
 	_solo_deploy_ui_panel.position = _solo_deploy_ui_pos
@@ -7861,6 +7865,13 @@ func _position_lesson_notice() -> void:
 		_solo_toast.position.y = lane
 	if is_instance_valid(_plain_toast):
 		_plain_toast.position.y = lane
+
+
+## The FPS/objects/zoom chip follows the user's Settings toggle (default off) and stays
+## hidden during a Game School lesson; exit restores the user's setting.
+func _apply_fps_counter_visibility() -> void:
+	if performance_label != null:
+		performance_label.visible = GraphicsSettings.show_fps_counter and not _scenario_mode
 
 
 ## Transient top-centre toast for AI-action attribution/outcomes (below the AI-turn banner).
@@ -12614,6 +12625,9 @@ func _update_rules_chip() -> void:
 	if _rules_proposal_pending:
 		_rules_chip.text = "Asking the other player…"
 	_update_game_phase_ui()   # the deployment line names the real level
+	var arrival := get_node_or_null("TableArrival")
+	if arrival != null and arrival.has_method("refresh_caption"):
+		arrival.refresh_caption()   # the open invite card's line names it too
 
 
 ## The Rules automation switch, in the "Rules" section. Local: immediate. Online: Automatic is proposed and the
@@ -13301,7 +13315,7 @@ func _build_tool_rail() -> void:
 	$UI/HUD.add_child(_tool_rail)
 	_tool_rail.setup(self, _dice_panel)
 	_tool_rail.tool_changed.connect(_on_tool_rail_changed)
-	_tool_rail.set_open(&"dice", true)   # the dice window opens as it always stood open
+	_set_dice_collapsed(true)   # the table starts clear (maintainer 18.12.); every roll opens the dice window
 
 
 ## The top bar (house style, 23.09.): ☰, round and phase / turn left, Battle Log, "? Controls" (the key
@@ -14488,6 +14502,12 @@ func _ask_rules_start_question() -> void:
 		"The game can roll and apply the rules it models for both players. The other player has to agree too.",
 		"Yes", "Not now")
 	add_child(card)
+	var ui := get_node_or_null("UI")
+	if ui != null:
+		for child in ui.get_children():
+			if child is InviteCard and (child as InviteCard).visible:
+				card.beside_rect((child as InviteCard).card_rect())
+				break
 	if bool(await card.answer(false)):
 		propose_rules_automation()
 
@@ -15391,21 +15411,7 @@ func _update_network_ui(connected: bool, _is_host: bool) -> void:
 ## Open save dialog
 func _on_save_game() -> void:
 	# Match the file writer’s snapshot condition, including computer turns.
-	var box := save_game_dialog.get_vbox()
-	var warning := box.get_node_or_null("ActivationWarning") as Label
-	if warning == null:
-		warning = HouseStyle.label("Loading this save restarts the entire activation.\n" +
-			"All moves, attacks and spells from this activation will be undone.", HouseStyle.BODY)
-		warning.name = "ActivationWarning"
-		# A fixed break keeps the initial minimum height independent of the dialog's layout pass.
-		warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(warning)
-		box.move_child(warning, 0)
-	warning.visible = not save_manager.activation_start.is_empty()
-	# Set default directory
-	save_game_dialog.current_dir = SaveManager.get_default_save_dir()
-	save_game_dialog.current_file = "game_%s.nml" % Time.get_datetime_string_from_system().replace(":", "-")
-	save_game_dialog.popup_centered()
+	save_game_dialog.open(not save_manager.activation_start.is_empty())
 
 
 ## Open load dialog
@@ -15420,10 +15426,6 @@ func _on_load_game() -> void:
 
 ## Save file selected
 func _on_save_file_selected(path: String) -> void:
-	# Ensure .nml extension
-	if not path.ends_with(".nml"):
-		path += ".nml"
-
 	var error = save_manager.save_game(path)
 	if error != OK:
 		push_error("Failed to save game: %d" % error)
@@ -15445,7 +15447,7 @@ func _on_load_file_selected(path: String) -> void:
 		_scenario_mode = false
 		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
-		performance_label.show()
+		_apply_fps_counter_visibility()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
 	# game, whether or not the tutorial goes on, so it gets its autosave back.
 	if _tutorial_mode and _autosave_controller != null and path != TutorialDirector.BOARD_PATH:
@@ -15494,6 +15496,13 @@ func _load_player_save(path: String) -> Error:
 func _on_save_completed(path: String) -> void:
 	print("Game saved successfully: %s" % path.get_file())
 	# Could show a toast notification here
+
+
+## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
+## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
+func _on_load_replacing_table() -> void:
+	_solo_deploy_fsm = {}
+	_solo_deploy_ui_hide()
 
 
 ## Load completed callback
@@ -16038,8 +16047,7 @@ func _apply_ui_theme() -> void:
 	# The dice window carries its own house-style theme (HouseStyle.apply in _build_dice_panel_frame),
 	# so it gets no tactical corner brackets and keeps its look whatever the HUD theme is.
 
-	# Apply to all file dialogs
-	save_game_dialog.theme = HouseStyle.theme()   # native FileDialogs take the theme only
+	# The native Load dialog takes the theme only.
 	load_game_dialog.theme = HouseStyle.theme()
 
 
@@ -16710,7 +16718,9 @@ func _start_tutorial() -> void:
 		"map_layout": map_layout_editor,
 		"terrain_shelf": _sandbox_shelf,   # usually still null here — late-bound on first Terrain Mode
 		"terrain_mode_btn": _terrain_mode_btn,
+		"open_dice": _set_dice_collapsed.bind(false),
 	})
+	_set_dice_collapsed(true)   # the board stays clear behind the welcome dialog; a dice step opens it
 	_tutorial_director.begin(progress, _tutorial_start_lesson)
 
 
@@ -17092,11 +17102,19 @@ func _refresh_solo_panel() -> void:
 	solo_panel_box.visible = not pids.is_empty()
 	if pids.is_empty():
 		return
+	# Acceptance 0.3.16 (#196): a seat a connected human holds is never NACHTMAHR's, so it gets no "AI plays" switch;
+	# an online room of two humans shows no NACHTMAHR switches at all (a co-op seat, or a stale tick, still shows). The
+	# Mission picker below stays: it is not NACHTMAHR's.
+	var ai_pids: Array = pids
+	if network_manager != null:
+		ai_pids = pids.filter(func(p: Variant) -> bool:
+			return solo_ai_slots.has(int(p)) or not network_manager.slot_has_human_peer(int(p)))
 	var label := Label.new()
 	label.text = "NACHTMAHR:"
 	label.tooltip_text = "Mark the army the AI controls. The AI answers each of your activations with one of its own (alternating activation); after %d rounds the game is scored. F11 runs the whole remaining AI side at once (debug)." % SOLO_GAME_ROUNDS
 	label.mouse_filter = Control.MOUSE_FILTER_STOP   # labels ignore the mouse by default — needed for the tooltip
 	solo_panel_box.add_child(label)
+	label.visible = not ai_pids.is_empty()
 	var fast_cb := CheckButton.new()
 	fast_cb.text = "Fast AI (short pauses)"
 	fast_cb.tooltip_text = "Skips the move animation and shrinks the announce/outcome pauses of AI actions."
@@ -17107,6 +17125,7 @@ func _refresh_solo_panel() -> void:
 		SoloGrade.save_fast_ai(pressed)
 	)
 	solo_panel_box.add_child(fast_cb)
+	fast_cb.visible = label.visible
 	# A3 (NML-202): the switch _run_player_intent flips ON after a player's first executed auto
 	# intent — an experienced player can also just tick it up front.
 	var auto_saves_cb := CheckButton.new()
@@ -17116,9 +17135,10 @@ func _refresh_solo_panel() -> void:
 	auto_saves_cb.focus_mode = Control.FOCUS_NONE
 	auto_saves_cb.toggled.connect(func(pressed: bool) -> void: _solo_auto_saves = pressed)
 	solo_panel_box.add_child(auto_saves_cb)
+	auto_saves_cb.visible = label.visible
 	# NML-1084: the AI log is a player-facing option again (see ai_reasoning_toggle_visible).
 	var dev_cb := CheckButton.new()
-	dev_cb.visible = ai_reasoning_toggle_visible(OS.is_debug_build(), OS.get_environment("NML_AI_TRACE"))
+	dev_cb.visible = label.visible and ai_reasoning_toggle_visible(OS.is_debug_build(), OS.get_environment("NML_AI_TRACE"))
 	dev_cb.text = "AI reasoning in the log"
 	dev_cb.tooltip_text = "Log WHY the AI decides: deployment spots, activation picks, tree branches, target EV scores, move budgets. Off = zero rendering cost."
 	dev_cb.button_pressed = _solo_dev
@@ -17128,7 +17148,7 @@ func _refresh_solo_panel() -> void:
 	# The difficulty ladder (grill 25.09.2026): the grade picker sits in the AI seat's row — the one slot
 	# the controller plays — and only where the AI runs (solo, or the co-op host).
 	var mp: bool = network_manager != null and network_manager.is_multiplayer_active()
-	for pid in pids:
+	for pid in ai_pids:
 		var cb := CheckButton.new()
 		var seat_name := _solo_army_name(int(pid))
 		cb.text = "AI plays P%d — %s" % [int(pid), seat_name if not seat_name.is_empty() else _remote_seat_label(int(pid))]
@@ -18071,7 +18091,7 @@ func _update_game_phase_ui() -> void:
 				# MP deployment so it is read BEFORE both players are waiting on each other.
 				_game_phase_status_label.text = ("Rules automation is on — deploy, ready up,\nthen the game applies the rules it models"
 					if _solo_engine_automatic()
-					else "Multiplayer is manual play — deploy, ready up,\nthen take turns like at a real table (no automation)")
+					else "Manual play for now — deploy, ready up, then take turns\nlike at a real table. Rules automation starts once both agree.")
 				_game_phase_status_label.visible = true
 	else:
 		_start_game_button.text = "Start Game"
@@ -18099,7 +18119,7 @@ func _update_roll_off_button(playing: bool) -> void:
 	_roll_off_button.disabled = not can_press
 	var rolled: bool = _roll_off != null and not _roll_off.shown.is_empty()
 	if not can_press:
-		_roll_off_button.text = "Waiting for Player %d" % next_side
+		_roll_off_button.text = "Roll-off: waiting for Player %d" % next_side   # the die, not the Ready (acceptance 0.3.16)
 	elif own == 0 and rolled:
 		_roll_off_button.text = "Player %d: Roll" % next_side
 	elif rolled:

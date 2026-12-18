@@ -1,8 +1,5 @@
 extends GdUnitTestSuite
-## E2E — the Save / Load file dialogs, row 23 of the UI inventory (uimenus step 10). They are native Godot
-## FileDialogs: the restyle is a theme only. Pinned here: the game's Save dialog (save mode, *.nml filter,
-## default folder, a "game_<time>.nml" name), its Load dialog (open mode, same filter and folder, a guest may
-## not open it), and the menu's Load dialog (open mode, "Open" / "Cancel" pinned in English, *.nml filter).
+## E2E — Save by name, the optional file browser and the two Load dialogs (UI inventory row 23).
 ## test_inventory_check_names_a_missing_filter proves the check can fail.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -32,17 +29,32 @@ func _filters_ok(d: FileDialog) -> bool:
 	return str(d.filters).contains("*.nml")
 
 
-func test_game_save_dialog_is_a_save_dialog_with_the_nml_filter_folder_and_name() -> void:
+func test_browse_files_keeps_the_nml_filter_folder_and_name() -> void:
 	_main._on_save_game()
 	await _runner.simulate_frames(2)
-	var d: FileDialog = _main.save_game_dialog
+	var save: SaveGameDialog = _main.save_game_dialog
+	save.browse_button.pressed.emit()
+	await _runner.simulate_frames(2)
+	var d := save.file_dialog
+	assert_str(d.ok_button_text).is_equal("Save")
+	assert_str(d.cancel_button_text).is_equal("Cancel")
+	assert_str(d.current_file).is_equal(save.name_field.text)
 	assert_bool(d.visible).is_true()
 	assert_int(d.file_mode).is_equal(FileDialog.FILE_MODE_SAVE_FILE)
 	assert_int(d.display_mode).is_equal(FileDialog.DISPLAY_LIST)
 	assert_bool(_filters_ok(d)).is_true()
 	assert_str(d.current_dir).is_equal(SaveManager.get_default_save_dir().replace("\\", "/").trim_suffix("/"))
 	assert_bool(d.current_file.begins_with("game_") and d.current_file.ends_with(".nml")).is_true()
-	d.hide()
+	var filename := "browse_%s_%s.nml" % [OS.get_process_id(), Time.get_ticks_usec()]
+	d.current_dir = OS.get_user_data_dir()
+	d.current_file = filename
+	d.get_ok_button().pressed.emit()
+	await _runner.simulate_frames(2)
+	assert_bool(save.visible).is_false()
+	assert_bool(d.visible).is_false()
+	var path := OS.get_user_data_dir().path_join(filename)
+	assert_bool(FileAccess.file_exists(path)).is_true()
+	DirAccess.remove_absolute(path)
 
 
 func test_game_load_dialog_is_an_open_dialog_with_the_nml_filter_and_folder() -> void:
@@ -91,8 +103,7 @@ func test_inventory_check_names_a_missing_filter() -> void:
 
 
 func test_save_dialog_warns_only_while_saving_the_activation_start() -> void:
-	var dialog: FileDialog = _main.save_game_dialog
-	var original_height := dialog.size.y
+	var dialog: SaveGameDialog = _main.save_game_dialog
 	_main.save_manager.note_activation_start("Walker")
 	_main.save_game_btn.pressed.emit()
 	await _runner.simulate_frames(2)
@@ -100,7 +111,7 @@ func test_save_dialog_warns_only_while_saving_the_activation_start() -> void:
 	assert_object(warning).is_not_null()
 	if warning != null:
 		assert_bool(warning.is_visible_in_tree()).is_true()
-		assert_int(dialog.size.y).is_less_equal(original_height)
+		assert_int(dialog.size.y).is_less_equal(int(_main.get_viewport().get_visible_rect().size.y))
 		assert_str(warning.text).contains("restart").contains("activation").contains("moves")
 	dialog.hide()
 	_main.save_manager.note_activation_end()
@@ -109,3 +120,70 @@ func test_save_dialog_warns_only_while_saving_the_activation_start() -> void:
 	if warning != null:
 		assert_bool(warning.is_visible_in_tree()).is_false()
 	dialog.hide()
+
+
+func test_save_opens_on_a_name_without_a_file_browser_or_home_path() -> void:
+	_main.save_game_btn.pressed.emit()
+	await _runner.simulate_frames(2)
+	var dialog: ConfirmationDialog = _main.save_game_dialog
+	assert_bool(dialog.visible).is_true()
+	assert_bool(dialog is FileDialog).override_failure_message("Save opened the engine file browser").is_false()
+	for field: LineEdit in dialog.find_children("*", "LineEdit", true, false):
+		if field.is_visible_in_tree():
+			assert_bool(field.text.is_absolute_path()).override_failure_message("Save displays an absolute path").is_false()
+	dialog.hide()
+
+
+func _enter_name(field: LineEdit, value: String) -> void:
+	field.text = value
+	field.text_changed.emit(value)
+
+
+func test_save_requires_a_name_inside_the_saves_folder() -> void:
+	_main.save_game_btn.pressed.emit()
+	var dialog: SaveGameDialog = _main.save_game_dialog
+	assert_str(dialog.ok_button_text).is_equal("Save")
+	assert_str(dialog.cancel_button_text).is_equal("Cancel")
+	assert_str(dialog.browse_button.text).is_equal("Browse files…")
+	for invalid: String in ["", "  ", ".nml", "..", "../test", "dir\\test", "/tmp/test"]:
+		_enter_name(dialog.name_field, invalid)
+		assert_bool(dialog.get_ok_button().disabled).override_failure_message("Accepted '%s'" % invalid).is_true()
+	_enter_name(dialog.name_field, "Battle 1")
+	assert_bool(dialog.get_ok_button().disabled).is_false()
+	dialog.get_cancel_button().pressed.emit()
+	await _runner.simulate_frames(2)
+	assert_bool(dialog.visible).is_false()
+
+
+func test_save_by_name_adds_the_extension_and_checks_before_replacing() -> void:
+	var stem := "save_dialog_%s_%s" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var path := SaveManager.get_default_save_dir().path_join(stem + ".nml")
+	var dialog: SaveGameDialog = _main.save_game_dialog
+	_main.save_game_btn.pressed.emit()
+	_enter_name(dialog.name_field, stem)
+	dialog.name_field.text_submitted.emit(stem)
+	await _runner.simulate_frames(2)
+	assert_bool(dialog.visible).is_false()
+	assert_bool(FileAccess.file_exists(path)).is_true()
+	var original := FileAccess.get_file_as_string(path)
+	assert_bool(original.is_empty()).is_false()
+
+	_main.opr_army_manager.current_round += 1
+	_main.save_game_btn.pressed.emit()
+	_enter_name(dialog.name_field, stem)
+	dialog.get_ok_button().pressed.emit()
+	await _runner.simulate_frames(2)
+	var replace := dialog.find_child("ReplaceSave", false, false) as ConfirmationDialog
+	assert_bool(replace.visible).is_true()
+	assert_str(FileAccess.get_file_as_string(path)).is_equal(original)
+	replace.get_cancel_button().pressed.emit()
+	await _runner.simulate_frames(2)
+	assert_bool(dialog.visible).is_true()
+	assert_bool(replace.visible).is_false()
+	assert_str(FileAccess.get_file_as_string(path)).is_equal(original)
+	_enter_name(dialog.name_field, stem + ".nml")
+	dialog.get_ok_button().pressed.emit()
+	replace.get_ok_button().pressed.emit()
+	assert_bool(dialog.visible).is_false()
+	assert_str(FileAccess.get_file_as_string(path)).is_not_equal(original)
+	DirAccess.remove_absolute(path)

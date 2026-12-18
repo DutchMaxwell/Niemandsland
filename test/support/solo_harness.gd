@@ -834,6 +834,11 @@ static func spend_once_kind(main: Node, member: GameUnit, roles: Array, keep_spe
 	main._solo_spend_once_kind(member, roles, keep_spell)
 
 
+## Rebuild the side menu's Solo section (NACHTMAHR switches, Mission picker) from the table's seats.
+static func refresh_panel(main: Node) -> void:
+	main._refresh_solo_panel()
+
+
 ## NACHTMAHR owes the player one reply and plays it: the alternation pump runs once,
 ## as after a human activation.
 static func ai_reply(main: Node) -> void:
@@ -845,3 +850,8 @@ static func ai_reply(main: Node) -> void:
 static func action_confirm(main: Node) -> PromptCard:
 	var card: Variant = main._action_confirm_card
 	return card as PromptCard if is_instance_valid(card) else null
+
+
+## Open the online room's one-time "Play with rules automation?" prompt (layout tests).
+static func ask_rules_start_question(main: Node) -> void:
+	main._ask_rules_start_question()
