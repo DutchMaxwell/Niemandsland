@@ -744,6 +744,25 @@ impl NmlCore {
         actcall::difficult_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, &drop, epoch)
     }
 
+    /// Does the drag leg `from` -> `to` (world XZ metres) touch Difficult terrain, or do `rules` ignore it?
+    /// Stateless twin of `move_difficult` for a drag with no open move session: `legs` is flat
+    /// `ax, az, bx, bz, radius_m` rows; `type_at` reads the terrain overlay (Vector3 -> terrain type).
+    #[func]
+    fn drag_difficult(&self, rules: Variant, legs: PackedFloat64Array, type_at: Callable, rules_epoch: i64) -> bool {
+        let names = rule_names(&plain::any_array(&rules));
+        if nml_core::unit::charge_ignores_difficult(&names) { return false; }
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        let unified = nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_DRAG_DIFFICULT_UNIFY);
+        if unified && nml_core::rules::has_special_rule(&names, "Aircraft") { return false; }
+        if unified && nml_core::rules::has_special_rule(&names, "Difficult Terrain") { return true; }
+        if !type_at.is_valid() { return false; }
+        let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
+        legs.as_slice().as_chunks::<5>().0.iter().any(|r| {
+            nml_core::gate::crosses_at([r[0] as f32, 0.0, r[1] as f32], [r[2] as f32, 0.0, r[3] as f32], r[4],
+                nml_core::terrain::is_difficult, &read)
+        })
+    }
+
     /// FALL-REPLACE (D-27c): does a model of `unit` on handle `h` stand more than 1 in from its fallen model `model_slot`
     /// (`nml_core::sim::fall_replace_needed`)? The table's End-door lock asks it; false for an unknown handle, unit or slot.
     #[func]
