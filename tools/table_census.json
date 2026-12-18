@@ -571,13 +571,12 @@
       "groups": [],
       "adapters": {
         "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": "forwards to the core estimate stamp; no decision of its own",
-        "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "forwards to the core estimate stamp; no decision of its own"
+        "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "forwards to the core estimate stamp; no decision of its own",
+        "scripts/solo/ai_ev.gd:stamp_sergeant": "forwards to the core estimate stamp; no decision of its own"
       }
     }
   },
-  "rule_facts": {
-    "scripts/solo/ai_ev.gd:stamp_sergeant": "estimate: which weapon rules a unit's profiles carry (Sergeant, Takedown, Versatile Attack, Ferocious and kin), shared with the dice path."
-  },
+  "rule_facts": {},
   "allowed_callers": {
     "scripts/main.gd:_online_rapid_ambush_round_one": [
       "scripts/main.gd:_on_game_phase_changed"
