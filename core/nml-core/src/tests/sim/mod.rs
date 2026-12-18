@@ -1850,6 +1850,7 @@ mod melee_gmc3;
 mod melee_reach_table;
 mod mentioned2a_buffs;
 mod mind_control;
+mod morale_test_spells;
 mod mend;
 mod missions;
 mod objective_reach;

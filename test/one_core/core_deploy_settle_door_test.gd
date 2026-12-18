@@ -180,7 +180,7 @@ func test_units_under_a_phase_zone_shape_are_settled_inside_it_by_the_core() -> 
 ## PORT-ZONE-SHAPE the core settles the units under them: none is held (#4368 pinned "held" before the port).
 func test_a_phased_mission_zone_shape_is_live_and_the_core_settles_its_units() -> void:
 	var main_src := FileAccess.get_file_as_string("res://scripts/main.gd")
-	var at := main_src.find("solo_controller.deploy_set_zone(")
+	var at := main_src.find("solo_controller.deploy_set_zone(", main_src.find("func _solo_phase_start("))
 	assert_int(at).override_failure_message("main.gd no longer sets a phase zone: re-check the hold").is_greater_equal(0)
 	var args := _call_args(main_src, at + "solo_controller.deploy_set_zone(".length())
 	assert_int(args.size()).override_failure_message("the phase zone call passes no shapes: %s" % str(args)).is_equal(2)
@@ -197,7 +197,8 @@ func test_a_phased_mission_zone_shape_is_live_and_the_core_settles_its_units() -
 
 
 ## No deploy_begin / deploy_army caller passes zone shapes (the 7th argument; the zone probe argument is gone since
-## #4353): the shapes reach the controller only through a phase's `deploy_set_zone`, pinned above.
+## #4353): the shapes reach the controller only through `deploy_set_zone`, a phase's (pinned above) or a player-drawn
+## Custom Zone's (`_solo_deploy_begin_side`), as data the core places and judges under.
 func test_no_live_deploy_call_passes_a_zone_probe_or_shapes() -> void:
 	var calls := 0
 	for path in ["res://scripts/main.gd", "res://tools/arena_match.gd", "res://scripts/solo/solo_controller.gd"]:

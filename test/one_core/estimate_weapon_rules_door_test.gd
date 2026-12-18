@@ -133,3 +133,17 @@ func test_stamp_profile_surge_door_stamps_the_surge_family() -> void:
 	assert_int(int(profiles[0]["bonus_hits_per_six"])).is_equal(1)
 	assert_int(int(profiles[0]["surge_low"])).is_equal(6)
 	assert_float(float(profiles[0]["surge_over_in"])).is_equal_approx(-1.0, 0.0001)
+
+
+func test_stamp_profile_tail_door_stamps_the_remaining_sergeant_passes() -> void:
+	var core := _core()
+	var entries := {
+		"Sergeant": {"primitive": "Sergeant", "params": {"ap_bonus": 1}},
+		"Rending in Melee": {"primitive": "Rending", "params": {"melee_only": true}},
+	}
+	var read := func(n: String) -> Dictionary: return entries.get(n, {})
+	var view := {"special_rules": ["Rending in Melee", "Sergeant"], "item_grants": [], "alive": 5, "book_empty": false}
+	var profiles := [{"range": 0, "attacks": 5, "rules": []}]
+	core.estimate_stamp_profile_tail(view, profiles, E72, read)
+	assert_bool(profiles[0]["rending"]).is_true()
+	assert_int(int(profiles[0]["sergeant_attacks"])).is_equal(1)

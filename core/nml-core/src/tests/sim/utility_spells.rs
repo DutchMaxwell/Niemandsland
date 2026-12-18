@@ -182,8 +182,9 @@ use super::*;
     /// The 9 unmapped instances stay skipped: charging-scoped AP (the
     /// ledger's scope reader refuses "charging" records — the GDScript's own
     /// v1 limitation), attackers-side AP when shooting against (no
-    /// defender-side AP fold) and the forced 6" displacements (the
-    /// expectation path has no geometry to move an enemy unit). Both
+    /// defender-side AP fold); the forced 6" displacements (Deep Hypnosis,
+    /// Seductive Invocation) map from `PENDING_EPOCH_MORALE_TEST_SPELLS` only
+    /// and stay off below it (`UtilityArchetype::on_at`). Both
     /// spellings of the shadow_leagues entry map (the committed map carries
     /// the book's own "Psy-Emowerment").
     #[test]
@@ -191,8 +192,11 @@ use super::*;
         assert!(crate::spell::utility_archetype_of("Berserker Frenzy").is_none());
         assert!(crate::spell::utility_archetype_of("Furious Frenzy").is_none());
         assert!(crate::spell::utility_archetype_of("Coordinated Aggression").is_none());
-        assert!(crate::spell::utility_archetype_of("Deep Hypnosis").is_none());
-        assert!(crate::spell::utility_archetype_of("Seductive Invocation").is_none());
+        for name in ["Deep Hypnosis", "Seductive Invocation"] {
+            let a = crate::spell::utility_archetype_of(name).expect("mapped from the morale-test spells epoch");
+            assert!(!a.on_at(crate::acts::CURRENT_RULES_EPOCH), "{name} stays off below the pending epoch");
+            assert!(a.on_at(crate::acts::PENDING_EPOCH_MORALE_TEST_SPELLS), "{name} lands from it");
+        }
         assert!(crate::spell::utility_archetype_of("Psy-Emowerment").is_some());
         assert!(crate::spell::utility_archetype_of("Psy-Empowerment").is_some());
     }
