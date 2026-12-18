@@ -627,7 +627,7 @@ static func solo_combat_items(game_unit: GameUnit = null, auto_ok: bool = false,
 	# an engine-executed activation instead).
 	if auto_ok:
 		out.append(RadialMenuItem.new("solo_auto_charge", "Charge", "⚡", true,
-			"Charge: the engine moves the unit along a legal path into base contact and fights — pick the enemy"))
+			"Hover a lit enemy to preview the landing. Click that enemy to charge and fight. Esc cancels."))
 		# The " (& Shoot)" note follows the label's own drop-the-parenthetical convention (see
 		# "Speed Feat (once per game)"): a crowded wedge shows "Advance" and the tooltip adds
 		# the full label above the instructions.
