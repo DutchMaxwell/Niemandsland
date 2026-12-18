@@ -46,35 +46,19 @@ func test_a_board_in_the_world_group_keeps_the_world_off_the_table_until_it_leav
 	assert_bool(GrasslandReference.table_hides_world(table, board)).override_failure_message("the town leaves and the world stays gone").is_false()
 
 
-func test_the_town_stands_on_a_plank_table_that_leaves_with_it() -> void:
+func test_the_town_and_the_tiefwerk_board_keep_the_world_off_and_build_no_plank_surround() -> void:
+	# The game table (BoardgenGameTable, openspec skirmish-game-table) took the plank surround's place for both themes.
 	var layout := _town()
 	if layout.is_empty():
 		return   # (_town() has failed the test)
 	var table: StubTable = auto_free(StubTable.new())
 	add_child(table)
-	var board := BoardgenGreybox.attach(table, layout)
-	assert_bool(board.is_in_group(BoardgenGreybox.HIDES_LANDSCAPE_GROUP)).override_failure_message("the town keeps its landscape").is_false()
-	assert_bool(board.is_in_group(BoardgenGreybox.HIDES_WORLD_GROUP)).override_failure_message("hills and groves round the town at High / Ultra").is_true()
-	var s := board.get_node_or_null("Surround") as MeshInstance3D
-	assert_object(s).override_failure_message("the town has no surround: the void is back").is_not_null()
-	if s == null:
+	for l: Dictionary in [layout, str_to_var(FileAccess.get_file_as_string(FIXTURE))]:
+		var board := BoardgenGreybox.attach(table, l)
+		assert_bool(board.is_in_group(BoardgenGreybox.HIDES_WORLD_GROUP)).override_failure_message("hills and groves round a %s board" % board.layout_theme).is_true()
+		assert_object(board.get_node_or_null("Surround")).override_failure_message("the plank surround is still built").is_null()
 		table.remove_child(board)
 		board.free()
-		return
-	var side := float(layout["nx"]) * float(layout["cell_in"]) + 72.0
-	assert_vector((s.mesh as PlaneMesh).size).is_equal_approx(Vector2(side, float(layout["nz"]) * float(layout["cell_in"]) + 72.0) * 0.0254, Vector2.ONE * 0.0001)
-	assert_float(s.position.y).is_equal_approx(-0.002, 0.00001)
-	assert_int(s.cast_shadow).is_equal(GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-	assert_array(s.find_children("*", "CollisionObject3D", true, false)).is_empty()
-	var mat := s.material_override as ShaderMaterial
-	assert_str(mat.shader.resource_path).is_equal("res://shaders/ruintown_surround.gdshader")
-	assert_vector(mat.get_shader_parameter("table_half")).is_equal_approx(Vector2(0.6246, 0.6246), Vector2.ONE * 0.0001)
-	table.table_resized.emit(Vector2(6, 4))   # the table grows under the board: the contact shadow follows its rim
-	assert_vector(mat.get_shader_parameter("table_half")).is_equal_approx(Vector2(0.9294, 0.6246), Vector2.ONE * 0.0001)
-	var gone: WeakRef = weakref(s)
-	table.remove_child(board)
-	board.free()
-	assert_object(gone.get_ref()).override_failure_message("the surround outlived its board").is_null()
 
 
 func test_the_surround_fades_into_the_sky_by_the_same_formula() -> void:

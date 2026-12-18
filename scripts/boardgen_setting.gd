@@ -1,11 +1,11 @@
 class_name BoardgenSetting
 extends Node3D
-## The world round a generated board's table (openspec/specs/boardgen/table-surroundings/spec.md): the battle table's world for the small systems.
-## A Tiefwerk board stands in an undercity hall, a ruin town on a town square, chosen by the BOARD's theme (never the table biome).
-## The plinth the table stands on (the battle world's plinth recipe), a floor out to the horizon and the Backdrop root the theme's pieces go under.
-## Shown at High and Ultra on Forward+ only, as the battle table's world (GraphicsSettings.world_enabled); while shown, the town's plank
-## Surround is hidden (the floor takes its place). With the venues switch on (venues_on) the rooms of BoardgenVenue take the hall's and the
-## square's place. DISPLAY ONLY: no collider, no GI, never saved; the board's child, so it leaves with the board.
+## The world round a generated board's table (openspec/changes/skirmish-game-table): the game table, chosen by the BOARD's theme (never the
+## table biome). A Tiefwerk board lies on worn metal plates, a ruin town on weathered planks (BoardgenGameTable), fading into the dark: while
+## shown the camera background is black and the sky stays the ambient and reflection source, so the board's light does not change; the
+## background comes back when the board leaves. Shown at every preset. The hall and the square (BoardgenSettingUndercity / _Town) are no
+## longer built and go in task 3.1. With the venues switch on (venues_on) the rooms of BoardgenVenue are built as before.
+## DISPLAY ONLY: no collider, no GI, never saved; the board's child, so it leaves with the board.
 
 const VENUES_SETTING := "boardgen/venues"   # project setting, default off: the venues (BoardgenVenue) replace the hall and the square
 const UNDERCITY := "undercity_hall"
@@ -20,6 +20,8 @@ const SHADER := preload("res://shaders/tiefwerk_setting_floor.gdshader")
 const World := preload("res://scripts/visual/table_world.gd")
 
 var kind := ""
+const DARK_META := "game_table_dark"   # the environment's own values while the game table holds the background black
+const HIGH_PRESET := 3   # GraphicsSettings.QualityPreset.HIGH
 
 
 ## True while the venues are switched on (openspec/changes/small-tables-in-venues; off until its acceptance, the captures and tests turn it on).
@@ -34,13 +36,14 @@ static func kind_for(theme: String) -> String:
 	return {BoardgenTheme.DEEPWORKS: UNDERCITY, BoardgenTheme.RUIN_TOWN: TOWN}.get(theme, "")
 
 
-## Shown at `preset` (GraphicsSettings.QualityPreset) on `renderer`: High and Ultra on Forward+, as TableWorld.
+## A venue (venues switch on) is shown at `preset` (GraphicsSettings.QualityPreset) on `renderer`: High and Ultra on Forward+, as
+## TableWorld. The game table is shown at every preset and renderer.
 static func shown_at(preset: int, renderer: String) -> bool:
 	return preset >= 3 and renderer == "forward_plus"
 
 
-## The setting of a board of `theme` (seeded by `board_seed`) on a table of `table_feet`; null for a theme without one.
-static func make(theme: String, table_feet: Vector2, board_seed := 0) -> BoardgenSetting:
+## The setting of a board of `theme` on a table of `table_feet`; null for a theme without one. (`_board_seed` seeded the hall and the square.)
+static func make(theme: String, table_feet: Vector2, _board_seed := 0) -> BoardgenSetting:
 	var k := kind_for(theme)
 	if k.is_empty():
 		return null
@@ -51,27 +54,7 @@ static func make(theme: String, table_feet: Vector2, board_seed := 0) -> Boardge
 		BoardgenVenue.build(node, k)
 		_no_gi(node)
 		return node
-	var floor_mesh := MeshInstance3D.new()
-	floor_mesh.name = "Floor"
-	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE * FLOOR_HALF_M * 2.0
-	floor_mesh.mesh = plane
-	floor_mesh.position.y = FLOOR_Y
-	var mat := ShaderMaterial.new()
-	mat.shader = SHADER
-	mat.set_shader_parameter("tone", LOOK[k]["floor"])
-	mat.set_shader_parameter("half_size", FLOOR_HALF_M)
-	floor_mesh.material_override = mat
-	floor_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(floor_mesh)
-	var backdrop := Node3D.new()
-	backdrop.name = "Backdrop"
-	node.add_child(backdrop)
-	if k == UNDERCITY:
-		BoardgenSettingUndercity.build(backdrop, board_seed)
-	else:
-		BoardgenSettingTown.build(backdrop, board_seed)
-	node.fit_table(table_feet)
+	node.add_child(BoardgenGameTable.make(theme, table_feet))
 	return node
 
 
@@ -79,18 +62,9 @@ static func make(theme: String, table_feet: Vector2, board_seed := 0) -> Boardge
 func fit_table(table_feet: Vector2) -> void:
 	if BoardgenVenue.LOOK.has(kind):
 		return   # the venue's long table does not follow the board's size
-	var old := get_node_or_null("Plinth")
-	if old != null:
-		remove_child(old)
-		old.free()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = LOOK[kind]["plinth"]
-	mat.metallic = LOOK[kind]["metallic"]
-	mat.roughness = 0.75
-	var plinth := World.make_plinth(table_feet * 0.3048, mat)
-	plinth.name = "Plinth"
-	add_child(plinth)
-	_no_gi(self)
+	var table := get_node_or_null("GameTable") as BoardgenGameTable
+	if table != null:
+		table.fit_table(table_feet)
 
 
 func _ready() -> void:
@@ -104,6 +78,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_dark(false)
 	if BoardgenVenue.LOOK.has(kind):
 		_dress(false)
 		_hold_camera(false)
@@ -114,10 +89,14 @@ func _exit_tree() -> void:
 func refresh() -> void:
 	var settings := get_node_or_null("/root/GraphicsSettings")
 	var renderer := "forward_plus" if DisplayServer.get_name() == "headless" else RenderingServer.get_current_rendering_method()
-	visible = settings != null and shown_at(int(settings.current_preset), renderer)
-	var surround := get_parent().get_node_or_null("Surround") as Node3D if get_parent() != null else null
-	if surround != null:
-		surround.visible = not visible
+	var preset := int(settings.current_preset) if settings != null else HIGH_PRESET
+	visible = (settings != null and shown_at(preset, renderer)) if BoardgenVenue.LOOK.has(kind) else true
+	var table := get_node_or_null("GameTable") as BoardgenGameTable
+	if table != null:
+		table.set_preset(preset)
+		if not bool((table.material_override as ShaderMaterial).get_shader_parameter("textured")):
+			table.wire_textures()   # the kit's sets arrived since the board was laid
+		_dark(visible)
 	if BoardgenVenue.LOOK.has(kind):
 		_dress(visible)
 		_hold_camera(visible)
@@ -148,6 +127,46 @@ func _dress(shown: bool) -> void:
 	var board := get_parent()
 	if board != null and board.get_parent() != null:
 		BoardgenVenue.dress_table(board.get_parent(), kind, shown)
+
+
+## The dark beyond the game table (D2): while shown the background is black, the fog does not tint it, and the sky stays the ambient and
+## reflection source where the background was (the board's light keeps its look). The environment's own values come back when the table is
+## hidden or the board leaves. The camera's environment when it has one, else the world's.
+func _dark(on: bool) -> void:
+	var env := _environment()
+	if env == null:
+		return
+	if on and not has_meta(DARK_META):
+		set_meta(DARK_META, {"env": env, "background_mode": env.background_mode, "background_color": env.background_color,
+			"ambient_light_source": env.ambient_light_source, "reflected_light_source": env.reflected_light_source,
+			"fog_sky_affect": env.fog_sky_affect, "volumetric_fog_sky_affect": env.volumetric_fog_sky_affect})
+	if on:
+		if env.ambient_light_source == Environment.AMBIENT_SOURCE_BG and env.sky != null:
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		if env.reflected_light_source == Environment.REFLECTION_SOURCE_BG and env.sky != null:
+			env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color.BLACK
+		env.fog_sky_affect = 0.0
+		env.volumetric_fog_sky_affect = 0.0
+	elif has_meta(DARK_META):
+		var saved: Dictionary = get_meta(DARK_META)
+		remove_meta(DARK_META)
+		var was: Environment = saved["env"]
+		if is_instance_valid(was):
+			for key: String in saved:
+				if key != "env":
+					was.set(key, saved[key])
+
+
+func _environment() -> Environment:
+	if not is_inside_tree():
+		return null
+	var camera := get_viewport().get_camera_3d()
+	if camera != null and camera.environment != null:
+		return camera.environment
+	var world := get_viewport().find_world_3d()
+	return world.environment if world != null else null
 
 
 static func _no_gi(node: Node) -> void:
