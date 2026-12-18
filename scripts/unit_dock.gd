@@ -289,6 +289,11 @@ func rebuild() -> void:
 	units.sort_custom(_sort_units)
 	for unit in units:
 		_add_card(unit)
+	# A presented card whose unit left the table (a loaded file replaced it) acts on a unit the rules core
+	# no longer knows: it goes out with the table.
+	if _presented_unit != null and not army_manager.get_all_game_units().has(_presented_unit):
+		_presented_unit = null
+		_animate_card_out()
 	_refresh_status()
 	_layout_fan()
 	_refit_gen += 1

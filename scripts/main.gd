@@ -15432,6 +15432,9 @@ func _on_load_completed(object_count: int) -> void:
 		battle_log.current_round = opr_army_manager.current_round
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()   # Every open pick refers to units on the previous table.
+	# The guided deployment is not saved: a running one belongs to the previous table, so its prompt goes with it.
+	_solo_deploy_fsm = {}
+	_solo_deploy_ui_hide()
 	_solo_rebind_carried_after_load()
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.
