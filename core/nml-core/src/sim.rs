@@ -11843,7 +11843,7 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
         duration: if c.once { "once" } else { "round" }.into(),
     };
     let mark = Some(crate::spell::marked_target_grant(&spell.name, rules_epoch))
-        .filter(|g| !g.is_empty() && spell.effect_kind == "utility");
+        .filter(|g| !g.is_empty());
     let effect_less = effect_less && mark.is_none();
     let live = mark.map_or_else(|| rec.to_live_mod(rules_epoch), |grant| mark_vs_record(&spell.name, grant));
     for &t in targets {

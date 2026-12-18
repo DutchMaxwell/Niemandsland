@@ -92,6 +92,29 @@ fn container_volley(weapon: ShootProfile, kind: i64, target_in_cover: bool, epoc
     container_volley_marked(weapon, kind, target_in_cover, epoch, None, false)
 }
 
+/// `UnitStatic::build_for` on the real catalogue of a plain rifle unit (no Indirect rule) of `system`: the stamp its weapons
+/// would carry as native Indirect weapons.
+fn shipped_stamp(system: &str, epoch: u32) -> crate::unit::IndirectStamp {
+    let header = format!(r#"{{"kind":"header","knobs":{{}},"profiles":{{"p":{{"unit_id":"p","name":"Rifles","quality":4,"defense":4,
+        "tough":1,"wounds_max":[1],"model_count":1,"caster_value":0,"base_radius":0.016,"game_system":"{system}",
+        "faction_folder":"","special_rules":[],"item_grants":[],"attached_hero_rules":[],"move_bands":{{"advance":6.0,"rush":12.0}},
+        "weapons":[{{"name":"Rifle","range":24,"attacks":6,"count":1,"ap":0,"rules":[]}}]}}}}}}"#);
+    let header = crate::acts::read_act_header(&header).expect("header");
+    let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    crate::unit::UnitStatic::build_for(&mut reg, header.profiles.get("p").expect("p"), epoch).indirect_stamp
+}
+
+/// GF / AoF Core Rules v3.6.1, Indirect: "When using Hold actions and shooting, may target enemies that are not in line of
+/// sight as if in line of sight, and ignores Cover from Sight Blockers." The shipped catalogues stamp exactly that on a
+/// weapon that gets Indirect: both waivers need Hold, the sight waiver is on.
+#[test]
+fn the_shipped_indirect_stamp_needs_hold_for_both_waivers() {
+    let held = crate::unit::IndirectStamp { los_waiver_off: false, los_needs_hold: true, cover_needs_hold: true };
+    for system in ["gf", "aof"] {
+        assert_eq!(shipped_stamp(system, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS), held, "{system}");
+    }
+}
+
 thread_local! {
     /// The attackers-side records left on b after the last `container_volley_marked` volley.
     static MARKS_LEFT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
@@ -131,8 +154,8 @@ fn container_volley_marked(
     statics[2].model_count = 5;
     statics[2].ctx.models = 5;
     statics[2].ctx.rules_epoch = epoch;
-    // the shipped rules-3.6 "Indirect" entry's stamp: the waivers need Hold
-    statics[0].indirect_stamp = crate::unit::IndirectStamp { los_waiver_off: false, los_needs_hold: true, cover_needs_hold: true };
+    // the stamp the shipped catalogue gives a plain gf rifle unit: the waivers need Hold
+    statics[0].indirect_stamp = shipped_stamp("gf", epoch);
     // `hidden`: a longer container hides every model of b from every model of a
     let terrain = board_with_boxes(vec![if hidden { ([9.0, 0.0], [0.5, 6.0], crate::terrain::CONTAINER) } else { ([9.0, -1.5], [0.5, 2.25], crate::terrain::CONTAINER) }]);
     let action = Action { kind, dest: if kind == ADVANCE { Some([1.0 * IN2M, 0.0, 3.0 * IN2M]) } else { None }, ..buff_action(Some("b")) };
@@ -266,7 +289,8 @@ fn coordinated_aggression_hands_the_next_volley_ap_one() {
 /// read with GF v3.6.1 Indirect ("When using Hold actions and shooting, may target enemies that are not in line of sight as
 /// if in line of sight, and ignores Cover from Sight Blockers"): from the pending epoch a plain rifle fires at the marked
 /// unit exactly as a native Indirect weapon of the unit — held, it shoots a unit no model sees and ignores the sight
-/// blocker's cover; moved, neither — and the log names the spell. One below, the rifle fires as a rifle.
+/// blocker's cover; moved, neither, and no to-hit penalty (3.6.1 prints none) — and the log names the spell. One below,
+/// the rifle fires as a rifle.
 #[test]
 fn ancestral_guidance_makes_the_next_volley_indirect() {
     let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
@@ -287,6 +311,8 @@ fn ancestral_guidance_makes_the_next_volley_indirect() {
     assert!(!hits(&guided_hidden).is_empty(), "held: the guided rifle shoots the unseen unit: {:?}", guided_hidden.rolls);
     assert_eq!((hits(&guided_hidden), saves(&guided_hidden)), (hits(&native_hidden), saves(&native_hidden)));
     assert!(said.iter().any(|l| l == "Ancestral Guidance: a's weapons shoot as Indirect against b (once)"), "{said:?}");
+    let (moved_hidden, _) = run(rifle(), ADVANCE, e, mark, true);
+    assert!(hits(&moved_hidden).is_empty(), "moved: no sight waiver without Hold: {:?}", moved_hidden.rolls);
     let (_, _) = run(rifle(), HOLD, e, mark, true);
     assert_eq!(MARKS_LEFT.with(|m| m.get()), 0, "the volley spends the mark (once)");
     // cover: 3 of 5 models behind the blocker

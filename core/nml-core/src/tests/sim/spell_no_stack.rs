@@ -71,3 +71,21 @@ use crate::rules::Spell;
             assert_eq!(st.buffs[2], vec![table], "{name}");
         }
     }
+
+    /// The AoF Regiments map carries Ancestral Guidance as a debuff granting "Indirect when Shooting", a name no mark reader
+    /// matches. From the pending epoch the tray cast places the marked-target record instead (as the table's record does);
+    /// below it, the old inert record replays.
+    #[test]
+    fn the_regiments_ancestral_guidance_entry_lands_the_same_mark_from_the_pending_epoch() {
+        let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+        let spell = Spell { name: "Ancestral Guidance".into(), effect_kind: "debuff".into(), threshold: 3, target_count: 3,
+            beneficiary: "attackers".into(), grants_rule: "Indirect when Shooting".into(), ..Default::default() };
+        let cast = CastInput { spell: spell.name.clone(), once: true, base: 3, threshold: 3, ..Default::default() };
+        let grant_at = |epoch: u32| {
+            let (mut st, _) = buff_line();
+            tray_spell_effect(&mut st, &[2], &cast, &spell, epoch);
+            st.buffs[2].iter().map(|r| r.grants_rule.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(grant_at(e), vec![crate::spell::MARK_INDIRECT_WEAPONS.to_string()]);
+        assert_eq!(grant_at(e - 1), vec!["Indirect when Shooting".to_string()]);
+    }
