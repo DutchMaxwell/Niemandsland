@@ -1,9 +1,9 @@
 //! Closest-base measuring for the no-dice firing count, Retreating Strike, the closest valid target bonus and
-//! Instinctive (GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances): from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`
+//! Instinctive (GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances): from `EPOCH_159_CLOSEST_BASE_MEASURING`
 //! each measures between the closest points of the living bases (`range_gap_in`); older records keep the centres.
 //! RED: all four measured centre to centre on both sides of the gate.
 use super::*;
-use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
 use crate::sim::member_profiles_reach;
 use super::retreating_strike::{rs_line, run_rs_direct};
 
@@ -118,4 +118,13 @@ fn the_half_inch_tie_band_stays_on_the_base_gap() {
     let out = two_enemies(8.0, 2.5, 6.6, 0.5);
     assert!(!closest_valid_target(&out, 0, 3, CLOSEST, |_| true), "0.6\" nearer is outside the band");
     assert!(!instinctive_applies(&out, 0, 3, CLOSEST), "0.6\" nearer is outside the band");
+}
+
+#[test]
+fn closest_base_measuring_is_live_from_epoch_159_and_centre_at_158() {
+    let st = two_enemies(8.0, 2.5, 7.0, 0.5);
+    let live = crate::acts::CURRENT_RULES_EPOCH;
+    assert!(!closest_valid_target(&st, 0, 2, 158, |_| true), "158 uses centres");
+    assert!(closest_valid_target(&st, 0, 2, 159, |_| true), "159 uses closest bases");
+    assert!(closest_valid_target(&st, 0, 2, live, |_| true), "live epoch ({live}) must use closest bases");
 }

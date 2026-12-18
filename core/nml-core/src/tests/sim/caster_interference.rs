@@ -245,10 +245,10 @@ use crate::rules::{Spell, SpellModifier};
 
     /// Spec "Interference": an enemy caster with tokens 18.5" from the caster by centre and 17.5" by base (GF/AoF
     /// Advanced Rulebook v3.6.0 p.5, 0.5" radius bases) can reduce the roll from
-    /// `PENDING_EPOCH_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and the foe keeps its tokens.
+    /// `EPOCH_159_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and the foe keeps its tokens.
     #[test]
     fn an_enemy_caster_within_the_aura_by_base_interferes_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let board = || {
             let (mut st, statics) = caster_and_foe();
             st.radii = Rc::new(vec![vec![0.5 * IN2M]; st.units()]);

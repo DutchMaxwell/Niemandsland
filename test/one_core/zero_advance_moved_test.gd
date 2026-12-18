@@ -15,9 +15,13 @@ const GUN := {"name": "Rifle", "range_in": 24, "attacks": 3, "count": 5, "rules"
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _epoch_saved: int
 
 
 func before_test() -> void:
+	_epoch_saved = AiActRecorder.rules_epoch
+	# Pre-157 snapshot pin: below EPOCH_157_INDIRECT_DECLARED_HOLD a zero-move Advance keeps Hold Indirect.
+	AiActRecorder.rules_epoch = 156
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -30,6 +34,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch_saved
 	CoreActivation.reset_all(_main)
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

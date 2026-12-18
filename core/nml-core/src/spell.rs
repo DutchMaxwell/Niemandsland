@@ -173,7 +173,7 @@ pub fn cast_payment(
         left.insert(key.clone(), held - n);
         if n > 0 { debits.push((key, n)); }
     }
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CAST_UNDERPAID) && threshold < cost {
+    if rule_on(rules_epoch, crate::acts::EPOCH_160_CAST_UNDERPAID) && threshold < cost {
         return Err(CastPaymentError::Underpaid { cost, asked: threshold });
     }
     Ok(debits)

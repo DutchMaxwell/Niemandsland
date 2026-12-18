@@ -3,7 +3,7 @@
 
 use nml_core::acts::{
     EPOCH_145_GROWTH_BALANCES, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36,
-    PENDING_EPOCH_FATIGUED_IMPACT_EV,
+    EPOCH_161_FATIGUED_IMPACT_EV,
 };
 use nml_core::unit::{Ctx, ShootProfile};
 use nml_core::{combat, spell};
@@ -252,8 +252,8 @@ fn frozen_impact_ev_vectors() {
         ("I13", Ctx { impact: 2, ..ai_ctx() }, Ctx { defense: 2, shielded: true, ..ai_ctx() }, 0.833_333_333_333_333_1),
         ("I14", Ctx { impact: -1, heavy_impact: -1, ..ai_ctx() }, ai_ctx(), 0.0),
         ("I15", Ctx { impact: 2, ..ai_ctx() }, Ctx { defense: 9, ..ai_ctx() }, 4.166_666_666_666_667),
-        ("I16", Ctx { fatigued: true, impact: 2, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() }, ai_ctx(), 0.0),
-        ("I17", Ctx { fatigued: true, heavy_impact: 1, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() }, ai_ctx(), 0.0),
+        ("I16", Ctx { fatigued: true, impact: 2, rules_epoch: EPOCH_161_FATIGUED_IMPACT_EV, ..ai_ctx() }, ai_ctx(), 0.0),
+        ("I17", Ctx { fatigued: true, heavy_impact: 1, rules_epoch: EPOCH_161_FATIGUED_IMPACT_EV, ..ai_ctx() }, ai_ctx(), 0.0),
     ];
     for (label, att, def, script) in cases {
         let got = combat::impact_ev(&att, &def);
@@ -277,21 +277,21 @@ fn fatigued_ravage_counter_and_impact_epoch_gates() {
     close(combat::impact_ev(&charger, &counter_def_72), 1.666_666_666_666_666_7, "I7 counter cut at 72");
     close(combat::impact_ev(&charger, &counter_def_73), 2.5, "I7 counter ignored at 73");
 
-    // Fatigued charger Impact/Heavy Impact stays byte-identical below PENDING_EPOCH_FATIGUED_IMPACT_EV (161).
-    for epoch in [EPOCH_73_V36, EPOCH_145_GROWTH_BALANCES, PENDING_EPOCH_FATIGUED_IMPACT_EV - 1] {
+    // Fatigued charger Impact/Heavy Impact stays byte-identical below EPOCH_161_FATIGUED_IMPACT_EV (161).
+    for epoch in [EPOCH_73_V36, EPOCH_145_GROWTH_BALANCES, EPOCH_161_FATIGUED_IMPACT_EV - 1] {
         let att_plain = Ctx { fatigued: true, impact: 2, rules_epoch: epoch, ..ai_ctx() };
         let att_heavy = Ctx { fatigued: true, heavy_impact: 1, rules_epoch: epoch, ..ai_ctx() };
         close(combat::impact_ev(&att_plain, &ai_ctx()), 2.5, &format!("impact fatigued kept at {epoch}"));
         close(combat::impact_ev(&att_heavy, &ai_ctx()), 1.666_666_666_666_667, &format!("heavy impact fatigued kept at {epoch}"));
     }
-    let att_both_161 = Ctx { fatigued: true, impact: 1, heavy_impact: 1, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() };
+    let att_both_161 = Ctx { fatigued: true, impact: 1, heavy_impact: 1, rules_epoch: EPOCH_161_FATIGUED_IMPACT_EV, ..ai_ctx() };
     close(combat::impact_ev(&att_both_161, &ai_ctx()), 0.0, "impact + heavy impact fatigued zeroed at 161");
 }
 
 #[test]
 fn fatigued_charger_impact_ev_zeroed_at_pending_epoch_161() {
-    let att_plain = Ctx { fatigued: true, impact: 2, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() };
-    let att_heavy = Ctx { fatigued: true, heavy_impact: 1, rules_epoch: PENDING_EPOCH_FATIGUED_IMPACT_EV, ..ai_ctx() };
+    let att_plain = Ctx { fatigued: true, impact: 2, rules_epoch: EPOCH_161_FATIGUED_IMPACT_EV, ..ai_ctx() };
+    let att_heavy = Ctx { fatigued: true, heavy_impact: 1, rules_epoch: EPOCH_161_FATIGUED_IMPACT_EV, ..ai_ctx() };
     close(combat::impact_ev(&att_plain, &ai_ctx()), 0.0, "fatigued Impact(2) at 161");
     close(combat::impact_ev(&att_heavy, &ai_ctx()), 0.0, "fatigued Heavy Impact(1) at 161");
 }

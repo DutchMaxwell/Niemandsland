@@ -61,14 +61,14 @@ const WARDEN := {
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 const PSYCHIC_BLAST := {
 	"name": "Psychic Blast",
-	"threshold": 1,
+	"threshold": 3,
 	"range_in": 18,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(2)"]}
 }
 const BLOODTHIRST := {
 	"name": "Infuse Bloodthirst",
-	"threshold": 1,
+	"threshold": 3,
 	"range_in": 12,
 	"target": {"side": "enemy", "count": 3, "kind": "unit"},
 	"effect":
@@ -186,9 +186,9 @@ func _unit(spec: Dictionary, weapon: Dictionary = {}) -> GameUnit:
 	return u
 
 
-## The seer's Start with `cap` declared; `tokens` set before capture (1 = no boost dialog opens).
+## The seer's Start with `cap` declared; `tokens` set before capture (3 = exact cost of 3-token alien_hives spells, no boost dialog).
 func _started(
-	seer: GameUnit, cap: int = ObjectManager.MovementCap.ADVANCE, tokens := 1
+	seer: GameUnit, cap: int = ObjectManager.MovementCap.ADVANCE, tokens := 3
 ) -> Dictionary:
 	CoreActivation.last_target = null
 	seer.casts_current = tokens
@@ -264,7 +264,7 @@ func test_the_players_cast_is_resolved_by_the_core(timeout := 120000) -> void:
 func test_a_cast_before_the_start_is_refused_with_one_line_and_is_no_hold(timeout := 120000) -> void:
 	var seer := _unit(SEER, RIFLE)
 	var foe := _unit(FOE)
-	seer.casts_current = 1
+	seer.casts_current = 3
 	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 	var casts_before := CoreActivation.human_casts
 	var since: int = _main.battle_log.entries().size()
@@ -277,7 +277,7 @@ func test_a_cast_before_the_start_is_refused_with_one_line_and_is_no_hold(timeou
 	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))) \
 		.override_failure_message("a missing Start was counted as a held cast: %s" % log).is_equal(held_before)
 	assert_int(CoreActivation.human_casts).override_failure_message("a cast was resolved without a session").is_equal(casts_before)
-	assert_int(seer.casts_current).override_failure_message("the door spent a token without a session").is_equal(1)
+	assert_int(seer.casts_current).override_failure_message("the door spent a token without a session").is_equal(3)
 	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the refused cast began the activation").is_false()
 
 
@@ -286,7 +286,7 @@ func test_a_cast_before_start_with_a_spare_token_never_offers_a_boost(timeout :=
 	SoloHarness.instant(_main, false)
 	var seer := _unit(SEER, RIFLE)
 	var foe := _unit(FOE)
-	seer.casts_current = 2
+	seer.casts_current = 4
 	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 	var no_session_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))
 	var casts_before := CoreActivation.human_casts
@@ -312,16 +312,16 @@ func test_a_cast_before_start_with_a_spare_token_never_offers_a_boost(timeout :=
 	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))).is_equal(no_session_before)
 	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the refused cast began the activation").is_false()
 	assert_int(CoreActivation.human_casts).override_failure_message("a cast was resolved before Start").is_equal(casts_before)
-	assert_int(seer.casts_current).override_failure_message("a token was spent on a refused cast").is_equal(2)
+	assert_int(seer.casts_current).override_failure_message("a token was spent on a refused cast").is_equal(4)
 
 
 ## The boost: the dialog counts the caster's tokens left after the attempt and only names the payers; the core pays the attempt and
-## the boost once (2 tokens -> 0) and the table names the boost. RED on main: the table spends (the core never sees the boost).
+## the boost once (4 tokens -> 0) and the table names the boost. RED on main: the table spends (the core never sees the boost).
 func test_the_boost_is_named_by_the_dialog_and_paid_by_the_core(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
 	var seer := _unit(SEER, RIFLE)
 	var foe := _unit(FOE)
-	_started(seer, ObjectManager.MovementCap.ADVANCE, 2)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 4)
 	var before := CoreActivation.human_casts
 	var since: int = _main.battle_log.entries().size()
 	_main.seed_tray_rng(1)
@@ -343,7 +343,7 @@ func test_the_boost_is_named_by_the_dialog_and_paid_by_the_core(timeout := 12000
 			. override_failure_message(
 				"caster tokens must stay unmutated across the boost dialog await"
 			)
-			. is_equal(2)
+			. is_equal(4)
 		)
 		(
 			assert_int((card.get_parent() as InterferenceDialog)._pool)
@@ -364,13 +364,13 @@ func test_the_boost_is_named_by_the_dialog_and_paid_by_the_core(timeout := 12000
 	assert_str(_log_since(since)).contains("+1 boost")
 
 
-## GF v3.6.1 p.2 Caster: a declined boost pays the attempt alone (2 -> 1); the core's price
-## leaves the caster its spare token. PLANT: the caller drops the core's price -> the pool is 2.
+## GF v3.6.1 p.2 Caster: a declined boost pays the attempt alone (4 -> 1); the core's price
+## leaves the caster its spare token. PLANT: the caller drops the core's price -> the pool is 4.
 func test_a_declined_boost_pays_only_the_attempt(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
 	var seer := _unit(SEER, RIFLE)
 	var foe := _unit(FOE)
-	_started(seer, ObjectManager.MovementCap.ADVANCE, 2)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 4)
 	var since: int = _main.battle_log.entries().size()
 	_main.seed_tray_rng(1)
 	var done := [false]
@@ -394,16 +394,14 @@ func test_a_declined_boost_pays_only_the_attempt(timeout := 120000) -> void:
 func test_one_token_short_is_refused_before_any_die(timeout := 120000) -> void:
 	var seer := _unit(SEER, RIFLE)
 	var foe := _unit(FOE)
-	var s := _started(seer)
+	var s := _started(seer, ObjectManager.MovementCap.ADVANCE, 2)
 	var handle := int(s["handle"])
 	var before := CoreActivation.human_casts
 	var since: int = _main.battle_log.entries().size()
-	var dear := PSYCHIC_BLAST.duplicate(true)
-	dear["threshold"] = 2
-	await SoloHarness.cast(_main, seer, dear, [foe])
+	await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [foe])
 	assert_str(_log_since(since)).contains("Seer: not enough tokens for Psychic Blast")
 	assert_int(CoreActivation.human_casts).is_equal(before)
-	assert_int(seer.casts_current).is_equal(1)
+	assert_int(seer.casts_current).is_equal(2)
 	assert_int(int(s["handle"])).is_equal(handle)
 	assert_bool(bool(s["dice"])).override_failure_message("a refused cast rolled").is_false()
 
@@ -466,7 +464,7 @@ func test_a_shot_after_the_cast_is_taken_by_the_core(timeout := 120000) -> void:
 func test_a_refused_cast_spends_nothing_and_keeps_the_activation_open(timeout := 120000) -> void:
 	var seer := _unit(SEER, RIFLE)
 	var foe := _unit(FOE)
-	var s := _started(seer)
+	var s := _started(seer, ObjectManager.MovementCap.ADVANCE, 1)
 	var handle := int(s["handle"])
 	var since: int = _main.battle_log.entries().size()
 	await SoloHarness.cast(_main, seer, UNKNOWN_BOLT, [foe])
@@ -1115,13 +1113,13 @@ func test_moved_cast_and_end_across_two_rounds_preserves_live_move_round(
 
 	# Case A: Round 2 move -> succeeding cast -> End.
 	var start_a := (seer.models[0] as ModelInstance).node.global_position
-	var s_a := _started(seer, ObjectManager.MovementCap.ADVANCE, 1)
+	var s_a := _started(seer, ObjectManager.MovementCap.ADVANCE, 3)
 	await _move_and_drop(seer, 3.0)
 	assert_int(int(seer.unit_properties.get("moved_round", -1))).is_equal(2)
 	assert_int(int(seer.unit_properties.get("act_moved_round", -1))).is_equal(2)
 	_main.seed_tray_rng(_seed_rolling(4))
 	await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [foe])
-	assert_int(seer.casts_current).override_failure_message("cast did not spend 1 token").is_equal(0)
+	assert_int(seer.casts_current).override_failure_message("cast did not spend 3 tokens").is_equal(0)
 	(
 		assert_int(CoreActivation.stamp_splits)
 		. override_failure_message("succeeding cast after move reported a stamp split")
@@ -1171,7 +1169,7 @@ func test_moved_cast_and_end_across_two_rounds_preserves_live_move_round(
 
 	# Case B: Round 2 move -> FAILED cast roll -> End.
 	var start_b := (seer_fail.models[0] as ModelInstance).node.global_position
-	var s_b := _started(seer_fail, ObjectManager.MovementCap.ADVANCE, 1)
+	var s_b := _started(seer_fail, ObjectManager.MovementCap.ADVANCE, 3)
 	await _move_and_drop(seer_fail, 3.0)
 	assert_int(int(seer_fail.unit_properties.get("moved_round", -1))).is_equal(2)
 	assert_int(int(seer_fail.unit_properties.get("act_moved_round", -1))).is_equal(2)
@@ -1182,7 +1180,7 @@ func test_moved_cast_and_end_across_two_rounds_preserves_live_move_round(
 	assert_str(log_b).override_failure_message("expected failed cast roll: %s" % log_b).contains(
 		"— FAILED"
 	)
-	assert_int(seer_fail.casts_current).override_failure_message("failed cast did not spend 1 token").is_equal(0)
+	assert_int(seer_fail.casts_current).override_failure_message("failed cast did not spend 3 tokens").is_equal(0)
 	(
 		assert_int(CoreActivation.stamp_splits)
 		. override_failure_message("failed cast after move reported a stamp split")
@@ -1218,7 +1216,7 @@ func test_moved_cast_and_end_across_two_rounds_preserves_live_move_round(
 	assert_int(seer_fail.casts_current).is_equal(0)
 
 	# Case C: Round 2 moved host + joined Caster Hero -> hero casts -> End.
-	hero.casts_current = 1
+	hero.casts_current = 3
 	var s_c := _started(host, ObjectManager.MovementCap.ADVANCE, 0)
 	var start_c := (host.models[0] as ModelInstance).node.global_position
 	await _move_and_drop(host, 3.0)
@@ -1266,7 +1264,7 @@ func test_moved_round_mismatch_still_reports_on_stationary_cast_and_at_end(
 
 	# Stationary cast (no placement): tampering table moved_round to 2 must still trigger a split.
 	var splits := CoreActivation.stamp_splits
-	_started(seer, ObjectManager.MovementCap.ADVANCE, 1)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 3)
 	seer.unit_properties["moved_round"] = 2
 	_main.seed_tray_rng(_seed_rolling(4))
 	await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
@@ -1279,7 +1277,7 @@ func test_moved_round_mismatch_still_reports_on_stationary_cast_and_at_end(
 
 	# Moved cast without table drop stamp: End still catches table=1 vs core=2.
 	splits = CoreActivation.stamp_splits
-	_started(seer_end, ObjectManager.MovementCap.ADVANCE, 1)
+	_started(seer_end, ObjectManager.MovementCap.ADVANCE, 3)
 	(seer_end.models[0] as ModelInstance).node.global_position += Vector3(3.0 * 0.0254, 0.0, 0.0)
 	var placed: Dictionary = CoreActivation.place(
 		_main, seer_end, CoreActivation.declared_mode(_main), {}

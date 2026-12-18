@@ -1,10 +1,10 @@
 //! Closest-base measuring for the utility picks (GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances): from
-//! `PENDING_EPOCH_CLOSEST_BASE_MEASURING` a utility buff, the Precision Spotter and the artillery reposition pick reach
+//! `EPOCH_159_CLOSEST_BASE_MEASURING` a utility buff, the Precision Spotter and the artillery reposition pick reach
 //! between the closest points of the two units' bases; older records keep the unit-centre distance. Every model here
 //! stands on a 0.5" radius base, so a centre distance of R + 0.5" is a base gap of R - 0.5".
 //! RED: the picks measured centre to centre on both sides of the gate.
 use super::*;
-use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
 
 fn seams(rules_epoch: u32) -> Seams {
     Seams { rules_epoch, ..Seams::default() }

@@ -162,10 +162,10 @@ use super::*;
 
     /// Spec "Battery funds a cast": the caster lacks one token and a steady battery holding one token is 12.5"
     /// away by centre and 11.5" by base (GF/AoF Advanced Rulebook v3.6.0 p.5, 0.5" radius bases), so it pays
-    /// from `PENDING_EPOCH_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and nothing is cast.
+    /// from `EPOCH_159_CLOSEST_BASE_MEASURING`; the epoch below keeps the centre and nothing is cast.
     #[test]
     fn a_battery_within_twelve_by_base_funds_the_cast_from_epoch_159() {
-        use crate::acts::PENDING_EPOCH_CLOSEST_BASE_MEASURING as CLOSEST;
+        use crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING as CLOSEST;
         let board = || {
             let (mut st, statics) = caster_and_battery();
             st.radii = Rc::new(vec![vec![0.5 * IN2M]; st.units()]);

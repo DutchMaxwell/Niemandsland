@@ -315,3 +315,7 @@ func test_aircraft_direct_permission_after_flight(epoch: int, gap: float, direct
 	assert_float(measured).is_equal_approx(gap, 0.0001)
 	assert_bool(pilot.retries.is_empty()).override_failure_message("Direct permission before fallback").is_equal(direct)
 	assert_bool(live.can_shoot).is_equal(gap <= 18.0)
+
+
+func test_aircraft_direct_permission_uses_edge_gap_at_the_live_epoch() -> void:
+	await test_aircraft_direct_permission_after_flight(AiActRecorder.rules_epoch, 17.5, true)

@@ -313,7 +313,7 @@ static func ravage_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 ## the heavy dice first (defender-optimal — mirrors the dice path). Rules 3.6 (`EPOCH_73_V36`):
 ## Counter takes no Impact dice away, so `counter_models` is read below the wave only; Brace joins
 ## the same cut, and a Fatigued braced defender removes nothing. Rules 3.6.1
-## (`PENDING_EPOCH_FATIGUED_IMPACT_EV`, 161): a Fatigued charger rolls no Impact or Heavy Impact
+## (`EPOCH_161_FATIGUED_IMPACT_EV`, 161): a Fatigued charger rolls no Impact or Heavy Impact
 ## dice; below 161 the legacy estimate stays.
 static func impact_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 	## The core answers (`NmlCore.ai_impact_ev`, profile_ev.rs over combat.rs `impact_ev`), with the table's
