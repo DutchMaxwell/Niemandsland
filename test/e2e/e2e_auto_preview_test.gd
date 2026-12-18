@@ -1026,3 +1026,100 @@ func test_musician_auto_rings_match_the_reachable_landings(timeout := 60000) -> 
 			assert_float(model.node.global_position.x / INCH).is_equal_approx(reach, 0.01)
 		else:
 			await _click(goal, MOUSE_BUTTON_RIGHT)
+
+
+# --- Automodus OD 2 / OD 4 / OD 7: point Advance (and Quick Shot Rush) hover draws shooting lines ---
+
+func _squad_at(pid: int, unit_name: String, spots_in: Array, range_in := 12) -> GameUnit:
+	var spots: Array = []
+	for p in spots_in:
+		spots.append(Vector3((p as Vector2).x * INCH, 0.0, (p as Vector2).y * INCH))
+	var u := E2EBoot.make_unit(_main, pid, unit_name, spots)
+	var opr := OPRApiClient.OPRUnit.new()
+	var w := OPRApiClient.OPRWeapon.new()
+	w.name = "Rifle"
+	w.range_value = range_in
+	w.attacks = 1
+	opr.weapons = [w]
+	u.source_type = "opr"
+	u.source_data = opr
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	return u
+
+
+func _hover_point_and_pump(unit: GameUnit, verb: int, goal_in: Vector2, frames := 10) -> void:
+	await _begin_auto(unit, verb)
+	var cam := _main.get_viewport().get_camera_3d() as Camera3D
+	var pt := cam.unproject_position(Vector3(goal_in.x * INCH, 0.0, goal_in.y * INCH))
+	_clock(0)
+	await _hover(pt)
+	_clock(500)
+	await _runner.simulate_frames(frames)
+
+
+## OD 2 / OD 7: hovering a point for Advance draws ONE line per enemy unit in range and sight from
+## the landing (not per model), 0 for enemies out of range or blocked out of sight, moves nothing,
+## and clears both ghosts and lines on Esc.
+func test_point_advance_hover_draws_one_line_per_sighted_enemy(timeout := 60000) -> void:
+	_bystanders()
+	var shooter := _shooter(1, "Riflemen", 0.0, 3)
+	var near_a := _squad_at(2, "NearA", [Vector2(14.0, -5.5), Vector2(14.0, -4.5)])
+	var near_b := _squad_at(2, "NearB", [Vector2(14.0, 4.5), Vector2(14.0, 5.5)])
+	var blocked := _squad_at(2, "Blocked", [Vector2(13.5, 0.0)])
+	var far := _squad_at(2, "Far", [Vector2(26.0, 0.0)])
+	_squad_at(1, "Screen", [Vector2(11.0, -1.5), Vector2(11.0, -0.5), Vector2(11.0, 0.5), Vector2(11.0, 1.5)])
+	for e in [near_a, near_b, blocked, far]:
+		(e as GameUnit).is_activated = true
+	assert_bool(_main.drag_line_to(shooter, near_a, {}) == null) \
+		.override_failure_message("NearA must be out of range before the Advance, else this test proves nothing") \
+		.is_true()
+	var board_before := _board()
+	await _hover_point_and_pump(shooter, AiDecision.Action.ADVANCE, Vector2(10.0, 0.0), 10)
+	assert_array(_board()).is_equal(board_before)
+	assert_int(_main.landing_preview.ghost_count()).is_equal(3)
+	assert_int(_main.landing_preview.line_count()) \
+		.override_failure_message("expected 1 line each for NearA and NearB (0 for Blocked and Far)") \
+		.is_equal(2)
+	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	assert_int(_main.landing_preview.ghost_count()).is_equal(0)
+	assert_int(_main.landing_preview.line_count()).is_equal(0)
+
+
+## Rush cannot shoot, so hovering a Rush point draws 0 lines — unless the unit has Quick Shot.
+func test_point_rush_hover_lines_only_with_quick_shot(timeout := 60000) -> void:
+	_bystanders()
+	var plain := _shooter(1, "Runners", 0.0)
+	var quick := _quick_shooter("Skirmishers")
+	(quick.models[0] as ModelInstance).node.global_position = Vector3(0.0, 0.0, 3.0 * INCH)
+	var near := _squad_at(2, "Near", [Vector2(18.0, 0.0)])
+	near.is_activated = true
+	await _hover_point_and_pump(plain, AiDecision.Action.RUSH, Vector2(12.0, 0.0), 8)
+	assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+	assert_int(_main.landing_preview.line_count()) \
+		.override_failure_message("plain Rush must draw 0 shooting lines") \
+		.is_equal(0)
+	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	CoreActivation.reset_all(_main)
+
+	await _hover_point_and_pump(quick, AiDecision.Action.RUSH, Vector2(12.0, 3.0), 8)
+	assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+	assert_int(_main.landing_preview.line_count()) \
+		.override_failure_message("Quick Shot Rush hover must draw 1 line to Near from the landing") \
+		.is_equal(1)
+	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	assert_int(_main.landing_preview.line_count()).is_equal(0)
+
+
+## Cumbersome may Advance but cannot shoot after moving (rules 3.6), so its Advance hover draws 0 lines.
+func test_point_advance_cumbersome_hover_draws_no_lines(timeout := 60000) -> void:
+	_bystanders()
+	var heavy := _shooter(1, "HeavyGunners", 0.0)
+	heavy.unit_properties.merge({"game_system": "gf", "special_rules": ["Cumbersome"]})
+	var near := _squad_at(2, "Near", [Vector2(14.0, 0.0)])
+	near.is_activated = true
+	await _hover_point_and_pump(heavy, AiDecision.Action.ADVANCE, Vector2(10.0, 0.0), 8)
+	assert_int(_main.landing_preview.ghost_count()).is_equal(1)
+	assert_int(_main.landing_preview.line_count()) \
+		.override_failure_message("Cumbersome cannot shoot after Advance so hover must draw 0 lines") \
+		.is_equal(0)
+	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
