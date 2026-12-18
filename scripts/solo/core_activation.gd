@@ -3384,7 +3384,14 @@ static func new_breaks(core: Object, h: int, after: Array) -> Array:
 static func ground_break(main, gu: GameUnit, earlier := "") -> String:
 	if not earlier.is_empty():
 		return earlier
-	var bad := CoreShadow.table_illegal(main, [gu]).filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "forbidden_rest")
+	var bad: Array = []
+	if main.solo_controller != null:
+		for entry in main.solo_controller.deploy_finish(true):
+			var named: Array = [entry.get("unit")] + (entry.get("unit") as GameUnit).get_attached_heroes()
+			if named.has(gu) and Array(entry.get("reasons", PackedStringArray())).any(func(r: Variant) -> bool: return str(r).contains("forbidden rest")):
+				bad.append(entry)
+	else:
+		bad = CoreShadow.table_illegal(main, [gu]).filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "forbidden_rest")
 	if bad.is_empty():
 		return ""
 	return "stands where no model may stand (impassable terrain, %s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))

@@ -3882,6 +3882,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		_solo_game_finished = false
 		var human_slot: int = 1 if ai_slot != 1 else 2
 		solo_controller.setup(opr_army_manager, network_manager, movement_range_controller, human_slot, ai_slot)
+		solo_controller.deploy_settle_illegal.connect(_on_deploy_settle_illegal)
 		# Bound the per-model any-angle search (see MovementPlanner.fast_planner). The UNBOUNDED planner
 		# floods ~1000 cells per blocked search over an O(V²) open list → interactive AI turns took MINUTES
 		# on 2000pt boards (field report "dauert Ewigkeiten"). The bound is the ~11× headless win with a
@@ -17544,6 +17545,15 @@ func _deployment_gate_refuses_start() -> bool:
 		return true
 	var left := _units_still_on_tray(slot)
 	if left.is_empty():
+		var stuck := _deployment_forbidden_rest(slot)
+		if not stuck.is_empty():
+			_solo_show_toast("%d unit(s) stand where no model may stand (impassable terrain): %s — move them, then start." % [
+				stuck.size(), _tray_names(stuck)])
+			if battle_log != null:
+				battle_log.log_event(BattleLog.Category.GENERAL,
+					"Start refused — %d unit(s) on forbidden rest: %s (%s)." % [stuck.size(),
+						_tray_names(stuck, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
+			return true
 		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
 			_table_warn_deployment(opr_army_manager.get_game_units_for_player(slot) if slot >= 0 \
 					else opr_army_manager.get_all_game_units())
@@ -17573,6 +17583,41 @@ func _deployment_gate_refuses_start() -> bool:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Start refused — %s (%s)." % [detail, OPRApiClient.rules_cite(_solo_rules_system())], false)
 	return true
+
+
+## Units of `slot` (all when slot < 0) whose models stand on forbidden rest on the table as it stands; read by the
+## Start gate and the settlement warning through the core's strict deployment check, never a move.
+func _deployment_forbidden_rest(slot: int) -> Array:
+	if solo_controller == null:
+		return []
+	var out: Array = []
+	for entry in solo_controller.deploy_finish(true):
+		var unit := entry.get("unit") as GameUnit
+		if unit == null or (slot >= 0 and int(unit.unit_properties.get("player_id", 0)) != slot):
+			continue
+		for reason in entry.get("reasons", PackedStringArray()):
+			if str(reason).contains("forbidden rest"):
+				out.append(unit)
+				break
+	return out
+
+
+## The rules core settled the deployment and left human units on forbidden ground (rest overlap past the touch
+## tolerance): warn at the table, because the core does not move a player's fixed units and Start must refuse them.
+func _on_deploy_settle_illegal(offenders: Array) -> void:
+	var names: Array = []
+	for entry in offenders:
+		var unit := entry.get("unit") as GameUnit
+		if unit == null or _solo_is_ai_unit(unit):
+			continue
+		for reason in entry.get("reasons", PackedStringArray()):
+			if str(reason).contains("forbidden rest"):
+				names.append(unit.get_name())
+				break
+	if names.is_empty():
+		return
+	_warn_table_rule("⚠ %d unit(s) stand where no model may stand (forbidden rest): %s — move them before starting (%s)" % [
+		names.size(), ", ".join(names), OPRApiClient.rules_cite(_solo_rules_system())])
 
 
 ## Issue #4645: sync the Scout deployment phase overlay from the existing rules-core legality queries.
