@@ -1710,9 +1710,9 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 		return {}
 	var caster: GameUnit = c["caster"]
 	var base := int(c.get("base_target", 4))   # the planner always sets it; 4 is the book's base cast target
-	var net := int(SoloController.caster_casting_net(caster, int(main.solo_controller.caster_conduit(caster).get("mod", 0)))["net"])
+	var conduit := int(main.solo_controller.caster_conduit(caster).get("mod", 0))
 	var ctx := {"caster": caster.get_name(), "spell": str(c.get("name", "?")), "targets": main._solo_cast_target_label(_cast_targets(c)),
-		"base": clampi(base - net, 2, 6) if net != 0 else base, "boost": int(c.get("boost", 0))}
+		"base": int(SoloController.caster_casting_net(caster, conduit, base)["target"]), "boost": int(c.get("boost", 0))}
 	var desc := _cast_spell_book_text(main, c)
 	if not desc.is_empty():
 		ctx["effect_text"] = desc

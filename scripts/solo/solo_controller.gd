@@ -4361,26 +4361,19 @@ func _plan_casts(unit: GameUnit, report: Dictionary = {}) -> Array:
 	return casts
 
 
-## The caster's casting net: mirrored casting records + weapon-borne Spell Amplifier +
-## the conduit the cast rides. One fold for the table, the planner and BattleSim.
-static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0) -> Dictionary:
-	var net := conduit_mod
-	var notes: PackedStringArray = []
-	if conduit_mod != 0: notes.append("Spell Conduit %+d" % conduit_mod)
+## The caster's casting net and its cast roll's base target, the rules core's (`NmlCore.casting_net`, the function its own
+## cast reads): the casting records of the caster and the unit it joined, its weapon-borne Spell Amplifier and the conduit
+## the cast rides, from `base` (the Caster entry's cast target when < 0). {net, target}.
+static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0, base: int = -1) -> Dictionary:
+	if base < 0:
+		base = int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
+	var chain: Array = []
 	if unit != null:
-		var chain: Array = [unit]
-		if unit.has_method("get_attached_to") and unit.get_attached_to() != null:
-			chain.append(unit.get_attached_to())
-		for u in chain:
-			for rd in AiSpell.mods_for((u as GameUnit).unit_properties.get("spell_records", []), "casting", false):
-				net += int((rd as Dictionary).get("casting_mod", 0))
-				notes.append("%s %+d" % [str((rd as Dictionary).get("spell", "")), int((rd as Dictionary).get("casting_mod", 0))])
-	var amp := CoreActivation.spell_amplifier_mod(unit)
-	if amp != 0:
-		net += amp
-		notes.append("Spell Amplifier %+d" % amp)
-	var base := int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
-	return {"net": net, "notes": notes, "target": clampi(base - net, 2, 6)}
+		chain.append(unit.unit_properties.get("spell_records", []))
+		if unit.get_attached_to() != null:
+			chain.append((unit.get_attached_to() as GameUnit).unit_properties.get("spell_records", []))
+	return CoreActivation.rules_core().casting_net(chain, CoreActivation.spell_amplifier_mod(unit), conduit_mod, base,
+		AiActRecorder.rules_epoch)
 
 
 ## The first friendly Spell Conduit the caster may cast through, plus the Shaken ones that sat it out.

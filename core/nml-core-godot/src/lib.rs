@@ -2215,6 +2215,25 @@ impl NmlCore {
         UnitStatic::build_for(reg, &p, rules_epoch.max(0) as u32).spell_amplifier_casting_mod
     }
 
+    /// The caster's casting net and its cast roll's base target (`spell::casting_net`, `spell::cast_base_target`): `chain`
+    /// holds the `spell_records` of the caster, then of the unit it joined, each read as the capture reads a ledger's
+    /// `buffs`; `amplifier` is the caster's Spell Amplifier mod, `conduit_mod` the Spell Conduit's, `base` the Caster
+    /// entry's cast target. Returns `{"net", "target"}`; unreadable records are reported and count nothing.
+    #[func]
+    fn casting_net(&self, chain: VarArray, amplifier: i64, conduit_mod: i64, base: i64, rules_epoch: i64) -> VarDictionary {
+        let epoch = rules_epoch.max(0) as u32;
+        let mods: Vec<Vec<nml_core::mods::LiveMod>> = chain.iter_shared().map(|records| {
+            let json = serde_json::json!({ "buffs": plain::integral(crate::mvcall::flat(&records)) });
+            serde_json::from_value::<nml_core::io::PlainLedger>(json).map_or_else(|e| {
+                godot_error!("NmlCore.casting_net: unreadable spell records ({e})");
+                Vec::new()
+            }, |l| nml_core::io::ledger_buffs(&l, epoch))
+        }).collect();
+        let rows: Vec<(&[nml_core::mods::LiveMod], i64)> = mods.iter().map(|m| (&m[..], 0)).collect();
+        let net = nml_core::spell::casting_net("the caster", &rows, amplifier, epoch) + conduit_mod;
+        vdict! { "net" => net, "target" => nml_core::spell::cast_base_target(base, net) }
+    }
+
     /// A1: whether a profile's Bane flag comes from Lacerate alone at `rules_epoch` (`estimate::lacerate_only`).
     #[func]
     fn estimate_lacerate_only(&self, profile: VarDictionary, rules_epoch: i64) -> bool {

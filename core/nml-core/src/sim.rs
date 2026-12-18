@@ -11247,57 +11247,11 @@ fn apply_utility_effect(
 /// `cast_success_chance_base()` behaviour below the gate. Rules-must-log:
 /// each contributing record names itself under `NML_TRACE_RULES`.
 fn casting_net_of(statics: &[UnitStatic], state: &State, ci: usize, seams: Seams) -> i64 {
-    if !rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
-        return 0;
-    }
-    let mut net = 0;
-    for u in [Some(ci), state.attached_to[ci]].into_iter().flatten() {
-        for r in &state.buffs[u] {
-            if mods::matches(r, mods::Role::Casting, false) {
-                net += r.casting_mod;
-                trace_rule(
-                    "cast",
-                    "Casting modifier",
-                    &format!(
-                        "{:+} to {}'s cast target (casting_net now {net})",
-                        r.casting_mod, statics[state.roster.profile[ci]].name
-                    ),
-                );
-            }
-        }
-        // EPOCH_62_CASTING_MOD: the spell-side snapshot slot joins the ledger
-        // walk — ROUNDED at read, the table's own shape (ai_spell.gd:105-130).
-        if rule_on(seams.rules_epoch, EPOCH_62_CASTING_MOD) {
-            let m = state.mods[u].casting.round() as i64;
-            if m != 0 {
-                net += m;
-                trace_rule(
-                    "cast",
-                    "Casting modifier",
-                    &format!(
-                        "{:+} to {}'s cast target (casting_net now {net})",
-                        m, statics[state.roster.profile[ci]].name
-                    ),
-                );
-            }
-        }
-    }
-    // MOR-15 — a WEAPON-borne "Spell Amplifier" lifts the CASTER'S own target
-    // only (never the attached host's, never a conduit origin): the static is
-    // stamped off `ci`'s profile and gated at `EPOCH_73_V36`.
-    let amplifier = statics[state.roster.profile[ci]].spell_amplifier_casting_mod;
-    if amplifier != 0 {
-        net += amplifier;
-        trace_rule(
-            "cast",
-            "Spell Amplifier",
-            &format!(
-                "{:+} to {}'s cast target (casting_net now {net})",
-                amplifier, statics[state.roster.profile[ci]].name
-            ),
-        );
-    }
-    net
+    let snapshot = |u: usize| if rule_on(seams.rules_epoch, EPOCH_62_CASTING_MOD) { state.mods[u].casting.round() as i64 } else { 0 };
+    let chain: Vec<(&[mods::LiveMod], i64)> =
+        [Some(ci), state.attached_to[ci]].into_iter().flatten().map(|u| (&state.buffs[u][..], snapshot(u))).collect();
+    let us = &statics[state.roster.profile[ci]];
+    crate::spell::casting_net(&us.name, &chain, us.spell_amplifier_casting_mod, seams.rules_epoch)
 }
 
 /// One printed or granted rule in friendly roster order. The gap is the
@@ -11770,7 +11724,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         cast_say(tray, side, format!("Spell Conduit: {caster} casts as if standing at {} ({})", name(cu), geom::godot_vec3(geom::centre(&state.positions[cu]))));
     }
     let net = casting_net_of(statics, state, ci, seams) + conduit_mod;
-    let base = if net != 0 { (c.base - net).clamp(2, 6) } else { c.base };
+    let base = crate::spell::cast_base_target(c.base, net);
     if net != 0 {
         cast_say(tray, side, format!("{net:+} to casting rolls ({}) — {caster} casts on {base}+ (base {}+)", casting_notes(statics, state, ci, conduit_mod).join(", "), c.base));
     }
