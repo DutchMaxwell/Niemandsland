@@ -92,3 +92,27 @@ func test_ai_ev_stamp_helpers_are_thin_core_callers() -> void:
 	AiEv._stamp_map_cover_regen(cover, u)
 	assert_bool(cover.get("ignores_cover", false)).is_true()
 	AiActRecorder.rules_epoch = epoch0
+
+
+func test_stamp_profile_basics_door_stamps_the_leading_facets() -> void:
+	var core := _core()
+	var entries := {
+		"Takedown": {"primitive": "Takedown", "params": {}},
+		"Versatile Expert": {"primitive": "Versatile Attack", "params": {"no_gate_v36": true}},
+	}
+	var read := func(n: String) -> Dictionary: return entries.get(n, {})
+	var view := {"special_rules": ["Takedown", "Versatile Expert", "Ferocious"],
+		"item_grants": [], "alive": 2}
+	var profiles := [
+		{"range": 24, "destructive": true, "rules": []},
+		{"range": 0, "rules": []},
+	]
+	core.estimate_stamp_profile_basics(view, profiles, E73, true, read)
+	assert_bool(profiles[0].has("destructive")).is_false()
+	assert_bool(profiles[0]["takedown"]).is_true()
+	assert_array(profiles[0]["rules"]).is_equal(["Takedown"])
+	assert_bool(profiles[0]["versatile_attack"]).is_true()
+	assert_bool(profiles[0]["versatile_no_gate"]).is_true()
+	assert_bool(profiles[1]["surge"]).is_true()
+	assert_bool(profiles[1]["surge_alias"]).is_true()
+	assert_bool(profiles[1]["takedown"]).is_true()
