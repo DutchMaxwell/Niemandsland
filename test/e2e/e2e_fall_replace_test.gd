@@ -47,8 +47,9 @@ func _count(prefix: String) -> int:
 	return _lines.filter(func(l: String) -> bool: return l.begins_with(prefix)).size()
 
 
-## A 6 in ledge with no ladder: [high, low] cell centres in world metres, or [] (as core_fall_on_table_test).
-func _ledge(layout: Dictionary) -> Array:
+## A 6 in ledge with no ladder: [high, low] cell centres in world metres, or [] (as core_fall_on_table_test). Neither
+## cell is one of `solid` (the board's solid cells).
+func _ledge(layout: Dictionary, solid: Array) -> Array:
 	var nx := int(layout["nx"])
 	var cell := float(layout["cell_in"])
 	var cells: Array = layout["cells"]
@@ -57,7 +58,8 @@ func _ledge(layout: Dictionary) -> Array:
 		ladders[[int(c["low"]), int(c["high"])]] = true
 	for i in cells.size():
 		var x := i % nx
-		if x + 1 >= nx or int(cells[i]["level"]) != 2 or int(cells[i + 1]["level"]) != 0 or ladders.has([i + 1, i]):
+		if x + 1 >= nx or int(cells[i]["level"]) != 2 or int(cells[i + 1]["level"]) != 0 or ladders.has([i + 1, i]) \
+				or solid.has(i) or solid.has(i + 1):
 			continue
 		var centre := func(k: int) -> Vector3:
 			return Vector3(((k % nx) + 0.5 - nx / 2.0) * cell * INCH, 0.0, ((k / nx) + 0.5 - int(layout["nz"]) / 2.0) * cell * INCH)
@@ -96,7 +98,7 @@ func test_a_fall_is_placed_for_me_and_ends_through_the_card(
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	SoloHarness.generated_board(_main, 7, "")
-	var ledge := _ledge(core.boardgen_layout_themed(7, ""))
+	var ledge := _ledge(core.boardgen_layout_themed(7, ""), Array(core.boardgen_tiers(7, "")["solid_cells"]))
 	var att := _unit(1, "Leaper", 3, 3)
 	var idle := _unit(1, "Reserve", 1, 1)   # a second own unit keeps the round open after Leaper's End
 	var foe := _unit(2, "Mark", 1, 1)
