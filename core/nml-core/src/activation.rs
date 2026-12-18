@@ -404,7 +404,7 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
     let mut widened_by: Vec<String> = (0..8).filter(|&i| on(i)).flat_map(|i| names[i].iter().map(|n| n.to_string())).collect();
     let mut advance = parts[0].total();
     // GF Core Rules v3.6.1 pp.1–2, Shaken and Aircraft. Idle contributes no ordinary movement.
-    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AIRCRAFT_ADVANCE) && state.aircraft[si] {
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_152_AIRCRAFT_ADVANCE) && state.aircraft[si] {
         advance = if state.shaken[si] { 30.0 } else { advance + 30.0 };
         widened_by.push("Aircraft".into());
     }
@@ -5479,7 +5479,7 @@ mod tests {
     #[test]
     fn aircraft_advance_adds_thirty_even_when_shaken_from_epoch_152() {
         let (mut st, statics) = squad_line();
-        let epoch = crate::acts::PENDING_EPOCH_AIRCRAFT_ADVANCE;
+        let epoch = crate::acts::EPOCH_152_AIRCRAFT_ADVANCE;
         let fly = |st: &State, e, inches| go_at(st, &statics, &Terrain::default(), e, ADVANCE, east(inches)[0]);
         let old = refusal("Squad: a model moved 30.0\" - the Advance allowance is 6.0\".");
         assert_eq!(fly(&st, epoch, 30.0), old, "ordinary unit");
@@ -5497,6 +5497,17 @@ mod tests {
         assert_eq!(fly(&st, epoch - 1, 30.0), old);
         assert_eq!(fly(&st, epoch, 30.0), OK);
         assert_eq!(fly(&st, epoch, 31.0), refusal("Squad: a model moved 31.0\" - the Advance allowance is 30.0\"."));
+    }
+
+    /// Release pin: an Aircraft unit's Advance allowance is its own at 151 and gains 30" at 152 and at the live epoch.
+    #[test]
+    fn aircraft_advance_is_live_from_epoch_152_and_ordinary_at_151() {
+        let (mut st, statics) = squad_line();
+        st.aircraft[0] = true;
+        let advance = |rules_epoch| allowance(&statics, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default()).advance;
+        assert_eq!(advance(crate::acts::EPOCH_152_AIRCRAFT_ADVANCE - 1), 6.0, "recordings through 151 keep the ordinary Advance");
+        assert_eq!(advance(crate::acts::EPOCH_152_AIRCRAFT_ADVANCE), 36.0, "from 152 Aircraft add 30 inches");
+        assert_eq!(advance(crate::acts::CURRENT_RULES_EPOCH), 36.0, "the live epoch ships the Aircraft Advance");
     }
 
     #[test]
