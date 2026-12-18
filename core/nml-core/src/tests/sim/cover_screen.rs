@@ -328,3 +328,42 @@ fn ancestral_guidance_makes_the_next_volley_indirect() {
     assert!(!saves(&guided_moved).is_empty() && saves(&guided_moved).iter().all(|&t| t == 3), "{:?}", guided_moved.rolls);
     assert_eq!((hits(&guided_moved), saves(&guided_moved)), (hits(&native_moved), saves(&native_moved)));
 }
+
+/// GF v3.6.1 Robot Legions, Triangulation Bots (and Indirect Mark, Nature's Guidance: the same "Indirect" record), read with
+/// GF v3.6.1 Indirect ("When using Hold actions and shooting, may target enemies that are not in line of sight as if in line
+/// of sight, and ignores Cover from Sight Blockers"): from the pending epoch a plain rifle fires at the marked unit exactly as
+/// a native Indirect weapon of the unit — held, it shoots a unit no model sees and ignores the sight blocker's cover; moved,
+/// neither — and the log names the spell. One below, the mark waives both for a moved volley too.
+#[test]
+fn an_indirect_mark_needs_hold_from_its_pending_epoch() {
+    let e = crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD;
+    let saves = |r: &ShootResult| r.rolls.iter().filter(|r| r.kind == "defense").map(|r| r.target).collect::<Vec<_>>();
+    let hits = |r: &ShootResult| r.rolls.iter().filter(|r| r.kind == "attack").map(|r| (r.count, r.target)).collect::<Vec<_>>();
+    let mark = Some(("Triangulation Bots", "Indirect"));
+    let native = ShootProfile { indirect: true, indirect_ignores_los: Some(true), indirect_los_needs_hold: true,
+        indirect_cover_needs_hold: true, ..gun("Mortar", 10, 24) };
+    let run = |w: ShootProfile, kind: i64, epoch: u32, m: Option<(&str, &str)>, hidden: bool| {
+        container_volley_marked(w, kind, false, epoch, m, hidden)
+    };
+    // one below: a moved volley still fires at the unseen marked unit and its sight-blocker cover goes
+    let (old_moved_hidden, _) = run(gun("Rifle", 10, 24), ADVANCE, e - 1, mark, true);
+    let (old_moved_cover, _) = run(gun("Rifle", 10, 24), ADVANCE, e - 1, mark, false);
+    assert!(!hits(&old_moved_hidden).is_empty(), "one below: the mark waives sight for a moved volley: {:?}", old_moved_hidden.rolls);
+    assert!(!saves(&old_moved_cover).is_empty() && saves(&old_moved_cover).iter().all(|&t| t == 4), "{:?}", old_moved_cover.rolls);
+    // sight: held as the native weapon, moved not at all
+    let (held_hidden, said) = run(gun("Rifle", 10, 24), HOLD, e, mark, true);
+    let (native_hidden, _) = run(native.clone(), HOLD, e, None, true);
+    assert!(!hits(&held_hidden).is_empty(), "held: the marked rifle shoots the unseen unit: {:?}", held_hidden.rolls);
+    assert_eq!((hits(&held_hidden), saves(&held_hidden)), (hits(&native_hidden), saves(&native_hidden)));
+    assert!(said.iter().any(|l| l == "Triangulation Bots: a's weapons shoot as Indirect against b (once)"), "{said:?}");
+    assert_eq!(MARKS_LEFT.with(|m| m.get()), 0, "the volley spends the mark (once)");
+    let (moved_hidden, _) = run(gun("Rifle", 10, 24), ADVANCE, e, mark, true);
+    assert!(hits(&moved_hidden).is_empty(), "moved: no sight waiver without Hold: {:?}", moved_hidden.rolls);
+    // cover: held, the blocker's cover goes; moved, it stays — as for the native weapon
+    let (held_cover, _) = run(gun("Rifle", 10, 24), HOLD, e, mark, false);
+    assert!(!saves(&held_cover).is_empty() && saves(&held_cover).iter().all(|&t| t == 4), "held: cover goes: {:?}", held_cover.rolls);
+    let (moved_cover, _) = run(gun("Rifle", 10, 24), ADVANCE, e, mark, false);
+    let (native_moved, _) = run(native, ADVANCE, e, None, false);
+    assert!(!saves(&moved_cover).is_empty() && saves(&moved_cover).iter().all(|&t| t == 3), "moved: cover stays: {:?}", moved_cover.rolls);
+    assert_eq!((hits(&moved_cover), saves(&moved_cover)), (hits(&native_moved), saves(&native_moved)));
+}
