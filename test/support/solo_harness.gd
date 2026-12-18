@@ -834,7 +834,8 @@ static func spend_once_kind(main: Node, member: GameUnit, roles: Array, keep_spe
 	main._solo_spend_once_kind(member, roles, keep_spell)
 
 
-## NACHTMAHR owes the player one reply and plays it: the alternation pump runs once, as after a human activation.
+## NACHTMAHR owes the player one reply and plays it: the alternation pump runs once,
+## as after a human activation.
 static func ai_reply(main: Node) -> void:
 	main._solo_pending_replies = 1
 	await main._solo_pump()
