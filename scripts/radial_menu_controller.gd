@@ -372,6 +372,29 @@ func _apply_computer_unit_refusal(unit: GameUnit, items: Array) -> void:
 			item.tooltip = AI_UNIT_FRONTAGE_REFUSAL
 
 
+## Acceptance 0.3.16: the doors past the wheel (the B key's re-form, the Delete key) refuse a unit NACHTMAHR plays as the
+## wheel greys it: `objs` without the computer units' models and trays; the first refused unit says why once (log, toast).
+func drop_computer_units(objs: Array, refusal: String) -> Array:
+	var out: Array = []
+	var refused: GameUnit = null
+	for obj in objs:
+		var unit: GameUnit = null
+		if obj is RegimentTray and obj.has_meta("regiment"):
+			unit = (obj.get_meta("regiment") as Regiment).game_unit
+		elif obj is Node3D and is_instance_valid(obj):
+			unit = UnitUtils.get_game_unit(obj)
+		if unit != null and _is_ai_unit(unit):
+			refused = unit if refused == null else refused
+		else:
+			out.append(obj)
+	var main_node := get_node_or_null("/root/Main")
+	if refused != null and main_node != null:
+		var text := "%s: %s" % [refused.get_name(), refusal]
+		main_node._log_rule_event(BattleLog.Category.GENERAL, text)
+		main_node._show_toast(text)
+	return out
+
+
 ## Closes the radial menu.
 func close_menu() -> void:
 	if radial_menu and radial_menu.is_open():

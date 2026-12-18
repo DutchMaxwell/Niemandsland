@@ -12083,7 +12083,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		# selected RegimentTray blocks are affected; loose models are ignored.
 		elif event.keycode == KEY_B and not event.shift_pressed and not event.ctrl_pressed:
 			if opr_army_manager:
-				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(object_manager.get_selected_objects()))
+				var own := radial_menu_controller.drop_computer_units(object_manager.get_selected_objects(),
+					RadialMenuController.AI_UNIT_FRONTAGE_REFUSAL)
+				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(own))
 			get_viewport().set_input_as_handled()
 		# Rotate selected group around first object (Shift+R) - continuous rotation
 		elif event.keycode == KEY_R and event.shift_pressed:
@@ -12157,7 +12159,8 @@ func _delete_selected_objects() -> void:
 	var selected: Array[Node3D] = object_manager.get_selected_objects()
 	if selected.is_empty():
 		return
-	radial_menu_controller.delete_objects(selected.duplicate())
+	radial_menu_controller.delete_objects(radial_menu_controller.drop_computer_units(selected.duplicate(),
+		RadialMenuController.AI_UNIT_REMOVE_REFUSAL))
 	object_manager.deselect_all()
 
 

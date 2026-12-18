@@ -386,7 +386,24 @@ func test_a_computer_regiment_tray_offers_no_activate_or_remove() -> void:
 	assert_bool(await _pick("regiment_frontage")).is_false()
 	var regiment: Regiment = tray.get_meta("regiment")
 	assert_int(regiment.frontage).override_failure_message("a click re-formed NACHTMAHR's regiment").is_equal(2)
-	tray.queue_free()
+	# The doors past the wheel refuse it too: B (frontage) and Delete act on the selected tray.
+	var before := _log_count()
+	for key: Key in [KEY_B, KEY_DELETE]:
+		_main.object_manager.select_objects([tray])
+		assert_array(_main.object_manager.get_selected_objects()).contains([tray])
+		var ev := InputEventKey.new()
+		ev.keycode = key
+		ev.physical_keycode = key
+		ev.pressed = true
+		_main.get_viewport().push_input(ev)
+		await _runner.simulate_frames(3)
+	assert_int(regiment.frontage).override_failure_message("B re-formed NACHTMAHR's regiment").is_equal(2)
+	var kept := is_instance_valid(tray) and not tray.is_queued_for_deletion() \
+		and enemy.models.all(func(m: ModelInstance) -> bool: return is_instance_valid(m.node) and not m.node.is_queued_for_deletion())
+	assert_bool(kept).override_failure_message("Delete removed NACHTMAHR's regiment").is_true()
+	assert_str(_log_since(before)).contains("NACHTMAHR plays this unit")
+	if is_instance_valid(tray):
+		tray.queue_free()
 
 
 func test_auto_offer_requires_an_open_activation_for_the_selected_unit(timeout := 120000) -> void:
