@@ -125,6 +125,33 @@ func test_the_background_is_black_while_the_table_shows_and_comes_back_when_the_
 	remove_child(cam)
 
 
+class StubMain extends Node3D:   # what the setting reads of main.gd: the RenderState that owns the table's Environment values
+	var render_state: RenderState
+
+
+func test_in_the_game_the_dark_is_the_render_states_game_table_layer_held_by_one_board() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var main: StubMain = auto_free(StubMain.new())
+	main.render_state = RenderState.new(env)
+	add_child(main)
+	var table := StubTable.new()
+	main.add_child(table)
+	var layout: Dictionary = str_to_var(FileAccess.get_file_as_string(FIXTURE))
+	var first := BoardgenGreybox.attach(table, layout)
+	assert_int(main.render_state.effective("background_mode")).override_failure_message("no game_table layer in the game").is_equal(Environment.BG_COLOR)
+	assert_int(env.background_mode).is_equal(Environment.BG_COLOR)
+	main.render_state.set_layer("reference", {"background_mode": Environment.BG_SKY})   # a preset change re-applies the reference sky
+	assert_int(env.background_mode).override_failure_message("the reference layer brought the sky back over the dark").is_equal(Environment.BG_COLOR)
+	var second := BoardgenGreybox.attach(table, layout)   # a re-attach: the new board is ready before the old one leaves
+	table.remove_child(first)
+	first.free()
+	assert_int(env.background_mode).override_failure_message("the old board took the new board's dark along").is_equal(Environment.BG_COLOR)
+	table.remove_child(second)
+	second.free()
+	assert_int(env.background_mode).override_failure_message("the dark outlived the last board").is_equal(Environment.BG_SKY)
+
+
 func test_the_game_table_shows_the_sets_mean_colour_flat_while_the_kit_is_not_cached() -> void:
 	for theme: String in BoardgenGameTable.LOOK:
 		var gt: BoardgenGameTable = auto_free(BoardgenGameTable.make(theme, Vector2(4, 4)))

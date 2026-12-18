@@ -17,7 +17,8 @@ uniform float fade_out_m = 1.2192;  // metres beyond the rim: black from here (4
 uniform float tone = 1.0;           // albedo gain
 uniform float metal = 0.0;          // metallic gain
 uniform float mip_bias = 0.0;       // 1.0 below High: the 1024 px mip is the top level read
-uniform float graze_cut = 0.25;     // view-to-surface cosine below which the specular fades out (the bright band at a low camera)
+uniform vec2 graze = vec2(0.06, 0.35);   // view-to-table cosine: black below x, full above y. A low camera sees the far fade band squeezed
+                                         // into a thin bright stripe at the horizon (mockup review 16.12.); it goes dark, the near table stays
 varying vec2 lpos;
 varying vec3 wpos;
 
@@ -29,8 +30,7 @@ void vertex() {
 void fragment() {
 	float d = length(max(abs(lpos) - rim_half, vec2(0.0)));
 	float f = 1.0 - smoothstep(fade_in_m, fade_out_m, d);
-	f = f * f;
-	float graze = smoothstep(0.0, graze_cut, clamp(dot(NORMAL, VIEW), 0.0, 1.0));
+	f = f * f * smoothstep(graze.x, graze.y, clamp(dot(NORMAL, VIEW), 0.0, 1.0));
 	vec2 uv = wpos.xz / tile_m;
 	vec3 orm = textured ? texture(orm_tex, uv, mip_bias).rgb : vec3(1.0, 0.8, 0.0);
 	ALBEDO = (textured ? texture(albedo_tex, uv, mip_bias).rgb : flat_tone) * tone * f;
@@ -40,6 +40,6 @@ void fragment() {
 	}
 	ROUGHNESS = mix(1.0, orm.g, f);
 	METALLIC = orm.b * metal * f;
-	SPECULAR = 0.5 * f * graze;
+	SPECULAR = 0.5 * f;
 	AO = orm.r;
 }
