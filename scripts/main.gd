@@ -12264,9 +12264,15 @@ func _on_next_round() -> void:
 		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
+	# Solo (acceptance 0.3.16): the question names the player's activations still open, which moving on skips.
+	var left := 0
+	if _solo_alternation_active():
+		_ensure_solo_controller()   # a loaded game builds it lazily, on the first activation
+		if solo_controller != null:
+			left = solo_controller.units_left_for(solo_controller.human_slot)
 	_show_action_confirm(
 		next_round_button_label(rnd, fin),
-		next_round_confirm_body(rnd, fin),
+		next_round_confirm_body(rnd, fin, left),
 		next_round_button_label(rnd, fin), _do_next_round)
 
 
@@ -12357,10 +12363,16 @@ static func next_round_button_label(current_round: int, final_round: bool) -> St
 
 
 ## The confirm dialog body for the round advance (see next_round_button_label).
-static func next_round_confirm_body(current_round: int, final_round: bool) -> String:
+## `activations_left`: the player's activations still open this round (0 = none, or not a solo table); moving on skips them.
+static func next_round_confirm_body(current_round: int, final_round: bool, activations_left := 0) -> String:
+	var body := "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
 	if final_round:
-		return "End Round %d?\nThis is the final round — the game ends and the summary is shown." % current_round
-	return "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
+		body = "End Round %d?\nThis is the final round — the game ends and the summary is shown." % current_round
+	if activations_left == 1:
+		body += "\nYou still have 1 activation left this round; moving on skips it."
+	elif activations_left > 1:
+		body += "\nYou still have %d activations left this round; moving on skips them." % activations_left
+	return body
 
 
 ## Use the same match length as settlement even before a loaded table creates its controller.

@@ -137,6 +137,14 @@ func _open(u: GameUnit) -> void:
 	await _runner.simulate_frames(2)
 
 
+## The open wheel's entry `id`, null when it has none.
+func _item(id: String) -> RadialMenu.RadialMenuItem:
+	for it in _menu()._items:
+		if (it as RadialMenu.RadialMenuItem).id == id:
+			return it
+	return null
+
+
 func _ids() -> Array:
 	var out: Array = []
 	for it in _menu()._items:
@@ -322,20 +330,28 @@ func test_a_transport_and_its_neighbour_reach_every_entry(timeout := 240000) -> 
 
 # === 0.3.14: the player's Automodus verbs are hidden ==========================================
 
-func test_wheel_activate_cannot_spend_the_computer_turn() -> void:
+func test_the_wheel_offers_no_activate_or_remove_on_a_computer_unit() -> void:
 	var enemy := _unit(2, "Sentries", [Vector3.ZERO])
 	_unit(1, "Wardens", [Vector3(0, 0, 6 * INCH)])
 	SoloHarness.start(_main, [2])
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	await _open(enemy)
+	# Acceptance 0.3.16: the wheel no longer offers what it would refuse. Activate and Remove stand greyed, the reason
+	# is their tooltip, and a click on them does nothing.
+	var reason := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
+	for id: String in ["toggle_activate", "delete_model"]:
+		var item := _item(id)
+		assert_object(item).override_failure_message("no %s entry on the computer unit's wheel" % id).is_not_null()
+		assert_bool(item.enabled).override_failure_message("%s is offered on a unit NACHTMAHR plays" % id).is_false()
+	assert_str(_item("toggle_activate").tooltip).is_equal(reason)
+	assert_str(_item("delete_model").tooltip).contains("NACHTMAHR plays this unit")
 	var before := _log_count()
-	assert_bool(await _pick("toggle_activate")).is_true()
+	assert_bool(await _pick("toggle_activate")).is_false()
+	assert_bool(await _pick("delete_model")).is_false()
 	assert_bool(enemy.is_activated).is_false()
 	assert_bool(CoreActivation.session_open(enemy.unit_id)).is_false()
-	var reason := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
-	assert_str(_log_since(before)).is_equal(reason + "\n")
-	var toast := _main.get_node_or_null("UI/SoloActionToast") as Label
-	assert_bool(toast != null and toast.is_visible_in_tree() and toast.text == reason).is_true()
+	assert_bool((enemy.models[0] as ModelInstance).is_alive).is_true()
+	assert_str(_log_since(before)).is_empty()
 	_rmc().card_toggle_activation(enemy)   # the explicit Activated chip can still correct the marker
 	await _runner.simulate_frames(3)
 	assert_bool(enemy.is_activated).is_true()

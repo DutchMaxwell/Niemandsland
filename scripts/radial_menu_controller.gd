@@ -73,6 +73,10 @@ var token_library := TokenLibrary.new()
 ## Display names for the player-owner choices in the objective capture menu,
 ## matching OPRArmyManager.PLAYER_COLORS.
 const PLAYER_COLOR_NAMES := {1: "Blue", 2: "Red", 3: "Green", 4: "Gold"}
+## Solo: why the player's wheel cannot activate or remove a unit NACHTMAHR plays (shown as a refusal and as the tooltip
+## of the greyed entries).
+const AI_UNIT_ACTIVATE_REFUSAL := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
+const AI_UNIT_REMOVE_REFUSAL := "NACHTMAHR plays this unit. Its casualties come from the rules."
 
 ## Current selection context
 var _current_selection: Array = []
@@ -326,6 +330,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 				items.append_array(RadialMenu.reinforcement_items(game_unit))
 			_append_transport_items(game_unit, context, items)
 		_apply_attack_refusal(game_unit, items)
+		_apply_computer_unit_refusal(game_unit, items)
 	elif UnitUtils.is_terrain(first_obj):
 		context["terrain"] = first_obj
 		items = RadialMenu.create_terrain_menu()
@@ -345,6 +350,20 @@ func _apply_attack_refusal(unit: GameUnit, items: Array) -> void:
 			if not reason.is_empty():
 				item.enabled = false
 				item.tooltip = reason
+
+
+## Solo (acceptance 0.3.16): NACHTMAHR plays its own units, so its wheel offers no Activate and no Remove. The entries
+## stay in place, greyed, with the reason as their tooltip; the Activated chip on the unit card still corrects the marker.
+func _apply_computer_unit_refusal(unit: GameUnit, items: Array) -> void:
+	if unit == null or not _is_ai_unit(unit):
+		return
+	for item in items:
+		if item.id == "toggle_activate":
+			item.enabled = false
+			item.tooltip = AI_UNIT_ACTIVATE_REFUSAL
+		elif item.id in ["delete_model", "delete_unit"]:
+			item.enabled = false
+			item.tooltip = AI_UNIT_REMOVE_REFUSAL
 
 
 ## Closes the radial menu.
@@ -584,7 +603,7 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 		var main_node := get_node_or_null("/root/Main")
 		# A computer unit has no human Start session. Only the explicit marker may mark it spent.
 		if not marker_correction and _is_ai_unit(game_unit):
-			var reason := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
+			var reason := AI_UNIT_ACTIVATE_REFUSAL
 			main_node.hotseat_log_refusal(reason)
 			main_node._solo_show_toast(reason)
 			return
