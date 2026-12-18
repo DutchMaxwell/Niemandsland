@@ -3723,10 +3723,6 @@ pub(crate) fn tray_mind_control(
     tray: &mut Tray, shot: &mut ShootResult, cover: Cover,
 ) {
     if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) || next.alive[si] <= 0 { return; }
-    let terrain = match cover {
-        Cover::Board(t) => Some(t),
-        Cover::Recorded(_) => None,
-    };
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
     for bearer in bearers {
@@ -3734,62 +3730,79 @@ pub(crate) fn tray_mind_control(
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
             let Some(&ti) = utility_targets(statics, next, bearer, &pick, seams, board_of(cover)).first() else { continue; };
-            let owner = &statics[next.roster.profile[bearer]].name;
-            let passed = control_morale_passed(statics, next, ti, ControlMoraleSource { owner, rule: &spec.name, on_target: true }, seams, tray, shot);
-            say_control_test(next.player[bearer], &spec.name, owner, &statics[next.roster.profile[ti]].name, passed, tray);
-            if passed { continue; }
-            let tname = &statics[next.roster.profile[ti]].name;
-            let side = next.player[bearer];
-            // MOR-18, rules 3.6: the same unit is MOVED by Mind Control only
-            // once per round — the test above still ran and its Shaken stands.
-            if rule_on(seams.rules_epoch, EPOCH_73_V36) && next.mind_control_moved_round[ti] == next.round {
-                tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
-                    text: format!("{}: {tname} was already moved by Mind Control this round — it stays put", spec.name) });
-                shot.log.push(format!(
-                    "{}: {} was already moved by Mind Control this round — it stays put",
-                    spec.name, statics[next.roster.profile[ti]].name));
-                continue;
-            }
-            if statics[next.roster.profile[ti]].unmovable {
-                let line = format!("{}: {tname} is Immobile — it may not be moved", spec.name);
-                shot.log.push(line.clone());
-                tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: line });
-                continue;
-            }
-            let from = geom::centre(&next.positions[ti]);
-            let goal = nearest_uncontrolled_objective(next, next.player[bearer], next.player[ti], from)
-                .unwrap_or(geom::centre(&next.positions[bearer]));
-            let away = geom::sub(from, goal);
-            let len = (away[0] * away[0] + away[2] * away[2]).sqrt();
-            if len < 1e-3 { continue; }
-            let dir = [away[0] / len, away[2] / len];
-            let dist_in = clamp_move_to_board(terrain, &next.positions[ti], dir, spec.move_in as f32);
-            // H-8 (Plan H): the table's movement line (`tray_mind_control`), said for a zero move too, as the table does.
-            tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
-                text: format!("{}: {tname} fails the morale test — Shaken, moved {:.0}\" in a straight line (away from the marker)",
-                    spec.name, dist_in.max(0.0)) });
-            if dist_in <= 0.0 { continue; }
-            let step_m = dist_in * IN2M as f32;
-            let mut chain = vec![ti];
-            if seams.hero_attach { chain.extend(next.attached[ti].iter().copied()); }
-            for cm in chain {
-                for p in next.positions[cm].iter_mut() {
-                    *p = [p[0] + (dir[0] * step_m) as f64, p[1], p[2] + (dir[1] * step_m) as f64];
-                }
-                // H-8 (Plan H): the push is its own step event, in the order it happened: the table moves the unit before
-                // the volley's landings, whose `at` is the pushed position.
-                let moved_to = next.positions[cm].clone();
-                tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to });
-            }
-            if rule_on(seams.rules_epoch, EPOCH_73_V36) { next.mind_control_moved_round[ti] = next.round; }
-            if rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) {
-                shot.log.push(format!("{}: {} fails the morale test — Shaken, moved {:.0}\" in a straight line (away from the marker)",
-                    spec.name, statics[next.roster.profile[ti]].name, dist_in));
-            } else {
-                shot.log.push(format!("{}: {} is moved {:.0}\" in a straight line (away from the marker)",
-                    spec.name, statics[next.roster.profile[ti]].name, dist_in));
-            }
+            mind_control_on(statics, next, bearer, ti, &spec.name, spec.move_in, "Mind Control", seams, tray, shot, cover);
         }
+    }
+}
+
+/// One Mind Control effect from `bearer` on `ti` under the book name `rule`: the forced morale test on the target's tray
+/// (`control_morale_passed`, a failed test leaves it Shaken), then the optional straight push of up to `move_in` inches by
+/// the table's denial pick, once per round (`mind_control_moved_round`; `moved_by` names the effect in the refusal line).
+/// The Mind Control rule (`tray_mind_control`) and, from `PENDING_EPOCH_MORALE_TEST_SPELLS`, the Deep Hypnosis /
+/// Seductive Invocation cast (`tray_cast`) share it.
+#[allow(clippy::too_many_arguments)]
+fn mind_control_on(
+    statics: &[UnitStatic], next: &mut State, bearer: usize, ti: usize, rule: &str, move_in: f64, moved_by: &str,
+    seams: Seams, tray: &mut Tray, shot: &mut ShootResult, cover: Cover,
+) {
+    let terrain = match cover {
+        Cover::Board(t) => Some(t),
+        Cover::Recorded(_) => None,
+    };
+    let owner = &statics[next.roster.profile[bearer]].name;
+    let passed = control_morale_passed(statics, next, ti, ControlMoraleSource { owner, rule, on_target: true }, seams, tray, shot);
+    say_control_test(next.player[bearer], rule, owner, &statics[next.roster.profile[ti]].name, passed, tray);
+    if passed { return; }
+    let tname = &statics[next.roster.profile[ti]].name;
+    let side = next.player[bearer];
+    // MOR-18, rules 3.6: the same unit is MOVED by Mind Control only
+    // once per round — the test above still ran and its Shaken stands.
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) && next.mind_control_moved_round[ti] == next.round {
+        tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
+            text: format!("{rule}: {tname} was already moved by {moved_by} this round — it stays put") });
+        shot.log.push(format!(
+            "{}: {} was already moved by {moved_by} this round — it stays put",
+            rule, statics[next.roster.profile[ti]].name));
+        return;
+    }
+    if statics[next.roster.profile[ti]].unmovable {
+        let line = format!("{rule}: {tname} is Immobile — it may not be moved");
+        shot.log.push(line.clone());
+        tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: line });
+        return;
+    }
+    let from = geom::centre(&next.positions[ti]);
+    let goal = nearest_uncontrolled_objective(next, next.player[bearer], next.player[ti], from)
+        .unwrap_or(geom::centre(&next.positions[bearer]));
+    let away = geom::sub(from, goal);
+    let len = (away[0] * away[0] + away[2] * away[2]).sqrt();
+    if len < 1e-3 { return; }
+    let dir = [away[0] / len, away[2] / len];
+    let dist_in = clamp_move_to_board(terrain, &next.positions[ti], dir, move_in as f32);
+    // H-8 (Plan H): the table's movement line (`tray_mind_control`), said for a zero move too, as the table does.
+    tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
+        text: format!("{rule}: {tname} fails the morale test — Shaken, moved {:.0}\" in a straight line (away from the marker)",
+            dist_in.max(0.0)) });
+    if dist_in <= 0.0 { return; }
+    let step_m = dist_in * IN2M as f32;
+    let mut chain = vec![ti];
+    if seams.hero_attach { chain.extend(next.attached[ti].iter().copied()); }
+    for cm in chain {
+        for p in next.positions[cm].iter_mut() {
+            *p = [p[0] + (dir[0] * step_m) as f64, p[1], p[2] + (dir[1] * step_m) as f64];
+        }
+        // H-8 (Plan H): the push is its own step event, in the order it happened: the table moves the unit before
+        // the volley's landings, whose `at` is the pushed position.
+        let moved_to = next.positions[cm].clone();
+        tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to });
+    }
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) { next.mind_control_moved_round[ti] = next.round; }
+    if rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) {
+        shot.log.push(format!("{}: {} fails the morale test — Shaken, moved {:.0}\" in a straight line (away from the marker)",
+            rule, statics[next.roster.profile[ti]].name, dist_in));
+    } else {
+        shot.log.push(format!("{}: {} is moved {:.0}\" in a straight line (away from the marker)",
+            rule, statics[next.roster.profile[ti]].name, dist_in));
     }
 }
 
@@ -10988,7 +11001,7 @@ fn pick_cast(
             let Some(a) = crate::spell::utility_archetype_of(&entry.name) else {
                 continue;
             };
-            if !rule_on(rules_epoch, EPOCH_52_UTILITY_SPELLS) {
+            if !rule_on(rules_epoch, EPOCH_52_UTILITY_SPELLS) || !a.on_at(rules_epoch) {
                 continue;
             }
             if a.friendly() {
@@ -11023,7 +11036,7 @@ fn apply_cast_effect(
     rng: Option<&mut GodotRng>,
 ) {
     if entry.effect_kind == "utility" {
-        apply_utility_effect(statics, state, ti, entry, scale);
+        apply_utility_effect(statics, state, ti, entry, scale, seams);
         return;
     }
     if entry.effect_kind == "damage" {
@@ -11102,11 +11115,12 @@ fn apply_utility_effect(
     ti: usize,
     entry: &Spell,
     scale: f64,
+    seams: Seams,
 ) {
     let Some(a) = crate::spell::utility_archetype_of(&entry.name) else {
         return;
     };
-    if scale <= 0.0 {
+    if scale <= 0.0 || !a.on_at(seams.rules_epoch) {
         return;
     }
     match a {
@@ -11126,6 +11140,16 @@ fn apply_utility_effect(
         }
         crate::spell::UtilityArchetype::FatigueOnFailedMorale => {
             state.fatigued[ti] = true;
+        }
+        // The land-whole shape of the fatigue arm above: the failed test's Shaken (with the joined chain, as
+        // `control_morale_passed` shakes it); the optional push ("you may move it") is declined here.
+        crate::spell::UtilityArchetype::PushOnFailedMorale { .. } => {
+            state.shaken[ti] = true;
+            if seams.hero_attach {
+                for h in state.attached[ti].clone() {
+                    state.shaken[h] = true;
+                }
+            }
         }
         crate::spell::UtilityArchetype::ApOwn { ap, scope } => {
             state.buffs[ti].push(mods::LiveMod {
@@ -11743,6 +11767,15 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         }
         "buff" | "debuff" | "utility" => {
             tray_spell_effect(state, &standing_idx, c, spell, seams.rules_epoch);
+            // PENDING_EPOCH_MORALE_TEST_SPELLS: Deep Hypnosis / Seductive Invocation run the Mind Control test and push
+            // on each standing target, the caster as the bearer.
+            if let Some(crate::spell::UtilityArchetype::PushOnFailedMorale { move_in }) =
+                crate::spell::utility_archetype_of(&spell.name).filter(|a| spell.effect_kind == "utility" && a.on_at(seams.rules_epoch))
+            {
+                for &t in &standing_idx {
+                    mind_control_on(statics, state, ci, t, &spell.name, move_in as f64, "this spell", seams, tray, shot, cover);
+                }
+            }
             CastEnd::Landed
         }
         _ => CastEnd::Hit,

@@ -34,6 +34,10 @@ const UNKNOWN_BOLT := {"name": "Unknown Bolt", "threshold": 1, "range_in": 18,
 const TERRIFYING_FURY := {"name": "Terrifying Fury", "threshold": 1, "range_in": 18, "needs_los": true,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"}, "effect": {"kind": "utility"}}
 const SEEDS: Array[int] = [0, 1, 2, 3, 8, 11]
+const DEEP_HYPNOSIS := {"name": "Deep Hypnosis", "threshold": 1, "range_in": 18, "needs_los": true,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"}, "effect": {"kind": "utility"}}
+## The core's `PENDING_EPOCH_MORALE_TEST_SPELLS` (acts.rs): not released, so the recorder's live epoch is below it.
+const MORALE_TEST_SPELLS_EPOCH := 169
 
 
 ## The recording stub (the presentation test's): the real stage, every call written down with what the table shows then.
@@ -118,6 +122,7 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		"tough": int(opts.get("foe_tough", 1))}, true), {})
 	if bool(opts.get("fizzle", false)):
 		Harness._kill_models(foe, foe.models.size())
+	var foe_start: Vector3 = (foe.models[0] as ModelInstance).node.global_position
 	var painted := {}   # a Dangerous block under the caster: the core rolls the test from the captured board
 	var dangerous := 0
 	if bool(opts.get("dangerous", false)):
@@ -206,7 +211,8 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 	var out := {"lines": lines, "rolls": rolls, "final": Harness._final([caster, foe]), "rng": Harness._rng_state(_main),
 		"mods": Harness._spell_state(_main, [caster, foe]), "tokens": caster.casts_current, "pre": pre,
 		"takes": out_takes, "marked": out_marked, "ids": [caster.unit_id, foe.unit_id], "flags_left": SoloHarness.flags_handed_over(_main),
-		"marker": str((disc as Label3D).text) if disc is Label3D else "", "caster_wounds": Harness._final([caster]), "core_ran": CoreActivation.ai_runs - runs_before, "cards": cards,
+		"marker": str((disc as Label3D).text) if disc is Label3D else "", "caster_wounds": Harness._final([caster]),
+		"foe_moved_in": ((foe.models[0] as ModelInstance).node.global_position - foe_start).length() / 0.0254, "core_ran": CoreActivation.ai_runs - runs_before, "cards": cards,
 		"sub_taken": CoreActivation.cast_sub_taken - int(subs_before[0]), "fallbacks": CoreActivation.cast_fallbacks - int(subs_before[1]), "ledger": AiActRecorder._ledger_of(caster).get("buffs", []).size()
 			+ AiActRecorder._ledger_of(foe).get("buffs", []).size()}
 	for gu in [caster, foe]:
@@ -299,6 +305,40 @@ func test_a_utility_spell_is_taken_by_the_door(timeout := 600000) -> void:
 	var bad: Array = await _grid(TERRIFYING_FURY, {"faction": "daemons_of_war"}, "body")
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("a probe refused: %s" % str(CoreActivation.cast_probe_reasons)).is_equal(0)
+
+
+## Deep Hypnosis (GF Soul-Snatcher Cults v3.6.1: "... which must take a Morale Test. If failed you may move it by up to 6" in a
+## straight line in any direction"): from the core's morale-test spells epoch a hit forces the test on the table's foe - a
+## failed one leaves it Shaken and pushes it 6" away from the caster, a passed one leaves it standing - and the battle log names
+## the test and its result. Below the epoch (the recorder's live one) a hit lands no test, no Shaken, no move.
+func test_deep_hypnosis_forces_a_morale_test_from_the_morale_test_spells_epoch(timeout := 900000) -> void:
+	var epoch0 := AiActRecorder.rules_epoch
+	var bad: Array = []
+	var seen := {"FAILED": 0, "passed": 0}
+	for epoch in [MORALE_TEST_SPELLS_EPOCH, epoch0]:
+		AiActRecorder.rules_epoch = epoch
+		_main.solo_controller._core_header_done = false   # the core takes the epoch from the game header, sent once per game
+		for s in SEEDS:
+			var door := await _run(DEEP_HYPNOSIS, s, "body", {"faction": "soul_snatcher_cults"})
+			var foe_row: Dictionary = (door["final"] as Array)[1]
+			var tested: Array = (door["lines"] as Array).filter(func(l: Variant) -> bool:
+				return str(l).contains("Deep Hypnosis: Mystic forces a morale test on Foe"))
+			var moved: float = float(door["foe_moved_in"])
+			if epoch != MORALE_TEST_SPELLS_EPOCH:
+				if not tested.is_empty() or bool(foe_row["shaken"]) or moved > 0.01:
+					bad.append("epoch %d seed %d: below the epoch the hit must land nothing (test %s, shaken %s, moved %.2f)" % [
+						epoch, s, tested, foe_row["shaken"], moved])
+				continue
+			if tested.is_empty():
+				continue   # the cast die failed: no test
+			var failed := str(tested[0]).ends_with("FAILED")
+			seen["FAILED" if failed else "passed"] += 1
+			if failed != bool(foe_row["shaken"]) or (failed and absf(moved - 6.0) > 0.05) or (not failed and moved > 0.01):
+				bad.append("seed %d: %s -> shaken %s, moved %.2f in" % [s, tested[0], foe_row["shaken"], moved])
+	AiActRecorder.rules_epoch = epoch0   # restore before asserting: a failed assert stops the case
+	_main.solo_controller._core_header_done = false
+	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 3))).is_empty()
+	assert_int(int(seen["FAILED"])).override_failure_message("no seed failed the morale test: %s" % seen).is_greater(0)
 
 
 ## one-core-cast DOOR (OD-C1, AI half): a planned spell the core refuses before any die (its book lacks it) is HELD, never cast:

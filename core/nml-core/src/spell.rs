@@ -563,7 +563,9 @@ pub fn official_pick_order(list_size: usize, d3: i64, caster_x: i64) -> Vec<usiz
 /// mapping keys on the exact spell NAME; the effects were grouped off the
 /// pinned army-book texts. 47 of the 56 castable instances land; the 9 that
 /// stay skipped (Berserker Frenzy, Furious Frenzy, Coordinated Aggression,
-/// Deep Hypnosis, Seductive Invocation) have no read side in this sim.
+/// Deep Hypnosis, Seductive Invocation) have no read side in this sim. From
+/// `PENDING_EPOCH_MORALE_TEST_SPELLS` Deep Hypnosis and Seductive Invocation
+/// land too (`PushOnFailedMorale`, `on_at`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UtilityArchetype {
     /// "counts as being in Difficult/Dangerous Terrain once (next time the
@@ -579,6 +581,11 @@ pub enum UtilityArchetype {
     /// — a `Role::Ap` ledger record, folded by `ctx_live`'s ap_mod net and
     /// dice's `att.ap_mod`.
     ApOwn { ap: i64, scope: &'static str },
+    /// "must take a Morale Test. If failed you may move it by up to 6" in a straight line in any direction. Each unit
+    /// may only be moved once per round in this way." (Deep Hypnosis, Seductive Invocation) - the Mind Control test
+    /// and push (`sim::mind_control_on`) on the tray; the expectation path lands the Shaken whole at cast success and
+    /// declines the optional push. From `PENDING_EPOCH_MORALE_TEST_SPELLS` only (`on_at`).
+    PushOnFailedMorale { move_in: i64 },
 }
 
 impl UtilityArchetype {
@@ -589,6 +596,17 @@ impl UtilityArchetype {
         matches!(self, UtilityArchetype::ApOwn { ap: 1.., .. })
     }
 
+    /// Does this archetype land at `rules_epoch`? Every archetype from `EPOCH_52_UTILITY_SPELLS` (the callers' own
+    /// gate) except the morale-test push, which waits for `PENDING_EPOCH_MORALE_TEST_SPELLS`.
+    pub fn on_at(self, rules_epoch: u32) -> bool {
+        match self {
+            UtilityArchetype::PushOnFailedMorale { .. } => {
+                crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MORALE_TEST_SPELLS)
+            }
+            _ => true,
+        }
+    }
+
     /// The rules-must-log line's archetype label.
     pub fn label(self) -> &'static str {
         match self {
@@ -596,6 +614,7 @@ impl UtilityArchetype {
             UtilityArchetype::TerrainHazard { dangerous: true } => "dangerous-terrain mark",
             UtilityArchetype::FatigueOnFailedMorale => "fatigue",
             UtilityArchetype::ApOwn { .. } => "attacker-side AP record",
+            UtilityArchetype::PushOnFailedMorale { .. } => "Shaken (failed Morale Test)",
         }
     }
 }
@@ -619,6 +638,10 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // "Pick up to three enemy units within 18", which loses AP(1) when
         // shooting once ..." — the Piercing Debuff shape.
         "Corrode Weapons" => Some(UtilityArchetype::ApOwn { ap: -1, scope: "shooting" }),
+        // "... which must take a Morale Test. If failed you may move it by up
+        // to 6" in a straight line in any direction." (GF Soul-Snatcher Cults,
+        // AoF Vampiric Undead v3.6.1).
+        "Deep Hypnosis" | "Seductive Invocation" => Some(UtilityArchetype::PushOnFailedMorale { move_in: 6 }),
         _ => None,
     }
 }

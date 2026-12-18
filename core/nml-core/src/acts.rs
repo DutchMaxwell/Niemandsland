@@ -1227,6 +1227,14 @@ pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
 /// to the casting unit and the exact-unit exclusion.
 pub const PENDING_EPOCH_SPELL_LENDER_UNITS: u32 = 165;
 
+/// GF Soul-Snatcher Cults v3.6.1 Deep Hypnosis and AoF Vampiric Undead v3.6.1 Seductive Invocation: "Pick one enemy unit
+/// within 18" in line of sight, which must take a Morale Test. If failed you may move it by up to 6" in a straight line in
+/// any direction. Each unit may only be moved once per round in this way." GF/AoF Core Rules v3.6.1 Morale: "To take a
+/// Morale Test, take a Quality Test, and if failed the unit is Shaken." From this epoch a hit of either spell runs the
+/// Mind Control test and push on its target (`spell::UtilityArchetype::PushOnFailedMorale`). Earlier recordings keep the
+/// cast without an effect.
+pub const PENDING_EPOCH_MORALE_TEST_SPELLS: u32 = 169;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
