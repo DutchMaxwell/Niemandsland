@@ -44,3 +44,14 @@ def test_the_gf_and_aof_rows_read_the_3_6_1_books():
                     assert entry["next"]["book_version"] == "3.6.1", (system, name)
                 else:
                     assert entry["book_version"] != "3.6.0", (system, name)
+
+
+def test_every_pending_new_row_is_in_its_committed_map():
+    """PENDING_NEW_ROWS (Good Fighter 167, Reliable when Shooting 177, ...): the committed map carries each row exactly as the
+    generator writes it, gated on its pending epoch."""
+    import json
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "solo")
+    for (system, faction, name), (entry, epoch) in rme.PENDING_NEW_ROWS.items():
+        m = json.load(open(os.path.join(root, "rules_mechanics_%s.json" % system), encoding="utf-8"))
+        section = m["common"] if faction == "common" else m["factions"][faction]
+        assert section.get(name) == dict(entry, since_epoch=epoch), (system, faction, name)

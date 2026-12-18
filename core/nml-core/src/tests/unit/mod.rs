@@ -1069,6 +1069,7 @@ mod edition361_surge;
 mod edition361_versatile;
 mod edition361_visor;
 mod edition361_warding;
+mod reliable_when_shooting;
 mod estimate_weapon_rules;
 mod fortified_aura;
 mod grounded_protection;

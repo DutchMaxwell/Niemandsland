@@ -2478,7 +2478,8 @@ pub(crate) fn resolve_volley_with_pick_label(
         }
         let (mut raw, mut target) = fold_hit(def.modifier_sum, target, m);
         if p.reliable && !std::mem::replace(&mut reliable_said, true) {
-            say_rule(tray, "reliable", att.side, || format!("Reliable: {} shoots at Quality {target}+", sh.owner));
+            let rule = if p.reliable_alias { "Reliable when Shooting" } else { "Reliable" };
+            say_rule(tray, "reliable", att.side, || format!("{rule}: {} shoots at Quality {target}+", sh.owner));
         }
         if (p.shred || p.shred_alias) && !shred_announced {
             if let Some((rule, low, widens)) = &p.shred_announce {

@@ -9530,6 +9530,13 @@
      "no_save": true
     }
    },
+   "Reliable when Shooting": {
+    "primitive": "Reliable",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {},
+    "since_epoch": 177
+   },
    "Rending in Melee Aura": {
     "primitive": "Aura Channel",
     "rated": false,

@@ -1242,6 +1242,10 @@ pub const PENDING_EPOCH_DRAG_DIFFICULT_UNIFY: u32 = 172;
 /// Bots and Nature's Guidance: from 173 the next friendly volley at that unit shoots as native Indirect weapons, so both
 /// waivers need Hold. Earlier recordings waive sight and sight-blocker cover for any volley, moved or not.
 pub const PENDING_EPOCH_INDIRECT_MARK_HOLD: u32 = 173;
+/// AoFS v3.6.1 Saurians, Reliable when Shooting ("Hana, Deadly Sniper"): the model's ranged weapons count as Reliable. From 177 the
+/// catalogue row answers and `UnitStatic::build_for` stamps every ranged profile Reliable, the volley log naming the rule; earlier
+/// recordings keep the rule unread.
+pub const PENDING_EPOCH_RELIABLE_WHEN_SHOOTING: u32 = 177;
 
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
