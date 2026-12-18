@@ -8362,8 +8362,11 @@ func _solo_modeled_rules_for(unit: GameUnit) -> Array:
 	var m := RulesRegistry.map_for(system)
 	var sections: Array = [m.get("common", {})]
 	var factions: Dictionary = m.get("factions", {})
-	if factions.has(faction):
-		sections.append(factions[faction])
+	var key := faction
+	if not faction.is_empty() and faction != RulesRegistry.COMMON and not factions.has(faction):
+		key = SpellsRegistry.book_key(system, faction)
+	if factions.has(key):
+		sections.append(factions[key])
 	for section in sections:
 		for rule_name in (section as Dictionary):
 			if not tokens.has(rule_name) and RulesRegistry.has_primitive(system, faction, str(rule_name)):
