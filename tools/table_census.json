@@ -53,7 +53,6 @@
     "scripts/solo/mission_catalog.gd:vip_start": "The AI defender's default VIP spot (also the human's when he skips the pick): its own edge's centre line, 3 inches in, one legal spot inside the book's 6-inch edge band; a choice, not a rule outcome",
     "scripts/solo/solo_controller.gd:_deploy_footprint_radius": "The deployment grid's footprint radius, read only by the AI's movement and teleport choices for lane clearance (_act, _aircraft_heading, _objective_fire_anchor, _flank_goal, _solve_position, teleport_decision); decides nothing a rule decides",
     "scripts/solo/ai_ev.gd:profile_ev": "Expected wounds of one weapon profile against one defender, the value the AI ranks legal targets and actions by; called by the AI's target pick (_solo_pick_overlay_target) and AiEv's own shoot, melee and charge estimates, never by a resolver.",
-    "scripts/solo/ai_ev.gd:ctx_for": "Builds the stat context the AI's value estimates read (Quality, Defense, cover, held); called by the controller's choosers and the AI's target pick, never by a resolver.",
     "scripts/main.gd:_solo_pick_overlay_target": "The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.",
     "scripts/solo/battle_sim.gd": "Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.",
     "scripts/solo/ai_planner.gd": "Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.",
@@ -417,7 +416,10 @@
         "scripts/solo/ai_spell.gd:cast_target": "returns the answer of the core door spell_cast_target (spell::cast_target); decides nothing",
         "scripts/solo/ai_spell.gd:granted_rules_of": "reads the two units' spell_records and returns the answer of the core door spell_granted_rules (mods::table_granted_rules); decides nothing",
         "scripts/solo/ai_spell.gd:mods_for": "returns the answer of the core door spell_mods_for (mods::table_matches), the records one role reads; decides nothing",
-        "scripts/solo/ai_spell.gd:plan_interference": "returns the answer of the core door spell_plan_interference (spell::plan_interference); decides nothing"
+        "scripts/solo/ai_spell.gd:plan_interference": "returns the answer of the core door spell_plan_interference (spell::plan_interference); decides nothing",
+        "scripts/solo/solo_controller.gd:caster_casting_net": "asks the rules core's door casting_net (the casting records of the caster and its host, Spell Amplifier, conduit, base target) and returns its net and cast target; decides nothing",
+        "scripts/solo/solo_controller.gd:caster_cast_target": "asks caster_conduit (core door table_conduit) and caster_casting_net (core door casting_net) for the cast target the AI plan prices, or the book base below the epoch the planner prices it from; decides nothing",
+        "scripts/solo/core_activation.gd:spell_amplifier_mod": "packs the caster's printed weapons as a profile and asks the rules core's door spell_amplifier_casting_mod (MOR-15 Spell Amplifier); decides nothing"
       }
     },
     "round_flow": {
@@ -569,7 +571,17 @@
       "adapters": {
         "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": "forwards to the core estimate stamp; no decision of its own",
         "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": "forwards to the core estimate stamp; no decision of its own",
-        "scripts/solo/ai_ev.gd:stamp_sergeant": "forwards to the core estimate stamp; no decision of its own"
+        "scripts/solo/ai_ev.gd:stamp_sergeant": "forwards to the core estimate stamp; no decision of its own",
+        "scripts/solo/ai_ev.gd:ctx_for": "forwards the live unit to NmlCore.ev_estimate_ctx and shapes the context dict; no decision of its own"
+      }
+    },
+    "caster_tokens": {
+      "groups": [],
+      "adapters": {
+        "scripts/game_unit.gd:_caster_tokens": "asks the rules core's door caster_tokens (Caster(X), Caster Group, Spell Accumulator(X); income, group flag, round-start refill) with the unit's rules, living models and held tokens; decides nothing",
+        "scripts/game_unit.gd:get_caster_value": "returns the core door caster_tokens' income per round; decides nothing",
+        "scripts/game_unit.gd:initialize_caster_points": "stores the core door caster_tokens' income as the unit's starting tokens; decides nothing",
+        "scripts/game_unit.gd:add_round_caster_points": "stores the core door caster_tokens' round-start refill (and a Caster Group's income) and writes the Caster Group refill line; decides nothing"
       }
     }
   },

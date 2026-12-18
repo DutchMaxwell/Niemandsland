@@ -4361,26 +4361,19 @@ func _plan_casts(unit: GameUnit, report: Dictionary = {}) -> Array:
 	return casts
 
 
-## The caster's casting net: mirrored casting records + weapon-borne Spell Amplifier +
-## the conduit the cast rides. One fold for the table, the planner and BattleSim.
-static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0) -> Dictionary:
-	var net := conduit_mod
-	var notes: PackedStringArray = []
-	if conduit_mod != 0: notes.append("Spell Conduit %+d" % conduit_mod)
+## The caster's casting net and its cast roll's base target, the rules core's (`NmlCore.casting_net`, the function its own
+## cast reads): the casting records of the caster and the unit it joined, its weapon-borne Spell Amplifier and the conduit
+## the cast rides, from `base` (the Caster entry's cast target when < 0). {net, target}.
+static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0, base: int = -1) -> Dictionary:
+	if base < 0:
+		base = int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
+	var chain: Array = []
 	if unit != null:
-		var chain: Array = [unit]
-		if unit.has_method("get_attached_to") and unit.get_attached_to() != null:
-			chain.append(unit.get_attached_to())
-		for u in chain:
-			for rd in AiSpell.mods_for((u as GameUnit).unit_properties.get("spell_records", []), "casting", false):
-				net += int((rd as Dictionary).get("casting_mod", 0))
-				notes.append("%s %+d" % [str((rd as Dictionary).get("spell", "")), int((rd as Dictionary).get("casting_mod", 0))])
-	var amp := CoreActivation.spell_amplifier_mod(unit)
-	if amp != 0:
-		net += amp
-		notes.append("Spell Amplifier %+d" % amp)
-	var base := int(RulesRegistry.unit_param(unit, "Caster", "cast_target", AiEv.core.spell_defaults()["cast_target"]))
-	return {"net": net, "notes": notes, "target": clampi(base - net, 2, 6)}
+		chain.append(unit.unit_properties.get("spell_records", []))
+		if unit.get_attached_to() != null:
+			chain.append((unit.get_attached_to() as GameUnit).unit_properties.get("spell_records", []))
+	return CoreActivation.rules_core().casting_net(chain, CoreActivation.spell_amplifier_mod(unit), conduit_mod, base,
+		AiActRecorder.rules_epoch)
 
 
 ## The first friendly Spell Conduit the caster may cast through, plus the Shaken ones that sat it out.
@@ -4594,9 +4587,15 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 			boost_why = "no boost: the next token's marginal EV stays under the token floor"
 	# — Interference (the enemy's officially-open counter-choice): auto-planned ONLY in both-AI mode
 	#   (the defending AI spends deterministically); in human-vs-AI main prompts the human instead. —
+	var target_units: Array = []
+	for t in chosen_targets:
+		target_units.append((t as Dictionary)["unit"])
 	var interference := 0
 	var interference_sources: Array = []
-	var enemy_helpers := _aura_casters(human_slot, unit, null)
+	var raw_enemy_helpers := _aura_casters(human_slot, unit, null)
+	var chosen_kind := str((chosen.get("effect", {}) as Dictionary).get("kind", ""))
+	var enemy_helpers := CoreActivation.cap_interference_helpers(
+		str(chosen.get("name", "")), chosen_kind, target_units, raw_enemy_helpers)
 	if auto_interference and not enemy_helpers.is_empty():
 		var ediff: SoloDifficulty = difficulty_by_slot.get(human_slot)
 		if ediff == null or ediff.spend_boosts():
@@ -4630,9 +4629,6 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 			"ev": chosen_ev, "boost": boost, "interference": interference, "p_cast": p_cast,
 			"boost_pool": boost_pool, "boost_why": boost_why,
 			"tokens_before": tokens_before, "tokens_after": member.casts_current}})
-	var target_units: Array = []
-	for t in chosen_targets:
-		target_units.append((t as Dictionary)["unit"])
 	# CC-10a: what the core's cast input needs and the table already computed here — who paid the boost and the
 	# interference (in draw order), the conduit the cast rides (its unit, or none) with the Shaken ones that sat
 	# it out, and the foe slot's eligible interferers. Nothing reads them through a door yet (CC-13).
@@ -4641,7 +4637,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 		"name": str(chosen.get("name", "?")), "threshold": threshold,
 		"targets": target_units, "ev": chosen_ev, "boost": boost, "interference": interference,
 		"target_num": AiSpell.cast_target(boost, interference, priced_target), "base_target": base_target,
-		"interference_open": not auto_interference and not enemy_helpers.is_empty(),
+		"interference_open": not auto_interference and not raw_enemy_helpers.is_empty(),
 		"boost_sources": boost_sources, "interference_sources": interference_sources,
 		"conduit": conduit.get("unit"), "conduit_shaken": conduit.get("shaken", []),
 		"pools": [[human_slot, enemy_helpers]],
@@ -4722,6 +4718,14 @@ func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded:
 func _spell_ev_for(unit: GameUnit, _member: GameUnit, entry: Dictionary, cand: GameUnit) -> float:
 	var effect: Dictionary = entry.get("effect", {})
 	var kind := str(effect.get("kind", ""))
+	var drain := CoreActivation.spell_token_drain(str(entry.get("name", "")), kind)
+	if drain > 0:
+		var held := 0
+		for m in [cand] + (cand.get_attached_heroes() if cand.has_method("get_attached_heroes") else []):
+			var mu := m as GameUnit
+			if mu != null and not mu.is_destroyed() and mu.is_caster():
+				held += maxi(int(mu.casts_current), 0)
+		return 0.5 * float(mini(drain, held))
 	if str(entry.get("status", "")) != "modeled":
 		return 0.0
 	if kind == "damage":

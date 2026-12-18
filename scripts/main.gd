@@ -9269,9 +9269,11 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			_solo_log_accumulator_lends(cast["boost_sources"], member.get_name())
 	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
+	var effect_kind := str((entry.get("effect", {}) as Dictionary).get("kind", ""))
 	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
 		_solo_log_shaken_lenders(solo_controller.ai_slot)
-		var ai_helpers: Array = solo_controller._aura_casters(solo_controller.ai_slot, unit, null)
+		var ai_helpers: Array = CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets,
+			solo_controller._aura_casters(solo_controller.ai_slot, unit, null))
 		var ai_pool := 0
 		for h in ai_helpers:
 			ai_pool += int((h as Dictionary)["tokens"])
@@ -9283,7 +9285,8 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 					int(cast["interference"]), ("" if int(cast["interference"]) == 1 else "s"), AiSpell.cast_target(int(cast["boost"]),
 					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true)
 	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
-		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
+		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot),
+			CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets, solo_controller._aura_casters(int(slot), unit, null))])
 		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
 	# GF 3.6.1 pp. 1-2 Caster(X): the rules core rules on the payment and names the debits; this caller applies them to the
 	# units and broadcasts each payer. The session board was captured before this payment, so the core pays it once there too.
@@ -17587,7 +17590,8 @@ func sync_scout_phase_overlay() -> void:
 
 ## Warn and allow (29.11., #3864): why a hand-placed unit breaks deployment ("" = fine), in inches as the book measures:
 ## fully within 12" of the own table edge (a catalogue style's zone instead when the table draws one), a Scout fully within
-## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone is not checked.
+## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone (Custom Zones) is
+## judged like a catalogue style's: the zone drawn in the unit's colour (`DeploymentCatalog.drawn_zone_of`).
 ## The rules core judges it (`NmlCore.deploy_break`, a style zone base edge to base edge); this asks and words the answer.
 func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
@@ -17614,11 +17618,13 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 		if not base.is_empty():
 			unit_bases.append(base)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
+	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases,
 		"scout": scout, "enemies": enemies, "enemy_facts": facts, "epoch": AiActRecorder.rules_epoch,
-		"area": "custom" if kind == 2 else ("style" if kind == 3 else "edge"),   # terrain_overlay DeploymentType CUSTOM / STYLE
+		"area": "style" if kind == 3 or not drawn.is_empty() else ("custom" if kind == 2 else "edge"),   # DeploymentType STYLE / CUSTOM
 		"board_d_in": _deploy_board_in().y, "neg_z": neg_z,
-		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 else []}
+		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 \
+			else drawn.get("shapes", [])}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
 	if observe.is_valid():
 		observe.call(why)

@@ -2215,6 +2215,25 @@ impl NmlCore {
         UnitStatic::build_for(reg, &p, rules_epoch.max(0) as u32).spell_amplifier_casting_mod
     }
 
+    /// The caster's casting net and its cast roll's base target (`spell::casting_net`, `spell::cast_base_target`): `chain`
+    /// holds the `spell_records` of the caster, then of the unit it joined, each read as the capture reads a ledger's
+    /// `buffs`; `amplifier` is the caster's Spell Amplifier mod, `conduit_mod` the Spell Conduit's, `base` the Caster
+    /// entry's cast target. Returns `{"net", "target"}`; unreadable records are reported and count nothing.
+    #[func]
+    fn casting_net(&self, chain: VarArray, amplifier: i64, conduit_mod: i64, base: i64, rules_epoch: i64) -> VarDictionary {
+        let epoch = rules_epoch.max(0) as u32;
+        let mods: Vec<Vec<nml_core::mods::LiveMod>> = chain.iter_shared().map(|records| {
+            let json = serde_json::json!({ "buffs": plain::integral(crate::mvcall::flat(&records)) });
+            serde_json::from_value::<nml_core::io::PlainLedger>(json).map_or_else(|e| {
+                godot_error!("NmlCore.casting_net: unreadable spell records ({e})");
+                Vec::new()
+            }, |l| nml_core::io::ledger_buffs(&l, epoch))
+        }).collect();
+        let rows: Vec<(&[nml_core::mods::LiveMod], i64)> = mods.iter().map(|m| (&m[..], 0)).collect();
+        let net = nml_core::spell::casting_net("the caster", &rows, amplifier, epoch) + conduit_mod;
+        vdict! { "net" => net, "target" => nml_core::spell::cast_base_target(base, net) }
+    }
+
     /// A1: whether a profile's Bane flag comes from Lacerate alone at `rules_epoch` (`estimate::lacerate_only`).
     #[func]
     fn estimate_lacerate_only(&self, profile: VarDictionary, rules_epoch: i64) -> bool {
@@ -2403,6 +2422,80 @@ impl NmlCore {
         d
     }
 
+    /// The AI estimate context's rule facts (`unit::table_estimate_ctx`, `AiEv.ctx_for`'s rule keys): `view` is
+    /// `AiEv._facts_view` (host member + `fatigued`, `shaken`, `heroes`, each with `limited_used`). Answers the
+    /// estimate rule keys. The rule is the core's; this only converts.
+    #[func]
+    fn ev_estimate_ctx(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let member = |d: &VarDictionary| nml_core::unit::CounterMember {
+            member: crate::plain::table_member(d),
+            limited_used: crate::plain::any_array(&d.get("limited_used").unwrap_or_default())
+                .iter_shared()
+                .map(|v| crate::plain::text(&v))
+                .collect(),
+        };
+        let members: Vec<nml_core::unit::CounterMember> = std::iter::once(member(&view))
+            .chain(
+                crate::plain::any_array(&view.get("heroes").unwrap_or_default())
+                    .iter_shared()
+                    .map(|h| member(&h.try_to::<VarDictionary>().unwrap_or_default())),
+            )
+            .collect();
+        let flag = |k: &str| crate::plain::flag(&view.get(k).unwrap_or_default());
+        let f = nml_core::unit::table_estimate_ctx(
+            reg,
+            &members,
+            flag("fatigued"),
+            flag("shaken"),
+            rules_epoch.max(0) as u32,
+        );
+        let mut d = VarDictionary::new();
+        d.set("defense", f.defense);
+        d.set("morale_bonus", f.morale_bonus);
+        d.set("valiant_bonus", f.valiant_bonus);
+        d.set("tough", f.tough);
+        d.set("artillery", f.artillery);
+        d.set("artillery_shooter_over_in", f.artillery_shooter_over_in);
+        d.set(
+            "artillery_shooter_needs_hold",
+            f.artillery_shooter_needs_hold,
+        );
+        d.set("artillery_target_over_in", f.artillery_target_over_in);
+        d.set(
+            "artillery_target_hit_penalty_v36",
+            f.artillery_target_hit_penalty_v36,
+        );
+        d.set(
+            "artillery_target_most_models",
+            f.artillery_target_most_models,
+        );
+        d.set("furious", f.furious);
+        d.set("fearless", f.fearless);
+        d.set("impact", f.impact);
+        d.set("heavy_impact", f.heavy_impact);
+        d.set("ravage", f.ravage);
+        d.set("stealth", f.stealth);
+        d.set("evasive", f.evasive);
+        d.set("melee_evasion", f.melee_evasion);
+        d.set("fortified", f.fortified);
+        d.set("fortified_over_in", f.fortified_over_in);
+        d.set("guarded", f.guarded);
+        d.set("guarded_charge_over_in", f.guarded_charge_over_in);
+        d.set("ranged_shrouding", f.ranged_shrouding);
+        d.set("shielded", f.shielded);
+        d.set("counter_strikes_first", f.counter_strikes_first);
+        d.set("brace_models", f.brace_models);
+        d.set("parry_dice", f.parry_dice);
+        d.set("parry_carrier_dice", f.parry_carrier_dice);
+        d.set("regeneration", f.regeneration);
+        d.set("regen_target", f.regen_target);
+        d.set("regen_target_spell", f.regen_target_spell);
+        d.set("aircraft_hit_penalty", f.aircraft_hit_penalty);
+        d
+    }
+
     /// The Counter facts of a live unit (`unit::table_counter_facts`): `view` is the host's member dictionary
     /// (`plain::table_member`, its weapons with `name` and `attacks`) with `limited_used`, `fatigued`, `shaken` and
     /// `heroes` (one member dictionary with its own `limited_used` per attached hero). Answers `has_counter`,
@@ -2574,6 +2667,21 @@ impl NmlCore {
     #[func]
     fn rules_unit_rating(&self, view: VarDictionary, rule_name: GString) -> i64 {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
+    }
+
+    /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
+    /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
+    /// `view` is `AiEv.rules_view` (its `special_rules` and `alive`).
+    #[func]
+    fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64) -> VarDictionary {
+        let rules = &crate::plain::table_member(&view).p.special_rules;
+        let alive = view.get("alive").map_or(0, |v| plain::int(&v));
+        let group = nml_core::caster_tokens::is_group(rules);
+        vdict! {
+            "value" => nml_core::caster_tokens::value(rules, alive),
+            "group" => group,
+            "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive),
+        }
     }
 
     /// The per-activation charge exemption from the live unit's own rule entries.
@@ -4917,6 +5025,13 @@ impl NmlCore {
     fn aura_token_draw(&self, held: PackedInt64Array, total: i64) -> PackedInt64Array {
         let takes = nml_core::spell::draw_aura_tokens(held.as_slice(), total);
         PackedInt64Array::from(&takes[..])
+    }
+
+    /// Number of spell tokens this utility spell drains at `rules_epoch` (`spell::token_drain_of`),
+    /// or 0 when not a token-drain utility spell or below `PENDING_EPOCH_SPELL_TOKEN_DRAIN`.
+    #[func]
+    fn spell_token_drain(&self, spell_name: GString, effect_kind: GString, rules_epoch: i64) -> i64 {
+        nml_core::spell::token_drain_of(&spell_name.to_string(), &effect_kind.to_string(), u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).

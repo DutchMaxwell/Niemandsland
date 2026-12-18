@@ -9080,7 +9080,7 @@ impl UnitStatic {
             base_radius: p.base_radius,
             is_caster,
             spells,
-            caster_group: has_special_rule(&p.special_rules, "Caster Group"),
+            caster_group: crate::caster_tokens::is_group(&p.special_rules),
             casts_per_round: p.caster_value,
             // Wave 4 follow-up (port-spell-accumulator), gated on the FROZEN
             // `EPOCH_7_TABLE_RULES`: a record below 7 keeps the flag off and
@@ -9722,6 +9722,101 @@ pub fn table_counter_facts(
                 .is_none_or(|e| e.param_b_or("strikes_first", true))
         });
     f
+}
+
+/// The rule facts of the AI estimate context (`AiEv.ctx_for`): its defense, morale, artillery, offensive, defensive and
+/// Counter keys, all read from the live unit the table's way. Each field mirrors a former GDScript direct rule read.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TableEstimateCtx {
+    pub defense: i64,
+    pub morale_bonus: i64,
+    pub valiant_bonus: i64,
+    pub tough: i64,
+    pub artillery: bool,
+    pub artillery_shooter_over_in: f64,
+    pub artillery_shooter_needs_hold: bool,
+    pub artillery_target_over_in: f64,
+    pub artillery_target_hit_penalty_v36: i64,
+    pub artillery_target_most_models: bool,
+    pub furious: bool,
+    pub fearless: bool,
+    pub impact: i64,
+    pub heavy_impact: i64,
+    pub ravage: i64,
+    pub stealth: bool,
+    pub evasive: bool,
+    pub melee_evasion: bool,
+    pub fortified: bool,
+    pub fortified_over_in: f64,
+    pub guarded: bool,
+    pub guarded_charge_over_in: f64,
+    pub ranged_shrouding: bool,
+    pub shielded: bool,
+    pub counter_strikes_first: bool,
+    pub brace_models: i64,
+    pub parry_dice: i64,
+    pub parry_carrier_dice: i64,
+    pub regeneration: bool,
+    pub regen_target: i64,
+    pub regen_target_spell: i64,
+    pub aircraft_hit_penalty: i64,
+}
+
+/// See `TableEstimateCtx`. `members` lists the host first, then its attached heroes (dead ones included: every fact
+/// skips them); `fatigued` and `shaken` are the host's states. Read at `rules_epoch`.
+pub fn table_estimate_ctx(
+    reg: &mut Registries, members: &[CounterMember], fatigued: bool, shaken: bool, rules_epoch: u32,
+) -> TableEstimateCtx {
+    reg.set_rules_epoch(rules_epoch);
+    let Some(host_cm) = members.first() else { return TableEstimateCtx::default() };
+    let host = &host_cm.member;
+    let heroes: Vec<TableMember> = members.iter().skip(1).map(|m| m.member.clone()).collect();
+    let facts = table_unit_facts(reg, host, &heroes, fatigued, rules_epoch);
+    let p = &host.p;
+    let v36 = rule_on(rules_epoch, EPOCH_73_V36);
+    let armor = if unit_rule_active(reg, p, "Armor") { unit_rating(&p.special_rules, "Armor") } else { 0 };
+    let morale_bonus = if v36 {
+        captured_morale(reg, host, &heroes, rules_epoch).0 - facts.morale_rating
+    } else if unit_rule_active(reg, p, "Banner") {
+        unit_param_i(reg, p, "Banner", "morale_bonus", BANNER_MORALE_BONUS)
+    } else {
+        0
+    };
+    let counter_strikes_first = table_counter_facts(reg, members, fatigued, shaken, rules_epoch).strikes_first;
+    TableEstimateCtx {
+        defense: armored_defense(p.defense, armor),
+        morale_bonus,
+        valiant_bonus: if v36 { facts.valiant_bonus } else { 0 },
+        tough: unit_rating(&p.special_rules, "Tough").max(1),
+        artillery: has_special_rule(&p.special_rules, "Artillery"),
+        artillery_shooter_over_in: if v36 { unit_param_f(reg, p, "Artillery", "shooter_over_in", 0.0) } else { 0.0 },
+        artillery_shooter_needs_hold: v36 && unit_param_b_or(reg, p, "Artillery", "shooter_requires_hold", false),
+        artillery_target_over_in: if v36 { unit_param_f(reg, p, "Artillery", "target_over_in", 0.0) } else { 0.0 },
+        artillery_target_hit_penalty_v36: if v36 { unit_param_i(reg, p, "Artillery", "target_hit_penalty_v36", 1) } else { 0 },
+        artillery_target_most_models: v36 && table_on_most(host, &heroes, "Artillery"),
+        furious: has_special_rule(&p.special_rules, "Furious"),
+        fearless: table_on_all(host, &heroes, "Fearless"),
+        impact: unit_rating(&p.special_rules, "Impact"),
+        heavy_impact: unit_rating(&p.special_rules, "Heavy Impact"),
+        ravage: unit_rating(&p.special_rules, "Ravage"),
+        stealth: if v36 { table_on_most(host, &heroes, "Stealth") } else { table_on_all(host, &heroes, "Stealth") },
+        evasive: table_family_on(host, &heroes, &MOST_MODELS_MOR06, "Evasive", rules_epoch),
+        melee_evasion: facts.melee_evasion,
+        fortified: facts.fortified,
+        fortified_over_in: facts.fortified_over_in,
+        guarded: facts.guarded,
+        guarded_charge_over_in: crate::combat::charge_over_in(rules_epoch),
+        ranged_shrouding: table_family_on(host, &heroes, &MOST_MODELS_MOR06, "Ranged Shrouding", rules_epoch),
+        shielded: facts.shielded,
+        counter_strikes_first,
+        brace_models: facts.brace_models,
+        parry_dice: facts.parry_dice,
+        parry_carrier_dice: facts.parry_carrier_dice,
+        regeneration: facts.regen_target > 0,
+        regen_target: facts.regen_target,
+        regen_target_spell: facts.regen_target_spell,
+        aircraft_hit_penalty: facts.aircraft_hit_penalty,
+    }
 }
 
 #[cfg(test)]

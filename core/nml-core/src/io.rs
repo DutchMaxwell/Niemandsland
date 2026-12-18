@@ -1315,6 +1315,11 @@ pub(crate) fn state_of(
 /// (`nml-core-godot` plain.rs `build_state`), so both readers fold the
 /// same record the same way. `alive`, `is_attached` and
 /// `ambush_arrived_round` are the unit's own facts `growth_round` derives from.
+/// The live records a ledger's `buffs` (the unit's `spell_records`) fold into at `rules_epoch`, in their order.
+pub fn ledger_buffs(ledger: &PlainLedger, rules_epoch: u32) -> Vec<LiveMod> {
+    ledger.buffs.iter().map(|b| b.to_live_mod(rules_epoch)).collect()
+}
+
 pub fn fold_ledger(
     st: &mut State,
     ui: usize,
@@ -1324,9 +1329,7 @@ pub fn fold_ledger(
     is_attached: bool,
     ambush_arrived_round: i64,
 ) {
-    for b in &ledger.buffs {
-        st.buffs[ui].push(b.to_live_mod(rules_epoch));
-    }
+    st.buffs[ui].extend(ledger_buffs(ledger, rules_epoch));
     st.hit_and_run_round[ui] = ledger.hit_and_run_round;
     st.delayed_action_round[ui] = ledger.delayed_action_round;
     // The table's bool is round-scoped by its own erase, so a stamp that
