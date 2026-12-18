@@ -95,6 +95,7 @@ func test_stage_keeps_the_open_battle_log_readable_until_dragged() -> void:
 
 
 func test_wider_melee_result_clears_the_open_dice_tray_with_the_log_closed() -> void:
+	(_main.get_node("UI/HUD/ToolRail") as ToolRail).set_open(&"dice", true)   # the table starts with it closed
 	_main.battle_log_panel.set_open(false)
 	var stage: CombatStage = _main.combat_stage
 	stage.force_for_tests = true

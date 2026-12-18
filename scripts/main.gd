@@ -125,7 +125,7 @@ const DICE_COUNT_STEPS: Array[int] = [-10, -5, -1, 1, 5, 10]
 const NO_DICE_TINT := Color.TRANSPARENT      # sentinel: no colour-tag tint on a result count (#77)
 # The dice window is the house-style prototype (23.09.): every colour, radius and font size comes
 # from HouseStyle — no literals here. Collapsed = folded to its header at the bottom-right corner.
-var _dice_collapsed: bool = false
+var _dice_collapsed: bool = true
 var _dice_collapse_button: Button = null   # the dice window's × — closes it into the tool rail
 var _tool_rail: ToolRail = null
 var _top_bar: TopBar = null
@@ -4383,8 +4383,9 @@ func _solo_deploy_panel_relayout() -> void:
 		# occupies (tab / open card fan / presented card) — the box must never cover
 		# the cards. A player-dragged spot still wins unconditionally.
 		var dock_clear: float = 54.0
-		if unit_dock != null and unit_dock.has_method("occupied_height"):
-			dock_clear = maxf(dock_clear, float(unit_dock.occupied_height()) + 14.0)
+		if unit_dock != null and unit_dock.has_method("occupied_height_under"):
+			var under := float(unit_dock.occupied_height_under((vp.x - sz.x) * 0.5, (vp.x + sz.x) * 0.5))
+			dock_clear = maxf(dock_clear, under + 14.0)
 		_solo_deploy_ui_pos = Vector2((vp.x - sz.x) * 0.5, vp.y - sz.y - dock_clear)
 	_solo_deploy_ui_pos = _solo_deploy_ui_pos.clamp(Vector2.ZERO, (vp - sz).max(Vector2.ZERO))
 	_solo_deploy_ui_panel.position = _solo_deploy_ui_pos
@@ -13202,7 +13203,7 @@ func _build_tool_rail() -> void:
 	$UI/HUD.add_child(_tool_rail)
 	_tool_rail.setup(self, _dice_panel)
 	_tool_rail.tool_changed.connect(_on_tool_rail_changed)
-	_tool_rail.set_open(&"dice", true)   # the dice window opens as it always stood open
+	_set_dice_collapsed(true)   # the table starts clear (maintainer 18.12.); every roll opens the dice window
 
 
 ## The top bar (house style, 23.09.): ☰, round and phase / turn left, Battle Log, "? Controls" (the key
@@ -16610,7 +16611,9 @@ func _start_tutorial() -> void:
 		"map_layout": map_layout_editor,
 		"terrain_shelf": _sandbox_shelf,   # usually still null here — late-bound on first Terrain Mode
 		"terrain_mode_btn": _terrain_mode_btn,
+		"open_dice": _set_dice_collapsed.bind(false),
 	})
+	_set_dice_collapsed(true)   # the board stays clear behind the welcome dialog; a dice step opens it
 	_tutorial_director.begin(progress, _tutorial_start_lesson)
 
 
