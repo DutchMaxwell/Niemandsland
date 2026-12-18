@@ -224,9 +224,12 @@ func press_start() -> void:
 ## A ladder-free x-ledge of the generated board `seed_value` that drops `drop_in` inches: [high, low] cell centres in
 
 
-## world metres (y = the cell's height), or [] when the board has none.
+## world metres (y = the cell's height), or [] when the board has none. Neither cell is a solid one (a tank cluster or
+## a crane foot is no ground to jump from or to).
 static func ledge(seed_value: int, drop_in: float) -> Array:
-	var layout: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_layout_themed", seed_value, "")
+	var core := ClassDB.instantiate("NmlCore") as Object
+	var layout: Dictionary = core.call("boardgen_layout_themed", seed_value, "")
+	var solid: Array = (core.call("boardgen_tiers", seed_value, "") as Dictionary)["solid_cells"]
 	var nx := int(layout["nx"])
 	var cell := float(layout["cell_in"])
 	var cells: Array = layout["cells"]
@@ -239,7 +242,8 @@ static func ledge(seed_value: int, drop_in: float) -> Array:
 			continue
 		var a := int(cells[i]["level"])
 		var b := int(cells[i + 1]["level"])
-		if a <= b or ladders.has([i + 1, i]) or not is_equal_approx(float(lv[a]) - float(lv[b]), drop_in):
+		if a <= b or ladders.has([i + 1, i]) or not is_equal_approx(float(lv[a]) - float(lv[b]), drop_in) \
+				or solid.has(i) or solid.has(i + 1):
 			continue
 		var centre := func(k: int, lvl: int) -> Vector3:
 			return Vector3(((k % nx) + 0.5 - nx / 2.0) * cell * INCH, float(lv[lvl]) * INCH,
