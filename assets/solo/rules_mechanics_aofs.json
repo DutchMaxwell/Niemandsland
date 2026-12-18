@@ -2064,6 +2064,14 @@
     "book_version": "3.5.3",
     "params": {
      "extra_attack": true
+    },
+    "next": {
+     "since_epoch": 176,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_attack": true
+     }
     }
    },
    "Crazed Boost": {
@@ -2094,6 +2102,29 @@
      "threshold": 3,
      "bypass_regen": true
     }
+   },
+   "Enhanced Crazed": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Crazed",
+     "extra_attack": true,
+     "surge_low": 5
+    },
+    "since_epoch": 176
+   },
+   "Enhanced Crazed Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true,
+     "grants": "Enhanced Crazed"
+    },
+    "since_epoch": 176
    },
    "Hit & Run Fighter": {
     "primitive": "Hit & Run Fighter",
@@ -3641,6 +3672,28 @@
      "impact_reduction_per_model": 1
     }
    },
+   "Enhanced Savage": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Savage",
+     "over_in": 0
+    },
+    "since_epoch": 176
+   },
+   "Enhanced Savage Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true,
+     "grants": "Enhanced Savage"
+    },
+    "since_epoch": 176
+   },
    "Melee Evasion": {
     "primitive": "Melee Evasion",
     "rated": false,
@@ -3741,6 +3794,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 176,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Savage Boost": {
@@ -5111,6 +5173,18 @@
      "target": "attacking_unit"
     }
    },
+   "Demolish": {
+    "primitive": "Indirect",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignores_cover": true,
+     "cover_only": true,
+     "ap_bonus": 1,
+     "condition": "near_terrain"
+    },
+    "since_epoch": 176
+   },
    "Disintegrate": {
     "primitive": "Disintegrate",
     "rated": false,
@@ -5122,6 +5196,29 @@
      "bypass_regen": true
     }
    },
+   "Enhanced Gloom-Mist": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Gloom-Mist"
+    },
+    "since_epoch": 176
+   },
+   "Enhanced Gloom-Mist Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true,
+     "grants": "Enhanced Gloom-Mist"
+    },
+    "since_epoch": 176
+   },
    "Gloom-Mist": {
     "primitive": "Stealth",
     "rated": false,
@@ -5130,6 +5227,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 176,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Gloom-Mist Boost": {
@@ -5148,6 +5256,16 @@
     "params": {
      "grants": "Gloom-Mist Boost"
     }
+   },
+   "Grounded Evasion": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "terrain_within_in": 1
+    },
+    "since_epoch": 176
    },
    "Grounded Stealth": {
     "primitive": "Stealth",
@@ -5489,6 +5607,27 @@
      "bypass_regen": true
     }
    },
+   "Enhanced Guardian": {
+    "primitive": "Fortified",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "incoming_ap_reduction": 2
+    },
+    "since_epoch": 176
+   },
+   "Enhanced Guardian Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true,
+     "grants": "Enhanced Guardian"
+    },
+    "since_epoch": 176
+   },
    "Fast Aura": {
     "primitive": "Fast",
     "rated": false,
@@ -5505,6 +5644,14 @@
     "params": {
      "incoming_ap_reduction": 1,
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 176,
+     "primitive": "Fortified",
+     "book_version": "3.6.1",
+     "params": {
+      "incoming_ap_reduction": 1
+     }
     }
    },
    "Guardian Boost": {
@@ -5557,6 +5704,29 @@
      "max_picks": 3,
      "lost_if_bearer_killed": true
     }
+   },
+   "Piercing Marksman": {
+    "primitive": "Piercing Hunter",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "condition": "ranged_over",
+     "over_in": 9.0
+    },
+    "since_epoch": 176
+   },
+   "Piercing Marksman Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Marksman",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 176
    },
    "Piercing Target": {
     "primitive": "Piercing Tag",
@@ -5892,6 +6062,18 @@
     "params": {
      "place_in": 9.0
     }
+   },
+   "Versatile Warrior Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Versatile Warrior",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 176
    }
   },
   "kingdom_of_angels": {
@@ -6485,6 +6667,18 @@
      "lost_if_bearer_killed": true
     }
    },
+   "Piercing Charge Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Charge",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 176
+   },
    "Piercing Hunter": {
     "primitive": "Piercing Hunter",
     "rated": false,
@@ -6507,6 +6701,29 @@
      "max_picks": 3,
      "lost_if_bearer_killed": true
     }
+   },
+   "Piercing Marksman": {
+    "primitive": "Piercing Hunter",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "condition": "ranged_over",
+     "over_in": 9.0
+    },
+    "since_epoch": 176
+   },
+   "Piercing Marksman Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Marksman",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 176
    },
    "Regeneration Aura": {
     "primitive": "Regeneration",
@@ -6569,6 +6786,28 @@
     "params": {
      "incoming_ap_reduction": 1
     }
+   },
+   "Grounded Defense": {
+    "primitive": "Shielded",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "defense_bonus": 1,
+     "terrain_within_in": 1
+    },
+    "since_epoch": 176
+   },
+   "Grounded Defense Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Grounded Defense",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 176
    },
    "Grounded Precision": {
     "primitive": "Shot Modifier",
@@ -6721,6 +6960,17 @@
     "params": {
      "extra_wound_per_save_one": 1
     }
+   },
+   "Smash": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "condition": "over_half_range",
+     "bypass_regen": false
+    },
+    "since_epoch": 176
    },
    "Strider Aura": {
     "primitive": "Aura Channel",
@@ -7731,6 +7981,30 @@
      "max_targets": 4
     }
    },
+   "Enhanced Raider": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_low": 5,
+     "bypass_regen": false,
+     "upgrades": "Raider",
+     "over_in": 0
+    },
+    "since_epoch": 176
+   },
+   "Enhanced Raider Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true,
+     "grants": "Enhanced Raider"
+    },
+    "since_epoch": 176
+   },
    "Precision Fighter Aura": {
     "primitive": "Shot Modifier",
     "rated": false,
@@ -7763,6 +8037,15 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": false
+    },
+    "next": {
+     "since_epoch": 176,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": false
+     }
     }
    },
    "Raider Boost": {
@@ -9885,6 +10168,28 @@
    }
   },
   "shortling_alliances": {
+   "Enhanced Tenacious": {
+    "primitive": "Shielded",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "defense_bonus": 1,
+     "upgrades": "Tenacious"
+    },
+    "since_epoch": 176
+   },
+   "Enhanced Tenacious Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true,
+     "grants": "Enhanced Tenacious"
+    },
+    "since_epoch": 176
+   },
    "Furious Aura": {
     "primitive": "Aura Channel",
     "rated": false,
@@ -9907,6 +10212,20 @@
      "picked_pregame": true,
      "lost_if_bearer_dies": true
     }
+   },
+   "Obliterate": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 4,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true,
+     "over_in": 0
+    },
+    "since_epoch": 176
    },
    "Precision Frenzy": {
     "primitive": "Growth Markers",
@@ -9983,6 +10302,15 @@
     "params": {
      "defense_bonus": 1,
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 176,
+     "primitive": "Guarded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "over_in": 9
+     }
     }
    },
    "Tenacious Boost": {
@@ -10300,6 +10628,18 @@
    }
   },
   "trade_federations": {
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 176
+   },
    "Counter-Attack": {
     "primitive": "Counter",
     "rated": false,
@@ -10341,6 +10681,31 @@
      "bypass_regen": true
     }
    },
+   "Enhanced Exotic Gear": {
+    "primitive": "Versatile Attack",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "hit_bonus": 1,
+     "pick_one": true,
+     "no_gate_v36": true,
+     "upgrades": "Exotic Gear"
+    },
+    "since_epoch": 176
+   },
+   "Enhanced Exotic Gear Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true,
+     "grants": "Enhanced Exotic Gear"
+    },
+    "since_epoch": 176
+   },
    "Exotic Gear": {
     "primitive": "Versatile Attack",
     "rated": false,
@@ -10350,6 +10715,17 @@
      "hit_bonus": 1,
      "over_in": 9,
      "pick_one": true
+    },
+    "next": {
+     "since_epoch": 176,
+     "primitive": "Versatile Attack",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "hit_bonus": 1,
+      "pick_one": true,
+      "closest": true
+     }
     }
    },
    "Exotic Gear Boost": {
@@ -10379,6 +10755,19 @@
      "grants": "Fearless"
     }
    },
+   "Fragment": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 4,
+     "condition": "def_4_6",
+     "bypass_regen": false,
+     "over_in": 0
+    },
+    "since_epoch": 176
+   },
    "Piercing Hunter": {
     "primitive": "Piercing Hunter",
     "rated": false,
@@ -10401,6 +10790,29 @@
      "max_picks": 3,
      "lost_if_bearer_killed": true
     }
+   },
+   "Piercing Marksman": {
+    "primitive": "Piercing Hunter",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "condition": "ranged_over",
+     "over_in": 9.0
+    },
+    "since_epoch": 176
+   },
+   "Piercing Marksman Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Marksman",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 176
    },
    "Precision Spotter": {
     "primitive": "Utility Buff",
@@ -10455,6 +10867,18 @@
    }
   },
   "treasure_hunters": {
+   "Bravery Aura": {
+    "primitive": "Banner",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "morale_bonus": 1,
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 176
+   },
    "Courage Aura": {
     "primitive": "Banner",
     "rated": false,
@@ -10483,6 +10907,29 @@
      "uses_per_round": 1,
      "requires_opponent_surplus": true
     }
+   },
+   "Enhanced Runner": {
+    "primitive": "Fast",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "advance_mod": 1,
+     "rush_mod": 2,
+     "upgrades": "Runner"
+    },
+    "since_epoch": 176
+   },
+   "Enhanced Runner Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true,
+     "grants": "Enhanced Runner"
+    },
+    "since_epoch": 176
    },
    "Furious Aura": {
     "primitive": "Aura Channel",
@@ -10580,6 +11027,15 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 2
+    },
+    "next": {
+     "since_epoch": 176,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2
+     }
     }
    },
    "Runner Boost": {

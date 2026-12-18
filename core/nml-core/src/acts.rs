@@ -1243,6 +1243,13 @@ pub const PENDING_EPOCH_DRAG_DIFFICULT_UNIFY: u32 = 172;
 /// waivers need Hold. Earlier recordings waive sight and sight-blocker cover for any volley, moved or not.
 pub const PENDING_EPOCH_INDIRECT_MARK_HOLD: u32 = 173;
 
+/// GFF / AoFS v3.6.1 army books: the rows the skirmish-only factions never got. Each "Enhanced X (Aura)" is the 3.6 name of
+/// the faction's 3.5.3 "X Boost (Aura)" row, read as its GF / AoF twin with the same text; the partial rows (Purge, Smash,
+/// Fragment, the picking auras, ...) copy the same rule's row from another faction (`rules_mechanics_export.py`
+/// PENDING_SPINOFF_ROWS). From 176 the rows answer and the name seams below read the new names; earlier recordings
+/// keep the rules unmodeled.
+pub const PENDING_EPOCH_SPINOFF_ROWS: u32 = 176;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
