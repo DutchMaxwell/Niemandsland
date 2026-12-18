@@ -334,6 +334,8 @@ func test_the_real_furious_mark_lands_on_the_target_and_arms_a_charger() -> void
 	target.unit_properties["game_system"] = "aof"
 	target.unit_properties["faction_folder"] = "ossified_undead"
 	var ally := E2EBoot.make_unit(_main, 1, "Ally", [Vector3(0.0, 0, 0.3)])
+	_main.opr_army_manager.game_units[target.unit_id] = target
+	_main.opr_army_manager.game_units[ally.unit_id] = ally
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.land_vs_mark(_main, bearer, target)
 	var on_target := _attacker_records(target)
@@ -341,11 +343,10 @@ func test_the_real_furious_mark_lands_on_the_target_and_arms_a_charger() -> void
 		.override_failure_message("#845 option (b) — the Furious Mark's attackers-side record must land on " +
 			"the TARGET (target records: %s)" % str(on_target)) \
 		.contains(["Furious"])
-	var profile: Dictionary = _main._solo_bridge_granted_flags(ally, {}, target)
-	assert_bool(bool(profile.get("furious", false))) \
-		.override_failure_message("#845 option (b) — a friendly charger must gain Furious from the target's " +
-			"attackers-side record at the charge-damage bridge (profile: %s)" % str(profile)) \
-		.is_true()
+	var granted: PackedStringArray = AiSpell.granted_rules_of(ally, target, false)
+	assert_array(Array(granted)).override_failure_message(
+		"#845 option (b) — a friendly charger must gain Furious from the target's attackers-side " +
+		"record (grants: %s)" % str(granted)).contains(["Furious"])
 	assert_bool(bearer.has_special_rule("Furious")) \
 		.override_failure_message("#845 option (b) — the bearer itself must gain nothing live") \
 		.is_false()
@@ -355,10 +356,8 @@ func test_the_real_furious_mark_lands_on_the_target_and_arms_a_charger() -> void
 # EPOCH 34 UNSTOPPABLE MARK — the mark's REGENERATION half on the TABLE.
 # =====================================================================================
 # _solo_apply_vs_marks records the base rule "Unstoppable" on the TARGET with
-# beneficiary "attackers"; _solo_bridge_granted_flags folds it into the
-# profile's `unstoppable` flag for the to-hit clamp and tags the fold with
-# `_unstoppable_from_spell`. _solo_ignores_regen reads the SAME tag, so the
-# once-grant cuts through the Regeneration of a Tough-regenerating block
+# beneficiary "attackers"; AiSpell.granted_rules_of reads it from the core's table grants. _solo_ignores_regen reads the
+# same once-grant so it cuts through the Regeneration of a Tough-regenerating block
 # exactly where the clamp fires — one record, spent once per attack sequence
 # (_solo_consume_once_mods), never twice.
 func _inject_unstoppable_mark_map() -> void:

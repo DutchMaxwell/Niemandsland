@@ -266,6 +266,8 @@
         "scripts/solo/deployment_catalog.gd:_offered": "reads the deployment zone catalogue (data access)",
         "scripts/solo/deployment_catalog.gd:board_key": "reads the deployment zone catalogue (data access)",
         "scripts/solo/deployment_catalog.gd:disc_style": "reads the deployment zone catalogue (data access)",
+        "scripts/solo/deployment_catalog.gd:drawn_zone": "converts a player-drawn zone's corners (world metres) into the core placer's bounding rect and inch polygon; decides nothing, the core judges every base",
+        "scripts/solo/deployment_catalog.gd:drawn_zone_of": "picks the player-drawn zone shown in a slot's colour (Custom Zones) for the core placer; decides nothing, the core judges every base",
         "scripts/solo/deployment_catalog.gd:get_style": "reads the deployment zone catalogue (data access)",
         "scripts/solo/deployment_catalog.gd:register_style": "reads the deployment zone catalogue (data access)",
         "scripts/solo/deployment_catalog.gd:reset_cache": "forgets the cached zone catalogue (a test seam, no production caller)",

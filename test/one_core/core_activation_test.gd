@@ -1545,6 +1545,24 @@ func test_an_aircraft_advance_drop_gets_thirty_more_inches_at_the_live_epoch() -
 	assert_int(_placed(u).size()).override_failure_message("the session's placement").is_equal(1)
 
 
+## Release pin (rules epoch 154; GF Core Rules v3.6.1 p.2, Aircraft: "cannot be charged and cannot engage in melee"): the
+## table's melee gate (`CoreActivation.melee_verdict`, read by `_solo_validate_target`) asks the core with the recorder
+## epoch. A unit in base contact with an Aircraft unit may engage it at 153; at the live epoch the core answers "aircraft".
+func test_an_aircraft_cannot_be_engaged_in_melee_at_the_live_epoch() -> void:
+	var jets := _human("Jets", ["Aircraft"])
+	var foe := ParityTable._make_unit(_main, {"player": 2, "name": "Foe", "models": 2, "x_in": 1.0, "z_step_in": 1.2,
+		"quality": 4, "defense": 4, "tough": 1, "game_system": "gf", "faction_folder": "robot_legions", "rules": []},
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 2, "rules": []})
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 153
+	var old := CoreActivation.melee_verdict(foe, jets)
+	AiActRecorder.rules_epoch = was
+	var live := CoreActivation.melee_verdict(foe, jets)
+	assert_bool(bool(old["ok"])).override_failure_message("153 lets the foe engage: %s" % [old]).is_true()
+	assert_str(str(live["reason"])).override_failure_message("the live epoch at %d: %s" % [was, live]).is_equal("aircraft")
+	assert_bool(bool(live["ok"])).is_false()
+
+
 ## A refused drop snaps back through the drag's own restore: the other table gets one move batch with the drag's start
 ## positions (#2665's broadcast; this step adds none) and the refusal's log event.
 func test_a_refused_drop_snaps_back_and_tells_the_other_table() -> void:

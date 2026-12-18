@@ -31,7 +31,7 @@ use crate::acts::{
     EPOCH_22_SCREENED_MELEE, EPOCH_23_INERT_MARKS, EPOCH_32_STRAFING,
     EPOCH_34_UNSTOPPABLE_MARK, EPOCH_37_UNSTOPPABLE_AURA, EPOCH_38_WATCHBORN_LATCH,
     EPOCH_41_SELF_DESTRUCT_SURVIVORS, EPOCH_44_SURGE_MARK, EPOCH_48_CASTER_BOOST,
-    EPOCH_51_CASTER_INTERFERENCE, EPOCH_52_UTILITY_SPELLS, EPOCH_56_GROUNDED_PROTECTION,
+    EPOCH_51_CASTER_INTERFERENCE, EPOCH_56_GROUNDED_PROTECTION,
     EPOCH_61_PRECISION_MARKERS, EPOCH_62_CASTING_MOD, EPOCH_65_MELEE_TRUTH,
     EPOCH_134_SPELL_RAPID_CHARGE, EPOCH_66_DISTANCE_TRUTH, EPOCH_67_MARKERS_BURSTS, EPOCH_68_MODIFIER_SUM,
     EPOCH_71_RAPID_CHARGE_MARK, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES,
@@ -3164,6 +3164,51 @@ fn caster_member_of(statics: &[UnitStatic], state: &State, u: usize, seams: Seam
         .find(|&h| state.alive[h] > 0 && statics[state.roster.profile[h]].is_caster)
 }
 
+/// Living caster members of `target`'s unit in drain order: host first, then living joined heroes.
+pub(crate) fn caster_members_of(statics: &[UnitStatic], state: &State, target: usize, hero_attach: bool) -> Vec<usize> {
+    let host = if hero_attach { state.attached_to.get(target).copied().flatten().unwrap_or(target) } else { target };
+    let extra = if hero_attach { state.attached[host].as_slice() } else { &[] };
+    std::iter::once(host).chain(extra.iter().copied())
+        .filter(|&u| state.alive[u] > 0 && statics[state.roster.profile[u]].is_caster)
+        .collect()
+}
+
+/// Per-member spell-token reservation against interference: reserves up to `drain` tokens per targeted unit chain.
+pub(crate) fn token_drain_reserved(statics: &[UnitStatic], state: &State, targets: &[usize], drain: i64, hero_attach: bool) -> std::collections::HashMap<usize, i64> {
+    let mut reserved = std::collections::HashMap::new();
+    if drain <= 0 { return reserved; }
+    let mut seen = Vec::new();
+    for &t in targets {
+        let host = if hero_attach { state.attached_to.get(t).copied().flatten().unwrap_or(t) } else { t };
+        if seen.contains(&host) { continue; }
+        seen.push(host);
+        let members = caster_members_of(statics, state, host, hero_attach);
+        let held: Vec<i64> = members.iter().map(|&m| state.casts[m].max(0)).collect();
+        reserved.extend(members.into_iter().zip(crate::spell::token_drain_split(&held, drain)).filter(|&(_, r)| r > 0));
+    }
+    reserved
+}
+
+/// EV stand-in for a utility token-drain spell: 0.5 per drainable token across the target unit's living casters.
+fn token_drain_ev_of(statics: &[UnitStatic], state: &State, ti: usize, drain: i64, hero_attach: bool) -> f64 {
+    let held: Vec<i64> = caster_members_of(statics, state, ti, hero_attach).iter().map(|&m| state.casts[m].max(0)).collect();
+    0.5 * (crate::spell::token_drain_split(&held, drain).into_iter().sum::<i64>() as f64)
+}
+
+/// Drains up to `drain` spell tokens from `target`'s unit (host first, then living joined heroes, floor 0) and formats the log line.
+fn apply_token_drain_chain(statics: &[UnitStatic], state: &mut State, target: usize, spell_name: &str, drain: i64, hero_attach: bool) -> String {
+    let members = caster_members_of(statics, state, target, hero_attach);
+    let held: Vec<i64> = members.iter().map(|&m| state.casts[m].max(0)).collect();
+    let mut parts = Vec::new();
+    for (m, loss) in members.into_iter().zip(crate::spell::token_drain_split(&held, drain)) {
+        if loss <= 0 { continue; }
+        state.casts[m] = (state.casts[m] - loss).max(0);
+        parts.push(format!("{} loses {loss} spell token{}", statics[state.roster.profile[m]].name, if loss == 1 { "" } else { "s" }));
+    }
+    if parts.is_empty() { format!("{spell_name}: {} has no spell tokens to lose", statics[state.roster.profile[target]].name) }
+    else { format!("{spell_name}: {}", parts.join(", ")) }
+}
+
 
 /// `utility_targets` — up to `max_targets` legal picks
 /// for one buff, best VALUE first (`alive_count + Tough`, :16358). Alive,
@@ -3723,10 +3768,6 @@ pub(crate) fn tray_mind_control(
     tray: &mut Tray, shot: &mut ShootResult, cover: Cover,
 ) {
     if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) || next.alive[si] <= 0 { return; }
-    let terrain = match cover {
-        Cover::Board(t) => Some(t),
-        Cover::Recorded(_) => None,
-    };
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
     for bearer in bearers {
@@ -3734,62 +3775,79 @@ pub(crate) fn tray_mind_control(
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
             let Some(&ti) = utility_targets(statics, next, bearer, &pick, seams, board_of(cover)).first() else { continue; };
-            let owner = &statics[next.roster.profile[bearer]].name;
-            let passed = control_morale_passed(statics, next, ti, ControlMoraleSource { owner, rule: &spec.name, on_target: true }, seams, tray, shot);
-            say_control_test(next.player[bearer], &spec.name, owner, &statics[next.roster.profile[ti]].name, passed, tray);
-            if passed { continue; }
-            let tname = &statics[next.roster.profile[ti]].name;
-            let side = next.player[bearer];
-            // MOR-18, rules 3.6: the same unit is MOVED by Mind Control only
-            // once per round — the test above still ran and its Shaken stands.
-            if rule_on(seams.rules_epoch, EPOCH_73_V36) && next.mind_control_moved_round[ti] == next.round {
-                tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
-                    text: format!("{}: {tname} was already moved by Mind Control this round — it stays put", spec.name) });
-                shot.log.push(format!(
-                    "{}: {} was already moved by Mind Control this round — it stays put",
-                    spec.name, statics[next.roster.profile[ti]].name));
-                continue;
-            }
-            if statics[next.roster.profile[ti]].unmovable {
-                let line = format!("{}: {tname} is Immobile — it may not be moved", spec.name);
-                shot.log.push(line.clone());
-                tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: line });
-                continue;
-            }
-            let from = geom::centre(&next.positions[ti]);
-            let goal = nearest_uncontrolled_objective(next, next.player[bearer], next.player[ti], from)
-                .unwrap_or(geom::centre(&next.positions[bearer]));
-            let away = geom::sub(from, goal);
-            let len = (away[0] * away[0] + away[2] * away[2]).sqrt();
-            if len < 1e-3 { continue; }
-            let dir = [away[0] / len, away[2] / len];
-            let dist_in = clamp_move_to_board(terrain, &next.positions[ti], dir, spec.move_in as f32);
-            // H-8 (Plan H): the table's movement line (`tray_mind_control`), said for a zero move too, as the table does.
-            tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
-                text: format!("{}: {tname} fails the morale test — Shaken, moved {:.0}\" in a straight line (away from the marker)",
-                    spec.name, dist_in.max(0.0)) });
-            if dist_in <= 0.0 { continue; }
-            let step_m = dist_in * IN2M as f32;
-            let mut chain = vec![ti];
-            if seams.hero_attach { chain.extend(next.attached[ti].iter().copied()); }
-            for cm in chain {
-                for p in next.positions[cm].iter_mut() {
-                    *p = [p[0] + (dir[0] * step_m) as f64, p[1], p[2] + (dir[1] * step_m) as f64];
-                }
-                // H-8 (Plan H): the push is its own step event, in the order it happened: the table moves the unit before
-                // the volley's landings, whose `at` is the pushed position.
-                let moved_to = next.positions[cm].clone();
-                tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to });
-            }
-            if rule_on(seams.rules_epoch, EPOCH_73_V36) { next.mind_control_moved_round[ti] = next.round; }
-            if rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) {
-                shot.log.push(format!("{}: {} fails the morale test — Shaken, moved {:.0}\" in a straight line (away from the marker)",
-                    spec.name, statics[next.roster.profile[ti]].name, dist_in));
-            } else {
-                shot.log.push(format!("{}: {} is moved {:.0}\" in a straight line (away from the marker)",
-                    spec.name, statics[next.roster.profile[ti]].name, dist_in));
-            }
+            mind_control_on(statics, next, bearer, ti, &spec.name, spec.move_in, "Mind Control", seams, tray, shot, cover);
         }
+    }
+}
+
+/// One Mind Control effect from `bearer` on `ti` under the book name `rule`: the forced morale test on the target's tray
+/// (`control_morale_passed`, a failed test leaves it Shaken), then the optional straight push of up to `move_in` inches by
+/// the table's denial pick, once per round (`mind_control_moved_round`; `moved_by` names the effect in the refusal line).
+/// The Mind Control rule (`tray_mind_control`) and, from `PENDING_EPOCH_MORALE_TEST_SPELLS`, the Deep Hypnosis /
+/// Seductive Invocation cast (`tray_cast`) share it.
+#[allow(clippy::too_many_arguments)]
+fn mind_control_on(
+    statics: &[UnitStatic], next: &mut State, bearer: usize, ti: usize, rule: &str, move_in: f64, moved_by: &str,
+    seams: Seams, tray: &mut Tray, shot: &mut ShootResult, cover: Cover,
+) {
+    let terrain = match cover {
+        Cover::Board(t) => Some(t),
+        Cover::Recorded(_) => None,
+    };
+    let owner = &statics[next.roster.profile[bearer]].name;
+    let passed = control_morale_passed(statics, next, ti, ControlMoraleSource { owner, rule, on_target: true }, seams, tray, shot);
+    say_control_test(next.player[bearer], rule, owner, &statics[next.roster.profile[ti]].name, passed, tray);
+    if passed { return; }
+    let tname = &statics[next.roster.profile[ti]].name;
+    let side = next.player[bearer];
+    // MOR-18, rules 3.6: the same unit is MOVED by Mind Control only
+    // once per round — the test above still ran and its Shaken stands.
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) && next.mind_control_moved_round[ti] == next.round {
+        tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
+            text: format!("{rule}: {tname} was already moved by {moved_by} this round — it stays put") });
+        shot.log.push(format!(
+            "{}: {} was already moved by {moved_by} this round — it stays put",
+            rule, statics[next.roster.profile[ti]].name));
+        return;
+    }
+    if statics[next.roster.profile[ti]].unmovable {
+        let line = format!("{rule}: {tname} is Immobile — it may not be moved");
+        shot.log.push(line.clone());
+        tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: line });
+        return;
+    }
+    let from = geom::centre(&next.positions[ti]);
+    let goal = nearest_uncontrolled_objective(next, next.player[bearer], next.player[ti], from)
+        .unwrap_or(geom::centre(&next.positions[bearer]));
+    let away = geom::sub(from, goal);
+    let len = (away[0] * away[0] + away[2] * away[2]).sqrt();
+    if len < 1e-3 { return; }
+    let dir = [away[0] / len, away[2] / len];
+    let dist_in = clamp_move_to_board(terrain, &next.positions[ti], dir, move_in as f32);
+    // H-8 (Plan H): the table's movement line (`tray_mind_control`), said for a zero move too, as the table does.
+    tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
+        text: format!("{rule}: {tname} fails the morale test — Shaken, moved {:.0}\" in a straight line (away from the marker)",
+            dist_in.max(0.0)) });
+    if dist_in <= 0.0 { return; }
+    let step_m = dist_in * IN2M as f32;
+    let mut chain = vec![ti];
+    if seams.hero_attach { chain.extend(next.attached[ti].iter().copied()); }
+    for cm in chain {
+        for p in next.positions[cm].iter_mut() {
+            *p = [p[0] + (dir[0] * step_m) as f64, p[1], p[2] + (dir[1] * step_m) as f64];
+        }
+        // H-8 (Plan H): the push is its own step event, in the order it happened: the table moves the unit before
+        // the volley's landings, whose `at` is the pushed position.
+        let moved_to = next.positions[cm].clone();
+        tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to });
+    }
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) { next.mind_control_moved_round[ti] = next.round; }
+    if rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) {
+        shot.log.push(format!("{}: {} fails the morale test — Shaken, moved {:.0}\" in a straight line (away from the marker)",
+            rule, statics[next.roster.profile[ti]].name, dist_in));
+    } else {
+        shot.log.push(format!("{}: {} is moved {:.0}\" in a straight line (away from the marker)",
+            rule, statics[next.roster.profile[ti]].name, dist_in));
     }
 }
 
@@ -7043,6 +7101,8 @@ pub(crate) fn cast_ev_of(
 ) -> f64 {
     if entry.effect_kind == "damage" {
         spell_damage_ev_of(entry, &ctx_of(&statics[state.roster.profile[ti]], state, ti), rules_epoch)
+    } else if let drain @ 1.. = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, rules_epoch) {
+        token_drain_ev_of(statics, state, ti, drain, true)
     } else {
         modifier_cast_ev_of(statics, state, si, entry, ti)
     }
@@ -10923,11 +10983,16 @@ fn best_spell_target(
 ) -> Option<(usize, usize)> {
     let player = state.player[si];
     let sight_required = !rule_on(rules_epoch, EPOCH_73_V36) || entry.needs_los;
+    let drain = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, rules_epoch);
     let mut best: Option<(usize, usize)> = None;
     let mut best_ev = -1.0f64;
     let mut best_d = f64::INFINITY;
     for ti in 0..state.units() {
         if state.player[ti] == player || state.alive[ti] <= 0 {
+            continue;
+        }
+        // Unit-targeted token drain targets the living host unit (which includes joined heroes).
+        if drain > 0 && state.attached_to.get(ti).copied().flatten().is_some_and(|h| state.alive[h] > 0) {
             continue;
         }
         // The official walk (spell_candidates, PR 1's twin): the FIRST
@@ -10954,7 +11019,11 @@ fn best_spell_target(
         }
         let Some((ou, d)) = reach else { continue; };
         let ut = &statics[state.roster.profile[ti]];
-        let ev = spell_damage_ev_of(entry, &ctx_of(ut, state, ti), rules_epoch);
+        let ev = if drain > 0 {
+            token_drain_ev_of(statics, state, ti, drain, true)
+        } else {
+            spell_damage_ev_of(entry, &ctx_of(ut, state, ti), rules_epoch)
+        };
         if ev > best_ev + CONTROL_EPS || ((ev - best_ev).abs() <= CONTROL_EPS && d < best_d) {
             best_ev = ev;
             best_d = d;
@@ -10994,7 +11063,7 @@ fn pick_cast(
             let Some(a) = crate::spell::utility_archetype_of(&entry.name) else {
                 continue;
             };
-            if !rule_on(rules_epoch, EPOCH_52_UTILITY_SPELLS) {
+            if !rule_on(rules_epoch, a.since_epoch()) {
                 continue;
             }
             if a.friendly() {
@@ -11029,7 +11098,7 @@ fn apply_cast_effect(
     rng: Option<&mut GodotRng>,
 ) {
     if entry.effect_kind == "utility" {
-        apply_utility_effect(statics, state, ti, entry, scale);
+        apply_utility_effect(statics, state, ti, entry, scale, seams);
         return;
     }
     if entry.effect_kind == "damage" {
@@ -11108,11 +11177,12 @@ fn apply_utility_effect(
     ti: usize,
     entry: &Spell,
     scale: f64,
+    seams: Seams,
 ) {
     let Some(a) = crate::spell::utility_archetype_of(&entry.name) else {
         return;
     };
-    if scale <= 0.0 {
+    if scale <= 0.0 || !a.on_at(seams.rules_epoch) {
         return;
     }
     match a {
@@ -11133,6 +11203,16 @@ fn apply_utility_effect(
         crate::spell::UtilityArchetype::FatigueOnFailedMorale => {
             state.fatigued[ti] = true;
         }
+        // The land-whole shape of the fatigue arm above: the failed test's Shaken (with the joined chain, as
+        // `control_morale_passed` shakes it); the optional push ("you may move it") is declined here.
+        crate::spell::UtilityArchetype::PushOnFailedMorale { .. } => {
+            state.shaken[ti] = true;
+            if seams.hero_attach {
+                for h in state.attached[ti].clone() {
+                    state.shaken[h] = true;
+                }
+            }
+        }
         crate::spell::UtilityArchetype::ApOwn { ap, scope } => {
             state.buffs[ti].push(mods::LiveMod {
                 hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: ap,
@@ -11145,6 +11225,8 @@ fn apply_utility_effect(
                 name: Rc::from(entry.name.as_str()),
             });
         }
+        // Applied once post-interference in `cast_phase` (never 3x across the D3 loop).
+        crate::spell::UtilityArchetype::TokenDrain { .. } => return,
     }
     trace_rule(
         "cast",
@@ -11422,6 +11504,8 @@ pub(crate) fn cast_phase(
     // target), planned ONCE at the first face that produces a pick (the
     // face that names the attempt and pays for it, like the threshold).
     let mut boost_plan: Option<(i64, i64, i64, i64, i64, i64)> = None;
+    let mut enemies_for_plan: Vec<(usize, i64)> = Vec::new();
+    let mut token_drain_pending: Option<(String, usize, i64)> = None;
     for d3 in 1..=3i64 {
         let Some((idx, ti, ou)) =
             pick_cast(statics, state, si, &spells, tokens, d3, caster_x, los, &origins, seams.rules_epoch)
@@ -11434,6 +11518,7 @@ pub(crate) fn cast_phase(
         // below the gate it stays blind (net 0) so every recorded corpus
         // keeps its exact boost/interference decision.
         let priced_net = if rule_on(seams.rules_epoch, EPOCH_73_V36) { casting_net } else { 0 };
+        let drain_for_pick = crate::spell::token_drain_of(&spells[idx].name, &spells[idx].effect_kind, seams.rules_epoch);
         // Wave 6 (port-caster-boost) — the boost plan lands at the FIRST
         // pick; the purse was read once before the loop, so later faces
         // shop with (and roll with) the attempt's one boost decision.
@@ -11444,13 +11529,23 @@ pub(crate) fn cast_phase(
                 } else {
                     (0, 0, 0)
                 };
+                enemies_for_plan = if drain_for_pick > 0 {
+                    let reserved = token_drain_reserved(statics, state, &[ti], drain_for_pick, seams.hero_attach);
+                    enemies.iter().filter_map(|&(u, avail)| {
+                        let res = reserved.get(&u).copied().unwrap_or(0);
+                        let cap = avail.min((state.casts[u] - res).max(0));
+                        (cap > 0).then_some((u, cap))
+                    }).collect()
+                } else {
+                    enemies.clone()
+                };
                 // Wave 6 (port-caster-interference) — the counter plans
                 // AGAINST the committed boost, at the cast's own EV (an
                 // unpriced cast draws no counter, ai_spell.gd:518-527).
                 let i = if rule_on(seams.rules_epoch, EPOCH_51_CASTER_INTERFERENCE) {
                     plan_interference(
                         cast_ev_of(statics, state, si, &spells[idx], ti, seams.rules_epoch),
-                        enemies.iter().map(|(_, t)| *t).sum(),
+                        enemies_for_plan.iter().map(|(_, t)| *t).sum(),
                         b,
                         priced_net,
                     )
@@ -11463,6 +11558,9 @@ pub(crate) fn cast_phase(
             });
         let boost = plan.0;
         let p_success = cast_success_chance_vs(casting_net, boost, plan.3);
+        if drain_for_pick > 0 && weight * p_success > 0.0 {
+            token_drain_pending.get_or_insert_with(|| (spells[idx].name.clone(), ti, drain_for_pick));
+        }
         // The cast ATTEMPT event, the table's own shape (`cast_phase`):
         // the FIRST face's spell names it, and it is the only entry the
         // `_spells_by_kind_tally` counts (the log lines below carry no kind).
@@ -11542,9 +11640,9 @@ pub(crate) fn cast_phase(
         // solo_controller.gd:4387-4397). Rules-must-log: one line per
         // interfered cast (the brief's own line shape).
         if let Some((_, _, _, inter, itarget, ifinal)) = boost_plan.filter(|p| p.3 > 0) {
-            let enemy_held: Vec<i64> = enemies.iter().map(|(_, t)| *t).collect();
+            let enemy_held: Vec<i64> = enemies_for_plan.iter().map(|(_, t)| *t).collect();
             let mut from: Vec<&str> = Vec::new();
-            for ((u, _), take) in enemies.iter().zip(crate::spell::draw_aura_tokens(&enemy_held, inter)) {
+            for ((u, _), take) in enemies_for_plan.iter().zip(crate::spell::draw_aura_tokens(&enemy_held, inter)) {
                 if take <= 0 {
                     continue;
                 }
@@ -11557,6 +11655,11 @@ pub(crate) fn cast_phase(
             );
             trace_rule("cast", "Caster", &line);
             state.cast_events.push(Rc::new(serde_json::json!({ "rule": "Caster", "log": line })));
+        }
+        if let Some((spell_name, target_idx, drain)) = token_drain_pending {
+            let line = apply_token_drain_chain(statics, state, target_idx, &spell_name, drain, seams.hero_attach);
+            trace_rule("cast", &format!("Spell {spell_name}"), &line);
+            state.cast_events.push(Rc::new(serde_json::json!({ "rule": spell_name, "log": line })));
         }
     }
 }
@@ -11749,6 +11852,15 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         }
         "buff" | "debuff" | "utility" => {
             tray_spell_effect(state, &standing_idx, c, spell, seams.rules_epoch);
+            // PENDING_EPOCH_MORALE_TEST_SPELLS: Deep Hypnosis / Seductive Invocation run the Mind Control test and push
+            // on each standing target, the caster as the bearer.
+            if let Some(crate::spell::UtilityArchetype::PushOnFailedMorale { move_in }) =
+                crate::spell::utility_archetype_of(&spell.name).filter(|a| spell.effect_kind == "utility" && a.on_at(seams.rules_epoch))
+            {
+                for &t in &standing_idx {
+                    mind_control_on(statics, state, ci, t, &spell.name, move_in as f64, "this spell", seams, tray, shot, cover);
+                }
+            }
             CastEnd::Landed
         }
         _ => CastEnd::Hit,

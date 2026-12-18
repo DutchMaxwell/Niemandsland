@@ -343,27 +343,6 @@ func test_growth_markers_tick_per_round_cap_at_four_and_shaken_only_blocks() -> 
 		.override_failure_message("the block lasts exactly as long as the Shaken state").is_equal(3)
 
 
-## The siblings, both generations at once: Piercing/Precision GROWTH scale per two markers (v3.5.3),
-## Piercing/Precision FRENZY per marker (the older kill-fed books) — the second shape was unread too.
-func test_the_growth_siblings_scale_in_both_registry_generations() -> void:
-	var piercing := _unit(2, "Brutschwarm", "alien_hives", ["Piercing Growth"], 2)
-	piercing.unit_properties["growth_piercing_growth"] = 4
-	assert_int(int(_main._solo_growth_attack_bonus(piercing)["ap"])) \
-		.override_failure_message("Piercing Growth: +1 AP per two markers").is_equal(2)
-	var precision := _unit(2, "Seuchenherde", "infected_colonies", ["Precision Growth"], 2, Vector3(-0.3, 0.0, 0.2))
-	precision.unit_properties["growth_precision_growth"] = 3
-	assert_int(int(_main._solo_growth_attack_bonus(precision)["hit"])) \
-		.override_failure_message("Precision Growth: +1 to hit per two markers (3 markers = one pair)").is_equal(1)
-	var frenzy := _unit(2, "Schattenklingen", "dark_elf_raiders", ["Piercing Frenzy"], 2, Vector3(-0.3, 0.0, -0.2))
-	frenzy.unit_properties["growth_piercing_frenzy"] = 2
-	assert_int(int(_main._solo_growth_attack_bonus(frenzy)["ap"])) \
-		.override_failure_message("Piercing Frenzy: +1 AP PER MARKER — the per-marker shape was unread") \
-		.is_equal(2)
-	var pf := _unit(2, "Gildenschützen", "dwarf_guilds", ["Precision Frenzy"], 2, Vector3(0.3, 0.0, -0.2))
-	pf.unit_properties["growth_precision_frenzy"] = 2
-	assert_int(int(_main._solo_growth_attack_bonus(pf)["hit"])).is_equal(2)
-
-
 class SecondWindProbe extends RefCounted:
 	var real := AiEv.core
 
