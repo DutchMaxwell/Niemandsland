@@ -243,7 +243,7 @@ fn stamp_profile_surge_matches_the_frozen_script_vectors() {
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .collect();
-    assert_eq!(rows.len(), 25);
+    assert_eq!(rows.len(), 26);
     for r in rows {
         let v = &r["result"];
         let map = fixture_entries(v);
