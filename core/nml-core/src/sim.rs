@@ -1154,7 +1154,7 @@ fn live_regen_family(statics: &[UnitStatic], state: &State, i: usize, host: &cra
 /// and the original grant records to spend on the table. None preserves the earlier table protocol.
 pub(crate) fn dangerous_regeneration(statics: &[UnitStatic], next: &mut State, i: usize, caused: i64,
     epoch: u32, tray: &mut Tray, shot: &mut ShootResult) -> (i64, Option<Vec<(usize, usize)>>) {
-    if !rule_on(epoch, crate::acts::PENDING_EPOCH_DANGEROUS_REGENERATION) {
+    if !rule_on(epoch, crate::acts::EPOCH_156_DANGEROUS_REGENERATION) {
         return (caused, None);
     }
     let mut spent = Vec::new();
