@@ -2,7 +2,6 @@ extends Node
 ## Deterministic, command-driven peer used by run_two_instance.py.
 ## Test control travels through files; game state travels through the real relay.
 
-const CONNECT_TIMEOUT_S := 40.0
 const STATE_WRITE_INTERVAL_S := 0.10
 const SPELL_UNIT := "mp2_spell"
 const FATIGUE_UNIT := "mp2_fatigue"
@@ -62,7 +61,6 @@ var _run_dir := ""
 var _command_path := ""
 var _state_path := ""
 var _ack_path := ""
-var _started_ms := 0
 var _last_state_ms := 0
 var _last_seq := 0
 var _command_busy := false
@@ -74,7 +72,6 @@ var _los_result: Dictionary = {"visible": false, "label_visible": false, "text":
 var _remote_save_wounds := -1   # result of the in-flight remote save batch (-1 = none yet)
 var _interference_spent := -1   # #1882: result of the in-flight interference ask (-1 = none yet)
 var _last_refusal := ""         # 3.6: the last off-turn refusal text, for the alternation gate
-var _was_ready := false         # the session was up once (a deliberate leave ends it later)
 var _left: Dictionary = {}      # bugs 9+10: what the scene after End Battle inherits (host)
 var _start_q_up := false        # the host's start question was on screen last snapshot
 var _start_q_count := 0         # how many times it appeared (asked once per room)
@@ -97,7 +94,6 @@ var _dang_armed := false
 
 
 func _ready() -> void:
-	_started_ms = Time.get_ticks_msec()
 	_args = _parse_args(OS.get_cmdline_user_args())
 	_role = str(_args.get("role", "host"))
 	_run_dir = str(_args.get("run-dir", ""))
@@ -184,10 +180,6 @@ func _process(_delta: float) -> void:
 	var net_label = _main.get("network_status_label") if is_instance_valid(_main) else null
 	if net_label is Label:   # fallback for the few texts main.gd writes straight to the label ("Hosting …")
 		_record_net_status(net_label.text)
-	_was_ready = _was_ready or _session_ready()
-	if not _failed and not _was_ready \
-			and float(now - _started_ms) / 1000.0 > CONNECT_TIMEOUT_S:
-		_fail("two occupied slots not ready within %.0fs" % CONNECT_TIMEOUT_S)
 	if now - _last_state_ms >= int(STATE_WRITE_INTERVAL_S * 1000.0):
 		_last_state_ms = now
 		_write_state()

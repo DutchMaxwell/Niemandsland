@@ -390,6 +390,12 @@ class Run:
             clients=(host,),
         )
         guest = self._start_client("guest", urls["guest"], str(room))
+        self.wait_value(
+            "guest joined room",
+            lambda: guest.state().get("room") == room,
+            timeout=40,
+            clients=(guest,),
+        )
         self.wait_condition(
             "both peers report the same room and slots [1, 2]",
             lambda states: (
