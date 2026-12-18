@@ -1005,6 +1005,26 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastI
     if let Some(k) = (!c.conduit.is_empty()).then_some(&c.conduit).into_iter().chain(&c.conduit_shaken).find(|k| !state.roster.index.contains_key(k.as_str())) {
         return Some(format!("cast {}: {k} is no unit of this game (a conduit for {})", c.seq, c.spell));
     }
+    // 3.6.1 token-drain reservation: a target unit cannot spend the N spell tokens at risk to interfere.
+    let drain = crate::spell::token_drain_of(&spell.name, &spell.effect_kind, rules_epoch);
+    if drain > 0 && !c.interference_sources.is_empty() {
+        let mut seen = Vec::new();
+        for tk in &c.targets {
+            let Some(&ti) = state.roster.index.get(tk.as_str()) else { continue };
+            let host = state.attached_to.get(ti).copied().flatten().unwrap_or(ti);
+            if seen.contains(&host) { continue; }
+            seen.push(host);
+            let members = crate::sim::caster_members_of(statics, state, host, true);
+            let max_spend = (members.iter().map(|&m| left[m].max(0)).sum::<i64>() - drain).max(0);
+            let spent: i64 = c.interference_sources.iter()
+                .filter_map(|(pk, n)| state.roster.index.get(pk.as_str()).filter(|i| members.contains(i)).map(|_| *n))
+                .sum();
+            if spent > max_spend {
+                return Some(format!("cast {}: {} cannot spend the spell tokens targeted by {} to interfere",
+                    c.seq, statics[state.roster.profile[host]].name, c.spell));
+            }
+        }
+    }
     // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
     let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, c.boost,
         &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| state.roster.index.get(key).map(|&i| left[i])) {
@@ -6454,6 +6474,10 @@ mod volley_shots_tests;
 #[cfg(test)]
 #[path = "tests/activation_drag_admission.rs"]
 mod drag_admission_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_token_drain.rs"]
+mod token_drain_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {
