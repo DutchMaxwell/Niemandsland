@@ -177,6 +177,15 @@ fn darkborn_enhancement_waives_movement_only() {
     darkborn_reaches(153, 1, 1, true, true, false);
 }
 
+/// Release pin: a Darkborn unit with a plain joined hero (most models carry the rule) keeps both reach penalties
+/// at 153 and at the live epoch; 152 keeps the all-models gate.
+#[test]
+fn darkborn_majority_is_live_from_epoch_153_and_all_models_at_152() {
+    darkborn_reaches(152, 2, 1, false, false, false);
+    darkborn_reaches(153, 2, 1, false, false, true);
+    darkborn_reaches(crate::acts::CURRENT_RULES_EPOCH, 2, 1, false, false, true);
+}
+
 #[test]
 fn darkborn_earlier_recordings_keep_the_all_models_gate() {
     for epoch in [143, 152] {
