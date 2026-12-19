@@ -1036,13 +1036,19 @@ jobs:
       - name: Package per-platform zips
         # Fixed names (no version): .../releases/latest/download/Niemandsland-<os>.zip stays valid across releases;
         # the in-game updater picks the asset by its OS keyword, so it is unaffected.
+        # Every zip carries the licence notices at its top level (THIRD_PARTY.md; checked by the guard below).
         run: |
+          NOTICES="LICENSE THIRD_PARTY.md THIRD_PARTY_GODOT.txt core/THIRD_PARTY_RUST.md"
+          cp $NOTICES dist/linux/
+          cp $NOTICES dist/windows/
           (cd dist/linux && zip -r "../Niemandsland-linux.zip" .)
           (cd dist/windows && zip -r "../Niemandsland-windows.zip" .)
-          # The macOS export is already a .zip of the .app bundle — just give it the release name.
+          # The macOS export is already a .zip of the signed .app bundle — give it the release name and add the
+          # notices beside the bundle (-j: top level), never inside it, so the signature stays intact.
           cp "dist/macos/${EXPORT_NAME}.zip" "dist/Niemandsland-macos.zip"
+          zip -j "dist/Niemandsland-macos.zip" $NOTICES
 
-      # No platform ships without the Rust core (tools/check_release_zip.py, one-core P1 step 12).
+      # No platform ships without the Rust core or its licence notices (tools/check_release_zip.py, one-core P1 step 12).
       - name: Guard - every zip carries the core
         run: |
           for OS in linux windows macos; do

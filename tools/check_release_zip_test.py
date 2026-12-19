@@ -13,15 +13,16 @@ import pytest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_release_zip.py")
 APP = "Niemandsland.app/Contents/"
-GOOD = [("linux", ["Niemandsland.x86_64", "libnml_core_godot.so"]),
-        ("linux", ["a/b/libnml_core_godot.so"]),
-        ("windows", ["Niemandsland.exe", "nml_core_godot.dll"]),
-        ("macos", [APP + "MacOS/Niemandsland", APP + "Frameworks/libnml_core_godot.dylib"])]
-BAD = [("linux", ["Niemandsland.x86_64", "Niemandsland.pck"]),
-       ("linux", ["xlibnml_core_godot.so"]),
-       ("windows", ["Niemandsland.exe", "Niemandsland.pck"]),
-       ("macos", [APP + "MacOS/Niemandsland"]),
-       ("macos", [APP + "MacOS/libnml_core_godot.dylib"])]  # present, but not in Frameworks
+NOTICES = ["LICENSE", "THIRD_PARTY.md", "THIRD_PARTY_GODOT.txt", "THIRD_PARTY_RUST.md"]
+GOOD = [("linux", ["Niemandsland.x86_64", "libnml_core_godot.so"] + NOTICES),
+        ("linux", ["a/b/libnml_core_godot.so"] + ["./" + n for n in NOTICES]),
+        ("windows", ["Niemandsland.exe", "nml_core_godot.dll"] + NOTICES),
+        ("macos", [APP + "MacOS/Niemandsland", APP + "Frameworks/libnml_core_godot.dylib"] + NOTICES)]
+BAD = [("linux", ["Niemandsland.x86_64", "Niemandsland.pck"] + NOTICES),
+       ("linux", ["xlibnml_core_godot.so"] + NOTICES),
+       ("windows", ["Niemandsland.exe", "Niemandsland.pck"] + NOTICES),
+       ("macos", [APP + "MacOS/Niemandsland"] + NOTICES),
+       ("macos", [APP + "MacOS/libnml_core_godot.dylib"] + NOTICES)]  # present, but not in Frameworks
 
 
 def run(tmp_path, names, platform):
@@ -54,3 +55,17 @@ def test_a_zip_without_the_core_fails_with_a_message(tmp_path, platform, names):
 def test_wrong_platform_or_input_fails(tmp_path, platform, names, msg):
     r = run(tmp_path, names, platform)
     assert r.returncode == 1 and msg in r.stderr, r
+
+
+@pytest.mark.parametrize("platform,names", GOOD)
+@pytest.mark.parametrize("dropped", NOTICES)
+def test_a_zip_without_a_licence_notice_fails_with_its_name(tmp_path, platform, names, dropped):
+    kept = [n for n in names if n not in (dropped, "./" + dropped)]
+    r = run(tmp_path, kept, platform)
+    assert r.returncode == 1 and "FAIL" in r.stderr and dropped in r.stderr, r
+
+
+def test_a_notice_inside_a_folder_does_not_count(tmp_path):
+    names = ["Niemandsland.x86_64", "libnml_core_godot.so"] + ["docs/" + n for n in NOTICES]
+    r = run(tmp_path, names, "linux")
+    assert r.returncode == 1 and "LICENSE" in r.stderr, r
