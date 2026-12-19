@@ -5661,6 +5661,8 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 			batch.append(node.global_position.x)
 			batch.append(node.global_position.y)
 			batch.append(node.global_position.z)
+	if _preview_depth == 0:   # a preview puts the members back itself (regiments reach none yet: "moves by hand")
+		RegimentTray.follow_landing(models)
 	if _preview_depth == 0 and network_manager != null and not batch.is_empty() \
 			and network_manager.has_method("broadcast_move_batch"):
 		network_manager.broadcast_move_batch(batch)

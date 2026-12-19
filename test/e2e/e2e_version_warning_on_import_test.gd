@@ -15,7 +15,7 @@ const LIST_FIXTURE := "res://test/fixtures/wolf_brothers_3000.json"
 ## The book id the wolf fixture's units carry (and the offline index resolves).
 const WOLF_BOOK_ID := "yxjboa8oma9bbdck"
 ## Marks a rules-version warning; every case looks for THIS phrase, never for the gate symbols.
-const WARNING_MARKER := "Army Forge serves rules"
+const WARNING_MARKER := "Army Forge serves"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -36,7 +36,7 @@ func after_test() -> void:
 	_runner = null
 
 
-func _import(book_version: String) -> OPRApiClient.OPRArmy:
+func _import(book_version: String, system: String = "gf") -> OPRApiClient.OPRArmy:
 	var client: OPRApiClient = ApiScript.new()
 	client._army_books[WOLF_BOOK_ID] = {
 		"name": "Wolf Brothers", "versionString": book_version, "units": [],
@@ -49,14 +49,16 @@ func _import(book_version: String) -> OPRApiClient.OPRArmy:
 	# ~300 MB from the CDN on a fresh CI runner (5 min timeout; a warm laptop cache hid it).
 	if army != null:
 		army.units.clear()
+		army.game_system_abbrev = system
+		army.game_system = system
 	return army
 
 
 ## Import one book through the real handler; a stale toast (and its text) is cleared first, so a
 ## silent import can never inherit the warning of the previous one.
-func _import_and_hide_old_toast(book_version: String) -> OPRApiClient.OPRArmy:
+func _import_and_hide_old_toast(book_version: String, system: String = "gf") -> OPRApiClient.OPRArmy:
 	_main._solo_hide_toast(true)
-	var army := await _import(book_version)
+	var army := await _import(book_version, system)
 	await _main._on_opr_army_imported(army, 1, false)
 	await E2EBoot.settle(get_tree())
 	return army
@@ -89,9 +91,9 @@ func test_control_a_book_without_a_version_imports_silently() -> void:
 
 
 ## The pinned rules version is the maps' own _meta.core_version (single source of truth): GF and AoF
-## play 3.6.0, the spin-off maps stay on 3.5.1 in this release.
-func test_gf_and_aof_maps_pin_360_the_spin_offs_keep_351() -> void:
-	var pins := {"gf": "3.6.0", "gff": "3.5.1", "aof": "3.6.0", "aofs": "3.5.1", "aofr": "3.5.1"}
+## play 3.6.0, GFF and AoFS play 3.6.1, AoF: Regiments stays on 3.5.1 for this release.
+func test_the_maps_pin_the_core_editions() -> void:
+	var pins := {"gf": "3.6.0", "gff": "3.6.1", "aof": "3.6.0", "aofs": "3.6.1", "aofr": "3.5.1"}
 	for system: String in pins:
 		var path := "res://assets/solo/rules_mechanics_%s.json" % system
 		var text := FileAccess.get_file_as_string(path)
@@ -106,6 +108,25 @@ func test_gf_and_aof_maps_pin_360_the_spin_offs_keep_351() -> void:
 			continue
 		assert_str(str(meta.get("core_version", ""))).override_failure_message(
 			"%s does not pin %s" % [path, pins[system]]).is_equal(pins[system])
+
+
+## GFF and AoFS play the 3.6.1 core, so a 3.6.1 book imports silently on those tables too.
+func _assert_361_book_imports_silently(system: String) -> void:
+	assert_bool(_main.set_table_system(system, "P1")).is_true()
+	var army := await _import_and_hide_old_toast("3.6.1", system)
+	assert_object(army).override_failure_message(
+		"a 3.6.1 %s book did not import" % system).is_not_null()
+	var warning := _visible_warning()
+	assert_str(warning).override_failure_message(
+		"a 3.6.1 book must import silently on %s, toast says '%s'" % [system, warning]).is_empty()
+
+
+func test_gff_imports_a_361_book_silently() -> void:
+	await _assert_361_book_imports_silently("gff")
+
+
+func test_aofs_imports_a_361_book_silently() -> void:
+	await _assert_361_book_imports_silently("aofs")
 
 
 ## THE PROVING CASE: an OLD (3.5.x) book on gf imports, says so visibly, names the book as the older
@@ -127,3 +148,21 @@ func test_an_old_35_book_imports_with_a_visible_warning() -> void:
 			"an older book is told the game runs on old rules: %s" % toast.text).not_contains("runs on the old rules")
 		assert_str(toast.text).override_failure_message(
 			"the toast promises a refusal that is not built: %s" % toast.text).not_contains("refuse")
+
+
+## AoF: Regiments keeps the 3.5.1 core in this release: a 3.6.1 Army Forge book says the books
+## are 3.6.1 and the build plays the 3.5.1 core rules, never the old generic sentence.
+func test_aofr_book_warning_names_the_book_and_the_core() -> void:
+	assert_bool(_main.set_table_system("aofr", "P1")).is_true()
+	var army := await _import_and_hide_old_toast("3.6.1", "aofr")
+	assert_object(army).override_failure_message("a 3.6.1 aofr book did not import").is_not_null()
+	var warning := _visible_warning()
+	assert_str(warning).override_failure_message(
+		"the aofr book warning names neither side: '%s'" % warning).contains(
+			"Army Forge serves 3.6.1 books")
+	assert_str(warning).override_failure_message(
+		"the aofr book warning does not name the core rules: '%s'" % warning).contains(
+			"this build plays the 3.5.1 core rules")
+	assert_str(warning).override_failure_message(
+		"the aofr book warning still calls the game old: '%s'" % warning).not_contains(
+			"the game runs on the old rules")

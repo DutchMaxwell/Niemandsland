@@ -419,7 +419,6 @@ func _on_fetch_from_link() -> void:
 		_set_status("Loaded!", HouseStyle.TONE_OK)
 		_show_loaded()
 		_update_preview()
-		import_btn.disabled = false
 	elif _preview_army and _preview_army.units.size() == 0:
 		_set_status("Empty", HouseStyle.TONE_WARN)
 		state_panel.show_empty("Empty list", "This list contains no units. Add some in Army Forge first.")
@@ -465,8 +464,12 @@ func _update_preview() -> void:
 	head.add_child(army_name)
 	var system := _preview_army.game_system
 	head.add_child(_tag(GameSystem.label(system) if GameSystem.is_known(system) else system, HouseStyle.GOLD))
+	var list_system := _preview_list_system()
+	var core_version := OPRApiClient.rules_core_version(list_system)
+	if not core_version.is_empty():
+		head.add_child(_tag("Core " + OPRApiClient._display_version(core_version), HouseStyle.MUTED))
 	if not _preview_army.book_version.is_empty():
-		head.add_child(_tag("Rules " + ".".join(_preview_army.book_version.split(".").slice(0, 2)), HouseStyle.MUTED))
+		head.add_child(_tag("Book " + _preview_army.book_version, HouseStyle.MUTED))
 	_preview_rows.add_child(head)
 	var air := Control.new()
 	air.custom_minimum_size.y = PREVIEW_GAP
@@ -482,6 +485,19 @@ func _update_preview() -> void:
 		var warning := _mono("%d pts over the %d-point limit" % [_preview_army.points - limit, limit], HouseStyle.WARN)
 		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_preview_rows.add_child(warning)
+	var rules_warning := OPRApiClient.rules_version_warning(_preview_army.book_version, core_version, list_system)
+	if not rules_warning.is_empty():
+		var rules_note := _mono(rules_warning, HouseStyle.WARN)
+		rules_note.name = "RulesVersionWarning"
+		rules_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_preview_rows.add_child(rules_note)
+	var mismatch := _system_mismatch_warning()
+	if not mismatch.is_empty():
+		var mismatch_note := _mono(mismatch, HouseStyle.WARN)
+		mismatch_note.name = "SystemMismatchWarning"
+		mismatch_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_preview_rows.add_child(mismatch_note)
+	import_btn.disabled = _preview_army.units.is_empty() or not mismatch.is_empty()
 	for unit in _preview_army.units:
 		var weapon_strs: Array[String] = []
 		for w in unit.weapons:
@@ -506,6 +522,40 @@ func _update_preview() -> void:
 		rule.color = Color(HouseStyle.LINE, 0.6)
 		rule.custom_minimum_size.y = 1
 		_preview_rows.add_child(rule)
+
+
+## The preview's list system slug; empty for a fixture without one, so it falls back to the
+## default rule map like the old generic preview did.
+func _preview_list_system() -> String:
+	if _preview_army == null:
+		return ""
+	var raw := str(_preview_army.game_system_abbrev).strip_edges().to_lower()
+	if not GameSystem.is_known(raw):
+		return GameSystem.DEFAULT_ID
+	return raw
+
+
+## The persistent list/table system mismatch sentence, or "" when the table has no system yet
+## or both sides agree. The table's own door remains the authority; this is the preview's warning.
+func _system_mismatch_warning() -> String:
+	if _preview_army == null:
+		return ""
+	var table := _table()
+	var table_system := ""
+	if table != null:
+		table_system = str(table.call("_table_system_or_empty" if table.has_method("_table_system_or_empty") else "_table_system"))
+	elif army_manager != null:
+		table_system = str(army_manager.table_system)
+	if table_system.is_empty():
+		return ""
+	var list_raw := str(_preview_army.game_system_abbrev).strip_edges().to_lower()
+	if list_raw.is_empty():
+		return ""
+	var list_system := RulesRegistry.normalize_system(list_raw)
+	var table_normalized := RulesRegistry.normalize_system(table_system)
+	if list_system == table_normalized:
+		return ""
+	return "This list is for %s, this table plays %s" % [GameSystem.label(list_system), GameSystem.label(table_normalized)]
 
 
 ## A bordered mono chip (sheet 04 .tag): capitals in the colour, a rim of it, a key cap's radius.

@@ -640,6 +640,42 @@ def add_edition_rows(system: str, common: dict, factions: dict) -> None:
                                  "params": dict(base, **change)}
 
 
+# Firefight / AoF: Skirmish 3.6.1: the skirmish rows of the EDITION_361_PARAMS names. Their 3.6.1 army-book text reads word for
+# word like the sibling's 3.6.1 text (checked per row against the 3.6.1 books; Immobile against the four 3.6.1 core rulebooks), so
+# a row's `next` is the sibling's whole 3.6.1 encoding, never the skirmish row's old params plus the change: those rows still
+# carried the 3.5.3 skirmish numbers (Shrouding -6"/-3", Knightborn 4+ against spells) that the 3.6.1 books dropped.
+# `since_epoch` SPINOFF_361_EPOCH (acts EPOCH_174_SPINOFF_361); records below it keep the old read. Numbers only.
+SPINOFF_361_EPOCH = 174
+SPINOFF_361_SIBLINGS = {"gff": "gf", "aofs": "aof"}
+
+
+def spinoff_361_next(sibling_map: dict, faction: str, name: str) -> dict:
+    """The sibling's `next` for `name`: its own faction's row, else the one encoding every sibling row of that name shares."""
+    own = (sibling_map["common"] if faction == "common" else sibling_map["factions"].get(faction, {})).get(name) or {}
+    if isinstance(own.get("next"), dict):
+        src = own["next"]
+    else:
+        rows = [sibling_map["common"].get(name)] + [f.get(name) for f in sibling_map["factions"].values()]
+        found = {json.dumps(r["next"], sort_keys=True): r["next"] for r in rows if r and isinstance(r.get("next"), dict)}
+        if len(found) != 1:
+            raise ValueError("%s/%s: %d sibling encodings of the 3.6.1 edition, expected one" % (faction, name, len(found)))
+        src = next(iter(found.values()))
+    if "next" in src:
+        raise ValueError("%s/%s: the sibling's 3.6.1 edition has a later edition of its own" % (faction, name))
+    return dict(json.loads(json.dumps(src)), since_epoch=SPINOFF_361_EPOCH)
+
+
+def add_spinoff_edition_rows(system: str, common: dict, factions: dict, sibling_maps: dict) -> None:
+    """Each skirmish row of an EDITION_361_PARAMS name with no edition yet gets the sibling's 3.6.1 edition as `next`."""
+    sib = SPINOFF_361_SIBLINGS.get(system)
+    if sib is None or sib not in sibling_maps:
+        return
+    for faction, section in [("common", common)] + list(factions.items()):
+        for name, entry in section.items():
+            if (sib, name) in EDITION_361_PARAMS and entry.get("primitive") and "next" not in entry:
+                entry["next"] = spinoff_361_next(sibling_maps[sib], faction, name)
+
+
 # Skirmish rows whose 3.6.1 skirmish text changes a live row (the skirmish books word a buff "pick up to 3" where the row
 # still reads an older 4): (system, faction, rule) -> the params that change, as `next` from SKIRMISH_TEXT_EPOCH
 # (acts EPOCH_112_SKIRMISH_TEXTS). Numbers only.
@@ -815,6 +851,8 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
     if sibling_maps is not None:
         add_sibling_rows(system, common, factions, sibling_maps)
     add_edition_rows(system, common, factions)
+    if sibling_maps is not None:
+        add_spinoff_edition_rows(system, common, factions, sibling_maps)
     add_skirmish_text_next(system, common, factions)
     add_edition_new_rows(system, common, factions)
     add_pending_new_rows(system, common, factions)

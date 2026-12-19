@@ -750,11 +750,8 @@ impl NmlCore {
     #[func]
     fn drag_difficult(&self, rules: Variant, legs: PackedFloat64Array, type_at: Callable, rules_epoch: i64) -> bool {
         let names = rule_names(&plain::any_array(&rules));
-        if nml_core::unit::charge_ignores_difficult(&names) { return false; }
         let epoch = u32::try_from(rules_epoch).unwrap_or(0);
-        let unified = nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_DRAG_DIFFICULT_UNIFY);
-        if unified && nml_core::rules::has_special_rule(&names, "Aircraft") { return false; }
-        if unified && nml_core::rules::has_special_rule(&names, "Difficult Terrain") { return true; }
+        if let Some(ans) = nml_core::unit::drag_difficult_override(&names, epoch) { return ans; }
         if !type_at.is_valid() { return false; }
         let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
         legs.as_slice().as_chunks::<5>().0.iter().any(|r| {
@@ -5057,7 +5054,7 @@ impl NmlCore {
     }
 
     /// Number of spell tokens this utility spell drains at `rules_epoch` (`spell::token_drain_of`),
-    /// or 0 when not a token-drain utility spell or below `PENDING_EPOCH_SPELL_TOKEN_DRAIN`.
+    /// or 0 when not a token-drain utility spell or below `EPOCH_168_SPELL_TOKEN_DRAIN`.
     #[func]
     fn spell_token_drain(&self, spell_name: GString, effect_kind: GString, rules_epoch: i64) -> i64 {
         nml_core::spell::token_drain_of(&spell_name.to_string(), &effect_kind.to_string(), u32::try_from(rules_epoch).unwrap_or(0))

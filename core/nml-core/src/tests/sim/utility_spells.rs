@@ -182,7 +182,7 @@ use super::*;
     /// The 9 unmapped instances stay skipped: charging-scoped AP (the
     /// ledger's scope reader refuses "charging" records — the GDScript's own
     /// v1 limitation); the forced 6" displacements (Deep Hypnosis,
-    /// Seductive Invocation) map from `PENDING_EPOCH_MORALE_TEST_SPELLS` only
+    /// Seductive Invocation) map from `EPOCH_169_MORALE_TEST_SPELLS` only
     /// and stay off below it (`UtilityArchetype::on_at`). Both
     /// spellings of the shadow_leagues entry map (the committed map carries
     /// the book's own "Psy-Emowerment").
@@ -192,33 +192,34 @@ use super::*;
         assert!(crate::spell::utility_archetype_of("Furious Frenzy").is_none());
         for name in ["Deep Hypnosis", "Seductive Invocation"] {
             let a = crate::spell::utility_archetype_of(name).expect("mapped from the morale-test spells epoch");
-            assert!(!a.on_at(crate::acts::CURRENT_RULES_EPOCH), "{name} stays off below the pending epoch");
-            assert!(a.on_at(crate::acts::PENDING_EPOCH_MORALE_TEST_SPELLS), "{name} lands from it");
+            assert!(!a.on_at(crate::acts::EPOCH_169_MORALE_TEST_SPELLS - 1), "{name} stays off below epoch 169");
+            assert!(a.on_at(crate::acts::CURRENT_RULES_EPOCH), "{name} lands at the live epoch");
         }
         assert!(crate::spell::utility_archetype_of("Psy-Emowerment").is_some());
         assert!(crate::spell::utility_archetype_of("Psy-Empowerment").is_some());
     }
 
-    /// GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: from the pending epoch, Coordinated Aggression and Ancestral
-    /// Guidance leave an attackers-side once-record ("AP(+1) when shooting" / "Indirect weapons") on the picked enemy unit;
-    /// one below they are cast without an effect and the target keeps nothing.
+    /// GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: from `EPOCH_170_MARKED_TARGET_SPELLS`, Coordinated Aggression and
+    /// Ancestral Guidance leave an attackers-side once-record ("AP(+1) when shooting" / "Indirect weapons") on the picked
+    /// enemy unit; one below they are cast without an effect and the target keeps nothing.
     #[test]
     fn the_marked_target_spells_mark_the_enemy_from_the_pending_epoch_only() {
-        let e = crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS;
+        let e = crate::acts::EPOCH_170_MARKED_TARGET_SPELLS;
+        let live = crate::acts::CURRENT_RULES_EPOCH;
         for (name, grant) in [("Coordinated Aggression", crate::spell::MARK_AP_SHOOTING),
                 ("Ancestral Guidance", crate::spell::MARK_INDIRECT_WEAPONS)] {
             let (mut st, statics) = utility_line(name);
             let los = vec![true; st.units()];
-            cast_phase(&statics, &mut st, 0, &los, epoch(e), None);
+            cast_phase(&statics, &mut st, 0, &los, epoch(live), None);
             assert!(st.buffs[3].iter().any(|r| r.attackers && r.once && &*r.grants_rule == grant && &*r.scope == "shooting"
-                && &*r.name == name), "{name} at {e}: {:?}", st.buffs[3]);
+                && &*r.name == name), "{name} at {live}: {:?}", st.buffs[3]);
             let (mut st, statics) = utility_line(name);
             cast_phase(&statics, &mut st, 0, &los, epoch(e - 1), None);
             assert!(st.buffs.iter().all(|b| b.is_empty()), "{name} below {e}: no record: {:?}", st.buffs);
         }
     }
 
-    // --- 3.6.1 utility token-drain spells (PENDING_EPOCH_SPELL_TOKEN_DRAIN) ---
+    // --- 3.6.1 utility token-drain spells (EPOCH_168_SPELL_TOKEN_DRAIN) ---
     //
     // Shifting Form (Change Disciples / Daemons of Change / Giant Tribes & Titan Lords Change Disciples),
     // Aether-Cloud Rune (Sky-City Dwarves), Burn the Heretic (Blessed Sisters): enemy unit within 18" and
@@ -240,14 +241,15 @@ use super::*;
     }
 
     /// Per-spell RED-first test 1: Shifting Form drains 2 tokens once (never 3x across D3 faces) at
-    /// PENDING_EPOCH_SPELL_TOKEN_DRAIN, logs who lost how many, stays skipped below the pending epoch,
+    /// EPOCH_168_SPELL_TOKEN_DRAIN, logs who lost how many, stays skipped below epoch 168,
     /// and never hijacks the aofr 3.5 debuff version of the same name.
     #[test]
     fn shifting_form_drains_two_tokens_at_pending_epoch_and_none_below() {
-        use crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN as DRAIN;
+        use crate::acts::EPOCH_168_SPELL_TOKEN_DRAIN as DRAIN;
+        let live = crate::acts::CURRENT_RULES_EPOCH;
         let (mut st, statics) = drain_line("Shifting Form");
         let los = vec![true; st.units()];
-        cast_phase(&statics, &mut st, 0, &los, epoch(DRAIN), None);
+        cast_phase(&statics, &mut st, 0, &los, epoch(live), None);
         // Near enemy caster (unit 3) held 3 tokens: 1 excess token spent on interference, 2 drained -> 0.
         // Without excess interference (target holding 2): 0 interference, 2 drained -> 0.
         assert_eq!(st.casts[3], 0, "Shifting Form drains the 2 reserved tokens after the 1 excess counter");
@@ -262,7 +264,7 @@ use super::*;
         // at most 2 drained, not 6 across 3 D3 faces):
         let (mut st5, statics5) = drain_line("Shifting Form");
         st5.casts = vec![2, 0, 0, 5];
-        cast_phase(&statics5, &mut st5, 0, &los, epoch(DRAIN), None);
+        cast_phase(&statics5, &mut st5, 0, &los, epoch(live), None);
         let inter_spent: i64 = st5.cast_events.iter()
             .find_map(|e| e.get("interference").and_then(|v| v.as_i64()))
             .unwrap_or(0);
@@ -272,26 +274,27 @@ use super::*;
             st5.casts[3]
         );
 
-        // Old legs: DRAIN - 1 and live epoch stay byte-exact (skipped, purse untouched).
-        for old_ep in [DRAIN - 1, crate::acts::CURRENT_RULES_EPOCH] {
+        // Old legs: DRAIN - 1 and epoch 166 stay byte-exact (skipped, purse untouched).
+        for old_ep in [DRAIN - 1, crate::acts::EPOCH_166_BRACE_STACKS] {
             let (mut st_old, statics_old) = drain_line("Shifting Form");
             cast_phase(&statics_old, &mut st_old, 0, &los, epoch(old_ep), None);
-            assert_eq!(st_old.casts[3], 3, "epoch {old_ep}: Shifting Form must not drain below pending epoch");
-            assert_eq!(st_old.casts[0], 2, "epoch {old_ep}: caster purse untouched below pending epoch");
-            assert!(st_old.cast_events.is_empty(), "epoch {old_ep}: no cast event below pending epoch");
+            assert_eq!(st_old.casts[3], 3, "epoch {old_ep}: Shifting Form must not drain below epoch 168");
+            assert_eq!(st_old.casts[0], 2, "epoch {old_ep}: caster purse untouched below epoch 168");
+            assert!(st_old.cast_events.is_empty(), "epoch {old_ep}: no cast event below epoch 168");
         }
     }
 
     /// Per-spell RED-first test 2: Aether-Cloud Rune drains and floors at 0 (1 -> 0 and 0 -> 0) and logs both.
     #[test]
     fn aether_cloud_rune_drains_with_zero_floor_and_logs() {
-        use crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN as DRAIN;
+        use crate::acts::EPOCH_168_SPELL_TOKEN_DRAIN as DRAIN;
+        let live = crate::acts::CURRENT_RULES_EPOCH;
         let los = vec![true; 4];
 
         // Target holding 1 token -> loses 1, floors at 0.
         let (mut st, statics) = drain_line("Aether-Cloud Rune");
         st.casts = vec![2, 0, 0, 1];
-        cast_phase(&statics, &mut st, 0, &los, epoch(DRAIN), None);
+        cast_phase(&statics, &mut st, 0, &los, epoch(live), None);
         assert_eq!(st.casts[3], 0, "Aether-Cloud Rune floors at 0 from 1 token");
         let logs: Vec<&str> = st.cast_events.iter().filter_map(|e| e.get("log").and_then(|v| v.as_str())).collect();
         assert!(
@@ -302,7 +305,7 @@ use super::*;
         // Target holding 0 tokens -> stays 0, logs no spell tokens to lose.
         let (mut st0, statics0) = drain_line("Aether-Cloud Rune");
         st0.casts = vec![2, 0, 0, 0];
-        cast_phase(&statics0, &mut st0, 0, &los, epoch(DRAIN), None);
+        cast_phase(&statics0, &mut st0, 0, &los, epoch(live), None);
         assert_eq!(st0.casts[3], 0, "Aether-Cloud Rune stays at 0");
         let logs0: Vec<&str> = st0.cast_events.iter().filter_map(|e| e.get("log").and_then(|v| v.as_str())).collect();
         assert!(
@@ -310,19 +313,19 @@ use super::*;
             "battle log names zero-token outcome: {logs0:?}"
         );
 
-        // Below pending epoch: untouched.
+        // Below epoch 168: untouched.
         let (mut st_old, statics_old) = drain_line("Aether-Cloud Rune");
         st_old.casts = vec![2, 0, 0, 2];
         cast_phase(&statics_old, &mut st_old, 0, &los, epoch(DRAIN - 1), None);
-        assert_eq!(st_old.casts[3], 2, "below pending epoch: target untouched");
-        assert_eq!(st_old.casts[0], 2, "below pending epoch: caster untouched");
+        assert_eq!(st_old.casts[3], 2, "below epoch 168: target untouched");
+        assert_eq!(st_old.casts[0], 2, "below epoch 168: caster untouched");
     }
 
     /// Per-spell RED-first test 3: Burn the Heretic splits 2 total across a joined unit (host first, then
     /// living joined heroes in join order, skipping dead heroes, floor 0) and names each drained member.
     #[test]
     fn burn_the_heretic_drains_host_first_then_living_joined_heroes() {
-        use crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN as DRAIN;
+        let live = crate::acts::CURRENT_RULES_EPOCH;
         // Part A: host caster (unit 2, 1 token) + dead joined hero (unit 1, stale 2 tokens, skipped)
         // + living joined hero A (unit 3, 1 token) -> total living = 2 (no excess interference).
         let (mut st, mut statics) = drain_line("Burn the Heretic");
@@ -342,7 +345,7 @@ use super::*;
         st.attached_to = Rc::new(vec![None, Some(2), None, Some(2)]);
 
         let los = vec![true; st.units()];
-        cast_phase(&statics, &mut st, 0, &los, epoch(DRAIN), None);
+        cast_phase(&statics, &mut st, 0, &los, epoch(live), None);
         assert_eq!(st.casts[2], 0, "Host Psyker loses its 1 token first");
         assert_eq!(st.casts[1], 2, "dead joined hero is skipped");
         assert_eq!(st.casts[3], 0, "first living joined hero loses the remaining 1 token");
@@ -372,7 +375,7 @@ use super::*;
         st2.casts = vec![2, 1, 0, 2];
         st2.attached = Rc::new(vec![vec![], vec![], vec![1, 3], vec![]]);
         st2.attached_to = Rc::new(vec![None, Some(2), None, Some(2)]);
-        cast_phase(&statics2, &mut st2, 0, &los, epoch(DRAIN), None);
+        cast_phase(&statics2, &mut st2, 0, &los, epoch(live), None);
         assert_eq!(st2.casts[1], 0, "Joined Hero A loses 1 in join order");
         assert_eq!(st2.casts[3], 0, "Joined Hero B spends 1 excess + loses 1");
         let logs2: Vec<&str> = st2.cast_events.iter().filter_map(|e| e.get("log").and_then(|v| v.as_str())).collect();
@@ -391,7 +394,7 @@ use super::*;
     /// - another enemy caster within 18" interferes normally while the target's 2 tokens stay reserved.
     #[test]
     fn token_drain_picks_caster_target_and_enforces_q2_interference_reservation() {
-        use crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN as DRAIN;
+        use crate::acts::CURRENT_RULES_EPOCH as DRAIN;
         let los = vec![true; 4];
 
         // 1) Target selection: unit 3 at 9" has 0 tokens (non-caster), unit 2 at 12" is a caster holding 2.

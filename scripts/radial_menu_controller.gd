@@ -73,6 +73,12 @@ var token_library := TokenLibrary.new()
 ## Display names for the player-owner choices in the objective capture menu,
 ## matching OPRArmyManager.PLAYER_COLORS.
 const PLAYER_COLOR_NAMES := {1: "Blue", 2: "Red", 3: "Green", 4: "Gold"}
+## Solo: why the player's wheel cannot activate or remove a unit NACHTMAHR plays (shown as a refusal and as the tooltip
+## of the greyed entries).
+const AI_UNIT_ACTIVATE_REFUSAL := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
+const AI_UNIT_REMOVE_REFUSAL := "NACHTMAHR plays this unit. Its casualties come from the rules."
+## AoF:R v3.5.1 p.6 Unit Formations: a player re-forms their own unit.
+const AI_UNIT_FRONTAGE_REFUSAL := "NACHTMAHR plays this unit. It sets its own formation."
 
 ## Current selection context
 var _current_selection: Array = []
@@ -282,6 +288,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 						_apply_attack_refusal(game_unit, solo_items)
 						for si in range(solo_items.size()):
 							items.insert(si, solo_items[si])
+					_apply_computer_unit_refusal(game_unit, items)   # this branch opens its own wheel
 					radial_menu.open(screen_position, items, context)
 					return
 
@@ -326,6 +333,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 				items.append_array(RadialMenu.reinforcement_items(game_unit))
 			_append_transport_items(game_unit, context, items)
 		_apply_attack_refusal(game_unit, items)
+		_apply_computer_unit_refusal(game_unit, items)
 	elif UnitUtils.is_terrain(first_obj):
 		context["terrain"] = first_obj
 		items = RadialMenu.create_terrain_menu()
@@ -345,6 +353,46 @@ func _apply_attack_refusal(unit: GameUnit, items: Array) -> void:
 			if not reason.is_empty():
 				item.enabled = false
 				item.tooltip = reason
+
+
+## Solo (acceptance 0.3.16): NACHTMAHR plays its own units, so its wheel offers no Activate, no Remove and no Frontage. The entries
+## stay in place, greyed, with the reason as their tooltip; the Activated chip on the unit card still corrects the marker.
+func _apply_computer_unit_refusal(unit: GameUnit, items: Array) -> void:
+	if unit == null or not _is_ai_unit(unit):
+		return
+	for item in items:
+		if item.id == "toggle_activate":
+			item.enabled = false
+			item.tooltip = AI_UNIT_ACTIVATE_REFUSAL
+		elif item.id in ["delete_model", "delete_unit"]:
+			item.enabled = false
+			item.tooltip = AI_UNIT_REMOVE_REFUSAL
+		elif item.id == "regiment_frontage":
+			item.enabled = false
+			item.tooltip = AI_UNIT_FRONTAGE_REFUSAL
+
+
+## Acceptance 0.3.16: the doors past the wheel (the B key's re-form, the Delete key) refuse a unit NACHTMAHR plays as the
+## wheel greys it: `objs` without the computer units' models and trays; the first refused unit says why once (log, toast).
+func drop_computer_units(objs: Array, refusal: String) -> Array:
+	var out: Array = []
+	var refused: GameUnit = null
+	for obj in objs:
+		var unit: GameUnit = null
+		if obj is RegimentTray and obj.has_meta("regiment"):
+			unit = (obj.get_meta("regiment") as Regiment).game_unit
+		elif obj is Node3D and is_instance_valid(obj):
+			unit = UnitUtils.get_game_unit(obj)
+		if unit != null and _is_ai_unit(unit):
+			refused = unit if refused == null else refused
+		else:
+			out.append(obj)
+	var main_node := get_node_or_null("/root/Main")
+	if refused != null and main_node != null:
+		var text := "%s: %s" % [refused.get_name(), refusal]
+		main_node._log_rule_event(BattleLog.Category.GENERAL, text)
+		main_node._show_toast(text)
+	return out
 
 
 ## Closes the radial menu.
@@ -584,7 +632,7 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 		var main_node := get_node_or_null("/root/Main")
 		# A computer unit has no human Start session. Only the explicit marker may mark it spent.
 		if not marker_correction and _is_ai_unit(game_unit):
-			var reason := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
+			var reason := AI_UNIT_ACTIVATE_REFUSAL
 			main_node.hotseat_log_refusal(reason)
 			main_node._solo_show_toast(reason)
 			return
