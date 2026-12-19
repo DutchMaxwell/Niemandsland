@@ -2,9 +2,9 @@
 
 The plan and release-readiness checklist for cutting Niemandsland's first proper **Alpha
 release, version `0.3.6`**. This is the single forward-looking release doc; the curated
-feature backlog stays in [`ROADMAP.md`](ROADMAP.md), the honest done/in-progress map in
-[`../PROJECT_STATUS.md`](../PROJECT_STATUS.md), and the change history in
-[`../CHANGELOG.md`](../CHANGELOG.md).
+feature backlog stays in [`ROADMAP.md`](../ROADMAP.md), the honest done/in-progress map in
+[`../../PROJECT_STATUS.md`](../../PROJECT_STATUS.md), and the change history in
+[`../../CHANGELOG.md`](../../CHANGELOG.md).
 
 ## Version scheme
 

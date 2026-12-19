@@ -2,7 +2,7 @@
 
 Status: proposed; verified against `origin/main` at `670166abafaf8778f79c030241ad805fc9f3c523` (2026-09-04).
 
-> **Historical / superseded snapshot** — kept for the reasoning. Its measurements are a point-in-time view, not current state; see [`../../PROJECT_STATUS.md`](../../PROJECT_STATUS.md) for the live picture. Two figures below have moved a long way: the **rules epoch is 11** on `main` (#898), not 3, and every record header has stamped `rules_epoch` since #844 — see `CHANGELOG.md`. And the **`>= 55%` promotion/SHIP bar in sections 1 and 6 is retired**; the current rule is stated inline at each of those steps.
+> **Historical / superseded snapshot** — kept for the reasoning. Its measurements are a point-in-time view, not current state; see [`../../../PROJECT_STATUS.md`](../../../PROJECT_STATUS.md) for the live picture. Two figures below have moved a long way: the **rules epoch is 11** on `main` (#898), not 3, and every record header has stamped `rules_epoch` since #844 — see `CHANGELOG.md`. And the **`>= 55%` promotion/SHIP bar in sections 1 and 6 is retired**; the current rule is stated inline at each of those steps.
 
 ## The picture in plain words
 

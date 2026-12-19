@@ -1,7 +1,7 @@
 # Rules Wave 4 — accounting: claimed vs delivered
 
 Closes wave 4 the way wave 3 closed: per-family ledger, table gaps, and the 21 UNCLEAR verdicts.
-Companion corrections landed in `docs/plans/RULES_WAVE4_2026-09-06.md` §2 and §5 (struck-through,
+Companion corrections landed in `docs/archive/plans/RULES_WAVE4_2026-09-06.md` §2 and §5 (struck-through,
 dated, not deleted).
 
 ## 0. Measurement note — the census in this table is reported, not re-run
@@ -137,7 +137,7 @@ promise about size. Each of the 18 still needs its own port before the census mo
 the question "is there a seam," not the work of using it.
 
 `Sniper REMOVE` belongs in `NA_NAMES` beside `Unique` (`RULES_WAVE4_2026-09-06.md` §4 and
-`docs/SOLO_AI_RULES_COVERAGE.md` §Registry — `Unique` is list-building only, `Sniper REMOVE` is
+`docs/archive/SOLO_AI_RULES_COVERAGE.md` §Registry — `Unique` is list-building only, `Sniper REMOVE` is
 pending the same snapshot-curation treatment). Marking it N/A lowers the denominator honestly
 instead of inflating the numerator by counting a book-hygiene marker as an unported rule.
 

@@ -386,7 +386,7 @@ first version: the AI designation reaches every player, and each player rolls sa
 own units.
 Still out of scope: campaigns and ladders. The rule-based decision tree is no longer a fallback for a
 missing core (the game does not start without it); it still plays the gentler preset of the Trial by
-Fire lessons.
+Fire lessons (see [`docs/archive/plans/AI_ROLLOUT_WORKFLOW_2026-09-04.md`](docs/archive/plans/AI_ROLLOUT_WORKFLOW_2026-09-04.md)).
 Sharing game records with the developer will only ever be opt-in and is off by default (see
 [`docs/PRIVACY_DATA_SHARING.md`](docs/PRIVACY_DATA_SHARING.md)).
 

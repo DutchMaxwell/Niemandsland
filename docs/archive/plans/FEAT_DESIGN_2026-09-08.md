@@ -2,8 +2,8 @@
 
 Date: 2026-09-08. Scope: DESIGN only. Names covered: **Takedown Shot**, **Speed Feat**
 (+ **Speed Feat Aura**), **Precision Feat**, **Piercing Feat** —
-`docs/plans/RULES_WAVE5_MAP_2026-09-07.md` group (b), "the highest-leverage DESIGN decision
-on this page". Template: `docs/plans/REINFORCEMENT_DESIGN_2026-09-07.md`.
+`docs/archive/plans/RULES_WAVE5_MAP_2026-09-07.md` group (b), "the highest-leverage DESIGN decision
+on this page". Template: `docs/archive/plans/REINFORCEMENT_DESIGN_2026-09-07.md`.
 
 ## 1. The rule texts and their common shape
 

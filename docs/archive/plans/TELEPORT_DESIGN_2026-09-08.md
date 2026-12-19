@@ -1,8 +1,8 @@
 # Teleport / Teleport Aura / Ethereal — the discretionary reposition on table and core (design note)
 
 Date: 2026-09-08. Scope: DESIGN only. Names covered: **Teleport**, **Teleport Aura**,
-**Ethereal** — `docs/plans/RULES_WAVE5_MAP_2026-09-07.md` group (a). Template:
-`docs/plans/FEAT_DESIGN_2026-09-08.md` and `docs/plans/REINFORCEMENT_DESIGN_2026-09-07.md`.
+**Ethereal** — `docs/archive/plans/RULES_WAVE5_MAP_2026-09-07.md` group (a). Template:
+`docs/archive/plans/FEAT_DESIGN_2026-09-08.md` and `docs/archive/plans/REINFORCEMENT_DESIGN_2026-09-07.md`.
 Companion research note (private): the wave-4 verdict that the port is BLOCKED until a
 recorded teleport decision and a placement policy seam exist. This note designs both seams.
 

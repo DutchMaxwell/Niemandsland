@@ -1,8 +1,8 @@
 # Spell Conduit — casting AS IF standing at the conduit (design note)
 
 Date: 2026-09-08. Scope: DESIGN only. Name covered: **Spell Conduit** —
-`docs/plans/RULES_WAVE5_MAP_2026-09-07.md` group (b). Template:
-`docs/plans/FEAT_DESIGN_2026-09-08.md` and `docs/plans/TELEPORT_DESIGN_2026-09-08.md`.
+`docs/archive/plans/RULES_WAVE5_MAP_2026-09-07.md` group (b). Template:
+`docs/archive/plans/FEAT_DESIGN_2026-09-08.md` and `docs/archive/plans/TELEPORT_DESIGN_2026-09-08.md`.
 
 ## 1. The rule text and its shape
 
