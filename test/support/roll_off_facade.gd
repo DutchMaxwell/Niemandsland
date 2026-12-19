@@ -138,6 +138,11 @@ func pick_side(swap: bool) -> void:
 	await _main._solo_deploy_pick_side(swap)
 
 
+## Choose one of the four table edges (AoFS any-edge deployment).
+func pick_edge(edge: String) -> void:
+	await _main._solo_deploy_pick_edge(edge)
+
+
 ## Seed the local host's roll-off (the hotseat/online host draws from it) when the wire supports it.
 func seed_roll_off(seed_value: int) -> bool:
 	var wire: Variant = _main._roll_off_wire()

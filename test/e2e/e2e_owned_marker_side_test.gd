@@ -62,12 +62,13 @@ func test_sabotage_swap_gives_each_side_its_own_edge_marker(timeout := 120000) -
 func test_sabotage_short_edge_moves_markers_and_owners(timeout := 120000) -> void:
 	_main.table.setup_table(Vector2(6, 4))
 	SoloHarness.start(_main, [2])
+	var roll := preload("res://test/support/roll_off_facade.gd").new(_main)
 	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE
 	_main.opr_army_manager.table_system = "aofs"
-	_main._solo_mission_id = "sabotage"
-	_main._solo_apply_mission_if_chosen()
+	roll.arm_mission("sabotage")
+	roll.apply_mission()
 	assert_bool((_main.terrain_overlay.get_objectives()[0] as Vector3).z < 0.0).is_true()
-	await _main._solo_deploy_pick_edge("neg_x")
+	await roll.pick_edge("neg_x")
 	var after: Array = _main.terrain_overlay.get_objectives()
 	assert_bool((after[0] as Vector3).x < 0.0).is_true()
 	assert_bool((after[1] as Vector3).x > 0.0).is_true()
@@ -80,11 +81,12 @@ func test_sabotage_short_edge_moves_markers_and_owners(timeout := 120000) -> voi
 func test_seize_ground_short_edge_moves_quarter_centres(timeout := 120000) -> void:
 	_main.table.setup_table(Vector2(6, 4))
 	SoloHarness.start(_main, [2])
+	var roll := preload("res://test/support/roll_off_facade.gd").new(_main)
 	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE
 	_main.opr_army_manager.table_system = "aofs"
-	_main._solo_mission_id = "seize_ground"
-	_main._solo_apply_mission_if_chosen()
-	await _main._solo_deploy_pick_edge("neg_x")
+	roll.arm_mission("seize_ground")
+	roll.apply_mission()
+	await roll.pick_edge("neg_x")
 	var after: Array = _main.terrain_overlay.get_objectives()
 	assert_int(after.size()).is_equal(4)
 	for p in after:
