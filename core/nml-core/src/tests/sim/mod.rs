@@ -2076,3 +2076,5 @@ mod weapons;
     }
 
 mod no_shot_explanation;
+#[path = "../regiment/shared36_shoot.rs"]
+mod regiment_shared36_shoot;
