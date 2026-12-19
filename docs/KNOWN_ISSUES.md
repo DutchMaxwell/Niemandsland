@@ -9,6 +9,9 @@ not there yet and what to watch for. The full done / in-progress / planned break
 
 - **NACHTMAHR vs built-in reference AI:** In our internal test matches against the built-in
   reference AI, the opponent scores slightly lower than in 0.3.15; we are investigating.
+- **Age of Fantasy: Regiments online:** When the AI or the rules automation moves a regiment (an
+  AI seat, or a room with automatic rules), the other player's table can keep the block at its old
+  place. Moving a regiment by hand is not affected. A fix is planned for 0.3.17.
 - **Firefight / Skirmish — Takedown:** Takedown has not yet been tried in a real game (no bundled
   opponent list carries it).
 - **Firefight — one spell by hand:** Berserker Frenzy (Berserker Clans) is not automated yet; when it
