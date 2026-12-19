@@ -15,6 +15,7 @@ licenses — the canonical notice for an open-source release.
 |---|---|---|---|
 | Niemandsland code | MIT | — | this repo (`LICENSE`) |
 | Godot Engine 4.6 | MIT | no (runtime) | the engine the game runs on |
+| Rust crates in the rules core | MIT / Apache-2.0 / MPL-2.0 / Zlib / BSD / Unlicense (per crate) | **yes** (linked into `nml_core_godot`) | 120 crates incl. godot-rust (`godot` 0.5.5, MPL-2.0) and `tract-onnx` (MIT OR Apache-2.0); the full list with version, licence and source is [`core/THIRD_PARTY_RUST.md`](core/THIRD_PARTY_RUST.md), generated from `cargo metadata` (`tools/third_party_rust.py`) |
 | gdUnit4 | MIT | yes (dev only) | `addons/gdUnit4/` (test framework; `LICENSE` present) |
 | Inter (font) | SIL OFL 1.1 | yes | `assets/ui_glassmorphism/fonts/Inter.ttf` + `Inter-LICENSE.txt` |
 | Source Code Pro (font) | SIL OFL 1.1 | yes | `assets/ui_glassmorphism/fonts/SourceCodePro.ttf` + `SourceCodePro-LICENSE.txt` (RFN "Source") |

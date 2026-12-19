@@ -16,6 +16,8 @@ Start with the repo entry points: [`../README.md`](../README.md) (project overvi
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Systems, scripts, data flow, networking, scaling |
 | [`DEVELOPMENT.md`](DEVELOPMENT.md) | Build, run, test (Godot 4.6 / Flatpak / gdUnit4) |
 | [`CODING_STANDARDS.md`](CODING_STANDARDS.md) | Coding standards, including [`6.5 Automated checks`](CODING_STANDARDS.md#65-automated-checks) |
+| [`RULES_PIPELINE.md`](RULES_PIPELINE.md) | How a rule goes from the book to the map, the core, the battle log and its tests |
+| [`TESTING.md`](TESTING.md) | Test layers, CI jobs, identity games, AI timing, two-instance multiplayer |
 | [`glossary.md`](glossary.md) | Shared vocabulary used in code, tests, docs and pull requests |
 
 ## Architecture decisions
@@ -39,7 +41,6 @@ Start with the repo entry points: [`../README.md`](../README.md) (project overvi
 | [`ASSET_DELIVERY.md`](ASSET_DELIVERY.md) | On-demand 3D models + terrain via Cloudflare R2 | Live |
 | [`ATMOSPHERE.md`](ATMOSPHERE.md) | Lighting + audio ambience | Reference |
 | [`PRIVACY_DATA_SHARING.md`](PRIVACY_DATA_SHARING.md) | What optional game-record sharing would contain; today nothing is sent | Local only |
-| [`TESTING_MP_TWO_INSTANCE.md`](TESTING_MP_TWO_INSTANCE.md) | Two real Godot peers against a local relay | Reference |
 | [`UPDATE_CHECK.md`](UPDATE_CHECK.md) | In-app update checker | Live |
 | [`REGIMENTS.md`](REGIMENTS.md) | Age of Fantasy: Regiments movement trays | Reference |
 | [`DEV_BRAIN_BRIDGE.md`](DEV_BRAIN_BRIDGE.md) | Developer-only bridge from the Rust search to a local evaluator | Developer only |
