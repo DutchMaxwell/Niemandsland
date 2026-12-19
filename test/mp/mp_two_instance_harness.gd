@@ -662,8 +662,7 @@ func _regiment_core_landing(unit_id: String, dx_in: float) -> bool:
 	if reg == null:
 		_failure = "regiment_core_landing: no regiment %s" % unit_id
 		return false
-	_main._ensure_solo_controller(true)
-	var sc: SoloController = _main.solo_controller
+	var sc: SoloController = SoloHarness.controller(_main)
 	if sc == null:
 		_failure = "regiment_core_landing: no solo controller (is the room Automatic?)"
 		return false
