@@ -1161,6 +1161,8 @@ fn shielded_label(def: &Ctx) -> Option<(String, i64)> {
         ShieldedAlias::SturdyBoost => "Enhanced Sturdy",
         ShieldedAlias::SafetyGearBoost => "Safety Gear Boost",
         ShieldedAlias::TenaciousBoost => "Tenacious Boost",
+        ShieldedAlias::EnhancedSafetyGear => "Enhanced Safety Gear",
+        ShieldedAlias::EnhancedTenacious => "Enhanced Tenacious",
         ShieldedAlias::GroundedReinforcement => "Grounded Defense",
         ShieldedAlias::DefenseRating => "Defense",
     };

@@ -13122,7 +13122,7 @@ func _refresh_movement_cap_row(_selected: Array = []) -> void:
 	_refreshing_cap_row = true
 	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
 	var on_path: bool = units.size() == 1 and not (units[0] as GameUnit).is_activated \
-		and CoreActivation.on_move_path(self, units[0]) and not CoreActivation.can_select_hold(units[0])
+		and CoreActivation.on_move_path(self, units[0]) and not CoreActivation.can_select_hold(units[0], self)
 	(off as Button).visible = not on_path
 	if on_path and object_manager._movement_cap == ObjectManager.MovementCap.OFF:
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)

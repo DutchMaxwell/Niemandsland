@@ -1,10 +1,10 @@
 //! GF Soul-Snatcher Cults v3.6.1 Deep Hypnosis and AoF Vampiric Undead v3.6.1 Seductive Invocation: "Pick one enemy unit
 //! within 18" in line of sight, which must take a Morale Test. If failed you may move it by up to 6" in a straight line in
 //! any direction. Each unit may only be moved once per round in this way." GF/AoF Core Rules v3.6.1 Morale: a failed
-//! Morale Test leaves the unit Shaken. From `PENDING_EPOCH_MORALE_TEST_SPELLS` a hit runs the Mind Control test and push
+//! Morale Test leaves the unit Shaken. From `EPOCH_169_MORALE_TEST_SPELLS` a hit runs the Mind Control test and push
 //! (`sim::mind_control_on`); below it the cast lands without an effect.
 use super::*;
-use crate::acts::{CURRENT_RULES_EPOCH, PENDING_EPOCH_MORALE_TEST_SPELLS};
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_169_MORALE_TEST_SPELLS};
 use crate::activation::CastInput;
 use crate::dice::ShootResult;
 use crate::rules::Spell;
@@ -62,7 +62,7 @@ fn x_in(st: &State, u: usize) -> f64 {
 #[test]
 fn deep_hypnosis_shakes_and_pushes_a_failed_target_at_the_morale_test_spells_epoch() {
     let (mut st, statics) = line("Deep Hypnosis");
-    let (end, lines, landings) = cast(&mut st, &statics, "Deep Hypnosis", vec![vec![6], vec![1]], PENDING_EPOCH_MORALE_TEST_SPELLS);
+    let (end, lines, landings) = cast(&mut st, &statics, "Deep Hypnosis", vec![vec![6], vec![1]], CURRENT_RULES_EPOCH);
     assert_eq!(end, CastEnd::Landed);
     assert!(st.shaken[2], "the failed Morale Test leaves the target Shaken: {lines:?}");
     assert!((x_in(&st, 2) - 18.0).abs() < 1e-3, "pushed 6\" away from the caster: at {}", x_in(&st, 2));
@@ -72,7 +72,7 @@ fn deep_hypnosis_shakes_and_pushes_a_failed_target_at_the_morale_test_spells_epo
     assert_eq!(st.mind_control_moved_round[2], st.round, "the once-per-round stamp");
 
     let (mut old, statics) = line("Deep Hypnosis");
-    let (end, lines, _) = cast(&mut old, &statics, "Deep Hypnosis", vec![vec![6], vec![1]], CURRENT_RULES_EPOCH);
+    let (end, lines, _) = cast(&mut old, &statics, "Deep Hypnosis", vec![vec![6], vec![1]], EPOCH_169_MORALE_TEST_SPELLS - 1);
     assert_eq!(end, CastEnd::Landed);
     assert!(!old.shaken[2] && (x_in(&old, 2) - 12.0).abs() < 1e-9, "below the epoch the cast lands without an effect");
     assert!(!lines.iter().any(|l| l.contains("morale")), "{lines:?}");
@@ -85,20 +85,20 @@ fn deep_hypnosis_shakes_and_pushes_a_failed_target_at_the_morale_test_spells_epo
 fn seductive_invocation_moves_a_failed_target_once_per_round_at_the_morale_test_spells_epoch() {
     let spell = "Seductive Invocation";
     let (mut st, statics) = line(spell);
-    let (_, lines, _) = cast(&mut st, &statics, spell, vec![vec![6], vec![6]], PENDING_EPOCH_MORALE_TEST_SPELLS);
+    let (_, lines, _) = cast(&mut st, &statics, spell, vec![vec![6], vec![6]], CURRENT_RULES_EPOCH);
     assert!(!st.shaken[2] && (x_in(&st, 2) - 12.0).abs() < 1e-9, "a passed test: no Shaken, no push");
     assert!(lines.iter().any(|l| l == "Seductive Invocation: Mystic forces a morale test on Target — passed"), "{lines:?}");
 
-    let (_, _, _) = cast(&mut st, &statics, spell, vec![vec![6], vec![1]], PENDING_EPOCH_MORALE_TEST_SPELLS);
+    let (_, _, _) = cast(&mut st, &statics, spell, vec![vec![6], vec![1]], CURRENT_RULES_EPOCH);
     assert!(st.shaken[2] && (x_in(&st, 2) - 18.0).abs() < 1e-3, "a failed test: Shaken, pushed 6\"");
     st.shaken[2] = false;
-    let (_, lines, _) = cast(&mut st, &statics, spell, vec![vec![6], vec![1]], PENDING_EPOCH_MORALE_TEST_SPELLS);
+    let (_, lines, _) = cast(&mut st, &statics, spell, vec![vec![6], vec![1]], CURRENT_RULES_EPOCH);
     assert!(st.shaken[2], "the second failed test still shakes");
     assert!((x_in(&st, 2) - 18.0).abs() < 1e-3, "but moves it no further this round: at {}", x_in(&st, 2));
     assert!(lines.iter().any(|l| l == "Seductive Invocation: Target was already moved by this spell this round — it stays put"), "{lines:?}");
 
     let (mut old, statics) = line(spell);
-    cast(&mut old, &statics, spell, vec![vec![6], vec![1]], CURRENT_RULES_EPOCH);
+    cast(&mut old, &statics, spell, vec![vec![6], vec![1]], EPOCH_169_MORALE_TEST_SPELLS - 1);
     assert!(!old.shaken[2] && (x_in(&old, 2) - 12.0).abs() < 1e-9, "below the epoch the cast lands without an effect");
 }
 
@@ -113,8 +113,8 @@ fn the_expectation_cast_lands_the_shaken_only_from_the_morale_test_spells_epoch(
             cast_phase(&statics, &mut st, 0, &los, Seams { rules_epoch: epoch, cast_fold: true, hero_attach: true, ..Seams::default() }, None);
             (st.cast_events.len(), st.shaken[3], (x_in(&st, 3) - 9.0).abs() < 1e-9)
         };
-        let (events, shaken, still) = run(PENDING_EPOCH_MORALE_TEST_SPELLS);
+        let (events, shaken, still) = run(CURRENT_RULES_EPOCH);
         assert!(events >= 1 && shaken && still, "{spell}: cast, Shaken, not moved ({events}, {shaken}, {still})");
-        assert_eq!(run(CURRENT_RULES_EPOCH), (0, false, true), "{spell}: below the epoch the name stays skipped");
+        assert_eq!(run(EPOCH_169_MORALE_TEST_SPELLS - 1), (0, false, true), "{spell}: below the epoch the name stays skipped");
     }
 }

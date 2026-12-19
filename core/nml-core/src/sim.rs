@@ -3788,7 +3788,7 @@ pub(crate) fn tray_mind_control(
 /// One Mind Control effect from `bearer` on `ti` under the book name `rule`: the forced morale test on the target's tray
 /// (`control_morale_passed`, a failed test leaves it Shaken), then the optional straight push of up to `move_in` inches by
 /// the table's denial pick, once per round (`mind_control_moved_round`; `moved_by` names the effect in the refusal line).
-/// The Mind Control rule (`tray_mind_control`) and, from `PENDING_EPOCH_MORALE_TEST_SPELLS`, the Deep Hypnosis /
+/// The Mind Control rule (`tray_mind_control`) and, from `EPOCH_169_MORALE_TEST_SPELLS`, the Deep Hypnosis /
 /// Seductive Invocation cast (`tray_cast`) share it.
 #[allow(clippy::too_many_arguments)]
 fn mind_control_on(
@@ -6593,9 +6593,9 @@ pub fn ctx_live_vs(
     if melee && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.pierce_melee_grant = c.pierce_melee_grant || mods::granted_vs_exact(state, target, "AP(+1) in melee");
     }
-    // PENDING_EPOCH_MARKED_TARGET_SPELLS: a marked-target spell's record on the target hands the next friendly volley AP(+1)
+    // EPOCH_170_MARKED_TARGET_SPELLS: a marked-target spell's record on the target hands the next friendly volley AP(+1)
     // (Coordinated Aggression) or Indirect weapons (Ancestral Guidance); the volley's exchange spends it (GrantVs).
-    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) {
+    if !melee && rule_on(rules_epoch, crate::acts::EPOCH_170_MARKED_TARGET_SPELLS) {
         let ap_from = mark_vs_source(state, target, crate::spell::MARK_AP_SHOOTING);
         if !ap_from.is_empty() {
             c.pierce_shooting_grant = true;
@@ -8618,7 +8618,7 @@ fn sighted_profiles_of(
     // inert reading — the grant lands on the ledger but no resolver reads it.
     let epoch6 = rule_on(sc.rules_epoch, EPOCH_6_TABLE_RULES);
     let mark_indirect = epoch6 && mods::granted_vs(state, ti, "Indirect")
-        && !rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD);
+        && !rule_on(sc.rules_epoch, crate::acts::EPOCH_173_INDIRECT_MARK_HOLD);
     // EPOCH_94_PARITY_BATCH: an Indirect in the shooter's own store waives the sight test of every weapon (`_solo_shot_eligibility`).
     let own_indirect = rule_on(sc.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && mods::granted_own_indirect(state, mi);
     // Ancestral Guidance's mark (and from 173 an Indirect mark): every weapon of the volley is an Indirect weapon.
@@ -11257,7 +11257,7 @@ fn apply_utility_effect(
     );
 }
 
-/// `PENDING_EPOCH_MARKED_TARGET_SPELLS`: the record a marked-target spell leaves on each picked enemy unit — it belongs to
+/// `EPOCH_170_MARKED_TARGET_SPELLS`: the record a marked-target spell leaves on each picked enemy unit — it belongs to
 /// whoever shoots at that unit next (`attackers`), applies once and is spent by that volley's exchange (the GrantVs spend).
 fn mark_vs_record(spell: &str, grant: &'static str) -> mods::LiveMod {
     mods::LiveMod {
@@ -11272,7 +11272,7 @@ fn mark_vs_record(spell: &str, grant: &'static str) -> mods::LiveMod {
     }
 }
 
-/// Ancestral Guidance (`PENDING_EPOCH_MARKED_TARGET_SPELLS`): "friendly units get Indirect on their weapons against [the
+/// Ancestral Guidance (`EPOCH_170_MARKED_TARGET_SPELLS`): "friendly units get Indirect on their weapons against [the
 /// marked unit] once" — each member whose volley reads the mark (`Ctx::indirect_weapons_from`) fires copies of its weapons
 /// that carry the Indirect flag, so every native-Indirect read of the volley (cover from sight obstructions, the -1 to hit
 /// after moving) applies; `None` keeps the member's own profiles.
@@ -11284,15 +11284,15 @@ fn indirect_weapons_of(parts: &[(usize, Scratch, Ctx)], statics: &[UnitStatic], 
 }
 
 /// The record that makes the next friendly volley at `target` shoot as native Indirect weapons (`Ctx::indirect_weapons_from`);
-/// "" when none. Ancestral Guidance's mark from `PENDING_EPOCH_MARKED_TARGET_SPELLS`; from `PENDING_EPOCH_INDIRECT_MARK_HOLD`
+/// "" when none. Ancestral Guidance's mark from `EPOCH_170_MARKED_TARGET_SPELLS`; from `EPOCH_173_INDIRECT_MARK_HOLD`
 /// also a granted "Indirect" (Indirect Mark, Triangulation Bots, Nature's Guidance): GF / AoF v3.6.1 Indirect works "When
 /// using Hold actions", so that mark needs Hold as a native Indirect weapon does instead of waiving sight for any volley.
 pub(crate) fn indirect_weapons_source(state: &State, target: usize, rules_epoch: u32) -> &'static str {
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_170_MARKED_TARGET_SPELLS) {
         return "";
     }
     let guided = mark_vs_source(state, target, crate::spell::MARK_INDIRECT_WEAPONS);
-    if !guided.is_empty() || !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD) {
+    if !guided.is_empty() || !rule_on(rules_epoch, crate::acts::EPOCH_173_INDIRECT_MARK_HOLD) {
         return guided;
     }
     let chain = std::iter::once(target).chain(state.attached_to[target]).chain(state.attached[target].iter().copied());
@@ -11894,7 +11894,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                 }
             } else {
                 tray_spell_effect(state, &standing_idx, c, spell, seams.rules_epoch);
-                // PENDING_EPOCH_MORALE_TEST_SPELLS: Deep Hypnosis / Seductive Invocation run the Mind Control test and push
+                // EPOCH_169_MORALE_TEST_SPELLS: Deep Hypnosis / Seductive Invocation run the Mind Control test and push
                 // on each standing target, the caster as the bearer.
                 if let Some(crate::spell::UtilityArchetype::PushOnFailedMorale { move_in }) =
                     crate::spell::utility_archetype_of(&spell.name).filter(|a| spell.effect_kind == "utility" && a.on_at(seams.rules_epoch))
@@ -12004,6 +12004,8 @@ fn spell_shielded_label(def: &Ctx) -> Option<(String, i64)> {
         ShieldedAlias::SturdyBoost => "Enhanced Sturdy",
         ShieldedAlias::SafetyGearBoost => "Safety Gear Boost",
         ShieldedAlias::TenaciousBoost => "Tenacious Boost",
+        ShieldedAlias::EnhancedSafetyGear => "Enhanced Safety Gear",
+        ShieldedAlias::EnhancedTenacious => "Enhanced Tenacious",
         ShieldedAlias::GroundedReinforcement => "Grounded Defense",
         ShieldedAlias::DefenseRating => "Defense",
     };
@@ -15323,7 +15325,7 @@ fn resolve_with(
             // a record below epoch 6 never waives anything here.
             let mark_indirect = rule_on(sc.rules_epoch, EPOCH_6_TABLE_RULES)
                 && mods::granted_vs(&next, ti, "Indirect")
-                && !rule_on(sc.rules_epoch, crate::acts::PENDING_EPOCH_INDIRECT_MARK_HOLD);
+                && !rule_on(sc.rules_epoch, crate::acts::EPOCH_173_INDIRECT_MARK_HOLD);
             // Ancestral Guidance (and from 173 an Indirect mark): the volley's weapons are Indirect weapons, held as a native one.
             let stamp = statics[pi_s].indirect_stamp;
             let guided = !indirect_weapons_source(&next, ti, sc.rules_epoch).is_empty()
