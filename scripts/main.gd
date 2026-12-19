@@ -4140,7 +4140,7 @@ func _solo_deploy_roll_off() -> void:
 	var winner_is_ai := int(p["winner"]) == 2   # "b" is NACHTMAHR's die
 	_solo_deploy_fsm["phase"] = "side"
 	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
-	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: %s %s %d to %d. The winner chooses a table edge. %s (%s) [seed %d]" % ["NACHTMAHR" if winner_is_ai else "you", "wins" if winner_is_ai else "win", you_roll, ai_roll, _solo_deploy_first_hint("NACHTMAHR deploys first." if winner_is_ai else "You deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], winner_is_ai)
+	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: %s %s %d to %d. The winner chooses a table edge. %s (%s) [seed %d]" % ["NACHTMAHR" if winner_is_ai else "you", "wins" if winner_is_ai else "win", ai_roll if winner_is_ai else you_roll, you_roll if winner_is_ai else ai_roll, _solo_deploy_first_hint("NACHTMAHR deploys first." if winner_is_ai else "You deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], winner_is_ai)
 	if winner_is_ai:
 		if _solo_mission_has_roles():
 			await _solo_roles_chosen(SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)), you_roll, ai_roll, true)
@@ -4519,7 +4519,7 @@ func _solo_deploy_pick_edge(edge: String) -> void:
 		terrain_overlay.set_deployment_colors_flipped((solo_controller.human_slot == 1) != human_first)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
-			"You take the %s table edge — NACHTMAHR deploys on the opposite edge" % edge, true)
+			"You take the %s — NACHTMAHR deploys on the opposite edge" % {"neg_z": "near edge", "pos_z": "far edge", "neg_x": "left edge", "pos_x": "right edge"}.get(edge, edge), true)
 	await _solo_deploy_begin_side(opposite)
 
 
