@@ -68,6 +68,11 @@ static func show_notice(main: Node, text: String) -> void:
 	main._show_toast(text)
 
 
+## The label of the newest plain notice (null when none was shown or it faded and freed itself).
+static func notice_label(main: Node) -> Label:
+	return main._plain_toast as Label if is_instance_valid(main._plain_toast) else null
+
+
 static func modeled_rules_for(main: Node, unit: GameUnit) -> Array:
 	return main._solo_modeled_rules_for(unit)
 
