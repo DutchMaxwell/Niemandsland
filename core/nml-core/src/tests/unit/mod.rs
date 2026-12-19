@@ -1070,6 +1070,7 @@ mod edition361_surge;
 mod edition361_versatile;
 mod edition361_visor;
 mod edition361_warding;
+mod spinoff_rows;
 mod estimate_weapon_rules;
 mod fortified_aura;
 mod grounded_protection;
