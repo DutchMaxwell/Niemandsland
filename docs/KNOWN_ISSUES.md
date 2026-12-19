@@ -5,6 +5,11 @@ not there yet and what to watch for. The full done / in-progress / planned break
 [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md); the forward-looking plan is in
 [`ROADMAP.md`](ROADMAP.md).
 
+## Known in 0.3.16.0-alpha
+
+- **NACHTMAHR vs built-in reference AI:** The opponent scores somewhat lower against the built-in
+  reference AI than in 0.3.15 (about 9 points in 200 paired games); we are investigating.
+
 ## By design (not bugs)
 
 - **Per table: Automatic or Manual.** Set to **Automatic**, the simulator **decides** — it
@@ -24,8 +29,9 @@ not there yet and what to watch for. The full done / in-progress / planned break
   it applies — or asks you to apply it.
 - **Solo against NACHTMAHR is the automated baseline.** When an army is AI-controlled the game
   resolves activations, dice, wounds, morale, terrain effects and hundreds of special rules for
-  both sides (see [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md)). Solo is **alpha**: four selectable difficulty grades
-  (Dämmerung, Zwielicht, Finsternis, Albtraum; Albtraum is the default), co-op against the AI in multiplayer is a first version, and the UI and every game window are
+  both sides (see [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md)). Solo is **alpha**: the picker
+  offers NACHTMAHR at full strength (tutorial lessons keep their in-memory Dämmerung preset),
+  co-op against the AI in multiplayer is a first version, and the UI and every game window are
   English.
 - **Assisted Move and Attack (Charge / Advance & Shoot / Rush) is off by default.** Switch it on
   under **Settings → Gameplay → Assisted Move and Attack** to add those three engine-executed verbs
@@ -35,6 +41,9 @@ not there yet and what to watch for. The full done / in-progress / planned break
 - **Age of Fantasy: Regiments still plays rules 3.5.1.** Army Forge serves its 3.6.1 books, which
   import with a warning that names both versions; a save, or a player in an online room, on other
   rules is refused.
+- **Age of Fantasy: Regiments — facing stays by hand.** The rules automation resolves dice, wounds
+  and the back-row casualties, but not facing: pivots, flank and rear charges and their morale
+  penalties are yours to apply (the `F` key shows the arcs).
 - **AI thinking time has been measured on one machine only** (a developer laptop). On a slower PC
   the opponent may take longer per decision — if it feels slow, send a diagnostics report (below);
   its header names which AI path your machine ran.

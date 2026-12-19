@@ -1,6 +1,6 @@
 # Niemandsland — Status & Roadmap
 
-**Version:** 0.3.15.0-alpha *(public alpha — forward-looking backlog in [`docs/ROADMAP.md`](docs/ROADMAP.md))* · **Engine:** Godot 4.6 · **Branch:** `main`
+**Version:** 0.3.16.0-alpha *(public alpha — forward-looking backlog in [`docs/ROADMAP.md`](docs/ROADMAP.md))* · **Engine:** Godot 4.6 · **Branch:** `main`
 
 This is the single source of truth for what works, what's in progress, and what's
 planned. Architecture details live in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md);
@@ -19,11 +19,10 @@ nothing about a turn leaves the machine. One qualification, because "no network 
 if you let NACHTMAHR bring **its own** list, that list is fetched from the asset CDN the first time
 and cached (see below), so the very first Solo table with NACHTMAHR's own list needs a connection. Your own
 imported armies, and every decision NACHTMAHR makes, need none.
-**A four-grade difficulty ladder** (#1126 and
-#1127, shipped in 0.3.14.0): Dämmerung, Zwielicht and Finsternis play the decision tree; **Albtraum**, the default,
-plays with Erlkönig, NACHTMAHR's stronger model, where the core and its model load (otherwise the
-tree's ceiling). The picker sits in the solo panel and the choice is remembered
-(`scripts/solo/solo_grade.gd`). Every grade plays by the rules. The match
+**Single shipped solo strength** (#4671): the solo picker offers only **NACHTMAHR** at its strongest
+shipped preset — **Erlkönig** where the rules core and its trained model load, else the core search's
+hand leaf — and raises any older saved lower grade to NACHTMAHR on load (`scripts/solo/solo_grade.gd`);
+tutorial lessons keep their in-memory Dämmerung preset. Every match plays by the rules. The match
 runs the rulebook flow end to end: roll-off → the winner picks a table edge and deploys
 first → both sides alternate unit by unit with explicit hand-over clicks → scout phase (rules 3.6:
 up to 9″ ahead of the zone, more than 9″ from enemies that are not Scouts) → the roll-off winner opens round 1. Ambush / Infiltrate reserves wait off
