@@ -17825,22 +17825,38 @@ func _deployment_forbidden_rest(slot: int) -> Array:
 	return out
 
 
-## The rules core settled the deployment and left human units on forbidden ground (rest overlap past the touch
-## tolerance): warn at the table, because the core does not move a player's fixed units and Start must refuse them.
+## The rules core settled the deployment and left human units illegal. The core does not move a player's fixed units.
+## Forbidden rest (rest overlap past the touch tolerance) is warned here and refused at Start (#5245); every other break
+## is warned and allowed (maintainer 29.11.): one line per unit names what it broke, and the placement stands.
 func _on_deploy_settle_illegal(offenders: Array) -> void:
+	# The core's settlement reasons (`deployment.rs SettleVerdict::reasons`) in player words; forbidden rest has its own line.
+	const SETTLE_REASON_WORDS := {
+		"out of zone": "stands outside its deployment zone",
+		"off the table": "has models off the table",
+		"not coherent": "is out of coherency",
+		"overlaps own model": "has models standing on each other",
+		"overlaps another unit": "stands on top of another unit",
+		"overlaps a tray model": "stands on a model still on the tray",
+		"within 1 in of an enemy": "stands within 1\" of an enemy",
+	}
 	var names: Array = []
+	var cite := OPRApiClient.rules_cite(_solo_rules_system())
 	for entry in offenders:
 		var unit := entry.get("unit") as GameUnit
 		if unit == null or _solo_is_ai_unit(unit):
 			continue
+		var problems: Array = []
 		for reason in entry.get("reasons", PackedStringArray()):
 			if str(reason).contains("forbidden rest"):
 				names.append(unit.get_name())
-				break
+			else:
+				problems.append(SETTLE_REASON_WORDS.get(str(reason), str(reason)))
+		if not problems.is_empty():
+			_warn_table_rule("⚠ %s %s (%s); it stands as placed" % [unit.get_name(), " and ".join(problems), cite])
 	if names.is_empty():
 		return
 	_warn_table_rule("⚠ %d unit(s) stand where no model may stand (forbidden rest): %s — move them before starting (%s)" % [
-		names.size(), ", ".join(names), OPRApiClient.rules_cite(_solo_rules_system())])
+		names.size(), ", ".join(names), cite])
 
 
 ## Issue #4645: sync the Scout deployment phase overlay from the existing rules-core legality queries.
