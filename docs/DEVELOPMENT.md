@@ -61,6 +61,9 @@ On this machine the physical display may be in use — do not seize `:0` without
 
 ## Tests
 
+The overview of all test layers, with what each proves and which CI job runs it, is in
+[`TESTING.md`](TESTING.md).
+
 **GDScript (gdUnit4)** — suites live in `test/`:
 
 Build the Rust core first (needs a Rust toolchain), then re-import, before running gdUnit:
