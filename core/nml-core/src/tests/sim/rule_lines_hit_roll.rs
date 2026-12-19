@@ -36,6 +36,15 @@ use super::volley_landings::volley_line;
         assert_eq!(lines.iter().filter(|l| l.starts_with("Reliable")).count(), 1, "{lines:?}");
     }
 
+    /// The unit-level Reliable when Shooting names itself, not the weapon tag (`ShootProfile::reliable_alias`). RED: the
+    /// log reads the plain name.
+    #[test]
+    fn reliable_when_shooting_names_the_rule() {
+        let alias = |_: &mut State, s: &mut [UnitStatic]| { s[0].shoot[0].reliable = true; s[0].shoot[0].reliable_alias = true; };
+        let lines = rule_lines(alias, vec![vec![6, 1, 1, 1], vec![1]]);
+        assert_eq!(lines[..2], ["Att fires at Def", "Reliable when Shooting: Att shoots at Quality 2+"], "{lines:?}");
+    }
+
     /// Precise / Imprecise and Relentless name their effect on the hit roll, Relentless only when a 6 paid.
     #[test]
     fn precise_imprecise_and_relentless_name_themselves() {

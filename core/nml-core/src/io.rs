@@ -863,6 +863,10 @@ pub struct Seams {
     /// replayed transcript resolves exactly as before.
     #[serde(default)]
     pub takedown_pick: Option<usize>,
+    /// From `EPOCH_180_TAKEDOWN_HERO`: the joined Hero (its roster index) the step API's answer `hero:<key>` names for
+    /// the FIRST Takedown group, in place of a host slot. `None` keeps `takedown_pick` / the automatic pick.
+    #[serde(default)]
+    pub takedown_hero: Option<usize>,
     /// DS-GMC2: executed step-path CHARGE (`activation::step_activation`) runs `_charge_move` directly without
     /// `#857`'s replay-only `plain_move` fallback when `charge_cut && !overlap_free`. Default OFF: every recorded
     /// replay and search rollout stays byte-identical.
@@ -1191,6 +1195,7 @@ pub(crate) fn state_of(
         tag_markers: vec![0; n],
         spot_round: vec![-1; n],
         precision_used: Rc::new(vec![Vec::new(); n]),
+        spells_tried: Rc::new(vec![Vec::new(); n]),
         growth_round: vec![-1; n],
         growth_strike_round: vec![-1; n],
         second_wind_used: vec![false; n],

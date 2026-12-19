@@ -1137,6 +1137,7 @@ mod tests {
         rep!(second_wind_used);
         rep!(reinforcement_used);
         big.feats_used = Rc::new((0..n).map(|_| base.feats_used[0].clone()).collect());
+        big.spells_tried = Rc::new((0..n).map(|_| base.spells_tried[0].clone()).collect());
         big.attached = Rc::new((0..n).map(|_| Vec::new()).collect());
         big.attached_to = Rc::new((0..n).map(|_| None).collect());
         big

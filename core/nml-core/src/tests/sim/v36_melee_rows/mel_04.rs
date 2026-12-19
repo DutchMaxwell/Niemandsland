@@ -151,14 +151,16 @@ fn the_log_names_brace_and_its_fatigue_exemption() {
 }
 
 /// AoF Core Rules v3.6.1 Brace(X) and Advanced Rulebook v3.6.0 p.13 (rules with (X) stack): from
-/// `PENDING_EPOCH_BRACE_STACKS` a Peasant Levy [10] with a Brace(1) Spear each takes ten dice off a 9-dice Impact
+/// `EPOCH_166_BRACE_STACKS` a Peasant Levy [10] with a Brace(1) Spear each takes ten dice off a 9-dice Impact
 /// charge, so nothing is rolled; below it the unit's single best X takes one die off.
 #[test]
 fn a_levy_of_ten_braced_models_stops_a_nine_dice_impact_at_the_stacking_epoch() {
-    let (dice, lines) = charge(crate::acts::PENDING_EPOCH_BRACE_STACKS, 9, 10, true, false, false);
+    let (dice, lines) = charge(crate::acts::EPOCH_166_BRACE_STACKS, 9, 10, true, false, false);
     assert!(dice <= 0, "9 Impact dice minus 10 x Brace(1): nothing to roll, got {dice} dice");
     assert!(lines.iter().any(|l| l == "Brace: Defender takes 10 Impact dice off Charger"), "{lines:?}");
-    let (old, old_lines) = charge(crate::acts::CURRENT_RULES_EPOCH, 9, 10, true, false, false);
+    let (live_dice, _) = charge(crate::acts::CURRENT_RULES_EPOCH, 9, 10, true, false, false);
+    assert!(live_dice <= 0, "live epoch ({}) must stack Brace(1) across 10 models, got {live_dice}", crate::acts::CURRENT_RULES_EPOCH);
+    let (old, old_lines) = charge(crate::acts::EPOCH_166_BRACE_STACKS - 1, 9, 10, true, false, false);
     assert_eq!(old, 8, "below the stacking epoch the unit's one Brace(1) takes one die: 9 - 1 = 8");
     assert!(old_lines.iter().any(|l| l == "Brace: Defender takes 1 Impact dice off Charger"), "{old_lines:?}");
 }
@@ -166,10 +168,10 @@ fn a_levy_of_ten_braced_models_stops_a_nine_dice_impact_at_the_stacking_epoch() 
 /// The joined hero's Brace model adds its X to the host's carriers at the stacking epoch; dead carriers do not count.
 #[test]
 fn living_carriers_and_a_joined_hero_stack_at_the_stacking_epoch() {
-    let (dice, lines) = charge(crate::acts::PENDING_EPOCH_BRACE_STACKS, 6, 2, true, true, false);
+    let (dice, lines) = charge(crate::acts::EPOCH_166_BRACE_STACKS, 6, 2, true, true, false);
     assert_eq!(dice, 3, "Impact(6) minus two host carriers and one hero carrier = 3 dice");
     assert!(lines.iter().any(|l| l == "Brace: Defender takes 3 Impact dice off Charger"), "{lines:?}");
-    let (tired, tired_lines) = charge(crate::acts::PENDING_EPOCH_BRACE_STACKS, 6, 2, true, true, true);
+    let (tired, tired_lines) = charge(crate::acts::EPOCH_166_BRACE_STACKS, 6, 2, true, true, true);
     assert_eq!(tired, 6, "a Fatigued braced unit removes nothing at the stacking epoch either");
     assert!(tired_lines.iter().any(|l| l == "Brace: no effect, Defender is Fatigued"), "{tired_lines:?}");
 }

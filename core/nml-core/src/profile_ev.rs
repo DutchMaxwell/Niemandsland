@@ -262,7 +262,7 @@ fn melee_side(att: &Fields, def: &Fields, rules_epoch: u32) -> (Ctx, Ctx) {
         rules_epoch,
         ..Default::default()
     };
-    // `brace_models` is the unit's whole Brace cut (`table_unit_facts`: the best X, from `PENDING_EPOCH_BRACE_STACKS` the
+    // `brace_models` is the unit's whole Brace cut (`table_unit_facts`: the best X, from `EPOCH_166_BRACE_STACKS` the
     // sum over the living carriers), carried as one carrier with that X so `Ctx::brace_cut` takes it off once.
     let brace = int(def, "brace_models", 0);
     let d = Ctx {

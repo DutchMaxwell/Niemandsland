@@ -33,7 +33,7 @@ use crate::acts::{
     EPOCH_50_SURGE_LOW, EPOCH_54_DEFENSE_RATING, EPOCH_55_FORTIFIED_AURA,
     EPOCH_56_GROUNDED_PROTECTION, EPOCH_58_PRECISION_DEBUFF, EPOCH_60_GROUNDED_STEALTH,
     EPOCH_61_PRECISION_MARKERS, EPOCH_65_MELEE_TRUTH, EPOCH_66_DISTANCE_TRUTH,
-    EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, PENDING_EPOCH_BRACE_STACKS,
+    EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, EPOCH_166_BRACE_STACKS,
 };
 use crate::combat::{
     armored_defense, BANNER_MORALE_BONUS, LONG_RANGE_IN, REGENERATION_TARGET, RESISTANCE_TARGET,
@@ -64,6 +64,10 @@ pub enum ShieldedAlias {
     /// the same machinery — the Boost replaces the base's over-9" condition.
     SafetyGearBoost,
     TenaciousBoost,
+    /// The 3.6.1 names of the two skirmish Boosts (`acts::EPOCH_176_SPINOFF_ROWS`): "Enhanced Safety Gear" (gff)
+    /// and "Enhanced Tenacious" (aofs), "they always get +1 to Defense rolls" like Enhanced Sturdy.
+    EnhancedSafetyGear,
+    EnhancedTenacious,
     /// The terrain-conditional kind: its `terrain_within_in` gates the +1 on
     /// the majority-in-cover answer (`in_cover`, GF Soul-Snatcher Cults v3.6.1, Grounded Defense), which is
     /// live state — the static stamp leaves `shielded` off and
@@ -88,6 +92,8 @@ impl ShieldedAlias {
             Self::SturdyBoost => "Enhanced Sturdy",
             Self::SafetyGearBoost => "Safety Gear Boost",
             Self::TenaciousBoost => "Tenacious Boost",
+            Self::EnhancedSafetyGear => "Enhanced Safety Gear",
+            Self::EnhancedTenacious => "Enhanced Tenacious",
             Self::GroundedReinforcement => "Grounded Defense",
             Self::DefenseRating => "Defense",
         }
@@ -98,15 +104,15 @@ impl ShieldedAlias {
     /// dice folds suppress `guarded` while one of these supplied the shielded
     /// half; the terrain-conditional Grounded Reinforcement never suppresses.
     pub fn is_sturdy_kind(self) -> bool {
-        matches!(self, Self::SturdyBoost | Self::SafetyGearBoost | Self::TenaciousBoost)
+        matches!(self, Self::SturdyBoost | Self::SafetyGearBoost | Self::TenaciousBoost | Self::EnhancedSafetyGear | Self::EnhancedTenacious)
     }
 
     /// The Guarded-family rule a Sturdy-kind Boost replaces ("" for every other alias): what the table's replace line names.
     pub fn replaced_rule(self) -> &'static str {
         match self {
             Self::SturdyBoost => "Sturdy",
-            Self::SafetyGearBoost => "Safety Gear",
-            Self::TenaciousBoost => "Tenacious",
+            Self::SafetyGearBoost | Self::EnhancedSafetyGear => "Safety Gear",
+            Self::TenaciousBoost | Self::EnhancedTenacious => "Tenacious",
             _ => "",
         }
     }
@@ -666,10 +672,10 @@ pub struct Ctx {
     /// A live `grants_rule: "AP(+1) when shooting"` (Piercing Shooting Mark).
     pub pierce_shooting_grant: bool,
     /// The marked-target spell behind `pierce_shooting_grant` (Coordinated Aggression), named by the AP line; "" for the
-    /// Piercing Shooting Mark (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    /// Piercing Shooting Mark (`EPOCH_170_MARKED_TARGET_SPELLS`).
     pub pierce_shooting_from: &'static str,
     /// Ancestral Guidance's mark on the target: this volley's weapons shoot as Indirect weapons
-    /// (`PENDING_EPOCH_MARKED_TARGET_SPELLS`); "" when no such mark waits on the target.
+    /// (`EPOCH_170_MARKED_TARGET_SPELLS`); "" when no such mark waits on the target.
     pub indirect_weapons_from: &'static str,
     /// A live `grants_rule: "AP(+1) in melee"` (Piercing Fighting Mark).
     pub pierce_melee_grant: bool,
@@ -901,12 +907,12 @@ impl Ctx {
     }
 
     /// The Impact dice this defender's Brace takes off a charge (the caller skips it while the unit is Fatigued). From
-    /// `PENDING_EPOCH_BRACE_STACKS` (at `rules_epoch`) Brace(X) stacks: `brace_models` carriers times their X; below it
+    /// `EPOCH_166_BRACE_STACKS` (at `rules_epoch`) Brace(X) stacks: `brace_models` carriers times their X; below it
     /// the flag adds X once.
     pub fn brace_cut(&self, rules_epoch: u32) -> i64 {
         if self.brace_models <= 0 {
             0
-        } else if rule_on(rules_epoch, PENDING_EPOCH_BRACE_STACKS) {
+        } else if rule_on(rules_epoch, EPOCH_166_BRACE_STACKS) {
             self.brace_models.saturating_mul(self.brace_impact_per_model.unwrap_or(1))
         } else {
             self.brace_impact_per_model.unwrap_or(1)
@@ -1150,6 +1156,9 @@ pub struct ShootProfile {
     pub hazardous: bool,
     pub relentless: bool,
     pub reliable: bool,
+    /// The unit-level "Reliable when Shooting" stamp (`acts::EPOCH_177_RELIABLE_WHEN_SHOOTING`), set ALONGSIDE `reliable`
+    /// so the volley log names the rule, not the weapon tag; every effect read keeps the plain flag.
+    pub reliable_alias: bool,
     pub strafing: bool,
     pub ignores_cover: bool,
     pub precise: bool,
@@ -1560,7 +1569,7 @@ pub struct UnitStatic {
     /// IS `weapon_only` ("This weapon may only be used in this way").
     pub strafe_shoot: Vec<ShootProfile>,
     /// The stamp a weapon of this unit would carry if it had Indirect (the system's "Indirect" entry), for Ancestral
-    /// Guidance's granted Indirect (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    /// Guidance's granted Indirect (`EPOCH_170_MARKED_TARGET_SPELLS`).
     pub indirect_stamp: IndirectStamp,
     /// WAVE 3 — the Fortified family's own registry names as carried (unit.rs
     /// ::fortified_alias_of, gated `EPOCH_6_TABLE_RULES`), for the
@@ -3545,6 +3554,10 @@ fn shielded_alias_of(
     // magnitude itself stamps beside the alias in `ctx_for`
     // (`Ctx::shielded_rating`).
     const ALIASES_54: [(&str, ShieldedAlias); 1] = [("Defense", ShieldedAlias::DefenseRating)];
+    const ALIASES_SPINOFF: [(&str, ShieldedAlias); 2] = [
+        ("Enhanced Safety Gear", ShieldedAlias::EnhancedSafetyGear),
+        ("Enhanced Tenacious", ShieldedAlias::EnhancedTenacious),
+    ];
     let map = reg.rules_for(&p.game_system);
     let check = |name: &str, alias: ShieldedAlias| -> Option<(ShieldedAlias, bool)> {
         if !rule_on_all_models(p, name) {
@@ -3580,6 +3593,13 @@ fn shielded_alias_of(
             }
         }
     }
+    if rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS) {
+        for (name, alias) in ALIASES_SPINOFF {
+            if let Some(found) = check(name, alias) {
+                return Some(found);
+            }
+        }
+    }
     if rule_on(rules_epoch, EPOCH_54_DEFENSE_RATING) {
         for (name, alias) in ALIASES_54 {
             if let Some(found) = check_rating(name, alias) {
@@ -3594,6 +3614,24 @@ fn shielded_alias_of(
 /// gate reads the unit's own rule lines after any grants have been applied.
 pub fn charge_ignores_difficult(rules: &[String]) -> bool {
     has_special_rule(rules, "Strider") || has_special_rule(rules, "Flying")
+}
+
+/// Rule-only override for the stateless no-session drag Difficult-terrain check:
+/// `Some(false)` when Strider/Flying (or Aircraft from `EPOCH_172_DRAG_DIFFICULT_UNIFY`) ignores
+/// Difficult terrain; `Some(true)` when a Difficult Terrain debuff caps clear ground from
+/// `EPOCH_172_DRAG_DIFFICULT_UNIFY`; `None` when terrain sampling decides.
+pub fn drag_difficult_override(rules: &[String], rules_epoch: u32) -> Option<bool> {
+    if charge_ignores_difficult(rules) {
+        return Some(false);
+    }
+    let unified = crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY);
+    if unified && has_special_rule(rules, "Aircraft") {
+        return Some(false);
+    }
+    if unified && has_special_rule(rules, "Difficult Terrain") {
+        return Some(true);
+    }
+    None
 }
 
 /// The four reads above for one unit profile.
@@ -4074,7 +4112,7 @@ fn brace_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<(Stri
     Some((hit.name, x.max(1)))
 }
 
-/// The models of `p` that carry its Brace (`PENDING_EPOCH_BRACE_STACKS`): the counts of its Brace weapons (each at
+/// The models of `p` that carry its Brace (`EPOCH_166_BRACE_STACKS`): the counts of its Brace weapons (each at
 /// least 1), capped at the model count; every model when the Brace is a unit rule (Brace in Melee); 0 without one.
 fn brace_carriers_of(reg: &mut Registries, p: &Profile) -> i64 {
     match brace_weapon_carriers(p) {
@@ -4349,9 +4387,9 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         None
     };
     // Rules 3.6 (`EPOCH_73_V36`) — a Brace(X) weapon bearer blunts a charge: the unit takes X Impact dice off ONCE,
-    // however many models carry it; from `PENDING_EPOCH_BRACE_STACKS` every carrier's X counts (`Ctx::brace_cut`).
+    // however many models carry it; from `EPOCH_166_BRACE_STACKS` every carrier's X counts (`Ctx::brace_cut`).
     let brace = brace_of(reg, p, rules_epoch);
-    let brace_carriers = if rule_on(rules_epoch, PENDING_EPOCH_BRACE_STACKS) { brace_carriers_of(reg, p) } else { 1 };
+    let brace_carriers = if rule_on(rules_epoch, EPOCH_166_BRACE_STACKS) { brace_carriers_of(reg, p) } else { 1 };
     // AIG-G2 (`EPOCH_73_V36`): Unwieldy is a WEAPON rule, but the strike order is per unit, so the unit
     // strikes last only when EVERY melee weapon it carries has it; a mix keeps the normal order (logged).
     let melee = || p.weapons.iter().filter(|w| w.range <= 0.0 && w.count > 0);
@@ -4381,7 +4419,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         let map = reg.rules_for(&p.game_system);
         p.special_rules.iter().chain(p.item_grants.iter()).any(|raw| {
             let n = base_rule_name(raw);
-            (n == "Versatile Expert" || n == "Enhanced Watchborn" || n == "Enhanced Versatile Warrior")
+            (n == "Versatile Expert" || n == "Enhanced Watchborn" || n == "Enhanced Versatile Warrior"
+                || (n == "Enhanced Exotic Gear" && rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS)))
                 && map.lookup(&p.faction_folder, &n).is_some_and(|e| e.param_b("no_gate_v36"))
         })
     };
@@ -4578,7 +4617,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         } else {
             None
         },
-        // Rules 3.6 — `sim::ctx_of` trims the carrier flag (the carrier count from `PENDING_EPOCH_BRACE_STACKS`) to the
+        // Rules 3.6 — `sim::ctx_of` trims the carrier flag (the carrier count from `EPOCH_166_BRACE_STACKS`) to the
         // living models.
         brace_models: if brace.is_some() { brace_carriers } else { 0 },
         brace_impact_per_model: brace.map(|b| b.1),
@@ -8077,8 +8116,13 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         // Rules 3.6 (DAT-10): Lustbound's entry is a Quick-shaped alias (+1"/+2")
         // the table's band pass already reads; gated on the frozen `EPOCH_73_V36`.
         "Lustbound",
+        // `acts::EPOCH_176_SPINOFF_ROWS`: Runner (gff City Runners, aofs Treasure Hunters), Scurry's word-for-word twin.
+        "Runner",
     ] {
         if !unit_rule_active(reg, p, name) {
+            continue;
+        }
+        if name == "Runner" && !rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS) {
             continue;
         }
         if wave3_alias(name) && !rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
@@ -8116,8 +8160,10 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     // gate is a per-activation majority read no statics-time stamp can
     // answer, so a flat stamp would be #489's over-credit, not a port.
     if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
-        for name in ["Enhanced Highborn", "Enhanced Scurry"] {
-            if !unit_rule_active(reg, p, name) {
+        // `acts::EPOCH_176_SPINOFF_ROWS`: Enhanced Runner (gff City Runners, aofs Treasure Hunters) joins the twins.
+        let spinoff = rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS);
+        for name in ["Enhanced Highborn", "Enhanced Scurry", "Enhanced Runner"] {
+            if !unit_rule_active(reg, p, name) || (name == "Enhanced Runner" && !spinoff) {
                 continue;
             }
             // The registry read is scoped: `map`/`e` borrow `reg` mutably,
@@ -8857,6 +8903,10 @@ impl UnitStatic {
         if rule_on(rules_epoch, EPOCH_30_SCRAPPER_BOOST) {
             stamp_bane_boost(reg, p, &mut shoot, "Enhanced Scrapper", "reroll_save_from", rules_epoch, trace73);
         }
+        // `acts::EPOCH_176_SPINOFF_ROWS`: Enhanced Raider (aofs Outskirt Raiders), Enhanced Bestial's word-for-word twin.
+        if rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS) {
+            stamp_bane_boost(reg, p, &mut shoot, "Enhanced Raider", "reroll_save_low", rules_epoch, trace73);
+        }
         // Shred wave 3 (rules-wave3-shred3): the family's per-face wound
         // amount is now READ off the carried Shred-primitive entry
         // (`extra_wound_per_save_one`) instead of hard-coded — the wave-1
@@ -8986,6 +9036,17 @@ impl UnitStatic {
                     }
                     _ => {}
                 }
+            }
+        }
+        // AoFS v3.6.1 Saurians, Reliable when Shooting: the model's weapons are Reliable when shooting, so every ranged
+        // profile stamps the plain flag the hit roll reads, beside its log-only `reliable_alias`. Read BY NAME off the
+        // Reliable primitive walk (own rules and item grants); the weapon tag `Reliable` keeps its own read.
+        if rule_on(rules_epoch, crate::acts::EPOCH_177_RELIABLE_WHEN_SHOOTING)
+            && rules_of_primitive(reg, p, "Reliable").iter().any(|h| h.name == "Reliable when Shooting")
+        {
+            for sp in shoot.iter_mut().filter(|sp| sp.range > 0) {
+                sp.reliable = true;
+                sp.reliable_alias = true;
             }
         }
 
@@ -9632,10 +9693,10 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
         }
     }
     // `brace_models`: the Impact dice the unit's Brace takes off - the single best Brace(X) of the living members (a Brace
-    // weapon, else a unit rule on the primitive); from `PENDING_EPOCH_BRACE_STACKS` the sum of X over the living carriers.
+    // weapon, else a unit rule on the primitive); from `EPOCH_166_BRACE_STACKS` the sum of X over the living carriers.
     let mut brace_models = 0;
     if v36 {
-        let stacks = rule_on(rules_epoch, PENDING_EPOCH_BRACE_STACKS);
+        let stacks = rule_on(rules_epoch, EPOCH_166_BRACE_STACKS);
         for m in std::iter::once(host).chain(heroes.iter()).filter(|m| m.alive > 0) {
             // (X, carriers): a Brace weapon's X on the models carrying it, a unit rule's X on every model.
             let mut x = (0, 0);

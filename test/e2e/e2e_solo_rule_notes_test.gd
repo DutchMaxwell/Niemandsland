@@ -88,6 +88,35 @@ func test_modeled_list_covers_every_registry_name_with_a_primitive() -> void:
 		.is_empty()
 
 
+## A 3.6 renamed folder resolves through SpellsRegistry.FACTION_ALIASES. The modeled list must
+## follow that alias too, or the note sends the player to apply by hand a rule the table resolves.
+func test_renamed_folders_get_their_faction_rules_in_the_modeled_list() -> void:
+	var cases := [
+		["gf", "wormhole_daemons_of_war", "Purge"],
+		["aof", "rift_daemons_of_war", "Purge"],
+		["gff", "daemons_of_war", "Purge"],
+		["aofs", "daemons_of_plague", "Decimate"],
+	]
+	for c in cases:
+		var system := str(c[0])
+		var folder := str(c[1])
+		var rule_name := str(c[2])
+		assert_bool(RulesRegistry.has_primitive(system, folder, rule_name)) \
+			.override_failure_message("fixture drift: %s/%s has no primitive for %s" % [
+				system, folder, rule_name]) \
+			.is_true()
+		var modeled: Array = SoloHarness.modeled_rules_for(_main, _unit(system, folder, []))
+		assert_bool(modeled.has(rule_name)) \
+			.override_failure_message("%s/%s: %s missing from the modeled list" % [
+				system, folder, rule_name]) \
+			.is_true()
+		SoloHarness.log_unmodeled_rules(_main, _unit(system, folder, [rule_name]))
+	assert_array(_noted_rules()) \
+		.override_failure_message("aliased faction rules the table resolves were logged as manual: %s" % [
+			_noted_rules()]) \
+		.is_empty()
+
+
 # === Fix 2: an Army Forge ITEM is not a rule ===
 
 ## The Guardians of the bundled tutorial board carry the item "Teleport Jetpack (Ambush, Flying, Swift)": the

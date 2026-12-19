@@ -57,14 +57,26 @@ static func marker_metadata(spec: Dictionary) -> Array:
 	return CoreActivation.rules_core().marker_metadata(spec)
 
 
+## The legal deployment edges and their opposites, decided by the rules core (`NmlCore.deploy_edges`).
+static func deploy_edges(system: String, epoch: int) -> Array:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var answer: Dictionary = core.call("deploy_edges", system, epoch)
+	var edges: Array = answer.get("edges", [])
+	if edges.is_empty():
+		push_error("NmlCore.deploy_edges refused: %s" % str(core.call("last_error")))
+	return edges
+
+
 ## P-4 adapter: one side's deployment setup is the rules core's (`NmlCore.deploy_side_setup`): the side's strip at its
-## long edge (`zone`, [x, z, w, h] metres, the core's 12" deep) and who owns the -Z / +Z marker of an owned-marker mission, written into
-## `mission_markers` here. Returns the answer; {} (pushed) when the core refuses: no strip, so the side queues nothing.
-static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float) \
-		-> Dictionary:
+## edge (`zone`, [x, z, w, h] metres, the core's 12" deep) and who owns the first / second edge marker of an owned-marker mission, written into
+## `mission_markers` here. `ai_edge` is empty for the old long-edge callers; `system` + `epoch` open AoFS's any edge at 175.
+## Returns the answer; {} (pushed) when the core refuses: no strip, so the side queues nothing.
+static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float,
+		ai_edge: String = "", system: String = "", epoch: int = 0) -> Dictionary:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var setup: Dictionary = core.call("deploy_side_setup", JSON.stringify({"mission": mission, "ai_neg_z": ai_neg_z,
-		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d}, "", false, true))
+		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d, "edge": ai_edge,
+		"system": system, "rules_epoch": epoch}, "", false, true))
 	if setup.is_empty():
 		push_error("NmlCore.deploy_side_setup refused: %s" % str(core.call("last_error")))
 		return {}
@@ -737,8 +749,27 @@ func eligible_units_for(slot: int) -> Array:
 ## from whenever the previous game left the colours flipped. Pure math, one truth
 ## for the AI edge and the drawn-colour flip (flipped means P1 is on +Z).
 static func deploy_side_resolve(human_neg_z_now: bool, swap: bool, human_slot: int = 1) -> Dictionary:
-	var human_neg_z_after := (not human_neg_z_now) if swap else human_neg_z_now
-	return {"ai_neg_z": not human_neg_z_after, "flipped": (human_slot == 1) != human_neg_z_after}
+	return deploy_edge_resolve("z", human_neg_z_now, swap, human_slot)
+
+
+## Resolve the roll-off side pick for an edge pair (`axis` "z" long, "x" short). `swap` is relative to the
+## edge the table is drawing for the human now; the AI always takes the opposite edge of the same pair.
+static func deploy_edge_resolve(axis: String, human_first_now: bool, swap: bool, human_slot: int = 1) -> Dictionary:
+	var human_first_after := (not human_first_now) if swap else human_first_now
+	var human_edge := ("neg_" if human_first_after else "pos_") + axis
+	var ai_edge := ("pos_" if human_first_after else "neg_") + axis
+	return {"human_edge": human_edge, "ai_edge": ai_edge, "ai_neg_z": ai_edge == "neg_z",
+		"flipped": (human_slot == 1) != human_first_after}
+
+
+## The opposite table edge of the same axis.
+static func opposite_edge(edge: String) -> String:
+	return ("pos_" if edge.begins_with("neg_") else "neg_") + edge.right(1)
+
+
+## The axis of an edge name: "z" (long edges) or "x" (short edges).
+static func edge_axis(edge: String) -> String:
+	return edge.right(1)
 
 
 ## #338: HUMAN cargo that still owns an activation this round — alive, not activated,
@@ -5640,6 +5671,8 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 			batch.append(node.global_position.x)
 			batch.append(node.global_position.y)
 			batch.append(node.global_position.z)
+	if _preview_depth == 0:   # a preview puts the members back itself (regiments reach none yet: "moves by hand")
+		RegimentTray.follow_landing(models)
 	if _preview_depth == 0 and network_manager != null and not batch.is_empty() \
 			and network_manager.has_method("broadcast_move_batch"):
 		network_manager.broadcast_move_batch(batch)

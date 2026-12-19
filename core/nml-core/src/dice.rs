@@ -1161,6 +1161,8 @@ fn shielded_label(def: &Ctx) -> Option<(String, i64)> {
         ShieldedAlias::SturdyBoost => "Enhanced Sturdy",
         ShieldedAlias::SafetyGearBoost => "Safety Gear Boost",
         ShieldedAlias::TenaciousBoost => "Tenacious Boost",
+        ShieldedAlias::EnhancedSafetyGear => "Enhanced Safety Gear",
+        ShieldedAlias::EnhancedTenacious => "Enhanced Tenacious",
         ShieldedAlias::GroundedReinforcement => "Grounded Defense",
         ShieldedAlias::DefenseRating => "Defense",
     };
@@ -1962,7 +1964,7 @@ pub fn resolve_volley_with_tray(
 /// still has (0 = wiped).
 pub(crate) type InlineLand<'a> = &'a mut dyn FnMut(&[(i64, i64)]) -> i64;
 /// The Takedown pick callback: after `groups`, (in terrain cover, behind a sight blocker, its label, models the groups killed so far).
-pub(crate) type TakedownPickInfo<'a> = &'a dyn Fn(&[i64]) -> (bool, bool, String, i64);
+pub(crate) type TakedownPickInfo<'a> = &'a dyn Fn(&[i64]) -> (bool, bool, String, i64, Option<(bool, i64)>);
 
 /// The table's resolve-first rank of a shot (`shot_rank`): Takedown, then Deadly, then the rest.
 pub fn shot_rank(p: &ShootProfile) -> u8 {
@@ -1998,7 +2000,7 @@ pub fn resolve_volley_leg(
 ) -> ShootResult {
     resolve_volley_with_pick_label(shooters, def, def_owner, dist_in, mod_dist_in, cond_ap_dice, surge_gates,
         shred_alias_dice, shred_boost_dice, deadly_per_model, takedown_exact,
-        &|gr| (takedown_cover(gr), false, "trooper".into(), 0), sighted, None, None, &[], tray)
+        &|gr| (takedown_cover(gr), false, "trooper".into(), 0, None), sighted, None, None, &[], tray)
 }
 
 /// `resolve_volley_leg` whose Takedown pick callback also answers the picked model's label (the table's `_solo_model_label`),
@@ -2262,6 +2264,15 @@ pub(crate) fn resolve_volley_with_pick_label(
         // Quality (main.gd:3100: `"quality": int(tgd.get("quality", 2))`),
         // never the member's; 0 = every ordinary profile, the Ctx quality
         // as always (the ranged twin of `melee_hit_target`'s override).
+        let unit_of_one = takedown_exact && p.takedown;
+        let (td_terrain, td_screened, td_label, _, td_own) = if unit_of_one {
+            takedown_pick_info(&out.takedown_groups)
+        } else {
+            (false, false, String::new(), 0, None)
+        };
+        // From `EPOCH_180_TAKEDOWN_HERO` the pick is a unit of [1] (GF Advanced Rules v3.6.0, Takedown): its OWN Stealth (a
+        // grant on the unit still reaches it) and its OWN Defense, a joined Hero's included.
+        let (stealth, td_def_shift) = td_own.map_or((def.stealth, 0), |(s, d)| (s || def.stealth_grant, d));
         let q = if p.extra_attack_q > 0 { p.extra_attack_q } else { att.quality };
         let target = reliable_quality(q, p.reliable);
         // Good Shot / Bad Shot / Targeting Visor (main.gd:5681-5701) — the
@@ -2311,7 +2322,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             def.artillery_target_hit_penalty.unwrap_or(crate::combat::ARTILLERY_TARGET_HIT_PENALTY)
         };
         let mut m = shooting_hit_modifier(
-            mod_dist_in, att.artillery, def.stealth,
+            mod_dist_in, att.artillery, stealth,
             if v36_target_art { false } else { target_art }, def.evasive,
             p.hit_bonus, p.hit_bonus_over9,
             alias_pen, alias_over,
@@ -2427,7 +2438,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         if (p.unstoppable || att.unstoppable_mark || att.unstoppable_aura) && own < 0 {
             out.log.push(format!("Unstoppable: {} keeps its own {own} to hit", sh.owner));
         }
-        stealth_most_fired |= def.stealth_most_models && mod_dist_in > LONG_RANGE_IN;
+        stealth_most_fired |= td_own.is_none() && def.stealth_most_models && mod_dist_in > LONG_RANGE_IN;
         stealth_grant_fired |= def.stealth_grant && mod_dist_in > LONG_RANGE_IN;
         // EPOCH 34 UNSTOPPABLE MARK — the granted mark's CLAMP half: the
         // once-grant the mark seam leaves on the bearer (`ctx_live`'s
@@ -2465,20 +2476,15 @@ pub(crate) fn resolve_volley_with_pick_label(
             }
             m = own;
         }
-        let unit_of_one = takedown_exact && p.takedown;
-        let (td_terrain, td_screened, td_label, _) = if unit_of_one {
-            takedown_pick_info(&out.takedown_groups)
-        } else {
-            (false, false, String::new(), 0)
-        };
         if unit_of_one {
-            let rule = if p.takedown_rule.is_empty() { "Takedown" } else { p.takedown_rule.as_str() };
-            say_rule(tray, "takedown", att.side, || format!(
-                "{rule} ({}): targets the {td_label} in {def_owner} — resolved as a unit of [1]", p.name));
+            let own_stealth = (td_own.is_some() && stealth != def.stealth).then_some(stealth);
+            let own_defense = (td_def_shift != 0).then_some(def.defense + td_def_shift);
+            say_takedown_pick(tray, att.side, p, &td_label, def_owner, own_stealth, own_defense);
         }
         let (mut raw, mut target) = fold_hit(def.modifier_sum, target, m);
         if p.reliable && !std::mem::replace(&mut reliable_said, true) {
-            say_rule(tray, "reliable", att.side, || format!("Reliable: {} shoots at Quality {target}+", sh.owner));
+            let rule = if p.reliable_alias { "Reliable when Shooting" } else { "Reliable" };
+            say_rule(tray, "reliable", att.side, || format!("{rule}: {} shoots at Quality {target}+", sh.owner));
         }
         if (p.shred || p.shred_alias) && !shred_announced {
             if let Some((rule, low, widens)) = &p.shred_announce {
@@ -2565,7 +2571,8 @@ pub(crate) fn resolve_volley_with_pick_label(
                 mod_dist_in > LONG_RANGE_IN
             };
             let (base_note, full_note) = compose_to_hit_note(
-                att, def, p, mod_dist_in, alias_pen, alias_over, alias_name,
+                att, def, stealth, def.stealth_most_models && td_own.is_none(), p, mod_dist_in,
+                alias_pen, alias_over, alias_name,
                 art_gate_ok, art_bonus_val, target_art_applies, target_pen, ma, gp, im,
             );
             if info_mod != 0 || !full_note.trim().is_empty() {
@@ -2809,7 +2816,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // Defense, in main.gd's own order: Shielded, then Guarded (over 9"),
         // then Cover — which Blast / Indirect / Ignores Cover skip (:3221).
         let pierce = pierce_ignores(p, att);
-        let shielded_def = shielded_defense(def.defense, if pierce { 0 } else { def.shielded_bonus() }, def.def_floor());
+        let shielded_def = shielded_defense(def.defense + td_def_shift, if pierce { 0 } else { def.shielded_bonus() }, def.def_floor());
         let mut base = shielded_def;
         // Audit 2026-09-13 §2.4 — the Sturdy-kind Boost REPLACES the base
         // rule's over-9" condition ("always ... instead of only when shot or
@@ -4488,6 +4495,22 @@ pub fn parry_cancel(faces: &[u8], pools: [(i64, i64); 2]) -> [(i64, i64); 2] {
 ///
 /// FLAGGED: `guarded_over9` — the table raises the Impact save by 1 when the
 /// charge came from over 9" (:6309), a pre-charge gap this port never measured.
+/// The Takedown announce: the pick resolved as a unit of [1] and, from `EPOCH_180_TAKEDOWN_HERO`, where the pick's OWN
+/// Stealth or Defense differs from the unit's (GF Advanced Rules v3.6.0, Takedown).
+fn say_takedown_pick(
+    tray: &mut Tray, side: i64, p: &ShootProfile, label: &str, def_owner: &str, own_stealth: Option<bool>, own_defense: Option<i64>,
+) {
+    let rule = if p.takedown_rule.is_empty() { "Takedown" } else { p.takedown_rule.as_str() };
+    say_rule(tray, "takedown", side, || format!("{rule} ({}): targets the {label} in {def_owner} — resolved as a unit of [1]", p.name));
+    if let Some(on) = own_stealth {
+        let has = if on { "has Stealth of its own (-1 to hit)" } else { "has no Stealth of its own" };
+        say_rule(tray, "takedown", side, || format!("{rule} ({}): the {label} {has}", p.name));
+    }
+    if let Some(d) = own_defense {
+        say_rule(tray, "takedown", side, || format!("{rule} ({}): the {label} saves at its own Defense {d}+", p.name));
+    }
+}
+
 /// Tray-exact S10 — `takedown_pick_line`'s line: the rule (its unit-level name, else Takedown), the
 /// weapon, and the unit of [1] it resolves as.
 fn takedown_pick_line(p: &ShootProfile, def_owner: &str) -> String {
@@ -4527,7 +4550,7 @@ fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) 
 /// Return `(base_note, full_note)` in display order. Append the Indirect, Spotted and Tagged fragments in that order.
 #[allow(clippy::too_many_arguments)]
 fn compose_to_hit_note(
-    att: &Ctx, def: &Ctx, p: &ShootProfile, mod_dist_in: f64,
+    att: &Ctx, def: &Ctx, stealth: bool, stealth_most_models: bool, p: &ShootProfile, mod_dist_in: f64,
     alias_pen: i64, alias_over: f64, alias_name: &str,
     art_gate_ok: bool, art_bonus_val: i64, target_art_applies: bool, target_pen: i64,
     ma: i64, gp: i64, im: i64,
@@ -4547,12 +4570,12 @@ fn compose_to_hit_note(
         notes.push(if over_nine { format!("Artillery +{art_bonus_val}") }
             else { format!("Artillery: no +{art_bonus_val} (target within 9\")") });
     }
-    if def.stealth {
+    if stealth {
         notes.push(if !over_nine { "Stealth: no -1 (within 9\")".into() }
-            else if def.stealth_most_models { "Stealth -1 (most models carry it)".into() }
+            else if stealth_most_models { "Stealth -1 (most models carry it)".into() }
             else { "Stealth -1".into() });
     }
-    if alias_pen > 0 && !(def.stealth && over_nine) && (alias_over <= 0.0 || mod_dist_in > alias_over) && !alias_name.is_empty() {
+    if alias_pen > 0 && !(stealth && over_nine) && (alias_over <= 0.0 || mod_dist_in > alias_over) && !alias_name.is_empty() {
         notes.push(if alias_over > 0.0 && rule_on(def.rules_epoch, EPOCH_73_V36) {
             format!("{alias_name} -{alias_pen} over {}\"", alias_over as i64)
         } else if def.stealth_alias_unmoved {

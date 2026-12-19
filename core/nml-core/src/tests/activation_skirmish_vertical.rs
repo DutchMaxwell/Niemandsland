@@ -422,14 +422,14 @@ fn a_big_game_model_steps_off_a_ruin_floor_freely() {
     assert_eq!(moves, 2 * 19 * 2 * 4);
 }
 
-/// #5099 (`PENDING_EPOCH_CLIMB_LEDGES`): hand-built sandbox slabs and solids join `world_ledges_of` only from
+/// #5099 (`EPOCH_164_CLIMB_LEDGES`): hand-built sandbox slabs and solids join `world_ledges_of` only from
 /// epoch 164 on; below 164 `check_move` is byte-identical, at 164 a 2" step after 3" flat leaves 1" remaining,
 /// and a skirmish 3" slab drop is priced ONCE (never double-charged by `cliff_drop_in` + `world_ledges_of`).
 #[test]
 fn pending_epoch_climb_ledges_pins_both_legs_and_avoids_double_charging_skirmish_slab_drop() {
     let i = INCHES_TO_METERS;
-    let e_old = crate::acts::PENDING_EPOCH_CLIMB_LEDGES - 1;
-    let e_new = crate::acts::PENDING_EPOCH_CLIMB_LEDGES;
+    let e_old = crate::acts::EPOCH_164_CLIMB_LEDGES - 1;
+    let e_new = crate::acts::EPOCH_164_CLIMB_LEDGES;
     let cp = crate::terrain::CellParams {
         table_size_feet: [4.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: i,
     };
@@ -450,6 +450,8 @@ fn pending_epoch_climb_ledges_pins_both_legs_and_avoids_double_charging_skirmish
     };
     assert!(ok(&check_at(&board2, &st, &legal, e_new)), "3\" flat + 2\" climb + 1\" move is legal at 164");
     assert!(!ok(&check_at(&board2, &st, &over, e_new)), "4.5\" flat + 2\" climb = 6.5\" must be refused at 164");
+    assert!(!ok(&check_at(&board2, &st, &over, crate::acts::CURRENT_RULES_EPOCH)),
+        "live epoch ({}) must price the 2\" sandbox climb ledge", crate::acts::CURRENT_RULES_EPOCH);
     assert!(ok(&check_at(&board2, &st, &over, e_old)), "below 164 hand-built slab keeps legacy acceptance");
 
     // 2. Skirmish model stepping off a 3" slab: 2.5" flat + 3.0" drop = 5.5" (<= 6") MUST be accepted once, not double-charged to 8.5".

@@ -616,6 +616,12 @@ PENDING_NEW_ROWS = {
          "params": {"hit_bonus": 1, "melee_only": True}},
         167,
     ),
+    # AoFS v3.6.1 Saurians (Hana, Deadly Sniper): the model's weapons count as Reliable when shooting (acts
+    # EPOCH_177_RELIABLE_WHEN_SHOOTING); the core reads it by name off the Reliable primitive.
+    ("aofs", "saurians", "Reliable when Shooting"): (
+        {"primitive": "Reliable", "rated": False, "book_version": "3.6.1", "params": {}},
+        177,
+    ),
 }
 
 
@@ -625,6 +631,102 @@ def add_pending_new_rows(system: str, common: dict, factions: dict) -> None:
         target = common if faction == "common" else factions.setdefault(faction, {})
         if s == system and name not in target:
             target[name] = dict(entry, params=dict(entry["params"]), since_epoch=epoch)
+
+
+# The 3.6.1 skirmish rows the skirmish-only factions never got (acts EPOCH_176_SPINOFF_ROWS). A row copies the latest
+# edition of a source row whose 3.6.1 text reads word for word the same: (system, faction, rule) -> (source system, source
+# faction, source rule). SPINOFF_ENHANCED maps (system, faction, base X) to the source of "Enhanced X" (the 3.6 name of the
+# faction's 3.5.3 "X Boost"); its `upgrades` names X, and "Enhanced X Aura" picks like every skirmish aura. Numbers only.
+PENDING_SPINOFF_EPOCH = 176
+SKIRMISH_PICK = {"aura_expand": True, "max_picks": 3, "lost_if_bearer_killed": True}
+PENDING_SPINOFF_ROWS = {
+    ("gff", "shadow_leagues", "Purge"): ("gff", "blessed_sisters", "Purge"),
+    ("gff", "mega_corps", "Decimate"): ("gff", "infected_colonies", "Decimate"),
+    ("gff", "worker_unions", "Demolish"): ("gff", "machine_cults", "Demolish"),
+    ("gff", "security_forces", "Smash"): ("gff", "battle_brothers", "Smash"),
+    ("gff", "mercenaries", "Piercing Charge Aura"): ("gff", "ratmen_clans", "Piercing Charge Aura"),
+    ("gff", "worker_unions", "Grounded Defense Aura"): ("gff", "soul_snatcher_cults", "Grounded Defense Aura"),
+    ("gff", "worker_unions", "Grounded Defense"): ("gff", "soul_snatcher_cults", "Grounded Defense"),
+    ("aofs", "trade_federations", "Fragment"): ("aof", "ogres", "Fragment"),
+    ("aofs", "hidden_syndicates", "Demolish"): ("aofs", "dragon_empire", "Demolish"),
+    ("aofs", "merchant_unions", "Smash"): ("aofs", "eternal_wardens", "Smash"),
+    ("aofs", "shortling_alliances", "Obliterate"): ("aofs", "chivalrous_kingdoms", "Obliterate"),
+    ("aofs", "treasure_hunters", "Bravery Aura"): ("aofs", "ogres", "Bravery Aura"),
+    ("aofs", "trade_federations", "Counter in Melee Aura"): ("aofs", "ratmen", "Counter in Melee Aura"),
+    ("aofs", "merchant_unions", "Grounded Defense Aura"): ("aofs", "volcanic_dwarves", "Grounded Defense Aura"),
+    ("aofs", "merchant_unions", "Grounded Defense"): ("aofs", "volcanic_dwarves", "Grounded Defense"),
+    ("aofs", "mercenaries", "Piercing Charge Aura"): ("aofs", "beastmen", "Piercing Charge Aura"),
+    ("aofs", "human_empire", "Versatile Warrior Aura"): ("aofs", "saurians", "Versatile Warrior Aura"),
+    ("aofs", "hidden_syndicates", "Grounded Evasion"): ("gff", "machine_cults", "Grounded Evasion"),
+}
+for _s, _src, _factions in (("gff", "blessed_sisters", ("mercenaries", "worker_unions")),
+                            ("aofs", "kingdom_of_angels", ("hired_guards", "mercenaries", "trade_federations"))):
+    for _f in _factions:
+        for _n in ("Piercing Marksman Aura", "Piercing Marksman"):
+            PENDING_SPINOFF_ROWS[(_s, _f, _n)] = (_s, _src, _n)
+# Enhanced Runner ("+2\" on Advance and +4\" on Rush/Charge from Runner, instead of +1\" and +2\""): the move-band fold adds
+# an upgrade's mods on top of the base's, so the row carries the difference (the twin Enhanced Scurry still reads 3.5's 4/4).
+# Enhanced Raider re-rolls 5-6 at any distance (`over_in` 0; the twin row leaves it unset, which reads as over 9").
+SPINOFF_RUNNER = {"advance_mod": 1, "rush_mod": 2}
+# (system, faction, base X) -> (twin system, twin faction, twin base T): X and T, and "Enhanced X" and "Enhanced T", read
+# word for word alike in the 3.6.1 books (the rule name swapped). X gets T's latest edition as `next` (the skirmish-only
+# rows are still the 3.5.3 export); "Enhanced X" is "Enhanced T"'s latest edition with `upgrades` naming X, then the
+# overlay where the twin row does not encode the shared wording.
+SPINOFF_ENHANCED = {
+    ("gff", "badland_nomads", "Badlands Hunter"): ("gf", "infected_colonies", "Infected", {}),
+    ("gff", "security_forces", "Ballistic Vest"): ("gf", "custodian_brothers", "Guardian", {}),
+    ("gff", "berserker_clans", "Berserker"): ("gf", "blessed_sisters", "Devout", {}),
+    ("gff", "mega_corps", "Cyber-Eyes"): ("gf", "dao_union", "Targeting Visor", {}),
+    ("gff", "psycho_cults", "Psychotic"): ("gf", "blood_brothers", "Bloodborn", {}),
+    ("gff", "city_runners", "Runner"): ("gf", "ratmen_clans", "Scurry", SPINOFF_RUNNER),
+    ("gff", "shortling_federations", "Safety Gear"): ("gf", "dwarf_guilds", "Sturdy", {}),
+    ("gff", "shadow_leagues", "Shadow Operative"): ("gf", "dark_brothers", "Shrouded", {}),
+    ("aofs", "crazed_zealots", "Crazed"): ("aof", "dragon_empire", "Royal Warrior", {}),
+    ("aofs", "trade_federations", "Exotic Gear"): ("aof", "duchies_of_vinci", "Versatile Warrior", {}),
+    ("aofs", "hidden_syndicates", "Gloom-Mist"): ("aof", "change_disciples", "Changebound", {}),
+    ("aofs", "hired_guards", "Guardian"): ("aof", "eternal_wardens", "Warden", {}),
+    ("aofs", "outskirt_raiders", "Raider"): ("aof", "beastmen", "Bestial", {"over_in": 0}),
+    ("aofs", "treasure_hunters", "Runner"): ("aof", "ratmen", "Scurry", SPINOFF_RUNNER),
+    ("aofs", "furious_tribes", "Savage"): ("aof", "orcs", "Ferocious", {}),
+    ("aofs", "shortling_alliances", "Tenacious"): ("aof", "dwarves", "Sturdy", {}),
+}
+
+
+def _latest_edition(entry: dict) -> dict:
+    cur = entry
+    while isinstance(cur.get("next"), dict):
+        cur = cur["next"]
+    return {"primitive": cur["primitive"], "rated": entry.get("rated", False), "book_version": "3.6.1",
+            "params": dict(cur.get("params") or {})}
+
+
+def add_pending_spinoff_rows(system: str, common: dict, factions: dict, built: dict | None) -> None:
+    """PENDING_SPINOFF_ROWS + SPINOFF_ENHANCED: each missing row (and each base's 3.6.1 edition), from the pending epoch."""
+    def source(s: str, faction: str, name: str) -> dict:
+        m = {"common": common, "factions": factions} if s == system else (built or {})[s]
+        return m["factions"].get(faction, {}).get(name) or m["common"][name]
+    def put(faction: str, name: str, entry: dict) -> None:
+        target = factions.setdefault(faction, {})
+        if not (target.get(name) or {}).get("primitive"):
+            target[name] = dict(entry, since_epoch=PENDING_SPINOFF_EPOCH)
+    for (s, faction, name), src in PENDING_SPINOFF_ROWS.items():
+        if s == system:
+            put(faction, name, _latest_edition(source(*src)))
+    for (s, faction, base), (ts, tf, twin, overlay) in SPINOFF_ENHANCED.items():
+        if s != system:
+            continue
+        own = factions[faction][base]
+        if "next" not in own:
+            edition = _latest_edition(source(ts, tf, twin))
+            own["next"] = {"since_epoch": PENDING_SPINOFF_EPOCH, "primitive": edition["primitive"],
+                           "book_version": "3.6.1", "params": edition["params"]}
+        enhanced = _latest_edition(source(ts, tf, "Enhanced " + twin))
+        if "upgrades" in enhanced["params"]:
+            enhanced["params"]["upgrades"] = base
+        enhanced["params"].update(overlay)
+        put(faction, "Enhanced " + base, enhanced)
+        put(faction, "Enhanced %s Aura" % base, {"primitive": "Aura Channel", "rated": False, "book_version": "3.6.1",
+                                                 "params": dict(SKIRMISH_PICK, grants="Enhanced " + base)})
 
 
 def add_edition_rows(system: str, common: dict, factions: dict) -> None:
@@ -638,6 +740,42 @@ def add_edition_rows(system: str, common: dict, factions: dict) -> None:
                 base = {} if change.pop("_replace", False) else dict(entry.get("params") or {})
                 entry["next"] = {"since_epoch": EDITION_361_EPOCH, "primitive": primitive, "book_version": "3.6.1",
                                  "params": dict(base, **change)}
+
+
+# Firefight / AoF: Skirmish 3.6.1: the skirmish rows of the EDITION_361_PARAMS names. Their 3.6.1 army-book text reads word for
+# word like the sibling's 3.6.1 text (checked per row against the 3.6.1 books; Immobile against the four 3.6.1 core rulebooks), so
+# a row's `next` is the sibling's whole 3.6.1 encoding, never the skirmish row's old params plus the change: those rows still
+# carried the 3.5.3 skirmish numbers (Shrouding -6"/-3", Knightborn 4+ against spells) that the 3.6.1 books dropped.
+# `since_epoch` SPINOFF_361_EPOCH (acts EPOCH_174_SPINOFF_361); records below it keep the old read. Numbers only.
+SPINOFF_361_EPOCH = 174
+SPINOFF_361_SIBLINGS = {"gff": "gf", "aofs": "aof"}
+
+
+def spinoff_361_next(sibling_map: dict, faction: str, name: str) -> dict:
+    """The sibling's `next` for `name`: its own faction's row, else the one encoding every sibling row of that name shares."""
+    own = (sibling_map["common"] if faction == "common" else sibling_map["factions"].get(faction, {})).get(name) or {}
+    if isinstance(own.get("next"), dict):
+        src = own["next"]
+    else:
+        rows = [sibling_map["common"].get(name)] + [f.get(name) for f in sibling_map["factions"].values()]
+        found = {json.dumps(r["next"], sort_keys=True): r["next"] for r in rows if r and isinstance(r.get("next"), dict)}
+        if len(found) != 1:
+            raise ValueError("%s/%s: %d sibling encodings of the 3.6.1 edition, expected one" % (faction, name, len(found)))
+        src = next(iter(found.values()))
+    if "next" in src:
+        raise ValueError("%s/%s: the sibling's 3.6.1 edition has a later edition of its own" % (faction, name))
+    return dict(json.loads(json.dumps(src)), since_epoch=SPINOFF_361_EPOCH)
+
+
+def add_spinoff_edition_rows(system: str, common: dict, factions: dict, sibling_maps: dict) -> None:
+    """Each skirmish row of an EDITION_361_PARAMS name with no edition yet gets the sibling's 3.6.1 edition as `next`."""
+    sib = SPINOFF_361_SIBLINGS.get(system)
+    if sib is None or sib not in sibling_maps:
+        return
+    for faction, section in [("common", common)] + list(factions.items()):
+        for name, entry in section.items():
+            if (sib, name) in EDITION_361_PARAMS and entry.get("primitive") and "next" not in entry:
+                entry["next"] = spinoff_361_next(sibling_maps[sib], faction, name)
 
 
 # Skirmish rows whose 3.6.1 skirmish text changes a live row (the skirmish books word a buff "pick up to 3" where the row
@@ -815,9 +953,12 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
     if sibling_maps is not None:
         add_sibling_rows(system, common, factions, sibling_maps)
     add_edition_rows(system, common, factions)
+    if sibling_maps is not None:
+        add_spinoff_edition_rows(system, common, factions, sibling_maps)
     add_skirmish_text_next(system, common, factions)
     add_edition_new_rows(system, common, factions)
     add_pending_new_rows(system, common, factions)
+    add_pending_spinoff_rows(system, common, factions, sibling_maps)
     relabel_edition_361(system, common, factions)
 
     for name, entry in common.items():

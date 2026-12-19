@@ -68,6 +68,14 @@ static func show_notice(main: Node, text: String) -> void:
 	main._show_toast(text)
 
 
+static func modeled_rules_for(main: Node, unit: GameUnit) -> Array:
+	return main._solo_modeled_rules_for(unit)
+
+
+static func log_unmodeled_rules(main: Node, unit: GameUnit) -> void:
+	main._solo_log_unmodeled_rules(unit)
+
+
 static func consume_once_mods(
 	main: Node, attacker: GameUnit, defender: GameUnit, melee := false
 ) -> void:
@@ -769,6 +777,16 @@ static func ai_cast_and_beats(
 ## The local prompt of one owner choice (`_solo_choice_local`): "" when nobody answers.
 static func choice_local(main: Node, unit: GameUnit, id: String, options: Array) -> String:
 	return await main._solo_choice_local(unit, id, options)
+
+
+## The model click of an open Takedown pick prompt (`_solo_model_pick_input`'s outcome).
+## False while no prompt waits.
+static func click_model_pick(main: Node, unit: GameUnit, index: int) -> bool:
+	var pick: Dictionary = main._solo_model_pick
+	if not pick.has("outcome"):
+		return false
+	(pick["outcome"] as Array).append({"unit": unit, "index": index})
+	return true
 
 
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.

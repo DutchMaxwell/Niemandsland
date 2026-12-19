@@ -767,6 +767,10 @@ pub struct State {
     /// `["precision_target_used"]`, the recorder stamps them off the same
     /// flags, act_recorder.gd `_ledger_of`). Never resets on a later round.
     pub precision_used: Rc<Vec<Vec<String>>>,
+    /// GF / GFF / AoF / AoFS / AoFR v3.6.1, Caster(X) (`EPOCH_179_CASTER_ONCE_PER_SPELL`):
+    /// spell names already attempted by each caster in the current activation (per-activation
+    /// memory only: cleared when the activation ends, on Second Wind, and at round refresh).
+    pub spells_tried: Rc<Vec<Vec<String>>>,
 }
 
 /// Activation within one owner's roster. Only a folded hero supplies a host count.

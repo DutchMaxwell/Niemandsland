@@ -11,9 +11,12 @@ var _root_before: Array
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _lesson: LessonRunner
+var _saved_fps_counter := false
 
 
 func before_test() -> void:
+	_saved_fps_counter = GraphicsSettings.show_fps_counter
+	GraphicsSettings.show_fps_counter = false
 	_root_before = Boot.root_children(get_tree())
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
@@ -31,6 +34,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	GraphicsSettings.show_fps_counter = _saved_fps_counter
 	if FileAccess.file_exists(SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 	for flag in FLAGS:
@@ -118,7 +122,7 @@ func test_first_squad_is_framed_before_the_player_moves(timeout := 60000) -> voi
 	assert_int(_lesson.current_index()).is_equal(0)
 
 
-func test_fps_chip_is_hidden_until_a_regular_save_replaces_the_lesson(timeout := 60000) -> void:
+func test_fps_chip_is_hidden_in_the_lesson_and_exit_restores_the_users_off_setting(_timeout := 60000) -> void:
 	await Boot.settle(get_tree())
 	var chip := _main.get_node("UI/HUD/PerformanceLabel") as Label
 	assert_bool(chip.is_visible_in_tree()).override_failure_message("FPS chip visible in Game School").is_false()
@@ -126,4 +130,18 @@ func test_fps_chip_is_hidden_until_a_regular_save_replaces_the_lesson(timeout :=
 	assert_int(_main.save_manager.save_game(SAVE_PATH)).is_equal(OK)
 	await SoloHarness.load_file(_main, SAVE_PATH)
 	await Boot.settle(get_tree())
-	assert_bool(chip.is_visible_in_tree()).override_failure_message("FPS chip missing after leaving Game School").is_true()
+	assert_bool(chip.is_visible_in_tree()) \
+		.override_failure_message("FPS chip forced on after leaving Game School, ignoring the user's off setting").is_false()
+
+
+func test_fps_chip_returns_after_lesson_exit_when_the_user_setting_is_on(_timeout := 60000) -> void:
+	GraphicsSettings.show_fps_counter = true
+	await Boot.settle(get_tree())
+	var chip := _main.get_node("UI/HUD/PerformanceLabel") as Label
+	assert_bool(chip.is_visible_in_tree()).override_failure_message("FPS chip visible in Game School").is_false()
+
+	assert_int(_main.save_manager.save_game(SAVE_PATH)).is_equal(OK)
+	await SoloHarness.load_file(_main, SAVE_PATH)
+	await Boot.settle(get_tree())
+	assert_bool(chip.is_visible_in_tree()) \
+		.override_failure_message("FPS chip missing after leaving Game School with the user setting on").is_true()

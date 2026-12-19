@@ -9,7 +9,7 @@ extends GdUnitTestSuite
 
 const PRESETS := ["Day", "Sunset", "Night", "Overcast", "Rain"]
 const TOGGLES := ["War-torn (fires at ruins)", "Distant war sounds", "Calm Mode", "Reduce Motion", "Fullscreen", "Show Move Trails",
-	"Show Rule Texts at the Table", "Tilt-Shift (Depth of Field)", "Combat Stage (paces the resolution)",
+	"Show FPS counter", "Show Rule Texts at the Table", "Tilt-Shift (Depth of Field)", "Combat Stage (paces the resolution)",
 	"Enforce Movement Limit", "AI Explanations Stay Up", "Assisted Move and Attack", "Combat Effects"]
 const LABELS := ["ATMOSPHERE:", "PARAMETERS:", "Sun Color", "Ambient Color", "AUDIO:", "DISPLAY:", "UI Scale",
 	"Master Volume", "Music Volume", "SFX Volume", "Ambience Volume", "UI Volume"]
@@ -257,7 +257,7 @@ func test_settings_carry_one_line_of_help_each() -> void:
 	assert_bool(help.is_empty()).override_failure_message("no help lines").is_false()
 	if help.is_empty():
 		return
-	for name: String in ["Fullscreen", "Calm Mode", "Combat Effects", "Gore", "UI Scale", "Master Volume"]:
+	for name: String in ["Fullscreen", "Show FPS counter", "Calm Mode", "Combat Effects", "Gore", "UI Scale", "Master Volume"]:
 		var found := _panel.find_children("*", "Label", true, false).filter(func(l: Node) -> bool: return (l as Label).text == help.get(name, "?"))
 		assert_int(found.size()).override_failure_message("%s has %d help lines" % [name, found.size()]).is_equal(1)
 		if found.size() == 1:
@@ -320,7 +320,7 @@ func test_no_slider_of_the_sheet_takes_the_mouse_wheel() -> void:
 
 func test_display_toggles_reach_graphics_settings_and_are_put_back() -> void:
 	var fields := {"Reduce Motion": "reduce_motion", "Show Move Trails": "show_move_trails",
-		"Show Rule Texts at the Table": "show_rule_floats", "Tilt-Shift (Depth of Field)": "tilt_shift",
+		"Show FPS counter": "show_fps_counter", "Show Rule Texts at the Table": "show_rule_floats", "Tilt-Shift (Depth of Field)": "tilt_shift",
 		"Combat Stage (paces the resolution)": "show_combat_stage", "Enforce Movement Limit": "enforce_movement_limit",
 		"AI Explanations Stay Up": "ai_explain_persistent", "Assisted Move and Attack": "auto_action_verbs",
 		"Combat Effects": "show_combat_effects", "Board Mist and Steam": "show_board_mist"}
@@ -619,7 +619,7 @@ func test_the_menus_audio_page_is_one_row_per_volume() -> void:
 ## the old list with the help under each control).
 func test_the_menus_display_and_gameplay_pages_are_one_row_per_setting() -> void:
 	_panel.set_modal(true)
-	var expected := {"Display": ["RowUIScale", "RowFullscreen"], "Gameplay": ["RowShowMoveTrails",
+	var expected := {"Display": ["RowUIScale", "RowFullscreen", "RowShowFPScounter"], "Gameplay": ["RowShowMoveTrails",
 		"RowShowRuleTextsattheTable", "RowGore", "RowCombatStage(pacestheresolution)", "RowStagebeat",
 		"RowEnforceMovementLimit", "RowAIExplanationsStayUp", "RowAssistedMoveandAttack"]}
 	for page_name: String in expected:
@@ -630,7 +630,7 @@ func test_the_menus_display_and_gameplay_pages_are_one_row_per_setting() -> void
 		var colon := page.find_children("*", "Label", true, false).filter(func(l: Node) -> bool: return (l as Label).text.ends_with(":"))
 		assert_array(colon).override_failure_message("%s keeps a heading with a colon" % page_name).is_empty()
 	var help: Dictionary = _panel.get_script().get_script_constant_map().get("HELP", {})
-	for key: String in ["UI Scale", "Fullscreen", "Gore", "Show Move Trails"]:
+	for key: String in ["UI Scale", "Fullscreen", "Show FPS counter", "Gore", "Show Move Trails"]:
 		var lines := _panel.find_children("*", "Label", true, false).filter(func(l: Node) -> bool: return (l as Label).text == help[key])
 		assert_int(lines.size()).override_failure_message("%s has %d help lines" % [key, lines.size()]).is_equal(1)
 	var beat: HSlider = null

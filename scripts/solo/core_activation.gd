@@ -728,9 +728,9 @@ const METERS_TO_INCHES := 39.3701
 
 
 ## P4.0-6: the choices the step API may open for this activation, as their stable ids ([] = none). Only a choice whose
-## switch is ON is built. The Takedown pick only when the table can see what the core's `takedown_choice` sees (a Takedown
-## shooting profile on the actor, 2+ living models on the shot's target): that probe can never ask for a choice the core
-## would not open. P4.D-23: the wound allocation of the volley's one group (`wound_alloc:<shooter>:<target>:0`; split
+## switch is ON is built. The shot's Takedown pick is probed for every Takedown shooter: the core's `takedown_choice`
+## decides whether 2+ options exist (host models, joined Heroes, the rules epoch) and an empty probe asks nothing where
+## it does not. P4.D-23: the wound allocation of the volley's one group (`wound_alloc:<shooter>:<target>:0`; split
 ## groups join it with their own index) is probed unseen - the core opens it only where a group's landing has a real
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
@@ -777,7 +777,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
 		if not target is GameUnit:
 			return ids
-		if choice_enabled("takedown_model") and (target as GameUnit).get_alive_models().size() >= 2 and _takedown_weapon(unit, true):
+		if choice_enabled("takedown_model") and _takedown_weapon(unit, true):
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
 			ids.append("wound_alloc:%s:%s:0" % [unit.unit_id, (target as GameUnit).unit_id])
@@ -2701,6 +2701,17 @@ static func _prune_cast_losses(main, unit: GameUnit, s: Dictionary, delta: Array
 			return
 
 
+## Spell names `caster` already tried in `unit`'s open activation, read from the core's session state (no GDScript memory).
+static func tried_spells(main, unit: GameUnit, caster: GameUnit) -> PackedStringArray:
+	if unit == null or caster == null or not _sessions.has(unit.unit_id):
+		return PackedStringArray()
+	var sc: SoloController = main.solo_controller
+	var core: Object = sc._core_node_ready() if sc != null else null
+	if core == null or not core.has_method("tried_spells"):
+		return PackedStringArray()
+	return core.tried_spells(int(_sessions[unit.unit_id]["handle"]), caster.unit_id)
+
+
 ## one-core-cast DOOR (C5a/C5b, OD-C1 human half): the player's `cast` (a planned-cast dict: payers named, nothing spent) through the
 ## casts-alone call on the activation's SESSION board: `[begin, placed?, casts, cast]` - the caster is measured from where it stands
 ## (the session's placement), and the answer's board keeps it on its start (the later shot / End sees the whole move). The session
@@ -3937,7 +3948,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	# for this very unit before its Start: that press is the declaration, and resetting it refused a Rush drag at 6".
 	var picked: bool = str(main.get("_movement_cap_picked_for")) == gu.unit_id \
 		and int(main.object_manager._movement_cap) in [CAP_RUSH, CAP_CHARGE]
-	var keep_off := int(main.object_manager._movement_cap) == CAP_OFF and can_select_hold(gu)
+	var keep_off := int(main.object_manager._movement_cap) == CAP_OFF and can_select_hold(gu, main)
 	if on_move_path(main, gu) and not picked and not keep_off:
 		main.object_manager.set_movement_cap(CAP_ADVANCE)
 	main._update_movement_cap_display()
@@ -4296,9 +4307,26 @@ static func _unbroken(paths: Array, start: Vector2, end: Vector2) -> PackedVecto
 	return out if not out.is_empty() and out[out.size() - 1].distance_to(end) <= tol else PackedVector2Array()
 
 
-## Keep the existing Off selector available to humans who can shoot Indirect.
-static func can_select_hold(unit: GameUnit) -> bool:
-	return indirect_uses_declaration() and indirect_waives(unit, true, true)
+## Keep the existing Off selector available to humans who can shoot Indirect (native weapon, own grant, or a living
+## enemy marked with Indirect / Ancestral Guidance).
+static func can_select_hold(unit: GameUnit, main = null) -> bool:
+	if not indirect_uses_declaration() or unit == null:
+		return false
+	if indirect_waives(unit, true, true):
+		return true
+	for member in [unit] + unit.get_attached_heroes():
+		if indirect_granted(member as GameUnit, null):
+			return true
+	if main != null and main.opr_army_manager != null:
+		var pid := int(unit.unit_properties.get("player_id", 0))
+		for other in main.opr_army_manager.game_units.values():
+			var foe := other as GameUnit
+			if foe != null and int(foe.unit_properties.get("player_id", 0)) != pid and (foe.get_alive_count() > 0 or SoloController.combined_alive(foe) > 0):
+				var vs: Array = AiSpell.mods_for(foe.unit_properties.get("spell_records", []), "grant_vs", false)
+				var grants: PackedStringArray = AiEv.core.spell_granted_rules([], vs, true)
+				if grants.has("Indirect") or grants.has("Indirect weapons"):
+					return true
+	return false
 
 
 ## Off declares Hold only until this activation moves. Explicit actions stand even at zero inches.

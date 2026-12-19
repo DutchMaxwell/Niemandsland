@@ -138,18 +138,36 @@ fn the_starting_size_counts_every_joined_hero() {
     assert_eq!(combined_total(3, []), 3);
 }
 
-/// The estimate's Brace input follows the engine (`PENDING_EPOCH_BRACE_STACKS`): the sum of X over the LIVING carriers
+/// The estimate's Brace input follows the engine (`EPOCH_166_BRACE_STACKS`): the sum of X over the LIVING carriers
 /// of the host and its joined heroes; below the epoch the single best X.
 #[test]
 fn the_brace_input_sums_living_carriers_at_the_stacking_epoch() {
-    use crate::acts::{CURRENT_RULES_EPOCH, PENDING_EPOCH_BRACE_STACKS};
+    use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_166_BRACE_STACKS};
     let levy = member(&[], 10, &[(0.0, 10, &["Counter", "Brace(1)"])]);
-    assert_eq!(facts(&levy, &[], false, PENDING_EPOCH_BRACE_STACKS).brace_models, 10, "ten Brace(1) spears");
-    assert_eq!(facts(&levy, &[], false, CURRENT_RULES_EPOCH).brace_models, 1, "below: the one best X");
+    assert_eq!(facts(&levy, &[], false, EPOCH_166_BRACE_STACKS).brace_models, 10, "ten Brace(1) spears");
+    assert_eq!(facts(&levy, &[], false, CURRENT_RULES_EPOCH).brace_models, 10,
+        "live epoch ({CURRENT_RULES_EPOCH}) must stack Brace(1) across living carriers");
+    assert_eq!(facts(&levy, &[], false, EPOCH_166_BRACE_STACKS - 1).brace_models, 1, "below: the one best X");
     let thinned = member(&[], 4, &[(0.0, 10, &["Counter", "Brace(1)"])]);
-    assert_eq!(facts(&thinned, &[], false, PENDING_EPOCH_BRACE_STACKS).brace_models, 4, "six carriers died");
+    assert_eq!(facts(&thinned, &[], false, EPOCH_166_BRACE_STACKS).brace_models, 4, "six carriers died");
     let hero = member(&[], 1, &[(0.0, 1, &["Brace(2)"])]);
-    assert_eq!(facts(&thinned, &[hero], false, PENDING_EPOCH_BRACE_STACKS).brace_models, 6, "4 x 1 + the hero's 1 x 2");
+    assert_eq!(facts(&thinned, &[hero], false, EPOCH_166_BRACE_STACKS).brace_models, 6, "4 x 1 + the hero's 1 x 2");
     let rule = member(&["Brace in Melee"], 3, &[]);
-    assert_eq!(facts(&rule, &[], false, PENDING_EPOCH_BRACE_STACKS).brace_models, 3, "a unit rule makes every living model a carrier");
+    assert_eq!(facts(&rule, &[], false, EPOCH_166_BRACE_STACKS).brace_models, 3, "a unit rule makes every living model a carrier");
+}
+
+#[test]
+fn drag_difficult_override_unifies_aircraft_and_debuff_from_epoch_172() {
+    let aircraft = vec!["Aircraft".to_string()];
+    let debuff = vec!["Difficult Terrain (spell)".to_string()];
+    let strider = vec!["Strider".to_string()];
+    assert_eq!(drag_difficult_override(&strider, crate::acts::EPOCH_166_BRACE_STACKS), Some(false));
+    assert_eq!(drag_difficult_override(&aircraft, crate::acts::EPOCH_166_BRACE_STACKS), None);
+    assert_eq!(drag_difficult_override(&debuff, crate::acts::EPOCH_166_BRACE_STACKS), None);
+    assert_eq!(drag_difficult_override(&aircraft, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY - 1), None);
+    assert_eq!(drag_difficult_override(&debuff, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY - 1), None);
+    assert_eq!(drag_difficult_override(&aircraft, crate::acts::CURRENT_RULES_EPOCH), Some(false));
+    assert_eq!(drag_difficult_override(&debuff, crate::acts::CURRENT_RULES_EPOCH), Some(true));
+    assert_eq!(drag_difficult_override(&aircraft, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY), Some(false));
+    assert_eq!(drag_difficult_override(&debuff, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY), Some(true));
 }

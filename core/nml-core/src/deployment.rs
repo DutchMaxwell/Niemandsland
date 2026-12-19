@@ -10,6 +10,7 @@ use crate::acts::{
     rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_128_DEPLOY_COHERENCY_HEIGHT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
     EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_132_INFILTRATE_AURA_RING,
     EPOCH_135_MISSION_RESERVE_BASE, EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER,
+    EPOCH_175_AOFS_DEPLOY_ANY_EDGE,
 };
 use crate::objectives::Zone;
 use crate::rng::GodotRng;
@@ -229,8 +230,80 @@ fn side_depth_m() -> f64 {
     SIDE_DEPTH_IN * crate::IN2M
 }
 
+/// A table edge a side may deploy along (AoFS Advanced 3.6.1 p.6: "one table edge").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableEdge {
+    NegZ,
+    PosZ,
+    NegX,
+    PosX,
+}
+
+impl TableEdge {
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "neg_z" => Some(Self::NegZ),
+            "pos_z" => Some(Self::PosZ),
+            "neg_x" => Some(Self::NegX),
+            "pos_x" => Some(Self::PosX),
+            _ => None,
+        }
+    }
+
+    /// True for the first edge of each pair (the edge style zone "1" stands on after rotation).
+    fn is_first(self) -> bool {
+        matches!(self, Self::NegZ | Self::NegX)
+    }
+}
+
+fn long_edge(ai_neg_z: bool) -> TableEdge {
+    if ai_neg_z { TableEdge::NegZ } else { TableEdge::PosZ }
+}
+
+/// One legal deployment edge and its opposite edge on the same axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EdgeChoice {
+    pub edge: &'static str,
+    pub opposite: &'static str,
+}
+
+/// The table edges a roll-off winner may choose for `system` at `rules_epoch`.
+pub fn deploy_edges(system: &str, rules_epoch: u32) -> Vec<EdgeChoice> {
+    let long = [
+        EdgeChoice { edge: "neg_z", opposite: "pos_z" },
+        EdgeChoice { edge: "pos_z", opposite: "neg_z" },
+    ];
+    deploy_edges_tail(system, rules_epoch, long)
+}
+
+fn deploy_edges_tail(system: &str, rules_epoch: u32, long: [EdgeChoice; 2]) -> Vec<EdgeChoice> {
+    if any_edge(system, rules_epoch) {
+        vec![
+            long[0], long[1],
+            EdgeChoice { edge: "neg_x", opposite: "pos_x" },
+            EdgeChoice { edge: "pos_x", opposite: "neg_x" },
+        ]
+    } else {
+        long.to_vec()
+    }
+}
+
+fn any_edge(system: &str, rules_epoch: u32) -> bool {
+    system == "aofs" && rule_on(rules_epoch, EPOCH_175_AOFS_DEPLOY_ANY_EDGE)
+}
+
+/// The edge the AI deploys on: AoFS from epoch 175 may take any requested edge; every other
+/// system and every earlier epoch keep the long edge (`ai_neg_z`).
+fn side_edge(q: &SideSetupQuery) -> TableEdge {
+    if any_edge(&q.system, q.rules_epoch) {
+        TableEdge::parse(&q.edge).unwrap_or_else(|| long_edge(q.ai_neg_z))
+    } else {
+        long_edge(q.ai_neg_z)
+    }
+}
+
 /// One side's deployment setup after the roll-off winner picked the edges (`_solo_deploy_begin_side`,
-/// the arena's `_deploy_side`): the deploying side's slot and long edge, the other side's slot and the
+/// the arena's `_deploy_side`): the deploying side's slot and edge, the other side's slot and the
 /// table in metres. `depth_m` defaults to [`SIDE_DEPTH_IN`] (a caller only names it to measure another strip).
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct SideSetupQuery {
@@ -242,13 +315,23 @@ pub struct SideSetupQuery {
     pub d_m: f64,
     #[serde(default = "side_depth_m")]
     pub depth_m: f64,
+    #[serde(default)]
+    pub system: String,
+    #[serde(default)]
+    pub edge: String,
+    #[serde(default)]
+    pub rules_epoch: u32,
 }
 
-/// The side's strip `[x, z, w, h]` in metres: the full table width, `depth_m` deep at its long edge
-/// (-Z or +Z), the table centred on the origin.
+/// The side's strip `[x, z, w, h]` in metres: `depth_m` deep at its edge, the table centred on the origin.
 pub fn side_zone(q: &SideSetupQuery) -> [f64; 4] {
-    let zmin = if q.ai_neg_z { -q.d_m / 2.0 } else { q.d_m / 2.0 - q.depth_m };
-    [-q.w_m / 2.0, zmin, q.w_m, q.depth_m]
+    let depth = q.depth_m;
+    match side_edge(q) {
+        TableEdge::NegZ => [-q.w_m / 2.0, -q.d_m / 2.0, q.w_m, depth],
+        TableEdge::PosZ => [-q.w_m / 2.0, q.d_m / 2.0 - depth, q.w_m, depth],
+        TableEdge::NegX => [-q.w_m / 2.0, -q.d_m / 2.0, depth, q.d_m],
+        TableEdge::PosX => [q.w_m / 2.0 - depth, -q.d_m / 2.0, depth, q.d_m],
+    }
 }
 
 /// Who owns the `[-Z, +Z]` markers of an owned-marker mission: the player who deploys at that edge,
@@ -257,7 +340,7 @@ pub fn side_marker_owners(q: &SideSetupQuery) -> Option<[i64; 2]> {
     if !OWNED_MARKER_MISSIONS.contains(&q.mission.as_str()) {
         return None;
     }
-    Some(if q.ai_neg_z { [q.ai_slot, q.human_slot] } else { [q.human_slot, q.ai_slot] })
+    Some(if side_edge(q).is_first() { [q.ai_slot, q.human_slot] } else { [q.human_slot, q.ai_slot] })
 }
 
 // ---- the per-side deploy stream's draw phases (NML-1152 step 3). `deploy_begin`
@@ -5356,6 +5439,7 @@ impl JudgedBase {
 /// zones, or a player-drawn zone the rules do not check.
 pub enum DeployArea {
     Edge { board_d_in: f64, neg_z: bool },
+    EdgeX { board_w_in: f64, neg_x: bool },
     Style(Vec<Zone>),
     Custom,
 }
@@ -5406,6 +5490,18 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
                 let whole = far.round();
                 let centre = (edge_in + offset.signum() * whole) * crate::IN2M - offset.signum() * m.radius;
                 if centre == m.pos.1 { whole } else { far }
+            }).fold(0.0, f64::max);
+            let limit_in = 12.0 + if scout { scout_band_in(rules_epoch) } else { 0.0 };
+            (far_in > limit_in).then_some(DeployBreak::PastEdge { far_in, limit_in })
+        }
+        DeployArea::EdgeX { board_w_in, neg_x } => {
+            let edge_in = board_w_in / 2.0 * if *neg_x { -1.0 } else { 1.0 };
+            let far_in = unit.iter().map(|m| {
+                let offset = m.pos.0 / crate::IN2M - edge_in;
+                let far = offset.abs() + m.radius / crate::IN2M;
+                let whole = far.round();
+                let centre = (edge_in + offset.signum() * whole) * crate::IN2M - offset.signum() * m.radius;
+                if centre == m.pos.0 { whole } else { far }
             }).fold(0.0, f64::max);
             let limit_in = 12.0 + if scout { scout_band_in(rules_epoch) } else { 0.0 };
             (far_in > limit_in).then_some(DeployBreak::PastEdge { far_in, limit_in })

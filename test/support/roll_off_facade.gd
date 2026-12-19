@@ -138,6 +138,26 @@ func pick_side(swap: bool) -> void:
 	await _main._solo_deploy_pick_side(swap)
 
 
+## Choose one of the four table edges (AoFS any-edge deployment).
+func pick_edge(edge: String) -> void:
+	await _main._solo_deploy_pick_edge(edge)
+
+
+## Open the roll-off winner's deployment-edge prompt.
+func show_side_prompt(you_roll: int, ai_roll: int) -> void:
+	_main._solo_deploy_side_prompt(you_roll, ai_roll)
+
+
+## The labels of the visible strip buttons, left to right.
+func strip_button_texts() -> Array:
+	var texts: Array = []
+	for b: Button in [_main._solo_deploy_ui_btn1, _main._solo_deploy_ui_btn2,
+			_main._solo_deploy_ui_btn3, _main._solo_deploy_ui_btn4]:
+		if b != null and b.visible:
+			texts.append(b.text)
+	return texts
+
+
 ## Seed the local host's roll-off (the hotseat/online host draws from it) when the wire supports it.
 func seed_roll_off(seed_value: int) -> bool:
 	var wire: Variant = _main._roll_off_wire()

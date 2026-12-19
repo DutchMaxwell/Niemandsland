@@ -293,6 +293,22 @@ pub fn zones_of_list(polys: &Value) -> Vec<Zone> {
     out
 }
 
+/// True when the style's deployment zones stand on the x edges: the first zone is narrower in x than in z.
+fn zone_axis_x(style: &Value) -> bool {
+    let Some(poly) = style.get("zones").and_then(|z| z.get("1")).and_then(Value::as_array)
+        .and_then(|a| a.first()).and_then(Value::as_array) else { return false };
+    let (mut min_x, mut max_x, mut min_z, mut max_z) =
+        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for p in poly.iter().filter_map(Value::as_array).filter(|p| p.len() >= 2) {
+        let (x, z) = (p[0].as_f64().unwrap_or(0.0), p[1].as_f64().unwrap_or(0.0));
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_z = min_z.min(z);
+        max_z = max_z.max(z);
+    }
+    (max_x - min_x) < (max_z - min_z)
+}
+
 /// `MissionCatalog.marker_positions` `mission_catalog.gd:78-112` — the catalog's four
 /// deterministic layouts (missions R2). `alternate` (Duel, Pitched Battle) returns
 /// `[]` here, same as the table; callers keep using `generate` for it. `style` keeps
@@ -306,6 +322,7 @@ pub fn marker_positions(
     table_w_in: f64,
     table_d_in: f64,
 ) -> Vec<(f64, f64)> {
+    let x_axis = zone_axis_x(style);
     let out: Vec<(f64, f64)> = match placement {
         "quarter_centres" => quarter_band_centres(style, table_w_in, table_d_in),
         "deploy_zone_centres" | "deploy_zone_front" => {
@@ -332,8 +349,13 @@ pub fn marker_positions(
                 cx /= n;
                 cz /= n;
                 if placement == "deploy_zone_front" {
-                    let s = if cz > 0.0 { 1.0 } else if cz < 0.0 { -1.0 } else { 0.0 };
-                    cz = s * (table_d_in / 2.0 - edge_in);
+                    if x_axis {
+                        let s = if cx > 0.0 { 1.0 } else if cx < 0.0 { -1.0 } else { 0.0 };
+                        cx = s * (table_w_in / 2.0 - edge_in);
+                    } else {
+                        let s = if cz > 0.0 { 1.0 } else if cz < 0.0 { -1.0 } else { 0.0 };
+                        cz = s * (table_d_in / 2.0 - edge_in);
+                    }
                 }
                 out.push((cx, cz));
             }
@@ -372,20 +394,27 @@ pub fn marker_positions(
 /// and the centres are (±18, ±6); the old whole-table quarters (±18, ±12) sat
 /// exactly on each player's deployment line.
 fn quarter_band_centres(style: &Value, table_w_in: f64, table_d_in: f64) -> Vec<(f64, f64)> {
-    let (mut lo, mut hi) = (-table_d_in / 2.0, table_d_in / 2.0);
+    let x_axis = zone_axis_x(style);
+    let (span, half) = if x_axis { (table_w_in, table_d_in / 4.0) } else { (table_d_in, table_w_in / 4.0) };
+    let (mut lo, mut hi) = (-span / 2.0, span / 2.0);
     for (pk, from_side_1) in [("1", true), ("2", false)] {
         let first = style.get("zones").and_then(|z| z.get(pk)).and_then(|v| v.as_array())
             .and_then(|a| a.first()).and_then(|p| p.as_array());
         if let Some(first) = first {
             for p in first.iter().filter_map(|p| p.as_array()).filter(|p| p.len() >= 2) {
-                let z = p[1].as_f64().unwrap_or(0.0);
-                if from_side_1 { lo = lo.max(z); } else { hi = hi.min(z); }
+                let v = p[if x_axis { 0 } else { 1 }].as_f64().unwrap_or(0.0);
+                if from_side_1 { lo = lo.max(v); } else { hi = hi.min(v); }
             }
         }
     }
-    let (depth, half_w) = (hi - lo, table_w_in / 4.0);
-    vec![(-half_w, lo + depth / 4.0), (half_w, lo + depth / 4.0),
-        (-half_w, lo + 3.0 * depth / 4.0), (half_w, lo + 3.0 * depth / 4.0)]
+    let depth = hi - lo;
+    if x_axis {
+        vec![(lo + depth / 4.0, -half), (lo + depth / 4.0, half),
+            (lo + 3.0 * depth / 4.0, -half), (lo + 3.0 * depth / 4.0, half)]
+    } else {
+        vec![(-half, lo + depth / 4.0), (half, lo + depth / 4.0),
+            (-half, lo + 3.0 * depth / 4.0), (half, lo + 3.0 * depth / 4.0)]
+    }
 }
 
 /// GEN-20 (lead ruling 28.11.): on a generated board a fixed marker never stands in a solid cell. A marker that touches
@@ -394,7 +423,7 @@ fn quarter_band_centres(style: &Value, table_w_in: f64, table_d_in: f64) -> Vec<
 /// quarter of the non-deployment band, a zone-front marker stays on its zone front (it moves along it), the table
 /// centre anywhere. A marker whose half-turn partner was placed first takes the partner's mirror, so both sides keep a
 /// point-symmetric layout. No open spot in the band: the marker stays. `markers` are `marker_positions`'s output.
-pub fn off_solid_cells(markers: &[(f64, f64)], placement: &str, tiers: &crate::terrain::TierGrid, solid: &[u16]) -> Vec<(f64, f64)> {
+pub fn off_solid_cells(markers: &[(f64, f64)], placement: &str, tiers: &crate::terrain::TierGrid, solid: &[u16], x_axis: bool) -> Vec<(f64, f64)> {
     let (nx, nz, c) = (i64::from(tiers.nx), i64::from(tiers.nz), tiers.cell_in);
     let (ox, oz) = (-(nx as f64) * c / 2.0, -(nz as f64) * c / 2.0);
     let span = |v: f64, o: f64, n: i64| { let t = (v - o) / c; ((t.ceil() as i64 - 1).max(0), (t.floor() as i64).min(n - 1)) };
@@ -405,7 +434,8 @@ pub fn off_solid_cells(markers: &[(f64, f64)], placement: &str, tiers: &crate::t
     let is_solid = |i: usize| solid.contains(&(i as u16));
     let open = |p: (f64, f64)| { let t = touched(p); !t.is_empty() && t.iter().all(|&i| !is_solid(i) && tiers.level_in[i] == 0.0) };
     let centre = |i: i64, o: f64| o + (i as f64 + 0.5) * c;
-    // a quarter of the band is half the gap between the near and the far quarter centres high
+    // a quarter of the band is half the gap between the near and the far quarter centres on each axis
+    let quarter_hx = (markers.iter().map(|m| m.0).fold(f64::MIN, f64::max) - markers.iter().map(|m| m.0).fold(f64::MAX, f64::min)) / 2.0;
     let quarter_hz = (markers.iter().map(|m| m.1).fold(f64::MIN, f64::max) - markers.iter().map(|m| m.1).fold(f64::MAX, f64::min)) / 2.0;
     let mut out: Vec<(f64, f64)> = Vec::with_capacity(markers.len());
     for (k, &m) in markers.iter().enumerate() {
@@ -418,11 +448,12 @@ pub fn off_solid_cells(markers: &[(f64, f64)], placement: &str, tiers: &crate::t
             continue;
         }
         let cands: Vec<(f64, f64)> = match placement {
+            "deploy_zone_front" | "deploy_zone_centres" if x_axis => (0..nz).map(|cz| (m.0, centre(cz, oz))).collect(),
             "deploy_zone_front" | "deploy_zone_centres" => (0..nx).map(|cx| (centre(cx, ox), m.1)).collect(),
             _ => (0..nz).flat_map(|cz| (0..nx).map(move |cx| (centre(cx, ox), centre(cz, oz)))).collect(),
         };
         let in_band = |p: &(f64, f64)| placement != "quarter_centres"
-            || ((p.0 - m.0).abs() <= nx as f64 * c / 4.0 && (p.1 - m.1).abs() <= quarter_hz);
+            || ((p.0 - m.0).abs() <= quarter_hx && (p.1 - m.1).abs() <= quarter_hz);
         let d2 = |p: &(f64, f64)| (p.0 - m.0).powi(2) + (p.1 - m.1).powi(2);
         let best = cands.into_iter().filter(|p| in_band(p) && open(*p))
             .min_by(|a, b| d2(a).total_cmp(&d2(b)).then(a.0.abs().total_cmp(&b.0.abs())).then(a.1.abs().total_cmp(&b.1.abs())));
@@ -436,7 +467,7 @@ pub fn off_solid_cells(markers: &[(f64, f64)], placement: &str, tiers: &crate::t
 pub fn marker_positions_on(placement: &str, edge_in: f64, style: &Value, table_w_in: f64, table_d_in: f64,
     board: Option<(&crate::terrain::TierGrid, &[u16])>) -> Vec<(f64, f64)> {
     let markers = marker_positions(placement, edge_in, style, table_w_in, table_d_in);
-    board.map_or_else(|| markers.clone(), |(t, s)| off_solid_cells(&markers, placement, t, s))
+    board.map_or_else(|| markers.clone(), |(t, s)| off_solid_cells(&markers, placement, t, s, zone_axis_x(style)))
 }
 
 /// GEN-20: the board a reader hands [`marker_positions_on`] as data - `{"tiers": {nx, nz, cell_in, level_in, ..},

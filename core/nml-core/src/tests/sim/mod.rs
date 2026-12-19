@@ -129,6 +129,7 @@
             tag_markers: vec![0; 4],
             spot_round: vec![-1; 4],
             precision_used: Rc::new(vec![Vec::new(); 4]),
+            spells_tried: Rc::new(vec![Vec::new(); 4]),
             storm_used: Rc::new(vec![Vec::new(); 4]),
             feats_used: Rc::new(vec![Vec::new(); 4]),
         }
@@ -1910,6 +1911,8 @@ mod closest_base_reach;
 
     mod fire_in_range;
     mod range_edge;
+    #[path = "../regiment/shared36_setup.rs"]
+    mod regiment_shared36_setup;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;
@@ -2076,3 +2079,5 @@ mod weapons;
     }
 
 mod no_shot_explanation;
+
+mod takedown_joined_hero;

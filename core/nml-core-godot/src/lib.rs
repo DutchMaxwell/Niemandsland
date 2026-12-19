@@ -405,6 +405,20 @@ impl NmlCore {
         out
     }
 
+    /// Spell names `caster` has already tried in handle `h`'s open activation (`nml_core::activation::tried_spells`,
+    /// gated on `EPOCH_179_CASTER_ONCE_PER_SPELL`).
+    #[func]
+    fn tried_spells(&mut self, h: i64, caster: GString) -> PackedStringArray {
+        let Some(i) = self.index(h) else { return PackedStringArray::new() };
+        let rules_epoch = self.seams_at_header_epoch().rules_epoch;
+        let slot = self.slab[i].as_ref().unwrap();
+        let mut out = PackedStringArray::new();
+        for name in nml_core::activation::tried_spells(&slot.cap.state, &caster.to_string(), rules_epoch) {
+            out.push(&GString::from(name.as_str()));
+        }
+        out
+    }
+
     /// The volley_shots DOOR: the weapons `unit`'s volley fires, read from the resolver's own selection seam on a
     /// throw-away replay of `transcript` (the session's inputs plus the `{"t":"intent","shoot":..}`) on handle `h`.
     /// `enforce` as `step_activation`'s. `h` is only read: no slot is made, nothing is rolled. `{"step", "exact", "shots": [{"target", "member", "weapon",
@@ -750,11 +764,8 @@ impl NmlCore {
     #[func]
     fn drag_difficult(&self, rules: Variant, legs: PackedFloat64Array, type_at: Callable, rules_epoch: i64) -> bool {
         let names = rule_names(&plain::any_array(&rules));
-        if nml_core::unit::charge_ignores_difficult(&names) { return false; }
         let epoch = u32::try_from(rules_epoch).unwrap_or(0);
-        let unified = nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_DRAG_DIFFICULT_UNIFY);
-        if unified && nml_core::rules::has_special_rule(&names, "Aircraft") { return false; }
-        if unified && nml_core::rules::has_special_rule(&names, "Difficult Terrain") { return true; }
+        if let Some(ans) = nml_core::unit::drag_difficult_override(&names, epoch) { return ans; }
         if !type_at.is_valid() { return false; }
         let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
         legs.as_slice().as_chunks::<5>().0.iter().any(|r| {
@@ -3849,7 +3860,8 @@ impl NmlCore {
     /// Why a hand-placed unit breaks deployment (`deployment::deploy_break`, warn and allow). `query_json`:
     /// `{"unit": [base...], "scout": bool, "enemies": [base...] (the enemy's bases), "enemy_facts": [[scout, reserved,
     /// off_table]...] (one row per enemy base; the core keeps the bases the Scout gap counts; absent = all),
-    /// "area": "edge" | "style" | "custom", "board_d_in", "neg_z" (edge), "zones" (style: the side's catalogue polygons),
+    /// "area": "edge" | "edge_x" | "style" | "custom", "board_d_in", "neg_z" (edge), "board_w_in", "neg_x" (edge_x),
+    /// "zones" (style: the side's catalogue polygons),
     /// "epoch"}`, a base `[x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw]`. Returns `{"kind": "" | "scout_gap" |
     /// "outside_zone" | "past_edge", "gap_in", "enemy", "far_in", "limit_in"}`.
     #[func]
@@ -3865,6 +3877,7 @@ impl NmlCore {
         };
         let area = match q["area"].as_str().unwrap_or("") {
             "edge" => DeployArea::Edge { board_d_in: q["board_d_in"].as_f64().unwrap_or(0.0), neg_z: q["neg_z"].as_bool().unwrap_or(false) },
+            "edge_x" => DeployArea::EdgeX { board_w_in: q["board_w_in"].as_f64().unwrap_or(0.0), neg_x: q["neg_x"].as_bool().unwrap_or(false) },
             "style" => DeployArea::Style(nml_core::objectives::zones_of_list(&q["zones"])),
             _ => DeployArea::Custom,
         };
@@ -4465,6 +4478,12 @@ impl NmlCore {
         deploycall::can_embark(&query)
     }
 
+    /// The legal deployment edges for `system` at `rules_epoch`, each with its opposite edge.
+    #[func]
+    fn deploy_edges(&self, system: GString, rules_epoch: i64) -> VarDictionary {
+        deploycall::edges(&system.to_string(), rules_epoch.max(0) as u32)
+    }
+
     /// P-4 — one side's deployment setup after the roll-off winner picked the edges: `query_json` = `{mission,
     /// ai_neg_z, ai_slot, human_slot, w_m, d_m}` (`depth_m` optional, default the core's 12" strip). Returns `{"zone": [x, z, w, h]` (the side's strip, metres)`,
     /// "marker_owners": [-Z owner, +Z owner]` (owned-marker missions) `| []}`; `{}` + `last_error()` on a bad query.
@@ -5055,7 +5074,7 @@ impl NmlCore {
     }
 
     /// Number of spell tokens this utility spell drains at `rules_epoch` (`spell::token_drain_of`),
-    /// or 0 when not a token-drain utility spell or below `PENDING_EPOCH_SPELL_TOKEN_DRAIN`.
+    /// or 0 when not a token-drain utility spell or below `EPOCH_168_SPELL_TOKEN_DRAIN`.
     #[func]
     fn spell_token_drain(&self, spell_name: GString, effect_kind: GString, rules_epoch: i64) -> i64 {
         nml_core::spell::token_drain_of(&spell_name.to_string(), &effect_kind.to_string(), u32::try_from(rules_epoch).unwrap_or(0))

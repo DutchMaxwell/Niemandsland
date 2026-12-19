@@ -6,7 +6,7 @@ extends GdUnitTestSuite
 
 const INCH := 0.0254
 const FrozenLinkTable := preload("res://test/one_core/frozen_link_table.gd")
-## The core's `PENDING_EPOCH_ELEVATION_COHERENCY` (acts.rs).
+## The core's `EPOCH_162_ELEVATION_COHERENCY` (acts.rs).
 const ELEVATION_EPOCH := 162
 
 
@@ -156,5 +156,7 @@ func test_the_regroup_door_reads_the_elevation_link_from_its_epoch() -> void:
 		.override_failure_message("below the epoch: the flat 1 in link").is_true()
 	assert_bool(core.regroup_required(rows.call(2.0, 2.0), "gf", ELEVATION_EPOCH, false)) \
 		.override_failure_message("from the epoch: 3 in across elevation").is_false()
+	assert_bool(core.regroup_required(rows.call(2.0, 2.0), "gf", AiActRecorder.rules_epoch, false)) \
+		.override_failure_message("live epoch (%d) must use 3 in across elevation" % AiActRecorder.rules_epoch).is_false()
 	assert_bool(core.regroup_required(rows.call(2.0, 1.0), "gf", ELEVATION_EPOCH, false)) \
 		.override_failure_message("a 1 in step is the same elevation").is_true()
