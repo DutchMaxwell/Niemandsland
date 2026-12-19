@@ -1,4 +1,4 @@
-"""tools/rules_mechanics_export.py PENDING_SPINOFF_ROWS / SPINOFF_ENHANCED (acts PENDING_EPOCH_SPINOFF_ROWS): the committed
+"""tools/rules_mechanics_export.py PENDING_SPINOFF_ROWS / SPINOFF_ENHANCED (acts EPOCH_176_SPINOFF_ROWS): the committed
 gff / aofs maps carry exactly the rows the generator writes. The registry the full export reads is not in the repo, so the
 check strips the pending rows from the committed maps and lets the generator's own pass put them back."""
 import copy

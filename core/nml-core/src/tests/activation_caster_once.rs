@@ -1,14 +1,14 @@
-//! Red-first tests for `PENDING_EPOCH_CASTER_ONCE_PER_SPELL` (179): GF / GFF / AoF / AoFS / AoFR v3.6.1 Caster(X)
+//! Red-first tests for `EPOCH_179_CASTER_ONCE_PER_SPELL` (179, live in `CURRENT_RULES_EPOCH`): GF / GFF / AoF / AoFS / AoFR v3.6.1 Caster(X)
 //! allows casting one or more spells once per activation before attacking, with only one try per spell.
 use super::*;
-use crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL;
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_179_CASTER_ONCE_PER_SPELL};
 use crate::rules::Registries;
 use crate::state::Profile;
 use crate::unit::UnitStatic;
 use std::rc::Rc;
 
-const ON: u32 = PENDING_EPOCH_CASTER_ONCE_PER_SPELL;
-const OFF: u32 = PENDING_EPOCH_CASTER_ONCE_PER_SPELL - 1;
+const ON: u32 = CURRENT_RULES_EPOCH;
+const OFF: u32 = EPOCH_179_CASTER_ONCE_PER_SPELL - 1;
 
 thread_local! {
     static REG: std::cell::RefCell<Registries> =
@@ -105,7 +105,7 @@ fn drive_cast(statics: &[UnitStatic], st: &State, epoch: u32, mut t: Vec<Input>,
 }
 
 /// Same-call duplicate cast across all five game systems (gf, gff, aof, aofs, aofr): refused at
-/// `PENDING_EPOCH_CASTER_ONCE_PER_SPELL` (179), accepted below it (178).
+/// `EPOCH_179_CASTER_ONCE_PER_SPELL` (179) and live `CURRENT_RULES_EPOCH`, accepted below it (178).
 #[test]
 fn duplicate_same_spell_in_one_call_is_refused_at_179_across_all_five_systems() {
     let cases = [

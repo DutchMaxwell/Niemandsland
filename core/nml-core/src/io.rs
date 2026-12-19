@@ -863,7 +863,7 @@ pub struct Seams {
     /// replayed transcript resolves exactly as before.
     #[serde(default)]
     pub takedown_pick: Option<usize>,
-    /// From `PENDING_EPOCH_TAKEDOWN_HERO`: the joined Hero (its roster index) the step API's answer `hero:<key>` names for
+    /// From `EPOCH_180_TAKEDOWN_HERO`: the joined Hero (its roster index) the step API's answer `hero:<key>` names for
     /// the FIRST Takedown group, in place of a host slot. `None` keeps `takedown_pick` / the automatic pick.
     #[serde(default)]
     pub takedown_hero: Option<usize>,

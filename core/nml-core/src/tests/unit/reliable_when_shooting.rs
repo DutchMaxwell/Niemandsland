@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_RELIABLE_WHEN_SHOOTING`: AoFS v3.6.1 Saurians, Reliable when Shooting - the model's weapons are Reliable
-//! when shooting. From 177 every ranged profile stamps `reliable` (with the log-only `reliable_alias`), whether the rule is
+//! `EPOCH_177_RELIABLE_WHEN_SHOOTING`: AoFS v3.6.1 Saurians, Reliable when Shooting - the model's weapons are Reliable
+//! when shooting. From 177 (live in `CURRENT_RULES_EPOCH`) every ranged profile stamps `reliable` (with the log-only `reliable_alias`), whether the rule is
 //! printed or granted by the item; melee profiles (`UnitStatic::melee`) and earlier recordings stay unread. RED: the stamp's
 //! gate dropped -> the 176 leg reads Reliable; the stamp reaching the melee profiles too -> the Spear reads it.
 use super::*;
-use crate::acts::PENDING_EPOCH_RELIABLE_WHEN_SHOOTING as REL;
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_177_RELIABLE_WHEN_SHOOTING as REL};
 
 const HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
   "carrier":{"unit_id":"carrier","name":"Carrier","quality":4,
@@ -30,12 +30,14 @@ fn reads(us: &UnitStatic) -> (bool, bool, bool) {
 fn reliable_when_shooting_makes_the_ranged_weapons_reliable_from_177() {
     let rule = "\"Reliable when Shooting\"";
     for (rules, items) in [(rule, ""), ("", rule)] {
-        assert_eq!(reads(&carrier(rules, items, REL)), (true, true, false), "rules [{rules}] items [{items}] at 177");
+        for ep in [REL, CURRENT_RULES_EPOCH] {
+            assert_eq!(reads(&carrier(rules, items, ep)), (true, true, false), "rules [{rules}] items [{items}] at {ep}");
+        }
         assert_eq!(reads(&carrier(rules, items, REL - 1)), (false, false, false), "rules [{rules}] items [{items}] at 176");
     }
 }
 
 #[test]
 fn a_unit_without_the_rule_is_untouched() {
-    assert_eq!(reads(&carrier("", "", REL)), (false, false, false));
+    assert_eq!(reads(&carrier("", "", CURRENT_RULES_EPOCH)), (false, false, false));
 }

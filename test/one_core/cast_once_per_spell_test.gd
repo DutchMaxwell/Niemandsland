@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## GF / GFF / AoF / AoFS / AoFR v3.6.1 Caster(X) ("only one try per spell" per activation,
-## `PENDING_EPOCH_CASTER_ONCE_PER_SPELL = 179`):
+## `EPOCH_179_CASTER_ONCE_PER_SPELL = 179`):
 ## - After trying a spell (whether its cast roll succeeded OR failed), the core's session state remembers it
 ##   (`CoreActivation.tried_spells`), the spell picker (`SpellPickerDialog`) disables/greys that spell with
 ##   no GDScript rule memory, another affordable spell stays enabled and succeeds, and a direct repeat cast is
@@ -12,7 +12,7 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 
-const PENDING_EPOCH_CASTER_ONCE_PER_SPELL := 179
+const EPOCH_179_CASTER_ONCE_PER_SPELL := 179
 
 const SEER := {
 	"key": "seer",
@@ -165,7 +165,7 @@ func _log_since(since: int) -> String:
 
 
 func test_picker_greys_tried_spell_after_success_or_fail_and_core_refuses_repeat_at_179(timeout := 120000) -> void:
-	AiActRecorder.rules_epoch = PENDING_EPOCH_CASTER_ONCE_PER_SPELL
+	assert_int(AiActRecorder.rules_epoch).is_greater_equal(EPOCH_179_CASTER_ONCE_PER_SPELL)
 	var sky_blaze := SpellsRegistry.entry_for("gf", "change_disciples", "Sky Blaze")
 	var power_bolt := SpellsRegistry.entry_for("gf", "change_disciples", "Power Bolt")
 	assert_bool(sky_blaze.is_empty() or power_bolt.is_empty()).is_false()
@@ -238,7 +238,7 @@ func test_pre_179_allows_repeat_and_new_activation_resets_at_179(timeout := 1200
 	var sky_blaze := SpellsRegistry.entry_for("gf", "change_disciples", "Sky Blaze")
 
 	# 1) Pre-179: tried_spells empty, picker keeps Sky Blaze enabled, repeat succeeds.
-	AiActRecorder.rules_epoch = PENDING_EPOCH_CASTER_ONCE_PER_SPELL - 1
+	AiActRecorder.rules_epoch = EPOCH_179_CASTER_ONCE_PER_SPELL - 1
 	var seer := _unit(SEER)
 	var foe := _unit(FOE)
 	seer.casts_current = 4
@@ -263,8 +263,8 @@ func test_pre_179_allows_repeat_and_new_activation_resets_at_179(timeout := 1200
 	Harness._free_units(_main, _units)
 	_units.clear()
 
-	# 2) At 179, closing and opening a fresh activation (next round) enables Sky Blaze again.
-	AiActRecorder.rules_epoch = PENDING_EPOCH_CASTER_ONCE_PER_SPELL
+	# 2) At live epoch (>= 179), closing and opening a fresh activation (next round) enables Sky Blaze again.
+	AiActRecorder.rules_epoch = _epoch_before
 	var seer2 := _unit(SEER)
 	var foe2 := _unit(FOE)
 	seer2.casts_current = 4

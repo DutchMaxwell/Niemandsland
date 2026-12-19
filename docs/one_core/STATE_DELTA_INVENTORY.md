@@ -125,7 +125,7 @@ same commit as the struct change.
 | `tag_markers` | main.gd:15714 | yes (`land_delta`, P4.0-4f / #2823) | no | no (delta) |
 | `spot_round` | main.gd:15222 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `precision_used` | main.gd:24773 | yes (`land_delta`, C-11 / #2915) | no | no (delta) |
-| `spells_tried` | none (core bookkeeping) | per-activation tried spell names per caster (`PENDING_EPOCH_CASTER_ONCE_PER_SPELL = 179`, read via `NmlCore.tried_spells`; cleared on `finish_activation`, `spend_second_wind`, and `round_start_refresh`) | no | no (transient per-activation core memory, never stored in GDScript) |
+| `spells_tried` | none (core bookkeeping) | per-activation tried spell names per caster (`EPOCH_179_CASTER_ONCE_PER_SPELL = 179`, read via `NmlCore.tried_spells`; cleared on `finish_activation`, `spend_second_wind`, and `round_start_refresh`) | no | no (transient per-activation core memory, never stored in GDScript) |
 
 ## Summary
 

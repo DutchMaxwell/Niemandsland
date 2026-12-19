@@ -1,18 +1,19 @@
-//! Takedown may pick a joined Hero, resolved as its own unit of [1] (`PENDING_EPOCH_TAKEDOWN_HERO`). Books: GF Advanced
+//! Takedown may pick a joined Hero, resolved as its own unit of [1] (`EPOCH_180_TAKEDOWN_HERO`, live in
+//! `CURRENT_RULES_EPOCH`). Books: GF Advanced
 //! Rules v3.6.0 / AoF / AoF: Regiments Advanced Rules v3.6.1, Takedown: "pick any model in the target unit ... resolve as
 //! if it was a unit of [1]"; the book's example is a Stealth Hero in a unit without Stealth (-1 to hit). The picked model
 //! keeps its OWN Stealth and its OWN Defense (a unit of [1] overrides the Hero's "unit Defense" clause).
 use super::*;
 use crate::activation::{step_activation, ActStep, Input};
-use crate::acts::{CURRENT_RULES_EPOCH, PENDING_EPOCH_TAKEDOWN_HERO};
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_174_SPINOFF_361, EPOCH_180_TAKEDOWN_HERO};
 use crate::io::{Action, Seams};
 use crate::rules::Registries;
 use crate::state::{Profile, Profiles, Roster};
 use crate::terrain::Terrain;
 use crate::unit::UnitStatic;
 
-const ON: u32 = PENDING_EPOCH_TAKEDOWN_HERO;
-const OFF: u32 = CURRENT_RULES_EPOCH;
+const ON: u32 = CURRENT_RULES_EPOCH;
+const OFF: u32 = EPOCH_180_TAKEDOWN_HERO - 1;
 
 fn profile(id: &str, quality: i64, defense: i64, tough: i64, takedown: bool, rules: &[&str], hero_rules: Vec<Vec<&str>>) -> Profile {
     let weapons = if takedown {
@@ -59,13 +60,21 @@ fn seams(epoch: u32, pick: Option<usize>, hero: Option<usize>) -> Seams {
     Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, takedown_pick: pick, takedown_hero: hero, ..Seams::default() }
 }
 
-/// `a` holds and fires its Sniper at `b`; dice: the hit roll, then the save.
-fn shoot(statics: &[UnitStatic], st: &State, seams: Seams, dice: [u8; 2]) -> (State, ShootResult) {
+/// `a` holds and fires its Sniper at `b`; dice: the hit roll, then the save. Returns state, shot result, and tray lines.
+fn shoot_with_lines(statics: &[UnitStatic], st: &State, seams: Seams, dice: [u8; 2]) -> (State, ShootResult, Vec<String>) {
     let action = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false,
         split: None, traced: None, teleport: None };
     let mut tray = Tray::supplied(vec![vec![dice[0]], vec![dice[1]]]);
     let mut rng = crate::rng::GodotRng::new(0);
-    resolve_stochastic_tray_on_board(statics, st, &action, &Terrain::default(), seams, &mut rng, &mut tray).unwrap()
+    let (next, shot) = resolve_stochastic_tray_on_board(statics, st, &action, &Terrain::default(), seams, &mut rng, &mut tray).unwrap();
+    let lines = tray.all_lines().into_iter().map(|l| l.text).collect();
+    (next, shot, lines)
+}
+
+/// `a` holds and fires its Sniper at `b`; dice: the hit roll, then the save.
+fn shoot(statics: &[UnitStatic], st: &State, seams: Seams, dice: [u8; 2]) -> (State, ShootResult) {
+    let (next, shot, _) = shoot_with_lines(statics, st, seams, dice);
+    (next, shot)
 }
 
 /// The Takedown choice the step API opens for `a` shooting `b` (empty answer = "show me the options").
@@ -92,12 +101,16 @@ fn stealth_hero() -> Profile {
 #[test]
 fn the_takedown_choice_offers_the_joined_hero_after_the_host_slots() {
     let (st, statics) = board(plain_host(), stealth_hero(), 2, ON);
+    assert_eq!(options(&statics, &st, EPOCH_180_TAKEDOWN_HERO), Some(vec!["slot:0".into(), "slot:1".into(), "hero:bh".into()]));
     assert_eq!(options(&statics, &st, ON), Some(vec!["slot:0".into(), "slot:1".into(), "hero:bh".into()]));
     assert_eq!(options(&statics, &st, OFF), Some(vec!["slot:0".into(), "slot:1".into()]), "earlier epochs: host slots only");
+    assert_eq!(options(&statics, &st, EPOCH_174_SPINOFF_361), Some(vec!["slot:0".into(), "slot:1".into()]), "174 replay: host slots only");
     // A host of one model with its Hero is two models to pick from.
     let (st1, statics1) = board(plain_host(), stealth_hero(), 1, ON);
+    assert_eq!(options(&statics1, &st1, EPOCH_180_TAKEDOWN_HERO), Some(vec!["slot:0".into(), "hero:bh".into()]));
     assert_eq!(options(&statics1, &st1, ON), Some(vec!["slot:0".into(), "hero:bh".into()]));
     assert_eq!(options(&statics1, &st1, OFF), None, "earlier epochs: one host model opens no choice");
+    assert_eq!(options(&statics1, &st1, EPOCH_174_SPINOFF_361), None, "174 replay: one host model opens no choice");
 }
 
 /// The book's example: the Stealth Hero in a unit without Stealth is hit on 5+ (Quality 4, -1), saves at its own
@@ -105,10 +118,12 @@ fn the_takedown_choice_offers_the_joined_hero_after_the_host_slots() {
 #[test]
 fn a_picked_hero_is_its_own_unit_of_one_with_its_own_stealth_and_defense() {
     let (st, statics) = board(plain_host(), stealth_hero(), 2, ON);
-    let (next, shot) = shoot(&statics, &st, seams(ON, None, Some(3)), [5, 2]);
+    let (next, shot, lines) = shoot_with_lines(&statics, &st, seams(ON, None, Some(3)), [5, 2]);
     assert_eq!((shot.rolls[0].kind, shot.rolls[0].target), ("attack", 5), "the Hero's own Stealth: -1 to hit");
     assert_eq!((shot.rolls[1].kind, shot.rolls[1].target), ("defense", 3), "the Hero's own Defense 3+");
     assert_eq!((next.wounds[3].clone(), next.wounds[2].clone()), (vec![2], vec![1, 1]), "the Hero takes the wound");
+    assert!(lines.iter().any(|l| l == "To-hit vs b: Stealth -1 → hits on 5+"),
+        "picked Stealth Hero must name Stealth -1 in To-hit line: {lines:?}");
     // Below the epoch the same answer is no Hero pick: the unit's Stealth (off) and Defense 5+, a host model is hit.
     let (old, shot_old) = shoot(&statics, &st, seams(OFF, None, Some(3)), [5, 2]);
     assert_eq!((shot_old.rolls[0].target, shot_old.rolls[1].target), (4, 5));

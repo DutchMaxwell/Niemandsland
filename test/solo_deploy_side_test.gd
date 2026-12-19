@@ -45,7 +45,7 @@ func test_short_edge_pair_resolves_the_same_way() -> void:
 
 
 func test_deploy_edges_answers_the_legal_edges_from_the_core() -> void:
-	var ep := AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE
+	var ep := AiActRecorder.EPOCH_175_AOFS_DEPLOY_ANY_EDGE
 	var aofs := SoloController.deploy_edges("aofs", ep)
 	assert_int(aofs.size()).is_equal(4)
 	assert_array([aofs[0]["edge"], aofs[0]["opposite"]]).is_equal(["neg_z", "pos_z"])

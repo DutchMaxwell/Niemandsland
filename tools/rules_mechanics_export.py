@@ -617,7 +617,7 @@ PENDING_NEW_ROWS = {
         167,
     ),
     # AoFS v3.6.1 Saurians (Hana, Deadly Sniper): the model's weapons count as Reliable when shooting (acts
-    # PENDING_EPOCH_RELIABLE_WHEN_SHOOTING); the core reads it by name off the Reliable primitive.
+    # EPOCH_177_RELIABLE_WHEN_SHOOTING); the core reads it by name off the Reliable primitive.
     ("aofs", "saurians", "Reliable when Shooting"): (
         {"primitive": "Reliable", "rated": False, "book_version": "3.6.1", "params": {}},
         177,
@@ -633,7 +633,7 @@ def add_pending_new_rows(system: str, common: dict, factions: dict) -> None:
             target[name] = dict(entry, params=dict(entry["params"]), since_epoch=epoch)
 
 
-# The 3.6.1 skirmish rows the skirmish-only factions never got (acts PENDING_EPOCH_SPINOFF_ROWS). A row copies the latest
+# The 3.6.1 skirmish rows the skirmish-only factions never got (acts EPOCH_176_SPINOFF_ROWS). A row copies the latest
 # edition of a source row whose 3.6.1 text reads word for word the same: (system, faction, rule) -> (source system, source
 # faction, source rule). SPINOFF_ENHANCED maps (system, faction, base X) to the source of "Enhanced X" (the 3.6 name of the
 # faction's 3.5.3 "X Boost"); its `upgrades` names X, and "Enhanced X Aura" picks like every skirmish aura. Numbers only.

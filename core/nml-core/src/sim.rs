@@ -864,9 +864,9 @@ fn landing_of(state: &State, u: usize, at: &[[f64; 3]], wounds: &[i64], gone: &[
 }
 
 /// The Takedown answer the pick info reads: the host slot, the joined Hero, and whether the pick resolves with its own
-/// Stealth and Defense (`PENDING_EPOCH_TAKEDOWN_HERO`).
+/// Stealth and Defense (`EPOCH_180_TAKEDOWN_HERO`).
 fn takedown_answer(seams: Seams) -> (Option<usize>, Option<usize>, bool) {
-    let own = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_HERO);
+    let own = rule_on(seams.rules_epoch, crate::acts::EPOCH_180_TAKEDOWN_HERO);
     (seams.takedown_pick, seams.takedown_hero.filter(|_| own), own)
 }
 
@@ -908,7 +908,7 @@ fn takedown_pick_cover_after(state: &State, ti: usize, cover: Cover, unit_flag: 
 /// `hidden` (the volley's `sight::Screen::hidden`, from 95 only) is the target's models behind a sight blocker, in slot order;
 /// returned separately from terrain cover so rules-3.6 Indirect can lift the sight-blocker half (`EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT`).
 /// `(picked, hero, own)`: the answer's host slot, the answer's joined Hero (`Seams::takedown_hero`, the FIRST group lands on it)
-/// and whether the pick is a unit of [1] with its own Stealth and Defense (`PENDING_EPOCH_TAKEDOWN_HERO`). With `own` the fifth
+/// and whether the pick is a unit of [1] with its own Stealth and Defense (`EPOCH_180_TAKEDOWN_HERO`). With `own` the fifth
 /// value is the pick's `(Stealth, Defense shift from the unit's Defense)`.
 #[allow(clippy::too_many_arguments)]
 fn takedown_pick_info_after(
@@ -989,7 +989,7 @@ fn takedown_pick_info_after(
 /// overkill is lost (a unit of [1] has nowhere to spill). Without kits the pick is the core's own
 /// inverse slot order, the last living slot. Each landing names itself (rules-must-log).
 /// P4.0-5: `pick` is the step API's answer for the FIRST group (a slot at the choice, `None` = auto); `hero` (from
-/// `PENDING_EPOCH_TAKEDOWN_HERO`) a joined Hero that takes the FIRST group instead, as its own unit of [1].
+/// `EPOCH_180_TAKEDOWN_HERO`) a joined Hero that takes the FIRST group instead, as its own unit of [1].
 fn land_takedown_groups(
     state: &mut State, ti: usize, shot: &mut ShootResult, (pick, hero): (Option<usize>, Option<usize>),
     mut tray: Option<(&mut Tray, &str, i64)>, mut inline: Option<&mut InlineAt<'_>>,
@@ -5725,7 +5725,7 @@ pub(crate) fn dangerous_dice(
     };
     let consolidation = models_only;
     let models_only = consolidation
-        && !rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT);
+        && !rule_on(seams.rules_epoch, crate::acts::EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT);
     let mut dice = 0;
     for (u, m, crossed) in movers {
         let Some(p0) = state.positions[u].get(m) else { continue };
@@ -5739,7 +5739,7 @@ pub(crate) fn dangerous_dice(
     // ONE test, and the test rolls one die per WOUND THE UNIT HAS LEFT (UX-21).
     // Below 73 only the affected models roll their Tough value. `models_only` is the
     // consolidation's own count, one die per affected model; from
-    // `PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT` the consolidation takes the same
+    // `EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT` the consolidation takes the same
     // whole-unit test as every other move (`roll_consolidate_dangerous` logs it).
     if dice > 0 && !models_only && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         let mut chain = vec![si];
@@ -11834,7 +11834,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     let ci = state.roster.index.get(c.caster.as_str()).copied().unwrap_or(si);
     let (side, caster) = (state.player[ci], statics[state.roster.profile[ci]].name.clone());
     let end = cast_ends(state, c);
-    if end != Some(CastEnd::Skipped) && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+    if end != Some(CastEnd::Skipped) && rule_on(seams.rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
         let tried = &mut Rc::make_mut(&mut state.spells_tried)[ci];
         if !tried.iter().any(|s| s == &c.spell) {
             tried.push(c.spell.clone());

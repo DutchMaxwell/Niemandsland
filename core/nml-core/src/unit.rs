@@ -64,7 +64,7 @@ pub enum ShieldedAlias {
     /// the same machinery — the Boost replaces the base's over-9" condition.
     SafetyGearBoost,
     TenaciousBoost,
-    /// The 3.6.1 names of the two skirmish Boosts (`acts::PENDING_EPOCH_SPINOFF_ROWS`): "Enhanced Safety Gear" (gff)
+    /// The 3.6.1 names of the two skirmish Boosts (`acts::EPOCH_176_SPINOFF_ROWS`): "Enhanced Safety Gear" (gff)
     /// and "Enhanced Tenacious" (aofs), "they always get +1 to Defense rolls" like Enhanced Sturdy.
     EnhancedSafetyGear,
     EnhancedTenacious,
@@ -1156,7 +1156,7 @@ pub struct ShootProfile {
     pub hazardous: bool,
     pub relentless: bool,
     pub reliable: bool,
-    /// The unit-level "Reliable when Shooting" stamp (`acts::PENDING_EPOCH_RELIABLE_WHEN_SHOOTING`), set ALONGSIDE `reliable`
+    /// The unit-level "Reliable when Shooting" stamp (`acts::EPOCH_177_RELIABLE_WHEN_SHOOTING`), set ALONGSIDE `reliable`
     /// so the volley log names the rule, not the weapon tag; every effect read keeps the plain flag.
     pub reliable_alias: bool,
     pub strafing: bool,
@@ -3593,7 +3593,7 @@ fn shielded_alias_of(
             }
         }
     }
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS) {
         for (name, alias) in ALIASES_SPINOFF {
             if let Some(found) = check(name, alias) {
                 return Some(found);
@@ -4420,7 +4420,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         p.special_rules.iter().chain(p.item_grants.iter()).any(|raw| {
             let n = base_rule_name(raw);
             (n == "Versatile Expert" || n == "Enhanced Watchborn" || n == "Enhanced Versatile Warrior"
-                || (n == "Enhanced Exotic Gear" && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS)))
+                || (n == "Enhanced Exotic Gear" && rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS)))
                 && map.lookup(&p.faction_folder, &n).is_some_and(|e| e.param_b("no_gate_v36"))
         })
     };
@@ -8116,13 +8116,13 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         // Rules 3.6 (DAT-10): Lustbound's entry is a Quick-shaped alias (+1"/+2")
         // the table's band pass already reads; gated on the frozen `EPOCH_73_V36`.
         "Lustbound",
-        // `acts::PENDING_EPOCH_SPINOFF_ROWS`: Runner (gff City Runners, aofs Treasure Hunters), Scurry's word-for-word twin.
+        // `acts::EPOCH_176_SPINOFF_ROWS`: Runner (gff City Runners, aofs Treasure Hunters), Scurry's word-for-word twin.
         "Runner",
     ] {
         if !unit_rule_active(reg, p, name) {
             continue;
         }
-        if name == "Runner" && !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS) {
+        if name == "Runner" && !rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS) {
             continue;
         }
         if wave3_alias(name) && !rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
@@ -8160,8 +8160,8 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     // gate is a per-activation majority read no statics-time stamp can
     // answer, so a flat stamp would be #489's over-credit, not a port.
     if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
-        // `acts::PENDING_EPOCH_SPINOFF_ROWS`: Enhanced Runner (gff City Runners, aofs Treasure Hunters) joins the twins.
-        let spinoff = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS);
+        // `acts::EPOCH_176_SPINOFF_ROWS`: Enhanced Runner (gff City Runners, aofs Treasure Hunters) joins the twins.
+        let spinoff = rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS);
         for name in ["Enhanced Highborn", "Enhanced Scurry", "Enhanced Runner"] {
             if !unit_rule_active(reg, p, name) || (name == "Enhanced Runner" && !spinoff) {
                 continue;
@@ -8903,8 +8903,8 @@ impl UnitStatic {
         if rule_on(rules_epoch, EPOCH_30_SCRAPPER_BOOST) {
             stamp_bane_boost(reg, p, &mut shoot, "Enhanced Scrapper", "reroll_save_from", rules_epoch, trace73);
         }
-        // `acts::PENDING_EPOCH_SPINOFF_ROWS`: Enhanced Raider (aofs Outskirt Raiders), Enhanced Bestial's word-for-word twin.
-        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS) {
+        // `acts::EPOCH_176_SPINOFF_ROWS`: Enhanced Raider (aofs Outskirt Raiders), Enhanced Bestial's word-for-word twin.
+        if rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS) {
             stamp_bane_boost(reg, p, &mut shoot, "Enhanced Raider", "reroll_save_low", rules_epoch, trace73);
         }
         // Shred wave 3 (rules-wave3-shred3): the family's per-face wound
@@ -9041,7 +9041,7 @@ impl UnitStatic {
         // AoFS v3.6.1 Saurians, Reliable when Shooting: the model's weapons are Reliable when shooting, so every ranged
         // profile stamps the plain flag the hit roll reads, beside its log-only `reliable_alias`. Read BY NAME off the
         // Reliable primitive walk (own rules and item grants); the weapon tag `Reliable` keeps its own read.
-        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_RELIABLE_WHEN_SHOOTING)
+        if rule_on(rules_epoch, crate::acts::EPOCH_177_RELIABLE_WHEN_SHOOTING)
             && rules_of_primitive(reg, p, "Reliable").iter().any(|h| h.name == "Reliable when Shooting")
         {
             for sp in shoot.iter_mut().filter(|sp| sp.range > 0) {

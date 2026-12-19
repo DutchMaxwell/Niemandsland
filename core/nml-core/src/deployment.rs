@@ -10,7 +10,7 @@ use crate::acts::{
     rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_128_DEPLOY_COHERENCY_HEIGHT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
     EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_132_INFILTRATE_AURA_RING,
     EPOCH_135_MISSION_RESERVE_BASE, EPOCH_144_DEPLOY_PLACE_ENEMY_FILTER,
-    PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE,
+    EPOCH_175_AOFS_DEPLOY_ANY_EDGE,
 };
 use crate::objectives::Zone;
 use crate::rng::GodotRng;
@@ -289,7 +289,7 @@ fn deploy_edges_tail(system: &str, rules_epoch: u32, long: [EdgeChoice; 2]) -> V
 }
 
 fn any_edge(system: &str, rules_epoch: u32) -> bool {
-    system == "aofs" && rule_on(rules_epoch, PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE)
+    system == "aofs" && rule_on(rules_epoch, EPOCH_175_AOFS_DEPLOY_ANY_EDGE)
 }
 
 /// The edge the AI deploys on: AoFS from epoch 175 may take any requested edge; every other

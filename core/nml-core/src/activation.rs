@@ -941,13 +941,13 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
 /// target with 2+ living models: `id` = `takedown_model:<shooter key>:<target key>`, `options` = the
 /// target's living capture slots as `slot:<n>`, `owner` = the shooter's roster key (its side answers,
 /// as on the table). `None` otherwise, so every other transcript sees no choice at all.
-/// From `PENDING_EPOCH_TAKEDOWN_HERO` the target's living joined Heroes follow the host slots as `hero:<key>`
+/// From `EPOCH_180_TAKEDOWN_HERO` the target's living joined Heroes follow the host slots as `hero:<key>`
 /// ("pick any model in the target unit"), and a host of one model with a joined Hero opens the choice too.
 fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, epoch: u32) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let ti = *state.roster.index.get(target)?;
     let living: Vec<usize> = (0..state.wounds[ti].len()).filter(|&i| state.wounds[ti][i] > 0).collect();
-    let heroes: Vec<&str> = if rule_on(epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_HERO) {
+    let heroes: Vec<&str> = if rule_on(epoch, crate::acts::EPOCH_180_TAKEDOWN_HERO) {
         state.attached[ti].iter().filter(|&&h| state.alive[h] > 0).map(|&h| state.roster.keys[h].as_str()).collect()
     } else {
         Vec::new()
@@ -973,7 +973,7 @@ const CAST_KINDS: [&str; 4] = ["damage", "buff", "debuff", "utility"];
 
 /// CC-5a/9c: why one planned cast cannot be taken (`Err`), or its ordered `cast_payment` debits (`Ok`). The caster and
 /// every target are units of the roster, the caster holds a spell of that EXACT name (and has not already tried it this
-/// activation from `PENDING_EPOCH_CASTER_ONCE_PER_SPELL`), the spell's kind is one the core resolves, and `open` (a foe's
+/// activation from `EPOCH_179_CASTER_ONCE_PER_SPELL`), the spell's kind is one the core resolves, and `open` (a foe's
 /// owner may still answer) requires an interference probe or answer (`interference:<seq>:<caster>:<slot>`) in the
 /// transcript plus valid pool payers.
 fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &mut [Vec<String>], c: &CastInput, t: &[Input],
@@ -981,7 +981,7 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
     let Some(&ci) = state.roster.index.get(c.caster.as_str()) else { return Err(format!("cast {}: {} is no unit of this game", c.seq, c.caster)) };
     let caster = &statics[state.roster.profile[ci]];
     let Some(spell) = caster.spells.iter().find(|s| s.name == c.spell) else { return Err(format!("cast {}: {} has no spell named {}", c.seq, caster.name, c.spell)) };
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
         if let Some(seen) = tried.get_mut(ci) {
             if seen.iter().any(|s| s == &c.spell) {
                 return Err(format!("cast {}: {} has already tried {} this activation (only one try per spell)", c.seq, caster.name, c.spell));
@@ -1079,9 +1079,9 @@ fn damage_break(c: &CastInput, spell: &crate::rules::Spell) -> Option<String> {
 }
 
 /// Spell names `caster` has already tried in the open activation (`State::spells_tried`).
-/// Empty below `PENDING_EPOCH_CASTER_ONCE_PER_SPELL` or when `caster` is unknown.
+/// Empty below `EPOCH_179_CASTER_ONCE_PER_SPELL` or when `caster` is unknown.
 pub fn tried_spells<'a>(state: &'a State, caster: &str, rules_epoch: u32) -> &'a [String] {
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
         return &[];
     }
     state.roster.index.get(caster)
@@ -1093,7 +1093,7 @@ pub fn tried_spells<'a>(state: &'a State, caster: &str, rules_epoch: u32) -> &'a
 /// ordered `cast_payment` debits of every planned cast in plan order (U50: the tray applies these, not a re-derivation).
 fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], rules_epoch: u32) -> Result<CastPayments, (usize, String)> {
     let mut left = state.casts.clone();
-    let mut tried = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+    let mut tried = if rule_on(rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
         (*state.spells_tried).clone()
     } else {
         Vec::new()
@@ -2430,7 +2430,7 @@ mod tests {
         match ask(&st) {
             ActStep::NeedChoice { id, options, owner, .. } => {
                 assert_eq!((id.as_str(), owner.as_str()), (TAKEDOWN_ID, "a"));
-                assert_eq!(options, ["slot:0", "slot:1"]);
+                assert_eq!(options, ["slot:0", "slot:1", "hero:bh"]);
             }
             other => panic!("missing joined pick: {other:?}"),
         }
@@ -2445,12 +2445,13 @@ mod tests {
                 other => panic!("expected the joined volley: {other:?}"),
             }
         }
-        // No pick open (the bearer dead, the target down to one model): the empty probe asks nothing and refuses nothing.
+        // No pick open (the bearer dead, or target down to one model with no living joined hero): the empty probe asks nothing and refuses nothing.
         let silent = |s: ActStep| !matches!(s, ActStep::NeedChoice { .. } | ActStep::Refused { .. });
         st.alive[1] = 0;
         assert!(silent(ask(&st)));
         st.alive[1] = 1;
         st.wounds[2] = vec![3, 0];
+        st.alive[3] = 0;
         assert!(silent(ask(&st)));
     }
 
@@ -2485,7 +2486,7 @@ mod tests {
         match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
             ActStep::NeedChoice { id, options, owner, .. } => {
                 assert_eq!((id.as_str(), owner.as_str()), (TAKEDOWN_ID, "a"));
-                assert_eq!(options, vec!["slot:0".to_string(), "slot:1".to_string()]);
+                assert_eq!(options, vec!["slot:0".to_string(), "slot:1".to_string(), "hero:bh".to_string()]);
             }
             other => panic!("expected NeedChoice, got {other:?}"),
         }
@@ -3224,9 +3225,9 @@ mod tests {
             let ActStep::Refused { index, reason } = got else { panic!("{c:?}: {got:?}") };
             assert_eq!((index, reason.as_str()), (2, why), "{c:?}");
         }
-        // "ah" holds ONE token: the first cast takes it, the second finds it gone (refused at ITS index, 3)
-        let (first, second) = (CastInput { caster: "ah".into(), threshold: 1, ..bolt(0) }, CastInput { caster: "ah".into(), threshold: 1, ..bolt(1) });
-        assert!(matches!(ask(vec![first, second]), ActStep::Refused { index: 3, reason } if reason == "cast 1: ah holds 0 token(s) but Bolt asks 1 of it"));
+        // "ah" holds ONE token: the first cast takes it, the second (distinct spell from EPOCH_179) finds it gone (refused at ITS index, 3)
+        let (first, second) = (CastInput { caster: "ah".into(), threshold: 1, ..bolt(0) }, CastInput { caster: "ah".into(), threshold: 1, ..ward(1) });
+        assert!(matches!(ask(vec![first, second]), ActStep::Refused { index: 3, reason } if reason == "cast 1: ah holds 0 token(s) but Ward asks 1 of it"));
     }
 
     #[test]
@@ -4064,12 +4065,15 @@ mod tests {
         (st.wounds[0], st.alive[0], st.casts[0]) = (vec![1, 1], 2, 2);
         Rc::make_mut(&mut st.radii)[0] = vec![0.63 * INCHES_TO_METERS; 2];
         st.kits[0] = Rc::new(vec![Kit { weapons: vec![], equipment: 0, wounds_max: 1 }; 2]);
-        // Two planned casts by Mystic + Hold volley at Foe: cast 0's Hazardous trigger [1, 4, 1, 5] wipes Mystic (2 wounds).
+        // Two planned casts (distinct spells from EPOCH_179) by Mystic + Hold volley at Foe: cast 0's Hazardous trigger [1, 4, 1, 5] wipes Mystic (2 wounds).
         // Cast 1 must still spend its token and skip silently; the Rifle volley must NEVER fire.
+        let mut bolt2 = statics[0].spells[0].clone();
+        bolt2.name = "Test Bolt 2".into();
+        statics[0].spells.push(bolt2);
         let mut t = vec![
             Begin, intent(HOLD, Some("b")),
             Input::Cast(test_bolt()),
-            Input::Cast(CastInput { seq: 1, ..test_bolt() }),
+            Input::Cast(CastInput { seq: 1, spell: "Test Bolt 2".into(), ..test_bolt() }),
         ];
         let mut asked = Vec::new();
         for g in [vec![6u8], vec![1, 4, 1, 5], vec![6, 3, 2, 1], vec![5]] {
@@ -5049,9 +5053,9 @@ mod tests {
         statics[3].name = "FoeTwo".into();
         st.casts = vec![4, 0, 2, 1];
 
-        // (1) Two open casts in one activation: cast 0 spends 1 of Foe's 2 -> cast 1's pool is live-capped to 1.
+        // (1) Two open casts (distinct spells from EPOCH_179) in one activation: cast 0 spends 1 of Foe's 2 -> cast 1's pool is live-capped to 1.
         let c0 = CastInput { base: 4, threshold: 1, open: true, pools: vec![(1, vec![("b".into(), 2)])], ..bolt(0) };
-        let c1 = CastInput { base: 4, threshold: 1, open: true, pools: vec![(1, vec![("b".into(), 2)])], ..bolt(1) };
+        let c1 = CastInput { base: 4, threshold: 1, open: true, pools: vec![(1, vec![("b".into(), 2)])], ..ward(1) };
         let t = vec![
             Begin,
             intent(HOLD, None),
@@ -6132,7 +6136,10 @@ mod tests {
         (st.wounds[0], st.alive[0], st.casts[0]) = (vec![1, 1], 2, 2);
         Rc::make_mut(&mut st.radii)[0] = vec![0.63 * INCHES_TO_METERS; 2];
         st.kits[0] = Rc::new(vec![Kit { weapons: vec![], equipment: 0, wounds_max: 1 }; 2]);
-        cases.push(("hazardous_wipe", st, statics, vec![test_bolt(), CastInput { seq: 1, ..test_bolt() }], vec![vec![6], vec![1, 4, 1, 5], vec![6, 3, 2, 1], vec![5]], vec![]));
+        let mut bolt2 = statics[0].spells[0].clone();
+        bolt2.name = "Test Bolt 2".into();
+        statics[0].spells.push(bolt2);
+        cases.push(("hazardous_wipe", st, statics, vec![test_bolt(), CastInput { seq: 1, spell: "Test Bolt 2".into(), ..test_bolt() }], vec![vec![6], vec![1, 4, 1, 5], vec![6, 3, 2, 1], vec![5]], vec![]));
         let (mut st, mut statics) = die_line();
         statics[3].name = "FoeHero".into();
         st.casts = vec![4, 2, 1, 2];
