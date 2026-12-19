@@ -37,6 +37,7 @@ use crate::acts::{
     EPOCH_71_RAPID_CHARGE_MARK, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES,
     EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_79_EV_MOVED_ROUND, EPOCH_83_LONE_HERO_TARGET, EPOCH_88_SPLIT_LONE_HERO,
     EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_137_TOUGH_OWNER_PICKS,
+    EPOCH_181_JOINED_HERO_TARGET_HOST,
 };
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
@@ -10748,13 +10749,23 @@ fn tray_charge_closest(
 /// Seam-gated on `hero_last` AND `hero_attach`, like every other chain read in
 /// this file: without the fold the resolver does not believe in the chain at all.
 fn combat_unit(state: &State, ti: usize, seams: Seams) -> usize {
-    if !(seams.hero_last && seams.hero_attach) {
+    // `EPOCH_181_JOINED_HERO_TARGET_HOST`: from 181 the book's rule is on whatever the header knob says (nml-6bqq).
+    if !((seams.hero_last || rule_on(seams.rules_epoch, EPOCH_181_JOINED_HERO_TARGET_HOST)) && seams.hero_attach) {
         return ti;
     }
     match state.attached_to[ti] {
         Some(h) if state.alive[h] > 0 => h,
         _ => ti,
     }
+}
+
+/// GF / AoF Advanced Rulebook v3.6.0 p.14 (Hero) and p.15 (Tough): the log line of a charge or volley NAMED at a joined
+/// `hero` that engages its living `host` instead (`EPOCH_181_JOINED_HERO_TARGET_HOST`). `what` is "the charge" or
+/// "the volley". Starts with the rule name, as every other Hero line of the resolver.
+fn joined_hero_target_line(statics: &[UnitStatic], state: &State, hero: usize, host: usize, from: usize, what: &str) -> String {
+    let name = |u: usize| &statics[state.roster.profile[u]].name;
+    format!("Hero: {} is part of {} — {what} from {} engages the whole unit, and the Hero takes wounds last",
+        name(hero), name(host), name(from))
 }
 
 /// G4-C11 (`EPOCH_73_V36`) — a charge NAMED at a host with no models left while a joined hero lives: the chain's models are
@@ -14561,6 +14572,16 @@ fn resolve_with(
     let named = state.roster.index.get(charge_key.as_str()).copied().filter(|_| !charge_key.is_empty());
     let lone = named.and_then(|c| lone_hero_of(state, c, seams).map(|h| (c, h)));
     let ci = lone.map(|(_, h)| h).or_else(|| named.map(|c| combat_unit(state, c, seams)));
+    // `EPOCH_181_JOINED_HERO_TARGET_HOST` rules-must-log: the charge named a joined Hero and engages its host's unit.
+    if let (CHARGE, Some(n), Some(c), None) = (kind, named, ci, lone) {
+        if n != c && rule_on(seams.rules_epoch, EPOCH_181_JOINED_HERO_TARGET_HOST) {
+            if let Some((tray, shot)) = dice.as_mut() {
+                let line = joined_hero_target_line(statics, state, n, c, si, "the charge");
+                crate::dice::say_rule(tray, "hero", state.player[si], || line.clone());
+                shot.log.push(line);
+            }
+        }
+    }
     if kind == CHARGE && crate::activation::aircraft_passage(state.aircraft[si] || ci.is_some_and(|i| state.aircraft[i]), seams.rules_epoch) {
         return Err(Unsupported::IllegalLanding);
     }
@@ -15364,6 +15385,16 @@ fn resolve_with(
                 statics[next.roster.profile[hero]].name, statics[pi_s].name, statics[next.roster.profile[host]].name));
         }
         if let Some(ti) = lone_shot.map(|(_, h)| h).or_else(|| named.map(|t| combat_unit(&next, t, seams))) {
+            // `EPOCH_181_JOINED_HERO_TARGET_HOST` rules-must-log: the volley named a joined Hero and hits its host's unit.
+            if let (None, Some(n)) = (lone_shot, named.filter(|&n| n != ti)) {
+                if rule_on(seams.rules_epoch, EPOCH_181_JOINED_HERO_TARGET_HOST) {
+                    if let Some((tray, shot)) = dice.as_mut() {
+                        let line = joined_hero_target_line(statics, &next, n, ti, si, "the volley");
+                        crate::dice::say_rule(tray, "hero", next.player[si], || line.clone());
+                        shot.log.push(line);
+                    }
+                }
+            }
             // Use the settled flight (including a supplied landing) for this volley only.
             let aircraft_edge = aircraft_volley_by_edge(seams.rules_epoch) && moved && next.aircraft[si];
             let seams = Seams { range_by_base_edge: seams.range_by_base_edge || aircraft_edge, ..seams };

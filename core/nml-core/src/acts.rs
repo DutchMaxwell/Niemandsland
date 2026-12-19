@@ -1358,7 +1358,14 @@ pub const EPOCH_179_CASTER_ONCE_PER_SPELL: u32 = 179;
 /// pick host models only, at the unit's Stealth and Defense.
 pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
 
-pub const CURRENT_RULES_EPOCH: u32 = 180;
+/// GF Advanced Rulebook v3.6.0 / AoF Advanced Rulebook v3.6.0 p.14 (Hero: a joined Hero is part of the unit) and p.15
+/// (Tough: Heroes are assigned wounds last). From 181 a charge or a volley NAMED at a joined Hero whose host still has
+/// living models engages the HOST's unit (`sim::combat_unit`), and the log names the rule. Below 181 only the
+/// `hero_last` header knob redirects it, which the table never stamps, so the Hero fought and took the hits alone
+/// (acceptance defect nml-6bqq, 19.12.). Earlier recordings keep that.
+pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
+
+pub const CURRENT_RULES_EPOCH: u32 = 181;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2646,7 +2653,7 @@ mod tests {
         EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF, EPOCH_82_IGNORE_BY_NAME, EPOCH_83_LONE_HERO_TARGET, EPOCH_84_IGNORE_GROUPS, EPOCH_85_INDIRECT_GATE,
         EPOCH_86_VOLLEY_HEIGHT_REACH, EPOCH_87_WALKED_DANGEROUS, EPOCH_88_SPLIT_LONE_HERO, EPOCH_89_SHARED_BEARERS,
         EPOCH_90_JOINED_ONE_RECOVERY, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_93_DANGER_RULES_RIDER,
-        EPOCH_94_PARITY_BATCH, EPOCH_95_PARITY_BATCH, EPOCH_96_PARITY_BATCH,
+        EPOCH_94_PARITY_BATCH, EPOCH_95_PARITY_BATCH, EPOCH_96_PARITY_BATCH, EPOCH_181_JOINED_HERO_TARGET_HOST,
     };
 
     #[test]
@@ -2763,7 +2770,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 180, "the live epoch is EPOCH_180_TAKEDOWN_HERO");
+        assert_eq!(CURRENT_RULES_EPOCH, EPOCH_181_JOINED_HERO_TARGET_HOST, "the live epoch is EPOCH_181_JOINED_HERO_TARGET_HOST");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2773,7 +2780,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":180}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":181}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
