@@ -941,21 +941,29 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
 /// target with 2+ living models: `id` = `takedown_model:<shooter key>:<target key>`, `options` = the
 /// target's living capture slots as `slot:<n>`, `owner` = the shooter's roster key (its side answers,
 /// as on the table). `None` otherwise, so every other transcript sees no choice at all.
-fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>) -> Option<(String, Vec<String>, String)> {
+/// From `PENDING_EPOCH_TAKEDOWN_HERO` the target's living joined Heroes follow the host slots as `hero:<key>`
+/// ("pick any model in the target unit"), and a host of one model with a joined Hero opens the choice too.
+fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, epoch: u32) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let ti = *state.roster.index.get(target)?;
     let living: Vec<usize> = (0..state.wounds[ti].len()).filter(|&i| state.wounds[ti][i] > 0).collect();
+    let heroes: Vec<&str> = if rule_on(epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_HERO) {
+        state.attached[ti].iter().filter(|&&h| state.alive[h] > 0).map(|&h| state.roster.keys[h].as_str()).collect()
+    } else {
+        Vec::new()
+    };
     // GF v3.6.1 p.2, Hero and Takedown. The same living members as the volley
     // can supply the profile. The host still owns the single choice.
     let mut members = std::iter::once(&si).chain(&state.attached[si]);
-    if living.len() < 2 || !members.any(|&m| {
+    if living.len() + heroes.len() < 2 || !members.any(|&m| {
         state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().any(|p| p.takedown)
     }) {
         return None;
     }
     let owner = state.roster.keys[si].clone();
     let id = format!("takedown_model:{owner}:{target}");
-    Some((id, living.iter().map(|i| format!("slot:{i}")).collect(), owner))
+    let options = living.iter().map(|i| format!("slot:{i}")).chain(heroes.iter().map(|h| format!("hero:{h}"))).collect();
+    Some((id, options, owner))
 }
 
 /// CC-5a: the spell kinds the core will resolve (damage; buff and debuff as a modifier or a grant). CC-13f: `utility` too - the table
@@ -963,31 +971,41 @@ fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Opti
 /// is `{"kind": "utility"}`, no modifier, no grant), which is exactly an effect-less buff here (`sim::tray_spell_effect`).
 const CAST_KINDS: [&str; 4] = ["damage", "buff", "debuff", "utility"];
 
-/// CC-5a/9c: why one planned cast cannot be taken, `None` when it can. The caster and every target are units of the roster, the caster
-/// holds a spell of that EXACT name, the spell's kind is one the core resolves, and `open` (a foe's owner may still answer) requires
-/// an interference probe or answer (`interference:<seq>:<caster>:<slot>`) in the transcript plus valid pool payers.
-fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastInput, t: &[Input], rules_epoch: u32,
-    payments: &mut CastDebits) -> Option<String> {
-    let Some(&ci) = state.roster.index.get(c.caster.as_str()) else { return Some(format!("cast {}: {} is no unit of this game", c.seq, c.caster)) };
+/// CC-5a/9c: why one planned cast cannot be taken (`Err`), or its ordered `cast_payment` debits (`Ok`). The caster and
+/// every target are units of the roster, the caster holds a spell of that EXACT name (and has not already tried it this
+/// activation from `PENDING_EPOCH_CASTER_ONCE_PER_SPELL`), the spell's kind is one the core resolves, and `open` (a foe's
+/// owner may still answer) requires an interference probe or answer (`interference:<seq>:<caster>:<slot>`) in the
+/// transcript plus valid pool payers.
+fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &mut [Vec<String>], c: &CastInput, t: &[Input],
+    rules_epoch: u32) -> Result<CastDebits, String> {
+    let Some(&ci) = state.roster.index.get(c.caster.as_str()) else { return Err(format!("cast {}: {} is no unit of this game", c.seq, c.caster)) };
     let caster = &statics[state.roster.profile[ci]];
-    let Some(spell) = caster.spells.iter().find(|s| s.name == c.spell) else { return Some(format!("cast {}: {} has no spell named {}", c.seq, caster.name, c.spell)) };
+    let Some(spell) = caster.spells.iter().find(|s| s.name == c.spell) else { return Err(format!("cast {}: {} has no spell named {}", c.seq, caster.name, c.spell)) };
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+        if let Some(seen) = tried.get_mut(ci) {
+            if seen.iter().any(|s| s == &c.spell) {
+                return Err(format!("cast {}: {} has already tried {} this activation (only one try per spell)", c.seq, caster.name, c.spell));
+            }
+            seen.push(c.spell.clone());
+        }
+    }
     if !CAST_KINDS.contains(&spell.effect_kind.as_str()) {
-        return Some(format!("cast {}: the core does not resolve {} spells yet ({})", c.seq, spell.effect_kind, c.spell));
+        return Err(format!("cast {}: the core does not resolve {} spells yet ({})", c.seq, spell.effect_kind, c.spell));
     }
     if c.targets.is_empty() && spell.target_count > 0 {
-        return Some(format!("cast {}: {} has no targets", c.seq, c.spell));
+        return Err(format!("cast {}: {} has no targets", c.seq, c.spell));
     }
     if let Some(k) = c.targets.iter().find(|k| !state.roster.index.contains_key(k.as_str())) {
-        return Some(format!("cast {}: {k} is no unit of this game (a target of {})", c.seq, c.spell));
+        return Err(format!("cast {}: {k} is no unit of this game (a target of {})", c.seq, c.spell));
     }
     if c.open {
         for (_, payers) in &c.pools {
             for (key, n) in payers {
                 let Some(&i) = state.roster.index.get(key.as_str()) else {
-                    return Some(format!("cast {}: {key} is no unit of this game (an interference pool for {})", c.seq, c.spell));
+                    return Err(format!("cast {}: {key} is no unit of this game (an interference pool for {})", c.seq, c.spell));
                 };
                 if *n < 0 {
-                    return Some(format!("cast {}: {} has a negative interference pool ({n}) for {}", c.seq, statics[state.roster.profile[i]].name, c.spell));
+                    return Err(format!("cast {}: {} has a negative interference pool ({n}) for {}", c.seq, statics[state.roster.profile[i]].name, c.spell));
                 }
             }
         }
@@ -999,11 +1017,11 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastI
             needed.iter().all(|&slot| t.iter().any(|x| matches!(x, Input::Choice { id, .. } if *id == format!("{prefix}{slot}"))))
         };
         if !covered {
-            return Some(format!("cast {}: a foe's answer to {} cannot be asked yet", c.seq, c.spell));
+            return Err(format!("cast {}: a foe's answer to {} cannot be asked yet", c.seq, c.spell));
         }
     }
     if let Some(k) = (!c.conduit.is_empty()).then_some(&c.conduit).into_iter().chain(&c.conduit_shaken).find(|k| !state.roster.index.contains_key(k.as_str())) {
-        return Some(format!("cast {}: {k} is no unit of this game (a conduit for {})", c.seq, c.spell));
+        return Err(format!("cast {}: {k} is no unit of this game (a conduit for {})", c.seq, c.spell));
     }
     // 3.6.1 token-drain reservation: a target unit cannot spend the N spell tokens at risk to interfere.
     let drain = crate::spell::token_drain_of(&spell.name, &spell.effect_kind, rules_epoch);
@@ -1020,7 +1038,7 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastI
                 .filter_map(|(pk, n)| state.roster.index.get(pk.as_str()).filter(|i| members.contains(i)).map(|_| *n))
                 .sum();
             if spent > max_spend {
-                return Some(format!("cast {}: {} cannot spend the spell tokens targeted by {} to interfere",
+                return Err(format!("cast {}: {} cannot spend the spell tokens targeted by {} to interfere",
                     c.seq, statics[state.roster.profile[host]].name, c.spell));
             }
         }
@@ -1029,17 +1047,18 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastI
     let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, c.boost,
         &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| state.roster.index.get(key).map(|&i| left[i])) {
         Ok(debits) => debits,
-        Err(err) => return Some(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
+        Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
             state.roster.index.get(key).map_or_else(|| key.to_string(), |&i| statics[state.roster.profile[i]].name.clone())))),
     };
     for (key, n) in &debits {
         if let Some(&i) = state.roster.index.get(key.as_str()) { left[i] -= n; }
     }
-    payments.extend(debits);
     if spell.effect_kind == "damage" {
-        return damage_break(c, spell).map(|why| format!("cast {}: {why}", c.seq));
+        if let Some(why) = damage_break(c, spell) {
+            return Err(format!("cast {}: {why}", c.seq));
+        }
     }
-    None
+    Ok(debits)
 }
 
 /// CC-6a/6b/7a/7b + one-core-cast K2 (W1/W2/W3): why the core cannot resolve a damage spell's hits, `None` when it can.
@@ -1059,18 +1078,33 @@ fn damage_break(c: &CastInput, spell: &crate::rules::Spell) -> Option<String> {
     Some(format!("the core does not resolve the {rule} rule of {} yet", c.spell))
 }
 
+/// Spell names `caster` has already tried in the open activation (`State::spells_tried`).
+/// Empty below `PENDING_EPOCH_CASTER_ONCE_PER_SPELL` or when `caster` is unknown.
+pub fn tried_spells<'a>(state: &'a State, caster: &str, rules_epoch: u32) -> &'a [String] {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+        return &[];
+    }
+    state.roster.index.get(caster)
+        .and_then(|&ci| state.spells_tried.get(ci))
+        .map_or(&[], Vec::as_slice)
+}
+
 /// CC-5a: the first planned cast in the transcript that `cast_break` refuses, as (its input index, the sentence), or the
 /// ordered `cast_payment` debits of every planned cast in plan order (U50: the tray applies these, not a re-derivation).
 fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], rules_epoch: u32) -> Result<CastPayments, (usize, String)> {
     let mut left = state.casts.clone();
+    let mut tried = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+        (*state.spells_tried).clone()
+    } else {
+        Vec::new()
+    };
     let mut payments = Vec::new();
     for (i, x) in t.iter().enumerate() {
         if let Input::Cast(c) = x {
-            let mut debits = Vec::new();
-            if let Some(why) = cast_break(statics, state, &mut left, c, t, rules_epoch, &mut debits) {
-                return Err((i, why));
+            match cast_break(statics, state, &mut left, &mut tried, c, t, rules_epoch) {
+                Ok(debits) => payments.push(debits),
+                Err(why) => return Err((i, why)),
             }
-            payments.push(debits);
         }
     }
     Ok(payments)
@@ -1312,8 +1346,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     let mut seams = seams;
     seams.no_dangerous |= paid_dangerous; // D-PAR3 14b: the table rolled this move's test (its end morale is the table's too)
-    if let Some((i, id, option)) = takedown {
-        let Some((want, options, owner)) = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref())) else {
+    // An empty probe where the core opens no Takedown pick (fewer than two options) asks nothing: the automatic pick stands,
+    // so the table probes without counting models or mirroring the epoch.
+    let open = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref(), seams.rules_epoch));
+    if let Some((i, id, option)) = takedown.filter(|c| open.is_some() || !c.2.is_empty()) {
+        let Some((want, options, owner)) = open else {
             return ActStep::Refused { index: i, reason: format!("no choice is open in this activation (got {id})") };
         };
         if id != want {
@@ -1322,10 +1359,15 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if option.is_empty() {
             return ActStep::NeedChoice { id: want, options, owner, lines: Vec::new(), landings: Vec::new() };
         }
-        let Some(slot) = option.strip_prefix("slot:").and_then(|n| n.parse::<usize>().ok()).filter(|_| options.iter().any(|o| o == option)) else {
-            return ActStep::Refused { index: i, reason: format!("{option} is not an option of {want} (options: {})", options.join(", ")) };
-        };
-        seams = Seams { takedown_pick: Some(slot), ..seams };
+        let listed = options.iter().any(|o| o == option);
+        if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
+            seams = Seams { takedown_hero: Some(*hero), ..seams };
+        } else {
+            let Some(slot) = option.strip_prefix("slot:").and_then(|n| n.parse::<usize>().ok()).filter(|_| listed) else {
+                return ActStep::Refused { index: i, reason: format!("{option} is not an option of {want} (options: {})", options.join(", ")) };
+            };
+            seams = Seams { takedown_pick: Some(slot), ..seams };
+        }
     }
     if let Some((i, id, _)) = interference.iter().find(|c| c.2.is_some() && casts.is_empty() && c.1.starts_with(INTERFERENCE)) {
         return ActStep::Refused { index: *i, reason: format!("no interference choice is open in this activation (got {id})") };
@@ -2403,11 +2445,13 @@ mod tests {
                 other => panic!("expected the joined volley: {other:?}"),
             }
         }
+        // No pick open (the bearer dead, the target down to one model): the empty probe asks nothing and refuses nothing.
+        let silent = |s: ActStep| !matches!(s, ActStep::NeedChoice { .. } | ActStep::Refused { .. });
         st.alive[1] = 0;
-        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+        assert!(silent(ask(&st)));
         st.alive[1] = 1;
         st.wounds[2] = vec![3, 0];
-        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+        assert!(silent(ask(&st)));
     }
 
     /// One choice point: without a `Choice` the automatic pick stands (the last living slot); with
@@ -2445,6 +2489,20 @@ mod tests {
             }
             other => panic!("expected NeedChoice, got {other:?}"),
         }
+    }
+
+    /// An empty probe where no Takedown pick is open (a shooter without Takedown) asks nothing: the step equals the run
+    /// without the probe, so the table probes without counting models. A real answer there is still refused.
+    /// (RED: keep the refusal for an empty probe -> `Refused { index: 2 }`.)
+    #[test]
+    fn an_empty_probe_where_no_pick_is_open_asks_nothing() {
+        let (st, statics) = volley_line();
+        let run = |t: &[Input]| step_activation(&statics, &st, "a", &Terrain::default(), seams(), t, true);
+        let probe = Input::Choice { id: TAKEDOWN_ID.into(), option: String::new() };
+        let bare = run(&[Begin, intent(HOLD, Some("b"))]);
+        assert_eq!(format!("{:?}", run(&[Begin, intent(HOLD, Some("b")), probe])), format!("{bare:?}"));
+        let answer = Input::Choice { id: TAKEDOWN_ID.into(), option: "slot:0".into() };
+        assert!(matches!(run(&[Begin, intent(HOLD, Some("b")), answer]), ActStep::Refused { index: 2, .. }));
     }
 
     /// A wrong id and a wrong option are refusals at the choice's input, never a silent acceptance
@@ -3461,6 +3519,7 @@ mod tests {
         st.tag_markers = vec![0; n];
         st.spot_round = vec![-1; n];
         st.precision_used = Rc::new(vec![Vec::new(); n]);
+        st.spells_tried = Rc::new(vec![Vec::new(); n]);
         st.storm_used = Rc::new(vec![Vec::new(); n]);
         st.feats_used = Rc::new(vec![Vec::new(); n]);
         let cast = CastInput { seq: 0, caster: "c".into(), spell: "Bolt".into(), targets: vec!["f".into()], base: 4, threshold: 1, ..Default::default() };
@@ -6491,6 +6550,10 @@ mod volley_shots_tests;
 #[cfg(test)]
 #[path = "tests/activation_drag_admission.rs"]
 mod drag_admission_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_caster_once.rs"]
+mod caster_once_tests;
 
 #[cfg(test)]
 #[path = "tests/activation_token_drain.rs"]

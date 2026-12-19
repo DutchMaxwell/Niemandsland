@@ -779,6 +779,16 @@ static func choice_local(main: Node, unit: GameUnit, id: String, options: Array)
 	return await main._solo_choice_local(unit, id, options)
 
 
+## The model click of an open Takedown pick prompt (`_solo_model_pick_input`'s outcome).
+## False while no prompt waits.
+static func click_model_pick(main: Node, unit: GameUnit, index: int) -> bool:
+	var pick: Dictionary = main._solo_model_pick
+	if not pick.has("outcome"):
+		return false
+	(pick["outcome"] as Array).append({"unit": unit, "index": index})
+	return true
+
+
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
 static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))

@@ -131,6 +131,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         piercing_tag_persistent: vec![false; 2],
         piercing_spot_round: vec![-1; 2],
         spot_markers: vec![0; 2], tag_markers: vec![0; 2], spot_round: vec![-1; 2], precision_used: Rc::new(vec![Vec::new(); 2]),
+        spells_tried: Rc::new(vec![Vec::new(); 2]),
         storm_used: Rc::new(vec![Vec::new(); 2]),
         feats_used: Rc::new(vec![Vec::new(); 2]),
     };

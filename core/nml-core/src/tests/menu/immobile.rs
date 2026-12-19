@@ -137,6 +137,7 @@ use super::*;
             tag_markers: vec![0; n],
             spot_round: vec![-1; n],
             precision_used: Rc::new(vec![Vec::new(); n]),
+            spells_tried: Rc::new(vec![Vec::new(); n]),
             storm_used: Rc::new(vec![Vec::new(); n]),
             feats_used: Rc::new(vec![Vec::new(); n]),
         }

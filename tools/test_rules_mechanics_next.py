@@ -46,6 +46,17 @@ def test_the_gf_and_aof_rows_read_the_3_6_1_books():
                     assert entry["book_version"] != "3.6.0", (system, name)
 
 
+def test_every_pending_new_row_is_in_its_committed_map():
+    """PENDING_NEW_ROWS (Good Fighter 167, Reliable when Shooting 177, ...): the committed map carries each row exactly as the
+    generator writes it, gated on its pending epoch."""
+    import json
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "solo")
+    for (system, faction, name), (entry, epoch) in rme.PENDING_NEW_ROWS.items():
+        m = json.load(open(os.path.join(root, "rules_mechanics_%s.json" % system), encoding="utf-8"))
+        section = m["common"] if faction == "common" else m["factions"][faction]
+        assert section.get(name) == dict(entry, since_epoch=epoch), (system, faction, name)
+
+
 def _assets():
     import json
     root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "solo")
@@ -68,6 +79,8 @@ def test_every_skirmish_row_of_a_3_6_1_name_reads_the_siblings_edition():
         for faction, name, entry in _rows(maps[sk]):
             if (sib, name) not in rme.EDITION_361_PARAMS or not entry.get("primitive"):
                 continue
+            if entry.get("since_epoch") == rme.PENDING_SPINOFF_EPOCH and entry["book_version"] == "3.6.1":
+                continue  # a row the spin-off rows pass added is born as its 3.6.1 edition and needs no `next`
             nxt = entry.get("next")
             assert isinstance(nxt, dict) and nxt["book_version"] == "3.6.1", (sk, faction, name)
             if nxt["since_epoch"] == rme.SPINOFF_361_EPOCH:

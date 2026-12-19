@@ -295,6 +295,7 @@ pub fn seams_of(knobs: &Knobs) -> Seams {
         rules_epoch: knobs.rules_epoch,
         bands_prefolded: knobs.bands_prefolded,
         takedown_pick: None,
+        takedown_hero: None,
         charge_direct: false,
         legal_landing: false,
         human_seats: 0,
