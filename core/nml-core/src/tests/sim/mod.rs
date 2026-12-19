@@ -1910,6 +1910,8 @@ mod closest_base_reach;
 
     mod fire_in_range;
     mod range_edge;
+    #[path = "../regiment/shared36_setup.rs"]
+    mod regiment_shared36_setup;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;

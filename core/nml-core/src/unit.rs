@@ -64,6 +64,10 @@ pub enum ShieldedAlias {
     /// the same machinery — the Boost replaces the base's over-9" condition.
     SafetyGearBoost,
     TenaciousBoost,
+    /// The 3.6.1 names of the two skirmish Boosts (`acts::PENDING_EPOCH_SPINOFF_ROWS`): "Enhanced Safety Gear" (gff)
+    /// and "Enhanced Tenacious" (aofs), "they always get +1 to Defense rolls" like Enhanced Sturdy.
+    EnhancedSafetyGear,
+    EnhancedTenacious,
     /// The terrain-conditional kind: its `terrain_within_in` gates the +1 on
     /// the majority-in-cover answer (`in_cover`, GF Soul-Snatcher Cults v3.6.1, Grounded Defense), which is
     /// live state — the static stamp leaves `shielded` off and
@@ -88,6 +92,8 @@ impl ShieldedAlias {
             Self::SturdyBoost => "Enhanced Sturdy",
             Self::SafetyGearBoost => "Safety Gear Boost",
             Self::TenaciousBoost => "Tenacious Boost",
+            Self::EnhancedSafetyGear => "Enhanced Safety Gear",
+            Self::EnhancedTenacious => "Enhanced Tenacious",
             Self::GroundedReinforcement => "Grounded Defense",
             Self::DefenseRating => "Defense",
         }
@@ -98,15 +104,15 @@ impl ShieldedAlias {
     /// dice folds suppress `guarded` while one of these supplied the shielded
     /// half; the terrain-conditional Grounded Reinforcement never suppresses.
     pub fn is_sturdy_kind(self) -> bool {
-        matches!(self, Self::SturdyBoost | Self::SafetyGearBoost | Self::TenaciousBoost)
+        matches!(self, Self::SturdyBoost | Self::SafetyGearBoost | Self::TenaciousBoost | Self::EnhancedSafetyGear | Self::EnhancedTenacious)
     }
 
     /// The Guarded-family rule a Sturdy-kind Boost replaces ("" for every other alias): what the table's replace line names.
     pub fn replaced_rule(self) -> &'static str {
         match self {
             Self::SturdyBoost => "Sturdy",
-            Self::SafetyGearBoost => "Safety Gear",
-            Self::TenaciousBoost => "Tenacious",
+            Self::SafetyGearBoost | Self::EnhancedSafetyGear => "Safety Gear",
+            Self::TenaciousBoost | Self::EnhancedTenacious => "Tenacious",
             _ => "",
         }
     }
@@ -3545,6 +3551,10 @@ fn shielded_alias_of(
     // magnitude itself stamps beside the alias in `ctx_for`
     // (`Ctx::shielded_rating`).
     const ALIASES_54: [(&str, ShieldedAlias); 1] = [("Defense", ShieldedAlias::DefenseRating)];
+    const ALIASES_SPINOFF: [(&str, ShieldedAlias); 2] = [
+        ("Enhanced Safety Gear", ShieldedAlias::EnhancedSafetyGear),
+        ("Enhanced Tenacious", ShieldedAlias::EnhancedTenacious),
+    ];
     let map = reg.rules_for(&p.game_system);
     let check = |name: &str, alias: ShieldedAlias| -> Option<(ShieldedAlias, bool)> {
         if !rule_on_all_models(p, name) {
@@ -3575,6 +3585,13 @@ fn shielded_alias_of(
     }
     if rule_on(rules_epoch, EPOCH_13_WHO_WINS) {
         for (name, alias) in ALIASES_13 {
+            if let Some(found) = check(name, alias) {
+                return Some(found);
+            }
+        }
+    }
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS) {
+        for (name, alias) in ALIASES_SPINOFF {
             if let Some(found) = check(name, alias) {
                 return Some(found);
             }
@@ -4399,7 +4416,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         let map = reg.rules_for(&p.game_system);
         p.special_rules.iter().chain(p.item_grants.iter()).any(|raw| {
             let n = base_rule_name(raw);
-            (n == "Versatile Expert" || n == "Enhanced Watchborn" || n == "Enhanced Versatile Warrior")
+            (n == "Versatile Expert" || n == "Enhanced Watchborn" || n == "Enhanced Versatile Warrior"
+                || (n == "Enhanced Exotic Gear" && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS)))
                 && map.lookup(&p.faction_folder, &n).is_some_and(|e| e.param_b("no_gate_v36"))
         })
     };
@@ -8095,8 +8113,13 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         // Rules 3.6 (DAT-10): Lustbound's entry is a Quick-shaped alias (+1"/+2")
         // the table's band pass already reads; gated on the frozen `EPOCH_73_V36`.
         "Lustbound",
+        // `acts::PENDING_EPOCH_SPINOFF_ROWS`: Runner (gff City Runners, aofs Treasure Hunters), Scurry's word-for-word twin.
+        "Runner",
     ] {
         if !unit_rule_active(reg, p, name) {
+            continue;
+        }
+        if name == "Runner" && !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS) {
             continue;
         }
         if wave3_alias(name) && !rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
@@ -8134,8 +8157,10 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     // gate is a per-activation majority read no statics-time stamp can
     // answer, so a flat stamp would be #489's over-credit, not a port.
     if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
-        for name in ["Enhanced Highborn", "Enhanced Scurry"] {
-            if !unit_rule_active(reg, p, name) {
+        // `acts::PENDING_EPOCH_SPINOFF_ROWS`: Enhanced Runner (gff City Runners, aofs Treasure Hunters) joins the twins.
+        let spinoff = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS);
+        for name in ["Enhanced Highborn", "Enhanced Scurry", "Enhanced Runner"] {
+            if !unit_rule_active(reg, p, name) || (name == "Enhanced Runner" && !spinoff) {
                 continue;
             }
             // The registry read is scoped: `map`/`e` borrow `reg` mutably,
@@ -8874,6 +8899,10 @@ impl UnitStatic {
         // epoch 30 reads the base 6s-only window and replays byte-exact.
         if rule_on(rules_epoch, EPOCH_30_SCRAPPER_BOOST) {
             stamp_bane_boost(reg, p, &mut shoot, "Enhanced Scrapper", "reroll_save_from", rules_epoch, trace73);
+        }
+        // `acts::PENDING_EPOCH_SPINOFF_ROWS`: Enhanced Raider (aofs Outskirt Raiders), Enhanced Bestial's word-for-word twin.
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SPINOFF_ROWS) {
+            stamp_bane_boost(reg, p, &mut shoot, "Enhanced Raider", "reroll_save_low", rules_epoch, trace73);
         }
         // Shred wave 3 (rules-wave3-shred3): the family's per-face wound
         // amount is now READ off the carried Shred-primitive entry

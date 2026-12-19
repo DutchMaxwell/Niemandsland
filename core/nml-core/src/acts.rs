@@ -1174,6 +1174,13 @@ pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
 
 
+/// GFF / AoFS v3.6.1 army books: the rows the skirmish-only factions never got. Each "Enhanced X (Aura)" is the 3.6 name of
+/// the faction's 3.5.3 "X Boost (Aura)" row, read as its GF / AoF twin with the same text; the partial rows (Purge, Smash,
+/// Fragment, the picking auras, ...) copy the same rule's row from another faction (`rules_mechanics_export.py`
+/// PENDING_SPINOFF_ROWS). From 176 the rows answer and the name seams below read the new names; earlier recordings
+/// keep the rules unmodeled.
+pub const PENDING_EPOCH_SPINOFF_ROWS: u32 = 176;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
@@ -1325,6 +1332,12 @@ pub const EPOCH_173_INDIRECT_MARK_HOLD: u32 = 173;
 /// `assets/solo/rules_mechanics_{gff,aofs}.json`, `tools/rules_mechanics_export.py` `SPINOFF_361_EPOCH`). Earlier
 /// gff / aofs recordings keep the 3.5.3 skirmish reads.
 pub const EPOCH_174_SPINOFF_361: u32 = 174;
+
+/// GF Advanced Rulebook v3.6.0 :615-621 and AoF: Regiments Advanced Rules v3.6.1 :1120-1128 (Dangerous Terrain):
+/// if any model in a unit moves into or through Dangerous terrain, the entire unit takes the test, rolling as many
+/// dice as the wounds it would take to destroy the unit. Below this epoch a consolidation keeps its per-model
+/// count; from it a consolidation uses the same whole-unit test as every other move at `EPOCH_73_V36`.
+pub const PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT: u32 = 178;
 pub const CURRENT_RULES_EPOCH: u32 = 174;
 /// GF Advanced Rules v3.6.0 / AoF / AoF: Regiments Advanced Rules v3.6.1, Takedown: "pick any model in the target unit
 /// ... resolve as if it was a unit of [1]" (the book's example: a Stealth Hero in a unit without Stealth, -1 to hit).
