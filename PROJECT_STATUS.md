@@ -13,8 +13,9 @@ the full change history is in `git log`.
 setup ("Who is at the table?") and let NACHTMAHR bring a list of its own (faction, 1000–3000 pts and its seat
 selectable). On Linux, Windows and macOS
 builds NACHTMAHR searches its moves with a **trained neural network (value net)** that ships with
-the game, inside the bundled Rust rules core; when that core does not load, it plays
-the **rule-based decision tree**. No language model, and **every decision is made offline**: the same inputs produce the same decisions, and
+the game, inside the bundled Rust rules core (if the network does not load, the same core search runs
+with a hand-written evaluation). The game needs the core: without it the start menu shows a "Rules core
+missing" screen and opens no table. No language model, and **every decision is made offline**: the same inputs produce the same decisions, and
 nothing about a turn leaves the machine. One qualification, because "no network call" was too broad:
 if you let NACHTMAHR bring **its own** list, that list is fetched from the asset CDN the first time
 and cached (see below), so the very first Solo table with NACHTMAHR's own list needs a connection. Your own
@@ -85,8 +86,8 @@ fan, the engine and the AI can never disagree.
 
 **Rules 3.6 (shipped in 0.3.15.0)** — Grimdark Future and Age of Fantasy play OnePageRules 3.6
 (`_meta.core_version` 3.6.1 since 0.3.16, 3.6.0 before, in `assets/solo/rules_mechanics_gf.json` and `_aof.json`), from army books at
-edition 3.6.1 (rules epoch 110); Firefight, Skirmish and
-Regiments stay on 3.5.1 until they are ported. The rules version shows next to the game version, an older book
+edition 3.6.1; Firefight and Skirmish play the 3.6.1 core rules (`rules_mechanics_gff.json`,
+`_aofs.json`), and Regiments stays on 3.5.1 until it is ported. The rules version shows next to the game version, an older book
 imports with a warning, and a save or an online room on other rules is refused. The 3.6 port began at rules
 epoch 73, and every later rules change gets its own rules epoch, so a recording replays at its own stamp. Examples: ruins no longer block sight (they
 are Unstable), Cumbersome units may only Hold or Advance, charges are measured edge to edge before the move, and
@@ -342,13 +343,10 @@ on demand from Cloudflare R2 (content-addressed `sha256.glb`, served from the as
 mapped by [`assets/model_manifest.json`](assets/model_manifest.json). Builds stay slim
 (GLBs are gitignored + excluded from every export preset); the editor/game fetches
 models at runtime. The publish tooling lives in the private pipeline repository. See
-[`docs/ASSET_DELIVERY.md`](docs/ASSET_DELIVERY.md). **Live today: 1,185 models across
-44 factions** (verified retrievable on R2 via `assets.niemandsland.xyz`) — from Alien Hives
-(41) and Robot Legions / Orc Marauders (29 each) through recent additions
-(havoc_brothers 26, dark_brothers 27, war_disciples 24) to the newest — **Mummified
-Undead** (171 modular socket + composition entries: mounts, chariots, fixed
-heavy-weapon variants), flipped live on R2 2026-07-15. Remaining factions are 2D
-generated and pick-ready.
+[`docs/ASSET_DELIVERY.md`](docs/ASSET_DELIVERY.md). The live manifest the game loads from the
+asset CDN lists **2,113 model entries across 53 factions** (counted 2026-12-19); the copy in this
+repo, used offline and on first run, lists 1,014 entries across 43 factions. An entry is one
+model or one modular part (mount, rider, weapon variant).
 
 ## In progress
 
@@ -380,28 +378,21 @@ Automatic by necessity**, because an opponent that resolves nothing cannot play:
 AI-controlled the game runs activations, dice, wounds, morale and special rules for both sides. Those
 systems are the same engine an agreed Automatic room uses; today's solo engine (`scripts/solo/`) was
 written from scratch against OPR's official Solo & Co-Op ruleset, deterministic and explainable by
-design, and on Linux and Windows builds NACHTMAHR's move search also scores positions with a trained
+design, and on Linux, Windows and macOS builds NACHTMAHR's move search scores positions with a trained
 neural network (value net) in the bundled Rust rules core.
 
 **Co-op** (two or more people in one multiplayer room against an AI-controlled army) is a
 first version: the AI designation reaches every player, and each player rolls saves for their
 own units.
-Still out of scope: campaigns and ladders. The rule-based decision tree stays in every build as
-the fallback when the core does not load (see
-[`docs/plans/AI_ROLLOUT_WORKFLOW_2026-09-04.md`](docs/plans/AI_ROLLOUT_WORKFLOW_2026-09-04.md)).
+Still out of scope: campaigns and ladders. The rule-based decision tree is no longer a fallback for a
+missing core (the game does not start without it); it still plays the gentler preset of the Trial by
+Fire lessons.
 Sharing game records with the developer will only ever be opt-in and is off by default (see
 [`docs/PRIVACY_DATA_SHARING.md`](docs/PRIVACY_DATA_SHARING.md)).
 
-## Not built (despite older docs)
-
-The old root-level `ai_*.gd` scripts and `battle_simulator.gd` are gone and were not revived —
-the `scripts/solo/ai_*.gd` files are the new, unrelated solo engine. `activation_tracker.gd`
-and `hero_attachment_dialog.gd` were removed as dead code in January 2026 — that logic lives in
-`game_unit.gd` / `radial_menu*.gd` / `network_manager.gd`.
-
 ## Known issues
 
-- **Solo is alpha.** Four selectable difficulty grades (see above); co-op against the AI is
+- **Solo is alpha.** One opponent at full strength (see above); co-op against the AI is
   a first version; the rules listed under *Not automated* above must be
   applied by hand; the game UI and every game window are English. The macOS rules core
   is verified on GitHub's macOS runners only (no real-Mac test yet); AI thinking time has been measured on one machine.
