@@ -1219,6 +1219,12 @@ pub const PENDING_EPOCH_INDIRECT_MARK_HOLD: u32 = 173;
 /// gaps, Knightborn 4+ against spells). 171 stays free for another lane.
 pub const PENDING_EPOCH_SPINOFF_361: u32 = 174;
 
+/// GF Advanced Rulebook v3.6.0 :615-621 and AoF: Regiments Advanced Rules v3.6.1 :1120-1128 (Dangerous Terrain):
+/// if any model in a unit moves into or through Dangerous terrain, the entire unit takes the test, rolling as many
+/// dice as the wounds it would take to destroy the unit. Below this epoch a consolidation keeps its per-model
+/// count; from it a consolidation uses the same whole-unit test as every other move at `EPOCH_73_V36`.
+pub const PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT: u32 = 178;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
