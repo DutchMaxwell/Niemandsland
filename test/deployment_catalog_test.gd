@@ -33,6 +33,15 @@ func test_front_line_matches_todays_live_constants() -> void:
 	assert_bool(_in(style, 2, Vector2(0, 11))).is_false()
 
 
+func test_front_line_short_axis_is_a_12_inch_strip_on_the_short_edges() -> void:
+	var style := DeploymentCatalog.front_line_style_for_axis("x", Vector2(72, 48))
+	assert_bool(_in(style, 1, Vector2(-30, 0))).is_true()
+	assert_bool(_in(style, 1, Vector2(-10, 0))).is_false()
+	assert_bool(_in(style, 2, Vector2(30, 0))).is_true()
+	assert_bool(_in(style, 1, Vector2(0, -20))).is_false()
+	assert_bool(_in(DeploymentCatalog.front_line_style_for_axis("z", Vector2(72, 48)), 1, Vector2(0, -20))).is_true()
+
+
 func test_unknown_id_falls_back_to_front_line() -> void:
 	var s := DeploymentCatalog.get_style("no_such_style")
 	assert_that(s).is_equal(DeploymentCatalog.get_style("front_line"))

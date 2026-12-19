@@ -29,3 +29,16 @@ func test_persisted_flip_second_game_keep_and_swap() -> void:
 	var swap: Dictionary = SoloController.deploy_side_resolve(false, true)
 	assert_bool(bool(swap["ai_neg_z"])).is_false()
 	assert_bool(bool(swap["flipped"])).is_false()
+
+
+func test_short_edge_pair_resolves_the_same_way() -> void:
+	var keep: Dictionary = SoloController.deploy_edge_resolve("x", true, false)
+	assert_array([keep["human_edge"], keep["ai_edge"], keep["flipped"]]).is_equal(
+		["neg_x", "pos_x", false]
+	)
+	var swap: Dictionary = SoloController.deploy_edge_resolve("x", true, true)
+	assert_array([swap["human_edge"], swap["ai_edge"], swap["flipped"]]).is_equal(
+		["pos_x", "neg_x", true]
+	)
+	assert_str(SoloController.opposite_edge("neg_x")).is_equal("pos_x")
+	assert_str(SoloController.edge_axis("pos_z")).is_equal("z")

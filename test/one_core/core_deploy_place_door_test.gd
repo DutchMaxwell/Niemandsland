@@ -314,6 +314,30 @@ func test_the_side_setup_door_answers_the_old_table_strip_and_owners() -> void:
 	assert_str(str(core.call("last_error"))).contains("malformed")
 
 
+## AoFS Advanced 3.6.1 p.6: from pending epoch 175 the table's side setup may take a short edge, and an owned-marker
+## mission follows the chosen edge pair. Before the pending epoch the same request stays on the long edge.
+func test_the_side_setup_door_opens_aofs_short_edges_from_the_pending_epoch() -> void:
+	var core := _core()
+	var w := 1.8288
+	var d := 1.2192
+	var depth := 12.0 * IN2M
+	var q := {"mission": "sabotage", "ai_neg_z": true, "ai_slot": 1, "human_slot": 2,
+		"w_m": w, "d_m": d, "depth_m": depth, "edge": "neg_x", "system": "aofs",
+		"rules_epoch": AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE}
+	var got: Variant = core.call("deploy_side_setup", JSON.stringify(q, "", false, true))
+	assert_array(Array(got["zone"])).is_equal([-w / 2.0, -d / 2.0, depth, d])
+	assert_array(Array(got["marker_owners"])).is_equal([1, 2])
+	q["rules_epoch"] = AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE - 1
+	var before: Variant = core.call("deploy_side_setup", JSON.stringify(q, "", false, true))
+	assert_array(Array(before["zone"])).is_equal([-w / 2.0, -d / 2.0, w, depth])
+	SoloController.mission_reset("sabotage", {}, SoloController.marker_metadata({"owned": true, "destructible": true}))
+	var setup := SoloController.deploy_side_setup("sabotage", true, 1, 2, w, d, "neg_x", "aofs",
+		AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE)
+	assert_array(Array(setup["zone"])).is_equal([-w / 2.0, -d / 2.0, depth, d])
+	assert_array(SoloController.mission_markers.map(func(m: Dictionary) -> int: return int(m["owned_by"]))).is_equal([1, 2])
+	SoloController.mission_reset("end", {})
+
+
 ## The Scout band and gap are the core's (NmlCore.scout_band); the table keeps no epoch copy of them.
 func test_the_scout_band_and_gap_are_the_cores() -> void:
 	var core := _core()

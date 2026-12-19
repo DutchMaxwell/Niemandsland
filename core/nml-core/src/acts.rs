@@ -1243,6 +1243,11 @@ pub const PENDING_EPOCH_DRAG_DIFFICULT_UNIFY: u32 = 172;
 /// waivers need Hold. Earlier recordings waive sight and sight-blocker cover for any volley, moved or not.
 pub const PENDING_EPOCH_INDIRECT_MARK_HOLD: u32 = 173;
 
+/// AoF: Skirmish Advanced Rules v3.6.1 p.6 Deployment: "The winner chooses one table edge to deploy on" (the Core
+/// sheet says the long table edge, but Advanced outranks it). From 175 the side setup may pick any of the four
+/// table edges; earlier epochs and every other system keep the long edge.
+pub const PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE: u32 = 175;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

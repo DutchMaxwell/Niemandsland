@@ -3849,7 +3849,8 @@ impl NmlCore {
     /// Why a hand-placed unit breaks deployment (`deployment::deploy_break`, warn and allow). `query_json`:
     /// `{"unit": [base...], "scout": bool, "enemies": [base...] (the enemy's bases), "enemy_facts": [[scout, reserved,
     /// off_table]...] (one row per enemy base; the core keeps the bases the Scout gap counts; absent = all),
-    /// "area": "edge" | "style" | "custom", "board_d_in", "neg_z" (edge), "zones" (style: the side's catalogue polygons),
+    /// "area": "edge" | "edge_x" | "style" | "custom", "board_d_in", "neg_z" (edge), "board_w_in", "neg_x" (edge_x),
+    /// "zones" (style: the side's catalogue polygons),
     /// "epoch"}`, a base `[x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw]`. Returns `{"kind": "" | "scout_gap" |
     /// "outside_zone" | "past_edge", "gap_in", "enemy", "far_in", "limit_in"}`.
     #[func]
@@ -3865,6 +3866,7 @@ impl NmlCore {
         };
         let area = match q["area"].as_str().unwrap_or("") {
             "edge" => DeployArea::Edge { board_d_in: q["board_d_in"].as_f64().unwrap_or(0.0), neg_z: q["neg_z"].as_bool().unwrap_or(false) },
+            "edge_x" => DeployArea::EdgeX { board_w_in: q["board_w_in"].as_f64().unwrap_or(0.0), neg_x: q["neg_x"].as_bool().unwrap_or(false) },
             "style" => DeployArea::Style(nml_core::objectives::zones_of_list(&q["zones"])),
             _ => DeployArea::Custom,
         };
