@@ -538,6 +538,7 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"sync_model_wounds",
 	"sync_regiment_frontage",
 	"sync_regiment_wounds",
+	"sync_regiment_pose",
 	"sync_model_marker",
 	"sync_unit_marker",
 	"sync_model_marker_value",
