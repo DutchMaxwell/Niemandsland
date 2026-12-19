@@ -941,21 +941,29 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
 /// target with 2+ living models: `id` = `takedown_model:<shooter key>:<target key>`, `options` = the
 /// target's living capture slots as `slot:<n>`, `owner` = the shooter's roster key (its side answers,
 /// as on the table). `None` otherwise, so every other transcript sees no choice at all.
-fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>) -> Option<(String, Vec<String>, String)> {
+/// From `PENDING_EPOCH_TAKEDOWN_HERO` the target's living joined Heroes follow the host slots as `hero:<key>`
+/// ("pick any model in the target unit"), and a host of one model with a joined Hero opens the choice too.
+fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, epoch: u32) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let ti = *state.roster.index.get(target)?;
     let living: Vec<usize> = (0..state.wounds[ti].len()).filter(|&i| state.wounds[ti][i] > 0).collect();
+    let heroes: Vec<&str> = if rule_on(epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_HERO) {
+        state.attached[ti].iter().filter(|&&h| state.alive[h] > 0).map(|&h| state.roster.keys[h].as_str()).collect()
+    } else {
+        Vec::new()
+    };
     // GF v3.6.1 p.2, Hero and Takedown. The same living members as the volley
     // can supply the profile. The host still owns the single choice.
     let mut members = std::iter::once(&si).chain(&state.attached[si]);
-    if living.len() < 2 || !members.any(|&m| {
+    if living.len() + heroes.len() < 2 || !members.any(|&m| {
         state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().any(|p| p.takedown)
     }) {
         return None;
     }
     let owner = state.roster.keys[si].clone();
     let id = format!("takedown_model:{owner}:{target}");
-    Some((id, living.iter().map(|i| format!("slot:{i}")).collect(), owner))
+    let options = living.iter().map(|i| format!("slot:{i}")).chain(heroes.iter().map(|h| format!("hero:{h}"))).collect();
+    Some((id, options, owner))
 }
 
 /// CC-5a: the spell kinds the core will resolve (damage; buff and debuff as a modifier or a grant). CC-13f: `utility` too - the table
@@ -1313,7 +1321,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let mut seams = seams;
     seams.no_dangerous |= paid_dangerous; // D-PAR3 14b: the table rolled this move's test (its end morale is the table's too)
     if let Some((i, id, option)) = takedown {
-        let Some((want, options, owner)) = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref())) else {
+        let Some((want, options, owner)) = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref(), seams.rules_epoch)) else {
             return ActStep::Refused { index: i, reason: format!("no choice is open in this activation (got {id})") };
         };
         if id != want {
@@ -1322,10 +1330,15 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if option.is_empty() {
             return ActStep::NeedChoice { id: want, options, owner, lines: Vec::new(), landings: Vec::new() };
         }
-        let Some(slot) = option.strip_prefix("slot:").and_then(|n| n.parse::<usize>().ok()).filter(|_| options.iter().any(|o| o == option)) else {
-            return ActStep::Refused { index: i, reason: format!("{option} is not an option of {want} (options: {})", options.join(", ")) };
-        };
-        seams = Seams { takedown_pick: Some(slot), ..seams };
+        let listed = options.iter().any(|o| o == option);
+        if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
+            seams = Seams { takedown_hero: Some(*hero), ..seams };
+        } else {
+            let Some(slot) = option.strip_prefix("slot:").and_then(|n| n.parse::<usize>().ok()).filter(|_| listed) else {
+                return ActStep::Refused { index: i, reason: format!("{option} is not an option of {want} (options: {})", options.join(", ")) };
+            };
+            seams = Seams { takedown_pick: Some(slot), ..seams };
+        }
     }
     if let Some((i, id, _)) = interference.iter().find(|c| c.2.is_some() && casts.is_empty() && c.1.starts_with(INTERFERENCE)) {
         return ActStep::Refused { index: *i, reason: format!("no interference choice is open in this activation (got {id})") };

@@ -2076,3 +2076,5 @@ mod weapons;
     }
 
 mod no_shot_explanation;
+
+mod takedown_joined_hero;

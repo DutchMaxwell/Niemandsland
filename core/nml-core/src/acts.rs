@@ -1326,6 +1326,12 @@ pub const EPOCH_173_INDIRECT_MARK_HOLD: u32 = 173;
 /// gff / aofs recordings keep the 3.5.3 skirmish reads.
 pub const EPOCH_174_SPINOFF_361: u32 = 174;
 pub const CURRENT_RULES_EPOCH: u32 = 174;
+/// GF Advanced Rules v3.6.0 / AoF / AoF: Regiments Advanced Rules v3.6.1, Takedown: "pick any model in the target unit
+/// ... resolve as if it was a unit of [1]" (the book's example: a Stealth Hero in a unit without Stealth, -1 to hit).
+/// From 180 the Takedown choice also offers the target's joined Heroes (after the host slots), and the pick is resolved
+/// with its OWN Stealth and OWN Defense (a unit of [1] overrides the Hero's "unit Defense" clause). Earlier recordings
+/// pick host models only, at the unit's Stealth and Defense.
+pub const PENDING_EPOCH_TAKEDOWN_HERO: u32 = 180;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff

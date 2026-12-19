@@ -7435,13 +7435,21 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if id.get_slice(":", 0) != "takedown_model":
 		return ""
 	var target := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
-	if target == null or target.get_alive_models().size() < 2:
+	if target == null:
 		return ""
 	var pick: Dictionary = await _solo_prompt_takedown_model(target, "Takedown",
 		CoreActivation.attacker_pick_target(target))
 	var picked := pick.get("unit") as GameUnit
 	var idx := int(pick.get("index", -1))
 	if picked == null or idx < 0 or idx >= picked.models.size():
+		return ""
+	if picked != target:   # a joined Hero answers with its own option, when the core lists one
+		var hero_option := "hero:%s" % picked.unit_id
+		if options.has(hero_option):
+			return hero_option
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.COMBAT,
+				"Takedown: %s cannot be picked under these rules - the automatic pick stands" % picked.get_name(), true)
 		return ""
 	var slot: int = target.get_alive_models().find(picked.models[idx])
 	return str(options[slot]) if slot >= 0 and slot < options.size() else ""
