@@ -2270,7 +2270,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         } else {
             (false, false, String::new(), 0, None)
         };
-        // From `PENDING_EPOCH_TAKEDOWN_HERO` the pick is a unit of [1] (GF Advanced Rules v3.6.0, Takedown): its OWN Stealth (a
+        // From `EPOCH_180_TAKEDOWN_HERO` the pick is a unit of [1] (GF Advanced Rules v3.6.0, Takedown): its OWN Stealth (a
         // grant on the unit still reaches it) and its OWN Defense, a joined Hero's included.
         let (stealth, td_def_shift) = td_own.map_or((def.stealth, 0), |(s, d)| (s || def.stealth_grant, d));
         let q = if p.extra_attack_q > 0 { p.extra_attack_q } else { att.quality };
@@ -2571,7 +2571,8 @@ pub(crate) fn resolve_volley_with_pick_label(
                 mod_dist_in > LONG_RANGE_IN
             };
             let (base_note, full_note) = compose_to_hit_note(
-                att, def, p, mod_dist_in, alias_pen, alias_over, alias_name,
+                att, def, stealth, def.stealth_most_models && td_own.is_none(), p, mod_dist_in,
+                alias_pen, alias_over, alias_name,
                 art_gate_ok, art_bonus_val, target_art_applies, target_pen, ma, gp, im,
             );
             if info_mod != 0 || !full_note.trim().is_empty() {
@@ -4494,7 +4495,7 @@ pub fn parry_cancel(faces: &[u8], pools: [(i64, i64); 2]) -> [(i64, i64); 2] {
 ///
 /// FLAGGED: `guarded_over9` — the table raises the Impact save by 1 when the
 /// charge came from over 9" (:6309), a pre-charge gap this port never measured.
-/// The Takedown announce: the pick resolved as a unit of [1] and, from `PENDING_EPOCH_TAKEDOWN_HERO`, where the pick's OWN
+/// The Takedown announce: the pick resolved as a unit of [1] and, from `EPOCH_180_TAKEDOWN_HERO`, where the pick's OWN
 /// Stealth or Defense differs from the unit's (GF Advanced Rules v3.6.0, Takedown).
 fn say_takedown_pick(
     tray: &mut Tray, side: i64, p: &ShootProfile, label: &str, def_owner: &str, own_stealth: Option<bool>, own_defense: Option<i64>,
@@ -4549,7 +4550,7 @@ fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) 
 /// Return `(base_note, full_note)` in display order. Append the Indirect, Spotted and Tagged fragments in that order.
 #[allow(clippy::too_many_arguments)]
 fn compose_to_hit_note(
-    att: &Ctx, def: &Ctx, p: &ShootProfile, mod_dist_in: f64,
+    att: &Ctx, def: &Ctx, stealth: bool, stealth_most_models: bool, p: &ShootProfile, mod_dist_in: f64,
     alias_pen: i64, alias_over: f64, alias_name: &str,
     art_gate_ok: bool, art_bonus_val: i64, target_art_applies: bool, target_pen: i64,
     ma: i64, gp: i64, im: i64,
@@ -4569,12 +4570,12 @@ fn compose_to_hit_note(
         notes.push(if over_nine { format!("Artillery +{art_bonus_val}") }
             else { format!("Artillery: no +{art_bonus_val} (target within 9\")") });
     }
-    if def.stealth {
+    if stealth {
         notes.push(if !over_nine { "Stealth: no -1 (within 9\")".into() }
-            else if def.stealth_most_models { "Stealth -1 (most models carry it)".into() }
+            else if stealth_most_models { "Stealth -1 (most models carry it)".into() }
             else { "Stealth -1".into() });
     }
-    if alias_pen > 0 && !(def.stealth && over_nine) && (alias_over <= 0.0 || mod_dist_in > alias_over) && !alias_name.is_empty() {
+    if alias_pen > 0 && !(stealth && over_nine) && (alias_over <= 0.0 || mod_dist_in > alias_over) && !alias_name.is_empty() {
         notes.push(if alias_over > 0.0 && rule_on(def.rules_epoch, EPOCH_73_V36) {
             format!("{alias_name} -{alias_pen} over {}\"", alias_over as i64)
         } else if def.stealth_alias_unmoved {
