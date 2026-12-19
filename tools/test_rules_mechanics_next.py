@@ -68,6 +68,8 @@ def test_every_skirmish_row_of_a_3_6_1_name_reads_the_siblings_edition():
         for faction, name, entry in _rows(maps[sk]):
             if (sib, name) not in rme.EDITION_361_PARAMS or not entry.get("primitive"):
                 continue
+            if entry.get("since_epoch") == rme.PENDING_SPINOFF_EPOCH and entry["book_version"] == "3.6.1":
+                continue  # a row the spin-off rows pass added is born as its 3.6.1 edition and needs no `next`
             nxt = entry.get("next")
             assert isinstance(nxt, dict) and nxt["book_version"] == "3.6.1", (sk, faction, name)
             if nxt["since_epoch"] == rme.SPINOFF_361_EPOCH:

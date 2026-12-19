@@ -5688,6 +5688,9 @@ pub(crate) fn dangerous_dice(
         let off = w.len().saturating_sub(state.positions[u].len());
         w.get(off + m).copied().unwrap_or(1).max(1)
     };
+    let consolidation = models_only;
+    let models_only = consolidation
+        && !rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT);
     let mut dice = 0;
     for (u, m, crossed) in movers {
         let Some(p0) = state.positions[u].get(m) else { continue };
@@ -5699,19 +5702,22 @@ pub(crate) fn dangerous_dice(
     // UX-20 (`EPOCH_73_V36`, rules 3.6): one affected model is enough, and then
     // the WHOLE joined unit (host + attached heroes, every living model) takes
     // ONE test, and the test rolls one die per WOUND THE UNIT HAS LEFT (UX-21).
-    // Below 73 only the affected models roll their Tough value. `models_only`: the
-    // consolidation's own count, one die per affected model - the table hands
-    // `roll_consolidate_dangerous` that model count after a consolidation move (main.gd).
+    // Below 73 only the affected models roll their Tough value. `models_only` is the
+    // consolidation's own count, one die per affected model; from
+    // `PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT` the consolidation takes the same
+    // whole-unit test as every other move (`roll_consolidate_dangerous` logs it).
     if dice > 0 && !models_only && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         let mut chain = vec![si];
         if seams.hero_attach {
             chain.extend(state.attached[si].iter().copied());
         }
         dice = chain.iter().map(|&u| wounds_left(state, u)).sum();
-        shot.log.push(format!(
-            "Dangerous terrain: {} takes one test for the whole unit ({dice} dice)",
-            statics[state.roster.profile[si]].name
-        ));
+        if !consolidation {
+            shot.log.push(format!(
+                "Dangerous terrain: {} takes one test for the whole unit ({dice} dice)",
+                statics[state.roster.profile[si]].name
+            ));
+        }
     }
     dice
 }
@@ -12028,6 +12034,8 @@ fn spell_shielded_label(def: &Ctx) -> Option<(String, i64)> {
         ShieldedAlias::SturdyBoost => "Enhanced Sturdy",
         ShieldedAlias::SafetyGearBoost => "Safety Gear Boost",
         ShieldedAlias::TenaciousBoost => "Tenacious Boost",
+        ShieldedAlias::EnhancedSafetyGear => "Enhanced Safety Gear",
+        ShieldedAlias::EnhancedTenacious => "Enhanced Tenacious",
         ShieldedAlias::GroundedReinforcement => "Grounded Defense",
         ShieldedAlias::DefenseRating => "Defense",
     };
