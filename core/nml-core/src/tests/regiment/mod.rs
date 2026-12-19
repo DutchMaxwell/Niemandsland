@@ -1,0 +1,6 @@
+//! Per-task Regiments 3.6.1 pins, wired once from `tests/sim/mod.rs` so each
+//! task file is a plain child module here.
+use super::*;
+
+mod shared36_setup;
+mod shared36_melee;
