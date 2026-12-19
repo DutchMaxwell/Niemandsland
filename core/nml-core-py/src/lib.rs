@@ -3245,6 +3245,7 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // The CLASS FIX (external review 03.09. item 3 / F9): the epoch a fresh
     // `play_game()` stamps. See `acts::rule_on`.
     m.add("CURRENT_RULES_EPOCH", nmlcore::CURRENT_RULES_EPOCH)?;
+    m.add("EPOCH_181_JOINED_HERO_TARGET_HOST", nmlcore::acts::EPOCH_181_JOINED_HERO_TARGET_HOST)?;
     m.add("EPOCH_114_DELAYED_ACTION", nmlcore::pass_turn::EPOCH_114_DELAYED_ACTION)?;
     m.add("RETIRED_KNOBS", nmlcore::RETIRED_KNOBS.iter().copied().collect::<BTreeMap<&str, &str>>())?;
     m.add("EPOCH_111_SKIRMISH_CATALOGUE", nmlcore::acts::EPOCH_111_SKIRMISH_CATALOGUE)?;
