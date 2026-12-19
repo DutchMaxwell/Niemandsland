@@ -2171,7 +2171,7 @@ func named_unit_profile(book_id: String, system: String, faction: String,
 	return _parse_named_unit(book, system, unit_name, count)
 
 
-## Spawn PR 1/2 (design docs/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the SYNC twin
+## Spawn PR 1/2 (design docs/archive/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the SYNC twin
 ## of named_unit_profile — same lookup ladder (cache, snapshot) MINUS the network
 ## fetch: a miss answers null, and the caller drops the entry loudly instead of
 ## blocking. Exists because the act recorder's header write is synchronous

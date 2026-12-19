@@ -3,9 +3,9 @@ extends RefCounted
 ## Solo-AI capstone — the EXPECTED-VALUE metric that fills exactly the decision points the official OPR
 ## Solo & Co-Op rules leave undefined, computed from the SAME rule-aware core `combat_*` doors the dice
 ## resolution uses (one math, no second truth). Pure + deterministic: probabilities, never dice — same
-## inputs, same decision (the deterministic-tree philosophy, docs/SOLO_AI_PLAN.md "hybrid policy").
+## inputs, same decision (the deterministic-tree philosophy, docs/archive/SOLO_AI_PLAN.md "hybrid policy").
 ##
-## HARD BOUNDARY (docs/SOLO_AI_PLAN.md): EV never overrides an official tree branch or targeting key.
+## HARD BOUNDARY (docs/archive/SOLO_AI_PLAN.md): EV never overrides an official tree branch or targeting key.
 ## It only fills:
 ##   • the "better than" of the archetype classification (Solo & Co-Op v3.5.0 p.1 "Unit Types":
 ##     SHOOTING = "ranged better than melee", HYBRID = "melee better than ranged" — metric undefined);
