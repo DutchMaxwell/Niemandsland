@@ -7449,7 +7449,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 			return hero_option
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT,
-				"Takedown: %s cannot be picked under these rules - the automatic pick stands" % picked.get_name(), true)
+				"Takedown: the core does not offer %s here - the automatic pick stands" % picked.get_name(), true)
 		return ""
 	var slot: int = target.get_alive_models().find(picked.models[idx])
 	return str(options[slot]) if slot >= 0 and slot < options.size() else ""

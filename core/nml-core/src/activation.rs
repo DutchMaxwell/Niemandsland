@@ -1320,8 +1320,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     let mut seams = seams;
     seams.no_dangerous |= paid_dangerous; // D-PAR3 14b: the table rolled this move's test (its end morale is the table's too)
-    if let Some((i, id, option)) = takedown {
-        let Some((want, options, owner)) = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref(), seams.rules_epoch)) else {
+    // An empty probe where the core opens no Takedown pick (fewer than two options) asks nothing: the automatic pick stands,
+    // so the table probes without counting models or mirroring the epoch.
+    let open = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref(), seams.rules_epoch));
+    if let Some((i, id, option)) = takedown.filter(|c| open.is_some() || !c.2.is_empty()) {
+        let Some((want, options, owner)) = open else {
             return ActStep::Refused { index: i, reason: format!("no choice is open in this activation (got {id})") };
         };
         if id != want {
@@ -2416,11 +2419,13 @@ mod tests {
                 other => panic!("expected the joined volley: {other:?}"),
             }
         }
+        // No pick open (the bearer dead, the target down to one model): the empty probe asks nothing and refuses nothing.
+        let silent = |s: ActStep| !matches!(s, ActStep::NeedChoice { .. } | ActStep::Refused { .. });
         st.alive[1] = 0;
-        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+        assert!(silent(ask(&st)));
         st.alive[1] = 1;
         st.wounds[2] = vec![3, 0];
-        assert!(matches!(ask(&st), ActStep::Refused { .. }));
+        assert!(silent(ask(&st)));
     }
 
     /// One choice point: without a `Choice` the automatic pick stands (the last living slot); with
@@ -2458,6 +2463,20 @@ mod tests {
             }
             other => panic!("expected NeedChoice, got {other:?}"),
         }
+    }
+
+    /// An empty probe where no Takedown pick is open (a shooter without Takedown) asks nothing: the step equals the run
+    /// without the probe, so the table probes without counting models. A real answer there is still refused.
+    /// (RED: keep the refusal for an empty probe -> `Refused { index: 2 }`.)
+    #[test]
+    fn an_empty_probe_where_no_pick_is_open_asks_nothing() {
+        let (st, statics) = volley_line();
+        let run = |t: &[Input]| step_activation(&statics, &st, "a", &Terrain::default(), seams(), t, true);
+        let probe = Input::Choice { id: TAKEDOWN_ID.into(), option: String::new() };
+        let bare = run(&[Begin, intent(HOLD, Some("b"))]);
+        assert_eq!(format!("{:?}", run(&[Begin, intent(HOLD, Some("b")), probe])), format!("{bare:?}"));
+        let answer = Input::Choice { id: TAKEDOWN_ID.into(), option: "slot:0".into() };
+        assert!(matches!(run(&[Begin, intent(HOLD, Some("b")), answer]), ActStep::Refused { index: 2, .. }));
     }
 
     /// A wrong id and a wrong option are refusals at the choice's input, never a silent acceptance

@@ -92,5 +92,5 @@ func test_a_hero_click_without_a_hero_option_says_why_the_automatic_pick_stands(
 	_main.battle_log.clear()
 	assert_str(await _ask_and_click_hero(["slot:0", "slot:1"])).is_equal("")
 	var said: Array = _main.battle_log.entries().map(func(e) -> String: return str(e.text))
-	assert_bool(said.any(func(t: String) -> bool: return t.contains("td_hero cannot be picked under these rules"))) \
+	assert_bool(said.any(func(t: String) -> bool: return t.contains("the core does not offer td_hero here"))) \
 		.override_failure_message("no line names the refused Hero click: %s" % [said]).is_true()
