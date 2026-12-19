@@ -3937,7 +3937,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	# for this very unit before its Start: that press is the declaration, and resetting it refused a Rush drag at 6".
 	var picked: bool = str(main.get("_movement_cap_picked_for")) == gu.unit_id \
 		and int(main.object_manager._movement_cap) in [CAP_RUSH, CAP_CHARGE]
-	var keep_off := int(main.object_manager._movement_cap) == CAP_OFF and can_select_hold(gu)
+	var keep_off := int(main.object_manager._movement_cap) == CAP_OFF and can_select_hold(gu, main)
 	if on_move_path(main, gu) and not picked and not keep_off:
 		main.object_manager.set_movement_cap(CAP_ADVANCE)
 	main._update_movement_cap_display()
@@ -4296,9 +4296,26 @@ static func _unbroken(paths: Array, start: Vector2, end: Vector2) -> PackedVecto
 	return out if not out.is_empty() and out[out.size() - 1].distance_to(end) <= tol else PackedVector2Array()
 
 
-## Keep the existing Off selector available to humans who can shoot Indirect.
-static func can_select_hold(unit: GameUnit) -> bool:
-	return indirect_uses_declaration() and indirect_waives(unit, true, true)
+## Keep the existing Off selector available to humans who can shoot Indirect (native weapon, own grant, or a living
+## enemy marked with Indirect / Ancestral Guidance).
+static func can_select_hold(unit: GameUnit, main = null) -> bool:
+	if not indirect_uses_declaration() or unit == null:
+		return false
+	if indirect_waives(unit, true, true):
+		return true
+	for member in [unit] + unit.get_attached_heroes():
+		if indirect_granted(member as GameUnit, null):
+			return true
+	if main != null and main.opr_army_manager != null:
+		var pid := int(unit.unit_properties.get("player_id", 0))
+		for other in main.opr_army_manager.game_units.values():
+			var foe := other as GameUnit
+			if foe != null and int(foe.unit_properties.get("player_id", 0)) != pid and (foe.get_alive_count() > 0 or SoloController.combined_alive(foe) > 0):
+				var vs: Array = AiSpell.mods_for(foe.unit_properties.get("spell_records", []), "grant_vs", false)
+				var grants: PackedStringArray = AiEv.core.spell_granted_rules([], vs, true)
+				if grants.has("Indirect") or grants.has("Indirect weapons"):
+					return true
+	return false
 
 
 ## Off declares Hold only until this activation moves. Explicit actions stand even at zero inches.

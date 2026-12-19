@@ -672,10 +672,10 @@ pub struct Ctx {
     /// A live `grants_rule: "AP(+1) when shooting"` (Piercing Shooting Mark).
     pub pierce_shooting_grant: bool,
     /// The marked-target spell behind `pierce_shooting_grant` (Coordinated Aggression), named by the AP line; "" for the
-    /// Piercing Shooting Mark (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    /// Piercing Shooting Mark (`EPOCH_170_MARKED_TARGET_SPELLS`).
     pub pierce_shooting_from: &'static str,
     /// Ancestral Guidance's mark on the target: this volley's weapons shoot as Indirect weapons
-    /// (`PENDING_EPOCH_MARKED_TARGET_SPELLS`); "" when no such mark waits on the target.
+    /// (`EPOCH_170_MARKED_TARGET_SPELLS`); "" when no such mark waits on the target.
     pub indirect_weapons_from: &'static str,
     /// A live `grants_rule: "AP(+1) in melee"` (Piercing Fighting Mark).
     pub pierce_melee_grant: bool,
@@ -1566,7 +1566,7 @@ pub struct UnitStatic {
     /// IS `weapon_only` ("This weapon may only be used in this way").
     pub strafe_shoot: Vec<ShootProfile>,
     /// The stamp a weapon of this unit would carry if it had Indirect (the system's "Indirect" entry), for Ancestral
-    /// Guidance's granted Indirect (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    /// Guidance's granted Indirect (`EPOCH_170_MARKED_TARGET_SPELLS`).
     pub indirect_stamp: IndirectStamp,
     /// WAVE 3 — the Fortified family's own registry names as carried (unit.rs
     /// ::fortified_alias_of, gated `EPOCH_6_TABLE_RULES`), for the
@@ -3611,6 +3611,24 @@ fn shielded_alias_of(
 /// gate reads the unit's own rule lines after any grants have been applied.
 pub fn charge_ignores_difficult(rules: &[String]) -> bool {
     has_special_rule(rules, "Strider") || has_special_rule(rules, "Flying")
+}
+
+/// Rule-only override for the stateless no-session drag Difficult-terrain check:
+/// `Some(false)` when Strider/Flying (or Aircraft from `EPOCH_172_DRAG_DIFFICULT_UNIFY`) ignores
+/// Difficult terrain; `Some(true)` when a Difficult Terrain debuff caps clear ground from
+/// `EPOCH_172_DRAG_DIFFICULT_UNIFY`; `None` when terrain sampling decides.
+pub fn drag_difficult_override(rules: &[String], rules_epoch: u32) -> Option<bool> {
+    if charge_ignores_difficult(rules) {
+        return Some(false);
+    }
+    let unified = crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY);
+    if unified && has_special_rule(rules, "Aircraft") {
+        return Some(false);
+    }
+    if unified && has_special_rule(rules, "Difficult Terrain") {
+        return Some(true);
+    }
+    None
 }
 
 /// The four reads above for one unit profile.

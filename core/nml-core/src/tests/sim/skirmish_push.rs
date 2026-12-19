@@ -346,12 +346,13 @@ fn an_undeclared_push_is_said_and_declined() {
     }
 }
 
-/// `PENDING_EPOCH_SPINOFF_361`: core rules 3.6.1 Immobile ("may not move or be moved") reaches a Firefight / AoF: Skirmish
-/// unit through the skirmish catalogue's `next` row, and the push skips it and says so. Below the pending epoch the gff row
+/// `EPOCH_174_SPINOFF_361`: core rules 3.6.1 Immobile ("may not move or be moved") reaches a Firefight / AoF: Skirmish
+/// unit through the skirmish catalogue's `next` row, and the push skips it and says so. Below epoch 174 the gff row
 /// stamps no `unmovable`, so the push stands as recorded.
 #[test]
 fn a_skirmish_push_skips_an_immobile_target_from_the_spinoff_epoch() {
-    let new = crate::acts::PENDING_EPOCH_SPINOFF_361;
+    let new = crate::acts::EPOCH_174_SPINOFF_361;
+    let live = crate::acts::CURRENT_RULES_EPOCH;
     let stamp = |sys: &str, epoch: u32| {
         let p = Profile { special_rules: vec!["Immobile".into()], game_system: sys.into(), faction_folder: "jackals".into(),
                           ..four_unit_line().profiles.list[0].clone() };
@@ -360,8 +361,8 @@ fn a_skirmish_push_skips_an_immobile_target_from_the_spinoff_epoch() {
     let shook = (0..200).find(|&s| push_line(&push_game("gff", new - 1, s, "b", false)).is_some_and(|l| l.starts_with("Push: Gunners rolls")))
         .expect("a seed where the volley shakes b");
     for sys in ["gff", "aofs"] {
-        assert!(stamp(sys, new) && !stamp(sys, new - 1), "{sys}: Immobile stamps unmovable from the pending epoch only");
-        let (after, shot) = push_game_with(sys, new, shook, "b", false, stamp(sys, new));
+        assert!(stamp(sys, live) && !stamp(sys, new - 1), "{sys}: Immobile stamps unmovable from epoch 174 only");
+        let (after, shot) = push_game_with(sys, live, shook, "b", false, stamp(sys, live));
         assert_eq!(push_line(&shot).map(String::as_str), Some("Push: Target is Immobile — it may not be moved"), "{sys}");
         assert!(!shot.rolls.iter().any(|r| r.kind == "push"), "{sys}: no push die for an Immobile target");
         let start = [[12.0 * IN2M, 0.0, 0.0], [12.0 * IN2M, 0.0, 1.5 * IN2M]];
