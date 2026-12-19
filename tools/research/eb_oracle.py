@@ -9,7 +9,7 @@ points over CHIMAERE on the 6-faction thermometer? If not, the grader is not
 the bottleneck and the whole net programme is bounded.
 
 This file implements the oracle seat and scores the run. It is the public
-half of `farm/eb_runner.sh`; the runner owns the sample plan, the
+half of `tools/research/eb_runner.sh`; the runner owns the sample plan, the
 pre-registration file and the SCORE stamp.
 
 THE ORACLE, precisely. The planner already scores every candidate with the
@@ -42,7 +42,7 @@ import sys
 import time
 from pathlib import Path
 
-REPO = str(Path(__file__).resolve().parents[1])
+REPO = str(Path(__file__).resolve().parents[2])
 PUB_PY = os.path.join(REPO, "core", "nml-core-py", "python")
 PUB_TOOLS = os.path.join(REPO, "core", "nml-core-py", "tools")
 BANK_DEFAULT = os.path.expanduser("~/selfplay_out/terrain_bank")

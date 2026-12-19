@@ -115,7 +115,7 @@ jobs:
               - 'assets/model_manifest.json'
               - 'data/**'
               - 'test/fixtures/**'
-              - 'farm/patches/preserve-core-identity.patch'
+              - 'tools/research/patches/preserve-core-identity.patch'
 
   # Builds the Rust core once per run for the test shards, which load it (one-core P1, step 5).
   # Shares the export-linux rust cache entry instead of adding a second ~1 GB one; no debug-symbol

@@ -15,16 +15,16 @@
 # NO BOX IS PROVISIONED, STARTED OR SPENT ON BY THIS FILE.
 #
 # Usage:
-#   farm/eb_runner.sh                       # DRY_RUN=1, full 6F plan
-#   DRY_RUN=0 OUT=... farm/eb_runner.sh     # real run
-#   DRY_RUN=0 SMOKE=1 farm/eb_runner.sh     # laptop smoke, at most 10 games
+#   tools/research/eb_runner.sh                       # DRY_RUN=1, full 6F plan
+#   DRY_RUN=0 OUT=... tools/research/eb_runner.sh     # real run
+#   DRY_RUN=0 SMOKE=1 tools/research/eb_runner.sh     # laptop smoke, at most 10 games
 #
 # Env: OUT, PAIRS, N_BLOCKS, SEED_LO, SEED_HI, WORKERS, DRY_RUN, SMOKE, CKPT2,
 #      BAR, SITE, SHA_FILE (default: SHA next to SITE), NETLAB_DIR, BLOCK_SD, EUR_PER_BOX_HOUR, PY.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 OUT="${OUT:-$HOME/selfplay_out/eb_oracle}"
 PAIRS="${PAIRS:-$HOME/selfplay_out/residual_600/prescreen_pairs.tsv}"
