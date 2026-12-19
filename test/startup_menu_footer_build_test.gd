@@ -8,7 +8,7 @@ const BUILD_HASH_KEY := "application/config/build_hash"
 
 
 func _rules_mm() -> String:
-	return OPRApiClient._major_minor(OPRApiClient.rules_core_version("gf"))
+	return OPRApiClient._display_version(OPRApiClient.rules_core_version("gf"))
 
 
 func _game_version() -> String:

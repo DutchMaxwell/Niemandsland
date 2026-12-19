@@ -141,14 +141,14 @@ func test_gff_and_aofs_previews_name_core_361_with_book_361_and_no_warning() -> 
 			"a 3.6.1 book on %s must be silent: %s" % [system, texts]).not_contains("Army Forge serves")
 
 
-func test_gf_preview_names_core_36_with_book_361_and_no_warning() -> void:
+func test_gf_preview_names_core_361_with_book_361_and_no_warning() -> void:
 	assert_bool(_main.set_table_system("gf", "P1")).is_true()
 	var dialog: OPRImportDialog = _main.opr_import_dialog
 	dialog._preview_army = _preview_army("gf", "Battle Brothers", "3.6.1")
 	dialog._show_loaded()
 	dialog._update_preview()
 	var texts := _preview_texts(dialog)
-	assert_array(texts).override_failure_message("the GF preview does not name its core: %s" % [texts]).contains(["Core 3.6"])
+	assert_array(texts).override_failure_message("the GF preview does not name its core: %s" % [texts]).contains(["Core 3.6.1"])
 	assert_array(texts).override_failure_message("the GF preview does not name the book: %s" % [texts]).contains(["Book 3.6.1"])
 	assert_str("\n".join(texts)).override_failure_message("a 3.6.1 book on GF must be silent: %s" % [texts]).not_contains(
 		"Army Forge serves")

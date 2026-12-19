@@ -773,11 +773,11 @@ static func build_hash(fallback := "") -> String:
 	return str(ProjectSettings.get_setting("application/config/build_hash", fallback))
 
 ## Version string for the footer: the game version from the project config, the rules version
-## the maps declare (major.minor) and the build id when one is stamped. An unreadable map
+## the maps declare (the full edition, "3.6.1"; a zero patch drops: "3.6.0" -> "3.6") and the build id when one is stamped. An unreadable map
 ## leaves today's text unchanged; an unset or empty build id adds nothing.
 static func version_string() -> String:
 	var parts: Array[String] = ["v%s" % ProjectSettings.get_setting("application/config/version", "?")]
-	var rules := OPRApiClient._major_minor(OPRApiClient.rules_core_version("gf"))
+	var rules := OPRApiClient._display_version(OPRApiClient.rules_core_version("gf"))
 	if not rules.is_empty():
 		parts.append("rules %s" % rules)
 	var build := build_hash()
