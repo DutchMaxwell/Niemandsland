@@ -245,6 +245,20 @@ pub fn reserve_judge(query_json: &str, centres: &[Vector2]) -> Result<VarDiction
     Ok(d)
 }
 
+/// The legal deployment edges for `system` at `rules_epoch`, each with its opposite edge.
+pub fn edges(system: &str, rules_epoch: u32) -> VarDictionary {
+    let mut rows = VarArray::new();
+    for c in deployment::deploy_edges(system, rules_epoch) {
+        let mut row = VarDictionary::new();
+        row.set("edge", c.edge);
+        row.set("opposite", c.opposite);
+        rows.push(&row.to_variant());
+    }
+    let mut d = VarDictionary::new();
+    d.set("edges", &rows);
+    d
+}
+
 /// P-4 — one side's deployment setup (`deployment::side_zone`, `side_marker_owners`): `query_json` = a
 /// `SideSetupQuery`. Returns `{"zone": [x, z, w, h] metres, "marker_owners": [-Z owner, +Z owner] | []}`.
 pub fn side_setup(query_json: &str) -> Result<VarDictionary, String> {

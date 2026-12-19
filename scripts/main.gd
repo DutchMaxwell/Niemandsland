@@ -356,8 +356,12 @@ var _solo_deploy_ui_pos: Vector2 = Vector2.ZERO
 var _solo_deploy_ui_dragging: bool = false
 var _solo_strip_cb1: Callable = Callable()   # the strip owns its callbacks (see _solo_strip_fire)
 var _solo_strip_cb2: Callable = Callable()
+var _solo_strip_cb3: Callable = Callable()
+var _solo_strip_cb4: Callable = Callable()
 var _solo_deploy_ui_btn1: Button = null
 var _solo_deploy_ui_btn2: Button = null
+var _solo_deploy_ui_btn3: Button = null
+var _solo_deploy_ui_btn4: Button = null
 var _solo_los_line: MeshInstance3D = null    # live line to the hovered target: green = clear, red = blocked
 var _solo_los_label: Label3D = null          # floating "7/10 sight" count on the targeting line (per-model LOS)
 var _solo_los_cache: Dictionary = {}         # {target_id, count, at} — throttles the per-model LOS recompute
@@ -4012,17 +4016,24 @@ func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 			var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
 			var resolved: Array = mission_markers(mission, style)
 			if not resolved.is_empty():
-				var obj_world: Array = []
-				for rp in resolved:
-					obj_world.append(Vector3((rp as Vector2).x * SoloController.INCHES_TO_METERS, 0.0,
-						(rp as Vector2).y * SoloController.INCHES_TO_METERS))
-				# The Map Layout editor owns the objective list (its window close and the save both read
-				# it), so the mission's markers go through it too (audit S6-U1); the overlay is drawn as before.
-				if map_layout_editor != null:
-					map_layout_editor.set_objectives_from_table_inches(resolved)
-				terrain_overlay.update_objectives(obj_world)
+				_solo_set_mission_markers(resolved)
 	# Maintainer policy (2026-07-19): every applied rule surfaces in the battle log.
 	_log_rule_event(BattleLog.Category.GENERAL, "Mission: %s" % MissionCatalog.display_name(_solo_mission_id), true)
+
+
+## Put the mission's markers (table inches) on the overlay and the map editor; update the deployment's objective list.
+func _solo_set_mission_markers(resolved: Array) -> void:
+	var obj_world: Array = []
+	for rp in resolved:
+		obj_world.append(Vector3((rp as Vector2).x * SoloController.INCHES_TO_METERS, 0.0,
+			(rp as Vector2).y * SoloController.INCHES_TO_METERS))
+	# The Map Layout editor owns the objective list (its window close and the save both read
+	# it), so the mission's markers go through it too (audit S6-U1); the overlay is drawn as before.
+	if map_layout_editor != null:
+		map_layout_editor.set_objectives_from_table_inches(resolved)
+	terrain_overlay.update_objectives(obj_world)
+	if _solo_deploy_fsm.has("objectives"):
+		_solo_deploy_fsm["objectives"] = obj_world.map(func(spot: Vector3) -> Vector2: return Vector2(spot.x, spot.z))
 
 
 ## GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement, which moves a marker off
@@ -4035,6 +4046,22 @@ func mission_markers(mission: Dictionary, style: Dictionary) -> Array:
 		str(mk.get("placement", "alternate")), float(mk.get("edge_in", 12.0)), JSON.stringify(style), w, d,
 		JSON.stringify(AiActRecorder.tiers_of_board(generated_board())))
 	return Array(pts)
+
+
+## AoFS Advanced 3.6.1 p.6: a short-edge deployment moves the markers that depend on the deployment zones.
+func _solo_rotate_mission_markers_for_axis(axis: String) -> void:
+	if axis != "x" or _solo_mission_id.is_empty() or terrain_overlay == null or table == null:
+		return
+	var mission := MissionCatalog.get_mission(_solo_mission_id)
+	var placement := str((mission.get("markers", {}) as Dictionary).get("placement", "alternate"))
+	if placement != "deploy_zone_front" and placement != "deploy_zone_centres" and placement != "quarter_centres":
+		return
+	var style := DeploymentCatalog.front_line_style_for_axis("x", _deploy_board_in())
+	var resolved: Array = mission_markers(mission, style)
+	if resolved.is_empty():
+		return
+	_solo_set_mission_markers(resolved)
+	_solo_sync_relic_map()
 
 
 ## "Deploy AI army" (goal 001 P2b): run the official OPR AI deployment for the designated army — the
@@ -4057,6 +4084,8 @@ func _on_solo_deploy_pressed() -> void:
 		_solo_show_toast("Deployment is over: the battle is running")
 		return
 	_ensure_solo_controller()
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_axis("z")
 	var w: float = table.table_size.x * 0.3048
 	var d: float = table.table_size.y * 0.3048
 	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
@@ -4072,7 +4101,7 @@ func _on_solo_deploy_pressed() -> void:
 		for o in terrain_overlay.get_objectives():
 			objectives.append(Vector2(o.x, o.z))
 	# "Start Deployment" (maintainer flow 2026-07-23, GF v3.5.1 p.6 verbatim): roll-off → the WINNER
-	# picks a long table edge and MUST deploy first → players alternate one unit each, every human
+	# picks a table edge and MUST deploy first → players alternate one unit each, every human
 	# placement handed over by CLICK ("Einheit aufgestellt") — no drop guessing. "Keine Einheiten
 	# mehr" lets the opponent deploy its rest. Then the SCOUT phase (same procedure, 12" band),
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
@@ -4113,11 +4142,10 @@ func _solo_deploy_roll_off() -> void:
 	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
 	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: %s %s %d to %d. The winner chooses a table edge. %s (%s) [seed %d]" % ["NACHTMAHR" if winner_is_ai else "you", "wins" if winner_is_ai else "win", you_roll, ai_roll, _solo_deploy_first_hint("NACHTMAHR deploys first." if winner_is_ai else "You deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], winner_is_ai)
 	if winner_is_ai:
-		var ai_neg_z := not _solo_human_zone_is_neg_z()
 		if _solo_mission_has_roles():
 			await _solo_roles_chosen(SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)), you_roll, ai_roll, true)
 			return
-		await _solo_deploy_begin_side(ai_neg_z)
+		await _solo_deploy_begin_side(SoloController.opposite_edge(_solo_human_edge()))
 	elif _solo_mission_has_roles():
 		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll], "Attack", func() -> void: _solo_roles_chosen("attacker", you_roll, ai_roll), "Defend", func() -> void: _solo_roles_chosen("defender", you_roll, ai_roll))
 	else:
@@ -4132,7 +4160,7 @@ func _solo_roles_chosen(role: String, you_roll: int, ai_roll: int, ai_won := fal
 		await map_layout_editor.layout_closed
 		if not is_same(deployment, _solo_deploy_fsm) or deployment.get("phase") != "side":
 			return
-	if ai_won: await _solo_deploy_begin_side(not _solo_human_zone_is_neg_z())
+	if ai_won: await _solo_deploy_begin_side(SoloController.opposite_edge(_solo_human_edge()))
 	else: _solo_deploy_side_prompt(you_roll, ai_roll)
 
 
@@ -4257,9 +4285,20 @@ func _solo_deploy_first_hint(standard: String = "The winner deploys first.") -> 
 
 
 func _solo_deploy_side_prompt(you_roll: int, ai_roll: int) -> void:
-	# Preview the two edges while the choice is open, including on a fresh table with no zones drawn.
-	_solo_deploy_ui_show("Roll-off %d:%d — YOU win. %s\nWhich deployment zone do you take?" % [
-		you_roll, ai_roll, _solo_deploy_first_hint("You deploy first.")],
+	# Preview the edges while the choice is open, including on a fresh table with no zones drawn.
+	var head := "Roll-off %d:%d — YOU win. %s\nWhich deployment zone do you take?" % [
+		you_roll, ai_roll, _solo_deploy_first_hint("You deploy first.")]
+	var edges := SoloController.deploy_edges(_solo_rules_system(), AiActRecorder.rules_epoch)
+	if edges.size() > 2:
+		var labels := {"neg_z": "Near edge", "pos_z": "Far edge", "neg_x": "Left edge", "pos_x": "Right edge"}
+		var buttons: Array = []
+		for choice in edges:
+			var e := str((choice as Dictionary).get("edge", ""))
+			buttons.append([str(labels.get(e, e)), func() -> void: _solo_deploy_pick_edge(e)])
+		_solo_deploy_ui_show(head, buttons[0][0], buttons[0][1], buttons[1][0], buttons[1][1], true,
+			buttons[2][0], buttons[2][1], buttons[3][0], buttons[3][1])
+		return
+	_solo_deploy_ui_show(head,
 		"Keep my zone", func() -> void: _solo_deploy_pick_side(false),
 		"Take the other zone", func() -> void: _solo_deploy_pick_side(true), true)
 
@@ -4289,7 +4328,8 @@ func _solo_strip_fire(cb: Callable, which: String) -> void:
 ## The deployment hand-over panel (maintainer flow): ONE persistent bottom-centre panel with a
 ## status line and up to two buttons — every human placement is handed over by CLICK, never by
 ## drop guessing. Buttons dispatch through the fsm so the panel is rebuilt-free between states.
-func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = "", cb2: Callable = Callable(), preview_zones := false) -> void:
+func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = "", cb2: Callable = Callable(), preview_zones := false,
+		b3: String = "", cb3: Callable = Callable(), b4: String = "", cb4: Callable = Callable()) -> void:
 	if terrain_overlay != null:
 		terrain_overlay.set_deployment_preview(preview_zones)
 	if _solo_deploy_ui == null or not is_instance_valid(_solo_deploy_ui):
@@ -4330,7 +4370,11 @@ func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = 
 		_solo_deploy_ui_btn1.pressed.connect(func() -> void: _solo_strip_fire(_solo_strip_cb1, "1"))
 		_solo_deploy_ui_btn2 = HouseStyle.button("", HouseStyle.BUTTON, HouseStyle.H_ACTION)
 		_solo_deploy_ui_btn2.pressed.connect(func() -> void: _solo_strip_fire(_solo_strip_cb2, "2"))
-		for b: Button in [_solo_deploy_ui_btn1, _solo_deploy_ui_btn2]:
+		_solo_deploy_ui_btn3 = HouseStyle.button("", HouseStyle.BUTTON, HouseStyle.H_ACTION)
+		_solo_deploy_ui_btn3.pressed.connect(func() -> void: _solo_strip_fire(_solo_strip_cb3, "3"))
+		_solo_deploy_ui_btn4 = HouseStyle.button("", HouseStyle.BUTTON, HouseStyle.H_ACTION)
+		_solo_deploy_ui_btn4.pressed.connect(func() -> void: _solo_strip_fire(_solo_strip_cb4, "4"))
+		for b: Button in [_solo_deploy_ui_btn1, _solo_deploy_ui_btn2, _solo_deploy_ui_btn3, _solo_deploy_ui_btn4]:
 			b.custom_minimum_size.x = 280
 			b.size_flags_horizontal = Control.SIZE_FILL   # 280 px each, centred — not stretched to the text
 			row.add_child(b)
@@ -4348,6 +4392,14 @@ func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = 
 	_solo_deploy_ui_btn2.visible = not b2.is_empty()
 	_solo_deploy_ui_btn2.text = b2
 	_solo_deploy_fsm["cb2"] = cb2
+	_solo_strip_cb3 = cb3
+	_solo_strip_cb4 = cb4
+	_solo_deploy_fsm["cb3"] = cb3
+	_solo_deploy_fsm["cb4"] = cb4
+	_solo_deploy_ui_btn3.visible = not b3.is_empty()
+	_solo_deploy_ui_btn3.text = b3
+	_solo_deploy_ui_btn4.visible = not b4.is_empty()
+	_solo_deploy_ui_btn4.text = b4
 	_solo_deploy_ui.visible = true
 	# Deferred: the container re-min-sizes on new text (1 vs 2 label lines) before the
 	# default bottom-centre spot / the clamp is applied.
@@ -4416,10 +4468,19 @@ func _solo_deploy_ui_drag(event: InputEvent) -> void:
 		_solo_deploy_panel_relayout()
 
 
-## Front Line draws P1 on -Z and P2 on +Z until the colours are swapped.
+## The human's current deployment edge, from the drawn axis and colour flip.
+func _solo_human_edge() -> String:
+	var axis := "z"
+	var flipped := false
+	if terrain_overlay != null:
+		axis = str(terrain_overlay.deployment_axis)
+		flipped = bool(terrain_overlay.deployment_colors_flipped)
+	return ("neg_" if (solo_controller.human_slot == 1) != flipped else "pos_") + axis
+
+
+## Front Line draws P1 on the first edge of the pair until the colours are swapped.
 func _solo_human_zone_is_neg_z() -> bool:
-	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
-	return (solo_controller.human_slot == 1) != flipped
+	return _solo_human_edge() == "neg_z"
 
 
 ## The roll-off winner's side pick. The table ALREADY draws both deployment zones in the player
@@ -4438,24 +4499,56 @@ func _solo_deploy_pick_side(swap: bool) -> void:
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"You %s — NACHTMAHR deploys in the other one" % ("take the other zone" if swap else "keep your zone"), true)
-	await _solo_deploy_begin_side(bool(side["ai_neg_z"]))
+	await _solo_deploy_begin_side(str(side["ai_edge"]))
+
+
+## AoFS any-edge pick: the human names its own edge, the AI takes the opposite edge of the same pair.
+func _solo_deploy_pick_edge(edge: String) -> void:
+	var opposite := ""
+	for choice in SoloController.deploy_edges(_solo_rules_system(), AiActRecorder.rules_epoch):
+		if str((choice as Dictionary).get("edge", "")) == edge:
+			opposite = str((choice as Dictionary).get("opposite", ""))
+			break
+	if opposite.is_empty():
+		push_error("NmlCore.deploy_edges does not allow edge %s for %s at epoch %d" % [
+			edge, _solo_rules_system(), AiActRecorder.rules_epoch])
+		return
+	var human_first := edge.begins_with("neg_")
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_axis(SoloController.edge_axis(edge))
+		terrain_overlay.set_deployment_colors_flipped((solo_controller.human_slot == 1) != human_first)
+	if battle_log != null:
+		_log_rule_event(BattleLog.Category.GENERAL,
+			"You take the %s table edge — NACHTMAHR deploys on the opposite edge" % edge, true)
+	await _solo_deploy_begin_side(opposite)
 
 
 ## Build the zones from the chosen AI edge, queue the AI army (main + scout queues), set the
 ## reserves aside on BOTH sides, and start the MAIN phase with the roll-off winner's placement.
-func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
-	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the -Z / +Z
-	# marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
+func _solo_deploy_begin_side(ai_edge: Variant) -> void:
+	var edge := ("neg_z" if bool(ai_edge) else "pos_z") if ai_edge is bool else str(ai_edge)
+	var ai_neg_z := edge == "neg_z"
+	var legal := false
+	for choice in SoloController.deploy_edges(_solo_rules_system(), AiActRecorder.rules_epoch):
+		if str((choice as Dictionary).get("edge", "")) == edge:
+			legal = true
+			break
+	if legal and SoloController.edge_axis(edge) == "x":
+		_solo_rotate_mission_markers_for_axis("x")
+	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the first /
+	# second edge marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
 	var setup: Dictionary = SoloController.deploy_side_setup(_solo_mission_id, ai_neg_z, solo_controller.ai_slot,
-		solo_controller.human_slot, float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)))
+		solo_controller.human_slot, float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)),
+		edge, _solo_rules_system(), AiActRecorder.rules_epoch)
 	if setup.is_empty():
 		return   # fail closed (pushed): without the core's strip the AI queues nothing
 	var owners: PackedInt64Array = setup["marker_owners"]
 	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null:
-		_log_rule_event(BattleLog.Category.GENERAL, "%s: P%d owns the -Z marker; P%d owns the +Z marker" % [
+		_log_rule_event(BattleLog.Category.GENERAL, "%s: P%d owns the first-edge marker; P%d owns the second-edge marker" % [
 			MissionCatalog.display_name(_solo_mission_id), owners[0], owners[1]], true)
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again
 	_solo_deploy_fsm["ai_neg_z"] = ai_neg_z   # D14.2: the phases' "own" zone follows the side actually chosen
+	_solo_deploy_fsm["ai_edge"] = edge
 	var z: PackedFloat64Array = setup["zone"]
 	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
@@ -4527,8 +4620,11 @@ func _solo_phase_zone(entry: Array, slot: int) -> Dictionary:
 	if id != "own":
 		return {"style": DeploymentCatalog.get_style(id, _deploy_board_in()), "id": id, "player": 1}
 	var sid := str(MissionCatalog.get_mission(_solo_mission_id).get("deployment", "front_line"))
-	var ai_key: int = 1 if bool(_solo_deploy_fsm.get("ai_neg_z", true)) else 2
-	return {"style": DeploymentCatalog.get_style(sid, _deploy_board_in()), "id": sid,
+	var ai_edge := str(_solo_deploy_fsm.get("ai_edge", "neg_z" if bool(_solo_deploy_fsm.get("ai_neg_z", true)) else "pos_z"))
+	var ai_key: int = 1 if ai_edge.begins_with("neg_") else 2
+	var style := DeploymentCatalog.front_line_style_for_axis(SoloController.edge_axis(ai_edge), _deploy_board_in()) if sid == "front_line" \
+		else DeploymentCatalog.get_style(sid, _deploy_board_in())
+	return {"style": style, "id": sid,
 		"player": ai_key if slot == solo_controller.ai_slot else 3 - ai_key}
 
 
@@ -17757,6 +17853,7 @@ func sync_scout_phase_overlay() -> void:
 	var band_in := float(sb["band_in"])
 	var gap_in := float(sb["gap_in"])
 	var own_neg_z := (slot == 1) != bool(terrain_overlay.deployment_colors_flipped)
+	var axis := str(terrain_overlay.deployment_axis)
 	var enemy_slot: int = 3 - slot
 	var trect := _table_rect()
 	var enemy_shapes: Array = []
@@ -17773,7 +17870,7 @@ func sync_scout_phase_overlay() -> void:
 				var shape := SeparationChecker.shape_for_model(m as ModelInstance)
 				if shape != null:
 					enemy_shapes.append(shape)
-	terrain_overlay.show_scout_phase_overlay(own_neg_z, band_in, gap_in, enemy_shapes)
+	terrain_overlay.show_scout_phase_overlay(own_neg_z, band_in, gap_in, enemy_shapes, axis)
 
 
 ## Warn and allow (29.11., #3864): why a hand-placed unit breaks deployment ("" = fine), in inches as the book measures:
@@ -17784,7 +17881,9 @@ func sync_scout_phase_overlay() -> void:
 func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
-	var neg_z := (slot == 1) != flipped
+	var axis := str(terrain_overlay.deployment_axis) if terrain_overlay != null else "z"
+	var first := (slot == 1) != flipped
+	var neg_z := first and axis == "z"
 	var scout := SoloController.unit_has_scout(gu)
 	var enemies: Array = []
 	var facts: Array = []   # per base: [scout, reserved, off_table] of its unit; the core keeps the bases the Scout gap counts
@@ -17809,9 +17908,9 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases,
 		"scout": scout, "enemies": enemies, "enemy_facts": facts, "epoch": AiActRecorder.rules_epoch,
-		"area": "style" if kind == 3 or not drawn.is_empty() else ("custom" if kind == 2 else "edge"),   # DeploymentType STYLE / CUSTOM
-		"board_d_in": _deploy_board_in().y, "neg_z": neg_z,
-		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 \
+		"area": "style" if kind == 3 or not drawn.is_empty() else ("custom" if kind == 2 else ("edge_x" if axis == "x" else "edge")),
+		"board_d_in": _deploy_board_in().y, "neg_z": neg_z, "board_w_in": _deploy_board_in().x, "neg_x": first and axis == "x",
+		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if first else 2), []) if kind == 3 \
 			else drawn.get("shapes", [])}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
 	if observe.is_valid():

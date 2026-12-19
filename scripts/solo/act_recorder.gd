@@ -409,6 +409,9 @@ const EPOCH_145_GROWTH_BALANCES := 145
 ## (Impact) — a Fatigued charger rolls no Impact or Heavy Impact dice in the melee EV estimate (`AiEv.impact_ev`).
 ## Earlier epochs keep the legacy estimate behaviour.
 const EPOCH_161_FATIGUED_IMPACT_EV := 161
+## Pending mirror of the core's `PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE` (175): AoFS Advanced 3.6.1 lets the
+## roll-off winner choose any one table edge. The table offers the four edges from this epoch on.
+const PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE := 175
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000

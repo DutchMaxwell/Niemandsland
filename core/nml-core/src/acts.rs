@@ -1351,6 +1351,11 @@ pub const PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT: u32 = 178;
 /// recordings keep the pre-179 behaviour byte-exact.
 pub const PENDING_EPOCH_CASTER_ONCE_PER_SPELL: u32 = 179;
 pub const CURRENT_RULES_EPOCH: u32 = 174;
+/// AoF: Skirmish Advanced Rules v3.6.1 p.6 Deployment: "The winner chooses one table edge to deploy on" (the Core
+/// sheet says the long table edge, but Advanced outranks it). From 175 the side setup may pick any of the four
+/// table edges; earlier epochs and every other system keep the long edge.
+pub const PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE: u32 = 175;
+
 /// GF Advanced Rules v3.6.0 / AoF / AoF: Regiments Advanced Rules v3.6.1, Takedown: "pick any model in the target unit
 /// ... resolve as if it was a unit of [1]" (the book's example: a Stealth Hero in a unit without Stealth, -1 to hit).
 /// From 180 the Takedown choice also offers the target's joined Heroes (after the host slots), and the pick is resolved

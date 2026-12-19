@@ -3038,6 +3038,41 @@ fn side_marker_owners_follow_the_chosen_edge_on_owned_marker_missions_only() {
     assert!(serde_json::from_str::<deployment::SideSetupQuery>(r#"{"mission": "sabotage"}"#).is_err(), "fail closed");
 }
 
+/// AoFS Advanced 3.6.1 p.6: the winner chooses one table edge. From the pending epoch an AoFS side may take a short
+/// edge; below it and for every other system the long edge stays. A non-square table gets a depth-wide, table-deep strip.
+#[test]
+fn aofs_short_edge_is_the_sides_strip_from_the_pending_epoch_only() {
+    let ep = nml_core::acts::PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE;
+    let (w, d, depth) = (6.0 * 0.3048, 4.0 * 0.3048, 12.0 * 0.0254);
+    let q = |mission: &str, system: &str, edge: &str, epoch: u32| serde_json::from_value::<deployment::SideSetupQuery>(
+        serde_json::json!({"mission": mission, "ai_neg_z": true, "ai_slot": 1, "human_slot": 2,
+            "w_m": w, "d_m": d, "system": system, "edge": edge, "rules_epoch": epoch})).unwrap();
+    assert_eq!(deployment::side_zone(&q("duel", "aofs", "neg_x", ep - 1)), [-w / 2.0, -d / 2.0, w, depth]);
+    assert_eq!(deployment::side_zone(&q("duel", "aofs", "neg_x", ep)), [-w / 2.0, -d / 2.0, depth, d]);
+    assert_eq!(deployment::side_zone(&q("duel", "aofs", "pos_x", ep)), [w / 2.0 - depth, -d / 2.0, depth, d]);
+    for system in ["gf", "aof", "gff", ""] {
+        assert_eq!(deployment::side_zone(&q("duel", system, "neg_x", ep)), [-w / 2.0, -d / 2.0, w, depth], "{system}");
+    }
+    assert_eq!(deployment::side_marker_owners(&q("sabotage", "aofs", "neg_x", ep)), Some([1, 2]));
+    assert_eq!(deployment::side_marker_owners(&q("sabotage", "aofs", "pos_x", ep)), Some([2, 1]));
+}
+
+/// The core answers the legal deployment edges and each edge's opposite: AoFS from epoch 175 offers all four, every
+/// other system and earlier epoch the two long edges.
+#[test]
+fn deploy_edges_answers_the_legal_edges_and_their_opposites() {
+    let ep = nml_core::acts::PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE;
+    let pairs = |system: &str, epoch: u32| deployment::deploy_edges(system, epoch)
+        .into_iter().map(|c| (c.edge, c.opposite)).collect::<Vec<_>>();
+    let long = vec![("neg_z", "pos_z"), ("pos_z", "neg_z")];
+    assert_eq!(pairs("aofs", ep), vec![
+        ("neg_z", "pos_z"), ("pos_z", "neg_z"), ("neg_x", "pos_x"), ("pos_x", "neg_x")]);
+    assert_eq!(pairs("aofs", ep - 1), long);
+    for system in ["gf", "aof", "gff", ""] {
+        assert_eq!(pairs(system, ep), long, "{system}");
+    }
+}
+
 /// GF Core Rules v3.6.1 p.2 Transport(X) / Tough(X): parse exact rule ratings and reject prefix collisions.
 #[test]
 fn transport_capacity_and_tough_parse_book_rules_and_reject_prefix_collisions() {
