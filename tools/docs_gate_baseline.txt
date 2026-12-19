@@ -1,0 +1,20 @@
+# Known stale code file names in the living docs, "doc<TAB>name" per line (tools/docs_gate.py).
+# This list may only shrink: fix a doc, then delete its line here. Never add a line for a new name.
+docs/SOLO_AI_PLAN.md	movement_planner.gd
+docs/SOLO_AI_PLAN.md	scripts/solo/movement_planner.gd
+docs/SOLO_AI_PLAN.md	scripts/solo/volumetric_los.gd
+docs/SOLO_AI_PLAN.md	test/movement_planner_test.gd
+docs/SOLO_AI_PLAN.md	test/turn_manager_test.gd
+docs/SOLO_AI_PLAN.md	tools/solo_field_test.gd
+docs/SOLO_AI_RULES_COVERAGE.md	ai_combat_math.gd
+docs/SOLO_AI_RULES_COVERAGE.md	rules_registry_sync.py
+docs/SOLO_AI_RULES_COVERAGE.md	scripts/solo/solo_sim.gd
+docs/SOLO_AI_RULES_COVERAGE.md	solo_sim.gd
+docs/SOLO_AI_RULES_COVERAGE.md	test/v36/r1_bypass_reach_test.gd
+docs/SOLO_AI_RULES_COVERAGE.md	test/v36/r1_ignore_by_name_test.gd
+docs/SOLO_AI_RULES_COVERAGE.md	test/v36/r1_ignore_groups_test.gd
+docs/SOLO_AI_RULES_COVERAGE.md	test/v36/r1_shred_by_name_test.gd
+docs/SOLO_AI_RULES_COVERAGE.md	tools/solo_selfplay.gd
+docs/SOLO_AI_RULES_COVERAGE.md	unit_los_blocker_test.gd
+docs/SOLO_AI_RULES_COVERAGE.md	volumetric_los_test.gd
+docs/adr/0001-rulebook-parity.md	scripts/solo/turn_manager.gd
