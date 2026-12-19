@@ -728,9 +728,9 @@ const METERS_TO_INCHES := 39.3701
 
 
 ## P4.0-6: the choices the step API may open for this activation, as their stable ids ([] = none). Only a choice whose
-## switch is ON is built. The Takedown pick only when the table can see what the core's `takedown_choice` sees (a Takedown
-## shooting profile on the actor, 2+ living models on the shot's target): that probe can never ask for a choice the core
-## would not open. P4.D-23: the wound allocation of the volley's one group (`wound_alloc:<shooter>:<target>:0`; split
+## switch is ON is built. The shot's Takedown pick is probed for every Takedown shooter: the core's `takedown_choice`
+## decides whether 2+ options exist (host models, joined Heroes, the rules epoch) and an empty probe asks nothing where
+## it does not. P4.D-23: the wound allocation of the volley's one group (`wound_alloc:<shooter>:<target>:0`; split
 ## groups join it with their own index) is probed unseen - the core opens it only where a group's landing has a real
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
@@ -777,7 +777,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
 		if not target is GameUnit:
 			return ids
-		if choice_enabled("takedown_model") and (target as GameUnit).get_alive_models().size() >= 2 and _takedown_weapon(unit, true):
+		if choice_enabled("takedown_model") and _takedown_weapon(unit, true):
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
 			ids.append("wound_alloc:%s:%s:0" % [unit.unit_id, (target as GameUnit).unit_id])
