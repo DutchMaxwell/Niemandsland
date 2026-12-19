@@ -372,11 +372,11 @@ fn a_conduit_within_its_reach_by_base_is_a_cast_origin_from_epoch_159() {
 
 /// GF v3.6.1 High Elf Fleets, Spell Conduit: "Casters within 12\" that are from other friendly units ... Friendly casters
 /// may only use this rule if this unit isn't Shaken"; a joined hero is part of its unit (GF Core Rules v3.6.1 p.2 Hero).
-/// From `PENDING_EPOCH_SPELL_LENDER_UNITS` a bearer of the caster's own unit is no conduit for the casting bonus, the
+/// From `EPOCH_165_SPELL_LENDER_UNITS` a bearer of the caster's own unit is no conduit for the casting bonus, the
 /// target walk or the search's origins, and a Shaken steady bearer is no target origin. The epoch below used them.
 #[test]
 fn a_conduit_of_the_casters_own_unit_or_a_shaken_one_is_no_origin_from_epoch_165() {
-    use crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS as LEND;
+    use crate::acts::EPOCH_165_SPELL_LENDER_UNITS as LEND;
     use crate::combat::ContactBase;
     use crate::sim::{SpellUnit, TableCast, table_spell_targets};
     let joined = TableConduit {

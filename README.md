@@ -20,8 +20,8 @@ Fantasy). Built in Godot.
 > planned next.
 >
 > **Rules version:** Grimdark Future and Age of Fantasy play OnePageRules **3.6** (army books at edition
-> **3.6.1**); Firefight, Skirmish and
-> Regiments still play 3.5.1. The game shows the rules version next to the game version.
+> **3.6.1**); Firefight and Skirmish play the 3.6.1 core rules, Regiments still plays 3.5.1. The game
+> shows the rules version next to the game version.
 
 ## Features
 

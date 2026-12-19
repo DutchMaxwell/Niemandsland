@@ -557,3 +557,108 @@ Examples use inches on level ground with reach R and all other prerequisites met
 #### Scenario: Instinctive
 - **WHEN** the only enemies A and B are 8 and 7 from the attacker by centre and 5 and 6 by base respectively
 - **THEN** attacking A earns the Instinctive hit bonus
+
+### Requirement: Aircraft Advance allowance
+
+Grimdark Future Core Rules v3.6.1 p.2, Aircraft: “May only use Advance actions, moving
+in a straight line, and adding 30” to its total move (even if Shaken).”
+
+From rules epoch 152, a unit with Aircraft SHALL add 30 inches to its Advance allowance,
+including while Shaken. A legal flight SHALL leave any otherwise permitted volley available.
+Earlier recordings SHALL retain the previous movement check.
+
+#### Scenario: An Aircraft can shoot after a straight Advance
+- **WHEN** an unshaken Aircraft with a six-inch Advance flies 36 inches straight on open ground
+- **THEN** the flight passes the movement check
+- **AND** the unit can fire at an eligible target in range
+
+#### Scenario: The bonus has a limit
+- **WHEN** the same Aircraft flies 37 inches on open ground
+- **THEN** the movement check refuses the flight against a 36-inch limit
+
+#### Scenario: Shaken flight
+- **WHEN** a Shaken Aircraft with a six-inch Advance flies 30 inches straight
+- **THEN** the flight passes the movement check
+- **AND** the unit still spends its activation recovering without firing
+
+#### Scenario: An older recording
+- **WHEN** a recording made before epoch 152 refused a 30-inch flight against a six-inch limit
+- **THEN** replay reproduces the refusal and the same dice sequence
+
+### Requirement: Darkborn counts the living majority
+
+GF Dark Brothers v3.6.1, Darkborn: “If most models in this unit have this rule”.
+
+From rules epoch 153, Darkborn SHALL require more than half the living models in the
+target unit, counting each joined hero once. Until the unit activates and moves that
+round, it SHALL reduce enemy shooting range by 4 inches and charge reach by 2 inches,
+to a minimum of 6 inches.
+
+#### Scenario: Two carriers and one joined hero without Darkborn
+- **WHEN** an enemy targets this unmoved unit with a 12-inch shot or a 12-inch charge
+- **THEN** the shot reaches 8 inches and the charge reaches 10 inches
+
+#### Scenario: A casualty leaves a tie
+- **WHEN** one carrier dies and the other carrier and the hero survive
+- **THEN** Darkborn no longer reduces either distance
+
+#### Scenario: A joined hero is no longer alive
+- **WHEN** only the carrier remains alive and the unit has not moved
+- **THEN** Darkborn applies and a 7-inch charge reaches 6 inches
+
+#### Scenario: The target moves
+- **WHEN** the majority still has Darkborn without its enhancement and the unit activates and moves
+- **THEN** neither distance is reduced for the rest of that round
+
+#### Scenario: Enhanced Darkborn
+- **WHEN** a qualifying unit with Enhanced Darkborn activates and moves
+- **THEN** the reductions still apply
+
+#### Scenario: Earlier recording
+- **WHEN** a game recorded at epoch 152 replays the two carriers and the living hero without Darkborn
+- **THEN** the shot and the charge both retain their original 12-inch reach
+
+### Requirement: Aircraft action and straight route
+
+Grimdark Future Core Rules v3.6.1 p.2, Aircraft, “May only use Advance actions,
+moving in a straight line”. From epoch 154 the core SHALL apply this constraint
+to manual declarations and placed routes as well as computer flights.
+
+#### Scenario: An indirect flight
+- **WHEN** an Aircraft declares Rush or Charge, or its Advance bends across two pickups
+- **THEN** enforced play refuses the action or route
+- **AND** a straight Advance split into two forward segments remains legal
+
+### Requirement: Aircraft passage and landing
+
+Aircraft, “Aircraft ignore all units and terrain when moving and stopping”.
+From epoch 154 the core SHALL ignore unit and terrain obstructions, terrain
+costs and Dangerous rolls for a moving Aircraft, including at the endpoint.
+
+#### Scenario: A legal flight across a container
+- **WHEN** an unshaken Aircraft with a six-inch Advance flies 36 inches straight across a container and stops over terrain or another base
+- **THEN** human and computer resolution both measure 36 inches without a Dangerous roll
+- **AND** the Aircraft may fire an otherwise legal volley
+
+#### Scenario: A longer flight
+- **WHEN** that Aircraft flies 37 inches, or a Shaken Aircraft flies 31 inches
+- **THEN** the core refuses the flight against the respective 36 or 30 inch allowance
+
+### Requirement: Aircraft cannot be engaged
+
+Aircraft, “can’t be moved in contact with or charged”. From epoch 154 the
+core SHALL reject a charge or an attempt to engage an Aircraft in contact.
+
+#### Scenario: A nearby Aircraft
+- **WHEN** a human selects an Aircraft within charge distance or tries to engage it by placing a model
+- **THEN** enforced play refuses engagement just as the computer excludes the target
+- **AND** passing beneath the Aircraft does not establish contact
+
+#### Scenario: Human table modes
+- **WHEN** a player attempts a prohibited action, route or engagement
+- **THEN** an advisory table warns and permits manual placement
+- **AND** free play remains unrestricted
+
+#### Scenario: A recording below 154
+- **WHEN** an earlier flight incurred terrain costs or a Dangerous roll
+- **THEN** replay retains the same verdict, log and dice

@@ -145,13 +145,15 @@ fn regroup_uses_the_starting_chain_and_the_recorded_books_span() {
 }
 
 /// GF/AoF Advanced Rulebook v3.6.0 p.12 Climbable Terrain: the activation's Regroup check reads the 3" link across a
-/// different elevation from `PENDING_EPOCH_ELEVATION_COHERENCY`; below it the chain is judged in the table plane.
+/// different elevation from `EPOCH_162_ELEVATION_COHERENCY`; below it the chain is judged in the table plane.
 #[test]
 fn regroup_reads_the_elevation_link_from_its_epoch() {
-    use crate::acts::PENDING_EPOCH_ELEVATION_COHERENCY as ELEV;
+    use crate::acts::EPOCH_162_ELEVATION_COHERENCY;
     let floors = [at(0.0, 0.0), at(2.0, 2.0)];
-    assert!(regroup_required(&floors, "gf", ELEV - 1, false), "below: the flat 1\" link");
-    assert!(!regroup_required(&floors, "gf", ELEV, false), "from the epoch: 3\" across elevation");
-    assert!(regroup_required(&[at(0.0, 0.0), at(2.0, 1.0)], "gf", ELEV, false), "a 1\" step is the same elevation");
-    assert!(regroup_required(&[at(0.0, 0.0), at(3.5, 2.0)], "gf", ELEV, false), "beyond 3\"");
+    assert!(regroup_required(&floors, "gf", EPOCH_162_ELEVATION_COHERENCY - 1, false), "below: the flat 1\" link");
+    assert!(!regroup_required(&floors, "gf", EPOCH_162_ELEVATION_COHERENCY, false), "from the epoch: 3\" across elevation");
+    assert!(!regroup_required(&floors, "gf", crate::acts::CURRENT_RULES_EPOCH, false),
+        "live epoch ({}) must use the 3\" elevation coherency link", crate::acts::CURRENT_RULES_EPOCH);
+    assert!(regroup_required(&[at(0.0, 0.0), at(2.0, 1.0)], "gf", EPOCH_162_ELEVATION_COHERENCY, false), "a 1\" step is the same elevation");
+    assert!(regroup_required(&[at(0.0, 0.0), at(3.5, 2.0)], "gf", EPOCH_162_ELEVATION_COHERENCY, false), "beyond 3\"");
 }

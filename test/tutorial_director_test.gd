@@ -264,3 +264,23 @@ func test_skipped_lesson_survives_exit_and_can_be_replayed() -> void:
 	later.progress.load_from_disk()
 	assert_bool(later.progress.is_lesson_completed("T-01")).is_true()
 	assert_bool(later.progress.is_lesson_skipped("T-01")).is_false()
+
+
+## ===== The dice window in the tutorial (acceptance 0.3.16) =====
+## The tutorial starts with the dice window closed (the board stays clear behind the welcome
+## dialog); a step that points at the dice window opens it, so "press Roll" never points at nothing.
+
+func _dice_opens_for(lesson: String) -> int:
+	var director := _new_director(lesson)
+	var opened := [0]
+	director.setup({"open_dice": func() -> void: opened[0] += 1})
+	director._enter_step()
+	return opened[0]
+
+
+func test_a_dice_step_opens_the_dice_window() -> void:
+	assert_int(_dice_opens_for("T-05")).is_equal(1)
+
+
+func test_a_step_elsewhere_leaves_the_dice_window_closed() -> void:
+	assert_int(_dice_opens_for("T-04")).is_equal(0)

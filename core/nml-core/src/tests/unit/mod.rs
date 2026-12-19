@@ -1064,6 +1064,7 @@ mod edition361_dead_rows;
 mod edition361_piercing;
 mod edition361_reroll;
 mod edition361_shred;
+mod edition361_spinoff;
 mod edition361_stealth;
 mod edition361_surge;
 mod edition361_versatile;

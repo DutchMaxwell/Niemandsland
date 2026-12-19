@@ -68,6 +68,14 @@ static func show_notice(main: Node, text: String) -> void:
 	main._show_toast(text)
 
 
+static func modeled_rules_for(main: Node, unit: GameUnit) -> Array:
+	return main._solo_modeled_rules_for(unit)
+
+
+static func log_unmodeled_rules(main: Node, unit: GameUnit) -> void:
+	main._solo_log_unmodeled_rules(unit)
+
+
 static func consume_once_mods(
 	main: Node, attacker: GameUnit, defender: GameUnit, melee := false
 ) -> void:
