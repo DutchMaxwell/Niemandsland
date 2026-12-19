@@ -458,6 +458,7 @@ This release turns the table into a place. The game builds whole battlefields fo
 - **Load Game inside a game clears the old table's prompts.** The previous deployment prompt and a unit card from the old table no longer stay on screen after a load. (#5257)
 - **The battle log recognises the rules of renamed factions.** Factions whose army-book folder 3.6 renamed now have their played rules listed correctly in the battle log in all four systems. (#5264)
 - **The window disappears as soon as you close the game.** Closing the menu or a running game hides the window at once instead of leaving it on screen while the game shuts down. (#5276)
+- **The menu names the rules edition the game plays.** The main-menu footer, the Controls list and the tutorial's lesson card read "rules 3.6.1" for Grimdark Future and Age of Fantasy instead of "3.6"; saves from 0.3.15 still load.
 
 ### Known issues
 

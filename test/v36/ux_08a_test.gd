@@ -26,7 +26,7 @@ func after_test() -> void:
 
 
 func _rules_mm() -> String:
-	return OPRApiClient._major_minor(OPRApiClient.rules_core_version("gf"))
+	return OPRApiClient._display_version(OPRApiClient.rules_core_version("gf"))
 
 
 func _step(chapter_id: String, step_id: String) -> Dictionary:

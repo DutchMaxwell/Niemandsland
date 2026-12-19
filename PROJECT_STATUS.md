@@ -84,7 +84,7 @@ volume, and a sight query is a single 3D eye-to-eye segment — so the ruler's v
 fan, the engine and the AI can never disagree.
 
 **Rules 3.6 (shipped in 0.3.15.0)** — Grimdark Future and Age of Fantasy play OnePageRules 3.6
-(`_meta.core_version` 3.6.0 in `assets/solo/rules_mechanics_gf.json` and `_aof.json`), from army books at
+(`_meta.core_version` 3.6.1 since 0.3.16, 3.6.0 before, in `assets/solo/rules_mechanics_gf.json` and `_aof.json`), from army books at
 edition 3.6.1 (rules epoch 110); Firefight, Skirmish and
 Regiments stay on 3.5.1 until they are ported. The rules version shows next to the game version, an older book
 imports with a warning, and a save or an online room on other rules is refused. The 3.6 port began at rules

@@ -1,9 +1,9 @@
 extends GdUnitTestSuite
 ## W1.1b (0.3.15, rules 3.6): the UI names the rules the build plays. The footer of the start menu and
-## the first line of the HUD info label both carry "· rules 3.6" next to the game version. The rules
+## the first line of the HUD info label both carry "· rules 3.6.1" next to the game version. The rules
 ## number is not a second constant: it comes from the rule maps' own `_meta.core_version` through
-## `OPRApiClient.rules_core_version`, shown as major.minor. The GF map is the source of the display;
-## a test pins that GF and AoF agree, because both systems in scope play 3.6. If the map cannot be
+## `OPRApiClient.rules_core_version`, shown as the full edition (0.3.16; a zero patch drops). The GF map is the source of the display;
+## a test pins that GF and AoF agree, because both systems in scope play 3.6.1. If the map cannot be
 ## read the old text stays unchanged, so an early boot never shows a half sentence.
 
 const StartupScript := preload("res://scripts/startup_menu.gd")
@@ -20,7 +20,7 @@ func after_test() -> void:
 
 
 func _rules_mm() -> String:
-	return OPRApiClient._major_minor(OPRApiClient.rules_core_version("gf"))
+	return OPRApiClient._display_version(OPRApiClient.rules_core_version("gf"))
 
 
 func _game_version() -> String:
@@ -54,7 +54,7 @@ func test_the_start_menu_footer_names_the_rules_version() -> void:
 
 func test_the_rules_label_matches_both_systems_in_scope() -> void:
 	var gf := _rules_mm()
-	var aof := OPRApiClient._major_minor(OPRApiClient.rules_core_version("aof"))
+	var aof := OPRApiClient._display_version(OPRApiClient.rules_core_version("aof"))
 	assert_str(gf).override_failure_message("GF and AoF disagree on the rules version").is_equal(aof)
 	var footer := StartupScript.version_string()
 	assert_str(footer).override_failure_message(
