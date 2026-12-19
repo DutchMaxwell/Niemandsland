@@ -124,6 +124,30 @@ func test_guided_done_with_a_tray_unit_names_it_and_points_to_the_tray(timeout :
 		.not_contains("top-left menu")
 	var lines := _log_since(log_before)
 	assert_str(lines).contains("Start refused").contains("Vergessene")
+	assert_int(lines.count("Start refused")) \
+		.override_failure_message("one Done click must write the refusal once: %s" % lines) \
+		.is_equal(1)
 	assert_str(lines).override_failure_message("the battle log still points to the top-left menu: %s" % lines) \
 		.not_contains("top-left menu")
+	await E2EBoot.settle(get_tree())
+
+func test_two_done_clicks_write_two_refusal_lines(timeout := 120000) -> void:
+	SoloHarness.start(_main, [2])
+	_register(1, "Walker", ON_TABLE)
+	_register(1, "Vergessene", ON_TRAY)
+	_register(2, "Pathfinders", ON_TABLE_2)
+	_roll.set_solo_fsm({"phase": "main", "winner_is_ai": false})
+	_roll.show_human_turn()
+	assert_str(_roll.strip_button().text).is_equal("✓ Done — close the phase")
+	var log_before: int = _main.battle_log.entries().size()
+
+	_roll.press_strip()
+	_roll.press_strip()
+
+	var lines := _log_since(log_before)
+	assert_int(lines.count("Start refused")) \
+		.override_failure_message("two Done clicks must write two refusal lines: %s" % lines) \
+		.is_equal(2)
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).is_true()
+	assert_str(_roll.toast_text()).contains("Vergessene")
 	await E2EBoot.settle(get_tree())
