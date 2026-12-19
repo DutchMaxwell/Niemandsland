@@ -616,6 +616,12 @@ PENDING_NEW_ROWS = {
          "params": {"hit_bonus": 1, "melee_only": True}},
         167,
     ),
+    # AoFS v3.6.1 Saurians (Hana, Deadly Sniper): the model's weapons count as Reliable when shooting (acts
+    # PENDING_EPOCH_RELIABLE_WHEN_SHOOTING); the core reads it by name off the Reliable primitive.
+    ("aofs", "saurians", "Reliable when Shooting"): (
+        {"primitive": "Reliable", "rated": False, "book_version": "3.6.1", "params": {}},
+        177,
+    ),
 }
 
 

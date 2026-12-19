@@ -1181,6 +1181,11 @@ pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 /// keep the rules unmodeled.
 pub const PENDING_EPOCH_SPINOFF_ROWS: u32 = 176;
 
+/// AoFS v3.6.1 Saurians, Reliable when Shooting ("Hana, Deadly Sniper"): the model's ranged weapons count as Reliable. From 177 the
+/// catalogue row answers and `UnitStatic::build_for` stamps every ranged profile Reliable, the volley log naming the rule; earlier
+/// recordings keep the rule unread.
+pub const PENDING_EPOCH_RELIABLE_WHEN_SHOOTING: u32 = 177;
+
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;

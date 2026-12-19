@@ -1156,6 +1156,9 @@ pub struct ShootProfile {
     pub hazardous: bool,
     pub relentless: bool,
     pub reliable: bool,
+    /// The unit-level "Reliable when Shooting" stamp (`acts::PENDING_EPOCH_RELIABLE_WHEN_SHOOTING`), set ALONGSIDE `reliable`
+    /// so the volley log names the rule, not the weapon tag; every effect read keeps the plain flag.
+    pub reliable_alias: bool,
     pub strafing: bool,
     pub ignores_cover: bool,
     pub precise: bool,
@@ -9033,6 +9036,17 @@ impl UnitStatic {
                     }
                     _ => {}
                 }
+            }
+        }
+        // AoFS v3.6.1 Saurians, Reliable when Shooting: the model's weapons are Reliable when shooting, so every ranged
+        // profile stamps the plain flag the hit roll reads, beside its log-only `reliable_alias`. Read BY NAME off the
+        // Reliable primitive walk (own rules and item grants); the weapon tag `Reliable` keeps its own read.
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_RELIABLE_WHEN_SHOOTING)
+            && rules_of_primitive(reg, p, "Reliable").iter().any(|h| h.name == "Reliable when Shooting")
+        {
+            for sp in shoot.iter_mut().filter(|sp| sp.range > 0) {
+                sp.reliable = true;
+                sp.reliable_alias = true;
             }
         }
 
