@@ -142,3 +142,28 @@ fn a_picked_host_model_keeps_its_own_stealth_when_the_unit_lost_most_models() {
     let (_, shot_old) = shoot(&statics, &st, seams(OFF, Some(0), None), [5, 2]);
     assert_eq!(shot_old.rolls[0].target, 4, "earlier epochs: the unit's 1-of-2 Stealth read");
 }
+
+/// A joined Hero without Stealth in a Stealth host unit (2 Stealth host models + 1 non-Stealth Hero => unit has Stealth):
+/// from EPOCH_180_TAKEDOWN_HERO picking the Hero resolves without Stealth (hits on 4+) and NEITHER `To-hit vs` NOR the
+/// `Takedown ... vs` summary line may claim `Stealth` (RED without the `compose_to_hit_note` effective-stealth fix).
+/// Below epoch 180 the unit's Stealth stays active and is named in the to-hit note.
+#[test]
+fn a_picked_non_stealth_hero_in_a_stealth_unit_omits_stealth_from_to_hit_notes() {
+    let mut host = profile("b", 4, 5, 1, false, &["Stealth"], vec![vec!["Hero"]]);
+    (host.model_count, host.wounds_max) = (2, vec![1, 1]);
+    let hero = profile("bh", 3, 3, 3, false, &["Hero"], vec![]);
+    let (st, statics) = board(host, hero, 2, ON);
+    assert!(statics[2].ctx.stealth, "fixture precondition: host unit as a whole has Stealth");
+    let (_, shot, lines) = shoot_with_lines(&statics, &st, seams(ON, None, Some(3)), [4, 2]);
+    assert_eq!((shot.rolls[0].kind, shot.rolls[0].target), ("attack", 4), "non-Stealth Hero takes no Stealth -1");
+    assert!(lines.iter().any(|l| l.contains("has no Stealth of its own")), "announce explains lack of Stealth: {lines:?}");
+    assert!(lines.iter().all(|l| !(l.starts_with("To-hit vs") && l.contains("Stealth"))),
+        "To-hit note must not name Stealth for a non-Stealth Takedown pick: {lines:?}");
+    assert!(lines.iter().all(|l| !(l.contains("unit of [1]:") && l.contains("Stealth"))),
+        "Takedown summary note must not name Stealth for a non-Stealth pick: {lines:?}");
+    // Below epoch 180: unit Stealth still applies (5+) and is named in To-hit vs.
+    let (_, shot_old, lines_old) = shoot_with_lines(&statics, &st, seams(OFF, None, Some(3)), [5, 2]);
+    assert_eq!(shot_old.rolls[0].target, 5, "earlier epochs: unit Stealth -1 applies");
+    assert!(lines_old.iter().any(|l| l.starts_with("To-hit vs") && l.contains("Stealth -1")),
+        "earlier epochs: unit Stealth -1 stays named in To-hit line: {lines_old:?}");
+}
