@@ -1,8 +1,13 @@
 # Changelog
 
-All notable changes to Niemandsland. Versions follow the project's alpha line
-(`config/version` in `project.godot`). Game-state save format (`.nml`) is versioned
-separately (`SAVE_VERSION` in `save_manager.gd`).
+All notable changes to Niemandsland, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+style. Versions use a four-part scheme `MAJOR.MINOR.PATCH.BUILD[-prerelease]` matching
+`config/version` in `project.godot` (for example `0.3.16.0-alpha`); the `.nml` save format is
+versioned separately (`SAVE_VERSION` in `save_manager.gd`). New release entries follow
+[`docs/RELEASE_NOTES_TEMPLATE.md`](docs/RELEASE_NOTES_TEMPLATE.md) (capped at player-facing
+highlights plus a collapsed PR list and compare link; `.github/workflows/build.yml` publishes the
+matching `## [<version>]` section directly as the GitHub Release body). Earlier entries below are
+kept as written.
 
 ## [Unreleased]
 
