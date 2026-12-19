@@ -47,8 +47,11 @@ func result_applied(res: Dictionary) -> void:
 	_mark_first.call(int(res["winner"]))
 	_face1 = int(res["p1"])
 	if _is_host.call():
+		var winner := int(res["winner"])
+		var winner_roll := int(res["p1"]) if winner == 1 else int(res["p2"])
+		var loser_roll := int(res["p2"]) if winner == 1 else int(res["p1"])
 		_log_rule.call("Deployment roll-off: P%d wins %d to %d. It picks a table edge and deploys first (%s)" % [
-			int(res["winner"]), int(res["p1"]), int(res["p2"]), _cite.call()], false)
+			winner, winner_roll, loser_roll, _cite.call()], false)
 	_refresh.call()
 
 

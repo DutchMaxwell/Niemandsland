@@ -105,6 +105,19 @@ func test_edge_prompt_follows_the_core_edges() -> void:
 	assert_array(roll.strip_button_texts()).is_equal(["Keep my zone", "Take the other zone"])
 
 
+func test_edge_pick_logs_player_words_not_engine_ids() -> void:
+	_main.table.setup_table(Vector2(6, 4))
+	SoloHarness.start(_main, [2])
+	_main.opr_army_manager.table_system = "aofs"
+	var roll := preload("res://test/support/roll_off_facade.gd").new(_main)
+	roll.arm_mission("sabotage")
+	roll.apply_mission()
+	await roll.pick_edge("neg_x")
+	var log := _log_text()
+	assert_str(log).contains("You take the left edge — NACHTMAHR deploys on the opposite edge")
+	assert_str(log).not_contains("neg_x")
+
+
 func test_demolition_human_in_slot_two_owns_negative_edge(timeout := 120000) -> void:
 	SoloHarness.start(_main, [1], 2)
 	_main._solo_mission_id = "demolition"
