@@ -30,6 +30,7 @@ This release turns the table into a place. The game builds whole battlefields fo
 
 ### Rules (OPR 3.6.1)
 
+- **Rules epoch 181 is live: a charge or a shot aimed at a joined Hero hits its unit first.** A charge or a shot aimed at a joined Hero now hits its unit first; the Hero takes wounds last, as in the book. Games recorded before epoch 181 replay unchanged. (#5283)
 - **Rules epoch 180 is live: Takedown may pick a joined hero.** A Takedown attack may pick any model of the target unit, a joined hero included, and the pick is hit and saved as a unit of one with its own Stealth and its own Defense; the battle log names each value that differs from the unit's. Grimdark Future, Age of Fantasy and AoF: Regiments. Games recorded before epoch 180 replay unchanged. (#5277, #5274)
 - **Rules epoch 179 is live: a caster tries each spell once per activation.** A caster may attempt the same spell only once in its activation, whether the cast worked, failed or was blocked; the spell picker greys a spell already tried. All five systems. Games recorded before epoch 179 replay unchanged. (#5277, #5275)
 - **Rules epoch 178 is live: a consolidation's Dangerous terrain test rolls for the whole unit.** After a consolidation move into or through Dangerous terrain the unit rolls one die per wound it has left (a unit of four Tough(2) models rolls 8 dice, not 4), as every other Dangerous test already does. All systems, including AoF: Regiments. Games recorded before epoch 178 replay unchanged. (#5277, #5273)
