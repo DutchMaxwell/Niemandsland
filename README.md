@@ -43,8 +43,8 @@ What the code actually does today:
   residue, and the battle log names any rule it applies (or asks for manual handling) per unit, so
   you can apply the rest by hand. When your unit takes wounds and the choice matters (Tough models,
   mixed loadouts), **you allocate them by clicking** — LMB places one wound, RMB auto-allocates
-  the rest. Four selectable difficulty grades (Dämmerung, Zwielicht, Finsternis, Albtraum; Albtraum, the default,
-  is the Erlkönig-driven one), picked in the solo panel and remembered between games.
+  the rest. The solo picker offers one opponent, NACHTMAHR at full strength; the Trial by Fire lessons
+  play a gentler preset.
 - **Missions** — the Mission picker in the solo panel lists 18 catalogue missions (Relic Hunt, Capture & Hold,
   The Raid, Ambush, Last Stand, VIP Escort, The Rescue, Smash & Grab and more) next to the plain Duel;
   the setup follows the mission's roles, deployment zones and round limit.
