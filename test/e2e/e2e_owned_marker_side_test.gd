@@ -94,6 +94,17 @@ func test_seize_ground_short_edge_moves_quarter_centres(timeout := 120000) -> vo
 		assert_bool(absf(absf((p as Vector3).z) - 12.0 * 0.0254) < 0.001).is_true()
 
 
+func test_edge_prompt_follows_the_core_edges() -> void:
+	var roll := preload("res://test/support/roll_off_facade.gd").new(_main)
+	_main.opr_army_manager.table_system = "aofs"
+	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE
+	roll.show_side_prompt(5, 3)
+	assert_array(roll.strip_button_texts()).is_equal(["Near (-Z)", "Far (+Z)", "Left (-X)", "Right (+X)"])
+	_main.opr_army_manager.table_system = "gf"
+	roll.show_side_prompt(5, 3)
+	assert_array(roll.strip_button_texts()).is_equal(["Keep my zone", "Take the other zone"])
+
+
 func test_demolition_human_in_slot_two_owns_negative_edge(timeout := 120000) -> void:
 	SoloHarness.start(_main, [1], 2)
 	_main._solo_mission_id = "demolition"

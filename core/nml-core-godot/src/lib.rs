@@ -4464,6 +4464,12 @@ impl NmlCore {
         deploycall::can_embark(&query)
     }
 
+    /// The legal deployment edges for `system` at `rules_epoch`, each with its opposite edge.
+    #[func]
+    fn deploy_edges(&self, system: GString, rules_epoch: i64) -> VarDictionary {
+        deploycall::edges(&system.to_string(), rules_epoch.max(0) as u32)
+    }
+
     /// P-4 — one side's deployment setup after the roll-off winner picked the edges: `query_json` = `{mission,
     /// ai_neg_z, ai_slot, human_slot, w_m, d_m}` (`depth_m` optional, default the core's 12" strip). Returns `{"zone": [x, z, w, h]` (the side's strip, metres)`,
     /// "marker_owners": [-Z owner, +Z owner]` (owned-marker missions) `| []}`; `{}` + `last_error()` on a bad query.

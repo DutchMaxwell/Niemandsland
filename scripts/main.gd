@@ -4288,22 +4288,19 @@ func _solo_deploy_side_prompt(you_roll: int, ai_roll: int) -> void:
 	# Preview the edges while the choice is open, including on a fresh table with no zones drawn.
 	var head := "Roll-off %d:%d — YOU win. %s\nWhich deployment zone do you take?" % [
 		you_roll, ai_roll, _solo_deploy_first_hint("You deploy first.")]
-	if _solo_aofs_any_edge():
-		_solo_deploy_ui_show(head,
-			"Near (-Z)", func() -> void: _solo_deploy_pick_edge("neg_z"),
-			"Far (+Z)", func() -> void: _solo_deploy_pick_edge("pos_z"), true,
-			"Left (-X)", func() -> void: _solo_deploy_pick_edge("neg_x"),
-			"Right (+X)", func() -> void: _solo_deploy_pick_edge("pos_x"))
+	var edges := SoloController.deploy_edges(_solo_rules_system(), AiActRecorder.rules_epoch)
+	if edges.size() > 2:
+		var labels := {"neg_z": "Near (-Z)", "pos_z": "Far (+Z)", "neg_x": "Left (-X)", "pos_x": "Right (+X)"}
+		var buttons: Array = []
+		for choice in edges:
+			var e := str((choice as Dictionary).get("edge", ""))
+			buttons.append([str(labels.get(e, e)), func() -> void: _solo_deploy_pick_edge(e)])
+		_solo_deploy_ui_show(head, buttons[0][0], buttons[0][1], buttons[1][0], buttons[1][1], true,
+			buttons[2][0], buttons[2][1], buttons[3][0], buttons[3][1])
 		return
 	_solo_deploy_ui_show(head,
 		"Keep my zone", func() -> void: _solo_deploy_pick_side(false),
 		"Take the other zone", func() -> void: _solo_deploy_pick_side(true), true)
-
-
-## AoFS Advanced 3.6.1 p.6 lets the roll-off winner pick any one table edge; from the pending epoch the
-## table offers all four instead of the long-edge pair.
-func _solo_aofs_any_edge() -> bool:
-	return _solo_rules_system() == "aofs" and AiActRecorder.rules_epoch >= AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE
 
 
 ## Fire one strip button. The callbacks used to live inside `_solo_deploy_fsm`, which is REASSIGNED
@@ -4507,6 +4504,15 @@ func _solo_deploy_pick_side(swap: bool) -> void:
 
 ## AoFS any-edge pick: the human names its own edge, the AI takes the opposite edge of the same pair.
 func _solo_deploy_pick_edge(edge: String) -> void:
+	var opposite := ""
+	for choice in SoloController.deploy_edges(_solo_rules_system(), AiActRecorder.rules_epoch):
+		if str((choice as Dictionary).get("edge", "")) == edge:
+			opposite = str((choice as Dictionary).get("opposite", ""))
+			break
+	if opposite.is_empty():
+		push_error("NmlCore.deploy_edges does not allow edge %s for %s at epoch %d" % [
+			edge, _solo_rules_system(), AiActRecorder.rules_epoch])
+		return
 	var human_first := edge.begins_with("neg_")
 	if terrain_overlay != null:
 		terrain_overlay.set_deployment_axis(SoloController.edge_axis(edge))
@@ -4514,7 +4520,7 @@ func _solo_deploy_pick_edge(edge: String) -> void:
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"You take the %s table edge — NACHTMAHR deploys on the opposite edge" % edge, true)
-	await _solo_deploy_begin_side(SoloController.opposite_edge(edge))
+	await _solo_deploy_begin_side(opposite)
 
 
 ## Build the zones from the chosen AI edge, queue the AI army (main + scout queues), set the
@@ -4522,8 +4528,13 @@ func _solo_deploy_pick_edge(edge: String) -> void:
 func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	var edge := ("neg_z" if bool(ai_edge) else "pos_z") if ai_edge is bool else str(ai_edge)
 	var ai_neg_z := edge == "neg_z"
-	if _solo_aofs_any_edge():
-		_solo_rotate_mission_markers_for_axis(SoloController.edge_axis(edge))
+	var legal := false
+	for choice in SoloController.deploy_edges(_solo_rules_system(), AiActRecorder.rules_epoch):
+		if str((choice as Dictionary).get("edge", "")) == edge:
+			legal = true
+			break
+	if legal and SoloController.edge_axis(edge) == "x":
+		_solo_rotate_mission_markers_for_axis("x")
 	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the first /
 	# second edge marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
 	var setup: Dictionary = SoloController.deploy_side_setup(_solo_mission_id, ai_neg_z, solo_controller.ai_slot,

@@ -260,10 +260,42 @@ fn long_edge(ai_neg_z: bool) -> TableEdge {
     if ai_neg_z { TableEdge::NegZ } else { TableEdge::PosZ }
 }
 
+/// One legal deployment edge and its opposite edge on the same axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EdgeChoice {
+    pub edge: &'static str,
+    pub opposite: &'static str,
+}
+
+/// The table edges a roll-off winner may choose for `system` at `rules_epoch`.
+pub fn deploy_edges(system: &str, rules_epoch: u32) -> Vec<EdgeChoice> {
+    let long = [
+        EdgeChoice { edge: "neg_z", opposite: "pos_z" },
+        EdgeChoice { edge: "pos_z", opposite: "neg_z" },
+    ];
+    deploy_edges_tail(system, rules_epoch, long)
+}
+
+fn deploy_edges_tail(system: &str, rules_epoch: u32, long: [EdgeChoice; 2]) -> Vec<EdgeChoice> {
+    if any_edge(system, rules_epoch) {
+        vec![
+            long[0], long[1],
+            EdgeChoice { edge: "neg_x", opposite: "pos_x" },
+            EdgeChoice { edge: "pos_x", opposite: "neg_x" },
+        ]
+    } else {
+        long.to_vec()
+    }
+}
+
+fn any_edge(system: &str, rules_epoch: u32) -> bool {
+    system == "aofs" && rule_on(rules_epoch, PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE)
+}
+
 /// The edge the AI deploys on: AoFS from epoch 175 may take any requested edge; every other
 /// system and every earlier epoch keep the long edge (`ai_neg_z`).
 fn side_edge(q: &SideSetupQuery) -> TableEdge {
-    if q.system == "aofs" && rule_on(q.rules_epoch, PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE) {
+    if any_edge(&q.system, q.rules_epoch) {
         TableEdge::parse(&q.edge).unwrap_or_else(|| long_edge(q.ai_neg_z))
     } else {
         long_edge(q.ai_neg_z)

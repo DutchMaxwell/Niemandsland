@@ -57,6 +57,16 @@ static func marker_metadata(spec: Dictionary) -> Array:
 	return CoreActivation.rules_core().marker_metadata(spec)
 
 
+## The legal deployment edges and their opposites, decided by the rules core (`NmlCore.deploy_edges`).
+static func deploy_edges(system: String, epoch: int) -> Array:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var answer: Dictionary = core.call("deploy_edges", system, epoch)
+	var edges: Array = answer.get("edges", [])
+	if edges.is_empty():
+		push_error("NmlCore.deploy_edges refused: %s" % str(core.call("last_error")))
+	return edges
+
+
 ## P-4 adapter: one side's deployment setup is the rules core's (`NmlCore.deploy_side_setup`): the side's strip at its
 ## edge (`zone`, [x, z, w, h] metres, the core's 12" deep) and who owns the first / second edge marker of an owned-marker mission, written into
 ## `mission_markers` here. `ai_edge` is empty for the old long-edge callers; `system` + `epoch` open AoFS's any edge at 175.

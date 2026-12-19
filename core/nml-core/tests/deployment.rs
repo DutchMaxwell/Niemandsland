@@ -3057,6 +3057,22 @@ fn aofs_short_edge_is_the_sides_strip_from_the_pending_epoch_only() {
     assert_eq!(deployment::side_marker_owners(&q("sabotage", "aofs", "pos_x", ep)), Some([2, 1]));
 }
 
+/// The core answers the legal deployment edges and each edge's opposite: AoFS from epoch 175 offers all four, every
+/// other system and earlier epoch the two long edges.
+#[test]
+fn deploy_edges_answers_the_legal_edges_and_their_opposites() {
+    let ep = nml_core::acts::PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE;
+    let pairs = |system: &str, epoch: u32| deployment::deploy_edges(system, epoch)
+        .into_iter().map(|c| (c.edge, c.opposite)).collect::<Vec<_>>();
+    let long = vec![("neg_z", "pos_z"), ("pos_z", "neg_z")];
+    assert_eq!(pairs("aofs", ep), vec![
+        ("neg_z", "pos_z"), ("pos_z", "neg_z"), ("neg_x", "pos_x"), ("pos_x", "neg_x")]);
+    assert_eq!(pairs("aofs", ep - 1), long);
+    for system in ["gf", "aof", "gff", ""] {
+        assert_eq!(pairs(system, ep), long, "{system}");
+    }
+}
+
 /// GF Core Rules v3.6.1 p.2 Transport(X) / Tough(X): parse exact rule ratings and reject prefix collisions.
 #[test]
 fn transport_capacity_and_tough_parse_book_rules_and_reject_prefix_collisions() {
