@@ -6,8 +6,8 @@ They show example terrain arrangements, not fixed maps. All terrain remains
 freely placeable in the game.
 
 `board_tiefwerk.webp` and `board_ruined_town.webp` are native Godot captures of the
-two generated small-system boards on their game table (seed 7, quality preset
-high, the low setting camera of the boardgen table-setting capture tool),
+two generated small-system boards on their game table, rendered live in a game
+window (seed 7, the default Medium graphics preset, the board's own start view),
 converted to WebP. Each shows one example of a board that is generated anew
 for every game.
 
