@@ -5,7 +5,7 @@ base. Method per name: (1) the registry entry + the core's read (the port PR bod
 #780), (2) the table handler for that primitive in `scripts/`, (3) a verdict with `file:line` evidence.
 Verdict scale: RESOLVES (the table produces the same behaviour at runtime, cited), PARTIAL (a handler
 exists, a measured clause is missing), GAP (no handler / the name never reaches the table),
-NOT-A-TABLE-THING (core-only bookkeeping). Follows `docs/plans/TABLE_PARITY_AUDIT_A_2026-09-07.md`
+NOT-A-TABLE-THING (core-only bookkeeping). Follows `docs/archive/plans/TABLE_PARITY_AUDIT_A_2026-09-07.md`
 (13 names, 1 gap) and the accounting rule of `RULES_WAVE4_ACCOUNTING_2026-09-06.md` §3: a table gap
 is a table-PR backlog item, never a census correction.
 

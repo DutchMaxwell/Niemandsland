@@ -11,7 +11,7 @@ extends RefCounted
 ##                 prioritizing those with the lowest total remaining Tough."
 ##   • Takedown — "always target heroes first, and models with upgrades second, prioritizing those with
 ##                 the most expensive upgrade." (The sim has no per-model upgrade cost, so only the
-##                 'heroes first' tier is modelled — flagged in docs/SOLO_AI_RULES_COVERAGE.md.)
+##                 'heroes first' tier is modelled — flagged in docs/archive/SOLO_AI_RULES_COVERAGE.md.)
 ##
 ## Different weapon TYPES may each pick their own target under their own overlay — that is exactly OPR
 ## split-fire (core rules p.8: "you may split a unit's attacks between different targets by weapon type").
@@ -85,7 +85,7 @@ static func best_index(candidates: Array, overlay: int) -> int:
 
 ## Indices of every candidate whose official sort key EQUALS the best one's — a GENUINE tie, where the
 ## official rules would roll a die; the caller may rank the tied set by a utility metric instead (the
-## hybrid policy, docs/SOLO_AI_PLAN.md). Additive API: best_index and the key ordering are unchanged
+## hybrid policy, docs/archive/SOLO_AI_PLAN.md). Additive API: best_index and the key ordering are unchanged
 ## (the sim's behaviour is untouched).
 static func tied_with_best(candidates: Array, overlay: int, best_i: int) -> Array:
 	if best_i < 0 or best_i >= candidates.size():

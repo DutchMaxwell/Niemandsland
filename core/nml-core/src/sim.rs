@@ -11379,7 +11379,7 @@ pub(crate) fn mark_vs_source(state: &State, target: usize, grant: &str) -> &'sta
         .map_or("", |r| crate::rules::intern(&r.name))
 }
 
-/// SEAM 1 (Utility Buff, docs/plans/UTILITY_BUFF_SEAMS_2026-09-05.md §1) —
+/// SEAM 1 (Utility Buff, docs/archive/plans/UTILITY_BUFF_SEAMS_2026-09-05.md §1) —
 /// the live `casting_mod` net over the caster's own ledger (self plus its
 /// host, `mods::sum`'s own chain — Casting Buff/Debuff are never
 /// `beneficiary: "attackers"`, so this never needs the wider grant chain).

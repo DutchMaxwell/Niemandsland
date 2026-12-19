@@ -2,7 +2,7 @@ use super::*;
 
     // ------------------- wave 5 group (b): the Takedown Shot latch -----
 
-    // FEAT PR 2 (docs/plans/FEAT_DESIGN_2026-09-08.md §4). The shot seam
+    // FEAT PR 2 (docs/archive/plans/FEAT_DESIGN_2026-09-08.md §4). The shot seam
     // appends the once-per-game extra attack at the entry's own Quality
     // when the bearer's `State.feats_used` does not name "Takedown Shot",
     // then stamps the name — the #827 latch's second reader, gated on the

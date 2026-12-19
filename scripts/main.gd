@@ -564,7 +564,7 @@ func _ready() -> void:
 	# no banding "segments".
 	get_viewport().use_debanding = true
 
-	# Spawn PR 1/2 (design docs/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the recorder
+	# Spawn PR 1/2 (design docs/archive/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the recorder
 	# resolves a Spawn rule's NAMED unit at EXPORT time through the table's book
 	# lookup — the same one the beat itself uses — so the record stays self-contained.
 	AiActRecorder.spawn_profile_resolver = _solo_spawn_profile_stamp
@@ -8395,7 +8395,7 @@ const SOLO_MODELED_RULES: Array = ["AP", "Tough", "Deadly", "Takedown", "Relentl
 	# Battle Brothers, Mummified Undead): Destructive (weapon: unmodified-6→AP(+4), no regen bypass),
 	# Self-Repair (6+ wound-ignore, all models), Battleborn (round-start Shaken recovery on 4+),
 	# Unpredictable Fighter (melee: 1-3 AP(+1) / 4-6 +1 to hit), Royal Legion (+4" shooting range + 2"
-	# Charge via the move bands). See docs/SOLO_AI_RULES_COVERAGE.md for the per-army coverage table.
+	# Charge via the move bands). See docs/archive/SOLO_AI_RULES_COVERAGE.md for the per-army coverage table.
 	"Destructive", "Self-Repair", "Battleborn", "Unpredictable Fighter", "Royal Legion",
 	# Wave-5 top-breadth primitives (registry-derived params): Shred (save 1s → +1 wound), Indirect
 	# (moved -1 / no-LOS targeting / cover-ignore / hold overlay), Banner (+1 morale), Musician (+1"
@@ -19559,7 +19559,7 @@ func _solo_stamp_rule_unit_arrival(unit: GameUnit, origin: String) -> void:
 		unit.unit_properties["ambush_arrived_round"] = stamp
 
 
-## Spawn PR 1/2 (design docs/plans/SPAWN_DESIGN_2026-09-08.md §3.1): AiActRecorder's
+## Spawn PR 1/2 (design docs/archive/plans/SPAWN_DESIGN_2026-09-08.md §3.1): AiActRecorder's
 ## export-time resolution of one Spawn rule string — the SAME regex, book lookup and
 ## army source the beat uses (_solo_create_rule_unit), stamped through
 ## BattleSim._unit_profile so the header's `spawn_profiles` value has EXACTLY the

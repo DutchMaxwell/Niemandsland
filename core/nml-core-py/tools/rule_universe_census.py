@@ -413,7 +413,7 @@ _CONSUMED_PARAM_ROWS: tuple[ConsumedParams, ...] = (
     # mods.rs/sim.rs (#489): dice.rs sums hit_mod into to-hit (shoot+melee);
     # sim.rs sums morale_mod. def_mod/ap_mod/move_mod/range_bonus_in are
     # recorded, read by nothing on this core.
-    # Seam 1 (docs/plans/UTILITY_BUFF_SEAMS_2026-09-05.md, 2026-09-06):
+    # Seam 1 (docs/archive/plans/UTILITY_BUFF_SEAMS_2026-09-05.md, 2026-09-06):
     # sim.rs::casting_net_of now sums Role::Casting (mods.rs) into the cast
     # roll's target (spell.rs::cast_success_chance), gated
     # rule_on(rules_epoch, EPOCH_6_TABLE_RULES) at the sim.rs::cast_phase

@@ -1,6 +1,6 @@
 class_name SoloDifficulty
 extends RefCounted
-## Solo-AI ARENA — graded DIFFICULTY as POLICY KNOBS on the SAME deterministic engine (docs/SOLO_AI_PLAN.md
+## Solo-AI ARENA — graded DIFFICULTY as POLICY KNOBS on the SAME deterministic engine (docs/archive/SOLO_AI_PLAN.md
 ## "AI learning plan"). A difficulty NEVER changes what is LEGAL: every grade plays 100% by the rules. The
 ## knobs only shape the AI's CLEVERNESS in the discretionary zones the official rules leave open — the
 ## "genuine tie" targeting/EV points (the hybrid policy) and the objective-vs-fight emphasis. So a lower
@@ -115,7 +115,7 @@ const PRESETS := {
 	# NML-1073 M5: table-fidelity knobs default on, same as planner_v0 (see above).
 	"planner_v2": {"grade": Grade.NACHTMAHR, "ev_noise": 0.0, "rule_exploitation": 1.0, "mission_focus": 1.0, "coordination": 1.0, "persistence": 1.0, "lookahead": true, "avoid_overkill": true, "endgame_convergence": true, "planner": true, "placement": "rulebook", "eval_fit": true, "playout_search": true, "pool1_rollout": true, "hero_fold": true},
 	# The difficulty ladder (grill 25.09.2026, SoloGrade): the three lower grades are tree presets with
-	# the documented rekrut / veteran / kriegsherr knob vectors (docs/SOLO_AI_RULES_COVERAGE.md). NEW keys,
+	# the documented rekrut / veteran / kriegsherr knob vectors (docs/archive/SOLO_AI_RULES_COVERAGE.md). NEW keys,
 	# so the legacy names keep resolving to the ceiling for every arena tool and saved invocation.
 	"daemmerung": {"grade": Grade.REKRUT, "ev_noise": 0.40, "rule_exploitation": 0.0, "mission_focus": 0.35, "coordination": 0.0, "persistence": 0.0, "lookahead": false, "placement": "rulebook"},
 	"zwielicht": {"grade": Grade.VETERAN, "ev_noise": 0.15, "rule_exploitation": 0.5, "mission_focus": 0.70, "coordination": 0.60, "persistence": 0.5, "lookahead": false, "placement": "rulebook"},

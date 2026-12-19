@@ -7,7 +7,7 @@ The research verdict this job was briefed on says **PORT** ("a mid-game (re-)arr
 the remaining work is wiring that reading into the core's Ambush arrival seam"). **This note corrects that verdict to
 DESIGN.** The seam the verdict points at is a library function with no production caller, and the half the verdict
 itself flagged as missing — remove a unit as destroyed, then recreate it — is the wave-4 plan's own **S5** seam
-(`docs/plans/RULES_WAVE4_2026-09-06.md` §3: *"no seam; the core creates units only at deployment"*).
+(`docs/archive/plans/RULES_WAVE4_2026-09-06.md` §3: *"no seam; the core creates units only at deployment"*).
 
 ## 1. What the rule does on the table
 
