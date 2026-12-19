@@ -4290,7 +4290,7 @@ func _solo_deploy_side_prompt(you_roll: int, ai_roll: int) -> void:
 		you_roll, ai_roll, _solo_deploy_first_hint("You deploy first.")]
 	var edges := SoloController.deploy_edges(_solo_rules_system(), AiActRecorder.rules_epoch)
 	if edges.size() > 2:
-		var labels := {"neg_z": "Near (-Z)", "pos_z": "Far (+Z)", "neg_x": "Left (-X)", "pos_x": "Right (+X)"}
+		var labels := {"neg_z": "Near edge", "pos_z": "Far edge", "neg_x": "Left edge", "pos_x": "Right edge"}
 		var buttons: Array = []
 		for choice in edges:
 			var e := str((choice as Dictionary).get("edge", ""))

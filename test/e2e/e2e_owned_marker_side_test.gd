@@ -99,7 +99,7 @@ func test_edge_prompt_follows_the_core_edges() -> void:
 	_main.opr_army_manager.table_system = "aofs"
 	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE
 	roll.show_side_prompt(5, 3)
-	assert_array(roll.strip_button_texts()).is_equal(["Near (-Z)", "Far (+Z)", "Left (-X)", "Right (+X)"])
+	assert_array(roll.strip_button_texts()).is_equal(["Near edge", "Far edge", "Left edge", "Right edge"])
 	_main.opr_army_manager.table_system = "gf"
 	roll.show_side_prompt(5, 3)
 	assert_array(roll.strip_button_texts()).is_equal(["Keep my zone", "Take the other zone"])
