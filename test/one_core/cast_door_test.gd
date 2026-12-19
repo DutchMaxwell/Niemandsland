@@ -36,7 +36,7 @@ const TERRIFYING_FURY := {"name": "Terrifying Fury", "threshold": 1, "range_in":
 const SEEDS: Array[int] = [0, 1, 2, 3, 8, 11]
 const DEEP_HYPNOSIS := {"name": "Deep Hypnosis", "threshold": 1, "range_in": 18, "needs_los": true,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"}, "effect": {"kind": "utility"}}
-## The core's `PENDING_EPOCH_MORALE_TEST_SPELLS` (acts.rs): not released, so the recorder's live epoch is below it.
+## The core's frozen `EPOCH_169_MORALE_TEST_SPELLS` (acts.rs): live from epoch 169.
 const MORALE_TEST_SPELLS_EPOCH := 169
 
 
@@ -315,7 +315,7 @@ func test_deep_hypnosis_forces_a_morale_test_from_the_morale_test_spells_epoch(t
 	var epoch0 := AiActRecorder.rules_epoch
 	var bad: Array = []
 	var seen := {"FAILED": 0, "passed": 0}
-	for epoch in [MORALE_TEST_SPELLS_EPOCH, epoch0]:
+	for epoch in [epoch0, MORALE_TEST_SPELLS_EPOCH - 1]:
 		AiActRecorder.rules_epoch = epoch
 		_main.solo_controller._core_header_done = false   # the core takes the epoch from the game header, sent once per game
 		for s in SEEDS:
@@ -324,7 +324,7 @@ func test_deep_hypnosis_forces_a_morale_test_from_the_morale_test_spells_epoch(t
 			var tested: Array = (door["lines"] as Array).filter(func(l: Variant) -> bool:
 				return str(l).contains("Deep Hypnosis: Mystic forces a morale test on Foe"))
 			var moved: float = float(door["foe_moved_in"])
-			if epoch != MORALE_TEST_SPELLS_EPOCH:
+			if epoch < MORALE_TEST_SPELLS_EPOCH:
 				if not tested.is_empty() or bool(foe_row["shaken"]) or moved > 0.01:
 					bad.append("epoch %d seed %d: below the epoch the hit must land nothing (test %s, shaken %s, moved %.2f)" % [
 						epoch, s, tested, foe_row["shaken"], moved])

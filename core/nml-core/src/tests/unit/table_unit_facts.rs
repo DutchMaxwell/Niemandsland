@@ -155,3 +155,19 @@ fn the_brace_input_sums_living_carriers_at_the_stacking_epoch() {
     let rule = member(&["Brace in Melee"], 3, &[]);
     assert_eq!(facts(&rule, &[], false, EPOCH_166_BRACE_STACKS).brace_models, 3, "a unit rule makes every living model a carrier");
 }
+
+#[test]
+fn drag_difficult_override_unifies_aircraft_and_debuff_from_epoch_172() {
+    let aircraft = vec!["Aircraft".to_string()];
+    let debuff = vec!["Difficult Terrain (spell)".to_string()];
+    let strider = vec!["Strider".to_string()];
+    assert_eq!(drag_difficult_override(&strider, crate::acts::EPOCH_166_BRACE_STACKS), Some(false));
+    assert_eq!(drag_difficult_override(&aircraft, crate::acts::EPOCH_166_BRACE_STACKS), None);
+    assert_eq!(drag_difficult_override(&debuff, crate::acts::EPOCH_166_BRACE_STACKS), None);
+    assert_eq!(drag_difficult_override(&aircraft, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY - 1), None);
+    assert_eq!(drag_difficult_override(&debuff, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY - 1), None);
+    assert_eq!(drag_difficult_override(&aircraft, crate::acts::CURRENT_RULES_EPOCH), Some(false));
+    assert_eq!(drag_difficult_override(&debuff, crate::acts::CURRENT_RULES_EPOCH), Some(true));
+    assert_eq!(drag_difficult_override(&aircraft, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY), Some(false));
+    assert_eq!(drag_difficult_override(&debuff, crate::acts::EPOCH_172_DRAG_DIFFICULT_UNIFY), Some(true));
+}

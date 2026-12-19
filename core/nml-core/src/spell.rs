@@ -564,7 +564,7 @@ pub fn official_pick_order(list_size: usize, d3: i64, caster_x: i64) -> Vec<usiz
 /// pinned army-book texts. 47 of the 56 castable instances land; the 9 that
 /// stay skipped (Berserker Frenzy, Furious Frenzy, Coordinated Aggression,
 /// Deep Hypnosis, Seductive Invocation) have no read side in this sim. From
-/// `PENDING_EPOCH_MORALE_TEST_SPELLS` Deep Hypnosis and Seductive Invocation
+/// `EPOCH_169_MORALE_TEST_SPELLS` Deep Hypnosis and Seductive Invocation
 /// land too (`PushOnFailedMorale`, `on_at`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UtilityArchetype {
@@ -584,7 +584,7 @@ pub enum UtilityArchetype {
     /// "must take a Morale Test. If failed you may move it by up to 6" in a straight line in any direction. Each unit
     /// may only be moved once per round in this way." (Deep Hypnosis, Seductive Invocation) - the Mind Control test
     /// and push (`sim::mind_control_on`) on the tray; the expectation path lands the Shaken whole at cast success and
-    /// declines the optional push. From `PENDING_EPOCH_MORALE_TEST_SPELLS` only (`on_at`).
+    /// declines the optional push. From `EPOCH_169_MORALE_TEST_SPELLS` only (`on_at`).
     PushOnFailedMorale { move_in: i64 },
     /// GF / GFF / AoF / AoFS v3.6.1 ("Shifting Form", "Aether-Cloud Rune",
     /// "Burn the Heretic"): enemy unit loses `tokens` spell tokens in total
@@ -593,7 +593,7 @@ pub enum UtilityArchetype {
     TokenDrain { tokens: i64 },
     /// "Pick up to two enemy units ..., which friendly units get <grant> on their weapons [when shooting] against once"
     /// — an attackers-side once-record on the picked unit, read by the next friendly volley against it and spent by that
-    /// exchange (`PENDING_EPOCH_MARKED_TARGET_SPELLS`).
+    /// exchange (`EPOCH_170_MARKED_TARGET_SPELLS`).
     MarkVs { grant: &'static str },
 }
 
@@ -614,7 +614,7 @@ impl UtilityArchetype {
 
     /// Does this archetype land at `rules_epoch` on the tray and expectation paths? Every archetype from
     /// `EPOCH_52_UTILITY_SPELLS` (the callers' own gate) except the morale-test push, which waits for its own
-    /// `since_epoch` (`PENDING_EPOCH_MORALE_TEST_SPELLS`).
+    /// `since_epoch` (`EPOCH_169_MORALE_TEST_SPELLS`).
     pub fn on_at(self, rules_epoch: u32) -> bool {
         match self {
             UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::rule_on(rules_epoch, self.since_epoch()),
@@ -625,9 +625,9 @@ impl UtilityArchetype {
     /// The epoch at which this utility archetype activates.
     pub fn since_epoch(self) -> u32 {
         match self {
-            UtilityArchetype::TokenDrain { .. } => crate::acts::PENDING_EPOCH_SPELL_TOKEN_DRAIN,
-            UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::PENDING_EPOCH_MORALE_TEST_SPELLS,
-            UtilityArchetype::MarkVs { .. } => crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS,
+            UtilityArchetype::TokenDrain { .. } => crate::acts::EPOCH_168_SPELL_TOKEN_DRAIN,
+            UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::EPOCH_169_MORALE_TEST_SPELLS,
+            UtilityArchetype::MarkVs { .. } => crate::acts::EPOCH_170_MARKED_TARGET_SPELLS,
             _ => crate::acts::EPOCH_52_UTILITY_SPELLS,
         }
     }
@@ -728,12 +728,12 @@ pub fn cast_base_target(base: i64, net: i64) -> i64 {
 }
 
 /// The rule a landed marked-target spell hands friendly attackers of the picked unit, "" when `spell` is none or the record's
-/// epoch is below `PENDING_EPOCH_MARKED_TARGET_SPELLS`. The one answer for the sim's cast, the core's tray cast and the table's
+/// epoch is below `EPOCH_170_MARKED_TARGET_SPELLS`. The one answer for the sim's cast, the core's tray cast and the table's
 /// record (`NmlCore.marked_target_grant`), so all three place the same attackers-side once-record.
 pub fn marked_target_grant(spell: &str, rules_epoch: u32) -> &'static str {
     match utility_archetype_of(spell) {
         Some(UtilityArchetype::MarkVs { grant })
-            if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKED_TARGET_SPELLS) => grant,
+            if rule_on(rules_epoch, crate::acts::EPOCH_170_MARKED_TARGET_SPELLS) => grant,
         _ => "",
     }
 }
