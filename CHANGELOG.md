@@ -12,6 +12,7 @@ This release turns the table into a place. The game builds whole battlefields fo
 
 ### Highlights
 
+- **One rules engine for every mode.** Every move, shot, charge, spell and morale test in solo, hot-seat, online and NACHTMAHR's own thinking is now settled by one shared rules core, so the same situation gives the same result everywhere and recorded games replay exactly. NACHTMAHR answers much faster too — measured over 200 games, 95% of its activations now take at most 0.3 s (0.3.15: up to 10.5 s), and the slowest takes 0.9 s (0.3.15: 70 s). (#3546, #4294, #4318, #4381, #4476, #2629, #4440, #5175, #5208)
 - **Generated battlefields.** A 4 x 4 ft table can be laid with a board the game builds itself, and every board carries a short code (TW-... or RT-...) that lays that same board again. (#3094, #3850, #3981)
 - **Tiefwerk and the ruined town.** A four-tier undercity of ladders, decks and toxic sumps, and a whole town of streets, houses and gardens; every board lies on a game table that fades into the dark. (#3138, #3268, #5253)
 - **A new table setup.** Five steps from game system to layout: you pick who is at the table (solo against NACHTMAHR, two players on one screen, or an online room), NACHTMAHR and its army travel to the table, and the layout step shows a real preview of the ground you are about to play on. (#3823, #3827, #4149)
@@ -464,6 +465,8 @@ This release turns the table into a place. The game builds whole battlefields fo
 
 - The opponent scores somewhat lower against the built-in reference AI than in 0.3.15 (about 9 points in 200 paired games); we are investigating.
 - Age of Fantasy: Regiments — the rules automation resolves dice, wounds and the back-row casualties, but not facing: pivots, flank and rear charges and their morale penalties are yours to apply (the F key shows the arcs).
+- Firefight / Skirmish: Takedown has not yet been tried in a real game (no bundled opponent list carries it).
+- Firefight / Skirmish: a few rare army-book rules are not automated yet; the game names them at game start ("Rules you apply by hand") and in the battle log instead of guessing — apply them by hand. Full automation is planned for 0.3.17.
 
 ### Under the hood
 
