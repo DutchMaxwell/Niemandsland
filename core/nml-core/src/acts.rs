@@ -1332,6 +1332,12 @@ pub const EPOCH_173_INDIRECT_MARK_HOLD: u32 = 173;
 /// `assets/solo/rules_mechanics_{gff,aofs}.json`, `tools/rules_mechanics_export.py` `SPINOFF_361_EPOCH`). Earlier
 /// gff / aofs recordings keep the 3.5.3 skirmish reads.
 pub const EPOCH_174_SPINOFF_361: u32 = 174;
+
+/// GF Advanced Rulebook v3.6.0 :615-621 and AoF: Regiments Advanced Rules v3.6.1 :1120-1128 (Dangerous Terrain):
+/// if any model in a unit moves into or through Dangerous terrain, the entire unit takes the test, rolling as many
+/// dice as the wounds it would take to destroy the unit. Below this epoch a consolidation keeps its per-model
+/// count; from it a consolidation uses the same whole-unit test as every other move at `EPOCH_73_V36`.
+pub const PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT: u32 = 178;
 pub const CURRENT_RULES_EPOCH: u32 = 174;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
