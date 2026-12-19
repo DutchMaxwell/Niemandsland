@@ -245,7 +245,7 @@ PRIMITIVE_PARAMS = {
 # "bearer + up to 2 friendly units picked before the game" scope; the full
 # games grant the bearer's own unit. The picked-units facet is data here so
 # the loader can surface it; the solo automation applies the bearer scope and
-# flags the pick as manual (see docs/SOLO_AI_RULES_COVERAGE.md).
+# flags the pick as manual (see docs/archive/SOLO_AI_RULES_COVERAGE.md).
 SYSTEM_PARAM_OVERRIDES = {
     ("gff", "Banner"): {"morale_bonus": 1, "scope": "picked", "picked_units": 2},
     ("aofs", "Banner"): {"morale_bonus": 1, "scope": "picked", "picked_units": 2},

@@ -6201,7 +6201,7 @@ fn reanimation_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option
 }
 
 /// One carried "Speed Feat" — the once-per-game move bonus, the latch's
-/// first reader (FEAT PR 1, docs/plans/FEAT_DESIGN_2026-09-08.md §4): the
+/// first reader (FEAT PR 1, docs/archive/plans/FEAT_DESIGN_2026-09-08.md §4): the
 /// table's move pass spends it at `rounds_left <= 2`
 /// (solo_controller.gd:1704-1726) and rides `+advance_mod`/+`rush_mod` on
 /// that one activation's bands. The READ is a runtime state read — the
@@ -6242,7 +6242,7 @@ fn speed_feat_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<
     None
 }
 
-/// FEAT PR 3 (docs/plans/FEAT_DESIGN_2026-09-08.md §3-4, PRs 3+4 folded by
+/// FEAT PR 3 (docs/archive/plans/FEAT_DESIGN_2026-09-08.md §3-4, PRs 3+4 folded by
 /// coordinator ruling) — the two aof once-per-game latch feats, stamped BY
 /// NAME (the #489 lesson): "Precision Feat" (ghostly_undead +
 /// ossified_undead, primitive `Shot Modifier`, params hit_bonus 1 /
@@ -7486,7 +7486,7 @@ fn stamp_takedown_strike_named(
     });
 }
 
-/// FEAT PR 2 (docs/plans/FEAT_DESIGN_2026-09-08.md §4) — the once-per-game
+/// FEAT PR 2 (docs/archive/plans/FEAT_DESIGN_2026-09-08.md §4) — the once-per-game
 /// bonus RANGED attack "Takedown Shot" (gf x2 — Human Inquisition, Ratmen
 /// Clans; primitive `Takedown` with `extra_attack_q: 2, ap: 2,
 /// uses_per_game: 1`; the printed text adds Deadly(3)): "Once per game,
@@ -8858,7 +8858,7 @@ impl UnitStatic {
         if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
             stamp_takedown_strike_named(reg, p, &mut melee, "Takedown Strike");
         }
-        // FEAT PR 2 (docs/plans/FEAT_DESIGN_2026-09-08.md §4), gated on the
+        // FEAT PR 2 (docs/archive/plans/FEAT_DESIGN_2026-09-08.md §4), gated on the
         // FROZEN `EPOCH_7_TABLE_RULES`: "Takedown Shot" is the once-per-game
         // bonus RANGED attack under its own name — see
         // `stamp_takedown_shot_named`. A record below epoch 7 keeps the

@@ -294,7 +294,7 @@ fairness oracle byte-identical) and cited against the PDFs:
    the EV devalues a defender whose majority sits in woods/ruins.
 
 (Findings 2 movement-gather, 4 ambush pacing and 7 activation choreography are presentation/planner fixes
-without rule-coverage claims; see the commit series and `docs/SOLO_AI_PLAN.md`.)
+without rule-coverage claims; see the commit series and `docs/archive/SOLO_AI_PLAN.md`.)
 
 ## Wave 4 — army-book weapon/unit rules IMPLEMENTED (real game, 2026-07-10)
 

@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Teleport / Ethereal — the table-side PR 1 (design #816, docs/plans/TELEPORT_DESIGN_2026-09-08.md).
+## Teleport / Ethereal — the table-side PR 1 (design #816, docs/archive/plans/TELEPORT_DESIGN_2026-09-08.md).
 ## RED-GREEN without boxes: these tests are pushed FIRST (this commit) and must FAIL against a main
 ## that has no teleport seam; the handler commit turns them green.
 ## Covered (brief §6):
