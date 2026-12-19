@@ -11,7 +11,7 @@ const ParityTable := preload("res://test/parity/parity_table.gd")
 const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
 	"faction_folder": "battle_brothers", "rules": []}
-const TAKEDOWN_HERO_EPOCH := 180   # the core's PENDING_EPOCH_TAKEDOWN_HERO
+const TAKEDOWN_HERO_EPOCH := 180   # the core's EPOCH_180_TAKEDOWN_HERO
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -34,7 +34,7 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	SoloHarness.lesson_paused(_main)
-	AiActRecorder.rules_epoch = TAKEDOWN_HERO_EPOCH
+	assert_int(AiActRecorder.rules_epoch).is_greater_equal(TAKEDOWN_HERO_EPOCH)
 	_lines = []
 	_main.battle_log.entry_added.connect(_tap)
 

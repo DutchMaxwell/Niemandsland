@@ -334,7 +334,7 @@ var _deployment_preview := false
 ## When true the two deployment-zone colours are swapped, so a player who takes the OTHER table
 ## edge on an asymmetric map can make the zone colour match their side (issue: deployment flip).
 var deployment_colors_flipped := false
-## "z" = long edges (default), "x" = short edges (AoFS any table edge from pending epoch 175).
+## "z" = long edges (default), "x" = short edges (AoFS any table edge from EPOCH_175_AOFS_DEPLOY_ANY_EDGE).
 var deployment_axis := "z"
 var grid_cells := {}  # Dictionary[Vector2i, TerrainType] - stores terrain data
 var grid_rotation_degrees := 0.0

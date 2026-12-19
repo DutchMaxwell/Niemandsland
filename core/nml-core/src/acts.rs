@@ -1169,23 +1169,6 @@ pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
 /// - MIRROR: `act_recorder.gd` stamps 141 in the same change.
 pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
-
-
-
-
-
-/// GFF / AoFS v3.6.1 army books: the rows the skirmish-only factions never got. Each "Enhanced X (Aura)" is the 3.6 name of
-/// the faction's 3.5.3 "X Boost (Aura)" row, read as its GF / AoF twin with the same text; the partial rows (Purge, Smash,
-/// Fragment, the picking auras, ...) copy the same rule's row from another faction (`rules_mechanics_export.py`
-/// PENDING_SPINOFF_ROWS). From 176 the rows answer and the name seams below read the new names; earlier recordings
-/// keep the rules unmodeled.
-pub const PENDING_EPOCH_SPINOFF_ROWS: u32 = 176;
-
-/// AoFS v3.6.1 Saurians, Reliable when Shooting ("Hana, Deadly Sniper"): the model's ranged weapons count as Reliable. From 177 the
-/// catalogue row answers and `UnitStatic::build_for` stamps every ranged profile Reliable, the volley log naming the rule; earlier
-/// recordings keep the rule unread.
-pub const PENDING_EPOCH_RELIABLE_WHEN_SHOOTING: u32 = 177;
-
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
@@ -1338,30 +1321,44 @@ pub const EPOCH_173_INDIRECT_MARK_HOLD: u32 = 173;
 /// gff / aofs recordings keep the 3.5.3 skirmish reads.
 pub const EPOCH_174_SPINOFF_361: u32 = 174;
 
+/// AoF: Skirmish Advanced Rules v3.6.1 p.6 Deployment: "The winner chooses one table edge to deploy on" (the Core
+/// sheet says the long table edge, but Advanced outranks it). From 175 the side setup may pick any of the four
+/// table edges; earlier epochs and every other system keep the long edge.
+pub const EPOCH_175_AOFS_DEPLOY_ANY_EDGE: u32 = 175;
+
+/// GFF / AoFS v3.6.1 army books: the rows the skirmish-only factions never got. Each "Enhanced X (Aura)" is the 3.6 name of
+/// the faction's 3.5.3 "X Boost (Aura)" row, read as its GF / AoF twin with the same text; the partial rows (Purge, Smash,
+/// Fragment, the picking auras, ...) copy the same rule's row from another faction (`rules_mechanics_export.py`
+/// PENDING_SPINOFF_ROWS). From 176 the rows answer and the name seams below read the new names; earlier recordings
+/// keep the rules unmodeled.
+pub const EPOCH_176_SPINOFF_ROWS: u32 = 176;
+
+/// AoFS v3.6.1 Saurians, Reliable when Shooting ("Hana, Deadly Sniper"): the model's ranged weapons count as Reliable. From 177 the
+/// catalogue row answers and `UnitStatic::build_for` stamps every ranged profile Reliable, the volley log naming the rule; earlier
+/// recordings keep the rule unread.
+pub const EPOCH_177_RELIABLE_WHEN_SHOOTING: u32 = 177;
+
 /// GF Advanced Rulebook v3.6.0 :615-621 and AoF: Regiments Advanced Rules v3.6.1 :1120-1128 (Dangerous Terrain):
 /// if any model in a unit moves into or through Dangerous terrain, the entire unit takes the test, rolling as many
 /// dice as the wounds it would take to destroy the unit. Below this epoch a consolidation keeps its per-model
 /// count; from it a consolidation uses the same whole-unit test as every other move at `EPOCH_73_V36`.
-pub const PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT: u32 = 178;
+pub const EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT: u32 = 178;
 
 /// GF / GFF / AoF / AoFS / AoFR v3.6.1 Core Rules, Caster(X): once per activation, before attacking, a caster may
 /// try casting one or more spells, with only one try per spell. From 179 the core records each caster's tried spells
 /// in per-activation `State::spells_tried`, refuses a repeat in the same activation (within one transcript or across
 /// successive `Input::Casts` calls on the session state), and reports tried spells to the table picker. Earlier
 /// recordings keep the pre-179 behaviour byte-exact.
-pub const PENDING_EPOCH_CASTER_ONCE_PER_SPELL: u32 = 179;
-pub const CURRENT_RULES_EPOCH: u32 = 174;
-/// AoF: Skirmish Advanced Rules v3.6.1 p.6 Deployment: "The winner chooses one table edge to deploy on" (the Core
-/// sheet says the long table edge, but Advanced outranks it). From 175 the side setup may pick any of the four
-/// table edges; earlier epochs and every other system keep the long edge.
-pub const PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE: u32 = 175;
+pub const EPOCH_179_CASTER_ONCE_PER_SPELL: u32 = 179;
 
 /// GF Advanced Rules v3.6.0 / AoF / AoF: Regiments Advanced Rules v3.6.1, Takedown: "pick any model in the target unit
 /// ... resolve as if it was a unit of [1]" (the book's example: a Stealth Hero in a unit without Stealth, -1 to hit).
 /// From 180 the Takedown choice also offers the target's joined Heroes (after the host slots), and the pick is resolved
 /// with its OWN Stealth and OWN Defense (a unit of [1] overrides the Hero's "unit Defense" clause). Earlier recordings
 /// pick host models only, at the unit's Stealth and Defense.
-pub const PENDING_EPOCH_TAKEDOWN_HERO: u32 = 180;
+pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
+
+pub const CURRENT_RULES_EPOCH: u32 = 180;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2766,7 +2763,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 174, "the live epoch is EPOCH_174_SPINOFF_361");
+        assert_eq!(CURRENT_RULES_EPOCH, 180, "the live epoch is EPOCH_180_TAKEDOWN_HERO");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2776,7 +2773,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":174}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":180}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,

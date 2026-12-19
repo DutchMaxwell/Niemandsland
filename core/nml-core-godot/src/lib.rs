@@ -406,7 +406,7 @@ impl NmlCore {
     }
 
     /// Spell names `caster` has already tried in handle `h`'s open activation (`nml_core::activation::tried_spells`,
-    /// gated on `PENDING_EPOCH_CASTER_ONCE_PER_SPELL`).
+    /// gated on `EPOCH_179_CASTER_ONCE_PER_SPELL`).
     #[func]
     fn tried_spells(&mut self, h: i64, caster: GString) -> PackedStringArray {
         let Some(i) = self.index(h) else { return PackedStringArray::new() };

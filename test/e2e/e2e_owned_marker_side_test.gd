@@ -63,7 +63,7 @@ func test_sabotage_short_edge_moves_markers_and_owners(timeout := 120000) -> voi
 	_main.table.setup_table(Vector2(6, 4))
 	SoloHarness.start(_main, [2])
 	var roll := preload("res://test/support/roll_off_facade.gd").new(_main)
-	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE
+	assert_int(AiActRecorder.rules_epoch).is_greater_equal(AiActRecorder.EPOCH_175_AOFS_DEPLOY_ANY_EDGE)
 	_main.opr_army_manager.table_system = "aofs"
 	roll.arm_mission("sabotage")
 	roll.apply_mission()
@@ -82,7 +82,7 @@ func test_seize_ground_short_edge_moves_quarter_centres(timeout := 120000) -> vo
 	_main.table.setup_table(Vector2(6, 4))
 	SoloHarness.start(_main, [2])
 	var roll := preload("res://test/support/roll_off_facade.gd").new(_main)
-	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE
+	assert_int(AiActRecorder.rules_epoch).is_greater_equal(AiActRecorder.EPOCH_175_AOFS_DEPLOY_ANY_EDGE)
 	_main.opr_army_manager.table_system = "aofs"
 	roll.arm_mission("seize_ground")
 	roll.apply_mission()
@@ -97,7 +97,7 @@ func test_seize_ground_short_edge_moves_quarter_centres(timeout := 120000) -> vo
 func test_edge_prompt_follows_the_core_edges() -> void:
 	var roll := preload("res://test/support/roll_off_facade.gd").new(_main)
 	_main.opr_army_manager.table_system = "aofs"
-	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE
+	assert_int(AiActRecorder.rules_epoch).is_greater_equal(AiActRecorder.EPOCH_175_AOFS_DEPLOY_ANY_EDGE)
 	roll.show_side_prompt(5, 3)
 	assert_array(roll.strip_button_texts()).is_equal(["Near edge", "Far edge", "Left edge", "Right edge"])
 	_main.opr_army_manager.table_system = "gf"

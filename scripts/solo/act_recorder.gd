@@ -260,7 +260,13 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Stateless drag Difficult-terrain check unifies Aircraft / Difficult Terrain debuff from EPOCH_172_DRAG_DIFFICULT_UNIFY.
 ## Indirect Mark / Triangulation Bots / Nature's Guidance need a declared Hold from EPOCH_173_INDIRECT_MARK_HOLD.
 ## Firefight / AoF: Skirmish 3.6.1 army-book rules and Immobile go live from EPOCH_174_SPINOFF_361.
-static var rules_epoch: int = 174
+## AoF: Skirmish roll-off winner may choose any of the four table edges from EPOCH_175_AOFS_DEPLOY_ANY_EDGE.
+## Firefight / AoF: Skirmish spin-off army-book rows (Enhanced X, partial rows) go live from EPOCH_176_SPINOFF_ROWS.
+## AoFS Saurians Reliable when Shooting stamps ranged weapons Reliable from EPOCH_177_RELIABLE_WHEN_SHOOTING.
+## Consolidation Dangerous-terrain tests roll the whole unit's remaining wounds from EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT.
+## Caster(X) permits at most one try per spell per activation across all five systems from EPOCH_179_CASTER_ONCE_PER_SPELL.
+## Takedown offers joined Heroes and resolves any pick as a unit of [1] (own Stealth/Defense) from EPOCH_180_TAKEDOWN_HERO.
+static var rules_epoch: int = 180
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -409,9 +415,9 @@ const EPOCH_145_GROWTH_BALANCES := 145
 ## (Impact) — a Fatigued charger rolls no Impact or Heavy Impact dice in the melee EV estimate (`AiEv.impact_ev`).
 ## Earlier epochs keep the legacy estimate behaviour.
 const EPOCH_161_FATIGUED_IMPACT_EV := 161
-## Pending mirror of the core's `PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE` (175): AoFS Advanced 3.6.1 lets the
+## Mirror of the core's `EPOCH_175_AOFS_DEPLOY_ANY_EDGE` (175): AoFS Advanced 3.6.1 lets the
 ## roll-off winner choose any one table edge. The table offers the four edges from this epoch on.
-const PENDING_EPOCH_AOFS_DEPLOY_ANY_EDGE := 175
+const EPOCH_175_AOFS_DEPLOY_ANY_EDGE := 175
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
