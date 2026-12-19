@@ -39,16 +39,21 @@ func before_test() -> void:
 
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch0   # statics leak across gdUnit tests
+	_free_nets()
+	CoreActivation.reset_all(_main)
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+## Puts the real network back and frees the capturing nets and peer managers (inside the test, so gdUnit sees no orphan).
+func _free_nets() -> void:
 	_main.network_manager = _real_net
 	_main.opr_army_manager.network_manager = _real_net
 	_main.solo_controller.network_manager = _real_net
 	for n in _nets:
 		(n as Object).free()
 	_nets.clear()
-	CoreActivation.reset_all(_main)
-	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
-	_main = null
-	_runner = null
 
 
 ## A network that records every remote call instead of sending it (the regiment_picked_landing_test pattern).
@@ -148,6 +153,7 @@ func test_a_core_landing_reaches_the_peer_without_the_unreliable_batch(timeout :
 	assert_float(gap).override_failure_message("the peer's block is %.1f mm off the host's (%d pose syncs)" % [
 		gap * 1000.0, poses]).is_less_equal(TOL_M)
 	RosterSweep.free_units(_main, [host.game_unit, (t["twin"] as Regiment).game_unit])
+	_free_nets()
 
 
 func test_a_wound_after_the_landing_keeps_both_blocks_alike(timeout := 120000) -> void:
@@ -162,6 +168,7 @@ func test_a_wound_after_the_landing_keeps_both_blocks_alike(timeout := 120000) -
 	assert_float(gap).override_failure_message("after the wound the peer's block is %.1f mm off" % [gap * 1000.0]) \
 		.is_less_equal(TOL_M)
 	RosterSweep.free_units(_main, [host.game_unit, (t["twin"] as Regiment).game_unit])
+	_free_nets()
 
 
 ## A save taken after the landing (`Regiment.to_dict`, what the save writes) restores the tray where the core put it.
@@ -182,3 +189,4 @@ func test_a_save_after_the_landing_restores_the_tray_pose(timeout := 120000) -> 
 	assert_float(absf(angle_difference(reg.tray.global_rotation.y, host.tray.global_rotation.y))).is_less(0.001)
 	twin.tray.queue_free()
 	RosterSweep.free_units(_main, [host.game_unit, twin.game_unit])
+	_free_nets()
