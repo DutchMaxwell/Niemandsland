@@ -269,7 +269,9 @@ func test_the_settlement_warns_about_overlapping_human_units(timeout := 120000) 
 func test_the_settlement_warns_about_a_human_unit_off_the_table(timeout := 120000) -> void:
 	SoloHarness.start(_main)
 	var rect := preload("res://test/support/arrival_facade.gd").table_rect(_main)
-	_register(1, "Edge Walkers", Vector3(rect.end.x + 0.01, 0.0, 0.0), 2)
+	# Three models 30 mm apart: the unit's centre stays on the table (a unit wholly past the edge is a tray unit and
+	# Start refuses it), the last model stands 20 mm past the edge - as the acceptance game's Cyber Lizards did.
+	_register(1, "Edge Walkers", Vector3(rect.end.x - 0.04, 0.0, 0.0), 3)
 	_register(2, "Pathfinders", ON_TABLE_2)
 
 	_main.solo_controller.deploy_finish()
