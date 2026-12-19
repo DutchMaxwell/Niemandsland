@@ -466,7 +466,7 @@ This release turns the table into a place. The game builds whole battlefields fo
 - The opponent scores somewhat lower against the built-in reference AI than in 0.3.15 (about 9 points in 200 paired games); we are investigating.
 - Age of Fantasy: Regiments — the rules automation resolves dice, wounds and the back-row casualties, but not facing: pivots, flank and rear charges and their morale penalties are yours to apply (the F key shows the arcs).
 - Firefight / Skirmish: Takedown has not yet been tried in a real game (no bundled opponent list carries it).
-- Firefight / Skirmish: a few rare army-book rules are not automated yet; the game names them at game start ("Rules you apply by hand") and in the battle log instead of guessing — apply them by hand. Full automation is planned for 0.3.17.
+- Firefight: one spell, Berserker Frenzy (Berserker Clans), is not automated yet; when it is cast, the battle log names it and asks you to apply it by hand.
 
 ### Under the hood
 

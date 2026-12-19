@@ -11,9 +11,8 @@ not there yet and what to watch for. The full done / in-progress / planned break
   reference AI, the opponent scores slightly lower than in 0.3.15; we are investigating.
 - **Firefight / Skirmish — Takedown:** Takedown has not yet been tried in a real game (no bundled
   opponent list carries it).
-- **Firefight / Skirmish — rare army-book rules:** A few rare army-book rules are not automated yet;
-  the game names them at game start ("Rules you apply by hand") and in the battle log instead of
-  guessing — apply them by hand. Full automation is planned for 0.3.17.
+- **Firefight — one spell by hand:** Berserker Frenzy (Berserker Clans) is not automated yet; when it
+  is cast, the battle log names it and asks you to apply it by hand.
 
 ## By design (not bugs)
 
