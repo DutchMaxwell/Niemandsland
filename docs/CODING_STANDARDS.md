@@ -296,11 +296,10 @@ class BaseShape:
     var semi_z: float = 0.0            # OVAL/RECT: half-extent along local Z (metres)
 ```
 
-The rule has a deliberate exception: `volumetric_los.gd` (`VolumetricLos`, the single
-line-of-sight truth) represents model cylinders and terrain volumes as plain `Dictionary`
-records, not typed classes — documented in the module itself, because they are a shared data feed
-(`terrain_overlay.gd`'s `los_volumes()` registry) crossing a module boundary where a loose,
-serializable shape is the simpler contract. Prefer a typed class for state your own code owns; a
+The rule has a deliberate exception: the board snapshot handed to the rules core
+(`BattleSim.state_to_plain`, read by `NmlCore`) is plain `Dictionary` data, not typed classes, because it is a
+shared data feed crossing the GDScript-to-Rust boundary, where a loose, serializable shape is the
+simpler contract. Prefer a typed class for state your own code owns; a
 dictionary can be the right call for a data feed shared across a boundary like that one.
 
 ---
