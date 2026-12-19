@@ -44,10 +44,7 @@ func _exit_tree() -> void:
 
 ## Record one event. `ai` tags Solo-AI-originated events (so the AI filter can surface them regardless of
 ## their combat/movement category). Emits entry_added for the panel; drops the oldest past CAP.
-## With `once`, an entry identical to the immediately previous one is not written again.
-func log_event(category: int, text: String, ai: bool = false, detail: String = "", once: bool = false) -> Dictionary:
-	if once and not _entries.is_empty() and str((_entries[-1] as Dictionary).get("text", "")) == text:
-		return {}
+func log_event(category: int, text: String, ai: bool = false, detail: String = "") -> Dictionary:
 	var entry := {"round": current_round, "category": category, "ai": ai, "text": text, "seq": _seq}
 	if not detail.is_empty():
 		# Stage 3 (transparency): optional plain-language reasoning — the panel renders the

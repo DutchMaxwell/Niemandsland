@@ -17773,7 +17773,7 @@ func _deployment_gate_refuses_start() -> bool:
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL,
 					"Start refused — %d unit(s) on forbidden rest: %s (%s)." % [stuck.size(),
-						_tray_names(stuck, 99), OPRApiClient.rules_cite(_solo_rules_system())], false, "", true)
+						_tray_names(stuck, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
 			return true
 		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
 			_table_warn_deployment(opr_army_manager.get_game_units_for_player(slot) if slot >= 0 \
@@ -17804,7 +17804,7 @@ func _deployment_gate_refuses_start() -> bool:
 	_solo_show_toast(message, REFUSAL_TOAST_HIDE_S)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
-			"Start refused — %s (%s)." % [detail, OPRApiClient.rules_cite(_solo_rules_system())], false, "", true)
+			"Start refused — %s (%s)." % [detail, OPRApiClient.rules_cite(_solo_rules_system())], false)
 	return true
 
 

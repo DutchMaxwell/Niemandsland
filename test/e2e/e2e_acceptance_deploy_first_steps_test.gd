@@ -131,7 +131,7 @@ func test_guided_done_with_a_tray_unit_names_it_and_points_to_the_tray(timeout :
 		.not_contains("top-left menu")
 	await E2EBoot.settle(get_tree())
 
-func test_a_repeated_done_click_does_not_repeat_the_same_refusal_line(timeout := 120000) -> void:
+func test_two_done_clicks_write_two_refusal_lines(timeout := 120000) -> void:
 	SoloHarness.start(_main, [2])
 	_register(1, "Walker", ON_TABLE)
 	_register(1, "Vergessene", ON_TRAY)
@@ -146,8 +146,8 @@ func test_a_repeated_done_click_does_not_repeat_the_same_refusal_line(timeout :=
 
 	var lines := _log_since(log_before)
 	assert_int(lines.count("Start refused")) \
-		.override_failure_message("the same refusal line was written twice in a row: %s" % lines) \
-		.is_equal(1)
+		.override_failure_message("two Done clicks must write two refusal lines: %s" % lines) \
+		.is_equal(2)
 	assert_bool(_main.opr_army_manager.is_deployment_phase()).is_true()
 	assert_str(_roll.toast_text()).contains("Vergessene")
 	await E2EBoot.settle(get_tree())
