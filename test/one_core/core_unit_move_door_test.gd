@@ -14,9 +14,11 @@ const EPS_M := 1e-9
 ## a new one and a fixed one both turn this red: a Rush that ends 0.6" inside 1" of an enemy (the four generated boards)
 ## and one recorded move that ends on a wall band or on another base. A charge the door finishes with the core's close-in
 ## (`close_in` > 0; GF / AoF 3.6 Charge Moves) is not the envelope's snap landing and is checked for legality only:
-## recorded-026 and recorded-141, two charges that stopped inside the target's 1", now close in and are legal.
+## recorded-026 and recorded-141, two charges that stopped inside the target's 1", now close in and are legal. From
+## EPOCH_164_CLIMB_LEDGES painted CONTAINER cells carry 2.5" climb ledges (`Terrain::extra_ledges_world_m`), so
+## generated-terrain-d3-strider's per-model trim across painted containers splits coherency and is refused as illegal.
 const CORE_ILLEGAL := ["generated-board-36x36-rush", "generated-board-44x60-rush", "generated-board-48x48-rush",
-	"generated-board-72x48-rush", "recorded-046"]
+	"generated-board-72x48-rush", "generated-terrain-d3-strider", "recorded-046"]
 
 var _core: Object
 

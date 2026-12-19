@@ -125,7 +125,7 @@ const DICE_COUNT_STEPS: Array[int] = [-10, -5, -1, 1, 5, 10]
 const NO_DICE_TINT := Color.TRANSPARENT      # sentinel: no colour-tag tint on a result count (#77)
 # The dice window is the house-style prototype (23.09.): every colour, radius and font size comes
 # from HouseStyle — no literals here. Collapsed = folded to its header at the bottom-right corner.
-var _dice_collapsed: bool = false
+var _dice_collapsed: bool = true
 var _dice_collapse_button: Button = null   # the dice window's × — closes it into the tool rail
 var _tool_rail: ToolRail = null
 var _top_bar: TopBar = null
@@ -211,7 +211,7 @@ var _peer_busy_banner: Label = null
 @onready var save_manager: Node = %SaveManager
 @onready var save_game_btn: Button = %SaveGameBtn
 @onready var load_game_btn: Button = %LoadGameBtn
-@onready var save_game_dialog: FileDialog = %SaveGameDialog
+@onready var save_game_dialog: SaveGameDialog = %SaveGameDialog
 @onready var load_game_dialog: FileDialog = %LoadGameDialog
 
 # Graphics Settings UI
@@ -611,6 +611,7 @@ func _ready() -> void:
 		readout.theme = HouseStyle.theme()
 	performance_label.theme_type_variation = HouseStyle.BAR_TEXT
 	distance_label.theme_type_variation = HouseStyle.READOUT
+	_apply_fps_counter_visibility()
 
 	# Connect Dice Roller Plugin
 	roll_button.pressed.connect(_on_roll_button_pressed)
@@ -711,11 +712,13 @@ func _ready() -> void:
 	# Connect Save/Load UI
 	save_game_btn.pressed.connect(_on_save_game)
 	load_game_btn.pressed.connect(_on_load_game)
+	MenuDialog.attach_scrim(save_game_dialog)
 	save_game_dialog.file_selected.connect(_on_save_file_selected)
 	load_game_dialog.file_selected.connect(_on_load_file_selected)
 	save_manager.save_completed.connect(_on_save_completed)
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
+	save_manager.table_replacing.connect(_on_load_replacing_table)
 
 	# Initialize SaveManager references
 	save_manager.object_manager = object_manager
@@ -781,6 +784,7 @@ func _ready() -> void:
 	opr_army_manager.name = "OPRArmyManager"
 	opr_army_manager.table = table
 	add_child(opr_army_manager)
+	opr_army_manager.table_system_changed.connect(func(_system: String) -> void: _apply_version_to_info_label())
 
 	# Model caching (R2 download) progress — model_library is created in the manager's
 	# _ready above, so it exists now.
@@ -1018,7 +1022,7 @@ func _ready() -> void:
 		if not scenario_path.is_empty() and FileAccess.file_exists(scenario_path) \
 				and str(ProjectSettings.get_setting("niemandsland/pending_load_path", "")).is_empty():
 			_scenario_mode = true  # skips the table-size chooser + intro (see the harness short-circuit)
-			performance_label.hide()
+			_apply_fps_counter_visibility()
 			_scenario_chapter = scenario_chapter
 			ProjectSettings.set_setting("niemandsland/pending_load_path", scenario_path)
 			# Pause autosave for the whole lesson so the lesson table can NEVER overwrite the player's
@@ -4388,8 +4392,9 @@ func _solo_deploy_panel_relayout() -> void:
 		# occupies (tab / open card fan / presented card) — the box must never cover
 		# the cards. A player-dragged spot still wins unconditionally.
 		var dock_clear: float = 54.0
-		if unit_dock != null and unit_dock.has_method("occupied_height"):
-			dock_clear = maxf(dock_clear, float(unit_dock.occupied_height()) + 14.0)
+		if unit_dock != null and unit_dock.has_method("occupied_height_under"):
+			var under := float(unit_dock.occupied_height_under((vp.x - sz.x) * 0.5, (vp.x + sz.x) * 0.5))
+			dock_clear = maxf(dock_clear, under + 14.0)
 		_solo_deploy_ui_pos = Vector2((vp.x - sz.x) * 0.5, vp.y - sz.y - dock_clear)
 	_solo_deploy_ui_pos = _solo_deploy_ui_pos.clamp(Vector2.ZERO, (vp - sz).max(Vector2.ZERO))
 	_solo_deploy_ui_panel.position = _solo_deploy_ui_pos
@@ -7863,6 +7868,13 @@ func _position_lesson_notice() -> void:
 		_plain_toast.position.y = lane
 
 
+## The FPS/objects/zoom chip follows the user's Settings toggle (default off) and stays
+## hidden during a Game School lesson; exit restores the user's setting.
+func _apply_fps_counter_visibility() -> void:
+	if performance_label != null:
+		performance_label.visible = GraphicsSettings.show_fps_counter and not _scenario_mode
+
+
 ## Transient top-centre toast for AI-action attribution/outcomes (below the AI-turn banner).
 ## `auto_hide_s` > 0 fades the toast on its own (UI audit 2026-07-24: only _solo_show_outcome ever
 ## hid it, so a plain notice — export path, autosave, "no AI lists" — stayed on screen until the
@@ -8351,8 +8363,11 @@ func _solo_modeled_rules_for(unit: GameUnit) -> Array:
 	var m := RulesRegistry.map_for(system)
 	var sections: Array = [m.get("common", {})]
 	var factions: Dictionary = m.get("factions", {})
-	if factions.has(faction):
-		sections.append(factions[faction])
+	var key := faction
+	if not faction.is_empty() and faction != RulesRegistry.COMMON and not factions.has(faction):
+		key = SpellsRegistry.book_key(system, faction)
+	if factions.has(key):
+		sections.append(factions[key])
 	for section in sections:
 		for rule_name in (section as Dictionary):
 			if not tokens.has(rule_name) and RulesRegistry.has_primitive(system, faction, str(rule_name)):
@@ -12083,7 +12098,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		# selected RegimentTray blocks are affected; loose models are ignored.
 		elif event.keycode == KEY_B and not event.shift_pressed and not event.ctrl_pressed:
 			if opr_army_manager:
-				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(object_manager.get_selected_objects()))
+				var own := radial_menu_controller.drop_computer_units(object_manager.get_selected_objects(),
+					RadialMenuController.AI_UNIT_FRONTAGE_REFUSAL)
+				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(own))
 			get_viewport().set_input_as_handled()
 		# Rotate selected group around first object (Shift+R) - continuous rotation
 		elif event.keycode == KEY_R and event.shift_pressed:
@@ -12157,7 +12174,8 @@ func _delete_selected_objects() -> void:
 	var selected: Array[Node3D] = object_manager.get_selected_objects()
 	if selected.is_empty():
 		return
-	radial_menu_controller.delete_objects(selected.duplicate())
+	radial_menu_controller.delete_objects(radial_menu_controller.drop_computer_units(selected.duplicate(),
+		RadialMenuController.AI_UNIT_REMOVE_REFUSAL))
 	object_manager.deselect_all()
 
 
@@ -12169,7 +12187,7 @@ func _apply_version_to_info_label() -> void:
 	if info == null:
 		return
 	var version := str(ProjectSettings.get_setting("application/config/version", "?"))
-	var rules := OPRApiClient._major_minor(OPRApiClient.rules_core_version("gf"))
+	var rules := OPRApiClient._display_version(OPRApiClient.rules_core_version(_table_system()))
 	var lines := info.text.split("\n")
 	if lines.is_empty():
 		return
@@ -12328,9 +12346,15 @@ func _on_next_round() -> void:
 		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
+	# Solo (acceptance 0.3.16): the question names the player's activations still open, which moving on skips.
+	var left := 0
+	if _solo_alternation_active():
+		_ensure_solo_controller()   # a loaded game builds it lazily, on the first activation
+		if solo_controller != null:
+			left = solo_controller.units_left_for(solo_controller.human_slot)
 	_show_action_confirm(
 		next_round_button_label(rnd, fin),
-		next_round_confirm_body(rnd, fin),
+		next_round_confirm_body(rnd, fin, left),
 		next_round_button_label(rnd, fin), _do_next_round)
 
 
@@ -12422,10 +12446,16 @@ static func next_round_button_label(current_round: int, final_round: bool) -> St
 
 
 ## The confirm dialog body for the round advance (see next_round_button_label).
-static func next_round_confirm_body(current_round: int, final_round: bool) -> String:
+## `activations_left`: the player's activations still open this round (0 = none, or not a solo table); moving on skips them.
+static func next_round_confirm_body(current_round: int, final_round: bool, activations_left := 0) -> String:
+	var body := "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
 	if final_round:
-		return "End Round %d?\nThis is the final round — the game ends and the summary is shown." % current_round
-	return "Move on to Round %d?\nAll activation tokens are cleared — no unit stays activated." % (current_round + 1)
+		body = "End Round %d?\nThis is the final round — the game ends and the summary is shown." % current_round
+	if activations_left == 1:
+		body += "\nYou still have 1 activation left this round; moving on skips it."
+	elif activations_left > 1:
+		body += "\nYou still have %d activations left this round; moving on skips them." % activations_left
+	return body
 
 
 ## Use the same match length as settlement even before a loaded table creates its controller.
@@ -13289,7 +13319,7 @@ func _build_tool_rail() -> void:
 	$UI/HUD.add_child(_tool_rail)
 	_tool_rail.setup(self, _dice_panel)
 	_tool_rail.tool_changed.connect(_on_tool_rail_changed)
-	_tool_rail.set_open(&"dice", true)   # the dice window opens as it always stood open
+	_set_dice_collapsed(true)   # the table starts clear (maintainer 18.12.); every roll opens the dice window
 
 
 ## The top bar (house style, 23.09.): ☰, round and phase / turn left, Battle Log, "? Controls" (the key
@@ -15385,21 +15415,7 @@ func _update_network_ui(connected: bool, _is_host: bool) -> void:
 ## Open save dialog
 func _on_save_game() -> void:
 	# Match the file writer’s snapshot condition, including computer turns.
-	var box := save_game_dialog.get_vbox()
-	var warning := box.get_node_or_null("ActivationWarning") as Label
-	if warning == null:
-		warning = HouseStyle.label("Loading this save restarts the entire activation.\n" +
-			"All moves, attacks and spells from this activation will be undone.", HouseStyle.BODY)
-		warning.name = "ActivationWarning"
-		# A fixed break keeps the initial minimum height independent of the dialog's layout pass.
-		warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(warning)
-		box.move_child(warning, 0)
-	warning.visible = not save_manager.activation_start.is_empty()
-	# Set default directory
-	save_game_dialog.current_dir = SaveManager.get_default_save_dir()
-	save_game_dialog.current_file = "game_%s.nml" % Time.get_datetime_string_from_system().replace(":", "-")
-	save_game_dialog.popup_centered()
+	save_game_dialog.open(not save_manager.activation_start.is_empty())
 
 
 ## Open load dialog
@@ -15414,10 +15430,6 @@ func _on_load_game() -> void:
 
 ## Save file selected
 func _on_save_file_selected(path: String) -> void:
-	# Ensure .nml extension
-	if not path.ends_with(".nml"):
-		path += ".nml"
-
 	var error = save_manager.save_game(path)
 	if error != OK:
 		push_error("Failed to save game: %d" % error)
@@ -15439,7 +15451,7 @@ func _on_load_file_selected(path: String) -> void:
 		_scenario_mode = false
 		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
-		performance_label.show()
+		_apply_fps_counter_visibility()
 	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
 	# game, whether or not the tutorial goes on, so it gets its autosave back.
 	if _tutorial_mode and _autosave_controller != null and path != TutorialDirector.BOARD_PATH:
@@ -15488,6 +15500,13 @@ func _load_player_save(path: String) -> Error:
 func _on_save_completed(path: String) -> void:
 	print("Game saved successfully: %s" % path.get_file())
 	# Could show a toast notification here
+
+
+## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
+## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
+func _on_load_replacing_table() -> void:
+	_solo_deploy_fsm = {}
+	_solo_deploy_ui_hide()
 
 
 ## Load completed callback
@@ -16032,8 +16051,7 @@ func _apply_ui_theme() -> void:
 	# The dice window carries its own house-style theme (HouseStyle.apply in _build_dice_panel_frame),
 	# so it gets no tactical corner brackets and keeps its look whatever the HUD theme is.
 
-	# Apply to all file dialogs
-	save_game_dialog.theme = HouseStyle.theme()   # native FileDialogs take the theme only
+	# The native Load dialog takes the theme only.
 	load_game_dialog.theme = HouseStyle.theme()
 
 
@@ -16142,7 +16160,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# (3.5.3 on 3.5.1) says nothing. The rules version is the maps' own _meta.core_version, never a
 	# second constant.
 	var version_warning: String = OPRApiClient.rules_version_warning(
-		army.book_version, OPRApiClient.rules_core_version(army.game_system_abbrev))
+		army.book_version, OPRApiClient.rules_core_version(army.game_system_abbrev), army.game_system_abbrev)
 	if not version_warning.is_empty():
 		print("VERSION WARNING: %s" % version_warning)
 		_solo_show_toast(version_warning, 8.0)
@@ -16704,7 +16722,9 @@ func _start_tutorial() -> void:
 		"map_layout": map_layout_editor,
 		"terrain_shelf": _sandbox_shelf,   # usually still null here — late-bound on first Terrain Mode
 		"terrain_mode_btn": _terrain_mode_btn,
+		"open_dice": _set_dice_collapsed.bind(false),
 	})
+	_set_dice_collapsed(true)   # the board stays clear behind the welcome dialog; a dice step opens it
 	_tutorial_director.begin(progress, _tutorial_start_lesson)
 
 

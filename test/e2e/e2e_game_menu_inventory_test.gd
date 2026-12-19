@@ -469,9 +469,9 @@ func test_table_and_army_buttons_do_what_they_do_today(timeout := 120000) -> voi
 func test_save_load_graphics_and_end_battle_do_what_they_do_today(timeout := 120000) -> void:
 	await _open_menu()
 	await _click(_button("Save Game..."))
-	var save: FileDialog = _main.save_game_dialog
+	var save: SaveGameDialog = _main.save_game_dialog
 	assert_bool(save.visible).override_failure_message("Save Game... did not open the save dialog").is_true()
-	assert_bool(save.current_file.begins_with("game_") and save.current_file.ends_with(".nml")).is_true()
+	assert_bool(save.name_field.text.begins_with("game_") and save.name_field.text.ends_with(".nml")).is_true()
 	save.hide()
 	await _click(_button("Load Game..."))
 	assert_bool(_main.load_game_dialog.visible).override_failure_message("Load Game... did not open the load dialog").is_true()

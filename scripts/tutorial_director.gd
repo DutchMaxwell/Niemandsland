@@ -52,6 +52,7 @@ var _start_game_button: Control = null
 var _pinned_rulers: Node = null
 var _range_rings: Node = null
 var _dice_controls_source: Node = null
+var _open_dice: Callable = Callable()   # opens the dice window, which the tutorial starts closed
 var _quick_roll_button: BaseButton = null
 var _radial_menu: Node = null
 var _wounds_dialog: Node = null
@@ -112,7 +113,7 @@ func _process(delta: float) -> void:
 
 ## Wire the director to the live scene. `refs` keys (all optional, null-guarded):
 ## object_manager, camera_pivot, dice_tray, dice_panel, hamburger, left_panel,
-## import_button, import_dialog, unit_dock, radial_controller, army_manager, undo_manager,
+## import_button, import_dialog, unit_dock, radial_controller, army_manager, undo_manager, open_dice,
 ## start_game_button.
 func setup(refs: Dictionary) -> void:
 	_object_manager = refs.get("object_manager", null)
@@ -131,6 +132,7 @@ func setup(refs: Dictionary) -> void:
 	_pinned_rulers = refs.get("pinned_rulers", null)
 	_range_rings = refs.get("range_rings", null)
 	_dice_controls_source = refs.get("dice_controls_source", null)
+	_open_dice = refs.get("open_dice", Callable())
 	_quick_roll_button = refs.get("quick_roll_button", null)
 	_radial_menu = refs.get("radial_menu", null)
 	_wounds_dialog = refs.get("wounds_dialog", null)
@@ -640,6 +642,8 @@ func _enter_step() -> void:
 					and flow.lesson_index == my_lesson and flow.step_index == my_step:
 				_on_event(timed_event))
 
+	if target == TutorialFlow.TARGET_DICE_PANEL and _open_dice.is_valid():
+		_open_dice.call()
 	if _is_camera_event(event):
 		_reset_camera_baselines()
 	if target == TutorialFlow.TARGET_UNIT:

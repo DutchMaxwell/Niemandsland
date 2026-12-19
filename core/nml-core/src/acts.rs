@@ -1174,38 +1174,6 @@ pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
 
 
-/// GF/AoF Advanced Rulebook v3.6.0 p.12 Climbable Terrain: models at different elevations (standing heights more than
-/// 1" apart) keep coherency within 3". The move gate and the activation's Regroup check read that link as the coherency
-/// report does. Older recordings keep the flat 1" link in both.
-pub const PENDING_EPOCH_ELEVATION_COHERENCY: u32 = 162;
-
-/// GF/AoF Core Rules v3.6.1 (Heroes joining units): a joined hero and its host unit count as one unit,
-/// so `mv::legal::rest_illegal` checks base-contact engagement across the whole joined formation
-/// (`host` + attached heroes) rather than per unit index. Earlier epochs keep the per-unit check.
-pub const PENDING_EPOCH_JOINED_ENGAGED: u32 = 163;
-
-/// GF/AoF Advanced Rulebook v3.6.0 p.11 Climbable Terrain: freely placed solid pieces, placed container boxes without
-/// wall segments, climbable painted container cells without wall segments, and walkable floor slabs up to 3" tall join
-/// the core's climbable ledges in the move door and move planner, and a climb leaving zero movement past an edge stops
-/// `LEDGE_STOP_IN` short of it. Earlier recordings keep the existing walls-and-ladders ledge set.
-pub const PENDING_EPOCH_CLIMB_LEDGES: u32 = 164;
-
-/// GF v3.6.1 army books, Spell Accumulator ("Casters from other friendly units within 12\" may spend this model's
-/// accumulator tokens as if they were their own spell tokens") and Spell Conduit ("Casters within 12\" that are from
-/// other friendly units"), both "only if this unit isn't Shaken"; GF Core Rules v3.6.1 p.2 Hero (a joined hero is part
-/// of its unit) and Caster (models within 18" of the Caster may spend tokens). A battery's tokens are spent only by a
-/// caster of another friendly unit within 12" of it, for its own cast or when that caster is within 18" of the casting
-/// model; a conduit in the caster's own unit, or a Shaken one, is no cast origin. Earlier recordings keep the 12" lend
-/// to the casting unit and the exact-unit exclusion.
-pub const PENDING_EPOCH_SPELL_LENDER_UNITS: u32 = 165;
-
-/// AoF Core Rules v3.6.1, Brace(X): "Enemies charging this unit get -X total Impact rolls, unless this unit is Fatigued."
-/// GF/AoF Advanced Rulebook v3.6.0 p.13, Rules Priority & Stacking Effects: "Effects from multiple instances of the same
-/// special rule or spell don't stack, unless it is a rule with (X) in its name". The army books print Brace(1) on every
-/// model's weapon (Peasant Levy [10]: Spear with Counter, Brace(1)), so the charge loses the SUM of X over the living
-/// carriers of the unit and its joined heroes (`Ctx::brace_cut`). Earlier recordings keep the single best X per unit.
-pub const PENDING_EPOCH_BRACE_STACKS: u32 = 166;
-
 /// AoF v3.6.1 Human Empire army book, Good Fighter: +1 to melee hit rolls. The human_empire faction row joins
 /// goblins, halflings and shadow_stalkers; earlier recordings keep no row.
 pub const PENDING_EPOCH_HUMAN_EMPIRE_GOOD_FIGHTER: u32 = 167;
@@ -1242,6 +1210,14 @@ pub const PENDING_EPOCH_DRAG_DIFFICULT_UNIFY: u32 = 172;
 /// Bots and Nature's Guidance: from 173 the next friendly volley at that unit shoots as native Indirect weapons, so both
 /// waivers need Hold. Earlier recordings waive sight and sight-blocker cover for any volley, moved or not.
 pub const PENDING_EPOCH_INDIRECT_MARK_HOLD: u32 = 173;
+
+/// Firefight / AoF: Skirmish army books 3.6.1: the skirmish rows of the rules gf / aof re-read at `EPOCH_110_EDITION_361`
+/// (the Stealth, Surge, Shred, Versatile, Piercing and Regeneration aliases, Targeting Visor / Buccaneer, the Shrouding
+/// family) and core rules 3.6.1 Immobile get the sibling's 3.6.1 edition as `next` in `rules_mechanics_gff/aofs.json`
+/// (`tools/rules_mechanics_export.py` SPINOFF_361_EPOCH): their 3.6.1 skirmish text reads word for word like the sibling's.
+/// Earlier recordings of gff / aofs games keep the 3.5.3 skirmish reads (Shrouding -6"/-3" unconditional, the over-9"/6"
+/// gaps, Knightborn 4+ against spells). 171 stays free for another lane.
+pub const PENDING_EPOCH_SPINOFF_361: u32 = 174;
 
 /// GFF / AoFS v3.6.1 army books: the rows the skirmish-only factions never got. Each "Enhanced X (Aura)" is the 3.6 name of
 /// the faction's 3.5.3 "X Boost (Aura)" row, read as its GF / AoF twin with the same text; the partial rows (Purge, Smash,
@@ -1341,7 +1317,29 @@ pub const EPOCH_160_CAST_UNDERPAID: u32 = 160;
 /// GF/AoF Core Rules v3.6.1, Impact(X): from 161 a Fatigued charger rolls no Impact or Heavy Impact dice in melee EV
 /// estimates (`combat::impact_ev`, matching `dice::impact_pools_with`). Earlier recordings keep the legacy estimate.
 pub const EPOCH_161_FATIGUED_IMPACT_EV: u32 = 161;
-pub const CURRENT_RULES_EPOCH: u32 = 161;
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.12, Climbable Terrain: from 162 the move gate and activation Regroup check allow
+/// 3" coherency between models whose standing heights differ by more than 1". Earlier recordings keep the flat 1" link.
+pub const EPOCH_162_ELEVATION_COHERENCY: u32 = 162;
+
+/// GF/AoF Core Rules v3.6.1, Hero: from 163 a joined hero and its host count as one unit for base-contact engagement
+/// in `mv::legal::rest_illegal`. Earlier recordings keep the per-unit check.
+pub const EPOCH_163_JOINED_ENGAGED: u32 = 163;
+
+/// GF/AoF Advanced Rulebook v3.6.0 p.11, Climbable Terrain: from 164 sandbox solid pieces, container boxes/cells
+/// without wall segments, and walkable floor slabs up to 3" tall join `world_ledges_of` and zero-remaining climbs stop
+/// `LEDGE_STOP_IN` short of the edge. Earlier recordings keep the walls-and-ladders ledge set.
+pub const EPOCH_164_CLIMB_LEDGES: u32 = 164;
+
+/// GF v3.6.1 Spell Accumulator & Spell Conduit + Core Rules v3.6.1 Hero & Caster: from 165 batteries lend only through
+/// a caster of another friendly unit within 12" (within 18" of the casting model) and same-unit or Shaken conduits are
+/// excluded as cast origins. Earlier recordings keep the 12" lend to the casting unit and exact-unit exclusion.
+pub const EPOCH_165_SPELL_LENDER_UNITS: u32 = 165;
+
+/// AoF Core Rules v3.6.1 Brace(X) + Advanced Rulebook v3.6.0 p.13 Stacking Effects: from 166 Brace(X) stacks across
+/// living carriers of the unit and its joined heroes (`Ctx::brace_cut`). Earlier recordings keep the single best X.
+pub const EPOCH_166_BRACE_STACKS: u32 = 166;
+pub const CURRENT_RULES_EPOCH: u32 = 166;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2746,7 +2744,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 161, "the live epoch is EPOCH_161_FATIGUED_IMPACT_EV");
+        assert_eq!(CURRENT_RULES_EPOCH, 166, "the live epoch is EPOCH_166_BRACE_STACKS");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2756,7 +2754,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":161}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":166}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,

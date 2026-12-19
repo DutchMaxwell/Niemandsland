@@ -317,6 +317,8 @@
         "scripts/solo/solo_controller.gd:reinforcement_zone_text": "builds a log or prompt text from values other functions decided",
         "scripts/terrain_overlay.gd:set_style_zones": "draws zones or tray bands",
         "scripts/terrain_overlay.gd:style_zones": "draws zones or tray bands",
+        "scripts/unit_dock.gd:occupied_height_under": "unit dock: the screen height the dock takes under a column range (the presented card only where it overlaps), so the deployment panel sits clear of it; layout only, decides nothing",
+        "scripts/unit_dock.gd:presented_rect": "unit dock: the presented card's screen rectangle; layout only, decides nothing",
         "scripts/main.gd:_arrival_ask": "packs the held reserves for the core door arrival_turn and returns its answer",
         "scripts/main.gd:_arrival_ready_units": "maps the core door arrival_turn's ready keys back to units; decides nothing",
         "scripts/main.gd:_arrival_held_of": "reads one slot's held reserve units for the core door arrival_turn; decides nothing",

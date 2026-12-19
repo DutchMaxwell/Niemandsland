@@ -32,9 +32,9 @@ not there yet and what to watch for. The full done / in-progress / planned break
   (with a landing preview) to the radial menu in solo after Activate, co-op, hotseat Automatic
   tables and agreed online Automatic rooms; they never appear by default or in Manual online rooms.
   NACHTMAHR's own activations are unaffected.
-- **Rules 3.6 for Grimdark Future and Age of Fantasy only.** Firefight, Skirmish and Regiments still
-  play rules 3.5.1. Army Forge serves their 3.6.1 books, which import with a warning that names both
-  versions; a save, or a player in an online room, on other rules is refused.
+- **Age of Fantasy: Regiments still plays rules 3.5.1.** Army Forge serves its 3.6.1 books, which
+  import with a warning that names both versions; a save, or a player in an online room, on other
+  rules is refused.
 - **AI thinking time has been measured on one machine only** (a developer laptop). On a slower PC
   the opponent may take longer per decision — if it feels slow, send a diagnostics report (below);
   its header names which AI path your machine ran.

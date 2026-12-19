@@ -6912,7 +6912,7 @@ pub struct SpellLender {
     pub unit: i64,
 }
 
-/// GF v3.6.1 Spell Accumulator from `PENDING_EPOCH_SPELL_LENDER_UNITS`: a living, placed caster of another unit within
+/// GF v3.6.1 Spell Accumulator from `EPOCH_165_SPELL_LENDER_UNITS`: a living, placed caster of another unit within
 /// 12" of battery row `b` (`near[b][c]`, closest bases) and within `aura_in` of the casting model (its own `gap`).
 fn battery_relayed(rows: &[SpellLender], near: &[Vec<f64>], b: usize, aura_in: f64) -> bool {
     let gaps = near.get(b).map_or(&[][..], Vec::as_slice);
@@ -6930,7 +6930,7 @@ pub fn spell_lenders(
     rows: &[SpellLender], near: &[Vec<f64>], exclude: i64, aura_in: f64, epoch: u32, mut visible: impl FnMut(usize) -> bool,
 ) -> Vec<usize> {
     let closest = rule_on(epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING);
-    let relay = rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
+    let relay = rule_on(epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let d = |r: &SpellLender| if closest { r.gap } else { r.d };
     let mut seen = std::collections::HashSet::new();
     let mut found = Vec::new();
@@ -6963,12 +6963,12 @@ pub fn shaken_battery_blocked(s: &UnitStatic, shaken: bool) -> bool {
     !s.is_caster && s.spell_accumulator && shaken
 }
 
-/// GF v3.6.1 Spell Accumulator from `PENDING_EPOCH_SPELL_LENDER_UNITS`: battery `b` feeds the cast of `ci` only through
+/// GF v3.6.1 Spell Accumulator from `EPOCH_165_SPELL_LENDER_UNITS`: battery `b` feeds the cast of `ci` only through
 /// a living, placed caster of another friendly unit within 12" of it (a joined hero is part of its host's unit, GF Core
 /// Rules v3.6.1 p.2 Hero): `ci` itself, or with `assist` any such caster within the Caster aura of `ci`. Earlier
 /// recordings keep the battery's own 12" reach `d` to `ci`.
 fn battery_reaches(statics: &[UnitStatic], state: &State, b: usize, ci: usize, d: f64, assist: bool, epoch: u32) -> bool {
-    if !rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS) {
+    if !rule_on(epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS) {
         return d <= SPELL_ACCUMULATOR_REACH_IN;
     }
     let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
@@ -9685,7 +9685,7 @@ fn impact_phase(
         cut_by.counter_models = 0;
         // The Brace walk, host AND living attached heroes: the unit's single
         // rating X, never multiplied by models or carriers; from
-        // `PENDING_EPOCH_BRACE_STACKS` the sum over the living carriers
+        // `EPOCH_166_BRACE_STACKS` the sum over the living carriers
         // (`Ctx::brace_cut`). A Fatigued braced unit removes nothing; Shaken
         // does not switch it off.
         let members: Vec<(i64, &str)> = std::iter::once(ti).chain(next.attached[ti].iter().copied())
@@ -9696,7 +9696,7 @@ fn impact_phase(
             })
             .collect();
         let best = members.iter().copied().max_by_key(|b| b.0).unwrap_or((0, ""));
-        let (brace, brace_rule) = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_BRACE_STACKS) {
+        let (brace, brace_rule) = if rule_on(rules_epoch, crate::acts::EPOCH_166_BRACE_STACKS) {
             (members.iter().map(|b| b.0).sum::<i64>(), best.1)
         } else {
             best
@@ -11347,9 +11347,9 @@ pub struct TableConduit {
 /// GF 3.6.1 p.2 Caster and High Elf Fleets, Spell Conduit. A committed cast
 /// uses the first qualifying source and logs earlier Shaken sources in order.
 /// Unlike the planner's cast_origins menu, the table uses the exact gap. From
-/// `PENDING_EPOCH_SPELL_LENDER_UNITS` only casters from other friendly units use it.
+/// `EPOCH_165_SPELL_LENDER_UNITS` only casters from other friendly units use it.
 pub fn table_conduit(rows: &[TableConduit], epoch: u32) -> (Option<(usize, i64)>, Vec<usize>) {
-    let other_units = rule_on(epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
+    let other_units = rule_on(epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let mut skipped = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         if row.caster || (other_units && row.same) || row.alive == 0 || row.reserve || row.gap_in > row.range_in {
@@ -11390,7 +11390,7 @@ fn cast_origins(
         if !s.spell_conduit || u == si || state.player[u] != player || state.alive[u] <= 0 {
             continue;
         }
-        if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS) && root(u) == root(si) {
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS) && root(u) == root(si) {
             continue;
         }
         if s.spell_conduit_needs_steady && state.shaken[u] {
@@ -11433,13 +11433,13 @@ pub struct TableCast {
 /// GF 3.6.1 p.2 Caster, High Elf Fleets Spell Conduit. Preserve the table's
 /// target walk: all origins, even Shaken or attached bearers. The separate
 /// casting bonus checks steadiness. Sight is sampled only for reachable pairs. From
-/// `PENDING_EPOCH_SPELL_LENDER_UNITS` a conduit in the caster's own unit or a Shaken steady one is no origin.
+/// `EPOCH_165_SPELL_LENDER_UNITS` a conduit in the caster's own unit or a Shaken steady one is no origin.
 pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
     use crate::combat::{contact_gap_in, melee_reach_in};
     let Some(caster) = units.get(cast.caster) else { return Vec::new() };
     let vertical = Some(melee_reach_in(cast.epoch).1);
     let gap = |a: &SpellUnit, b: &SpellUnit| contact_gap_in(&a.bases, &b.bases, vertical).0;
-    let other_units = rule_on(cast.epoch, crate::acts::PENDING_EPOCH_SPELL_LENDER_UNITS);
+    let other_units = rule_on(cast.epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let mut origins = vec![cast.caster];
     for (i, u) in units.iter().enumerate() {
         if other_units && (u.unit == caster.unit || (u.shaken && u.conduit_needs_steady)) { continue; }

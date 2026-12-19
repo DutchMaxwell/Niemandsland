@@ -192,6 +192,15 @@ func occupied_height() -> float:
 	return h
 
 
+## occupied_height() for a box spanning screen x `from_x`..`to_x` (pixels): the presented card counts only when it lies
+## under that span, so a bottom-centre box never lifts above a card resting at the right edge onto the board.
+func occupied_height_under(from_x: float, to_x: float) -> float:
+	if _dock_open or _presented == null or not _presented.visible:
+		return occupied_height()
+	var card := presented_rect()
+	return occupied_height() if card.position.x < to_x and card.end.x > from_x else float(TAB_H)
+
+
 func _emit_occupied() -> void:
 	occupied_changed.emit()
 
@@ -289,6 +298,11 @@ func rebuild() -> void:
 	units.sort_custom(_sort_units)
 	for unit in units:
 		_add_card(unit)
+	# A presented card whose unit left the table (a loaded file replaced it) acts on a unit the rules core
+	# no longer knows: it goes out with the table.
+	if _presented_unit != null and not army_manager.get_all_game_units().has(_presented_unit):
+		_presented_unit = null
+		_animate_card_out()
 	_refresh_status()
 	_layout_fan()
 	_refit_gen += 1

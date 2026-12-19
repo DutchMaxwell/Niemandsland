@@ -29,9 +29,12 @@ const TODAY_TOP_DEPTH := 90.0
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _saved_fps_counter := false
 
 
 func before_test() -> void:
+	_saved_fps_counter = GraphicsSettings.show_fps_counter
+	GraphicsSettings.show_fps_counter = true
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -40,6 +43,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	GraphicsSettings.show_fps_counter = _saved_fps_counter
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
