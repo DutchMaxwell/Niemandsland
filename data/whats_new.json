@@ -8,6 +8,14 @@
   },
   "cards": [
     {
+      "id": "one_rules_engine",
+      "image": "",
+      "en": {
+        "title": "One rules engine for every mode",
+        "body": "Every move, shot, charge, spell and morale test in solo, hot-seat, online and NACHTMAHR's own thinking is now settled by one shared rules core, so the same situation gives the same result everywhere and recorded games replay exactly. NACHTMAHR answers much faster too — measured over 200 games, 95% of its activations now take at most 0.3 s (0.3.15: up to 10.5 s), and the slowest takes 0.9 s (0.3.15: 70 s)."
+      }
+    },
+    {
       "id": "generated_battlefields",
       "image": "",
       "en": {

@@ -9,6 +9,11 @@ not there yet and what to watch for. The full done / in-progress / planned break
 
 - **NACHTMAHR vs built-in reference AI:** The opponent scores somewhat lower against the built-in
   reference AI than in 0.3.15 (about 9 points in 200 paired games); we are investigating.
+- **Firefight / Skirmish — Takedown:** Takedown has not yet been tried in a real game (no bundled
+  opponent list carries it).
+- **Firefight / Skirmish — rare army-book rules:** A few rare army-book rules are not automated yet;
+  the game names them at game start ("Rules you apply by hand") and in the battle log instead of
+  guessing — apply them by hand. Full automation is planned for 0.3.17.
 
 ## By design (not bugs)
 
