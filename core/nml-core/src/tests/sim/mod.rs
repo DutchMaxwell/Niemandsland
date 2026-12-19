@@ -129,6 +129,7 @@
             tag_markers: vec![0; 4],
             spot_round: vec![-1; 4],
             precision_used: Rc::new(vec![Vec::new(); 4]),
+            spells_tried: Rc::new(vec![Vec::new(); 4]),
             storm_used: Rc::new(vec![Vec::new(); 4]),
             feats_used: Rc::new(vec![Vec::new(); 4]),
         }

@@ -1191,6 +1191,7 @@ pub(crate) fn state_of(
         tag_markers: vec![0; n],
         spot_round: vec![-1; n],
         precision_used: Rc::new(vec![Vec::new(); n]),
+        spells_tried: Rc::new(vec![Vec::new(); n]),
         growth_round: vec![-1; n],
         growth_strike_round: vec![-1; n],
         second_wind_used: vec![false; n],

@@ -8681,9 +8681,13 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 	var spells: Array = SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
 		spells = SpellsRegistry.spells_for_unit(unit)
+	var tried := CoreActivation.tried_spells(self, unit, member)
 	var affordable := false
 	for sp in spells:
-		if int((sp as Dictionary).get("threshold", 99)) <= member.casts_current:
+		var sd := sp as Dictionary
+		if tried.has(str(sd.get("name", ""))):
+			continue
+		if int(sd.get("threshold", 99)) <= member.casts_current:
 			affordable = true
 			break
 	if not affordable:
@@ -9190,11 +9194,14 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	if opr_army_manager != null and opr_army_manager.has_method("get_spells_for_unit"):
 		for sp in opr_army_manager.get_spells_for_unit(member):
 			live_text[str((sp as Dictionary).get("name", ""))] = str((sp as Dictionary).get("effect", ""))
+	var tried := CoreActivation.tried_spells(self, unit, member)
 	var entries: Array = []
 	for sp in spells:
 		var e := sp as Dictionary
-		entries.append({"entry": e, "text": str(live_text.get(str(e.get("name", "")), "")),
-			"enabled": int(AiEv.core.spell_cast_price(member.casts_current, int(e.get("threshold", 1)))) >= 0})   # the core prices it
+		var sp_name := str(e.get("name", ""))
+		var already := tried.has(sp_name)
+		entries.append({"entry": e, "text": str(live_text.get(sp_name, "")), "tried": already,
+			"enabled": (not already) and int(AiEv.core.spell_cast_price(member.casts_current, int(e.get("threshold", 1)))) >= 0})   # the core prices it and reports tried spells
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
 	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"

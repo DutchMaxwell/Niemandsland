@@ -291,6 +291,9 @@ pub fn imagined_round_end(cur: &mut State) {
 pub(crate) fn round_start_refresh(statics: &[UnitStatic], state: &mut State, i: usize) {
     state.activated[i] = false;
     state.fatigued[i] = false;
+    if !state.spells_tried[i].is_empty() {
+        Rc::make_mut(&mut state.spells_tried)[i].clear();
+    }
     let us = &statics[state.roster.profile[i]];
     state.casts[i] = crate::caster_tokens::refill(state.casts[i], us.casts_per_round, us.caster_group, state.alive[i]);
     if state.shaken[i]
@@ -682,6 +685,7 @@ pub fn mint_template_slot(
     st.tag_markers.push(0);
     st.spot_round.push(-1);
     Rc::make_mut(&mut st.precision_used).push(Vec::new());
+    Rc::make_mut(&mut st.spells_tried).push(Vec::new());
     Rc::make_mut(&mut st.storm_used).push(Vec::new());
     Rc::make_mut(&mut st.feats_used).push(Vec::new());
     st.teleport_used.push(false);
