@@ -1,26 +1,26 @@
 # Solo / Co-Op AI — Implementation Plan
 
 > **Status: shipped — Solo v1 is live on `main` in `0.3.10.0-alpha`** (the solo core landed in
-> [#151](../../../pull/151); NACHTMAHR's own AI lists are CDN-delivered and kept out of the repo by
-> [#150](../../../pull/150)). The GDScript engine lives under
+> [#151](../../../../pull/151); NACHTMAHR's own AI lists are CDN-delivered and kept out of the repo by
+> [#150](../../../../pull/150)). The GDScript engine lives under
 > `scripts/solo/` (M1 skeleton, M2 combat brain, the headless self-play sim, **P3** — the sim's pure
 > modules wired into the real game — and **P2** — the in-game auto-game: alternating activation,
 > objective scoring, the 4-round match). NACHTMAHR is an in-game **AI opponent** you can play a full
-> game against today (chosen in step 04 of the table setup, "Who is at the table?"). On Linux and Windows release builds it plays with a search planner and a trained
-> neural network (value net, the Erlkönig model) on the Rust rules core when both load, else with the
-> GDScript decision tree; macOS always uses the tree. This document is retained as the design record;
+> game against today (chosen in step 04 of the table setup, "Who is at the table?"). On Linux, Windows and macOS release builds it plays with a search planner and a
+> trained neural network (value net, the Erlkönig model) on the Rust rules core, which the game needs to
+> start; the GDScript decision tree only plays the gentler preset of the Trial by Fire lessons. This document is retained as the design record;
 > the sections below describe how the shipped system was built, so some milestone framing ("to
 > merge-ready") is historical — where later work changed a detail (the unit pick, the round opener, the
 > result texts, Fast AI), the code and the coverage matrix are authoritative.
-> See [`ROADMAP.md`](ROADMAP.md) for what remains (rules coverage and core parity, difficulty grades),
+> See [`ROADMAP.md`](../ROADMAP.md) for what remains (rules coverage and core parity, difficulty grades),
 > [`SOLO_AI_RULES_COVERAGE.md`](SOLO_AI_RULES_COVERAGE.md) for the rule-by-rule coverage matrix, and
-> [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) for the system map.
+> [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for the system map.
 
 Between two humans Niemandsland is a **manual sandbox**: players move minis by hand and resolve
 dice themselves. A Solo/AI opponent automates one side. This plan follows OnePageRules'
 **official Solo & Co-Op Rules v3.5.0** (free, one PDF per game system; AoF:R uses the
 Age of Fantasy PDF) so every AI behaviour cites an OPR reference, per
-[`CODING_STANDARDS.md`](CODING_STANDARDS.md).
+[`CODING_STANDARDS.md`](../CODING_STANDARDS.md).
 
 ## Design decisions (locked 2026-06-30)
 

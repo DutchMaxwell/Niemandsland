@@ -197,7 +197,7 @@ const DIFFICULT_MOVE_CAP_IN := 6.0
 const UNIT_SPACING_IN := 1.0
 ## Target candidates within the same 1" distance band count as "equally near" — tabletop measuring
 ## precision for the official nearest-target key. A GENUINE tie is where the official rules would roll a
-## die; the hybrid policy (docs/SOLO_AI_PLAN.md) ranks it by the EV metric instead. A documented
+## die; the hybrid policy (docs/archive/SOLO_AI_PLAN.md) ranks it by the EV metric instead. A documented
 ## convention, not an official value.
 const TARGET_TIE_BAND_IN := 1.0
 ## How many target candidates one 'target' record writes down. Capped so a long enemy line cannot
@@ -1455,7 +1455,7 @@ func _all_weapon_rules(unit: GameUnit) -> Array:
 
 
 ## Build the AiTargeting candidate descriptor for one tied enemy (for the overlay narrowing). Upgrade-cost
-## tiers are not representable in this data (flagged in docs/SOLO_AI_RULES_COVERAGE.md) → defaults.
+## tiers are not representable in this data (flagged in docs/archive/SOLO_AI_RULES_COVERAGE.md) → defaults.
 func _overlay_descriptor(td: Dictionary) -> Dictionary:
 	var hu := td["unit"] as GameUnit
 	var tough: int = maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(hu, false), "Tough"), 1)
@@ -5031,7 +5031,7 @@ func chain_positions(unit: GameUnit) -> Array:
 # narrow: end-position awareness only (the route itself may still cross a lane — models keep moving),
 # nearest-enemy proxy for the friend's intended target, centre-line corridors. The wider role-aware
 # coordination (screening, focus-fire lanes, terrain-anchored roles) is documented as future work in
-# docs/SOLO_AI_RULES_COVERAGE.md.
+# docs/archive/SOLO_AI_RULES_COVERAGE.md.
 
 const LANE_CLEAR_MARGIN_IN := 1.0            # clearance beyond the mover's footprint radius
 const LANE_OFFSET_STEPS_IN: Array[float] = [2.0, 4.0]   # lateral side-step magnitudes tried, small first

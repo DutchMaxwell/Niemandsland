@@ -1,8 +1,13 @@
 # Changelog
 
-All notable changes to Niemandsland. Versions follow the project's alpha line
-(`config/version` in `project.godot`). Game-state save format (`.nml`) is versioned
-separately (`SAVE_VERSION` in `save_manager.gd`).
+All notable changes to Niemandsland, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+style. Versions use a four-part scheme `MAJOR.MINOR.PATCH.BUILD[-prerelease]` matching
+`config/version` in `project.godot` (for example `0.3.16.0-alpha`); the `.nml` save format is
+versioned separately (`SAVE_VERSION` in `save_manager.gd`). New release entries follow
+[`docs/RELEASE_NOTES_TEMPLATE.md`](docs/RELEASE_NOTES_TEMPLATE.md) (capped at player-facing
+highlights plus a collapsed PR list and compare link; `.github/workflows/build.yml` publishes the
+matching `## [<version>]` section directly as the GitHub Release body). Earlier entries below are
+kept as written.
 
 ## [Unreleased]
 
@@ -465,8 +470,9 @@ This release turns the table into a place. The game builds whole battlefields fo
 
 - The opponent scores somewhat lower against the built-in reference AI than in 0.3.15 (about 9 points in 200 paired games); we are investigating.
 - Age of Fantasy: Regiments — the rules automation resolves dice, wounds and the back-row casualties, but not facing: pivots, flank and rear charges and their morale penalties are yours to apply (the F key shows the arcs).
+- Age of Fantasy: Regiments online: when the AI or the rules automation moves a regiment (an AI seat, or a room with automatic rules), the other player's table can keep the block at its old place. Moving a regiment by hand is not affected. A fix is planned for 0.3.17.
 - Firefight / Skirmish: Takedown has not yet been tried in a real game (no bundled opponent list carries it).
-- Firefight / Skirmish: a few rare army-book rules are not automated yet; the game names them at game start ("Rules you apply by hand") and in the battle log instead of guessing — apply them by hand. Full automation is planned for 0.3.17.
+- Firefight: one spell, Berserker Frenzy (Berserker Clans), is not automated yet; when it is cast, the battle log names it and asks you to apply it by hand.
 
 ### Under the hood
 

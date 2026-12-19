@@ -690,7 +690,7 @@ pub fn token_drain_of(name: &str, effect_kind: &str, rules_epoch: u32) -> i64 {
 /// Splits a unit-wide loss of `drain` spell tokens host-first across living casters, floor 0.
 pub fn token_drain_split(held: &[i64], drain: i64) -> Vec<i64> { draw_aura_tokens(held, drain) }
 
-/// SEAM 1 (Utility Buff, docs/plans/UTILITY_BUFF_SEAMS_2026-09-05.md §1): the caster's casting net over its chain (itself,
+/// SEAM 1 (Utility Buff, docs/archive/plans/UTILITY_BUFF_SEAMS_2026-09-05.md §1): the caster's casting net over its chain (itself,
 /// then the unit it joined; each with its records and its rounded spell-side snapshot slot, `EPOCH_62_CASTING_MOD`) plus
 /// the weapon-borne Spell Amplifier of the caster itself (MOR-15, stamped from `EPOCH_73_V36`). Below
 /// `EPOCH_6_TABLE_RULES` it is 0: the recorded corpora before it cast on the flat base. Rules-must-log: each
