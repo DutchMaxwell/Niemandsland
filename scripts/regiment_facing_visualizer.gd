@@ -64,7 +64,7 @@ var _arcs: Array[MeshInstance3D] = []
 ## (metres, tray-local). Safe to call repeatedly (re-rank, casualties, load).
 func rebuild(front_z: float) -> void:
 	_clear()
-	# Four quadrants in clockwise order from +Z (front): front, flank-right, rear, flank-left.
+	# Four quadrants counter-clockwise from +Z (front): front, flank-left, rear, flank-right.
 	# Each spans 90° (FRONT_ARC_HALF_DEG on either side of its centre).
 	var half := deg_to_rad(FRONT_ARC_HALF_DEG)
 	var centres := [0.0, PI / 2.0, PI, -PI / 2.0]
@@ -115,9 +115,9 @@ static func classify_arc(facing_xz: Vector2, apex_xz: Vector2, point_xz: Vector2
 	# Signed angle from facing to (apex->point), in (-PI, PI].
 	var facing := facing_xz.normalized()
 	var dir := to_point.normalized()
-	var angle := atan2(dir.x * facing.y - dir.y * facing.x, dir.dot(facing))
-	# atan2(cross, dot): cross = dir.x*facing.y - dir.y*facing.x. Positive = clockwise
-	# (right) when facing is +Z and dir is +X (right). Map to quadrants:
+	var angle := atan2(dir.y * facing.x - dir.x * facing.y, dir.dot(facing))
+	# atan2(cross, dot): cross = dir.y*facing.x - dir.x*facing.y. Positive = towards the
+	# unit's own right hand (facing x up in Godot's +Y-up world: facing +Z -> -X). Map:
 	#   FRONT       : |angle| <= 45°
 	#   FLANK_RIGHT : 45° < angle <= 135°
 	#   REAR        : |angle| > 135°
