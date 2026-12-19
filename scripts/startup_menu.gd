@@ -108,6 +108,15 @@ func _ready() -> void:
 	_maybe_show_whats_new.call_deferred()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_hide_window_for_close()
+
+
+func _hide_window_for_close() -> void:
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MINIMIZED)
+
+
 func _maybe_show_whats_new() -> void:
 	if get_tree().current_scene != self or not WhatsNewContent.should_show():
 		return

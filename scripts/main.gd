@@ -12839,11 +12839,18 @@ func _end_online_session(notify: bool = true) -> void:
 		_owner_requests.release()
 
 
-## Closing the game window on an online table ends the session like End Battle (the engine quits right
-## after this notification): the others are told at once instead of waiting out a drop.
+## Closing the game window hides it at once, before the engine's teardown can keep it on screen.
+## On an online table it also ends the session like End Battle: the others are told at once instead of
+## waiting out a drop.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST and network_manager != null and network_manager.is_multiplayer_active():
-		_end_online_session()
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_hide_window_for_close()
+		if network_manager != null and network_manager.is_multiplayer_active():
+			_end_online_session()
+
+
+func _hide_window_for_close() -> void:
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MINIMIZED)
 
 
 ## A player left the table on purpose. The host leaving ends the room: close our side now (no 20 s
