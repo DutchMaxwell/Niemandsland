@@ -405,6 +405,20 @@ impl NmlCore {
         out
     }
 
+    /// Spell names `caster` has already tried in handle `h`'s open activation (`nml_core::activation::tried_spells`,
+    /// gated on `PENDING_EPOCH_CASTER_ONCE_PER_SPELL`).
+    #[func]
+    fn tried_spells(&mut self, h: i64, caster: GString) -> PackedStringArray {
+        let Some(i) = self.index(h) else { return PackedStringArray::new() };
+        let rules_epoch = self.seams_at_header_epoch().rules_epoch;
+        let slot = self.slab[i].as_ref().unwrap();
+        let mut out = PackedStringArray::new();
+        for name in nml_core::activation::tried_spells(&slot.cap.state, &caster.to_string(), rules_epoch) {
+            out.push(&GString::from(name.as_str()));
+        }
+        out
+    }
+
     /// The volley_shots DOOR: the weapons `unit`'s volley fires, read from the resolver's own selection seam on a
     /// throw-away replay of `transcript` (the session's inputs plus the `{"t":"intent","shoot":..}`) on handle `h`.
     /// `enforce` as `step_activation`'s. `h` is only read: no slot is made, nothing is rolled. `{"step", "exact", "shots": [{"target", "member", "weapon",

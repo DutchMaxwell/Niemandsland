@@ -5567,6 +5567,24 @@ fn spend_second_wind(next: &mut State, i: usize) {
     next.second_wind_used[i] = spend.used;
     next.activated[i] = spend.activated;
     next.fatigued[i] = spend.fatigued;
+    clear_spells_tried(next, i, true);
+}
+
+/// Clears per-activation `State::spells_tried` for `si` (and attached heroes when `hero_attach`),
+/// allocating only when at least one member actually recorded a spell.
+fn clear_spells_tried(state: &mut State, si: usize, hero_attach: bool) {
+    let mut chain = vec![si];
+    if hero_attach {
+        chain.extend(state.attached[si].iter().copied());
+    }
+    if chain.iter().any(|&u| state.spells_tried.get(u).is_some_and(|v| !v.is_empty())) {
+        let tried = Rc::make_mut(&mut state.spells_tried);
+        for u in chain {
+            if let Some(v) = tried.get_mut(u) {
+                v.clear();
+            }
+        }
+    }
 }
 
 /// `dangerous_dice` (GF/AoF v3.5.1 p.12, "Bug 23") —
@@ -11775,6 +11793,12 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     let ci = state.roster.index.get(c.caster.as_str()).copied().unwrap_or(si);
     let (side, caster) = (state.player[ci], statics[state.roster.profile[ci]].name.clone());
     let end = cast_ends(state, c);
+    if end != Some(CastEnd::Skipped) && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+        let tried = &mut Rc::make_mut(&mut state.spells_tried)[ci];
+        if !tried.iter().any(|s| s == &c.spell) {
+            tried.push(c.spell.clone());
+        }
+    }
     if end == Some(CastEnd::Fizzled) {
         cast_say(tray, side, format!("{caster}'s {} fizzles — no target remains", c.spell));
     }
@@ -16610,6 +16634,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
             next.activated[h] = true;
         }
     }
+    clear_spells_tried(&mut next, si, seams.hero_attach);
     // Block B8 — Second Wind: only once NEITHER side has a unit left that can
     // still activate (the round would otherwise close now); see
     // `second_wind_candidate`'s own doc comment for the "acting side" and

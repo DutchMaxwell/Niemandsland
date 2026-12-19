@@ -1325,6 +1325,12 @@ pub const EPOCH_173_INDIRECT_MARK_HOLD: u32 = 173;
 /// `assets/solo/rules_mechanics_{gff,aofs}.json`, `tools/rules_mechanics_export.py` `SPINOFF_361_EPOCH`). Earlier
 /// gff / aofs recordings keep the 3.5.3 skirmish reads.
 pub const EPOCH_174_SPINOFF_361: u32 = 174;
+/// GF / GFF / AoF / AoFS / AoFR v3.6.1 Core Rules, Caster(X): once per activation, before attacking, a caster may
+/// try casting one or more spells, with only one try per spell. From 179 the core records each caster's tried spells
+/// in per-activation `State::spells_tried`, refuses a repeat in the same activation (within one transcript or across
+/// successive `Input::Casts` calls on the session state), and reports tried spells to the table picker. Earlier
+/// recordings keep the pre-179 behaviour byte-exact.
+pub const PENDING_EPOCH_CASTER_ONCE_PER_SPELL: u32 = 179;
 pub const CURRENT_RULES_EPOCH: u32 = 174;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,

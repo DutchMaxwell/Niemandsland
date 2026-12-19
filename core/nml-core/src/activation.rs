@@ -966,11 +966,19 @@ const CAST_KINDS: [&str; 4] = ["damage", "buff", "debuff", "utility"];
 /// CC-5a/9c: why one planned cast cannot be taken, `None` when it can. The caster and every target are units of the roster, the caster
 /// holds a spell of that EXACT name, the spell's kind is one the core resolves, and `open` (a foe's owner may still answer) requires
 /// an interference probe or answer (`interference:<seq>:<caster>:<slot>`) in the transcript plus valid pool payers.
-fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastInput, t: &[Input], rules_epoch: u32,
+fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &mut [Vec<String>], c: &CastInput, t: &[Input], rules_epoch: u32,
     payments: &mut CastDebits) -> Option<String> {
     let Some(&ci) = state.roster.index.get(c.caster.as_str()) else { return Some(format!("cast {}: {} is no unit of this game", c.seq, c.caster)) };
     let caster = &statics[state.roster.profile[ci]];
     let Some(spell) = caster.spells.iter().find(|s| s.name == c.spell) else { return Some(format!("cast {}: {} has no spell named {}", c.seq, caster.name, c.spell)) };
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+        if let Some(seen) = tried.get_mut(ci) {
+            if seen.iter().any(|s| s == &c.spell) {
+                return Some(format!("cast {}: {} has already tried {} this activation (only one try per spell)", c.seq, caster.name, c.spell));
+            }
+            seen.push(c.spell.clone());
+        }
+    }
     if !CAST_KINDS.contains(&spell.effect_kind.as_str()) {
         return Some(format!("cast {}: the core does not resolve {} spells yet ({})", c.seq, spell.effect_kind, c.spell));
     }
@@ -1059,15 +1067,31 @@ fn damage_break(c: &CastInput, spell: &crate::rules::Spell) -> Option<String> {
     Some(format!("the core does not resolve the {rule} rule of {} yet", c.spell))
 }
 
+/// Spell names `caster` has already tried in the open activation (`State::spells_tried`).
+/// Empty below `PENDING_EPOCH_CASTER_ONCE_PER_SPELL` or when `caster` is unknown.
+pub fn tried_spells<'a>(state: &'a State, caster: &str, rules_epoch: u32) -> &'a [String] {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+        return &[];
+    }
+    state.roster.index.get(caster)
+        .and_then(|&ci| state.spells_tried.get(ci))
+        .map_or(&[], Vec::as_slice)
+}
+
 /// CC-5a: the first planned cast in the transcript that `cast_break` refuses, as (its input index, the sentence), or the
 /// ordered `cast_payment` debits of every planned cast in plan order (U50: the tray applies these, not a re-derivation).
 fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], rules_epoch: u32) -> Result<CastPayments, (usize, String)> {
     let mut left = state.casts.clone();
+    let mut tried = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_ONCE_PER_SPELL) {
+        (*state.spells_tried).clone()
+    } else {
+        Vec::new()
+    };
     let mut payments = Vec::new();
     for (i, x) in t.iter().enumerate() {
         if let Input::Cast(c) = x {
             let mut debits = Vec::new();
-            if let Some(why) = cast_break(statics, state, &mut left, c, t, rules_epoch, &mut debits) {
+            if let Some(why) = cast_break(statics, state, &mut left, &mut tried, c, t, rules_epoch, &mut debits) {
                 return Err((i, why));
             }
             payments.push(debits);
@@ -3461,6 +3485,7 @@ mod tests {
         st.tag_markers = vec![0; n];
         st.spot_round = vec![-1; n];
         st.precision_used = Rc::new(vec![Vec::new(); n]);
+        st.spells_tried = Rc::new(vec![Vec::new(); n]);
         st.storm_used = Rc::new(vec![Vec::new(); n]);
         st.feats_used = Rc::new(vec![Vec::new(); n]);
         let cast = CastInput { seq: 0, caster: "c".into(), spell: "Bolt".into(), targets: vec!["f".into()], base: 4, threshold: 1, ..Default::default() };
@@ -6491,6 +6516,10 @@ mod volley_shots_tests;
 #[cfg(test)]
 #[path = "tests/activation_drag_admission.rs"]
 mod drag_admission_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_caster_once.rs"]
+mod caster_once_tests;
 
 #[cfg(test)]
 #[path = "tests/activation_token_drain.rs"]

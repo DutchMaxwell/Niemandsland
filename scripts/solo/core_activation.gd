@@ -2701,6 +2701,17 @@ static func _prune_cast_losses(main, unit: GameUnit, s: Dictionary, delta: Array
 			return
 
 
+## Spell names `caster` already tried in `unit`'s open activation, read from the core's session state (no GDScript memory).
+static func tried_spells(main, unit: GameUnit, caster: GameUnit) -> PackedStringArray:
+	if unit == null or caster == null or not _sessions.has(unit.unit_id):
+		return PackedStringArray()
+	var sc: SoloController = main.solo_controller
+	var core: Object = sc._core_node_ready() if sc != null else null
+	if core == null or not core.has_method("tried_spells"):
+		return PackedStringArray()
+	return core.tried_spells(int(_sessions[unit.unit_id]["handle"]), caster.unit_id)
+
+
 ## one-core-cast DOOR (C5a/C5b, OD-C1 human half): the player's `cast` (a planned-cast dict: payers named, nothing spent) through the
 ## casts-alone call on the activation's SESSION board: `[begin, placed?, casts, cast]` - the caster is measured from where it stands
 ## (the session's placement), and the answer's board keeps it on its start (the later shot / End sees the whole move). The session
