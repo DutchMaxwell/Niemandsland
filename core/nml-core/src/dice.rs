@@ -2475,17 +2475,9 @@ pub(crate) fn resolve_volley_with_pick_label(
             m = own;
         }
         if unit_of_one {
-            let rule = if p.takedown_rule.is_empty() { "Takedown" } else { p.takedown_rule.as_str() };
-            say_rule(tray, "takedown", att.side, || format!(
-                "{rule} ({}): targets the {td_label} in {def_owner} — resolved as a unit of [1]", p.name));
-            if td_own.is_some() && stealth != def.stealth {
-                let has = if stealth { "has Stealth of its own (-1 to hit)" } else { "has no Stealth of its own" };
-                say_rule(tray, "takedown", att.side, || format!("{rule} ({}): the {td_label} {has}", p.name));
-            }
-            if td_def_shift != 0 {
-                say_rule(tray, "takedown", att.side, || format!(
-                    "{rule} ({}): the {td_label} saves at its own Defense {}+", p.name, def.defense + td_def_shift));
-            }
+            let own_stealth = (td_own.is_some() && stealth != def.stealth).then_some(stealth);
+            let own_defense = (td_def_shift != 0).then_some(def.defense + td_def_shift);
+            say_takedown_pick(tray, att.side, p, &td_label, def_owner, own_stealth, own_defense);
         }
         let (mut raw, mut target) = fold_hit(def.modifier_sum, target, m);
         if p.reliable && !std::mem::replace(&mut reliable_said, true) {
@@ -4499,6 +4491,22 @@ pub fn parry_cancel(faces: &[u8], pools: [(i64, i64); 2]) -> [(i64, i64); 2] {
 ///
 /// FLAGGED: `guarded_over9` — the table raises the Impact save by 1 when the
 /// charge came from over 9" (:6309), a pre-charge gap this port never measured.
+/// The Takedown announce: the pick resolved as a unit of [1] and, from `PENDING_EPOCH_TAKEDOWN_HERO`, where the pick's OWN
+/// Stealth or Defense differs from the unit's (GF Advanced Rules v3.6.0, Takedown).
+fn say_takedown_pick(
+    tray: &mut Tray, side: i64, p: &ShootProfile, label: &str, def_owner: &str, own_stealth: Option<bool>, own_defense: Option<i64>,
+) {
+    let rule = if p.takedown_rule.is_empty() { "Takedown" } else { p.takedown_rule.as_str() };
+    say_rule(tray, "takedown", side, || format!("{rule} ({}): targets the {label} in {def_owner} — resolved as a unit of [1]", p.name));
+    if let Some(on) = own_stealth {
+        let has = if on { "has Stealth of its own (-1 to hit)" } else { "has no Stealth of its own" };
+        say_rule(tray, "takedown", side, || format!("{rule} ({}): the {label} {has}", p.name));
+    }
+    if let Some(d) = own_defense {
+        say_rule(tray, "takedown", side, || format!("{rule} ({}): the {label} saves at its own Defense {d}+", p.name));
+    }
+}
+
 /// Tray-exact S10 — `takedown_pick_line`'s line: the rule (its unit-level name, else Takedown), the
 /// weapon, and the unit of [1] it resolves as.
 fn takedown_pick_line(p: &ShootProfile, def_owner: &str) -> String {
