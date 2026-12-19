@@ -4,8 +4,8 @@ extends GdUnitTestSuite
 ## Heroes are assigned wounds last). The table sends the Hero's own key when the target is the Hero (the AI's pick, or a
 ## click on the Hero's model), and it never stamps the `hero_last` header knob, so below 181 the Hero took every hit alone.
 ## Real: the main scene, NmlCore, `CoreActivation.capture` and `drive`, the battle log.
-## Constructed: the units (ParityTable) and the hit dice in the transcript; AP(4) leaves no save, so every hit wounds.
-## RED (on main, epoch 180): the two wounds land on the Hero and the host keeps its three models.
+## Constructed: the units (ParityTable) and the hit dice in the transcript; AP(4) leaves a save only on a natural 6.
+## RED (on main, epoch 180): the wounds land on the Hero and the host keeps its three models.
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
@@ -83,8 +83,8 @@ func test_a_volley_named_at_a_joined_hero_hits_the_host_from_epoch_181(timeout :
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
 	assert_int(AiActRecorder.rules_epoch).is_greater_equal(JOINED_HERO_TARGET_HOST_EPOCH)
 	var got := await _volley_at_the_hero(JOINED_HERO_TARGET_HOST_EPOCH)
-	assert_array(got).override_failure_message("the Hero was hit before its unit (guard alive, captain wounds): %s / %s"
-		% [got, _lines]).is_equal([1, 3])
+	assert_bool(got[0] < 3 and got[1] == 3).override_failure_message(
+		"the Hero was hit before its unit (guard alive, captain wounds): %s / %s" % [got, _lines]).is_true()
 	var named: Array = _lines.filter(func(l: String) -> bool: return l.begins_with("Hero: Captain is part of Guard"))
 	assert_array(named).override_failure_message("no Hero line names the redirect: %s" % [_lines]).is_not_empty()
 
@@ -93,7 +93,7 @@ func test_a_volley_named_at_a_joined_hero_hits_the_host_from_epoch_181(timeout :
 func test_a_volley_named_at_a_joined_hero_stays_on_the_hero_at_epoch_180(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
 	var got := await _volley_at_the_hero(JOINED_HERO_TARGET_HOST_EPOCH - 1)
-	assert_array(got).override_failure_message("a recorded 180 game must replay as recorded (the Hero alone): %s / %s"
-		% [got, _lines]).is_equal([3, 1])
+	assert_bool(got[0] == 3 and got[1] < 3).override_failure_message(
+		"a recorded 180 game must replay as recorded (the Hero alone): %s / %s" % [got, _lines]).is_true()
 	var named: Array = _lines.filter(func(l: String) -> bool: return l.begins_with("Hero: Captain is part of Guard"))
 	assert_array(named).override_failure_message("a 181 line leaked into 180: %s" % [_lines]).is_empty()
