@@ -266,7 +266,8 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Consolidation Dangerous-terrain tests roll the whole unit's remaining wounds from EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT.
 ## Caster(X) permits at most one try per spell per activation across all five systems from EPOCH_179_CASTER_ONCE_PER_SPELL.
 ## Takedown offers joined Heroes and resolves any pick as a unit of [1] (own Stealth/Defense) from EPOCH_180_TAKEDOWN_HERO.
-static var rules_epoch: int = 180
+## A charge or volley named at a joined Hero engages its host's unit (Hero takes wounds last) from EPOCH_181_JOINED_HERO_TARGET_HOST.
+static var rules_epoch: int = 181
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
