@@ -644,7 +644,7 @@ def add_edition_rows(system: str, common: dict, factions: dict) -> None:
 # word like the sibling's 3.6.1 text (checked per row against the 3.6.1 books; Immobile against the four 3.6.1 core rulebooks), so
 # a row's `next` is the sibling's whole 3.6.1 encoding, never the skirmish row's old params plus the change: those rows still
 # carried the 3.5.3 skirmish numbers (Shrouding -6"/-3", Knightborn 4+ against spells) that the 3.6.1 books dropped.
-# `since_epoch` SPINOFF_361_EPOCH (acts PENDING_EPOCH_SPINOFF_361); records below it keep the old read. Numbers only.
+# `since_epoch` SPINOFF_361_EPOCH (acts EPOCH_174_SPINOFF_361); records below it keep the old read. Numbers only.
 SPINOFF_361_EPOCH = 174
 SPINOFF_361_SIBLINGS = {"gff": "gf", "aofs": "aof"}
 

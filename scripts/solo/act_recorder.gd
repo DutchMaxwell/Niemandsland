@@ -253,7 +253,14 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Sandbox slabs and container ledges join climbable ledges from EPOCH_164_CLIMB_LEDGES.
 ## Spell Accumulator and Spell Conduit enforce other-unit / non-Shaken caster scope from EPOCH_165_SPELL_LENDER_UNITS.
 ## Brace(X) stacks across living carriers in unit + joined heroes from EPOCH_166_BRACE_STACKS.
-static var rules_epoch: int = 166
+## Human Empire Good Fighter (+1 melee hit) reads its faction row from EPOCH_167_HUMAN_EMPIRE_GOOD_FIGHTER.
+## Utility token-drain spells drain up to 2 tokens host-first and reserve them from EPOCH_168_SPELL_TOKEN_DRAIN.
+## Deep Hypnosis / Seductive Invocation run the Mind Control morale test and 6" push from EPOCH_169_MORALE_TEST_SPELLS.
+## Coordinated Aggression / Ancestral Guidance place attackers-side once-marks from EPOCH_170_MARKED_TARGET_SPELLS (171 unused).
+## Stateless drag Difficult-terrain check unifies Aircraft / Difficult Terrain debuff from EPOCH_172_DRAG_DIFFICULT_UNIFY.
+## Indirect Mark / Triangulation Bots / Nature's Guidance need a declared Hold from EPOCH_173_INDIRECT_MARK_HOLD.
+## Firefight / AoF: Skirmish 3.6.1 army-book rules and Immobile go live from EPOCH_174_SPINOFF_361.
+static var rules_epoch: int = 174
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
