@@ -1829,7 +1829,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 	if spell_token_drain(name, str(spell_effect.get("kind", ""))) > 0:
 		return   # instantaneous token loss is applied and logged directly by the rules core
 	var effect := cast_effect_of(name, spell_effect, AiActRecorder.rules_epoch)
-	main._solo_announce_spell_effect(caster, name, effect, targets)
+	main._solo_announce_spell_effect(caster, name, effect, targets, core_resolves_cast(name, str(spell_effect.get("kind", ""))))
 	var placed := effect.duplicate()
 	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
@@ -5221,6 +5221,12 @@ static func draw_aura_tokens(helpers: Array, total: int) -> Array:
 ## Number of spell tokens a utility token-drain spell removes at the current rules epoch (0 below the pending epoch).
 static func spell_token_drain(spell_name: String, effect_kind: String) -> int:
 	return int(_boardless_core().spell_token_drain(spell_name, effect_kind, AiActRecorder.rules_epoch))
+
+
+## Whether the core's cast resolved this landed spell itself (`NmlCore.tray_resolves_utility`: token drain, morale-test push,
+## marked-target grant at the live epoch); the table's announce then asks for no manual application.
+static func core_resolves_cast(spell_name: String, effect_kind: String) -> bool:
+	return bool(_boardless_core().tray_resolves_utility(spell_name, effect_kind, AiActRecorder.rules_epoch))
 
 
 ## 3.6.1 utility token-drain reservation: caps an opposing interference pool via the core's drain & draw doors.
