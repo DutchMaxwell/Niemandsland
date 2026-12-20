@@ -81,6 +81,11 @@ static func log_unmodeled_rules(main: Node, unit: GameUnit) -> void:
 	main._solo_log_unmodeled_rules(unit)
 
 
+## Forget which rules the once-per-session note already named, so the next call speaks again.
+static func clear_unmodeled_notes(main: Node) -> void:
+	main._solo_unmodeled_logged = {}
+
+
 static func consume_once_mods(
 	main: Node, attacker: GameUnit, defender: GameUnit, melee := false
 ) -> void:
