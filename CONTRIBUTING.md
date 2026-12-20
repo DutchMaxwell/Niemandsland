@@ -11,8 +11,8 @@ useful thing you can do.
   - 🐞 **Bug report** — something broke or behaves wrong.
   - 💡 **Feedback / idea** — UX friction, suggestions, feature ideas.
 - For bugs, please include your **OS** (Windows / macOS / Linux), the
-  **version** (title bar, e.g. `v0.3.12.0-alpha`), and **steps to reproduce**. A Godot
-  log or screenshot helps a lot.
+  **version** (main-menu footer, e.g. `v0.3.x.y-alpha`, or the first log line `[Boot] Niemandsland ...`)
+  and **steps to reproduce**. A Godot log or screenshot helps a lot.
 - Security issues: please report privately — see [`SECURITY.md`](SECURITY.md).
 
 ## 2. Improve the docs
@@ -24,18 +24,22 @@ review. The docs index is [`docs/README.md`](docs/README.md).
 
 ### Dev setup
 
-You need **[Godot 4.6](https://godotengine.org/download)** (Forward+ renderer).
+You need **[Godot 4.6](https://godotengine.org/download)** (Forward+ renderer) and a **Rust toolchain**
+(`rustup`; the version is pinned by `rust-toolchain.toml`). The Rust rules core is mandatory: without it
+the start menu shows "Rules core missing" and opens no table. Build it before the first run and after
+every change under `core/`:
 
 ```bash
 git clone https://github.com/DutchMaxwell/Niemandsland.git
 cd Niemandsland
-godot --path . --editor      # open in the editor, then F5 to run
-# or run headless / directly:
-godot --path .
+cargo build --release --features onnx-tract --manifest-path core/nml-core-godot/Cargo.toml
+bash core/install_gdextension.sh
+godot --headless --editor --quit --path .   # import once: registers the extension and compiles every script
+godot --path . --editor                     # open in the editor, then F5 to run
 ```
 
-Main scene: `scenes/startup_menu.tscn`. Build/run/test details (incl. the Flatpak
-invocation used in development) are in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+Main scene: `scenes/startup_menu.tscn`. Build, run and test details are in
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 ### Where things live
 
@@ -48,24 +52,18 @@ invocation used in development) are in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.
 
 ### Tests
 
-Run the tests before pushing — CI runs the same on Godot 4.6. The Rust core is required: before gdUnit,
-build it (Rust toolchain needed) and re-import the project:
+Run the tests before pushing — CI runs the same on Godot 4.6. The gdUnit suites need the built core and
+a fresh import (the dev setup above):
 
 ```bash
-cargo build --release --features onnx-tract --manifest-path core/nml-core-godot/Cargo.toml
-bash core/install_gdextension.sh
-godot --headless --import
-```
-
-Then:
-
-```bash
-# gdUnit4 (GDScript) — see docs/DEVELOPMENT.md for the full runner command:
-godot --headless -s -d res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
-  --ignoreHeadlessMode -a res://test
+# gdUnit4 (GDScript), one suite; use -a res://test for all of them
+timeout 900 godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+  --ignoreHeadlessMode -c -a res://test/coherency_checker_test.gd
 # relay (Python):
-cd relay && pip install -r requirements-dev.txt && python -m pytest
+cd relay && pip install -r requirements-dev.txt && python -m pytest -q
 ```
+
+Do not add `-d` locally: on a script parse error it stops at a `debug>` prompt and waits forever.
 
 The `-a res://test` run also covers the **end-to-end layer** (`test/e2e/`), which boots the
 real `scenes/main.tscn` to catch defects in `main.gd`'s own flow that unit tests skip. If your
@@ -108,5 +106,4 @@ treat it that way:
 
 ## Code of conduct
 
-Be kind and constructive. This is a hobby project made for fun; assume good faith,
-keep discussion on-topic, and help newcomers where you can.
+Everyone who takes part follows the [Code of conduct](CODE_OF_CONDUCT.md).

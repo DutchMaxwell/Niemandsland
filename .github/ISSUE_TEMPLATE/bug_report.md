@@ -17,7 +17,7 @@ What you expected to happen instead.
 
 **Environment**
 - OS: (Windows / macOS / Linux)
-- Version: (e.g. `v0.3.10.0-alpha`)
+- Version: (main-menu footer, e.g. `v0.3.x.y-alpha`, or the first log line `[Boot] Niemandsland ...`)
 - Mode: (sandbox / solo vs AI / multiplayer host / multiplayer join)
 
 **Logs / screenshots**
