@@ -1,6 +1,3 @@
-"""tools/rules_mechanics_export.py refuses a registry that would roll a map's core edition back."""
-from __future__ import annotations
-
 import json
 import sys
 from pathlib import Path
@@ -29,8 +26,7 @@ def _run(monkeypatch, root, committed, generated, check=False, differ=()):
         path.write_text(json.dumps(_map(system, committed[system], "old" if system in differ else None), indent=1) + "\n")
     before = {p.name: p.read_bytes() for p in out.iterdir()}
 
-    def build(registry, system, sibling_maps=None):
-        return _map(system, generated[system])
+    build = lambda registry, system, sibling_maps=None: _map(system, generated[system])
 
     monkeypatch.setattr(rme, "build_system_map", build)
     argv = ["rules_mechanics_export.py", "--registry", str(root), "--out", str(out)]

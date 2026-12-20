@@ -988,10 +988,10 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
 
 
 def _version_parts(system: str, value) -> tuple[int, ...]:
-    """Parse a numeric dotted core edition (3.6.10 is newer than 3.6.9)."""
-    if not isinstance(value, str) or len(value.split(".")) < 2 or any(not p.isdigit() for p in value.split(".")):
+    parts = value.split(".") if isinstance(value, str) else []
+    if len(parts) < 2 or any(not p.isdigit() for p in parts):
         raise ValueError("VERSION MALFORMED: %s core_version %r is not numeric dotted" % (system, value))
-    return tuple(int(p) for p in value.split("."))
+    return tuple(int(p) for p in parts)
 
 
 def _existing_core_version(system: str, path: str):
@@ -1027,8 +1027,7 @@ def _validate_core_versions(rendered: list) -> list[str]:
             errors.append("%s (new %r)" % (exc, new_raw))
             continue
         if new < old:
-            errors.append("VERSION DOWNGRADE: %s core_version old %s -> new %s; refusing to roll back %s" % (
-                system, old_raw, new_raw, out_path))
+            errors.append("VERSION DOWNGRADE: %s core_version old %s -> new %s; refusing to roll back %s" % (system, old_raw, new_raw, out_path))
     return errors
 
 
