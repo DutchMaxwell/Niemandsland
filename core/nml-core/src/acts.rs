@@ -1317,7 +1317,7 @@ pub const EPOCH_173_INDIRECT_MARK_HOLD: u32 = 173;
 /// Firefight / AoF: Skirmish army books v3.6.1 and Core Rules v3.6.1 Immobile: from 174 the 38 gff and 28 aofs rows
 /// (Stealth, Surge, Shred, Versatile, Havocbound, Regeneration/Knightborn/Angelic Blessing aliases, Targeting Visor /
 /// Buccaneer, Shrouding family and Immobile) read their sibling's 3.6.1 edition (`next` in
-/// `assets/solo/rules_mechanics_{gff,aofs}.json`, `tools/rules_mechanics_export.py` `SPINOFF_361_EPOCH`). Earlier
+/// `assets/solo/rules_mechanics_{gff,aofs}.json`; the maps are hand-maintained in the repo). Earlier
 /// gff / aofs recordings keep the 3.5.3 skirmish reads.
 pub const EPOCH_174_SPINOFF_361: u32 = 174;
 
@@ -1328,8 +1328,9 @@ pub const EPOCH_175_AOFS_DEPLOY_ANY_EDGE: u32 = 175;
 
 /// GFF / AoFS v3.6.1 army books: the rows the skirmish-only factions never got. Each "Enhanced X (Aura)" is the 3.6 name of
 /// the faction's 3.5.3 "X Boost (Aura)" row, read as its GF / AoF twin with the same text; the partial rows (Purge, Smash,
-/// Fragment, the picking auras, ...) copy the same rule's row from another faction (`rules_mechanics_export.py`
-/// PENDING_SPINOFF_ROWS). From 176 the rows answer and the name seams below read the new names; earlier recordings
+/// Fragment, the picking auras, ...) copy the same rule's row from another faction (the
+/// `assets/solo/rules_mechanics_{gff,aofs}.json` maps are hand-maintained in the repo). From 176 the rows answer and
+/// the name seams below read the new names; earlier recordings
 /// keep the rules unmodeled.
 pub const EPOCH_176_SPINOFF_ROWS: u32 = 176;
 
