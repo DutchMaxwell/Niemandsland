@@ -1833,6 +1833,9 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 ## The effect a landed spell leaves on the table: the spell entry's own, and for a marked-target spell (Coordinated Aggression,
 ## Ancestral Guidance; `NmlCore.marked_target_grant`) the attackers-side once-record scoped to shooting the core's cast placed.
 static func cast_effect_of(spell_name: String, effect: Dictionary, rules_epoch: int) -> Dictionary:
+	var terrain := str(rules_core().terrain_mark(spell_name, rules_epoch))
+	if not terrain.is_empty():   # PENDING_EPOCH_TRAY_TERRAIN_MARK: the terrain once-mark the core's cast placed
+		return effect.merged({"grants_rule": terrain, "duration": "once", "once": true}, true)
 	var grant := str(rules_core().marked_target_grant(spell_name, rules_epoch))
 	if grant.is_empty():
 		return effect

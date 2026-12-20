@@ -1366,6 +1366,12 @@ pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
 pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
 
 pub const CURRENT_RULES_EPOCH: u32 = 181;
+/// Pending (0.3.17): Cursed Stride and Summoned Vipers (one enemy unit in sight within 18" counts as being in Dangerous Terrain
+/// once), Aura of Pestilence and Desert Storm (the same, Difficult Terrain), GF, GF: Firefight, AoF, AoF: Skirmish v3.6.1. From
+/// 184 the table's cast (`sim::tray_spell_effect`) leaves the once-mark `spell::terrain_mark_of` names, and a carried terrain
+/// once-mark (`mods::terrain_once_mark`) is spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack
+/// on either side. Below 184 the cast lands without effect and the sim's mark waits for the unit's next attack, as recorded.
+pub const PENDING_EPOCH_TRAY_TERRAIN_MARK: u32 = 184;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
