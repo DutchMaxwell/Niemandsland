@@ -1377,6 +1377,50 @@ pub const PENDING_EPOCH_GFF_MELEE_MARK: u32 = 182;
 /// counting its joined Heroes, so two models with a joined Hero lost the middle model and split. From 183 the short cut
 /// counts the whole group (host models plus joined Heroes); below 183 every recording replays its order.
 pub const PENDING_EPOCH_CHAIN_CASUALTY_COUNT: u32 = 183;
+/// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
+/// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
+/// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
+/// passes it must be renumbered above CURRENT_RULES_EPOCH in its own PR, or its gate would be live from its first
+/// commit. Other pending gates take numbers below the block; the assert below breaks the build if a bump reaches it.
+pub const AOFR_EPOCH_BLOCK_START: u32 = 200;
+const _: () = assert!(CURRENT_RULES_EPOCH < AOFR_EPOCH_BLOCK_START);
+/// Reserved (AoF: Regiments): a Hero joined to a regiment stands in its front row. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_HERO_FRONT_ROW: u32 = 200;
+/// Reserved (AoF: Regiments): a regiment moves as one block. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_BLOCK_MOVE: u32 = 201;
+/// Reserved (AoF: Regiments): a regiment shoots only into its front arc. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING: u32 = 202;
+/// Reserved (AoF: Regiments): a regiment deploys as one block. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_BLOCK_DEPLOY: u32 = 203;
+/// Reserved (AoF: Regiments): a regiment arriving from ambush is placed at the table edge. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_AMBUSH_EDGE: u32 = 204;
+/// Reserved (AoF: Regiments): a charging regiment aligns its front to the target. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_CHARGE_ALIGN: u32 = 205;
+/// Reserved (AoF: Regiments): only the front rows of a regiment strike in melee. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE: u32 = 206;
+/// Reserved (AoF: Regiments): a regiment charged in the side or rear does not strike back. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK: u32 = 207;
+/// Reserved (AoF: Regiments): a regiment counts its full rows. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_FULL_ROWS: u32 = 208;
+/// Reserved (AoF: Regiments): a charge into a regiment's flank weighs on its morale. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
+/// Reserved (AoF: Regiments): impact hits come from a regiment's front rows. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_IMPACT_ROWS: u32 = 210;
+/// Reserved (AoF: Regiments): a regiment braces against a charge to its front. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
+/// Reserved (AoF: Regiments): a regiment parries only to its front. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_PARRY_FRONT: u32 = 212;
+/// Reserved (AoF: Regiments): a regiment pivots after a melee. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_POST_MELEE_PIVOT: u32 = 213;
+/// Reserved (AoF: Regiments): a shaken regiment pivots. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_SHAKEN_PIVOT: u32 = 214;
+/// Reserved (AoF: Regiments): regiments keep their separation from each other. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_RIGID_SEPARATION: u32 = 215;
+/// Reserved (AoF: Regiments): the regiment rules follow the 3.6.1 edition. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_EDITION_361: u32 = 216;
+/// Reserved (AoF: Regiments): spells act on regiments. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_SPELLS: u32 = 217;
+// 218-239: spare in the Regiments block, for gates not named yet and late finds.
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
