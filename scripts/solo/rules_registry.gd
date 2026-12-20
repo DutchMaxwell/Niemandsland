@@ -1,8 +1,8 @@
 class_name RulesRegistry
 extends RefCounted
 ## Solo-AI wave 5 — the SYSTEM-SCOPED special-rules mechanics loader. Reads the committed, text-free
-## mechanics maps (assets/solo/rules_mechanics_<system>.json, emitted by tools/rules_mechanics_export.py
-## from the maintainer's local registry) and answers "which primitive automates rule R, with which
+## mechanics maps (assets/solo/rules_mechanics_<system>.json, maintained by hand with pin tests)
+## and answers "which primitive automates rule R, with which
 ## parameter knobs, for THIS game system and faction?".
 ##
 ## HARD INVARIANT — lookups are ALWAYS keyed (game_system, faction, name) with a fallback to
