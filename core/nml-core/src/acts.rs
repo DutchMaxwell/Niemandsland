@@ -1366,6 +1366,12 @@ pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
 pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
 
 pub const CURRENT_RULES_EPOCH: u32 = 181;
+/// Pending (0.3.17): Corrode Weapons (GF, AoF v3.6.1: up to two enemy units in sight within 18" lose AP(1) when shooting, once),
+/// Elemental Form (GF: Firefight, AoF: Skirmish v3.6.1: up to three friendly units within 18" get AP(+1) in melee, once) and
+/// Psy-Emowerment (GF: Firefight v3.6.1: up to three friendly units within 18" get AP(+1) when attacking, once). From 186 the
+/// table's cast (`sim::tray_spell_effect`) leaves the own-weapon AP once-record `spell::utility_ap_once` names, the table's
+/// record carries the same `ap_mod`, and the attack that uses it names the spell; below 186 the cast lands without effect.
+pub const PENDING_EPOCH_TRAY_AP_ONCE: u32 = 186;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff

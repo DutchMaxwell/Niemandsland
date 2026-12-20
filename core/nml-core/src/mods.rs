@@ -135,6 +135,8 @@ pub struct TableMod {
     pub range_in: i64,
     pub advance_in: i64,
     pub rush_in: i64,
+    /// `ap_mod` — the own-weapon AP once-record (`spell::utility_ap_once`, `PENDING_EPOCH_TRAY_AP_ONCE`); 0 on every other record.
+    pub ap_mod: i64,
     pub spell: String,
     pub grants_rule: String,
     pub scope: String,
@@ -159,8 +161,8 @@ pub struct SpellRecord {
 pub fn spell_record(fields: TableMod, beneficiary: String, duration: String,
     used: bool, no_live_grant: bool, rules_epoch: u32) -> Option<SpellRecord> {
     let values = [fields.hit_mod, fields.def_mod, fields.casting_mod, fields.morale_mod,
-        fields.range_in, fields.advance_in, fields.rush_in];
-    if fields.grants_rule.is_empty() && values == [0; 7] { return None; }
+        fields.range_in, fields.advance_in, fields.rush_in, fields.ap_mod];
+    if fields.grants_rule.is_empty() && values == [0; 8] { return None; }
     let track = rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && duration == "once"
         && regen_rule(&fields.grants_rule);
     Some(SpellRecord { fields, beneficiary, duration, used: track.then_some(used), no_live_grant })

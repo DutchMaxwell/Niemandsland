@@ -105,6 +105,31 @@ use super::*;
         assert_eq!(pl.rolls[1].target, 4, "the marks ride their grant, not the bearer");
     }
 
+    /// `PENDING_EPOCH_TRAY_AP_ONCE`: an own-weapon AP once-record a spell left folds its step and the battle log names the
+    /// spell once per weapon profile, in shooting (Corrode Weapons, AP -1) and melee (Elemental Form, AP +1); an unnamed AP
+    /// record (the Piercing Debuff) writes no such line.
+    #[test]
+    fn the_ap_once_spells_fold_their_step_and_name_the_spell() {
+        let def = defender(4, 5);
+        let dice = || Tray::supplied(vec![vec![6; 8], vec![1; 8]]);
+        let (p, blades) = ([rifle(8)], [blade(6)]);
+        let corrode = Ctx { quality: 4, ap_mod: -1, spell_ap_name: "Corrode Weapons", ..shooter(4) };
+        let mut t1 = dice();
+        let v = resolve_volley_with_tray(&[striker(&p, &[0], &[8], &corrode)], &def, "Target", 12.0, 12.0, true, true, true, false, &mut t1);
+        assert_eq!(v.rolls[1].target, 4, "AP(-1) on an AP(0) rifle stays at the base save");
+        let line = |l: &str, t: &Tray| t.all_lines().iter().filter(|x| x.text == l).count();
+        assert_eq!(line("Corrode Weapons: Striker attacks with AP(-1) (once)", &t1), 1, "{:?}", t1.all_lines());
+        let form = Ctx { quality: 4, ap_mod: 1, spell_ap_name: "Elemental Form", ..shooter(4) };
+        let mut t2 = dice();
+        let m = resolve_melee_with_tray(&[striker(&blades, &[0], &[6], &form)], &def, "Target", false, true, true, &mut t2);
+        assert_eq!(m.rolls[1].target, 5, "AP(+1) in melee: saves on 5+");
+        assert_eq!(line("Elemental Form: Striker attacks with AP(+1) (once)", &t2), 1, "{:?}", t2.all_lines());
+        let debuff = Ctx { quality: 4, ap_mod: -1, ..shooter(4) };
+        let mut t3 = dice();
+        resolve_volley_with_tray(&[striker(&p, &[0], &[8], &debuff)], &def, "Target", 12.0, 12.0, true, true, true, false, &mut t3);
+        assert!(!t3.all_lines().iter().any(|l| l.text.contains("attacks with AP(")), "{:?}", t3.all_lines());
+    }
+
     #[test]
     fn the_primal_boost_buff_draws_the_granted_low_surge_dice() {
         let blades = [blade(6)];

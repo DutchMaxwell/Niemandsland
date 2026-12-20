@@ -6270,6 +6270,11 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         let un = &statics[state.roster.profile[i]].name;
         c.ap_mod = mods::sum_logged(state, i, mods::Role::Ap, melee, un, "AP", |r| r.ap_mod);
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_AP_ONCE) {
+            c.spell_ap_name = [Some(i), state.attached_to[i]].into_iter().flatten().flat_map(|u| state.buffs[u].iter())
+                .filter(|r| mods::matches(r, mods::Role::Ap, melee)).map(|r| crate::spell::utility_ap_name(&r.name))
+                .find(|n| !n.is_empty()).unwrap_or("");
+        }
         c.defense_mod = -mods::sum_logged(state, i, mods::Role::Defense, melee, un, "defense", |r| r.def_mod + r.defense_mod);
         c.defense_mod_parts = defense_mod_parts_of(state, i, melee);
     }
@@ -12003,23 +12008,25 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
     let m = spell.modifier;
     let (hit, def, cast, morale, range) = (m.hit_mod as i64, m.def_mod as i64, m.casting_mod as i64, m.morale_mod as i64, m.range_in as i64);
     let effect_less = spell_effect_less(spell);
+    // PENDING_EPOCH_TRAY_AP_ONCE: Corrode Weapons / Elemental Form / Psy-Emowerment leave their own-weapon AP once-record.
+    let ap_once = (spell.effect_kind == "utility").then(|| crate::spell::utility_ap_once(&spell.name, rules_epoch)).flatten();
     let rec = crate::io::PlainBuff {
         spell: spell.name.clone(),
         hit_mod: hit,
         casting_mod: cast,
         morale_mod: morale,
-        ap_mod: 0,
+        ap_mod: ap_once.map_or(0, |(ap, _)| ap),
         def_mod: def,
         defense_mod: 0,
         range_in: range,
         grants_rule: spell.grants_rule.clone(),
-        scope: spell.scope.clone(),
+        scope: ap_once.map_or_else(|| spell.scope.clone(), |(_, scope)| scope.into()),
         beneficiary: spell.beneficiary.clone(),
-        duration: if c.once { "once" } else { "round" }.into(),
+        duration: if c.once || ap_once.is_some() { "once" } else { "round" }.into(),
     };
     let mark = Some(crate::spell::marked_target_grant(&spell.name, rules_epoch))
         .filter(|g| !g.is_empty());
-    let effect_less = effect_less && mark.is_none();
+    let effect_less = effect_less && mark.is_none() && ap_once.is_none();
     let live = mark.map_or_else(|| rec.to_live_mod(rules_epoch), |grant| mark_vs_record(&spell.name, grant));
     for &t in targets {
         // EPOCH_95_PARITY_BATCH: the same spell does not stack (GF 3.6), an identical record already on the target is refreshed, none is added
