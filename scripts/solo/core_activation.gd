@@ -612,6 +612,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 		if not bool(core.set_game_header(head)):
 			return 0
 		sc._core_header_done = true
+		sc._core_header_by_planner = false   # sent before the planner's knobs: `_core_plan` re-sends its own once
 		sc._core_terrain_sig = hash(head["terrain"])
 		sc._core_statics_builds = int(core.statics_builds())   # the header's build is #1, as in _core_plan
 	else:
