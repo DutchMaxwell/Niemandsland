@@ -4916,7 +4916,7 @@ impl NmlCore {
 
     /// The rule a landed marked-target spell (Coordinated Aggression, Ancestral Guidance) hands friendly attackers of the picked
     /// unit at `rules_epoch`, "" otherwise (`spell::marked_target_grant`): the table's record carries it as an attackers-side
-    /// once-record scoped to shooting, the same record the core's cast places.
+    /// once-record in the grant's scope (`marked_target_scope`), the same record the core's cast places.
     #[func]
     fn marked_target_grant(&self, spell: GString, rules_epoch: i64) -> GString {
         GString::from(nml_core::spell::marked_target_grant(&spell.to_string(), rules_epoch.max(0) as u32))
@@ -4927,6 +4927,13 @@ impl NmlCore {
     #[func]
     fn tray_resolves_utility(&self, spell: GString, effect_kind: GString, rules_epoch: i64) -> bool {
         nml_core::spell::tray_resolves_utility(&spell.to_string(), &effect_kind.to_string(), u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// The attack a marked-target `grant` is read and spent by (`spell::mark_scope`): "melee" for Berserker Frenzy's mark,
+    /// "shooting" for the others. The table's record takes it, so the core reads and spends the record as its own cast's.
+    #[func]
+    fn marked_target_scope(&self, grant: GString) -> GString {
+        GString::from(nml_core::spell::mark_scope(&grant.to_string()))
     }
 
     /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
