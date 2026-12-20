@@ -5,7 +5,7 @@ It is for players of Grimdark Future and Age of Fantasy who want a table online,
 The table is a Godot game; a Rust rules core applies the rules and logs every rule it uses.
 It is free, open source (MIT) and a fan project, not affiliated with OnePageRules.
 
-![A generated ruined-town board on the 3D table, lit at blue hour](docs/media/front_page.webp)
+![A Saurian monster faces a vampire hero in a lamplit street of a ruined town](docs/media/front_page.webp)
 
 <!-- The version badge and the Status line below track `application/config/version`
      (project.godot) — the single source. Bump them at release per docs/DEVELOPMENT.md
@@ -33,11 +33,11 @@ It is free, open source (MIT) and a fan project, not affiliated with OnePageRule
 | **Rules automation** | On an Automatic table the Rust rules core resolves turns, shooting, melee, morale, spells and terrain for both sides; every applied rule writes its own battle-log line. |
 | **Five systems** | Grimdark Future, Age of Fantasy, and their Firefight, Skirmish and Regiments variants, with the rules edition shown next to the game version. |
 | **Solo opponent** | NACHTMAHR, a game AI (no language model) that searches its moves offline with a trained value net; 18 missions and eleven Trial by Fire lessons. |
-| **Online play** | Human vs human over LAN or the internet relay, Automatic or Manual per table, with state, dice and battle log in sync. |
+| **Online play** | Human vs human over LAN or the internet relay, Automatic or Manual per table, with state, dice and battle log in sync (one open exception for Regiments, see [Known issues](docs/KNOWN_ISSUES.md)). |
 | **Boards and terrain** | A 3D table with six biomes and a map-layout editor; generated Tiefwerk and ruined-town boards you can share by code. |
 | **Import** | Army Forge lists through the OPR API, `.nml` saves and autosave. |
 
-![A slow camera move over the same board](docs/media/front_page_play.webp)
+![A slow camera move over a generated ruined-town board on the 3D table](docs/media/front_page_play.webp)
 
 The full feature list is in [`PROJECT_STATUS.md`](PROJECT_STATUS.md#works-today).
 
