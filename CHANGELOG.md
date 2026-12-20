@@ -11,6 +11,10 @@ kept as written.
 
 ## [Unreleased]
 
+### Rules (OPR 3.6.1)
+
+- **Pending rules epoch 182: Berserker Frenzy marks enemies for melee.** The Grimdark Future: Firefight Berserker Clans spell picks up to two enemy units, and the next friendly melee against each strikes with AP +1, once per marked unit. It used to be cast without an effect. Games recorded before epoch 182 replay unchanged.
+
 ### Fixed
 
 - **Saurian Warriors, Saurian Guardians, Geckos, the Gecko Champion and Teqi stand centred on their bases** (#1891). The game centred each model's whole outline, tail and weapons included, so the body stood off the base. Each affected model and weapon form now has its own small correction. Only the figure moves; the base and every rules measurement stay where they were. The Grimdark Future Saurian Warriors, Saurian Guardians and Tehaxi are corrected the same way.

@@ -603,8 +603,10 @@ def relabel_edition_361(system: str, common: dict, factions: dict) -> None:
 def add_edition_new_rows(system: str, common: dict, factions: dict) -> None:
     """EDITION_361_NEW_ROWS: each missing row, with `since_epoch`, where the system's map has none of that name yet."""
     for (s, faction, name), entry in EDITION_361_NEW_ROWS.items():
+        if s != system:   # before the faction key: another system's row must not leave an empty faction behind
+            continue
         target = common if faction == "common" else factions.setdefault(faction, {})
-        if s == system and name not in target:
+        if name not in target:
             target[name] = dict(entry, params=dict(entry["params"]), since_epoch=EDITION_361_EPOCH)
 
 
@@ -628,8 +630,10 @@ PENDING_NEW_ROWS = {
 def add_pending_new_rows(system: str, common: dict, factions: dict) -> None:
     """PENDING_NEW_ROWS: each missing row, gated on its pending epoch."""
     for (s, faction, name), (entry, epoch) in PENDING_NEW_ROWS.items():
+        if s != system:   # before the faction key, as above
+            continue
         target = common if faction == "common" else factions.setdefault(faction, {})
-        if s == system and name not in target:
+        if name not in target:
             target[name] = dict(entry, params=dict(entry["params"]), since_epoch=epoch)
 
 
