@@ -165,7 +165,7 @@ git clone https://github.com/DutchMaxwell/Niemandsland.git
 cd Niemandsland
 cargo build --release --features onnx-tract --manifest-path core/nml-core-godot/Cargo.toml
 bash core/install_gdextension.sh
-godot --headless --import    # re-import once so Godot picks up the extension
+godot --headless --editor --quit --path .   # import once: registers the extension and compiles every script
 godot --path . --editor      # open in the editor, then F5 to run
 # or run directly:
 godot --path .

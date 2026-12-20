@@ -92,10 +92,10 @@ bash core/install_gdextension.sh
 # headless import: generates .godot/, registers class_names, compile-checks every script
 godot --headless --editor --quit --path .
 # all suites; -c keeps going after a failure so the report shows every failing case
-godot --headless --path . -s -d res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+timeout 6h godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode -c -a res://test
 # one suite
-godot --headless --path . -s -d res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+timeout 900 godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode -c -a res://test/boardgen_dress_rules_test.gd
 ```
 
@@ -108,6 +108,8 @@ owns. Pitfalls:
   `Identifier "Foo" not declared` for a class that exists, or runs an old method count.
   Re-run the headless import, then the suite.
 - `--ignoreHeadlessMode` is required; without it gdUnit exits with code 103.
+- Do not add `-d` (debugger): on a script parse error Godot stops at a `debug>` prompt and waits
+  forever. The `timeout` ends any other hang.
 - A suite that fails to parse can report "No test cases found" and exit 0. Grep the output for
   `SCRIPT ERROR` / `Parse Error` (a German-locale Godot prints `Fehler bei`) on every run.
 - The import and the unit suites do not compile scene-only scripts such as `scripts/main.gd`;
