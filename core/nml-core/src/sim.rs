@@ -11302,7 +11302,12 @@ fn apply_utility_effect(
             state.fatigued[ti] = true;
         }
         crate::spell::UtilityArchetype::MarkVs { grant } => {
-            state.buffs[ti].push(mark_vs_record(&entry.name, grant));
+            // The expectation path applies a cast once per D3 face; the melee mark is one unscaled once-record, so a second
+            // landing refreshes it instead of stacking (the tray's no-stack rule). The epoch-170 marks keep their recorded shape.
+            let rec = mark_vs_record(&entry.name, grant);
+            if grant != crate::spell::MARK_AP_MELEE || !state.buffs[ti].contains(&rec) {
+                state.buffs[ti].push(rec);
+            }
         }
         // The land-whole shape of the fatigue arm above: the failed test's Shaken (with the joined chain, as
         // `control_morale_passed` shakes it); the optional push ("you may move it") is declined here.
