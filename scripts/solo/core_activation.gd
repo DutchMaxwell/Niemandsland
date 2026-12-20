@@ -4530,6 +4530,13 @@ static func wounds_start(main, unit: GameUnit) -> Dictionary:
 		return {}
 	return {"wounds_start": int(main._solo_activation_wounds_start[host.get_instance_id()])}
 
+## The table rolled the Dangerous test of `gu`'s move (its open session): the core reads it as paid and does not roll it again.
+static func table_paid_dangerous(gu: GameUnit) -> void:
+	if not _sessions.has(gu.unit_id):
+		push_error("table_paid_dangerous: %s has no open session" % gu.get_name())
+		return
+	_merge_paid(_sessions[gu.unit_id]["transcript"], {"dangerous": true})
+
 static func _merge_paid(t: Array, patch: Dictionary) -> void:
 	if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
 		var p: Dictionary = (t[1] as Dictionary).duplicate()

@@ -114,7 +114,7 @@ func _attempt(seed: int, start_in: float, foe_in: float) -> int:
 		seed, start_in, foe_in, rolls[0], int(a["lost"]), half, morale])
 	assert_bool(morale).override_failure_message("seed %d: morale test %s after the one roll (%s):\n%s" % [
 		seed, "missing at half strength" if half else "rolled above half", rolls[0], text]).is_equal(half)
-	return ones
+	return ones if int(a["alive"]) > 0 else 0   # a destroyed unit takes no morale test: keep looking
 
 
 ## Attempts until one roll wounds (at most 20): every attempt is checked, and at least one must reach half strength.
@@ -138,3 +138,4 @@ func test_moving_into_dangerous_ground_without_a_shot(timeout := 600000) -> void
 
 func test_activating_in_dangerous_ground_then_shooting(timeout := 600000) -> void:
 	await _check(0.0, 14.0)
+
