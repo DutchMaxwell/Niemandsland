@@ -430,3 +430,29 @@ use super::*;
         assert_eq!(st_other.casts[2], 2 - inter_other, "interference comes from the other enemy caster");
         assert_eq!(st_other.casts[3], 0, "target loses its 2 reserved tokens to the drain");
     }
+
+    /// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy (`PENDING_EPOCH_GFF_MELEE_MARK`): a constructed melee mark
+    /// carries its own gate and a melee scope, while the two epoch-170 marks keep their gate and their shooting scope.
+    /// The spell itself stays unmapped until the table reads the melee scope too.
+    #[test]
+    fn a_constructed_melee_mark_is_scoped_to_melee_from_its_own_epoch() {
+        let melee = crate::spell::MARK_AP_MELEE;
+        let e = crate::acts::PENDING_EPOCH_GFF_MELEE_MARK;
+        let rec = mark_vs_record("Berserker Frenzy", melee);
+        assert!(rec.attackers && rec.once && &*rec.grants_rule == melee, "{rec:?}");
+        assert_eq!(&*rec.scope, "melee", "the melee mark must not take the shooting default");
+        let a = crate::spell::UtilityArchetype::MarkVs { grant: melee };
+        assert_eq!(a.since_epoch(), e);
+        assert!(!a.on_at(e - 1) && a.on_at(e), "the melee mark lands from {e} only");
+        assert_ne!(melee, "AP(+1) in melee", "the epoch-94 Piercing Fighting Mark key stays its own");
+        let old = crate::acts::EPOCH_170_MARKED_TARGET_SPELLS;
+        for grant in [crate::spell::MARK_AP_SHOOTING, crate::spell::MARK_INDIRECT_WEAPONS] {
+            assert_eq!(&*mark_vs_record("x", grant).scope, "shooting", "{grant}");
+            let a = crate::spell::UtilityArchetype::MarkVs { grant };
+            assert_eq!(a.since_epoch(), old, "{grant}");
+            assert!(a.on_at(crate::acts::EPOCH_52_UTILITY_SPELLS), "{grant}: the activation keeps the callers' gate");
+        }
+        assert_eq!(crate::spell::marked_target_grant("Coordinated Aggression", old), crate::spell::MARK_AP_SHOOTING);
+        assert_eq!(crate::spell::marked_target_grant("Ancestral Guidance", old - 1), "");
+        assert!(crate::spell::utility_archetype_of("Berserker Frenzy").is_none(), "unreachable until every consumer agrees");
+    }
