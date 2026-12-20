@@ -450,7 +450,7 @@ use super::*;
             assert_eq!(&*mark_vs_record("x", grant).scope, "shooting", "{grant}");
             let a = crate::spell::UtilityArchetype::MarkVs { grant };
             assert_eq!(a.since_epoch(), old, "{grant}");
-            assert!(!a.on_at(old - 1) && a.on_at(old), "{grant}");
+            assert!(a.on_at(crate::acts::EPOCH_52_UTILITY_SPELLS), "{grant}: the activation keeps the callers' gate");
         }
         assert_eq!(crate::spell::marked_target_grant("Coordinated Aggression", old), crate::spell::MARK_AP_SHOOTING);
         assert_eq!(crate::spell::marked_target_grant("Ancestral Guidance", old - 1), "");

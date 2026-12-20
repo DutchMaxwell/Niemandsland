@@ -628,13 +628,13 @@ impl UtilityArchetype {
     }
 
     /// Does this archetype land at `rules_epoch` on the tray and expectation paths? Every archetype from
-    /// `EPOCH_52_UTILITY_SPELLS` (the callers' own gate) except the morale-test push and the marks, which wait for their
-    /// own `since_epoch` (`EPOCH_169_MORALE_TEST_SPELLS`, `mark_since_epoch`).
+    /// `EPOCH_52_UTILITY_SPELLS` (the callers' own gate) except the morale-test push and the melee mark, which wait for
+    /// their own `since_epoch` (`EPOCH_169_MORALE_TEST_SPELLS`, `PENDING_EPOCH_GFF_MELEE_MARK`).
     pub fn on_at(self, rules_epoch: u32) -> bool {
         match self {
-            UtilityArchetype::PushOnFailedMorale { .. } | UtilityArchetype::MarkVs { .. } => {
-                crate::acts::rule_on(rules_epoch, self.since_epoch())
-            }
+            UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::rule_on(rules_epoch, self.since_epoch()),
+            // The melee mark waits for its own gate here too; the epoch-170 marks keep the callers' gate as before.
+            UtilityArchetype::MarkVs { grant } if grant == MARK_AP_MELEE => crate::acts::rule_on(rules_epoch, self.since_epoch()),
             _ => true,
         }
     }
