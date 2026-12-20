@@ -140,6 +140,11 @@ fn the_fatigue_spells_roll_the_morale_test_on_the_tray_from_their_pending_epoch(
         assert!(!st.shaken[2] && !st.fatigued[2], "{spell}: a passed test leaves it as it was");
         assert!(lines.iter().any(|l| *l == format!("{spell}: Mystic forces a morale test on Target — passed")), "{lines:?}");
 
+        let (mut joined, statics) = line(spell);
+        (joined.attached, joined.attached_to) = (Rc::new(vec![vec![], vec![], vec![3], vec![]]), Rc::new(vec![None, None, None, Some(2)]));
+        cast(&mut joined, &statics, spell, vec![vec![6], vec![1]], e);
+        assert!(joined.fatigued[2] && joined.fatigued[3], "{spell}: the Hero joined to the target is fatigued with it (the cast lists only the target)");
+
         let (mut old, statics) = line(spell);
         let (end, lines, _) = cast(&mut old, &statics, spell, vec![vec![6], vec![1]], e - 1);
         assert_eq!(end, CastEnd::Landed);

@@ -3684,10 +3684,13 @@ static func _land_spell_buffs(main, gu: GameUnit, d: Dictionary, done: Dictionar
 		land_cast_effect(main, cx, idx)
 
 
-## True when a cast of this activation (`done["cx"]`) had `gu` among its targets.
+## True when a cast of this activation (`done["cx"]`) aimed at `gu` or at its joined chain (the host it joined, a Hero joined to
+## it): the core's failed test fatigues the whole chain (`sim::fatigue_test_on`), the cast lists only the picked unit.
 static func _cast_aimed_at(done: Dictionary, gu: GameUnit) -> bool:
+	var chain: Array = [gu, gu.get_attached_to()] + gu.get_attached_heroes()
 	var cx: Dictionary = done.get("cx", {})
-	return (cx.get("casts", []) as Array).any(func(c: Variant) -> bool: return ((c as Dictionary).get("targets", []) as Array).has(gu))
+	return (cx.get("casts", []) as Array).any(func(c: Variant) -> bool:
+		return ((c as Dictionary).get("targets", []) as Array).any(func(t: Variant) -> bool: return t != null and chain.has(t)))
 
 
 ## P4.D-38a: the once-per-game feat latches the core SPENT in this activation (the delta's `feats_used`, inventory row of the
