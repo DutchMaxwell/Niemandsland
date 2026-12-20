@@ -118,7 +118,7 @@ const HAZARD_PROP_COUNT := 3
 const HAZARD_PROP_REACH := 1.2
 ## Hazard props that read as ONE tangle: their props cross on purpose (a thicket, look decision 20.12.) instead of
 ## standing apart, scattered as before; each prop's base lies on the pad, and a pad that fits only one prop gets one.
-const THICKET_HAZARD_MODELS: Array[String] = ["thorn_field"]
+const THICKET_HAZARD_MODELS: Array[String] = ["thorn_field", "carnivore_plant"]
 ## Seeded draws per thicket prop for a spot wholly on the pad (fixed, so every peer builds the same thicket).
 const THICKET_SPOT_TRIES := 32
 ## Textured anti-tank mine — the real R2 asset (an olive disc with the `mine_top` pressure-plate

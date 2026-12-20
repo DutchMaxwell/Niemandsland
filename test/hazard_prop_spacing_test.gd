@@ -71,18 +71,20 @@ func test_the_same_seed_builds_the_same_field() -> void:
 		assert_float((a[i] as Node3D).rotation.y).is_equal((b[i] as Node3D).rotation.y)
 
 
-## The thorn field is a thicket: on the 6 x 4 in shelf field all three props tangle across the middle, every base on
-## the pad; a small pad gets one intact prop in its middle.
-func test_the_thorn_field_is_a_thicket_of_three() -> void:
-	for s: int in SEEDS:
-		var members := _members(_field("thorn_field", Vector2(6, 4), s))
-		assert_int(members.size()).override_failure_message("seed %d" % s).is_equal(TerrainGroupBase.HAZARD_PROP_COUNT)
-		var near := 0
-		for i in members.size():
-			for j in range(i + 1, members.size()):
-				if (members[i] as Node3D).position.distance_to((members[j] as Node3D).position) < 2.2 * 0.0254:
-					near += 1
-		assert_int(near).override_failure_message("seed %d: the thorns tangle" % s).is_greater(0)
-	var small := _members(_field("thorn_field", Vector2(3, 3), 7))
-	assert_int(small.size()).is_equal(1)
-	assert_float(Vector2((small[0] as Node3D).position.x, (small[0] as Node3D).position.z).length()).is_equal_approx(0.0, 0.0001)
+## The thorn field and the carnivore plant are thickets (a tangle, a nest): on the 6 x 4 in shelf field all three props
+## tangle across the middle, every base on the pad; a small pad gets one intact prop in its middle.
+func test_the_thorn_field_and_the_plant_are_thickets_of_three() -> void:
+	for model: String in ["thorn_field", "carnivore_plant"]:
+		var d_m := float(TerrainGroupBase.HAZARD_MODEL_DIAMETER_INCHES[model]) * 0.0254
+		for s: int in SEEDS:
+			var members := _members(_field(model, Vector2(6, 4), s))
+			assert_int(members.size()).override_failure_message("%s seed %d" % [model, s]).is_equal(TerrainGroupBase.HAZARD_PROP_COUNT)
+			var near := 0
+			for i in members.size():
+				for j in range(i + 1, members.size()):
+					if (members[i] as Node3D).position.distance_to((members[j] as Node3D).position) < d_m:
+						near += 1
+			assert_int(near).override_failure_message("%s seed %d: the props tangle" % [model, s]).is_greater(0)
+		var small := _members(_field(model, Vector2(3, 3), 7))
+		assert_int(small.size()).override_failure_message(model + ": one on a small pad").is_equal(1)
+		assert_float(Vector2((small[0] as Node3D).position.x, (small[0] as Node3D).position.z).length()).is_equal_approx(0.0, 0.0001)
