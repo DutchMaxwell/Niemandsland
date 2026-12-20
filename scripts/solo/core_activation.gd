@@ -1062,10 +1062,15 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 
 ## The ranged pick needs a living bearer and a shooting profile. Keep the
 ## melee probe's existing weapon scan. The core filters ranged profiles.
+## An unused unit-level Takedown feat (GF: Firefight "Takedown Shot", AoF: Skirmish "Takedown Strike") asks the same pick;
+## the core's `takedown_choice` decides for which attack it holds, so the probe does not tell shooting from melee.
 static func _takedown_weapon(unit: GameUnit, shooting := false) -> bool:
 	for u in [unit] + unit.get_attached_heroes():
 		if shooting and (u as GameUnit).is_destroyed():
 			continue
+		if takedown_feats_of(u).any(func(n: String) -> bool:
+				return not bool((u as GameUnit).unit_properties.get("takedown_bonus_used_%s" % n, false))):
+			return true
 		var src := (u as GameUnit).source_data as OPRApiClient.OPRUnit
 		for w in src.weapons if src != null else []:
 			for r in (w as OPRApiClient.OPRWeapon).special_rules:
@@ -1824,22 +1829,27 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 	if spell_token_drain(name, str(spell_effect.get("kind", ""))) > 0:
 		return   # instantaneous token loss is applied and logged directly by the rules core
 	var effect := cast_effect_of(name, spell_effect, AiActRecorder.rules_epoch)
-	main._solo_announce_spell_effect(caster, name, effect, targets)
+	main._solo_announce_spell_effect(caster, name, effect, targets, core_resolves_cast(name, str(spell_effect.get("kind", ""))))
 	var placed := effect.duplicate()
 	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
 
 
 ## The effect a landed spell leaves on the table: the spell entry's own, and for a marked-target spell (Coordinated Aggression,
-## Ancestral Guidance; `NmlCore.marked_target_grant`) the attackers-side once-record scoped to shooting the core's cast placed.
+## Ancestral Guidance, Berserker Frenzy; `NmlCore.marked_target_grant`) the attackers-side once-record the core's cast placed,
+## in the grant's own scope (`NmlCore.marked_target_scope`: shooting, or melee for the melee mark).
 static func cast_effect_of(spell_name: String, effect: Dictionary, rules_epoch: int) -> Dictionary:
+	var terrain := str(rules_core().terrain_mark(spell_name, rules_epoch))
+	if not terrain.is_empty():   # PENDING_EPOCH_TRAY_TERRAIN_MARK: the terrain once-mark the core's cast placed
+		return effect.merged({"grants_rule": terrain, "duration": "once", "once": true}, true)
 	var ap: Dictionary = rules_core().utility_ap_once(spell_name, rules_epoch)
 	if not ap.is_empty():   # PENDING_EPOCH_TRAY_AP_ONCE: the own-weapon AP once-record, its number from the core
 		return effect.merged({"modifier": {"ap_mod": int(ap["ap_mod"])}, "scope": str(ap["scope"]), "duration": "once", "once": true}, true)
 	var grant := str(rules_core().marked_target_grant(spell_name, rules_epoch))
 	if grant.is_empty():
 		return effect
-	return effect.merged({"grants_rule": grant, "scope": "shooting", "beneficiary": "attackers", "duration": "once",
+	var scope := str(rules_core().marked_target_scope(grant))
+	return effect.merged({"grants_rule": grant, "scope": scope, "beneficiary": "attackers", "duration": "once",
 		"once": true}, true)
 
 
@@ -3688,6 +3698,15 @@ static func _land_spell_buffs(main, gu: GameUnit, d: Dictionary, done: Dictionar
 		land_cast_effect(main, cx, idx)
 
 
+## True when a cast of this activation (`done["cx"]`) aimed at `gu` or at its joined chain (the host it joined, a Hero joined to
+## it): the core's failed test fatigues the whole chain (`sim::fatigue_test_on`), the cast lists only the picked unit.
+static func _cast_aimed_at(done: Dictionary, gu: GameUnit) -> bool:
+	var chain: Array = [gu, gu.get_attached_to()] + gu.get_attached_heroes()
+	var cx: Dictionary = done.get("cx", {})
+	return (cx.get("casts", []) as Array).any(func(c: Variant) -> bool:
+		return ((c as Dictionary).get("targets", []) as Array).any(func(t: Variant) -> bool: return t != null and chain.has(t)))
+
+
 ## P4.D-38a: the once-per-game feat latches the core SPENT in this activation (the delta's `feats_used`, inventory row of the
 ## same name). The core spent them in its own copy; the table's flag is what its own roll and the next capture read. Closed for
 ## the ignore feats (the Protection Feat family) and, the same follow-up, the once-per-game shot feats the table's own
@@ -3712,6 +3731,9 @@ static func _land_feats(main, gu: GameUnit, d: Dictionary) -> void:
 		# (the raw rule name); the core's volley already named the extra attack, so no second line.
 		if takedown_feats_of(gu).has(str(name)):
 			main._sync_unit_property(gu, "takedown_bonus_used_%s" % str(name), true)
+			continue
+		if str(name) == "Speed Feat" or str(name) == "Speed Feat Aura":
+			main._sync_unit_property(gu, SoloController.speed_feat_flag(str(name)), true)
 			continue
 		push_error("CoreActivation.land_delta: %s spent the feat %s, which no table flag closes yet" % [gu.get_name(), name])
 
@@ -3873,8 +3895,9 @@ static func _tokens_the_core_changed(core: Object, h: int, delta: Array) -> Arra
 static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {}) -> void:
 	if d.has("fatigued") and bool(d["fatigued"]) != gu.is_fatigued:
 		# P4.D-48: the fight's fatigue is the core's outcome, not a split; H-8: so is the fatigue a held beat (Fatigue Debuff) put on
-		# another unit than the actor.
-		if not _charge_landing and not (_beat_actor != null and gu != _beat_actor and bool(d["fatigued"])):
+		# another unit than the actor; PENDING_EPOCH_TRAY_FATIGUE_TEST: and the fatigue a cast's failed morale test put on its target.
+		if not _charge_landing and not (_beat_actor != null and gu != _beat_actor and bool(d["fatigued"])) \
+				and not (bool(d["fatigued"]) and _cast_aimed_at(done, gu)):
 			push_error("CoreActivation.land_delta: %s fatigue differs (table %s, core %s)" % [
 				gu.get_name(), gu.is_fatigued, bool(d["fatigued"])])
 		if main.radial_menu_controller != null:
@@ -5216,6 +5239,12 @@ static func draw_aura_tokens(helpers: Array, total: int) -> Array:
 ## Number of spell tokens a utility token-drain spell removes at the current rules epoch (0 below the pending epoch).
 static func spell_token_drain(spell_name: String, effect_kind: String) -> int:
 	return int(_boardless_core().spell_token_drain(spell_name, effect_kind, AiActRecorder.rules_epoch))
+
+
+## Whether the core's cast resolved this landed spell itself (`NmlCore.tray_resolves_utility`: token drain, morale-test push,
+## marked-target grant at the live epoch); the table's announce then asks for no manual application.
+static func core_resolves_cast(spell_name: String, effect_kind: String) -> bool:
+	return bool(_boardless_core().tray_resolves_utility(spell_name, effect_kind, AiActRecorder.rules_epoch))
 
 
 ## 3.6.1 utility token-drain reservation: caps an opposing interference pool via the core's drain & draw doors.

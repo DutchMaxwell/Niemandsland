@@ -53,6 +53,12 @@ const MR_GUEST := "mp2_mr_guest"
 const MR_RESERVES := ["mp2_mr_a", "mp2_mr_b"]
 const MR_SPOT := Vector3(0.80, 0.0, 0.0)   # within 12" of the right table edge, far from the host's unit
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
+## M4b (--include-regiment): the host's 10-model AoF:R regiment, spawned alike on both peers (members 9800.., tray 9799),
+## formed on its tray at frontage 5; the host moves it through the core move door and the guest must see the same block.
+const REG_UNIT := "mp2_reg_h1"
+const REG_NET0 := 9800
+const REG_TRAY_NET := 9799
+const IN2M := 0.0254
 
 var _args: Dictionary = {}
 var _main: Node = null
@@ -437,6 +443,15 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			CoreActivation.announce(_main, _unit("mp2_oc_g1"))
 	elif action == "leave_to_menu":
 		ok = await _leave_to_menu()
+	elif action == "setup_regiment":
+		ok = _setup_regiment()
+	elif action == "regiment_core_landing":
+		ok = _require_role("host", action) and _regiment_core_landing(str(payload.get("unit", REG_UNIT)),
+			float(payload.get("dx_in", 4.0)))
+	elif action == "regiment_wound":
+		ok = _require_role("host", action) and _main.opr_army_manager.regiments.has(REG_UNIT)
+		if ok:   # the pooled-wound seam: re-ranks the host's block and sends sync_regiment_wounds
+			SoloHarness.pooled_wounds(_main, _unit(REG_UNIT), 1)
 	elif action == "snapshot":
 		pass
 	elif action == "close_window":
@@ -620,6 +635,47 @@ func _spawn_unit(unit_id: String, player_id: int, display_name: String, pos: Vec
 		node.set_meta("model_instance", model)
 		node.set_meta("model_index", i)   # as equipment_distributor does; the full-state save reads it
 	return unit
+
+
+## M4b: the regiment, spawned and formed alike on both peers (as the fixture spawns its units on both).
+func _setup_regiment() -> bool:
+	if _main.opr_army_manager.regiments.has(REG_UNIT):
+		return true
+	var unit := _spawn_unit(REG_UNIT, 1, "Host Block", Vector3(-0.60, 0.0, 0.05), REG_NET0, 10)
+	if unit == null:
+		return false
+	unit.unit_properties.merge({"game_system": "aofr", "faction_folder": "vampiric_undead", "quality": 5, "defense": 5,
+		"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	_main.opr_army_manager.game_units[REG_UNIT] = unit
+	var reg: Regiment = _main.opr_army_manager.form_regiment(unit)
+	if reg == null or reg.frontage != 5:
+		_failure = "setup_regiment: no regiment at frontage 5 (%s)" % (str(reg.frontage) if reg != null else "none")
+		return false
+	reg.tray.set_meta("network_id", REG_TRAY_NET)   # both peers mint their own; the fixture pins one id
+	return true
+
+
+## M4b: the host moves the block `dx_in` inches along its facing through the production move door (`ask_move` +
+## `land_move`, as an AI Advance lands), in an agreed Automatic room (the controller exists for geometry there).
+func _regiment_core_landing(unit_id: String, dx_in: float) -> bool:
+	var reg: Regiment = _main.opr_army_manager.regiments.get(unit_id)
+	if reg == null:
+		_failure = "regiment_core_landing: no regiment %s" % unit_id
+		return false
+	var sc: SoloController = SoloHarness.controller(_main)
+	if sc == null:
+		_failure = "regiment_core_landing: no solo controller (is the room Automatic?)"
+		return false
+	var gu: GameUnit = reg.game_unit
+	var goal: Vector3 = sc.unit_centre(gu) + reg.tray.facing_dir() * dx_in * IN2M
+	var h := CoreActivation.move_board(sc)
+	var r := CoreActivation.ask_move(sc, h, gu, CoreActivation.CAP_ADVANCE, goal, null, 6.0)
+	sc._core_node_ready().release(h)
+	if not (bool(r.get("ok", false)) and bool(r.get("moved", false))):
+		_failure = "regiment_core_landing: the core refused or held the Advance: %s" % r
+		return false
+	CoreActivation.land_move(sc, gu, r, 6.0, goal)
+	return true
 
 
 func _hover_los() -> bool:
@@ -1254,6 +1310,16 @@ func _snapshot() -> Dictionary:
 				"positions": unit.models.map(func(m: ModelInstance) -> Array: return _rounded(m.node.global_position) \
 					if m.is_alive and is_instance_valid(m.node) else []),
 			}
+			var reg: Regiment = _main.opr_army_manager.regiments.get(unit_id)
+			if reg != null:   # M4b: the tray [x, z, yaw] and the members [x, z] in member network-id order, 0.1 mm
+				var t: Vector3 = reg.tray.global_position
+				state.units[str(unit_id)]["tray"] = [snappedf(t.x, 0.0001), snappedf(t.z, 0.0001),
+					snappedf(reg.tray.global_rotation.y, 0.0001)]
+				var by_id := unit.models.duplicate()
+				by_id.sort_custom(func(a: ModelInstance, b: ModelInstance) -> bool:
+					return int(a.node.get_meta("network_id")) < int(b.node.get_meta("network_id")))
+				state.units[str(unit_id)]["members"] = by_id.map(func(m: ModelInstance) -> Array:
+					return [snappedf(m.node.global_position.x, 0.0001), snappedf(m.node.global_position.z, 0.0001)])
 			if _args.has("one-core"):   # step 54: the wounds and the activation digest of every unit, compared per checkpoint
 				state.units[str(unit_id)]["wounds"] = unit.models.map(func(m: ModelInstance) -> int: return m.wounds_current)
 				state.units[str(unit_id)]["digest"] = CoreActivation.digest([unit])

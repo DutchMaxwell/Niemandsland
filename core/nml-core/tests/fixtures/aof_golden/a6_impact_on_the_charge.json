@@ -1,0 +1,407 @@
+{
+  "answers": {},
+  "book": "Age of Fantasy 3.6.1 core rules p.2 Impact (our words): when charging, before either unit attacks, roll X dice per model with Impact(X), each 2+ is a hit. Three Impact(2) riders charge five spearmen: 6 Impact dice, then the riders' own attacks, then the strike back; the spearmen lose and pass their morale test.",
+  "dice": {
+    "attack": [
+      [
+        6,
+        5,
+        4,
+        2,
+        1,
+        1
+      ],
+      [
+        4,
+        3,
+        1
+      ],
+      [
+        2
+      ]
+    ],
+    "defense": [
+      [
+        5,
+        3,
+        2,
+        1
+      ],
+      [
+        1
+      ]
+    ],
+    "morale": [
+      [
+        5
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "a6_age_of_fantasy_impact_on_the_charge",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_c": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 3,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Riders",
+        "quality": 4,
+        "special_rules": [
+          "Impact(2)"
+        ],
+        "tough": 1,
+        "unit_id": "p1_0_c",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 3,
+            "name": "Lance",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_d": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 5,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Spearmen",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_0_d",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 5,
+            "name": "Spear",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "intent": {
+    "charge": "p2_0_d",
+    "kind": 3
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 3,
+        "at_in": [
+          [
+            6.559,
+            -2.397
+          ],
+          [
+            6.559,
+            -0.897
+          ],
+          [
+            6.559,
+            0.603
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_c",
+        "wounds": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            7.446,
+            2.406
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_d",
+        "wounds": [
+          1
+        ]
+      }
+    ],
+    "lines": [
+      "Spearmen: 2 models pile in up to 3\" ({cite})",
+      "Riders charges Spearmen",
+      "Riders: Impact(2) rolls 6 dice → 4 hits",
+      "Spearmen saves on 4+",
+      "Spearmen takes 3 wounds (2/5)",
+      "Spearmen loses 3 models (2/5)",
+      "Riders strikes with Lance at Spearmen — 1 hit",
+      "Spearmen saves on 4+",
+      "Spearmen takes 1 wound (1/5)",
+      "Spearmen loses a model (1/5)",
+      "Spearmen strikes with Spear at Riders — 0 hits",
+      "Melee result: Riders took 0, Spearmen took 4 — Spearmen loses the melee",
+      "Spearmen passes morale",
+      "Consolidation: Riders moves back 1\" (the charger separates — {cite})"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          6,
+          5,
+          4,
+          2,
+          1,
+          1
+        ]
+      ],
+      [
+        "defense",
+        [
+          5,
+          3,
+          2,
+          1
+        ]
+      ],
+      [
+        "attack",
+        [
+          4,
+          3,
+          1
+        ]
+      ],
+      [
+        "defense",
+        [
+          1
+        ]
+      ],
+      [
+        "attack",
+        [
+          2
+        ]
+      ],
+      [
+        "morale",
+        [
+          5
+        ]
+      ]
+    ]
+  },
+  "placed": {
+    "at": [
+      [
+        7.0,
+        0.0,
+        -1.5
+      ],
+      [
+        7.0,
+        0.0,
+        0.0
+      ],
+      [
+        7.0,
+        0.0,
+        1.5
+      ]
+    ],
+    "trails": [
+      [
+        [
+          0,
+          -1.5
+        ],
+        [
+          7.0,
+          -1.5
+        ]
+      ],
+      [
+        [
+          0,
+          0.0
+        ],
+        [
+          7.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0,
+          1.5
+        ],
+        [
+          7.0,
+          1.5
+        ]
+      ]
+    ]
+  },
+  "plant": "Impact rolled once per unit instead of per model (sim.rs impact dice) - the core asks 2 dice, not 6",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_c": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 3,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            0.0,
+            0.0,
+            -0.038099999999999995
+          ],
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.038099999999999995
+          ]
+        ],
+        "radii": [
+          0.0127,
+          0.0127,
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_d": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 5,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.2032,
+            0.0,
+            -0.07619999999999999
+          ],
+          [
+            0.2032,
+            0.0,
+            -0.038099999999999995
+          ],
+          [
+            0.2032,
+            0.0,
+            0.0
+          ],
+          [
+            0.2032,
+            0.0,
+            0.038099999999999995
+          ],
+          [
+            0.2032,
+            0.0,
+            0.07619999999999999
+          ]
+        ],
+        "radii": [
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_c"
+}

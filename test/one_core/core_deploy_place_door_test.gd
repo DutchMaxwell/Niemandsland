@@ -509,3 +509,32 @@ func test_live_deploy_spot_vanguard_passes_enemy_vanguard_from_epoch_144() -> vo
 	var gap := _gap_in(live, [0.0, -2.0 * IN2M])
 	assert_float(gap).override_failure_message(
 		"live deploy_spot AI Vanguard passes the enemy Vanguard via core (gap %.2f in)" % gap).is_less(9.0)
+
+
+## A zone far too small for the army: the core has no "no spot" answer, so every queued AI unit still lands on its
+## own turn (the fewest-overlap spot once the zone is full) and the queue empties. Guard: green on main, measured
+## before the no-room line was added (a re-queue would have fixed nothing: the same query gives the same answer).
+func test_a_crowded_zone_never_costs_the_opponent_its_deployment_turn() -> void:
+	var units: Array = []
+	for k in 6:
+		var at: Array = []
+		for i in 10:
+			at.append(Vector3(3.0 + 0.04 * i, 0, 3.0 + 0.1 * k))
+		units.append(_unit(2, "Block%d" % k, at))
+	var solo := _solo(units)
+	solo.deploy_begin(Rect2(Vector2(-0.1, -0.6), Vector2(0.2, 0.08)), [Vector2(0.0, -0.56)], Callable(), Callable(), 7)
+	var turns := 0
+	var empty_turns := 0
+	while solo.deploy_pending() > 0 and turns < 12:
+		turns += 1
+		if solo.deploy_next_one() == null:
+			empty_turns += 1
+	assert_int(empty_turns).override_failure_message("an AI deployment turn placed no unit in a crowded zone").is_equal(0)
+	assert_int(turns).is_equal(6)
+	assert_int(solo.deploy_pending()).is_equal(0)
+	var off_tray := 0
+	for u in units:
+		for p: Vector2 in _xz(u as GameUnit):
+			if absf(p.x) < 0.5 and absf(p.y) < 0.7:
+				off_tray += 1
+	assert_int(off_tray).override_failure_message("a unit was left on its tray").is_equal(60)

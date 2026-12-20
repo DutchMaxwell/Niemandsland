@@ -170,3 +170,24 @@ use super::*;
             false || rule_on(CURRENT_RULES_EPOCH, 1), true, &mut on);
         assert_eq!(shipped.rolls[1].target, 5, "epoch CURRENT_RULES_EPOCH, knob false: now saves at 5+");
     }
+
+    /// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy (`PENDING_EPOCH_GFF_MELEE_MARK`): a striker reading the
+    /// melee mark gets one AP step, the same as the Piercing Fighting Mark (never two), and the battle log names the spell
+    /// once, before the dice; the unnamed Piercing Fighting Mark grant writes no such line.
+    #[test]
+    fn the_melee_mark_folds_one_ap_step_and_names_its_spell_once() {
+        let blades = [blade(6)];
+        let def = defender(4, 5);
+        let named = Ctx { quality: 4, pierce_melee_grant: true, pierce_melee_from: "Berserker Frenzy", ..shooter(4) };
+        let plain = Ctx { quality: 4, pierce_melee_grant: true, ..shooter(4) };
+        // Fixed dice: six 6s to hit, six 1s to save; a supplied tray keeps its lines (a seeded one writes none).
+        let dice = || Tray::supplied(vec![vec![6; 6], vec![1; 6]]);
+        let (mut t1, mut t2) = (dice(), dice());
+        let m = resolve_melee_with_tray(&[striker(&blades, &[0], &[6], &named)], &def, "Target", false, true, true, &mut t1);
+        let p = resolve_melee_with_tray(&[striker(&blades, &[0], &[6], &plain)], &def, "Target", false, true, true, &mut t2);
+        assert_eq!(m.rolls[1].target, 5, "AP(+1) once: saves on 5+, not 6+");
+        assert_eq!(m.rolls[1].target, p.rolls[1].target, "the same single step as the Piercing Fighting Mark");
+        let line = "Berserker Frenzy: Striker strikes with AP(+1) against Target (once)";
+        assert_eq!(t1.all_lines().iter().filter(|l| l.text == line).count(), 1, "{:?}", t1.all_lines());
+        assert!(!t2.all_lines().iter().any(|l| l.text.contains("strikes with AP(+1) against")), "{:?}", t2.all_lines());
+    }

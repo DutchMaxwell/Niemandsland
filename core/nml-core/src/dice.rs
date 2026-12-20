@@ -3883,6 +3883,11 @@ pub fn resolve_melee_leg_wipe(
             ShootProfile { bane: true, bypass_regen: true, bane_alias: if p.bane { p.bane_alias.clone() } else { "Bane Mark".into() }, ..p.clone() }
         }).collect()
     } else { Vec::new() }).collect();
+    // PENDING_EPOCH_GFF_MELEE_MARK: a striker reading Berserker Frenzy's mark names the spell once, before its dice.
+    for sh in strikers.iter().filter(|sh| sh.att.pierce_melee_grant && !sh.att.pierce_melee_from.is_empty()) {
+        say_rule(tray, "mark", sh.att.side, || format!("{}: {} strikes with AP(+1) against {def_owner} (once)",
+            sh.att.pierce_melee_from, sh.owner));
+    }
     for part in order.chunks(if hits_first { order.len().max(1) } else { 1 }) {
         let mut pending = Vec::new();
         for &(sh, k, pi) in part {

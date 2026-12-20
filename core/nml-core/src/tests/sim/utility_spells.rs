@@ -227,7 +227,11 @@ use super::*;
     /// the book's own "Psy-Emowerment").
     #[test]
     fn the_unmapped_names_stay_unmapped() {
-        assert!(crate::spell::utility_archetype_of("Berserker Frenzy").is_none());
+        // Berserker Frenzy maps from `PENDING_EPOCH_GFF_MELEE_MARK`: one below, a landed cast leaves nothing on the board.
+        let (mut st, statics) = utility_line("Berserker Frenzy");
+        let los = vec![true; st.units()];
+        cast_phase(&statics, &mut st, 0, &los, epoch(crate::acts::PENDING_EPOCH_GFF_MELEE_MARK - 1), None);
+        assert!(st.buffs.iter().all(|b| b.is_empty()), "Berserker Frenzy below its gate: {:?}", st.buffs);
         assert!(crate::spell::utility_archetype_of("Furious Frenzy").is_none());
         for name in ["Deep Hypnosis", "Seductive Invocation"] {
             let a = crate::spell::utility_archetype_of(name).expect("mapped from the morale-test spells epoch");
@@ -468,4 +472,104 @@ use super::*;
         assert!(inter_other > 0, "other enemy caster within 18\" interferes normally (inter={inter_other})");
         assert_eq!(st_other.casts[2], 2 - inter_other, "interference comes from the other enemy caster");
         assert_eq!(st_other.casts[3], 0, "target loses its 2 reserved tokens to the drain");
+    }
+
+    /// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy (`PENDING_EPOCH_GFF_MELEE_MARK`): a constructed melee mark
+    /// carries its own gate and a melee scope, while the two epoch-170 marks keep their gate and their shooting scope.
+    #[test]
+    fn a_constructed_melee_mark_is_scoped_to_melee_from_its_own_epoch() {
+        let melee = crate::spell::MARK_AP_MELEE;
+        let e = crate::acts::PENDING_EPOCH_GFF_MELEE_MARK;
+        let rec = mark_vs_record("Berserker Frenzy", melee);
+        assert!(rec.attackers && rec.once && &*rec.grants_rule == melee, "{rec:?}");
+        assert_eq!(&*rec.scope, "melee", "the melee mark must not take the shooting default");
+        let a = crate::spell::UtilityArchetype::MarkVs { grant: melee };
+        assert_eq!(a.since_epoch(), e);
+        assert!(!a.on_at(e - 1) && a.on_at(e), "the melee mark lands from {e} only");
+        assert_ne!(melee, "AP(+1) in melee", "the epoch-94 Piercing Fighting Mark key stays its own");
+        let old = crate::acts::EPOCH_170_MARKED_TARGET_SPELLS;
+        for grant in [crate::spell::MARK_AP_SHOOTING, crate::spell::MARK_INDIRECT_WEAPONS] {
+            assert_eq!(&*mark_vs_record("x", grant).scope, "shooting", "{grant}");
+            let a = crate::spell::UtilityArchetype::MarkVs { grant };
+            assert_eq!(a.since_epoch(), old, "{grant}");
+            assert!(a.on_at(crate::acts::EPOCH_52_UTILITY_SPELLS), "{grant}: the activation keeps the callers' gate");
+        }
+        assert_eq!(crate::spell::marked_target_grant("Coordinated Aggression", old), crate::spell::MARK_AP_SHOOTING);
+        assert_eq!(crate::spell::marked_target_grant("Ancestral Guidance", old - 1), "");
+    }
+
+    /// `PENDING_EPOCH_GFF_MELEE_MARK`: a Berserker Frenzy mark planted on the enemy is read by the next friendly melee
+    /// against it (`ctx_live_vs`, named by its spell), never by a volley and never below the gate; a volley's exchange
+    /// leaves it waiting, the first melee exchange spends it, and nothing reads it after.
+    #[test]
+    fn a_planted_melee_mark_serves_the_next_friendly_melee_once() {
+        let e = crate::acts::PENDING_EPOCH_GFF_MELEE_MARK;
+        let melee_key = crate::spell::MARK_AP_MELEE;
+        let (mut st, statics) = utility_line("Berserker Frenzy");
+        st.buffs[3].push(mark_vs_record("Berserker Frenzy", melee_key));
+        let read = |st: &State, melee: bool, epoch: u32| {
+            crate::sim::ctx_live_vs(ctx_of(&statics[0], st, 0), &statics, st, 0, 3, melee, epoch)
+        };
+        let m = read(&st, true, e);
+        assert!(m.pierce_melee_grant && m.pierce_melee_from == "Berserker Frenzy", "the melee reads and names the mark");
+        let v = read(&st, false, e);
+        assert!(!v.pierce_melee_grant && !v.pierce_shooting_grant && v.pierce_shooting_from.is_empty(), "a volley reads nothing");
+        assert!(!read(&st, true, e - 1).pierce_melee_grant, "below the gate nothing reads it");
+        let waiting = |st: &State| st.buffs[3].iter().filter(|r| &*r.grants_rule == melee_key).count();
+        spend_exchange(&mut st, 0, 3, false);
+        assert_eq!(waiting(&st), 1, "a volley at the marked unit does not spend the melee mark");
+        spend_exchange(&mut st, 0, 3, true);
+        assert_eq!(waiting(&st), 0, "the first melee exchange spends it");
+        assert!(!read(&st, true, e).pierce_melee_grant, "once: the next melee reads nothing");
+    }
+
+    /// Berserker Frenzy (GF: Firefight v3.6.1, Berserker Clans: up to two enemy units in sight within 18"; the next friendly
+    /// melee against each gets AP+1, once), from `PENDING_EPOCH_GFF_MELEE_MARK`: the sim's cast and the table's cast both leave
+    /// one melee-scoped once-record on each picked unit (two separate enemy units here); a recast refreshes instead of stacking;
+    /// the table's record is the core's. A volley at a marked unit neither reads nor spends it; the first melee against each
+    /// unit reads it (named), spends only that unit's mark, and the next melee reads nothing. One below the gate nothing lands.
+    #[test]
+    fn berserker_frenzy_marks_only_the_next_melee() {
+        let e = crate::acts::PENDING_EPOCH_GFF_MELEE_MARK;
+        let key = crate::spell::MARK_AP_MELEE;
+        let spell = crate::rules::Spell { name: "Berserker Frenzy".into(), effect_kind: "utility".into(), threshold: 2, target_count: 2, range_in: 18.0,
+            ..Default::default() };
+        let cast = crate::activation::CastInput { spell: spell.name.clone(), once: true, base: 2, threshold: 2, ..Default::default() };
+        let (mut st, statics) = utility_line("Berserker Frenzy");
+        tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e);
+        tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e);
+        let marks = |st: &State, t: usize| st.buffs[t].iter().filter(|r| &*r.grants_rule == key).count();
+        for t in [2, 3] {
+            assert_eq!(marks(&st, t), 1, "one mark per picked unit, a recast refreshes it: {:?}", st.buffs[t]);
+            let r = st.buffs[t].iter().find(|r| &*r.grants_rule == key).expect("the mark");
+            assert!(r.attackers && r.once && &*r.scope == "melee" && &*r.name == "Berserker Frenzy", "{r:?}");
+        }
+        assert_eq!(st.cast_buffs.len(), 2, "the delta names both marks once");
+        let table = crate::io::PlainBuff { spell: "Berserker Frenzy".into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
+            def_mod: 0, defense_mod: 0, range_in: 0, grants_rule: crate::spell::marked_target_grant("Berserker Frenzy", e).into(),
+            scope: crate::spell::mark_scope(key).into(), beneficiary: "attackers".into(), duration: "once".into() }.to_live_mod(e);
+        assert_eq!(st.buffs[2], vec![table], "the table's record is the core's record");
+        let read = |st: &State, t: usize, melee: bool| {
+            crate::sim::ctx_live_vs(ctx_of(&statics[0], st, 0), &statics, st, 0, t, melee, e)
+        };
+        for t in [2, 3] {
+            assert!(!read(&st, t, false).pierce_melee_grant, "a volley at {t} reads nothing");
+            spend_exchange(&mut st, 0, t, false);
+            assert_eq!(marks(&st, t), 1, "a volley at {t} spends nothing");
+        }
+        let first = read(&st, 2, true);
+        assert!(first.pierce_melee_grant && first.pierce_melee_from == "Berserker Frenzy", "the first melee at 2 reads the mark");
+        spend_exchange(&mut st, 0, 2, true);
+        assert_eq!((marks(&st, 2), marks(&st, 3)), (0, 1), "the melee at 2 spends only 2's mark");
+        assert!(!read(&st, 2, true).pierce_melee_grant, "a second melee at 2 reads nothing");
+        assert_eq!(read(&st, 3, true).pierce_melee_from, "Berserker Frenzy", "3's mark still waits for its own melee");
+        spend_exchange(&mut st, 0, 3, true);
+        assert_eq!(marks(&st, 3), 0);
+        let (mut below, _) = utility_line("Berserker Frenzy");
+        tray_spell_effect(&mut below, &[2, 3], &cast, &spell, e - 1);
+        assert!(below.buffs[2].is_empty() && below.buffs[3].is_empty(), "below {e}: nothing on the board");
+        let (mut st, statics) = utility_line("Berserker Frenzy");
+        let los = vec![true; st.units()];
+        cast_phase(&statics, &mut st, 0, &los, epoch(e), None);
+        assert_eq!(st.buffs.iter().flatten().filter(|r| &*r.grants_rule == key && &*r.scope == "melee").count(), 1, "the sim's cast: {:?}", st.buffs);
     }

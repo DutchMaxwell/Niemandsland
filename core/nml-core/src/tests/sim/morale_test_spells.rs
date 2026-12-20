@@ -118,3 +118,37 @@ fn the_expectation_cast_lands_the_shaken_only_from_the_morale_test_spells_epoch(
         assert_eq!(run(EPOCH_169_MORALE_TEST_SPELLS - 1), (0, false, true), "{spell}: below the epoch the name stays skipped");
     }
 }
+
+/// Terrifying Fury and Searing Heat (GF, GF: Firefight, AoF, AoF: Skirmish v3.6.1: one enemy unit in sight within 18" takes a
+/// morale test; failed = Fatigued, and Shaken as every failed morale test). From `PENDING_EPOCH_TRAY_FATIGUE_TEST` the table's
+/// cast rolls that test on the target's tray: a 1 against Quality 4+ leaves it Shaken and Fatigued with the named lines, a 6
+/// leaves it as it was. One below the gate the same dice land nothing and roll no morale die.
+#[test]
+fn the_fatigue_spells_roll_the_morale_test_on_the_tray_from_their_pending_epoch() {
+    let e = crate::acts::PENDING_EPOCH_TRAY_FATIGUE_TEST;
+    for spell in ["Terrifying Fury", "Searing Heat"] {
+        let (mut st, statics) = line(spell);
+        let (end, lines, _) = cast(&mut st, &statics, spell, vec![vec![6], vec![1]], e);
+        assert_eq!(end, CastEnd::Landed);
+        assert!(st.shaken[2] && st.fatigued[2], "{spell}: the failed test leaves the target Shaken and Fatigued: {lines:?}");
+        assert!(!st.fatigued[0] && !st.fatigued[3], "{spell}: only the target");
+        assert!(lines.iter().any(|l| *l == format!("{spell}: Mystic forces a morale test on Target — FAILED")), "{lines:?}");
+        assert_eq!(lines.iter().filter(|l| **l == format!("{spell}: Target is FATIGUED (melee hits only on unmodified 6s)")).count(), 1, "{lines:?}");
+
+        let (mut st, statics) = line(spell);
+        let (_, lines, _) = cast(&mut st, &statics, spell, vec![vec![6], vec![6]], e);
+        assert!(!st.shaken[2] && !st.fatigued[2], "{spell}: a passed test leaves it as it was");
+        assert!(lines.iter().any(|l| *l == format!("{spell}: Mystic forces a morale test on Target — passed")), "{lines:?}");
+
+        let (mut joined, statics) = line(spell);
+        (joined.attached, joined.attached_to) = (Rc::new(vec![vec![], vec![], vec![3], vec![]]), Rc::new(vec![None, None, None, Some(2)]));
+        cast(&mut joined, &statics, spell, vec![vec![6], vec![1]], e);
+        assert!(joined.fatigued[2] && joined.fatigued[3], "{spell}: the Hero joined to the target is fatigued with it (the cast lists only the target)");
+
+        let (mut old, statics) = line(spell);
+        let (end, lines, _) = cast(&mut old, &statics, spell, vec![vec![6], vec![1]], e - 1);
+        assert_eq!(end, CastEnd::Landed);
+        assert!(!old.shaken[2] && !old.fatigued[2], "{spell}: below {e} the cast lands without an effect");
+        assert!(!lines.iter().any(|l| l.contains("morale")), "{lines:?}");
+    }
+}

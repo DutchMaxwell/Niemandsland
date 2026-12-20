@@ -352,6 +352,10 @@ var _door_kind := CoreActivation.CAP_ADVANCE   # the move door's kind of a plain
 var board_clamp_notes: Array = []
 ## Vanguard family: one battle-log line per free placement, naming the BOOK entry that granted it.
 var vanguard_notes: Array = []
+## AI units the rules core set up after its zone ran out of free room (main logs one line each, then clears).
+var deploy_no_room: Array = []
+## The core's trace rule for that placement (`deployment.rs` NO_ROOM_RULE_TEXT), compared exactly to find the event.
+const NO_ROOM_RULE_TEXT := "Deployment: units deploy wholly within the deployment zone - no free spot is left, so the unit takes the spot that overlaps the fewest placed models"
 ## Albtraum v2 — the OVERKILL LEDGER (per round): expected wounds committed against each target by the
 ## earlier activations of THIS round (target instance_id → claimed EV). Focus fire stays the doctrine,
 ## but a volley is only worth the wounds the target's pool can still absorb — the third unit piling
@@ -5682,6 +5686,7 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 			batch.append(node.global_position.z)
 	if _preview_depth == 0:   # a preview puts the members back itself (regiments reach none yet: "moves by hand")
 		RegimentTray.follow_landing(models)
+		RegimentTray.broadcast_poses(network_manager, models)   # the members are tray children: the batch cannot reach them
 	if _preview_depth == 0 and network_manager != null and not batch.is_empty() \
 			and network_manager.has_method("broadcast_move_batch"):
 		network_manager.broadcast_move_batch(batch)
@@ -7214,6 +7219,7 @@ static func scout_gap_in() -> float:
 ## the recorded deployment zones — main calls this when the last tick comes off and on a cleared table.
 func drop_ai_queues() -> void:
 	_deploy_alt = {}
+	deploy_no_room.clear()
 	ambush_reserve.clear()
 	_deploy_zone_of = {}
 	_deploy_zone_shapes_of = {}
@@ -7331,6 +7337,8 @@ func _deploy_place_id(id: int) -> GameUnit:
 		vanguard_notes.append(_vanguard_note(unit))
 	for e in res["events"]:
 		var ev := e as Dictionary
+		if str(ev["rule"]) == NO_ROOM_RULE_TEXT:
+			deploy_no_room.append(unit.get_name())
 		record_decision({"kind": "deploy", "unit": unit.get_name(), "unit_id": id, "rule": str(ev["rule"]),
 			"candidates": [], "chosen": str(ev["chosen"]), "why": str(ev["why"]),
 			"data": {"x_m": float(ev["x_m"]), "z_m": float(ev["z_m"])}})
@@ -8546,6 +8554,7 @@ func _broadcast_positions(unit: GameUnit) -> void:
 			batch.append(node.global_position.z)
 	if not batch.is_empty():
 		network_manager.broadcast_move_batch(batch)
+	RegimentTray.broadcast_poses(network_manager, _deploy_models(unit))   # a regiment's members: by its tray's pose
 
 
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-

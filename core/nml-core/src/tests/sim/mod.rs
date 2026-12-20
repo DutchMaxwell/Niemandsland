@@ -1852,6 +1852,7 @@ mod melee_reach_table;
 mod mentioned2a_buffs;
 mod mind_control;
 mod morale_test_spells;
+mod terrain_mark_spells;
 mod mend;
 mod missions;
 mod objective_reach;
