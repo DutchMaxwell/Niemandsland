@@ -43,6 +43,9 @@ jobs:
         # P4.D-2: red on a stale test/one_core/table_census.txt (run `python3 tools/table_census.py --write`) or on a prod
         # caller of an old table function that tools/table_census.json does not list.
         run: python3 tools/table_census.py --check
+      - name: Docs count and rules-edition drift
+        # Test counts (5 % slack) and rules editions stated in the living docs, against the tree and the mechanics maps.
+        run: python3 tools/docs_claims_gate.py
       - name: Docs version matches the engine (truth-pass guard)
         run: |
           V=$(grep -oP 'config/version="\K[^"]+' project.godot)
