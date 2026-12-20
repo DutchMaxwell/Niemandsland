@@ -55,6 +55,7 @@ func test_the_town_and_the_tiefwerk_board_keep_the_world_off_and_build_no_plank_
 	add_child(table)
 	for l: Dictionary in [layout, str_to_var(FileAccess.get_file_as_string(FIXTURE))]:
 		var board := BoardgenGreybox.attach(table, l)
+		assert_bool(board.is_in_group("hides_table_biome_fog")).is_equal(l == layout)
 		assert_bool(board.is_in_group(BoardgenGreybox.HIDES_WORLD_GROUP)).override_failure_message("hills and groves round a %s board" % board.layout_theme).is_true()
 		assert_object(board.get_node_or_null("Surround")).override_failure_message("the plank surround is still built").is_null()
 		table.remove_child(board)
