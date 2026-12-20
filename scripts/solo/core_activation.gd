@@ -3684,6 +3684,12 @@ static func _land_spell_buffs(main, gu: GameUnit, d: Dictionary, done: Dictionar
 		land_cast_effect(main, cx, idx)
 
 
+## True when a cast of this activation (`done["cx"]`) had `gu` among its targets.
+static func _cast_aimed_at(done: Dictionary, gu: GameUnit) -> bool:
+	var cx: Dictionary = done.get("cx", {})
+	return (cx.get("casts", []) as Array).any(func(c: Variant) -> bool: return ((c as Dictionary).get("targets", []) as Array).has(gu))
+
+
 ## P4.D-38a: the once-per-game feat latches the core SPENT in this activation (the delta's `feats_used`, inventory row of the
 ## same name). The core spent them in its own copy; the table's flag is what its own roll and the next capture read. Closed for
 ## the ignore feats (the Protection Feat family) and, the same follow-up, the once-per-game shot feats the table's own
@@ -3869,8 +3875,9 @@ static func _tokens_the_core_changed(core: Object, h: int, delta: Array) -> Arra
 static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {}) -> void:
 	if d.has("fatigued") and bool(d["fatigued"]) != gu.is_fatigued:
 		# P4.D-48: the fight's fatigue is the core's outcome, not a split; H-8: so is the fatigue a held beat (Fatigue Debuff) put on
-		# another unit than the actor.
-		if not _charge_landing and not (_beat_actor != null and gu != _beat_actor and bool(d["fatigued"])):
+		# another unit than the actor; PENDING_EPOCH_TRAY_FATIGUE_TEST: and the fatigue a cast's failed morale test put on its target.
+		if not _charge_landing and not (_beat_actor != null and gu != _beat_actor and bool(d["fatigued"])) \
+				and not (bool(d["fatigued"]) and _cast_aimed_at(done, gu)):
 			push_error("CoreActivation.land_delta: %s fatigue differs (table %s, core %s)" % [
 				gu.get_name(), gu.is_fatigued, bool(d["fatigued"])])
 		if main.radial_menu_controller != null:

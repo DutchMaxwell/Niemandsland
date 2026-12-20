@@ -3760,27 +3760,34 @@ pub(crate) fn tray_fatigue_debuff(
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
     for bearer in bearers {
         if next.alive[bearer] <= 0 { continue; }
-        let owner = statics[next.roster.profile[bearer]].name.clone();
         for spec in &statics[next.roster.profile[bearer]].fatigue_debuff {
             if spec.effect != "fatigue" { continue; }
             let pick = spec.as_pick();
             let Some(&ti) = utility_targets(statics, next, bearer, &pick, seams, board).first() else { continue; };
-            let passed = control_morale_passed(statics, next, ti, ControlMoraleSource { owner: &owner, rule: &spec.name, on_target: true }, seams, tray, shot);
-            say_control_test(next.player[bearer], &spec.name, &owner, &statics[next.roster.profile[ti]].name, passed, tray);
-            if passed { continue; }
-            // Fatigue Debuff (:17022-17025): the failed test fatigues the
-            // target AND its joined chain instead of displacing it.
-            let mut chain = vec![ti];
-            if seams.hero_attach { chain.extend(next.attached[ti].iter().copied()); }
-            for cm in chain { next.fatigued[cm] = true; }
-            let tname = &statics[next.roster.profile[ti]].name;
-            tray.say(|| LogLine { rule: "mind_control", category: Category::Combat, side: next.player[bearer], detail: None,
-                text: format!("{}: {tname} is FATIGUED (melee hits only on unmodified 6s)", spec.name) });
-            shot.log.push(format!(
-                "{}: {} is FATIGUED (melee hits only on unmodified 6s)",
-                spec.name, statics[next.roster.profile[ti]].name));
+            fatigue_test_on(statics, next, bearer, ti, &spec.name, seams, tray, shot);
         }
     }
+}
+
+/// One forced morale test from `bearer` on `ti` under the book name `rule` (`control_morale_passed`, a failed test leaves it
+/// Shaken); a failed test also fatigues the target AND its joined chain. The Fatigue Debuff rule (`tray_fatigue_debuff`) and,
+/// from `PENDING_EPOCH_TRAY_FATIGUE_TEST`, the Terrifying Fury / Searing Heat cast (`tray_cast`) share it.
+#[allow(clippy::too_many_arguments)]
+fn fatigue_test_on(
+    statics: &[UnitStatic], next: &mut State, bearer: usize, ti: usize, rule: &str, seams: Seams, tray: &mut Tray,
+    shot: &mut ShootResult,
+) {
+    let owner = statics[next.roster.profile[bearer]].name.clone();
+    let passed = control_morale_passed(statics, next, ti, ControlMoraleSource { owner: &owner, rule, on_target: true }, seams, tray, shot);
+    say_control_test(next.player[bearer], rule, &owner, &statics[next.roster.profile[ti]].name, passed, tray);
+    if passed { return; }
+    let mut chain = vec![ti];
+    if seams.hero_attach { chain.extend(next.attached[ti].iter().copied()); }
+    for cm in chain { next.fatigued[cm] = true; }
+    let tname = &statics[next.roster.profile[ti]].name;
+    tray.say(|| LogLine { rule: "mind_control", category: Category::Combat, side: next.player[bearer], detail: None,
+        text: format!("{rule}: {tname} is FATIGUED (melee hits only on unmodified 6s)") });
+    shot.log.push(format!("{rule}: {tname} is FATIGUED (melee hits only on unmodified 6s)"));
 }
 
 /// H-8 (Plan H): the table's line after a Mind Control / Fatigue Debuff test (`say_control_test`).
@@ -11977,6 +11984,15 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                 {
                     for &t in &standing_idx {
                         mind_control_on(statics, state, ci, t, &spell.name, move_in as f64, "this spell", seams, tray, shot, cover);
+                    }
+                }
+                // PENDING_EPOCH_TRAY_FATIGUE_TEST: Terrifying Fury / Searing Heat roll the morale test on each standing target.
+                if spell.effect_kind == "utility"
+                    && crate::spell::utility_archetype_of(&spell.name) == Some(crate::spell::UtilityArchetype::FatigueOnFailedMorale)
+                    && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TRAY_FATIGUE_TEST)
+                {
+                    for &t in &standing_idx {
+                        fatigue_test_on(statics, state, ci, t, &spell.name, seams, tray, shot);
                     }
                 }
             }

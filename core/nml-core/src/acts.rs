@@ -1366,6 +1366,11 @@ pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
 pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
 
 pub const CURRENT_RULES_EPOCH: u32 = 181;
+/// Pending (0.3.17): Terrifying Fury and Searing Heat (GF, GF: Firefight, AoF, AoF: Skirmish v3.6.1: one enemy unit in sight
+/// within 18" takes a morale test; failed = Shaken, as every failed morale test, and Fatigued). From 185 the table's cast
+/// (`sim::tray_cast`) rolls that test on the target's tray through the Fatigue Debuff's own `fatigue_test_on`; below 185 the
+/// cast lands without effect, as every earlier recording did.
+pub const PENDING_EPOCH_TRAY_FATIGUE_TEST: u32 = 185;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff

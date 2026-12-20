@@ -11,6 +11,10 @@ kept as written.
 
 ## [Unreleased]
 
+### Rules (OPR 3.6.1)
+
+- **Pending rules epoch 185: Terrifying Fury and Searing Heat take effect at the table.** The target now takes the morale test the spell calls for; a failed test leaves it Shaken and Fatigued, with both lines in the battle log. Before, the cast landed without an effect.
+
 ## [0.3.16.0-alpha] — 2026-12-19
 
 This release turns the table into a place. The game builds whole battlefields for you, the four-tier undercity of Tiefwerk and a lived-in ruined town, and a short code lets you share them; preparing a game is now a guided setup that ends with a real preview of the ground you are about to play on. The computer opponent plays by the same rules you do, and what it cannot work out is named instead of guessed. Around that sit a rebuilt main menu, six pages of settings, a proper lesson page and a single online hub.
