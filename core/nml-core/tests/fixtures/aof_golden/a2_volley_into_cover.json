@@ -1,0 +1,371 @@
+{
+  "answers": {},
+  "book": "Age of Fantasy Core Rules v3.6.1 p.1-2 shooting and Advanced Rulebook v3.6.0 p.12 Cover Terrain (our words): the same five Quality 4 archers shoot the same eight Defense 4 models, but the target now stands in cover. Three hits meet Defense 4+ with a +1 cover bonus (saves on 3+); the dice 3,4,1 leave one save, so one model falls.",
+  "dice": {
+    "attack": [
+      [
+        6,
+        5,
+        4,
+        3,
+        2
+      ]
+    ],
+    "defense": [
+      [
+        3,
+        4,
+        1
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "a2_volley_into_cover",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_a": {
+        "attached_hero_rules": [],
+        "base_radius": 0.016002,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 5,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Archers",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p1_0_a",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 5,
+            "name": "Bow",
+            "range": 24,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_t": {
+        "attached_hero_rules": [],
+        "base_radius": 0.016002,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 8,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Herd",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_0_t",
+        "weapons": [],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "intent": {
+    "kind": 0,
+    "shoot": "p2_0_t"
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 5,
+        "at_in": [
+          [
+            -7.5,
+            0.0
+          ],
+          [
+            -7.5,
+            1.3
+          ],
+          [
+            -7.5,
+            2.6
+          ],
+          [
+            -7.5,
+            3.9
+          ],
+          [
+            -7.5,
+            5.2
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_a",
+        "wounds": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "alive": 7,
+        "at_in": [
+          [
+            8.0,
+            1.3
+          ],
+          [
+            8.0,
+            2.6
+          ],
+          [
+            8.0,
+            3.9
+          ],
+          [
+            8.0,
+            5.2
+          ],
+          [
+            8.0,
+            6.5
+          ],
+          [
+            8.0,
+            7.8
+          ],
+          [
+            8.0,
+            9.1
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_t",
+        "wounds": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lines": [
+      "Archers fires at Herd",
+      "Archers fires Bow at Herd — 3 hits",
+      "Herd is in cover: +1 Defense (saves on 3+)",
+      "Herd saves on 3+",
+      "Herd takes 1 wound (7/8)",
+      "Herd loses a model (7/8)"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          6,
+          5,
+          4,
+          3,
+          2
+        ]
+      ],
+      [
+        "defense",
+        [
+          3,
+          4,
+          1
+        ]
+      ]
+    ]
+  },
+  "plant": "dice.rs in_cover not read in the save (or the cover bonus sign flipped) -> the 3 does not save, two models fall",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_a": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 5,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            -0.1905,
+            0.0,
+            0.0
+          ],
+          [
+            -0.1905,
+            0.0,
+            0.03302
+          ],
+          [
+            -0.1905,
+            0.0,
+            0.06604
+          ],
+          [
+            -0.1905,
+            0.0,
+            0.09906
+          ],
+          [
+            -0.1905,
+            0.0,
+            0.13208
+          ]
+        ],
+        "radii": [
+          0.016002,
+          0.016002,
+          0.016002,
+          0.016002,
+          0.016002
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_t": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 8,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": true,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.2032,
+            0.0,
+            0.0
+          ],
+          [
+            0.2032,
+            0.0,
+            0.03302
+          ],
+          [
+            0.2032,
+            0.0,
+            0.06604
+          ],
+          [
+            0.2032,
+            0.0,
+            0.09906
+          ],
+          [
+            0.2032,
+            0.0,
+            0.13208
+          ],
+          [
+            0.2032,
+            0.0,
+            0.1651
+          ],
+          [
+            0.2032,
+            0.0,
+            0.19812
+          ],
+          [
+            0.2032,
+            0.0,
+            0.23114
+          ]
+        ],
+        "radii": [
+          0.016002,
+          0.016002,
+          0.016002,
+          0.016002,
+          0.016002,
+          0.016002,
+          0.016002,
+          0.016002
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_a"
+}

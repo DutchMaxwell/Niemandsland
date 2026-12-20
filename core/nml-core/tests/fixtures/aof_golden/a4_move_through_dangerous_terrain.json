@@ -1,0 +1,275 @@
+{
+  "answers": {},
+  "book": "Age of Fantasy Core Rules v3.6.1 p.12 Dangerous Terrain (our words): a three-model Tough(1) unit moves through a dangerous cell, so the whole unit rolls one die per wound that would destroy it. The three dice are 1,4,6; only the 1 wounds, so one model is lost.",
+  "dice": {
+    "dangerous": [
+      [
+        1,
+        4,
+        6
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "a4_move_through_dangerous_terrain",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_a": {
+        "attached_hero_rules": [],
+        "base_radius": 0.016002,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 3,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Scouts",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p1_0_a",
+        "weapons": [],
+        "wounds_max": [
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_b": {
+        "attached_hero_rules": [],
+        "base_radius": 0.016002,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Watcher",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_0_b",
+        "weapons": [],
+        "wounds_max": [
+          1
+        ]
+      }
+    }
+  },
+  "intent": {
+    "kind": 1
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 2,
+        "at_in": [
+          [
+            -1.5,
+            1.5
+          ],
+          [
+            -1.5,
+            3.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_a",
+        "wounds": [
+          1,
+          1
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            15.0,
+            15.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_b",
+        "wounds": [
+          1
+        ]
+      }
+    ],
+    "lines": [],
+    "rolls": [
+      [
+        "dangerous",
+        [
+          1,
+          4,
+          6
+        ]
+      ]
+    ]
+  },
+  "placed": {
+    "at": [
+      [
+        -1.5,
+        0.0,
+        0
+      ],
+      [
+        -1.5,
+        0.0,
+        1.5
+      ],
+      [
+        -1.5,
+        0.0,
+        3.0
+      ]
+    ],
+    "trails": [
+      [
+        [
+          -7.5,
+          0
+        ],
+        [
+          -1.5,
+          0
+        ]
+      ],
+      [
+        [
+          -7.5,
+          1.5
+        ],
+        [
+          -1.5,
+          1.5
+        ]
+      ],
+      [
+        [
+          -7.5,
+          3.0
+        ],
+        [
+          -1.5,
+          3.0
+        ]
+      ]
+    ]
+  },
+  "plant": "dangerous_wounds counts 1-4 instead of 1 (sim.rs) -> two wounds and two dead models",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_a": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 3,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            -0.1905,
+            0.0,
+            0.0
+          ],
+          [
+            -0.1905,
+            0.0,
+            0.0381
+          ],
+          [
+            -0.1905,
+            0.0,
+            0.0762
+          ]
+        ],
+        "radii": [
+          0.016002,
+          0.016002,
+          0.016002
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_b": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.381,
+            0.0,
+            0.381
+          ]
+        ],
+        "radii": [
+          0.016002
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [
+      [
+        11,
+        12,
+        4
+      ]
+    ],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_a"
+}

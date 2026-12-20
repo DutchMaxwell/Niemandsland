@@ -1,0 +1,243 @@
+{
+  "answers": {},
+  "book": "AoF: Skirmish Core Rules v3.6.1 p.1-2 shooting and Saurians Reliable when Shooting (our words): a Quality 4 Saurian Sniper's ranged weapons count as Reliable, so its shots hit on 2+. Four attack dice 6,5,3,2 all hit a Defense 5 Tough(3) target in cover (saves on 4+); defense dice 4,5,6,1 leave one wound.",
+  "dice": {
+    "attack": [
+      [
+        6,
+        5,
+        3,
+        2
+      ]
+    ],
+    "defense": [
+      [
+        4,
+        5,
+        6,
+        1
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "s1_reliable_when_shooting_into_cover",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_a": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "saurians",
+        "game_system": "aofs",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Saurian Sniper",
+        "quality": 4,
+        "special_rules": [
+          "Reliable when Shooting"
+        ],
+        "tough": 1,
+        "unit_id": "p1_0_a",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 4,
+            "count": 1,
+            "name": "Rifle",
+            "range": 24,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1
+        ]
+      },
+      "p2_0_b": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "beastmen",
+        "game_system": "aofs",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Target",
+        "quality": 4,
+        "special_rules": [
+          "Tough(3)"
+        ],
+        "tough": 3,
+        "unit_id": "p2_0_b",
+        "weapons": [],
+        "wounds_max": [
+          3
+        ]
+      }
+    }
+  },
+  "intent": {
+    "kind": 0,
+    "shoot": "p2_0_b"
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            -7.5,
+            1.5
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_a",
+        "wounds": [
+          1
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            4.5,
+            1.5
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_b",
+        "wounds": [
+          2
+        ]
+      }
+    ],
+    "lines": [
+      "Saurian Sniper fires at Target",
+      "Reliable when Shooting: Saurian Sniper shoots at Quality 2+",
+      "Saurian Sniper fires Rifle at Target — 4 hits",
+      "Target is in cover: +1 Defense (saves on 4+)",
+      "Target saves on 4+",
+      "Target takes 1 wound (2/3 wounds)"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          6,
+          5,
+          3,
+          2
+        ]
+      ],
+      [
+        "defense",
+        [
+          4,
+          5,
+          6,
+          1
+        ]
+      ]
+    ]
+  },
+  "plant": "unit.rs skips the Reliable when Shooting stamp -> rolls of 3 and 2 miss at Quality 4, and only two defense dice are asked",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_a": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            -0.1905,
+            0.0,
+            0.038099999999999995
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1
+        ]
+      },
+      "p2_0_b": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": true,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.1143,
+            0.0,
+            0.038099999999999995
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          3
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [
+      [
+        13,
+        12,
+        2
+      ]
+    ],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_a"
+}

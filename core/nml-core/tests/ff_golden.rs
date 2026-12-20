@@ -17,6 +17,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ff_golden");
+const AOF_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/aof_golden");
+const AOFS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/aofs_golden");
 const IN2M: f64 = 0.0254;
 
 /// Plays the fixture's activation and returns what `pinned` holds.
@@ -86,12 +88,11 @@ fn play(fx: &Value) -> Value {
 }
 
 /// Every fixture in the directory: played, compared with its `pinned` (or written, under `NML_FF_GOLDEN_BLESS`).
-#[test]
-fn every_firefight_golden_plays_as_pinned() {
-    let mut names: Vec<_> = std::fs::read_dir(DIR).expect("fixture dir").filter_map(|e| e.ok().map(|e| e.path()))
+fn check_dir(dir: &str, at_least: usize) {
+    let mut names: Vec<_> = std::fs::read_dir(dir).expect("fixture dir").filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
     names.sort();
-    assert!(!names.is_empty(), "no goldens under {DIR}");
+    assert!(names.len() >= at_least, "expected at least {at_least} goldens under {dir}, found {}", names.len());
     let bless = std::env::var_os("NML_FF_GOLDEN_BLESS").is_some();
     let mut bad = vec![];
     for path in names {
@@ -106,3 +107,12 @@ fn every_firefight_golden_plays_as_pinned() {
     }
     assert!(bad.is_empty(), "goldens moved:\n{}", bad.join("\n"));
 }
+
+#[test]
+fn every_firefight_golden_plays_as_pinned() { check_dir(DIR, 13); }
+
+#[test]
+fn every_age_of_fantasy_golden_plays_as_pinned() { check_dir(AOF_DIR, 6); }
+
+#[test]
+fn every_aof_skirmish_golden_plays_as_pinned() { check_dir(AOFS_DIR, 6); }

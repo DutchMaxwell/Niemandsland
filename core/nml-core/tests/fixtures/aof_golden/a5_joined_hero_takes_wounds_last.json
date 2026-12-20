@@ -1,0 +1,342 @@
+{
+  "answers": {},
+  "book": "Age of Fantasy Advanced Rulebook v3.6.0 p.14 Hero and p.15 Tough (our words): a joined Hero is part of the host unit, but the host models are removed first and the Hero is assigned wounds last. The sniper scores three hits, two are saved, and the single wound removes a host model while the Chieftain stays at three wounds.",
+  "dice": {
+    "attack": [
+      [
+        6,
+        6,
+        5,
+        2
+      ]
+    ],
+    "defense": [
+      [
+        4,
+        4,
+        1
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "a5_joined_hero_takes_wounds_last",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_a": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Sniper",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p1_0_a",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 4,
+            "count": 1,
+            "name": "Longbow",
+            "range": 24,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1
+        ]
+      },
+      "p2_0_t": {
+        "attached_hero_rules": [],
+        "base_radius": 0.016002,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 4,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Herd",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_0_t",
+        "weapons": [],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_1_h": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Chieftain",
+        "quality": 3,
+        "special_rules": [
+          "Hero",
+          "Tough(3)"
+        ],
+        "tough": 3,
+        "unit_id": "p2_1_h",
+        "weapons": [],
+        "wounds_max": [
+          3
+        ]
+      }
+    }
+  },
+  "intent": {
+    "kind": 0,
+    "shoot": "p2_0_t"
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            -7.5,
+            0.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_a",
+        "wounds": [
+          1
+        ]
+      },
+      {
+        "alive": 3,
+        "at_in": [
+          [
+            8.0,
+            1.3
+          ],
+          [
+            8.0,
+            2.6
+          ],
+          [
+            8.0,
+            3.9
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_t",
+        "wounds": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            8.0,
+            -1.3
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_1_h",
+        "wounds": [
+          3
+        ]
+      }
+    ],
+    "lines": [
+      "Sniper fires at Herd",
+      "Sniper fires Longbow at Herd — 3 hits",
+      "Herd saves on 4+",
+      "Herd takes 1 wound (4/5)",
+      "Herd loses a model (4/5)"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          6,
+          6,
+          5,
+          2
+        ]
+      ],
+      [
+        "defense",
+        [
+          4,
+          4,
+          1
+        ]
+      ]
+    ]
+  },
+  "plant": "sim.rs hero_blocked_by_host always false -> the first wound is assigned to the joined Hero, leaving the host at four models",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_a": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            -0.1905,
+            0.0,
+            0.0
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1
+        ]
+      },
+      "p2_0_t": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 4,
+        "ambush_arrived_round": -1,
+        "attached": [
+          "p2_1_h"
+        ],
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.2032,
+            0.0,
+            0.0
+          ],
+          [
+            0.2032,
+            0.0,
+            0.03302
+          ],
+          [
+            0.2032,
+            0.0,
+            0.06604
+          ],
+          [
+            0.2032,
+            0.0,
+            0.09906
+          ]
+        ],
+        "radii": [
+          0.016002,
+          0.016002,
+          0.016002,
+          0.016002
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_1_h": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "attached_to": "p2_0_t",
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.2032,
+            0.0,
+            -0.03302
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          3
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_a"
+}

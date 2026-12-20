@@ -1,0 +1,399 @@
+{
+  "answers": {},
+  "book": "Age of Fantasy Core Rules v3.6.1 p.1 Melee and p.2 Morale, Advanced Rulebook v3.6.0 p.10 Melee Morale (our words): four Quality 4 Marauders charge three Quality 5 Goats. The charge lands, the Marauders miss after two hits are saved, the Goats strike back for two unsaved wounds, and the Marauders (now two of four models) take and pass a morale test at Quality 4+.",
+  "dice": {
+    "attack": [
+      [
+        6,
+        5,
+        3,
+        2
+      ],
+      [
+        5,
+        5,
+        2
+      ]
+    ],
+    "defense": [
+      [
+        4,
+        4
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "morale": [
+      [
+        4
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "a3_charge_strike_back_morale",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_c": {
+        "attached_hero_rules": [],
+        "base_radius": 0.016002,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 4,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Marauders",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p1_0_c",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 4,
+            "name": "Blades",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_d": {
+        "attached_hero_rules": [],
+        "base_radius": 0.016002,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 3,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Goats",
+        "quality": 5,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_0_d",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 3,
+            "name": "Clubs",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "intent": {
+    "charge": "p2_0_d",
+    "kind": 3
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 2,
+        "at_in": [
+          [
+            5.74,
+            2.6
+          ],
+          [
+            5.74,
+            3.9
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_c",
+        "wounds": [
+          1,
+          1
+        ]
+      },
+      {
+        "alive": 3,
+        "at_in": [
+          [
+            8.0,
+            0.0
+          ],
+          [
+            8.0,
+            1.3
+          ],
+          [
+            8.0,
+            2.6
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_d",
+        "wounds": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lines": [
+      "Goats: all models already in base contact — no pile-in needed ({cite})",
+      "Marauders charges Goats",
+      "Marauders strikes with Blades at Goats — 2 hits",
+      "Goats saves on 4+",
+      "Goats strikes with Clubs at Marauders — 2 hits",
+      "Marauders saves on 4+",
+      "Marauders takes 2 wounds (2/4)",
+      "Marauders loses 2 models (2/4)",
+      "Melee result: Marauders took 2, Goats took 0 — Marauders loses the melee",
+      "Marauders passes morale",
+      "Consolidation: Marauders moves back 1\" (the charger separates — {cite})"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          6,
+          5,
+          3,
+          2
+        ]
+      ],
+      [
+        "defense",
+        [
+          4,
+          4
+        ]
+      ],
+      [
+        "attack",
+        [
+          5,
+          5,
+          2
+        ]
+      ],
+      [
+        "defense",
+        [
+          3,
+          2
+        ]
+      ],
+      [
+        "morale",
+        [
+          4
+        ]
+      ]
+    ]
+  },
+  "placed": {
+    "at": [
+      [
+        6.74,
+        0.0,
+        0
+      ],
+      [
+        6.74,
+        0.0,
+        1.3
+      ],
+      [
+        6.74,
+        0.0,
+        2.6
+      ],
+      [
+        6.74,
+        0.0,
+        3.9
+      ]
+    ],
+    "trails": [
+      [
+        [
+          0,
+          0
+        ],
+        [
+          6.74,
+          0
+        ]
+      ],
+      [
+        [
+          0,
+          1.3
+        ],
+        [
+          6.74,
+          1.3
+        ]
+      ],
+      [
+        [
+          0,
+          2.6
+        ],
+        [
+          6.74,
+          2.6
+        ]
+      ],
+      [
+        [
+          0,
+          3.9
+        ],
+        [
+          6.74,
+          3.9
+        ]
+      ]
+    ]
+  },
+  "plant": "sim.rs skips the defender strike-back -> the two wounds and the melee morale test disappear",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_c": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 4,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.03302
+          ],
+          [
+            0.0,
+            0.0,
+            0.06604
+          ],
+          [
+            0.0,
+            0.0,
+            0.09906
+          ]
+        ],
+        "radii": [
+          0.016002,
+          0.016002,
+          0.016002,
+          0.016002
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_d": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 3,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.2032,
+            0.0,
+            0.0
+          ],
+          [
+            0.2032,
+            0.0,
+            0.03302
+          ],
+          [
+            0.2032,
+            0.0,
+            0.06604
+          ]
+        ],
+        "radii": [
+          0.016002,
+          0.016002,
+          0.016002
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_c"
+}
