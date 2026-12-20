@@ -13,15 +13,35 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
+- **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.
+
+- **Pending rules epoch 182: Berserker Frenzy marks enemies for melee.** The Grimdark Future: Firefight Berserker Clans spell picks up to two enemy units, and the next friendly melee against each strikes with AP +1, once per marked unit. It used to be cast without an effect. Games recorded before epoch 182 replay unchanged.
+
+- **Pending rules epoch 183: a unit of two models with a joined Hero keeps its coherency when it takes a casualty.** The game now removes the model whose loss keeps the unit together, as it already did for bigger groups; before, it could remove the middle model and split the unit.
+
+- **No false "apply it manually" note for a rule an aura grants.** A unit with a modeled aura, such as a Grimdark Future: Firefight Bravery Aura, no longer gets the battle-log note that the granted rule (Bravery) "is not automated in solo". The aura already applies it, and a player who followed the note added the bonus a second time. A rule that nothing plays still gets the note.
+
 - **Pending rules epoch 184: Cursed Stride, Summoned Vipers, Aura of Pestilence and Desert Storm take effect at the table.** The picked unit now counts as being in Dangerous (Cursed Stride, Summoned Vipers) or Difficult (Aura of Pestilence, Desert Storm) terrain once: the Dangerous mark is used up by the unit's next Dangerous Terrain test, the Difficult mark by its next move, each with a battle-log line, and no attack uses it up any more. Before, the cast landed without an effect.
+
+### Solo
+
+- **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.
+
+### Fixed
+
+- **No chalk line over an animated shot.** While a volley's rounds fly from the weapons, the thin sight line between the models' sight points is no longer drawn on top of them, so a shot is shown once, not twice. On the Performance preset and with Reduce Motion, where the shots do not move, the sight line stays. Which models can see and shoot is unchanged.
 
 ## [0.3.16.0-alpha] — 2026-12-19
 
-This release turns the table into a place. The game builds whole battlefields for you, the four-tier undercity of Tiefwerk and a lived-in ruined town, and a short code lets you share them; preparing a game is now a guided setup that ends with a real preview of the ground you are about to play on. The computer opponent plays by the same rules you do, and what it cannot work out is named instead of guessed. Around that sit a rebuilt main menu, six pages of settings, a proper lesson page and a single online hub.
+**Download** · [Windows](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-windows.zip) · [Linux](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-linux.zip) · [macOS](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-macos.zip) · [Known issues](https://github.com/DutchMaxwell/Niemandsland/blob/v0.3.16.0-alpha/docs/KNOWN_ISSUES.md)
+
+Three ladders lead from the acid pool to the roof in Tiefwerk. Who gets there first?
+
+Choose **Grimdark Future: Firefight** on a **4 × 4 ft** table. Select **Auto-Generate Layout**, enter `TW-3-74` in **Paste code** and press Enter. Send a friend the code to share the terrain.
 
 ### Highlights
 
-- **One rules engine for every mode.** Every move, shot, charge, spell and morale test in solo, hot-seat, online and NACHTMAHR's own thinking is now settled by one shared rules core, so the same situation gives the same result everywhere and recorded games replay exactly. NACHTMAHR answers much faster too — measured over 200 games, 95% of its activations now take at most 0.3 s (0.3.15: up to 10.5 s), and the slowest takes 0.9 s (0.3.15: 70 s). (#3546, #4294, #4318, #4381, #4476, #2629, #4440, #5175, #5208)
+- **One rules engine for every mode.** Every move, shot, charge, spell and morale test in solo, hot-seat, online and NACHTMAHR's own thinking is now settled by one shared rules core, so the same situation gives the same result everywhere and recorded games replay exactly. In 120 test games NACHTMAHR needed 0.4 seconds or less for 95% of its activations. (#3546, #4294, #4318, #4381, #4476, #2629, #4440, #5175, #5208)
 - **Generated battlefields.** A 4 x 4 ft table can be laid with a board the game builds itself, and every board carries a short code (TW-... or RT-...) that lays that same board again. (#3094, #3850, #3981)
 - **Tiefwerk and the ruined town.** A four-tier undercity of ladders, decks and toxic sumps, and a whole town of streets, houses and gardens; every board lies on a game table that fades into the dark. (#3138, #3268, #5253)
 - **A new table setup.** Five steps from game system to layout: you pick who is at the table (solo against NACHTMAHR, two players on one screen, or an online room), NACHTMAHR and its army travel to the table, and the layout step shows a real preview of the ground you are about to play on. (#3823, #3827, #4149)
@@ -472,7 +492,7 @@ This release turns the table into a place. The game builds whole battlefields fo
 
 ### Known issues
 
-- NACHTMAHR scores about 18 points lower against the built-in reference AI than in 0.3.15 (350 paired games); nearly all of it is in the play after deployment, which is the 0.3.17 work.
+- In Grimdark Future, **NACHTMAHR** scored about 6 percentage points lower against our test opponent than in 0.3.15 (350 games, 95% range −10.7 to −1.9). The gain of about 6 percentage points in Age of Fantasy is still uncertain (100 games, 95% range −0.3 to +13.3).
 - Age of Fantasy: Regiments — the rules automation resolves dice, wounds and the back-row casualties, but not facing: pivots, flank and rear charges and their morale penalties are yours to apply (the F key shows the arcs).
 - Age of Fantasy: Regiments online: when the AI or the rules automation moves a regiment (an AI seat, or a room with automatic rules), the other player's table can keep the block at its old place. Moving a regiment by hand is not affected. A fix is planned for 0.3.17.
 - Firefight / Skirmish: Takedown has not yet been tried in a real game (no bundled opponent list carries it).

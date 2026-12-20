@@ -68,12 +68,22 @@ static func show_notice(main: Node, text: String) -> void:
 	main._show_toast(text)
 
 
+## The label of the newest plain notice (null when none was shown or it faded and freed itself).
+static func notice_label(main: Node) -> Label:
+	return main._plain_toast as Label if is_instance_valid(main._plain_toast) else null
+
+
 static func modeled_rules_for(main: Node, unit: GameUnit) -> Array:
 	return main._solo_modeled_rules_for(unit)
 
 
 static func log_unmodeled_rules(main: Node, unit: GameUnit) -> void:
 	main._solo_log_unmodeled_rules(unit)
+
+
+## Forget which rules the once-per-session note already named, so the next call speaks again.
+static func clear_unmodeled_notes(main: Node) -> void:
+	main._solo_unmodeled_logged = {}
 
 
 static func consume_once_mods(

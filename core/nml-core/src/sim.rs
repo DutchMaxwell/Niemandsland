@@ -6656,6 +6656,15 @@ pub fn ctx_live_vs(
     if melee && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.pierce_melee_grant = c.pierce_melee_grant || mods::granted_vs_exact(state, target, "AP(+1) in melee");
     }
+    // PENDING_EPOCH_GFF_MELEE_MARK: Berserker Frenzy's mark on the target hands the next friendly melee AP(+1) once, one step
+    // together with the Piercing Fighting Mark, never two; the melee exchange spends it (GrantVs), a volley neither reads nor spends it.
+    if melee && rule_on(rules_epoch, crate::spell::mark_since_epoch(crate::spell::MARK_AP_MELEE)) {
+        let from = mark_vs_source(state, target, crate::spell::MARK_AP_MELEE);
+        if !from.is_empty() {
+            c.pierce_melee_grant = true;
+            c.pierce_melee_from = from;
+        }
+    }
     // EPOCH_170_MARKED_TARGET_SPELLS: a marked-target spell's record on the target hands the next friendly volley AP(+1)
     // (Coordinated Aggression) or Indirect weapons (Ancestral Guidance); the volley's exchange spends it (GrantVs).
     if !melee && rule_on(rules_epoch, crate::acts::EPOCH_170_MARKED_TARGET_SPELLS) {
@@ -11296,7 +11305,12 @@ fn apply_utility_effect(
             state.fatigued[ti] = true;
         }
         crate::spell::UtilityArchetype::MarkVs { grant } => {
-            state.buffs[ti].push(mark_vs_record(&entry.name, grant));
+            // The expectation path applies a cast once per D3 face; the melee mark is one unscaled once-record, so a second
+            // landing refreshes it instead of stacking (the tray's no-stack rule). The epoch-170 marks keep their recorded shape.
+            let rec = mark_vs_record(&entry.name, grant);
+            if grant != crate::spell::MARK_AP_MELEE || !state.buffs[ti].contains(&rec) {
+                state.buffs[ti].push(rec);
+            }
         }
         // The land-whole shape of the fatigue arm above: the failed test's Shaken (with the joined chain, as
         // `control_morale_passed` shakes it); the optional push ("you may move it") is declined here.
@@ -11331,13 +11345,14 @@ fn apply_utility_effect(
 }
 
 /// `EPOCH_170_MARKED_TARGET_SPELLS`: the record a marked-target spell leaves on each picked enemy unit — it belongs to
-/// whoever shoots at that unit next (`attackers`), applies once and is spent by that volley's exchange (the GrantVs spend).
+/// whoever attacks that unit next in the grant's scope (`spell::mark_scope`: shooting, or melee for the melee mark),
+/// applies once and is spent by that exchange (the GrantVs spend).
 fn mark_vs_record(spell: &str, grant: &'static str) -> mods::LiveMod {
     mods::LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
         def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from(grant),
-        scope: Rc::from("shooting"),
+        scope: Rc::from(crate::spell::mark_scope(grant)),
         attackers: true,
         once: true,
         game: false,

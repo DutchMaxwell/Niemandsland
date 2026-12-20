@@ -9,6 +9,7 @@ const BURSTS := 200
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _preset_before: int
 
 
 func before_test() -> void:
@@ -20,9 +21,12 @@ func before_test() -> void:
 	for fx in [_main.result_pips, _main.volley_cue, _main.spell_seal]:
 		fx.force_for_tests = true
 		fx.enabled = true
+	_preset_before = GraphicsSettings.current_preset
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.PERFORMANCE   # a static shot: the chalk line draws
 
 
 func after_test() -> void:
+	GraphicsSettings.current_preset = _preset_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

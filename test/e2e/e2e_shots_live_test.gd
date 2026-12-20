@@ -11,6 +11,7 @@ var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
 var _heard: Array = []
+var _preset_before: int
 
 
 func before_test() -> void:
@@ -20,6 +21,7 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	_heard = []
+	_preset_before = GraphicsSettings.current_preset
 	var show: Variant = _main.get("shot_show")
 	if show != null:
 		show.force_for_tests = true
@@ -28,6 +30,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	GraphicsSettings.current_preset = _preset_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -66,6 +69,7 @@ func test_a_peer_blast_volley_blasts_and_bad_payloads_raise_nothing(timeout := 3
 func test_indirect_fire_lobs_its_shell_and_draws_no_chalk_line(timeout := 30000) -> void:
 	_main.volley_cue.force_for_tests = true   # the chalk line must be able to draw, or its absence proves nothing
 	_main.volley_cue.enabled = true
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.PERFORMANCE   # a static shot: the chalk line draws
 	var crew := E2EBoot.make_unit(_main, 1, "Mortar Crew", [Vector3(0, 0, 0)])
 	var target := E2EBoot.make_unit(_main, 2, "Targets", [Vector3(0, 0, 0.4)])
 	_main._vfx_volley(crew, target, {"name": "Heavy Rifle", "attacks": 1, "count": 1, "blast": 0},

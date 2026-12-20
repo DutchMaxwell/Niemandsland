@@ -7,6 +7,9 @@
 #   tools/table_census_soak.sh [N]       play N games (default 24), then merge
 #   tools/table_census_soak.sh merge DIR sum DIR/game_*.json into DIR/census.json, print the top 15 reasons
 # Env: LISTS_GF, LISTS_AOF (dirs of <faction>_<points>.json lists; required), SIZES (default "1000 2000"),
+#      SYSTEMS (space-separated, default "gf aof"; any of gf aof gff aofs aofr): game i plays system i mod count, sizes
+#      cycle once per full rotation; each system reads LISTS_<SYS> and SIZES_<SYS> (falls back to SIZES). With SYSTEMS set,
+#      every system's directory and every one of its sizes must hold two lists BEFORE any game starts, DRY_RUN included.
 #      OUT (default ./census_soak), GODOT (default godot), DRY_RUN=1 (print the commands, play nothing),
 #      ARMY_BOOKS_DIR (a snapshot dir of army books, handed to every game as NML_ARMY_BOOKS_DIR: without it the spell and rule texts
 #      come from the live API per game, and a flaky answer makes two runs of the SAME games differ in their "takes effect" lines).
@@ -52,10 +55,28 @@ GODOT="${GODOT:-godot}"
 read -r -a SIZES <<<"${SIZES:-1000 2000}"
 mkdir -p "$OUT"
 [[ -n "${ARMY_BOOKS_DIR:-}" ]] || echo "[soak] note: ARMY_BOOKS_DIR is not set - army-book texts come from the live API (a flaky answer shows as a text difference between runs)" >&2
+read -r -a SYS <<<"${SYSTEMS:-gf aof}"
+((${#SYS[@]} > 0)) || { echo "SYSTEMS is empty" >&2; exit 2; }
+for sys in "${SYS[@]}"; do
+	[[ " gf aof gff aofs aofr " == *" $sys "* ]] || { echo "unknown system '$sys' in SYSTEMS (gf aof gff aofs aofr)" >&2; exit 2; }
+done
+lists_of() { local v="LISTS_${1^^}"; printf '%s' "${!v:-}"; }
+sizes_of() { local v="SIZES_${1^^}"; read -r -a SYS_SIZES <<<"${!v:-${SIZES[*]}}"; }
+if [[ -n "${SYSTEMS+x}" ]]; then   # explicit systems: no fabricated dry-run lists, a missing directory stops the run
+	for sys in "${SYS[@]}"; do
+		dir="$(lists_of "$sys")"
+		sizes_of "$sys"
+		for size in "${SYS_SIZES[@]}"; do
+			found=$(ls "$dir"/*_"$size".json 2>/dev/null | wc -l || true)
+			((found >= 2)) || { echo "[soak] $sys: need >= 2 lists named *_$size.json in LISTS_${sys^^} ('$dir'), found $found" >&2; exit 2; }
+		done
+	done
+fi
 for ((i = 0; i < N; i++)); do
-	sys=gf dir="${LISTS_GF:-}"
-	if ((i % 2 == 1)); then sys=aof dir="${LISTS_AOF:-}"; fi
-	size="${SIZES[$(((i / 2) % ${#SIZES[@]}))]}"
+	sys="${SYS[$((i % ${#SYS[@]}))]}"
+	dir="$(lists_of "$sys")"
+	sizes_of "$sys"
+	size="${SYS_SIZES[$(((i / ${#SYS[@]}) % ${#SYS_SIZES[@]}))]}"
 	mapfile -t files < <(ls "$dir"/*_"$size".json 2>/dev/null | sort)
 	if ((${#files[@]} < 2)); then
 		[[ "${DRY_RUN:-0}" == "1" ]] || { echo "need >= 2 lists named *_$size.json in LISTS_${sys^^} ('$dir')" >&2; exit 2; }
