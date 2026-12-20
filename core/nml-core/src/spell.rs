@@ -694,8 +694,8 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // which friendly units get AP(1) ... when shooting against once" / "... Indirect on their weapons against once".
         "Coordinated Aggression" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_SHOOTING }),
         "Ancestral Guidance" => Some(UtilityArchetype::MarkVs { grant: MARK_INDIRECT_WEAPONS }),
-        // GF: Firefight v3.6.1 Berserker Clans: "Pick up to two enemy units within 18\" in line of sight, which friendly units
-        // gets AP(+1) on their weapons in melee against once" (only the gff map carries the name; AoFS Furious Frenzy stays off).
+        // GF: Firefight v3.6.1 Berserker Clans: up to two enemy units in sight within 18"; the next friendly melee against
+        // each gets AP+1, once (only the gff map carries the name; AoF: Skirmish's Furious Frenzy stays off).
         "Berserker Frenzy" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_MELEE }),
         _ => None,
     }

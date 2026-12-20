@@ -484,11 +484,11 @@ use super::*;
         assert!(!read(&st, true, e).pierce_melee_grant, "once: the next melee reads nothing");
     }
 
-    /// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy ("Pick up to two enemy units within 18\" in line of sight, which
-    /// friendly units gets AP(+1) on their weapons in melee against once"), from `PENDING_EPOCH_GFF_MELEE_MARK`: the sim's cast and
-    /// the table's cast both leave one melee-scoped once-record on each picked unit; a recast refreshes instead of stacking; the table's
-    /// record is the core's. A volley at a marked unit neither reads nor spends it; the first melee against each unit reads it (named),
-    /// spends only that unit's mark, and the next melee reads nothing. One below the gate nothing lands.
+    /// Berserker Frenzy (GF: Firefight v3.6.1, Berserker Clans: up to two enemy units in sight within 18"; the next friendly
+    /// melee against each gets AP+1, once), from `PENDING_EPOCH_GFF_MELEE_MARK`: the sim's cast and the table's cast both leave
+    /// one melee-scoped once-record on each picked unit (two separate enemy units here); a recast refreshes instead of stacking;
+    /// the table's record is the core's. A volley at a marked unit neither reads nor spends it; the first melee against each
+    /// unit reads it (named), spends only that unit's mark, and the next melee reads nothing. One below the gate nothing lands.
     #[test]
     fn berserker_frenzy_marks_only_the_next_melee() {
         let e = crate::acts::PENDING_EPOCH_GFF_MELEE_MARK;
@@ -496,7 +496,7 @@ use super::*;
         let spell = crate::rules::Spell { name: "Berserker Frenzy".into(), effect_kind: "utility".into(), threshold: 2, target_count: 2, range_in: 18.0,
             ..Default::default() };
         let cast = crate::activation::CastInput { spell: spell.name.clone(), once: true, base: 2, threshold: 2, ..Default::default() };
-        let (mut st, statics) = buff_line();
+        let (mut st, statics) = utility_line("Berserker Frenzy");
         tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e);
         tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e);
         let marks = |st: &State, t: usize| st.buffs[t].iter().filter(|r| &*r.grants_rule == key).count();
@@ -526,7 +526,7 @@ use super::*;
         assert_eq!(read(&st, 3, true).pierce_melee_from, "Berserker Frenzy", "3's mark still waits for its own melee");
         spend_exchange(&mut st, 0, 3, true);
         assert_eq!(marks(&st, 3), 0);
-        let (mut below, _) = buff_line();
+        let (mut below, _) = utility_line("Berserker Frenzy");
         tray_spell_effect(&mut below, &[2, 3], &cast, &spell, e - 1);
         assert!(below.buffs[2].is_empty() && below.buffs[3].is_empty(), "below {e}: nothing on the board");
         let (mut st, statics) = utility_line("Berserker Frenzy");
