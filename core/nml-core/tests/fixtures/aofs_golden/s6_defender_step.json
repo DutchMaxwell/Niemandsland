@@ -1,0 +1,285 @@
+{
+  "answers": {},
+  "book": "AoF: Skirmish 3.6.1 core rules (melee) and the Orcs army book rule Hit & Run Fighter (our words): once per round, after this unit fought in melee, it may move up to 3 in; being charged is fighting in melee too, so the charged Brute steps away after the charge is resolved.",
+  "dice": {
+    "attack": [
+      [
+        6,
+        6,
+        1
+      ],
+      [
+        1
+      ]
+    ],
+    "defense": [
+      [
+        1,
+        1
+      ]
+    ],
+    "morale": [
+      [
+        6
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "s6_aof_skirmish_hit_and_run_defender_step",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_c": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "high_elves",
+        "game_system": "aofs",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Duelist",
+        "quality": 3,
+        "special_rules": [
+          "Tough(3)"
+        ],
+        "tough": 3,
+        "unit_id": "p1_0_c",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 3,
+            "count": 1,
+            "name": "Blade",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          3
+        ]
+      },
+      "p2_0_d": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "orcs",
+        "game_system": "aofs",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Brute",
+        "quality": 4,
+        "special_rules": [
+          "Tough(6)",
+          "Hit & Run Fighter"
+        ],
+        "tough": 6,
+        "unit_id": "p2_0_d",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 1,
+            "name": "Claws",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          6
+        ]
+      }
+    }
+  },
+  "intent": {
+    "charge": "p2_0_d",
+    "kind": 3
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            6.0,
+            0.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_c",
+        "wounds": [
+          3
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_d",
+        "wounds": [
+          4
+        ]
+      }
+    ],
+    "lines": [
+      "Duelist charges Brute",
+      "Duelist strikes with Blade at Brute — 2 hits",
+      "Brute saves on 5+",
+      "Brute takes 2 wounds (4/6 wounds)",
+      "Brute strikes with Claws at Duelist — 0 hits",
+      "Melee result: Duelist took 0, Brute took 2 — Brute loses the melee",
+      "Brute passes morale",
+      "Consolidation: Duelist moves back 1\" (the charger separates — {cite})",
+      "Hit & Run Fighter: Brute steps up to 3\" out of the melee"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          6,
+          6,
+          1
+        ]
+      ],
+      [
+        "defense",
+        [
+          1,
+          1
+        ]
+      ],
+      [
+        "attack",
+        [
+          1
+        ]
+      ],
+      [
+        "morale",
+        [
+          6
+        ]
+      ]
+    ]
+  },
+  "placed": {
+    "at": [
+      [
+        7.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "trails": [
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          7.0,
+          0.0
+        ]
+      ]
+    ]
+  },
+  "plant": "sim::resolve_with: skip the `defender_step` call -> the Brute stays in contact, the step line is gone",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_c": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          3
+        ]
+      },
+      "p2_0_d": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.2032,
+            0.0,
+            0.0
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          6
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_c"
+}

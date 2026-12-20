@@ -1,0 +1,401 @@
+{
+  "answers": {},
+  "book": "Age of Fantasy 3.6.1 core rules p.2 Hero (our words): units within 6 in of a friendly Hero with Tough(9) or more may use the Hero's Quality for morale tests while the Hero is not Shaken. Four spearmen of Quality 5 lose two models to a volley and test morale with a 4: it fails on their own Quality, passes on the Hero's 3.",
+  "dice": {
+    "attack": [
+      [
+        6,
+        5,
+        2,
+        1
+      ]
+    ],
+    "defense": [
+      [
+        3,
+        2
+      ]
+    ],
+    "morale": [
+      [
+        4
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "a5_age_of_fantasy_hero_aura_morale",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_a": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 4,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Archers",
+        "quality": 3,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p1_0_a",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 4,
+            "name": "Bow",
+            "range": 24,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_b": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 4,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Spearmen",
+        "quality": 5,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_0_b",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 4,
+            "name": "Spear",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_1_h": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 4,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Warlord",
+        "quality": 3,
+        "special_rules": [
+          "Hero",
+          "Tough(9)"
+        ],
+        "tough": 9,
+        "unit_id": "p2_1_h",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 3,
+            "count": 1,
+            "name": "Great Weapon",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          9
+        ]
+      }
+    }
+  },
+  "intent": {
+    "kind": 0,
+    "shoot": "p2_0_b"
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 4,
+        "at_in": [
+          [
+            -6.0,
+            -2.25
+          ],
+          [
+            -6.0,
+            -0.75
+          ],
+          [
+            -6.0,
+            0.75
+          ],
+          [
+            -6.0,
+            2.25
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_a",
+        "wounds": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "alive": 2,
+        "at_in": [
+          [
+            12.0,
+            0.75
+          ],
+          [
+            12.0,
+            2.25
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_b",
+        "wounds": [
+          1,
+          1
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            16.0,
+            0.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_1_h",
+        "wounds": [
+          9
+        ]
+      }
+    ],
+    "lines": [
+      "Archers fires at Spearmen",
+      "Archers fires Bow at Spearmen — 2 hits",
+      "Spearmen saves on 4+",
+      "Spearmen takes 2 wounds (2/4)",
+      "Spearmen loses 2 models (2/4)",
+      "Warlord (Tough 9+) lends its Quality to Spearmen's morale test (Q3+)",
+      "Spearmen passes morale"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          6,
+          5,
+          2,
+          1
+        ]
+      ],
+      [
+        "defense",
+        [
+          3,
+          2
+        ]
+      ],
+      [
+        "morale",
+        [
+          4
+        ]
+      ]
+    ]
+  },
+  "plant": "the hero aura not read in the morale test (sim.rs hero morale quality) - the 4 fails, the spearmen are Shaken",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_a": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 4,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            -0.15239999999999998,
+            0.0,
+            -0.05715
+          ],
+          [
+            -0.15239999999999998,
+            0.0,
+            -0.019049999999999997
+          ],
+          [
+            -0.15239999999999998,
+            0.0,
+            0.019049999999999997
+          ],
+          [
+            -0.15239999999999998,
+            0.0,
+            0.05715
+          ]
+        ],
+        "radii": [
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_b": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 4,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.30479999999999996,
+            0.0,
+            -0.05715
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            -0.019049999999999997
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            0.019049999999999997
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            0.05715
+          ]
+        ],
+        "radii": [
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_1_h": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.4064,
+            0.0,
+            0.0
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          9
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_a"
+}
