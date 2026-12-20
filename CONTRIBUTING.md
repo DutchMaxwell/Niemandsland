@@ -106,5 +106,4 @@ treat it that way:
 
 ## Code of conduct
 
-Be kind and constructive. This is a hobby project made for fun; assume good faith,
-keep discussion on-topic, and help newcomers where you can.
+Everyone who takes part follows the [Code of conduct](CODE_OF_CONDUCT.md).

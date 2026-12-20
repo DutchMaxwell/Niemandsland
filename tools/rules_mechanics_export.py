@@ -603,8 +603,10 @@ def relabel_edition_361(system: str, common: dict, factions: dict) -> None:
 def add_edition_new_rows(system: str, common: dict, factions: dict) -> None:
     """EDITION_361_NEW_ROWS: each missing row, with `since_epoch`, where the system's map has none of that name yet."""
     for (s, faction, name), entry in EDITION_361_NEW_ROWS.items():
+        if s != system:   # before the faction key: another system's row must not leave an empty faction behind
+            continue
         target = common if faction == "common" else factions.setdefault(faction, {})
-        if s == system and name not in target:
+        if name not in target:
             target[name] = dict(entry, params=dict(entry["params"]), since_epoch=EDITION_361_EPOCH)
 
 
@@ -628,8 +630,32 @@ PENDING_NEW_ROWS = {
 def add_pending_new_rows(system: str, common: dict, factions: dict) -> None:
     """PENDING_NEW_ROWS: each missing row, gated on its pending epoch."""
     for (s, faction, name), (entry, epoch) in PENDING_NEW_ROWS.items():
+        if s != system:   # before the faction key, as above
+            continue
         target = common if faction == "common" else factions.setdefault(faction, {})
-        if s == system and name not in target:
+        if name not in target:
+            target[name] = dict(entry, params=dict(entry["params"]), since_epoch=epoch)
+
+
+# Rows that only name what the core already plays, gated on the frozen epoch from which that holds, so no new epoch
+# (ADR 0002): (system, faction or "common", rule) -> (entry, frozen epoch). AoF v3.6.1 Human Empire (an Undead Hunter
+# upgrade) prints the Saurians' Versatile Warrior Aura; from acts EPOCH_138_GENERIC_AURA the core hands the unit Versatile
+# Warrior from the aura's name with or without the row, below it the row would change the unit.
+LOOKUP_ONLY_ROWS = {
+    ("aof", "human_empire", "Versatile Warrior Aura"): (
+        {"primitive": "Aura Channel", "rated": False, "book_version": "3.6.1", "params": {"grants": "Versatile Warrior"}},
+        138,
+    ),
+}
+
+
+def add_lookup_only_rows(system: str, common: dict, factions: dict) -> None:
+    """LOOKUP_ONLY_ROWS: each missing row of this system, gated on its frozen epoch."""
+    for (s, faction, name), (entry, epoch) in LOOKUP_ONLY_ROWS.items():
+        if s != system:
+            continue
+        target = common if faction == "common" else factions.setdefault(faction, {})
+        if name not in target:
             target[name] = dict(entry, params=dict(entry["params"]), since_epoch=epoch)
 
 
@@ -960,6 +986,7 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
     add_pending_new_rows(system, common, factions)
     add_pending_spinoff_rows(system, common, factions, sibling_maps)
     relabel_edition_361(system, common, factions)
+    add_lookup_only_rows(system, common, factions)
 
     for name, entry in common.items():
         if entry["primitive"]:

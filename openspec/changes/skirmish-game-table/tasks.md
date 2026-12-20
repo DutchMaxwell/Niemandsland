@@ -7,15 +7,15 @@ integrated GPU.
 
 ## 1. Game table
 
-- [ ] 1.1 Texture sets: `weathered_brown_planks` and `metal_plate_02` (CC0, Poly Haven, 2048 px) packed into the ruin
+- [x] 1.1 Texture sets: `weathered_brown_planks` and `metal_plate_02` (CC0, Poly Haven, 2048 px) packed into the ruin
   town and Tiefwerk kits with source, licence and size; the upload list for the lead; hashes after the upload. Proof:
-  loader tests with a stub cache. Depends on nothing.
-- [ ] 1.2 The game table in `BoardgenSetting` for both themes at every preset: the plane and its shader (texture at real
+  loader tests with a stub cache. Depends on nothing. (done: #5253; ruin-town set `old_wooden_floor_02`, graded)
+- [x] 1.2 The game table in `BoardgenSetting` for both themes at every preset: the plane and its shader (texture at real
   scale, fade band, no fog), the black background with the sky kept as the ambient source, the battle world hidden;
   the surround plane no longer built; the flat-tone fallback while the kit is not cached. The hall and the square are
   no longer built but still in the tree. Proof: tests red on main (the setting at Medium, no plinth, no backdrop, the
   background black, the background restored when the board leaves), the stills, a board-only luma check (setting
-  hidden) before and after, the frame time. After 1.1.
+  hidden) before and after, the frame time. After 1.1. (done: #5253)
 
 ## 2. Glossary
 
