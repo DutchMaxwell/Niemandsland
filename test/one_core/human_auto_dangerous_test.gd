@@ -91,7 +91,8 @@ func _activation(name: String, seed: int, start_in: float, foe_in: float) -> Dic
 
 
 ## One attempt: one test sentence, one dice line, the losses equal its 1s, the morale test exactly when that roll left
-## half or less. Returns the 1s rolled (-1 when the attempt broke an invariant).
+## half or less. Returns 1 when one wound left the unit at exactly half (the morale case), 0 for any other roll, -1 when
+## the attempt broke an invariant.
 func _attempt(seed: int, start_in: float, foe_in: float) -> int:
 	var name := "Walkers%d" % seed
 	var a := await _activation(name, seed, start_in, foe_in)
@@ -114,18 +115,18 @@ func _attempt(seed: int, start_in: float, foe_in: float) -> int:
 		seed, start_in, foe_in, rolls[0], int(a["lost"]), half, morale])
 	assert_bool(morale).override_failure_message("seed %d: morale test %s after the one roll (%s):\n%s" % [
 		seed, "missing at half strength" if half else "rolled above half", rolls[0], text]).is_equal(half)
-	return ones if int(a["alive"]) > 0 else 0   # a destroyed unit takes no morale test: keep looking
+	return 1 if ones == 1 and int(a["alive"]) * 2 == int(a["size"]) else 0   # only one wound to exactly half is the morale case
 
 
-## Attempts until one roll wounds (at most 20): every attempt is checked, and at least one must reach half strength.
+## Attempts until one roll leaves the unit at exactly half (at most 30): every attempt is checked, and one must reach it.
 func _check(start_in: float, foe_in: float) -> void:
 	var wounded := false
-	for seed in 20:
+	for seed in 30:
 		var ones := await _attempt(seed, start_in, foe_in)
 		if ones != 0:
 			wounded = ones > 0
 			break
-	assert_bool(wounded).override_failure_message("no attempt rolled a 1: the morale case was never reached").is_true()
+	assert_bool(wounded).override_failure_message("no attempt left the unit at half: the morale case was never reached").is_true()
 
 
 func test_activating_in_dangerous_ground_without_a_shot(timeout := 600000) -> void:

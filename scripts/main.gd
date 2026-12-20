@@ -9192,9 +9192,11 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	# A refused drop check changes nothing in the session; the table then rolls the test and the core reads it as paid.
 	var placed: Dictionary = CoreActivation.place(self, unit, CoreActivation.declared_mode(self), {}) if core_move else {}
 	var core_tests := bool(placed.get("ok", false))
-	if core_move and not core_tests:
-		push_warning("_run_player_intent: the core refused %s's Auto move (%s) - the table rolls its Dangerous test" % [
-			unit.get_name(), str(placed.get("reason", "no core"))])
+	if core_move and not core_tests:   # said, never silent: the table's roll stands in for the core's
+		var why := "Dangerous terrain: the core refused %s's Auto move (%s) - the table rolls its test, the End does not roll again" % [
+			unit.get_name(), str(placed.get("reason", "no core"))]
+		push_warning(why)
+		_log_rule_event(BattleLog.Category.MOVEMENT, why, false)
 	if dangerous_dice > 0 and not core_tests:
 		if core_move:
 			CoreActivation.table_paid_dangerous(unit)

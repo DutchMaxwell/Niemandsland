@@ -4385,7 +4385,7 @@ static func note_cast(gu: GameUnit) -> void:
 ## toasted, nothing was shot, the session stays open (the caller returns then). `refused` at the transcript's size is the
 ## core's own defect: reported, nothing toasted, the session stays open. `auto` (the Auto verbs' shot after the
 ## engine's own move): the unit's end positions reach the core first through `place`, the same check a dropped drag gets,
-## and the transcript says the engine paid the move's Dangerous test; a placement or a shot the core refuses is not taken,
+## and the core rolls the move's Dangerous test in this shot (one test, end morale); a placement or a shot it refuses is not taken,
 ## its reason in `auto_refused` (the caller's free roll names it). P4.D-13c: a target with no statline is no valid
 ## target: one line, nothing shot, the session stays open (the caller returns).
 static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Callable = Callable(), auto := false, declared := -1) -> bool:
