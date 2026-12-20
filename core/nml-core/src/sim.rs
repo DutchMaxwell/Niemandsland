@@ -6653,6 +6653,15 @@ pub fn ctx_live_vs(
     if melee && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.pierce_melee_grant = c.pierce_melee_grant || mods::granted_vs_exact(state, target, "AP(+1) in melee");
     }
+    // PENDING_EPOCH_GFF_MELEE_MARK: Berserker Frenzy's mark on the target hands the next friendly melee AP(+1) once, one step
+    // together with the Piercing Fighting Mark, never two; the melee exchange spends it (GrantVs), a volley neither reads nor spends it.
+    if melee && rule_on(rules_epoch, crate::spell::mark_since_epoch(crate::spell::MARK_AP_MELEE)) {
+        let from = mark_vs_source(state, target, crate::spell::MARK_AP_MELEE);
+        if !from.is_empty() {
+            c.pierce_melee_grant = true;
+            c.pierce_melee_from = from;
+        }
+    }
     // EPOCH_170_MARKED_TARGET_SPELLS: a marked-target spell's record on the target hands the next friendly volley AP(+1)
     // (Coordinated Aggression) or Indirect weapons (Ancestral Guidance); the volley's exchange spends it (GrantVs).
     if !melee && rule_on(rules_epoch, crate::acts::EPOCH_170_MARKED_TARGET_SPELLS) {

@@ -456,3 +456,28 @@ use super::*;
         assert_eq!(crate::spell::marked_target_grant("Ancestral Guidance", old - 1), "");
         assert!(crate::spell::utility_archetype_of("Berserker Frenzy").is_none(), "unreachable until every consumer agrees");
     }
+
+    /// `PENDING_EPOCH_GFF_MELEE_MARK`: a Berserker Frenzy mark planted on the enemy is read by the next friendly melee
+    /// against it (`ctx_live_vs`, named by its spell), never by a volley and never below the gate; a volley's exchange
+    /// leaves it waiting, the first melee exchange spends it, and nothing reads it after.
+    #[test]
+    fn a_planted_melee_mark_serves_the_next_friendly_melee_once() {
+        let e = crate::acts::PENDING_EPOCH_GFF_MELEE_MARK;
+        let melee_key = crate::spell::MARK_AP_MELEE;
+        let (mut st, statics) = utility_line("Berserker Frenzy");
+        st.buffs[3].push(mark_vs_record("Berserker Frenzy", melee_key));
+        let read = |st: &State, melee: bool, epoch: u32| {
+            crate::sim::ctx_live_vs(ctx_of(&statics[0], st, 0), &statics, st, 0, 3, melee, epoch)
+        };
+        let m = read(&st, true, e);
+        assert!(m.pierce_melee_grant && m.pierce_melee_from == "Berserker Frenzy", "the melee reads and names the mark");
+        let v = read(&st, false, e);
+        assert!(!v.pierce_melee_grant && !v.pierce_shooting_grant && v.pierce_shooting_from.is_empty(), "a volley reads nothing");
+        assert!(!read(&st, true, e - 1).pierce_melee_grant, "below the gate nothing reads it");
+        let waiting = |st: &State| st.buffs[3].iter().filter(|r| &*r.grants_rule == melee_key).count();
+        spend_exchange(&mut st, 0, 3, false);
+        assert_eq!(waiting(&st), 1, "a volley at the marked unit does not spend the melee mark");
+        spend_exchange(&mut st, 0, 3, true);
+        assert_eq!(waiting(&st), 0, "the first melee exchange spends it");
+        assert!(!read(&st, true, e).pierce_melee_grant, "once: the next melee reads nothing");
+    }
