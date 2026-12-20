@@ -4,7 +4,7 @@
 //! Shaken flag - is pinned in the same fixture under `pinned`. A rules change that moves an outcome turns its golden red;
 //! a deliberate change re-blesses it with `NML_FF_GOLDEN_BLESS=1 cargo test --test ff_golden` and the diff shows in review.
 //!
-//! Fixtures: `tests/fixtures/ff_golden/<name>.json`. Each plays at its own `epoch` (a record replays at the epoch it was
+//! Fixtures: `tests/fixtures/{ff,aof,aofs}_golden/<name>.json`. Each plays at its own `epoch` (a record replays at the epoch it was
 //! made under), so a later epoch bump does not move a golden; the bump's own goldens pin the new leg.
 use nml_core::activation::{step_activation, ActStep, Input};
 use nml_core::io::{state_from_json_with_epoch, Seams};
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
 
 const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ff_golden");
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 const IN2M: f64 = 0.0254;
 
 /// Plays the fixture's activation and returns what `pinned` holds.
@@ -85,13 +85,14 @@ fn play(fx: &Value) -> Value {
     panic!("{}: no end after 200 steps", fx["golden"])
 }
 
-/// Every fixture in the directory: played, compared with its `pinned` (or written, under `NML_FF_GOLDEN_BLESS`).
-#[test]
-fn every_firefight_golden_plays_as_pinned() {
-    let mut names: Vec<_> = std::fs::read_dir(DIR).expect("fixture dir").filter_map(|e| e.ok().map(|e| e.path()))
+/// Every fixture in `tests/fixtures/<dir>`: played, compared with its `pinned` (or written, under `NML_FF_GOLDEN_BLESS`).
+/// Fewer than `at_least` fixtures is red, so a deleted witness does not pass silently.
+fn check_dir(dir: &str, at_least: usize) {
+    let dir = format!("{FIXTURES}/{dir}");
+    let mut names: Vec<_> = std::fs::read_dir(&dir).expect("fixture dir").filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
     names.sort();
-    assert!(!names.is_empty(), "no goldens under {DIR}");
+    assert!(names.len() >= at_least, "{} goldens under {dir}, expected at least {at_least}", names.len());
     let bless = std::env::var_os("NML_FF_GOLDEN_BLESS").is_some();
     let mut bad = vec![];
     for path in names {
@@ -106,3 +107,10 @@ fn every_firefight_golden_plays_as_pinned() {
     }
     assert!(bad.is_empty(), "goldens moved:\n{}", bad.join("\n"));
 }
+
+#[test]
+fn every_firefight_golden_plays_as_pinned() { check_dir("ff_golden", 13); }
+#[test]
+fn every_age_of_fantasy_golden_plays_as_pinned() { check_dir("aof_golden", 6); }
+#[test]
+fn every_aof_skirmish_golden_plays_as_pinned() { check_dir("aofs_golden", 6); }
