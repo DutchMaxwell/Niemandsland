@@ -468,7 +468,7 @@ This release turns the table into a place. The game builds whole battlefields fo
 
 ### Known issues
 
-- The opponent scores somewhat lower against the built-in reference AI than in 0.3.15 (about 9 points in 200 paired games); we are investigating.
+- NACHTMAHR scores about 18 points lower against the built-in reference AI than in 0.3.15 (350 paired games); nearly all of it is in the play after deployment, which is the 0.3.17 work.
 - Age of Fantasy: Regiments — the rules automation resolves dice, wounds and the back-row casualties, but not facing: pivots, flank and rear charges and their morale penalties are yours to apply (the F key shows the arcs).
 - Age of Fantasy: Regiments online: when the AI or the rules automation moves a regiment (an AI seat, or a room with automatic rules), the other player's table can keep the block at its old place. Moving a regiment by hand is not affected. A fix is planned for 0.3.17.
 - Firefight / Skirmish: Takedown has not yet been tried in a real game (no bundled opponent list carries it).
