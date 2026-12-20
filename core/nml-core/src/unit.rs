@@ -6174,8 +6174,8 @@ fn grounded_speed_of(
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReanimationSpec {
     /// The entry's own `restore_target` — the table's `unit_param` read with
-    /// REANIMATION_TARGET as fallback (5, every book entry's value,
-    /// tools/rules_mechanics_export.py:76).
+    /// REANIMATION_TARGET as fallback (5, every book entry's value; the
+    /// mechanics maps are hand-maintained in the repo under `assets/solo/`).
     pub target: i64,
 }
 
