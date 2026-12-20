@@ -193,3 +193,8 @@ func assign_secret_markers() -> void:
 
 func apply_vip(start: Dictionary, picked: Variant = null) -> void:
 	_main._solo_vip_apply(start, picked)
+
+
+## One AI deployment turn of the guided solo deployment (`alone` = the AI places the rest of its stage).
+func ai_deploy_turn(alone: bool = false) -> void:
+	_main._solo_deploy_ai_turn(alone)

@@ -65,7 +65,7 @@ func test_an_ai_unit_without_a_free_spot_is_named_in_the_battle_log(timeout := 1
 	var turns := 0
 	while solo.deploy_pending() > 0 and turns < 8:
 		turns += 1
-		_main._solo_deploy_ai_turn(false)
+		_roll.ai_deploy_turn(false)
 	assert_int(solo.deploy_pending()).override_failure_message("the AI queue did not empty").is_equal(0)
 	var no_room := 0
 	for d in solo.decision_log:
