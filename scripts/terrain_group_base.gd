@@ -110,8 +110,12 @@ const HAZARD_MODEL_DIAMETER_INCHES: Dictionary = {
 	"sinkhole": 2.4,
 	"stone_circle": 2.2,
 }
-## GLB-prop biomes (lava crater / carnivore plant) place fewer, larger props than a minefield.
+## GLB-prop biomes (lava crater / carnivore plant) place fewer, larger props than a minefield: at most this many.
 const HAZARD_PROP_COUNT := 3
+## How far a fitted hazard prop reaches from its centre, in footprint radii: the GLB is fit by its bounding box
+## (HAZARD_MODEL_DIAMETER_INCHES), and its rim reaches up to 1.17 of that half-width (measured on sinkhole, stone_circle
+## and thorn_field), so two props whose centres are two reaches apart never touch.
+const HAZARD_PROP_REACH := 1.2
 ## Textured anti-tank mine — the real R2 asset (an olive disc with the `mine_top` pressure-plate
 ## texture on top), matching the map-layout minefield (terrain_overlay.gd). The procedural dome is
 ## only a fallback shown while the `mine_top` panel downloads.
@@ -435,8 +439,7 @@ func _build_hazards(rng: RandomNumberGenerator) -> void:
 	var base_top := _build_ground_pad()
 	var model := hazard_model_for(biome_prefix, table_setting)
 	var count := HAZARD_PROP_COUNT if not model.is_empty() else HAZARD_MINE_COUNT
-	for i in range(count):
-		_adopt_scattered(_make_hazard_member(model), rng, base_top)
+	_scatter_hazards(model, rng, base_top, count)
 	# Download the needed hazard asset (the biome's GLB prop, or the textured mine's panel) if it
 	# isn't cached, then swap the procedural fallbacks for the real art at the SAME seeded layout
 	# (mirrors the forest tree upgrade).
@@ -527,8 +530,53 @@ func _upgrade_hazard_props(base_top: float, model: String, count: int) -> void:
 			child.queue_free()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _seed_val
-	for i in range(count):
-		_adopt_scattered(_make_hazard_member(model), rng, base_top)
+	_scatter_hazards(model, rng, base_top, count)
+
+
+## The field's hazard members: mines scatter freely; GLB props (and their fallbacks) stand apart on the pad at the
+## spots of hazard_prop_spots with a seeded facing, so two props never overlap (the same layout before and after the
+## GLB upgrade, and on every peer).
+func _scatter_hazards(model: String, rng: RandomNumberGenerator, base_top: float, count: int) -> void:
+	if model.is_empty():
+		for i in range(count):
+			_adopt_scattered(_make_hazard_member(model), rng, base_top)
+		return
+	var d_in := float(HAZARD_MODEL_DIAMETER_INCHES.get(model, 2.0))
+	for spot: Vector2 in hazard_prop_spots(footprint_inches, d_in, count):
+		var member := _make_hazard_member(model)
+		add_child(member)
+		member.position = Vector3(spot.x, 0.0, spot.y) * INCHES_TO_METERS + Vector3.UP * base_top
+		member.rotation.y = rng.randf_range(0.0, TAU)
+		member.set_meta(MEMBER_META, self)
+
+
+## Up to `count` prop centres (inches, pad-local) for props `diameter_in` across on the oval pad of `footprint` (inches):
+## evenly along the pad's long axis, each prop wholly on the pad and no two closer than two reaches, so rims never
+## overlap. A pad that fits only one gets one intact prop in its middle. Draws no RNG.
+static func hazard_prop_spots(footprint: Vector2, diameter_in: float, count: int) -> Array[Vector2]:
+	var spots: Array[Vector2] = []
+	if count <= 0:
+		return spots
+	var reach := diameter_in * 0.5 * HAZARD_PROP_REACH
+	var long_x := footprint.x >= footprint.y
+	var semi := Vector2(footprint.x, footprint.y) * 0.5 if long_x else Vector2(footprint.y, footprint.x) * 0.5
+	var room := 0.0   # how far from the middle a prop's centre may stand along the long axis, still wholly on the pad
+	while room + 0.02 <= semi.x and _disc_on_oval(room + 0.02, reach, semi):
+		room += 0.02
+	var n := mini(count, 1 + int(floor(room / reach))) if _disc_on_oval(0.0, reach, semi) else 1
+	for k in n:
+		var t := 0.0 if n == 1 else -room + 2.0 * room * k / (n - 1)
+		spots.append(Vector2(t, 0.0) if long_x else Vector2(0.0, t))
+	return spots
+
+
+## Whether a disc of radius `r` centred on the long axis at `x` lies wholly inside the oval of semi-axes `semi`.
+static func _disc_on_oval(x: float, r: float, semi: Vector2) -> bool:
+	for k in 32:
+		var p := Vector2(x + r * cos(TAU * k / 32.0), r * sin(TAU * k / 32.0))
+		if (p.x * p.x) / (semi.x * semi.x) + (p.y * p.y) / (semi.y * semi.y) > 1.0:
+			return false
+	return true
 
 
 ## Parent a member, scatter it WITHIN THE OVAL PAD (the ellipse, not the bounding box, so members

@@ -122,14 +122,14 @@ func test_hazard_cluster_has_ground_pad_and_mines_sit_on_it() -> void:
 			assert_float((child as Node3D).position.y).is_equal_approx(pad_top, 0.0001)
 
 
-## A GLB-prop biome (volcanic lava / jungle plant) places fewer, larger props (HAZARD_PROP_COUNT)
-## than a plain minefield (HAZARD_MINE_COUNT). The count is set by the biome, not the asset, so it
-## holds even with no hazards library (the procedural fallback fills in).
+## A GLB-prop biome (volcanic lava / jungle plant) places fewer, larger props (at most HAZARD_PROP_COUNT, as many as
+## fit apart on the pad: two on the 6 x 4 in shelf field) than a plain minefield (HAZARD_MINE_COUNT). The count is set
+## by the biome and the pad, not the asset, so it holds even with no hazards library (the procedural fallback fills in).
 func test_glb_hazard_biomes_place_fewer_props() -> void:
 	var v := _group("volcanic_minefield", ObjectManager.SandboxPropKind.HAZARD_CLUSTER, Vector2(6, 4))
 	v.biome_prefix = "volcanic_"
 	v.build(7, null)
-	assert_int(_member_count(v)).is_equal(TerrainGroupBase.HAZARD_PROP_COUNT)
+	assert_int(_member_count(v)).is_equal(2)
 	assert_int(TerrainGroupBase.HAZARD_PROP_COUNT).is_less(TerrainGroupBase.HAZARD_MINE_COUNT)
 
 
