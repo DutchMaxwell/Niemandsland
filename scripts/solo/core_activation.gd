@@ -1062,10 +1062,15 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 
 ## The ranged pick needs a living bearer and a shooting profile. Keep the
 ## melee probe's existing weapon scan. The core filters ranged profiles.
+## An unused unit-level Takedown feat (GF: Firefight "Takedown Shot", AoF: Skirmish "Takedown Strike") asks the same pick;
+## the core's `takedown_choice` decides for which attack it holds, so the probe does not tell shooting from melee.
 static func _takedown_weapon(unit: GameUnit, shooting := false) -> bool:
 	for u in [unit] + unit.get_attached_heroes():
 		if shooting and (u as GameUnit).is_destroyed():
 			continue
+		if takedown_feats_of(u).any(func(n: String) -> bool:
+				return not bool((u as GameUnit).unit_properties.get("takedown_bonus_used_%s" % n, false))):
+			return true
 		var src := (u as GameUnit).source_data as OPRApiClient.OPRUnit
 		for w in src.weapons if src != null else []:
 			for r in (w as OPRApiClient.OPRWeapon).special_rules:
@@ -1824,7 +1829,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 	if spell_token_drain(name, str(spell_effect.get("kind", ""))) > 0:
 		return   # instantaneous token loss is applied and logged directly by the rules core
 	var effect := cast_effect_of(name, spell_effect, AiActRecorder.rules_epoch)
-	main._solo_announce_spell_effect(caster, name, effect, targets)
+	main._solo_announce_spell_effect(caster, name, effect, targets, core_resolves_cast(name, str(spell_effect.get("kind", ""))))
 	var placed := effect.duplicate()
 	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
@@ -3710,6 +3715,9 @@ static func _land_feats(main, gu: GameUnit, d: Dictionary) -> void:
 		if takedown_feats_of(gu).has(str(name)):
 			main._sync_unit_property(gu, "takedown_bonus_used_%s" % str(name), true)
 			continue
+		if str(name) == "Speed Feat" or str(name) == "Speed Feat Aura":
+			main._sync_unit_property(gu, SoloController.speed_feat_flag(str(name)), true)
+			continue
 		push_error("CoreActivation.land_delta: %s spent the feat %s, which no table flag closes yet" % [gu.get_name(), name])
 
 
@@ -5213,6 +5221,12 @@ static func draw_aura_tokens(helpers: Array, total: int) -> Array:
 ## Number of spell tokens a utility token-drain spell removes at the current rules epoch (0 below the pending epoch).
 static func spell_token_drain(spell_name: String, effect_kind: String) -> int:
 	return int(_boardless_core().spell_token_drain(spell_name, effect_kind, AiActRecorder.rules_epoch))
+
+
+## Whether the core's cast resolved this landed spell itself (`NmlCore.tray_resolves_utility`: token drain, morale-test push,
+## marked-target grant at the live epoch); the table's announce then asks for no manual application.
+static func core_resolves_cast(spell_name: String, effect_kind: String) -> bool:
+	return bool(_boardless_core().tray_resolves_utility(spell_name, effect_kind, AiActRecorder.rules_epoch))
 
 
 ## 3.6.1 utility token-drain reservation: caps an opposing interference pool via the core's drain & draw doors.
