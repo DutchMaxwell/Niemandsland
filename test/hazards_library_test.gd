@@ -55,3 +55,11 @@ func test_bundled_manifest_covers_all_runtime_panels() -> void:
 	var lib := _lib()
 	for panel in HazardsLibrary.RUNTIME_PANELS:
 		assert_bool(lib.has_panel(panel)).is_true()
+
+## Every hazard GLB a table can draw (grimdark biome props and the fantasy hazard looks) has a row in the bundled
+## manifest; a missing row leaves that table on the procedural fallback in every game.
+func test_bundled_manifest_covers_every_hazard_model_a_table_draws() -> void:
+	var lib := _lib()
+	var models: Array = TerrainGroupBase.BIOME_HAZARD_MODEL_BY_PREFIX.values() + TerrainGroupBase.FANTASY_HAZARD_MODEL_BY_PREFIX.values()
+	for model: String in models:
+		assert_bool(lib.has_model(model)).override_failure_message("no manifest row for " + model).is_true()

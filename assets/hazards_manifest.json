@@ -58,6 +58,21 @@
       "url": "solid_outcrop_c.glb?v=3ea95584",
       "sha256": "3ea95584232fa795ff339ee6e3d85192ea38bdc5292271ddd3f624fb1d51b9b1",
       "size": 908524
+    },
+    "thorn_field": {
+      "url": "thorn_field.glb?v=2cf17c26",
+      "sha256": "2cf17c266a43c4e45385a87cee282a0dbaf86cfd59ab0cb5e117902d974c1464",
+      "size": 119828
+    },
+    "sinkhole": {
+      "url": "sinkhole.glb?v=2c1d4941",
+      "sha256": "2c1d4941d7dfbba69a7f3e51400210bd138cdb05a129c6bb1245c482b05a8361",
+      "size": 120020
+    },
+    "stone_circle": {
+      "url": "stone_circle.glb?v=f8a44d80",
+      "sha256": "f8a44d801945fa84040e6906854a039c582a5b2682f33913ec5a398f6f13fb8a",
+      "size": 133540
     }
   }
 }
