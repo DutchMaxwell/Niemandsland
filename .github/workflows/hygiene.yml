@@ -57,6 +57,9 @@ jobs:
             echo "::error::README status badge does not say ${V} — docs lag the engine; run the truth pass (README Release checklist)"; exit 1; fi
           if ! grep -qF "**Version:** ${V}" PROJECT_STATUS.md; then
             echo "::error::PROJECT_STATUS.md version header does not say ${V} — docs lag the engine"; exit 1; fi
+      - name: Docs name and switch drift
+        # Stale code file names in the living docs, and SWITCHES.md rows against the NML_ environment reads.
+        run: python3 tools/docs_gate.py
   openspec:
     # The living specs and open changes under openspec/ must validate (AGENTS.md, "How to work on a change").
     # The CLI is pinned here and nowhere else; an upgrade is its own PR that regenerates .agents/skills/.
