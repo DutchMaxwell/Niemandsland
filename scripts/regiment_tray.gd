@@ -143,18 +143,62 @@ func follow_members(members: Array) -> void:
 		c.global_transform = kept[c]
 
 
-## The trays of the regiments among the landed `models` (ModelInstance) follow their members;
-## loose models have none.
-static func follow_landing(models: Array) -> void:
+## The regiment trays among `models` (ModelInstance), each once; loose models have none.
+static func trays_of(models: Array) -> Array:
 	var trays := {}
 	for m in models:
 		var node: Node3D = (m as ModelInstance).node if m is ModelInstance else null
 		if node != null and is_instance_valid(node) and node.get_parent() is RegimentTray:
 			trays[node.get_parent()] = true
-	for tray: RegimentTray in trays:
+	return trays.keys()
+
+
+## The trays of the regiments among the landed `models` (ModelInstance) follow their members.
+static func follow_landing(models: Array) -> void:
+	for tray: RegimentTray in trays_of(models):
 		var reg: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
 		if reg != null and reg.game_unit != null:
 			tray.follow_members(collect_members(reg.game_unit).nodes)
+
+
+## Online: one reliable pose per regiment tray among the landed `models`
+## (`NetworkManager.broadcast_regiment_pose`), so the other table shows the block where the
+## rules core put it. The unreliable move batch cannot: its receiver looks up the
+## ObjectManager's direct children, and members are children of their tray.
+static func broadcast_poses(net: Object, models: Array) -> void:
+	if net == null or not net.has_method("broadcast_regiment_pose"):
+		return
+	for tray: RegimentTray in trays_of(models):
+		var reg: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
+		if reg != null and reg.game_unit != null:
+			net.broadcast_regiment_pose(
+				reg.game_unit.unit_id, tray.global_position, tray.rotation.y, tray.member_offsets()
+			)
+
+
+## The members' tray-local x/z as a pose sync carries them:
+## [member_network_id, local_x, local_z, ...].
+func member_offsets() -> Array:
+	var out: Array = []
+	for c in get_children():
+		if c is Node3D and c.has_meta(MEMBER_META) and c.has_meta("network_id"):
+			var p: Vector3 = (c as Node3D).position
+			out.append_array([int(c.get_meta("network_id")), p.x, p.z])
+	return out
+
+
+## Puts each listed member at the tray-local x/z a pose sync carries (`member_offsets`), its
+## local height kept. No re-form: the positions the rules core chose stand even where they are
+## not the rank layout.
+func place_members(offsets: Array) -> void:
+	var by_id := {}
+	for c in get_children():
+		if c is Node3D and c.has_meta(MEMBER_META) and c.has_meta("network_id"):
+			by_id[int(c.get_meta("network_id"))] = c
+	for i in range(0, offsets.size() - 2, 3):
+		var node: Node3D = by_id.get(int(offsets[i]))
+		if node != null:
+			node.position = Vector3(float(offsets[i + 1]), node.position.y, float(offsets[i + 2]))
 
 
 ## Adopt already-positioned model nodes WITHOUT re-laying them out — each keeps its
