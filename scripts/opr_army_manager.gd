@@ -2377,6 +2377,34 @@ static func expand_auras_of(units: Array, by_unit: Dictionary) -> void:
 			target.unit_properties["aura_granted"] = from_aura
 
 
+## Which carried "<X> Aura" rules grant which base, asked of the core per carrier (`NmlCore.ev_aura_grants`, the
+## read the aura pass above uses): {granted base name: [carrier, ...]} over the unit and its attached heroes. The solo
+## note asks it, so a name that a modeled aura grants is not reported as unautomated. {} without the core.
+static func aura_grant_carriers(gu: GameUnit) -> Dictionary:
+	var out := {}
+	if gu == null or AiEv.core == null:
+		return out
+	var members: Array = [gu]
+	if gu.has_method("get_attached_heroes"):
+		members += gu.get_attached_heroes()
+	for m in members:
+		var member := m as GameUnit
+		if member == null:
+			continue
+		for r in member.get_special_rules():
+			var carrier := str(r).strip_edges()
+			if not carrier.ends_with(" Aura"):
+				continue
+			var view := {"game_system": RulesRegistry.system_of_unit(member), "faction_folder": RulesRegistry.faction_of_unit(member),
+				"special_rules": [carrier], "attached_hero_rules": []}
+			for base in AiEv.core.ev_aura_grants(view, AiActRecorder.rules_epoch):
+				var b := RulesRegistry.base_rule_name(str(base))
+				if not out.has(b):
+					out[b] = []
+				(out[b] as Array).append(carrier)
+	return out
+
+
 func _attach_joined_heroes(army: OPRApiClient.OPRArmy) -> void:
 	last_hero_join_refusals = attach_joined_heroes_of(army.units, unit_to_game_unit)
 

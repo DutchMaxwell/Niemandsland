@@ -1836,12 +1836,14 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 
 
 ## The effect a landed spell leaves on the table: the spell entry's own, and for a marked-target spell (Coordinated Aggression,
-## Ancestral Guidance; `NmlCore.marked_target_grant`) the attackers-side once-record scoped to shooting the core's cast placed.
+## Ancestral Guidance, Berserker Frenzy; `NmlCore.marked_target_grant`) the attackers-side once-record the core's cast placed,
+## in the grant's own scope (`NmlCore.marked_target_scope`: shooting, or melee for the melee mark).
 static func cast_effect_of(spell_name: String, effect: Dictionary, rules_epoch: int) -> Dictionary:
 	var grant := str(rules_core().marked_target_grant(spell_name, rules_epoch))
 	if grant.is_empty():
 		return effect
-	return effect.merged({"grants_rule": grant, "scope": "shooting", "beneficiary": "attackers", "duration": "once",
+	var scope := str(rules_core().marked_target_scope(grant))
+	return effect.merged({"grants_rule": grant, "scope": scope, "beneficiary": "attackers", "duration": "once",
 		"once": true}, true)
 
 

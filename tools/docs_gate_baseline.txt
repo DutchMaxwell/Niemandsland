@@ -1,0 +1,3 @@
+# Known stale code file names in the living docs, "doc<TAB>name" per line (tools/docs_gate.py).
+# This list may only shrink: fix a doc, then delete its line here. Never add a line for a new name.
+docs/adr/0001-rulebook-parity.md	scripts/solo/turn_manager.gd

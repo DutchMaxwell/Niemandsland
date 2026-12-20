@@ -125,6 +125,12 @@ func _exit_tree() -> void:
 	_ribbon_batch = null
 
 
+## Whether a volley's shots MOVE on screen: a round, ribbon or bolt travels from the weapon (Low and up, Reduce
+## Motion off; _fire draws them only for p > 0). Performance draws no volley and Reduce Motion only static threads.
+static func moves(preset: int, reduce_motion: bool) -> bool:
+	return not reduce_motion and preset > 0
+
+
 func _preset() -> int:
 	var gs := get_node_or_null("/root/GraphicsSettings")
 	return -1 if not enabled or UiMotion.reduced() or (DisplayServer.get_name() == "headless" and not force_for_tests) \

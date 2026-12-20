@@ -18,6 +18,9 @@
       ],
       [
         4
+      ],
+      [
+        4
       ]
     ],
     "defense": [
@@ -27,6 +30,9 @@
         1,
         1,
         1,
+        1
+      ],
+      [
         1
       ],
       [
@@ -166,8 +172,8 @@
         "alive": 1,
         "at_in": [
           [
-            6.445,
-            2.332
+            7.0,
+            1.5
           ]
         ],
         "shaken": false,
@@ -180,7 +186,7 @@
         "alive": 1,
         "at_in": [
           [
-            0.0,
+            7.0,
             -1.5
           ]
         ],
@@ -201,7 +207,7 @@
         "shaken": false,
         "unit": "p2_0_d",
         "wounds": [
-          5
+          4
         ]
       }
     ],
@@ -210,17 +216,18 @@
       "Lancers: Impact(2) rolls 7 dice → 6 hits",
       "Brute saves on 5+",
       "Brute takes 6 wounds (6/12 wounds)",
-      "Captain: 0 of 1 models are within 3\" and strike",
       "Lancers strikes with Lance at Brute — 1 hit",
+      "Captain strikes with Sabre at Brute — 1 hit",
       "Brute saves on 5+",
-      "Brute takes 1 wound (5/12 wounds)",
+      "Brute saves on 5+",
+      "Brute takes 2 wounds (4/12 wounds)",
       "Brute strikes with Claws at Lancers — 1 hit",
       "Lancers saves on 5+",
       "Lancers takes 1 wound (2/3)",
       "Lancers loses a model (2/3)",
-      "Melee result: Lancers took 1, Brute took 7 — Brute loses the melee",
+      "Melee result: Lancers took 1, Brute took 8 — Brute loses the melee",
       "Brute passes morale",
-      "Consolidation: Lancers moves back 1\" (the charger separates — {cite})"
+      "Consolidation: Lancers stays put (no legal spot to move back 1\" — {cite})"
     ],
     "rolls": [
       [
@@ -250,6 +257,18 @@
         "attack",
         [
           5,
+          1
+        ]
+      ],
+      [
+        "attack",
+        [
+          4
+        ]
+      ],
+      [
+        "defense",
+        [
           1
         ]
       ],
@@ -451,6 +470,7 @@
       }
     }
   },
+  "table": true,
   "terrain": {
     "cells": [],
     "table_feet": [
