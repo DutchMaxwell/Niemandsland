@@ -19,6 +19,10 @@ kept as written.
 
 - **Pending rules epoch 183: a unit of two models with a joined Hero keeps its coherency when it takes a casualty.** The game now removes the model whose loss keeps the unit together, as it already did for bigger groups; before, it could remove the middle model and split the unit.
 
+### Solo
+
+- **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.
+
 ## [0.3.16.0-alpha] — 2026-12-19
 
 **Download** · [Windows](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-windows.zip) · [Linux](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-linux.zip) · [macOS](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-macos.zip) · [Known issues](https://github.com/DutchMaxwell/Niemandsland/blob/v0.3.16.0-alpha/docs/KNOWN_ISSUES.md)
