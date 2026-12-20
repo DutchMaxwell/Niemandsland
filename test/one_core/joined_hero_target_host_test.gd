@@ -30,6 +30,8 @@ func before_test() -> void:
 	SoloHarness.start(_main, [2], 1)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
+	SoloHarness.instant(_main)
+	_main.seed_tray_rng(7)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	SoloHarness.lesson_paused(_main)
