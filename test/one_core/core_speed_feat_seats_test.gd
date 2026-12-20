@@ -110,6 +110,16 @@ func test_a_human_step_spends_no_feat_the_table_cannot_close() -> void:
 	assert_bool(bool(u.unit_properties.get(FLAG, false))).override_failure_message("the flag closed: " + facts).is_false()
 
 
+## A Speed Feat delta from the core closes the table's shared latch without an error or a second log line.
+func test_a_speed_feat_delta_closes_the_latch_silently() -> void:
+	var u := _boyz(1, "gf", ["Speed Feat"])
+	var lines := _feat_lines().size()
+	await assert_error(func() -> void: CoreActivation._land_feats(_main, u, {"feats_used": ["Speed Feat"]})).is_success()
+	assert_bool(bool(u.unit_properties.get(FLAG, false))).override_failure_message("the Speed Feat latch stayed open").is_true()
+	await assert_error(func() -> void: CoreActivation._land_feats(_main, u, {"feats_used": ["Speed Feat"]})).is_success()
+	assert_int(_feat_lines().size()).override_failure_message("landing added a battle-log line for the planner's spend").is_equal(lines)
+
+
 ## The human lifecycle in round 3 of 4: the open activation moves the printed 6"/12" (rings and the core's allowance);
 ## one wheel click makes both 8"/16"; a second click spends nothing: the bonus comes once.
 func test_the_wheel_spend_is_the_human_seats_one_bonus() -> void:

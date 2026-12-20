@@ -3710,6 +3710,9 @@ static func _land_feats(main, gu: GameUnit, d: Dictionary) -> void:
 		if takedown_feats_of(gu).has(str(name)):
 			main._sync_unit_property(gu, "takedown_bonus_used_%s" % str(name), true)
 			continue
+		if str(name) == "Speed Feat" or str(name) == "Speed Feat Aura":
+			main._sync_unit_property(gu, SoloController.speed_feat_flag(str(name)), true)
+			continue
 		push_error("CoreActivation.land_delta: %s spent the feat %s, which no table flag closes yet" % [gu.get_name(), name])
 
 
