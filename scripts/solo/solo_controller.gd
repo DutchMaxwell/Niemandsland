@@ -5682,6 +5682,7 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 			batch.append(node.global_position.z)
 	if _preview_depth == 0:   # a preview puts the members back itself (regiments reach none yet: "moves by hand")
 		RegimentTray.follow_landing(models)
+		RegimentTray.broadcast_poses(network_manager, models)   # the members are tray children: the batch cannot reach them
 	if _preview_depth == 0 and network_manager != null and not batch.is_empty() \
 			and network_manager.has_method("broadcast_move_batch"):
 		network_manager.broadcast_move_batch(batch)
@@ -8546,6 +8547,7 @@ func _broadcast_positions(unit: GameUnit) -> void:
 			batch.append(node.global_position.z)
 	if not batch.is_empty():
 		network_manager.broadcast_move_batch(batch)
+	RegimentTray.broadcast_poses(network_manager, _deploy_models(unit))   # a regiment's members: by its tray's pose
 
 
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-
