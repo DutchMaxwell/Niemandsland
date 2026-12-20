@@ -17,7 +17,7 @@ kept as written.
 
 ### Fixed
 
-- **A shot's muzzle flash, smoke and flamer gout start at the firing model's weapon.** They started at the line-of-sight point above the model's head, so a flamer's first flame floated over the shooter. The chalk line still runs between the sight points the rules measure.
+- **A shot's muzzle flash, smoke and flamer gout start at the firing model's weapon.** They started at the line-of-sight point above the model's head, so a flamer's first flame floated over the shooter. The chalk line still runs between the sight points the rules measure. With Reduce Motion a shot shows only that thin chalk line, not a second dashed thread beside it.
 
 ## [0.3.16.0-alpha] — 2026-12-19
 
