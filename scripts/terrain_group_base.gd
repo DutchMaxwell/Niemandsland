@@ -116,6 +116,11 @@ const HAZARD_PROP_COUNT := 3
 ## (HAZARD_MODEL_DIAMETER_INCHES), and its rim reaches up to 1.17 of that half-width (measured on sinkhole, stone_circle
 ## and thorn_field), so two props whose centres are two reaches apart never touch.
 const HAZARD_PROP_REACH := 1.2
+## Hazard props that read as ONE tangle: their props cross on purpose (a thicket, look decision 20.12.) instead of
+## standing apart, scattered as before; each prop's base lies on the pad, and a pad that fits only one prop gets one.
+const THICKET_HAZARD_MODELS: Array[String] = ["thorn_field"]
+## Seeded draws per thicket prop for a spot wholly on the pad (fixed, so every peer builds the same thicket).
+const THICKET_SPOT_TRIES := 32
 ## Textured anti-tank mine — the real R2 asset (an olive disc with the `mine_top` pressure-plate
 ## texture on top), matching the map-layout minefield (terrain_overlay.gd). The procedural dome is
 ## only a fallback shown while the `mine_top` panel downloads.
@@ -542,12 +547,24 @@ func _scatter_hazards(model: String, rng: RandomNumberGenerator, base_top: float
 			_adopt_scattered(_make_hazard_member(model), rng, base_top)
 		return
 	var d_in := float(HAZARD_MODEL_DIAMETER_INCHES.get(model, 2.0))
-	for spot: Vector2 in hazard_prop_spots(footprint_inches, d_in, count):
-		var member := _make_hazard_member(model)
-		add_child(member)
-		member.position = Vector3(spot.x, 0.0, spot.y) * INCHES_TO_METERS + Vector3.UP * base_top
-		member.rotation.y = rng.randf_range(0.0, TAU)
-		member.set_meta(MEMBER_META, self)
+	var thicket := model in THICKET_HAZARD_MODELS
+	var spots := hazard_prop_spots(footprint_inches, d_in, count)
+	if thicket and spots.size() > 1:
+		spots.clear()
+		for i in count:   # per prop: its spot, then its facing (the draw order of the free scatter)
+			spots.append(thicket_spot(footprint_inches, d_in, rng))
+			_place_hazard_member(model, spots[i], rng, base_top)
+		return
+	for spot: Vector2 in spots:
+		_place_hazard_member(model, spot, rng, base_top)
+
+
+func _place_hazard_member(model: String, spot: Vector2, rng: RandomNumberGenerator, base_top: float) -> void:
+	var member := _make_hazard_member(model)
+	add_child(member)
+	member.position = Vector3(spot.x, 0.0, spot.y) * INCHES_TO_METERS + Vector3.UP * base_top
+	member.rotation.y = rng.randf_range(0.0, TAU)
+	member.set_meta(MEMBER_META, self)
 
 
 ## Up to `count` prop centres (inches, pad-local) for props `diameter_in` across on the oval pad of `footprint` (inches):
@@ -561,19 +578,32 @@ static func hazard_prop_spots(footprint: Vector2, diameter_in: float, count: int
 	var long_x := footprint.x >= footprint.y
 	var semi := Vector2(footprint.x, footprint.y) * 0.5 if long_x else Vector2(footprint.y, footprint.x) * 0.5
 	var room := 0.0   # how far from the middle a prop's centre may stand along the long axis, still wholly on the pad
-	while room + 0.02 <= semi.x and _disc_on_oval(room + 0.02, reach, semi):
+	while room + 0.02 <= semi.x and _disc_on_oval(Vector2(room + 0.02, 0.0), reach, semi):
 		room += 0.02
-	var n := mini(count, 1 + int(floor(room / reach))) if _disc_on_oval(0.0, reach, semi) else 1
+	var n := mini(count, 1 + int(floor(room / reach))) if _disc_on_oval(Vector2.ZERO, reach, semi) else 1
 	for k in n:
 		var t := 0.0 if n == 1 else -room + 2.0 * room * k / (n - 1)
 		spots.append(Vector2(t, 0.0) if long_x else Vector2(0.0, t))
 	return spots
 
 
-## Whether a disc of radius `r` centred on the long axis at `x` lies wholly inside the oval of semi-axes `semi`.
-static func _disc_on_oval(x: float, r: float, semi: Vector2) -> bool:
+## One thicket prop's centre (inches, pad-local): the free scatter's seeded draw inside the pad (FOREST_FILL_RADIUS),
+## redrawn while the prop's base (its footprint, `diameter_in` across) would leave the pad; the middle if no draw fits.
+static func thicket_spot(footprint: Vector2, diameter_in: float, rng: RandomNumberGenerator) -> Vector2:
+	var semi := footprint * 0.5
+	for t in THICKET_SPOT_TRIES:
+		var r := sqrt(rng.randf()) * FOREST_FILL_RADIUS
+		var ang := rng.randf_range(0.0, TAU)
+		var p := Vector2(semi.x * r * cos(ang), semi.y * r * sin(ang))
+		if _disc_on_oval(p, diameter_in * 0.5, semi):
+			return p
+	return Vector2.ZERO
+
+
+## Whether a disc of radius `r` centred at `c` lies wholly inside the oval of semi-axes `semi` (same frame).
+static func _disc_on_oval(c: Vector2, r: float, semi: Vector2) -> bool:
 	for k in 32:
-		var p := Vector2(x + r * cos(TAU * k / 32.0), r * sin(TAU * k / 32.0))
+		var p := c + Vector2(cos(TAU * k / 32.0), sin(TAU * k / 32.0)) * r
 		if (p.x * p.x) / (semi.x * semi.x) + (p.y * p.y) / (semi.y * semi.y) > 1.0:
 			return false
 	return true
