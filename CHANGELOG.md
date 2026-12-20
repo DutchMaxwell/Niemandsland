@@ -11,6 +11,10 @@ kept as written.
 
 ## [Unreleased]
 
+### Rules (OPR 3.6.1)
+
+- **Pending rules epoch 183: a unit of two models with a joined Hero keeps its coherency when it takes a casualty.** The game now removes the model whose loss keeps the unit together, as it already did for bigger groups; before, it could remove the middle model and split the unit.
+
 ## [0.3.16.0-alpha] — 2026-12-19
 
 This release turns the table into a place. The game builds whole battlefields for you, the four-tier undercity of Tiefwerk and a lived-in ruined town, and a short code lets you share them; preparing a game is now a guided setup that ends with a real preview of the ground you are about to play on. The computer opponent plays by the same rules you do, and what it cannot work out is named instead of guessed. Around that sit a rebuilt main menu, six pages of settings, a proper lesson page and a single online hub.

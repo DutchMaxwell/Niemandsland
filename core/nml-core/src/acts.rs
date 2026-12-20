@@ -1366,6 +1366,11 @@ pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
 pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
 
 pub const CURRENT_RULES_EPOCH: u32 = 181;
+/// Pending (0.3.17, nml-ukwb): the casualty pick keeps the group coherent (GF / AoF Core Rules v3.6.1 p.1 Coherency) for
+/// every group of three or more bodies. `casualty::chain_casualty_order` skipped the pick for a unit of two models without
+/// counting its joined Heroes, so two models with a joined Hero lost the middle model and split. From 183 the short cut
+/// counts the whole group (host models plus joined Heroes); below 183 every recording replays its order.
+pub const PENDING_EPOCH_CHAIN_CASUALTY_COUNT: u32 = 183;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff

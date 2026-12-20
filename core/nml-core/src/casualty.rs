@@ -153,13 +153,16 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
         return Some((0..state.positions[u].len()).rev().collect());
     }
     let order = casualty_order(state, u)?;
-    if order.len() <= 2 {
-        return Some(order);
-    }
     let host = state.attached_to[u].unwrap_or(u);
     let mut group: Vec<(usize, usize)> = (0..state.positions[host].len()).map(|m| (host, m)).collect();
     for &h in state.attached[host].iter() {
         group.extend((0..state.positions[h].len()).map(|m| (h, m)));
+    }
+    // `PENDING_EPOCH_CHAIN_CASUALTY_COUNT`: two bodies stay coherent whichever goes, so the short cut counts the whole group
+    // (joined Heroes included); below it the unit's own models, as the table's old `chain_casualty_order` counted.
+    let bodies = if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CHAIN_CASUALTY_COUNT) { group.len() } else { order.len() };
+    if bodies <= 2 {
+        return Some(order);
     }
     // The unit's chain at this epoch (`Book::chain_in_at`): the Firefight 9 in from its own placeholder on, so records
     // stamped before it keep the 6 in they played with.
@@ -189,7 +192,9 @@ pub struct ChainBase {
 /// (taken whenever it leads), `max_chain` = the unit's spread cap in inches. Links are the checker's axis-aligned ellipse
 /// gap within 1" (3" across a height step over 1") plus the 0.01" tape slack. Returns slots in removal order.
 pub fn chain_order_over(bases: &[ChainBase], order: Vec<usize>, forced: &[bool], max_chain: f64, max_picks: Option<usize>) -> Vec<usize> {
-    if order.len() <= 2 {
+    // Two bodies stay coherent whichever goes; a casualty unit of two with a joined Hero is three (`chain_casualty_order`
+    // decides the epoch before it calls here).
+    if bases.len() <= 2 || order.len() <= 1 {
         return order;
     }
     let n = bases.len();
