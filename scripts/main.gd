@@ -72,6 +72,9 @@ var privacy_menu: PrivacyMenu = null
 var after_game_card: AfterGameCard = null
 var atmosphere_controller: AtmosphereController = null
 var _table_biome_presenter: TableBiomePresenter = null   # display only: the reference biome look on the table
+## Set on NOTIFICATION_WM_CLOSE_REQUEST: pending startup/table work must not extend the
+## closing frame.
+var _closing := false
 
 # Group rotation state
 var _is_group_rotating: bool = false
@@ -4650,6 +4653,7 @@ func _solo_phase_start(i: int, owed: int) -> void:
 		var done: Array = solo_controller.deploy_place_n(owed)
 		placed[slot] = int(placed.get(slot, 0)) + done.size()
 		_solo_log_vanguard_notes()
+		_solo_log_deploy_no_room()
 		_log_rule_event(BattleLog.Category.GENERAL, "Phase %d of %d (%s, %s): NACHTMAHR deploys %d unit(s)" % [i + 1, phases.size(), role, share, done.size()], true)
 		(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array(done.map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
 		_solo_deploy_fsm["phase_done"] = owed
@@ -5028,6 +5032,17 @@ func _solo_log_vanguard_notes() -> void:
 	solo_controller.vanguard_notes.clear()
 
 
+## The AI units the rules core set up after their zone ran out of free room (the fewest-overlap spot): one
+## battle-log line each, so a crowded zone is never silent. Placement is unchanged; the list is cleared.
+func _solo_log_deploy_no_room() -> void:
+	if solo_controller == null:
+		return
+	var cite := OPRApiClient.rules_cite(_solo_rules_system())
+	for unit_name in solo_controller.deploy_no_room:
+		_log_rule_event(BattleLog.Category.GENERAL, "NACHTMAHR finds no free spot for %s in its deployment zone and sets it up where it overlaps the fewest models (%s)" % [unit_name, cite], true)
+	solo_controller.deploy_no_room.clear()
+
+
 ## One AI deployment turn of the CURRENT stage (the core named the AI) — or the stage's rest when it places `alone`.
 func _solo_deploy_ai_turn(alone: bool) -> void:
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
@@ -5036,11 +5051,13 @@ func _solo_deploy_ai_turn(alone: bool) -> void:
 		var n: int = solo_controller.deploy_remaining_main() if phase == "main" else solo_controller.deploy_remaining_scouts()
 		if n > 0 and battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys its remaining %d unit(s)%s" % [n, (" (scouts)" if phase == "scout" else "")], true)
 		if n > 0: (_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array((solo_controller._deploy_alt.get("placed", []) as Array).slice(prev).map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
+		_solo_log_deploy_no_room()
 		_solo_deploy_phase_advance(solo_controller.ai_slot)
 		return
 	var unit: GameUnit = solo_controller.deploy_next_one() if phase == "main" else solo_controller.deploy_next_scout()
 	if unit != null:
 		_solo_log_vanguard_notes()
+		_solo_log_deploy_no_room()
 		_solo_focus_on_unit(unit)
 		if battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys %s — your turn" % unit.get_name(), true)
 		(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append(unit.get_name())
@@ -5588,7 +5605,8 @@ func _vfx_volley(member: GameUnit, target: GameUnit, profile: Dictionary, pairs:
 	var up_to := Vector3.UP * _solo_unit_los_height_m(target)
 	var family := VolleyCue.Family.ARTILLERY if los_waived else VolleyCue.family_for(profile)
 	_vfx_emit({"k": "volley", "f": int(family), "i": los_waived, "b": int(profile.get("blast", 0)), "h": up_to.y,
-		"pairs": pairs.map(func(p: Array) -> Array: return [p[0] + up_from, p[1] + up_to])})
+		"pairs": pairs.map(func(p: Array) -> Array: return [p[0] + up_from, p[1] + up_to]),
+		"m": MuzzlePoint.origins(member, pairs, up_from.y)})   # nml-dm0u: the shot effect starts at the weapon, the chalk line stays
 
 
 ## VFX #2 for the player's own volley: the core's volley record keeps no pairs, and a cosmetic key must never ride a
@@ -5662,7 +5680,8 @@ func _vfx_seal_begin(caster: GameUnit, entry: Dictionary, effect: Dictionary, sp
 ## Announce a successful buff/debuff/utility spell: the effect stays MANUALLY applied (exactly like
 ## every other unautomated rule — the once-per-session log convention), but the human sees WHAT the
 ## spell does: the live army-book spell text (runtime data from the import — never committed).
-func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array) -> void:
+func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array,
+		core_resolved := false) -> void:
 	if battle_log == null:
 		return
 	var names: PackedStringArray = []
@@ -5681,8 +5700,9 @@ func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: D
 		spell_name, ", ".join(names), effect_text], true)
 	# _solo_place_spell_tokens runs right after this announce: it defines a missing token on the fly and
 	# records the effect mechanically whenever the data carries a modifier or a granted rule — only a
-	# spell with neither still needs the manual-application note (the token library cannot tell).
-	if not _solo_spell_effect_applies(effect):
+	# spell with neither still needs the manual-application note (the token library cannot tell), unless the core's
+	# own cast resolved it (`core_resolved`, CoreActivation.core_resolves_cast).
+	if not core_resolved and not _solo_spell_effect_applies(effect):
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Note: spell effects other than damage are not auto-applied — apply \"%s\" manually" % spell_name, true)
 
@@ -7961,15 +7981,22 @@ func _solo_spawn_fire_vector(attacker: GameUnit, target: GameUnit, label_text: S
 
 ## The first click can precede the lesson card's final text wrap.
 func _position_lesson_notice() -> void:
-	if not _scenario_mode:
-		return
-	var card := get_node_or_null("UI/LessonCard") as LessonCard
-	var lane: float = card.get_rect().end.y + HouseStyle.GAP_ROW \
-		if card != null and card.is_visible_in_tree() else STATUS_LANE_TOAST
+	var lane := _toast_lane()
 	if is_instance_valid(_solo_toast):
 		_solo_toast.position.y = lane
 	if is_instance_valid(_plain_toast):
 		_plain_toast.position.y = lane
+
+
+## The notice lane (px from the top): below the lesson card in a lesson, below the open Battle Log so its
+## filter / Export / Copy row stays readable and clickable, else the status lane.
+func _toast_lane() -> float:
+	var card := get_node_or_null("UI/LessonCard") as LessonCard
+	if _scenario_mode and card != null and card.is_visible_in_tree():
+		return card.get_rect().end.y + HouseStyle.GAP_ROW
+	if is_instance_valid(battle_log_panel) and battle_log_panel.is_open():
+		return battle_log_panel.get_global_rect().end.y + HouseStyle.GAP_ROW
+	return STATUS_LANE_TOAST
 
 
 ## The FPS/objects/zoom chip follows the user's Settings toggle (default off) and stays
@@ -7998,15 +8025,14 @@ func _solo_show_toast(text: String, auto_hide_s: float = SOLO_TOAST_HIDE_S, expl
 		_solo_toast.gui_input.connect(_on_solo_toast_gui_input)
 		$UI.add_child(_solo_toast)
 	_drag_advice_unit = null   # A newer message must survive the activation.
-	if _scenario_mode:
-		_position_lesson_notice()
+	_position_lesson_notice()
 	_solo_toast.text = text
 	_solo_toast.visible = true
 	_solo_toast_gen += 1
 	# A sticky toast is the only one that may take the mouse: it has to be clickable to be
-	# dismissible, and it must not eat clicks in the moments it is only a passing notice. It floats
-	# in the status lane over the expanded battle-log panel, so it can cover a line the player wants
-	# to click. PASS (not STOP, NML-1079 / GH #364): STOP consumed the whole click, so the first
+	# dismissible, and it must not eat clicks in the moments it is only a passing notice. With the
+	# Battle Log open it sits below the panel (_toast_lane), but it can still cover the table or
+	# another control. PASS (not STOP, NML-1079 / GH #364): STOP consumed the whole click, so the first
 	# click after every AI action only dismissed the toast and the player lost that click — PASS
 	# still fires _on_solo_toast_gui_input (the dismiss), then, since the toast has no Control
 	# ancestor between it and $UI, falls through to _unhandled_input — the same click both clears
@@ -8609,16 +8635,16 @@ func _solo_log_unmodeled_rules(unit: GameUnit) -> void:
 		if w is Object and (w as Object).get("special_rules") != null:
 			rules.append_array((w as Object).special_rules)
 	var modeled_tokens: Array = _solo_modeled_rules_for(unit)   # system-scoped (wave 5), const fallback
+	# NML-1112: an EXACT name (or its rated / "(spell)" form), never a prefix — "Fearsome X" is not "Fear".
+	var is_modeled := func(n: String) -> bool: return modeled_tokens.any(func(k) -> bool: return GameUnit.rule_name_matches(n, str(k)))
+	# A name a modeled carried aura grants is played through that aura's entry (Bravery from Bravery Aura).
+	var granted_by: Dictionary = OPRArmyManager.aura_grant_carriers(unit)
 	for r in rules:
 		var rule_name := RulesRegistry.base_rule_name(str(r))
 		if rule_name.is_empty() or _solo_unmodeled_logged.has(rule_name):
 			continue
-		# NML-1112: an EXACT name (or its rated / "(spell)" form), never a prefix — "Fearsome X" is not "Fear".
-		var modeled := false
-		for known in modeled_tokens:
-			if GameUnit.rule_name_matches(rule_name, str(known)):
-				modeled = true
-				break
+		var modeled: bool = is_modeled.call(rule_name) or (granted_by.get(rule_name, []) as Array).any(
+			func(c) -> bool: return is_modeled.call(str(c)))
 		_solo_unmodeled_logged[rule_name] = true
 		if not modeled:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Note: \"%s\" is not automated in solo — apply it manually" % rule_name, true)
@@ -11904,7 +11930,7 @@ func _vfx_draw(cue: Dictionary, from_peer: int) -> void:
 			if cue.get("i") != true:   # indirect fire tested no line: no chalk line, only the lobbed shell
 				volley_cue.fire(pairs, fam as VolleyCue.Family)
 			if shot_show != null:
-				shot_show.volley(pairs, fam, show_seed, clampi(_vfx_int(cue.get("b"), 0), 0, 12),
+				shot_show.volley(MuzzlePoint.show_pairs(pairs, cue.get("m")), fam, show_seed, clampi(_vfx_int(cue.get("b"), 0), 0, 12),
 					clampf(float(h) if (h is int or h is float) else 0.0, 0.0, 0.2))
 		"melee" when cue.get("pts") is Array:
 			if shot_show != null:
@@ -12971,7 +12997,14 @@ func _end_online_session(notify: bool = true) -> void:
 ## waiting out a drop.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_closing = true
 		_hide_window_for_close()
+		if is_inside_tree():
+			# The close flag is checked only after this frame: skip the next draw so a pending table
+			# rebuild cannot stall the closing window behind cold shader/pipeline compilation.
+			RenderingServer.set_render_loop_enabled(false)
+		if _table_biome_presenter != null:
+			_table_biome_presenter.cancel_pending_rebuild()
 		if network_manager != null and network_manager.is_multiplayer_active():
 			_end_online_session()
 
@@ -13556,6 +13589,8 @@ func _setup_battle_log() -> void:
 	battle_log_panel.bind(battle_log)
 	combat_stage.bind_battle_log(battle_log_panel)
 	battle_log_panel.export_requested.connect(_on_battle_log_export)
+	# The panel resizes in set_open; deferred, the notice reads its final rect.
+	battle_log_panel.open_changed.connect(func(_open: bool) -> void: _position_lesson_notice.call_deferred())
 	battle_log_panel.copy_requested.connect(_on_battle_log_copy)
 	battle_log.on_game_started()
 	# Central seams (fewest hooks that cover local + remote):
@@ -15774,6 +15809,8 @@ func _load_pending_battle(path: String) -> void:
 		var state: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		var specs := ScenarioLoader.model_specs(state) if state is Dictionary else []
 		while not specs.is_empty():
+			if _closing:
+				return
 			loading = LoadingOverlay.new()
 			loading.fade_in = false
 			add_child(loading)
@@ -15791,6 +15828,8 @@ func _load_pending_battle(path: String) -> void:
 				return
 		if _tutorial_board_pending and _tutorial_mode:
 			call_deferred("_start_tutorial")
+	if _closing:
+		return
 	var error: Error = await save_manager.load_game(path) if practice else await _load_player_save(path)
 	if loading != null:
 		_army_loading_overlay = null
@@ -17859,7 +17898,18 @@ func _on_deploy_settle_illegal(offenders: Array) -> void:
 	var cite := OPRApiClient.rules_cite(_solo_rules_system())
 	for entry in offenders:
 		var unit := entry.get("unit") as GameUnit
-		if unit == null or _solo_is_ai_unit(unit):
+		if unit == null:
+			continue
+		if _solo_is_ai_unit(unit):   # NACHTMAHR's unit stands as placed too: named once per reason set and deployment
+			var words: Array = []
+			for reason in entry.get("reasons", PackedStringArray()):
+				words.append("stands where no model may stand" if str(reason) == "forbidden rest" else SETTLE_REASON_WORDS.get(str(reason), str(reason)))
+			var said: Dictionary = _solo_deploy_fsm.get_or_add("ai_settle_named", {})
+			var key := "%s|%s" % [unit.get_name(), ",".join(words)]
+			if not words.is_empty() and not said.has(key):
+				said[key] = true
+				_log_rule_event(BattleLog.Category.GENERAL, "NACHTMAHR's %s %s after its deployment (%s); it stands as placed" % [
+					unit.get_name(), " and ".join(words), cite], true)
 			continue
 		var problems: Array = []
 		for reason in entry.get("reasons", PackedStringArray()):
@@ -19368,28 +19418,6 @@ func _solo_unit_held(unit: GameUnit) -> bool:
 	if opr_army_manager == null or unit == null:
 		return true
 	return CoreActivation.unit_held(unit, opr_army_manager.current_round)
-
-
-## The house card: one line per legal enemy, then — when a spread is legal — stack vs spread.
-func _solo_precision_tag_pick_dialog(member: GameUnit, legal: Array, markers: int) -> Dictionary:
-	var card := PromptCard.new("Precision Tag",
-		"%s may tag one enemy in range. Pick the target:" % member.get_name(), "", "Let the AI pick")
-	for t in legal:
-		var gu := t as GameUnit
-		var line := HouseStyle.action_line(gu.get_name())
-		line.pressed.connect(func() -> void: card.resolve(gu))
-		card.rows.add_child(line)
-	add_child(card)
-	var target: Variant = await card.answer({})
-	if not (target is GameUnit):
-		return {}
-	var picked := target as GameUnit
-	var spread := false
-	if markers >= 2 and legal.size() >= 2:
-		spread = await _solo_ask("Precision Tag",
-			"%d tokens: stack all on %s, or spread one on each of up to %d units?" % [
-				markers, picked.get_name(), markers], "Spread 1 each", "Stack on %s" % picked.get_name())
-	return {"target": picked, "spread": spread}
 
 
 ## Round-start accrual: +1 marker per per_round growth rule while the unit stands and isn't Shaken

@@ -3,7 +3,7 @@
   "system": "aof",
   "core_version": "3.6.1",
   "faction_books": 40,
-  "generator": "tools/rules_mechanics_export.py",
+  "generator": "hand-maintained",
   "contract": "lookup (system, faction, name) -> fallback (system, common, name); never name-only across systems",
   "content": "derived mechanics only - rule names + our own primitive/param encoding; no rule texts"
  },
@@ -5849,6 +5849,15 @@
      "trigger": "combat"
     },
     "since_epoch": 110
+   },
+   "Versatile Warrior Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Versatile Warrior"
+    },
+    "since_epoch": 138
    }
   },
   "kingdom_of_angels": {

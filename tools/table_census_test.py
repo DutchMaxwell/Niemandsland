@@ -1505,3 +1505,87 @@ def test_check_is_red_on_a_rule_fact_that_is_also_counted_ai_layer_or_an_adapter
     (root / "tools/table_census.json").write_text(json.dumps({**FACTS, "rule_facts": {FACT: "  "}}))
     res = run(root, "--check", "--base", base)
     assert res.returncode == 1 and f"rule_fact {FACT} has no reason" in res.stdout
+
+
+def test_growth_accepted_sends_bearer_token_only_when_github_token_is_set(tmp_path):
+    """Live label refresh sends `Authorization: Bearer <token>` when GITHUB_TOKEN is set and omits it when unset."""
+    import http.server
+    import threading
+
+    spec = importlib.util.spec_from_file_location("table_census", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    seen = []
+    require_auth = [False]
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            auth = self.headers.get("Authorization")
+            seen.append((self.path, auth))
+            if require_auth[0] and auth != "Bearer test-token-123":
+                self.send_response(403)
+                self.end_headers()
+                self.wfile.write(b'{"message":"rate limit exceeded"}')
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps([{"name": "census-growth"}]).encode())
+
+        def log_message(self, fmt, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        event_path = tmp_path / "event.json"
+        # Stale payload lacks the label; only the live API refresh returns census-growth.
+        event_path.write_text(json.dumps({"pull_request": {"number": 7, "labels": []}}))
+        base_env = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_EVENT_PATH": str(event_path),
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_API_URL": f"http://127.0.0.1:{port}",
+        }
+
+        # With GITHUB_TOKEN set: sends Bearer header and succeeds even when unauthenticated calls 403.
+        require_auth[0] = True
+        accepted, why = mod.growth_accepted({**base_env, "GITHUB_TOKEN": "test-token-123"})
+        assert (accepted, why) == (True, "label census-growth")
+        assert seen[-1] == ("/repos/o/r/issues/7/labels", "Bearer test-token-123")
+
+        # Without GITHUB_TOKEN: sends no Authorization header and still works when the API answers.
+        require_auth[0] = False
+        accepted, why = mod.growth_accepted(base_env)
+        assert (accepted, why) == (True, "label census-growth")
+        assert seen[-1] == ("/repos/o/r/issues/7/labels", None)
+
+        # Empty or whitespace-only GITHUB_TOKEN: sends no Authorization header.
+        for blank in ("", "   "):
+            accepted, why = mod.growth_accepted({**base_env, "GITHUB_TOKEN": blank})
+            assert (accepted, why) == (True, "label census-growth")
+            assert seen[-1] == ("/repos/o/r/issues/7/labels", None)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_hygiene_workflow_census_step_passes_github_token():
+    """The hygiene workflow passes GITHUB_TOKEN into the table census step so live label lookups are authenticated."""
+    import re
+
+    wf = (REPO / ".github/workflows/hygiene.yml").read_text(encoding="utf-8")
+    m = re.search(
+        r"^      - name: Table census counter is current\n((?:        .*\n|\n)*)",
+        wf,
+        re.M,
+    )
+    assert m, "Table census counter is current step not found in .github/workflows/hygiene.yml"
+    step_body = m.group(1)
+    assert re.search(r"^\s+env:\s*\n(?:\s+\w+:\s*.*\n)*?\s+GITHUB_TOKEN:\s*\$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}", step_body, re.M), (
+        f"census step must pass GITHUB_TOKEN: ${{{{ secrets.GITHUB_TOKEN }}}} in env:\n{step_body}"
+    )

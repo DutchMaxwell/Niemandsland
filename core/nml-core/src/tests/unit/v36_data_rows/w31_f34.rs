@@ -66,6 +66,48 @@ fn a_versatile_warrior_aura_carrier_gets_the_pick_on_its_weapons_at_73() {
     assert!(us.melee[0].versatile_attack, "the aura must grant Versatile Warrior to the blade");
 }
 
+/// AoF v3.6.1 Human Empire prints the Saurians' Versatile Warrior Aura (an Undead Hunter upgrade). Its map row needs no new
+/// epoch because it changes no outcome: from `EPOCH_138_GENERIC_AURA` the core hands the unit Versatile Warrior from the
+/// aura's name with or without the row, and below it the row is invisible. The proof builds the carrier (the aura printed
+/// on the unit, and carried by a joined Hero) over the committed maps and over a copy whose AoF map lacks the row; the whole
+/// unit must read the same at every epoch 0..=CURRENT. Without the gate 132 epochs (6..=137) differed.
+#[test]
+fn the_human_empire_versatile_warrior_aura_row_is_replay_neutral() {
+    let root = repo_root();
+    let solo = std::path::Path::new(&root).join("assets/solo");
+    let bare = std::env::temp_dir().join(format!("nml_he_vwa_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&bare);
+    std::fs::create_dir_all(bare.join("assets/solo")).expect("temp map dir");
+    for f in std::fs::read_dir(&solo).expect("assets/solo").flatten().filter(|f| f.path().is_file()) {
+        std::fs::copy(f.path(), bare.join("assets/solo").join(f.file_name())).expect("copy a map");
+    }
+    let aof = bare.join("assets/solo/rules_mechanics_aof.json");
+    let mut map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&aof).expect("aof map")).expect("json");
+    let row = map["factions"]["human_empire"].as_object_mut().expect("human_empire").remove("Versatile Warrior Aura");
+    let row = row.expect("the committed AoF map must carry the Human Empire row");
+    let gate = crate::acts::EPOCH_138_GENERIC_AURA;
+    assert_eq!(row.get("since_epoch").and_then(|e| e.as_u64()), Some(u64::from(gate)), "the row reads from the frozen gate");
+    std::fs::write(&aof, serde_json::to_string(&map).expect("json")).expect("write the bare map");
+    let bare = bare.to_string_lossy().into_owned();
+    let printed = ("\"special_rules\":[]", "\"special_rules\":[\"Versatile Warrior Aura\"]");
+    let joined = ("\"attached_hero_rules\":[]", "\"attached_hero_rules\":[[\"Versatile Warrior Aura\"]]");
+    let build = |root: &str, (from, to): (&str, &str), epoch: u32| {
+        let header = read_act_header(&HEADER.replace("\"game_system\":\"gf\"", "\"game_system\":\"aof\"")
+            .replace("\"faction_folder\":\"robot_legions\"", "\"faction_folder\":\"human_empire\"")
+            .replace(from, to)).expect("HEADER parses");
+        UnitStatic::build_for(&mut Registries::new(root), header.profiles.get("carrier").expect("carrier"), epoch)
+    };
+    for carry in [printed, joined] {
+        let differ: Vec<u32> = (0..=crate::acts::CURRENT_RULES_EPOCH)
+            .filter(|&e| format!("{:?}", build(&root, carry, e)) != format!("{:?}", build(&bare, carry, e)))
+            .collect();
+        assert!(differ.is_empty(), "{}: the row changed the unit at epochs {differ:?}", carry.1);
+    }
+    let live = build(&root, printed, gate);
+    assert!(live.shoot[0].versatile_attack && live.melee[0].versatile_attack, "the pick at {gate}");
+    let _ = std::fs::remove_dir_all(&bare);
+}
+
 /// Versatile Warrior Buff stamps a once-per-activation friendly pick, like its Versatile Attack sibling.
 #[test]
 fn a_versatile_warrior_buff_carrier_offers_the_friendly_grant() {

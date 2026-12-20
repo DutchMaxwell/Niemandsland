@@ -3474,8 +3474,11 @@ fn spend_exchange_wounded(
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
     let def_had = [Some(def), state.attached_to[def]].into_iter().flatten()
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
-    mods::spend_once_except(state, att, att_roles, melee, |r| v36 && (mods::keep_regen(r, att_wounded) || mods::attacked_only_grant(r)));
-    mods::spend_once_except(state, def, &def_roles, melee, |r| v36 && mods::keep_regen(r, def_incoming));
+    let marks = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK); // a terrain once-mark waits for its move
+    mods::spend_once_except(state, att, att_roles, melee, |r| {
+        (v36 && (mods::keep_regen(r, att_wounded) || mods::attacked_only_grant(r))) || (marks && mods::terrain_once_mark(r))
+    });
+    mods::spend_once_except(state, def, &def_roles, melee, |r| (v36 && mods::keep_regen(r, def_incoming)) || (marks && mods::terrain_once_mark(r)));
     if v36 && att_wounded && att_had {
         trace_rule("regen-grant", "Regeneration Buff", &format!("spent by a wounding exchange (unit {att})"));
     }
@@ -6659,6 +6662,15 @@ pub fn ctx_live_vs(
     // The melee-scoped Piercing Fighting Mark waits on the marked unit for its charger (`EPOCH_94_PARITY_BATCH`); a volley never reads it.
     if melee && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.pierce_melee_grant = c.pierce_melee_grant || mods::granted_vs_exact(state, target, "AP(+1) in melee");
+    }
+    // PENDING_EPOCH_GFF_MELEE_MARK: Berserker Frenzy's mark on the target hands the next friendly melee AP(+1) once, one step
+    // together with the Piercing Fighting Mark, never two; the melee exchange spends it (GrantVs), a volley neither reads nor spends it.
+    if melee && rule_on(rules_epoch, crate::spell::mark_since_epoch(crate::spell::MARK_AP_MELEE)) {
+        let from = mark_vs_source(state, target, crate::spell::MARK_AP_MELEE);
+        if !from.is_empty() {
+            c.pierce_melee_grant = true;
+            c.pierce_melee_from = from;
+        }
     }
     // EPOCH_170_MARKED_TARGET_SPELLS: a marked-target spell's record on the target hands the next friendly volley AP(+1)
     // (Coordinated Aggression) or Indirect weapons (Ancestral Guidance); the volley's exchange spends it (GrantVs).
@@ -11300,7 +11312,12 @@ fn apply_utility_effect(
             state.fatigued[ti] = true;
         }
         crate::spell::UtilityArchetype::MarkVs { grant } => {
-            state.buffs[ti].push(mark_vs_record(&entry.name, grant));
+            // The expectation path applies a cast once per D3 face; the melee mark is one unscaled once-record, so a second
+            // landing refreshes it instead of stacking (the tray's no-stack rule). The epoch-170 marks keep their recorded shape.
+            let rec = mark_vs_record(&entry.name, grant);
+            if grant != crate::spell::MARK_AP_MELEE || !state.buffs[ti].contains(&rec) {
+                state.buffs[ti].push(rec);
+            }
         }
         // The land-whole shape of the fatigue arm above: the failed test's Shaken (with the joined chain, as
         // `control_morale_passed` shakes it); the optional push ("you may move it") is declined here.
@@ -11335,13 +11352,14 @@ fn apply_utility_effect(
 }
 
 /// `EPOCH_170_MARKED_TARGET_SPELLS`: the record a marked-target spell leaves on each picked enemy unit — it belongs to
-/// whoever shoots at that unit next (`attackers`), applies once and is spent by that volley's exchange (the GrantVs spend).
+/// whoever attacks that unit next in the grant's scope (`spell::mark_scope`: shooting, or melee for the melee mark),
+/// applies once and is spent by that exchange (the GrantVs spend).
 fn mark_vs_record(spell: &str, grant: &'static str) -> mods::LiveMod {
     mods::LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
         def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from(grant),
-        scope: Rc::from("shooting"),
+        scope: Rc::from(crate::spell::mark_scope(grant)),
         attackers: true,
         once: true,
         game: false,
@@ -12018,7 +12036,9 @@ pub(crate) fn spell_effect_less(spell: &Spell) -> bool {
 fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell: &Spell, rules_epoch: u32) {
     let m = spell.modifier;
     let (hit, def, cast, morale, range) = (m.hit_mod as i64, m.def_mod as i64, m.casting_mod as i64, m.morale_mod as i64, m.range_in as i64);
-    let effect_less = spell_effect_less(spell);
+    // PENDING_EPOCH_TRAY_TERRAIN_MARK: Cursed Stride / Aura of Pestilence & co leave their terrain once-mark.
+    let terrain = if spell.effect_kind == "utility" { crate::spell::terrain_mark_of(&spell.name, rules_epoch) } else { "" };
+    let effect_less = spell_effect_less(spell) && terrain.is_empty();
     let rec = crate::io::PlainBuff {
         spell: spell.name.clone(),
         hit_mod: hit,
@@ -12028,10 +12048,10 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
         def_mod: def,
         defense_mod: 0,
         range_in: range,
-        grants_rule: spell.grants_rule.clone(),
+        grants_rule: if terrain.is_empty() { spell.grants_rule.clone() } else { terrain.into() },
         scope: spell.scope.clone(),
         beneficiary: spell.beneficiary.clone(),
-        duration: if c.once { "once" } else { "round" }.into(),
+        duration: if c.once || !terrain.is_empty() { "once" } else { "round" }.into(),
     };
     let mark = Some(crate::spell::marked_target_grant(&spell.name, rules_epoch))
         .filter(|g| !g.is_empty());
@@ -13337,6 +13357,23 @@ fn spend_move_rows(statics: &[UnitStatic], next: &mut State, si: usize) {
         }
     }
     mods::spend_once(next, si, &[mods::Role::Speed], false);
+}
+
+/// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: spend the terrain once-marks (`mods::terrain_once_mark`) on the unit and its host this
+/// activation applied, each with its named line: "Dangerous Terrain" when the Dangerous Terrain test ran, "Difficult Terrain"
+/// when the unit moved.
+fn spend_terrain_marks(statics: &[UnitStatic], next: &mut State, si: usize, dangerous: bool, moved: bool, tray: Option<&mut Tray>) {
+    let applies = |r: &mods::LiveMod| mods::terrain_once_mark(r) && if &*r.grants_rule == "Dangerous Terrain" { dangerous } else { moved };
+    let (unit, side) = (statics[next.roster.profile[si]].name.clone(), next.player[si]);
+    let mut spent: Vec<(Rc<str>, Rc<str>)> = Vec::new();
+    for u in [Some(si), next.attached_to[si]].into_iter().flatten() {
+        next.buffs[u].retain(|r| if applies(r) { spent.push((r.name.clone(), r.grants_rule.clone())); false } else { true });
+    }
+    if let Some(tray) = tray {
+        for (name, rule) in spent {
+            say_rule(tray, "terrain_mark", side, || format!("{name}: {unit} counted as being in {rule} (once, spent)"));
+        }
+    }
 }
 
 thread_local! {
@@ -15173,6 +15210,12 @@ fn resolve_with(
                 }
             }
         }
+    }
+    // PENDING_EPOCH_TRAY_TERRAIN_MARK: the Dangerous once-mark is spent by this activation's Dangerous Terrain test, the
+    // Difficult one by an executed move.
+    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK) {
+        let dangerous_ran = ((moved && !flew) || activated_in_it) && !seams.no_dangerous;
+        spend_terrain_marks(statics, &mut next, si, dangerous_ran, moved, dice.as_mut().map(|(t, _)| &mut **t));
     }
     // F-DANG-TAIL (`EPOCH_73_V36`, replay gates only): the gate cut the table's Dangerous test (`no_dangerous`) and patched its
     // wounds into `state`; the header knob hands back the unit's act-start (alive, wounds). Their difference to the patched state
