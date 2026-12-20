@@ -350,23 +350,20 @@ model or one modular part (mount, rider, weapon variant).
 
 ### Feature summary (moved from the README)
 
-The README front page keeps a six-row table; its former feature list lives here unchanged, except
-that the coverage sentence now carries the measurement of 2026-12-19 on the 3.6.1 army books.
+This section expands on the [README overview](README.md#features).
 
-- **Solo mode vs NACHTMAHR** — play a whole game against the built-in opponent. NACHTMAHR is a
-  game AI (no LLM) that decides entirely offline and never cheats. In the Windows, Linux and macOS builds it
-  plays with its new AI model **Erlkönig**: a search guided by a trained neural network (value net)
-  that ships with the game and runs in the Rust rules core. The game needs that core to run: where it does not load,
-  the start menu says so and opens no table. Mark an imported army as AI-controlled,
+- **Solo mode vs NACHTMAHR** — play a whole game against the built-in opponent.
+  NACHTMAHR searches for moves offline using the Rust rules core. When available, a trained
+  neural network bundled with the game helps it evaluate positions. If the rules core fails
+  to load, the start menu explains why the table cannot open. Mark an imported army as AI-controlled,
   or let NACHTMAHR bring one of its own pre-built lists (fetched at runtime, cached locally).
   Deployment is a click-guided rulebook flow (roll-off, alternating placement, scouts, ambush
   arrivals), and you shoot, fight and cast through the radial menu with real dice in the tray.
-  Special rules resolve automatically across all five systems. Measured on the 3.6.1 army books on
-  2026-12-19, the special-rule occurrences the rules core has no model for: Grimdark Future 0 of 25,144,
-  Age of Fantasy 1 of 11,818, Firefight 0 of 17,773, Skirmish 0 of 9,979 (Regiments not measured). **Every applied
-  rule writes its own battle-log line** — the remaining uncovered special rules are a small
-  residue, and the battle log names any rule it applies (or asks for manual handling) per unit, so
-  you can apply the rest by hand. When your unit takes wounds and the choice matters (Tough models,
+  On 2026-12-19 we counted special-rule occurrences in the 3.6.1 army books for which the
+  rules core had no model. We found 0 of 25,144 in Grimdark Future, 1 of 11,818 in Age of Fantasy,
+  0 of 17,773 in Firefight and 0 of 9,979 in Skirmish. We did not measure Regiments.
+  **Every applied rule writes its own battle-log line.** The log also names rules you need
+  to apply by hand. When your unit takes wounds and the choice matters (Tough models,
   mixed loadouts), **you allocate them by clicking** — LMB places one wound, RMB auto-allocates
   the rest. The solo picker offers one opponent, NACHTMAHR at full strength; the Trial by Fire lessons
   play a gentler preset.
@@ -438,9 +435,8 @@ that the coverage sentence now carries the measurement of 2026-12-19 on the 3.6.
   NACHTMAHR. Lessons always play against the gentlest difficulty grade.
 - **What's new** — after an update the start menu shows a short release sheet once (English);
   **Help & feedback → What's new?** shows it again.
-- **Asset pipeline** — the offline pipeline that generates the 3D miniatures
-  (image generation → TRELLIS mesh) lives in a separate private repository; the
-  game consumes only its R2-delivered outputs.
+- **Miniatures** — a separate offline pipeline generates the 3D models. The game downloads
+  the finished models on first use and caches them locally.
 - **Presentation** — a built-in dark-panel UI style (muted teal accents, gold for primary actions), atmosphere
   presets (Day / Sunset / Night / Overcast / Rain), graphics quality presets, SSAO, glow.
 

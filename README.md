@@ -1,45 +1,44 @@
-# Niemandsland — a fan-made 3D tabletop for OnePageRules wargames
+# Niemandsland
 
-Niemandsland puts your miniature army on a 3D table and plays OnePageRules games on it.
-It is for players of Grimdark Future and Age of Fantasy who want a table online, at one screen, or against the computer.
-The table is a Godot game; a Rust rules core applies the rules and logs every rule it uses.
-It is free, open source (MIT) and a fan project, not affiliated with OnePageRules.
+Play **Grimdark Future** and **Age of Fantasy** on a free 3D tabletop for [OnePageRules](https://onepagerules.com/).
+Bring your Army Forge list and play online, share a screen with a friend or take on NACHTMAHR, the built-in solo opponent.
 
-![A Saurian monster faces a vampire hero in a lamplit street of a ruined town](docs/media/front_page.webp)
+[**Download for Windows, Linux or macOS**](../../releases) · [First game](#quick-start) · [Known issues](docs/KNOWN_ISSUES.md)
+
+![Two Destroyers fire from a ruined wall at five Guardians with green blades. A walker towers over the advancing line.](docs/media/front_page.webp)
+
+*Round three of a Grimdark Future game between two computer players. Eight hits take down one Guardian. The other four charge.*
 
 <!-- The version badge and the Status line below track `application/config/version`
      (project.godot) — the single source. Bump them at release per docs/DEVELOPMENT.md
-     (§ Release checklist); never hardcode a version elsewhere in the UI. -->
+     (§ Release checklist). -->
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Godot](https://img.shields.io/badge/Godot-4.6-blue.svg)](https://godotengine.org/)
-[![Status](https://img.shields.io/badge/Status-0.3.16.0--alpha-orange.svg)]()
+[![Status](https://img.shields.io/badge/Status-0.3.16.0--alpha-orange.svg)](../../releases)
 
-> **Status: public alpha (`0.3.16.0`).** The tabletop sandbox, OPR army import, multiplayer
-> and the 3D-model pipeline work. Each table runs **Automatic or Manual**: on Automatic the game
-> resolves turns, combat, spells and terrain effects for both sides — solo against the built-in AI
-> (NACHTMAHR), human-vs-human online, or two players at one screen (hot-seat); on Manual it is a sandbox that shows but does not
-> decide. See [`PROJECT_STATUS.md`](PROJECT_STATUS.md) for the
-> done / in-progress / planned breakdown, and [`docs/ROADMAP.md`](docs/ROADMAP.md) for what's
-> planned next.
->
-> **Rules version:** Grimdark Future and Age of Fantasy play OnePageRules **3.6** (army books at edition
-> **3.6.1**); Firefight and Skirmish play the 3.6.1 core rules, Regiments still plays 3.5.1. The game
-> shows the rules version next to the game version.
+> **Status: public alpha (`0.3.16.0`).** Niemandsland is an independent fan project with open-source code
+> under the MIT license. It has no affiliation with OnePageRules.
 
 ## Features
 
-| | |
-|---|---|
-| **Rules automation** | On an Automatic table the Rust rules core resolves turns, shooting, melee, morale, spells and terrain for both sides; every applied rule writes its own battle-log line. |
-| **Five systems** | Grimdark Future, Age of Fantasy, and their Firefight, Skirmish and Regiments variants, with the rules edition shown next to the game version. |
-| **Solo opponent** | NACHTMAHR, a game AI (no language model) that searches its moves offline with a trained value net; 18 missions and eleven Trial by Fire lessons. |
-| **Online play** | Human vs human over LAN or the internet relay, Automatic or Manual per table, with state, dice and battle log in sync (one open exception for Regiments, see [Known issues](docs/KNOWN_ISSUES.md)). |
-| **Boards and terrain** | A 3D table with six biomes and a map-layout editor; generated Tiefwerk and ruined-town boards you can share by code. |
-| **Import** | Army Forge lists through the OPR API, `.nml` saves and autosave. |
+**Choose who handles the rules.** On an Automatic table the rules core resolves combat, spells and morale.
+The battle log shows which rules applied. On a Manual table you move the miniatures and make the calls yourself.
 
-![A slow camera move over a generated ruined-town board on the 3D table](docs/media/front_page_play.webp)
+**Share a battlefield.** Fight through a ruined town in Age of Fantasy: Skirmish or climb the ladders of Tiefwerk in
+Grimdark Future: Firefight. Send a friend the board code for a rematch on the same terrain.
 
-The full feature list is in [`PROJECT_STATUS.md`](PROJECT_STATUS.md#works-today).
+![An Orc fires along the edge of a green acid pool. Ladders link three occupied platforms above the fighters on the floor.](docs/media/front_page_play.webp)
+
+*We placed the miniatures on all four levels for this Firefight shot. The little robots in front form one Bot Swarm on a single base.*
+
+To play on this terrain, choose a **4 × 4 ft** table in **Grimdark Future: Firefight**,
+select **Auto-Generate Layout**, enter `TW-3-74` in **Paste code** and press Enter.
+
+**Rules editions.** Grimdark Future, Age of Fantasy, Firefight and Skirmish use 3.6.1.
+Age of Fantasy: Regiments uses 3.5.1. In online Regiments games an automatic move can leave a unit
+[in its old position on the other player's screen](docs/KNOWN_ISSUES.md).
+
+See [what works today](PROJECT_STATUS.md#works-today) and [what’s next](docs/ROADMAP.md).
 
 ## Quick start
 
