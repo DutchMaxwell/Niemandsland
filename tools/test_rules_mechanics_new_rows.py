@@ -1,41 +1,33 @@
-"""tools/rules_mechanics_export.py add_edition_new_rows / add_pending_new_rows: a pass writes only its own system's rows.
-Before the fix each pass created the faction key of every listed row before it checked the system, so a gf, gff, aofs or
-aofr export gained empty faction entries ("saurians": {} in gf) that the committed maps do not carry. An empty faction
-entry is not harmless: the core's lookup takes a present faction key over the 3.6 same-system folder alias."""
-import copy
+"""Committed mechanics-map pins for 3.6.1 rows (epoch 110), skirmish sibling rows (109), and retired new-rows invariants."""
 import json
 import os
-import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import rules_mechanics_export as rme  # noqa: E402
+from test_rules_mechanics_hygiene import committed_rows, digest_rows
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "solo")
 SYSTEMS = ("gf", "gff", "aof", "aofs", "aofr")
-PASSES = (rme.add_edition_new_rows, rme.add_pending_new_rows)
-
+PINS = ((110, 44, "312431287e1846bca345174aba205d3e66bff249d0da76b8d22f479409784ab0"), (109, 7, "fae603361f13d1414e2dd7c7cebb0ce53880b713675d0d69aa4d99832fa19934"))
+PENDING_NEW_ROWS = {("aof", "human_empire", "Good Fighter"): 167, ("aofs", "saurians", "Reliable when Shooting"): 177}
+# Empty faction keys the maps already carried; the map may only shrink this list (an empty key shadows the folder alias).
+EMPTY_FACTIONS = {
+    "gf": set("duchies_of_vinci|ghostly_undead|giant_tribes_change_disciples|giant_tribes_war_disciples|halflings|havoc_dwarves|havoc_warriors|human_empire|kingdom_of_angels|ogres|orcs|shadow_stalkers|sky_city_dwarves|wood_elves".split("|")),
+    "aof": set("alien_hives|blessed_sisters|dao_union|dark_brothers|dark_prime_brothers|havoc_brothers|human_defense_force|infected_colonies|knight_brothers|knight_prime_brothers|machine_cults|orc_marauders|titan_lords_change_disciples|titan_lords_war_disciples|voidspace_stalkers|watch_brothers|watch_prime_brothers".split("|")),
+    "gff": set(), "aofs": set(), "aofr": set(),
+}
 
 def _load(system):
-    with open(os.path.join(ROOT, "rules_mechanics_%s.json" % system), encoding="utf-8") as fh:
-        return json.load(fh)
+    return json.loads(Path(os.path.join(ROOT, "rules_mechanics_%s.json" % system)).read_text(encoding="utf-8"))
 
+def test_edition_and_skirmish_rows_are_pinned():
+    for epoch, count, digest in PINS:
+        rows = committed_rows(where=lambda e, epoch=epoch: e.get("since_epoch") == epoch); assert len(rows) == count and digest_rows(rows) == digest, epoch
 
-def test_a_new_rows_pass_adds_no_faction_key_of_another_system():
+def test_committed_maps_add_no_new_empty_faction_key():
     for system in SYSTEMS:
-        for add in PASSES:
-            m = _load(system)
-            before = set(m["factions"])
-            add(system, m["common"], m["factions"])
-            added = sorted(set(m["factions"]) - before)
-            assert not [f for f in added if not m["factions"][f]], (system, add.__name__, added)
+        empty = {faction for faction, section in _load(system)["factions"].items() if not section}; assert empty <= EMPTY_FACTIONS[system], (system, sorted(empty - EMPTY_FACTIONS[system]))
 
-
-def test_a_new_rows_pass_still_writes_its_own_system_rows():
-    for add, table in ((rme.add_edition_new_rows, rme.EDITION_361_NEW_ROWS), (rme.add_pending_new_rows, rme.PENDING_NEW_ROWS)):
-        for (system, faction, name) in table:
-            m = copy.deepcopy(_load(system))
-            section = m["common"] if faction == "common" else m["factions"].get(faction, {})
-            section.pop(name, None)
-            add(system, m["common"], m["factions"])
-            got = m["common"] if faction == "common" else m["factions"][faction]
-            assert name in got, (add.__name__, system, faction, name)
+def test_pending_new_rows_stay_in_their_own_system():
+    for (system, faction, name), epoch in PENDING_NEW_ROWS.items():
+        assert _load(system)["factions"][faction][name]["since_epoch"] == epoch, (system, faction, name)
+        assert all(name not in _load(other)["factions"].get(faction, {}) for other in SYSTEMS if other != system), (system, faction, name)
