@@ -679,6 +679,9 @@ pub struct Ctx {
     pub indirect_weapons_from: &'static str,
     /// A live `grants_rule: "AP(+1) in melee"` (Piercing Fighting Mark).
     pub pierce_melee_grant: bool,
+    /// The marked-target spell behind `pierce_melee_grant` (Berserker Frenzy, `PENDING_EPOCH_GFF_MELEE_MARK`), named by the
+    /// melee's AP line; "" for the Piercing Fighting Mark.
+    pub pierce_melee_from: &'static str,
     /// A live `grants_rule: "Piercing Assault"` — AP(+1) while charging.
     pub pierce_assault_grant: bool,
     // --- EPOCH 44 SURGE MARK (sweep C row `Surge Mark`). ---
@@ -4692,6 +4695,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         pierce_shooting_from: "",
         indirect_weapons_from: "",
         pierce_melee_grant: false,
+        pierce_melee_from: "",
         pierce_assault_grant: false,
         surge_mark_grant: false,
         indirect_mark: false,

@@ -538,6 +538,7 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"sync_model_wounds",
 	"sync_regiment_frontage",
 	"sync_regiment_wounds",
+	"sync_regiment_pose",
 	"sync_model_marker",
 	"sync_unit_marker",
 	"sync_model_marker_value",
@@ -1222,6 +1223,20 @@ func sync_regiment_frontage(unit_id: String, new_frontage: int) -> void:
 	gu.unit_properties["frontage"] = new_frontage
 
 
+## RPC: Sync a regiment's pose after the rules core moved it (AoF:R): the tray to `tray_pos` / `tray_yaw`, then each
+## member to its tray-local x/z (`RegimentTray.place_members`). No re-form on this side: the core's picture stands.
+@rpc("any_peer", "call_remote", "reliable")
+func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, members: Array) -> void:
+	if not army_manager:
+		return
+	var regiment = army_manager.regiments.get(unit_id)
+	if regiment == null or not is_instance_valid(regiment.tray):
+		return
+	regiment.tray.global_position = tray_pos
+	regiment.tray.rotation.y = tray_yaw
+	regiment.tray.place_members(members)
+
+
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
 ## model's alive/wounds state from the counter (back rank dies first), re-ranks the
 ## block, and refreshes the counter label. Mirrors the frontage sync path. `picked`
@@ -1460,6 +1475,13 @@ func broadcast_model_wounds(model: ModelInstance) -> void:
 func broadcast_regiment_frontage(unit_id: String, new_frontage: int) -> void:
 	if is_multiplayer_active() and not unit_id.is_empty():
 		_remote_call("sync_regiment_frontage", [unit_id, new_frontage], 0)
+
+
+## Broadcast where the rules core put a regiment (AoF:R): the tray's pose and the members' tray-local x/z. Reliable: the
+## unreliable move batch names member ids the peer's ObjectManager lookup cannot reach (members are tray children).
+func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, members: Array) -> void:
+	if is_multiplayer_active() and not unit_id.is_empty():
+		_remote_call("sync_regiment_pose", [unit_id, tray_pos, tray_yaw, members], 0)
 
 
 ## Broadcast a regiment pooled-wound counter change so the peer recomputes the

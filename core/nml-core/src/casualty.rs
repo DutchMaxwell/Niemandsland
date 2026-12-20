@@ -153,13 +153,17 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
         return Some((0..state.positions[u].len()).rev().collect());
     }
     let order = casualty_order(state, u)?;
-    if order.len() <= 2 {
-        return Some(order);
-    }
     let host = state.attached_to[u].unwrap_or(u);
     let mut group: Vec<(usize, usize)> = (0..state.positions[host].len()).map(|m| (host, m)).collect();
     for &h in state.attached[host].iter() {
         group.extend((0..state.positions[h].len()).map(|m| (h, m)));
+    }
+    // `PENDING_EPOCH_CHAIN_CASUALTY_COUNT`: two bodies stay coherent whichever goes, so the short cut counts the whole group
+    // (joined Heroes included); below it the unit's own models, as the table's old `chain_casualty_order` counted.
+    let whole_group = crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CHAIN_CASUALTY_COUNT);
+    let bodies = if whole_group { group.len() } else { order.len() };
+    if bodies <= 2 {
+        return Some(order);
     }
     // The unit's chain at this epoch (`Book::chain_in_at`): the Firefight 9 in from its own placeholder on, so records
     // stamped before it keep the 6 in they played with.
@@ -172,7 +176,10 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
     for (m, k) in state.kits[u].iter().enumerate() {
         forced[slot(m)] = k.wounds_max > 1 && state.wounds[u][m] < k.wounds_max;
     }
-    let picked = chain_order_over(&bases, order.iter().map(|&m| slot(m)).collect(), &forced, max_chain, max_picks);
+    let slots: Vec<usize> = order.iter().map(|&m| slot(m)).collect();
+    // From `PENDING_EPOCH_CHAIN_CASUALTY_COUNT` the group size was checked above, so the pick runs even for a unit of two
+    // with a joined Hero; below it (and on the table's door) `chain_order_over` keeps its own short cut.
+    let picked = if whole_group { chain_pick_over(&bases, slots, &forced, max_chain, max_picks) } else { chain_order_over(&bases, slots, &forced, max_chain, max_picks) };
     Some(picked.into_iter().map(|s| group[s].1).collect())
 }
 
@@ -190,6 +197,14 @@ pub struct ChainBase {
 /// gap within 1" (3" across a height step over 1") plus the 0.01" tape slack. Returns slots in removal order.
 pub fn chain_order_over(bases: &[ChainBase], order: Vec<usize>, forced: &[bool], max_chain: f64, max_picks: Option<usize>) -> Vec<usize> {
     if order.len() <= 2 {
+        return order;
+    }
+    chain_pick_over(bases, order, forced, max_chain, max_picks)
+}
+
+/// `chain_order_over` without its short cut on the casualty unit's own count: the pick over the whole group.
+fn chain_pick_over(bases: &[ChainBase], order: Vec<usize>, forced: &[bool], max_chain: f64, max_picks: Option<usize>) -> Vec<usize> {
+    if order.len() <= 1 {
         return order;
     }
     let n = bases.len();
