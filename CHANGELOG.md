@@ -17,6 +17,8 @@ kept as written.
 
 - **Pending rules epoch 182: Berserker Frenzy marks enemies for melee.** The Grimdark Future: Firefight Berserker Clans spell picks up to two enemy units, and the next friendly melee against each strikes with AP +1, once per marked unit. It used to be cast without an effect. Games recorded before epoch 182 replay unchanged.
 
+- **Pending rules epoch 185: Terrifying Fury and Searing Heat take effect at the table.** The target now takes the morale test the spell calls for; a failed test leaves it Shaken and Fatigued, with both lines in the battle log. Before, the cast landed without an effect.
+
 - **Pending rules epoch 183: a unit of two models with a joined Hero keeps its coherency when it takes a casualty.** The game now removes the model whose loss keeps the unit together, as it already did for bigger groups; before, it could remove the middle model and split the unit.
 
 - **No false "apply it manually" note for a rule an aura grants.** A unit with a modeled aura, such as a Grimdark Future: Firefight Bravery Aura, no longer gets the battle-log note that the granted rule (Bravery) "is not automated in solo". The aura already applies it, and a player who followed the note added the bonus a second time. A rule that nothing plays still gets the note.

@@ -1383,6 +1383,11 @@ pub const PENDING_EPOCH_CHAIN_CASUALTY_COUNT: u32 = 183;
 /// once-mark (`mods::terrain_once_mark`) is spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack
 /// on either side. Below 184 the cast lands without effect and the sim's mark waits for the unit's next attack, as recorded.
 pub const PENDING_EPOCH_TRAY_TERRAIN_MARK: u32 = 184;
+/// Pending (0.3.17): Terrifying Fury and Searing Heat (GF, GF: Firefight, AoF, AoF: Skirmish v3.6.1: one enemy unit in sight
+/// within 18" takes a morale test; failed = Shaken, as every failed morale test, and Fatigued). From 185 the table's cast
+/// (`sim::tray_cast`) rolls that test on the target's tray through the Fatigue Debuff's own `fatigue_test_on`; below 185 the
+/// cast lands without effect, as every earlier recording did.
+pub const PENDING_EPOCH_TRAY_FATIGUE_TEST: u32 = 185;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
