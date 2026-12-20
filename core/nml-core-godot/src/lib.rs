@@ -6306,16 +6306,11 @@ fn table_profile_out(p: &nml_core::unit::ShootProfile, rules: &Variant) -> VarDi
     d
 }
 
-/// The table's activation step path seams, layered on top of the header epoch's seams.
-/// Forces `hero_attach: true` AND `no_engage_fold: false` so joined heroes participate in
+/// The table's activation step path seams, layered on top of the header epoch's seams (`plan::table_step_seams`, which
+/// the golden harness plays too). Forces `hero_attach: true` AND `no_engage_fold: false` so joined heroes participate in
 /// `engage_gap_in` regardless of the AI preset's `BattleSim.hero_fold_enabled()` search knob.
 fn step_seams(base: Seams) -> Seams {
-    Seams {
-        moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true, no_engage_fold: false,
-        range_by_base_edge: true, fire_in_range_only: true, casualties_bearers_last: true,
-        hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
-        ..base
-    }
+    nml_core::plan::table_step_seams(base)
 }
 
 fn coherency_bases(q: &serde_json::Value, standing_height: bool) -> Vec<nml_core::coherency::Base> {
