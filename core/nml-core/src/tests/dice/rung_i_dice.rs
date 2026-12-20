@@ -154,12 +154,14 @@ use super::*;
         let def = defender(4, 5);
         let named = Ctx { quality: 4, pierce_melee_grant: true, pierce_melee_from: "Berserker Frenzy", ..shooter(4) };
         let plain = Ctx { quality: 4, pierce_melee_grant: true, ..shooter(4) };
-        let (mut t1, mut t2) = (Tray::seeded(27), Tray::seeded(27));
+        // Fixed dice: six 6s to hit, six 1s to save; a supplied tray keeps its lines (a seeded one writes none).
+        let dice = || Tray::supplied(vec![vec![6; 6], vec![1; 6]]);
+        let (mut t1, mut t2) = (dice(), dice());
         let m = resolve_melee_with_tray(&[striker(&blades, &[0], &[6], &named)], &def, "Target", false, true, true, &mut t1);
         let p = resolve_melee_with_tray(&[striker(&blades, &[0], &[6], &plain)], &def, "Target", false, true, true, &mut t2);
         assert_eq!(m.rolls[1].target, 5, "AP(+1) once: saves on 5+, not 6+");
         assert_eq!(m.rolls[1].target, p.rolls[1].target, "the same single step as the Piercing Fighting Mark");
         let line = "Berserker Frenzy: Striker strikes with AP(+1) against Target (once)";
-        assert_eq!(m.log.iter().filter(|l| l.contains(line)).count(), 1, "{:?}", m.log);
-        assert!(!p.log.iter().any(|l| l.contains("strikes with AP(+1) against")), "{:?}", p.log);
+        assert_eq!(t1.all_lines().iter().filter(|l| l.text == line).count(), 1, "{:?}", t1.all_lines());
+        assert!(!t2.all_lines().iter().any(|l| l.text.contains("strikes with AP(+1) against")), "{:?}", t2.all_lines());
     }
