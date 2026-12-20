@@ -1062,10 +1062,15 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 
 ## The ranged pick needs a living bearer and a shooting profile. Keep the
 ## melee probe's existing weapon scan. The core filters ranged profiles.
+## An unused unit-level Takedown feat (GF: Firefight "Takedown Shot", AoF: Skirmish "Takedown Strike") asks the same pick;
+## the core's `takedown_choice` decides for which attack it holds, so the probe does not tell shooting from melee.
 static func _takedown_weapon(unit: GameUnit, shooting := false) -> bool:
 	for u in [unit] + unit.get_attached_heroes():
 		if shooting and (u as GameUnit).is_destroyed():
 			continue
+		if takedown_feats_of(u).any(func(n: String) -> bool:
+				return not bool((u as GameUnit).unit_properties.get("takedown_bonus_used_%s" % n, false))):
+			return true
 		var src := (u as GameUnit).source_data as OPRApiClient.OPRUnit
 		for w in src.weapons if src != null else []:
 			for r in (w as OPRApiClient.OPRWeapon).special_rules:
