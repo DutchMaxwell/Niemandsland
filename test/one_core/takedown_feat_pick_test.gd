@@ -28,6 +28,7 @@ func before_test() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main, false)   # the pick prompt waits for the click, as on the table
+	_main.seed_tray_rng(8)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	SoloHarness.lesson_paused(_main)
@@ -61,11 +62,12 @@ func _table(feat: String, system: String, faction: String, weapon: Dictionary, g
 
 ## Drives `intent` for `carrier`, clicks the target's third model when the pick prompt opens. Returns whether it opened.
 func _drive_and_click(carrier: GameUnit, target: GameUnit, intent: Array) -> bool:
-	_main.seed_tray_rng(7)
 	var h := CoreActivation.capture(_main)
 	var done := [null]
+	var on_throw := func(_kind: String, _index: int) -> void:
+		SoloHarness.instant(_main, true)   # after the pick: the dice ride the seeded batch
 	var go := func() -> void:
-		done[0] = await CoreActivation.drive(_main, h, carrier, intent, false)
+		done[0] = await CoreActivation.drive(_main, h, carrier, intent, false, on_throw)
 	go.call()
 	var clicked := false
 	var until := Time.get_ticks_msec() + 20000   # a time budget: the prompt waits on real-time pacing, not on frames
@@ -105,7 +107,7 @@ func test_an_unused_takedown_strike_asks_the_melee_pick(timeout := 300000,
 	var units := _table("Takedown Strike", "aofs", "furious_tribes", {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}, 6.0)
 	var carrier: GameUnit = units[0]
 	var target: GameUnit = units[1]
-	CoreActivation._choice_on = {"post_melee": false}   # the consolidation drag is not this test's choice
+	CoreActivation._choice_on = {"post_melee": false, "push": false}   # not this test's choices
 	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id}]
 	assert_array(CoreActivation.pending_choices(_main, carrier, intent)).override_failure_message(
 		"the seam never probes the Takedown Strike pick").contains(["takedown_model:%s:%s:melee" % [carrier.unit_id, target.unit_id]])
