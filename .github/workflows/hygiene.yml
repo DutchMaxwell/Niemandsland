@@ -42,6 +42,8 @@ jobs:
       - name: Table census counter is current
         # P4.D-2: red on a stale test/one_core/table_census.txt (run `python3 tools/table_census.py --write`) or on a prod
         # caller of an old table function that tools/table_census.json does not list.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 tools/table_census.py --check
       - name: Docs version matches the engine (truth-pass guard)
         run: |
