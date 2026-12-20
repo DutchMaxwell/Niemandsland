@@ -4419,13 +4419,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	else:
 		mode = human_shot_mode(main, attacker)
 	var t: Array = (s["transcript"] as Array).duplicate()
-	if auto:   # the engine rolled the Auto move's Dangerous test (`_run_player_intent`), so the core does not roll it again
-		if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
-			var merged: Dictionary = (t[1] as Dictionary).duplicate()
-			merged["dangerous"] = true
-			t[1] = merged
-		else:
-			t.insert(1, {"t": "paid", "start": false, "dangerous": true, "beats": false})
+	# An Auto move's Dangerous test is not paid here: `_run_player_intent` leaves it to this shot (one test, end morale).
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
 	var shots := _human_shots(main, attacker, target, int(s["handle"]), t)

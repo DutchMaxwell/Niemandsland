@@ -9183,7 +9183,14 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		await radial_menu_controller.card_end_activation(unit)
 		return
 	var dangerous_dice: int = int(report.get("dangerous_dice", 0))
-	if dangerous_dice > 0:
+	# GF / AoF 3.6.1 core rules (terrain, morale): one Dangerous test per activation, its morale at the activation's end.
+	# A core unit's Advance or Rush leaves both to the core (its shot, or the card's End); the table rolls only a Charge's,
+	# which the core's charge reads as paid, or a unit the core does not take.
+	# The Auto move becomes the session's placement, so the core tests the ground the unit walked, not its start.
+	var core_tests: bool = verb != AiDecision.Action.CHARGE and CoreActivation.is_core_unit(self, unit) \
+		and CoreActivation.session_open(unit.unit_id) \
+		and bool(CoreActivation.place(self, unit, CoreActivation.declared_mode(self), {}).get("ok", false))
+	if dangerous_dice > 0 and not core_tests:
 		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
 		if unit.is_destroyed():
 			return
