@@ -4653,6 +4653,7 @@ func _solo_phase_start(i: int, owed: int) -> void:
 		var done: Array = solo_controller.deploy_place_n(owed)
 		placed[slot] = int(placed.get(slot, 0)) + done.size()
 		_solo_log_vanguard_notes()
+		_solo_log_deploy_no_room()
 		_log_rule_event(BattleLog.Category.GENERAL, "Phase %d of %d (%s, %s): NACHTMAHR deploys %d unit(s)" % [i + 1, phases.size(), role, share, done.size()], true)
 		(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array(done.map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
 		_solo_deploy_fsm["phase_done"] = owed
@@ -5031,6 +5032,17 @@ func _solo_log_vanguard_notes() -> void:
 	solo_controller.vanguard_notes.clear()
 
 
+## The AI units the rules core set up after their zone ran out of free room (the fewest-overlap spot): one
+## battle-log line each, so a crowded zone is never silent. Placement is unchanged; the list is cleared.
+func _solo_log_deploy_no_room() -> void:
+	if solo_controller == null:
+		return
+	var cite := OPRApiClient.rules_cite(_solo_rules_system())
+	for unit_name in solo_controller.deploy_no_room:
+		_log_rule_event(BattleLog.Category.GENERAL, "NACHTMAHR finds no free spot for %s in its deployment zone and sets it up where it overlaps the fewest models (%s)" % [unit_name, cite], true)
+	solo_controller.deploy_no_room.clear()
+
+
 ## One AI deployment turn of the CURRENT stage (the core named the AI) — or the stage's rest when it places `alone`.
 func _solo_deploy_ai_turn(alone: bool) -> void:
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
@@ -5039,11 +5051,13 @@ func _solo_deploy_ai_turn(alone: bool) -> void:
 		var n: int = solo_controller.deploy_remaining_main() if phase == "main" else solo_controller.deploy_remaining_scouts()
 		if n > 0 and battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys its remaining %d unit(s)%s" % [n, (" (scouts)" if phase == "scout" else "")], true)
 		if n > 0: (_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array((solo_controller._deploy_alt.get("placed", []) as Array).slice(prev).map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
+		_solo_log_deploy_no_room()
 		_solo_deploy_phase_advance(solo_controller.ai_slot)
 		return
 	var unit: GameUnit = solo_controller.deploy_next_one() if phase == "main" else solo_controller.deploy_next_scout()
 	if unit != null:
 		_solo_log_vanguard_notes()
+		_solo_log_deploy_no_room()
 		_solo_focus_on_unit(unit)
 		if battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys %s — your turn" % unit.get_name(), true)
 		(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append(unit.get_name())
@@ -17883,7 +17897,18 @@ func _on_deploy_settle_illegal(offenders: Array) -> void:
 	var cite := OPRApiClient.rules_cite(_solo_rules_system())
 	for entry in offenders:
 		var unit := entry.get("unit") as GameUnit
-		if unit == null or _solo_is_ai_unit(unit):
+		if unit == null:
+			continue
+		if _solo_is_ai_unit(unit):   # NACHTMAHR's unit stands as placed too: named once per reason set and deployment
+			var words: Array = []
+			for reason in entry.get("reasons", PackedStringArray()):
+				words.append("stands where no model may stand" if str(reason) == "forbidden rest" else SETTLE_REASON_WORDS.get(str(reason), str(reason)))
+			var said: Dictionary = _solo_deploy_fsm.get_or_add("ai_settle_named", {})
+			var key := "%s|%s" % [unit.get_name(), ",".join(words)]
+			if not words.is_empty() and not said.has(key):
+				said[key] = true
+				_log_rule_event(BattleLog.Category.GENERAL, "NACHTMAHR's %s %s after its deployment (%s); it stands as placed" % [
+					unit.get_name(), " and ".join(words), cite], true)
 			continue
 		var problems: Array = []
 		for reason in entry.get("reasons", PackedStringArray()):
