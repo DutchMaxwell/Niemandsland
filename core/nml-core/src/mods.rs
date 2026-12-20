@@ -662,6 +662,12 @@ pub fn granted_terrain_debuff(state: &State, i: usize, rule: &str, rules_epoch: 
     rule_on(rules_epoch, EPOCH_27_TERRAIN_DEBUFF) && granted(state, i, rule)
 }
 
+/// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: a carried terrain once-mark ("counts as being in Difficult / Dangerous Terrain once"),
+/// spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack.
+pub fn terrain_once_mark(r: &LiveMod) -> bool {
+    r.once && !r.attackers && matches!(&*r.grants_rule, "Dangerous Terrain" | "Difficult Terrain")
+}
+
 /// EPOCH 23 INERT MARKS — the exact-string twin of `granted`: the Piercing
 /// marks' `grants_rule` values ("AP(+1) in melee" / "AP(+1) when shooting")
 /// name the EFFECT, not a registry rule, so `base_rule_name`'s split at the

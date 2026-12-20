@@ -764,6 +764,18 @@ pub fn cast_base_target(base: i64, net: i64) -> i64 {
     if net != 0 { (base - net).clamp(2, 6) } else { base }
 }
 
+/// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: the terrain a landed Cursed Stride / Summoned Vipers ("Dangerous Terrain") or Aura of
+/// Pestilence / Desert Storm ("Difficult Terrain") makes the picked unit count as being in once, "" otherwise. The one answer
+/// for the core's tray cast and the table's record (`NmlCore.terrain_mark`).
+pub fn terrain_mark_of(spell: &str, rules_epoch: u32) -> &'static str {
+    match utility_archetype_of(spell) {
+        Some(UtilityArchetype::TerrainHazard { dangerous }) if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK) => {
+            if dangerous { "Dangerous Terrain" } else { "Difficult Terrain" }
+        }
+        _ => "",
+    }
+}
+
 /// The rule a landed marked-target spell hands friendly attackers of the picked unit, "" when `spell` is none or the record's
 /// epoch is below the grant's own gate (`mark_since_epoch`). The one answer for the sim's cast, the core's tray cast and the table's
 /// record (`NmlCore.marked_target_grant`), so all three place the same attackers-side once-record.

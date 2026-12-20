@@ -1377,6 +1377,12 @@ pub const PENDING_EPOCH_GFF_MELEE_MARK: u32 = 182;
 /// counting its joined Heroes, so two models with a joined Hero lost the middle model and split. From 183 the short cut
 /// counts the whole group (host models plus joined Heroes); below 183 every recording replays its order.
 pub const PENDING_EPOCH_CHAIN_CASUALTY_COUNT: u32 = 183;
+/// Pending (0.3.17): Cursed Stride and Summoned Vipers (one enemy unit in sight within 18" counts as being in Dangerous Terrain
+/// once), Aura of Pestilence and Desert Storm (the same, Difficult Terrain), GF, GF: Firefight, AoF, AoF: Skirmish v3.6.1. From
+/// 184 the table's cast (`sim::tray_spell_effect`) leaves the once-mark `spell::terrain_mark_of` names, and a carried terrain
+/// once-mark (`mods::terrain_once_mark`) is spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack
+/// on either side. Below 184 the cast lands without effect and the sim's mark waits for the unit's next attack, as recorded.
+pub const PENDING_EPOCH_TRAY_TERRAIN_MARK: u32 = 184;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH

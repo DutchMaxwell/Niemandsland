@@ -4936,6 +4936,13 @@ impl NmlCore {
         GString::from(nml_core::spell::mark_scope(&grant.to_string()))
     }
 
+    /// The terrain a landed Cursed Stride / Summoned Vipers / Aura of Pestilence / Desert Storm makes the picked unit count as
+    /// being in once at `rules_epoch`, "" otherwise (`spell::terrain_mark_of`): the table's record carries it as a once-grant.
+    #[func]
+    fn terrain_mark(&self, spell: GString, rules_epoch: i64) -> GString {
+        GString::from(nml_core::spell::terrain_mark_of(&spell.to_string(), rules_epoch.max(0) as u32))
+    }
+
     /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
     #[func]
     fn spell_bridge_flag(&self, grant: GString) -> GString {
