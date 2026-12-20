@@ -709,6 +709,21 @@ pub fn token_drain_of(name: &str, effect_kind: &str, rules_epoch: u32) -> i64 {
     }
 }
 
+/// Whether the tray cast (`sim::tray_cast`, the engine-play activation) resolves a landed `effect_kind` spell itself at
+/// `rules_epoch`, so the table must not ask the player to apply it by hand: the token drain, the morale-test push and the
+/// marked-target grant. The other utility archetypes land only on the expectation path; the table keeps its manual note.
+pub fn tray_resolves_utility(name: &str, effect_kind: &str, rules_epoch: u32) -> bool {
+    if effect_kind != "utility" {
+        return false;
+    }
+    match utility_archetype_of(name) {
+        Some(UtilityArchetype::TokenDrain { .. }) => token_drain_of(name, effect_kind, rules_epoch) > 0,
+        Some(a @ UtilityArchetype::PushOnFailedMorale { .. }) => a.on_at(rules_epoch),
+        Some(UtilityArchetype::MarkVs { .. }) => !marked_target_grant(name, rules_epoch).is_empty(),
+        _ => false,
+    }
+}
+
 /// Splits a unit-wide loss of `drain` spell tokens host-first across living casters, floor 0.
 pub fn token_drain_split(held: &[i64], drain: i64) -> Vec<i64> { draw_aura_tokens(held, drain) }
 
@@ -907,3 +922,7 @@ mod spell_payment_tests;
 #[cfg(test)]
 #[path = "tests/spell_token_drain.rs"]
 mod spell_token_drain_tests;
+
+#[cfg(test)]
+#[path = "tests/tray_resolves_utility.rs"]
+mod tray_resolves_utility_tests;

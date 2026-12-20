@@ -122,7 +122,8 @@ The default run covers:
   model lands within 1 mm of that preview on both peers, and the host rolls its own saves against
   the volley (the guest's tray rolls none).
 - with `--include-one-core` (CI runs it too, with the core installed) or alone with `--one-core-only`:
-  one core P3 step 54, `NML_ONE_CORE_ACTIVATION=1` on both peers in an agreed Automatic room. Each
+  the one-core activation flow on both peers in an agreed Automatic room (always on when `NmlCore` is
+  installed; the old `NML_ONE_CORE_ACTIVATION` switch is retired). Each
   plain activation runs through the production doors (Activate, a drag, End) and the other table's
   digest check is silent, also for the round's last activation (the guest's, which ends round 1 on
   the host). Then a desync planted on the host is reported, the guest pushes only what differs, and
@@ -153,10 +154,10 @@ python -m pip install -r relay/requirements.txt
 python test/mp/run_two_instance.py --run-dir reports/mp-two-instance
 ```
 
-For the project's Flatpak Godot installation:
+With a Flatpak Godot installation:
 
 ```bash
-relay/.venv/bin/python test/mp/run_two_instance.py \
+python test/mp/run_two_instance.py \
   --godot "flatpak run --filesystem=home --share=network org.godotengine.Godot" \
   --run-dir reports/mp-two-instance
 ```
@@ -168,8 +169,8 @@ driver chooses a free relay port unless `--port` is supplied and waits for at
 least 3500 MB of available memory before starting either Godot process.
 
 The activation-economy transport scenario (#665, merged) passes and runs with
-`--include-transport`: two extra checkpoints (13 instead of the default 11) in
-~30 s on one machine. The default three-pass command stays at 11 checkpoints.
+`--include-transport`: two extra checkpoints (15 instead of the default 13).
+The default three-pass command stays at 13 checkpoints.
 
 ```bash
 python test/mp/run_two_instance.py --run-dir reports/mp-two-instance-transport \

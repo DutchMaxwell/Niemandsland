@@ -19,6 +19,8 @@ Start with the repo entry points: [`../README.md`](../README.md) (project overvi
 | [`RULES_PIPELINE.md`](RULES_PIPELINE.md) | How a rule goes from the book to the map, the core, the battle log and its tests |
 | [`TESTING.md`](TESTING.md) | Test layers, CI jobs, identity games, AI timing, two-instance multiplayer |
 | [`glossary.md`](glossary.md) | Shared vocabulary used in code, tests, docs and pull requests |
+| [`../.github/pull_request_template.md`](../.github/pull_request_template.md) | What a pull request description contains: the change, the evidence, the merge risk |
+| [`RELEASE_NOTES_TEMPLATE.md`](RELEASE_NOTES_TEMPLATE.md) | How a release's `CHANGELOG.md` section is laid out; that section is the release body |
 
 ## Architecture decisions
 

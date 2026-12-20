@@ -1,0 +1,391 @@
+{
+  "answers": {},
+  "book": "Age of Fantasy 3.6.1 core rules p.1 shooting (our words): one Quality test per attack, each success a hit, one Defense roll per hit, each fail a wound, one model removed per wound. Five archers fire one bow attack each at a ten-model unit standing in the open; it keeps more than half, so no morale test.",
+  "dice": {
+    "attack": [
+      [
+        6,
+        5,
+        4,
+        3,
+        1
+      ]
+    ],
+    "defense": [
+      [
+        5,
+        2,
+        1
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "a1_age_of_fantasy_volley_in_the_open",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_a": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 5,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Archers",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p1_0_a",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 5,
+            "name": "Bow",
+            "range": 24,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_b": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 10,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Warband",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_0_b",
+        "weapons": [],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "intent": {
+    "kind": 0,
+    "shoot": "p2_0_b"
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 5,
+        "at_in": [
+          [
+            -6.0,
+            -3.0
+          ],
+          [
+            -6.0,
+            -1.5
+          ],
+          [
+            -6.0,
+            0.0
+          ],
+          [
+            -6.0,
+            1.5
+          ],
+          [
+            -6.0,
+            3.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_a",
+        "wounds": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "alive": 8,
+        "at_in": [
+          [
+            12.0,
+            -3.75
+          ],
+          [
+            12.0,
+            -2.25
+          ],
+          [
+            12.0,
+            -0.75
+          ],
+          [
+            12.0,
+            0.75
+          ],
+          [
+            12.0,
+            2.25
+          ],
+          [
+            12.0,
+            3.75
+          ],
+          [
+            12.0,
+            5.25
+          ],
+          [
+            12.0,
+            6.75
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_b",
+        "wounds": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lines": [
+      "Archers fires at Warband",
+      "Archers fires Bow at Warband — 3 hits",
+      "Warband saves on 5+",
+      "Warband takes 2 wounds (8/10)",
+      "Warband loses 2 models (8/10)"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          6,
+          5,
+          4,
+          3,
+          1
+        ]
+      ],
+      [
+        "defense",
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    ]
+  },
+  "plant": "the hit test read as Quality+1 (dice.rs quality test) - the 4 no longer hits, one wound fewer",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_a": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 5,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            -0.15239999999999998,
+            0.0,
+            -0.07619999999999999
+          ],
+          [
+            -0.15239999999999998,
+            0.0,
+            -0.038099999999999995
+          ],
+          [
+            -0.15239999999999998,
+            0.0,
+            0.0
+          ],
+          [
+            -0.15239999999999998,
+            0.0,
+            0.038099999999999995
+          ],
+          [
+            -0.15239999999999998,
+            0.0,
+            0.07619999999999999
+          ]
+        ],
+        "radii": [
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_b": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 10,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.30479999999999996,
+            0.0,
+            -0.17145
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            -0.13335
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            -0.09525
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            -0.05715
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            -0.019049999999999997
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            0.019049999999999997
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            0.05715
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            0.09525
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            0.13335
+          ],
+          [
+            0.30479999999999996,
+            0.0,
+            0.17145
+          ]
+        ],
+        "radii": [
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_a"
+}

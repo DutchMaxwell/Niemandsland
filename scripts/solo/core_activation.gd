@@ -612,6 +612,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 		if not bool(core.set_game_header(head)):
 			return 0
 		sc._core_header_done = true
+		sc._core_header_by_planner = false   # sent before the planner's knobs: `_core_plan` re-sends its own once
 		sc._core_terrain_sig = hash(head["terrain"])
 		sc._core_statics_builds = int(core.statics_builds())   # the header's build is #1, as in _core_plan
 	else:
@@ -1061,10 +1062,15 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 
 ## The ranged pick needs a living bearer and a shooting profile. Keep the
 ## melee probe's existing weapon scan. The core filters ranged profiles.
+## An unused unit-level Takedown feat (GF: Firefight "Takedown Shot", AoF: Skirmish "Takedown Strike") asks the same pick;
+## the core's `takedown_choice` decides for which attack it holds, so the probe does not tell shooting from melee.
 static func _takedown_weapon(unit: GameUnit, shooting := false) -> bool:
 	for u in [unit] + unit.get_attached_heroes():
 		if shooting and (u as GameUnit).is_destroyed():
 			continue
+		if takedown_feats_of(u).any(func(n: String) -> bool:
+				return not bool((u as GameUnit).unit_properties.get("takedown_bonus_used_%s" % n, false))):
+			return true
 		var src := (u as GameUnit).source_data as OPRApiClient.OPRUnit
 		for w in src.weapons if src != null else []:
 			for r in (w as OPRApiClient.OPRWeapon).special_rules:
@@ -1823,7 +1829,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 	if spell_token_drain(name, str(spell_effect.get("kind", ""))) > 0:
 		return   # instantaneous token loss is applied and logged directly by the rules core
 	var effect := cast_effect_of(name, spell_effect, AiActRecorder.rules_epoch)
-	main._solo_announce_spell_effect(caster, name, effect, targets)
+	main._solo_announce_spell_effect(caster, name, effect, targets, core_resolves_cast(name, str(spell_effect.get("kind", ""))))
 	var placed := effect.duplicate()
 	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
@@ -3711,6 +3717,9 @@ static func _land_feats(main, gu: GameUnit, d: Dictionary) -> void:
 		if takedown_feats_of(gu).has(str(name)):
 			main._sync_unit_property(gu, "takedown_bonus_used_%s" % str(name), true)
 			continue
+		if str(name) == "Speed Feat" or str(name) == "Speed Feat Aura":
+			main._sync_unit_property(gu, SoloController.speed_feat_flag(str(name)), true)
+			continue
 		push_error("CoreActivation.land_delta: %s spent the feat %s, which no table flag closes yet" % [gu.get_name(), name])
 
 
@@ -4387,7 +4396,7 @@ static func note_cast(gu: GameUnit) -> void:
 ## toasted, nothing was shot, the session stays open (the caller returns then). `refused` at the transcript's size is the
 ## core's own defect: reported, nothing toasted, the session stays open. `auto` (the Auto verbs' shot after the
 ## engine's own move): the unit's end positions reach the core first through `place`, the same check a dropped drag gets,
-## and the transcript says the engine paid the move's Dangerous test; a placement or a shot the core refuses is not taken,
+## and the core rolls the move's Dangerous test in this shot (one test, end morale); a placement or a shot it refuses is not taken,
 ## its reason in `auto_refused` (the caller's free roll names it). P4.D-13c: a target with no statline is no valid
 ## target: one line, nothing shot, the session stays open (the caller returns).
 static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Callable = Callable(), auto := false, declared := -1) -> bool:
@@ -4421,13 +4430,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	else:
 		mode = human_shot_mode(main, attacker)
 	var t: Array = (s["transcript"] as Array).duplicate()
-	if auto:   # the engine rolled the Auto move's Dangerous test (`_run_player_intent`), so the core does not roll it again
-		if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
-			var merged: Dictionary = (t[1] as Dictionary).duplicate()
-			merged["dangerous"] = true
-			t[1] = merged
-		else:
-			t.insert(1, {"t": "paid", "start": false, "dangerous": true, "beats": false})
+	# An Auto move's Dangerous test is not paid here: `_run_player_intent` leaves it to this shot (one test, end morale).
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
 	var shots := _human_shots(main, attacker, target, int(s["handle"]), t)
@@ -4537,6 +4540,13 @@ static func wounds_start(main, unit: GameUnit) -> Dictionary:
 	if host == null or not main._solo_activation_wounds_start.has(host.get_instance_id()):
 		return {}
 	return {"wounds_start": int(main._solo_activation_wounds_start[host.get_instance_id()])}
+
+## The table rolled the Dangerous test of `gu`'s move (its open session): the core reads it as paid and does not roll it again.
+static func table_paid_dangerous(gu: GameUnit) -> void:
+	if not _sessions.has(gu.unit_id):
+		push_error("table_paid_dangerous: %s has no open session" % gu.get_name())
+		return
+	_merge_paid(_sessions[gu.unit_id]["transcript"], {"dangerous": true})
 
 static func _merge_paid(t: Array, patch: Dictionary) -> void:
 	if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
@@ -5213,6 +5223,12 @@ static func draw_aura_tokens(helpers: Array, total: int) -> Array:
 ## Number of spell tokens a utility token-drain spell removes at the current rules epoch (0 below the pending epoch).
 static func spell_token_drain(spell_name: String, effect_kind: String) -> int:
 	return int(_boardless_core().spell_token_drain(spell_name, effect_kind, AiActRecorder.rules_epoch))
+
+
+## Whether the core's cast resolved this landed spell itself (`NmlCore.tray_resolves_utility`: token drain, morale-test push,
+## marked-target grant at the live epoch); the table's announce then asks for no manual application.
+static func core_resolves_cast(spell_name: String, effect_kind: String) -> bool:
+	return bool(_boardless_core().tray_resolves_utility(spell_name, effect_kind, AiActRecorder.rules_epoch))
 
 
 ## 3.6.1 utility token-drain reservation: caps an opposing interference pool via the core's drain & draw doors.
