@@ -72,6 +72,9 @@ var privacy_menu: PrivacyMenu = null
 var after_game_card: AfterGameCard = null
 var atmosphere_controller: AtmosphereController = null
 var _table_biome_presenter: TableBiomePresenter = null   # display only: the reference biome look on the table
+## Set on NOTIFICATION_WM_CLOSE_REQUEST: pending startup/table work must not extend the
+## closing frame.
+var _closing := false
 
 # Group rotation state
 var _is_group_rotating: bool = false
@@ -12973,7 +12976,14 @@ func _end_online_session(notify: bool = true) -> void:
 ## waiting out a drop.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_closing = true
 		_hide_window_for_close()
+		if is_inside_tree():
+			# The close flag is checked only after this frame: skip the next draw so a pending table
+			# rebuild cannot stall the closing window behind cold shader/pipeline compilation.
+			RenderingServer.set_render_loop_enabled(false)
+		if _table_biome_presenter != null:
+			_table_biome_presenter.cancel_pending_rebuild()
 		if network_manager != null and network_manager.is_multiplayer_active():
 			_end_online_session()
 
@@ -15776,6 +15786,8 @@ func _load_pending_battle(path: String) -> void:
 		var state: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		var specs := ScenarioLoader.model_specs(state) if state is Dictionary else []
 		while not specs.is_empty():
+			if _closing:
+				return
 			loading = LoadingOverlay.new()
 			loading.fade_in = false
 			add_child(loading)
@@ -15793,6 +15805,8 @@ func _load_pending_battle(path: String) -> void:
 				return
 		if _tutorial_board_pending and _tutorial_mode:
 			call_deferred("_start_tutorial")
+	if _closing:
+		return
 	var error: Error = await save_manager.load_game(path) if practice else await _load_player_save(path)
 	if loading != null:
 		_army_loading_overlay = null
@@ -19370,28 +19384,6 @@ func _solo_unit_held(unit: GameUnit) -> bool:
 	if opr_army_manager == null or unit == null:
 		return true
 	return CoreActivation.unit_held(unit, opr_army_manager.current_round)
-
-
-## The house card: one line per legal enemy, then — when a spread is legal — stack vs spread.
-func _solo_precision_tag_pick_dialog(member: GameUnit, legal: Array, markers: int) -> Dictionary:
-	var card := PromptCard.new("Precision Tag",
-		"%s may tag one enemy in range. Pick the target:" % member.get_name(), "", "Let the AI pick")
-	for t in legal:
-		var gu := t as GameUnit
-		var line := HouseStyle.action_line(gu.get_name())
-		line.pressed.connect(func() -> void: card.resolve(gu))
-		card.rows.add_child(line)
-	add_child(card)
-	var target: Variant = await card.answer({})
-	if not (target is GameUnit):
-		return {}
-	var picked := target as GameUnit
-	var spread := false
-	if markers >= 2 and legal.size() >= 2:
-		spread = await _solo_ask("Precision Tag",
-			"%d tokens: stack all on %s, or spread one on each of up to %d units?" % [
-				markers, picked.get_name(), markers], "Spread 1 each", "Stack on %s" % picked.get_name())
-	return {"target": picked, "spread": spread}
 
 
 ## Round-start accrual: +1 marker per per_round growth rule while the unit stands and isn't Shaken
