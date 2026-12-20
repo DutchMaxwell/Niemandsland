@@ -7,8 +7,9 @@ not there yet and what to watch for. The full done / in-progress / planned break
 
 ## Known in 0.3.16.0-alpha
 
-- **NACHTMAHR vs built-in reference AI:** In our internal test matches against the built-in
-  reference AI, the opponent scores slightly lower than in 0.3.15; we are investigating.
+- In Grimdark Future, **NACHTMAHR** scored about 6 percentage points lower against our test
+  opponent than in 0.3.15 (350 games, 95% range −10.7 to −1.9). The gain of about 6 percentage
+  points in Age of Fantasy is still uncertain (100 games, 95% range −0.3 to +13.3).
 - **Age of Fantasy: Regiments online:** When the AI or the rules automation moves a regiment (an
   AI seat, or a room with automatic rules), the other player's table can keep the block at its old
   place. Moving a regiment by hand is not affected. A fix is planned for 0.3.17.

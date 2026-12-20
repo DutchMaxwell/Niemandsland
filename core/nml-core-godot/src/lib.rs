@@ -4922,6 +4922,13 @@ impl NmlCore {
         GString::from(nml_core::spell::marked_target_grant(&spell.to_string(), rules_epoch.max(0) as u32))
     }
 
+    /// Whether the core's own cast resolves a landed `effect_kind` spell at `rules_epoch` (`spell::tray_resolves_utility`): the
+    /// table then writes no manual-application note for it.
+    #[func]
+    fn tray_resolves_utility(&self, spell: GString, effect_kind: GString, rules_epoch: i64) -> bool {
+        nml_core::spell::tray_resolves_utility(&spell.to_string(), &effect_kind.to_string(), u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// The attack a marked-target `grant` is read and spent by (`spell::mark_scope`): "melee" for Berserker Frenzy's mark,
     /// "shooting" for the others. The table's record takes it, so the core reads and spends the record as its own cast's.
     #[func]

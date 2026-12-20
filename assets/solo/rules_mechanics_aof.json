@@ -5849,6 +5849,15 @@
      "trigger": "combat"
     },
     "since_epoch": 110
+   },
+   "Versatile Warrior Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Versatile Warrior"
+    },
+    "since_epoch": 138
    }
   },
   "kingdom_of_angels": {

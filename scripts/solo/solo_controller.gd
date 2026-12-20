@@ -3041,6 +3041,7 @@ func end_verdict(owners: Array, alive1: int, alive2: int) -> String:
 			terrain_type_at, 0, los_env_key())
 		if not _core_header_done and bool(core.set_game_header(AiActRecorder._header_line(st, terrain_type_at))):
 			_core_header_done = true
+			_core_header_by_planner = false
 		if _core_header_done:
 			h = int(core.capture_plain(BattleSim.state_to_plain(st)))
 	var v := str(core.mission_winner(h, args))
@@ -3623,6 +3624,7 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 ## are one shape, not two.
 var _core_node: Object = null
 var _core_header_done := false
+var _core_header_by_planner := false      # the header in the core was sent by `_core_plan`, after `_apply_aifix`
 var _core_terrain_sig := 0                # hash of the table board last handed to the core (the header's, or a refresh)
 var _core_declines := {}                  # reason -> already warned (once per game)
 var _core_last_decline := ""              # most recent core search decline reason (one-core-move MV-8)
@@ -3834,6 +3836,12 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		_core_last_decline = "core node not ready"
 		note_plan("core:no_node")
 		return {}
+	if _core_header_done and not _core_header_by_planner:
+		# The move door (`CoreActivation.capture_sc`) or the mission tally sent the header before the planner's first
+		# pick, i.e. before `_apply_aifix` stamped the search knobs (breadth, table fidelity, hero fold). The core would
+		# search the whole game at the defaults (top_k 10 instead of 128), so the planner sends its own header once.
+		print("[CORE] HEADER re-sent at the planner's first pick: the core held a header sent before the search knobs")
+		_core_header_done = false
 	if not _core_header_done:
 		# AiActRecorder._header_line IS the contract (profiles + terrain + knobs);
 		# a second copy here would be a second thing to keep in step with acts.jsonl.
@@ -3844,6 +3852,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 			note_plan("core:header_refused")
 			return {}
 		_core_header_done = true
+		_core_header_by_planner = true
 		_core_terrain_sig = hash(head["terrain"])
 		# The header's own closure IS build #1; start the counter there so the
 		# line below only ever announces a REAL mid-game rebuild.
@@ -5673,6 +5682,7 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 			batch.append(node.global_position.z)
 	if _preview_depth == 0:   # a preview puts the members back itself (regiments reach none yet: "moves by hand")
 		RegimentTray.follow_landing(models)
+		RegimentTray.broadcast_poses(network_manager, models)   # the members are tray children: the batch cannot reach them
 	if _preview_depth == 0 and network_manager != null and not batch.is_empty() \
 			and network_manager.has_method("broadcast_move_batch"):
 		network_manager.broadcast_move_batch(batch)
@@ -8537,6 +8547,7 @@ func _broadcast_positions(unit: GameUnit) -> void:
 			batch.append(node.global_position.z)
 	if not batch.is_empty():
 		network_manager.broadcast_move_batch(batch)
+	RegimentTray.broadcast_poses(network_manager, _deploy_models(unit))   # a regiment's members: by its tray's pose
 
 
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-
