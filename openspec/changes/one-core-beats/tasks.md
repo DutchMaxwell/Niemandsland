@@ -99,12 +99,13 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 ## 6. spot-choice
 
 - [ ] 6.1 feat(core): the Precision Tag target as the owner's choice. Door-only input, no epoch.
-- [ ] 6.2 feat(core): the Precision Spotter target as the owner's choice; the radial Spot entry answers it.
+- [x] 6.2 feat(core): the Precision Spotter target as the owner's choice; the radial Spot entry answers it.
+  (done: #4431, #4435)
 
 ## 7. strafing
 
-- [ ] 7.1 refactor(solo): a human Strafing bearer's strike resolves in the core only; the table arm of
-  `_solo_human_strafing` is deleted.
+- [x] 7.1 refactor(solo): a human Strafing bearer's strike resolves in the core only; the table arm of
+  `_solo_human_strafing` is deleted. (done: #5164)
   DOOR-2b: kept. The human arm of `_solo_apply_strafing` rolls no die: it already names the crossed
   target once per round and hands the strike to the players as a free roll
   (`aig_g2_crossing_strike_human_test`). A blanket by-hand line would lose the crossing check and the
