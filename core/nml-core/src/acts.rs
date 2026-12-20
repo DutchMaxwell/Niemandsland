@@ -1366,6 +1366,11 @@ pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
 pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
 
 pub const CURRENT_RULES_EPOCH: u32 = 181;
+/// Berserker Frenzy (GF: Firefight v3.6.1, Berserker Clans): up to two enemy units in sight within 18"; the next friendly
+/// melee against each gets AP+1, once. From 182 the marked-target grant `spell::MARK_AP_MELEE` lands
+/// (`spell::mark_since_epoch`): the record on each picked unit belongs to its next friendly melee attacker and is spent by
+/// that melee only. Below 182 the grant never lands, so every earlier recording replays byte-exact.
+pub const PENDING_EPOCH_GFF_MELEE_MARK: u32 = 182;
 /// Pending (0.3.17, nml-ukwb): the casualty pick keeps the group coherent (GF / AoF Core Rules v3.6.1 p.1 Coherency) for
 /// every group of three or more bodies. `casualty::chain_casualty_order` skipped the pick for a unit of two models without
 /// counting its joined Heroes, so two models with a joined Hero lost the middle model and split. From 183 the short cut

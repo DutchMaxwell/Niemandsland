@@ -72,6 +72,9 @@ var privacy_menu: PrivacyMenu = null
 var after_game_card: AfterGameCard = null
 var atmosphere_controller: AtmosphereController = null
 var _table_biome_presenter: TableBiomePresenter = null   # display only: the reference biome look on the table
+## Set on NOTIFICATION_WM_CLOSE_REQUEST: pending startup/table work must not extend the
+## closing frame.
+var _closing := false
 
 # Group rotation state
 var _is_group_rotating: bool = false
@@ -5662,7 +5665,8 @@ func _vfx_seal_begin(caster: GameUnit, entry: Dictionary, effect: Dictionary, sp
 ## Announce a successful buff/debuff/utility spell: the effect stays MANUALLY applied (exactly like
 ## every other unautomated rule — the once-per-session log convention), but the human sees WHAT the
 ## spell does: the live army-book spell text (runtime data from the import — never committed).
-func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array) -> void:
+func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array,
+		core_resolved := false) -> void:
 	if battle_log == null:
 		return
 	var names: PackedStringArray = []
@@ -5681,8 +5685,9 @@ func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: D
 		spell_name, ", ".join(names), effect_text], true)
 	# _solo_place_spell_tokens runs right after this announce: it defines a missing token on the fly and
 	# records the effect mechanically whenever the data carries a modifier or a granted rule — only a
-	# spell with neither still needs the manual-application note (the token library cannot tell).
-	if not _solo_spell_effect_applies(effect):
+	# spell with neither still needs the manual-application note (the token library cannot tell), unless the core's
+	# own cast resolved it (`core_resolved`, CoreActivation.core_resolves_cast).
+	if not core_resolved and not _solo_spell_effect_applies(effect):
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Note: spell effects other than damage are not auto-applied — apply \"%s\" manually" % spell_name, true)
 
@@ -12971,7 +12976,14 @@ func _end_online_session(notify: bool = true) -> void:
 ## waiting out a drop.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_closing = true
 		_hide_window_for_close()
+		if is_inside_tree():
+			# The close flag is checked only after this frame: skip the next draw so a pending table
+			# rebuild cannot stall the closing window behind cold shader/pipeline compilation.
+			RenderingServer.set_render_loop_enabled(false)
+		if _table_biome_presenter != null:
+			_table_biome_presenter.cancel_pending_rebuild()
 		if network_manager != null and network_manager.is_multiplayer_active():
 			_end_online_session()
 
@@ -15774,6 +15786,8 @@ func _load_pending_battle(path: String) -> void:
 		var state: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		var specs := ScenarioLoader.model_specs(state) if state is Dictionary else []
 		while not specs.is_empty():
+			if _closing:
+				return
 			loading = LoadingOverlay.new()
 			loading.fade_in = false
 			add_child(loading)
@@ -15791,6 +15805,8 @@ func _load_pending_battle(path: String) -> void:
 				return
 		if _tutorial_board_pending and _tutorial_mode:
 			call_deferred("_start_tutorial")
+	if _closing:
+		return
 	var error: Error = await save_manager.load_game(path) if practice else await _load_player_save(path)
 	if loading != null:
 		_army_loading_overlay = null

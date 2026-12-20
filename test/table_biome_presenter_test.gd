@@ -50,3 +50,18 @@ func test_a_board_leaving_at_teardown_asks_no_rebuild() -> void:
 	board.add_to_group(TableBiomePresenter.HIDES_LANDSCAPE_GROUP)
 	presenter.call("_on_table_child", board)
 	assert_bool(bool(presenter.get("_rebuild_queued"))).override_failure_message("a rebuild was queued outside the tree").is_false()
+
+
+## Closing the window must not leave a debounced table rebuild (and its cold shader/pipeline draw)
+## in the closing frame.
+func test_a_cancelled_presenter_queues_and_builds_no_rebuild() -> void:
+	var presenter: TableBiomePresenter = auto_free(TableBiomePresenter.new())
+	add_child(presenter)
+	presenter.request_rebuild("load")
+	presenter.cancel_pending_rebuild()
+	assert_bool(bool(presenter.get("_rebuild_queued"))) \
+		.override_failure_message("cancelling did not clear the queued rebuild").is_false()
+	await await_millis(int(TableBiomePresenter.REBUILD_DELAY_S * 1000.0) + 150)
+	assert_bool(presenter.is_inside_tree()).is_true()
+	assert_bool(bool(presenter.get("_building"))) \
+		.override_failure_message("the timer still started a rebuild after close").is_false()
