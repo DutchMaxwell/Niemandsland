@@ -565,7 +565,9 @@ pub fn official_pick_order(list_size: usize, d3: i64, caster_x: i64) -> Vec<usiz
 /// stay skipped (Berserker Frenzy, Furious Frenzy, Coordinated Aggression,
 /// Deep Hypnosis, Seductive Invocation) have no read side in this sim. From
 /// `EPOCH_169_MORALE_TEST_SPELLS` Deep Hypnosis and Seductive Invocation
-/// land too (`PushOnFailedMorale`, `on_at`).
+/// land too (`PushOnFailedMorale`, `on_at`), from `EPOCH_170_MARKED_TARGET_SPELLS`
+/// Coordinated Aggression, and from `PENDING_EPOCH_GFF_MELEE_MARK` Berserker
+/// Frenzy (`MarkVs`); Furious Frenzy still skips.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UtilityArchetype {
     /// "counts as being in Difficult/Dangerous Terrain once (next time the
@@ -692,6 +694,9 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // which friendly units get AP(1) ... when shooting against once" / "... Indirect on their weapons against once".
         "Coordinated Aggression" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_SHOOTING }),
         "Ancestral Guidance" => Some(UtilityArchetype::MarkVs { grant: MARK_INDIRECT_WEAPONS }),
+        // GF: Firefight v3.6.1 Berserker Clans: up to two enemy units in sight within 18"; the next friendly melee against
+        // each gets AP+1, once (only the gff map carries the name; AoF: Skirmish's Furious Frenzy stays off).
+        "Berserker Frenzy" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_MELEE }),
         _ => None,
     }
 }

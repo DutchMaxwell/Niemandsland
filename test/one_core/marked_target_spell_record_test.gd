@@ -36,3 +36,16 @@ func test_the_bridge_hands_each_mark_its_own_scope() -> void:
 	assert_str(str(core.marked_target_scope("AP(+1) in melee against"))).is_equal("melee")
 	assert_str(str(core.marked_target_scope("AP(+1) when shooting"))).is_equal("shooting")
 	assert_str(str(core.marked_target_scope("Indirect weapons"))).is_equal("shooting")
+
+
+## Berserker Frenzy (GF: Firefight v3.6.1 Berserker Clans): from the core's pending epoch 182 the table writes the core's melee mark,
+## an attackers-side once-record in melee scope; one below, and for AoF: Skirmish's Furious Frenzy, nothing changes.
+func test_berserker_frenzy_record_is_melee_once() -> void:
+	var gate := 182   # core acts.rs PENDING_EPOCH_GFF_MELEE_MARK
+	var bf := _record("Berserker Frenzy", gate)
+	assert_str(str(bf.get("grants_rule", ""))).is_equal("AP(+1) in melee against")
+	assert_str(str(bf.get("scope", ""))).is_equal("melee")
+	assert_str(str(bf.get("beneficiary", ""))).is_equal("attackers")
+	assert_str(str(bf.get("duration", ""))).is_equal("once")
+	assert_dict(_record("Berserker Frenzy", gate - 1)).is_empty()
+	assert_dict(CoreActivation.cast_effect_of("Furious Frenzy", {"kind": "utility"}, gate)).is_equal({"kind": "utility"})
