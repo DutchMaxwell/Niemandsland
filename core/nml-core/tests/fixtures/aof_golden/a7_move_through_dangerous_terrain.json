@@ -1,0 +1,326 @@
+{
+  "answers": {},
+  "book": "Age of Fantasy 3.6.1 core rules p.1 terrain (dangerous) and morale (our words): a unit with models moving across dangerous terrain rolls as many dice as the wounds it would take to destroy it, and takes a wound per 1; left at half its size it takes a morale test at the end of the activation. Plays with the table's step seams (`table`).",
+  "dice": {
+    "dangerous": [
+      [
+        1,
+        1,
+        5,
+        6
+      ]
+    ],
+    "morale": [
+      [
+        5
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "a7_age_of_fantasy_move_through_dangerous_terrain",
+  "header": {
+    "kind": "header",
+    "knobs": {
+      "dangerous_end_morale": true,
+      "hero_attach": true
+    },
+    "profiles": {
+      "p1_0_a": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 4,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Raiders",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p1_0_a",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 4,
+            "name": "Hand Weapon",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_b": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "beastmen",
+        "game_system": "aof",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Watchers",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_0_b",
+        "weapons": [],
+        "wounds_max": [
+          1
+        ]
+      }
+    }
+  },
+  "intent": {
+    "kind": 1
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 2,
+        "at_in": [
+          [
+            -1.5,
+            0.75
+          ],
+          [
+            -1.5,
+            2.25
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_a",
+        "wounds": [
+          1,
+          1
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            30.0,
+            15.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_b",
+        "wounds": [
+          1
+        ]
+      }
+    ],
+    "lines": [
+      "Raiders passes morale"
+    ],
+    "rolls": [
+      [
+        "dangerous",
+        [
+          1,
+          1,
+          5,
+          6
+        ]
+      ],
+      [
+        "morale",
+        [
+          5
+        ]
+      ]
+    ]
+  },
+  "placed": {
+    "at": [
+      [
+        -1.5,
+        0.0,
+        -2.25
+      ],
+      [
+        -1.5,
+        0.0,
+        -0.75
+      ],
+      [
+        -1.5,
+        0.0,
+        0.75
+      ],
+      [
+        -1.5,
+        0.0,
+        2.25
+      ]
+    ],
+    "trails": [
+      [
+        [
+          -7.5,
+          -2.25
+        ],
+        [
+          -1.5,
+          -2.25
+        ]
+      ],
+      [
+        [
+          -7.5,
+          -0.75
+        ],
+        [
+          -1.5,
+          -0.75
+        ]
+      ],
+      [
+        [
+          -7.5,
+          0.75
+        ],
+        [
+          -1.5,
+          0.75
+        ]
+      ],
+      [
+        [
+          -7.5,
+          2.25
+        ],
+        [
+          -1.5,
+          2.25
+        ]
+      ]
+    ]
+  },
+  "plant": "the harness plays the plain seams (`table` ignored, no dangerous_end_morale) - the morale die is never asked",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_a": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 4,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            -0.1905,
+            0.0,
+            -0.05715
+          ],
+          [
+            -0.1905,
+            0.0,
+            -0.019049999999999997
+          ],
+          [
+            -0.1905,
+            0.0,
+            0.019049999999999997
+          ],
+          [
+            -0.1905,
+            0.0,
+            0.05715
+          ]
+        ],
+        "radii": [
+          0.0127,
+          0.0127,
+          0.0127,
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_0_b": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.762,
+            0.0,
+            0.381
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1
+        ]
+      }
+    }
+  },
+  "table": true,
+  "terrain": {
+    "cells": [
+      [
+        11,
+        12,
+        4
+      ]
+    ],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_a"
+}
