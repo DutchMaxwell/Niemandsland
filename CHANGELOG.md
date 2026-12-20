@@ -13,11 +13,7 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
-- **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. Play does not change: the unit already received Versatile Warrior from the aura's name. The rule is no longer reported as unmapped. No new rules epoch: the row reads from the existing epoch 138, from which play is the same with or without it.
-
-### Rules (OPR 3.6.1)
-
-- **Pending rules epoch 183: Versatile Warrior Aura for the Age of Fantasy Human Empire.** The Undead Hunter upgrade that hands its unit Versatile Warrior was ignored for Human Empire, although the same rule already worked for the Saurians. From epoch 183 the unit gets the pick. Games recorded before epoch 183 replay unchanged.
+- **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.
 
 ## [0.3.16.0-alpha] — 2026-12-19
 
