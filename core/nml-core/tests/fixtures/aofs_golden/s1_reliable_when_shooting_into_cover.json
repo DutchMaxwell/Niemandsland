@@ -1,0 +1,243 @@
+{
+  "answers": {},
+  "book": "AoF: Skirmish 3.6.1 core rules p.1 shooting and terrain (cover), p.2 Reliable, and the Saurians army book rule Reliable when Shooting (our words): the model's ranged attacks hit on 2+, and a single model mostly in cover gets +1 to its Defense rolls against shooting. A Quality 5 sniper fires 4 shots at a Tough(3) model in a forest.",
+  "dice": {
+    "attack": [
+      [
+        6,
+        5,
+        3,
+        2
+      ]
+    ],
+    "defense": [
+      [
+        4,
+        5,
+        6,
+        1
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "s1_aof_skirmish_reliable_when_shooting_into_cover",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_a": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "saurians",
+        "game_system": "aofs",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Sniper",
+        "quality": 5,
+        "special_rules": [
+          "Reliable when Shooting"
+        ],
+        "tough": 1,
+        "unit_id": "p1_0_a",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 4,
+            "count": 1,
+            "name": "Blowpipe",
+            "range": 18,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1
+        ]
+      },
+      "p2_0_b": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "beastmen",
+        "game_system": "aofs",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Target",
+        "quality": 4,
+        "special_rules": [
+          "Tough(3)"
+        ],
+        "tough": 3,
+        "unit_id": "p2_0_b",
+        "weapons": [],
+        "wounds_max": [
+          3
+        ]
+      }
+    }
+  },
+  "intent": {
+    "kind": 0,
+    "shoot": "p2_0_b"
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            -7.5,
+            1.5
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_a",
+        "wounds": [
+          1
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            4.5,
+            1.5
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_b",
+        "wounds": [
+          2
+        ]
+      }
+    ],
+    "lines": [
+      "Sniper fires at Target",
+      "Reliable when Shooting: Sniper shoots at Quality 2+",
+      "Sniper fires Blowpipe at Target — 4 hits",
+      "Target is in cover: +1 Defense (saves on 4+)",
+      "Target saves on 4+",
+      "Target takes 1 wound (2/3 wounds)"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          6,
+          5,
+          3,
+          2
+        ]
+      ],
+      [
+        "defense",
+        [
+          4,
+          5,
+          6,
+          1
+        ]
+      ]
+    ]
+  },
+  "plant": "Reliable when Shooting not read (gate EPOCH_177_RELIABLE_WHEN_SHOOTING off in unit.rs build_for) - hits on 5+, two hits instead of four",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_a": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            -0.1905,
+            0.0,
+            0.038099999999999995
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1
+        ]
+      },
+      "p2_0_b": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": true,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.1143,
+            0.0,
+            0.038099999999999995
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          3
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [
+      [
+        13,
+        12,
+        2
+      ]
+    ],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_a"
+}
