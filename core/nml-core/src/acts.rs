@@ -1366,6 +1366,12 @@ pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
 pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
 
 pub const CURRENT_RULES_EPOCH: u32 = 181;
+/// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy: "Pick up to two enemy units within 18\" in line of sight, which
+/// friendly units gets AP(+1) on their weapons in melee against once (next time the effect would apply)". From 182 the
+/// marked-target grant `spell::MARK_AP_MELEE` lands (`spell::mark_since_epoch`): the record on each picked unit belongs to
+/// its next friendly melee attacker and is spent by that melee only. Below 182 the grant never lands, so every earlier
+/// recording replays byte-exact.
+pub const PENDING_EPOCH_GFF_MELEE_MARK: u32 = 182;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff

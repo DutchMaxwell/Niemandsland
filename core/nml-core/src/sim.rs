@@ -11328,13 +11328,14 @@ fn apply_utility_effect(
 }
 
 /// `EPOCH_170_MARKED_TARGET_SPELLS`: the record a marked-target spell leaves on each picked enemy unit — it belongs to
-/// whoever shoots at that unit next (`attackers`), applies once and is spent by that volley's exchange (the GrantVs spend).
+/// whoever attacks that unit next in the grant's scope (`spell::mark_scope`: shooting, or melee for the melee mark),
+/// applies once and is spent by that exchange (the GrantVs spend).
 fn mark_vs_record(spell: &str, grant: &'static str) -> mods::LiveMod {
     mods::LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
         def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from(grant),
-        scope: Rc::from("shooting"),
+        scope: Rc::from(crate::spell::mark_scope(grant)),
         attackers: true,
         once: true,
         game: false,
