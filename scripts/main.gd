@@ -8620,16 +8620,16 @@ func _solo_log_unmodeled_rules(unit: GameUnit) -> void:
 		if w is Object and (w as Object).get("special_rules") != null:
 			rules.append_array((w as Object).special_rules)
 	var modeled_tokens: Array = _solo_modeled_rules_for(unit)   # system-scoped (wave 5), const fallback
+	# NML-1112: an EXACT name (or its rated / "(spell)" form), never a prefix — "Fearsome X" is not "Fear".
+	var is_modeled := func(n: String) -> bool: return modeled_tokens.any(func(k) -> bool: return GameUnit.rule_name_matches(n, str(k)))
+	# A name a modeled carried aura grants is played through that aura's entry (Bravery from Bravery Aura).
+	var granted_by: Dictionary = OPRArmyManager.aura_grant_carriers(unit)
 	for r in rules:
 		var rule_name := RulesRegistry.base_rule_name(str(r))
 		if rule_name.is_empty() or _solo_unmodeled_logged.has(rule_name):
 			continue
-		# NML-1112: an EXACT name (or its rated / "(spell)" form), never a prefix — "Fearsome X" is not "Fear".
-		var modeled := false
-		for known in modeled_tokens:
-			if GameUnit.rule_name_matches(rule_name, str(known)):
-				modeled = true
-				break
+		var modeled: bool = is_modeled.call(rule_name) or (granted_by.get(rule_name, []) as Array).any(
+			func(c) -> bool: return is_modeled.call(str(c)))
 		_solo_unmodeled_logged[rule_name] = true
 		if not modeled:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Note: \"%s\" is not automated in solo — apply it manually" % rule_name, true)
