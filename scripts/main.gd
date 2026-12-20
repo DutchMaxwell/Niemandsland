@@ -19386,28 +19386,6 @@ func _solo_unit_held(unit: GameUnit) -> bool:
 	return CoreActivation.unit_held(unit, opr_army_manager.current_round)
 
 
-## The house card: one line per legal enemy, then — when a spread is legal — stack vs spread.
-func _solo_precision_tag_pick_dialog(member: GameUnit, legal: Array, markers: int) -> Dictionary:
-	var card := PromptCard.new("Precision Tag",
-		"%s may tag one enemy in range. Pick the target:" % member.get_name(), "", "Let the AI pick")
-	for t in legal:
-		var gu := t as GameUnit
-		var line := HouseStyle.action_line(gu.get_name())
-		line.pressed.connect(func() -> void: card.resolve(gu))
-		card.rows.add_child(line)
-	add_child(card)
-	var target: Variant = await card.answer({})
-	if not (target is GameUnit):
-		return {}
-	var picked := target as GameUnit
-	var spread := false
-	if markers >= 2 and legal.size() >= 2:
-		spread = await _solo_ask("Precision Tag",
-			"%d tokens: stack all on %s, or spread one on each of up to %d units?" % [
-				markers, picked.get_name(), markers], "Spread 1 each", "Stack on %s" % picked.get_name())
-	return {"target": picked, "spread": spread}
-
-
 ## Round-start accrual: +1 marker per per_round growth rule while the unit stands and isn't Shaken
 ## (both sides — the state is deterministic bookkeeping; the log names every tick).
 func _solo_growth_round_start(opening := false) -> void:
