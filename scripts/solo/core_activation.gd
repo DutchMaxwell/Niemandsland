@@ -4385,7 +4385,7 @@ static func note_cast(gu: GameUnit) -> void:
 ## toasted, nothing was shot, the session stays open (the caller returns then). `refused` at the transcript's size is the
 ## core's own defect: reported, nothing toasted, the session stays open. `auto` (the Auto verbs' shot after the
 ## engine's own move): the unit's end positions reach the core first through `place`, the same check a dropped drag gets,
-## and the transcript says the engine paid the move's Dangerous test; a placement or a shot the core refuses is not taken,
+## and the core rolls the move's Dangerous test in this shot (one test, end morale); a placement or a shot it refuses is not taken,
 ## its reason in `auto_refused` (the caller's free roll names it). P4.D-13c: a target with no statline is no valid
 ## target: one line, nothing shot, the session stays open (the caller returns).
 static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Callable = Callable(), auto := false, declared := -1) -> bool:
@@ -4419,13 +4419,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	else:
 		mode = human_shot_mode(main, attacker)
 	var t: Array = (s["transcript"] as Array).duplicate()
-	if auto:   # the engine rolled the Auto move's Dangerous test (`_run_player_intent`), so the core does not roll it again
-		if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
-			var merged: Dictionary = (t[1] as Dictionary).duplicate()
-			merged["dangerous"] = true
-			t[1] = merged
-		else:
-			t.insert(1, {"t": "paid", "start": false, "dangerous": true, "beats": false})
+	# An Auto move's Dangerous test is not paid here: `_run_player_intent` leaves it to this shot (one test, end morale).
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
 	var shots := _human_shots(main, attacker, target, int(s["handle"]), t)
@@ -4535,6 +4529,13 @@ static func wounds_start(main, unit: GameUnit) -> Dictionary:
 	if host == null or not main._solo_activation_wounds_start.has(host.get_instance_id()):
 		return {}
 	return {"wounds_start": int(main._solo_activation_wounds_start[host.get_instance_id()])}
+
+## The table rolled the Dangerous test of `gu`'s move (its open session): the core reads it as paid and does not roll it again.
+static func table_paid_dangerous(gu: GameUnit) -> void:
+	if not _sessions.has(gu.unit_id):
+		push_error("table_paid_dangerous: %s has no open session" % gu.get_name())
+		return
+	_merge_paid(_sessions[gu.unit_id]["transcript"], {"dangerous": true})
 
 static func _merge_paid(t: Array, patch: Dictionary) -> void:
 	if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
