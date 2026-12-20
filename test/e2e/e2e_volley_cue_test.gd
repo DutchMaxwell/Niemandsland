@@ -25,7 +25,7 @@ func before_test() -> void:
 	_main.volley_cue.force_for_tests = true
 	_main.volley_cue.enabled = true
 	_preset_before = GraphicsSettings.current_preset
-	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.LOW   # still form: one line per tracer
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.PERFORMANCE   # a static shot: one line per tracer
 
 
 func after_test() -> void:

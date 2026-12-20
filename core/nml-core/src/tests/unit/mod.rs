@@ -1071,6 +1071,7 @@ mod edition361_versatile;
 mod edition361_visor;
 mod edition361_warding;
 mod reliable_when_shooting;
+mod regiments_epoch_block;
 mod spinoff_rows;
 mod estimate_weapon_rules;
 mod fortified_aura;
