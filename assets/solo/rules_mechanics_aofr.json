@@ -3,7 +3,7 @@
   "system": "aofr",
   "core_version": "3.5.1",
   "faction_books": 40,
-  "generator": "tools/rules_mechanics_export.py",
+  "generator": "hand-maintained",
   "contract": "lookup (system, faction, name) -> fallback (system, common, name); never name-only across systems",
   "content": "derived mechanics only - rule names + our own primitive/param encoding; no rule texts"
  },

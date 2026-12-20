@@ -8,6 +8,7 @@
 //! made under), so a later epoch bump does not move a golden; the bump's own goldens pin the new leg.
 use nml_core::activation::{step_activation, ActStep, Input};
 use nml_core::io::{state_from_json_with_epoch, Seams};
+use nml_core::plan::table_step_seams;
 use nml_core::rules::Registries;
 use nml_core::state::ProfileCache;
 use nml_core::terrain::{CellParams, PlainTerrain, Terrain};
@@ -33,7 +34,15 @@ fn play(fx: &Value) -> Value {
         cell_params: CellParams { table_size_feet: [feet[0].as_f64().unwrap(), feet[1].as_f64().unwrap()], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
         ..Default::default()
     });
-    let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
+    // `"table": true`: the table's step seams (`plan::table_step_seams`, what `NmlCore.step_activation` plays) and the one
+    // header knob the table's recorder stamps that changes a step, `dangerous_end_morale`. Absent: the plain seams every
+    // fixture written before it was pinned with.
+    let plain = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
+    let seams = if fx["table"].as_bool().unwrap_or(false) {
+        table_step_seams(Seams { dangerous_end_morale: header.knobs.dangerous_end_morale, ..plain })
+    } else {
+        plain
+    };
     let mut dice: BTreeMap<String, VecDeque<Vec<u8>>> = fx["dice"].as_object().expect("dice").iter()
         .map(|(k, v)| (k.clone(), v.as_array().unwrap().iter().map(|f| f.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect()).collect()))
         .collect();
@@ -111,6 +120,6 @@ fn check_dir(dir: &str, at_least: usize) {
 #[test]
 fn every_firefight_golden_plays_as_pinned() { check_dir("ff_golden", 13); }
 #[test]
-fn every_age_of_fantasy_golden_plays_as_pinned() { check_dir("aof_golden", 6); }
+fn every_age_of_fantasy_golden_plays_as_pinned() { check_dir("aof_golden", 8); }
 #[test]
-fn every_aof_skirmish_golden_plays_as_pinned() { check_dir("aofs_golden", 6); }
+fn every_aof_skirmish_golden_plays_as_pinned() { check_dir("aofs_golden", 7); }
