@@ -1383,6 +1383,11 @@ pub const PENDING_EPOCH_CHAIN_CASUALTY_COUNT: u32 = 183;
 /// once-mark (`mods::terrain_once_mark`) is spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack
 /// on either side. Below 184 the cast lands without effect and the sim's mark waits for the unit's next attack, as recorded.
 pub const PENDING_EPOCH_TRAY_TERRAIN_MARK: u32 = 184;
+/// Pending (0.3.17): the solo opponent places its own objective markers by the Solo & Co-op procedure (GF / AoF Advanced
+/// Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56, Objectives Set Up): a rolled one of six
+/// equal cells of the allowed area, its centre, or a move toward a second rolled cell just far enough to be legal
+/// (`objectives::generate_solo`). Below 187, and on a human's turn, the seeded legal draw places the marker as recorded.
+pub const PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES: u32 = 187;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
