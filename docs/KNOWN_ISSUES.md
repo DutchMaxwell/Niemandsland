@@ -7,8 +7,9 @@ not there yet and what to watch for. The full done / in-progress / planned break
 
 ## Known in 0.3.16.0-alpha
 
-- **NACHTMAHR vs built-in reference AI:** In our internal test matches against the built-in
-  reference AI, the opponent scores slightly lower than in 0.3.15; we are investigating.
+- **NACHTMAHR vs built-in reference AI:** NACHTMAHR scores about 18 points lower against the
+  built-in reference AI than in 0.3.15 (350 paired games); nearly all of it is in the play after
+  deployment, which is the 0.3.17 work.
 - **Age of Fantasy: Regiments online:** When the AI or the rules automation moves a regiment (an
   AI seat, or a room with automatic rules), the other player's table can keep the block at its old
   place. Moving a regiment by hand is not affected. A fix is planned for 0.3.17.
