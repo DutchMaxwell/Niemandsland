@@ -194,3 +194,15 @@ fn two_models_with_a_joined_hero_keep_their_chain_from_the_chain_count_epoch() {
     };
     assert_eq!(survivor_x(e), vec![0.0574], "one wound lands: the middle model stays beside the Hero");
 }
+
+/// The table's door (`NmlCore.casualty_chain_order` -> `casualty::chain_order_over`) carries no epoch, so it keeps its own
+/// short cut on the casualty unit's count at every epoch: the same three bodies with an order of two slots come back in value
+/// order. Only `chain_casualty_order` from `PENDING_EPOCH_CHAIN_CASUALTY_COUNT` runs the pick over the whole group.
+#[test]
+fn the_table_door_keeps_its_short_cut_at_every_epoch() {
+    use crate::casualty::{chain_order_over, ChainBase};
+    let s = 0.0574;
+    let base = |x: f64| ChainBase { p: [x, 0.0, 0.0], shape: crate::geom::BaseShape::Round, r: 0.016 };
+    let bodies = [base(s), base(0.0), base(2.0 * s)]; // middle model, end model, joined Hero
+    assert_eq!(chain_order_over(&bodies, vec![0, 1], &[false; 3], 9.0, Some(1)), vec![0, 1], "the door: value order, unchanged");
+}
