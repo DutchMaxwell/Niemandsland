@@ -58,3 +58,24 @@ def test_the_pass_never_overwrites_a_modeled_row():
         before = copy.deepcopy(m)
         rme.add_pending_spinoff_rows(system, m["common"], m["factions"], {s: _load(s) for s in ("gf", "gff", "aof", "aofs")})
         assert m == before, system
+
+
+def test_human_empire_versatile_warrior_aura():
+    """AoF v3.6.1 Human Empire: the generator's lookup-only pass writes the Versatile Warrior Aura row gated on the frozen
+    generic-aura epoch 138 (from which the core plays the aura the same without the row), the committed map carries exactly
+    that row, and it reads like the Saurians row it mirrors. No other map gains a key."""
+    key = ("aof", "human_empire", "Versatile Warrior Aura")
+    assert key in rme.LOOKUP_ONLY_ROWS
+    committed = _load("aof")
+    m = copy.deepcopy(committed)
+    m["factions"]["human_empire"].pop("Versatile Warrior Aura", None)
+    rme.add_lookup_only_rows("aof", m["common"], m["factions"])
+    row = m["factions"]["human_empire"].get("Versatile Warrior Aura")
+    assert row is not None and row["since_epoch"] == 138
+    assert committed["factions"]["human_empire"].get("Versatile Warrior Aura") == row
+    assert dict(row, since_epoch=None) == dict(committed["factions"]["saurians"]["Versatile Warrior Aura"], since_epoch=None)
+    for system in ("gf", "gff", "aofs", "aofr"):
+        other = _load(system)
+        before = copy.deepcopy(other)
+        rme.add_lookup_only_rows(system, other["common"], other["factions"])
+        assert other == before, system

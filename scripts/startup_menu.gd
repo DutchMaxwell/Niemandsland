@@ -111,6 +111,8 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_hide_window_for_close()
+		if is_inside_tree():
+			RenderingServer.set_render_loop_enabled(false)
 
 
 func _hide_window_for_close() -> void:
