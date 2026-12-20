@@ -7961,13 +7961,20 @@ func _solo_spawn_fire_vector(attacker: GameUnit, target: GameUnit, label_text: S
 	return [line, lbl]
 
 
+## The lane a status toast occupies: below the visible lesson card, else below the open Battle Log,
+## else the fixed status lane.
+func _toast_lane() -> float:
+	var card := get_node_or_null("UI/LessonCard") as LessonCard
+	if card != null and card.is_visible_in_tree():
+		return card.get_rect().end.y + HouseStyle.GAP_ROW
+	if is_instance_valid(battle_log_panel) and battle_log_panel.is_open():
+		return battle_log_panel.get_global_rect().end.y + HouseStyle.GAP_ROW
+	return float(STATUS_LANE_TOAST)
+
+
 ## The first click can precede the lesson card's final text wrap.
 func _position_lesson_notice() -> void:
-	if not _scenario_mode:
-		return
-	var card := get_node_or_null("UI/LessonCard") as LessonCard
-	var lane: float = card.get_rect().end.y + HouseStyle.GAP_ROW \
-		if card != null and card.is_visible_in_tree() else STATUS_LANE_TOAST
+	var lane := _toast_lane()
 	if is_instance_valid(_solo_toast):
 		_solo_toast.position.y = lane
 	if is_instance_valid(_plain_toast):
@@ -8000,19 +8007,18 @@ func _solo_show_toast(text: String, auto_hide_s: float = SOLO_TOAST_HIDE_S, expl
 		_solo_toast.gui_input.connect(_on_solo_toast_gui_input)
 		$UI.add_child(_solo_toast)
 	_drag_advice_unit = null   # A newer message must survive the activation.
-	if _scenario_mode:
-		_position_lesson_notice()
+	_position_lesson_notice()
 	_solo_toast.text = text
 	_solo_toast.visible = true
 	_solo_toast_gen += 1
 	# A sticky toast is the only one that may take the mouse: it has to be clickable to be
-	# dismissible, and it must not eat clicks in the moments it is only a passing notice. It floats
-	# in the status lane over the expanded battle-log panel, so it can cover a line the player wants
-	# to click. PASS (not STOP, NML-1079 / GH #364): STOP consumed the whole click, so the first
-	# click after every AI action only dismissed the toast and the player lost that click — PASS
-	# still fires _on_solo_toast_gui_input (the dismiss), then, since the toast has no Control
-	# ancestor between it and $UI, falls through to _unhandled_input — the same click both clears
-	# the toast and reaches whatever is underneath (table pick, battle-log line, buttons).
+	# dismissible, and it must not eat clicks in the moments it is only a passing notice. It sits
+	# below the open battle-log panel (see _toast_lane), so the log's control row stays reachable.
+	# PASS (not STOP, NML-1079 / GH #364): STOP consumed the whole click, so the first click after
+	# every AI action only dismissed the toast and the player lost that click — PASS still fires
+	# _on_solo_toast_gui_input (the dismiss), then, since the toast has no Control ancestor between
+	# it and $UI, falls through to _unhandled_input — the same click both clears the toast and
+	# reaches whatever is underneath (table pick, battle-log line, buttons).
 	_solo_toast_sticky = explain and auto_hide_s <= 0.0
 	_solo_toast.mouse_filter = Control.MOUSE_FILTER_PASS if _solo_toast_sticky else Control.MOUSE_FILTER_IGNORE
 	_solo_toast.tooltip_text = "NACHTMAHR's reasoning — click to dismiss" if _solo_toast_sticky else ""
@@ -13559,6 +13565,7 @@ func _setup_battle_log() -> void:
 	combat_stage.bind_battle_log(battle_log_panel)
 	battle_log_panel.export_requested.connect(_on_battle_log_export)
 	battle_log_panel.copy_requested.connect(_on_battle_log_copy)
+	battle_log_panel.open_changed.connect(func(_open: bool) -> void: _position_lesson_notice())
 	battle_log.on_game_started()
 	# Central seams (fewest hooks that cover local + remote):
 	if opr_army_manager != null:
