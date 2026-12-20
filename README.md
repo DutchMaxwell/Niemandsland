@@ -5,9 +5,9 @@ Bring your Army Forge list and play online, share a screen with a friend or take
 
 [**Download for Windows, Linux or macOS**](../../releases) · [First game](#quick-start) · [Known issues](docs/KNOWN_ISSUES.md)
 
-![Two Destroyers fire from a ruined wall at five Guardians with green blades. A walker towers over the advancing line.](docs/media/front_page.webp)
+![Pink rings spiral around Teqi and the Chameleons between snow-covered pines.](docs/media/front_page.webp)
 
-*Round three of a Grimdark Future game between two computer players. Eight hits take down one Guardian. The other four charge.*
+*Age of Fantasy, round three. Teqi rolls a five for Jaguar Pounce. Three Drained Soldiers fall. The computer plays both sides.*
 
 <!-- The version badge and the Status line below track `application/config/version`
      (project.godot) — the single source. Bump them at release per docs/DEVELOPMENT.md
@@ -29,7 +29,7 @@ Grimdark Future: Firefight. Send a friend the board code for a rematch on the sa
 
 ![An Orc fires along the edge of a green acid pool. Ladders link three occupied platforms above the fighters on the floor.](docs/media/front_page_play.webp)
 
-*We placed the miniatures on all four levels for this Firefight shot. The little robots in front form one Bot Swarm on a single base.*
+*We placed the miniatures on all four levels for this Firefight shot. The little robots in front form one Bot Swarm on a single base. A script hid the player markers in both pictures.*
 
 To play on this terrain, choose a **4 × 4 ft** table in **Grimdark Future: Firefight**,
 select **Auto-Generate Layout**, enter `TW-3-74` in **Paste code** and press Enter.
