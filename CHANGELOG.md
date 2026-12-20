@@ -15,6 +15,10 @@ kept as written.
 
 - **Pending rules epoch 182: Berserker Frenzy marks enemies for melee.** The Grimdark Future: Firefight Berserker Clans spell picks up to two enemy units, and the next friendly melee against each strikes with AP +1, once per marked unit. It used to be cast without an effect. Games recorded before epoch 182 replay unchanged.
 
+### Fixed
+
+- **No chalk line over an animated shot.** While a volley's rounds fly from the weapons, the thin sight line between the models' sight points is no longer drawn on top of them, so a shot is shown once, not twice. On the Performance preset and with Reduce Motion, where the shots do not move, the sight line stays. Which models can see and shoot is unchanged.
+
 ## [0.3.16.0-alpha] — 2026-12-19
 
 **Download** · [Windows](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-windows.zip) · [Linux](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-linux.zip) · [macOS](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-macos.zip) · [Known issues](https://github.com/DutchMaxwell/Niemandsland/blob/v0.3.16.0-alpha/docs/KNOWN_ISSUES.md)
