@@ -102,3 +102,42 @@ func test_a_header_the_planner_sent_first_is_unchanged(timeout := 600000,
 		.is_equal(BREADTH)
 	await SoloHarness.activate_one_ai(_main)
 	assert_int(_core_top_k()).is_equal(BREADTH)
+
+
+## What a second header sends: the core's `set_game_header` replaces the header (profiles, board, knobs), the derived
+## statics cache and the loaded brain - nothing else. A capture made before it (a live handle) reads the same board
+## after it, and the table's own state (units, battle log, dice stream, rules epoch) is not the core's to reset.
+## Both sides are read around the one core call the planner makes when it re-sends.
+@warning_ignore('unused_parameter')
+func test_a_second_header_changes_only_the_search_knobs(timeout := 600000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	_units()
+	var sc: SoloController = _main.solo_controller
+	var core: Object = sc._core_node_ready()
+	var h := CoreActivation.capture_sc(sc)   # the move door's header, before the planner's knobs
+	var state := BattleSim.capture(_main.opr_army_manager, sc.objectives_provider, sc.objective_owner_of, 1, 4,
+		CoreActivation.unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at, int(sc.ai_slot))
+	var before := _snapshot(core, h, state)
+	sc._apply_aifix(sc.active_difficulty())   # what the planner's first pick stamps before it sends its header
+	assert_bool(bool(core.set_game_header(AiActRecorder._header_line(state, sc.terrain_type_at)))).is_true()
+	var after := _snapshot(core, h, state)
+	core.release(h)
+	assert_int(int(before["digest"]["top_k"])).is_equal(AiPlanner.top_k_default())
+	assert_int(int(after["digest"]["top_k"])).is_equal(BREADTH)
+	(before["digest"] as Dictionary).erase("top_k")
+	(after["digest"] as Dictionary).erase("top_k")
+	for k in before:
+		assert_that(after[k]).override_failure_message("a second header changed '%s': %s -> %s" % [k, before[k], after[k]]) \
+			.is_equal(before[k])
+
+
+func _snapshot(core: Object, h: int, state: Dictionary) -> Dictionary:
+	return {
+		"digest": core.header_digest(),                       # profiles, board pieces, rules, weapons, bands, top_k
+		"live_handles": int(core.live_handles()),             # captures made before the header
+		"handle_board": core.plain_of(h),                     # what such a capture reads
+		"units": BattleSim.state_to_plain(state, false),      # the table's units as the core is handed them
+		"battle_log": _main.battle_log.size() if _main.battle_log != null else -1,
+		"dice_stream": _main._tray_rng.state,                 # the table's dice
+		"rules_epoch": AiActRecorder.rules_epoch,             # the recording's epoch stamp
+	}
