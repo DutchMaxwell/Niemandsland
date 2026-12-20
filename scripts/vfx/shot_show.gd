@@ -247,7 +247,7 @@ func volley(pairs: Array, family: int, rng_seed: int, blast := 0, ground_drop :=
 		return
 	var p := _preset()
 	if UiMotion.reduced():
-		_draw_reduced_motion_volley(pairs, family, blast, ground_drop)
+		_draw_reduced_motion_volley(pairs, blast, ground_drop)
 	var vid := _next_volley_id
 	_next_volley_id += 1
 	_volley_lights[vid] = Vector2i.ZERO
@@ -272,17 +272,14 @@ func _fire_in_volley(vid: int, a: Vector3, b: Vector3, family: int, s: int, p: i
 	_current_volley_id = prev
 
 
-## WCAG 2.3.3 static keyframe volley under Reduce Motion: instant sight-line threads (0.5 s fade) + static blast ring,
-## zero flying bolts, zero strobe lights.
-func _draw_reduced_motion_volley(pairs: Array, family: int, blast: int, ground_drop: float) -> void:
-	if pairs.is_empty():
+## WCAG 2.3.3 static keyframe volley under Reduce Motion: a static blast ring, zero flying bolts, zero strobe lights and
+## no thread of its own. The one line per checked sight pair is VolleyCue's chalk line; a second thread from the muzzle
+## would show the same shot twice (maintainer look decision 20.12.).
+func _draw_reduced_motion_volley(pairs: Array, blast: int, ground_drop: float) -> void:
+	if blast <= 0:
 		return
-	var batch := _ensure_ribbon_batch()
-	var tint := VolleyCue.hdr_tint(family)
 	for pair in pairs:
-		batch.push_ribbon(pair[0], pair[1], tint, 0.0036, STATIC_THREAD_LIFE_S, 0.0, true, 1.3)
-		if blast > 0:
-			_static_blast_ring(pair[1] - Vector3.UP * ground_drop, blast)
+		_static_blast_ring(pair[1] - Vector3.UP * ground_drop, blast)
 
 
 func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0, echo := false, blast := 0,
