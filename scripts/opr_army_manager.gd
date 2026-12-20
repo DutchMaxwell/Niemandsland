@@ -1796,6 +1796,7 @@ func _create_unit_model(unit: OPRApiClient.OPRUnit, player_color: Color, name_su
 			# (rotation is driven ONLY by the per-entry manifest `long_axis` marker; no marker = no turn).
 			var axis_override: String = model_library.long_axis_override(faction_folder, glb_name) if model_library != null else ""
 			_align_to_oval_long_axis(glb_instance, aabb, base_is_oval, base_width, base_depth, _model_faces_crosswise(unit.name, is_mount), axis_override)
+			apply_visual_centre(glb_instance, model_library, faction_folder, glb_name, float(fit.height))
 
 			if use_ctex:
 				# Apply the offline-baked BC7 albedo onto the (texture-stripped) ctex mesh, then match
@@ -1982,6 +1983,7 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 			# (rotation is driven ONLY by the per-entry manifest `long_axis` marker; matches the import path).
 			var axis_override: String = model_library.long_axis_override(faction_folder, glb_name) if model_library != null else ""
 			_align_to_oval_long_axis(glb_instance, aabb, base_is_oval, base_width, base_depth, _model_faces_crosswise(unit_name, is_mount), axis_override)
+			apply_visual_centre(glb_instance, model_library, faction_folder, glb_name, float(fit.height))
 
 			if use_ctex:
 				# Same treatment as the import path so ctex and legacy render identically.
@@ -2955,6 +2957,16 @@ func _apply_manifest_base_overrides(army: OPRApiClient.OPRArmy) -> void:
 ## computed scale on every path (grounding recomputed after) — a deliberate artistic size correction
 ## (first user: scarab swarms at 0.5, whose base-fitted mound reads too large).
 ## Returns { "scale": float, "y_offset": float, "height": float }.
+## #1891: moves the visible figure (`glb`, the wrapper's child) by the `ModelLibrary.VISUAL_CENTRE_OFFSET_MM` row of the
+## key it resolves to, turned with the figure's own yaw; the wrapper (the model's position for every rule) does not move.
+static func apply_visual_centre(glb: Node3D, library: ModelLibrary, faction: String, glb_name: String, fitted_height_m: float) -> void:
+	if glb == null or library == null:
+		return
+	var off := library.visual_centre_offset_m(faction, glb_name, fitted_height_m)
+	if off != Vector3.ZERO:
+		glb.position += Basis(Vector3.UP, glb.rotation.y) * off
+
+
 func _compute_model_fit(aabb: AABB, base_long_mm: int, tough: int, hover_lift_m: float, base_short_mm: int = -1, fit_to_base: bool = false, body_aabb: AABB = AABB(), is_mount: bool = false, fit_scale: float = 1.0) -> Dictionary:
 	# Contract v1.2: when the GLB carries a named `body` node, the BODY box drives HEIGHT **and the
 	# horizontal footprint cap** — composed parts (a banner pole, a raised great weapon, a protruding

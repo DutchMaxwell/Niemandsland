@@ -11,6 +11,10 @@ kept as written.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Saurian Warriors, Saurian Guardians, Geckos, the Gecko Champion and Teqi stand centred on their bases** (#1891). The game centred each model's whole outline, tail and weapons included, so the body stood off the base. Each affected model and weapon form now has its own small correction. Only the figure moves; the base and every rules measurement stay where they were. The Grimdark Future Saurian Warriors, Saurian Guardians and Tehaxi are corrected the same way.
+
 ## [0.3.16.0-alpha] — 2026-12-19
 
 **Download** · [Windows](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-windows.zip) · [Linux](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-linux.zip) · [macOS](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-macos.zip) · [Known issues](https://github.com/DutchMaxwell/Niemandsland/blob/v0.3.16.0-alpha/docs/KNOWN_ISSUES.md)
