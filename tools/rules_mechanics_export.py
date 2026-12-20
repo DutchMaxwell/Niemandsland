@@ -987,6 +987,51 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
     return system_map
 
 
+def _version_parts(system: str, value) -> tuple[int, ...]:
+    """Parse a numeric dotted core edition (3.6.10 is newer than 3.6.9)."""
+    if not isinstance(value, str) or len(value.split(".")) < 2 or any(not p.isdigit() for p in value.split(".")):
+        raise ValueError("VERSION MALFORMED: %s core_version %r is not numeric dotted" % (system, value))
+    return tuple(int(p) for p in value.split("."))
+
+
+def _existing_core_version(system: str, path: str):
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)["_meta"]["core_version"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError("VERSION MALFORMED: %s existing map %s has no readable _meta.core_version (%s)" % (system, path, exc))
+
+
+def _validate_core_versions(rendered: list) -> list[str]:
+    errors = []
+    for system, system_map, out_path, _payload in rendered:
+        new_raw = (system_map.get("_meta") or {}).get("core_version")
+        old_raw = None
+        try:
+            old_raw = _existing_core_version(system, out_path)
+        except ValueError as exc:
+            errors.append("%s (new %r)" % (exc, new_raw))
+            continue
+        try:
+            new = _version_parts(system, new_raw)
+        except ValueError as exc:
+            errors.append("%s (old %r)" % (exc, old_raw))
+            continue
+        if old_raw is None:
+            continue
+        try:
+            old = _version_parts(system, old_raw)
+        except ValueError as exc:
+            errors.append("%s (new %r)" % (exc, new_raw))
+            continue
+        if new < old:
+            errors.append("VERSION DOWNGRADE: %s core_version old %s -> new %s; refusing to roll back %s" % (
+                system, old_raw, new_raw, out_path))
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", default=default_registry_path(),
@@ -1002,22 +1047,40 @@ def main() -> int:
               " this generator needs the maintainer's local registry)" % args.registry)
         return 2
 
-    os.makedirs(args.out, exist_ok=True)
-    stale = []
+    rendered = []
     built: dict = {}   # SYSTEMS lists each mass-battle sibling before its skirmish book
     for system in SYSTEMS:
         system_map = build_system_map(args.registry, system, built)
         built[system] = system_map
         out_path = os.path.join(args.out, "rules_mechanics_%s.json" % system)
         payload = json.dumps(system_map, indent=1, ensure_ascii=False, sort_keys=False) + "\n"
-        if args.check:
+        rendered.append((system, system_map, out_path, payload))
+
+    errors = _validate_core_versions(rendered)
+    if errors:
+        for error in errors:
+            print(error)
+        return 1
+
+    if args.check:
+        stale = []
+        for system, system_map, out_path, payload in rendered:
             current = ""
             if os.path.exists(out_path):
                 with open(out_path, "r", encoding="utf-8") as f:
                     current = f.read()
             if current != payload:
                 stale.append(out_path)
-            continue
+        if stale:
+            print("STALE mechanics maps (re-run tools/rules_mechanics_export.py):")
+            for p in stale:
+                print("  " + p)
+            return 1
+        print("mechanics maps are current")
+        return 0
+
+    os.makedirs(args.out, exist_ok=True)
+    for system, system_map, out_path, payload in rendered:
         with open(out_path, "w", encoding="utf-8") as f:
             f.write(payload)
         n_faction_rules = sum(len(v) for v in system_map["factions"].values())
@@ -1025,14 +1088,6 @@ def main() -> int:
             system, len(system_map["common"]), n_faction_rules,
             system_map["_meta"]["faction_books"], len(system_map["modeled"]),
             len(system_map["decision"]), os.path.relpath(out_path)))
-
-    if args.check:
-        if stale:
-            print("STALE mechanics maps (re-run tools/rules_mechanics_export.py):")
-            for p in stale:
-                print("  " + p)
-            return 1
-        print("mechanics maps are current")
     return 0
 
 
