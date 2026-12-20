@@ -5662,7 +5662,8 @@ func _vfx_seal_begin(caster: GameUnit, entry: Dictionary, effect: Dictionary, sp
 ## Announce a successful buff/debuff/utility spell: the effect stays MANUALLY applied (exactly like
 ## every other unautomated rule — the once-per-session log convention), but the human sees WHAT the
 ## spell does: the live army-book spell text (runtime data from the import — never committed).
-func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array) -> void:
+func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: Dictionary, targets: Array,
+		core_resolved := false) -> void:
 	if battle_log == null:
 		return
 	var names: PackedStringArray = []
@@ -5681,8 +5682,9 @@ func _solo_announce_spell_effect(caster: GameUnit, spell_name: String, effect: D
 		spell_name, ", ".join(names), effect_text], true)
 	# _solo_place_spell_tokens runs right after this announce: it defines a missing token on the fly and
 	# records the effect mechanically whenever the data carries a modifier or a granted rule — only a
-	# spell with neither still needs the manual-application note (the token library cannot tell).
-	if not _solo_spell_effect_applies(effect):
+	# spell with neither still needs the manual-application note (the token library cannot tell), unless the core's
+	# own cast resolved it (`core_resolved`, CoreActivation.core_resolves_cast).
+	if not core_resolved and not _solo_spell_effect_applies(effect):
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Note: spell effects other than damage are not auto-applied — apply \"%s\" manually" % spell_name, true)
 
@@ -9183,7 +9185,23 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		await radial_menu_controller.card_end_activation(unit)
 		return
 	var dangerous_dice: int = int(report.get("dangerous_dice", 0))
-	if dangerous_dice > 0:
+	# GF / AoF 3.6.1 core rules (terrain, morale): one Dangerous test per activation, its morale at the activation's end.
+	# A core unit's Advance or Rush leaves both to the core (its shot, or the card's End); the table rolls only a Charge's,
+	# which the core's charge reads as paid, or a unit the core does not take.
+	var core_move: bool = verb != AiDecision.Action.CHARGE and CoreActivation.is_core_unit(self, unit) \
+		and CoreActivation.session_open(unit.unit_id)
+	# The Auto move becomes the session's placement, so the core tests the ground the unit walked, not its start.
+	# A refused drop check changes nothing in the session; the table then rolls the test and the core reads it as paid.
+	var placed: Dictionary = CoreActivation.place(self, unit, CoreActivation.declared_mode(self), {}) if core_move else {}
+	var core_tests := bool(placed.get("ok", false))
+	if core_move and not core_tests:   # said, never silent: the table's roll stands in for the core's
+		var why := "Dangerous terrain: the core refused %s's Auto move (%s) - the table rolls its test, the End does not roll again" % [
+			unit.get_name(), str(placed.get("reason", "no core"))]
+		push_warning(why)
+		_log_rule_event(BattleLog.Category.MOVEMENT, why, false)
+	if dangerous_dice > 0 and not core_tests:
+		if core_move:
+			CoreActivation.table_paid_dangerous(unit)
 		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
 		if unit.is_destroyed():
 			return
