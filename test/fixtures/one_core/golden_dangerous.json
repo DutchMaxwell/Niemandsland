@@ -3588,7 +3588,7 @@
  "provenance": {
   "epoch": 181,
   "git_sha": "04e6eee1b885eabe6513c907f9ac80240041d3db",
-  "registry_sha256": "15b4d2e44f57127a6af480f972c33bc3933b863d94ef36c626d3a862b0c671b7",
+  "registry_sha256": "70c79cfcb4e12d75efcfc6386b850a9b7ba04ede0b5a6187bcb190ebc19b198e",
   "registry_system": "gf"
  },
  "schema": "nml-golden-witness-v2"
