@@ -177,7 +177,8 @@ Before tagging:
 - Bump `application/config/version` in `project.godot` — the **single source**; the
   in-game version label and update checker derive from it (never hardcode versions in UI).
 - Move the `[Unreleased]` block in `CHANGELOG.md` under the new version heading and
-  leave `[Unreleased]` empty.
+  leave `[Unreleased]` empty. Lay the new section out as
+  [`RELEASE_NOTES_TEMPLATE.md`](RELEASE_NOTES_TEMPLATE.md) describes: the CI release job publishes it as the release body.
 - **Bump the README status badge + status line** (`README.md`, top) and the
   `**Version:**` line in `PROJECT_STATUS.md` to the new version (the two manual
   version spots outside `project.godot`).
