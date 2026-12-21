@@ -33,6 +33,8 @@ kept as written.
 
 - **Pending rules epoch 187: NACHTMAHR places its own objective markers by the Solo & Co-op procedure.** On its turn to place a marker, the opponent rolls one of six equal cells of the allowed area and puts the marker at the cell's centre; a centre the placement rules forbid moves toward a second rolled cell just far enough to be legal, and the battle log names the rule and the cell. The rules core does this from epoch 187; the table starts asking for it in a later step, and until then every layout is drawn as before.
 
+- **Pending rules epoch 188: NACHTMAHR picks its next unit by three sections along its deployment edge.** Under the 3.6 Solo & Co-op rules the opponent rolls a D3 for one of three equal sections along its own table edge, passes clockwise to the next section when the rolled one has no unit left to activate, then rolls for one unit there; Shaken units still go last. Before, it split the table into two halves at the centre line, which did not follow the edge it actually deployed on. The 3.5 rule that held Counter units back until last in their section is not in the 3.6 books and ends. The battle log names each pick. Games recorded before replay as they were played.
+
 ### Fixed
 
 - **A spell's hover ring follows the repo spell list.** The purple reach ring around the caster now takes its radius from the built-in spell data used by the solo game, not from a distance parsed out of the army book's wording. They agree on every current spell, so no ring changes size today; a wording edit can no longer move it.
