@@ -878,6 +878,19 @@ fn takedown_answer(seams: Seams) -> (Option<usize>, Option<usize>, bool) {
     (seams.takedown_pick, seams.takedown_hero.filter(|_| own), own)
 }
 
+/// Pending epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
+/// melee's numeric pick (`Tray::wound_alloc`) can offer it beside the host's models; the step API names it `hero:<key>`.
+pub(crate) const TAKEDOWN_HERO_TOKEN: usize = 1 << 20;
+
+pub(crate) fn takedown_hero_token(h: usize) -> usize {
+    TAKEDOWN_HERO_TOKEN + h
+}
+
+/// The joined Hero a melee Takedown pick token names, `None` for a host slot.
+pub(crate) fn takedown_hero_of(token: usize) -> Option<usize> {
+    token.checked_sub(TAKEDOWN_HERO_TOKEN)
+}
+
 /// The table AI's Takedown pick (`attacker_pick_target`): the host's most valuable living model,
 /// `casualty_order(..).last()`; without kits the core's last slot. Call with a living model.
 fn takedown_pick(state: &State, ti: usize) -> usize {
@@ -9603,15 +9616,27 @@ fn strike_phase_closest(
         let melee = &statics[next.roster.profile[*mi]].melee;
         sc.keep.iter().any(|&k| melee[k].takedown)
     });
-    let td_pick = if has_takedown && next.wounds[ti].len() >= 2 && tray.feed().is_some() {
+    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from pending epoch 192 the target's living joined Heroes
+    // are offered beside its models, as the volley offers them from 180.
+    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) {
+        next.attached[ti].iter().copied().filter(|&h| next.alive[h] > 0 && !next.wounds[h].is_empty()).collect()
+    } else {
+        Vec::new()
+    };
+    let (td_pick, td_hero) = if has_takedown && next.wounds[ti].len() + td_heroes.len() >= 2 && tray.feed().is_some() {
         let dead = tray.dead_slots(ti);
         let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(next.wounds[ti].len()).collect();
+        let options = slots.iter().copied().chain(td_heroes.iter().map(|&h| takedown_hero_token(h))).collect();
         let td_id = format!("takedown_model:{}:{}:melee", next.key(si), next.key(ti));
-        tray.wound_alloc(&td_id, slots.clone(), next.key(si))
-            .and_then(|v| v.first().copied())
-            .and_then(|s| slots.iter().position(|&x| x == s))
+        match tray.wound_alloc(&td_id, options, next.key(si)).and_then(|v| v.first().copied()) {
+            Some(s) => match takedown_hero_of(s) {
+                Some(h) => (None, Some(h)),
+                None => (slots.iter().position(|&x| x == s), None),
+            },
+            None => (None, None),
+        }
     } else {
-        None
+        (None, None)
     };
     let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, tray);
     // WAVE 3, rules-must-log — the melee leg's Boost shape fired (no distance
@@ -9675,7 +9700,7 @@ fn strike_phase_closest(
     // LANDED, overkill included (`caused += td_dealt`, main.gd:7284), and the
     // table's order holds: Takedown, Deadly, then the pool.
     let mut dealt: i64 = shot.takedown_groups.iter().sum();
-    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), None), None, None);
+    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), td_hero), None, None);
     let alloc_id = if set == StrikeSet::CounterOnly {
         format!("wound_alloc:{}:{}:melee:counter", next.key(si), next.key(ti))
     } else if charging {
