@@ -7616,6 +7616,8 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		if marked == null or options.is_empty():
 			return ""
 		return str(await _solo_ask_spot_markers(unit, marked, options.size() - 1))
+	if id.get_slice(":", 0) == "tag_target":   # one-core-beats 6.1: human owner picks the Precision Tag target
+		return await _solo_ask_tag_target(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) != "takedown_model":
 		return ""
 	var target := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
@@ -10667,6 +10669,26 @@ func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
 		if not picked.has(n):
 			rest.append(n)
 	return {"split": true, "names": picked, "rest": rest}
+
+
+## one-core-beats 6.1: human owner picks the Precision Tag target (`tag_target:<bearer>`).
+## One button per core candidate enemy unit; "Automatic" / Esc keeps the core's toughest-enemy pick.
+func _solo_ask_tag_target(bearer: GameUnit, options: Array) -> String:
+	var card := PromptCard.new("Precision Tag",
+		"%s's Precision Tag (once per game). Pick an enemy unit to tag:" % (bearer.get_name() if bearer else "This unit"),
+		"", "Automatic")
+	card.cancel_value = ""
+	for o in options:
+		var u := opr_army_manager.get_game_unit_by_id(str(o))
+		card.add_action(u.get_name() if u != null else str(o), str(o))
+	add_child(card)
+	var owner_key := _bind_owner_cancel(func() -> void:
+		if is_instance_valid(card):
+			card.resolve(""))
+	var res := str(await card.answer(""))
+	if not owner_key.is_empty():
+		_solo_owner_cancel.erase(owner_key)
+	return res
 
 
 ## Step 29c (D-29-R1, "defender picks how"): the Blast hits split evenly; the owner picks which of its units take the extra
