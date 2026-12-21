@@ -954,7 +954,8 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
 /// From `EPOCH_180_TAKEDOWN_HERO` the target's living joined Heroes follow the host slots as `hero:<key>`
 /// ("pick any model in the target unit"), and a host of one model with a joined Hero opens the choice too.
 /// From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host, `sim::combat_unit`)
-/// asks the host's pick too; the id keeps the key the table named, which is the key it probes with.
+/// asks the host's pick too; the id keeps the key the table named, which is the key it probes with, and each slot option
+/// names the unit it belongs to (`slot:<n>:<host key>`), so the table maps a click by option, never by the named key.
 fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let epoch = seams.rules_epoch;
@@ -976,7 +977,9 @@ fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Opti
     }
     let owner = state.roster.keys[si].clone();
     let id = format!("takedown_model:{owner}:{target}");
-    let options = living.iter().map(|i| format!("slot:{i}")).chain(heroes.iter().map(|h| format!("hero:{h}"))).collect();
+    let host = (ti != named).then(|| state.roster.keys[ti].as_str());
+    let slot = |i: &usize| host.map_or_else(|| format!("slot:{i}"), |k| format!("slot:{i}:{k}"));
+    let options = living.iter().map(slot).chain(heroes.iter().map(|h| format!("hero:{h}"))).collect();
     Some((id, options, owner))
 }
 
@@ -1386,7 +1389,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
             seams = Seams { takedown_hero: Some(*hero), ..seams };
         } else {
-            let Some(slot) = option.strip_prefix("slot:").and_then(|n| n.parse::<usize>().ok()).filter(|_| listed) else {
+            let Some(slot) = option.strip_prefix("slot:").and_then(|n| n.split(':').next()?.parse::<usize>().ok()).filter(|_| listed) else {
                 return ActStep::Refused { index: i, reason: format!("{option} is not an option of {want} (options: {})", options.join(", ")) };
             };
             seams = Seams { takedown_pick: Some(slot), ..seams };
@@ -2502,11 +2505,11 @@ mod tests {
         match run(live, "") {
             ActStep::NeedChoice { id, options, owner, .. } => {
                 assert_eq!((id.as_str(), owner.as_str()), (ID, "a"));
-                assert_eq!(options, ["slot:0", "slot:1", "hero:bh"]);
+                assert_eq!(options, ["slot:0:b", "slot:1:b", "hero:bh"]);
             }
             other => panic!("a human naming the joined Hero is never asked the Takedown pick: {other:?}"),
         }
-        let ActStep::Done { state, .. } = run(live, "slot:0") else { panic!("the answered pick must resolve") };
+        let ActStep::Done { state, .. } = run(live, "slot:0:b") else { panic!("the answered pick must resolve") };
         assert_eq!(state.wounds[2], [2, 3], "the human's pick (slot 0) takes the Takedown wound");
         for epoch in [crate::acts::EPOCH_181_JOINED_HERO_TARGET_HOST, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK - 1] {
             let recorded = Seams { rules_epoch: epoch, ..live };

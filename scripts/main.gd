@@ -7627,16 +7627,22 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	var idx := int(pick.get("index", -1))
 	if picked == null or idx < 0 or idx >= picked.models.size():
 		return ""
-	if picked != target:   # a joined Hero answers with its own option, when the core lists one
-		var hero_option := "hero:%s" % picked.unit_id
-		if options.has(hero_option):
-			return hero_option
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-				"Takedown: the core does not offer %s here - the automatic pick stands" % picked.get_name(), true)
-		return ""
-	var slot: int = target.get_alive_models().find(picked.models[idx])
-	return str(options[slot]) if slot >= 0 and slot < options.size() else ""
+	# The click answers the option that names the clicked model: a joined Hero's `hero:<key>`, a slot the core resolved to
+	# another unit than the named one (`slot:<n>:<key>`, a shot named at a joined Hero hits its host), or the named
+	# target's own `slot:<n>`. The core decides which unit takes the hit; the table never works it out.
+	var slot: int = picked.get_alive_models().find(picked.models[idx])
+	var hero_option := "hero:%s" % picked.unit_id
+	var keyed := "slot:%d:%s" % [slot, picked.unit_id]
+	if options.has(hero_option):
+		return hero_option
+	if options.has(keyed):
+		return keyed
+	if picked == target and slot >= 0 and slot < options.size() and options.has("slot:%d" % slot):
+		return str(options[slot])
+	if battle_log != null:
+		battle_log.log_event(BattleLog.Category.COMBAT,
+			"Takedown: the core does not offer %s here - the automatic pick stands" % picked.get_name(), true)
+	return ""
 
 
 ## CC-14b: the owner's answer to the core's interference choice - the table's own tableau (`InterferenceDialog`, +/- tokens with a live
