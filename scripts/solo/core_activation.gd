@@ -5141,10 +5141,14 @@ static func spell_amplifier_mod(unit: GameUnit) -> int:
 	return int(_boardless_core().spell_amplifier_casting_mod(profile, AiActRecorder.rules_epoch))
 
 
-## Quick Shot "may shoot after using Rush actions": the unit's own rule (the core's `shoot_flags`) or a spell grant it
-## holds against `target` (`AiSpell.granted_rules_of`; `target` null = its own grants only).
+## Quick Shot "may shoot after using Rush actions" (`NmlCore.quick_shot_allows`): own rule, own shooting grant,
+## or an attackers-side Quick Shot mark on `target` (`target` null = own rule and own grants only).
 static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
-	return unit != null and (bool(shoot_flags(unit)["quick_shot"]) or AiSpell.granted_rules_of(unit, target).has("Quick Shot"))
+	if unit == null:
+		return false
+	var own: Variant = unit.unit_properties.get("spell_records", [])
+	var vs: Variant = target.unit_properties.get("spell_records", []) if target != null and target != unit else []
+	return bool(_boardless_core().quick_shot_allows(_boardless_profile(unit), own, vs, AiActRecorder.rules_epoch))
 
 
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2

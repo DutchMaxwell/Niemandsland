@@ -9794,7 +9794,8 @@ func _solo_auto_point_can_shoot(unit: GameUnit, verb: int) -> bool:
 	if unit == null or unit.is_shaken or cumbersome_active(unit):
 		return false
 	return verb == AiDecision.Action.ADVANCE \
-		or (verb == AiDecision.Action.RUSH and CoreActivation.quick_shot(unit, null))
+		or (verb == AiDecision.Action.RUSH and (CoreActivation.quick_shot(unit, null) \
+			or drag_line_targets(unit).any(func(e: GameUnit) -> bool: return CoreActivation.quick_shot(unit, e))))
 
 
 ## Automodus steps 1.8b/1.8f + OD 2/4/7: the Rush/Advance ghosts for a table point (clamped to the
@@ -9871,12 +9872,17 @@ func _solo_open_shot_pick(unit: GameUnit, verb: int) -> bool:
 		_log_cumbersome_no_shot(unit)
 		return false
 	var quick := verb == AiDecision.Action.RUSH
-	# The test player_intent uses (solo_controller.gd), with no target yet: the rule active, or spell-granted.
-	if quick and not CoreActivation.quick_shot(unit, null):
+	var own_quick := CoreActivation.quick_shot(unit, null)
+	var mark_quick := quick and not own_quick
+	var targets: Array = drag_line_targets(unit)
+	if mark_quick and not targets.any(func(e: GameUnit) -> bool: return CoreActivation.quick_shot(unit, e)):
 		return false
 	var label := "Quick Shot" if quick else "Advance & Shoot"
-	var lit: Array = drag_line_targets(unit).filter(func(e: GameUnit) -> bool: return _solo_volley_sighted(unit, e) > 0)
+	var lit: Array = targets.filter(func(e: GameUnit) -> bool:
+		return (not mark_quick or CoreActivation.quick_shot(unit, e)) and _solo_volley_sighted(unit, e) > 0)
 	if lit.is_empty():
+		if mark_quick:
+			return false
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no enemy in range and sight" % label, true)
 		return false
 	var suggested: GameUnit = null if quick else solo_controller.suggest_target(unit, verb)
