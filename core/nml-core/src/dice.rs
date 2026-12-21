@@ -4388,6 +4388,7 @@ pub fn resolve_melee_leg_wipe(
                 // w x max(Deadly, 1) through the pick's Regeneration, one model, overkill lost.
                 let td = w * p.deadly.max(1);
                 out.takedown_groups.push(ignore_batch(if ignores_regen { 0 } else { td }, if ignores_regen { td } else { 0 }, if bypass_flag && !ignores_regen { td } else { 0 }, def, def_owner, tray, &mut out.rolls));
+                out.takedown_lines.push((p.name.clone(), String::new())); // the landing names the model (`land_takedown_groups`)
                 out.deadly_tally += w;
             } else if deadly_per_model && p.deadly > 0 {
                 let first = out.deadly_groups.len();
