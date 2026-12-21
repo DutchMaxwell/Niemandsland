@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## mission-apply seam the table calls.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 const RULE := "Solo & Co-op: Objectives Set Up"
 ## The pending epoch of the procedure (acts.rs `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES`).
 const SOLO_SQUARES_EPOCH := 187
@@ -15,6 +16,7 @@ var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
 var _epoch_before: int
+var _facade: RollOffFacade
 
 
 func before_test() -> void:
@@ -28,6 +30,7 @@ func before_test() -> void:
 	sc.ai_slot = 2
 	sc.human_slot = 1
 	_main.solo_controller = sc
+	_facade = RollOffFacade.new(_main)
 
 
 func after_test() -> void:
@@ -36,13 +39,14 @@ func after_test() -> void:
 	if _main != null:
 		_main.solo_controller = null
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_facade = null
 	_main = null
 	_runner = null
 
 
 func _apply(mission_id: String) -> void:
-	_main._solo_mission_id = mission_id
-	_main._solo_apply_mission_if_chosen(LAYOUT_SEED)
+	_facade.arm_mission(mission_id)
+	_facade.apply_mission(LAYOUT_SEED)
 
 
 func _lines_with(needle: String) -> Array:
@@ -74,8 +78,7 @@ func test_markers_already_on_the_table_stay() -> void:
 func test_from_the_procedure_epoch_each_opponent_marker_names_the_rule() -> void:
 	AiActRecorder.rules_epoch = SOLO_SQUARES_EPOCH
 	_apply("pitched_battle")
-	var stamp: Dictionary = _main._solo_place_core_layout(
-		MissionCatalog.get_mission("pitched_battle"), LAYOUT_SEED, [2])
+	var stamp: Dictionary = _facade.place_core_layout("pitched_battle", LAYOUT_SEED, [2])
 	var ai_markers: int = Array(stamp["placed_by"]).count(2)
 	assert_int(ai_markers) \
 		.override_failure_message("fixture: the opponent placed no marker").is_greater(0)
