@@ -1416,6 +1416,11 @@ pub const PENDING_EPOCH_AI_ACTIVATION_SECTIONS: u32 = 188;
 /// Channel's rated grant (Ravage Aura -> Ravage(+1)) lost its rating. From 189 `unit::apply_picked_aura_grants` reads the
 /// grant through the bearer's own aura row (or its rated `grants`); below 189 every recipient replays as recorded.
 pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
+/// Pending (0.3.17): The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight /
+/// AoF: Skirmish Advanced Rules v3.6.1 p.24, Attack & Defend Missions): the defender sets up the one marker within 12" of the table centre, so a solo AI
+/// defender places it there by the Solo & Co-op objective procedure (`objectives::solo_disc_spot`). Below 190 the
+/// marker stands on the exact centre, as recorded.
+pub const PENDING_EPOCH_MISSION_MARKER_SPOTS: u32 = 190;
 /// Pending (0.3.17): two v3.6.1 static unit rules that the rules map modeled but the core did not read.
 /// (1) Brute Courage (GF: Firefight Brute Coalitions, AoF: Skirmish Brute Clans, Battleborn primitive): a Shaken unit
 /// where most models carry it rolls its 4+ round-start recovery die in `unit::battleborn_recover_target_of` /

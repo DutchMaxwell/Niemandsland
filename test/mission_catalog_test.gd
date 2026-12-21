@@ -220,7 +220,8 @@ func test_ambush_is_the_attack_and_defend_phase_mission_with_per_phase_gates() -
 ## D14.1 — The Raid (GF/AoF Advanced Rules v3.5.1, p.27 / p.26): 6 rounds, roles with the attacker's
 ## +25 % points, the defender's marker at the centre with half its army in the 12" disc round it, the
 ## attacker anywhere within 12" of an edge, the defender's rest > 12" from enemies and the marker;
-## the marker's holder wins. (The defender's free choice "within 12" of the centre" is the centre itself.)
+## the marker's holder wins. (A human defender's free choice "within 12" of the centre" is the centre
+## for now; an AI defender places it by the Solo & Co-op procedure from rules epoch 190.)
 func test_the_raid_is_the_attack_and_defend_disc_and_frame_mission() -> void:
 	var m := MissionCatalog.get_mission("the_raid")
 	assert_str(str(m["name"])).is_equal("The Raid")
@@ -230,7 +231,8 @@ func test_the_raid_is_the_attack_and_defend_disc_and_frame_mission() -> void:
 	assert_bool(bool(m["roles"])).is_true()
 	assert_float(float(m["attacker_points_factor"])).is_equal(1.25)
 	var ph: Array = m["deploy_phases"]
-	assert_that((ph[0] as Array)).is_equal(["defender", "half", "centre_disc_12"])
+	# GF Advanced Rulebook v3.6.0 p.26: half of the defender's units within 12" of the MARKER.
+	assert_that((ph[0] as Array)).is_equal(["defender", "half", "marker_disc_12"])
 	assert_that((ph[1] as Array)).is_equal(["attacker", "all", "edge_band_12"])
 	assert_that((ph[2] as Array).slice(0, 3)).is_equal(["defender", "rest", "anywhere"])
 	assert_float(float(ph[2][3]["min_from_enemy_in"])).is_equal(12.0)

@@ -43,6 +43,8 @@ kept as written.
 
 - **Pending rules epoch 188: NACHTMAHR picks its next unit by three sections along its deployment edge.** Under the 3.6 Solo & Co-op rules the opponent rolls a D3 for one of three equal sections along its own table edge, passes clockwise to the next section when the rolled one has no unit left to activate, then rolls for one unit there; Shaken units still go last. Before, it split the table into two halves at the centre line, which did not follow the edge it actually deployed on. The 3.5 rule that held Counter units back until last in their section is not in the 3.6 books and ends. The battle log names each pick. Games recorded before replay as they were played.
 
+- **Pending rules epoch 190: in The Raid, The Rescue and Last Stand the defending NACHTMAHR sets the objective within 12" of the table centre.** Today the one marker of these missions always stands on the exact centre. The book lets the defender place it anywhere within 12" of the centre, so from epoch 190 the opponent as defender does that by the Solo & Co-op procedure (a rolled one of six cells of the 12" disc), with a battle-log line. In The Raid its first deployment phase then sets up within 12" of the marker, as the mission says, not of the table centre. A human defender keeps the centre until the table offers that pick.
+
 ### Fixed
 
 - **A spell whose army-book name carries a stray space finds its spell data again.** Spells whose army-book name carries a stray space (e.g. Dwarf Guilds runes, Spirit Leech) show their effect text in the cast picker and the battle log again and keep their reach ring.

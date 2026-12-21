@@ -2966,6 +2966,34 @@ func _solo_vip_setup() -> void:
 	_solo_vip_apply(MissionCatalog.vip_start(defender, table.table_size.y * 12.0))
 
 
+## The Raid / The Rescue / Last Stand: the defender sets up the one marker within `defender_disc_in` of the table centre. An
+## AI defender places it by the core's Solo & Co-op procedure (from its rules epoch; below it the marker keeps the centre);
+## a human's stays on the centre. The runtime style "marker_disc_12" (12" around the marker) follows it for The Raid.
+func _solo_defender_disc_marker() -> void:
+	var mission: Dictionary = MissionCatalog.get_mission(_solo_mission_id) if not _solo_mission_id.is_empty() else {}
+	var radius := float((mission.get("markers", {}) as Dictionary).get("defender_disc_in", 0.0))
+	if radius <= 0.0 or terrain_overlay == null or table == null or solo_controller == null or map_layout_editor == null:
+		return
+	var defender := int(SoloController.mission_roles.get("defender", 0))
+	var pos := Vector2.ZERO
+	if defender == solo_controller.ai_slot or solo_ai_slots.has(defender):
+		var board := _deploy_board_in()
+		var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
+		var grid: Array = []
+		for c in terrain_overlay.grid_cells:
+			if int(terrain_overlay.grid_cells[c]) != 0:
+				grid.append([(c as Vector2i).x, (c as Vector2i).y, int(terrain_overlay.grid_cells[c])])
+		var spot: Dictionary = solo_controller._core_node_ready().objectives_disc_spot(JSON.stringify({
+			"seed": int(_solo_deploy_fsm.get("seed", 0)), "radius_in": radius, "cells": grid,
+			"n": map_layout_editor._calculate_grid_dimensions().x, "table_in": [board.x, board.y], "placer": defender,
+			"style": style, "rules_epoch": AiActRecorder.rules_epoch}))
+		if spot.has("pos"):
+			pos = Vector2(float(spot["pos"][0]), float(spot["pos"][1]))
+			_solo_set_mission_markers([pos])
+			_log_rule_event(BattleLog.Category.GENERAL, str(spot["log"]), true)
+	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, radius))
+
+
 ## The editor and the AI choose a point in table inches. Install the core's marker and defender zone.
 func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	var spec: Dictionary = MissionCatalog.get_mission(_solo_mission_id).get("markers", {})
@@ -4289,6 +4317,7 @@ func _solo_roles_set(winner_slot: int, winner_role: String) -> void:
 	_solo_defender_places_markers()
 	_solo_secret_markers_assign()
 	_solo_vip_setup()
+	_solo_defender_disc_marker()
 	if _solo_points_factor() > 1.0 and _solo_army_points(atk) > 0 and _solo_army_points(dfn) > 0:
 		_log_rule_event(BattleLog.Category.GENERAL, "Points: attacker %d, defender %d (ratio %.2f, target %.2f)" % [
 			_solo_army_points(atk), _solo_army_points(dfn),
