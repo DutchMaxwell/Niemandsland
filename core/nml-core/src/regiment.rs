@@ -118,9 +118,9 @@ const FIT_SLACK_M: f64 = 0.0005;
 pub fn book_frontage(models: usize) -> u8 {
     if models <= 1 {
         1
-    } else if models % usize::from(ROW_OF_FIVE) == 0 {
+    } else if models.is_multiple_of(usize::from(ROW_OF_FIVE)) {
         ROW_OF_FIVE
-    } else if models % usize::from(ROW_OF_THREE) == 0 {
+    } else if models.is_multiple_of(usize::from(ROW_OF_THREE)) {
         ROW_OF_THREE
     } else {
         models.min(usize::from(ROW_OF_FIVE)) as u8
