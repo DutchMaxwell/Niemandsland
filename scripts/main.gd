@@ -2913,11 +2913,15 @@ func _solo_defender_places_markers() -> void:
 
 
 ## Draw the core layout once and give both the overlay and the editor the same positions.
-func _solo_place_core_layout(mission: Dictionary, layout_seed: int) -> Dictionary:
+## `ai_slots`: the slots whose markers follow the Solo & Co-op procedure (the core gates it by the live rules epoch).
+func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Array = []) -> Dictionary:
 	var board := _deploy_board_in()
 	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
-	var stamp := core_objectives_generate(solo_controller._core_node_ready(), layout_seed, mission,
-		style, terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y)
+	var stamp := core_objectives_generate(solo_controller._core_node_ready(), layout_seed, mission, style,
+		terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y, ai_slots,
+		AiActRecorder.rules_epoch)
+	for line in stamp.get("log", PackedStringArray()):
+		_log_rule_event(BattleLog.Category.GENERAL, str(line), true)
 	var world: Array = []
 	for pos in stamp["positions"]:
 		world.append(Vector3(float(pos[0]), 0.0, float(pos[1])) * SoloController.INCHES_TO_METERS)
@@ -2928,16 +2932,18 @@ func _solo_place_core_layout(mission: Dictionary, layout_seed: int) -> Dictionar
 
 ## One-core D2: the rulebook objective layout from the rules core (`NmlCore.objectives_generate`): the count, the
 ## roll-off for the first placer and every marker spot. `cells` is the board's {Vector2i: terrain type} 3" grid, `n` its
-## dimension. Returns the stamp {mode, count_roll, first_placer, layout_seed, edge_margin_in, positions, placed_by, swept}.
+## dimension. `ai_slots` place by the Solo & Co-op procedure from `rules_epoch` 187 on. Returns the stamp {mode, count_roll,
+## first_placer, layout_seed, edge_margin_in, positions, placed_by, swept, log} (`log`: one line per AI marker).
 static func core_objectives_generate(core: Object, layout_seed: int, mission: Dictionary, style: Dictionary,
-		cells: Dictionary, n: int, table_w_in: float, table_d_in: float) -> Dictionary:
+		cells: Dictionary, n: int, table_w_in: float, table_d_in: float, ai_slots: Array = [],
+		rules_epoch: int = 0) -> Dictionary:
 	var grid: Array = []
 	for c in cells:
 		if int(cells[c]) != 0:
 			grid.append([(c as Vector2i).x, (c as Vector2i).y, int(cells[c])])
 	var count: Variant = (mission.get("markers", {}) as Dictionary).get("count", "d3+2")
 	return core.objectives_generate(JSON.stringify({"seed": layout_seed, "count": count, "style": style, "cells": grid,
-		"n": n, "table_in": [table_w_in, table_d_in]}))
+		"n": n, "table_in": [table_w_in, table_d_in], "ai_slots": ai_slots, "rules_epoch": rules_epoch}))
 
 
 ## D14.4: a mission whose markers are `mobile` (VIP Escort) gets its marker once the defender is known:
@@ -4011,12 +4017,18 @@ func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 	var mmeta: Array = SoloController.marker_metadata(mk)
 	SoloController.mission_reset(str(mission.get("scoring", "end")), (mission.get("vp", {}) as Dictionary), mmeta)
 	if terrain_overlay != null and table != null:
-		if _solo_mission_id == "duel" and terrain_overlay.get_objectives().is_empty() \
-				and map_layout_editor != null and solo_controller != null:
-			var stamp := _solo_place_core_layout(mission, layout_seed)
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Duel: D3+2 rolled %d. Placed %d objectives automatically, alternating from %s." % [
-				int(stamp["count_roll"]), stamp["positions"].size(), _solo_player_label(int(stamp["first_placer"]))], true)
+		# Every alternating mission (not Smash & Grab, whose defender places them all) gets the core layout, but only on
+		# an untouched table: markers a human already placed stay, and nothing is drawn over them.
+		if str(mk.get("placement", "")) == "alternate" and str(mk.get("placer", "")) != "defender" \
+				and terrain_overlay.get_objectives().is_empty() and map_layout_editor != null and solo_controller != null:
+			# The slots the opponent plays (both in an all-AI game) place by the Solo & Co-op procedure.
+			var ai: Array = solo_ai_slots.keys() if not solo_ai_slots.is_empty() else [solo_controller.ai_slot]
+			var stamp := _solo_place_core_layout(mission, layout_seed, ai)
+			var count := str(mk.get("count", "d3+2"))
+			var rolled := " %s rolled %d." % [count.to_upper(), int(stamp["count_roll"])] if count.contains("d") else ""
+			_log_rule_event(BattleLog.Category.GENERAL, "%s:%s Placed %d objectives automatically, alternating from %s." % [
+				MissionCatalog.display_name(_solo_mission_id), rolled, stamp["positions"].size(),
+				_solo_player_label(int(stamp["first_placer"]))], true)
 		else:
 			var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
 			var resolved: Array = mission_markers(mission, style)

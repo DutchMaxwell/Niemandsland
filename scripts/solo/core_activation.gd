@@ -6066,6 +6066,7 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 		if r is Array and (r as Array).size() == 4:
 			theirs[str(r[0])] = r
 	var units: Array = []
+	var models: Array = []
 	var moves: Array = []
 	var turns: Array = []
 	for id in payload.get("units", []):
@@ -6073,6 +6074,7 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 		if gu == null:
 			continue
 		units.append(gu)
+		models.append_array(gu.models)
 		var their: Array = theirs.get(gu.unit_id, [gu.unit_id, null, null, []])
 		for mr: Array in rows([gu])[0][3]:
 			var m: ModelInstance = gu.get_model(int(mr[0]))
@@ -6091,6 +6093,7 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	if not moves.is_empty():
 		nm.broadcast_move_batch(moves)
 		nm.broadcast_rotation_batch(turns)
+		RegimentTray.broadcast_poses(nm, models)   # regiment members are tray children: the move batch cannot reach them
 	var slot: int = int(actor.unit_properties.get("player_id", 1))
 	var peer: int = main._solo_peer_for_slot(slot)
 	var who: String = main._peer_display_name(peer) if peer != 0 and nm.player_names.has(peer) else main._solo_player_label(slot)

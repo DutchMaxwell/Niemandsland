@@ -1513,7 +1513,8 @@ class Run:
 
     def _regiment_landing_scenario(self) -> None:
         """M4b: the host's AoF:R regiment moves through the core move door (as an AI Advance lands), then takes a wound;
-        after each, the guest's tray and every member must stand within 1 mm of the host's."""
+        after each, the guest's tray and every member must stand within 1 mm of the host's. A forced mismatch then rewinds
+        the guest's block and requires the production mismatch resend to restore it."""
         unit = "mp2_reg_h1"
         self.command_both("setup")
         self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
@@ -1541,6 +1542,17 @@ class Run:
         if math.dist(before[:2], moved[:2]) < 0.0254:
             raise HarnessFailure(f"regiment: the host's tray did not move: {before} -> {moved}")
         converged("the guest sees the regiment where the core put it")
+        self.command("guest", "regiment_rewind")
+        stale = self._regiment_gap(self.states(), unit)
+        if stale is None or stale <= 0.001:
+            raise HarnessFailure(f"regiment: the guest did not go stale: {tables(self.states())}")
+        self.command("host", "regiment_mismatch")
+        states = self.wait_condition(
+            "the mismatch resend restores the guest's block",
+            lambda s: (g := self._regiment_gap(s, unit)) is not None and g <= 0.001
+            and int(s["guest"].get("one_core", {}).get("checks_ok", 0)) >= 1,
+            timeout=20.0, diagnostic=tables)
+        print(f"[mp2] PASS the mismatch resend restores the guest's block\n  {tables(states)}")
         self.command("host", "regiment_wound")
         converged("after a wound the guest's block still matches")
 
@@ -1872,12 +1884,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--include-regiment",
         action="store_true",
-        help="Also run M4b: a core landing of the host's regiment (and a wound) must match on the guest's table.",
+        help="Also run M4b: a core landing of the host's regiment, a forced mismatch resend and a wound must match on the guest's table.",
     )
     parser.add_argument(
         "--regiment-only",
         action="store_true",
-        help="Run only M4b, --repeat times: the regiment landing and wound compared on both tables.",
+        help="Run only M4b, --repeat times: the regiment landing, mismatch resend and wound compared on both tables.",
     )
     parser.add_argument(
         "--include-one-core",
