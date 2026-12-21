@@ -18,6 +18,8 @@ use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
+pub(crate) mod shaken;
+
 /// One thing the table tells the core during an activation, in order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
@@ -1271,6 +1273,13 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     });
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
+    let recovering = at.is_some_and(|i| state.shaken[i] && shaken::block_at(state, i, seams.rules_epoch).is_some());
+    if recovering && (declared != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
+        || charge.is_some() || teleport.is_some() || !casts.is_empty()
+        || placed.as_ref().is_some_and(|(p, trails)| p != start || !trails.is_empty()))
+    {
+        return ActStep::Refused { index: at_intent, reason: format!("Shaken: {name} must stay idle.") };
+    }
     if rush_blocks_shooting(kind) && shoot.is_some() {
         let own_qs = rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT)
             && at.is_some_and(|si| crate::sim::has_quick_shot(&statics[state.roster.profile[si]], state, si));
@@ -1346,7 +1355,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
-        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) || id.starts_with(MIND_CONTROL) {
+        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) || id.starts_with(MIND_CONTROL)
+            || (recovering && *id == shaken::pivot_id(unit)) {
             free.retain(|w| w.1 != *id);
             free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
@@ -2177,7 +2187,7 @@ mod tests {
         Input::Placed { at, trails: Vec::new() }
     }
 
-    fn intent(kind: i64, shoot: Option<&str>) -> Input {
+    pub(super) fn intent(kind: i64, shoot: Option<&str>) -> Input {
         Input::Intent { kind, shoot: shoot.map(String::from), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }
     }
 
@@ -6639,6 +6649,10 @@ mod caster_once_tests;
 #[cfg(test)]
 #[path = "tests/activation_token_drain.rs"]
 mod token_drain_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_shaken_pivot.rs"]
+mod shaken_pivot_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {

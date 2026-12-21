@@ -1484,7 +1484,7 @@ pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
 pub const PENDING_EPOCH_AOFR_PARRY_FRONT: u32 = 212;
 /// Reserved (AoF: Regiments): a regiment pivots after a melee. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_POST_MELEE_PIVOT: u32 = 213;
-/// Reserved (AoF: Regiments): a shaken regiment pivots. Nothing reads it yet.
+/// AoF: Regiments Advanced Rules v3.6.1 p.12. A Shaken regiment may turn during idle recovery.
 pub const PENDING_EPOCH_AOFR_SHAKEN_PIVOT: u32 = 214;
 /// Reserved (AoF: Regiments): regiments keep their separation from each other. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_RIGID_SEPARATION: u32 = 215;
