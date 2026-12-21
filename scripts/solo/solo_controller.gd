@@ -35,6 +35,9 @@ static var mission_markers: Array = []
 static var mission_destroy_seq: Array = [0]
 ## NML-1010 D2a: Attack & Defend roles, {"attacker": slot, "defender": slot}; {} = no roles.
 static var mission_roles: Dictionary = {}
+## The edge the AI side deployed along ("neg_z", "pos_z", "neg_x", "pos_x"; "" = no deployment ran): the activation
+## sections run along it. Set when the side's deployment begins; carried by the save with the mission state.
+static var ai_deploy_edge: String = ""
 
 
 ## R7a: the AI roll-off winner takes the +25 % side where the mission grants one, else defends.
@@ -115,6 +118,7 @@ static func mission_state_to_dict(mission_id: String) -> Dictionary:
 		"markers": mission_markers.duplicate(true),
 		"destroy_seq": mission_destroy_seq.duplicate(),
 		"roles": mission_roles.duplicate(),
+		"ai_edge": ai_deploy_edge,
 	}
 
 
@@ -144,6 +148,8 @@ static func mission_state_from_dict(data: Dictionary) -> String:
 	var roles: Variant = _ints_from_json(data.get("roles"))
 	if roles is Dictionary and roles.get("attacker") is int and roles.get("defender") is int:
 		mission_roles = {"attacker": roles["attacker"], "defender": roles["defender"]}
+	var edge: Variant = data.get("ai_edge", "")
+	ai_deploy_edge = edge if edge is String and edge in ["neg_z", "pos_z", "neg_x", "pos_x"] else ""
 	var id: Variant = data.get("id", "")
 	return id if id is String else ""
 
@@ -345,6 +351,8 @@ var core_move_landed := 0
 var core_move_holds: Dictionary = {}
 ## main's battle log for a door hold (one line, whatever moved the unit); unset = the activation's board notes.
 var move_log: Callable = Callable()
+## main's battle log for the official activation pick (one "Activation Order" line per pick from the sections epoch).
+var activation_log: Callable = Callable()
 var _door_kind := CoreActivation.CAP_ADVANCE   # the move door's kind of a plain move (separate_from_melee sets its own)
 ## #215: one line per activation whose planned positions had to be pulled back onto the table. main
 ## prints these to the battle log (its single printing point, next to the rule notes) — a silent
@@ -1102,6 +1110,9 @@ func _select_ai_unit(eligible: Array) -> GameUnit:
 	var la_diff := active_difficulty()
 	if la_diff != null and la_diff.lookahead and not fresh.is_empty() and pool == fresh:
 		return _select_unit_lookahead(pool)
+	var by_section := _section_pick(pool)
+	if by_section != null:
+		return by_section
 	var west: Array = []
 	var east: Array = []
 	for u in pool:
@@ -1147,6 +1158,54 @@ func _select_ai_unit(eligible: Array) -> GameUnit:
 		"data": {"west": west.size(), "east": east.size(), "rolled_west": roll_west,
 			"eligible": eligible.size(), "large_first": large_first}})
 	return picked
+
+
+## From the sections epoch the official pick is the rules core's (`NmlCore.ai_activation_section`; Solo & Co-op
+## "Activation Order", GF / AoF Advanced 3.6.0, GF: Firefight / AoF: Skirmish Advanced 3.6.1): a D3 picks one of three
+## sections along the AI's deployment-zone edge, an empty one passes clockwise, a die picks the unit, all on this
+## stream. The pool is already Shaken-last. The large-bases-first preference stays the AI layer's: it only marks the
+## units the die prefers within the section. null = below the epoch, where the two halves play as recorded.
+func _section_pick(pool: Array) -> GameUnit:
+	var diff := active_difficulty()
+	var prefer_large := diff != null and diff.focus_fires()
+	var units: Array = []
+	for u in pool:
+		var c := unit_centre(u)
+		units.append({"id": (u as GameUnit).get_name(), "x_m": c.x, "z_m": c.z, "prefer": prefer_large
+			and _move_base_radius_m(_moving_models(u as GameUnit)) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS})
+	var half := _table_half_extents()
+	var edge := _ai_section_edge(pool)
+	var a: Dictionary = CoreActivation.rules_core().ai_activation_section(_rng, JSON.stringify({"edge": edge,
+		"w_m": half.x * 2.0, "d_m": half.y * 2.0, "units": units}), AiActRecorder.rules_epoch)
+	if a.is_empty():
+		push_error("NmlCore.ai_activation_section refused: %s" % str(CoreActivation.rules_core().last_error()))
+		return null
+	if not bool(a["live"]):
+		return null
+	if _rng_trace_enabled:
+		record_decision({"kind": "rng", "tag": "deploy_side", "value": int(a["rolled"]), "lo": 1, "hi": 3})
+		record_decision({"kind": "rng", "tag": "section_pick", "value": int(a["die"]), "lo": 0, "hi": int(a["drawn_from"]) - 1})
+	var picked: GameUnit = pool[int(a["picked"])]
+	var sizes: PackedInt64Array = a["sizes"]
+	var passed := "" if int(a["used"]) == int(a["rolled"]) else ", empty, passes clockwise to section %d" % int(a["used"])
+	if activation_log.is_valid():
+		activation_log.call("Activation Order: D3 rolls section %d of the %s edge (%d/%d/%d eligible)%s; the die picks %s" % [
+			int(a["rolled"]), edge, sizes[0], sizes[1], sizes[2], passed, picked.get_name()])
+	record_decision({"kind": "pick", "unit": picked.get_name(), "rule": "Solo 3.6 Activation Order: D3 section, clockwise, die",
+		"candidates": [], "chosen": picked.get_name(), "why": "section roll", "data": {}})
+	return picked
+
+
+## The AI's deployment edge the sections run along: the side's chosen edge (`ai_deploy_edge`), else, for a table that
+## never ran the deployment (an older save), the long edge on the AI pool's side of the centre line (loud, CONVENTION).
+func _ai_section_edge(pool: Array) -> String:
+	if ai_deploy_edge != "":
+		return ai_deploy_edge
+	var z := 0.0
+	for u in pool:
+		z += unit_centre(u).z
+	push_warning("[SOLO] no AI deployment edge recorded: the activation sections run along the long edge nearest the AI")
+	return "neg_z" if z < 0.0 else "pos_z"
 
 
 ## The move/charge target for an AI unit — the OPR Solo & Co-Op v3.5.0 targeting rule (p.2 / p.57):
