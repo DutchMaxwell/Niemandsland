@@ -289,7 +289,8 @@ def _vip_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, An
         return None
     defender = 3 - attacker
     spot, edge = vip_start(defender)
-    band = nml_core.objective_band_spot(terrain, layout_seed, VIP_BAND_IN, edge, defender, rules_epoch)
+    band = nml_core.objective_band_spot(terrain, layout_seed, VIP_BAND_IN, edge, defender, rules_epoch, TABLE_W_IN,
+                                        TABLE_D_IN)
     if band is not None:
         spot = [float(band[0][0]), float(band[0][1])]
         edge = nml_core.vip_deploy_edge(edge, (spot[0], spot[1]), TABLE_W_IN, TABLE_D_IN)
@@ -307,7 +308,8 @@ def _disc_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, A
     if not attacker or not disc_in:
         return None
     style = resolve_zone_style(mission_def, repo_root) or FRONT_LINE_ZONES
-    spot = nml_core.objective_disc_spot(terrain, layout_seed, int(disc_in), style, 3 - attacker, rules_epoch)
+    spot = nml_core.objective_disc_spot(terrain, layout_seed, int(disc_in), style, 3 - attacker, rules_epoch, TABLE_W_IN,
+                                        TABLE_D_IN)
     if spot is None:
         return None
     x, z = float(spot[0][0]), float(spot[0][1])

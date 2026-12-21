@@ -67,3 +67,22 @@ def test_below_the_epoch_the_vip_starts_at_the_middle_of_its_own_edge():
     assert _inches(at["objectives"][0]) == (0.0, sp.TABLE_D_IN / 2 - 3.0)
     assert at["deploy_edge"] == 1 and at["defender"] == 2
     assert sp._vip_setup(VIP, 1) == at, "the old call shape is the below-epoch setup"
+
+
+def test_on_a_skirmish_book_table_the_twin_asks_with_that_table(tmp_path):
+    """A gff game plays on its book's 48 x 48 table (`_book_table`): the twin's spots match the table door asked with
+    that size, and the VIP stays on the table."""
+    lst = tmp_path / "gff_list.json"
+    lst.write_text('{"gameSystem": "gff"}', encoding="utf-8")
+    with sp._book_table(lst):
+        w, d = sp.TABLE_W_IN, sp.TABLE_D_IN
+        assert (w, d) == (48.0, 48.0)
+        for seed in range(40):
+            at = sp._vip_setup(VIP, 1, None, seed, MARKER_SPOTS_EPOCH)
+            (x, z), _ = nml_core.objective_band_spot(None, seed, sp.VIP_BAND_IN, 1, 2, MARKER_SPOTS_EPOCH, w, d)
+            assert _inches(at["objectives"][0]) == (float(x), float(z)), f"seed {seed}: VIP off the 48 x 48 door"
+            assert abs(x) <= w / 2 and abs(z) <= d / 2, f"seed {seed}: ({x}, {z}) is off the table"
+            style = sp.resolve_zone_style(RAID, REPO) or sp.FRONT_LINE_ZONES
+            (x, z), _ = nml_core.objective_disc_spot(None, seed, 12, style, 2, MARKER_SPOTS_EPOCH, w, d)
+            disc = sp._disc_setup(RAID, 1, None, seed, MARKER_SPOTS_EPOCH, REPO)
+            assert _inches(disc["objectives"][0]) == (float(x), float(z)), f"seed {seed}: disc off the 48 x 48 door"
