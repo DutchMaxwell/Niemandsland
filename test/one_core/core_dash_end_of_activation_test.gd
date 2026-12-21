@@ -177,3 +177,25 @@ func test_ai_dash_step_moves_once_per_round_at_198() -> void:
 	assert_int(int(gu.unit_properties.get("dash_round", -1))).is_equal(1)
 	# Once per round (`per_round: true`): a second call in the same round does not move again.
 	assert_dict(CoreActivation.dash_step(_main.solo_controller, gu)).is_empty()
+
+
+func test_blocked_ai_dash_still_advances_table_rng_at_198() -> void:
+	AiActRecorder.rules_epoch = 198
+	var gu := _make_dash_unit(2, 0.0)
+	# Ring the unit on all 8 bearings inside the 1" exclusion zone so `plain_move` is blocked after `tray_dash` rolls D3+1".
+	for i in 8:
+		var ang := i * PI / 4.0
+		var foe := ParityTable._make_unit(_main, {
+			"player": 1, "name": "Blocker_%d" % i, "models": 1, "x_in": cos(ang) * 1.6, "z_step_in": 0.0,
+			"quality": 4, "defense": 4, "tough": 1, "game_system": "gf",
+			"faction_folder": "battle_brothers", "rules": [],
+		}, {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
+		(foe.models[0] as ModelInstance).node.global_position.z = sin(ang) * 1.6 * INCH
+	var node: Node3D = (gu.models[0] as ModelInstance).node
+	var start_pos := node.global_position
+	var rng_before: int = _main.solo_controller._rng.state
+
+	var r: Dictionary = CoreActivation.dash_step(_main.solo_controller, gu)
+	assert_dict(r).is_empty()
+	assert_vector(node.global_position).is_equal(start_pos)
+	assert_int(_main.solo_controller._rng.state).is_not_equal(rng_before)

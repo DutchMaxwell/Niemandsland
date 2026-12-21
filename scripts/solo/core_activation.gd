@@ -4863,9 +4863,11 @@ static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 		return {}
 	var r: Dictionary = core.dash_step(h, gu.unit_id, sc._rng.state)
 	core.release(h)
-	if not bool(r.get("ok", false)) or not bool(r.get("moved", false)):
+	if not bool(r.get("ok", false)):
 		return {}
 	sc._rng.state = int(r["state"])
+	if not bool(r.get("moved", false)):
+		return {}
 	for key in r.get("units", {}):
 		var mover: GameUnit = sc.army_manager.game_units.get(str(key))
 		if mover != null:
