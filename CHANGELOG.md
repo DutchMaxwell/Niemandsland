@@ -13,6 +13,8 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
+- **Pending rules epoch 192: a Takedown shot at a joined Hero asks you which model to pick.** A volley aimed at a Hero joined to a unit hits the unit (epoch 181), but a Takedown weapon in that volley still looked at the Hero alone, so the game picked the model for you without asking. From epoch 192 you pick any model of the unit, the Hero included, as with a shot at the unit itself; recorded games below 192 replay unchanged.
+
 - **Pending rules epoch 199: Quick Shot Mark, Increased Shooting Range Buff and Mega Corps Increased Shooting Range Mark take effect.** A rushing friendly unit without Quick Shot can now shoot a unit marked with Quick Shot Mark (and only a marked unit), spending the mark and naming it in the battle log; Increased Shooting Range Buff gives its picked friendly unit +6" shooting range once; and Grimdark Future: Firefight Mega Corps Increased Shooting Range Mark gives friendly shooters +6" reach against the marked enemy once. Earlier recordings replay unchanged.
 
 - **Pending rules epoch 193: Unstoppable weapons ignore target-side shooting range cuts.** A weapon with Unstoppable — its own rule or a live shooting grant such as Unstoppable when Shooting Aura or Unstoppable Mark against the target — now keeps its full reach against an Aircraft (-12") and against a target's Ranged Shrouding, matching the rulebook wording ("ignores all negative modifiers to this weapon which are not from this model's special rules"). Other weapons on the same unit still take the cut, and the hover reach and out-of-range refusal stop naming the cut for the Unstoppable weapon. Earlier recordings replay unchanged.
