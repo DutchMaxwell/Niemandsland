@@ -1,7 +1,13 @@
 extends GdUnitTestSuite
-## PROBE (not for merge): a re-opened activation (the core resolved the End, then un-mark and re-mark) on a hot-seat table,
-## then a charge, a declared split shot or a cast. Prints what each door does, so the double run is measured before any
-## guard is written.
+## One-core-beats 2.3: a re-opened activation (the core resolved the End, then the player un-marks and re-marks the unit)
+## is not a new activation, so the core doors refuse it with one battle-log line. A unit activates once per round, and
+## casts once per activation (GF 3.6.1, Caster(X)).
+## Real: the main scene, NmlCore, a hot-seat Automatic table, the card's Activate, the radial End (`_toggle_activation`),
+## the Auto charge door, the split prompt's Fire! (`_solo_split_commit`) and the human cast (`_run_human_cast`).
+## Constructed: P1's Healer (Mend) with a Tough(6) patient 5 wounds down, so a second Mend would heal again; P2 is spent.
+## RED (each door without its guard): the charge heals a second time and the core charges again; the split prompt's one
+## group fires a second volley and Mend heals again (the shot door); the cast rolls a second cast and spends a second
+## token. The two-group split (both groups fire, one core call) is not covered: no setup reached it.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -46,6 +52,7 @@ func _unit(pid: int, unit_name: String, x_in: float, rules: Array, tough := 1, m
 	return u
 
 
+## A second weapon for `u` (2 attacks): the split prompt's second group.
 func _weapon(u: GameUnit, weapon_name: String, range_in: int) -> void:
 	var w := OPRApiClient.OPRWeapon.new()
 	w.name = weapon_name
@@ -69,27 +76,6 @@ func _table(rules: Array, models := 1) -> Dictionary:
 	return {"healer": healer, "patient": patient, "near": near, "foe": foe}
 
 
-## A two-model Healer (Mend) armed like the split suite's shooter: an OPR unit with a Rifle and a Cannon, 2 attacks each.
-func _armed_healer() -> GameUnit:
-	var u := E2EBoot.make_unit(_main, 1, "Healer", [Vector3.ZERO, Vector3(0, 0, 1.2 * 0.0254)])
-	var opr := OPRApiClient.OPRUnit.new()
-	var ws: Array[OPRApiClient.OPRWeapon] = []
-	for wn in ["Rifle", "Cannon"]:
-		var w := OPRApiClient.OPRWeapon.new()
-		w.name = wn
-		w.range_value = 24
-		w.attacks = 2
-		ws.append(w)
-	opr.weapons = ws
-	u.source_type = "opr"
-	u.source_data = opr
-	u.unit_properties.merge({"special_rules": ["Mend"], "faction_folder": "battle_brothers", "game_system": "gf"}, true)
-	_main.opr_army_manager.game_units[u.unit_id] = u
-	for m in u.models:
-		(m as ModelInstance).node.set_meta("model_instance", m)
-	return u
-
-
 func _lines_since(start: int) -> Array:
 	var out: Array = []
 	var all: Array = _main.battle_log.entries()
@@ -110,72 +96,60 @@ func _re_open(healer: GameUnit) -> bool:
 	return resolved and reopened
 
 
-func _report(tag: String, t: Dictionary, start: int, extra: String) -> void:
-	var lines := _lines_since(start)
-	var mends := lines.filter(func(l: String) -> bool: return l.begins_with("Mend: Healer heals")).size()
-	print("PROBE %s: mend_lines=%d patient_wounds=%d near_alive=%d foe_alive=%d %s" % [tag, mends,
-		(t["patient"] as ModelInstance).wounds_current, (t["near"] as GameUnit).get_alive_count(),
-		(t["foe"] as GameUnit).get_alive_count(), extra])
-	for l in lines:
-		print("PROBE %s line: %s" % [tag, l])
+func _mends(lines: Array) -> int:
+	return lines.filter(func(l: String) -> bool: return l.begins_with("Mend: Healer heals")).size()
 
 
-func test_probe_charge_after_a_re_open(timeout := 240000) -> void:
+func _refusals(lines: Array, what: String) -> int:
+	return lines.filter(func(l: String) -> bool: return l.begins_with("Healer already activated this round") \
+		and l.ends_with("the %s is refused" % what)).size()
+
+
+func test_hotseat_a_re_opened_activation_cannot_charge_again(timeout := 240000) -> void:
 	var t := _table([])
 	var start: int = _main.battle_log.entries().size()
-	var ok := await _re_open(t["healer"])
+	assert_bool(await _re_open(t["healer"])).override_failure_message("the core's End or the re-mark did not happen").is_true()
 	var charges := CoreActivation.human_charges
-	var mid: int = _main.battle_log.entries().size()
 	await SoloHarness.human_charge(_main, t["healer"], t["near"], true)   # Auto: the engine walks the charge
 	await E2EBoot.settle(get_tree(), 8)
-	_report("charge", t, start, "re_open=%s charges_delta=%d after_line=%d" % [ok, CoreActivation.human_charges - charges, mid - start])
+	var lines := _lines_since(start)
+	var text := "\n".join(lines)
+	assert_int(CoreActivation.human_charges - charges).override_failure_message("the core charged again\n%s" % text).is_equal(0)
+	assert_int(_mends(lines)).override_failure_message("Mend did not heal exactly once\n%s" % text).is_equal(1)
+	assert_int(_refusals(lines, "charge")).override_failure_message("no refusal line\n%s" % text).is_equal(1)
 
 
-func test_probe_split_after_a_re_open(timeout := 240000) -> void:
+func test_hotseat_a_re_opened_activation_cannot_fire_one_split_group_again(timeout := 240000) -> void:
 	var t := _table([], 2)
 	_weapon(t["healer"], "Cannon", 24)
 	var start: int = _main.battle_log.entries().size()
-	var ok := await _re_open(t["healer"])
-	var mid: int = _main.battle_log.entries().size()
-	await SoloHarness.split_fire(_main, t["healer"], t["near"], t["foe"], ["Cannon"])
+	assert_bool(await _re_open(t["healer"])).override_failure_message("the core's End or the re-mark did not happen").is_true()
+	var near_alive: int = (t["near"] as GameUnit).get_alive_count()
+	await SoloHarness.split_fire(_main, t["healer"], t["near"], t["foe"], ["Cannon"])   # one group fires: the shot door
 	await E2EBoot.settle(get_tree(), 8)
-	_report("split", t, start, "re_open=%s after_line=%d last_target=%s" % [ok, mid - start, CoreActivation.last_target])
+	var lines := _lines_since(start)
+	var text := "\n".join(lines)
+	assert_int(lines.filter(func(l: String) -> bool: return l.begins_with("Healer fires ")).size()) \
+		.override_failure_message("the re-opened activation fired again\n%s" % text).is_equal(0)
+	assert_int((t["near"] as GameUnit).get_alive_count()).is_equal(near_alive)
+	assert_int(_mends(lines)).override_failure_message("Mend did not heal exactly once\n%s" % text).is_equal(1)
+	assert_int(_refusals(lines, "shot")).override_failure_message("no refusal line\n%s" % text).is_equal(1)
 
 
-func test_probe_true_split_after_a_re_open(timeout := 240000) -> void:
-	var t := _table([])
-	(t["healer"] as GameUnit).models[0].is_alive = false   # the plain Healer steps aside: the armed one heals
-	_main.opr_army_manager.game_units.erase((t["healer"] as GameUnit).unit_id)
-	t["healer"] = _armed_healer()
-	for m in (t["foe"] as GameUnit).models:   # Foe off Near's line: the Cannon group has its own target in sight
-		(m as ModelInstance).node.global_position += Vector3(0, 0, 8.0 * 0.0254)
-	var start: int = _main.battle_log.entries().size()
-	var ok := await _re_open(t["healer"])
-	var mid: int = _main.battle_log.entries().size()
-	await SoloHarness.split_fire(_main, t["healer"], t["near"], t["foe"], ["Cannon"])
-	await E2EBoot.settle(get_tree(), 8)
-	_report("tsplit", t, start, "re_open=%s after_line=%d last_target=%s" % [ok, mid - start, CoreActivation.last_target])
-
-
-func test_probe_cast_after_a_re_open(timeout := 240000) -> void:
+func test_hotseat_a_re_opened_activation_cannot_cast_again(timeout := 240000) -> void:
 	var spell: Dictionary = SpellsRegistry.entry_for("gf", "battle_brothers", "Protective Dome")
 	var t := _table(["Caster(1)"])
-	(t["healer"] as GameUnit).set_caster_points(int(spell["threshold"]))   # the cast spends it all: no boost prompt
+	var healer: GameUnit = t["healer"]
+	healer.set_caster_points(int(spell["threshold"]))   # the cast spends it all: no token left, so no boost prompt
 	var start: int = _main.battle_log.entries().size()
-	var ok := await _re_open(t["healer"])
-	var mid: int = _main.battle_log.entries().size()
-	var done := [false]
-	var run := func() -> void:
-		await SoloHarness.cast(_main, t["healer"], spell, [t["healer"]])
-		done[0] = true
-	run.call()
-	for i in 200:   # up to ~10 s at 20 frames a second
-		if done[0]:
-			break
-		await get_tree().create_timer(0.05).timeout
-	var kids: Array = []
-	for c in _main.get_children():
-		if c is InterferenceDialog or c is PromptCard or c is AcceptDialog or c is Window:
-			kids.append("%s:%s" % [c.get_class(), c.name])
-	_report("cast", t, start, "re_open=%s after_line=%d done=%s pending=%s dialogs=%s" % [ok, mid - start, done[0],
-		CoreActivation.cast_pending(_main, t["healer"]), kids])
+	assert_bool(await _re_open(healer)).override_failure_message("the core's End or the re-mark did not happen").is_true()
+	var tokens := healer.casts_current
+	await SoloHarness.cast(_main, healer, spell, [healer])
+	await E2EBoot.settle(get_tree(), 8)
+	var lines := _lines_since(start)
+	var text := "\n".join(lines)
+	assert_int(lines.filter(func(l: String) -> bool: return l.begins_with("Healer casts ")).size()) \
+		.override_failure_message("the re-opened activation cast again\n%s" % text).is_equal(0)
+	assert_int(healer.casts_current).override_failure_message("a second token was spent").is_equal(tokens)
+	assert_int(_mends(lines)).override_failure_message("Mend did not heal exactly once\n%s" % text).is_equal(1)
+	assert_int(_refusals(lines, "spell")).override_failure_message("no refusal line\n%s" % text).is_equal(1)
