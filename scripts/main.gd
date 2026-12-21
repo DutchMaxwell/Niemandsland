@@ -5010,7 +5010,7 @@ func _solo_deploy_human_done_one() -> void:
 	_solo_deploy_phase_advance(slot)
 
 
-## Human units newly standing WHOLE on the table since the last hand-over (nml-6n0i). Same
+## Human units newly standing WHOLE on the table since the last hand-over. Same
 ## all-models standard as the Ambush hand-over (#190): a 1-of-5 squad on the table is partial,
 ## not placed, and is reported with counts so the ✓ can name the models still on the tray.
 ## Returns {"placed": Array[GameUnit], "partial": Array[{unit, on, total}]}.
@@ -5650,7 +5650,7 @@ func _vfx_volley(member: GameUnit, target: GameUnit, profile: Dictionary, pairs:
 	var family := VolleyCue.Family.ARTILLERY if los_waived else VolleyCue.family_for(profile)
 	_vfx_emit({"k": "volley", "f": int(family), "i": los_waived, "b": int(profile.get("blast", 0)), "h": up_to.y,
 		"pairs": pairs.map(func(p: Array) -> Array: return [p[0] + up_from, p[1] + up_to]),
-		"m": MuzzlePoint.origins(member, pairs, up_from.y)})   # nml-dm0u: the shot effect starts at the weapon, the chalk line stays
+		"m": MuzzlePoint.origins(member, pairs, up_from.y)})   # the shot effect starts at the weapon, the chalk line stays
 
 
 ## VFX #2 for the player's own volley: the core's volley record keeps no pairs, and a cosmetic key must never ride a
@@ -11675,7 +11675,7 @@ func _unit_presence_on_table(gu: GameUnit, trect: Rect2) -> Dictionary:
 	return {"on": on, "total": total}
 
 
-## A partial squad (nml-6n0i): some models on the table, the rest still on the tray. Names the count
+## A partial squad: some models on the table, the rest still on the tray. Names the count
 ## and how to grab the whole unit (double-click selects every model of the unit); the placement stands.
 func _hint_partial_squad(gu: GameUnit, on: int, total: int, then_tick: bool) -> void:
 	if gu == null or on <= 0 or on >= total:
@@ -11686,7 +11686,7 @@ func _hint_partial_squad(gu: GameUnit, on: int, total: int, then_tick: bool) -> 
 	_solo_show_toast(text)
 
 
-## The same partial-squad hint at a deployment drop (hand-placed / online tables; nml-6n0i).
+## The same partial-squad hint at a deployment drop (hand-placed / online tables).
 func _warn_partial_squad_drop(moves: Array) -> void:
 	if table == null or opr_army_manager == null:
 		return
@@ -18496,7 +18496,7 @@ func _on_unit_moved() -> void:
 func _on_units_dropped(moves: Array) -> void:
 	if opr_army_manager == null or opr_army_manager.is_deployment_phase():
 		if opr_army_manager != null and opr_army_manager.is_deployment_phase():
-			_warn_partial_squad_drop(moves)   # nml-6n0i: a partial squad drop names the models left on the tray
+			_warn_partial_squad_drop(moves)   # a partial squad drop names the models left on the tray
 		if opr_army_manager != null and solo_ai_slots.is_empty():
 			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return
