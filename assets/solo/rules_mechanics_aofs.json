@@ -8316,6 +8316,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "No Retreat"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "No Retreat",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Ossified": {
@@ -8395,6 +8406,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shatter": {
@@ -8431,6 +8453,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Swift"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Swift",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable Fighter": {
@@ -8789,6 +8822,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Steadfast"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Steadfast",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -8820,6 +8864,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unpredictable Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unpredictable Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Vanguard": {
@@ -8858,6 +8913,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Defense"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Defense",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -9294,6 +9360,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Fearless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Fearless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Indirect when Shooting Aura": {
@@ -9418,6 +9495,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unstoppable in Melee"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unstoppable in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Vanguard": {
@@ -9515,6 +9603,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Hit & Run Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Hit & Run Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Lustbound": {
@@ -9701,6 +9800,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Strider"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Strider",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -9877,6 +9987,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Rending in Melee Aura": {
@@ -9885,6 +10006,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Rending in Melee"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Steadfast": {
@@ -9901,6 +10033,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Steadfast"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Steadfast",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -10017,6 +10160,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Evasion": {
@@ -10034,6 +10188,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Piercing Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Piercing Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Piercing Shooter Aura": {
@@ -10042,6 +10207,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Piercing Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Piercing Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Purge": {
@@ -10093,6 +10269,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Reckless Piercing"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Reckless Piercing",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -10343,6 +10530,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Hit & Run Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Hit & Run Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -10466,6 +10664,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Rending in Melee"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -10805,6 +11014,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Strider"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Strider",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Thrust in Melee Aura": {
@@ -10855,6 +11075,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Indirect when Shooting Aura": {
@@ -10925,6 +11156,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -10978,6 +11220,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Swift"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Swift",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Tenacious": {
@@ -11186,6 +11439,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Hit & Run Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Hit & Run Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -11448,6 +11712,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Fearless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Fearless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fragment": {
@@ -11632,6 +11907,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Shrouding": {
@@ -11730,6 +12016,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -11966,6 +12263,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "No Retreat"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "No Retreat",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Piercing Hunter": {
@@ -12041,6 +12349,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Reanimation"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Reanimation",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
