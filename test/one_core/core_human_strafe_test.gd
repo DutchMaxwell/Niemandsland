@@ -60,7 +60,6 @@ func after_test() -> void:
 ## activation (End). `core_run`: flag on, the Start/drop/Fire/End doors; else the table's own path. Returns what the comparison
 ## reads plus how many strike sentences stood before the Fire/End and in all.
 func _run(s: int, rifle: bool, foe_rules := [], foe_ledger := {}) -> Dictionary:
-	CoreActivation.reset_all(_main)   # each seed re-makes its units under the same ids: no round mark carries over
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Att", "models": 10, "x_in": 0.0}), STRAFE_GUN)
 	if rifle:
 		var w := OPRApiClient.OPRWeapon.new()

@@ -43,7 +43,6 @@ func after_test() -> void:
 
 
 func _run(s: int) -> Dictionary:
-	CoreActivation.reset_all(_main)   # each seed re-makes its units under the same ids: no round mark carries over
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Vultures", "models": 10, "x_in": 0.0,
 		"rules": ["Crossing Attack(2)"]}, true), RIFLE)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Def", "models": 20, "x_in": 3.0}, true), RIFLE.merged({"count": 20}, true))

@@ -191,7 +191,6 @@ func test_fire_and_end_core_choices_each_produce_exactly_one_strike() -> void:
 		var total := lines.filter(func(l: String) -> bool: return l.contains("passes over Target")).size()
 		assert_int(total).override_failure_message("with_fire=%s must strike exactly once" % str(with_fire)).is_equal(1)
 		_cleanup_units([att, foe, spare])
-		CoreActivation.reset_all(_main)   # the next pass re-makes "Flyer" under the same id: no round mark carries over
 
 
 func test_crossed_target_nearest_pick_once_per_round_and_table_struck_single_strike() -> void:
