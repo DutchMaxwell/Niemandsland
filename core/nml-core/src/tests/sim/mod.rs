@@ -1919,6 +1919,7 @@ mod second_wind;
 mod second_wind_score;
 mod surge_mark;
 mod mark_lines;
+mod mark_grants_199;
 mod spell_accumulator;
 mod spell_conduit;
 mod spell_grants_batch1;
@@ -2085,3 +2086,4 @@ mod no_shot_explanation;
 
 mod takedown_joined_hero;
 mod joined_hero_target_host;
+mod unstoppable_range_cuts_193;
