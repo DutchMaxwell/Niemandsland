@@ -49,6 +49,8 @@ kept as written.
 
 ### Fixed
 
+- **A unit that arrives from Ambush can charge 12" and keeps its place when its activation is cancelled.** The placement from the army tray at the start of the round was booked as a move. So the unit's activation started on the tray: pressing Charge asked to put the unit back, kept Advance and its 6" if the player said no, and cancelling the activation returned the unit to the tray, where it could no longer arrive. The arrival placement is now deployment, not a move: it leaves no move trail and no moved mark, the activation starts where the unit arrived, and Charge switches at once. The rules are unchanged; no rules epoch is needed.
+
 - **A spell whose army-book name carries a stray space finds its spell data again.** Spells whose army-book name carries a stray space (e.g. Dwarf Guilds runes, Spirit Leech) show their effect text in the cast picker and the battle log again and keep their reach ring.
 
 - **A spell's hover ring follows the repo spell list.** The purple reach ring around the caster now takes its radius from the built-in spell data used by the solo game, not from a distance parsed out of the army book's wording. They agree on every current spell, so no ring changes size today; a wording edit can no longer move it.
