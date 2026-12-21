@@ -875,7 +875,7 @@ func activation_payoff(unit: GameUnit) -> float:
 			continue
 		if enemy.has_method("is_attached") and enemy.is_attached():
 			continue
-		var dist := MoveIntent.distance_inches(centre, unit_centre(enemy)) - CoreActivation.aircraft_cut_in(self, enemy)
+		var dist := MoveIntent.distance_inches(centre, unit_centre(enemy)) - CoreActivation.aircraft_cut_in(self, enemy, unit, float(shoot_range))
 		# DENIAL weighting (ladder round 1 lesson: raw best-payoff-first measured ~0 vs the official
 		# pick): the REAL value of choosing the activation order is tempo — hit targets that have NOT
 		# acted yet (a kill denies their activation outright), and FINISH damaged units (a dead unit
@@ -1248,7 +1248,7 @@ func _no_shot_reason(unit: GameUnit, base_range: int) -> String:
 		var reach_in := 0
 		var gap_in := 0.0
 		if not destroyed and not reserve and not attached:
-			reach_in = int(CoreActivation.reach_vs(self, float(base_range), hu))
+			reach_in = int(CoreActivation.reach_vs(self, float(base_range), hu, unit))
 			gap_in = shoot_reach_gap_in(unit, hu, MoveIntent.distance_inches(from, unit_centre(hu)))
 		rows.append({"destroyed": destroyed, "reserve": reserve, "attached": attached,
 			"reach_in": reach_in, "gap_in": gap_in})
@@ -1307,7 +1307,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 			continue
 		pool.append(hu)
 		rows.append({"reserve": unit_in_reserve(hu), "destroyed": hu.is_destroyed(), "combined_alive": combined_alive(hu),
-			"attached": hu.is_attached(), "reach_in": int(CoreActivation.reach_vs(self, float(base_range), hu)),
+			"attached": hu.is_attached(), "reach_in": int(CoreActivation.reach_vs(self, float(base_range), hu, ai_unit)),
 			"gap_in": shoot_reach_gap_in(ai_unit, hu, MoveIntent.distance_inches(from, unit_centre(hu))), "indirect": indirect})
 	# GF v3.6.1 pp. 1-2 Shooting, Hero, Aircraft, Indirect and the Indirect Mark: the rules core says which candidates
 	# may be shot (`NmlCore.fallback_shot_eligible`, in pool order; sight, then the once-grant, asked only when needed).
@@ -1769,7 +1769,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# working range once, here.
 	var target_is_aircraft := is_aircraft(target_unit)
 	if shoot_range > 0:
-		shoot_range = int(CoreActivation.reach_vs(self, float(shoot_range), target_unit))
+		shoot_range = int(CoreActivation.reach_vs(self, float(shoot_range), target_unit, unit))
 	# The archetype's "better than" (Solo & Co-Op v3.5.0 p.1) is filled with the EV metric in the REAL
 	# game (AiEv.classify — Furious/Thrust/Impact weigh the melee side); the sim keeps the frozen
 	# AiArchetype.classify heuristic, so its fairness oracle is untouched.
@@ -1805,7 +1805,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 			bands = CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat, vr_charge_in)
 		elif shoot_range > 0:
 			shoot_range = int(CoreActivation.reach_vs(self,
-				float(CoreActivation.joined_reach_in(self, unit)) + vr_range_in, target_unit))
+				float(CoreActivation.joined_reach_in(self, unit)) + vr_range_in, target_unit, unit))
 			if not vr_unlocks:
 				record_decision({"kind": "target", "unit": unit.get_name(),
 					"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
@@ -2622,7 +2622,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		var retgt: GameUnit = best_shoot_target_now(unit, action == AiDecision.Action.HOLD) if fire.pick else null
 		if retgt != null:
 			report["can_shoot"] = true
-			_note_nearest_model_reach(report, unit, retgt, CoreActivation.reach_vs(self, float(shoot_range_in), retgt))
+			_note_nearest_model_reach(report, unit, retgt, CoreActivation.reach_vs(self, float(shoot_range_in), retgt, unit))
 			_note_chain_reach(report, unit, retgt)
 			record_decision({"kind": "target", "unit": unit.get_name(),
 				"rule": "Post-move retarget: an Advance/Hold may always shoot — the decided target is out of range/LOS, so fire on the best reachable enemy instead (Bug 27/28)",
@@ -2714,7 +2714,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 		var rushes := verb == AiDecision.Action.RUSH
 		return ActIntent.make(unit, verb, null, point, rush if rushes else advance, false, {"to_objective": true,
 			"source": "player", "why": "player intent: rushes to a point" if rushes else "player intent: advances to a point"})
-	var shoot_range_in := CoreActivation.reach_vs(self, float(CoreActivation.joined_reach_in(self, unit)), target)
+	var shoot_range_in := CoreActivation.reach_vs(self, float(CoreActivation.joined_reach_in(self, unit)), target, unit)
 	var enemy_dist_in := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target))
 	var quick_shot := CoreActivation.quick_shot(unit, target)
 	var extra := {"shoot_range_in": shoot_range_in, "enemy_dist_in": enemy_dist_in, "quick_shot": quick_shot,
@@ -2944,7 +2944,7 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 	report["target"] = target_unit
 	var shoot_range := AiArchetype.max_range_inches(weapons) + CoreActivation.range_bonus_in(self, unit)
 	if shoot_range > 0:
-		shoot_range = int(CoreActivation.reach_vs(self, float(shoot_range), target_unit))   # Aircraft + Shrouding
+		shoot_range = int(CoreActivation.reach_vs(self, float(shoot_range), target_unit, unit))   # Aircraft + Shrouding
 	var d2 := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target_unit))
 	report["dist_in"] = d2
 	# The core chooses the post-flight gap. Keep the centre for the report and earlier recordings.
@@ -4326,7 +4326,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 				continue
 			var gc := unit_centre(gu)
 			var g2 := Vector2(gc.x, gc.z)
-			var pen: float = CoreActivation.aircraft_cut_in(self, gu) if is_aircraft(gu) else 0.0
+			var pen: float = CoreActivation.aircraft_cut_in(self, gu, unit, float(AiArchetype.max_range_inches(_unit_weapons(unit)))) if is_aircraft(gu) else 0.0
 			targets.append({"centre": g2,
 				"def_ctx": AiEv.ctx_for(gu, CoreActivation.unit_in_cover(gu, self), CoreActivation.counter_models(gu)),
 				"range_penalty_in": pen})

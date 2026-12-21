@@ -8412,12 +8412,11 @@ pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti:
             } else {
                 let (mut best_unstop, mut any_gun, mut all_unstop) = (0.0_f64, false, true);
                 for m in std::iter::once(si).chain(state.attached[si].iter().copied()).filter(|&m| state.alive[m] > 0) {
-                    let (um, gr) = (&statics[state.roster.profile[m]], if with_bonus { granted_reach(&statics[state.roster.profile[m]], state, m).0 } else { 0.0 });
+                    let (um, gr) = (&statics[state.roster.profile[m]], granted_reach(&statics[state.roster.profile[m]], state, m).0);
                     for p in um.shoot.iter().filter(|p| p.range > 0) {
                         (any_gun, all_unstop) = (true, all_unstop && p.unstoppable);
                         if p.unstoppable && (p.range as f64) <= raw_range + 1e-6 {
-                            let b = if with_bonus { p.reach_bonus_in.max(gr) } else { 0.0 };
-                            best_unstop = best_unstop.max((p.range as f64 + b).min(range_in).trunc());
+                            best_unstop = best_unstop.max((p.range as f64 + p.reach_bonus_in.max(gr)).min(range_in).trunc());
                         }
                     }
                 }
