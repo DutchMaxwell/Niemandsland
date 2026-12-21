@@ -8332,6 +8332,18 @@
     "params": {
      "bonus_hits_per_six": 1,
      "shooting_only": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "shooting_only": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },

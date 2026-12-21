@@ -1152,6 +1152,7 @@ mod solid_cells;
 mod skirmish_shot_mods;
 mod skirmish_texts_112;
 mod skirmish_aura_grants_114;
+mod aura_phase_scope_sweep;
 mod skirmish_aura_recipients;
 mod table_unit_facts;
 mod table_estimate_ctx;
