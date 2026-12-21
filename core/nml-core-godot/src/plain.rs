@@ -590,6 +590,7 @@ pub fn build_state(
         kit_names: Vec::with_capacity(n),
         cmd_bearer: Vec::with_capacity(n),
         cmd_musician: Vec::with_capacity(n),
+        regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
         attached: Rc::new(Vec::new()),
