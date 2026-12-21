@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## Acceptance 0.3.16: the menu's latest-save card and the loading picture say what the table is.
-## nml-1ye2: a save of a generated board (Tiefwerk, the ruined town) was named after the fixed biome under it
-## ("URBAN RUINS") and pictured with that biome's photo. nml-37p2: a practice lesson's loading screen captioned an empty
+## A save of a generated board (Tiefwerk, the ruined town) was named after the fixed biome under it
+## ("URBAN RUINS") and pictured with that biome's photo. A practice lesson's loading screen captioned an empty
 ## right half "Biome reference · example arrangement".
 
 const MenuView = preload("res://scripts/startup_menu_view.gd")

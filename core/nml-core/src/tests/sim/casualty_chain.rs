@@ -165,7 +165,7 @@ fn the_cmd_bearer_slot_follows_the_models_out() {
     assert_eq!(st.cmd_bearer[0], None, "no model left, no bearer");
 }
 
-/// nml-ukwb (`PENDING_EPOCH_CHAIN_CASUALTY_COUNT`), the g9-g11 shape: two models with a joined Hero, in a line end model -
+/// `PENDING_EPOCH_CHAIN_CASUALTY_COUNT`, the g9-g11 shape: two models with a joined Hero, in a line end model -
 /// middle model - Hero at 1 in edge gaps (32 mm bases). The middle model leads the value order (the end one carries the
 /// launcher). The casualty pick must keep the group coherent (GF Core Rules v3.6.1 p.1 Coherency), so the end model goes
 /// and the middle one keeps the Hero linked. Below the gate the short cut counted the unit's two models only and took the
