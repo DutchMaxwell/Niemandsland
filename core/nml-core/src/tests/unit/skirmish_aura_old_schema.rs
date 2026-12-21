@@ -56,6 +56,7 @@ fn the_older_schema_auras_pick_from_the_epoch() {
         assert!(picks(system, faction, aura, OLD).is_empty(), "{system}/{faction} {aura} picks at {OLD}");
         assert_eq!(picks(system, faction, aura, E), vec![aura.to_string()], "{system}/{faction} {aura} at {E}");
     }
+    assert!(picks("gff", "dwarf_guilds", "Infiltrate Aura", E).is_empty(), "Infiltrate Aura stays off");
 }
 
 /// Below the epoch no bearer picks (above), so no unit ever carries the grant; from it the grant plays.
@@ -91,16 +92,4 @@ fn the_firefight_indirect_aura_bearer_shoots_indirect_from_the_epoch() {
     assert_eq!(built(system, faction, &[aura, "Hero"], OLD), built(system, faction, &["Hero"], OLD), "bearer at {OLD}");
     assert_ne!(built(system, faction, &[aura, "Hero"], E), built(system, faction, &["Hero"], E), "bearer at {E}");
     assert_eq!(built(system, faction, &[aura, x, "Hero"], E), built(system, faction, &[aura, "Hero"], E), "bearer + bare at {E}");
-}
-
-/// What the table's note asks: from the epoch the core names the grant it plays, below it nothing.
-#[test]
-fn the_core_says_which_picked_grant_it_plays() {
-    let mut reg = Registries::new(&repo_root());
-    for (system, faction, aura) in ROWS {
-        let grant = format!("{} (aura)", aura.strip_suffix(" Aura").expect("an aura"));
-        assert_eq!(crate::unit::picked_aura_played(&mut reg, system, faction, &grant, OLD), None, "{system}/{faction} {grant} at {OLD}");
-        assert!(crate::unit::picked_aura_played(&mut reg, system, faction, &grant, E).is_some(), "{system}/{faction} {grant} at {E}");
-    }
-    assert_eq!(crate::unit::picked_aura_played(&mut reg, "gff", "dwarf_guilds", "Infiltrate (aura)", E), None, "Infiltrate Aura stays off");
 }

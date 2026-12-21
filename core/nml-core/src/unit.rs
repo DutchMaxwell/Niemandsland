@@ -2870,8 +2870,8 @@ fn apply_picked_aura_grants(reg: &mut Registries, p: &mut Profile, rules_epoch: 
 }
 
 /// The name a picked "<X> (aura)" grant is read under at `rules_epoch` (`apply_picked_aura_grants`), `None` when the
-/// grant is read as it stands. The table's solo "not automated" note asks it through `picked_aura_played`, so the core is
-/// the one list.
+/// grant is read as it stands. The table asks it too (`NmlCore.picked_aura_grant_read`): its solo "not automated" note
+/// stays silent for a grant the core plays this way, so the core is the one list.
 pub fn picked_aura_read(reg: &mut Registries, system: &str, faction: &str, raw: &str, rules_epoch: u32) -> Option<String> {
     if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS)
         || !crate::rules::book(system).auras_pick_from.is_some_and(|e| rule_on(rules_epoch, e)) {
@@ -2887,23 +2887,6 @@ pub fn picked_aura_read(reg: &mut Registries, system: &str, faction: &str, raw: 
         return (base_rule_name(g) == base && g != base).then(|| g.to_string());
     }
     (e.has_primitive() && map.lookup(faction, base).is_none()).then_some(aura)
-}
-
-/// Whether the core plays a picked "<X> (aura)" grant for `system` / `faction` at `rules_epoch`, and under which name: the
-/// bearer's aura row (`picked_aura_read`), else the bare X when the faction's map holds a live row for it (the build reads
-/// the grant as it stands). The table's solo note asks it (`NmlCore.picked_aura_grant_read`); `None` = the core plays nothing.
-pub fn picked_aura_played(reg: &mut Registries, system: &str, faction: &str, raw: &str, rules_epoch: u32) -> Option<String> {
-    if let Some(read) = picked_aura_read(reg, system, faction, raw, rules_epoch) {
-        return Some(read);
-    }
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS)
-        || !crate::rules::book(system).auras_pick_from.is_some_and(|e| rule_on(rules_epoch, e)) {
-        return None;
-    }
-    let base = raw.trim().strip_suffix(crate::rules::AURA_GRANT_MARK)?.trim();
-    let map = reg.rules_for(system);
-    let picks = map.lookup(faction, &format!("{base} Aura")).is_some_and(|e| e.param_b("aura_expand") && e.param_i("max_picks", 0) > 1);
-    (picks && map.lookup(faction, base).is_some_and(|e| e.has_primitive())).then(|| base.to_string())
 }
 
 /// Sweep F row `Fortified Aura` (epoch 55) — the core's own `aura_expand`

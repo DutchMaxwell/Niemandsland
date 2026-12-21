@@ -2595,13 +2595,13 @@ impl NmlCore {
     }
 
     /// The name the core reads a picked skirmish aura grant `rule` ("<X> (aura)") under, for `system` / `faction` at
-    /// `rules_epoch` (`unit::picked_aura_played`), "" when the core plays nothing for it: the table's solo "not automated"
-    /// note stays silent for a grant the core plays. The rule is the core's; this only converts.
+    /// `rules_epoch` (`unit::picked_aura_read`), "" when the grant is read as it stands: the table's solo "not automated"
+    /// note stays silent for a grant the core plays this way. The rule is the core's; this only converts.
     #[func]
     fn picked_aura_grant_read(&mut self, system: GString, faction: GString, rule: GString, rules_epoch: i64) -> GString {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
-        let read = nml_core::unit::picked_aura_played(reg, &system.to_string(), &faction.to_string(), &rule.to_string(),
+        let read = nml_core::unit::picked_aura_read(reg, &system.to_string(), &faction.to_string(), &rule.to_string(),
             u32::try_from(rules_epoch).unwrap_or(0));
         GString::from(read.unwrap_or_default().as_str())
     }

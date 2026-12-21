@@ -145,7 +145,7 @@ func test_a_picked_aura_recipient_is_noted_only_below_the_recipient_epoch(do_ski
 
 
 ## A picked unit of an aura the core plays under the bare name (the Firefight "Indirect when Shooting" row comes with the
-## same epoch; the bare name is not in the modeled list): noted below the epoch, where nothing played it, silent from it.
+## same epoch, and a live map row counts as modeled): noted below the epoch, where nothing played it, silent from it.
 @warning_ignore('unused_parameter')
 func test_a_picked_grant_played_by_its_bare_row_is_noted_only_below_the_epoch(do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
