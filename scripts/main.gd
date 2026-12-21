@@ -7611,6 +7611,10 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 			pushed.get_name() if pushed else "The target"), "Try to push", "No") else "no"
 	if id.get_slice(":", 0) == "push_to":
 		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)))
+	if id.get_slice(":", 0) == "mind_control":
+		var band := float(options[0]) if not options.is_empty() else 6.0
+		var label := str(options[1]) if options.size() > 1 else "Mind Control"
+		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), band, label)
 	if id.get_slice(":", 0) == "push_replace":   # step 29e-2a: the defender places the rest
 		return await CoreActivation.pick_push_replace(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "post_melee":

@@ -447,7 +447,7 @@ static func applies(main) -> bool:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
 const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "spot_markers", "tag_target",
-	"blast_split", "push", "push_to", "push_replace", "post_melee", "interference", "reanimation", "hero_morale"]
+	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale"]
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
 static var wound_morale_core_runs := 0
@@ -738,7 +738,8 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
 		+ cast_wound_probes(main, transcript) + effect_wound_probes(main, unit, transcript) \
 		+ dangerous_wound_probes(main, unit, transcript) + reanimation_probes(main, unit, transcript) \
-		+ hero_morale_probes(main, unit, transcript) + tag_target_probes(main, unit, transcript)
+		+ hero_morale_probes(main, unit, transcript) + tag_target_probes(main, unit, transcript) \
+		+ mind_control_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -1116,23 +1117,59 @@ static func _push_probes(main, unit: GameUnit) -> Array:
 	return ids
 
 
+## Probe `mind_control:<bearer>:<enemy>` for human Mind Control bearers and human spell casts.
+static func mind_control_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if not choice_enabled("mind_control") or main.opr_army_manager == null:
+		return []
+	var seen := {}
+	var has_intent := false
+	for e in transcript:
+		var t := str((e as Dictionary).get("t", ""))
+		if t == "choice": seen[str((e as Dictionary).get("id", ""))] = true
+		elif t == "intent": has_intent = true
+	var ids: Array = []
+	var add := func(bid: String, tid: String) -> void:
+		var id := "mind_control:%s:%s" % [bid, tid]
+		if not seen.has(id):
+			seen[id] = true
+			ids.append(id)
+	for e in transcript:
+		var c: Dictionary = e
+		if str(c.get("t", "")) == "cast":
+			var caster = main.opr_army_manager.game_units.get(str(c.get("caster", "")))
+			if caster is GameUnit and not main._solo_is_ai_unit(caster):
+				for tid in c.get("targets", []):
+					add.call((caster as GameUnit).unit_id, str(tid))
+	if has_intent and unit != null and not main._solo_is_ai_unit(unit):
+		var side := int(unit.unit_properties.get("player_id", 0))
+		for b in [unit] + unit.get_attached_heroes():
+			var bu := b as GameUnit
+			if bu == null or bu.get_alive_count() <= 0 or RulesRegistry.unit_rules_of_primitive(bu, "Mind Control").is_empty():
+				continue
+			for u in main.opr_army_manager.game_units.values():
+				var gu := u as GameUnit
+				if gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) != side:
+					add.call(bu.unit_id, gu.unit_id)
+	return ids
+
+
 ## Step 29e-1 (D-29 Q2): the attacker's push spot - every living model of `target` wears a ring 2 in past its base; the
 ## attacker drags one, and the drop is the answer `<slot>:<x>,<y>,<z>` (the model goes back to its spot: the core moves it
 ## when it takes the push). Esc skips ("skip"). The drag is the table's own; nothing takes the mouse.
 static var push_pick: Dictionary = {}
 
 
-static func pick_push_spot(main, target: GameUnit) -> String:
+static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Push") -> String:
 	if target == null:
 		return "skip"
 	push_pick = {"target": target, "out": [], "rings": []}
 	for m in target.get_alive_models():
 		var ring: MeshInstance3D = main._solo_spawn_picked_ring((m as ModelInstance).node.global_position)
-		var r := SoloController.model_base_radius_m(m) + 2.0 * 0.0254
+		var r := SoloController.model_base_radius_m(m) + range_in * 0.0254
 		(ring.mesh as TorusMesh).inner_radius = r - 0.003
 		(ring.mesh as TorusMesh).outer_radius = r + 0.003
 		(push_pick["rings"] as Array).append(ring)
-	main._log_rule_event(BattleLog.Category.MOVEMENT, "Push: drag one of %s's models up to 2 in - Esc skips" % target.get_name())
+	main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: drag one of %s's models up to %.0f in - Esc skips" % [label, target.get_name(), range_in])
 	var out: Array = push_pick["out"]
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not push_pick.is_empty():
 		await main.get_tree().process_frame
@@ -1239,7 +1276,8 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 ## the locks and are no move of its own.
 static func replacing(gu: GameUnit) -> bool:
 	var ru: GameUnit = replace_pick.get("unit") if not replace_pick.is_empty() else null
-	return gu != null and ((ru != null and (gu == ru or ru.get_attached_heroes().has(gu))) or fall_pending(gu.unit_id))
+	return gu != null and ((ru != null and (gu == ru or ru.get_attached_heroes().has(gu)))
+		or (not push_pick.is_empty() and push_pick.get("target") == gu) or fall_pending(gu.unit_id))
 
 
 ## Enter (true) or Esc (false) while the rest is placed; true = the key is taken.
@@ -1297,6 +1335,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "placement after the push"
 		"post_melee":
 			return "post-melee move"
+		"mind_control":
+			return "Mind Control move"
 		"interference":
 			return _cast_spell_of(transcript, id.get_slice(":", 2)) if not transcript.is_empty() else "interference"   # the table's request names the spell
 		"hero_morale":
@@ -1318,7 +1358,7 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 	if option.is_empty():
 		return false
 	var kind := id.get_slice(":", 0)
-	if kind in ["push_to", "push_replace", "post_melee"]:
+	if kind in ["push_to", "push_replace", "post_melee", "mind_control"]:
 		return true   # a free answer (a spot or spots); the core referees it and refuses with the reason
 	if kind == "reanimation":
 		if option == "auto":
@@ -1446,7 +1486,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r["step"]) == "refused" and int(r["index"]) < transcript.size():
 			var bad: Dictionary = transcript[int(r["index"])]
 			var bad_kind := str(bad.get("id", "")).get_slice(":", 0)
-			if str(bad.get("t", "")) == "choice" and bad_kind in ["push_to", "push_replace", "post_melee", "wound_alloc"]:
+			if str(bad.get("t", "")) == "choice" and bad_kind in ["push_to", "push_replace", "post_melee", "wound_alloc", "mind_control"]:
 				main._log_rule_event(BattleLog.Category.COMBAT if bad_kind == "wound_alloc" else BattleLog.Category.MOVEMENT,
 					str(r["reason"]), ai)
 				main._show_toast(str(r["reason"]))
