@@ -66,6 +66,8 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 				names.append(t.get_name() + ("" if chosen.has(k) else " (nearest)"))
 			lines.append("%s: %s's %s also reaches %s" % [base, u.get_name(), aura, " and ".join(names)] if not names.is_empty()
 				else "%s: %s's %s reaches no other unit" % [base, u.get_name(), aura])
+			for note in plan.get("log", []):
+				lines.append(str(note))
 		if not picks_by_rule.is_empty():
 			u.unit_properties["aura_picks"] = picks_by_rule
 	return lines

@@ -3491,6 +3491,10 @@ static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Arr
 		gu.unit_properties["hit_and_run_round"] = round_no
 		if int(stamps.get("moved_round", -1)) == round_no:
 			main.solo_controller._sync_unit_latch(gu, "moved_round", round_no)
+	if int(stamps.get("dash_round", -1)) == round_no:
+		gu.unit_properties["dash_round"] = round_no
+		if int(stamps.get("moved_round", -1)) == round_no:
+			main.solo_controller._sync_unit_latch(gu, "moved_round", round_no)
 
 
 ## C-11: the rule name of each Precision latch and the table flag that closes it.
@@ -3960,6 +3964,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	var start_t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "surprise": false}] if start_paid_input else [{"t": "begin"}]
 	var s := {"handle": h, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
+		"started_shaken": gu.is_shaken or (host != null and host.is_shaken),
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
 		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0,
 		"resolved_before": _resolved.get(host.unit_id) if host != null else null}
@@ -4706,28 +4711,61 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		return true
 	if gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace"):
 		return fall_lock(main, gu)
-	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or last_target != null or table_struck(gu):
+	if gu != null and dash_open(gu.unit_id):
+		(_sessions[gu.unit_id] as Dictionary).erase("dash_open")
+		(_sessions[gu.unit_id] as Dictionary).erase("post_melee")
 		return false
+	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id):
+		return false
+	if last_target != null or table_struck(gu):
+		return _try_open_dash(main, gu)
 	if _ending.has(gu.unit_id):
 		return true
 	if _resolved_before(main, gu):
 		return false   # one-core-beats 2.3: the core already ran this round's activation; the old door ends the re-mark
 	var mode := declared_mode(main)
 	if mode == 0 or mode == 3:
-		return false   # declared_mode reported the defect, or a Charge: the old door ends it
+		return _try_open_dash(main, gu)
 	var t: Array = (_sessions[gu.unit_id]["transcript"] as Array).duplicate()
-	t.append({"t": "intent", "kind": mode, "shoot": ""})
+	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
 	_ending[gu.unit_id] = true
 	var r: Dictionary = await drive(main, int(_sessions[gu.unit_id]["handle"]), gu, t, false, on_throw)
 	_ending.erase(gu.unit_id)
 	if str(r["step"]) == "done":
 		_note_resolved(main, gu)
-		return _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)
+		return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _try_open_dash(main, gu)
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	else:
 		push_error("end: the core answered %s for the End of %s" % [r, gu.get_name()])
+	return true
+
+
+## True while `unit_id` has its end-of-activation Dash drag window open (`_try_open_dash`).
+static func dash_open(unit_id: String) -> bool:
+	return _sessions.has(unit_id) and bool((_sessions[unit_id] as Dictionary).get("dash_open", false))
+
+
+## End-of-activation Dash for a human unit (`PENDING_EPOCH_GRANT_SCOPE` 198): reuses `begin_post_melee_move`
+## (existing drag + End button + toast, no new prompt/UI) and keeps End open once per round.
+static func _try_open_dash(main, gu: GameUnit) -> bool:
+	if gu == null or gu.is_destroyed() or not _sessions.has(gu.unit_id) or main.opr_army_manager == null:
+		return false
+	var round_no := int(main.opr_army_manager.current_round)
+	var s: Dictionary = _sessions[gu.unit_id]
+	var rng: RandomNumberGenerator = main.solo_controller._rng if main.solo_controller != null else RandomNumberGenerator.new()
+	var d := {} if int(gu.unit_properties.get("dash_round", -1)) == round_no else dash_roll(gu, rng, gu.is_shaken or bool(s.get("started_shaken", false)))
+	if d.is_empty():
+		return false
+	var inches := float(d["inches"])
+	gu.unit_properties["dash_round"] = round_no
+	s["dash_open"] = true
+	s["dice"] = true
+	begin_post_melee_move(main, gu, inches, str(d["rule"]))
+	var msg := "%s: %s rolled %.0f\" — drag up to %.0f\", then press End" % [str(d["rule"]), gu.get_name(), inches, inches]
+	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
+	main._show_toast(msg)
 	return true
 
 
@@ -4827,6 +4865,35 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 	return true
 
 
+## End-of-activation Dash step for an AI unit (`NmlCore.dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
+	var round_no := int(sc._current_round())
+	var core: Object = sc._core_node_ready()
+	if gu == null or gu.is_destroyed() or core == null or not core.has_method("dash_step") \
+			or int(gu.unit_properties.get("dash_round", -1)) == round_no:
+		return {}
+	var h := capture_sc(sc)
+	if h == 0:
+		return {}
+	var r: Dictionary = core.dash_step(h, gu.unit_id, sc._rng.state)
+	core.release(h)
+	if not bool(r.get("ok", false)):
+		return {}
+	sc._rng.state = int(r["state"])
+	if not bool(r.get("moved", false)):
+		return {}
+	for key in r.get("units", {}):
+		var mover: GameUnit = sc.army_manager.game_units.get(str(key))
+		if mover != null:
+			var alive := mover.get_alive_models().filter(func(m): return m.node != null and is_instance_valid(m.node))
+			var ps: Array = (r["units"][key] as Array).slice(0, alive.size())
+			if not ps.is_empty():
+				sc._apply_model_positions(alive.slice(0, ps.size()), ps)
+	gu.unit_properties["dash_round"] = round_no
+	sc._sync_unit_latch(gu, "moved_round", round_no)
+	return r
+
+
 ## The charge close-in (core `mv::close_in`, `NmlCore.charge_close_in`; from AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN): once
 ## the AI charge has moved and snapped, the core re-places every charging model not yet in base contact from where it stood
 ## before the charge (the move's own paths, `last_move_paths` path[0]) within the band: into base contact, or as close as
@@ -4897,6 +4964,22 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 	if not bool(r.get("ok", false)):
 		return r
 	return land_move(sc, unit, r, band_in, goal, player)
+
+
+## one-core-move MV-6, the move door for an Aircraft's mandatory straight run (GF 3.6.1 p.2 Aircraft): the core's
+## straight trails along `dir` for `move_in` inches inside the table (`NmlCore.aircraft_move`), checked by the door's
+## legality checker and landed with `land_move` like every door move; `record` false (the caller's own Aircraft record
+## names the move). `ok` false = nothing landed and the caller holds the unit.
+static func aircraft_move(sc: SoloController, unit: GameUnit, dir: Vector2, move_in: float) -> Dictionary:
+	var h := move_board(sc)
+	if h == 0:
+		return {"ok": false, "reason": "the core could not read the board"}
+	var r: Dictionary = sc._core_node_ready().aircraft_move(h, unit.unit_id, dir, move_in, sc._table_half_extents(),
+		AiActRecorder.rules_epoch)
+	sc._core_node_ready().release(h)
+	if not bool(r.get("ok", false)):
+		return r
+	return land_move(sc, unit, r, move_in, Vector3.ZERO, false, false)
 
 
 ## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
@@ -5155,10 +5238,14 @@ static func spell_amplifier_mod(unit: GameUnit) -> int:
 	return int(_boardless_core().spell_amplifier_casting_mod(profile, AiActRecorder.rules_epoch))
 
 
-## Quick Shot "may shoot after using Rush actions": the unit's own rule (the core's `shoot_flags`) or a spell grant it
-## holds against `target` (`AiSpell.granted_rules_of`; `target` null = its own grants only).
+## Quick Shot "may shoot after using Rush actions" (`NmlCore.quick_shot_allows`): own rule, own shooting grant,
+## or an attackers-side Quick Shot mark on `target` (`target` null = own rule and own grants only).
 static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
-	return unit != null and (bool(shoot_flags(unit)["quick_shot"]) or AiSpell.granted_rules_of(unit, target).has("Quick Shot"))
+	if unit == null:
+		return false
+	var own: Variant = unit.unit_properties.get("spell_records", [])
+	var vs: Variant = target.unit_properties.get("spell_records", []) if target != null and target != unit else []
+	return bool(_boardless_core().quick_shot_allows(_boardless_profile(unit), own, vs, AiActRecorder.rules_epoch))
 
 
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2
@@ -5388,6 +5475,14 @@ static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionar
 	if _roll_core == null:
 		_roll_core = ClassDB.instantiate("NmlCore")
 	var d: Dictionary = _roll_core.bounding_roll(_rules_profile(gu), AiActRecorder.rules_epoch, rng.state)
+	if not d.is_empty():
+		rng.state = int(d["state"])
+	return d
+
+
+## End-of-activation Dash roll (`NmlCore.dash_roll`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+static func dash_roll(gu: GameUnit, rng: RandomNumberGenerator, shaken := false) -> Dictionary:
+	var d: Dictionary = rules_core().dash_roll(_rules_profile(gu), AiActRecorder.rules_epoch, rng.state, shaken or gu.is_shaken)
 	if not d.is_empty():
 		rng.state = int(d["state"])
 	return d
@@ -5772,6 +5867,7 @@ const _NET := preload("res://scripts/network_manager.gd")
 const TRIPWIRE_SKIP := {
 	"moved_round": "the reset (step 32) restores it",
 	"bounding_roll": "kept for the round, journal-exempt (step 83, O17 (b))",
+	"dash_round": "end-of-activation Dash round stamp (once per round)",
 	"display_suffix": "UI only: the ' (2)' disambiguator of the card and the node names",
 }
 ## Step 67: how many unit properties a Cancel found changed by a door the journal misses (tests and gates read it).

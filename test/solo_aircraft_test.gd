@@ -340,29 +340,158 @@ func test_aircraft_trails_match_the_table_over_a_blocker_and_at_the_edge() -> vo
 	assert_vector(blocker.models[0].node.global_position).is_equal(Vector3.ZERO)
 
 
-class FlightProbe:
-	var asked: Array = []
-
-	func aircraft_trails(starts, heading, budget, half) -> PackedVector3Array:
-		asked.append([starts, heading, budget, half])
-		# Deliberately shorter than the table clamp, with one endpoint per model.
-		var delta := Vector3(0.32, 0, 0.24)
-		return PackedVector3Array([starts[0], starts[0] + delta, starts[1], starts[1] + delta])
+## A table node the controller reads its half extents from (`_table_half_extents`: group "table", `table_size` in feet).
+class SizedTable extends Node3D:
+	var table_size := Vector2(4, 4)
 
 
-func test_aircraft_lands_and_draws_the_core_trails_for_the_chosen_heading() -> void:
-	var starts := PackedVector3Array([Vector3(-0.2, 0.1, -0.15), Vector3(0.1, 0.3, 0.05)])
-	var air := _unit(2, Array(starts), ["Aircraft"], "Wing")
-	var blocker := _unit(1, [Vector3.ZERO], [], "Blocker")
-	var sc := _controller([air, blocker])
+## The headings the sweep flies: the 16 compass points the core lane search tries, plus off-grid ones.
+func _sweep_headings() -> Array:
+	var out: Array = []
+	for i in 16:
+		out.append(Vector2.from_angle(TAU * i / 16.0))
+	for d in [Vector2(0.8, 0.6), Vector2(-0.28, 0.96), Vector2(0.6, -0.8), Vector2(-0.96, -0.28)]:
+		out.append(d)
+	return out
+
+
+## The bases the army books give (round: 25/32/40/50/60 mm, plus 100 mm; oval width x depth) as unit properties the
+## controller reads (`SeparationChecker.shape_for_model` via `model.unit`).
+const SWEEP_BASES := [[25], [32], [40], [50], [60], [100], [60, 35], [75, 46], [90, 52], [105, 70], [120, 92]]
+
+
+## `u`'s models carry `base` (`[mm]` round, `[w, d]` oval): every model points back at its unit.
+func _with_base(u: GameUnit, base: Array) -> GameUnit:
+	if base.size() == 1:
+		u.unit_properties["base_size_round"] = int(base[0])
+	else:
+		u.unit_properties["base_is_oval"] = true
+		u.unit_properties["base_width_mm"] = float(base[0])
+		u.unit_properties["base_depth_mm"] = float(base[1])
+	for m in u.models:
+		(m as ModelInstance).unit = u
+	return u
+
+
+## How far a model's base hangs past the table edge, inches (<= 0 = on the table): the base's own half extents on X
+## and Z (the models stand unrotated) against the table's half extents.
+func _overhang_in(at: Vector3, base: Array, half: Vector2) -> float:
+	var semi := Vector2(float(base[0]), float(base[base.size() - 1])) * 0.0005
+	return maxf(absf(at.x) + semi.x - half.x, absf(at.z) + semi.y - half.y) / IN2M
+
+
+## one-core-move MV-6, bit identity (no rules epoch): the move door's Aircraft run lands every model EXACTLY where the
+## table's own straight move put it (`NmlCore.aircraft_trails` on the table's positions, heading and half extents), for
+## every base the books give, on every table size the size chooser offers, over 20 headings from the centre and from
+## starts that clamp at the X edge, at the Z edge and at both, with an enemy inside 1" of a landing (an Aircraft ignores
+## units while stopping). Prints the largest overhang past the table edge the straight move leaves per base.
+func test_the_door_lands_the_aircraft_run_bit_identical_to_the_straight_trails() -> void:
+	var core := CoreActivation.rules_core()
+	var cases := 0
+	var clamped := {"x": 0, "z": 0}
+	for base in SWEEP_BASES:
+		var gap_m := float(base[0]) * 0.001 + 0.01
+		var worst := -INF
+		for feet in [TableSizeDialog.FEET_4X4, TableSizeDialog.FEET_6X4]:
+			var table: SizedTable = auto_free(SizedTable.new())
+			table.table_size = feet
+			add_child(table)
+			table.add_to_group("table")
+			var half: Vector2 = feet * 0.3048 * 0.5
+			var origins := [Vector2.ZERO, Vector2(half.x - 0.1, 0.0), Vector2(0.0, -(half.y - 0.1)),
+				Vector2(-(half.x - 0.12), half.y - 0.12)]
+			var air := _with_base(_unit(2, [Vector3.ZERO, Vector3.ZERO], ["Aircraft"], "Wing"), base)
+			var foe := _with_base(_unit(1, [Vector3(0, 0, 0.5)], [], "Grunts"), [25])
+			var sc := _controller([air, foe])
+			for o in origins:
+				for heading in _sweep_headings():
+					var starts := PackedVector3Array([Vector3(o.x - gap_m * 0.5, 0.1, o.y - 0.02),
+						Vector3(o.x + gap_m * 0.5 + 0.001, 0.3, o.y + 0.017)])
+					for i in starts.size():
+						air.models[i].node.global_position = starts[i]
+					var want: PackedVector3Array = core.aircraft_trails(starts, heading, 30.0, half)
+					var end1 := want[1]
+					foe.models[0].node.global_position = Vector3(end1.x - (0.04 + gap_m) * signf(end1.x + 0.0001), 0.0, end1.z)
+					var r := CoreActivation.aircraft_move(sc, air, heading, 30.0)
+					assert_bool(bool(r.get("ok", false))).override_failure_message("door refused %s mm on %s ft from %s heading %s: %s" % [
+						base, feet, o, heading, r]).is_true()
+					for i in starts.size():
+						var got: Vector3 = air.models[i].node.global_position
+						var end: Vector3 = want[2 * i + 1]
+						assert_bool(got == end).override_failure_message("%s mm on %s ft from %s heading %s model %d: door %s vs trails %s" % [
+							base, feet, o, heading, i, var_to_str(got), var_to_str(end)]).is_true()
+						if i < sc.last_move_paths.size():   # a refused run publishes no paths (the refusal fails above)
+							assert_array(sc.last_move_paths[i].path).is_equal([starts[i], end])
+						worst = maxf(worst, _overhang_in(end, base, half))
+					var free := starts[1] + Vector3(heading.x, 0, heading.y) * 30.0 * IN2M
+					clamped["x"] += int(absf(free.x) > half.x - 0.02)
+					clamped["z"] += int(absf(free.z) > half.y - 0.02)
+					cases += 1
+			table.remove_from_group("table")
+			remove_child(table)
+		print("AIRCRAFT_OVERHANG base %s mm: the straight move leaves at most %.3f in past the table edge" % [
+			"x".join(PackedStringArray(base.map(func(v): return str(v)))), worst])
+	assert_int(cases).is_equal(SWEEP_BASES.size() * 2 * 4 * 20)
+	# the sweep reaches both edge clamps, so a half-extent or clamp mismatch cannot hide
+	assert_int(int(clamped["x"])).is_greater(100)
+	assert_int(int(clamped["z"])).is_greater(100)
+
+
+## The reviewers' probes (PR review 21.12.): a 50 mm and a 100 mm Aircraft from the centre of a 4x4 table, where every
+## 30" run clamps (24" half width), land exactly at the straight move's clamped spot at the live epoch, base hanging
+## 0.197" / 1.181" past the edge as before the door - not refused as off the board.
+func test_a_large_base_aircraft_lands_its_clamped_run_like_the_straight_move() -> void:
+	var half := Vector2(4, 4) * 0.3048 * 0.5
+	for probe in [[50, 0.197], [100, 1.181]]:
+		var starts := PackedVector3Array([Vector3.ZERO])
+		var air := _with_base(_unit(2, Array(starts), ["Aircraft"], "Wing"), [probe[0]])
+		var sc := _controller([air])
+		var want: Vector3 = CoreActivation.rules_core().aircraft_trails(starts, Vector2(1, 0), 30.0, half)[1]
+		var r := CoreActivation.aircraft_move(sc, air, Vector2(1, 0), 30.0)
+		assert_bool(bool(r.get("ok", false))).override_failure_message("%d mm refused: %s" % [probe[0], r]).is_true()
+		assert_bool(air.models[0].node.global_position == want).override_failure_message("%d mm: %s vs %s" % [
+			probe[0], var_to_str(air.models[0].node.global_position), var_to_str(want)]).is_true()
+		assert_float(_overhang_in(want, [probe[0]], half)).is_equal_approx(float(probe[1]), 0.001)
+
+
+## A refused run ends the activation where the unit stands: no shot from the old spot (one hold line, no target).
+func test_a_refused_aircraft_run_does_not_shoot_from_its_start() -> void:
+	var air := _unit(2, [Vector3(-0.45, 0, 0)], ["Aircraft"], "Gunship")
+	_arm(air, [{"name": "Minigun", "range": 24, "attacks": 4, "rules": []}])
+	var enemy := _unit(1, [Vector3(0.45, 0, 0)], [], "Grunts")
+	var escort := _unit(2, [Vector3(0, 0, 0.9)], [], "Escort")   # a friend, so it does not move the lane's pick
+	var sc := _controller([air, enemy, escort])
+	var pick := sc._aircraft_heading(air, sc.unit_centre(air), 30.0, sc._unit_weapons(air))
+	var lands: Vector3 = CoreActivation.rules_core().aircraft_trails(PackedVector3Array([Vector3(-0.45, 0, 0)]),
+		pick.get("dir", Vector2(0, 1)), 30.0, Vector2(4, 4) * 0.3048 * 0.5)[1]
+	escort.models[0].node.global_position = Vector3(lands.x, 0, lands.z)   # the run would stop on the friend's base
+	var live := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 153   # below EPOCH_154_AIRCRAFT_PASSAGE the checker refuses a stop on a base
+	var report := sc._act_aircraft(air, ActIntent.blank_report(air))
+	AiActRecorder.rules_epoch = live
+	assert_vector(air.models[0].node.global_position).is_equal(Vector3(-0.45, 0, 0))
+	assert_bool(bool(report.get("aircraft", false))).is_true()
+	assert_bool(report.get("target") == null).is_true()
+	assert_bool(bool(report.get("moved", false))).is_false()
+	assert_int(int(report.get("action", -1))).is_equal(int(AiDecision.Action.HOLD))
+	assert_str(" ".join(PackedStringArray(sc.board_clamp_notes))).contains("Gunship holds: the rules core refused the Aircraft run")
+
+
+## The door's verdict reaches the run: below `EPOCH_154_AIRCRAFT_PASSAGE` the core's legality checker does not yet let an
+## Aircraft stop on another unit, so a landing on the enemy's base is refused and the table holds the unit with one line
+## (the table itself plays at the live epoch, where the run above lands).
+func test_a_refused_aircraft_run_holds_the_unit_with_a_log_line() -> void:
 	var heading := Vector2(0.8, 0.6)
-	var real := AiEv.core
-	var probe := FlightProbe.new()
-	AiEv.core = probe
+	var starts := PackedVector3Array([Vector3(-0.2, 0.1, -0.15)])
+	var landing: Vector3 = CoreActivation.rules_core().aircraft_trails(starts, heading, 30.0, Vector2(4, 4) * 0.3048 * 0.5)[1]
+	var air := _unit(2, Array(starts), ["Aircraft"], "Wing")
+	var foe := _unit(1, [Vector3(landing.x, 0.0, landing.z)], [], "Grunts")
+	var sc := _controller([air, foe])
+	var live := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 153
 	sc._aircraft_move(air, heading, 30.0)
-	AiEv.core = real
-	assert_array(probe.asked).is_equal([[starts, heading, 30.0, Vector2(4, 4) * 0.3048 * 0.5]])
-	for i in starts.size():
-		var end := starts[i] + Vector3(0.32, 0, 0.24)
-		assert_vector(air.models[i].node.global_position).is_equal(end)
-		assert_array(sc.last_move_paths[i].path).is_equal([starts[i], end])
+	AiActRecorder.rules_epoch = live
+	assert_vector(air.models[0].node.global_position).is_equal(starts[0])
+	assert_str(" ".join(PackedStringArray(sc.board_clamp_notes))).contains("Wing holds: the rules core refused the Aircraft run")
+	sc._aircraft_move(air, heading, 30.0)   # at the live epoch the same run lands on the enemy's spot
+	assert_vector(air.models[0].node.global_position).is_equal(landing)

@@ -69,6 +69,42 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     d
 }
 
+/// The door's answer for an Aircraft's mandatory straight run (one-core-move MV-6, GF 3.6.1 p.2 Aircraft): the core's
+/// `aircraft_landing` along `heading` (XZ) for `move_in` inches inside the table's `half_m` (world metres), judged by the
+/// same legality checker as `unit_move_of`, in the same answer shape. An Aircraft ignores terrain while stopping, so no
+/// tier floor is answered (`heights` empty) and each trail is the model's straight start-end pair.
+pub fn aircraft_move_of(state: &State, t: &Terrain, unit: &str, heading: [f32; 2], move_in: f64, half_m: [f64; 2],
+    rules_epoch: u32) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
+    if !move_in.is_finite() || move_in < 0.0 {
+        return not_ok("move_in must be a finite nonnegative number of inches");
+    }
+    let land = nml_core::mv::step::aircraft_landing(state, si, heading, move_in, half_m);
+    let (kept, mut illegal) = legal::move_new_illegal(state, t, &land, false, false, rules_epoch);
+    // The run's table edge is the trails' own clamp (each model CENTRE stays `BOUNDS_MARGIN_M` inside `half_m`, its base
+    // radius unread), as the table landed it before the door: a large base may hang past the edge by up to its radius
+    // less that margin. Reading the base edge here would change live outcomes, so the checker's `off_board` is not the
+    // run's clause; every other clause stands.
+    illegal.retain(|i| !(i.kind == "off_board" && land.movers.iter().any(|m| m.unit == i.unit && m.model == i.model)));
+    let mut d = answer(state, t, &land);
+    let mut trails = VarArray::new();
+    for (m, p) in land.movers.iter().zip(&land.end) {
+        let a = state.positions[m.unit][m.model];
+        let path = PackedVector3Array::from(&[Vector3::new(a[0] as f32, a[1] as f32, a[2] as f32), Vector3::new(p[0], p[1], p[2])][..]);
+        trails.push(&path.to_variant());
+    }
+    d.set("trails", &trails);
+    d.set("heights", &PackedFloat32Array::new());
+    d.set("snap_in", &Variant::nil());
+    d.set("close_in", 0i64);
+    d.set("illegal", &plain::variant_of(&legal::illegal_json(state, &illegal)));
+    d.set("illegal_kept", kept.len() as i64);
+    d.set("torn", kept.iter().chain(&illegal).any(|i| i.kind == "coherency"));
+    d.set("ok", illegal.is_empty());
+    d.set("reason", if illegal.is_empty() { "" } else { "the landing breaks a rule" });
+    d
+}
+
 /// A charge's landing as the search plays it: `charge_move` + `snap_charge`, then the charge close-in (GF / AoF 3.6 Charge
 /// Moves, `EPOCH_113_CHARGE_CLOSE_IN`): every charging model not yet in base contact moves from where it stood into contact,
 /// or as close as possible, keeping coherency. The door judges THIS landing, so a charge the snap left short inside the

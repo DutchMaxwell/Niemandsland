@@ -1777,6 +1777,8 @@ pub struct UnitStatic {
     /// byte-exact and never hops. From EPOCH_73_V36 every carrier of this
     /// primitive spends the roll as a move instead (`sim::bounding_move_in`).
     pub bounding_place: Option<PlaceSpec>,
+    /// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Bounding move (`Dash`, `timing: "end_of_activation"`).
+    pub dash_place: Option<PlaceSpec>,
     /// The Quick/Fast move-band family — the named carriers' own registry
     /// params, summed the way BOTH band passes stack them (per rule NAME:
     /// `movement_range_controller.gd:164-188`'s `counted` dict,
@@ -1995,26 +1997,34 @@ pub fn fallen_aura_keeps(rules_epoch: u32, source: &AuraSource, rows: &[(String,
     Some((keep.iter().map(|r| r.0.clone()).collect(), keep.iter().map(|r| crate::rules::aura_kept_line(&r.1, base)).collect()))
 }
 
-/// Ordered recipients and the writes still needed for one skirmish aura.
+/// Ordered recipients, the writes still needed, and any drop-cap log lines for one skirmish aura.
 pub struct BattleAuraPicks {
     pub picks: Vec<String>,
     pub grant: String,
     pub add: Vec<String>,
+    pub log: Vec<String>,
 }
 
 /// AoFS 3.6.1, Beastmen, Piercing Charge Aura and siblings: up to two friends
-/// before battle. Keep the owner's order, filling only vacancies by the same
-/// nearest/key convention as command picks. Reloading never stacks a grant.
+/// before battle. Keep the first two owner picks (logging any dropped extras),
+/// filling vacancies by the same nearest/key convention as command picks.
+/// Reloading never stacks a grant.
 pub fn battle_aura_picks(
     bearer: &str, aura: &str, mut picks: Vec<String>, player: i64, at: [f64; 2],
     rows: &[(String, i64, bool, [f64; 2])], has: impl Fn(&str, &str) -> bool,
 ) -> BattleAuraPicks {
+    let base = aura.strip_suffix(" Aura").unwrap_or(aura);
+    let mut log = Vec::new();
+    if picks.len() > 2 {
+        for dropped in picks.drain(2..) {
+            log.push(format!("{base}: {aura} dropped extra pick {dropped} (max 2)"));
+        }
+    }
     let slots = 2usize.saturating_sub(picks.len());
     if slots > 0 {
         let rest: Vec<_> = rows.iter().filter(|o| o.0 != bearer && !picks.contains(&o.0)).cloned().collect();
         picks.extend(crate::rules::default_command_picks_of(player, at, &rest).into_iter().take(slots));
     }
-    let base = aura.strip_suffix(" Aura").unwrap_or(aura);
     let grant = format!("{base}{}", crate::rules::AURA_GRANT_MARK);
     let mut add = Vec::new();
     for key in &picks {
@@ -2022,7 +2032,7 @@ pub fn battle_aura_picks(
             add.push(key.clone());
         }
     }
-    BattleAuraPicks { picks, grant, add }
+    BattleAuraPicks { picks, grant, add, log }
 }
 
 /// `AiShooting._has_rule` ai_shooting.gd:222-226 — exact rule name or its
@@ -5150,7 +5160,11 @@ fn stamp_regen_unit_arm(reg: &mut Registries, p: &Profile, shoot: &mut [ShootPro
     if !rule_on(rules_epoch, EPOCH_73_V36) {
         return;
     }
-    let lacerate = rules_of_primitive(reg, p, "Lacerate");
+    let mut lacerate = rules_of_primitive(reg, p, "Lacerate");
+    // 189: "Unstoppable when Shooting" reads as the full Unstoppable, shooting only; it keeps naming the Regeneration line.
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS) {
+        lacerate.extend(rules_of_primitive(reg, p, "Unstoppable").into_iter().filter(|h| h.shooting_only));
+    }
     let rending = rules_of_primitive(reg, p, "Rending");
     let bane = rules_of_primitive(reg, p, "Bane");
     for sp in shoot.iter_mut().filter(|sp| sp.range > 0) {
@@ -5191,6 +5205,12 @@ fn stamp_unit_strikers(reg: &mut Registries, p: &Profile, shoot: &mut [ShootProf
     let mut facets: Vec<(String, bool, bool)> = Vec::new(); // the unit-level names the re-roll line carries, with their facet
     let exact_labels = rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH);
     let unit_alias = rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
+    // 189: "Rending when Shooting" (own, picked "(aura)" or an aura's granted base) rends the shooting profiles only, and a
+    // shooting-only Unstoppable row (the 189 edition of "Unstoppable when Shooting") is the full Unstoppable on them.
+    let aura_scope = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS);
+    let mut shooting_rend_own = false;
+    let shooting_unstop = aura_scope && rules_of_primitive(reg, p, "Unstoppable").iter().any(|h| h.shooting_only);
+    shooting_bypass |= shooting_unstop;
     for r in &p.special_rules {
         let rs = r.trim();
         if exact_labels && is_unlisted_striker_label(rs) {
@@ -5226,6 +5246,10 @@ fn stamp_unit_strikers(reg: &mut Registries, p: &Profile, shoot: &mut [ShootProf
             if rule_on(rules_epoch, EPOCH_7_TABLE_RULES)
                 && (rs.ends_with("Aura") || base_rule_name(rs) == "Rending in Melee")
             {
+                continue;
+            }
+            if aura_scope && base_rule_name(rs) == "Rending when Shooting" {
+                (shooting_rend_own, shooting_bypass) = (true, true);
                 continue;
             }
             u_rending = true;
@@ -5318,7 +5342,7 @@ fn stamp_unit_strikers(reg: &mut Registries, p: &Profile, shoot: &mut [ShootProf
     // table's ai_ev.gd:292-303 stamp re-stated; never the primitive whole
     // (#489). Gated on the FROZEN `EPOCH_7_TABLE_RULES`, never the literal.
     let mut melee_rending = false;
-    let mut shooting_rending = false;
+    let mut shooting_rending = shooting_rend_own;
     let mut rending_aura = false;
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         for hit in rules_of_primitive(reg, p, "Rending") {
@@ -5386,6 +5410,10 @@ fn stamp_unit_strikers(reg: &mut Registries, p: &Profile, shoot: &mut [ShootProf
         // same split for the EV imagination's melee fold.
         if rule_on(rules_epoch, EPOCH_35_UNSTOPPABLE_MELEE) && u_unstop_melee && sp.range <= 0 {
             sp.unstoppable = true;
+        }
+        if shooting_unstop && sp.range > 0 && !sp.unstoppable {
+            sp.unstoppable = true;
+            trace_rule("unstoppable", "Unstoppable when Shooting", "shooting gains Unstoppable");
         }
         sp.unstoppable_ev = sp.unstoppable || u_unstop;
     }
@@ -6479,6 +6507,8 @@ pub struct MindControlSpec {
     pub needs_los: bool,
     /// `move_in` — the printed 6" straight-line shift (main.gd:17037).
     pub move_in: f64,
+    /// `max_targets` — up to 3 in skirmish books from `PENDING_EPOCH_GRANT_SCOPE` (198), 1 below it and in mass battle.
+    pub max_targets: i64,
 }
 
 impl MindControlSpec {
@@ -6491,7 +6521,7 @@ impl MindControlSpec {
             range_in: self.range_in,
             target: "enemy".into(),
             needs_los: self.needs_los,
-            max_targets: 1,
+            max_targets: self.max_targets.max(1),
             ..Default::default()
         }
     }
@@ -6504,6 +6534,7 @@ fn mind_control_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<M
     if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         return Vec::new();
     }
+    let multi = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
     let map = reg.rules_for(&p.game_system);
     let mut seen = std::collections::HashSet::new();
     p.special_rules.iter().chain(p.item_grants.iter())
@@ -6518,6 +6549,7 @@ fn mind_control_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<M
             range_in: e.param_f("range_in", 18.0),
             needs_los: e.param_b_or("needs_los", true),
             move_in: e.param_f("move_in", 6.0),
+            max_targets: if multi { e.param_i("max_targets", 1).max(1) } else { 1 },
         })
         .collect()
 }
@@ -6703,6 +6735,12 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
         } else {
             (String::new(), 0, 0, 0)
         };
+        // PENDING_EPOCH_MARK_GRANTS (199): Utility Buff rows that carry `range_bonus_in` without `grants_rule`
+        // (Increased Shooting Range Buff in gf/gff and gff/mega_corps Increased Shooting Range Mark) map to the
+        // existing `RANGE_MARK_GRANT` shooting grant from epoch 199, keeping the JSON rows and <= 198 untouched.
+        let range_bonus_grant = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+            && e.param_s("grants_rule").is_empty()
+            && e.param_f("range_bonus_in", 0.0) > 0.0;
         out.push(UtilityBuff {
             name: n,
             vs_target,
@@ -6733,12 +6771,22 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
             // seam's band read — below 12 it stays 0 so the row keeps being
             // dropped and an old corpus's stamps are unchanged.
             move_mod: if rule_on(rules_epoch, EPOCH_12_MOVE_BUFF) { e.param_i("move_mod", 0) } else { 0 },
-            grants_rule: if bane_mark { "Bane".to_string() } else { e.param_s("grants_rule").to_string() },
-            scope: e.param_s("scope").to_string(),
+            grants_rule: if range_bonus_grant {
+                crate::mods::RANGE_MARK_GRANT.to_string()
+            } else if bane_mark {
+                "Bane".to_string()
+            } else {
+                e.param_s("grants_rule").to_string()
+            },
+            scope: if range_bonus_grant && e.param_s("scope").is_empty() {
+                "shooting".to_string()
+            } else {
+                e.param_s("scope").to_string()
+            },
             // EPOCH 15 MARK BENEFICIARY — see `mark_beneficiary_new` above.
-            beneficiary: if mark_beneficiary_new
-                && !rule_on(rules_epoch, EPOCH_15_MARK_BENEFICIARY)
-            {
+            beneficiary: if range_bonus_grant && target == "enemy" && e.param_s("beneficiary").is_empty() {
+                "attackers".to_string()
+            } else if mark_beneficiary_new && !rule_on(rules_epoch, EPOCH_15_MARK_BENEFICIARY) {
                 String::new()
             } else if bane_mark {
                 "attackers".to_string()
@@ -7917,32 +7965,24 @@ fn bounding_place_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     if !rule_on(rules_epoch, crate::acts::EPOCH_26_PLACE_D3) {
         return None;
     }
-    bounding_place_pick(reg, p)
+    bounding_place_pick_at(reg, p, rules_epoch)
 }
 
-/// The Bounding family member a unit moves by on activation (`bounding_place_of`'s
-/// pick without its replay gate): the named `Bounding` rule first, else the
-/// longest DATA alias. The table's AI asks it through `NmlCore.bounding_roll`.
+/// The Bounding family member a unit moves by on activation (legacy epoch-0 view; keeps `Dash` pre-move).
 pub fn bounding_place_pick(reg: &mut Registries, p: &Profile) -> Option<PlaceSpec> {
-    // Borrow order: `unit_rule_active` and `rules_of_primitive` both take
-    // `&mut reg`; the map borrow starts only after both have returned.
-    let named = unit_rule_active(reg, p, "Bounding");
+    bounding_place_pick_at(reg, p, 0)
+}
+
+fn best_bounding_alias(reg: &mut Registries, p: &Profile, skip_end: bool, only_end: bool) -> Option<PlaceSpec> {
     let hits = rules_of_primitive(reg, p, "Bounding");
     let map = reg.rules_for(&p.game_system);
-    if named {
-        let (dice, plus) = match map.lookup(&p.faction_folder, "Bounding") {
-            Some(e) => (bounding_dice_count(e), e.param_f("place_d3_plus", 1.0)),
-            None => (1, 1.0),
-        };
-        return Some(PlaceSpec { name: "Bounding".into(), dice, plus });
-    }
     let mut best: Option<PlaceSpec> = None;
     let mut best_reach = -1.0f64;
     for hit in hits {
-        if hit.name == "Bounding" {
-            continue;
-        }
+        if hit.name == "Bounding" && !only_end { continue; }
         let Some(e) = map.lookup(&p.faction_folder, &hit.name) else { continue };
+        let is_end = e.param_s("timing") == "end_of_activation";
+        if (skip_end && is_end) || (only_end && !is_end) { continue; }
         let dice = bounding_dice_count(e);
         let plus = e.param_f("place_d3_plus", 0.0);
         let reach = dice as f64 * 2.0 + plus;
@@ -7952,6 +7992,32 @@ pub fn bounding_place_pick(reg: &mut Registries, p: &Profile) -> Option<PlaceSpe
         }
     }
     best
+}
+
+/// The Bounding family member a unit moves by at activation start at `rules_epoch`: from `PENDING_EPOCH_GRANT_SCOPE`
+/// (198), entries with `timing: "end_of_activation"` (`Dash`) leave pre-move Bounding for `dash_place_pick`.
+pub fn bounding_place_pick_at(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<PlaceSpec> {
+    if unit_rule_active(reg, p, "Bounding") {
+        let (dice, plus) = match reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Bounding") {
+            Some(e) => (bounding_dice_count(e), e.param_f("place_d3_plus", 1.0)),
+            None => (1, 1.0),
+        };
+        return Some(PlaceSpec { name: "Bounding".into(), dice, plus });
+    }
+    best_bounding_alias(reg, p, rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE), false)
+}
+
+/// Core rules 3.6.1 Immobile ("may not move or be moved"; `"unmovable": true` on its `next` row).
+pub fn is_unmovable(reg: &mut Registries, p: &Profile) -> bool {
+    (has_special_rule(&p.special_rules, "Immobile") || has_special_rule(&p.item_grants, "Immobile"))
+        && reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Immobile").is_some_and(|e| e.param_b("unmovable"))
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Bounding member (`timing: "end_of_activation"`, e.g. `Dash`).
+pub fn dash_place_pick(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<PlaceSpec> {
+    (rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE) && !is_unmovable(reg, p))
+        .then(|| best_bounding_alias(reg, p, false, true))
+        .flatten()
 }
 
 /// The Bounding family's activation roll: one `randi_range(1, 3)` per die
@@ -8636,6 +8702,26 @@ pub fn shoot_flags(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Shoot
         },
     }
 }
+
+/// Quick Shot ("may shoot after using Rush actions"): own book rule, own shooting grant,
+/// or (from `PENDING_EPOCH_MARK_GRANTS`) an attackers-side Quick Shot mark on `target`.
+pub fn quick_shot_allows(
+    reg: &mut Registries,
+    p: &Profile,
+    own: &[crate::mods::TableMod],
+    target: &[crate::mods::TableMod],
+    rules_epoch: u32,
+) -> bool {
+    if shoot_flags(reg, p, rules_epoch).quick_shot {
+        return true;
+    }
+    let vs: &[crate::mods::TableMod] = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS) {
+        target
+    } else {
+        &[]
+    };
+    crate::mods::table_granted_rules(own, vs, true).iter().any(|r| r == "Quick Shot")
+}
 impl UnitStatic {
     /// The legacy epoch-0 build — every corpus recorded before
     /// `Knobs::rules_epoch` existed reads back that epoch, so this answers
@@ -9269,8 +9355,7 @@ impl UnitStatic {
             hold_only,
             melee_shroud_unmoved: shroud_unmoved(reg, p),
             darkborn: darkborn_choices(reg, p, rules_epoch),
-            unmovable: (has_special_rule(&p.special_rules, "Immobile") || has_special_rule(&p.item_grants, "Immobile"))
-                && reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Immobile").is_some_and(|e| e.param_b("unmovable")),
+            unmovable: is_unmovable(reg, p),
             rules_epoch,
             shoot,
             melee,
@@ -9369,6 +9454,7 @@ impl UnitStatic {
             bounding: bounding_of(reg, p),
             bounding_dice: bounding_boost_dice_of(reg, p, rules_epoch),
             bounding_place: bounding_place_of(reg, p, rules_epoch),
+            dash_place: dash_place_pick(reg, p, rules_epoch),
             move_rule_mods: move_rule_mods_of(reg, p, rules_epoch),
             solo_move_grant_mods: solo_move_grant_mods_of(reg, p, rules_epoch),
             royal_legion_range_in: royal_legion.0,

@@ -91,6 +91,7 @@ same commit as the struct change.
 | `casualty_f32` | none (core bookkeeping) | `EPOCH_94_PARITY_BATCH`: the casualty order measures distance the table's way (f32); set from the seams at the activation's start | no | no (not serialised, false on a board that never ran an activation) |
 | `vs_mark_round` | main.gd:24332 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `hit_and_run_round` | solo_controller.gd:12793 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
+| `dash_round` | `PENDING_EPOCH_GRANT_SCOPE` (198) | yes (`unit_stamps`, end-of-activation Dash) | no | no (delta) |
 | `moved_round` | main.gd:1761 | yes (`land_delta`, P4.0-4e) | X/Z only | no (delta) |
 | `act_moved_round` | act_recorder.gd:1193 | yes (`STEP_STAMPS`, core-owned; pending epoch 110) | no | no (delta) |
 | `delayed_action_round` | solo_controller.gd:9994 | no | no | **YES** |

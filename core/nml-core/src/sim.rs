@@ -272,6 +272,7 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
     let live = us.reach_grants.iter().filter(|(n, _)| mods::granted(state, mi, n));
     let (grant, grant_name) = live.fold((0.0, ""), |best, (n, b)| if *b > best.0 { (*b, n.as_str()) } else { best });
     let (mut spell_in, mut spell_name) = (0.0, "");
+    let mut range_buff_in = 0.0f64;
     for u in std::iter::once(mi).chain(state.attached_to[mi]).chain(state.attached[mi].iter().copied()) {
         for r in &state.buffs[u] {
             if mods::matches(r, mods::Role::Range, false) {
@@ -279,9 +280,15 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
                 if spell_name.is_empty() {
                     spell_name = &r.name;
                 }
+            } else if mods::matches(r, mods::Role::Grant, false) && &*r.grants_rule == mods::RANGE_MARK_GRANT {
+                range_buff_in = range_buff_in.max(INCREASED_SHOOTING_RANGE_MARK_IN);
+                if spell_name.is_empty() {
+                    spell_name = &r.name;
+                }
             }
         }
     }
+    spell_in += range_buff_in;
     if spell_in > 0.0 {
         (us.royal_legion_range_in.max(grant) + spell_in, if grant > us.royal_legion_range_in { grant_name } else { spell_name })
     } else {
@@ -3825,8 +3832,15 @@ pub(crate) fn tray_mind_control(
         if next.alive[bearer] <= 0 { continue; }
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
-            let Some(&ti) = utility_targets(statics, next, bearer, &pick, seams, board_of(cover)).first() else { continue; };
-            mind_control_on(statics, next, bearer, ti, &spec.name, spec.move_in, "Mind Control", seams, tray, shot, cover);
+            let targets = utility_targets(statics, next, bearer, &pick, seams, board_of(cover));
+            let limit = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE) {
+                targets.len()
+            } else {
+                targets.len().min(1)
+            };
+            for ti in targets.into_iter().take(limit) {
+                mind_control_on(statics, next, bearer, ti, &spec.name, spec.move_in, "Mind Control", seams, tray, shot, cover);
+            }
         }
     }
 }
@@ -5417,6 +5431,78 @@ fn missing_attack(us: &UnitStatic, after_shoot: bool, attacked: bool, epoch: u32
         return None;
     }
     Some(if after_shoot { "no weapon fired" } else { "no melee" })
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Dash (`timing: "end_of_activation"`, `per_round: true`).
+fn tray_dash(
+    statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover,
+    rng: Option<&mut GodotRng>, mut dice: Option<&mut (&mut Tray, &mut ShootResult)>,
+) -> Option<(String, f64)> {
+    let us = &statics[next.roster.profile[si]];
+    if !rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE)
+        || next.alive[si] <= 0 || next.dash_round[si] == next.round
+        || unit_shaken(next, si, seams) || us.unmovable
+    { return None; }
+    let spec = us.dash_place.as_ref()?;
+    let from = geom::centre(&next.positions[si]);
+    let foe_side = (0..next.units()).find_map(|u| (next.alive[u] > 0 && next.player[u] != next.player[si]).then_some(next.player[u])).unwrap_or(1 - next.player[si]);
+    let goal = nearest_uncontrolled_objective(next, next.player[si], foe_side, from)
+        .or_else(|| nearest_enemy_of(next, si).map(|e| geom::centre(&next.positions[e])))?;
+    let count = spec.dice.max(1) as usize;
+    let mut reach_in = spec.plus;
+    if let Some((tray, shot)) = dice.as_mut() {
+        let faces = tray.roll(count);
+        reach_in += faces.iter().map(|&f| mend_d3(f) as f64).sum::<f64>();
+        shot.rolls.push(crate::dice::Roll { kind: "dash", count: count as i64, target: 1, faces, owner: statics[next.roster.profile[si]].name.clone() });
+    } else {
+        let r = rng?;
+        for _ in 0..count { reach_in += r.randi_range(1, 3) as f64; }
+    }
+    let before = next.positions[si].clone();
+    if let Cover::Board(t) = cover {
+        if let Some(land) = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(next, t, si, goal, reach_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD) {
+            land.spend_sidestep(next);
+            for (i, m) in land.movers.iter().enumerate() { next.positions[m.unit][m.model] = geom::to_f64(land.end[i]); }
+        }
+    } else {
+        let d = geom::sub(goal, from);
+        let len = d[0].hypot(d[2]);
+        let step_in = if len >= 1e-6 { clamp_move_to_board(None, &next.positions[si], [d[0] / len, d[2] / len], reach_in as f32).min(len / IN2M as f32) } else { 0.0 };
+        if step_in > 0.0 {
+            let (dx, dz) = (f64::from(d[0] / len * step_in) * IN2M, f64::from(d[2] / len * step_in) * IN2M);
+            for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach)) {
+                for p in next.positions[u].iter_mut() { p[0] += dx; p[2] += dz; }
+            }
+        }
+    }
+    if next.positions[si] == before { return None; }
+    next.dash_round[si] = next.round;
+    next.moved_round[si] = next.round;
+    let line = format!("{}: {} rolled {reach_in:.0}\" and moves at the end of its activation", spec.name, statics[next.roster.profile[si]].name);
+    if let Some((tray, shot)) = dice {
+        for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
+            let moved_to = next.positions[u].clone();
+            tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
+        }
+        tray.say(|| LogLine { rule: "dash", category: Category::Movement, side: next.player[si], detail: None, text: line.clone() });
+        shot.log.push(line);
+    }
+    Some((spec.name.clone(), reach_in))
+}
+
+/// Answer of `dash_step` for the AI end-of-activation Dash door (`PENDING_EPOCH_GRANT_SCOPE`, 198).
+pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)> }
+
+/// Pure end-of-activation Dash step on a clone (`PENDING_EPOCH_GRANT_SCOPE`, 198).
+pub fn dash_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, rng: &mut GodotRng) -> Option<DashAnswer> {
+    if si >= state.units() { return None; }
+    let mut next = state.clone();
+    let Some((rule, inches)) = tray_dash(statics, &mut next, si, seams, cover, Some(rng), None) else {
+        return Some(DashAnswer { moved: false, rule: String::new(), inches: 0.0, units: Vec::new() });
+    };
+    let units = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| next.alive[h] > 0))
+        .filter(|&u| next.positions[u] != state.positions[u]).map(|u| (u, next.positions[u].clone())).collect();
+    Some(DashAnswer { moved: true, rule, inches, units })
 }
 
 pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool, attacked: bool) -> Option<HitAndRunAnswer> {
@@ -10876,7 +10962,7 @@ fn tray_charge_closest(
 ///
 /// Seam-gated on `hero_last` AND `hero_attach`, like every other chain read in
 /// this file: without the fold the resolver does not believe in the chain at all.
-fn combat_unit(state: &State, ti: usize, seams: Seams) -> usize {
+pub(crate) fn combat_unit(state: &State, ti: usize, seams: Seams) -> usize {
     // `EPOCH_181_JOINED_HERO_TARGET_HOST`: from 181 the book's rule is on whatever the header knob says.
     if !((seams.hero_last || rule_on(seams.rules_epoch, EPOCH_181_JOINED_HERO_TARGET_HOST)) && seams.hero_attach) {
         return ti;
@@ -14703,6 +14789,19 @@ pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> 
     profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
 }
 
+/// `PENDING_EPOCH_MARK_GRANTS` (199): whether enemy `ti` carries an attackers-side `Quick Shot` mark usable by `si`.
+pub(crate) fn quick_shot_marked(state: &State, si: usize, ti: usize, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+        && state.player[ti] != state.player[si]
+        && mods::granted_vs(state, ti, "Quick Shot")
+}
+
+/// `PENDING_EPOCH_MARK_GRANTS` (199): whether any living enemy unit carries an attackers-side `Quick Shot` mark.
+pub(crate) fn any_enemy_quick_shot_marked(state: &State, si: usize, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+        && (0..state.units()).any(|ti| state.alive[ti] > 0 && state.player[ti] != state.player[si] && mods::granted_vs(state, ti, "Quick Shot"))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn resolve_with(
     statics: &[UnitStatic],
@@ -15511,7 +15610,14 @@ fn resolve_with(
     // "may shoot after using Rush actions": its move-and-shoot band becomes
     // its RUSH distance). The `moved` decline right below still applies to a
     // Quick Shot RUSH exactly as it already does to a moved ADVANCE.
-    let quick_shot_active = has_quick_shot(&statics[pi_s], &next, si);
+    let quick_shot_own = has_quick_shot(&statics[pi_s], &next, si);
+    let quick_shot_mark = kind == RUSH
+        && !quick_shot_own
+        && !shoot_key.is_empty()
+        && next.roster.index.get(shoot_key.as_str()).copied()
+            .map(|t| combat_unit(&next, t, seams))
+            .is_some_and(|t| quick_shot_marked(&next, si, t, seams.rules_epoch));
+    let quick_shot_active = quick_shot_own || quick_shot_mark;
     // Rules 3.6 Cumbersome (SHO-16): a unit that moved fires no volley. The key
     // is dropped here, so the Hit & Run shot leg below sees no attack either.
     let shoot_key = if fell && !shoot_key.is_empty() {
@@ -15741,7 +15847,13 @@ fn resolve_with(
                         // impossible shot (solo_controller.gd:2260-2261's own
                         // "shoots after its Rush action" note).
                         if kind == RUSH && quick_shot_active {
-                            let line = format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name);
+                            let line = if quick_shot_mark {
+                                let mark = mods::grant_source(&next, si, ti, "Quick Shot");
+                                let mark = if mark.is_empty() { "Quick Shot Mark" } else { mark };
+                                format!("{mark}: {} shoots {} after its Rush action (once)", statics[pi_s].name, statics[next.roster.profile[ti]].name)
+                            } else {
+                                format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name)
+                            };
                             if rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT) {
                                 say_rule(tray, "quick_shot", next.player[si], || line.clone());
                             }
@@ -16582,7 +16694,7 @@ fn resolve_with(
                                 );
                                 (ev, phantom)
                             };
-                            apply_expected_wounds(&mut next, si, ev_back, rng);
+                            apply_expected_wounds(&mut next, si, ev_back, rng.as_deref_mut());
                             set_melee_fatigue(&mut next, ti, seams);
                             phantom_on_su = phantom;
                         }
@@ -16776,6 +16888,9 @@ fn resolve_with(
         if let (Some(ti), Some((tray, shot))) = (fought.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_117_DEFENDER_STEP)), dice.as_mut()) {
             defender_step(statics, &mut next, ti, seams, cover, tray, shot);
         }
+    }
+    if !dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) {
+        tray_dash(statics, &mut next, si, seams, cover, rng, dice.as_mut());
     }
 
     // --- DANGEROUS-TERRAIN END MORALE (main.gd:1092-1098, GF v3.5.1 p.10

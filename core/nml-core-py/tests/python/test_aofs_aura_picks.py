@@ -27,7 +27,7 @@ DIGESTS = {
 def _play(epoch, monkeypatch=None, seen=None):
     if seen is not None:
         orig = sp._aura_picks_at_deploy
-        monkeypatch.setattr(sp, "_aura_picks_at_deploy", lambda core, plain: seen.setdefault("picks", orig(core, plain)))
+        monkeypatch.setattr(sp, "_aura_picks_at_deploy", lambda core, plain, fixed=None: seen.setdefault("picks", orig(core, plain, fixed)))
     res = sp.play_game(1, FIX / "beastmen_300.json", FIX / "havoc_dwarves_300.json", REPO, FIX, dice="table", rules_epoch=epoch)
     assert res["rounds_played"] == 4
     assert res["dice_tally"].get("unported_acts", 0) == 0, res["dice_tally"]
@@ -46,7 +46,7 @@ def test_the_aura_picks_at_111_and_the_game_moves(monkeypatch):
 
 def test_without_the_picks_111_plays_the_110_game(monkeypatch):
     """RED witness: the 111 change in this game is the aura picks alone (an empty pick list replays 110)."""
-    monkeypatch.setattr(sp, "_aura_picks_at_deploy", lambda core, plain: {})
+    monkeypatch.setattr(sp, "_aura_picks_at_deploy", lambda core, plain, fixed=None: dict(fixed or {}))
     assert _play(111) == DIGESTS[110]
     assert DIGESTS[110] != DIGESTS[111]
 

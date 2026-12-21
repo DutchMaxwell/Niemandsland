@@ -360,13 +360,23 @@ pub fn rush_blocks_shooting(kind: i64) -> bool {
 /// Target-independent preview for an open human activation. Match the resolver's last placement
 /// and the simulator's native (including aura) and live grants. No intent, roll or state change.
 pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input]) -> Option<String> {
+    rush_shot_refusal_at(statics, state, si, declared, t, crate::acts::CURRENT_RULES_EPOCH)
+}
+
+/// Epoch-aware `rush_shot_refusal`: from `PENDING_EPOCH_MARK_GRANTS` (199) an open post-Rush shot is also
+/// offered when an enemy carries a Quick Shot Mark (enforced per target when the shot intent names its target).
+pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], rules_epoch: u32) -> Option<String> {
     let placed = t.iter().rev().find_map(|input| match input {
         Input::Placed { at, .. } => Some(at.as_slice()),
         _ => None,
     });
     let kind = effective_kind(declared, &state.positions[si], placed);
     let profile = &statics[state.roster.profile[si]];
-    if !rush_blocks_shooting(kind) || profile.quick_shot_active || crate::mods::granted(state, si, "Quick Shot") {
+    if !rush_blocks_shooting(kind)
+        || profile.quick_shot_active
+        || crate::mods::granted(state, si, "Quick Shot")
+        || crate::sim::any_enemy_quick_shot_marked(state, si, rules_epoch)
+    {
         return None;
     }
     Some(format!("{} rushed this activation - it cannot shoot.", profile.name))
@@ -1250,9 +1260,18 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     if rush_blocks_shooting(kind) && shoot.is_some() {
-        let quick_shot = rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT)
+        let own_qs = rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT)
             && at.is_some_and(|si| crate::sim::has_quick_shot(&statics[state.roster.profile[si]], state, si));
-        if !quick_shot {
+        let mark_qs = !own_qs && at.is_some_and(|si| {
+            let marked = |key: &str| {
+                state.roster.index.get(key).copied()
+                    .map(|t| crate::sim::combat_unit(state, t, seams))
+                    .is_some_and(|ti| crate::sim::quick_shot_marked(state, si, ti, seams.rules_epoch))
+            };
+            marked(shoot.as_deref().unwrap_or(""))
+                && split.as_deref().unwrap_or(&[]).iter().all(|s| marked(&s.target))
+        });
+        if !own_qs && !mark_qs {
             return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
         }
     }
@@ -1926,6 +1945,7 @@ fn stamps_of(s: &State, u: usize) -> Vec<(&'static str, i64)> {
     vec![
         ("vs_mark_round", s.vs_mark_round[u]),
         ("hit_and_run_round", s.hit_and_run_round[u]),
+        ("dash_round", s.dash_round[u]),
         ("moved_round", s.moved_round[u]),
         ("act_moved_round", s.act_moved_round[u]),
         ("reckless_rolled_round", s.reckless_rolled_round[u]),
@@ -3491,6 +3511,7 @@ mod tests {
         st.buffs = vec![Vec::new(); n];
         st.vs_mark_round = vec![-1; n];
         st.hit_and_run_round = vec![-1; n];
+        st.dash_round = vec![-1; n];
         st.moved_round = vec![-1; n];
         st.act_moved_round = vec![-1; n];
         st.delayed_action_round = vec![-1; n];
@@ -5242,8 +5263,8 @@ mod tests {
         assert_eq!((d[0].key.as_str(), d[0].fatigued, d[0].casts), ("b", true, 3));
         assert_eq!((d[0].shaken, d[0].moved, d[0].removed.len()), (false, false, 0), "no board news");
     }
-    /// P4.0-4e: a unit whose only change is a round stamp gets a row carrying all thirteen (R2's act_moved_round joined), AFTER;
-    /// a core-resolved volley's rows carry them too (RED: drop the stamp term -> no row; drop a pair -> the count is 12).
+    /// P4.0-4e: a unit whose only change is a round stamp gets a row carrying all fourteen (R2's act_moved_round and 198's dash_round joined), AFTER;
+    /// a core-resolved volley's rows carry them too (RED: drop the stamp term -> no row; drop a pair -> the count is 13).
     #[test]
     fn the_delta_carries_the_round_stamps() {
         let (st, statics) = volley_line();
@@ -5251,12 +5272,12 @@ mod tests {
         after.spot_round[2] = 4;
         let d = delta_of(&st, &after);
         assert_eq!(d.len(), 1);
-        assert_eq!(d[0].stamps.len(), 13);
+        assert_eq!(d[0].stamps.len(), 14);
         assert!(d[0].stamps.contains(&("spot_round", 4)));
         assert!(d[0].stamps.contains(&("moved_round", st.moved_round[2])));
         let (got, _) = drive(&statics, &st, vec![Begin, intent(HOLD, Some("b"))], 7);
         let ActStep::Done { state, .. } = got else { panic!("seed 7: {got:?}") };
-        assert!(delta_of(&st, &state).iter().all(|x| x.stamps.len() == 13), "a core row carries the stamps");
+        assert!(delta_of(&st, &state).iter().all(|x| x.stamps.len() == 14), "a core row carries the stamps");
     }
     /// HR-POS: a unit whose models moved carries its surviving AFTER positions in slot order (the Hit & Run step the core
     /// takes after a volley), also when it lost models; a unit that only lost models carries none, its losses ride

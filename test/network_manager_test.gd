@@ -283,3 +283,25 @@ func test_rpc_set_game_phase_emits_for_guest_apply() -> void:
 	var monitor := monitor_signals(nm)
 	nm._rpc_set_game_phase(OPRArmyManager.GamePhase.PLAYING)
 	await assert_signal(monitor).is_emitted("remote_game_phase_changed", [OPRArmyManager.GamePhase.PLAYING])
+
+
+# ===== Teardown safety outside the tree =====
+
+func test_send_command_outside_tree_returns_false() -> void:
+	var nm := _make_manager()
+	remove_child(nm)
+	assert_bool(nm.send_command("rpc", {"m": "sync_cursor_position", "a": [0.0, 0.0]})).is_false()
+
+
+func test_presence_and_cursor_outside_tree_are_safe() -> void:
+	var nm := _make_manager()
+	remove_child(nm)
+	assert_int(nm.get_my_peer_id()).is_equal(0)
+	nm.broadcast_cursor_position(Vector3(1.0, 0.0, 2.0))
+	nm.broadcast_camera_direction(0.25, 0.5, 8.0)
+	nm.broadcast_camera_position(Vector3(1.0, 2.0, 3.0))
+	var cursors: Array = []
+	nm.remote_cursor_updated.connect(func(peer_id: int, x: float, z: float) -> void:
+		cursors.append([peer_id, x, z]))
+	nm.sync_cursor_position(1.5, 2.5)
+	assert_array(cursors).is_equal([[0, 1.5, 2.5]])

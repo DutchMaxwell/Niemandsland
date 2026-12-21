@@ -98,6 +98,7 @@
             cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
+            dash_round: vec![-1; 4],
             moved_round: vec![-1; 4],
             act_moved_round: vec![-1; 4],
             delayed_action_round: vec![-1; 4],
@@ -1912,13 +1913,14 @@ mod closest_base_reach;
 
     mod fire_in_range;
     mod range_edge;
-    #[path = "../regiment/shared36_setup.rs"]
-    mod regiment_shared36_setup;
+    #[path = "../regiment/mod.rs"]
+    mod regiment;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;
 mod surge_mark;
 mod mark_lines;
+mod mark_grants_199;
 mod spell_accumulator;
 mod spell_conduit;
 mod spell_grants_batch1;

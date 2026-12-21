@@ -127,7 +127,6 @@
 "test/boardgen_town_water_shader_test.gd": 0.1,
 "test/boardgen_town_water_test.gd": 0.5,
 "test/boardgen_truth_test.gd": 7.5,
-"test/boardgen_venue_kit_mesh_test.gd": 0.1,
 "test/boardgen_zone_ground_test.gd": 1.3,
 "test/boardgen_zone_rim_test.gd": 1.0,
 "test/body_aabb_fit_test.gd": 1.2,

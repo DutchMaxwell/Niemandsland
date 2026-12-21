@@ -25,6 +25,38 @@ fn aura_start_preserves_choices_and_projects_only_missing_grants() {
     assert_eq!(start(vec!["alpha".into()], &[]).picks, ["alpha", "near"]);
 }
 
+/// GFF / AoFS 3.6.1 "<X> Aura" ("up to 2 friendly units picked before the start of the game"):
+/// an owner pick list longer than 2 keeps the first 2 picks, grants only those 2, and logs each dropped pick.
+#[test]
+fn aura_start_caps_owner_picks_at_two_and_logs_dropped_picks() {
+    let rows = vec![
+        ("self".into(), 1, true, [0., 0.]),
+        ("near".into(), 1, true, [3., 0.]),
+        ("alpha".into(), 1, true, [-3., 0.]),
+        ("far".into(), 1, true, [20., 0.]),
+    ];
+    let plan = crate::unit::battle_aura_picks(
+        "self", "Piercing Charge Aura",
+        vec!["far".into(), "alpha".into(), "near".into()],
+        1, [0., 0.], &rows, |_, _| false,
+    );
+    assert_eq!(plan.picks, ["far", "alpha"], "keeps the first two owner picks");
+    assert_eq!(plan.add, ["far", "alpha"], "grants only the kept two picks");
+    assert_eq!(plan.log.len(), 1, "one log line per dropped pick: {:?}", plan.log);
+    assert!(
+        plan.log[0].contains("Piercing Charge Aura") && plan.log[0].contains("near"),
+        "log line names the aura and the dropped pick: {:?}",
+        plan.log
+    );
+
+    let two = crate::unit::battle_aura_picks(
+        "self", "Piercing Charge Aura",
+        vec!["far".into(), "alpha".into()],
+        1, [0., 0.], &rows, |_, _| false,
+    );
+    assert!(two.log.is_empty(), "two picks emit no drop log: {:?}", two.log);
+}
+
 fn reg() -> Registries { Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))) }
 
 fn unit(system: &str, faction: &str, rules: &[&str]) -> Profile {

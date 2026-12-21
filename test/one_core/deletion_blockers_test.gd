@@ -23,9 +23,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
 	# The move family (OpenSpec change one-core-move): NACHTMAHR's decisions and moves that still run in GDScript. Each
 	# needle is the call its step removes, with the guard that makes it live where a guard decides, never a bare name.
-	{"name": "an Aircraft's mandatory straight run lands with the table's own move, not the move door",
-		"retire": "one-core-move MV-6", "file": CONTROLLER, "header": "func _act_aircraft(",
-		"needles": ["_aircraft_move(unit, dir2, move_in)"]},
 	{"name": "every grade but Albtraum plays the decision tree", "retire": "one-core-move MV-15 / MV-16 (open question Q1)",
 		"file": GRADE, "header": "static func preset_for(",
 		"needles": ["return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == \"nachtmahr\" else p"]},
@@ -86,6 +83,19 @@ func test_the_activation_switch_is_gone() -> void:
 		assert_bool(source.contains(needle)).override_failure_message("retired activation switch: %s" % needle).is_false()
 
 
+## one-core-move MV-6 retired the Aircraft blocker row: the mandatory straight run lands through the move door
+## (`CoreActivation.aircraft_move` -> `NmlCore.aircraft_move`, the door's legality checker, `land_move`), not with the
+## table's own trails and writer. RED: put `aircraft_trails(` or `_apply_model_positions(` back into `_aircraft_move`.
+func test_the_aircraft_run_lands_through_the_move_door() -> void:
+	var body := _span(_source(CONTROLLER), "func _aircraft_move(")
+	assert_str(body).contains("CoreActivation.aircraft_move(self, unit, dir, move_in)")
+	for gone in ["aircraft_trails(", "_apply_model_positions("]:
+		assert_bool(body.contains(gone)).override_failure_message("_aircraft_move still lands by itself: %s" % gone).is_false()
+	var door := _span(_source(ACTIVATION), "static func aircraft_move(")
+	assert_str(door).contains(".aircraft_move(h, unit.unit_id, dir, move_in, sc._table_half_extents(),")
+	assert_str(door).contains("land_move(sc, unit, r, move_in, Vector3.ZERO, false, false)")
+
+
 func test_every_deletion_blocker_still_holds() -> void:
 	for b in BLOCKERS:
 		var verdict := _check(b, _source(b["file"]))
@@ -93,7 +103,7 @@ func test_every_deletion_blocker_still_holds() -> void:
 
 
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
-	assert_int(BLOCKERS.size()).is_greater_equal(3)   # activation switch removed
+	assert_int(BLOCKERS.size()).is_greater_equal(2)   # activation switch removed, the Aircraft run retired (MV-6)
 	for b in BLOCKERS:
 		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
 	# the check can fail: a change without its task label, or a label without its number, names no step
