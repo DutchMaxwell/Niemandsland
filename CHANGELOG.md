@@ -31,7 +31,11 @@ kept as written.
 
 - **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.
 
+- **Pending rules epoch 187: NACHTMAHR places its own objective markers by the Solo & Co-op procedure.** On its turn to place a marker, the opponent rolls one of six equal cells of the allowed area and puts the marker at the cell's centre; a centre the placement rules forbid moves toward a second rolled cell just far enough to be legal, and the battle log names the rule and the cell. The rules core does this from epoch 187; the table starts asking for it in a later step, and until then every layout is drawn as before.
+
 ### Fixed
+
+- **No false "apply it manually" note for an upgrade item that only carries a weapon.** A unit whose selected upgrade is only a weapon profile no longer lists the item's name as a rule or gets the battle-log note to apply it by hand. The weapon itself plays as before.
 
 - **Saurian Warriors, Saurian Guardians, Geckos, the Gecko Champion and Teqi stand centred on their bases** (#1891). The game centred each model's whole outline, tail and weapons included, so the body stood off the base. Each affected model and weapon form now has its own small correction. Only the figure moves; the base and every rules measurement stay where they were. The Grimdark Future Saurian Warriors, Saurian Guardians and Tehaxi are corrected the same way.
 
