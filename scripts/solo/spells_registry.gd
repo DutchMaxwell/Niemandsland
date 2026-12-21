@@ -102,9 +102,11 @@ static func reset_cache() -> void:
 	missing_faction_warnings = 0
 
 
-## A faction book's latest live later edition (`"next"`, its own `since_epoch`), else the book —
-## twin of `RulesRegistry._edition` and the core's `SpellBook::live`.
+## A faction book's latest live later edition (`"next"`, its own `since_epoch`), or {} when the book's
+## own `since_epoch` is not yet live — twin of `RulesRegistry._edition` and the core's `SpellBook::live`.
 static func _live_book(fmap: Dictionary) -> Dictionary:
+	if int(fmap.get("since_epoch", 0)) > AiActRecorder.rules_epoch:
+		return {}
 	var cur := fmap
 	while cur.get("next") is Dictionary and int((cur["next"] as Dictionary).get("since_epoch", 0)) <= AiActRecorder.rules_epoch:
 		cur = cur["next"]

@@ -173,3 +173,21 @@ func test_aofr_spells_switch_at_epoch_217_without_warm_cache_leak() -> void:
 	assert_str(str((sp_old.get("effect", {}) as Dictionary).get("kind", ""))).is_equal("debuff")
 	assert_int(int(((sp_old.get("effect", {}) as Dictionary).get("modifier", {}) as Dictionary).get("casting_mod", 0))).is_equal(-3)
 	AiActRecorder.rules_epoch = saved
+
+
+func test_top_level_since_epoch_hides_book_below_its_epoch() -> void:
+	var saved := AiActRecorder.rules_epoch
+	SpellsRegistry.reset_cache()
+	var factions: Dictionary = SpellsRegistry.map_for("aofr").get("factions", {})
+	factions["test_new_faction"] = {
+		"since_epoch": 217,
+		"spells": [{"name": "Future Bolt", "threshold": 1, "range_in": 18}],
+	}
+	AiActRecorder.rules_epoch = 216
+	assert_array(SpellsRegistry.spells_for("aofr", "test_new_faction")).is_empty()
+	assert_int(SpellsRegistry.range_in_for("aofr", "test_new_faction", "Future Bolt")).is_equal(0)
+	AiActRecorder.rules_epoch = 217
+	assert_int(SpellsRegistry.spells_for("aofr", "test_new_faction").size()).is_equal(1)
+	assert_int(SpellsRegistry.range_in_for("aofr", "test_new_faction", "Future Bolt")).is_equal(18)
+	SpellsRegistry.reset_cache()
+	AiActRecorder.rules_epoch = saved
