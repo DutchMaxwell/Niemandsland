@@ -478,9 +478,6 @@ pub struct Kit {
     pub wounds_max: i64,
 }
 
-/// The dynamic layer. `#[derive(Clone)]` reproduces `BattleSim.clone_state`
-/// battle_sim.gd:463-505 exactly: positions/wounds/radii/mods/objectives/
-/// markers_meta/destroy_seq are deep, roster + profiles + mods_base + los + the
 /// AoF: Regiments Advanced Rules v3.6.1, Unit Facing and Formation (pp.5-6; design L14): a regiment's pose as the table
 /// set it. The anchor is the centre of the block's FRONT edge, kept with the facing and the starting size and never
 /// derived from the surviving models (casualties come off the last rank, so they never move it).
@@ -496,6 +493,9 @@ pub struct RegimentPose {
     pub start_models: u16,
 }
 
+/// The dynamic layer. `#[derive(Clone)]` reproduces `BattleSim.clone_state`
+/// battle_sim.gd:463-505 exactly: positions/wounds/radii/mods/objectives/
+/// markers_meta/destroy_seq are deep, roster + profiles + mods_base + los + the
 /// vp blobs are shared `Rc`s, and `reserves` simply does not exist here — the
 /// GDScript clone drops it, so every rollout node reads it as absent.
 #[derive(Debug, PartialEq, Clone)]

@@ -89,7 +89,7 @@ impl Block {
 pub fn arc_of(block: &Block, p: [f64; 3]) -> Arc {
     let [lx, lz] = block.to_local(p);
     let [hx, hz] = block.half_extents;
-    let side = lx.abs() - hx; // how far past the block's side edge, sideways (0 within its width)
+    let side = (lx.abs() - hx).max(0.0); // how far past the block's side edge, sideways (0 within its width)
     if lz - hz >= side - ON_RAY_EPS_M {
         return Arc::Front;
     }
