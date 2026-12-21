@@ -1292,8 +1292,7 @@ impl Core {
     /// (`rules::deployment_aura_picks`): `units` = (key, name, player, cost, every rule its models carry) of one side's army in
     /// `system` / `faction`. Answers (bearer key, aura, picked keys, battle-log line); empty below
     /// `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`.
-    fn deployment_aura_picks(&mut self, system: &str, faction: &str, units: Vec<(String, String, i64, i64, Vec<String>)>)
-        -> PyResult<Vec<(String, String, Vec<String>, String)>> {
+    fn deployment_aura_picks(&mut self, system: &str, faction: &str, units: Vec<PickUnitRow>) -> PyResult<Vec<PreDeployPickRow>> {
         let reg = self.reg.as_mut().ok_or_else(Core::no_header)?;
         let units: Vec<nmlcore::rules::PickUnit> = units.into_iter()
             .map(|(key, name, player, cost, rules)| nmlcore::rules::PickUnit { key, name, player, cost, rules }).collect();
@@ -2872,6 +2871,11 @@ fn drop_fallen_aura_grants(py: Python<'_>, state: &PyState, picks: nmlcore::rule
 
 /// The two nearest LIVING friendly units of `others` `(key, player, alive, (x, z))` for a unit of `player` at `at` (world
 /// metres), ties by key - a skirmish aura's default picks (`rules::default_command_picks_of`, the table's auto-fill).
+/// One unit for `Core.deployment_aura_picks`: (key, name, player, cost, every rule its models carry).
+type PickUnitRow = (String, String, i64, i64, Vec<String>);
+/// One pre-deployment pick: (bearer key, aura, picked keys, battle-log line).
+type PreDeployPickRow = (String, String, Vec<String>, String);
+
 #[pyfunction]
 fn nearest_friendly_picks(player: i64, at: (f64, f64), others: Vec<(String, i64, bool, (f64, f64))>) -> Vec<String> {
     let others: Vec<(String, i64, bool, [f64; 2])> = others.into_iter().map(|(k, p, a, (x, z))| (k, p, a, [x, z])).collect();
