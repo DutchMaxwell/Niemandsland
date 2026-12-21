@@ -121,3 +121,52 @@ func test_at_196_no_table_picks_before_deployment() -> void:
 	for seat in ["solo", "hotseat", "online"]:
 		var r := _picks(seat, 196)
 		assert_array(r["granted"] + r["claims"] + r["lines"]).override_failure_message("%s at 196: %s" % [seat, r]).is_empty()
+
+
+## Online every table computes the picks itself at the roll-off result. Two table states built from the same shared data
+## (the synced unit ids and unit_properties, the second built in the opposite order, as a guest rebuilds a transfer) reach
+## the same picks, grants and line. Veteran and Elite cost the same: the core breaks the tie by unit key, not by order.
+func test_two_online_tables_from_the_same_shared_data_pick_alike() -> void:
+	AiActRecorder.rules_epoch = 197
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_main.solo_ai_slots = {}
+	var net: WireNet = auto_free(WireNet.new())
+	net.army_manager = _main.opr_army_manager
+	_main.network_manager = net
+	var rows := [["Bearer", 1, ["Infiltrate Aura"], 50, 0.0], ["Veteran", 1, [], 60, 4.0], ["Warrior", 1, [], 35, 8.0],
+		["Elite", 1, [], 60, 12.0], ["Scout", 1, [], 55, 16.0], ["Foe", 2, [], 90, 30.0]]
+	var shared := []   # [unit_id, unit_properties] as the wire carries them, before any pick
+	for row in rows:
+		var u: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": row[1], "name": row[0], "x_in": row[4],
+			"rules": row[2]}, true), RIFLE)
+		u.unit_properties["cost"] = row[3]
+		shared.append([u.unit_id, u.unit_properties.duplicate(true)])
+	var tables := []
+	for order in [shared, shared.duplicate()]:
+		if not tables.is_empty():
+			order.reverse()
+			for entry in shared:   # the second table: fresh units with the shared identity and properties
+				_main.opr_army_manager.game_units.erase(entry[0])
+			for entry in order:
+				var row: Array = rows.filter(func(r: Array) -> bool: return r[0] == entry[1]["name"])[0]
+				var u: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": row[1], "name": row[0], "x_in": row[4],
+					"rules": row[2]}, true), RIFLE)
+				_main.opr_army_manager.game_units.erase(u.unit_id)
+				u.unit_id = entry[0]
+				u.unit_properties = (entry[1] as Dictionary).duplicate(true)
+				_main.opr_army_manager.game_units[u.unit_id] = u
+		var lines: Array = []
+		var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+		_main.battle_log.entry_added.connect(tap)
+		_main._roll_off_decided(1)
+		_main.battle_log.entry_added.disconnect(tap)
+		var state := {"lines": lines.filter(func(l: String) -> bool: return l.begins_with("Infiltrate:"))}
+		for entry in shared:
+			var u: GameUnit = _main.opr_army_manager.game_units[entry[0]]
+			state[entry[1]["name"]] = [u.unit_properties.get("special_rules", []).has("Infiltrate (aura)"),
+				u.unit_properties.get("aura_picks", {})]
+		tables.append(state)
+	assert_dict(tables[1]).override_failure_message("the two tables picked differently\n%s\n%s" % tables).is_equal(tables[0])
+	assert_array(tables[0]["lines"]).has_size(1)
+	assert_bool(bool(tables[0]["Veteran"][0]) and bool(tables[0]["Elite"][0]) and not bool(tables[0]["Scout"][0])) \
+		.override_failure_message("the two dearest (tied) are not the picks: %s" % tables[0]).is_true()

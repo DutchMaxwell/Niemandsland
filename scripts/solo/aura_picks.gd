@@ -26,7 +26,9 @@ static func army_ref() -> OPRArmyManager:
 ## grant), each picked unit gets "<X> (aura)" at once, so a picked Infiltrate or Ambush unit deploys by it. The picks are
 ## fixed (`aura_picks_fixed`): battle start keeps them and fills no empty slot. Returns the core's battle-log line per
 ## aura; empty below the epoch and outside the skirmish books, and for an aura already fixed (a second call). A joined
-## hero is part of its host (cost and rules).
+## hero is part of its host (cost and rules). Online every table computes this itself, so it reads shared state only:
+## unit ids, `player_id`, `cost`, `special_rules`, `game_system` and `faction_folder` (all in the synced unit_properties),
+## the joined heroes, the build's rules epoch and its rule maps; the core sorts by cost, then key (no dice, no positions).
 static func before_deployment(army: OPRArmyManager, core: Object = null) -> Array[String]:
 	var lines: Array[String] = []
 	if army == null:
@@ -44,8 +46,9 @@ static func before_deployment(army: OPRArmyManager, core: Object = null) -> Arra
 		var cost := u.get_cost()
 		var rules: Array = Array(u.get_special_rules())
 		for h in u.get_attached_heroes():
-			cost += (h as GameUnit).get_cost()
-			rules += Array((h as GameUnit).get_special_rules())
+			if h is GameUnit:   # a joined hero not yet rebuilt after a load or a transfer is still its id
+				cost += (h as GameUnit).get_cost()
+				rules += Array((h as GameUnit).get_special_rules())
 		(sides.get_or_add(player, []) as Array).append([str(uid), u.get_name(), player, cost, PackedStringArray(rules)])
 	var has_grant := func(key: String, grant: String) -> bool:
 		var target := army.game_units.get(key) as GameUnit
