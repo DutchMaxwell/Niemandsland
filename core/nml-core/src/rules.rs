@@ -303,14 +303,42 @@ pub struct LostAuraGrant {
     pub line: String,
 }
 
+/// The picks a fallen aura decided, once, when its bearer's chain was first seen fallen: (bearer key, aura) -> the picked
+/// unit keys that keep the grant. An entry is never decided again (a deployed pick that lost the grant and is later
+/// withdrawn into reserve stays without it).
+pub type AuraFallen = std::collections::BTreeMap<(String, String), Vec<String>>;
+
+/// Does a pick keep a fallen aura's grant? From `PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP` (GF: Firefight / AoF: Skirmish
+/// 3.6.1 army books: "If this model is killed, picked models that are deployed lose the rule"), a pick that is not on
+/// the table when the bearer's chain falls keeps it; below, every pick loses it. The table asks the same answer.
+pub fn aura_pick_keeps(rules_epoch: u32, on_table: bool) -> bool {
+    crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP) && !on_table
+}
+
+/// The battle-log line of a pick that keeps a fallen aura's grant.
+pub fn aura_kept_line(unit: &str, base: &str) -> String {
+    format!("{unit} keeps {base} - it was not on the table when the aura's bearer fell")
+}
+
 /// A picking skirmish aura's grant ends with its bearer ("If this model is killed, picked models that are deployed lose the
 /// rule"): once no living member of the bearer's chain (the unit, or a living hero joined to it) carries "<X> Aura", every
 /// unit it picked loses "<X> (aura)", from its own rules and from its host's list of joined-hero rules - the table's
 /// `AuraPicks.lost_grants`. The profile table is rebuilt only when a grant goes, so a game without picks keeps its table.
+/// The recorded reading (every pick loses it), as `drop_fallen_aura_grants_at` plays below 194.
 pub fn drop_fallen_aura_grants(state: &mut crate::state::State, picks: &AuraPicksOf) -> Vec<LostAuraGrant> {
+    drop_fallen_aura_grants_at(state, picks, &mut AuraFallen::new(), 0).0
+}
+
+/// `drop_fallen_aura_grants` at `rules_epoch`: the first time a bearer's chain is seen fallen, its picks are decided at
+/// once into `fallen` - from 194 a pick that is not on the table then (`State::dormant`) keeps the grant
+/// (`aura_pick_keeps`), with one battle-log line naming the kept rule (the second list) - and every other pick loses it.
+pub fn drop_fallen_aura_grants_at(
+    state: &mut crate::state::State, picks: &AuraPicksOf, fallen: &mut AuraFallen, rules_epoch: u32,
+) -> (Vec<LostAuraGrant>, Vec<String>) {
     let carries = |st: &crate::state::State, u: usize, aura: &str| st.alive[u] > 0 && st.profile(u).special_rules.iter().any(|r| r == aura);
     let mut list: Option<Vec<crate::state::Profile>> = None;
     let mut lost = Vec::new();
+    let mut kept_lines = Vec::new();
     for (bearer, auras) in picks {
         let Some(&b) = state.roster.index.get(bearer) else { continue };
         for (aura, keys) in auras {
@@ -319,7 +347,16 @@ pub fn drop_fallen_aura_grants(state: &mut crate::state::State, picks: &AuraPick
             }
             let base = aura.strip_suffix(" Aura").unwrap_or(aura);
             let grant = format!("{base}{AURA_GRANT_MARK}");
-            for k in keys {
+            let decided = (bearer.clone(), aura.clone());
+            if !fallen.contains_key(&decided) {
+                let keep: Vec<String> = keys.iter().filter(|k| state.roster.index.get(*k)
+                    .is_some_and(|&i| aura_pick_keeps(rules_epoch, !state.dormant[i]))).cloned().collect();
+                for k in &keep {
+                    kept_lines.push(aura_kept_line(&state.profile(state.roster.index[k]).name, base));
+                }
+                fallen.insert(decided.clone(), keep);
+            }
+            for k in keys.iter().filter(|k| !fallen[&decided].contains(k)) {
                 let Some(&i) = state.roster.index.get(k) else { continue };
                 let pi = state.roster.profile[i];
                 let l = list.get_or_insert_with(|| state.profiles.list.clone());
@@ -340,7 +377,7 @@ pub fn drop_fallen_aura_grants(state: &mut crate::state::State, picks: &AuraPick
     if let (Some(list), false) = (list, lost.is_empty()) {
         state.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: state.profiles.index.clone() });
     }
-    lost
+    (lost, kept_lines)
 }
 
 pub fn command_limit(system: &str, units: &[(String, Vec<String>)]) -> Result<(), String> {

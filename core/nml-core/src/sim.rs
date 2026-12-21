@@ -272,6 +272,7 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
     let live = us.reach_grants.iter().filter(|(n, _)| mods::granted(state, mi, n));
     let (grant, grant_name) = live.fold((0.0, ""), |best, (n, b)| if *b > best.0 { (*b, n.as_str()) } else { best });
     let (mut spell_in, mut spell_name) = (0.0, "");
+    let mut range_buff_in = 0.0f64;
     for u in std::iter::once(mi).chain(state.attached_to[mi]).chain(state.attached[mi].iter().copied()) {
         for r in &state.buffs[u] {
             if mods::matches(r, mods::Role::Range, false) {
@@ -279,9 +280,15 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
                 if spell_name.is_empty() {
                     spell_name = &r.name;
                 }
+            } else if mods::matches(r, mods::Role::Grant, false) && &*r.grants_rule == mods::RANGE_MARK_GRANT {
+                range_buff_in = range_buff_in.max(INCREASED_SHOOTING_RANGE_MARK_IN);
+                if spell_name.is_empty() {
+                    spell_name = &r.name;
+                }
             }
         }
     }
+    spell_in += range_buff_in;
     if spell_in > 0.0 {
         (us.royal_legion_range_in.max(grant) + spell_in, if grant > us.royal_legion_range_in { grant_name } else { spell_name })
     } else {
@@ -4815,7 +4822,13 @@ fn has_shoot_target(statics: &[UnitStatic], state: &State, arty: usize, seams: S
         if state.player[e] == pid || state.alive[e] <= 0 || state.dormant[e] {
             continue;
         }
-        let reach = sight_reach_in(max_range, state.aircraft[e], &sight_def(statics, state, e, seams.rules_epoch));
+        let def = sight_def(statics, state, e, seams.rules_epoch);
+        let reach = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) {
+            let granted = shooting_unstoppable_granted(statics, state, arty, Some(e), seams.rules_epoch);
+            us.shoot.iter().filter(|p| p.range > 0)
+                .map(|p| sight_reach_for(p.range as f64 + p.reach_bonus_in, state.aircraft[e], &def, p.unstoppable || granted, seams.rules_epoch))
+                .fold(0.0_f64, f64::max)
+        } else { sight_reach_in(max_range, state.aircraft[e], &def) };
         if reach <= 0.0 || geom::dist_in(&state.positions[arty], &state.positions[e]) > reach {
             continue;
         }
@@ -4835,10 +4848,11 @@ fn indirect_waives_gate(statics: &[UnitStatic], state: &State, si: usize, ti: us
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
     chain.filter(|&m| state.alive[m] > 0).any(|m| {
         let um = &statics[state.roster.profile[m]];
+        let granted = shooting_unstoppable_granted(statics, state, m, Some(ti), seams.rules_epoch);
         let gap = chain_gap_in(state, ti, seams, |t| range_gap_in(state, &state.positions[m], m, t));
         um.shoot.iter().any(|p| {
             p.indirect && p.indirect_ignores_los.unwrap_or(true) && !(p.indirect_los_needs_hold && !held)
-                && gap <= sight_reach_in(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m).0), state.aircraft[ti], def)
+                && gap <= sight_reach_for(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m).0), state.aircraft[ti], def, p.unstoppable || granted, seams.rules_epoch)
         })
     })
 }
@@ -4857,9 +4871,10 @@ fn cut_out_of_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
     !chain.filter(|&m| state.alive[m] > 0).any(|m| {
         let um = &statics[state.roster.profile[m]];
+        let granted = shooting_unstoppable_granted(statics, state, m, Some(ti), seams.rules_epoch);
         let gap = gap(m);
         um.shoot.iter().any(|p| p.range > 0
-            && sight_reach_in(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m).0), air, def) + mark >= gap)
+            && sight_reach_for(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m).0), air, def, p.unstoppable || granted, seams.rules_epoch) + mark >= gap)
     })
 }
 
@@ -4870,18 +4885,22 @@ fn cut_reach_record(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
     let air = state.aircraft[ti] && seams.sighting;
     let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
-    let best = chain.filter(|&m| state.alive[m] > 0).flat_map(|m| {
-        let um = &statics[state.roster.profile[m]];
-        um.shoot.iter().filter(|p| p.range > 0)
-            .map(move |p| sight_reach_in(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m).0), air, def) + mark)
-    }).fold(0.0_f64, f64::max);
+    let (mut best, mut cut_air, mut cut_shroud) = (0.0_f64, air, def.ranged_shrouding);
+    let unstop_on = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS);
+    for m in chain.filter(|&m| state.alive[m] > 0) {
+        let (um, granted) = (&statics[state.roster.profile[m]], shooting_unstoppable_granted(statics, state, m, Some(ti), seams.rules_epoch));
+        let gr = granted_reach(um, state, m).0;
+        for p in um.shoot.iter().filter(|p| p.range > 0) {
+            let unstop = unstop_on && (p.unstoppable || granted);
+            let r = sight_reach_for(p.range as f64 + p.reach_bonus_in.max(gr), air, def, unstop, seams.rules_epoch) + mark;
+            if r > best || (unstop_on && (r - best).abs() < 1e-6 && !unstop && !cut_air && !cut_shroud) {
+                (best, cut_air, cut_shroud) = (r, air && !unstop, def.ranged_shrouding && !unstop);
+            }
+        }
+    }
     let mut cut: Vec<&str> = Vec::new();
-    if air {
-        cut.push("Aircraft -12\"");
-    }
-    if def.ranged_shrouding {
-        cut.push(def.ranged_shroud_name);
-    }
+    if cut_air { cut.push("Aircraft -12\""); }
+    if cut_shroud { cut.push(def.ranged_shroud_name); }
     (best, cut.join(", "))
 }
 
@@ -6091,6 +6110,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // Exact shortcut: every ledger grant read needs a live record with a `grants_rule` somewhere on i's joined chain;
     // with none, all of them answer false — walk the chain once instead of 33 times (aifix training-speed lane).
     let grants = mods::chain_has_grants(state, i);
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) { c.rules_epoch = c.rules_epoch.max(rules_epoch); }
     // Wave 4 (port-entrenched) — the volley's def build is `ctx_live` (5168).
     c.moved_round = state.moved_round[i];
     c.act_moved_round = state.act_moved_round[i];
@@ -6725,6 +6745,12 @@ pub fn ctx_live_vs(
     // `_solo_bridge_granted_flags`) pays like the Surge mark; the exchange spends the record.
     c.surge_mark_grant = c.surge_mark_grant
         || (rule_on(rules_epoch, EPOCH_73_V36) && mods::granted_vs(state, target, "Surge"));
+    // PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS (193): attackers-side Unstoppable marks on the target grant shooting Unstoppable.
+    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+        && mods::granted_vs_shooting(state, target, "Unstoppable")
+    {
+        (c.unstoppable_mark, c.unstoppable_grant) = (true, true);
+    }
     c
 }
 
@@ -8339,6 +8365,17 @@ fn live_shroud_majority(state: &State, i: usize, rule: &str, rules_epoch: u32) -
     crate::unit::most_models_family_live(host, state.alive[i], &heroes, rule, rules_epoch)
 }
 
+/// Live shooting Unstoppable grant on `si` (own/joined Aura or target-side Unstoppable Mark) from epoch 193.
+fn shooting_unstoppable_granted(statics: &[UnitStatic], state: &State, si: usize, ti: Option<usize>, rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) { return false; }
+    if mods::granted_in_scope(state, si, "Unstoppable", true) || ti.is_some_and(|t| mods::granted_vs_shooting(state, t, "Unstoppable")) {
+        return true;
+    }
+    let host = state.attached_to[si].unwrap_or(si);
+    std::iter::once(host).chain(state.attached[host].iter().copied())
+        .any(|u| state.alive[u] > 0 && statics[state.roster.profile[u]].utility_buffs.iter().any(|b| b.name == SHOOTING_AURA))
+}
+
 fn sight_reach_in(range_in: f64, def_aircraft: bool, def: &Ctx) -> f64 {
     let r = (range_in - if def_aircraft { sight::AIRCRAFT_TARGET_RANGE_PENALTY_IN } else { 0.0 })
         .max(0.0);
@@ -8348,6 +8385,11 @@ fn sight_reach_in(range_in: f64, def_aircraft: bool, def: &Ctx) -> f64 {
         r
     };
     r.trunc()
+}
+
+/// `sight_reach_in` with the v3.6.1 Unstoppable exemption (epoch 193): ignores Aircraft -12" and Ranged Shrouding.
+fn sight_reach_for(range_in: f64, def_aircraft: bool, def: &Ctx, unstoppable: bool, rules_epoch: u32) -> f64 {
+    if unstoppable && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) { range_in.trunc() } else { sight_reach_in(range_in, def_aircraft, def) }
 }
 
 /// DOOR-R: the core's shooting reach as the AI and the previews ask it (`NmlCore.shoot_reach`).
@@ -8400,6 +8442,7 @@ pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti:
         let royal = if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) { us.royal_legion_range_in } else { 0.0 };
         out.bonus_in = royal.max(granted_reach(us, state, si).0);
     }
+    let raw_range = range_in;
     let range_in = if with_bonus { range_in + out.bonus_in } else { range_in };
     out.reach_in = range_in;
     if let Some(ti) = ti {
@@ -8407,6 +8450,27 @@ pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti:
         out.aircraft_cut_in = if state.aircraft[ti] { sight::AIRCRAFT_TARGET_RANGE_PENALTY_IN } else { 0.0 };
         out.shroud = match (def.ranged_shrouding, def.ranged_shroud_name) { (false, _) => "", (true, "") => "Ranged Shrouding", (true, n) => n };
         out.reach_in = sight_reach_in(range_in, state.aircraft[ti], &def);
+        if let Some(si) = si.filter(|_| rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)) {
+            if shooting_unstoppable_granted(statics, state, si, Some(ti), rules_epoch) {
+                (out.reach_in, out.aircraft_cut_in, out.shroud) = (range_in.trunc(), 0.0, "");
+            } else {
+                let (mut best_unstop, mut any_gun, mut all_unstop) = (0.0_f64, false, true);
+                for m in std::iter::once(si).chain(state.attached[si].iter().copied()).filter(|&m| state.alive[m] > 0) {
+                    let (um, gr) = (&statics[state.roster.profile[m]], granted_reach(&statics[state.roster.profile[m]], state, m).0);
+                    for p in um.shoot.iter().filter(|p| p.range > 0) {
+                        (any_gun, all_unstop) = (true, all_unstop && p.unstoppable);
+                        if p.unstoppable && (p.range as f64) <= raw_range + 1e-6 {
+                            best_unstop = best_unstop.max((p.range as f64 + p.reach_bonus_in.max(gr)).min(range_in).trunc());
+                        }
+                    }
+                }
+                if (raw_range > 0.0 && best_unstop >= range_in.trunc()) || (raw_range <= 0.0 && any_gun && all_unstop) {
+                    (out.reach_in, out.aircraft_cut_in, out.shroud) = (range_in.trunc(), 0.0, "");
+                } else if best_unstop > out.reach_in {
+                    out.reach_in = best_unstop;
+                }
+            }
+        }
     }
     out
 }
@@ -8758,13 +8822,16 @@ fn sighted_profiles_of(
         share = BearerShare::new(&us.shoot, &keep_pre, sc.rules_epoch);
     }
     let guided_shoot = guided.then(|| us.indirect_stamp.indirect_copies(&us.shoot));
+    let granted_unstop = shooting_unstoppable_granted(statics, state, mi, Some(ti), sc.rules_epoch);
     for (i, p) in guided_shoot.as_deref().unwrap_or(&us.shoot).iter().enumerate() {
         let bonus = p.reach_bonus_in.max(granted);
         if (p.range as f64) + bonus + mark_range < d {
             continue;
         }
         sc.keep.push(i);
-        let reach = sight_reach_in(p.range as f64 + bonus + mark_range, state.aircraft[ti], def);
+        let unstop = p.unstoppable || granted_unstop;
+        let printed = p.range as f64 + bonus + mark_range;
+        let reach = sight_reach_for(printed, state.aircraft[ti], def, unstop, sc.rules_epoch);
         // Indirect (GF v3.5.1) "may target enemies that are not in line of
         // sight as if in line of sight": the range gate stays, the sight test
         // goes (main.gd:4136-4138).
@@ -8774,8 +8841,7 @@ fn sighted_profiles_of(
             rule_on(sc.rules_epoch, EPOCH_66_DISTANCE_TRUTH), sc.rules_epoch);
         if let Some(n) = sc.sighted.get_mut(i) {
             *n = seen;
-            let printed = p.range as f64 + bonus + mark_range;
-            let after_aircraft = sight_reach_in(printed, state.aircraft[ti], &Ctx { ranged_shrouding: false, ..*def });
+            let after_aircraft = sight_reach_for(printed, state.aircraft[ti], &Ctx { ranged_shrouding: false, ..*def }, unstop, sc.rules_epoch);
             sc.reach[i] = reach;
             sc.cut[i] = (after_aircraft < printed.trunc(), if reach < after_aircraft { def.ranged_shroud_name } else { "" });
             sc.hold_lost[i] = lost && !mark_indirect && !own_indirect;
@@ -10817,7 +10883,7 @@ fn tray_charge_closest(
 ///
 /// Seam-gated on `hero_last` AND `hero_attach`, like every other chain read in
 /// this file: without the fold the resolver does not believe in the chain at all.
-fn combat_unit(state: &State, ti: usize, seams: Seams) -> usize {
+pub(crate) fn combat_unit(state: &State, ti: usize, seams: Seams) -> usize {
     // `EPOCH_181_JOINED_HERO_TARGET_HOST`: from 181 the book's rule is on whatever the header knob says.
     if !((seams.hero_last || rule_on(seams.rules_epoch, EPOCH_181_JOINED_HERO_TARGET_HOST)) && seams.hero_attach) {
         return ti;
@@ -14644,6 +14710,19 @@ pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> 
     profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
 }
 
+/// `PENDING_EPOCH_MARK_GRANTS` (199): whether enemy `ti` carries an attackers-side `Quick Shot` mark usable by `si`.
+pub(crate) fn quick_shot_marked(state: &State, si: usize, ti: usize, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+        && state.player[ti] != state.player[si]
+        && mods::granted_vs(state, ti, "Quick Shot")
+}
+
+/// `PENDING_EPOCH_MARK_GRANTS` (199): whether any living enemy unit carries an attackers-side `Quick Shot` mark.
+pub(crate) fn any_enemy_quick_shot_marked(state: &State, si: usize, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+        && (0..state.units()).any(|ti| state.alive[ti] > 0 && state.player[ti] != state.player[si] && mods::granted_vs(state, ti, "Quick Shot"))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn resolve_with(
     statics: &[UnitStatic],
@@ -15452,7 +15531,14 @@ fn resolve_with(
     // "may shoot after using Rush actions": its move-and-shoot band becomes
     // its RUSH distance). The `moved` decline right below still applies to a
     // Quick Shot RUSH exactly as it already does to a moved ADVANCE.
-    let quick_shot_active = has_quick_shot(&statics[pi_s], &next, si);
+    let quick_shot_own = has_quick_shot(&statics[pi_s], &next, si);
+    let quick_shot_mark = kind == RUSH
+        && !quick_shot_own
+        && !shoot_key.is_empty()
+        && next.roster.index.get(shoot_key.as_str()).copied()
+            .map(|t| combat_unit(&next, t, seams))
+            .is_some_and(|t| quick_shot_marked(&next, si, t, seams.rules_epoch));
+    let quick_shot_active = quick_shot_own || quick_shot_mark;
     // Rules 3.6 Cumbersome (SHO-16): a unit that moved fires no volley. The key
     // is dropped here, so the Hit & Run shot leg below sees no attack either.
     let shoot_key = if fell && !shoot_key.is_empty() {
@@ -15682,7 +15768,13 @@ fn resolve_with(
                         // impossible shot (solo_controller.gd:2260-2261's own
                         // "shoots after its Rush action" note).
                         if kind == RUSH && quick_shot_active {
-                            let line = format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name);
+                            let line = if quick_shot_mark {
+                                let mark = mods::grant_source(&next, si, ti, "Quick Shot");
+                                let mark = if mark.is_empty() { "Quick Shot Mark" } else { mark };
+                                format!("{mark}: {} shoots {} after its Rush action (once)", statics[pi_s].name, statics[next.roster.profile[ti]].name)
+                            } else {
+                                format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name)
+                            };
                             if rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT) {
                                 say_rule(tray, "quick_shot", next.player[si], || line.clone());
                             }
@@ -15881,9 +15973,12 @@ fn resolve_with(
                                     }
                                     if rule_on(seams.rules_epoch, EPOCH_73_V36) {
                                         // Shooting Range: the target's joined hero put a weapon in reach that its host's gap alone would drop.
+                                        let granted_unstop = shooting_unstoppable_granted(statics, &next, mi, Some(g.ti), seams.rules_epoch);
                                         for p in msc.keep.iter().map(|&k| &um.shoot[k]) {
                                             let printed = p.range as f64 + p.reach_bonus_in.max(granted_reach(um, &next, mi).0);
-                                            let shrunk = if def.ranged_shrouding { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
+                                            let unstop = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+                                                && (p.unstoppable || granted_unstop);
+                                            let shrunk = if def.ranged_shrouding && !unstop { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
                                             if (dm..host_gap).contains(&(shrunk + def.range_mark_in)) {
                                                 let line = format!("Shooting Range: {} fires {} - range is measured to the nearest model of {} ({dm:.1}\" away)", um.name, p.name, ut_g.name);
                                                 say_rule(tray, "shooting_range", next.player[si], || line.clone());

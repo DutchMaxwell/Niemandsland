@@ -20,6 +20,23 @@
         assert_eq!(read("near", false), (vec![rules[1].clone()], vec![0]));
     }
 
+    /// The table's door reads the same answer as the core drop: from 194 a pick off the table when the chain falls keeps
+    /// the grant (one line naming the rule), a deployed one does not; nothing is decided while a member carries the
+    /// aura, nor ever below 194.
+    #[test]
+    fn fallen_aura_keeps_holds_the_reserve_pick_from_194_only() {
+        let keep = crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP;
+        let source = |alive| crate::unit::AuraSource {
+            aura: "Relentless Aura".into(), picks: vec!["ah".into(), "b".into()],
+            members: vec![(alive, vec!["Relentless Aura".into()])],
+        };
+        let rows = [("ah".to_string(), "Ah".to_string(), false), ("b".to_string(), "B".to_string(), true)];
+        assert_eq!(crate::unit::fallen_aura_keeps(keep, &source(false), &rows), Some((vec!["b".to_string()],
+            vec!["B keeps Relentless - it was not on the table when the aura's bearer fell".to_string()])));
+        assert_eq!(crate::unit::fallen_aura_keeps(keep, &source(true), &rows), None, "the bearer lives");
+        assert_eq!(crate::unit::fallen_aura_keeps(keep - 1, &source(false), &rows), None, "193 records nothing");
+    }
+
     #[test]
     fn split_entries_use_the_first_source_of_each_exact_raw_key() {
         let row = |names: &[&str], reach| (
@@ -1135,6 +1152,7 @@ mod solid_cells;
 mod skirmish_shot_mods;
 mod skirmish_texts_112;
 mod skirmish_aura_grants_114;
+mod skirmish_aura_old_schema;
 mod skirmish_aura_recipients;
 mod skirmish_aura_own_rest;
 mod table_unit_facts;
