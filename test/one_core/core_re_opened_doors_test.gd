@@ -147,6 +147,8 @@ func test_probe_true_split_after_a_re_open(timeout := 240000) -> void:
 	(t["healer"] as GameUnit).models[0].is_alive = false   # the plain Healer steps aside: the armed one heals
 	_main.opr_army_manager.game_units.erase((t["healer"] as GameUnit).unit_id)
 	t["healer"] = _armed_healer()
+	for m in (t["foe"] as GameUnit).models:   # Foe off Near's line: the Cannon group has its own target in sight
+		(m as ModelInstance).node.global_position += Vector3(0, 0, 8.0 * 0.0254)
 	var start: int = _main.battle_log.entries().size()
 	var ok := await _re_open(t["healer"])
 	var mid: int = _main.battle_log.entries().size()
