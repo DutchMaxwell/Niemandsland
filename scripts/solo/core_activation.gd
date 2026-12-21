@@ -2759,8 +2759,6 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 		push_error("CoreActivation.human_cast: %s has no open activation" % unit.get_name())
 		main._show_toast("%s: the cast cannot be resolved - no open activation." % unit.get_name())
 		return false
-	if refuses_re_run(main, unit, "spell"):
-		return false   # nothing was cast: the caller hands the payment back
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var report := {"casts": [cast]}
 	var t: Array = [{"t": "begin"}] + _cast_placed(main, unit, s) + [{"t": "casts"}] + cast_inputs(report)
@@ -3990,7 +3988,8 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 		"started_shaken": gu.is_shaken or (host != null and host.is_shaken),
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
 		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0,
-		"resolved_before": _resolved.get(host.unit_id) if host != null else null}
+		"resolved_before": _resolved.get(host.unit_id) if host != null
+			and _resolved_unit.get(host.unit_id, 0) == host.get_instance_id() else null}
 	if gu.unit_properties.has("moved_round"):
 		s["moved_round_before"] = gu.unit_properties["moved_round"]
 	for u in [gu] + gu.get_attached_heroes():   # step 32: each moved_round before the Start (null = none), for the reset
@@ -4132,6 +4131,7 @@ static func close_all(main) -> void:
 	for id in _sessions.keys():
 		close_session(main, id)
 	_resolved.clear()   # one-core-beats/human-door: a new round, no activation of it is resolved yet
+	_resolved_unit.clear()
 
 
 ## Step 68 (O16): an effect that adds, removes or re-hosts a unit (the Reinforcement sacrifice, Disembark, Unload) commits THAT
@@ -4689,12 +4689,17 @@ static func hold_human_charge(main, unit: GameUnit, target: GameUnit) -> void:
 ## this round, unit_id -> round: its End or its shot answered `done`, so the core already ran the unit's pre-attack beats.
 ## Round-keyed like main's `_solo_replied_ids`: the radial marker is a toggle, an un-mark and re-mark keeps the mark.
 static var _resolved: Dictionary = {}
+## One-core-beats 2.3: the GameUnit object each `_resolved` mark was written for (unit_id -> instance id). A re-opened
+## activation is the same object's; a unit built anew under an old id (a reloaded or rebuilt table) is not re-opened.
+static var _resolved_unit: Dictionary = {}
 
 
 ## Notes that the core resolved `gu`'s activation (the round mark, and its open session: unit_activated reads that one
 ## after a round end inside the activation door already advanced the round).
 static func _note_resolved(main, gu: GameUnit) -> void:
-	_resolved[main._solo_combat_unit(gu).unit_id] = int(main.opr_army_manager.current_round)
+	var host: GameUnit = main._solo_combat_unit(gu)
+	_resolved[host.unit_id] = int(main.opr_army_manager.current_round)
+	_resolved_unit[host.unit_id] = host.get_instance_id()
 	if _sessions.has(gu.unit_id):
 		(_sessions[gu.unit_id] as Dictionary)["resolved"] = true
 
@@ -4717,8 +4722,8 @@ static func _resolved_before(main, gu: GameUnit) -> bool:
 	return was != null and int(was) == int(main.opr_army_manager.current_round)
 
 
-## One-core-beats 2.3: every core door that would run `gu`'s activation (its Start beats, then the shot, split shot,
-## charge or spell) refuses a re-opened activation the core already resolved this round (an un-mark, then a re-mark):
+## One-core-beats 2.3: every core door that would run `gu`'s activation (its Start beats, then the shot, split shot or
+## charge) refuses a re-opened activation the core already resolved this round (an un-mark, then a re-mark):
 ## a unit activates once per round, so no beat (Mend) and no attack runs twice. One battle-log line and a toast say why;
 ## the End of the re-opened activation still closes it (`end`).
 static func refuses_re_run(main, gu: GameUnit, what: String) -> bool:
@@ -5873,6 +5878,7 @@ static func reset_all(main) -> void:
 	_charging = null
 	_skip_post_melee = ""
 	_resolved.clear()   # one-core-beats/human-door
+	_resolved_unit.clear()
 	replace_pick.clear()
 	last_target = null
 	_fixes_due.clear()

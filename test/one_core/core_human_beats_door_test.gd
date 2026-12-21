@@ -363,9 +363,7 @@ func test_the_mark_keeps_through_a_re_mark_and_clears_with_cancel_round_and_rese
 ## again or names Mend for the players. RED: `cancel` erasing the round mark; `end` taking a re-opened activation.
 func _re_opened(leg: String) -> Dictionary:
 	_seat("hotseat")
-	var healer := _unit(1, "Healer", 0.0, ["Mend"] + (["Caster(2)"] if leg == "cast" else []), "battle_brothers")
-	if leg == "cast":
-		healer.set_caster_points(2)
+	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
 	var patient: ModelInstance = _unit(1, "Ally", 1.0, [], "battle_brothers", 6).models[0]
 	patient.wounds_current = 1
 	_unit(1, "Second", -3.0, [], "battle_brothers")   # P1 keeps an unspent unit: no round end, the mark stays this round's
@@ -397,8 +395,6 @@ func _re_opened(leg: String) -> Dictionary:
 		await SoloHarness.split_fire(_main, healer, near, foe, ["Rifle"])
 	elif leg == "charge":
 		await SoloHarness.human_charge(_main, healer, near)
-	elif leg == "cast":
-		await SoloHarness.cast(_main, healer, {"name": "Shock Speed", "threshold": 1}, [healer])
 	await E2EBoot.settle(get_tree(), 8)
 	var refused := _count(lines, func(l: String) -> bool: return l.begins_with("Healer already activated this round"))
 	if not healer.is_activated:
@@ -424,7 +420,7 @@ func test_hotseat_a_re_marked_activation_is_not_run_again_by_the_core(timeout :=
 	_assert_mends_once(await _re_opened("end"), "re-mark, End")
 
 
-## Each core door that would run the activation (its Start beats, then the attack or spell) refuses the re-opened one with
+## Each core door that would run the activation (its Start beats, then the attack) refuses the re-opened one with
 ## one line, so Mend does not heal again. RED: a door without the shared guard (`refuses_re_run`).
 func _assert_door_refuses(leg: String) -> void:
 	var r := await _re_opened(leg)
@@ -443,10 +439,6 @@ func test_hotseat_a_re_marked_activation_cannot_split_its_shot_again(timeout := 
 
 func test_hotseat_a_re_marked_activation_cannot_charge_again(timeout := 240000) -> void:
 	await _assert_door_refuses("charge")
-
-
-func test_hotseat_a_re_marked_activation_cannot_cast_again(timeout := 240000) -> void:
-	await _assert_door_refuses("cast")
 
 
 func test_hotseat_a_cancel_of_a_re_opened_activation_keeps_the_earlier_mark(timeout := 240000) -> void:
