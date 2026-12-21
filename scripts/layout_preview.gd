@@ -46,7 +46,7 @@ func _init() -> void:
 	add_child(tagline)
 	var toggle := HouseStyle.button_row(["Terrain", "Zones"], HouseStyle.SEGMENT, 32)
 	# a resting segment is 3 % white: on a square board the switch stands over the grid, so it gets the caption's dark
-	# plate, or the grid's lines run through "Zones" (nml-tbfa)
+	# plate, or the grid's lines run through "Zones"
 	var switch_plate := PanelContainer.new()
 	var under := StyleBoxFlat.new()
 	under.bg_color = HouseStyle.SHEET_FILL

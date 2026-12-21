@@ -54,6 +54,7 @@ var _presentation: Node3D = null
 var _building := false
 var _rebuild_again := false
 var _rebuild_queued := false
+var _closed := false
 var _saved := {}
 var _applied_mesh: Mesh = null
 var _applied_material: Material = null
@@ -161,6 +162,8 @@ func _sync_ground_mist() -> void:
 ## Ask for a rebuild. Layout reasons count only during setup (DEPLOYMENT); everything else always.
 ## Debounced: a burst of events (biome + resize + load) builds once.
 func request_rebuild(reason: String = "") -> void:
+	if _closed:
+		return
 	if reason == "layout" and _in_play():
 		return
 	if _rebuild_queued or not is_inside_tree():   # a board leaving the table at teardown: no tree, nothing to rebuild
@@ -168,13 +171,22 @@ func request_rebuild(reason: String = "") -> void:
 	_rebuild_queued = true
 	await get_tree().create_timer(REBUILD_DELAY_S).timeout
 	_rebuild_queued = false
-	if not is_inside_tree():
+	if _closed or not is_inside_tree():
 		return
 	await rebuild()
 
 
+## The app is closing: a queued or prepared rebuild must not run after the window was hidden.
+func cancel_pending_rebuild() -> void:
+	_closed = true
+	_rebuild_queued = false
+	set_process(false)
+
+
 ## Tear the current dressing down and build it again from table.biome.
 func rebuild() -> void:
+	if _closed:
+		return
 	if _building:
 		_rebuild_again = true
 		return
@@ -189,6 +201,11 @@ func rebuild() -> void:
 		_applied_density = presentation.density_scale
 		add_child(presentation)
 		await presentation.prepare()
+		if _closed:
+			if is_instance_valid(presentation):
+				presentation.queue_free()
+			_building = false
+			return
 		if is_instance_valid(presentation) and is_instance_valid(_table) and is_inside_tree():
 			_snapshot()
 			presentation.apply(_main)
@@ -327,10 +344,12 @@ func _process(_delta: float) -> void:
 
 
 func _on_atmosphere_changed(mood: String) -> void:
+	if _closed:
+		return
 	var tween = _main.atmosphere_controller.get("_transition_tween")
 	if tween is Tween and tween.is_valid() and tween.is_running():
 		await tween.finished
-	if _building or not is_instance_valid(_presentation):
+	if _closed or _building or not is_instance_valid(_presentation):
 		return
 	# The mood may have changed again while the blend ran: apply the current one.
 	_presentation.apply_table_mood(_main.atmosphere_controller.get_current_atmosphere())
@@ -338,7 +357,7 @@ func _on_atmosphere_changed(mood: String) -> void:
 
 ## A quality-preset change: rebuild only when the dressing state or the density actually changes.
 func _on_graphics_settings_applied(_preset_name: String) -> void:
-	if _building or _table == null:
+	if _closed or _building or _table == null:
 		return
 	var want := should_dress()
 	if want != is_dressed() or (want and not is_equal_approx(_current_density(), _applied_density)):

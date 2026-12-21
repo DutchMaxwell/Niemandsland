@@ -220,6 +220,7 @@ signal defender_markers_refused(placed: int, required: int, delta: int)
 
 # Signal to notify terrain_overlay of objectives changes
 signal objectives_changed(objectives: Array)
+signal objective_moved(line: String)
 ## The player picked another game system in the editor's "Game system" row; Main decides (it refuses while a list is on the table).
 signal system_requested(system_id: String)
 
@@ -3023,6 +3024,30 @@ func try_marker_pick(inch_pos: Vector2) -> bool:
 
 const OBJECTIVE_SNAP_TOLERANCE := 1.5  # Inches - how close to click to remove an objective
 
+## Keep the same table centre for the click, existing markers and custom zones.
+func _add_objective(inch_pos: Vector2) -> void:
+	var centre := _get_mirrored_cell(Vector2.ZERO) / 2.0
+	var relative := func(p: Vector2) -> Array: return [p.x - centre.x, p.y - centre.y]
+	var size_in := table_size_feet * 12.0
+	var style := {}
+	if deployment_type == DeploymentType.FRONT_LINE:
+		style = DeploymentCatalog.get_style("front_line", size_in)
+	elif deployment_type == DeploymentType.CUSTOM:
+		style = {"zones": {"1": [custom_zone_vertices_p1.map(relative)], "2": [custom_zone_vertices_p2.map(relative)]}}
+	var query := {"board": board_underlay, "cells": GeneratedBoard.marker_grid(grid_cells), "style": style,
+		"n": _calculate_grid_dimensions().x, "placed": mission_objectives.map(relative)}
+	var core := ClassDB.instantiate("NmlCore") as Object
+	var snap: Dictionary = core.call("objective_snap", JSON.stringify(query), inch_pos - centre, size_in,
+		point_symmetry_enabled and not _is_own_mirror(inch_pos))
+	for point: Vector2 in snap.positions:
+		mission_objectives.append(point + centre)
+	for line: String in snap.log:
+		if objective_moved.has_connections():
+			objective_moved.emit(line)
+		else:
+			print(line)  # Setup has no battle log yet.
+
+
 ## Toggle objective at the given 1" position (add if not present, remove if present)
 func _toggle_objective_at_position(inch_pos: Vector2) -> void:
 	_push_undo()
@@ -3038,11 +3063,7 @@ func _toggle_objective_at_position(inch_pos: Vector2) -> void:
 			if mirrored_idx >= 0:
 				mission_objectives.remove_at(mirrored_idx)
 	else:
-		# Add new objective at the snapped position
-		mission_objectives.append(inch_pos)
-		# Also add mirrored if symmetry enabled (an objective at the table centre is its own mirror)
-		if point_symmetry_enabled and not _is_own_mirror(inch_pos):
-			mission_objectives.append(_get_mirrored_cell(inch_pos))
+		_add_objective(inch_pos)
 
 	_update_objectives_status()
 	grid_container.queue_redraw()

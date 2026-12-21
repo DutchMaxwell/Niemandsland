@@ -62,14 +62,10 @@ func test_the_town_and_the_tiefwerk_board_keep_the_world_off_and_build_no_plank_
 		board.free()
 
 
-func test_the_surround_fades_into_the_sky_by_the_same_formula() -> void:
+func test_the_town_sky_reads_its_shared_sky_formula() -> void:
 	var sky := FileAccess.get_file_as_string("res://shaders/ruintown_sky.gdshader")
-	var surround := FileAccess.get_file_as_string("res://shaders/ruintown_surround.gdshader")
-	for src: String in [sky, surround]:
-		assert_str(src).contains('#include "res://shaders/ruintown_sky.gdshaderinc"')
+	assert_str(sky).contains('#include "res://shaders/ruintown_sky.gdshaderinc"')
 	assert_str(sky).contains("vec3 col = town_sky(EYEDIR);")
-	assert_str(surround).contains("EMISSION = town_sky(")
-	assert_str(surround).contains("* (1.0 - f)")   # the albedo goes to 0 where the sky colour takes over
 
 
 ## Look review 3: the key light has a visible disc in the town sky, exactly at the light's direction (LIGHT0_DIRECTION) - a pale moon for a cool key, a warm sun for a

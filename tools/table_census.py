@@ -799,8 +799,9 @@ def growth_accepted(env=os.environ):
         import urllib.request
         req = urllib.request.Request(f"{env.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{repo_name}/issues/"
                                      f"{number}/labels", headers={"Accept": "application/vnd.github+json"})
-        if env.get("GITHUB_TOKEN"):
-            req.add_header("Authorization", f"Bearer {env['GITHUB_TOKEN']}")
+        token = (env.get("GITHUB_TOKEN") or "").strip()
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
         with urllib.request.urlopen(req, timeout=10) as r:
             labels = {lb.get("name") for lb in json.loads(r.read())}
     except Exception:   # the API is a refresh only; the payload labels stand when it fails

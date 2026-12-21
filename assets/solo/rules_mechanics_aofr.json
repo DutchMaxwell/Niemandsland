@@ -3,7 +3,7 @@
   "system": "aofr",
   "core_version": "3.5.1",
   "faction_books": 40,
-  "generator": "tools/rules_mechanics_export.py",
+  "generator": "hand-maintained",
   "contract": "lookup (system, faction, name) -> fallback (system, common, name); never name-only across systems",
   "content": "derived mechanics only - rule names + our own primitive/param encoding; no rule texts"
  },
@@ -1979,6 +1979,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 196,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Stealth",
+      "range_in": 12,
+      "target": "friendly",
+      "max_targets": 1,
+      "once": true
+     }
     }
    },
    "Wave-Step": {
@@ -5998,6 +6010,18 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 196,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Regeneration",
+      "range_in": 12,
+      "target": "friendly",
+      "max_targets": 1,
+      "once": true
+     }
     }
    },
    "Relentless Aura": {

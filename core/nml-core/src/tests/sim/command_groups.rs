@@ -267,3 +267,49 @@ fn a_picked_aura_grant_ends_when_its_bearer_falls() {
     assert_eq!(st.profiles.list[0].special_rules, vec!["Relentless Aura".to_string(), "Relentless".to_string()], "the bearer's rules stay");
     assert!(crate::rules::drop_fallen_aura_grants(&mut st, &picks).is_empty(), "lost once");
 }
+
+/// GF: Firefight / AoF: Skirmish 3.6.1, picking auras: "If this model is killed, picked models that are deployed lose the
+/// rule". The bearer falls while one pick stands on the table and the other waits in reserve: at 193 both lose the grant
+/// (the recorded reading); from 194 the reserve pick keeps it - one line naming the kept rule - and still has it after it
+/// arrives, while the deployed pick loses it as before. The picks are decided once: a later look changes nothing.
+#[test]
+fn a_pick_in_reserve_keeps_a_fallen_auras_grant_from_194() {
+    let line = || {
+        let mut st = picks_line("aofs", &["Relentless Aura", "Relentless"], None);
+        let mut list = st.profiles.list.clone();
+        for (p, n) in list.iter_mut().zip(["A", "Ah", "B", "Bh"]) {
+            p.name = n.into();
+        }
+        list[1].special_rules = vec!["Relentless (aura)".into()];
+        list[2].special_rules = vec!["Relentless (aura)".into()];
+        st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+        st.dormant = vec![false, false, true, false]; // "b" waits in reserve
+        st.alive[0] = 0;
+        st
+    };
+    let picks: crate::rules::AuraPicksOf =
+        [("a".to_string(), [("Relentless Aura".to_string(), vec!["ah".to_string(), "b".to_string()])].into())].into();
+    let grant = |st: &State, i: usize| st.profiles.list[i].special_rules.contains(&"Relentless (aura)".to_string());
+    let keep = crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP;
+
+    let mut old = line();
+    let (lost, kept) = crate::rules::drop_fallen_aura_grants_at(&mut old, &picks, &mut crate::rules::AuraFallen::new(), keep - 1);
+    assert_eq!(lost.iter().map(|g| g.unit.as_str()).collect::<Vec<_>>(), ["ah", "b"], "193: every pick loses it");
+    assert!(kept.is_empty());
+    let mut legacy = line();
+    assert_eq!(crate::rules::drop_fallen_aura_grants(&mut legacy, &picks), lost, "the old door plays 193");
+
+    let mut st = line();
+    let mut fallen = crate::rules::AuraFallen::new();
+    let (lost, kept) = crate::rules::drop_fallen_aura_grants_at(&mut st, &picks, &mut fallen, keep);
+    assert_eq!(lost.iter().map(|g| g.unit.as_str()).collect::<Vec<_>>(), ["ah"], "194: only the deployed pick loses it");
+    assert_eq!(kept, vec!["B keeps Relentless - it was not on the table when the aura's bearer fell".to_string()]);
+    assert!(!grant(&st, 1) && grant(&st, 2));
+    st.dormant[2] = false; // "b" arrives
+    let (lost, kept) = crate::rules::drop_fallen_aura_grants_at(&mut st, &picks, &mut fallen, keep);
+    assert!(lost.is_empty() && kept.is_empty(), "decided once: arriving does not take it");
+    assert!(grant(&st, 2), "the arrived pick still has it");
+    assert!(crate::rules::aura_pick_keeps(keep, false), "194: a pick off the table keeps it");
+    assert!(!crate::rules::aura_pick_keeps(keep, true), "a deployed pick never keeps it");
+    assert!(!crate::rules::aura_pick_keeps(keep - 1, false) && !crate::rules::aura_pick_keeps(keep - 1, true), "nor any below 194");
+}

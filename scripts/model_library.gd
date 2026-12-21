@@ -282,6 +282,64 @@ const VERIFIED_LONG_AXIS: Dictionary = {
 }
 
 
+## Per-model re-centring of the VISIBLE figure on its base (#1891). The game centres a GLB's combined box (weapons, banner
+## and tail included) on the base centre (`OPRArmyManager._center_model_footprint`), so a Saurian with a long tail or a
+## one-sided weapon stands off its base. Each row moves the figure once more, in mm, local (x, z) after the fit and that
+## centring, before the facing turn: Vector3(dx mm, dz mm, the fitted figure height in mm the row was judged at), set per
+## full manifest key (folder and weapon form) on top-down stills of every form. A key without a row does not move (the reviewed list also holds 21 zero
+## rows). Presentation only: the base, the model's position and every rules measurement stay where they are.
+const VISUAL_CENTRE_OFFSET_MM: Dictionary = {
+	"saurian_starhost/saurian guardians": Vector3(-1.62, -1.93, 32.5),
+	"saurian_starhost/saurian warriors": Vector3(-0.41, -4.47, 32.5),
+	"saurian_starhost/tehaxi": Vector3(4.04, 0.06, 32.5),
+	"saurians/gecko champion": Vector3(-0.65, -2.92, 28.5),
+	"saurians/geckos": Vector3(-0.36, -2.27, 28.5),
+	"saurians/saurian guardians": Vector3(3.56, -4.71, 32.5),
+	"saurians/saurian guardians#banner": Vector3(5.82, -5.45, 32.5),
+	"saurians/saurian guardians#banner+greatweapon": Vector3(5.57, -4.36, 32.5),
+	"saurians/saurian guardians#banner+heavyhalberd": Vector3(3.51, -6.54, 32.5),
+	"saurians/saurian guardians#banner+obsidian": Vector3(5.82, -5.45, 32.5),
+	"saurians/saurian guardians#crest": Vector3(3.55, -4.71, 32.5),
+	"saurians/saurian guardians#crest+greatweapon": Vector3(3.30, -4.58, 32.5),
+	"saurians/saurian guardians#crest+heavyhalberd": Vector3(1.01, -4.40, 32.5),
+	"saurians/saurian guardians#crest+obsidian": Vector3(3.55, -4.71, 32.5),
+	"saurians/saurian guardians#greatweapon": Vector3(3.30, -4.58, 32.5),
+	"saurians/saurian guardians#greatweapon+horn": Vector3(0.46, -4.58, 32.5),
+	"saurians/saurian guardians#heavyhalberd": Vector3(1.01, -4.40, 32.5),
+	"saurians/saurian guardians#heavyhalberd+horn": Vector3(-1.79, -7.28, 32.5),
+	"saurians/saurian guardians#horn": Vector3(0.72, -5.66, 32.5),
+	"saurians/saurian guardians#horn+obsidian": Vector3(0.72, -5.66, 32.5),
+	"saurians/saurian warriors": Vector3(0.06, -5.35, 32.5),
+	"saurians/saurian warriors#banner": Vector3(-4.92, -5.55, 32.5),
+	"saurians/saurian warriors#banner+halberd": Vector3(-2.00, -5.45, 32.5),
+	"saurians/saurian warriors#banner+spear": Vector3(-2.52, -5.60, 32.5),
+	"saurians/saurian warriors#crest": Vector3(0.06, -5.35, 32.5),
+	"saurians/saurian warriors#crest+halberd": Vector3(-1.85, -5.22, 32.5),
+	"saurians/saurian warriors#crest+spear": Vector3(-0.40, -5.17, 32.5),
+	"saurians/saurian warriors#halberd": Vector3(-1.85, -5.22, 32.5),
+	"saurians/saurian warriors#halberd+horn": Vector3(-0.10, -5.20, 32.5),
+	"saurians/saurian warriors#horn": Vector3(-0.90, -5.76, 32.5),
+	"saurians/saurian warriors#horn+spear": Vector3(-0.71, -5.26, 32.5),
+	"saurians/saurian warriors#spear": Vector3(-0.36, -5.17, 32.5),
+	"saurians/teqi": Vector3(-1.25, -2.14, 28.5),
+}
+
+
+## The re-centring of a model's visible figure (`VISUAL_CENTRE_OFFSET_MM`) for the manifest key the model resolves to, in
+## metres, scaled by its fitted height `fitted_height_m` over the row's judged height; zero for every key without a row.
+func visual_centre_offset_m(faction: String, unit_name: String, fitted_height_m: float) -> Vector3:
+	return visual_centre_offset_for_key_m(_lookup_key(faction, unit_name), fitted_height_m)
+
+
+## `visual_centre_offset_m` for a resolved manifest key.
+static func visual_centre_offset_for_key_m(key: String, fitted_height_m: float) -> Vector3:
+	var row: Variant = VISUAL_CENTRE_OFFSET_MM.get(key)
+	if not (row is Vector3) or (row as Vector3).z <= 0.0 or fitted_height_m <= 0.0:
+		return Vector3.ZERO
+	var k := fitted_height_m * 1000.0 / (row as Vector3).z
+	return Vector3((row as Vector3).x, 0.0, (row as Vector3).y) * 0.001 * k
+
+
 ## Optional per-entry ORIENTATION marker: the manifest entry's `long_axis` ("x" or "z") declares which
 ## horizontal axis the model's LENGTH/FACING runs along in blob space — the ONLY driver of the
 ## lengthwise oval rotation (geometry cannot express intent: a coiled +Z-facing serpent or a winged

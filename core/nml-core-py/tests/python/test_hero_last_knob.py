@@ -21,7 +21,7 @@ bundle replayed with the rule ON would part from its own recording, so
 `dice_gate` / `melee_replay_gate` / `shoot_replay_gate` must keep seeing the
 knob OFF while new self-play may turn it on.
 
-FROM EPOCH 181 THE KNOB IS MOOT. `EPOCH_181_JOINED_HERO_TARGET_HOST` (nml-6bqq) turns
+FROM EPOCH 181 THE KNOB IS MOOT. `EPOCH_181_JOINED_HERO_TARGET_HOST` turns
 the redirect on for every game stamped 181 or later, whatever the header says,
 because the table never stamps `hero_last`. The knob still decides below 181, so
 the game-level check below plays both legs at 180.

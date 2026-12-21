@@ -1217,6 +1217,14 @@ pub(crate) fn say_growth_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
     }
 }
 
+/// `PENDING_EPOCH_TRAY_AP_ONCE`: the line for an own-weapon AP once-record a spell left (`Ctx::spell_ap_name`), next to the
+/// growth AP line: `<spell>: <striker> attacks with AP(+1|-1) (once)`, once per weapon profile that has hits to save.
+pub(crate) fn say_spell_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
+    if let Some((ap, _)) = crate::spell::utility_ap_once(att.spell_ap_name, u32::MAX) {
+        say_rule(tray, "spell_ap", att.side, || format!("{}: {owner} attacks with AP({ap:+}) (once)", att.spell_ap_name));
+    }
+}
+
 /// The table's line before the AP-on-6 batch (`say_on6_ap`): Rending, Destructive or the book entry's name, shooting and melee alike.
 fn say_on6_ap(tray: &mut Tray, p: &ShootProfile, att: &Ctx, ap4: i64, on6: i64) {
     if ap4 > 0 {
@@ -2043,12 +2051,16 @@ pub(crate) fn resolve_volley_with_pick_label(
     let mut versatile_made: Vec<(Option<usize>, (i64, i64))> = Vec::new(); // the picks made in this volley (`Ctx::versatile_defer`)
     // EPOCH_95_PARITY_BATCH: the die is owed only by a shooter with a weapon in reach (the loop's own range gate below);
     // a volley with none is no volley at the table ("no target in range or sight"), so no die. Below the epoch every shooter owes it.
+    let unstop_reach = |att: &Ctx, p: &ShootProfile| {
+        rule_on(att.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+            && (p.unstoppable || att.unstoppable_mark || att.unstoppable_aura)
+    };
     let fires = |sh: &Shooter<'_>| {
         !rule_on(sh.att.rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH)
             || sh.keep.iter().any(|&pi| {
                 let p = &sh.profiles[pi];
                 let printed = p.range as f64 + p.reach_bonus_in.max(sh.att.granted_reach_in);
-                let reach = if def.ranged_shrouding { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
+                let reach = if def.ranged_shrouding && !unstop_reach(sh.att, p) { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
                 sh.att.strafe_volley || (p.range > 0 && reach + def.range_mark_in >= sh.att.member_gap_in.unwrap_or(dist_in).ceil())
             })
     };
@@ -2186,7 +2198,7 @@ pub(crate) fn resolve_volley_with_pick_label(
     if !def.guarded_said && !shots.is_empty() {
         say_guarded(tray, def, def_owner, mod_dist_in);
     }
-    if def.ranged_shrouding && !shots.is_empty() {
+    if def.ranged_shrouding && shots.iter().any(|&(sh, _, pi)| !unstop_reach(sh.att, &sh.profiles[pi])) {
         // The table's line (`resolve_volley_with_tray`), once per volley whether or not a weapon was shortened.
         say_rule(tray, "shroud", def.side, || format!("{}: {def_owner} — weapon ranges against it {}\" shorter (min {}\")",
             def.ranged_shroud_name, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in));
@@ -2205,7 +2217,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // Rules 3.6: the shooter's own range grant rides the PRINTED range, the target-side shrink
         // applies to the sum (main.gd: `base_range + range_bonus`, then `effective_shoot_reach_in`).
         let printed = p.range as f64 + p.reach_bonus_in.max(att.granted_reach_in);
-        let mut reach = if def.ranged_shrouding {
+        let mut reach = if def.ranged_shrouding && !unstop_reach(att, p) {
             let r = shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in);
             shroud_shortened |= r < printed;
             r
@@ -3048,6 +3060,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             }
         }
         say_growth_ap(tray, att, sh.owner);
+        say_spell_ap(tray, att, sh.owner);
         let normal = hits - ap4;
         // SHO-18 (rules 3.6): a Shred ALIAS fires only from a shot over 9".
         let shred_alias_fires = shred_alias_dice
@@ -3869,16 +3882,23 @@ pub fn resolve_melee_leg_wipe(
         .is_some_and(|sh| rule_on(sh.att.rules_epoch, EPOCH_73_V36))
         && crate::mv::plain_memo::trace_rules_on();
     // EPOCH_96_PARITY_BATCH: a striker attacking a Bane-Marked unit strikes with Bane (the volley's granted-Bane twin).
-    let marked: Vec<Vec<ShootProfile>> = strikers.iter().map(|sh| if sh.att.bane_mark_grant {
+    // PENDING_EPOCH_V361_BUFF_GRANTS: a live "Bane in Melee" grant (Bane in Melee Buff) lifts the striker's weapons the same way.
+    let marked: Vec<Vec<ShootProfile>> = strikers.iter().map(|sh| if sh.att.bane_mark_grant || sh.att.bane_melee_grant {
+        let alias = if sh.att.bane_mark_grant { "Bane Mark" } else { crate::buff_grants::BANE_IN_MELEE };
         sh.profiles.iter().map(|p| if p.bane && p.bypass_regen { p.clone() } else {
-            ShootProfile { bane: true, bypass_regen: true, bane_alias: if p.bane { p.bane_alias.clone() } else { "Bane Mark".into() }, ..p.clone() }
+            ShootProfile { bane: true, bypass_regen: true, bane_alias: if p.bane { p.bane_alias.clone() } else { alias.into() }, ..p.clone() }
         }).collect()
     } else { Vec::new() }).collect();
+    // PENDING_EPOCH_GFF_MELEE_MARK: a striker reading Berserker Frenzy's mark names the spell once, before its dice.
+    for sh in strikers.iter().filter(|sh| sh.att.pierce_melee_grant && !sh.att.pierce_melee_from.is_empty()) {
+        say_rule(tray, "mark", sh.att.side, || format!("{}: {} strikes with AP(+1) against {def_owner} (once)",
+            sh.att.pierce_melee_from, sh.owner));
+    }
     for part in order.chunks(if hits_first { order.len().max(1) } else { 1 }) {
         let mut pending = Vec::new();
         for &(sh, k, pi) in part {
             let si = strikers.iter().position(|s| std::ptr::eq(s, sh)).unwrap_or(0);
-            let p = if sh.att.bane_mark_grant { &marked[si][pi] } else { &sh.profiles[pi] };
+            let p = if sh.att.bane_mark_grant || sh.att.bane_melee_grant { &marked[si][pi] } else { &sh.profiles[pi] };
             let n = sh.attacks[k];
             if n <= 0 {
                 continue;
@@ -3886,6 +3906,14 @@ pub fn resolve_melee_leg_wipe(
             if trace_thrust && charging && (p.thrust || sh.att.thrust_grant) {
                 crate::sim::trace_rule("thrust-in-melee", "Thrust in Melee", &format!(
                     "{}: Thrust adds its charge bonus to {}", sh.owner, p.name));
+            }
+            if charging && p.thrust_alias {
+                let line = format!(
+                    "Thrust in Melee: {} gets +1 to hit and AP(+1) with {} on the charge",
+                    sh.owner, p.name,
+                );
+                out.log.push(line.clone());
+                say_rule(tray, "thrust", sh.att.side, || line);
             }
             // Wave 4 follow-up — "Takedown Strike" names itself once per
             // strike (rules-must-log, the table's own log line at
@@ -4195,6 +4223,7 @@ pub fn resolve_melee_leg_wipe(
                 }
             }
             say_growth_ap(tray, sh.att, sh.owner);
+            say_spell_ap(tray, sh.att, sh.owner);
             // 1 = the base shred window — melee NEVER widens: the Shred
             // Boost's charge half needs a pre-charge gap this port never
             // measured (see the NOT-PORTED list on resolve_melee_with_tray).

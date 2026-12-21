@@ -1062,10 +1062,15 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 
 ## The ranged pick needs a living bearer and a shooting profile. Keep the
 ## melee probe's existing weapon scan. The core filters ranged profiles.
+## An unused unit-level Takedown feat (GF: Firefight "Takedown Shot", AoF: Skirmish "Takedown Strike") asks the same pick;
+## the core's `takedown_choice` decides for which attack it holds, so the probe does not tell shooting from melee.
 static func _takedown_weapon(unit: GameUnit, shooting := false) -> bool:
 	for u in [unit] + unit.get_attached_heroes():
 		if shooting and (u as GameUnit).is_destroyed():
 			continue
+		if takedown_feats_of(u).any(func(n: String) -> bool:
+				return not bool((u as GameUnit).unit_properties.get("takedown_bonus_used_%s" % n, false))):
+			return true
 		var src := (u as GameUnit).source_data as OPRApiClient.OPRUnit
 		for w in src.weapons if src != null else []:
 			for r in (w as OPRApiClient.OPRWeapon).special_rules:
@@ -1824,19 +1829,27 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 	if spell_token_drain(name, str(spell_effect.get("kind", ""))) > 0:
 		return   # instantaneous token loss is applied and logged directly by the rules core
 	var effect := cast_effect_of(name, spell_effect, AiActRecorder.rules_epoch)
-	main._solo_announce_spell_effect(caster, name, effect, targets)
+	main._solo_announce_spell_effect(caster, name, effect, targets, core_resolves_cast(name, str(spell_effect.get("kind", ""))))
 	var placed := effect.duplicate()
 	placed.merge(SoloController.spell_duration(main.opr_army_manager, caster, name, effect), true)
 	main._solo_place_spell_tokens(name, targets, placed)
 
 
 ## The effect a landed spell leaves on the table: the spell entry's own, and for a marked-target spell (Coordinated Aggression,
-## Ancestral Guidance; `NmlCore.marked_target_grant`) the attackers-side once-record scoped to shooting the core's cast placed.
+## Ancestral Guidance, Berserker Frenzy; `NmlCore.marked_target_grant`) the attackers-side once-record the core's cast placed,
+## in the grant's own scope (`NmlCore.marked_target_scope`: shooting, or melee for the melee mark).
 static func cast_effect_of(spell_name: String, effect: Dictionary, rules_epoch: int) -> Dictionary:
+	var terrain := str(rules_core().terrain_mark(spell_name, rules_epoch))
+	if not terrain.is_empty():   # PENDING_EPOCH_TRAY_TERRAIN_MARK: the terrain once-mark the core's cast placed
+		return effect.merged({"grants_rule": terrain, "duration": "once", "once": true}, true)
+	var ap: Dictionary = rules_core().utility_ap_once(spell_name, rules_epoch)
+	if not ap.is_empty():   # PENDING_EPOCH_TRAY_AP_ONCE: the own-weapon AP once-record, its number from the core
+		return effect.merged({"modifier": {"ap_mod": int(ap["ap_mod"])}, "scope": str(ap["scope"]), "duration": "once", "once": true}, true)
 	var grant := str(rules_core().marked_target_grant(spell_name, rules_epoch))
 	if grant.is_empty():
 		return effect
-	return effect.merged({"grants_rule": grant, "scope": "shooting", "beneficiary": "attackers", "duration": "once",
+	var scope := str(rules_core().marked_target_scope(grant))
+	return effect.merged({"grants_rule": grant, "scope": scope, "beneficiary": "attackers", "duration": "once",
 		"once": true}, true)
 
 
@@ -2869,7 +2882,7 @@ static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, 
 		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, indirect_uses_declaration() and indirect_granted(unit, null), indirect_held)
 		var attacks := int((d["report"] as Dictionary)["attacks"])
 		main._solo_record_shot(unit, shot["member"], target, shot["profile"], int(d["sighted"]), int(d["bearers"]),
-			int(shot["max"]), attacks, int(reach_vs(main.solo_controller, float(shot["reach"]), target)))
+			int(shot["max"]), attacks, int(reach_vs(main.solo_controller, float(shot["reach"]), target, shot["member"])))
 		if attacks > 0:
 			rolling.append(shot)
 	return rolling if not rolling.is_empty() else shots
@@ -3685,6 +3698,15 @@ static func _land_spell_buffs(main, gu: GameUnit, d: Dictionary, done: Dictionar
 		land_cast_effect(main, cx, idx)
 
 
+## True when a cast of this activation (`done["cx"]`) aimed at `gu` or at its joined chain (the host it joined, a Hero joined to
+## it): the core's failed test fatigues the whole chain (`sim::fatigue_test_on`), the cast lists only the picked unit.
+static func _cast_aimed_at(done: Dictionary, gu: GameUnit) -> bool:
+	var chain: Array = [gu, gu.get_attached_to()] + gu.get_attached_heroes()
+	var cx: Dictionary = done.get("cx", {})
+	return (cx.get("casts", []) as Array).any(func(c: Variant) -> bool:
+		return ((c as Dictionary).get("targets", []) as Array).any(func(t: Variant) -> bool: return t != null and chain.has(t)))
+
+
 ## P4.D-38a: the once-per-game feat latches the core SPENT in this activation (the delta's `feats_used`, inventory row of the
 ## same name). The core spent them in its own copy; the table's flag is what its own roll and the next capture read. Closed for
 ## the ignore feats (the Protection Feat family) and, the same follow-up, the once-per-game shot feats the table's own
@@ -3709,6 +3731,9 @@ static func _land_feats(main, gu: GameUnit, d: Dictionary) -> void:
 		# (the raw rule name); the core's volley already named the extra attack, so no second line.
 		if takedown_feats_of(gu).has(str(name)):
 			main._sync_unit_property(gu, "takedown_bonus_used_%s" % str(name), true)
+			continue
+		if str(name) == "Speed Feat" or str(name) == "Speed Feat Aura":
+			main._sync_unit_property(gu, SoloController.speed_feat_flag(str(name)), true)
 			continue
 		push_error("CoreActivation.land_delta: %s spent the feat %s, which no table flag closes yet" % [gu.get_name(), name])
 
@@ -3870,8 +3895,9 @@ static func _tokens_the_core_changed(core: Object, h: int, delta: Array) -> Arra
 static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {}) -> void:
 	if d.has("fatigued") and bool(d["fatigued"]) != gu.is_fatigued:
 		# P4.D-48: the fight's fatigue is the core's outcome, not a split; H-8: so is the fatigue a held beat (Fatigue Debuff) put on
-		# another unit than the actor.
-		if not _charge_landing and not (_beat_actor != null and gu != _beat_actor and bool(d["fatigued"])):
+		# another unit than the actor; PENDING_EPOCH_TRAY_FATIGUE_TEST: and the fatigue a cast's failed morale test put on its target.
+		if not _charge_landing and not (_beat_actor != null and gu != _beat_actor and bool(d["fatigued"])) \
+				and not (bool(d["fatigued"]) and _cast_aimed_at(done, gu)):
 			push_error("CoreActivation.land_delta: %s fatigue differs (table %s, core %s)" % [
 				gu.get_name(), gu.is_fatigued, bool(d["fatigued"])])
 		if main.radial_menu_controller != null:
@@ -5057,9 +5083,9 @@ static var _reach_sig := 0
 static var _reach_core_id := 0
 
 
-## `shoot_reach`'s reach alone: `range_in` against `target` (the old `effective_shoot_reach_in` seam).
-static func reach_vs(sc: SoloController, range_in: float, target: GameUnit) -> float:
-	return float(shoot_reach(sc, null, target, range_in)["reach_in"])
+## `shoot_reach`'s reach alone: `range_in` against `target` (optional `shooter` enables Unstoppable cut waivers).
+static func reach_vs(sc: SoloController, range_in: float, target: GameUnit, shooter: GameUnit = null) -> float:
+	return float(shoot_reach(sc, shooter, target, range_in)["reach_in"])
 
 
 ## `shoot_reach`'s bonus alone: `unit`'s range bonus in whole inches (the old `shooting_range_bonus` seam).
@@ -5115,10 +5141,14 @@ static func spell_amplifier_mod(unit: GameUnit) -> int:
 	return int(_boardless_core().spell_amplifier_casting_mod(profile, AiActRecorder.rules_epoch))
 
 
-## Quick Shot "may shoot after using Rush actions": the unit's own rule (the core's `shoot_flags`) or a spell grant it
-## holds against `target` (`AiSpell.granted_rules_of`; `target` null = its own grants only).
+## Quick Shot "may shoot after using Rush actions" (`NmlCore.quick_shot_allows`): own rule, own shooting grant,
+## or an attackers-side Quick Shot mark on `target` (`target` null = own rule and own grants only).
 static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
-	return unit != null and (bool(shoot_flags(unit)["quick_shot"]) or AiSpell.granted_rules_of(unit, target).has("Quick Shot"))
+	if unit == null:
+		return false
+	var own: Variant = unit.unit_properties.get("spell_records", [])
+	var vs: Variant = target.unit_properties.get("spell_records", []) if target != null and target != unit else []
+	return bool(_boardless_core().quick_shot_allows(_boardless_profile(unit), own, vs, AiActRecorder.rules_epoch))
 
 
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2
@@ -5215,6 +5245,12 @@ static func spell_token_drain(spell_name: String, effect_kind: String) -> int:
 	return int(_boardless_core().spell_token_drain(spell_name, effect_kind, AiActRecorder.rules_epoch))
 
 
+## Whether the core's cast resolved this landed spell itself (`NmlCore.tray_resolves_utility`: token drain, morale-test push,
+## marked-target grant at the live epoch); the table's announce then asks for no manual application.
+static func core_resolves_cast(spell_name: String, effect_kind: String) -> bool:
+	return bool(_boardless_core().tray_resolves_utility(spell_name, effect_kind, AiActRecorder.rules_epoch))
+
+
 ## 3.6.1 utility token-drain reservation: caps an opposing interference pool via the core's drain & draw doors.
 static func cap_interference_helpers(spell_name: String, effect_kind: String, targets: Array, helpers: Array) -> Array:
 	var drain := spell_token_drain(spell_name, effect_kind)
@@ -5261,8 +5297,8 @@ static var _reach_core: Object = null
 
 
 ## `shoot_reach`'s Aircraft cut alone: what `target` takes off a shooter's range (the old `target_range_penalty_in`).
-static func aircraft_cut_in(sc: SoloController, target: GameUnit) -> float:
-	return float(shoot_reach(sc, null, target)["aircraft_cut_in"])
+static func aircraft_cut_in(sc: SoloController, target: GameUnit, shooter: GameUnit = null, range_in := 0.0) -> float:
+	return float(shoot_reach(sc, shooter, target, range_in)["aircraft_cut_in"])
 
 
 ## Charge declaration gate (one-core-move MV-9b): asks `NmlCore.charge_reach` whether `unit`'s executable corridor
@@ -6034,6 +6070,7 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 		if r is Array and (r as Array).size() == 4:
 			theirs[str(r[0])] = r
 	var units: Array = []
+	var models: Array = []
 	var moves: Array = []
 	var turns: Array = []
 	for id in payload.get("units", []):
@@ -6041,6 +6078,7 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 		if gu == null:
 			continue
 		units.append(gu)
+		models.append_array(gu.models)
 		var their: Array = theirs.get(gu.unit_id, [gu.unit_id, null, null, []])
 		for mr: Array in rows([gu])[0][3]:
 			var m: ModelInstance = gu.get_model(int(mr[0]))
@@ -6059,6 +6097,7 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	if not moves.is_empty():
 		nm.broadcast_move_batch(moves)
 		nm.broadcast_rotation_batch(turns)
+		RegimentTray.broadcast_poses(nm, models)   # regiment members are tray children: the move batch cannot reach them
 	var slot: int = int(actor.unit_properties.get("player_id", 1))
 	var peer: int = main._solo_peer_for_slot(slot)
 	var who: String = main._peer_display_name(peer) if peer != 0 and nm.player_names.has(peer) else main._solo_player_label(slot)

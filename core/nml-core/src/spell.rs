@@ -565,7 +565,9 @@ pub fn official_pick_order(list_size: usize, d3: i64, caster_x: i64) -> Vec<usiz
 /// stay skipped (Berserker Frenzy, Furious Frenzy, Coordinated Aggression,
 /// Deep Hypnosis, Seductive Invocation) have no read side in this sim. From
 /// `EPOCH_169_MORALE_TEST_SPELLS` Deep Hypnosis and Seductive Invocation
-/// land too (`PushOnFailedMorale`, `on_at`).
+/// land too (`PushOnFailedMorale`, `on_at`), from `EPOCH_170_MARKED_TARGET_SPELLS`
+/// Coordinated Aggression, and from `PENDING_EPOCH_GFF_MELEE_MARK` Berserker
+/// Frenzy (`MarkVs`); Furious Frenzy still skips.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UtilityArchetype {
     /// "counts as being in Difficult/Dangerous Terrain once (next time the
@@ -603,6 +605,21 @@ pub const MARK_AP_SHOOTING: &str = "AP(+1) when shooting";
 /// The grant Ancestral Guidance's mark hands a volley against the marked unit: its weapons shoot as Indirect weapons.
 /// Its own name, so the older sight-only "Indirect" mark reader (`mods::granted_vs(.., "Indirect")`) never reads it.
 pub const MARK_INDIRECT_WEAPONS: &str = "Indirect weapons";
+/// The grant Berserker Frenzy's mark hands the next friendly melee against the marked unit: AP(+1) once. A key of its
+/// own, so the epoch-94 Piercing Fighting Mark reader (`mods::granted_vs_exact(.., "AP(+1) in melee")`) never reads it
+/// as well and the melee gets one AP step, not two.
+pub const MARK_AP_MELEE: &str = "AP(+1) in melee against";
+
+/// The epoch a marked-target `grant` lands from: `PENDING_EPOCH_GFF_MELEE_MARK` for the melee mark, else
+/// `EPOCH_170_MARKED_TARGET_SPELLS`. The one gate for the archetype's activation and for `marked_target_grant`.
+pub fn mark_since_epoch(grant: &str) -> u32 {
+    if grant == MARK_AP_MELEE { crate::acts::PENDING_EPOCH_GFF_MELEE_MARK } else { crate::acts::EPOCH_170_MARKED_TARGET_SPELLS }
+}
+
+/// The attack a marked-target `grant` is read and spent by: "melee" for the melee mark, "shooting" for the others.
+pub fn mark_scope(grant: &str) -> &'static str {
+    if grant == MARK_AP_MELEE { "melee" } else { "shooting" }
+}
 
 impl UtilityArchetype {
     /// The friendly-utility pick takes the caster's unit (the buff
@@ -613,11 +630,13 @@ impl UtilityArchetype {
     }
 
     /// Does this archetype land at `rules_epoch` on the tray and expectation paths? Every archetype from
-    /// `EPOCH_52_UTILITY_SPELLS` (the callers' own gate) except the morale-test push, which waits for its own
-    /// `since_epoch` (`EPOCH_169_MORALE_TEST_SPELLS`).
+    /// `EPOCH_52_UTILITY_SPELLS` (the callers' own gate) except the morale-test push and the melee mark, which wait for
+    /// their own `since_epoch` (`EPOCH_169_MORALE_TEST_SPELLS`, `PENDING_EPOCH_GFF_MELEE_MARK`).
     pub fn on_at(self, rules_epoch: u32) -> bool {
         match self {
             UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::rule_on(rules_epoch, self.since_epoch()),
+            // The melee mark waits for its own gate here too; the epoch-170 marks keep the callers' gate as before.
+            UtilityArchetype::MarkVs { grant } if grant == MARK_AP_MELEE => crate::acts::rule_on(rules_epoch, self.since_epoch()),
             _ => true,
         }
     }
@@ -627,7 +646,7 @@ impl UtilityArchetype {
         match self {
             UtilityArchetype::TokenDrain { .. } => crate::acts::EPOCH_168_SPELL_TOKEN_DRAIN,
             UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::EPOCH_169_MORALE_TEST_SPELLS,
-            UtilityArchetype::MarkVs { .. } => crate::acts::EPOCH_170_MARKED_TARGET_SPELLS,
+            UtilityArchetype::MarkVs { grant } => mark_since_epoch(grant),
             _ => crate::acts::EPOCH_52_UTILITY_SPELLS,
         }
     }
@@ -675,6 +694,9 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // which friendly units get AP(1) ... when shooting against once" / "... Indirect on their weapons against once".
         "Coordinated Aggression" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_SHOOTING }),
         "Ancestral Guidance" => Some(UtilityArchetype::MarkVs { grant: MARK_INDIRECT_WEAPONS }),
+        // GF: Firefight v3.6.1 Berserker Clans: up to two enemy units in sight within 18"; the next friendly melee against
+        // each gets AP+1, once (only the gff map carries the name; AoF: Skirmish's Furious Frenzy stays off).
+        "Berserker Frenzy" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_MELEE }),
         _ => None,
     }
 }
@@ -684,6 +706,21 @@ pub fn token_drain_of(name: &str, effect_kind: &str, rules_epoch: u32) -> i64 {
     match (effect_kind == "utility").then(|| utility_archetype_of(name)).flatten() {
         Some(a @ UtilityArchetype::TokenDrain { tokens }) if rule_on(rules_epoch, a.since_epoch()) => tokens,
         _ => 0,
+    }
+}
+
+/// Whether the tray cast (`sim::tray_cast`, the engine-play activation) resolves a landed `effect_kind` spell itself at
+/// `rules_epoch`, so the table must not ask the player to apply it by hand: the token drain, the morale-test push and the
+/// marked-target grant. The other utility archetypes land only on the expectation path; the table keeps its manual note.
+pub fn tray_resolves_utility(name: &str, effect_kind: &str, rules_epoch: u32) -> bool {
+    if effect_kind != "utility" {
+        return false;
+    }
+    match utility_archetype_of(name) {
+        Some(UtilityArchetype::TokenDrain { .. }) => token_drain_of(name, effect_kind, rules_epoch) > 0,
+        Some(a @ UtilityArchetype::PushOnFailedMorale { .. }) => a.on_at(rules_epoch),
+        Some(UtilityArchetype::MarkVs { .. }) => !marked_target_grant(name, rules_epoch).is_empty(),
+        _ => false,
     }
 }
 
@@ -727,13 +764,40 @@ pub fn cast_base_target(base: i64, net: i64) -> i64 {
     if net != 0 { (base - net).clamp(2, 6) } else { base }
 }
 
+/// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: the terrain a landed Cursed Stride / Summoned Vipers ("Dangerous Terrain") or Aura of
+/// Pestilence / Desert Storm ("Difficult Terrain") makes the picked unit count as being in once, "" otherwise. The one answer
+/// for the core's tray cast and the table's record (`NmlCore.terrain_mark`).
+pub fn terrain_mark_of(spell: &str, rules_epoch: u32) -> &'static str {
+    match utility_archetype_of(spell) {
+        Some(UtilityArchetype::TerrainHazard { dangerous }) if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK) => {
+            if dangerous { "Dangerous Terrain" } else { "Difficult Terrain" }
+        }
+        _ => "",
+    }
+}
+
+/// `PENDING_EPOCH_TRAY_AP_ONCE`: the own-weapon AP once-record (AP step, scope) a landed Corrode Weapons, Elemental Form or
+/// Psy-Emowerment leaves on each picked unit at `rules_epoch`, `None` otherwise. The one number source for the core's tray cast
+/// and the table's record (`NmlCore.utility_ap_once`).
+pub fn utility_ap_once(spell: &str, rules_epoch: u32) -> Option<(i64, &'static str)> {
+    match utility_archetype_of(spell) {
+        Some(UtilityArchetype::ApOwn { ap, scope }) if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_AP_ONCE) => Some((ap, scope)),
+        _ => None,
+    }
+}
+
+/// The interned name of an own-weapon AP spell (`Ctx::spell_ap_name`, `Ctx` is `Copy`), "" for any other name.
+pub fn utility_ap_name(spell: &str) -> &'static str {
+    ["Corrode Weapons", "Elemental Form", "Psy-Emowerment", "Psy-Empowerment"].into_iter()
+        .find(|n| *n == spell && matches!(utility_archetype_of(n), Some(UtilityArchetype::ApOwn { .. }))).unwrap_or("")
+}
+
 /// The rule a landed marked-target spell hands friendly attackers of the picked unit, "" when `spell` is none or the record's
-/// epoch is below `EPOCH_170_MARKED_TARGET_SPELLS`. The one answer for the sim's cast, the core's tray cast and the table's
+/// epoch is below the grant's own gate (`mark_since_epoch`). The one answer for the sim's cast, the core's tray cast and the table's
 /// record (`NmlCore.marked_target_grant`), so all three place the same attackers-side once-record.
 pub fn marked_target_grant(spell: &str, rules_epoch: u32) -> &'static str {
     match utility_archetype_of(spell) {
-        Some(UtilityArchetype::MarkVs { grant })
-            if rule_on(rules_epoch, crate::acts::EPOCH_170_MARKED_TARGET_SPELLS) => grant,
+        Some(UtilityArchetype::MarkVs { grant }) if rule_on(rules_epoch, mark_since_epoch(grant)) => grant,
         _ => "",
     }
 }
@@ -886,3 +950,7 @@ mod spell_payment_tests;
 #[cfg(test)]
 #[path = "tests/spell_token_drain.rs"]
 mod spell_token_drain_tests;
+
+#[cfg(test)]
+#[path = "tests/tray_resolves_utility.rs"]
+mod tray_resolves_utility_tests;

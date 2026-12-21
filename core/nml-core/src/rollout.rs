@@ -336,7 +336,8 @@ pub(crate) fn battleborn_recovery_roll(
     if joined_once && state.attached_to.get(i).copied().flatten().is_some() {
         return;
     }
-    let target = statics[state.roster.profile[i]].battleborn_recover_target;
+    let us = &statics[state.roster.profile[i]];
+    let target = us.battleborn_recover_target;
     if target == 0 || !state.shaken[i] || state.alive[i] == 0 {
         return;
     }
@@ -352,9 +353,14 @@ pub(crate) fn battleborn_recovery_roll(
     }
     // Rules-must-log: one stderr line when NML_TRACE_RULES=1, same shape as
     // sim.rs's S10 arms.
+    let rule = if us.battleborn_recover_rule.is_empty() {
+        "Battleborn recovery"
+    } else {
+        us.battleborn_recover_rule
+    };
     crate::sim::trace_rule(
         "round-start",
-        "Battleborn recovery",
+        rule,
         &format!(
             "{} rolls {face}, target {target}+ -> {}",
             state.key(i),

@@ -30,6 +30,8 @@ use serde_json::Value;
 use crate::rng::GodotRng;
 use crate::terrain::{Terrain, CELL_IN, CONTAINER};
 
+pub mod ground;
+
 /// Book: "over 9 inches away from other markers".
 pub const MARKER_GAP_IN: i64 = 9;
 /// OURS, NOT THE BOOK'S — the book names an edge distance only for King of the Hill
@@ -51,6 +53,8 @@ pub struct Layout {
     pub positions: Vec<(i64, i64)>,
     pub placed_by: Vec<i64>,
     pub swept: i64,
+    /// Battle-log lines of the AI's own placements (`generate_solo`); empty for the seeded draw.
+    pub log: Vec<String>,
 }
 
 /// One polygon of a deployment zone, integer table-centred inches.
@@ -92,29 +96,48 @@ pub fn generate(
     table_w_in: f64,
     table_d_in: f64,
 ) -> Layout {
+    layout(layout_seed, count, zones, cells, table_w_in, table_d_in, &HashMap::new(), None)
+}
+
+/// `generate`'s draw loop. `ai_cells`: the six cell centres of each slot that places by the Solo & Co-op procedure
+/// (`generate_solo`); empty = the seeded legal draw for every marker, byte for byte the recorded layouts.
+/// `single_placer`: when `Some(p)`, slot `p` places every marker instead of alternating after a roll-off.
+#[allow(clippy::too_many_arguments)]
+fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_w_in: f64, table_d_in: f64,
+    ai_cells: &HashMap<i64, [(i64, i64); 6]>, single_placer: Option<i64>) -> Layout {
     let mut rng = GodotRng::new(layout_seed);
-    // Draw order, pinned: count, then the roll-off, then the placements.
+    // Draw order, pinned: count, then the roll-off (skipped for a single-placer mission), then the placements.
     let count_roll = count_of(count, &mut rng);
-    let first_placer = roll_off(&mut rng);
+    let first_placer = single_placer.unwrap_or_else(|| roll_off(&mut rng));
     let hx = (table_w_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let mut positions: Vec<(i64, i64)> = Vec::new();
     let mut swept = 0i64;
-    for _ in 0..count_roll {
-        match draw(&mut rng, hx, hz, &positions, zones, cells) {
-            Some(p) => positions.push(p),
-            None => match sweep(hx, hz, &positions, zones, cells) {
-                Some(p) => {
-                    swept += 1;
-                    positions.push(p);
+    let mut log: Vec<String> = Vec::new();
+    for i in 0..count_roll {
+        let placer = single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { 3 - first_placer });
+        let mut line = None;
+        let spot = match ai_cells.get(&placer) {
+            Some(centres) => {
+                let (spot, said) = solo_spot(&mut rng, centres, placer, &|x, z| is_legal(x, z, &positions, zones, cells));
+                line = Some(said);
+                spot
+            }
+            None => draw(&mut rng, hx, hz, &positions, zones, cells),
+        };
+        match spot.or_else(|| sweep(hx, hz, &positions, zones, cells).inspect(|_| swept += 1)) {
+            Some(p) => {
+                if let Some(said) = line {
+                    log.push(format!("{said} ({}\", {}\")", p.0, p.1));
                 }
-                // No legal cell left at all: fewer markers, stamped honestly.
-                None => break,
-            },
+                positions.push(p);
+            }
+            // No legal cell left at all: fewer markers, stamped honestly.
+            None => break,
         }
     }
     let placed_by = (0..positions.len() as i64)
-        .map(|i| if i % 2 == 0 { first_placer } else { 3 - first_placer })
+        .map(|i| single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { 3 - first_placer }))
         .collect();
     Layout {
         count_roll,
@@ -124,7 +147,261 @@ pub fn generate(
         positions,
         placed_by,
         swept,
+        log,
     }
+}
+
+/// The rule's name in the battle log.
+pub const SOLO_OBJECTIVES_RULE: &str = "Solo & Co-op: Objectives Set Up";
+/// GF / AoF Advanced Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56 (Objectives Set Up):
+/// the allowed area is cut into 6 equal parts; three along the long side and two across (the bands are never square).
+pub const SOLO_CELL_COLS: i64 = 3;
+pub const SOLO_CELL_ROWS: i64 = 2;
+/// OURS, NOT THE BOOK'S: second-cell rolls before the sweep takes over (the book never says what happens when no move
+/// toward any cell finds a legal spot).
+pub const SOLO_CELL_TRIES: usize = 6;
+
+/// `generate` with the Solo & Co-op procedure for the AI's own markers (GF / AoF Advanced Rulebook v3.6.0 p.59,
+/// GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56, Objectives Set Up): every marker whose placer is in
+/// `ai_slots` goes to the centre of a rolled one of six equal cells of the allowed area, or, when the legality gate
+/// rejects that centre, toward a second rolled cell just far enough to pass it. Same stream, same count roll and
+/// roll-off; a human's marker keeps the seeded draw. Below `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES`, or with no AI slot,
+/// this IS `generate`. `style`: the DeploymentCatalog style (per-side zones tell each AI its own edge).
+#[allow(clippy::too_many_arguments)]
+pub fn generate_solo(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64, table_d_in: f64,
+    ai_slots: &[i64], rules_epoch: u32) -> Layout {
+    generate_solo_for(layout_seed, count, style, cells, table_w_in, table_d_in, ai_slots, None, rules_epoch)
+}
+
+/// `generate_solo` with an optional single placer (`Some(defender)` for Smash & Grab, where the defender sets up
+/// every D3+2 marker instead of alternating). Gated by `PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES`: below 191 a
+/// `Some(_)` call keeps the legacy alternating draw so recorded layouts stay byte-identical; from 191 every
+/// marker belongs to `single_placer`, and when that slot is in `ai_slots` every marker follows the Solo & Co-op
+/// procedure with one battle-log line each.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64,
+    table_d_in: f64, ai_slots: &[i64], single_placer: Option<i64>, rules_epoch: u32) -> Layout {
+    let zones = zones_of_style(style);
+    let (gate, active_placer) = match single_placer {
+        Some(p) if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES) => (true, Some(p)),
+        Some(_) => (false, None),
+        None => (crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES), None),
+    };
+    let mut ai_cells = HashMap::new();
+    if gate {
+        for &slot in ai_slots {
+            if let Some(c) = solo_square_centres(&zones, table_w_in, table_d_in, solo_side_of(style, slot)) {
+                ai_cells.insert(slot, c);
+            }
+        }
+    }
+    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells, active_placer)
+}
+
+/// The one marker of The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight / AoF:
+/// Skirmish Advanced Rules v3.6.1 p.24): the defender sets it up within `radius_in` of the table centre, so an AI
+/// defender places it by the Solo & Co-op procedure over that disc (its bounding box cut into the six cells, a D6 from
+/// a fresh stream on `layout_seed`). Legal: inside the disc and the edge margin, not on impassable terrain; no zones and
+/// no marker gap (one marker). None below `PENDING_EPOCH_MISSION_MARKER_SPOTS`. OURS, NOT THE BOOK'S: when no roll finds
+/// a legal spot the marker stays on the centre. Returns the spot and its battle-log line.
+#[allow(clippy::too_many_arguments)]
+pub fn solo_disc_spot(layout_seed: i64, radius_in: i64, cells: &Cells, table_w_in: f64, table_d_in: f64, side: i64,
+    placer: i64, rules_epoch: u32) -> Option<((i64, i64), String)> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+        return None;
+    }
+    let hx = ((table_w_in / 2.0) as i64 - EDGE_MARGIN_IN).min(radius_in);
+    let hz = ((table_d_in / 2.0) as i64 - EDGE_MARGIN_IN).min(radius_in);
+    let legal = |x: i64, z: i64| {
+        x * x + z * z <= radius_in * radius_in && x.abs() <= hx && z.abs() <= hz && cells.type_at_in(x, z) != CONTAINER
+    };
+    let centres = solo_cell_centres((-hx, hx, -hz, hz), side);
+    let (spot, said) = solo_spot(&mut GodotRng::new(layout_seed), &centres, placer, &legal);
+    let said = if spot.is_none() { said.replace("takes the first legal spot", "stays on the table centre") } else { said };
+    let p = spot.unwrap_or((0, 0));
+    Some((p, format!("{said} ({}\", {}\")", p.0, p.1)))
+}
+
+/// VIP Escort (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.24): the
+/// defender sets up its marker within `band_in` of any table edge, so an AI defender places it by the Solo & Co-op
+/// procedure over that band (a D6 from a fresh stream on `layout_seed`). Legal: on the table, within the band, not on
+/// impassable terrain (the book's band, as the human's pick shades it; no edge margin, one marker). OURS, NOT THE
+/// BOOK'S: a band has no six equal squares, so the cells are six equal lengths of its centre line (`band_centres`); a
+/// centre that is no legal spot moves straight toward another, as the procedure says; when none is found the marker
+/// stays at the middle of its own edge (`side`). None below `PENDING_EPOCH_MISSION_MARKER_SPOTS`. Integer inches.
+#[allow(clippy::too_many_arguments)]
+pub fn solo_band_spot(layout_seed: i64, band_in: i64, cells: &Cells, table_w_in: f64, table_d_in: f64, side: i64,
+    placer: i64, rules_epoch: u32) -> Option<((i64, i64), String)> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+        return None;
+    }
+    let (wx, wz) = ((table_w_in / 2.0) as i64, (table_d_in / 2.0) as i64);
+    let legal = |x: i64, z: i64| {
+        x.abs() <= wx && z.abs() <= wz && (wx - x.abs()).min(wz - z.abs()) <= band_in && cells.type_at_in(x, z) != CONTAINER
+    };
+    let (ax, az) = (wx - band_in / 2, wz - band_in / 2);
+    let (spot, said) = solo_spot(&mut GodotRng::new(layout_seed), &band_centres(ax, az, side), placer, &legal);
+    let said = if spot.is_none() { said.replace("takes the first legal spot", "stays at the middle of its own edge") } else { said };
+    let p = spot.unwrap_or((0, if side > 0 { az } else { -az }));
+    Some((p, format!("{said} ({}\", {}\")", p.0, p.1)))
+}
+
+/// The six cell centres of an edge band (integer inches): the midpoints of six equal lengths of its centre line, the
+/// loop `|x| = ax` / `|z| = az`. Numbered from the corner on the AI's left of its own edge (`side`, the sign of that
+/// edge's z; the side at +1 sees the loop turned half a turn, as in `solo_cell_centres`), along its own edge first.
+pub fn band_centres(ax: i64, az: i64, side: i64) -> [(i64, i64); 6] {
+    let (w, d) = (2.0 * ax as f64, 2.0 * az as f64);
+    let at = |s: f64| {
+        if s < w { (s - w / 2.0, -d / 2.0) }
+        else if s < w + d { (w / 2.0, s - w - d / 2.0) }
+        else if s < 2.0 * w + d { (w / 2.0 - (s - w - d), d / 2.0) }
+        else { (-w / 2.0, d / 2.0 - (s - 2.0 * w - d)) }
+    };
+    let turn = if side > 0 { -1.0 } else { 1.0 };
+    std::array::from_fn(|k| {
+        let (x, z) = at((w + d) / 3.0 * (k as f64 + 0.5));
+        ((turn * x).round() as i64, (turn * z).round() as i64)
+    })
+}
+
+/// The six cell centres (integer inches) of the allowed area: the bounding box of the lattice points inside the edge
+/// margin and outside every deployment zone, three cells along its long side and two across. Numbered 1-6 row by row
+/// from the AI's left: `side` is the AI's own edge on the axis across (-1 or 1); row 1 is the one nearer that edge, and
+/// the side at +1 sees the grid turned half a turn. None when no point is allowed.
+pub fn solo_square_centres(zones: &[Zone], table_w_in: f64, table_d_in: f64, side: i64) -> Option<[(i64, i64); 6]> {
+    let hx = (table_w_in / 2.0) as i64 - EDGE_MARGIN_IN;
+    let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
+    let mut bbox: Option<(i64, i64, i64, i64)> = None;
+    for x in -hx..=hx {
+        for z in -hz..=hz {
+            if zones.iter().any(|zone| in_zone(x, z, zone)) {
+                continue;
+            }
+            let b = bbox.get_or_insert((x, x, z, z));
+            *b = (b.0.min(x), b.1.max(x), b.2.min(z), b.3.max(z));
+        }
+    }
+    bbox.map(|b| solo_cell_centres(b, side))
+}
+
+/// The six cell centres of a box `(x0, x1, z0, z1)` (integer inches), three along its long side and two across,
+/// numbered as in `solo_square_centres`.
+pub fn solo_cell_centres((x0, x1, z0, z1): (i64, i64, i64, i64), side: i64) -> [(i64, i64); 6] {
+    let long_x = x1 - x0 >= z1 - z0;
+    let (l0, ls, a0, as_) = if long_x { (x0, x1 - x0, z0, z1 - z0) } else { (z0, z1 - z0, x0, x1 - x0) };
+    let mid = |from: i64, span: i64, k: i64, n: i64| (from as f64 + span as f64 * (2 * k + 1) as f64 / (2 * n) as f64).round() as i64;
+    let mut out = [(0, 0); 6];
+    for r in 0..SOLO_CELL_ROWS {
+        for c in 0..SOLO_CELL_COLS {
+            let (ar, lc) = if side > 0 { (SOLO_CELL_ROWS - 1 - r, SOLO_CELL_COLS - 1 - c) } else { (r, c) };
+            let (l, a) = (mid(l0, ls, lc, SOLO_CELL_COLS), mid(a0, as_, ar, SOLO_CELL_ROWS));
+            out[(r * SOLO_CELL_COLS + c) as usize] = if long_x { (l, a) } else { (a, l) };
+        }
+    }
+    out
+}
+
+/// The edge a slot plays from, on the axis across the band: the sign of its zone's centroid there (-1 or 1). A slot
+/// without a zone, or a centred one, takes slot 1 = -1, slot 2 = 1.
+pub fn solo_side_of(style: &Value, slot: i64) -> i64 {
+    let across_x = zone_axis_x(style);
+    let mut sum = 0.0;
+    for z in zones_of_list(&style["zones"][slot.to_string()]) {
+        sum += match z {
+            Zone::Poly(p) => p.iter().map(|v| if across_x { v[0] } else { v[1] } as f64).sum::<f64>() / p.len().max(1) as f64,
+            Zone::Disc { c, .. } => if across_x { c[0] } else { c[1] },
+        };
+    }
+    if sum > 0.0 { 1 } else if sum < 0.0 { -1 } else if slot == 2 { 1 } else { -1 }
+}
+
+/// Moves a marker from `from` toward `to` one inch at a time (lattice-rounded) and returns the first spot the legality
+/// gate accepts: "just enough to be in a valid position". None when no spot on the way, `to` included, is legal.
+pub fn solo_walk(from: (i64, i64), to: (i64, i64), pos: &[(i64, i64)], zones: &[Zone], cells: &Cells) -> Option<(i64, i64)> {
+    walk(from, to, &|x, z| is_legal(x, z, pos, zones, cells))
+}
+
+fn walk(from: (i64, i64), to: (i64, i64), legal: &dyn Fn(i64, i64) -> bool) -> Option<(i64, i64)> {
+    let (dx, dz) = ((to.0 - from.0) as f64, (to.1 - from.1) as f64);
+    let n = (dx * dx + dz * dz).sqrt().ceil() as i64;
+    (1..=n)
+        .map(|i| (from.0 + (dx * i as f64 / n as f64).round() as i64, from.1 + (dz * i as f64 / n as f64).round() as i64))
+        .find(|&(x, z)| legal(x, z))
+}
+
+/// One AI marker by the procedure: roll a cell (a D6 from the layout stream), its centre if legal, else roll a second
+/// cell and walk toward it, up to `SOLO_CELL_TRIES` second rolls. Returns the spot (None: the caller sweeps) and the
+/// battle-log line without its coordinates.
+fn solo_spot(rng: &mut GodotRng, centres: &[(i64, i64); 6], placer: i64, legal: &dyn Fn(i64, i64) -> bool)
+    -> (Option<(i64, i64)>, String) {
+    let k = rng.randi_range(1, 6);
+    let c1 = centres[(k - 1) as usize];
+    let who = format!("{SOLO_OBJECTIVES_RULE}: player {placer} rolls cell {k}");
+    if legal(c1.0, c1.1) {
+        return (Some(c1), format!("{who} and places the marker at its centre"));
+    }
+    for _ in 0..SOLO_CELL_TRIES {
+        let k2 = rng.randi_range(1, 6);
+        if k2 == k {
+            continue;
+        }
+        if let Some(p) = walk(c1, centres[(k2 - 1) as usize], legal) {
+            return (Some(p), format!("{who}; its centre is not a legal spot, so the marker moves toward cell {k2}"));
+        }
+    }
+    (None, format!("{who}; no move toward another cell finds a legal spot, so the marker takes the first legal spot"))
+}
+
+
+/// The players place the markers one at a time at the table (Objectives Set Up, alternating): one AI marker of ply
+/// `ply` (0-based) given the markers `placed` so far. From `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES` it follows the Solo &
+/// Co-op procedure (GF / AoF Advanced Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56)
+/// and returns its battle-log line; below it, the seeded legal draw. Each ply draws from its own stream (`layout_seed`
+/// and `ply`), so one ply replays without the others. None: no legal spot is left.
+#[allow(clippy::too_many_arguments)]
+pub fn ai_ply(layout_seed: i64, ply: i64, placer: i64, placed: &[(i64, i64)], style: &Value, cells: &Cells,
+    table_w_in: f64, table_d_in: f64, rules_epoch: u32) -> Option<((i64, i64), Option<String>)> {
+    let zones = zones_of_style(style);
+    let hx = (table_w_in / 2.0) as i64 - EDGE_MARGIN_IN;
+    let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
+    let mut rng = GodotRng::new(layout_seed.wrapping_mul(PLY_SEED_STRIDE).wrapping_add(ply));
+    let centres = solo_square_centres(&zones, table_w_in, table_d_in, solo_side_of(style, placer))
+        .filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES));
+    let (spot, said) = match centres {
+        Some(c) => solo_spot(&mut rng, &c, placer, &|x, z| is_legal(x, z, placed, &zones, cells)),
+        None => (draw(&mut rng, hx, hz, placed, &zones, cells), String::new()),
+    };
+    let p = spot.or_else(|| sweep(hx, hz, placed, &zones, cells))?;
+    Some((p, (!said.is_empty()).then(|| format!("{said} ({}\", {}\")", p.0, p.1))))
+}
+
+/// OURS: the multiplier that gives every ply of a layout seed its own stream (a large odd prime).
+pub const PLY_SEED_STRIDE: i64 = 1_000_003;
+
+/// Why a spot is no legal objective marker spot, in the order `is_legal` tests it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpotRefusal {
+    /// Within 9" (centre to centre, exactly 9" included) of marker `index` of `placed`, the nearest such one.
+    TooClose { index: usize, dist_in: f64 },
+    /// Inside a deployment zone, its boundary included.
+    InZone,
+    /// On impassable terrain.
+    Impassable,
+}
+
+/// The reason `is_legal` rejects a spot, or None when it accepts it: one gate for a human click and the AI.
+pub fn spot_refusal(x: i64, z: i64, placed: &[(i64, i64)], zones: &[Zone], cells: &Cells) -> Option<SpotRefusal> {
+    let near = placed.iter().enumerate()
+        .map(|(i, &(qx, qz))| (i, (x - qx) * (x - qx) + (z - qz) * (z - qz)))
+        .filter(|&(_, d2)| d2 <= MARKER_GAP_IN * MARKER_GAP_IN)
+        .min_by_key(|&(_, d2)| d2);
+    if let Some((index, d2)) = near {
+        return Some(SpotRefusal::TooClose { index, dist_in: (d2 as f64).sqrt() });
+    }
+    if zones.iter().any(|zone| in_zone(x, z, zone)) {
+        return Some(SpotRefusal::InZone);
+    }
+    (cells.type_at_in(x, z) == CONTAINER).then_some(SpotRefusal::Impassable)
 }
 
 /// `ObjectiveLayout._count` — D3+2, or the mission's fixed int (which draws nothing).

@@ -68,12 +68,22 @@ static func show_notice(main: Node, text: String) -> void:
 	main._show_toast(text)
 
 
+## The label of the newest plain notice (null when none was shown or it faded and freed itself).
+static func notice_label(main: Node) -> Label:
+	return main._plain_toast as Label if is_instance_valid(main._plain_toast) else null
+
+
 static func modeled_rules_for(main: Node, unit: GameUnit) -> Array:
 	return main._solo_modeled_rules_for(unit)
 
 
 static func log_unmodeled_rules(main: Node, unit: GameUnit) -> void:
 	main._solo_log_unmodeled_rules(unit)
+
+
+## Forget which rules the once-per-session note already named, so the next call speaks again.
+static func clear_unmodeled_notes(main: Node) -> void:
+	main._solo_unmodeled_logged = {}
 
 
 static func consume_once_mods(
@@ -181,6 +191,18 @@ static func both_ai_game(main: Node, opener: int = 1) -> void:
 ## Whether `begin_activation` ran for `unit` (it takes the activation's wound snapshot first).
 static func activation_snapshot_taken(main: Node, unit: GameUnit) -> bool:
 	return main._solo_activation_wounds_start.has(main._solo_combat_unit(unit).get_instance_id())
+
+
+## Announce a resolved spell into the battle log (the solo cast's own announcement).
+static func announce_spell_effect(
+	main: Node,
+	caster: GameUnit,
+	spell_name: String,
+	effect: Dictionary,
+	targets: Array,
+	core_resolved := false
+) -> void:
+	main._solo_announce_spell_effect(caster, spell_name, effect, targets, core_resolved)
 
 
 ## Resolve a human unit's spell through the table's own cast path (it marks the core session).

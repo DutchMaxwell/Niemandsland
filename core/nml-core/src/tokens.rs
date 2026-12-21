@@ -248,8 +248,8 @@ fn unit_token(
     // every other granted base rule does, epoch-gated at
     // `EPOCH_27_TERRAIN_DEBUFF`; the vengeance count is the chain HOST's
     // (attached models inherit it), min 3, /3, not epoch-gated.
-    t[88] = b(crate::mods::granted_terrain_debuff(state, i, "Difficult Terrain", rules_epoch));
-    t[89] = b(crate::mods::granted_terrain_debuff(state, i, "Dangerous Terrain", rules_epoch));
+    t[88] = b(crate::mods::granted_terrain_debuff(state, i, crate::mods::DIFFICULT_TERRAIN_GRANT, rules_epoch));
+    t[89] = b(crate::mods::granted_terrain_debuff(state, i, crate::mods::DANGEROUS_TERRAIN_GRANT, rules_epoch));
     t[90] = (state.vengeance_markers[state.attached_to[i].unwrap_or(i)].min(3) as f64 / 3.0) as f32;
     t
 }

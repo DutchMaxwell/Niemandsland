@@ -135,6 +135,8 @@ pub struct TableMod {
     pub range_in: i64,
     pub advance_in: i64,
     pub rush_in: i64,
+    /// `ap_mod` — the own-weapon AP once-record (`spell::utility_ap_once`, `PENDING_EPOCH_TRAY_AP_ONCE`); 0 on every other record.
+    pub ap_mod: i64,
     pub spell: String,
     pub grants_rule: String,
     pub scope: String,
@@ -159,8 +161,8 @@ pub struct SpellRecord {
 pub fn spell_record(fields: TableMod, beneficiary: String, duration: String,
     used: bool, no_live_grant: bool, rules_epoch: u32) -> Option<SpellRecord> {
     let values = [fields.hit_mod, fields.def_mod, fields.casting_mod, fields.morale_mod,
-        fields.range_in, fields.advance_in, fields.rush_in];
-    if fields.grants_rule.is_empty() && values == [0; 7] { return None; }
+        fields.range_in, fields.advance_in, fields.rush_in, fields.ap_mod];
+    if fields.grants_rule.is_empty() && values == [0; 8] { return None; }
     let track = rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && duration == "once"
         && regen_rule(&fields.grants_rule);
     Some(SpellRecord { fields, beneficiary, duration, used: track.then_some(used), no_live_grant })
@@ -607,6 +609,16 @@ pub fn chain_has_grants(state: &State, i: usize) -> bool {
         .any(|u| state.buffs[u].iter().any(|r| !r.grants_rule.is_empty()))
 }
 
+/// The play-time granted rules the core plays on the unit that RECEIVES them, by these exact names: a Utility Buff
+/// record handing an enemy "Dangerous Terrain" / "Difficult Terrain" (`granted_terrain_debuff`) or the Increased Shooting
+/// Range Mark's "+6\" shooting range" (`granted_vs`). The readers ask these constants, and `PLAY_TIME_GRANTS` lists them
+/// for the table (`NmlCore.play_time_grants`): its solo "not automated" note stays silent for a live grant only when
+/// the name is here. A grant the core does not read by its name is NOT listed, so its note stays.
+pub const DANGEROUS_TERRAIN_GRANT: &str = "Dangerous Terrain";
+pub const DIFFICULT_TERRAIN_GRANT: &str = "Difficult Terrain";
+pub const RANGE_MARK_GRANT: &str = "+6\" shooting range";
+pub const PLAY_TIME_GRANTS: [&str; 3] = [DANGEROUS_TERRAIN_GRANT, DIFFICULT_TERRAIN_GRANT, RANGE_MARK_GRANT];
+
 /// Does unit `i` carry a live rule GRANT of `rule`? The overlay
 /// `_solo_apply_grant` (main.gd:3730) writes the granted name onto the whole
 /// JOINED CHAIN — bearer, host and attached heroes — so the read walks all
@@ -662,6 +674,12 @@ pub fn granted_terrain_debuff(state: &State, i: usize, rule: &str, rules_epoch: 
     rule_on(rules_epoch, EPOCH_27_TERRAIN_DEBUFF) && granted(state, i, rule)
 }
 
+/// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: a carried terrain once-mark ("counts as being in Difficult / Dangerous Terrain once"),
+/// spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack.
+pub fn terrain_once_mark(r: &LiveMod) -> bool {
+    r.once && !r.attackers && matches!(&*r.grants_rule, DANGEROUS_TERRAIN_GRANT | DIFFICULT_TERRAIN_GRANT)
+}
+
 /// EPOCH 23 INERT MARKS — the exact-string twin of `granted`: the Piercing
 /// marks' `grants_rule` values ("AP(+1) in melee" / "AP(+1) when shooting")
 /// name the EFFECT, not a registry rule, so `base_rule_name`'s split at the
@@ -710,6 +728,36 @@ pub fn granted_in_scope(state: &State, i: usize, rule: &str, shooting: bool) -> 
 /// bearer each name their own rules-must-log line.
 pub fn granted_shooting_scoped(state: &State, i: usize, rule: &str) -> bool {
     chain_grant_where(state, i, rule, false, |s| s == "shooting")
+}
+
+/// Target-side `beneficiary == "attackers"` grant usable by a shooting attack (`""`, `"shooting"`, or `"attacking"`).
+pub fn granted_vs_shooting(state: &State, target: usize, rule: &str) -> bool {
+    chain_grant_where(state, target, rule, true, |s| s.is_empty() || s == "shooting" || s == "attacking")
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): whether a grant record's `scope` applies in this attack phase.
+/// `"shooting"` answers only shooting (`!melee`), `"melee"` answers only melee (`melee`);
+/// `""` and `"attacking"` keep both-phase behaviour.
+fn scope_matches_phase(scope: &str, melee: bool) -> bool {
+    !matches!((scope, melee), ("melee", false) | ("shooting", true))
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): phase-aware `granted`. `"shooting"` answers only shooting (`!melee`),
+/// `"melee"` answers only melee (`melee`); `""` and `"attacking"` stay active in both phases.
+pub fn granted_for_phase(state: &State, i: usize, rule: &str, melee: bool) -> bool {
+    chain_grant_where(state, i, rule, false, |s| scope_matches_phase(s, melee))
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): phase-aware `granted_vs`. Same phase-scope rule as `granted_for_phase`.
+pub fn granted_vs_for_phase(state: &State, target: usize, rule: &str, melee: bool) -> bool {
+    chain_grant_where(state, target, rule, true, |s| scope_matches_phase(s, melee))
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): phase-aware non-shooting grant for `unstoppable_mark` — excludes
+/// `"shooting"` (which rides `unstoppable_aura`), keeps `"melee"` out of shooting, and preserves `""` and
+/// `"attacking"` in both phases.
+pub fn granted_mark_for_phase(state: &State, i: usize, rule: &str, melee: bool) -> bool {
+    chain_grant_where(state, i, rule, false, |s| s != "shooting" && scope_matches_phase(s, melee))
 }
 
 /// The chain walk behind the scope-aware grant reads: `scope_ok` filters each

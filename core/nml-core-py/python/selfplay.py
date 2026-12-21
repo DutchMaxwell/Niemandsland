@@ -277,7 +277,8 @@ def disc_style(centre_in: list[float], r_in: float) -> dict[str, Any]:
 def _vip_setup(mission_def: dict[str, Any], attacker: int) -> dict[str, Any] | None:
     """D14.4b: a `mobile` marker spec (VIP Escort) is placed by the defender's start rule once the roles
     are known: the objective, `deploy_edge`, the defender as its owner and the runtime zone style
-    "marker_disc_12" (12 in around it). None for every other mission."""
+    "marker_disc_12" (12 in around it). None for every other mission. (The table's AI-defender band spot of rules
+    epoch 190 is not twinned in self-play.)"""
     if not attacker or not (mission_def.get("markers") or {}).get("mobile"):
         return None
     defender = 3 - attacker
@@ -295,6 +296,11 @@ def _phase_args(mission_def: dict[str, Any], attacker: int, repo_root: str | Pat
         return []
     styles = json.loads((Path(repo_root) / "assets" / "solo" / "deployments.json").read_text(encoding="utf-8"))["styles"]
     styles.update(extra_styles or {})
+    disc_in = (mission_def.get("markers") or {}).get("defender_disc_in")
+    if disc_in and "marker_disc_12" not in styles:
+        # The Raid: the defender's first phase is 12 in around the marker, which stands on the centre here (the table's
+        # AI-defender spot of rules epoch 190 is not twinned in self-play).
+        styles["marker_disc_12"] = disc_style([0.0, 0.0], float(disc_in))
     out = []
     for entry in raw:
         role, share, style_id = entry[0], entry[1], entry[2]
