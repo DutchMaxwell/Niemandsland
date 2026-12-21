@@ -50,11 +50,19 @@ CASES = [
     # control (lead amendment 30.10.): "Enhanced <X>" is an upgrade grant, never priced.
     ('Pick one friendly unit within 12", which gets Enhanced Surge once, a made-up upgrade.',
      "castable", {**BUFF, "grants_rule": "Enhanced Surge"}, False),
+    # utility spells derive duration="once" from "next time" without "until the end of".
+    ('Pick one enemy unit within 18", which triggers a custom marker the next time it moves.',
+     "castable", {"kind": "utility", "duration": "once"}, False),
+    ('Pick one enemy unit within 18", which triggers a custom marker next time until the end of the round.',
+     "castable", {"kind": "utility"}, False),
+    ('Pick one enemy unit within 18", which triggers an immediate custom marker.',
+     "castable", {"kind": "utility"}, False),
 ]
 
 
 CASE_IDS = ["defense-caps", "morale-test-caps", "grant-its-weapons", "grant-their-weapons", "range-its-weapons",
-            "los-clause", "control-hit-lowercase", "control-no-los", "control-enhanced"]
+            "los-clause", "control-hit-lowercase", "control-no-los", "control-enhanced",
+            "utility-once", "utility-until-end-overrides-next-time", "utility-round-default"]
 
 
 @pytest.mark.parametrize("text,status,effect,needs_los", CASES, ids=CASE_IDS)
