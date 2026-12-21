@@ -172,8 +172,8 @@ func test_a_melee_takedown_hero_click_lands_on_the_joined_hero_at_192(timeout :=
 	var h := CoreActivation.capture(_main)
 	var done := [null]
 	var go := func() -> void:
-		done[0] = await CoreActivation.drive(_main, h, brute, intent + [{"t": "faces", "faces": [6]}, {"t": "faces", "faces": [1]}],
-			false)   # the hit, then the picked model's failed save
+		done[0] = await CoreActivation.drive(_main, h, brute, intent + [{"t": "faces", "faces": [6]}, {"t": "faces", "faces": [1]},
+			{"t": "faces", "faces": [6]}], false)   # the hit, the picked model's failed save, the loser's passed morale
 	go.call()
 	var clicked := false
 	var until := Time.get_ticks_msec() + 20000
@@ -208,7 +208,7 @@ func test_a_melee_takedown_click_after_an_impact_casualty_lands_on_the_clicked_m
 	var done := [null]
 	var go := func() -> void:   # Impact hits and kills, then the Takedown hits and the pick fails its save
 		done[0] = await CoreActivation.drive(_main, h, brute, intent + [{"t": "faces", "faces": [6]}, {"t": "faces", "faces": [1]},
-			{"t": "faces", "faces": [6]}, {"t": "faces", "faces": [1]}], false)
+			{"t": "faces", "faces": [6]}, {"t": "faces", "faces": [1]}, {"t": "faces", "faces": [6]}], false)   # ... and passed morale
 	go.call()
 	var clicked: ModelInstance = null
 	var until := Time.get_ticks_msec() + 20000
