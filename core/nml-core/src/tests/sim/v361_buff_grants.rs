@@ -4,7 +4,7 @@
 //! Enhanced Shadowborn Buff (a Shadowborn unit's range cut holds always, not only while unmoved). GF / GFF Human Defense
 //! Force: Bane in Melee Buff (Bane on the unit's melee weapons). RED on main: all three positive tests fail at 196.
 use super::*;
-use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_196_V361_BUFF_GRANTS as E196};
+use crate::acts::EPOCH_196_V361_BUFF_GRANTS as E196;
 
 fn repo_root() -> String {
     format!("{}/../..", env!("CARGO_MANIFEST_DIR"))
@@ -105,7 +105,7 @@ fn a_granted_counter_in_melee_makes_the_charged_unit_strike_first_at_196() {
 /// CONTROLS: no grant, or the same grant below 196 (the recorded games), no Counter phase.
 #[test]
 fn without_the_grant_or_below_196_the_defender_does_not_strike_first() {
-    for (epoch, g) in [(E196, None), (CURRENT_RULES_EPOCH, Some("Counter in Melee"))] {
+    for (epoch, g) in [(E196, None), (E196 - 1, Some("Counter in Melee"))] {
         let out = charge(epoch, 27, None, g);
         assert!(!out.log.iter().any(|l| l == STRIKES_FIRST || l.starts_with("Counter in Melee:")), "{epoch} {g:?}: {:?}", out.log);
     }
@@ -130,7 +130,7 @@ fn a_granted_bane_in_melee_re_rolls_the_defenders_melee_sixes_at_196() {
 fn without_the_grant_or_below_196_no_melee_bane_re_roll() {
     assert_eq!(melee_six_re_rolls(E196, None), 0);
     assert_eq!(melee_six_re_rolls(E196, Some("Furious")), 0);
-    assert_eq!(melee_six_re_rolls(CURRENT_RULES_EPOCH, Some("Bane in Melee")), 0);
+    assert_eq!(melee_six_re_rolls(E196 - 1, Some("Bane in Melee")), 0);
 }
 
 /// The live ctx of a gf Voidspace Stalkers unit `rules` after it moved this round, with or without the grant.
@@ -159,7 +159,7 @@ fn a_granted_enhanced_shadowborn_keeps_the_cut_after_moving_at_196() {
 /// CONTROLS: below 196 the grant changes nothing, and a unit without Shadowborn gets no cut from it.
 #[test]
 fn below_196_or_without_shadowborn_the_grant_cuts_nothing() {
-    assert!(!moved_shadowborn(CURRENT_RULES_EPOCH, &["Shadowborn"], true).ranged_shrouding);
+    assert!(!moved_shadowborn(E196 - 1, &["Shadowborn"], true).ranged_shrouding);
     assert!(!moved_shadowborn(E196, &[], true).ranged_shrouding);
 }
 
@@ -177,7 +177,7 @@ fn bane_in_melee_buff_stamps_a_melee_grant_at_196() {
         let us = build(&carrier(sys, "human_defense_force", &["Bane in Melee Buff"]), E196);
         assert_eq!(granted_names(&us), ["Bane in Melee"], "{sys}");
         assert_eq!((us.utility_buffs[0].scope.as_str(), us.utility_buffs[0].max_targets), ("melee", targets), "{sys}");
-        assert!(build(&carrier(sys, "human_defense_force", &["Bane in Melee Buff"]), CURRENT_RULES_EPOCH).utility_buffs.is_empty());
+        assert!(build(&carrier(sys, "human_defense_force", &["Bane in Melee Buff"]), E196 - 1).utility_buffs.is_empty());
     }
 }
 
@@ -189,7 +189,7 @@ fn stealth_buff_faction_rows_grant_stealth_at_196() {
                        ("aofr", "deep_sea_elves")] {
         let us = build(&carrier(sys, fac, &["Stealth Buff"]), E196);
         assert_eq!((us.ctx.stealth_alias_penalty, granted_names(&us)), (0, vec!["Stealth"]), "{sys}/{fac}");
-        let old = build(&carrier(sys, fac, &["Stealth Buff"]), CURRENT_RULES_EPOCH);
+        let old = build(&carrier(sys, fac, &["Stealth Buff"]), E196 - 1);
         assert_eq!((old.ctx.stealth_alias_penalty, old.utility_buffs.len()), (1, 0), "{sys}/{fac} below 196");
     }
 }
@@ -201,7 +201,7 @@ fn regeneration_buff_faction_rows_grant_regeneration_at_196() {
     for (sys, fac) in [("aofr", "ossified_undead"), ("gff", "wormhole_daemons_of_plague")] {
         let us = build(&carrier(sys, fac, &["Regeneration Buff"]), E196);
         assert_eq!((us.ctx.regeneration, granted_names(&us)), (false, vec!["Regeneration"]), "{sys}/{fac}");
-        let old = build(&carrier(sys, fac, &["Regeneration Buff"]), CURRENT_RULES_EPOCH);
+        let old = build(&carrier(sys, fac, &["Regeneration Buff"]), E196 - 1);
         assert_eq!((old.ctx.regeneration, old.utility_buffs.len()), (true, 0), "{sys}/{fac} below 196");
     }
 }

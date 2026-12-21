@@ -2817,7 +2817,7 @@ mod tests {
         EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF, EPOCH_82_IGNORE_BY_NAME, EPOCH_83_LONE_HERO_TARGET, EPOCH_84_IGNORE_GROUPS, EPOCH_85_INDIRECT_GATE,
         EPOCH_86_VOLLEY_HEIGHT_REACH, EPOCH_87_WALKED_DANGEROUS, EPOCH_88_SPLIT_LONE_HERO, EPOCH_89_SHARED_BEARERS,
         EPOCH_90_JOINED_ONE_RECOVERY, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_93_DANGER_RULES_RIDER,
-        EPOCH_94_PARITY_BATCH, EPOCH_95_PARITY_BATCH, EPOCH_96_PARITY_BATCH, EPOCH_181_JOINED_HERO_TARGET_HOST,
+        EPOCH_94_PARITY_BATCH, EPOCH_95_PARITY_BATCH, EPOCH_96_PARITY_BATCH, EPOCH_199_MARK_GRANTS,
     };
 
     #[test]
@@ -2934,7 +2934,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, EPOCH_181_JOINED_HERO_TARGET_HOST, "the live epoch is EPOCH_181_JOINED_HERO_TARGET_HOST");
+        assert_eq!(CURRENT_RULES_EPOCH, EPOCH_199_MARK_GRANTS, "the live epoch is EPOCH_199_MARK_GRANTS");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2944,7 +2944,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":181}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":199}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
