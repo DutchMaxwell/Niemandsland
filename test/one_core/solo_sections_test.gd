@@ -26,6 +26,10 @@ const NEXT_FACE := 2033395789
 ## at the last stamp below it, so the pins keep holding once the new branch is gated in.
 const BELOW_SECTIONS_EPOCH := 187
 
+## The pending rules epoch from which the core's three-section pick plays, and the stream's next face after it at SEED.
+const SECTIONS_EPOCH := 188
+const SECTIONS_NEXT_FACE := 683407368
+
 var _rng_records: Array = []
 var _saved_epoch: int
 
@@ -37,6 +41,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _saved_epoch
+	SoloController.ai_deploy_edge = ""
 
 
 func _unit(uid: String, x_in: float) -> GameUnit:
@@ -120,3 +125,23 @@ func test_the_lookahead_grade_draws_nothing() -> void:
 	assert_int(sc._rng.state).override_failure_message("the lookahead pick drew from the stream: %s" % [
 		_rng_records]).is_equal(state)
 	assert_array(_rng_records.filter(func(r: Array) -> bool: return r[0] in ["deploy_side", "section_pick"])).is_empty()
+
+
+## From the sections epoch the same seed plays the 3.6 books' pick (the rules core's): the D3 shows 1, the AI's left
+## third as it faces the table from +z (the -x third: OuterNeg alone), the die over one unit shows 0, and the battle
+## log names the rule. Same draws as before (a D3 and a die), so the stream moves on to the next face of that order.
+func test_the_sections_epoch_picks_by_a_d3_section() -> void:
+	var made := _controller()
+	var sc: SoloController = made[0]
+	var lines: Array = []
+	sc.activation_log = func(line: String) -> void: lines.append(line)
+	SoloController.ai_deploy_edge = "pos_z"
+	AiActRecorder.rules_epoch = SECTIONS_EPOCH
+	sc._rng.seed = SEED
+	var picked := sc._select_ai_unit(made[1])
+	assert_array(_rng_records).override_failure_message("the section draws: %s" % [_rng_records]) \
+		.is_equal([["deploy_side", 1], ["section_pick", 0]])
+	assert_str(picked.unit_id).override_failure_message("the D3 section pick").is_equal("OuterNeg")
+	assert_int(sc._rng.randi()).override_failure_message("the stream after the pick").is_equal(SECTIONS_NEXT_FACE)
+	assert_array(lines).override_failure_message("the pick wrote no battle-log line: %s" % [lines]).has_size(1)
+	assert_str(str(lines[0]) if not lines.is_empty() else "").starts_with("Activation Order: D3 rolls section 1 of the pos_z edge (1/2/1 eligible)")
