@@ -46,6 +46,9 @@ not there yet and what to watch for. The full done / in-progress / planned break
   (with a landing preview) to the radial menu in solo after Activate, co-op, hotseat Automatic
   tables and agreed online Automatic rooms; they never appear by default or in Manual online rooms.
   NACHTMAHR's own activations are unaffected.
+- **Age of Fantasy: Regiments still plays rules 3.5.1.** Army Forge serves its 3.6.1 books, which
+  import with a warning that names both versions; a save, or a player in an online room, on other
+  rules is refused.
 - **Age of Fantasy: Regiments — facing stays by hand.** The rules automation resolves dice, wounds
   and the back-row casualties, but not facing: pivots, flank and rear charges and their morale
   penalties are yours to apply (the `F` key shows the arcs).

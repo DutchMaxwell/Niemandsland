@@ -122,7 +122,7 @@ For the full control reference, see the **Controls** section in [`README.md`](..
 2. In Niemandsland, open the left panel (☰) on your table, choose **Import OPR Army…** and paste the link.
 3. The game fetches the list via the OPR API and downloads the faction's 3D models from the asset CDN on first use (internet required; cached afterwards).
 
-The game plays OnePageRules **3.6** for Grimdark Future, Age of Fantasy, Firefight and Skirmish, from the **3.6.1** army books (Regiments plays 3.6.1 too). A book on other rules still imports, with a warning that names both versions; a save made on other rules, or a player on other rules in an online room, is refused.
+The game plays OnePageRules **3.6** for Grimdark Future, Age of Fantasy, Firefight and Skirmish, from the **3.6.1** army books (Regiments still plays 3.5.1). A book on other rules still imports, with a warning that names both versions; a save made on other rules, or a player on other rules in an online room, is refused.
 
 Each model appears on the table with its base size, wound counter, and status tokens. Units show coherency indicators and a docked info card.
 

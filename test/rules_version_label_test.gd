@@ -11,7 +11,7 @@ const Card := preload("res://scripts/hud/lesson_card.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 
 ## The edition each system's rules play. A PR that moves an edition edits this table in the same diff.
-const EDITION := {"gf": "3.6.1", "aof": "3.6.1", "gff": "3.6.1", "aofs": "3.6.1", "aofr": "3.6.1"}
+const EDITION := {"gf": "3.6.1", "aof": "3.6.1", "gff": "3.6.1", "aofs": "3.6.1", "aofr": "3.5.1"}
 ## The book label each system's citation starts with (OPRApiClient._rules_system_label).
 const LABEL := {"gf": "GF", "aof": "AoF", "gff": "GFF", "aofs": "AoFS", "aofr": "AoF:R"}
 
@@ -79,9 +79,9 @@ func test_the_import_warning_names_both_editions_per_system() -> void:
 		var same := _shift(core, 0, 9)
 		assert_str(OPRApiClient.rules_version_warning(same, core, system)) \
 			.override_failure_message("%s: a %s book on the same rules %s warns" % [system, same, core]).is_empty()
-	var aofr_book: String = _shift(EDITION["aofr"], 1, 1)
+	var aofr_book: String = EDITION["gf"]
 	assert_str(OPRApiClient.rules_version_warning(aofr_book, EDITION["aofr"], "aofr")).override_failure_message(
-		"aofr: a newer book on the 3.6.1 Regiments core rules must get the spin-off sentence") \
+		"aofr: a newer book on the older Regiments core rules must get the spin-off sentence") \
 		.is_equal("Army Forge serves %s books, this build plays the %s core rules" % [aofr_book, EDITION["aofr"]])
 
 

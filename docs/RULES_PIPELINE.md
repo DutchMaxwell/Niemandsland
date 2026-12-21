@@ -34,7 +34,7 @@ Each game system has one committed map: `assets/solo/rules_mechanics_<system>.js
 `aof`, `gff`, `aofs` and `aofr`, and `assets/solo/spells_mechanics_<system>.json` for spells.
 
 - `_meta` names the rules edition (`core_version`); the maps are maintained by hand.
-  - Today: 3.6.1 for gf, aof, gff and aofs, and 3.6.1 for aofr.
+  - Today: 3.6.1 for gf, aof, gff and aofs, and 3.5.1 for aofr.
 - A rule is looked up by **(system, faction, name)**, with a fallback to **(system, common, name)**.
   - A rule is never looked up by its name alone across systems: the same name means different
     things in different systems.

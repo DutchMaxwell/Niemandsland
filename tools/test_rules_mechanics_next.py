@@ -108,7 +108,7 @@ def test_aofr_same_text_rows_read_the_sibling_edition_behind_the_pending_epoch()
     3.6.1 encoding as `next` at PENDING_EPOCH_AOFR_EDITION_361 (216); the two epoch-196 rows stay untouched."""
     maps = _assets()
     aofr, aof = maps["aofr"], maps["aof"]
-    assert aofr["_meta"]["core_version"] == "3.6.1"
+    assert aofr["_meta"]["core_version"] == "3.5.1"
     epochs = {}
     checked = 0
     for faction, name, entry in _rows(aofr):
