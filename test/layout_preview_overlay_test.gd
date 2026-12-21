@@ -150,7 +150,7 @@ func test_the_toggle_buttons_switch_the_view() -> void:
 	assert_int(int(preview.get("view"))).is_equal(0)
 
 
-## nml-tbfa (acceptance 0.3.16): on a square board the Terrain / Zones switch stands over the board's grid, and a resting
+## Acceptance 0.3.16: on a square board the Terrain / Zones switch stands over the board's grid, and a resting
 ## segment is 3 % white, so the grid's lines ran through "Zones" (red before: nothing opaque behind the switch).
 func test_the_view_switch_stands_on_an_opaque_plate() -> void:
 	var preview: LayoutPreview = auto_free(LayoutPreview.new())

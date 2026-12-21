@@ -73,7 +73,7 @@ func setup(layout: SetupLayout, values: Array) -> void:
 	_body_scroll.add_child(_body)
 	left = VBoxContainer.new()
 	left.add_theme_constant_override(&"separation", 8)
-	_left_clip = Control.new()   # nml-4wzz: cuts the scrolled column at its own top, under the setup's title
+	_left_clip = Control.new()   # cuts the scrolled column at its own top, under the setup's title
 	_left_clip.clip_contents = true
 	_left_clip.mouse_filter = MOUSE_FILTER_IGNORE
 	_body.add_child(_left_clip)
@@ -415,7 +415,7 @@ func _refresh_rail() -> void:
 
 
 ## The key legend's promise: ← → choose, Enter creates the table. A focused way or who card took Enter as its own press
-## (choosing again; on the generated way a new board, nml-1v1e); Space still presses the card.
+## (choosing again; on the generated way a new board); Space still presses the card.
 static func enter_creates(card: Button, create: Callable) -> void:
 	card.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventKey and event.is_pressed() and (event as InputEventKey).keycode in [KEY_ENTER, KEY_KP_ENTER]:

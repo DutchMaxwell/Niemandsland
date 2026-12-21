@@ -1,5 +1,5 @@
 //! A charge or a volley NAMED at a joined Hero engages its host's unit (`EPOCH_181_JOINED_HERO_TARGET_HOST`, acceptance
-//! defect nml-6bqq). Books: GF / AoF Advanced Rulebook v3.6.0 p.14 (Hero: a joined Hero is part of the unit) and p.15
+//! defect). Books: GF / AoF Advanced Rulebook v3.6.0 p.14 (Hero: a joined Hero is part of the unit) and p.15
 //! (Tough: Heroes are assigned wounds last). The table names the Hero's own key when the AI picks it
 //! (`core_activation.gd` charge and shot intents) and never stamps the `hero_last` header knob, so below 181 the Hero
 //! fought and took every hit alone while its unit stood untouched.

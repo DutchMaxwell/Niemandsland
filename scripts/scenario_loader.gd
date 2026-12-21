@@ -54,7 +54,7 @@ static func model_specs(state: Dictionary) -> Array:
 	return specs.values()
 
 
-## The loading picture of a saved or lesson table: its biome's photo, as a new table's loading shows it (nml-37p2: the
+## The loading picture of a saved or lesson table: its biome's photo, as a new table's loading shows it (the
 ## caption stood over an empty half); none for a generated board, whose photo would be another table.
 static func picture_the_table(loading: LoadingOverlay, state: Dictionary) -> void:
 	var table: Variant = state.get("table", {})
