@@ -3766,7 +3766,7 @@ func _drag_admission(gu: GameUnit, for_drag: bool) -> Dictionary:
 var _arrival_pool_ids := {}
 
 
-## nml-k2ue: is the drop of `node` a reserve arrival placement (a unit of the standing arrival prompt, still in reserve)?
+## Is the drop of `node` a reserve arrival placement (a unit of the standing arrival prompt, still in reserve)?
 ## GF / AoF Core Rules v3.6.1, Ambush: the unit is deployed at the start of the round, before and outside its activation,
 ## so the drag from the tray is no move: it writes no move-ledger entry, no take-back and no moved stamp. Booked as a move,
 ## the activation started at the tray (Cancel sent the unit back there) and a Charge press asked to reset the "move".
@@ -14010,7 +14010,7 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 			continue
 		var gu: GameUnit = _trail_unit_of(node)
 		if gu == null or _is_arrival_placement(node):
-			continue   # nml-k2ue: an Ambush arrival placement is deployment, not a move (no trail, no ledger, no take-back)
+			continue   # an Ambush arrival placement is deployment, not a move (no trail, no ledger, no take-back)
 		var owner: int = int(gu.unit_properties.get("player_id", 0))
 		var model_id: int = int(node.get_meta("network_id")) if node.has_meta("network_id") else 0
 		move_trails.commit_trail(owner, gu.unit_id, gu.get_name(), model_id, path,
@@ -18486,7 +18486,7 @@ func _on_units_dropped(moves: Array) -> void:
 	for mv in moves:
 		# A push consumes its answer. Stop at the first push, replacement or fall.
 		if CoreActivation.take_push_drop(self, mv) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)) \
-				or _is_arrival_placement((mv as Dictionary).get("node") as Node3D):   # nml-k2ue: an arrival is no move
+				or _is_arrival_placement((mv as Dictionary).get("node") as Node3D):   # an arrival is no move
 			placement = true
 			break
 		inches.append(float((mv as Dictionary).get("inches", 0.0)))
