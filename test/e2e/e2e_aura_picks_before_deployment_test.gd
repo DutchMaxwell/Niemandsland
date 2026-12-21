@@ -73,10 +73,10 @@ func _picks(seat: String, epoch: int, how := "hook") -> Dictionary:
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
 	if how == "roll_off":
-		_main._roll_off_decided(1)
+		SoloHarness.roll_off_decided(_main, 1)
 	else:
-		_main._aura_picks_before_deployment()
-		_main._aura_picks_before_deployment()   # a second call (battle start after the roll-off) picks nothing
+		SoloHarness.aura_picks_before_deployment(_main)
+		SoloHarness.aura_picks_before_deployment(_main)   # a second call (battle start after the roll-off) picks nothing
 	_main.battle_log.entry_added.disconnect(tap)
 	var granted: Array = []
 	var claims: Array = []
@@ -158,7 +158,7 @@ func test_two_online_tables_from_the_same_shared_data_pick_alike() -> void:
 		var lines: Array = []
 		var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 		_main.battle_log.entry_added.connect(tap)
-		_main._roll_off_decided(1)
+		SoloHarness.roll_off_decided(_main, 1)
 		_main.battle_log.entry_added.disconnect(tap)
 		var state := {"lines": lines.filter(func(l: String) -> bool: return l.begins_with("Infiltrate:"))}
 		for entry in shared:
