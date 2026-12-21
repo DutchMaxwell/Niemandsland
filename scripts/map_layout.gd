@@ -56,8 +56,8 @@ const TERRAIN_DESCRIPTIONS := {
 const GRID_SIZE_INCHES := 3.0
 const INCHES_TO_METERS := 0.0254
 
-# Core Rules, p. 1, The Battlefield (v3.6.1, Regiments v3.6.0). Smaller tables keep the same minimum.
-const TERRAIN_MINIMUM := {"gf": 15, "aof": 15, "gff": 20, "aofs": 20, "aofr": 10}
+# Core Rules p. 1, The Battlefield (v3.6.1); Age of Fantasy: Regiments Advanced Rules 3.6.1 sets aofr's terrain minimum.
+const TERRAIN_MINIMUM := {"gf": 15, "aof": 15, "gff": 20, "aofs": 20, "aofr": 15}
 
 # Deployment zone types (must match terrain_overlay.gd)
 # NOTE: Only FRONT_LINE is from OPR free rules.
