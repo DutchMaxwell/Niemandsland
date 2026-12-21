@@ -1434,6 +1434,12 @@ pub const PENDING_EPOCH_V361_UNREAD_UNIT_RULES: u32 = 195;
 /// and a live "Enhanced Shadowborn" grant keeps a Shadowborn unit's range cut after it moved (`buff_grants`). Below 196
 /// the records are stamped and spent as recorded, and nothing reads them.
 pub const PENDING_EPOCH_V361_BUFF_GRANTS: u32 = 196;
+/// Pending (0.3.17): live rule grants (`Rending`, `Shred`, `Unstoppable`) honour the record's phase scope
+/// (`"shooting"` reaches shooting only, `"melee"` reaches melee only, `""` and `"attacking"` stay both-phase) in
+/// `sim::ctx_live` and `sim::ctx_live_vs`, and AoF: Skirmish Outskirt Raiders `Surge when Shooting Aura` honours its
+/// `shooting_only` flag in `unit.rs` and `estimate.rs`. Below 198 the scope-blind grant reads and unscooped Surge walk
+/// replay unchanged.
+pub const PENDING_EPOCH_GRANT_SCOPE: u32 = 198;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
