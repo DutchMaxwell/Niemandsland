@@ -150,6 +150,24 @@ func test_an_item_surfaces_its_unresolved_granted_rule_not_its_name() -> void:
 	assert_array(_noted_rules()).not_contains(["Made-Up Kit"])
 
 
+## An upgrade item whose content holds only a weapon is a weapon container, not a rule; its name
+## must not reach the manual-rule note.
+func test_weapon_only_item_name_gets_no_manual_note() -> void:
+	var api: OPRApiClient = auto_free(OPRApiClient.new())
+	var parsed := api._parse_tts_unit({
+		"name": "Herald of Lust", "size": 1, "quality": 3, "defense": 3,
+		"rules": [{"name": "Hero"}],
+		"loadout": [
+			{"name": "Song of Banishment", "type": "ArmyBookItem", "count": 1,
+				"content": [{"name": "Storm of Lust", "type": "ArmyBookWeapon", "range": 15, "attacks": 3,
+					"specialRules": [{"name": "Limited", "type": "ArmyBookRule"}]}]},
+		],
+	})
+	var unit := _unit("gf", "daemons_of_lust", parsed.special_rules, parsed.item_grants)
+	SoloHarness.log_unmodeled_rules(_main, unit)
+	assert_array(_noted_rules()).not_contains(["Song of Banishment"])
+
+
 # === Fix 4: the spell note only for spells the table cannot apply ===
 
 const SPELL_NOTE_HEAD := "Note: spell effects other than damage are not auto-applied"
