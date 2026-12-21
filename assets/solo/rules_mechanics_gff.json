@@ -9060,7 +9060,9 @@
     "rated": false,
     "book_version": "3.5.3",
     "params": {
-     "range_bonus_in": 6,
+     "beneficiary": "attackers",
+     "grants_rule": "+6\" shooting range",
+     "scope": "shooting",
      "range_in": 18,
      "target": "enemy",
      "once": true,
@@ -12280,11 +12282,11 @@
     "rated": false,
     "book_version": "3.6.1",
     "params": {
+     "grants_rule": "+6\" shooting range",
      "max_targets": 3,
      "once": true,
-     "phase": "shoot",
-     "range_bonus_in": 6,
      "range_in": 12,
+     "scope": "shooting",
      "target": "friendly"
     },
     "since_epoch": 112

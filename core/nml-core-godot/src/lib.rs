@@ -511,6 +511,7 @@ impl NmlCore {
     #[func]
     fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let seams = self.seams_for_step();
         let slot = self.slab[i].as_ref().unwrap();
         let state = &slot.cap.state;
         let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
@@ -518,7 +519,7 @@ impl NmlCore {
             Ok(t) => t,
             Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
         };
-        let why = nml_core::activation::rush_shot_refusal(&slot.statics, state, si, declared, &t);
+        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams.rules_epoch);
         vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
     }
 

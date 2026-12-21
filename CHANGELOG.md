@@ -13,6 +13,8 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
+- **Pending rules epoch 199: Quick Shot Mark, Increased Shooting Range Buff and Mega Corps Increased Shooting Range Mark take effect.** A rushing friendly unit without Quick Shot can now shoot a unit marked with Quick Shot Mark (and only a marked unit), spending the mark and naming it in the battle log; Increased Shooting Range Buff gives its picked friendly unit +6" shooting range once; and Grimdark Future: Firefight Mega Corps Increased Shooting Range Mark gives friendly shooters +6" reach against the marked enemy once. Earlier recordings replay unchanged.
+
 - **Pending rules epoch 195: Brute Courage and Thrust in Melee take effect in the rules core.** A Shaken Brute Coalitions (Grimdark Future: Firefight) or Brute Clans (Age of Fantasy: Skirmish) unit where most models carry Brute Courage now rolls its 4+ round-start recovery die in the core as well as at the table, and a model with Thrust in Melee (Grimdark Future and Grimdark Future: Firefight) now gains Thrust (+1 to hit and AP +1 on the charge) on its melee weapons, with a battle-log line when it applies. Earlier recordings replay unchanged.
 
 - **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.
