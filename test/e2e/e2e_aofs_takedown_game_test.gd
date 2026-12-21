@@ -125,6 +125,8 @@ func test_takedown_game(timeout := 300000, do_skip := not TG.has_input(),
 		.is_not_empty()
 	assert_array(_rule_lines(r["lines"], e["rule"])).override_failure_message("no named %s line: %s" % [e["rule"], r["lines"]]) \
 		.is_not_empty()
+	assert_array(_pick_lines(r["lines"], e["rule"])).override_failure_message("no line names the model the %s took: %s" % [
+		e["rule"], r["lines"]]).is_not_empty()
 	assert_bool(r["open_after"] or r["stale"]).override_failure_message("a Takedown choice is left over").is_false()
 	assert_array(runs[1]["lines"]).override_failure_message("the replay's log differs").is_equal(r["lines"])
 	assert_array(runs[1]["wounds"]).override_failure_message("the replay's wounds differ").is_equal(r["wounds"])
@@ -140,6 +142,8 @@ func test_takedown_game_ai_carrier(timeout := 300000, do_skip := not TG.has_inpu
 	var r := await _charge(t[0], t[1], true, 0)
 	assert_bool(r["finished"]).override_failure_message("the AI activation never finished: %s" % [r["lines"]]).is_true()
 	assert_bool(r["prompted"]).override_failure_message("a pick prompt blocked the AI's charge").is_false()
+	assert_array(_pick_lines(r["lines"], e["rule"])).override_failure_message("no line names the model the %s took: %s" % [
+		e["rule"], r["lines"]]).is_not_empty()
 	assert_array(_rule_lines(r["lines"], e["rule"])).override_failure_message("no named %s line: %s" % [e["rule"], r["lines"]]) \
 		.is_not_empty()
 	RosterSweep.free_units(_main, t[2])
@@ -148,6 +152,13 @@ func test_takedown_game_ai_carrier(timeout := 300000, do_skip := not TG.has_inpu
 ## The lines that name the carrier's rule ("Takedown Strike: ..." and "Takedown Strike (Limited) is used up ...").
 func _rule_lines(lines: Array, rule: String) -> Array:
 	return lines.filter(func(l: String) -> bool: return l.begins_with(rule + ":") or l.begins_with(rule + " ("))
+
+
+## Rules must log: the line that names the model a melee Takedown took, in the volley's shape
+## ("Takedown (<weapon>): the <label> of <unit> is killed").
+func _pick_lines(lines: Array, weapon: String) -> Array:
+	return lines.filter(func(l: String) -> bool:
+		return l.begins_with("Takedown (%s): the " % weapon) and (l.ends_with(" is killed") or l.ends_with(" is wounded")))
 
 
 ## Negative control: the identical charge from the carrier-free control list asks no pick and writes no Takedown line.
