@@ -51,3 +51,14 @@ byte-identical goldens and the Python replay-gate tests.
   epoch takes the next free number and moves its pins with it.
 - The cost is accumulated branches in the rules code (`if rule_on(...)`). Removing an old leg is
   a deliberate change that drops replay support for the records below it.
+
+## Amendment (2026-12-21): one file per pending epoch from 199 on
+
+To stop parallel pending-epoch PRs from conflicting at the tail of `core/nml-core/src/acts.rs`,
+each new pending epoch from 199 on lives in its own `.rs` file under `core/nml-core/src/pending/`
+(doc comment + `pub const PENDING_EPOCH_<NAME>: u32 = <n>;`). `core/nml-core/build.rs`
+concatenates those files in name order into `OUT_DIR`, included once near the top of
+`core/nml-core/src/acts.rs` so `crate::acts::PENDING_EPOCH_*` paths keep compiling unchanged.
+`tools/epoch_gate_check.py` checks `acts.rs` plus `core/nml-core/src/pending/` for unique numbers
+and names, the reserved 200-239 AoF: Regiments block, and every pending number staying above
+`CURRENT_RULES_EPOCH`.

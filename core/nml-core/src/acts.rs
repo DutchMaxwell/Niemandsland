@@ -23,6 +23,10 @@ use crate::menu::Candidate;
 use crate::state::{Profile, ProfileCache, Profiles, Roster, State};
 use crate::terrain::{PlainTerrain, Terrain};
 
+// Pending epochs from 199 on live one-per-file under `src/pending/`, concatenated by `build.rs`
+// so parallel pending-epoch PRs do not conflict at the tail of this file (ADR 0002).
+include!(concat!(env!("OUT_DIR"), "/pending_epochs.rs"));
+
 /// The header's `"knobs"` object — `AiActRecorder._header_line`
 /// act_recorder.gd:126-133. Search settings, recorded so a replay never guesses
 /// which A/B arm produced the line.
