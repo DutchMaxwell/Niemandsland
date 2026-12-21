@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Acceptance 0.3.16 nml-6n0i: dragging one model of a squad off the tray leaves the rest on the tray.
+## Acceptance 0.3.16: dragging one model of a squad off the tray leaves the rest on the tray.
 ## The guide must name the partial unit ("1 of 5 models stand on the table — place the WHOLE unit")
 ## instead of silently counting it as placed or saying "Nothing new on the table"; a partial deployment
 ## drop on a hand-placed table says the same hint.

@@ -878,7 +878,7 @@ func _refresh_biome_step() -> void:
 	(_hero.get_node("HeroTag") as Label).text = "GENERATED BOARD · EXAMPLE LOOK" if none else "BIOME REFERENCE · EXAMPLE ARRANGEMENT"
 	if none:
 		var boards := GameSystem.generated_boards(selected_system)
-		if not boards.is_empty():   # nml-hqgb: the board's own render, not the biome photo of another table
+		if not boards.is_empty():   # the board's own render, not the biome photo of another table
 			_preview.texture = load(board_preview_path(str(boards[0])))
 		_preview_title.text = _board_name()
 		_preview_description.text = "This game lays its own battlefield. Generate it when you lay out the table."

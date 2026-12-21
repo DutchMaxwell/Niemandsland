@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## nml-dm0u MuzzlePoint: the shot effect starts at the firing model's weapon (a share of its visible height, forward toward
+## MuzzlePoint: the shot effect starts at the firing model's weapon (a share of its visible height, forward toward
 ## the target), never at the rules sight point above its head; the chalk line keeps the sight pairs, and a cue without
 ## muzzle points (an older peer) draws the sight pairs as before.
 

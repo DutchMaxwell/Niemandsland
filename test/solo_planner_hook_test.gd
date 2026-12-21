@@ -254,7 +254,7 @@ func test_act_executes_the_planned_rush() -> void:
 	assert_float(pos.distance_to(Vector3(0, 0, 12.0 * IN2M)) / IN2M).is_less(3.5)
 
 
-## nml-2ez1: the planner intent is an AI decision record (shown only with the reasoning toggle);
+## The planner intent is an AI decision record (shown only with the reasoning toggle);
 ## it leaked into report rule notes, so main printed it as a battle-log line with the toggle OFF.
 func test_planner_intent_stays_in_decision_records_not_rule_notes() -> void:
 	var sc := _controller()

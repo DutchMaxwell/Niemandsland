@@ -1,6 +1,6 @@
 class_name MuzzlePoint
 extends RefCounted
-## Presentation only (nml-dm0u): where a firing model's shot EFFECT starts. The rules tracer and the LOS sight points use
+## Presentation only: where a firing model's shot EFFECT starts. The rules tracer and the LOS sight points use
 ## the unit's sight height (`SoloController.unit_sight_height_m`, a rules value from the base size), which can sit above a
 ## small model's head, so the muzzle flash, smoke and flamer gout floated over the shooter. The effect now starts at the
 ## model's own weapon height: a share of its visible height above the base (never above the sight point), pushed forward
@@ -32,7 +32,7 @@ static func of_model(model: ModelInstance, from: Vector3, to: Vector3, sight_h: 
 
 
 ## The pairs the shot show draws: each pair's start replaced by the cue's muzzle origin `m` when the cue carries one per pair
-## (a cue from a build before nml-dm0u has none: the sight pairs as before).
+## (a cue from an older build has none: the sight pairs as before).
 static func show_pairs(pairs: Array, m: Variant) -> Array:
 	if not (m is Array) or (m as Array).size() != pairs.size() \
 			or not (m as Array).all(func(v: Variant) -> bool: return v is Vector3 and (v as Vector3).is_finite()):

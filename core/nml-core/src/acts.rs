@@ -1367,7 +1367,7 @@ pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
 /// (Tough: Heroes are assigned wounds last). From 181 a charge or a volley NAMED at a joined Hero whose host still has
 /// living models engages the HOST's unit (`sim::combat_unit`), and the log names the rule. Below 181 only the
 /// `hero_last` header knob redirects it, which the table never stamps, so the Hero fought and took the hits alone
-/// (acceptance defect nml-6bqq, 19.12.). Earlier recordings keep that.
+/// (acceptance defect, 19.12.). Earlier recordings keep that.
 pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
 
 pub const CURRENT_RULES_EPOCH: u32 = 181;
@@ -1376,7 +1376,7 @@ pub const CURRENT_RULES_EPOCH: u32 = 181;
 /// (`spell::mark_since_epoch`): the record on each picked unit belongs to its next friendly melee attacker and is spent by
 /// that melee only. Below 182 the grant never lands, so every earlier recording replays byte-exact.
 pub const PENDING_EPOCH_GFF_MELEE_MARK: u32 = 182;
-/// Pending (0.3.17, nml-ukwb): the casualty pick keeps the group coherent (GF / AoF Core Rules v3.6.1 p.1 Coherency) for
+/// Pending (0.3.17): the casualty pick keeps the group coherent (GF / AoF Core Rules v3.6.1 p.1 Coherency) for
 /// every group of three or more bodies. `casualty::chain_casualty_order` skipped the pick for a unit of two models without
 /// counting its joined Heroes, so two models with a joined Hero lost the middle model and split. From 183 the short cut
 /// counts the whole group (host models plus joined Heroes); below 183 every recording replays its order.
@@ -1416,6 +1416,11 @@ pub const PENDING_EPOCH_AI_ACTIVATION_SECTIONS: u32 = 188;
 /// Channel's rated grant (Ravage Aura -> Ravage(+1)) lost its rating. From 189 `unit::apply_picked_aura_grants` reads the
 /// grant through the bearer's own aura row (or its rated `grants`); below 189 every recipient replays as recorded.
 pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
+/// Pending (0.3.17): The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight /
+/// AoF: Skirmish Advanced Rules v3.6.1 p.24, Attack & Defend Missions): the defender sets up the one marker within 12" of the table centre, so a solo AI
+/// defender places it there by the Solo & Co-op objective procedure (`objectives::solo_disc_spot`). Below 190 the
+/// marker stands on the exact centre, as recorded.
+pub const PENDING_EPOCH_MISSION_MARKER_SPOTS: u32 = 190;
 /// Pending (0.3.17): two v3.6.1 static unit rules that the rules map modeled but the core did not read.
 /// (1) Brute Courage (GF: Firefight Brute Coalitions, AoF: Skirmish Brute Clans, Battleborn primitive): a Shaken unit
 /// where most models carry it rolls its 4+ round-start recovery die in `unit::battleborn_recover_target_of` /
@@ -1429,6 +1434,12 @@ pub const PENDING_EPOCH_V361_UNREAD_UNIT_RULES: u32 = 195;
 /// and a live "Enhanced Shadowborn" grant keeps a Shadowborn unit's range cut after it moved (`buff_grants`). Below 196
 /// the records are stamped and spent as recorded, and nothing reads them.
 pub const PENDING_EPOCH_V361_BUFF_GRANTS: u32 = 196;
+/// Pending (0.3.17): live rule grants (`Rending`, `Shred`, `Unstoppable`) honour the record's phase scope
+/// (`"shooting"` reaches shooting only, `"melee"` reaches melee only, `""` and `"attacking"` stay both-phase) in
+/// `sim::ctx_live` and `sim::ctx_live_vs`, and AoF: Skirmish Outskirt Raiders `Surge when Shooting Aura` honours its
+/// `shooting_only` flag in `unit.rs` and `estimate.rs`. Below 198 the scope-blind grant reads and unscooped Surge walk
+/// replay unchanged.
+pub const PENDING_EPOCH_GRANT_SCOPE: u32 = 198;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH

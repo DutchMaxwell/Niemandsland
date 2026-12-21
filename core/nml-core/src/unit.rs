@@ -4859,7 +4859,9 @@ fn stamp(
         // reading; below 17 "Surge when Shooting" replays the unscooped walk
         // every corpus was recorded with.
         let scope_live = hit.shooting_only
-            && (hit.name != "Surge when Shooting" || rule_on(rules_epoch, EPOCH_17_SURGE_SCOPE));
+            && (hit.name != "Surge when Shooting" || rule_on(rules_epoch, EPOCH_17_SURGE_SCOPE))
+            && (hit.name != "Surge when Shooting Aura"
+                || rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE));
         // EPOCH_50_SURGE_LOW (sweep F, row "Great Sergeant"): the entry's own
         // printed low window — `surge_low: 5` on the plain auto-hit form was
         // dead data in BOTH stamp loops (this walk and the table's alias loop
