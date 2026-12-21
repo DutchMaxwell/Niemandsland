@@ -7648,8 +7648,11 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return hero_option
 	if options.has(keyed):
 		return keyed
-	if picked == target and slot >= 0 and slot < options.size() and options.has("slot:%d" % slot):
-		return str(options[slot])
+	# The named target's model answers the option at its living position: the core lists one plain `slot:<n>` per living
+	# model in order, and `<n>` is a capture slot that skips models already removed in this activation (an Impact casualty).
+	var positional := str(options[slot]) if picked == target and slot >= 0 and slot < options.size() else ""
+	if positional.begins_with("slot:") and positional.count(":") == 1:
+		return positional
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"Takedown: the core does not offer %s here - the automatic pick stands" % picked.get_name(), true)

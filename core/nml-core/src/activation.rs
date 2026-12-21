@@ -1298,9 +1298,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     for (i, x) in t.iter().enumerate() {
         let Input::Choice { id, option } = x else { continue };
         if id.starts_with(TAKEDOWN_MODEL) && id.ends_with(":melee") {
-            let slot = option.strip_prefix("slot:").and_then(|s| s.parse::<usize>().ok());
+            // From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a joined Hero answers `hero:<key>`, carried as its pick token
+            // (`sim::takedown_hero_token`); the melee offers it only from 192, so an older transcript's answer is refused there.
+            let hero = option.strip_prefix("hero:").and_then(|k| state.roster.index.get(k)).map(|&h| crate::sim::takedown_hero_token(h));
+            let slot = option.strip_prefix("slot:").and_then(|s| s.parse::<usize>().ok()).or(hero);
             if !option.is_empty() && slot.is_none() {
-                return ActStep::Refused { index: i, reason: format!("{option} is not a slot (slot:<n>) for {id}") };
+                return ActStep::Refused { index: i, reason: format!("{option} is not a slot (slot:<n>) or a joined Hero (hero:<key>) for {id}") };
             }
             wound.retain(|w| w.1 != *id);
             wound.push((i, id.clone(), slot.map(|n| vec![n])));
@@ -1547,7 +1550,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else if c.answer.is_none() {
             events.push((*at, c.order, Pending::Ask {
                 id: c.id.clone(),
-                options: options.iter().map(|s| format!("slot:{s}")).collect(),
+                options: options.iter().map(|&s| match crate::sim::takedown_hero_of(s) {
+                    Some(h) => format!("hero:{}", state.roster.keys[h]),
+                    None => format!("slot:{s}"),
+                }).collect(),
                 owner: owner.clone(),
                 lines: c.lines.clone(),
                 landings: c.landings.clone(),
