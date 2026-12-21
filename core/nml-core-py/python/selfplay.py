@@ -413,6 +413,7 @@ def _deploy_arena(
     phases: list[dict[str, Any]] | None = None,
     reserve: list[bool] | None = None,
     mission_keys: set[str] | None = None,
+    aura_grants: dict[str, list[str]] | None = None,
 ) -> tuple[list[list[list[float]]], list[list[list[float]]], set[str], list[list[Any]]]:
     """The table's pre-game through the step-7 binding: `deploy_side` per side
     with the per-side stream `seed + slot` (arena_match.gd:486-488 — the game
@@ -443,6 +444,10 @@ def _deploy_arena(
             data, _faction_from_path(path, str(data.get("gameSystem", ""))), int(slot), rules_epoch
         )
         _gate_transport_fill(roster[slot], rules_epoch)
+        for spec in roster[slot]:  # a unit picked before deployment by a deployment-rule aura deploys by its grant
+            granted = {g.removesuffix(AURA_GRANT_MARK) for g in (aura_grants or {}).get(spec["key"], [])}
+            spec["ambush"] = spec["ambush"] or bool(granted & {"Ambush", "Infiltrate", "Rapid Ambush"})
+            spec["scout"] = spec["scout"] or "Scout" in granted
         hero_fold.update(fold)
     objs2 = [[o[0], o[2]] for o in objectives]
     sequence: list[list[Any]] = []
@@ -579,14 +584,43 @@ def _write_command_picks(units1: list[dict[str, Any]], units2: list[dict[str, An
 AURA_GRANT_MARK = " (aura)"
 
 
-def _aura_picks_at_deploy(core, plain: dict[str, Any]) -> dict[str, dict[str, list[str]]]:
+def _aura_picks_before_deploy(core, sides: list[list[dict[str, Any]]], attached_to: dict[str, str] | None,
+                              lines: list[str] | None = None) -> dict[str, dict[str, list[str]]]:
+    """From PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT a skirmish aura that grants a deployment rule (Ambush, Infiltrate,
+    Scout) picks before the first unit deploys (`Core.deployment_aura_picks`: the highest-cost friendly units without the
+    grant): `sides` = player 1's and player 2's profiles; a joined hero is part of its host, so only hosts are units here.
+    Returns bearer key -> aura -> picks, the `_aura_picks_at_deploy` shape; {} below the epoch. Each aura's battle-log
+    line (bearer, rule, picks) goes to `lines`."""
+    joined = attached_to or {}
+    heroes: dict[str, list[dict[str, Any]]] = {}
+    for u in (u for side in sides for u in side):
+        if joined.get(u["unit_id"]):
+            heroes.setdefault(joined[u["unit_id"]], []).append(u)
+    picks: dict[str, dict[str, list[str]]] = {}
+    for player, units in enumerate(sides, start=1):
+        side = [u for u in units if not joined.get(u["unit_id"])]
+        if not side:
+            continue
+        rows = [(u["unit_id"], str(u.get("name", "")), player,
+                 int(u.get("cost", 0)) + sum(int(h.get("cost", 0)) for h in heroes.get(u["unit_id"], [])),
+                 [str(r) for m in [u] + heroes.get(u["unit_id"], []) for r in m["special_rules"]]) for u in side]
+        for bearer, aura, keys, line in core.deployment_aura_picks(side[0]["game_system"], side[0]["faction_folder"], rows):
+            picks.setdefault(bearer, {})[aura] = list(keys)
+            if lines is not None:
+                lines.append(line)
+    return picks
+
+
+def _aura_picks_at_deploy(core, plain: dict[str, Any], fixed: dict[str, dict[str, list[str]]] | None = None
+                           ) -> dict[str, dict[str, list[str]]]:
     """A skirmish "<X> Aura" reaches its bearer's unit and up to two friendly units picked before the start of the game
     (Firefight / AoF: Skirmish army books, 3.6.1). Which auras pick is the core's (`Core.picked_auras`: the skirmish books,
     from their catalogue epoch); each picks the two nearest placed living friendly units (`nml_core.nearest_friendly_picks`,
-    the table's auto-fill in `AuraPicks.at_battle_start`). Returns bearer key -> aura -> picks; {} = no picking aura."""
+    the table's auto-fill in `AuraPicks.at_battle_start`); the picks `fixed` before deployment
+    (`_aura_picks_before_deploy`) stand. Returns bearer key -> aura -> picks; {} = no picking aura."""
     auras = core.picked_auras()
     if not auras:
-        return {}
+        return {k: dict(v) for k, v in (fixed or {}).items()}
     units = plain["units"]
 
     def centre(u: dict[str, Any]) -> tuple[float, float] | None:
@@ -602,6 +636,8 @@ def _aura_picks_at_deploy(core, plain: dict[str, Any]) -> dict[str, dict[str, li
         if at is not None:
             rest = [o for o in others if o[0] != key]
             picks[key] = {a: nml_core.nearest_friendly_picks(int(units[key]["player"]), at, rest) for a in auras[key]}
+    for key, by_aura in (fixed or {}).items():  # picked before deployment: those picks stand
+        picks.setdefault(key, {}).update(by_aura)
     return picks
 
 
@@ -3239,6 +3275,16 @@ def _play_game(
     if spawn_profiles:
         header["spawn_profiles"] = spawn_profiles
     _set_header(core, header)
+    # From PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT a deployment-rule aura picks now, before the first unit deploys: each
+    # pick carries the grant into deployment (the deployer's reserve / Scout flags) and into the header the core reads.
+    pre_picks: dict[str, dict[str, list[str]]] = {}
+    pre_pick_lines: list[str] = []
+    if rules_epoch >= nml_core.PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT:
+        pre_picks = _aura_picks_before_deploy(core, [units1, units2], attached_to, pre_pick_lines)
+        for key, grants in _aura_grants_of(pre_picks).items():
+            profiles[key]["special_rules"] = profiles[key]["special_rules"] + [g for g in grants if g not in profiles[key]["special_rules"]]
+        if pre_picks:
+            _set_header(core, header)
     # NML-1130 (PR #448, NML-1103): conditional AP (Shatter/Tear/Disintegrate/
     # Melee Slayer/Piercing Assault/Piercing Hunter) counted the corrected way.
     # `cond_ap=None` (the default) leaves `LEGACY_NO_COND_AP` exactly as the
@@ -3543,7 +3589,7 @@ def _play_game(
             gates=_role_gates(mission_def0, _ai_attacker(mission_def0, opener)),
             phases=_phase_args(mission_def0, _ai_attacker(mission_def0, opener), repo_root,
                                vip["styles"] if vip else None),
-            reserve=reserve_flags, mission_keys=mission_reserved,
+            reserve=reserve_flags, mission_keys=mission_reserved, aura_grants=_aura_grants_of(pre_picks),
         )
     elif deploy_rng_seed is None:
         pos1 = deploy_zone(units1, -TABLE_D_IN / 2.0, 12.0, drng)
@@ -3589,7 +3635,7 @@ def _play_game(
         plain["vp"], plain["vp_flavour"], plain["vp_memo"] = [0, 0], vp_flavour, {}
     if markers_meta:
         plain["markers_meta"], plain["destroy_seq"] = markers_meta, [0]
-    aura_picks = _aura_picks_at_deploy(core, plain)  # fixed once, at deployment end, like the command-group picks
+    aura_picks = _aura_picks_at_deploy(core, plain, pre_picks)  # fixed once, at deployment end, like the command-group picks
     live_grants = _aura_grants_of(aura_picks)
     _write_aura_prof(plain, profiles, live_grants)
     state = core.state_of(plain)
@@ -3687,6 +3733,9 @@ def _play_game(
         "tool": "core_selfplay_py",
         # Delayed Action (the pass step): present only when a side passed, so a game below the epoch is the same object.
         **({"passes": passes} if passes else {}),
+        # The battle-log lines of the picks a deployment-rule aura took before deployment (PENDING_EPOCH_AURA_PICKS_BEFORE_
+        # DEPLOYMENT): present only when one picked, so every other game is the same object.
+        **({"aura_pick_lines": pre_pick_lines} if pre_pick_lines else {}),
         # The CROSS-SIDE placement order (GF v3.5.1 p.6), `[[slot, unit key], ..]`
         # — the same fact tools/pregame_dump.gd writes as `placement_sequence`,
         # and the ONLY place a game record can show that the sides alternated.

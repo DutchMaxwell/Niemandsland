@@ -278,6 +278,79 @@ pub fn picked_auras(reg: &mut Registries, p: &crate::state::Profile, rules_epoch
     out
 }
 
+/// The rules a unit deploys by: an aura granting one of them must reach its picks before deployment
+/// (`deployment_aura_picks`).
+pub const DEPLOYMENT_GRANTS: [&str; 4] = ["Ambush", "Infiltrate", "Rapid Ambush", "Scout"];
+
+/// One unit as the pre-deployment pick sees it: its key, its name, its player, its cost (points) and every rule its
+/// models carry (the unit's own and each joined hero's).
+#[derive(Debug, Clone)]
+pub struct PickUnit {
+    pub key: String,
+    pub name: String,
+    pub player: i64,
+    pub cost: i64,
+    pub rules: Vec<String>,
+}
+
+/// One aura's picks taken before deployment (`deployment_aura_picks`) and the battle-log line that names them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PreDeployPick {
+    pub bearer: String,
+    pub aura: String,
+    pub picks: Vec<String>,
+    pub line: String,
+}
+
+/// From `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`: the picks of every picking skirmish aura that grants a deployment
+/// rule (`DEPLOYMENT_GRANTS`), taken before the first unit deploys - there are no positions yet, so the nearest-unit fill
+/// cannot choose them. Each such aura of `units` (bearers in key order) picks up to its row's `max_picks - 1` friendly
+/// units of the bearer's player that lack the granted rule, the highest cost first, ties by key. Answers one
+/// `PreDeployPick` per aura, its battle-log line naming the bearer, the rule and the picks (also traced); empty below the
+/// epoch, outside the skirmish books and for every other aura (those keep the nearest-at-deployment-end picks).
+pub fn deployment_aura_picks(reg: &mut Registries, system: &str, faction: &str, units: &[PickUnit], rules_epoch: u32)
+    -> Vec<PreDeployPick> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT)
+        || !book(system).auras_pick_from.is_some_and(|e| crate::acts::rule_on(rules_epoch, e)) {
+        return Vec::new();
+    }
+    reg.set_rules_epoch(rules_epoch);
+    let map = reg.rules_for(system);
+    let mut bearers: Vec<&PickUnit> = units.iter().collect();
+    bearers.sort_by(|a, b| a.key.cmp(&b.key));
+    let mut out = Vec::new();
+    for u in bearers {
+        let mut seen: Vec<String> = Vec::new();
+        for r in &u.rules {
+            let aura = base_rule_name(r);
+            if !aura.ends_with(" Aura") || seen.contains(&aura) {
+                continue;
+            }
+            seen.push(aura.clone());
+            let Some(e) = map.lookup(faction, &aura).filter(|e| e.param_b("aura_expand") && e.param_i("max_picks", 0) > 1) else {
+                continue;
+            };
+            let granted = if e.primitive.as_deref() == Some("Aura Channel") { base_rule_name(e.param_s("grants")) }
+                else { aura.trim_end_matches(" Aura").to_string() };
+            if !DEPLOYMENT_GRANTS.contains(&granted.as_str()) {
+                continue;
+            }
+            let mut pool: Vec<&PickUnit> = units.iter()
+                .filter(|o| o.player == u.player && o.key != u.key && !o.rules.iter().any(|x| base_rule_name(x) == granted))
+                .collect();
+            pool.sort_by(|a, b| b.cost.cmp(&a.cost).then_with(|| a.key.cmp(&b.key)));
+            let n = usize::try_from(e.param_i("max_picks", 0) - 1).unwrap_or(0);
+            let chosen: Vec<&PickUnit> = pool.into_iter().take(n).collect();
+            let names: Vec<&str> = chosen.iter().map(|o| o.name.as_str()).collect();
+            let line = if names.is_empty() { format!("{granted}: {}'s {aura} reaches no other unit (picked before deployment)", u.name) }
+                else { format!("{granted}: {}'s {aura} also reaches {} (picked before deployment)", u.name, names.join(" and ")) };
+            crate::sim::trace_rule("aura-pick", &aura, &line);
+            out.push(PreDeployPick { bearer: u.key.clone(), picks: chosen.iter().map(|o| o.key.clone()).collect(), aura, line });
+        }
+    }
+    out
+}
+
 /// Ruling D16: the default command-group picks of a unit of `player` whose models' centre is `at` (world XZ): the two
 /// nearest LIVING friendly units of `others` (key, player, alive, centre), ties by key. The deployer calls it once at
 /// deployment end (selfplay through the binding, `State::default_command_picks` in the core).

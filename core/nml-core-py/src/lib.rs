@@ -1288,6 +1288,19 @@ impl Core {
         }).collect())
     }
 
+    /// The picks a skirmish aura granting a deployment rule takes before the first unit deploys, at the header's epoch
+    /// (`rules::deployment_aura_picks`): `units` = (key, name, player, cost, every rule its models carry) of one side's army in
+    /// `system` / `faction`. Answers (bearer key, aura, picked keys, battle-log line); empty below
+    /// `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`.
+    fn deployment_aura_picks(&mut self, system: &str, faction: &str, units: Vec<(String, String, i64, i64, Vec<String>)>)
+        -> PyResult<Vec<(String, String, Vec<String>, String)>> {
+        let reg = self.reg.as_mut().ok_or_else(Core::no_header)?;
+        let units: Vec<nmlcore::rules::PickUnit> = units.into_iter()
+            .map(|(key, name, player, cost, rules)| nmlcore::rules::PickUnit { key, name, player, cost, rules }).collect();
+        Ok(nmlcore::rules::deployment_aura_picks(reg, system, faction, &units, self.knobs.rules_epoch)
+            .into_iter().map(|p| (p.bearer, p.aura, p.picks, p.line)).collect())
+    }
+
     /// True when the header carried a board — a `Terrain::absent()` is the
     /// `terrain_at.is_valid() == false` case, and `resolve` then leaves the
     /// mover's cover flag exactly as the parent state had it.
@@ -3249,6 +3262,7 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("EPOCH_114_DELAYED_ACTION", nmlcore::pass_turn::EPOCH_114_DELAYED_ACTION)?;
     m.add("RETIRED_KNOBS", nmlcore::RETIRED_KNOBS.iter().copied().collect::<BTreeMap<&str, &str>>())?;
     m.add("EPOCH_111_SKIRMISH_CATALOGUE", nmlcore::acts::EPOCH_111_SKIRMISH_CATALOGUE)?;
+    m.add("PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT", nmlcore::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT)?;
     m.add("EPOCH_104_TWO_BEARERS", nmlcore::acts::EPOCH_104_TWO_BEARERS)?;
     m.add("EPOCH_66_DISTANCE_TRUTH", nmlcore::acts::EPOCH_66_DISTANCE_TRUTH)?;
     // Rules 3.6 (MOR-19b): the py-side band fold's gate for Ethereal's optional placement.

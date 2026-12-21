@@ -5136,6 +5136,18 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Infiltrate",
+     "book_version": "3.6.1",
+     "params": {
+      "counts_as": "Ambush",
+      "min_enemy_dist_in": 3,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
