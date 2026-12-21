@@ -72,11 +72,12 @@ func _table(charger_list: String, carrier_name: String, opponent_list: String, a
 	return [charger, target, mine + theirs]
 
 
-## One legal charge, the way the table's own charge sends it (`no_defender_step` for a human-held defender). A
-## human-held defender answers its own strike-back card with "Strike back", as a player clicks it.
+## One legal charge, the way the table's own charge sends it (`no_defender_step` for a human-held defender). The two
+## seats are one human and one AI, so the defender is human exactly when the charger is the AI (`ai`). A human-held
+## defender answers its own strike-back card with "Strike back", as a player clicks it.
 func _charge(charger: GameUnit, target: GameUnit, ai: bool, pick: int) -> Dictionary:
 	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id,
-		"no_defender_step": not _main._solo_is_ai_unit(target)}]
+		"no_defender_step": ai}]
 	_answering = true
 	_strike_back_when_asked()
 	var r := await TG.drive(get_tree(), _main, charger, target, intent, ai, pick, _lines,
