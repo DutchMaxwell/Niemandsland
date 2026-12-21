@@ -13,6 +13,8 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
+- **Pending rules epoch 198: phase-scoped Rending, Shred, Unstoppable and Surge grants stay in their own phase.** Shooting-only grants (Rending when Shooting Aura, Blessed Ammo, Cursed Arrows and Age of Fantasy: Skirmish Outskirt Raiders Surge when Shooting Aura) no longer apply in melee, and melee-only grants (Head Bang, Magic Fists, Dark Assault and Drain Spirit) no longer apply when shooting. Both-phase grants keep working in shooting and melee, and earlier recordings replay unchanged.
+
 - **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.
 
 - **Pending rules epoch 182: Berserker Frenzy marks enemies for melee.** The Grimdark Future: Firefight Berserker Clans spell picks up to two enemy units, and the next friendly melee against each strikes with AP +1, once per marked unit. It used to be cast without an effect. Games recorded before epoch 182 replay unchanged.

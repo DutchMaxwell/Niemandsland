@@ -6288,7 +6288,12 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         c.defense_mod = -mods::sum_logged(state, i, mods::Role::Defense, melee, un, "defense", |r| r.def_mod + r.defense_mod);
         c.defense_mod_parts = defense_mod_parts_of(state, i, melee);
     }
-    c.unstoppable_grant = grants && mods::granted(state, i, "Unstoppable");
+    let scoped_grants = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
+    c.unstoppable_grant = grants && if scoped_grants {
+        mods::granted_for_phase(state, i, "Unstoppable", melee)
+    } else {
+        mods::granted(state, i, "Unstoppable")
+    };
     // EPOCH 34 UNSTOPPABLE MARK — the mark's CLAMP half rides the SAME
     // once-grant ("Unstoppable", the mark's base name, spent with the
     // exchange like the Regeneration half — one record, never twice), but
@@ -6298,7 +6303,12 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // half of the grant (`""`/`"melee"` scopes): the shooting-scoped aura
     // record stops feeding the mark stamp, so it can no longer arm the MELEE
     // clamp (or log the mark's "(once)" line) through the scope-blind union.
-    c.unstoppable_mark = if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
+    // PENDING_EPOCH_GRANT_SCOPE (198) — melee-scoped records (e.g. Drain Spirit)
+    // stop arming `unstoppable_mark` on shooting reads while `""` and `"attacking"`
+    // stay active in both phases.
+    c.unstoppable_mark = if scoped_grants {
+        grants && mods::granted_mark_for_phase(state, i, "Unstoppable", melee)
+    } else if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
         grants && mods::granted_in_scope(state, i, "Unstoppable", false)
     } else {
         c.unstoppable_grant && rule_on(rules_epoch, EPOCH_34_UNSTOPPABLE_MARK)
@@ -6310,6 +6320,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // read's final answer (the scope-blind union below 37, the melee half from
     // 37 — the shooting-scoped aura stops bypassing melee Regeneration).
     c.unstoppable_aura = rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA)
+        && (!scoped_grants || !melee)
         && (grants && mods::granted_shooting_scoped(state, i, "Unstoppable"));
     if !melee && rule_on(rules_epoch, crate::acts::EPOCH_148_JOINED_SHOOTING_AURA) {
         let host = state.attached_to[i].unwrap_or(i);
@@ -6320,7 +6331,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             c.unstoppable_grant = true; // bypass Regeneration
         }
     }
-    c.unstoppable_regen_melee = if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
+    c.unstoppable_regen_melee = if scoped_grants {
+        melee && grants && mods::granted_for_phase(state, i, "Unstoppable", true)
+    } else if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
         grants && mods::granted_in_scope(state, i, "Unstoppable", false)
     } else {
         c.unstoppable_grant
@@ -6333,10 +6346,18 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // The rending/thrust legs of the same grant bridge (main.gd:16576-16589),
     // and the Ctx-flag grants the rung E buffs hand out — each lands exactly
     // where the static has-rule test already stamped its flag.
-    c.rending_grant = grants && mods::granted(state, i, "Rending");
+    c.rending_grant = grants && if scoped_grants {
+        mods::granted_for_phase(state, i, "Rending", melee)
+    } else {
+        mods::granted(state, i, "Rending")
+    };
     c.thrust_grant = grants && mods::granted(state, i, "Thrust");
     c.relentless_grant = grants && mods::granted(state, i, "Relentless");
-    c.shred_grant = grants && mods::granted(state, i, "Shred");
+    c.shred_grant = grants && if scoped_grants {
+        mods::granted_for_phase(state, i, "Shred", melee)
+    } else {
+        mods::granted(state, i, "Shred")
+    };
     c.bane_grant = rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Bane when Shooting");
     c.unpredictable = c.unpredictable || (grants && mods::granted(state, i, "Unpredictable Fighter"));
     c.guarded = c.guarded || (grants && mods::granted(state, i, "Guarded"));
@@ -6653,13 +6674,22 @@ pub fn ctx_live_vs(
     rules_epoch: u32,
 ) -> Ctx {
     c = ctx_live(c, statics, state, i, melee, rules_epoch);
-    c.rending_grant = c.rending_grant || mods::granted_vs(state, target, "Rending");
+    let scoped_grants = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
+    c.rending_grant = c.rending_grant || if scoped_grants {
+        mods::granted_vs_for_phase(state, target, "Rending", melee)
+    } else {
+        mods::granted_vs(state, target, "Rending")
+    };
     c.furious = c.furious || mods::granted_vs(state, target, "Furious");
     c.relentless_grant = c.relentless_grant || mods::granted_vs(state, target, "Relentless");
     if c.relentless_grant {
         c.relentless_from = mods::grant_source(state, i, target, "Relentless");
     }
-    c.shred_grant = c.shred_grant || mods::granted_vs(state, target, "Shred");
+    c.shred_grant = c.shred_grant || if scoped_grants {
+        mods::granted_vs_for_phase(state, target, "Shred", melee)
+    } else {
+        mods::granted_vs(state, target, "Shred")
+    };
     c.bane_mark_grant = rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) && mods::marked_vs(state, target, "Bane Mark");
     if rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.slayer_grant = c.slayer_grant || mods::granted_vs(state, target, "Slayer");

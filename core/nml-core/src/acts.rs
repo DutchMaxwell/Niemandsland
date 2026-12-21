@@ -1405,6 +1405,12 @@ pub const PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES: u32 = 187;
 /// unit (`ai_sections::pick`). The v3.5.1 overlay that activated Counter units last in their section is in no 3.6 book
 /// and ends here. Below 188 the table's two halves split at the table's centre line, its D6 and that overlay stay.
 pub const PENDING_EPOCH_AI_ACTIVATION_SECTIONS: u32 = 188;
+/// Pending (0.3.17): live rule grants (`Rending`, `Shred`, `Unstoppable`) honour the record's phase scope
+/// (`"shooting"` reaches shooting only, `"melee"` reaches melee only, `""` and `"attacking"` stay both-phase) in
+/// `sim::ctx_live` and `sim::ctx_live_vs`, and AoF: Skirmish Outskirt Raiders `Surge when Shooting Aura` honours its
+/// `shooting_only` flag in `unit.rs` and `estimate.rs`. Below 198 the scope-blind grant reads and unscooped Surge walk
+/// replay unchanged.
+pub const PENDING_EPOCH_GRANT_SCOPE: u32 = 198;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
