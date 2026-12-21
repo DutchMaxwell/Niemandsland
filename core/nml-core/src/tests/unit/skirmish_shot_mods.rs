@@ -57,6 +57,7 @@ fn every_skirmish_imprecise_faction_reads_its_minus_one() {
 /// or the spin-off rows (EPOCH_176_SPINOFF_ROWS) and Reliable when Shooting (EPOCH_177_RELIABLE_WHEN_SHOOTING), or a
 /// lookup-only row that reads from the generic-aura gate (EPOCH_138_GENERIC_AURA: AoF Human Empire Versatile Warrior Aura).
 /// Or the 3.6.1 buff-grant rows (PENDING_EPOCH_V361_BUFF_GRANTS: Bane in Melee / Stealth / Regeneration Buff `next`).
+/// Or the skirmish auras that pick their units (PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: the picking `next` editions).
 #[test]
 fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
     let root = format!("{}/../../assets/solo", env!("CARGO_MANIFEST_DIR"));
