@@ -3961,7 +3961,8 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	var s := {"handle": h, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
-		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
+		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0,
+		"resolved_before": _resolved.get(host.unit_id) if host != null else null}
 	if gu.unit_properties.has("moved_round"):
 		s["moved_round_before"] = gu.unit_properties["moved_round"]
 	for u in [gu] + gu.get_attached_heroes():   # step 32: each moved_round before the Start (null = none), for the reset
@@ -4155,7 +4156,12 @@ static func cancel(main, gu: GameUnit) -> void:
 			host.unit_properties.erase("reanimated_round")
 		else:
 			host.unit_properties["reanimated_round"] = rb
-		_resolved.erase(host.unit_id)   # one-core-beats/human-door: the cancelled activation is undone
+		# one-core-beats 2.3: the cancelled activation is undone, an earlier one of the round (un-mark, re-mark) keeps its mark
+		var was: Variant = s.get("resolved_before")
+		if was == null:
+			_resolved.erase(host.unit_id)
+		else:
+			_resolved[host.unit_id] = was
 	close_session(main, gu.unit_id)
 
 
@@ -4677,6 +4683,12 @@ static func resolved_by_core(main, gu: GameUnit) -> bool:
 	return r != null and int(r) == int(main.opr_army_manager.current_round)
 
 
+## Whether `gu`'s open session re-opened an activation the core already resolved this round (an un-mark, then a re-mark).
+static func _resolved_before(main, gu: GameUnit) -> bool:
+	var was: Variant = (_sessions[gu.unit_id] as Dictionary).get("resolved_before")
+	return was != null and int(was) == int(main.opr_army_manager.current_round)
+
+
 ## Step 69: the units whose End is running through the core (unit_id -> true).
 static var _ending: Dictionary = {}
 
@@ -4698,6 +4710,8 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		return false
 	if _ending.has(gu.unit_id):
 		return true
+	if _resolved_before(main, gu):
+		return false   # one-core-beats 2.3: the core already ran this round's activation; the old door ends the re-mark
 	var mode := declared_mode(main)
 	if mode == 0 or mode == 3:
 		return false   # declared_mode reported the defect, or a Charge: the old door ends it

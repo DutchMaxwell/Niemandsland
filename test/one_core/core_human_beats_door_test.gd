@@ -322,8 +322,9 @@ func test_a_solo_end_the_core_did_not_take_names_mend_for_the_players(timeout :=
 		"no resolve-by-hand line\n%s" % "\n".join(lines)).is_equal(1)
 
 
-## The mark: the round of the combat unit, kept through an un-mark and a re-mark of the same round, gone with a Cancel, the
-## round advance (`close_all`), `reset_all` (a load) and in another round.
+## The mark: the round of the combat unit, kept through an un-mark and a re-mark of the same round and through the Cancel of
+## the re-opened activation (one-core-beats 2.3), gone with the round advance (`close_all`), `reset_all` (a load) and in
+## another round.
 func test_the_mark_keeps_through_a_re_mark_and_clears_with_cancel_round_and_reset(timeout := 240000) -> void:
 	_seat("solo")
 	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
@@ -343,7 +344,8 @@ func test_the_mark_keeps_through_a_re_mark_and_clears_with_cancel_round_and_rese
 	assert_bool(await E2EBoot.start_activation(_main, healer)).override_failure_message("the re-mark opened no session").is_true()
 	assert_bool(CoreActivation.resolved_by_core(_main, healer)).override_failure_message("the re-mark dropped the mark").is_true()
 	_main.core_activation_cancel(healer)
-	assert_bool(CoreActivation.resolved_by_core(_main, healer)).override_failure_message("the Cancel kept the mark").is_false()
+	assert_bool(CoreActivation.resolved_by_core(_main, healer)).override_failure_message(
+		"the Cancel of the re-opened activation dropped the earlier activation's mark").is_true()
 	CoreActivation._note_resolved(_main, healer)
 	CoreActivation.close_all(_main)
 	assert_bool(CoreActivation.resolved_by_core(_main, healer)).override_failure_message("close_all kept the mark").is_false()
@@ -353,6 +355,63 @@ func test_the_mark_keeps_through_a_re_mark_and_clears_with_cancel_round_and_rese
 	CoreActivation._note_resolved(_main, healer)
 	_main.opr_army_manager.current_round = 2
 	assert_bool(CoreActivation.resolved_by_core(_main, healer)).override_failure_message("a mark of round 1 reads in round 2").is_false()
+
+
+## Hotseat: the core's End resolved the Healer's activation (its Mend ran once); un-mark, re-mark and End it again, or
+## Cancel the re-opened activation and End it by a path the core does not take (a Charge). One-core-beats 2.3: the core
+## does not run the activation a second time, and the Cancel keeps the earlier activation's mark, so neither End heals
+## again or names Mend for the players. RED: `cancel` erasing the round mark; `end` taking a re-opened activation.
+func _re_opened(leg: String) -> Dictionary:
+	_seat("hotseat")
+	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
+	var patient: ModelInstance = _unit(1, "Ally", 1.0, [], "battle_brothers", 6).models[0]
+	patient.wounds_current = 1
+	_unit(1, "Second", -3.0, [], "battle_brothers")   # P1 keeps an unspent unit: no round end, the mark stays this round's
+	_unit(2, "Foe", 12.0, [], "battle_brothers").is_activated = true   # P2 is spent: the turn stays with P1 for the un-mark
+	_main.seed_tray_rng(5)
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	await E2EBoot.start_activation(_main, healer)
+	await _main.radial_menu_controller._toggle_activation({"game_unit": healer})   # End: the core resolves it
+	await E2EBoot.settle(get_tree(), 8)
+	var first: bool = healer.is_activated and CoreActivation.resolved_by_core(_main, healer)
+	var healed_first: int = patient.wounds_current
+	await _main.radial_menu_controller._toggle_activation({"game_unit": healer})   # un-mark
+	await E2EBoot.settle(get_tree(), 4)
+	var reopened: bool = await E2EBoot.start_activation(_main, healer)   # re-mark
+	var kept := true
+	if leg == "cancel":
+		_main.core_activation_cancel(healer)
+		kept = CoreActivation.resolved_by_core(_main, healer)
+		await E2EBoot.start_activation(_main, healer)
+		_main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
+	await _main.radial_menu_controller._toggle_activation({"game_unit": healer})   # the second End
+	await E2EBoot.settle(get_tree(), 8)
+	_main.battle_log.entry_added.disconnect(tap)
+	return {"first": first, "reopened": reopened, "kept": kept, "activated": healer.is_activated, "lines": lines,
+		"healed_again": patient.wounds_current - healed_first}
+
+
+func _assert_mends_once(r: Dictionary, what: String) -> void:
+	var text := "\n".join(r["lines"])
+	assert_bool(bool(r["first"]) and bool(r["reopened"]) and bool(r["activated"])).override_failure_message(
+		"%s: the core's End, the re-mark or the second End did not happen (%s)\n%s" % [what, r, text]).is_true()
+	assert_int(_count(r["lines"], func(l: String) -> bool: return l.begins_with("Mend: Healer heals"))).override_failure_message(
+		"%s: Mend did not heal exactly once\n%s" % [what, text]).is_equal(1)
+	assert_int(int(r["healed_again"])).override_failure_message("%s: the patient healed again" % what).is_equal(0)
+	assert_int(_count(r["lines"], func(l: String) -> bool: return l.begins_with("Healer: resolve Mend by hand"))) \
+		.override_failure_message("%s: the second End names the spent Mend for the players\n%s" % [what, text]).is_equal(0)
+
+
+func test_hotseat_a_re_marked_activation_is_not_run_again_by_the_core(timeout := 240000) -> void:
+	_assert_mends_once(await _re_opened("end"), "re-mark, End")
+
+
+func test_hotseat_a_cancel_of_a_re_opened_activation_keeps_the_earlier_mark(timeout := 240000) -> void:
+	var r := await _re_opened("cancel")
+	assert_bool(bool(r["kept"])).override_failure_message("the Cancel dropped the earlier activation's mark").is_true()
+	_assert_mends_once(r, "re-mark, Cancel, Charge End")
 
 
 ## REPORT ONLY (feeds the Precision Tag owner-choice step): a human Precision Tag bearer through the core (the beat deny group
