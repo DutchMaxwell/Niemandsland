@@ -5619,7 +5619,7 @@ func _solo_log_limited_spent(notices: Dictionary) -> void:
 func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Dictionary, target: GameUnit,
 		granted_indirect: bool, indirect_held: bool = true) -> Dictionary:
 	var pairs: Array = []
-	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
+	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target, member))
 	var indirect := bool(profile.get("indirect", false))
 	# Skip gathering the chain's live profiles when the core cannot use the native waiver.
 	var waiver := CoreActivation.indirect_waives(member, indirect_held, true) if indirect else false
@@ -6362,7 +6362,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# Targeting an Aircraft costs -12" of range (GF v3.5.1, system-scoped) and Ranged Shrouding
 		# -6" floored at 6" — per CANDIDATE, so a ground target stays reachable while the aircraft
 		# or shrouded unit next to it may not be.
-		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu))
+		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu, attacker))
 		if _solo_sighted_count(attacker, hu, eff_range, (bool(profile.get("indirect", false)) \
 				and CoreActivation.indirect_waives(attacker, indirect_held, true)) or granted or CoreActivation.indirect_granted(null, hu)) <= 0:
 			continue   # no model of the shooter has range + LOS → not a valid target (p.8; Indirect waives LOS)
@@ -6389,7 +6389,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# the shared AiEv/core math (Deadly→Tough, Blast→big units, >9" Stealth devalued, …).
 		# An aircraft candidate's -12" folds into the EV distance so its range gates see the effective reach.
 		evs.append(AiEv.profile_ev(profile, att_ctx, AiEv.ctx_for(hu, in_cover, 0, _solo_unit_held(hu)),
-			dist + CoreActivation.aircraft_cut_in(solo_controller, hu), false) if not profile.is_empty() else 0.0)
+			dist + CoreActivation.aircraft_cut_in(solo_controller, hu, attacker, float(profile.get("range", 0))), false) if not profile.is_empty() else 0.0)
 	var idx: int = AiTargeting.best_index(cands, overlay)
 	if idx < 0:
 		return null
@@ -10438,7 +10438,7 @@ func _solo_reach_note(attacker: GameUnit, hovered: GameUnit) -> String:
 	if attacker == null or hovered == null:
 		return ""
 	var raw_reach: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
-	var reach := CoreActivation.shoot_reach(solo_controller, null, hovered, float(raw_reach))
+	var reach := CoreActivation.shoot_reach(solo_controller, attacker, hovered, float(raw_reach))
 	var eff_reach: int = int(reach["reach_in"])
 	if eff_reach >= raw_reach:
 		return ""
