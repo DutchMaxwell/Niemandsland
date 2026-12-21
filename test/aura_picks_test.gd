@@ -376,3 +376,51 @@ func test_a_joined_hero_held_as_ids_picks_as_the_rebuilt_join() -> void:
 	AiActRecorder.rules_epoch = before
 	assert_dict(picks[0]).is_equal({"Infiltrate Aura": ["Warrior", "Veteran"]})
 	assert_dict(picks[1]).override_failure_message("the id-held join picked otherwise: %s" % [picks]).is_equal(picks[0])
+
+
+func test_reading_a_deployment_choice_leaves_every_unit_untouched() -> void:
+	var army := _joined_board(true)
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 197
+	var saved := {}
+	for key in army.game_units:
+		saved[key] = army.game_units[key].unit_properties.duplicate(true)
+	var pending := AuraPicks.deployment_choices(army)
+	AiActRecorder.rules_epoch = before
+	assert_int(pending.size()).is_equal(1)
+	if pending.is_empty():
+		return
+	var choice := pending[0]
+	assert_int(choice.player).is_equal(1)
+	assert_str(choice.bearer).is_equal("Bearer")
+	assert_str(choice.aura).is_equal("Infiltrate Aura")
+	assert_array(choice.friends.keys()).is_equal(["Elite", "Veteran", "Warrior"])
+	assert_array(choice.picks).is_equal(["Warrior", "Veteran"])
+	for invalid in [["Hero"], ["Foe"], ["Bearer"], ["Elite", "Elite"], ["Veteran", "Warrior", "Elite"]]:
+		assert_bool(choice.choose(invalid)).is_false()
+		assert_array(choice.picks).is_equal(["Warrior", "Veteran"])
+	assert_bool(choice.choose(["Elite"])).is_true()
+	for key in saved:
+		assert_dict(army.game_units[key].unit_properties).is_equal(saved[key])
+
+
+func test_an_explicit_deployment_choice_is_fixed_exactly_once_even_when_empty() -> void:
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 197
+	for ids in [[], ["Warrior"]]:
+		var army := _deployment_board()
+		var pending := AuraPicks.deployment_choices(army)
+		assert_int(pending.size()).is_equal(1)
+		if pending.is_empty():
+			continue
+		assert_bool(pending[0].choose(ids)).is_true()
+		var lines := AuraPicks.apply_deployment(army, pending)
+		var recipients := "no other unit" if ids.is_empty() else "Warrior"
+		assert_array(lines).is_equal(["Bearer's Infiltrate Aura reaches " + recipients])
+		assert_array(AuraPicks.apply_deployment(army, pending)).is_empty()
+		assert_array(AuraPicks.deployment_choices(army)).is_empty()
+		assert_array(AuraPicks.at_battle_start(army)).is_empty()
+		assert_dict(army.game_units["Bearer"].unit_properties["aura_picks"]).is_equal({"Infiltrate Aura": ids})
+		for key in ["Veteran", "Elite", "Warrior", "Foe"]:
+			assert_bool(army.game_units[key].unit_properties.special_rules.has("Infiltrate (aura)")).is_equal(ids.has(key))
+	AiActRecorder.rules_epoch = before
