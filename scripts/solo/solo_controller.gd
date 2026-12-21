@@ -1189,8 +1189,8 @@ func _section_pick(pool: Array) -> GameUnit:
 	var sizes: PackedInt64Array = a["sizes"]
 	var passed := "" if int(a["used"]) == int(a["rolled"]) else ", empty, passes clockwise to section %d" % int(a["used"])
 	if activation_log.is_valid():
-		activation_log.call("Activation Order: D3 rolls section %d of the %s edge (%d/%d/%d eligible)%s; the die picks %s" % [
-			int(a["rolled"]), edge, sizes[0], sizes[1], sizes[2], passed, picked.get_name()])
+		activation_log.call("Activation Order: D3 rolls section %d of 3 along NACHTMAHR's table edge (%d/%d/%d eligible)%s; " % [
+			int(a["rolled"]), sizes[0], sizes[1], sizes[2], passed] + "the die picks %s" % picked.get_name())
 	var used := int(a["used"])
 	var large_first := int(a["drawn_from"]) < sizes[used - 1]
 	record_decision({"kind": "pick", "unit": picked.get_name(), "rule": "Solo 3.6 Activation Order: D3 section, clockwise, die",

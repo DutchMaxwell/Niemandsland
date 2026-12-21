@@ -135,7 +135,7 @@ func test_an_empty_section_passes_clockwise_and_the_log_names_it() -> void:
 	assert_dict(_pick_record()["data"]).contains_key_value("rolled", 1).contains_key_value("used", 3)
 	assert_str(str(_pick_record()["why"])).is_equal("passes clockwise")
 	assert_array(_lines).has_size(1)
-	assert_str(str(_lines[0])).contains("section 1 of the pos_z edge (0/0/2 eligible), empty, passes clockwise to section 3")
+	assert_str(str(_lines[0])).contains("section 1 of 3 along NACHTMAHR's table edge (0/0/2 eligible), empty, passes clockwise to section 3")
 
 
 ## Shaken units go last across the whole table, before the roll: a D3 on a section holding only a Shaken unit passes

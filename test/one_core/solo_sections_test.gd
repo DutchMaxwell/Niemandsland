@@ -144,4 +144,7 @@ func test_the_sections_epoch_picks_by_a_d3_section() -> void:
 	assert_str(picked.unit_id).override_failure_message("the D3 section pick").is_equal("OuterNeg")
 	assert_int(sc._rng.randi()).override_failure_message("the stream after the pick").is_equal(SECTIONS_NEXT_FACE)
 	assert_array(lines).override_failure_message("the pick wrote no battle-log line: %s" % [lines]).has_size(1)
-	assert_str(str(lines[0]) if not lines.is_empty() else "").starts_with("Activation Order: D3 rolls section 1 of the pos_z edge (1/2/1 eligible)")
+	assert_str(str(lines[0]) if not lines.is_empty() else "").is_equal(
+		"Activation Order: D3 rolls section 1 of 3 along NACHTMAHR's table edge (1/2/1 eligible); the die picks OuterNeg")
+	assert_str(str(lines[0]) if not lines.is_empty() else "").override_failure_message("an internal edge id reached the " +
+		"battle log").not_contains("pos_z")
