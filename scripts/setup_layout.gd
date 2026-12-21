@@ -222,7 +222,7 @@ func facts() -> Dictionary:
 		if line.begins_with(CHECK) or line.begins_with(CROSS):
 			lines.append({"ok": line.begins_with(CHECK), "text": line.substr(2)})
 	return {"pieces_by_type": by_type, "pieces": pieces, "lines": lines,
-		"coverage_pct": editor.table_coverage_pct()}   # the guideline line's own figure (nml-cafq)
+		"coverage_pct": editor.table_coverage_pct()}   # the guideline line's own figure
 
 
 ## Create table: the empty way hands over {}, every other way the editor's own file of the layout.

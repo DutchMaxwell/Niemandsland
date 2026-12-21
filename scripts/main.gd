@@ -2908,18 +2908,18 @@ func _solo_defender_places_markers() -> void:
 		_solo_defender_markers_pick = {"required": int(plan["required"]), "seed": seed_val, "defender": defender, "dropped": dropped}
 		_on_map_layout_pressed(); _solo_sync_relic_map(); map_layout_editor.begin_marker_pick(int(plan["required"]))
 		_log_rule_event(BattleLog.Category.GENERAL, "Smash & Grab: D3+2 rolled %d — defender (%s) has %d marker%s and must set up %d before deployment" % [int(plan["required"]), _solo_player_label(defender), dropped, "" if dropped == 1 else "s", int(plan["required"])], true); return
-	var stamp := _solo_place_core_layout(mission, seed_val)
+	var stamp := _solo_place_core_layout(mission, seed_val, solo_ai_slots.keys() if not solo_ai_slots.is_empty() else [solo_controller.ai_slot], defender)
 	_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) places the %d markers (D3+2 rolled %d)%s" % [_solo_player_label(defender), terrain_overlay.get_objectives().size(), int(stamp["count_roll"]), (" - the %d you placed were removed" % dropped) if dropped > 0 else ""], true)
 
 
 ## Draw the core layout once and give both the overlay and the editor the same positions.
-## `ai_slots`: the slots whose markers follow the Solo & Co-op procedure (the core gates it by the live rules epoch).
-func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Array = []) -> Dictionary:
+## `ai_slots`: the slots whose markers follow the Solo & Co-op procedure; `placer`: single-placer slot (0 = alternating).
+func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Array = [], placer: int = 0) -> Dictionary:
 	var board := _deploy_board_in()
 	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
 	var stamp := core_objectives_generate(solo_controller._core_node_ready(), layout_seed, mission, style,
 		terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y, ai_slots,
-		AiActRecorder.rules_epoch)
+		AiActRecorder.rules_epoch, placer)
 	for line in stamp.get("log", PackedStringArray()):
 		_log_rule_event(BattleLog.Category.GENERAL, str(line), true)
 	var world: Array = []
@@ -2936,14 +2936,14 @@ func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Ar
 ## first_placer, layout_seed, edge_margin_in, positions, placed_by, swept, log} (`log`: one line per AI marker).
 static func core_objectives_generate(core: Object, layout_seed: int, mission: Dictionary, style: Dictionary,
 		cells: Dictionary, n: int, table_w_in: float, table_d_in: float, ai_slots: Array = [],
-		rules_epoch: int = 0) -> Dictionary:
+		rules_epoch: int = 0, placer: int = 0) -> Dictionary:
 	var grid: Array = []
 	for c in cells:
 		if int(cells[c]) != 0:
 			grid.append([(c as Vector2i).x, (c as Vector2i).y, int(cells[c])])
 	var count: Variant = (mission.get("markers", {}) as Dictionary).get("count", "d3+2")
 	return core.objectives_generate(JSON.stringify({"seed": layout_seed, "count": count, "style": style, "cells": grid,
-		"n": n, "table_in": [table_w_in, table_d_in], "ai_slots": ai_slots, "rules_epoch": rules_epoch}))
+		"n": n, "table_in": [table_w_in, table_d_in], "ai_slots": ai_slots, "rules_epoch": rules_epoch, "placer": placer}))
 
 
 ## D14.4: a mission whose markers are `mobile` (VIP Escort) gets its marker once the defender is known:
@@ -3064,7 +3064,7 @@ func _on_defender_markers_done(auto: bool) -> void:
 	var pick := _solo_defender_markers_pick; var defender := int(pick["defender"]); var required := int(pick["required"])
 	if auto:
 		_solo_defender_markers_pick = {}
-		var stamp := _solo_place_core_layout(MissionCatalog.get_mission(_solo_mission_id), int(pick["seed"]))
+		var stamp := _solo_place_core_layout(MissionCatalog.get_mission(_solo_mission_id), int(pick["seed"]), [], defender)
 		_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) places the %d markers (D3+2 rolled %d) - the %d you placed were replaced" % [_solo_player_label(defender), terrain_overlay.get_objectives().size(), int(stamp["count_roll"]), int(pick["dropped"])], true)
 	else:
 		var world: Array = map_layout_editor.get_objectives_for_overlay()
@@ -5020,7 +5020,7 @@ func _solo_deploy_human_done_one() -> void:
 	_solo_deploy_phase_advance(slot)
 
 
-## Human units newly standing WHOLE on the table since the last hand-over (nml-6n0i). Same
+## Human units newly standing WHOLE on the table since the last hand-over. Same
 ## all-models standard as the Ambush hand-over (#190): a 1-of-5 squad on the table is partial,
 ## not placed, and is reported with counts so the ✓ can name the models still on the tray.
 ## Returns {"placed": Array[GameUnit], "partial": Array[{unit, on, total}]}.
@@ -5619,7 +5619,7 @@ func _solo_log_limited_spent(notices: Dictionary) -> void:
 func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Dictionary, target: GameUnit,
 		granted_indirect: bool, indirect_held: bool = true) -> Dictionary:
 	var pairs: Array = []
-	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
+	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target, member))
 	var indirect := bool(profile.get("indirect", false))
 	# Skip gathering the chain's live profiles when the core cannot use the native waiver.
 	var waiver := CoreActivation.indirect_waives(member, indirect_held, true) if indirect else false
@@ -5660,7 +5660,7 @@ func _vfx_volley(member: GameUnit, target: GameUnit, profile: Dictionary, pairs:
 	var family := VolleyCue.Family.ARTILLERY if los_waived else VolleyCue.family_for(profile)
 	_vfx_emit({"k": "volley", "f": int(family), "i": los_waived, "b": int(profile.get("blast", 0)), "h": up_to.y,
 		"pairs": pairs.map(func(p: Array) -> Array: return [p[0] + up_from, p[1] + up_to]),
-		"m": MuzzlePoint.origins(member, pairs, up_from.y)})   # nml-dm0u: the shot effect starts at the weapon, the chalk line stays
+		"m": MuzzlePoint.origins(member, pairs, up_from.y)})   # the shot effect starts at the weapon, the chalk line stays
 
 
 ## VFX #2 for the player's own volley: the core's volley record keeps no pairs, and a cosmetic key must never ride a
@@ -6362,7 +6362,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# Targeting an Aircraft costs -12" of range (GF v3.5.1, system-scoped) and Ranged Shrouding
 		# -6" floored at 6" — per CANDIDATE, so a ground target stays reachable while the aircraft
 		# or shrouded unit next to it may not be.
-		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu))
+		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu, attacker))
 		if _solo_sighted_count(attacker, hu, eff_range, (bool(profile.get("indirect", false)) \
 				and CoreActivation.indirect_waives(attacker, indirect_held, true)) or granted or CoreActivation.indirect_granted(null, hu)) <= 0:
 			continue   # no model of the shooter has range + LOS → not a valid target (p.8; Indirect waives LOS)
@@ -6389,7 +6389,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# the shared AiEv/core math (Deadly→Tough, Blast→big units, >9" Stealth devalued, …).
 		# An aircraft candidate's -12" folds into the EV distance so its range gates see the effective reach.
 		evs.append(AiEv.profile_ev(profile, att_ctx, AiEv.ctx_for(hu, in_cover, 0, _solo_unit_held(hu)),
-			dist + CoreActivation.aircraft_cut_in(solo_controller, hu), false) if not profile.is_empty() else 0.0)
+			dist + CoreActivation.aircraft_cut_in(solo_controller, hu, attacker, float(profile.get("range", 0))), false) if not profile.is_empty() else 0.0)
 	var idx: int = AiTargeting.best_index(cands, overlay)
 	if idx < 0:
 		return null
@@ -9794,7 +9794,8 @@ func _solo_auto_point_can_shoot(unit: GameUnit, verb: int) -> bool:
 	if unit == null or unit.is_shaken or cumbersome_active(unit):
 		return false
 	return verb == AiDecision.Action.ADVANCE \
-		or (verb == AiDecision.Action.RUSH and CoreActivation.quick_shot(unit, null))
+		or (verb == AiDecision.Action.RUSH and (CoreActivation.quick_shot(unit, null) \
+			or drag_line_targets(unit).any(func(e: GameUnit) -> bool: return CoreActivation.quick_shot(unit, e))))
 
 
 ## Automodus steps 1.8b/1.8f + OD 2/4/7: the Rush/Advance ghosts for a table point (clamped to the
@@ -9871,12 +9872,17 @@ func _solo_open_shot_pick(unit: GameUnit, verb: int) -> bool:
 		_log_cumbersome_no_shot(unit)
 		return false
 	var quick := verb == AiDecision.Action.RUSH
-	# The test player_intent uses (solo_controller.gd), with no target yet: the rule active, or spell-granted.
-	if quick and not CoreActivation.quick_shot(unit, null):
+	var own_quick := CoreActivation.quick_shot(unit, null)
+	var mark_quick := quick and not own_quick
+	var targets: Array = drag_line_targets(unit)
+	if mark_quick and not targets.any(func(e: GameUnit) -> bool: return CoreActivation.quick_shot(unit, e)):
 		return false
 	var label := "Quick Shot" if quick else "Advance & Shoot"
-	var lit: Array = drag_line_targets(unit).filter(func(e: GameUnit) -> bool: return _solo_volley_sighted(unit, e) > 0)
+	var lit: Array = targets.filter(func(e: GameUnit) -> bool:
+		return (not mark_quick or CoreActivation.quick_shot(unit, e)) and _solo_volley_sighted(unit, e) > 0)
 	if lit.is_empty():
+		if mark_quick:
+			return false
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no enemy in range and sight" % label, true)
 		return false
 	var suggested: GameUnit = null if quick else solo_controller.suggest_target(unit, verb)
@@ -10438,7 +10444,7 @@ func _solo_reach_note(attacker: GameUnit, hovered: GameUnit) -> String:
 	if attacker == null or hovered == null:
 		return ""
 	var raw_reach: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
-	var reach := CoreActivation.shoot_reach(solo_controller, null, hovered, float(raw_reach))
+	var reach := CoreActivation.shoot_reach(solo_controller, attacker, hovered, float(raw_reach))
 	var eff_reach: int = int(reach["reach_in"])
 	if eff_reach >= raw_reach:
 		return ""
@@ -11610,6 +11616,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 				battle_log.log_event(BattleLog.Category.GENERAL,
 					"%s: %d of %d models on the table — it stays in reserve (place the whole unit)" % [
 						(pe2["unit"] as GameUnit).get_name(), int(pe2["on"]), int(pe2["total"])], false)
+		AuraPicks.settle()   # a fallen aura's picks are decided while these are still off the table
 		for g in placed:
 			var gu := g as GameUnit
 			gu.unit_properties["ambush_reserve"] = false
@@ -11685,7 +11692,7 @@ func _unit_presence_on_table(gu: GameUnit, trect: Rect2) -> Dictionary:
 	return {"on": on, "total": total}
 
 
-## A partial squad (nml-6n0i): some models on the table, the rest still on the tray. Names the count
+## A partial squad: some models on the table, the rest still on the tray. Names the count
 ## and how to grab the whole unit (double-click selects every model of the unit); the placement stands.
 func _hint_partial_squad(gu: GameUnit, on: int, total: int, then_tick: bool) -> void:
 	if gu == null or on <= 0 or on >= total:
@@ -11696,7 +11703,7 @@ func _hint_partial_squad(gu: GameUnit, on: int, total: int, then_tick: bool) -> 
 	_solo_show_toast(text)
 
 
-## The same partial-squad hint at a deployment drop (hand-placed / online tables; nml-6n0i).
+## The same partial-squad hint at a deployment drop (hand-placed / online tables).
 func _warn_partial_squad_drop(moves: Array) -> void:
 	if table == null or opr_army_manager == null:
 		return
@@ -18506,7 +18513,7 @@ func _on_unit_moved() -> void:
 func _on_units_dropped(moves: Array) -> void:
 	if opr_army_manager == null or opr_army_manager.is_deployment_phase():
 		if opr_army_manager != null and opr_army_manager.is_deployment_phase():
-			_warn_partial_squad_drop(moves)   # nml-6n0i: a partial squad drop names the models left on the tray
+			_warn_partial_squad_drop(moves)   # a partial squad drop names the models left on the tray
 		if opr_army_manager != null and solo_ai_slots.is_empty():
 			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return

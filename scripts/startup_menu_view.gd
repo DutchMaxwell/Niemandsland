@@ -642,7 +642,7 @@ static func facts_lines(info: Dictionary) -> Array[String]:
 		first.append("ROUND %d" % int(info.round))
 	var second: Array[String] = []
 	var biome := TableSizeDialog.table_biome(str(info.get("biome","")))
-	if info.has("board"):   # a generated board is named for itself, not for the fixed biome under it (nml-1ye2)
+	if info.has("board"):   # a generated board is named for itself, not for the fixed biome under it
 		second.append(str(SetupLayoutStep.BOARD_NAMES.get(info.board,info.board)).to_upper())
 	elif TableSizeDialog.BIOMES.has(biome):
 		second.append(str(TableSizeDialog.BIOMES[biome][0]).to_upper())

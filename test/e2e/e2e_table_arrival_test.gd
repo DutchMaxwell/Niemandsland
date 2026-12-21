@@ -221,7 +221,7 @@ func test_solo_names_nachtmahr_and_its_army_ticks_line_2() -> void:
 	assert_int(opponent.focus_mode).is_equal(Control.FOCUS_ALL)
 
 
-## Acceptance 0.3.16 nml-i44j: the player's own list can also be marked AI-controlled ("AI plays P1"), so both
+## Acceptance 0.3.16: the player's own list can also be marked AI-controlled ("AI plays P1"), so both
 ## seats are AI-controlled. "Bring your army" is about a seat that is not NACHTMAHR's, not about who plays it.
 func test_bring_your_army_ticks_when_the_ai_also_plays_your_seat() -> void:
 	var card := await _arrival_with("solo")

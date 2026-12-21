@@ -211,7 +211,7 @@ func test_setup_deployment_matches_the_editor_selector_after_objectives() -> voi
 	assert_int(layout.editor.mission_objectives.size()).is_equal(3)
 
 
-## nml-cafq (acceptance 0.3.16): the rail's facts line and the editor's guideline line named two coverages for one layout
+## Acceptance 0.3.16: the rail's facts line and the editor's guideline line named two coverages for one layout
 ## (12.9 % and 30.2 %): the facts line divided by the whole square grid, rotation padding included, and counted cells
 ## outside the table. Both are now the editor's one figure (red before: the facts line was far below the guideline's).
 func test_the_facts_coverage_is_the_guideline_lines_coverage() -> void:
