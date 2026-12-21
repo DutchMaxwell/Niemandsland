@@ -586,9 +586,8 @@ AURA_GRANT_MARK = " (aura)"
 
 def _aura_picks_before_deploy(core, sides: list[list[dict[str, Any]]], attached_to: dict[str, str] | None,
                               lines: list[str] | None = None) -> dict[str, dict[str, list[str]]]:
-    """From PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT a skirmish aura that grants a deployment rule (Ambush, Infiltrate,
-    Scout) picks before the first unit deploys (`Core.deployment_aura_picks`: the highest-cost friendly units without the
-    grant): `sides` = player 1's and player 2's profiles; a joined hero is part of its host, so only hosts are units here.
+    """From PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT every picking skirmish aura picks before the first unit deploys
+    (`Core.deployment_aura_picks`: the highest-cost friendly units without the grant): `sides` = player 1's and player 2's profiles; a joined hero is part of its host, so only hosts are units here.
     Returns bearer key -> aura -> picks, the `_aura_picks_at_deploy` shape; {} below the epoch. Each aura's battle-log
     line (bearer, rule, picks) goes to `lines`."""
     joined = attached_to or {}
@@ -3275,7 +3274,7 @@ def _play_game(
     if spawn_profiles:
         header["spawn_profiles"] = spawn_profiles
     _set_header(core, header)
-    # From PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT a deployment-rule aura picks now, before the first unit deploys: each
+    # From PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT every picking aura picks now, before the first unit deploys: each
     # pick carries the grant into deployment (the deployer's reserve / Scout flags) and into the header the core reads.
     pre_picks: dict[str, dict[str, list[str]]] = {}
     pre_pick_lines: list[str] = []
@@ -3733,7 +3732,7 @@ def _play_game(
         "tool": "core_selfplay_py",
         # Delayed Action (the pass step): present only when a side passed, so a game below the epoch is the same object.
         **({"passes": passes} if passes else {}),
-        # The battle-log lines of the picks a deployment-rule aura took before deployment (PENDING_EPOCH_AURA_PICKS_BEFORE_
+        # The battle-log lines of the picks the auras took before deployment (PENDING_EPOCH_AURA_PICKS_BEFORE_
         # DEPLOYMENT): present only when one picked, so every other game is the same object.
         **({"aura_pick_lines": pre_pick_lines} if pre_pick_lines else {}),
         # The CROSS-SIDE placement order (GF v3.5.1 p.6), `[[slot, unit key], ..]`

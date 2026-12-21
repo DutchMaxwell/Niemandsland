@@ -1288,7 +1288,7 @@ impl Core {
         }).collect())
     }
 
-    /// The picks a skirmish aura granting a deployment rule takes before the first unit deploys, at the header's epoch
+    /// The picks every picking skirmish aura takes before the first unit deploys, at the header's epoch
     /// (`rules::deployment_aura_picks`): `units` = (key, name, player, cost, every rule its models carry) of one side's army in
     /// `system` / `faction`. Answers (bearer key, aura, picked keys, battle-log line); empty below
     /// `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`.

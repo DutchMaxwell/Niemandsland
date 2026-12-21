@@ -1,5 +1,5 @@
-//! `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`: a picking skirmish aura that grants a deployment rule picks before the
-//! first unit deploys - the highest-cost friendly units without the grant, up to the row's picks, ties by key.
+//! `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`: a picking skirmish aura picks before the first unit deploys - the
+//! highest-cost friendly units without the grant, up to the row's picks, ties by key.
 use super::*;
 use crate::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT as E;
 use crate::rules::{deployment_aura_picks, PickUnit};
@@ -52,10 +52,13 @@ fn the_pre_deployment_pick_says_who_it_reaches() {
         vec!["Infiltrate: Unit u0's Infiltrate Aura also reaches Unit u2 and Unit u4 (picked before deployment)"]);
 }
 
-/// Every other aura keeps the nearest-at-deployment-end picks, and a book whose auras do not pick has none.
+/// Every picking aura picks before deployment by the same rule (not only the deployment grants); a book whose auras do
+/// not pick has none.
 #[test]
-fn only_a_deployment_grant_picks_before_deployment() {
-    assert!(picks("gff", "battle_brothers", &table("Bravery Aura", "Bravery"), E).is_empty(), "Bravery Aura waits for positions");
+fn every_picking_aura_picks_before_deployment() {
+    let t = table("Bravery Aura", "Bravery");
+    assert!(picks("gff", "battle_brothers", &t, OLD).is_empty(), "Bravery Aura picks at deployment end at {OLD}");
+    assert_eq!(picks("gff", "battle_brothers", &t, E), vec![("u0".to_string(), "Bravery Aura".to_string(), vec!["u2".to_string(), "u4".to_string()])]);
     assert!(picks("gf", "dwarf_guilds", &table("Infiltrate Aura", "Infiltrate"), E).is_empty(), "the gf book does not pick");
 }
 

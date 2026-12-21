@@ -278,10 +278,6 @@ pub fn picked_auras(reg: &mut Registries, p: &crate::state::Profile, rules_epoch
     out
 }
 
-/// The rules a unit deploys by: an aura granting one of them must reach its picks before deployment
-/// (`deployment_aura_picks`).
-pub const DEPLOYMENT_GRANTS: [&str; 4] = ["Ambush", "Infiltrate", "Rapid Ambush", "Scout"];
-
 /// One unit as the pre-deployment pick sees it: its key, its name, its player, its cost (points) and every rule its
 /// models carry (the unit's own and each joined hero's).
 #[derive(Debug, Clone)]
@@ -302,12 +298,12 @@ pub struct PreDeployPick {
     pub line: String,
 }
 
-/// From `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`: the picks of every picking skirmish aura that grants a deployment
-/// rule (`DEPLOYMENT_GRANTS`), taken before the first unit deploys - there are no positions yet, so the nearest-unit fill
-/// cannot choose them. Each such aura of `units` (bearers in key order) picks up to its row's `max_picks - 1` friendly
-/// units of the bearer's player that lack the granted rule, the highest cost first, ties by key. Answers one
-/// `PreDeployPick` per aura, its battle-log line naming the bearer, the rule and the picks (also traced); empty below the
-/// epoch, outside the skirmish books and for every other aura (those keep the nearest-at-deployment-end picks).
+/// From `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`: the AI's picks of every picking skirmish aura, taken before the
+/// first unit deploys (the units are picked before the start of the game; there are no positions yet, and the auras name
+/// no radius). Each picking aura of `units` (bearers in key order) picks up to its row's `max_picks - 1` friendly units
+/// of the bearer's player that lack the granted rule, the highest cost first, ties by key. Answers one `PreDeployPick`
+/// per aura, its battle-log line naming the bearer, the rule and the picks (also traced); empty below the epoch and
+/// outside the skirmish books.
 pub fn deployment_aura_picks(reg: &mut Registries, system: &str, faction: &str, units: &[PickUnit], rules_epoch: u32)
     -> Vec<PreDeployPick> {
     if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT)
@@ -332,9 +328,6 @@ pub fn deployment_aura_picks(reg: &mut Registries, system: &str, faction: &str, 
             };
             let granted = if e.primitive.as_deref() == Some("Aura Channel") { base_rule_name(e.param_s("grants")) }
                 else { aura.trim_end_matches(" Aura").to_string() };
-            if !DEPLOYMENT_GRANTS.contains(&granted.as_str()) {
-                continue;
-            }
             let mut pool: Vec<&PickUnit> = units.iter()
                 .filter(|o| o.player == u.player && o.key != u.key && !o.rules.iter().any(|x| base_rule_name(x) == granted))
                 .collect();
