@@ -3973,10 +3973,7 @@ impl NmlCore {
     fn objectives_generate(&self, query_json: GString) -> VarDictionary {
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
         let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
-        let pairs: Vec<((i64, i64), i32)> = q["cells"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
-            .filter_map(|c| c.as_array().filter(|c| c.len() >= 3).map(|c| ((int(&c[0]), int(&c[1])), int(&c[2]) as i32)))
-            .collect();
-        let cells = nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"]));
+        let cells = objective_cells(&q);
         let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
         let count = if q["count"].is_null() { serde_json::json!("d3+2") } else { q["count"].clone() };
         let ai: Vec<i64> = q["ai_slots"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
@@ -4014,6 +4011,27 @@ impl NmlCore {
             &placed, &q["style"], &cells, size(0, 72.0), size(1, 48.0), epoch) {
             d.set("pos", &varray![x, z]);
             d.set("log", &GString::from(log.unwrap_or_default().as_str()));
+        }
+        d
+    }
+
+    /// The defender's one marker within `radius_in` of the table centre (The Raid, The Rescue, Last Stand), placed by an AI
+    /// defender with the Solo & Co-op procedure (`objectives::solo_disc_spot`). `query_json`: `{"seed", "radius_in",
+    /// "cells", "n", "table_in": [w, d] (inches), "style" (the DeploymentCatalog style: the defender's own edge),
+    /// "placer", "rules_epoch"}`.
+    /// Returns `{pos: [x, z] (integer inches, table-centred), log}`, or `{}` below the epoch (the marker keeps the centre).
+    #[func]
+    fn objectives_disc_spot(&self, query_json: GString) -> VarDictionary {
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
+        let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
+        let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
+        let mut d = VarDictionary::new();
+        if let Some(((x, z), log)) = nml_core::objectives::solo_disc_spot(int(&q["seed"]), int(&q["radius_in"]),
+            &objective_cells(&q), size(0, 72.0), size(1, 48.0), nml_core::objectives::solo_side_of(&q["style"], int(&q["placer"])),
+            int(&q["placer"]), epoch) {
+            d.set("pos", &varray![x, z]);
+            d.set("log", &GString::from(log.as_str()));
         }
         d
     }
@@ -6505,6 +6523,15 @@ fn objective_query(q: &serde_json::Value) -> (fn(&serde_json::Value) -> i64, nml
     let placed = rows("placed").iter().filter_map(|p| p.as_array().filter(|p| p.len() >= 2).map(|p| (int(&p[0]), int(&p[1]))))
         .collect();
     (int, nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"])), placed)
+}
+
+/// The board's non-empty 3" cells of an objective query (`"cells": [[cx, cz, type], ...]`, `"n"`: grid dimension).
+fn objective_cells(q: &serde_json::Value) -> nml_core::objectives::Cells {
+    let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
+    let pairs: Vec<((i64, i64), i32)> = q["cells"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
+        .filter_map(|c| c.as_array().filter(|c| c.len() >= 3).map(|c| ((int(&c[0]), int(&c[1])), int(&c[2]) as i32)))
+        .collect();
+    nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"]))
 }
 
 #[cfg(test)]

@@ -31,6 +31,8 @@ kept as written.
 
 - **Pending rules epoch 189: units picked by a skirmish aura get its effect.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish an aura reaches its bearer's unit and up to two friendly units picked before the game. For Bravery, Courage, Increased Shooting Range, Rapid Charge, Precision Fighter and Shred when Shooting the picked units got nothing, in many factions without any note, and a unit picked by Ravage Aura lost the aura's Ravage(1). They now get the bearer's own bonus, named in the battle log, and lose it when the bearer falls, as before; the solo "apply it manually" note no longer names a grant the game now plays. The bearer's own unit is unchanged.
 
+- **Pending rules epoch 196: Counter in Melee Buff and Enhanced Shadowborn Buff take effect at the table.** A unit picked by Counter in Melee Buff now strikes first when it is charged, with its melee weapons counting as Counter weapons, and the battle log names the grant. A Shadowborn unit picked by Enhanced Shadowborn Buff keeps its range cut after it moved, for shooting, line of sight reach and charges. Bane in Melee Buff follows with its own buff record in a later change; from 196 a granted Bane in Melee already gives the unit's melee weapons Bane. Before, the buffs were cast without an effect. Games recorded before epoch 196 replay unchanged.
+
 ### Solo
 
 - **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.
@@ -40,6 +42,8 @@ kept as written.
 - **Every alternating mission sets up its objectives on an empty table.** Pitched Battle, Capture & Hold, Relic Hunt and Ambush now get the rulebook layout automatically, as Duel always did: the count roll, the roll-off for the first placer and alternating markers. Markers already on the table stay, and nothing is drawn over them. The table tells the rules core which slots NACHTMAHR plays, so from epoch 187 its markers follow the Solo & Co-op procedure, with one battle-log line each.
 
 - **Pending rules epoch 188: NACHTMAHR picks its next unit by three sections along its deployment edge.** Under the 3.6 Solo & Co-op rules the opponent rolls a D3 for one of three equal sections along its own table edge, passes clockwise to the next section when the rolled one has no unit left to activate, then rolls for one unit there; Shaken units still go last. Before, it split the table into two halves at the centre line, which did not follow the edge it actually deployed on. The 3.5 rule that held Counter units back until last in their section is not in the 3.6 books and ends. The battle log names each pick. Games recorded before replay as they were played.
+
+- **Pending rules epoch 190: in The Raid, The Rescue and Last Stand the defending NACHTMAHR sets the objective within 12" of the table centre.** Today the one marker of these missions always stands on the exact centre. The book lets the defender place it anywhere within 12" of the centre, so from epoch 190 the opponent as defender does that by the Solo & Co-op procedure (a rolled one of six cells of the 12" disc), with a battle-log line. In The Raid its first deployment phase then sets up within 12" of the marker, as the mission says, not of the table centre. A human defender keeps the centre until the table offers that pick.
 
 ### Fixed
 
