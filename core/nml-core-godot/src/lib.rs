@@ -931,6 +931,18 @@ impl NmlCore {
         movecall::unit_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &ask)
     }
 
+    /// The move door's Aircraft run (one-core-move MV-6): `unit`'s mandatory straight run on handle `h` along `heading`
+    /// (XZ) for `move_in` inches inside the table's half extents `half_m` (world metres), checked by the door's legality
+    /// checker; answers `movecall::aircraft_move_of` in `unit_move`'s shape (`ok` false = the table holds).
+    #[func]
+    fn aircraft_move(&mut self, h: i64, unit: GString, heading: Vector2, move_in: f64, half_m: Vector2, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        movecall::aircraft_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), [heading.x, heading.y],
+            move_in, [half_m.x as f64, half_m.y as f64], u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// DOOR (T25): whether `unit` may take an activation of its own on handle `h` at `rules_epoch` — the core's
     /// `State::can_activate_table`, the table's own reading (`SoloController.is_eligible`): a joined hero never
     /// activates alone, except that one whose host is wiped out fights on alone (GF Advanced Rules v3.5.1 p.14,
