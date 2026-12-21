@@ -2822,6 +2822,39 @@ fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u3
     live
 }
 
+/// `PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS` — a picked unit's "<X> (aura)" grant read through the bearer's own row, in
+/// the books whose auras pick (`Book::auras_pick_from`). The faction's picked "<X> Aura" row (`aura_expand`, more than one
+/// pick) decides: an Aura Channel whose `grants` is rated ("Ravage(+1)") hands that rated name; any other primitive, when
+/// the map holds no row for the bare X, is read under the aura's own name, which every reader already reads for the
+/// bearer's unit. Only this build's copy changes: the stored profile keeps its grant, so a fallen bearer still takes it
+/// (`rules::drop_fallen_aura_grants`), and a recipient never becomes a picker. Each read writes one trace line.
+fn apply_picked_aura_grants(reg: &mut Registries, p: &mut Profile, rules_epoch: u32) {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS)
+        || !crate::rules::book(&p.game_system).auras_pick_from.is_some_and(|e| rule_on(rules_epoch, e)) {
+        return;
+    }
+    let map = reg.rules_for(&p.game_system);
+    let read_as = |raw: &str| -> Option<String> {
+        let base = raw.strip_suffix(crate::rules::AURA_GRANT_MARK)?.trim();
+        let aura = format!("{base} Aura");
+        let e = map.lookup(&p.faction_folder, &aura).filter(|e| e.param_b("aura_expand") && e.param_i("max_picks", 0) > 1)?;
+        if e.primitive.as_deref() == Some("Aura Channel") {
+            let g = e.param_s("grants").trim();
+            return (base_rule_name(g) == base && g != base).then(|| g.to_string());
+        }
+        (e.has_primitive() && map.lookup(&p.faction_folder, base).is_none()).then_some(aura)
+    };
+    let name = p.name.clone();
+    for list in std::iter::once(&mut p.special_rules).chain(p.attached_hero_rules.iter_mut()) {
+        for r in list.iter_mut() {
+            if let Some(read) = read_as(r) {
+                crate::sim::trace_rule("aura-recipient", &read, &format!("{name}: picked grant '{r}' reads '{read}'"));
+                *r = read;
+            }
+        }
+    }
+}
+
 /// Sweep F row `Fortified Aura` (epoch 55) — the core's own `aura_expand`
 /// leg for the aofs/gff spelling, chained after the Aura-Channel fold (a
 /// raw header carrying the aura entries resolves like an import-expanded
@@ -8596,6 +8629,7 @@ impl UnitStatic {
         // spelling's own fold: capped grants + the trace line, after the
         // Aura-Channel fold so both additive legs see disjoint names.
         apply_fortified_aura_picks(reg, &mut p, rules_epoch);
+        apply_picked_aura_grants(reg, &mut p, rules_epoch);
         let p = &p;
         let trace73 = rule_on(rules_epoch, EPOCH_73_V36) && crate::mv::plain_memo::trace_rules_on();
         let mut shoot = profiles_in_range(&p.weapons, 0.0);

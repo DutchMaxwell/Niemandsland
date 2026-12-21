@@ -1393,6 +1393,13 @@ pub const PENDING_EPOCH_TRAY_FATIGUE_TEST: u32 = 185;
 /// equal cells of the allowed area, its centre, or a move toward a second rolled cell just far enough to be legal
 /// (`objectives::generate_solo`). Below 187, and on a human's turn, the seeded legal draw places the marker as recorded.
 pub const PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES: u32 = 187;
+/// Pending (0.3.17): a picking skirmish aura's recipients (GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1, the
+/// "<X> Aura" text: the bearer's unit and up to two friendly units picked before the game get X). A picked unit carries
+/// "<X> (aura)" (`rules::AURA_GRANT_MARK`); where the faction's map holds no row for the bare X (Bravery, Courage,
+/// Increased Shooting Range, Rapid Charge, Precision Fighter, Shred when Shooting) the grant read nothing, and an Aura
+/// Channel's rated grant (Ravage Aura -> Ravage(+1)) lost its rating. From 189 `unit::apply_picked_aura_grants` reads the
+/// grant through the bearer's own aura row (or its rated `grants`); below 189 every recipient replays as recorded.
+pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
