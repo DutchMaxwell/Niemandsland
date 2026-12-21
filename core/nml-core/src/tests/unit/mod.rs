@@ -1064,6 +1064,7 @@ fn the_old_fearless_host_stamp_remains_below_epoch_65() {
 
 mod aura_channel;
 mod aura_grants;
+mod aura_picks_before_deployment;
 mod aura_generic;
 mod bane_bypass;
 mod bloodthirsty_fighter;
@@ -1153,7 +1154,6 @@ mod skirmish_shot_mods;
 mod skirmish_texts_112;
 mod skirmish_aura_grants_114;
 mod skirmish_aura_old_schema;
-mod aura_picks_before_deployment;
 mod skirmish_aura_recipients;
 mod table_unit_facts;
 mod table_estimate_ctx;
