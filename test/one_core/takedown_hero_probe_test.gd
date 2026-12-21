@@ -185,3 +185,39 @@ func test_a_melee_takedown_hero_click_lands_on_the_joined_hero_at_192(timeout :=
 	assert_array([host.get_alive_count(), hero.get_alive_count()]) \
 		.override_failure_message("the clicked Hero is not the one that fell: %s" % [_lines]).is_equal([2, 0])
 	RosterSweep.free_units(_main, units)
+
+
+## A melee Takedown pick after an earlier casualty in the same activation: the charger's Impact kills one host model
+## before the strike, so the core's melee options are capture slots that skip the dead one (`slot:1, slot:2`). A click on
+## the first LIVING host model answers the option at its living position and takes the wound. RED (the #5412 guard): the
+## click looked for `slot:0`, found none, said "the core does not offer" and the automatic pick (the last model) stood.
+@warning_ignore('unused_parameter')
+func test_a_melee_takedown_click_after_an_impact_casualty_lands_on_the_clicked_model(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	var host := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Guard", "models": 3, "x_in": 12.0}, true), {})
+	var brute := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Brute", "models": 1, "x_in": 9.0,
+		"rules": ["Impact(1)"]}, true), {"name": "Garrotte", "range_in": 0, "attacks": 1, "count": 1, "rules": ["Takedown"]})
+	var units: Array[GameUnit] = [brute, host]
+	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": host.unit_id,
+		"no_defender_step": false}]
+	CoreActivation._choice_on["post_melee"] = false   # the winner's consolidation drag is not this test's choice
+	var h := CoreActivation.capture(_main)
+	var done := [null]
+	var go := func() -> void:   # Impact hits and kills, then the Takedown hits and the pick fails its save
+		done[0] = await CoreActivation.drive(_main, h, brute, intent + [{"t": "faces", "faces": [6]}, {"t": "faces", "faces": [1]},
+			{"t": "faces", "faces": [6]}, {"t": "faces", "faces": [1]}], false)
+	go.call()
+	var clicked: ModelInstance = null
+	var until := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < until and done[0] == null:
+		if clicked == null and SoloHarness.model_pick_open(_main):
+			clicked = host.get_alive_models()[0]
+			SoloHarness.click_model_pick(_main, host, host.models.find(clicked))
+		await get_tree().process_frame
+	assert_object(clicked).override_failure_message("the pick prompt never opened: %s" % [_lines]).is_not_null()
+	assert_bool(done[0] != null).override_failure_message("the activation never finished: %s" % [_lines]).is_true()
+	assert_int(host.models.find(clicked)).override_failure_message("Impact killed no model before the pick: %s" % [_lines]) \
+		.is_greater(0)
+	assert_array([clicked.is_alive, host.get_alive_count()]) \
+		.override_failure_message("the clicked first living model is not the one that fell: %s" % [_lines]).is_equal([false, 1])
+	RosterSweep.free_units(_main, units)
