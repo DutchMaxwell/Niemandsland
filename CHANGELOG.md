@@ -29,6 +29,8 @@ kept as written.
 
 - **Pending rules epoch 184: Cursed Stride, Summoned Vipers, Aura of Pestilence and Desert Storm take effect at the table.** The picked unit now counts as being in Dangerous (Cursed Stride, Summoned Vipers) or Difficult (Aura of Pestilence, Desert Storm) terrain once: the Dangerous mark is used up by the unit's next Dangerous Terrain test, the Difficult mark by its next move, each with a battle-log line, and no attack uses it up any more. Before, the cast landed without an effect.
 
+- **Pending rules epoch 196: Counter in Melee Buff and Enhanced Shadowborn Buff take effect at the table.** A unit picked by Counter in Melee Buff now strikes first when it is charged, with its melee weapons counting as Counter weapons, and the battle log names the grant. A Shadowborn unit picked by Enhanced Shadowborn Buff keeps its range cut after it moved, for shooting, line of sight reach and charges. Bane in Melee Buff follows with its own buff record in a later change; from 196 a granted Bane in Melee already gives the unit's melee weapons Bane. Before, the buffs were cast without an effect. Games recorded before epoch 196 replay unchanged.
+
 ### Solo
 
 - **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.
