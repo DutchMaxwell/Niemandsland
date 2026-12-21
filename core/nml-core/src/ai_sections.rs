@@ -49,6 +49,14 @@ pub struct SectionPick {
     pub drawn_from: usize,
 }
 
+/// The slack added to `3 t` before it is floored, in sections. The table hands positions and the table size as Godot's
+/// float32 (`Vector3`, `Vector2`): a centre placed exactly on a third boundary arrives a hair below it (8" = 0.2032 m is
+/// stored as 0.20319999...) and would floor into the section before. Measured over every whole-inch edge from 12" to
+/// 120", with the table size built from inches or from feet as the table builds it, the shortfall is at most 5.1e-8 of
+/// a section. 1e-6 covers that about twenty times over and is 0.4 micrometres on a 16" section, so a centre on the
+/// boundary falls in the section its exact value floors to, while a centre one micrometre short of it does not.
+const FLOAT32_SECTION_TOLERANCE: f64 = 1e-6;
+
 /// The section (0 = the AI's left) of a point at `(x_m, z_m)` for an AI on `edge`, or `None` for an unknown edge.
 pub fn section_of(edge: &str, w_m: f64, d_m: f64, x_m: f64, z_m: f64) -> Option<usize> {
     // Facing into the table from its edge, the AI's left runs toward: neg_z -> +x, pos_z -> -x, neg_x -> -z, pos_x -> +z.
@@ -63,7 +71,7 @@ pub fn section_of(edge: &str, w_m: f64, d_m: f64, x_m: f64, z_m: f64) -> Option<
         return None;
     }
     let t = along / len + 0.5;
-    Some(((SECTION_COUNT as f64 * t).floor().max(0.0) as usize).min(SECTION_COUNT - 1))
+    Some(((SECTION_COUNT as f64 * t + FLOAT32_SECTION_TOLERANCE).floor().max(0.0) as usize).min(SECTION_COUNT - 1))
 }
 
 /// The pick: a D3 off `rng`, the clockwise walk without another roll, then one die over the used section's units.
