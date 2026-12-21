@@ -1136,6 +1136,7 @@ mod skirmish_shot_mods;
 mod skirmish_texts_112;
 mod skirmish_aura_grants_114;
 mod skirmish_aura_recipients;
+mod skirmish_aura_channel_picks_189;
 mod table_unit_facts;
 mod table_estimate_ctx;
 mod table_rule_on;
