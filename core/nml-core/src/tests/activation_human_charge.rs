@@ -325,6 +325,12 @@ fn a_regiment_loses_its_back_row_to_plain_wounds_and_the_takedown_pick_to_a_take
 /// with the joined Hero "h1" (Tough(3)); the charger's one Takedown blade hits and the defense fails. Returns the step
 /// for transcript `t` at `epoch`.
 fn melee_takedown_at_joined_hero(epoch: u32, t: Vec<Input>) -> ActStep {
+    melee_takedown_at_joined_hero_with(epoch, t, (4, 4), hit_fail_pass)
+}
+
+/// `melee_takedown_at_joined_hero` with the host's and the Hero's Defense and the dice faces.
+fn melee_takedown_at_joined_hero_with(epoch: u32, t: Vec<Input>, (host_def, hero_def): (i64, i64),
+    face_fn: impl Fn(&str, usize) -> Vec<u8>) -> ActStep {
     let mut st = crate::sim::tests::four_unit_line();
     let keys = vec!["a".to_string(), "b".to_string(), "h1".to_string(), "x".to_string()];
     st.roster = Rc::new(Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 2, 3] });
@@ -342,18 +348,18 @@ fn melee_takedown_at_joined_hero(epoch: u32, t: Vec<Input>) -> ActStep {
     st.kits = vec![Rc::new(vec![kit(1, 3)]), Rc::new(vec![kit(2, 1)]), Rc::new(vec![kit(3, 3)]), Rc::new(vec![kit(4, 1)])];
     let mut td = blade(1, 1);
     td.takedown = true;
-    let mk = |name: &str, t: i64, hero: bool, melee: Vec<ShootProfile>| UnitStatic {
+    let mk = |name: &str, t: i64, hero: bool, defense: i64, melee: Vec<ShootProfile>| UnitStatic {
         name: name.into(),
         is_hero: hero,
         melee,
         model_count: 1,
         wounds_max: vec![t],
-        ctx: Ctx { quality: 3, defense: 4, tough: t, models: 1, rules_epoch: epoch, ..Default::default() },
+        ctx: Ctx { quality: 3, defense, tough: t, models: 1, rules_epoch: epoch, ..Default::default() },
         ..Default::default()
     };
-    let statics = vec![mk("Charger", 3, false, vec![td]), mk("Defender", 1, false, vec![]), mk("Hero1", 3, true, vec![]),
-        mk("Far", 1, false, vec![])];
-    drive_charge_at(Seams { rules_epoch: epoch, ..melee_seams() }, &statics, &st, &flat_board(), t, hit_fail_pass)
+    let statics = vec![mk("Charger", 3, false, 4, vec![td]), mk("Defender", 1, false, host_def, vec![]),
+        mk("Hero1", 3, true, hero_def, vec![]), mk("Far", 1, false, 4, vec![])];
+    drive_charge_at(Seams { rules_epoch: epoch, ..melee_seams() }, &statics, &st, &flat_board(), t, face_fn)
 }
 
 #[test]
@@ -375,6 +381,22 @@ fn a_melee_takedown_at_a_host_with_a_joined_hero_offers_the_hero_from_192() {
         let step = melee_takedown_at_joined_hero(old, probe.clone());
         assert!(matches!(step, ActStep::Done { .. }), "{old}: one host model, nothing is asked as recorded, got {step:?}");
     }
+}
+
+/// Pending epoch 192: a joined Hero picked by a melee Takedown is a unit of [1] with its OWN Defense, as the volley's pick
+/// since `EPOCH_180_TAKEDOWN_HERO` (GF v3.6.1 p.2, Takedown: "resolved as if it was a unit of [1]"). Host Defense 5+, Hero
+/// Defense 3+: the Takedown hits, the save die shows 4, so the Hero saves and the log names its own Defense.
+#[test]
+fn a_melee_takedown_picked_hero_saves_at_its_own_defense_from_192() {
+    use crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK as NEW;
+    let pick = vec![Begin, charge_intent("b"), Choice { id: "takedown_model:a:b:melee".into(), option: "hero:h1".into() }];
+    let hit_save4 = |kind: &str, n: usize| vec![if kind == "defense" { 4 } else { 6 }; n];
+    let ActStep::Done { state, lines, .. } = melee_takedown_at_joined_hero_with(NEW, pick, (5, 3), hit_save4) else {
+        panic!("the Hero pick must resolve")
+    };
+    let said: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+    assert_eq!(state.wounds[2], vec![3], "a 4 saves at the Hero's own Defense 3+, not the host's 5+: {said:?}");
+    assert!(said.iter().any(|l| l.ends_with("saves at its own Defense 3+")), "no line names the Hero's own Defense: {said:?}");
 }
 
 #[test]
