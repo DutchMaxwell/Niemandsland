@@ -826,7 +826,7 @@ impl Move<'_> {
     /// unit CARRIES caps its move the same way the p.11 cell consult does.
     fn difficult_debuff(&self) -> bool {
         crate::mods::granted_terrain_debuff(
-            self.state, self.si, "Difficult Terrain", self.rules_epoch,
+            self.state, self.si, crate::mods::DIFFICULT_TERRAIN_GRANT, self.rules_epoch,
         )
     }
 
@@ -836,10 +836,10 @@ impl Move<'_> {
     fn terrain_debuffs(&self) -> (bool, bool) {
         (
             crate::mods::granted_terrain_debuff(
-                self.state, self.si, "Dangerous Terrain", self.rules_epoch,
+                self.state, self.si, crate::mods::DANGEROUS_TERRAIN_GRANT, self.rules_epoch,
             ),
             crate::mods::granted_terrain_debuff(
-                self.state, self.si, "Difficult Terrain", self.rules_epoch,
+                self.state, self.si, crate::mods::DIFFICULT_TERRAIN_GRANT, self.rules_epoch,
             ),
         )
     }

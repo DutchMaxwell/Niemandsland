@@ -337,3 +337,40 @@ fn spell_refresh_matches_a_reloaded_record_by_numeric_value() {
     changed["hit_mod"] = json!("1");
     assert!(!spell_refreshed(&changed, &loaded, 95));
 }
+
+/// `PLAY_TIME_GRANTS` names only grants the play paths really ask: for every listed name some reader call in the
+/// core's sources (`granted_terrain_debuff(..)` / `granted_vs(..)`) passes exactly that name, as a literal or as a
+/// `pub const` of this module. A name added to the list that no reader asks for (so the table would stop noting a rule
+/// nothing plays) fails here.
+#[test]
+fn every_play_time_grant_is_asked_by_a_play_path() {
+    let sources = [include_str!("../sim.rs"), include_str!("../mv/step.rs"), include_str!("../tokens.rs")];
+    let mods_src = include_str!("../mods.rs");
+    // `pub const NAME: &str = "value";` of this module, so an argument written as the constant resolves to its text.
+    let const_value = |ident: &str| -> Option<String> {
+        let head = format!("pub const {ident}: &str = \"");
+        let at = mods_src.find(&head)? + head.len();
+        let rest = &mods_src[at..];
+        Some(rest[..rest.find("\";")?].replace("\\\"", "\""))
+    };
+    let mut asked: Vec<String> = Vec::new();
+    for src in sources {
+        for (reader, arg) in [("granted_terrain_debuff(", 2), ("granted_vs(", 2)] {
+            for (at, _) in src.match_indices(reader) {
+                let call = &src[at + reader.len()..];
+                let Some(end) = call.find(')') else { continue };
+                let Some(raw) = call[..end].split(',').nth(arg) else { continue };
+                let raw = raw.trim();
+                let name = if let Some(lit) = raw.strip_prefix('"') {
+                    lit.trim_end_matches('"').replace("\\\"", "\"")
+                } else {
+                    match const_value(raw.rsplit("::").next().unwrap_or(raw)) { Some(v) => v, None => continue }
+                };
+                asked.push(name);
+            }
+        }
+    }
+    for name in PLAY_TIME_GRANTS {
+        assert!(asked.iter().any(|a| a == name), "{name} is listed, but no play path asks for it; asked: {asked:?}");
+    }
+}

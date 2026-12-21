@@ -2572,6 +2572,13 @@ impl NmlCore {
         d
     }
 
+    /// The play-time granted rules the core plays on their recipient by these exact names (`mods::PLAY_TIME_GRANTS`):
+    /// the table's solo "not automated" note mutes a live grant only when its name is listed. The list is the core's.
+    #[func]
+    fn play_time_grants(&self) -> PackedStringArray {
+        nml_core::mods::PLAY_TIME_GRANTS.iter().map(|n| GString::from(*n)).collect()
+    }
+
     /// The granted bases of a unit's carried "<X> Aura" rules (`unit::table_aura_granted_bases`, the old
     /// `AiEv.aura_granted_rules`): `view` is the member dictionary (`plain::profile_of`-shaped) - `game_system`,
     /// `faction_folder`, `special_rules` and `attached_hero_rules` (one rule list per attached hero). Answers one
