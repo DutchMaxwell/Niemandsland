@@ -194,7 +194,7 @@ func test_terrain_guidance_switches_with_the_system_even_on_a_smaller_table() ->
 	for system: String in ["gf", "gff", "aof", "aofs", "aofr"]:
 		_ed.set_game_system(system, "")
 		var small := system in ["gff", "aofs"]
-		var minimum := 20 if small else (10 if system == "aofr" else 15)
+		var minimum := 20 if small else 15
 		var text: String = _ed.recommendations_label.text
 		assert_str(text).contains("4 × 4 ft" if small else "6 × 4 ft")
 		assert_str(text).contains("✗ %d+ terrain pieces (have: 0)" % minimum)
@@ -213,7 +213,7 @@ func test_auto_generate_meets_the_same_minimum_as_the_card() -> void:
 		_ed.set_table_size(Vector2(4, 4))
 		seed(7)
 		_by_text("Auto-Generate Layout").pressed.emit()
-		var minimum := 20 if system in ["gff", "aofs"] else (10 if system == "aofr" else 15)
+		var minimum := 20 if system in ["gff", "aofs"] else 15
 		assert_int(_ed.placed_pieces.size()).is_greater_equal(minimum)
 		assert_str(_ed.recommendations_label.text).contains("✓ %d+ terrain pieces" % minimum)
 
