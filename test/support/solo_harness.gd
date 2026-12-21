@@ -897,7 +897,8 @@ static func ask_rules_start_question(main: Node) -> void:
 	main._ask_rules_start_question()
 
 
-## Deployment begins on an engine-resolved table: the skirmish auras pick before the first unit deploys (epoch 197).
+## Deployment begins on an engine-resolved table: the skirmish auras pick before the
+## first unit deploys (epoch 197).
 static func aura_picks_before_deployment(main: Node) -> void:
 	main._aura_picks_before_deployment()
 
