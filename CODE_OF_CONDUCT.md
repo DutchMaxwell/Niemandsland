@@ -59,8 +59,8 @@ representative at an official online event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the project maintainers by opening an issue in this repository:
-<https://github.com/DutchMaxwell/Niemandsland/issues>.
+reported confidentially to the project maintainers by email to
+privacy@niemandsland.xyz. Please do not report incidents in public issues.
 
 All complaints will be reviewed and investigated promptly and fairly.
 

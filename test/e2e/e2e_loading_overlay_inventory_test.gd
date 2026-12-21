@@ -220,7 +220,7 @@ func test_the_named_overlay_shows_one_tip() -> void:
 	var cap := card.find_children("*", "Label", true, false).filter(func(l: Node) -> bool: return (l as Label).text == "?")
 	assert_bool(not cap.is_empty() and String((cap[0] as Label).theme_type_variation) == String(HouseStyle.KEYCAP)).is_true()
 	var caption := _overlay.find_child("PictureCaption", true, false) as Control
-	# the caption names the picture: without a backdrop it stays hidden (nml-37p2; save_card_and_loading_picture_test)
+	# the caption names the picture: without a backdrop it stays hidden (save_card_and_loading_picture_test)
 	assert_bool(caption != null and not caption.visible).override_failure_message("a caption without a picture").is_true()
 	assert_bool(LoadingOverlay.tip_fits(1080.0)).is_true()
 	assert_bool(LoadingOverlay.tip_fits(720.0)).is_false()

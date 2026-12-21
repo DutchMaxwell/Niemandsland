@@ -439,7 +439,7 @@ func _shown(c: Control) -> Rect2:
 	return shown
 
 
-## nml-4wzz (acceptance 0.3.16): the body scrolls from the rail's top (108 px), the left column starts 124 px lower, under
+## Acceptance 0.3.16: the body scrolls from the rail's top (108 px), the left column starts 124 px lower, under
 ## the setup's title; scrolled, the column was drawn over the title and its line (red before: nothing cut it there).
 func test_a_scrolled_left_column_stays_under_the_title() -> void:
 	var step := await _sized_step(Vector2(1600, 900))
@@ -470,7 +470,7 @@ func _press_enter() -> void:
 	await get_tree().process_frame
 
 
-## nml-1v1e (acceptance 0.3.16): the key legend says "Enter create table", but a clicked way card kept the focus and took
+## Acceptance 0.3.16: the key legend says "Enter create table", but a clicked way card kept the focus and took
 ## Enter as its own press: the generated way drew a new board and no table came (red before: a new board, no create).
 func test_enter_on_a_focused_way_card_creates_the_table_and_keeps_the_board() -> void:
 	var step := _step(Vector2(6, 4))

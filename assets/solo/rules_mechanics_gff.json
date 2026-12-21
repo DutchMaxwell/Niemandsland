@@ -644,7 +644,20 @@
     "max_targets": 3,
     "once": true
    },
-   "since_epoch": 112
+   "since_epoch": 112,
+   "next": {
+    "since_epoch": 196,
+    "primitive": "Utility Buff",
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Counter in Melee",
+     "range_in": 12,
+     "target": "friendly",
+     "max_targets": 3,
+     "once": false,
+     "scope": "melee"
+    }
+   }
   },
   "Crossing Strike": {
    "primitive": "Strafing",
@@ -1587,6 +1600,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 196,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Stealth",
+      "range_in": 12,
+      "target": "friendly",
+      "max_targets": 3,
+      "once": true
+     }
     }
    },
    "Surge": {
@@ -6639,6 +6664,19 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 196,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Bane in Melee",
+      "range_in": 12,
+      "target": "friendly",
+      "max_targets": 3,
+      "once": true,
+      "scope": "melee"
+     }
     }
    },
    "Coordinate": {
@@ -14678,6 +14716,18 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 196,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Regeneration",
+      "range_in": 12,
+      "target": "friendly",
+      "max_targets": 3,
+      "once": true
+     }
     }
    },
    "Relentless Aura": {
