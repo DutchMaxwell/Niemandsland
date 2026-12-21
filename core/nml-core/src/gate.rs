@@ -147,8 +147,9 @@ pub(crate) fn charge_band_in(state: &State, statics: &[UnitStatic], attacker: us
 /// band.
 pub(crate) fn melee_shroud_charge_in(rush_in: f64, state: &State, statics: &[UnitStatic], victim: usize) -> f64 {
     // Army books 3.6.1: a moved unit's shrouding is gone for the round (`UnitStatic::melee_shroud_unmoved`).
-    let moved = statics.get(state.roster.profile[victim]).is_some_and(|u| u.melee_shroud_unmoved) && state.act_moved_round[victim] == state.round;
     let epoch = statics.get(state.roster.profile[victim]).map_or(0, |u| u.rules_epoch);
+    let moved = statics.get(state.roster.profile[victim]).is_some_and(|u| u.melee_shroud_unmoved) && state.act_moved_round[victim] == state.round
+        && !crate::buff_grants::enhanced_shadowborn(statics, state, victim, epoch);
     let shroud = crate::sim::live_darkborn(statics, state, victim, epoch).map_or(state.shroud[victim], |s| s.melee);
     match shroud.filter(|_| !moved) {
         None => rush_in,

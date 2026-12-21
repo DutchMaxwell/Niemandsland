@@ -6097,6 +6097,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     c.round = state.round;
     c.fold_stealth_alias_unmoved();
     apply_live_darkborn(&mut c, statics, state, i, rules_epoch);
+    if crate::buff_grants::enhanced_shadowborn(statics, state, i, rules_epoch) {
+        (c.ranged_shroud_unmoved, c.ranged_shroud_name) = (false, crate::buff_grants::ENHANCED_SHADOWBORN);
+    }
     if c.ranged_shroud_unmoved && !c.unmoved_this_round() {
         c.ranged_shrouding = false;
     }
@@ -6338,6 +6341,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     c.relentless_grant = grants && mods::granted(state, i, "Relentless");
     c.shred_grant = grants && mods::granted(state, i, "Shred");
     c.bane_grant = rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Bane when Shooting");
+    c.bane_melee_grant = melee && grants && crate::buff_grants::bane_in_melee(state, i, rules_epoch);
     c.unpredictable = c.unpredictable || (grants && mods::granted(state, i, "Unpredictable Fighter"));
     c.guarded = c.guarded || (grants && mods::granted(state, i, "Guarded"));
     c.melee_evasion = c.melee_evasion || (grants && mods::granted(state, i, "Melee Evasion"));
@@ -8248,6 +8252,9 @@ fn sight_def(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32)
     let mut c = statics[state.roster.profile[ti]].ctx;
     if rule_on(rules_epoch, crate::acts::EPOCH_125_SHROUD_SIGHT_LIVE) {
         apply_live_darkborn(&mut c, statics, state, ti, rules_epoch);
+        if crate::buff_grants::enhanced_shadowborn(statics, state, ti, rules_epoch) {
+            c.ranged_shroud_unmoved = false;
+        }
         if c.ranged_shroud_unmoved {
             (c.act_moved_round, c.round) = (state.act_moved_round[ti], state.round);
             if !c.unmoved_this_round() {
@@ -9105,9 +9112,10 @@ fn strike_phase_closest(
         let want_counter = set == StrikeSet::CounterOnly;
         for (mi, sc, _) in parts.iter_mut() {
             let melee = &statics[next.roster.profile[*mi]].melee;
+            let granted = crate::buff_grants::counter_in_melee(next, *mi, seams.rules_epoch);
             let mut k = 0;
             while k < sc.keep.len() {
-                if melee[sc.keep[k]].counter != want_counter {
+                if (granted || melee[sc.keep[k]].counter) != want_counter {
                     sc.keep.remove(k);
                     sc.attacks.remove(k);
                 } else {
@@ -10543,8 +10551,15 @@ fn tray_charge_closest(
     // The table's announce line (`_solo_show_attack_announce`), after the pile-in and before any strike.
     let (sname, tname) = (statics[next.roster.profile[si]].name.clone(), statics[next.roster.profile[ti]].name.clone());
     say_melee(tray, next.player[si], format!("{sname} charges {tname}"));
-    let strikes_first =
-        |u: usize| statics[next.roster.profile[u]].melee.iter().any(|p| p.counter && p.counter_strikes_first.unwrap_or(true));
+    let granted_counter = |u: usize| crate::buff_grants::counter_in_melee(next, u, seams.rules_epoch);
+    let strikes_first = |u: usize| granted_counter(u)
+        || statics[next.roster.profile[u]].melee.iter().any(|p| p.counter && p.counter_strikes_first.unwrap_or(true));
+    if granted_counter(ti) && !statics[next.roster.profile[ti]].melee.iter().any(|p| p.counter) {
+        // Rules-must-log: the grant, not a weapon of the unit, makes it a Counter striker.
+        let line = format!("{}: {tname} gets Counter on its melee weapons", crate::buff_grants::COUNTER_IN_MELEE);
+        say_melee(tray, next.player[ti], line.clone());
+        shot.log.push(line);
+    }
     // The table asks the host AND its living attached heroes (`_solo_has_counter`, main.gd:7050);
     // tray-exact reads the heroes too, the old read sees the host only.
     let hero_counter = next.attached[ti].iter().any(|&h| next.alive[h] > 0 && strikes_first(h));
