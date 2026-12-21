@@ -1140,6 +1140,7 @@ mod table_estimate_ctx;
 mod table_rule_on;
 mod table_los_blockers;
 mod cover_holder;
+mod v361_unread_unit_rules;
 
     #[test]
     fn printed_rule_active_requires_a_carrier_even_without_a_book() {
