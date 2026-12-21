@@ -25,7 +25,8 @@ static func army_ref() -> OPRArmyManager:
 ## takes its picks now (`NmlCore.deployment_aura_picks`, one call per side: the highest-cost friendly units without the
 ## grant), each picked unit gets "<X> (aura)" at once, so a picked Infiltrate or Ambush unit deploys by it. The picks are
 ## fixed (`aura_picks_fixed`): battle start keeps them and fills no empty slot. Returns the core's battle-log line per
-## aura; empty below the epoch and outside the skirmish books. A joined hero is part of its host (cost and rules).
+## aura; empty below the epoch and outside the skirmish books, and for an aura already fixed (a second call). A joined
+## hero is part of its host (cost and rules).
 static func before_deployment(army: OPRArmyManager, core: Object = null) -> Array[String]:
 	var lines: Array[String] = []
 	if army == null:
@@ -56,8 +57,8 @@ static func before_deployment(army: OPRArmyManager, core: Object = null) -> Arra
 		for pick in core.deployment_aura_picks(RulesRegistry.system_of_unit(first), RulesRegistry.faction_of_unit(first),
 				sides[player], AiActRecorder.rules_epoch):
 			var bearer := army.game_units.get(str(pick.bearer)) as GameUnit
-			if bearer == null:
-				continue
+			if bearer == null or (bearer.unit_properties.get("aura_picks_fixed", []) as Array).has(str(pick.aura)):
+				continue   # picked already: a second call changes nothing
 			# No candidates: the core's plan keeps the picks as given and names the grant each new recipient gets.
 			var plan: Dictionary = core.battle_aura_picks(str(pick.bearer), str(pick.aura), PackedStringArray(pick.picks),
 				int(player), Vector2.ZERO, [], has_grant)
