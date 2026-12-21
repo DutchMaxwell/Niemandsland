@@ -4027,7 +4027,9 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"started_shaken": gu.is_shaken or (host != null and host.is_shaken),
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
-		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
+		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0,
+		"resolved_before": _resolved.get(host.unit_id) if host != null
+			and _resolved_unit.get(host.unit_id, 0) == host.get_instance_id() else null}
 	if gu.unit_properties.has("moved_round"):
 		s["moved_round_before"] = gu.unit_properties["moved_round"]
 	for u in [gu] + gu.get_attached_heroes():   # step 32: each moved_round before the Start (null = none), for the reset
@@ -4169,6 +4171,7 @@ static func close_all(main) -> void:
 	for id in _sessions.keys():
 		close_session(main, id)
 	_resolved.clear()   # one-core-beats/human-door: a new round, no activation of it is resolved yet
+	_resolved_unit.clear()
 
 
 ## Step 68 (O16): an effect that adds, removes or re-hosts a unit (the Reinforcement sacrifice, Disembark, Unload) commits THAT
@@ -4221,7 +4224,12 @@ static func cancel(main, gu: GameUnit) -> void:
 			host.unit_properties.erase("reanimated_round")
 		else:
 			host.unit_properties["reanimated_round"] = rb
-		_resolved.erase(host.unit_id)   # one-core-beats/human-door: the cancelled activation is undone
+		# one-core-beats 2.3: the cancelled activation is undone, an earlier one of the round (un-mark, re-mark) keeps its mark
+		var was: Variant = s.get("resolved_before")
+		if was == null:
+			_resolved.erase(host.unit_id)
+		else:
+			_resolved[host.unit_id] = was
 	close_session(main, gu.unit_id)
 
 
@@ -4489,7 +4497,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		return true   # nothing was shot: `last_target` is not the target, the caller returns and the activation stays open
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target) or table_struck(attacker):
 		return false
-	if main.core_door_refused(attacker):
+	if main.core_door_refused(attacker) or refuses_re_run(main, attacker, "shot"):
 		return true
 	# Auto Hold has no movement selector button. Keep the movement mode for placement.
 	var auto_hold := auto and declared == AiDecision.Action.HOLD and indirect_uses_declaration()
@@ -4721,12 +4729,17 @@ static func hold_human_charge(main, unit: GameUnit, target: GameUnit) -> void:
 ## this round, unit_id -> round: its End or its shot answered `done`, so the core already ran the unit's pre-attack beats.
 ## Round-keyed like main's `_solo_replied_ids`: the radial marker is a toggle, an un-mark and re-mark keeps the mark.
 static var _resolved: Dictionary = {}
+## One-core-beats 2.3: the GameUnit object each `_resolved` mark was written for (unit_id -> instance id). A re-opened
+## activation is the same object's; a unit built anew under an old id (a reloaded or rebuilt table) is not re-opened.
+static var _resolved_unit: Dictionary = {}
 
 
 ## Notes that the core resolved `gu`'s activation (the round mark, and its open session: unit_activated reads that one
 ## after a round end inside the activation door already advanced the round).
 static func _note_resolved(main, gu: GameUnit) -> void:
-	_resolved[main._solo_combat_unit(gu).unit_id] = int(main.opr_army_manager.current_round)
+	var host: GameUnit = main._solo_combat_unit(gu)
+	_resolved[host.unit_id] = int(main.opr_army_manager.current_round)
+	_resolved_unit[host.unit_id] = host.get_instance_id()
 	if _sessions.has(gu.unit_id):
 		(_sessions[gu.unit_id] as Dictionary)["resolved"] = true
 
@@ -4741,6 +4754,24 @@ static func resolved_by_core(main, gu: GameUnit) -> bool:
 			return true
 	var r: Variant = _resolved.get(host.unit_id)
 	return r != null and int(r) == int(main.opr_army_manager.current_round)
+
+
+## Whether `gu`'s open session re-opened an activation the core already resolved this round (an un-mark, then a re-mark).
+static func _resolved_before(main, gu: GameUnit) -> bool:
+	var was: Variant = (_sessions.get(gu.unit_id, {}) as Dictionary).get("resolved_before")
+	return was != null and int(was) == int(main.opr_army_manager.current_round)
+
+
+## One-core-beats 2.3: the shot door refuses a re-opened activation (an un-mark, then a re-mark) the core already
+## resolved this round: a unit activates once per round, and the re-opened shot would run its Start beats (Mend) again.
+## One battle-log line and a toast say why; the End of the re-opened activation still closes it (`end`).
+static func refuses_re_run(main, gu: GameUnit, what: String) -> bool:
+	if gu == null or main.opr_army_manager == null or not _resolved_before(main, gu):
+		return false
+	var line := "%s already activated this round (one activation per round): the %s is refused" % [gu.get_name(), what]
+	main._log_rule_event(BattleLog.Category.GENERAL, line)
+	main._show_toast(line)
+	return true
 
 
 ## Step 69: the units whose End is running through the core (unit_id -> true).
@@ -4770,6 +4801,8 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		return _try_open_dash(main, gu)
 	if _ending.has(gu.unit_id):
 		return true
+	if _resolved_before(main, gu):
+		return _try_open_dash(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main)
 	if mode == 0 or mode == 3:
 		return _try_open_dash(main, gu)
@@ -5884,6 +5917,7 @@ static func reset_all(main) -> void:
 	_charging = null
 	_skip_post_melee = ""
 	_resolved.clear()   # one-core-beats/human-door
+	_resolved_unit.clear()
 	replace_pick.clear()
 	last_target = null
 	_fixes_due.clear()
