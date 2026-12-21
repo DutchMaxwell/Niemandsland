@@ -5152,7 +5152,11 @@ fn stamp_regen_unit_arm(reg: &mut Registries, p: &Profile, shoot: &mut [ShootPro
     if !rule_on(rules_epoch, EPOCH_73_V36) {
         return;
     }
-    let lacerate = rules_of_primitive(reg, p, "Lacerate");
+    let mut lacerate = rules_of_primitive(reg, p, "Lacerate");
+    // 189: "Unstoppable when Shooting" reads as the full Unstoppable, shooting only; it keeps naming the Regeneration line.
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS) {
+        lacerate.extend(rules_of_primitive(reg, p, "Unstoppable").into_iter().filter(|h| h.shooting_only));
+    }
     let rending = rules_of_primitive(reg, p, "Rending");
     let bane = rules_of_primitive(reg, p, "Bane");
     for sp in shoot.iter_mut().filter(|sp| sp.range > 0) {
@@ -5193,6 +5197,12 @@ fn stamp_unit_strikers(reg: &mut Registries, p: &Profile, shoot: &mut [ShootProf
     let mut facets: Vec<(String, bool, bool)> = Vec::new(); // the unit-level names the re-roll line carries, with their facet
     let exact_labels = rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH);
     let unit_alias = rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
+    // 189: "Rending when Shooting" (own, picked "(aura)" or an aura's granted base) rends the shooting profiles only, and a
+    // shooting-only Unstoppable row (the 189 edition of "Unstoppable when Shooting") is the full Unstoppable on them.
+    let aura_scope = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS);
+    let mut shooting_rend_own = false;
+    let shooting_unstop = aura_scope && rules_of_primitive(reg, p, "Unstoppable").iter().any(|h| h.shooting_only);
+    shooting_bypass |= shooting_unstop;
     for r in &p.special_rules {
         let rs = r.trim();
         if exact_labels && is_unlisted_striker_label(rs) {
@@ -5228,6 +5238,10 @@ fn stamp_unit_strikers(reg: &mut Registries, p: &Profile, shoot: &mut [ShootProf
             if rule_on(rules_epoch, EPOCH_7_TABLE_RULES)
                 && (rs.ends_with("Aura") || base_rule_name(rs) == "Rending in Melee")
             {
+                continue;
+            }
+            if aura_scope && base_rule_name(rs) == "Rending when Shooting" {
+                (shooting_rend_own, shooting_bypass) = (true, true);
                 continue;
             }
             u_rending = true;
@@ -5320,7 +5334,7 @@ fn stamp_unit_strikers(reg: &mut Registries, p: &Profile, shoot: &mut [ShootProf
     // table's ai_ev.gd:292-303 stamp re-stated; never the primitive whole
     // (#489). Gated on the FROZEN `EPOCH_7_TABLE_RULES`, never the literal.
     let mut melee_rending = false;
-    let mut shooting_rending = false;
+    let mut shooting_rending = shooting_rend_own;
     let mut rending_aura = false;
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         for hit in rules_of_primitive(reg, p, "Rending") {
@@ -5388,6 +5402,10 @@ fn stamp_unit_strikers(reg: &mut Registries, p: &Profile, shoot: &mut [ShootProf
         // same split for the EV imagination's melee fold.
         if rule_on(rules_epoch, EPOCH_35_UNSTOPPABLE_MELEE) && u_unstop_melee && sp.range <= 0 {
             sp.unstoppable = true;
+        }
+        if shooting_unstop && sp.range > 0 && !sp.unstoppable {
+            sp.unstoppable = true;
+            trace_rule("unstoppable", "Unstoppable when Shooting", "shooting gains Unstoppable");
         }
         sp.unstoppable_ev = sp.unstoppable || u_unstop;
     }
@@ -6481,6 +6499,8 @@ pub struct MindControlSpec {
     pub needs_los: bool,
     /// `move_in` — the printed 6" straight-line shift (main.gd:17037).
     pub move_in: f64,
+    /// `max_targets` — up to 3 in skirmish books from `PENDING_EPOCH_GRANT_SCOPE` (198), 1 below it and in mass battle.
+    pub max_targets: i64,
 }
 
 impl MindControlSpec {
@@ -6493,7 +6513,7 @@ impl MindControlSpec {
             range_in: self.range_in,
             target: "enemy".into(),
             needs_los: self.needs_los,
-            max_targets: 1,
+            max_targets: self.max_targets.max(1),
             ..Default::default()
         }
     }
@@ -6506,6 +6526,7 @@ fn mind_control_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<M
     if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         return Vec::new();
     }
+    let multi = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
     let map = reg.rules_for(&p.game_system);
     let mut seen = std::collections::HashSet::new();
     p.special_rules.iter().chain(p.item_grants.iter())
@@ -6520,6 +6541,7 @@ fn mind_control_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<M
             range_in: e.param_f("range_in", 18.0),
             needs_los: e.param_b_or("needs_los", true),
             move_in: e.param_f("move_in", 6.0),
+            max_targets: if multi { e.param_i("max_targets", 1).max(1) } else { 1 },
         })
         .collect()
 }

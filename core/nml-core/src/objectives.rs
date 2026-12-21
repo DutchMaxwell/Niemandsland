@@ -30,6 +30,8 @@ use serde_json::Value;
 use crate::rng::GodotRng;
 use crate::terrain::{Terrain, CELL_IN, CONTAINER};
 
+pub mod ground;
+
 /// Book: "over 9 inches away from other markers".
 pub const MARKER_GAP_IN: i64 = 9;
 /// OURS, NOT THE BOOK'S — the book names an edge distance only for King of the Hill
@@ -218,6 +220,48 @@ pub fn solo_disc_spot(layout_seed: i64, radius_in: i64, cells: &Cells, table_w_i
     let said = if spot.is_none() { said.replace("takes the first legal spot", "stays on the table centre") } else { said };
     let p = spot.unwrap_or((0, 0));
     Some((p, format!("{said} ({}\", {}\")", p.0, p.1)))
+}
+
+/// VIP Escort (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.24): the
+/// defender sets up its marker within `band_in` of any table edge, so an AI defender places it by the Solo & Co-op
+/// procedure over that band (a D6 from a fresh stream on `layout_seed`). Legal: on the table, within the band, not on
+/// impassable terrain (the book's band, as the human's pick shades it; no edge margin, one marker). OURS, NOT THE
+/// BOOK'S: a band has no six equal squares, so the cells are six equal lengths of its centre line (`band_centres`); a
+/// centre that is no legal spot moves straight toward another, as the procedure says; when none is found the marker
+/// stays at the middle of its own edge (`side`). None below `PENDING_EPOCH_MISSION_MARKER_SPOTS`. Integer inches.
+#[allow(clippy::too_many_arguments)]
+pub fn solo_band_spot(layout_seed: i64, band_in: i64, cells: &Cells, table_w_in: f64, table_d_in: f64, side: i64,
+    placer: i64, rules_epoch: u32) -> Option<((i64, i64), String)> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+        return None;
+    }
+    let (wx, wz) = ((table_w_in / 2.0) as i64, (table_d_in / 2.0) as i64);
+    let legal = |x: i64, z: i64| {
+        x.abs() <= wx && z.abs() <= wz && (wx - x.abs()).min(wz - z.abs()) <= band_in && cells.type_at_in(x, z) != CONTAINER
+    };
+    let (ax, az) = (wx - band_in / 2, wz - band_in / 2);
+    let (spot, said) = solo_spot(&mut GodotRng::new(layout_seed), &band_centres(ax, az, side), placer, &legal);
+    let said = if spot.is_none() { said.replace("takes the first legal spot", "stays at the middle of its own edge") } else { said };
+    let p = spot.unwrap_or((0, if side > 0 { az } else { -az }));
+    Some((p, format!("{said} ({}\", {}\")", p.0, p.1)))
+}
+
+/// The six cell centres of an edge band (integer inches): the midpoints of six equal lengths of its centre line, the
+/// loop `|x| = ax` / `|z| = az`. Numbered from the corner on the AI's left of its own edge (`side`, the sign of that
+/// edge's z; the side at +1 sees the loop turned half a turn, as in `solo_cell_centres`), along its own edge first.
+pub fn band_centres(ax: i64, az: i64, side: i64) -> [(i64, i64); 6] {
+    let (w, d) = (2.0 * ax as f64, 2.0 * az as f64);
+    let at = |s: f64| {
+        if s < w { (s - w / 2.0, -d / 2.0) }
+        else if s < w + d { (w / 2.0, s - w - d / 2.0) }
+        else if s < 2.0 * w + d { (w / 2.0 - (s - w - d), d / 2.0) }
+        else { (-w / 2.0, d / 2.0 - (s - 2.0 * w - d)) }
+    };
+    let turn = if side > 0 { -1.0 } else { 1.0 };
+    std::array::from_fn(|k| {
+        let (x, z) = at((w + d) / 3.0 * (k as f64 + 0.5));
+        ((turn * x).round() as i64, (turn * z).round() as i64)
+    })
 }
 
 /// The six cell centres (integer inches) of the allowed area: the bounding box of the lattice points inside the edge
