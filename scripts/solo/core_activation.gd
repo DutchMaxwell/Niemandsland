@@ -2759,6 +2759,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 		push_error("CoreActivation.human_cast: %s has no open activation" % unit.get_name())
 		main._show_toast("%s: the cast cannot be resolved - no open activation." % unit.get_name())
 		return false
+	if refuses_re_run(main, unit, "spell"):
+		return false   # nothing was cast: the caller hands the payment back
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var report := {"casts": [cast]}
 	var t: Array = [{"t": "begin"}] + _cast_placed(main, unit, s) + [{"t": "casts"}] + cast_inputs(report)
@@ -4455,7 +4457,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		return true   # nothing was shot: `last_target` is not the target, the caller returns and the activation stays open
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target) or table_struck(attacker):
 		return false
-	if main.core_door_refused(attacker):
+	if main.core_door_refused(attacker) or refuses_re_run(main, attacker, "shot"):
 		return true
 	# Auto Hold has no movement selector button. Keep the movement mode for placement.
 	var auto_hold := auto and declared == AiDecision.Action.HOLD and indirect_uses_declaration()
@@ -4516,7 +4518,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
 			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
 		return false
-	if main.core_door_refused(attacker):
+	if main.core_door_refused(attacker) or refuses_re_run(main, attacker, "split shot"):
 		return true
 	var mode := declared_mode(main)
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
@@ -4612,7 +4614,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	if cast_pending(main, attacker):
 		return true   # refused, not a free roll
 	if not applies(main): return false
-	if charge_pending(main): return true
+	if charge_pending(main) or refuses_re_run(main, attacker, "charge"): return true
 	if refuses_statlineless(main, attacker, target) or (not auto and main.core_door_refused(attacker)): return true
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
@@ -4711,8 +4713,21 @@ static func resolved_by_core(main, gu: GameUnit) -> bool:
 
 ## Whether `gu`'s open session re-opened an activation the core already resolved this round (an un-mark, then a re-mark).
 static func _resolved_before(main, gu: GameUnit) -> bool:
-	var was: Variant = (_sessions[gu.unit_id] as Dictionary).get("resolved_before")
+	var was: Variant = (_sessions.get(gu.unit_id, {}) as Dictionary).get("resolved_before")
 	return was != null and int(was) == int(main.opr_army_manager.current_round)
+
+
+## One-core-beats 2.3: every core door that would run `gu`'s activation (its Start beats, then the shot, split shot,
+## charge or spell) refuses a re-opened activation the core already resolved this round (an un-mark, then a re-mark):
+## a unit activates once per round, so no beat (Mend) and no attack runs twice. One battle-log line and a toast say why;
+## the End of the re-opened activation still closes it (`end`).
+static func refuses_re_run(main, gu: GameUnit, what: String) -> bool:
+	if gu == null or main.opr_army_manager == null or not _resolved_before(main, gu):
+		return false
+	var line := "%s already activated this round (one activation per round): the %s is refused" % [gu.get_name(), what]
+	main._log_rule_event(BattleLog.Category.GENERAL, line)
+	main._show_toast(line)
+	return true
 
 
 ## Step 69: the units whose End is running through the core (unit_id -> true).
@@ -4743,7 +4758,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if _ending.has(gu.unit_id):
 		return true
 	if _resolved_before(main, gu):
-		return false   # one-core-beats 2.3: the core already ran this round's activation; the old door ends the re-mark
+		return _try_open_dash(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main)
 	if mode == 0 or mode == 3:
 		return _try_open_dash(main, gu)

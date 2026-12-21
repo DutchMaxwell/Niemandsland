@@ -363,11 +363,16 @@ func test_the_mark_keeps_through_a_re_mark_and_clears_with_cancel_round_and_rese
 ## again or names Mend for the players. RED: `cancel` erasing the round mark; `end` taking a re-opened activation.
 func _re_opened(leg: String) -> Dictionary:
 	_seat("hotseat")
-	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
+	var healer := _unit(1, "Healer", 0.0, ["Mend"] + (["Caster(2)"] if leg == "cast" else []), "battle_brothers")
+	if leg == "cast":
+		healer.set_caster_points(2)
 	var patient: ModelInstance = _unit(1, "Ally", 1.0, [], "battle_brothers", 6).models[0]
 	patient.wounds_current = 1
 	_unit(1, "Second", -3.0, [], "battle_brothers")   # P1 keeps an unspent unit: no round end, the mark stays this round's
-	_unit(2, "Foe", 12.0, [], "battle_brothers").is_activated = true   # P2 is spent: the turn stays with P1 for the un-mark
+	var foe := _unit(2, "Foe", 12.0, [], "battle_brothers")
+	var near := _unit(2, "Near", 4.0, [], "battle_brothers")
+	for u in [foe, near]:
+		u.is_activated = true   # P2 is spent: the turn stays with P1 for the un-mark
 	_main.seed_tray_rng(5)
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
@@ -386,11 +391,22 @@ func _re_opened(leg: String) -> Dictionary:
 		kept = CoreActivation.resolved_by_core(_main, healer)
 		await E2EBoot.start_activation(_main, healer)
 		_main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
-	await _main.radial_menu_controller._toggle_activation({"game_unit": healer})   # the second End
+	elif leg == "shot":
+		await SoloHarness.fire(_main, healer, near)
+	elif leg == "split":
+		await SoloHarness.split_fire(_main, healer, near, foe, ["Rifle"])
+	elif leg == "charge":
+		await SoloHarness.human_charge(_main, healer, near)
+	elif leg == "cast":
+		await SoloHarness.cast(_main, healer, {"name": "Shock Speed", "threshold": 1}, [healer])
+	await E2EBoot.settle(get_tree(), 8)
+	var refused := _count(lines, func(l: String) -> bool: return l.begins_with("Healer already activated this round"))
+	if not healer.is_activated:
+		await _main.radial_menu_controller._toggle_activation({"game_unit": healer})   # the second End
 	await E2EBoot.settle(get_tree(), 8)
 	_main.battle_log.entry_added.disconnect(tap)
 	return {"first": first, "reopened": reopened, "kept": kept, "activated": healer.is_activated, "lines": lines,
-		"healed_again": patient.wounds_current - healed_first}
+		"healed_again": patient.wounds_current - healed_first, "refused": refused}
 
 
 func _assert_mends_once(r: Dictionary, what: String) -> void:
@@ -406,6 +422,31 @@ func _assert_mends_once(r: Dictionary, what: String) -> void:
 
 func test_hotseat_a_re_marked_activation_is_not_run_again_by_the_core(timeout := 240000) -> void:
 	_assert_mends_once(await _re_opened("end"), "re-mark, End")
+
+
+## Each core door that would run the activation (its Start beats, then the attack or spell) refuses the re-opened one with
+## one line, so Mend does not heal again. RED: a door without the shared guard (`refuses_re_run`).
+func _assert_door_refuses(leg: String) -> void:
+	var r := await _re_opened(leg)
+	_assert_mends_once(r, "re-mark, %s" % leg)
+	assert_int(int(r["refused"])).override_failure_message("re-mark, %s: the door did not refuse with one line\n%s" % [
+		leg, "\n".join(r["lines"])]).is_equal(1)
+
+
+func test_hotseat_a_re_marked_activation_cannot_shoot_again(timeout := 240000) -> void:
+	await _assert_door_refuses("shot")
+
+
+func test_hotseat_a_re_marked_activation_cannot_split_its_shot_again(timeout := 240000) -> void:
+	await _assert_door_refuses("split")
+
+
+func test_hotseat_a_re_marked_activation_cannot_charge_again(timeout := 240000) -> void:
+	await _assert_door_refuses("charge")
+
+
+func test_hotseat_a_re_marked_activation_cannot_cast_again(timeout := 240000) -> void:
+	await _assert_door_refuses("cast")
 
 
 func test_hotseat_a_cancel_of_a_re_opened_activation_keeps_the_earlier_mark(timeout := 240000) -> void:
