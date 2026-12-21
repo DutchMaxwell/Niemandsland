@@ -16683,7 +16683,7 @@ fn resolve_with(
                                 );
                                 (ev, phantom)
                             };
-                            apply_expected_wounds(&mut next, si, ev_back, rng.as_mut().map(|r| &mut **r));
+                            apply_expected_wounds(&mut next, si, ev_back, rng.as_deref_mut());
                             set_melee_fatigue(&mut next, ti, seams);
                             phantom_on_su = phantom;
                         }
