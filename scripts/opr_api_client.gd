@@ -1157,7 +1157,8 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 	# one (count < size, e.g. "Synaptic Relay" on one model) keep it as structured
 	# per-model equipment so EquipmentDistributor can pin it to a model and the base
 	# ring can label it. Unit-wide items (count == size) stay folded into special_rules
-	# as before. Granted abilities (Caster(2), Spell Conduit, ...) always fold into
+	# as before, except a weapon-only container (no rule in its content) adds no rule
+	# name. Granted abilities (Caster(2), Spell Conduit, ...) always fold into
 	# special_rules, regardless of where the item itself is shown.
 	var loadout = data.get("loadout", data.get("equipment", []))
 	for item in loadout:
@@ -1186,7 +1187,8 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 		# Weapons list. Marked from_item so build_loadout does NOT distribute them again — they ride
 		# with the item's model (which already carries the special-equipment ring + enlarged base).
 		# Drop their names from the rules line (they're weapons now, not profile-less rules).
-		for gw in _granted_weapons_of_item(item):
+		var granted_weapons: Array = _granted_weapons_of_item(item)
+		for gw in granted_weapons:
 			gw.from_item = item_name
 			gw.count = maxi(1, item_count)
 			unit.weapons.append(gw)
@@ -1227,8 +1229,10 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 			if not item_name.is_empty() and item_name not in unit.equipment:
 				unit.equipment.append(item_name)
 		elif not item_name.is_empty() and item_name not in unit.special_rules:
-			# Unit-wide tool → keep its name in the unit's rule line (legacy behaviour).
-			unit.special_rules.append(item_name)
+			# Unit-wide tool → keep its name in the unit's rule line, unless the item carries
+			# only weapons and grants no rule (a container, not a rule).
+			if not granted.is_empty() or granted_weapons.is_empty():
+				unit.special_rules.append(item_name)
 
 		# Abilities the item grants stay unit-wide (rules engine / unit card), EXCEPT a
 		# per-model Tough(X): OPR Core Rules — Tough is a PER-MODEL stat, so an upgrade
