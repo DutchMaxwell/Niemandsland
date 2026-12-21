@@ -4049,6 +4049,48 @@ impl NmlCore {
         d
     }
 
+    /// The solo opponent's activation pick by deployment-edge sections (`ai_sections::pick`), live from
+    /// `acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS`. `query_json` = `{edge, w_m, d_m, units: [{id, x_m, z_m, prefer}]}`.
+    /// Below the epoch: `{"live": false}` and no draw. From it: the D3 and the die drawn off the caller's
+    /// `RandomNumberGenerator` (state written back), `{"live": true, "sizes": [n1, n2, n3], "rolled", "used", "die",
+    /// "picked" (index into units), "drawn_from" (the units the die ran over)}`; `{}` + `last_error()` on a null stream, a bad query or nothing to pick.
+    #[func]
+    fn ai_activation_section(
+        &mut self, rng: Option<Gd<godot::classes::RandomNumberGenerator>>, query_json: GString, rules_epoch: i64,
+    ) -> VarDictionary {
+        self.last_error.clear();
+        let mut d = VarDictionary::new();
+        if !nml_core::acts::rule_on(u32::try_from(rules_epoch).unwrap_or(0), nml_core::acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS) {
+            d.set("live", false);
+            return d;
+        }
+        let Some(mut stream) = rng else {
+            self.last_error = "ai_activation_section: null RandomNumberGenerator".to_string();
+            return d;
+        };
+        let q: nml_core::ai_sections::SectionQuery = match serde_json::from_str(&query_json.to_string()) {
+            Ok(q) => q,
+            Err(e) => {
+                self.last_error = format!("ai_activation_section: bad query: {e}");
+                return d;
+            }
+        };
+        let mut core_rng = nml_core::rng::GodotRng { state: stream.get_state(), inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
+        let Some(p) = nml_core::ai_sections::pick(&q, &mut core_rng) else {
+            self.last_error = format!("ai_activation_section: nothing to pick on edge '{}'", q.edge);
+            return d;
+        };
+        stream.set_state(core_rng.state);
+        d.set("live", true);
+        d.set("sizes", &p.sizes.iter().map(|&n| n as i64).collect::<PackedInt64Array>());
+        d.set("rolled", p.rolled);
+        d.set("used", p.used);
+        d.set("die", p.die);
+        d.set("picked", p.picked as i64);
+        d.set("drawn_from", p.drawn_from as i64);
+        d
+    }
+
     /// The roll-off on a stream the core seeds from `seed` (`deployment::roll_off_seeded`): the caller hands a seed,
     /// never a generator. Returns `{"attempts": [d1, d2, d1, d2, ...], "winner": 1 or 2}`.
     #[func]
