@@ -40,6 +40,8 @@ static func _store(main, unit: GameUnit, rule: String, picks: Array) -> void:
 ## Why `owner_unit` may not pick now ("" = it may): not a command group / picking aura, not the deployment, or not this
 ## player's unit.
 static func refusal(main, owner_unit: GameUnit, rule := "") -> String:
+	if owner_unit != null and (owner_unit.unit_properties.get("aura_picks_fixed", []) as Array).has(rule):
+		return "%s picked its units before deployment and keeps them for the battle" % rule
 	var aura: Variant = null
 	if owner_unit != null and not rule.is_empty():
 		aura = picking_auras(owner_unit).has(rule)
