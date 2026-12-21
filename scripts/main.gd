@@ -4554,9 +4554,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again
 	_solo_deploy_fsm["ai_neg_z"] = ai_neg_z   # D14.2: the phases' "own" zone follows the side actually chosen
 	_solo_deploy_fsm["ai_edge"] = edge
-	# The activation sections run along the edge the core set the AI's strip on (an edge the system does not offer
-	# falls back to the long edge, as `deployment::side_edge` does).
-	SoloController.ai_deploy_edge = edge if legal else ("neg_z" if ai_neg_z else "pos_z")
+	SoloController.ai_deploy_edge = edge if legal else ("neg_z" if ai_neg_z else "pos_z")   # the core's strip edge (side_edge)
 	var z: PackedFloat64Array = setup["zone"]
 	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
