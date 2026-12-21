@@ -186,3 +186,204 @@ fn aofs_surge_when_shooting_aura_stays_out_of_melee_from_198() {
     assert_eq!(prof_before[0].get("surge"), Some(&Value::Bool(true)));
     assert_eq!(prof_before[1].get("surge"), Some(&Value::Bool(true)), "<=197 estimate replays unscooped Surge");
 }
+
+fn rule_profile(system: &str, faction: &str, rule: &str) -> Profile {
+    let mut p: Profile = serde_json::from_str(
+        r#"{"unit_id":"u","name":"Bearer","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"base_radius":0.016}"#,
+    )
+    .expect("profile");
+    p.game_system = system.into();
+    p.faction_folder = faction.into();
+    p.special_rules = vec![rule.into()];
+    p
+}
+
+fn skirmish_buff_line() -> (State, Vec<UnitStatic>) {
+    let (mut st, statics) = buff_line();
+    st.attached = Rc::new(vec![vec![]; 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    (st, statics)
+}
+
+/// Pattern 7 (PR B): `gff/human_defense_force` and `aofs/human_empire` `Precision Shooter Buff` carry `scope: "shooting"`
+/// and `max_targets: 3` from 198, so melee neither receives +1 to hit nor spends the once buff; `<= 197` keeps the old row.
+#[test]
+fn skirmish_precision_shooter_buff_stays_out_of_melee_and_caps_at_three_from_198() {
+    let mut reg = Registries::new(&repo_root());
+    for (sys, fac) in [("gff", "human_defense_force"), ("aofs", "human_empire")] {
+        let p = rule_profile(sys, fac, "Precision Shooter Buff");
+        let on = UnitStatic::build_for(&mut reg, &p, GATE);
+        assert_eq!((on.utility_buffs[0].scope.as_str(), on.utility_buffs[0].max_targets), ("shooting", 3), "{sys}/{fac} at 198");
+        let off = UnitStatic::build_for(&mut reg, &p, GATE - 1);
+        assert_eq!((off.utility_buffs[0].scope.as_str(), off.utility_buffs[0].max_targets), ("", 4), "{sys}/{fac} at 197");
+
+        // At 198: buff lands on friendly unit, melee gets +0 and does not spend it, shooting gets +1 and spends it.
+        let (mut st, mut statics) = skirmish_buff_line();
+        statics[0] = on;
+        let mut tray = Tray::seeded(1);
+        tray_utility_buff(&statics, &mut st, 0, Seams { rules_epoch: GATE, ..Seams::default() }, Cover::Recorded(None), Some(&mut tray));
+        assert_eq!(st.buffs[1].len(), 1, "{sys}/{fac}: friendly recipient received the buff");
+        assert_eq!(ctx_live(Ctx::default(), &statics, &st, 1, true, GATE).hit_mod, 0, "{sys}/{fac}: melee gets no shooting buff at 198");
+        spend_exchange_wounded(&mut st, 1, 2, true, false, false, GATE);
+        assert_eq!(st.buffs[1].len(), 1, "{sys}/{fac}: melee exchange must not spend shooting buff at 198");
+        assert_eq!(ctx_live(Ctx::default(), &statics, &st, 1, false, GATE).hit_mod, 1, "{sys}/{fac}: shooting still gets +1 at 198");
+        spend_exchange_wounded(&mut st, 1, 2, false, false, false, GATE);
+        assert!(st.buffs[1].is_empty(), "{sys}/{fac}: shooting spends the once buff at 198");
+
+        // At 197: melee gets +1 and spends the unscoped once buff.
+        let (mut st_old, mut statics_old) = skirmish_buff_line();
+        statics_old[0] = off;
+        let mut tray_old = Tray::seeded(1);
+        tray_utility_buff(&statics_old, &mut st_old, 0, Seams { rules_epoch: GATE - 1, ..Seams::default() }, Cover::Recorded(None), Some(&mut tray_old));
+        assert_eq!(ctx_live(Ctx::default(), &statics_old, &st_old, 1, true, GATE - 1).hit_mod, 1, "{sys}/{fac}: <=197 replays unscoped melee +1");
+        spend_exchange_wounded(&mut st_old, 1, 2, true, false, false, GATE - 1);
+        assert!(st_old.buffs[1].is_empty(), "{sys}/{fac}: <=197 melee spends the unscoped buff");
+    }
+}
+
+/// Pattern 8 (PR B): `gff/brute_coalitions` `Unwieldy Debuff` carries `scope: "melee"` and `max_targets: 3` from 198,
+/// so a shooting exchange does not spend the once grant before melee; `<= 197` keeps the old unscoped row.
+#[test]
+fn gff_unwieldy_debuff_survives_shooting_and_caps_at_three_from_198() {
+    let mut reg = Registries::new(&repo_root());
+    let p = rule_profile("gff", "brute_coalitions", "Unwieldy Debuff");
+    let on = UnitStatic::build_for(&mut reg, &p, GATE);
+    assert_eq!((on.utility_buffs[0].scope.as_str(), on.utility_buffs[0].max_targets), ("melee", 3), "198 stamp");
+    let off = UnitStatic::build_for(&mut reg, &p, GATE - 1);
+    assert_eq!((off.utility_buffs[0].scope.as_str(), off.utility_buffs[0].max_targets), ("", 4), "197 stamp");
+
+    let (mut st, mut statics) = buff_line();
+    statics[0] = on;
+    let mut tray = Tray::seeded(1);
+    tray_utility_buff(&statics, &mut st, 0, Seams { rules_epoch: GATE, ..Seams::default() }, Cover::Recorded(None), Some(&mut tray));
+    assert!(mods::granted(&st, 2, "Unwieldy"), "enemy received Unwieldy Debuff at 198");
+    spend_exchange_wounded(&mut st, 2, 0, false, false, false, GATE);
+    assert!(mods::granted(&st, 2, "Unwieldy"), "shooting exchange must not spend melee-scoped Unwieldy Debuff at 198");
+    spend_exchange_wounded(&mut st, 2, 0, true, false, false, GATE);
+    assert!(!mods::granted(&st, 2, "Unwieldy"), "melee exchange spends Unwieldy Debuff at 198");
+
+    let (mut st_old, mut statics_old) = buff_line();
+    statics_old[0] = off;
+    let mut tray_old = Tray::seeded(1);
+    tray_utility_buff(&statics_old, &mut st_old, 0, Seams { rules_epoch: GATE - 1, ..Seams::default() }, Cover::Recorded(None), Some(&mut tray_old));
+    spend_exchange_wounded(&mut st_old, 2, 0, false, false, false, GATE - 1);
+    assert!(!mods::granted(&st_old, 2, "Unwieldy"), "<=197 replays shooting spending unscoped Unwieldy Debuff");
+}
+
+/// Pattern 9 (PR B): `aofs/goblins` `Precision Fighter Buff` carries `scope: "melee"` and `max_targets: 3` from 198,
+/// so shooting neither receives +1 to hit nor spends the once buff; `<= 197` keeps the old unscoped row.
+#[test]
+fn aofs_precision_fighter_buff_stays_out_of_shooting_and_caps_at_three_from_198() {
+    let mut reg = Registries::new(&repo_root());
+    let p = rule_profile("aofs", "goblins", "Precision Fighter Buff");
+    let on = UnitStatic::build_for(&mut reg, &p, GATE);
+    assert_eq!((on.utility_buffs[0].scope.as_str(), on.utility_buffs[0].max_targets), ("melee", 3), "198 stamp");
+    let off = UnitStatic::build_for(&mut reg, &p, GATE - 1);
+    assert_eq!((off.utility_buffs[0].scope.as_str(), off.utility_buffs[0].max_targets), ("", 4), "197 stamp");
+
+    let (mut st, mut statics) = skirmish_buff_line();
+    statics[0] = on;
+    let mut tray = Tray::seeded(1);
+    tray_utility_buff(&statics, &mut st, 0, Seams { rules_epoch: GATE, ..Seams::default() }, Cover::Recorded(None), Some(&mut tray));
+    assert_eq!(ctx_live(Ctx::default(), &statics, &st, 1, false, GATE).hit_mod, 0, "shooting gets no melee buff at 198");
+    spend_exchange_wounded(&mut st, 1, 2, false, false, false, GATE);
+    assert_eq!(st.buffs[1].len(), 1, "shooting must not spend melee buff at 198");
+    assert_eq!(ctx_live(Ctx::default(), &statics, &st, 1, true, GATE).hit_mod, 1, "melee gets +1 at 198");
+    spend_exchange_wounded(&mut st, 1, 2, true, false, false, GATE);
+    assert!(st.buffs[1].is_empty(), "melee spends the once buff at 198");
+
+    let (mut st_old, mut statics_old) = skirmish_buff_line();
+    statics_old[0] = off;
+    let mut tray_old = Tray::seeded(1);
+    tray_utility_buff(&statics_old, &mut st_old, 0, Seams { rules_epoch: GATE - 1, ..Seams::default() }, Cover::Recorded(None), Some(&mut tray_old));
+    assert_eq!(ctx_live(Ctx::default(), &statics_old, &st_old, 1, false, GATE - 1).hit_mod, 1, "<=197 replays unscoped shooting +1");
+    spend_exchange_wounded(&mut st_old, 1, 2, false, false, false, GATE - 1);
+    assert!(st_old.buffs[1].is_empty(), "<=197 shooting spends the unscoped buff");
+}
+
+/// Pattern 10 (PR B): `aofs/human_empire` and `aofs/treasure_hunters` `Precision Fighting Mark` carry `scope: "melee"`
+/// and `max_targets: 3` from 198, so shooting at the marked enemy neither gets +1 to hit nor spends the mark; `<= 197` keeps old row.
+#[test]
+fn aofs_precision_fighting_mark_stays_out_of_shooting_and_caps_at_three_from_198() {
+    let mut reg = Registries::new(&repo_root());
+    for fac in ["human_empire", "treasure_hunters"] {
+        let p = rule_profile("aofs", fac, "Precision Fighting Mark");
+        let on = UnitStatic::build_for(&mut reg, &p, GATE);
+        assert_eq!(
+            (on.utility_buffs[0].scope.as_str(), on.utility_buffs[0].max_targets, on.utility_buffs[0].beneficiary.as_str()),
+            ("melee", 3, "attackers"),
+            "aofs/{fac} at 198"
+        );
+        let off = UnitStatic::build_for(&mut reg, &p, GATE - 1);
+        assert_eq!((off.utility_buffs[0].scope.as_str(), off.utility_buffs[0].max_targets), ("", 4), "aofs/{fac} at 197");
+
+        let (mut st, mut statics) = buff_line();
+        statics[0] = on;
+        let mut tray = Tray::seeded(1);
+        tray_utility_buff(&statics, &mut st, 0, Seams { rules_epoch: GATE, ..Seams::default() }, Cover::Recorded(None), Some(&mut tray));
+        assert_eq!(ctx_live(Ctx::default(), &statics, &st, 2, false, GATE).vs_hit_mod, 0, "aofs/{fac}: shooting gets no melee mark at 198");
+        spend_exchange_wounded(&mut st, 0, 2, false, false, false, GATE);
+        assert_eq!(st.buffs[2].len(), 1, "aofs/{fac}: shooting must not spend melee mark at 198");
+        assert_eq!(ctx_live(Ctx::default(), &statics, &st, 2, true, GATE).vs_hit_mod, 1, "aofs/{fac}: melee gets +1 vs marked enemy at 198");
+        spend_exchange_wounded(&mut st, 0, 2, true, false, false, GATE);
+        assert!(st.buffs[2].is_empty(), "aofs/{fac}: melee spends the once mark at 198");
+
+        let (mut st_old, mut statics_old) = buff_line();
+        statics_old[0] = off;
+        let mut tray_old = Tray::seeded(1);
+        tray_utility_buff(&statics_old, &mut st_old, 0, Seams { rules_epoch: GATE - 1, ..Seams::default() }, Cover::Recorded(None), Some(&mut tray_old));
+        assert_eq!(ctx_live(Ctx::default(), &statics_old, &st_old, 2, false, GATE - 1).vs_hit_mod, 1, "aofs/{fac}: <=197 replays unscoped shooting +1");
+        spend_exchange_wounded(&mut st_old, 0, 2, false, false, false, GATE - 1);
+        assert!(st_old.buffs[2].is_empty(), "aofs/{fac}: <=197 shooting spends the unscoped mark");
+    }
+}
+
+/// Pattern 11 (PR B): `gff/jackals` and `aofs/vampiric_undead` `Mind Control` pick up to 3 enemies from 198,
+/// while `<= 197` and mass-battle `gf/jackals` keep 1 target.
+#[test]
+fn skirmish_mind_control_picks_up_to_three_targets_while_gf_keeps_one_from_198() {
+    let mut reg = Registries::new(&repo_root());
+    let mut run_four_enemies = |system: &str, faction: &str, epoch: u32| -> usize {
+        let mk_prof = |id: &str, name: &str, rules: Value| json!({
+            "unit_id": id, "name": name, "quality": 4, "defense": 4, "tough": 1,
+            "wounds_max": [1], "model_count": 1, "caster_value": 0, "base_radius": 0.016,
+            "game_system": system, "faction_folder": faction, "special_rules": rules,
+            "item_grants": [], "attached_hero_rules": [], "move_bands": {"advance": 6.0, "rush": 12.0}, "weapons": []
+        });
+        let mk_unit = |player: i64, x_in: f64| json!({
+            "player": player, "alive": 1, "wounds": [1], "radii": [0.016],
+            "positions": [[x_in * IN2M, 0.0, 0.0]], "in_cover": false, "shaken": false, "fatigued": false,
+            "activated": false, "casts": 0, "morale_bonus": 0, "aircraft": false, "dormant": false,
+            "ambush_arrived_round": -1, "earliest_arrival_round": -1, "wound_frac": 0.0,
+            "mods": {}, "mods_base": {}, "bands": {"advance": 6.0, "rush": 12.0}, "ledger": {}
+        });
+        let header_json = json!({"kind": "header", "knobs": {}, "profiles": {
+            "b0": mk_prof("b0", "Bearer", json!(["Mind Control"])),
+            "e1": mk_prof("e1", "E1", json!([])),
+            "e2": mk_prof("e2", "E2", json!([])),
+            "e3": mk_prof("e3", "E3", json!([])),
+            "e4": mk_prof("e4", "E4", json!([])),
+        }}).to_string();
+        let plain_json = json!({"round": 1, "rounds_total": 4, "scoring": "end", "units": {
+            "b0": mk_unit(1, 0.0), "e1": mk_unit(2, 4.0), "e2": mk_unit(2, 6.0), "e3": mk_unit(2, 8.0), "e4": mk_unit(2, 10.0)
+        }}).to_string();
+        let header = crate::read_act_header(&header_json).expect("header");
+        let mut cache = crate::ProfileCache::new(header.profiles);
+        let mut roster = None;
+        let mut st = crate::io::state_from_json_with_epoch(&plain_json, &mut cache, &mut roster, epoch).expect("state");
+        let statics: Vec<UnitStatic> = st.profiles.list.iter().map(|p| UnitStatic::build_for(&mut reg, p, epoch)).collect();
+        let bi = st.roster.index["b0"];
+        let mut tray = Tray::seeded(1);
+        let mut shot = ShootResult::default();
+        tray_mind_control(&statics, &mut st, bi, Seams { rules_epoch: epoch, ..Seams::default() }, &mut tray, &mut shot, Cover::Recorded(None));
+        shot.rolls.iter().filter(|r| r.count == 1 && r.target == 4).count()
+    };
+
+    for (sys, fac) in [("gff", "jackals"), ("aofs", "vampiric_undead")] {
+        assert_eq!(run_four_enemies(sys, fac, GATE), 3, "{sys}/{fac}: 198 Mind Control tests up to 3 enemies");
+        assert_eq!(run_four_enemies(sys, fac, GATE - 1), 1, "{sys}/{fac}: <=197 Mind Control keeps 1 enemy");
+    }
+
+    // Mass-battle control: GF Jackals Mind Control stays 1 target at 198.
+    assert_eq!(run_four_enemies("gf", "jackals", GATE), 1, "gf/jackals: mass-battle Mind Control keeps 1 target at 198");
+}
