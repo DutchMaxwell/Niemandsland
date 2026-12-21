@@ -227,19 +227,19 @@ func test_ensure_ribbon_batch_replaces_batch_queued_for_deletion() -> void:
 	second.queue_free()
 
 
-func test_reduce_motion_draws_static_threads_and_no_lights(timeout := 5000) -> void:
+## Reduce Motion with Combat Effects on: the shot show draws no thread of its own. The player sees one line per checked
+## sight pair, the chalk line (VolleyCue); a second thread from the muzzle would show the same shot twice. A blast
+## still marks its ring, and nothing lights up.
+func test_reduce_motion_draws_no_thread_only_the_blast_ring(timeout := 5000) -> void:
 	GraphicsSettings.reduce_motion = true
 	var rm_show := _show()
-	rm_show.volley(PAIRS, VolleyCue.Family.BALLISTIC, 12)
-	var batches := rm_show.get_children().filter(func(c: Node) -> bool: return c is VfxRibbonBatch)
-	assert_int(batches.size()).override_failure_message("static sight-line thread batch created immediately").is_equal(1)
-	var batch := batches[0] as VfxRibbonBatch
-	assert_int(batch.active_count()).is_equal(PAIRS.size())
-	assert_bool(batch.is_slot_static(0)).override_failure_message("reduced motion takes static thread path").is_true()
+	rm_show.volley(PAIRS, VolleyCue.Family.ARTILLERY, 12, 2)
+	assert_int(rm_show.get_children().filter(func(c: Node) -> bool: return c is VfxRibbonBatch).size()) \
+		.override_failure_message("no static thread: the chalk line is the one line").is_equal(0)
+	assert_int(rm_show.get_children().filter(func(c: Node) -> bool: return c is MeshInstance3D and not c is VfxRibbonBatch).size()) \
+		.override_failure_message("a blast still marks its ring").is_greater(0)
 	await get_tree().create_timer(ShotScript.STATIC_THREAD_LIFE_S + 0.25).timeout
 	assert_int(rm_show.get_children().filter(func(c: Node) -> bool: return c is OmniLight3D).size()).is_equal(0)
-	assert_int(rm_show.get_children().filter(func(c: Node) -> bool: return c is VfxRibbonBatch).size()) \
-		.override_failure_message("static thread batch freed after 0.5 s fade").is_equal(0)
 
 
 func test_muzzle_lights_come_from_a_capped_pool_that_frees(timeout := 5000) -> void:

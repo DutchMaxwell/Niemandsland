@@ -17,6 +17,8 @@ kept as written.
 
 - **Pending rules epoch 182: Berserker Frenzy marks enemies for melee.** The Grimdark Future: Firefight Berserker Clans spell picks up to two enemy units, and the next friendly melee against each strikes with AP +1, once per marked unit. It used to be cast without an effect. Games recorded before epoch 182 replay unchanged.
 
+- **Pending rules epoch 185: Terrifying Fury and Searing Heat take effect at the table.** The target now takes the morale test the spell calls for; a failed test leaves it Shaken and Fatigued, with both lines in the battle log. Before, the cast landed without an effect.
+
 - **Pending rules epoch 183: a unit of two models with a joined Hero keeps its coherency when it takes a casualty.** The game now removes the model whose loss keeps the unit together, as it already did for bigger groups; before, it could remove the middle model and split the unit.
 
 - **No false "apply it manually" note for a rule an aura grants.** A unit with a modeled aura, such as a Grimdark Future: Firefight Bravery Aura, no longer gets the battle-log note that the granted rule (Bravery) "is not automated in solo". The aura already applies it, and a player who followed the note added the bonus a second time. A rule that nothing plays still gets the note.
@@ -31,7 +33,11 @@ kept as written.
 
 ### Fixed
 
+- **Saurian Warriors, Saurian Guardians, Geckos, the Gecko Champion and Teqi stand centred on their bases** (#1891). The game centred each model's whole outline, tail and weapons included, so the body stood off the base. Each affected model and weapon form now has its own small correction. Only the figure moves; the base and every rules measurement stay where they were. The Grimdark Future Saurian Warriors, Saurian Guardians and Tehaxi are corrected the same way.
+
 - **No chalk line over an animated shot.** While a volley's rounds fly from the weapons, the thin sight line between the models' sight points is no longer drawn on top of them, so a shot is shown once, not twice. On the Performance preset and with Reduce Motion, where the shots do not move, the sight line stays. Which models can see and shoot is unchanged.
+
+- **A shot's muzzle flash, smoke and flamer gout start at the firing model's weapon.** They started at the line-of-sight point above the model's head, so a flamer's first flame floated over the shooter. The chalk line still runs between the sight points the rules measure. With Reduce Motion a shot shows only that thin chalk line, not a second dashed thread beside it.
 
 ## [0.3.16.0-alpha] — 2026-12-19
 

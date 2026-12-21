@@ -1383,6 +1383,11 @@ pub const PENDING_EPOCH_CHAIN_CASUALTY_COUNT: u32 = 183;
 /// once-mark (`mods::terrain_once_mark`) is spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack
 /// on either side. Below 184 the cast lands without effect and the sim's mark waits for the unit's next attack, as recorded.
 pub const PENDING_EPOCH_TRAY_TERRAIN_MARK: u32 = 184;
+/// Pending (0.3.17): Terrifying Fury and Searing Heat (GF, GF: Firefight, AoF, AoF: Skirmish v3.6.1: one enemy unit in sight
+/// within 18" takes a morale test; failed = Shaken, as every failed morale test, and Fatigued). From 185 the table's cast
+/// (`sim::tray_cast`) rolls that test on the target's tray through the Fatigue Debuff's own `fatigue_test_on`; below 185 the
+/// cast lands without effect, as every earlier recording did.
+pub const PENDING_EPOCH_TRAY_FATIGUE_TEST: u32 = 185;
 /// Pending (0.3.17): the solo opponent places its own objective markers by the Solo & Co-op procedure (GF / AoF Advanced
 /// Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56, Objectives Set Up): a rolled one of six
 /// equal cells of the allowed area, its centre, or a move toward a second rolled cell just far enough to be legal

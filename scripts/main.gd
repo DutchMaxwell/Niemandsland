@@ -5605,7 +5605,8 @@ func _vfx_volley(member: GameUnit, target: GameUnit, profile: Dictionary, pairs:
 	var up_to := Vector3.UP * _solo_unit_los_height_m(target)
 	var family := VolleyCue.Family.ARTILLERY if los_waived else VolleyCue.family_for(profile)
 	_vfx_emit({"k": "volley", "f": int(family), "i": los_waived, "b": int(profile.get("blast", 0)), "h": up_to.y,
-		"pairs": pairs.map(func(p: Array) -> Array: return [p[0] + up_from, p[1] + up_to])})
+		"pairs": pairs.map(func(p: Array) -> Array: return [p[0] + up_from, p[1] + up_to]),
+		"m": MuzzlePoint.origins(member, pairs, up_from.y)})   # nml-dm0u: the shot effect starts at the weapon, the chalk line stays
 
 
 ## VFX #2 for the player's own volley: the core's volley record keeps no pairs, and a cosmetic key must never ride a
@@ -11929,7 +11930,7 @@ func _vfx_draw(cue: Dictionary, from_peer: int) -> void:
 			if cue.get("i") != true:   # indirect fire tested no line: no chalk line, only the lobbed shell
 				volley_cue.fire(pairs, fam as VolleyCue.Family)
 			if shot_show != null:
-				shot_show.volley(pairs, fam, show_seed, clampi(_vfx_int(cue.get("b"), 0), 0, 12),
+				shot_show.volley(MuzzlePoint.show_pairs(pairs, cue.get("m")), fam, show_seed, clampi(_vfx_int(cue.get("b"), 0), 0, 12),
 					clampf(float(h) if (h is int or h is float) else 0.0, 0.0, 0.2))
 		"melee" when cue.get("pts") is Array:
 			if shot_show != null:
