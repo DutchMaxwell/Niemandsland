@@ -1,0 +1,155 @@
+//! `PENDING_EPOCH_V361_BUFF_GRANTS` (army books 3.6.1, no page): the live reads of three "<X> Buff" grants. The Utility
+//! Buff stamp already records each grant on the picked unit's ledger; before 196 nothing asked for the granted name.
+//! GF / GFF Voidspace Stalkers: Counter in Melee Buff (the unit gets Counter in Melee: strikes first when charged) and
+//! Enhanced Shadowborn Buff (a Shadowborn unit's range cut holds always, not only while unmoved). GF / GFF Human Defense
+//! Force: Bane in Melee Buff (Bane on the unit's melee weapons). RED on main: all three positive tests fail at 196.
+use super::*;
+use crate::acts::{CURRENT_RULES_EPOCH, PENDING_EPOCH_V361_BUFF_GRANTS as E196};
+
+fn repo_root() -> String {
+    format!("{}/../..", env!("CARGO_MANIFEST_DIR"))
+}
+
+/// One live, once-only grant on a unit's own net (the ledger record a cast or a Utility Buff leaves).
+fn grant(rule: &str) -> crate::mods::LiveMod {
+    crate::mods::LiveMod {
+        hit_mod: 0,
+        casting_mod: 0,
+        morale_mod: 0,
+        ap_mod: 0,
+        def_mod: 0,
+        defense_mod: 0,
+        move_mod: 0,
+        range_in: 0,
+        grants_rule: Rc::from(rule),
+        scope: Rc::from(""),
+        attackers: false,
+        once: true,
+        game: false,
+        name: Rc::from(rule),
+    }
+}
+
+fn carrier(system: &str, faction: &str, rules: &[&str]) -> Profile {
+    Profile {
+        cost: 0, unit_id: "a".into(), name: "Carrier".into(), quality: 4, defense: 4, tough: 1, wounds_max: vec![1],
+        model_count: 1, weapons: vec![], special_rules: rules.iter().map(|r| r.to_string()).collect(),
+        command_picks: Vec::new(), caster_value: 0, base_radius: 0.0, base_shape: String::new(), base_w_mm: 0.0,
+        base_d_mm: 0.0, game_system: system.into(), faction_folder: faction.into(), item_grants: vec![],
+        attached_hero_rules: vec![], move_bands: MoveBands::default(), aura_picks: Default::default(),
+    }
+}
+
+fn build(p: &Profile, epoch: u32) -> UnitStatic {
+    UnitStatic::build_for(&mut crate::rules::Registries::new(&repo_root()), p, epoch)
+}
+
+struct Charge {
+    log: Vec<String>,
+}
+
+/// One charge (the MEL-05 fixture): a one-model charger (unit 0) with ten plain melee attacks into a three-model Tough(9)
+/// defender (unit 1). `charger_grant` / `defender_grant` put one live grant on that side's ledger.
+fn charge(epoch: u32, seed: i64, charger_grant: Option<&str>, defender_grant: Option<&str>) -> Charge {
+    let profile: Profile = serde_json::from_str(r#"{"unit_id":"u","name":"u"}"#).unwrap();
+    let unit = |name: &str, models: i64, attacks: i64| UnitStatic {
+        ctx: Ctx { quality: 4, defense: 4, tough: 9, models, ..Default::default() },
+        name: name.into(),
+        melee: vec![ShootProfile { name: "Blade".into(), attacks, count: 1, range: 0, ..Default::default() }],
+        model_count: models,
+        wounds_max: vec![9; models as usize],
+        ..Default::default()
+    };
+    let statics = vec![unit("Charger", 1, 10), unit("Defender", 3, 1)];
+    let mut st = four_unit_line();
+    st.roster = Rc::new(Roster { keys: vec!["a".into(), "b".into()], index: HashMap::new(), profile: vec![0, 1] });
+    st.profiles = Rc::new(Profiles { list: vec![profile.clone(), profile], index: HashMap::new() });
+    st.player = vec![0, 1];
+    st.alive = vec![1, 3];
+    st.attached = Rc::new(vec![vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, None]);
+    st.positions[0] = vec![[0.0, 0.0, 0.0]];
+    (st.wounds[0], Rc::make_mut(&mut st.radii)[0]) = (vec![9], vec![IN2M]);
+    (st.positions[1], st.wounds[1], Rc::make_mut(&mut st.radii)[1]) = (vec![[0.0, 0.0, 0.0]; 3], vec![9; 3], vec![IN2M; 3]);
+    if let Some(r) = charger_grant {
+        st.buffs[0].push(grant(r));
+    }
+    if let Some(r) = defender_grant {
+        st.buffs[1].push(grant(r));
+    }
+    let seams = Seams { rules_epoch: epoch, ..Default::default() };
+    let (mut tray, mut shot) = (Tray::seeded(seed), ShootResult::default());
+    tray_charge(&statics, &mut st, 0, 1, seams, &mut tray, &mut shot, 0.0, Cover::Recorded(None));
+    Charge { log: shot.log }
+}
+
+const STRIKES_FIRST: &str = "Counter: Defender strikes first";
+
+/// A charge with the defender's live Counter in Melee grant: the Counter phase opens, and the grant names itself.
+#[test]
+fn a_granted_counter_in_melee_makes_the_charged_unit_strike_first_at_196() {
+    let out = charge(E196, 27, None, Some("Counter in Melee"));
+    assert!(out.log.iter().any(|l| l == STRIKES_FIRST), "{:?}", out.log);
+    assert!(out.log.iter().any(|l| l == "Counter in Melee: Defender gets Counter on its melee weapons"), "{:?}", out.log);
+}
+
+/// CONTROLS: no grant, or the same grant below 196 (the recorded games), no Counter phase.
+#[test]
+fn without_the_grant_or_below_196_the_defender_does_not_strike_first() {
+    for (epoch, g) in [(E196, None), (CURRENT_RULES_EPOCH, Some("Counter in Melee"))] {
+        let out = charge(epoch, 27, None, g);
+        assert!(!out.log.iter().any(|l| l == STRIKES_FIRST || l.starts_with("Counter in Melee:")), "{epoch} {g:?}: {:?}", out.log);
+    }
+}
+
+/// Over 200 seeded charges: how many name a melee re-roll of unmodified Defense 6s.
+fn melee_six_re_rolls(epoch: u32, charger_grant: Option<&str>) -> usize {
+    (0..200)
+        .filter(|&s| charge(epoch, s, charger_grant, None).log.iter().any(|l| l.starts_with("Bane in Melee:") && l.contains("re-rolls")))
+        .count()
+}
+
+/// A charger with a live Bane in Melee grant strikes with Bane: the defender re-rolls its unmodified Defense 6s, and the
+/// log line names the rule.
+#[test]
+fn a_granted_bane_in_melee_re_rolls_the_defenders_melee_sixes_at_196() {
+    assert!(melee_six_re_rolls(E196, Some("Bane in Melee")) > 0);
+}
+
+/// CONTROLS: no grant, a granted rule that is no Bane, or the grant below 196: no Bane re-roll in melee.
+#[test]
+fn without_the_grant_or_below_196_no_melee_bane_re_roll() {
+    assert_eq!(melee_six_re_rolls(E196, None), 0);
+    assert_eq!(melee_six_re_rolls(E196, Some("Furious")), 0);
+    assert_eq!(melee_six_re_rolls(CURRENT_RULES_EPOCH, Some("Bane in Melee")), 0);
+}
+
+/// The live ctx of a gf Voidspace Stalkers unit `rules` after it moved this round, with or without the grant.
+fn moved_shadowborn(epoch: u32, rules: &[&str], granted: bool) -> Ctx {
+    let (mut st, mut statics) = buff_line();
+    statics[1] = build(&carrier("gf", "voidspace_stalkers", rules), epoch);
+    st.act_moved_round[1] = st.round;
+    if granted {
+        st.buffs[1].push(grant("Enhanced Shadowborn"));
+    }
+    ctx_live(statics[1].ctx, &statics, &st, 1, false, epoch)
+}
+
+/// A moved Shadowborn unit loses its range cut; with a live Enhanced Shadowborn grant it keeps it (the printed Enhanced
+/// form's always-on read), and the cut names the Enhanced rule.
+#[test]
+fn a_granted_enhanced_shadowborn_keeps_the_cut_after_moving_at_196() {
+    assert!(!moved_shadowborn(E196, &["Shadowborn"], false).ranged_shrouding, "control: moved, plain Shadowborn is off");
+    let live = moved_shadowborn(E196, &["Shadowborn"], true);
+    let printed = moved_shadowborn(E196, &["Shadowborn", "Enhanced Shadowborn"], false);
+    assert!(live.ranged_shrouding && printed.ranged_shrouding);
+    assert_eq!(live.ranged_shroud_penalty_in, printed.ranged_shroud_penalty_in);
+    assert_eq!(live.ranged_shroud_name, "Enhanced Shadowborn");
+}
+
+/// CONTROLS: below 196 the grant changes nothing, and a unit without Shadowborn gets no cut from it.
+#[test]
+fn below_196_or_without_shadowborn_the_grant_cuts_nothing() {
+    assert!(!moved_shadowborn(CURRENT_RULES_EPOCH, &["Shadowborn"], true).ranged_shrouding);
+    assert!(!moved_shadowborn(E196, &[], true).ranged_shrouding);
+}

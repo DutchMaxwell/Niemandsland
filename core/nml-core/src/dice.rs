@@ -3878,9 +3878,11 @@ pub fn resolve_melee_leg_wipe(
         .is_some_and(|sh| rule_on(sh.att.rules_epoch, EPOCH_73_V36))
         && crate::mv::plain_memo::trace_rules_on();
     // EPOCH_96_PARITY_BATCH: a striker attacking a Bane-Marked unit strikes with Bane (the volley's granted-Bane twin).
-    let marked: Vec<Vec<ShootProfile>> = strikers.iter().map(|sh| if sh.att.bane_mark_grant {
+    // PENDING_EPOCH_V361_BUFF_GRANTS: a live "Bane in Melee" grant (Bane in Melee Buff) lifts the striker's weapons the same way.
+    let marked: Vec<Vec<ShootProfile>> = strikers.iter().map(|sh| if sh.att.bane_mark_grant || sh.att.bane_melee_grant {
+        let alias = if sh.att.bane_mark_grant { "Bane Mark" } else { crate::buff_grants::BANE_IN_MELEE };
         sh.profiles.iter().map(|p| if p.bane && p.bypass_regen { p.clone() } else {
-            ShootProfile { bane: true, bypass_regen: true, bane_alias: if p.bane { p.bane_alias.clone() } else { "Bane Mark".into() }, ..p.clone() }
+            ShootProfile { bane: true, bypass_regen: true, bane_alias: if p.bane { p.bane_alias.clone() } else { alias.into() }, ..p.clone() }
         }).collect()
     } else { Vec::new() }).collect();
     // PENDING_EPOCH_GFF_MELEE_MARK: a striker reading Berserker Frenzy's mark names the spell once, before its dice.
@@ -3892,7 +3894,7 @@ pub fn resolve_melee_leg_wipe(
         let mut pending = Vec::new();
         for &(sh, k, pi) in part {
             let si = strikers.iter().position(|s| std::ptr::eq(s, sh)).unwrap_or(0);
-            let p = if sh.att.bane_mark_grant { &marked[si][pi] } else { &sh.profiles[pi] };
+            let p = if sh.att.bane_mark_grant || sh.att.bane_melee_grant { &marked[si][pi] } else { &sh.profiles[pi] };
             let n = sh.attacks[k];
             if n <= 0 {
                 continue;
