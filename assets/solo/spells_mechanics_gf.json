@@ -1214,7 +1214,8 @@
       "kind": "unit"
      },
      "effect": {
-      "kind": "utility"
+      "kind": "utility",
+      "duration": "once"
      },
      "status": "castable"
     },
@@ -1509,7 +1510,8 @@
       "kind": "unit"
      },
      "effect": {
-      "kind": "utility"
+      "kind": "utility",
+      "duration": "once"
      },
      "status": "castable"
     },
@@ -2527,7 +2529,8 @@
       "kind": "unit"
      },
      "effect": {
-      "kind": "utility"
+      "kind": "utility",
+      "duration": "once"
      },
      "status": "castable"
     },
@@ -3777,7 +3780,8 @@
       "kind": "unit"
      },
      "effect": {
-      "kind": "utility"
+      "kind": "utility",
+      "duration": "once"
      },
      "status": "castable"
     },
@@ -4002,7 +4006,8 @@
       "kind": "unit"
      },
      "effect": {
-      "kind": "utility"
+      "kind": "utility",
+      "duration": "once"
      },
      "status": "castable"
     },
@@ -5356,7 +5361,8 @@
       "kind": "unit"
      },
      "effect": {
-      "kind": "utility"
+      "kind": "utility",
+      "duration": "once"
      },
      "status": "castable"
     },
