@@ -1,9 +1,8 @@
 class_name SpellsRegistry
 extends RefCounted
 ## Solo-AI wave 6 — the SYSTEM-SCOPED faction spell-list loader. Reads the committed, text-free
-## spell maps (assets/solo/spells_mechanics_<system>.json, emitted by tools/spells_mechanics_export.py
-## from the maintainer's local registry + Army Forge cache) and answers "which spells does faction F
-## field in game system S, with which mechanical encoding?".
+## spell maps (assets/solo/spells_mechanics_<system>.json, hand-maintained in the repo) and answers
+## "which spells does faction F field in game system S, with which mechanical encoding?".
 ##
 ## HARD INVARIANT (the RulesRegistry contract, extended to spells): spell lists are ALWAYS resolved
 ## by (game_system, faction) — never by faction alone across systems. A faction's spell list DIVERGES
