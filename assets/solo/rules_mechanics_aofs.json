@@ -1081,6 +1081,18 @@
     "charge_only": true
    }
   },
+  "Thrust in Melee": {
+   "primitive": "Thrust",
+   "rated": false,
+   "book_version": "3.6.1",
+   "params": {
+    "hit_bonus": 1,
+    "ap_bonus": 1,
+    "charge_only": true,
+    "melee_only": true
+   },
+   "since_epoch": 189
+  },
   "Tough": {
    "primitive": "Tough",
    "rated": false,
@@ -1134,6 +1146,15 @@
    "params": {
     "bypass_regen": true,
     "shooting_only": true
+   },
+   "next": {
+    "since_epoch": 189,
+    "primitive": "Unstoppable",
+    "book_version": "3.6.1",
+    "params": {
+     "shooting_only": true,
+     "bypass_regen": true
+    }
    }
   },
   "Piercing Fighter": {
@@ -1556,6 +1577,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Thrust in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable": {
@@ -4575,6 +4607,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Thrust in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Traversal": {
@@ -4806,6 +4849,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Strafing": {
@@ -5579,6 +5633,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -7858,6 +7923,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unstoppable when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unwieldy": {
@@ -9832,6 +9908,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unstoppable when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -11038,6 +11125,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Thrust in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable Fighter": {
@@ -11496,6 +11594,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
