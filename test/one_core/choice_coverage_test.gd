@@ -46,6 +46,7 @@ const SHAPES := {
 	"post_melee:*": {"scenario": "post_melee", "seats": ["solo", "hotseat", "online"]},
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
+	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
 	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
 	"push:*:*": {"scenario": "push", "seats": ["solo", "hotseat", "online"]},
@@ -71,6 +72,7 @@ const NOT_CHOICE := {
 	"spawn": "a roster key of a spawned unit",
 	"spell": "a rules-row key",
 	"pushed": "a free-answer hint of push_replace",
+	"max": "a free-answer hint of tag_target",
 }
 
 var _runner: GdUnitSceneRunner
@@ -278,6 +280,11 @@ func _probe(scenario: String) -> Dictionary:
 			prey.unit_properties["spot_markers"] = 2
 			return {"ids": CoreActivation.pending_choices(_main, spotter, _shoot(prey)),
 				"want": "spot_markers:%s:%s" % [spotter.unit_id, prey.unit_id]}
+		"tag_target":
+			var tagger := _unit(1, "Tagger", 0.0, {"faction_folder": "jackals", "rules": ["Precision Tag"]})
+			var prey := _unit(2, "Prey", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, tagger, _shoot(prey)),
+				"want": "tag_target:%s" % tagger.unit_id}
 		"strike_back":
 			var charger := _unit(2, "Charger", 0.0)
 			var holder := _unit(1, "Holder", 6.0)

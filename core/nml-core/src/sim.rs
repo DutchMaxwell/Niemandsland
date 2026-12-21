@@ -4597,13 +4597,13 @@ fn tray_precision_markers(
                     max_targets: 1,
                     ..UtilityBuff::default()
                 };
-                let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else { continue; };
-                Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
-                let tn = statics[next.roster.profile[ti]].name.clone();
                 if b.bonus == "per_placed_marker" {
                     // TARGET — the +X is a PERSISTENT record: every friendly
                     // attack against the marked unit folds it (both legs,
                     // `vs_hit_mod`), nothing is ever spent.
+                    let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else { continue; };
+                    Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
+                    let tn = statics[next.roster.profile[ti]].name.clone();
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
                     let picks = if v36 { tag_picks(statics, next, bearer, &probe, b.markers, true, seams, board).0 } else { vec![ti] };
                     let hit_mod = if v36 { 1 } else { b.markers };
@@ -4623,7 +4623,9 @@ fn tray_precision_markers(
                     }
                 } else {
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let (hit, per) = tag_picks(statics, next, bearer, &probe, b.markers, v36, seams, board);
+                    let Some((hit, per)) = tag_target_pick(statics, next, bearer, b, &probe, v36, seams, board, tray) else { continue; };
+                    Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
+                    let tn = statics[next.roster.profile[hit[0]]].name.clone();
                     for &u in &hit {
                         next.tag_markers[u] += per;
                     }
@@ -4642,6 +4644,45 @@ fn tray_precision_markers(
             }
         }
     }
+}
+
+/// Precision Tag target(s): `tag_target:<bearer>` (hints: `max:<X>` then enemy keys; 1 key stacks
+/// X tokens, 2..=X distinct keys at 3.6+ spread 1 each), else `tag_picks` (AI / unprobed).
+#[allow(clippy::too_many_arguments)]
+fn tag_target_pick(
+    statics: &[UnitStatic], next: &State, bearer: usize, b: &crate::unit::UtilityBuff,
+    probe: &UtilityBuff, v36: bool, seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
+) -> Option<(Vec<usize>, i64)> {
+    let key = next.roster.keys[bearer].clone();
+    let id = format!("tag_target:{key}");
+    let auto = || {
+        let (hit, per) = tag_picks(statics, next, bearer, probe, b.markers, v36, seams, board);
+        (!hit.is_empty()).then_some((hit, per))
+    };
+    if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return auto(); }
+    let options: Vec<usize> = precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
+    if options.is_empty() { return None; }
+    let max_spread = if v36 { b.markers.max(1) as usize } else { 1 };
+    let hints = std::iter::once(format!("max:{max_spread}"))
+        .chain(options.iter().map(|&u| next.roster.keys[u].clone())).collect();
+    let Some(pick) = tray.reach_free_hinted(&id, &key, hints) else { return auto(); };
+    let mut chosen: Vec<usize> = Vec::new();
+    for part in pick.split(',') {
+        if let Some(u) = options.iter().copied().find(|&u| next.roster.keys[u] == part) {
+            if !chosen.contains(&u) { chosen.push(u); continue; }
+        }
+        let name = |u: usize| statics[next.roster.profile[u]].name.clone();
+        let shown = next.roster.index.get(part).map_or_else(|| part.to_string(), |&u| name(u));
+        tray.refuse_free(&id, format!("Precision Tag: {} cannot tag {shown} - not an enemy within {}\" in line of sight", name(bearer), b.range_in));
+        return None;
+    }
+    if chosen.is_empty() || chosen.len() > max_spread {
+        let name = &statics[next.roster.profile[bearer]].name;
+        tray.refuse_free(&id, format!("Precision Tag: {name} can tag at most {max_spread} enemy unit{}", if max_spread == 1 { "" } else { "s" }));
+        return None;
+    }
+    let per = if chosen.len() >= 2 { 1 } else { b.markers };
+    Some((chosen, per))
 }
 
 /// The Spotter's target: the owner's answer to `spot_target:<bearer key>` (an

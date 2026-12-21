@@ -3,8 +3,8 @@ extends RefCounted
 ## Skirmish auras (Grimdark Future: Firefight / AoF: Skirmish army books, 3.6.1): "This model's unit and up to 2 friendly
 ## units picked before the start of the game get X. If this model is killed, picked models that are deployed lose the rule."
 ## Which auras pick is the core's (`NmlCore.picked_auras`: the skirmish books, from the skirmish catalogue epoch); here the
-## table hands each picked unit "<X> (aura)" at battle start and logs it. The owner's own picks ride `aura_picks` (rule ->
-## unit ids, synced); an aura left short is filled with the nearest living friendly units, on every table alike.
+## table grants "<X> (aura)" before deployment or at battle start and logs it. The owner's own picks ride `aura_picks` (rule ->
+## unit ids, synced); only auras still unfixed at battle start fill vacancies with the nearest living friends.
 
 const MARK := " (aura)"
 
@@ -21,8 +21,136 @@ static func army_ref() -> OPRArmyManager:
 	return _army.get_ref() as OPRArmyManager if _army != null else null
 
 
+## A detached choice for one host and aura. The core supplies the default picks and their log
+## line. Editing a choice changes neither the units nor their synced properties.
+class DeploymentPick:
+	# GFF / AoFS 3.6.1 picking auras, as in nml-core unit::battle_aura_picks.
+	const LIMIT := 2
+
+	var player: int
+	var bearer: String
+	var aura: String
+	var friends: Dictionary[String, String] = {}   # other friendly host ids -> names, in id order
+	var picks: Array[String] = []
+	var line: String
+	var bearer_name: String
+
+	func _init(side: int, rows: Array, decision: Dictionary) -> void:
+		player = side
+		bearer = decision.bearer
+		aura = decision.aura
+		picks.assign(decision.picks)
+		line = decision.line
+		for row in rows:
+			if row[0] == bearer:
+				bearer_name = row[1]
+			else:
+				friends[row[0]] = row[1]
+
+	## Reject the whole edit on a duplicate, a non-friend or an excess pick. Empty is a choice.
+	func choose(ids: Array) -> bool:
+		if ids.size() > LIMIT:
+			return false
+		var names: PackedStringArray = []
+		for id in ids:
+			if not id is String or not friends.has(id) or ids.count(id) != 1:
+				return false
+			names.append(friends[id])
+		picks.assign(ids)
+		line = "%s's %s reaches %s" % [bearer_name, aura, "no other unit" if names.is_empty() else " and ".join(names)]
+		return true
+
+
+## Keep the automatic path: read and immediately fix the core's choices.
+static func before_deployment(army: OPRArmyManager, core: Object = null) -> Array[String]:
+	if army == null:
+		return []
+	if core == null:
+		core = ClassDB.instantiate("NmlCore")
+	return apply_deployment(army, deployment_choices(army, core), core)
+
+
+## Read the pending auras from epoch 197. Use shared state only, including joined heroes'
+## costs and rules. The core orders the default picks by cost, then key, without positions or dice.
+static func deployment_choices(army: OPRArmyManager, core: Object = null) -> Array[DeploymentPick]:
+	var choices: Array[DeploymentPick] = []
+	if army == null:
+		return choices
+	if core == null:
+		core = ClassDB.instantiate("NmlCore")
+	var sides: Dictionary = {}   # player -> [[key, name, player, cost, rules], ...] of its host units, in key order
+	var uids: Array = army.game_units.keys()
+	uids.sort()
+	for uid in uids:
+		var u := army.game_units[uid] as GameUnit
+		# A joined hero belongs to its host. A join not yet rebuilt after a load or a transfer is still the other unit's
+		# id: read it through the table by that id (every table holds it), so each table builds the same units.
+		if u == null:
+			continue
+		var host: Variant = u.unit_properties.get("attached_to", null)
+		if host is GameUnit or (host is String and not (host as String).is_empty()):
+			if not host is GameUnit and army.game_units.get(host) == null:
+				push_warning("AuraPicks.deployment_choices: %s's host %s is not on the table; the hero picks as no unit" % [u.get_name(), host])
+			continue
+		var player := int(u.unit_properties.get("player_id", 0))
+		var cost := u.get_cost()
+		var rules: Array = Array(u.get_special_rules())
+		for h in u.get_attached_heroes():
+			var hero := h as GameUnit if h is GameUnit else army.game_units.get(str(h)) as GameUnit
+			if hero == null:
+				push_warning("AuraPicks.deployment_choices: %s's joined hero %s is not on the table; its cost and rules are left out" % [u.get_name(), str(h)])
+				continue
+			cost += hero.get_cost()
+			rules += Array(hero.get_special_rules())
+		(sides.get_or_add(player, []) as Array).append([str(uid), u.get_name(), player, cost, PackedStringArray(rules)])
+	var players: Array = sides.keys()
+	players.sort()
+	for player in players:
+		var first := army.game_units[sides[player][0][0]] as GameUnit
+		for pick in core.deployment_aura_picks(RulesRegistry.system_of_unit(first), RulesRegistry.faction_of_unit(first),
+				sides[player], AiActRecorder.rules_epoch):
+			var bearer := army.game_units.get(str(pick.bearer)) as GameUnit
+			if bearer == null or (bearer.unit_properties.get("aura_picks_fixed", []) as Array).has(str(pick.aura)):
+				continue   # picked already: a second call changes nothing
+			choices.append(DeploymentPick.new(player, sides[player], pick))
+	return choices
+
+
+## Fix the chosen recipients before placement, granting deployment rules immediately. A
+## repeated call (even with the same choices) leaves the units and battle log alone.
+static func apply_deployment(army: OPRArmyManager, choices: Array[DeploymentPick], core: Object = null) -> Array[String]:
+	var lines: Array[String] = []
+	if army == null or choices.is_empty():
+		return lines
+	if core == null:
+		core = ClassDB.instantiate("NmlCore")
+	var has_grant := func(key: String, grant: String) -> bool:
+		var target := army.game_units.get(key) as GameUnit
+		return target != null and target.unit_properties.get("special_rules", []).has(grant)
+	for pick in choices:
+		var bearer := army.game_units.get(pick.bearer) as GameUnit
+		if bearer == null or bearer.unit_properties.get("aura_picks_fixed", []).has(pick.aura):
+			continue
+		# No candidates: the core's plan keeps the picks as given and names the grant each new recipient gets.
+		var plan: Dictionary = core.battle_aura_picks(pick.bearer, pick.aura, PackedStringArray(pick.picks),
+			pick.player, Vector2.ZERO, [], has_grant)
+		for key in plan.add:
+			var target := army.game_units.get(key) as GameUnit
+			if target != null:
+				target.unit_properties["special_rules"] = (target.unit_properties.get("special_rules", []) as Array) + [plan.grant]
+		var by_rule: Dictionary = (bearer.unit_properties.get("aura_picks", {}) as Dictionary).duplicate(true)
+		by_rule[pick.aura] = plan.picks
+		bearer.unit_properties["aura_picks"] = by_rule
+		bearer.unit_properties["aura_picks_fixed"] = (bearer.unit_properties.get("aura_picks_fixed", []) as Array) + [pick.aura]
+		lines.append(pick.line)
+		for note in plan.get("log", []):
+			lines.append(str(note))   # a pick beyond the cap is dropped and said
+	return lines
+
+
 ## At battle start: every picking aura of every unit reaches its picks (the owner's, then the nearest), each picked unit
 ## gets "<X> (aura)" once. Returns one battle-log line per aura. `core` is for the tests; null builds one when needed.
+## An aura whose picks were fixed before deployment (`before_deployment`) keeps them as they are, said already.
 static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[String]:
 	var lines: Array[String] = []
 	if core == null:
@@ -48,7 +176,10 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 		if at == null:
 			continue
 		var picks_by_rule: Dictionary = (u.unit_properties.get("aura_picks", {}) as Dictionary).duplicate(true)
+		var fixed: Array = u.unit_properties.get("aura_picks_fixed", [])
 		for aura in core.picked_auras(BattleSim._unit_profile(u), AiActRecorder.rules_epoch):
+			if fixed.has(aura):
+				continue
 			var chosen: Array = picks_by_rule.get(aura, [])
 			var plan: Dictionary = core.battle_aura_picks(str(uid), aura, PackedStringArray(chosen),
 				int(u.unit_properties.get("player_id", 0)), at, others, has_grant)
