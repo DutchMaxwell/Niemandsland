@@ -196,3 +196,28 @@ fn regeneration_buff_faction_rows_grant_regeneration_at_196() {
         assert_eq!((old.ctx.regeneration, old.utility_buffs.len()), (true, 0), "{sys}/{fac} below 196");
     }
 }
+
+/// The Bane in Melee Buff carrier's activation at `epoch`: it casts the buff before attacking and shoots "b" with a
+/// rifle. Returns the live "Bane in Melee" records left on the board after the volley.
+fn bane_buff_then_volley(epoch: u32, scope_blind: bool) -> usize {
+    let (st, mut statics) = buff_line();
+    statics[0] = build(&carrier("gf", "human_defense_force", &["Bane in Melee Buff"]), epoch);
+    statics[0].shoot = vec![gun("Rifle", 6, 24)];
+    if scope_blind {
+        statics[0].utility_buffs[0].scope = String::new();
+    }
+    let terrain = crate::terrain::Terrain::default();
+    let (mut tray, mut rng) = (Tray::seeded(13), crate::rng::GodotRng::new(0));
+    let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+    let (next, _) = resolve_stochastic_tray_on_board(&statics, &st, &buff_action(Some("b")), &terrain, seams, &mut rng, &mut tray).unwrap();
+    next.buffs.iter().flatten().filter(|r| &*r.grants_rule == "Bane in Melee").count()
+}
+
+/// Bane in Melee is a once grant for MELEE: the buff is cast before the carrier's attack, and a shooting attack in the
+/// same activation must not use it up (the record's melee scope keeps the shooting spend off it). CONTROL: the same
+/// record without its scope IS spent by the volley - the scope is what carries the grant to the melee.
+#[test]
+fn a_shooting_attack_does_not_spend_the_bane_in_melee_grant() {
+    assert_eq!(bane_buff_then_volley(E196, false), 1, "the melee grant survives the volley");
+    assert_eq!(bane_buff_then_volley(E196, true), 0, "control: a scope-blind record is spent by the volley");
+}
