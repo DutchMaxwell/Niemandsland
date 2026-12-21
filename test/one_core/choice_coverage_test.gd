@@ -51,6 +51,7 @@ const SHAPES := {
 	"push:*:*": {"scenario": "push", "seats": ["solo", "hotseat", "online"]},
 	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
 	"push_replace:*": {"scenario": "push_replace", "seats": ["hotseat", "online"]},
+	"mind_control:*:*": {"scenario": "mind_control", "seats": ["solo", "hotseat", "online"]},
 	"versatile_mode:*": {"scenario": "versatile", "seats": ["solo", "hotseat", "online"]},
 	"reanimation:*": {"scenario": "reanimation", "seats": ["solo", "hotseat"]},
 }
@@ -297,6 +298,11 @@ func _probe(scenario: String) -> Dictionary:
 			var raider := _unit(2, "Raider", 0.0, gff)
 			var foe := _unit(1, "Foe", 12.0, gff)
 			return {"ids": CoreActivation.pending_choices(_main, raider, _shoot(foe)), "want": "push_replace:%s" % foe.unit_id}
+		"mind_control":
+			var psion := _unit(1, "Psion", 0.0, {"faction_folder": "jackals", "rules": ["Mind Control"]})
+			var foe := _unit(2, "Foe", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, psion, _shoot(foe)),
+				"want": "mind_control:%s:%s" % [psion.unit_id, foe.unit_id]}
 		"versatile":
 			var vets := _unit(1, "Vets", 0.0, {"rules": ["Versatile Attack"]})
 			var foe := _unit(2, "Foe", 12.0)

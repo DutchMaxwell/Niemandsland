@@ -3881,6 +3881,9 @@ fn mind_control_on(
         tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: line });
         return;
     }
+    if mind_control_pick(next, bearer, ti, rule, tname, side, move_in, terrain, seams, tray, shot) {
+        return;
+    }
     let from = geom::centre(&next.positions[ti]);
     let goal = nearest_uncontrolled_objective(next, next.player[bearer], next.player[ti], from)
         .unwrap_or(geom::centre(&next.positions[bearer]));
@@ -3914,6 +3917,58 @@ fn mind_control_on(
         shot.log.push(format!("{}: {} is moved {:.0}\" in a straight line (away from the marker)",
             rule, statics[next.roster.profile[ti]].name, dist_in));
     }
+}
+
+/// Owner-chosen straight-line move for `mind_control:<bearer>:<target>` (`<slot>:<x>,<y>,<z>` or `"skip"`).
+/// Returns true when handled (applied, skipped, or refused); false when unprobed/empty so auto runs.
+#[allow(clippy::too_many_arguments)]
+fn mind_control_pick(
+    next: &mut State, bearer: usize, ti: usize, rule: &str, tname: &str, side: i64,
+    move_in: f64, terrain: Option<&Terrain>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
+) -> bool {
+    let (bkey, tkey) = (next.key(bearer).to_string(), next.key(ti).to_string());
+    let id = format!("mind_control:{bkey}:{tkey}");
+    if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
+    let Some(ans) = tray.reach_free_hinted(&id, &bkey, vec![format!("{move_in:.0}"), rule.to_string()]) else { return false; };
+    let say_mc = |tray: &mut Tray, shot: &mut ShootResult, text: String| {
+        tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: text.clone() });
+        shot.log.push(text);
+    };
+    if ans == "skip" { say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, stays put")); return true; }
+    let p = match push_answer(next, ti, &tkey, &ans) {
+        Ok(p) if p.to.iter().all(|v| v.is_finite()) => p,
+        Ok(_) => { tray.refuse_free(&id, format!("{rule}: {ans} is not a finite spot")); return true; }
+        Err(why) => { tray.refuse_free(&id, format!("{rule}: {why}")); return true; }
+    };
+    let from = next.positions[ti][p.model];
+    let (dx, dz) = (p.to[0] - from[0], p.to[2] - from[2]);
+    let dist_in = dx.hypot(dz) / IN2M;
+    if dist_in > move_in + 1e-3 {
+        tray.refuse_free(&id, format!("{rule}: {dist_in:.1}\" is over the {move_in:.0}\""));
+        return true;
+    }
+    let mut chain = vec![ti];
+    if seams.hero_attach { chain.extend(next.attached[ti].iter().copied()); }
+    if let Some(t) = terrain.filter(|t| t.is_valid()) {
+        let b = t.board_in();
+        let bounded = b[0] > 0.0 && b[1] > 0.0;
+        for q in chain.iter().flat_map(|&cm| &next.positions[cm]) {
+            let (nx, nz) = ((q[0] + dx) / IN2M, (q[2] + dz) / IN2M);
+            if bounded && (nx.abs() > b[0] * 0.5 + 1e-3 || nz.abs() > b[1] * 0.5 + 1e-3) {
+                tray.refuse_free(&id, format!("{rule}: spot moves {tname} off the table")); return true;
+            }
+            if t.solid_at(nx, nz) { tray.refuse_free(&id, format!("{rule}: a building is in the way")); return true; }
+        }
+    }
+    if dist_in < 1e-3 { say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, stays put")); return true; }
+    for cm in chain {
+        for q in next.positions[cm].iter_mut() { *q = [q[0] + dx, q[1], q[2] + dz]; }
+        let moved_to = next.positions[cm].clone();
+        tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to });
+    }
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) { next.mind_control_moved_round[ti] = next.round; }
+    say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, moved {dist_in:.1}\" in a straight line"));
+    true
 }
 
 
