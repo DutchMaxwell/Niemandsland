@@ -3037,36 +3037,28 @@ func _aircraft_heading(unit: GameUnit, centre: Vector3, move_in: float, weapons:
 		"legal": legal}
 
 
-## Execute the aircraft's straight move: every model shifts by the same delta — no planner, no spacing
-## zones, no terrain gates, no dangerous tests (the rule ignores units and terrain while moving and
-## stopping; only the actual model counts, bases block nothing). State is applied + broadcast like any
-## AI move and the trails feed the same glide presentation.
+## Execute the aircraft's straight move through the move door (`CoreActivation.aircraft_move`, one-core-move MV-6): every
+## model shifts by the same delta - no planner, no spacing zones, no terrain gates, no dangerous tests (the rule ignores
+## units and terrain while moving and stopping; only the actual model counts, bases block nothing). The door's legality
+## checker judges the landing; `land_move` applies + broadcasts it like any AI move and the trails feed the same glide
+## presentation. A refused run holds the unit with one battle-log line.
 func _aircraft_move(unit: GameUnit, dir: Vector2, move_in: float) -> void:
 	var models := _moving_models(unit)
 	var positions := _positions_of(models)
 	if positions.is_empty():
 		return
-	# GF 3.6.1 p.2 Aircraft. The core applies one edge scale to the whole formation.
-	var points: PackedVector3Array = CoreActivation.rules_core().aircraft_trails(
-		PackedVector3Array(positions), dir, move_in, _table_half_extents())
-	var new_positions: Array = []
-	for i in models.size():
-		new_positions.append(points[2 * i + 1])
-	_apply_model_positions(models, new_positions)
-	last_move_budget_in = move_in
-	last_flow_order = []
-	var radii := _model_radius_map(models)
-	last_move_paths = []
-	for i in models.size():
-		last_move_paths.append({"model": models[i], "path": [points[2 * i], points[2 * i + 1]],
-			"radius_m": float(radii.get(models[i], SeparationChecker.DEFAULT_BASE_RADIUS_M))})
-	var achieved_m := _achieved_m(positions, new_positions)
+	var extra := _move_extra.duplicate()
+	var r := CoreActivation.aircraft_move(self, unit, dir, move_in)
+	if not bool(r.get("ok", false)):
+		board_clamp_notes.append("%s holds: the rules core refused the Aircraft run (%s)" % [unit.get_name(), str(r.get("reason", ""))])
+		return
+	var achieved_m := _achieved_m(positions, _positions_of(models))
 	# Straight move: every model shares the same delta, so centroid == per-model arc (schema-uniform keys).
 	var rec_data := {"band_in": move_in, "budget_in": move_in,
 		"arc_in": achieved_m / INCHES_TO_METERS, "achieved_in": achieved_m / INCHES_TO_METERS,
-		"centroid_in": achieved_m / INCHES_TO_METERS, "dangerous_models": 0, "straight": true}
-	for k in _move_extra:
-		rec_data[k] = _move_extra[k]
+		"centroid_in": achieved_m / INCHES_TO_METERS, "dangerous_models": 0, "straight": true, "door": "core"}
+	for k in extra:
+		rec_data[k] = extra[k]
 	record_decision({"kind": "move", "unit": unit.get_name(),
 		"rule": "%s Aircraft: mandatory straight move, ignores all units and terrain while moving and stopping" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"candidates": [], "chosen": "", "why": "aircraft lane", "data": rec_data})

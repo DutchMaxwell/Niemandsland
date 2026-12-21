@@ -4885,6 +4885,22 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 	return land_move(sc, unit, r, band_in, goal, player)
 
 
+## one-core-move MV-6, the move door for an Aircraft's mandatory straight run (GF 3.6.1 p.2 Aircraft): the core's
+## straight trails along `dir` for `move_in` inches inside the table (`NmlCore.aircraft_move`), checked by the door's
+## legality checker and landed with `land_move` like every door move; `record` false (the caller's own Aircraft record
+## names the move). `ok` false = nothing landed and the caller holds the unit.
+static func aircraft_move(sc: SoloController, unit: GameUnit, dir: Vector2, move_in: float) -> Dictionary:
+	var h := move_board(sc)
+	if h == 0:
+		return {"ok": false, "reason": "the core could not read the board"}
+	var r: Dictionary = sc._core_node_ready().aircraft_move(h, unit.unit_id, dir, move_in, sc._table_half_extents(),
+		AiActRecorder.rules_epoch)
+	sc._core_node_ready().release(h)
+	if not bool(r.get("ok", false)):
+		return r
+	return land_move(sc, unit, r, move_in, Vector3.ZERO, false, false)
+
+
 ## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
 ## The caller releases it.
 static func move_board(sc: SoloController, gather: GameUnit = null) -> int:
