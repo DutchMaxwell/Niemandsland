@@ -40,15 +40,25 @@ static func before_deployment(army: OPRArmyManager, core: Object = null) -> Arra
 	uids.sort()
 	for uid in uids:
 		var u := army.game_units[uid] as GameUnit
-		if u == null or u.is_attached():
+		# A joined hero belongs to its host. A join not yet rebuilt after a load or a transfer is still the other unit's
+		# id: read it through the table by that id (every table holds it), so each table builds the same units.
+		if u == null:
+			continue
+		var host: Variant = u.unit_properties.get("attached_to", null)
+		if host is GameUnit or (host is String and not (host as String).is_empty()):
+			if not host is GameUnit and army.game_units.get(host) == null:
+				push_warning("AuraPicks.before_deployment: %s's host %s is not on the table; the hero picks as no unit" % [u.get_name(), host])
 			continue
 		var player := int(u.unit_properties.get("player_id", 0))
 		var cost := u.get_cost()
 		var rules: Array = Array(u.get_special_rules())
 		for h in u.get_attached_heroes():
-			if h is GameUnit:   # a joined hero not yet rebuilt after a load or a transfer is still its id
-				cost += (h as GameUnit).get_cost()
-				rules += Array((h as GameUnit).get_special_rules())
+			var hero := h as GameUnit if h is GameUnit else army.game_units.get(str(h)) as GameUnit
+			if hero == null:
+				push_warning("AuraPicks.before_deployment: %s's joined hero %s is not on the table; its cost and rules are left out" % [u.get_name(), str(h)])
+				continue
+			cost += hero.get_cost()
+			rules += Array(hero.get_special_rules())
 		(sides.get_or_add(player, []) as Array).append([str(uid), u.get_name(), player, cost, PackedStringArray(rules)])
 	var has_grant := func(key: String, grant: String) -> bool:
 		var target := army.game_units.get(key) as GameUnit

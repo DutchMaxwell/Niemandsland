@@ -345,3 +345,34 @@ func test_at_196_no_aura_picks_before_deployment() -> void:
 		.is_equal({"Veteran": false, "Warrior": false, "Elite": false})
 	assert_bool(army.game_units["Bearer"].unit_properties.has("aura_picks_fixed")).is_false()
 	assert_str(r["refusal"]).is_not_equal("Infiltrate Aura picked its units before deployment and keeps them for the battle")
+
+
+## A joined hero belongs to its host: its cost counts for the host (Warrior 35 + Hero 30 = 65, the dearest). Online a
+## guest may still hold the join as unit ids, not yet rebuilt; it reads them through the table and picks as the host
+## does. RED: skipping an id-held hero (Warrior stays 35, the Hero picks as its own unit).
+func _joined_board(as_ids: bool) -> OPRArmyManager:
+	var army := _deployment_board()
+	var hero := _unit(army, "Hero", 1, 0.0, [])
+	hero.unit_properties["faction_folder"] = "dwarf_guilds"
+	hero.unit_properties["cost"] = 30
+	var host: GameUnit = army.game_units["Warrior"]
+	hero.unit_properties["attached_to"] = "Warrior" if as_ids else host
+	host.unit_properties["attached_heroes"] = ["Hero"] if as_ids else [hero]
+	return army
+
+
+func test_a_joined_hero_held_as_ids_picks_as_the_rebuilt_join() -> void:
+	assert_bool(ClassDB.class_exists("NmlCore")).is_true()
+	if not ClassDB.class_exists("NmlCore"):
+		return
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 197
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picks := []
+	for as_ids in [false, true]:
+		var army := _joined_board(as_ids)
+		AuraPicks.before_deployment(army, core)
+		picks.append(army.game_units["Bearer"].unit_properties.get("aura_picks", {}))
+	AiActRecorder.rules_epoch = before
+	assert_dict(picks[0]).is_equal({"Infiltrate Aura": ["Warrior", "Veteran"]})
+	assert_dict(picks[1]).override_failure_message("the id-held join picked otherwise: %s" % [picks]).is_equal(picks[0])
