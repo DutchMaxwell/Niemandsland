@@ -2932,13 +2932,15 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 		"data": {"move_in": move_in, "heading_deg": rad_to_deg(dir2.angle()),
 			"strafe_ev": float(pick.get("ev", 0.0)), "legal_headings": int(pick.get("legal", 0))}})
 	_move_extra = {"aircraft": true, "large": true}
-	_aircraft_move(unit, dir2, move_in)
+	var flew := _aircraft_move(unit, dir2, move_in)
 	_move_extra = {}
+	report["aircraft"] = true   # main narrates "flies" and skips ground-move framing
+	if not flew:   # the door refused the run: the activation ends where the unit stands (its hold line is logged)
+		return report
 	# The core's action limits (GF Core Rules v3.6.1 pp. 1–2, Aircraft and Shaken): Advance only, even Shaken; a
 	# Shaken aircraft stays idle after its mandatory move, so no shot.
 	var gate := CoreActivation.action_gate(unit, AiDecision.Action.ADVANCE, true, true, false)
 	report["action"] = int(gate.action)
-	report["aircraft"] = true   # main narrates "flies" and skips ground-move framing
 	report["moved"] = true
 	# Post-move targeting/shooting exactly like a ground advance: nearest valid target from the NEW
 	# position; the aircraft's own shooting suffers no penalty (the -12" applies only AGAINST it).
@@ -3041,17 +3043,17 @@ func _aircraft_heading(unit: GameUnit, centre: Vector3, move_in: float, weapons:
 ## model shifts by the same delta - no planner, no spacing zones, no terrain gates, no dangerous tests (the rule ignores
 ## units and terrain while moving and stopping; only the actual model counts, bases block nothing). The door's legality
 ## checker judges the landing; `land_move` applies + broadcasts it like any AI move and the trails feed the same glide
-## presentation. A refused run holds the unit with one battle-log line.
-func _aircraft_move(unit: GameUnit, dir: Vector2, move_in: float) -> void:
+## presentation. A refused run holds the unit with one battle-log line and answers false (the activation then ends).
+func _aircraft_move(unit: GameUnit, dir: Vector2, move_in: float) -> bool:
 	var models := _moving_models(unit)
 	var positions := _positions_of(models)
 	if positions.is_empty():
-		return
+		return false
 	var extra := _move_extra.duplicate()
 	var r := CoreActivation.aircraft_move(self, unit, dir, move_in)
 	if not bool(r.get("ok", false)):
 		board_clamp_notes.append("%s holds: the rules core refused the Aircraft run (%s)" % [unit.get_name(), str(r.get("reason", ""))])
-		return
+		return false
 	var achieved_m := _achieved_m(positions, _positions_of(models))
 	# Straight move: every model shares the same delta, so centroid == per-model arc (schema-uniform keys).
 	var rec_data := {"band_in": move_in, "budget_in": move_in,
@@ -3062,6 +3064,7 @@ func _aircraft_move(unit: GameUnit, dir: Vector2, move_in: float) -> void:
 	record_decision({"kind": "move", "unit": unit.get_name(),
 		"rule": "%s Aircraft: mandatory straight move, ignores all units and terrain while moving and stopping" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"candidates": [], "chosen": "", "why": "aircraft lane", "data": rec_data})
+	return true
 
 
 ## Final-round helpers (objective urgency): round data is injected by main (round_provider +

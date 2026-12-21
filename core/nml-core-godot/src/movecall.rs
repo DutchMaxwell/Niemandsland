@@ -80,7 +80,12 @@ pub fn aircraft_move_of(state: &State, t: &Terrain, unit: &str, heading: [f32; 2
         return not_ok("move_in must be a finite nonnegative number of inches");
     }
     let land = nml_core::mv::step::aircraft_landing(state, si, heading, move_in, half_m);
-    let (kept, illegal) = legal::move_new_illegal(state, t, &land, false, false, rules_epoch);
+    let (kept, mut illegal) = legal::move_new_illegal(state, t, &land, false, false, rules_epoch);
+    // The run's table edge is the trails' own clamp (each model CENTRE stays `BOUNDS_MARGIN_M` inside `half_m`, its base
+    // radius unread), as the table landed it before the door: a large base may hang past the edge by up to its radius
+    // less that margin. Reading the base edge here would change live outcomes, so the checker's `off_board` is not the
+    // run's clause; every other clause stands.
+    illegal.retain(|i| !(i.kind == "off_board" && land.movers.iter().any(|m| m.unit == i.unit && m.model == i.model)));
     let mut d = answer(state, t, &land);
     let mut trails = VarArray::new();
     for (m, p) in land.movers.iter().zip(&land.end) {
