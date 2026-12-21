@@ -309,6 +309,57 @@ fn solo_spot(rng: &mut GodotRng, centres: &[(i64, i64); 6], placer: i64, legal: 
 }
 
 
+/// The players place the markers one at a time at the table (Objectives Set Up, alternating): one AI marker of ply
+/// `ply` (0-based) given the markers `placed` so far. From `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES` it follows the Solo &
+/// Co-op procedure (GF / AoF Advanced Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56)
+/// and returns its battle-log line; below it, the seeded legal draw. Each ply draws from its own stream (`layout_seed`
+/// and `ply`), so one ply replays without the others. None: no legal spot is left.
+#[allow(clippy::too_many_arguments)]
+pub fn ai_ply(layout_seed: i64, ply: i64, placer: i64, placed: &[(i64, i64)], style: &Value, cells: &Cells,
+    table_w_in: f64, table_d_in: f64, rules_epoch: u32) -> Option<((i64, i64), Option<String>)> {
+    let zones = zones_of_style(style);
+    let hx = (table_w_in / 2.0) as i64 - EDGE_MARGIN_IN;
+    let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
+    let mut rng = GodotRng::new(layout_seed.wrapping_mul(PLY_SEED_STRIDE).wrapping_add(ply));
+    let centres = solo_square_centres(&zones, table_w_in, table_d_in, solo_side_of(style, placer))
+        .filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES));
+    let (spot, said) = match centres {
+        Some(c) => solo_spot(&mut rng, &c, placer, &|x, z| is_legal(x, z, placed, &zones, cells)),
+        None => (draw(&mut rng, hx, hz, placed, &zones, cells), String::new()),
+    };
+    let p = spot.or_else(|| sweep(hx, hz, placed, &zones, cells))?;
+    Some((p, (!said.is_empty()).then(|| format!("{said} ({}\", {}\")", p.0, p.1))))
+}
+
+/// OURS: the multiplier that gives every ply of a layout seed its own stream (a large odd prime).
+pub const PLY_SEED_STRIDE: i64 = 1_000_003;
+
+/// Why a spot is no legal objective marker spot, in the order `is_legal` tests it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpotRefusal {
+    /// Within 9" (centre to centre, exactly 9" included) of marker `index` of `placed`, the nearest such one.
+    TooClose { index: usize, dist_in: f64 },
+    /// Inside a deployment zone, its boundary included.
+    InZone,
+    /// On impassable terrain.
+    Impassable,
+}
+
+/// The reason `is_legal` rejects a spot, or None when it accepts it: one gate for a human click and the AI.
+pub fn spot_refusal(x: i64, z: i64, placed: &[(i64, i64)], zones: &[Zone], cells: &Cells) -> Option<SpotRefusal> {
+    let near = placed.iter().enumerate()
+        .map(|(i, &(qx, qz))| (i, (x - qx) * (x - qx) + (z - qz) * (z - qz)))
+        .filter(|&(_, d2)| d2 <= MARKER_GAP_IN * MARKER_GAP_IN)
+        .min_by_key(|&(_, d2)| d2);
+    if let Some((index, d2)) = near {
+        return Some(SpotRefusal::TooClose { index, dist_in: (d2 as f64).sqrt() });
+    }
+    if zones.iter().any(|zone| in_zone(x, z, zone)) {
+        return Some(SpotRefusal::InZone);
+    }
+    (cells.type_at_in(x, z) == CONTAINER).then_some(SpotRefusal::Impassable)
+}
+
 /// `ObjectiveLayout._count` — D3+2, or the mission's fixed int (which draws nothing).
 pub fn count_of(spec: &Value, rng: &mut GodotRng) -> i64 {
     if spec.is_number() {
