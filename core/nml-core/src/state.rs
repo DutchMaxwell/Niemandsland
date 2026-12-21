@@ -601,6 +601,8 @@ pub struct State {
     /// 9685), the once-per-ROUND stamp of the Hit & Run free move, -1 for
     /// never; the same shape as `vs_mark_round`.
     pub hit_and_run_round: Vec<i64>,
+    /// `PENDING_EPOCH_GRANT_SCOPE` (198): round stamp of the once-per-round end-of-activation Dash move (-1 = never).
+    pub dash_round: Vec<i64>,
     /// Wave 4 (port-entrenched) — `unit_properties["moved_round"]`
     /// (main.gd:7786): the round of this unit's last EXECUTED move, -1 for
     /// never; the `hit_and_run_round` shape (self-clears by comparison).
