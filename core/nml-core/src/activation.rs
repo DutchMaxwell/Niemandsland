@@ -953,12 +953,13 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
 /// as on the table). `None` otherwise, so every other transcript sees no choice at all.
 /// From `EPOCH_180_TAKEDOWN_HERO` the target's living joined Heroes follow the host slots as `hero:<key>`
 /// ("pick any model in the target unit"), and a host of one model with a joined Hero opens the choice too.
-/// A volley NAMED at a joined Hero hits its host (`sim::combat_unit`, `EPOCH_181_JOINED_HERO_TARGET_HOST`), so the pick
-/// is the host's too; the id keeps the key the table named, which is the key it probes with.
+/// From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host, `sim::combat_unit`)
+/// asks the host's pick too; the id keeps the key the table named, which is the key it probes with.
 fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let epoch = seams.rules_epoch;
-    let ti = crate::sim::combat_unit(state, *state.roster.index.get(target)?, seams);
+    let named = *state.roster.index.get(target)?;
+    let ti = if rule_on(epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) { crate::sim::combat_unit(state, named, seams) } else { named };
     let living: Vec<usize> = (0..state.wounds[ti].len()).filter(|&i| state.wounds[ti][i] > 0).collect();
     let heroes: Vec<&str> = if rule_on(epoch, crate::acts::EPOCH_180_TAKEDOWN_HERO) {
         state.attached[ti].iter().filter(|&&h| state.alive[h] > 0).map(|&h| state.roster.keys[h].as_str()).collect()
@@ -2478,17 +2479,17 @@ mod tests {
         assert!(silent(ask(&st)));
     }
 
-    /// A volley NAMED at a joined Hero hits its host (`EPOCH_181_JOINED_HERO_TARGET_HOST`), so the Takedown pick is the
-    /// host's: the table probes with the key it named ("bh"), and the core asks with the host's slots and the Hero, and
-    /// the answer lands. Below 181 the volley hits the Hero alone and nothing is asked. RED on main: the pick read the
-    /// raw key (the Hero alone, one model), so the empty probe asked nothing and the core picked for the human.
+    /// From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host from 181) asks the
+    /// host's Takedown pick: the table probes with the key it named ("bh"), the core asks with the host's slots and the
+    /// Hero, and the answer lands. At 181 (recorded games) the empty probe still asks nothing and the automatic pick
+    /// stands. RED on main: the pick read the raw key (the Hero alone, one model) at every epoch.
     #[test]
     fn a_takedown_volley_named_at_a_joined_hero_asks_the_host_pick() {
         let (st, mut statics) = takedown_line();
         statics[1].shoot = std::mem::take(&mut statics[0].shoot);
         statics[1].ctx.quality = 2;
         const ID: &str = "takedown_model:a:bh";
-        let live = Seams { hero_attach: true, ..seams() };
+        let live = Seams { hero_attach: true, rules_epoch: crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK, ..seams() };
         let run = |seams: Seams, option: &str| {
             let mut t = vec![Begin, intent(HOLD, Some("bh")), Input::Choice { id: ID.into(), option: option.into() }];
             loop {
@@ -2507,8 +2508,10 @@ mod tests {
         }
         let ActStep::Done { state, .. } = run(live, "slot:0") else { panic!("the answered pick must resolve") };
         assert_eq!(state.wounds[2], [2, 3], "the human's pick (slot 0) takes the Takedown wound");
-        let below = Seams { rules_epoch: crate::acts::EPOCH_181_JOINED_HERO_TARGET_HOST - 1, ..live };
-        assert!(!matches!(run(below, ""), ActStep::NeedChoice { .. } | ActStep::Refused { .. }), "below 181 nothing is asked");
+        for epoch in [crate::acts::EPOCH_181_JOINED_HERO_TARGET_HOST, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK - 1] {
+            let recorded = Seams { rules_epoch: epoch, ..live };
+            assert!(!matches!(run(recorded, ""), ActStep::NeedChoice { .. } | ActStep::Refused { .. }), "at {epoch} nothing is asked");
+        }
     }
 
     /// One choice point: without a `Choice` the automatic pick stands (the last living slot); with

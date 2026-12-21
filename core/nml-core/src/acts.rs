@@ -1423,6 +1423,12 @@ pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
 /// of any table edge, so a solo AI defender places it by the same procedure over that band (`objectives::solo_band_spot`);
 /// below 190 it starts at the middle of its own edge, 3" in, as recorded.
 pub const PENDING_EPOCH_MISSION_MARKER_SPOTS: u32 = 190;
+/// Pending (0.3.17): a Takedown volley NAMED at a joined Hero asks its pick over the host's unit (GF v3.6.1 p.2, Hero and
+/// Takedown: pick any model in the target unit; GF / AoF Advanced Rulebook v3.6.0 p.14: shots at a joined Hero hit its
+/// host's unit, `EPOCH_181_JOINED_HERO_TARGET_HOST`). `activation::takedown_choice` resolves the named key through
+/// `sim::combat_unit`, so the host's slots and its joined Heroes are offered to the shooter's owner. Below 192 the pick
+/// reads the named Hero alone and the core's automatic pick stands, as recorded.
+pub const PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK: u32 = 192;
 /// Pending (0.3.17): two v3.6.1 static unit rules that the rules map modeled but the core did not read.
 /// (1) Brute Courage (GF: Firefight Brute Coalitions, AoF: Skirmish Brute Clans, Battleborn primitive): a Shaken unit
 /// where most models carry it rolls its 4+ round-start recovery die in `unit::battleborn_recover_target_of` /
