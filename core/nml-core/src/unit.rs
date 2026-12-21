@@ -1995,26 +1995,34 @@ pub fn fallen_aura_keeps(rules_epoch: u32, source: &AuraSource, rows: &[(String,
     Some((keep.iter().map(|r| r.0.clone()).collect(), keep.iter().map(|r| crate::rules::aura_kept_line(&r.1, base)).collect()))
 }
 
-/// Ordered recipients and the writes still needed for one skirmish aura.
+/// Ordered recipients, the writes still needed, and any drop-cap log lines for one skirmish aura.
 pub struct BattleAuraPicks {
     pub picks: Vec<String>,
     pub grant: String,
     pub add: Vec<String>,
+    pub log: Vec<String>,
 }
 
 /// AoFS 3.6.1, Beastmen, Piercing Charge Aura and siblings: up to two friends
-/// before battle. Keep the owner's order, filling only vacancies by the same
-/// nearest/key convention as command picks. Reloading never stacks a grant.
+/// before battle. Keep the first two owner picks (logging any dropped extras),
+/// filling vacancies by the same nearest/key convention as command picks.
+/// Reloading never stacks a grant.
 pub fn battle_aura_picks(
     bearer: &str, aura: &str, mut picks: Vec<String>, player: i64, at: [f64; 2],
     rows: &[(String, i64, bool, [f64; 2])], has: impl Fn(&str, &str) -> bool,
 ) -> BattleAuraPicks {
+    let base = aura.strip_suffix(" Aura").unwrap_or(aura);
+    let mut log = Vec::new();
+    if picks.len() > 2 {
+        for dropped in picks.drain(2..) {
+            log.push(format!("{base}: {aura} dropped extra pick {dropped} (max 2)"));
+        }
+    }
     let slots = 2usize.saturating_sub(picks.len());
     if slots > 0 {
         let rest: Vec<_> = rows.iter().filter(|o| o.0 != bearer && !picks.contains(&o.0)).cloned().collect();
         picks.extend(crate::rules::default_command_picks_of(player, at, &rest).into_iter().take(slots));
     }
-    let base = aura.strip_suffix(" Aura").unwrap_or(aura);
     let grant = format!("{base}{}", crate::rules::AURA_GRANT_MARK);
     let mut add = Vec::new();
     for key in &picks {
@@ -2022,7 +2030,7 @@ pub fn battle_aura_picks(
             add.push(key.clone());
         }
     }
-    BattleAuraPicks { picks, grant, add }
+    BattleAuraPicks { picks, grant, add, log }
 }
 
 /// `AiShooting._has_rule` ai_shooting.gd:222-226 — exact rule name or its

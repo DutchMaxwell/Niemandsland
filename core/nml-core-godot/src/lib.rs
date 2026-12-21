@@ -3323,6 +3323,7 @@ impl NmlCore {
         out.set("picks", &ids(&plan.picks));
         out.set("grant", plan.grant.as_str());
         out.set("add", &ids(&plan.add));
+        out.set("log", &ids(&plan.log));
         out
     }
 
