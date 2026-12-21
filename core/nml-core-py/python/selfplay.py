@@ -274,17 +274,46 @@ def disc_style(centre_in: list[float], r_in: float) -> dict[str, Any]:
     return {"zones": {"1": zone, "2": [dict(z) for z in zone]}}
 
 
-def _vip_setup(mission_def: dict[str, Any], attacker: int) -> dict[str, Any] | None:
+#: The VIP Escort band (`map_layout.gd` `VIP_BAND_IN`): the defender sets the marker within 6 in of any edge.
+VIP_BAND_IN = 6
+
+
+def _vip_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, Any] | None = None,
+               layout_seed: int = 0, rules_epoch: int = 0) -> dict[str, Any] | None:
     """D14.4b: a `mobile` marker spec (VIP Escort) is placed by the defender's start rule once the roles
     are known: the objective, `deploy_edge`, the defender as its owner and the runtime zone style
-    "marker_disc_12" (12 in around it). None for every other mission. (The table's AI-defender band spot of rules
-    epoch 190 is not twinned in self-play.)"""
+    "marker_disc_12" (12 in around it). None for every other mission. From the pending rules epoch 190 the
+    defender sets it by the Solo & Co-op procedure over the 6 in edge band (`nml_core.objective_band_spot`,
+    the table's `_solo_vip_setup`), and the start edge follows the spot."""
     if not attacker or not (mission_def.get("markers") or {}).get("mobile"):
         return None
     defender = 3 - attacker
     spot, edge = vip_start(defender)
+    band = nml_core.objective_band_spot(terrain, layout_seed, VIP_BAND_IN, edge, defender, rules_epoch, TABLE_W_IN,
+                                        TABLE_D_IN)
+    if band is not None:
+        spot = [float(band[0][0]), float(band[0][1])]
+        edge = nml_core.vip_deploy_edge(edge, (spot[0], spot[1]), TABLE_W_IN, TABLE_D_IN)
     return {"objectives": [[f32(spot[0] * IN2M), 0.0, f32(spot[1] * IN2M)]], "deploy_edge": edge,
             "defender": defender, "styles": {"marker_disc_12": disc_style(spot, 12.0)}}
+
+
+def _disc_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, Any] | None, layout_seed: int,
+                rules_epoch: int, repo_root: str | Path) -> dict[str, Any] | None:
+    """The Raid / The Rescue / Last Stand (pending rules epoch 190): the defender sets the one marker within
+    `defender_disc_in` of the table centre, so the AI defender places it by the Solo & Co-op procedure
+    (`nml_core.objective_disc_spot`, the table's `_solo_defender_disc_marker`). Returns the objective and the
+    "marker_disc_12" style around it; None for every other mission and below the epoch (the marker keeps the centre)."""
+    disc_in = (mission_def.get("markers") or {}).get("defender_disc_in")
+    if not attacker or not disc_in:
+        return None
+    style = resolve_zone_style(mission_def, repo_root) or FRONT_LINE_ZONES
+    spot = nml_core.objective_disc_spot(terrain, layout_seed, int(disc_in), style, 3 - attacker, rules_epoch, TABLE_W_IN,
+                                        TABLE_D_IN)
+    if spot is None:
+        return None
+    x, z = float(spot[0][0]), float(spot[0][1])
+    return {"objectives": [[f32(x * IN2M), 0.0, f32(z * IN2M)]], "styles": {"marker_disc_12": disc_style([x, z], float(disc_in))}}
 
 
 def _phase_args(mission_def: dict[str, Any], attacker: int, repo_root: str | Path,
@@ -298,8 +327,7 @@ def _phase_args(mission_def: dict[str, Any], attacker: int, repo_root: str | Pat
     styles.update(extra_styles or {})
     disc_in = (mission_def.get("markers") or {}).get("defender_disc_in")
     if disc_in and "marker_disc_12" not in styles:
-        # The Raid: the defender's first phase is 12 in around the marker, which stands on the centre here (the table's
-        # AI-defender spot of rules epoch 190 is not twinned in self-play).
+        # The Raid: the defender's first phase is 12 in around the marker, on the centre below epoch 190 (`_disc_setup`).
         styles["marker_disc_12"] = disc_style([0.0, 0.0], float(disc_in))
     out = []
     for entry in raw:
@@ -3579,16 +3607,19 @@ def _play_game(
         opener = 1 if roll_attempts[-1][0] >= roll_attempts[-1][1] else 2
         mission_def0 = resolve_mission(mission, repo_root)
         reserve_flags, reserve_cfg = _reserve_args(mission_def0, _ai_attacker(mission_def0, opener))
-        vip = _vip_setup(mission_def0, _ai_attacker(mission_def0, opener))
+        vip = _vip_setup(mission_def0, _ai_attacker(mission_def0, opener), terrain, lay, rules_epoch)
         if vip:  # D14.4b: the VIP marker and its disc zone exist before the first unit is placed
             objectives = vip["objectives"]
+        disc = _disc_setup(mission_def0, _ai_attacker(mission_def0, opener), terrain, lay, rules_epoch, repo_root)
+        if disc:  # epoch 190: the defender's one marker within 12 in of the centre, before the first unit
+            objectives = disc["objectives"]
         pos1, pos2, reserved, deploy_seq = _deploy_arena(
             dep, units1, units2, list_p1, list_p2, board, objectives, opener,
             eff_deployment == "interleaved", rules_epoch=rules_epoch,
             zone_style=resolve_zone_style(mission_def0, repo_root),
             gates=_role_gates(mission_def0, _ai_attacker(mission_def0, opener)),
             phases=_phase_args(mission_def0, _ai_attacker(mission_def0, opener), repo_root,
-                               vip["styles"] if vip else None),
+                               (vip or disc or {}).get("styles")),
             reserve=reserve_flags, mission_keys=mission_reserved, aura_grants=_aura_grants_of(pre_picks),
         )
     elif deploy_rng_seed is None:

@@ -416,6 +416,19 @@ pub fn aircraft_trails(starts: &[V3], heading: V2, move_in: f64, half_m: [f64; 2
     starts.iter().map(|&p| [p, geom::add(p, delta)]).collect()
 }
 
+/// The move door's Aircraft run (one-core-move MV-6): `aircraft_trails` for every mover of `u` (own models first, then
+/// each attached hero's) as a `Landing` the legality checker can judge. `budget_in` is the mandatory length; `arc_in` the
+/// longest model shift; no climb, no Dangerous test (GF 3.6.1 p.2 Aircraft: ignores units and terrain while moving and
+/// stopping). `trails` stay empty: the door publishes each model's straight start-end pair itself.
+pub fn aircraft_landing(state: &State, u: usize, heading: V2, move_in: f64, half_m: [f64; 2]) -> Landing {
+    let movers = movers_of(state, u);
+    let starts: Vec<V3> = movers.iter().map(|&m| pos_of(state, m)).collect();
+    let end: Vec<V3> = aircraft_trails(&starts, heading, move_in, half_m).into_iter().map(|[_, e]| e).collect();
+    let arc_in = starts.iter().zip(&end).map(|(&a, &b)| f64::from(geom::length(geom::sub(b, a))) / IN2M).fold(0.0, f64::max);
+    Landing { sidestep_spent: false, shorten_covered: false, dangerous: vec![false; movers.len()], trails: Vec::new(),
+        movers, end, budget_in: move_in, arc_in, climb_in: 0.0, call: None, charge_cut: false, notes: MoveNotes::default() }
+}
+
 /// `MoveIntent.plan_unit_move` move_intent.gd:49 — anchor, clamp, rigid delta.
 fn plan_unit_move(pos: &[V3], target: V3, max_in: f64) -> V3 {
     if pos.is_empty() {
@@ -2385,6 +2398,7 @@ pub(crate) mod tests {
             cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
             vs_mark_round: vec![-1; n],
             hit_and_run_round: vec![-1; n],
+            dash_round: vec![-1; n],
             moved_round: vec![-1; n],
             act_moved_round: vec![-1; n],
             delayed_action_round: vec![-1; n],
