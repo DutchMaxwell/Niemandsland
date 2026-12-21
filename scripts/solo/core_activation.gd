@@ -4854,13 +4854,15 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 ## End-of-activation Dash step for an AI unit (`NmlCore.dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198).
 static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 	var round_no := int(sc._current_round())
-	if gu == null or gu.is_destroyed() or int(gu.unit_properties.get("dash_round", -1)) == round_no:
+	var core: Object = sc._core_node_ready()
+	if gu == null or gu.is_destroyed() or core == null or not core.has_method("dash_step") \
+			or int(gu.unit_properties.get("dash_round", -1)) == round_no:
 		return {}
 	var h := capture_sc(sc)
 	if h == 0:
 		return {}
-	var r: Dictionary = sc._core_node_ready().dash_step(h, gu.unit_id, sc._rng.state)
-	sc._core_node_ready().release(h)
+	var r: Dictionary = core.dash_step(h, gu.unit_id, sc._rng.state)
+	core.release(h)
 	if not bool(r.get("ok", false)) or not bool(r.get("moved", false)):
 		return {}
 	sc._rng.state = int(r["state"])
