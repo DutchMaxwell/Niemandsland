@@ -69,9 +69,8 @@ CLAIMS: list[tuple[str, str, str]] = [
     ("README.md", r"Regiments uses (\d+\.\d+\.\d+)", "edition_aofr"),
     ("PROJECT_STATUS.md", r"`_meta\.core_version` (\d+\.\d+\.\d+) since", "edition_gf"),
     ("PROJECT_STATUS.md", r"Firefight and Skirmish play the (\d+\.\d+\.\d+) core rules", "edition_aofs"),
-    ("PROJECT_STATUS.md", r"Regiments stays on (\d+\.\d+\.\d+)", "edition_aofr"),
-    ("docs/GETTING_STARTED.md", r"Regiments still plays (\d+\.\d+\.\d+)", "edition_aofr"),
-    ("docs/KNOWN_ISSUES.md", r"Regiments still plays rules (\d+\.\d+\.\d+)", "edition_aofr"),
+    ("PROJECT_STATUS.md", r"Regiments plays the (\d+\.\d+\.\d+) core rules", "edition_aofr"),
+    ("docs/GETTING_STARTED.md", r"Regiments plays (\d+\.\d+\.\d+) too", "edition_aofr"),
 ]
 
 

@@ -88,8 +88,8 @@ func test_control_hud_first_line_is_unchanged_without_a_map() -> void:
 	assert_str(label.text.split("\n")[0]).is_equal("Niemandsland v%s" % _game_version())
 
 
-## The HUD rules line follows the table's system: GFF and AoFS play the 3.6.1 core, AoF:
-## Regiments keeps the 3.5.1 core, and GF/AoF stay at 3.6.
+## The HUD rules line follows the table's system: GFF, AoFS and AoF: Regiments play the 3.6.1 core,
+## and GF/AoF stay at 3.6.
 func test_the_hud_first_line_follows_a_gff_or_aofs_table() -> void:
 	for system: String in ["gff", "aofs"]:
 		var main := _main_with_info_label("old first line\n- WASD: move")
@@ -104,7 +104,7 @@ func test_the_hud_first_line_follows_a_gff_or_aofs_table() -> void:
 				" · rules 3.6.1")
 
 
-func test_the_hud_first_line_keeps_351_for_an_aofr_table() -> void:
+func test_the_hud_first_line_names_361_for_an_aofr_table() -> void:
 	var main := _main_with_info_label("old first line\n- WASD: move")
 	var manager: OPRArmyManager = auto_free(OPRArmyManager.new())
 	manager.table_system = "aofr"
@@ -113,5 +113,5 @@ func test_the_hud_first_line_keeps_351_for_an_aofr_table() -> void:
 	var label := main.get_node("UI/HUD/InfoLabel") as Label
 	var first := label.text.split("\n")[0]
 	assert_str(first).override_failure_message(
-		"the HUD claims a 3.6 core on an AoF: Regiments table: '%s'" % first).ends_with(
-			" · rules 3.5.1")
+		"the HUD does not name the 3.6.1 core on an AoF: Regiments table: '%s'" % first).ends_with(
+			" · rules 3.6.1")

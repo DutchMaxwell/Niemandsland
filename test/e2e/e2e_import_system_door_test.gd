@@ -108,20 +108,18 @@ func _preview_army(abbrev: String, army_name: String, book_version: String) -> O
 	return army
 
 
-## The preview names the core rules separately from the list's Army Forge book, so AoF: Regiments
-## (3.5.1 core in this release) never reads as if the build plays the 3.6.1 book.
-func test_aofr_preview_names_core_351_and_book_361_and_warns() -> void:
+## AoF: Regiments plays the 3.6.1 core too: the preview shows Core 3.6.1 + Book 3.6.1 and no warning.
+func test_aofr_preview_names_core_361_with_book_361_and_no_warning() -> void:
 	assert_bool(_main.set_table_system("aofr", "P1")).is_true()
 	var dialog: OPRImportDialog = _main.opr_import_dialog
 	dialog._preview_army = _preview_army("aofr", "Goblin Regiments", "3.6.1")
 	dialog._show_loaded()
 	dialog._update_preview()
 	var texts := _preview_texts(dialog)
-	assert_array(texts).override_failure_message("the aofr preview does not name its core: %s" % [texts]).contains(["Core 3.5.1"])
+	assert_array(texts).override_failure_message("the aofr preview does not name its core: %s" % [texts]).contains(["Core 3.6.1"])
 	assert_array(texts).override_failure_message("the aofr preview does not name the book: %s" % [texts]).contains(["Book 3.6.1"])
 	var joined := "\n".join(texts)
-	assert_str(joined).override_failure_message("the aofr preview has no rules warning: '%s'" % joined).contains(
-		"Army Forge serves 3.6.1 books, this build plays the 3.5.1 core rules")
+	assert_str(joined).override_failure_message("a 3.6.1 book on aofr must be silent: %s" % joined).not_contains("Army Forge serves")
 
 
 ## GFF and AoFS play the 3.6.1 core: their preview shows Core 3.6.1 + Book 3.6.1 and no warning.

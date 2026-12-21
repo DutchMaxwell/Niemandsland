@@ -73,8 +73,10 @@ def check(system_map: dict, spec: dict) -> list[str]:
     common = system_map.get("common", {})
     modeled = set(system_map.get("modeled", []))
     for name, entry in spec.get("add", {}).items():
-        if common.get(name) != entry:
-            problems.append(f"common/{name} is not the 3.6 row: {common.get(name)!r}")
+        row = common.get(name) or {}
+        actual = {k: v for k, v in row.items() if k != "next"}
+        if actual != entry:
+            problems.append(f"common/{name} is not the 3.6 row: {row!r}")
         if name not in modeled:
             problems.append(f"modeled list does not carry {name}, so the row would sit unused")
     for name, params in spec.get("params", {}).items():

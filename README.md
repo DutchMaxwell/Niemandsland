@@ -35,7 +35,7 @@ To play on this terrain, choose a **4 × 4 ft** table in **Grimdark Future: Fire
 select **Auto-Generate Layout**, enter `TW-3-74` in **Paste code** and press Enter.
 
 **Rules editions.** Grimdark Future, Age of Fantasy, Firefight and Skirmish use 3.6.1.
-Age of Fantasy: Regiments uses 3.5.1. In online Regiments games an automatic move can leave a unit
+Age of Fantasy: Regiments uses 3.6.1. In online Regiments games an automatic move can leave a unit
 [in its old position on the other player's screen](docs/KNOWN_ISSUES.md).
 
 See [what works today](PROJECT_STATUS.md#works-today) and [what’s next](docs/ROADMAP.md).

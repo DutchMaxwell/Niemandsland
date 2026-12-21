@@ -87,7 +87,7 @@ fan, the engine and the AI can never disagree.
 **Rules 3.6 (shipped in 0.3.15.0)** — Grimdark Future and Age of Fantasy play OnePageRules 3.6
 (`_meta.core_version` 3.6.1 since 0.3.16, 3.6.0 before, in `assets/solo/rules_mechanics_gf.json` and `_aof.json`), from army books at
 edition 3.6.1; Firefight and Skirmish play the 3.6.1 core rules (`rules_mechanics_gff.json`,
-`_aofs.json`), and Regiments stays on 3.5.1 until it is ported. The rules version shows next to the game version, an older book
+`_aofs.json`), and Regiments plays the 3.6.1 core rules too. The rules version shows next to the game version, an older book
 imports with a warning, and a save or an online room on other rules is refused. The 3.6 port began at rules
 epoch 73, and every later rules change gets its own rules epoch, so a recording replays at its own stamp. Examples: ruins no longer block sight (they
 are Unstable), Cumbersome units may only Hold or Advance, charges are measured edge to edge before the move, and
