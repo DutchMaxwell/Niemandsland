@@ -315,7 +315,7 @@ fn ai_estimate_reads_the_same_unstoppable_reach_from_193() {
         ("tough".into(), json!(1)),
         ("ranged_shrouding".into(), json!(true)),
     ]);
-    assert_eq!(estimate_shoot_ev(&[prof.clone()], &att, &def, 20.0, GATE - 1), 0.0, "estimate_shoot_ev cut at 192");
+    assert_eq!(estimate_shoot_ev(std::slice::from_ref(&prof), &att, &def, 20.0, GATE - 1), 0.0, "estimate_shoot_ev cut at 192");
     assert!(estimate_shoot_ev(&[prof], &att, &def, 20.0, GATE) > 0.0, "estimate_shoot_ev uncut at 193");
 
     // (3) sim::has_shoot_target & sim::shoot_reach vs Aircraft at 20.4" with 30" Unstoppable Missile Launcher.
