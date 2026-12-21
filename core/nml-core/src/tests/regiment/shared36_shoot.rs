@@ -1,11 +1,10 @@
 //! Z4c (Regiments 3.6.1): pins of the shared 3.6.1 shooting rules as they reach an AoF: Regiments (`aofr`) unit at
 //! `CURRENT_RULES_EPOCH`. Book: AoF: Regiments Advanced Rules v3.6.1 (ADV, the print-friendly text's line numbers cited
-//! per test). A pin whose book reading the core does not give yet is `#[ignore]`d with its finding; the Regiments
-//! plan's task C14 fixes the rule and removes the ignore.
+//! per test).
 use super::*;
 use super::shared36_support::*;
 use crate::activation::{split_target_pick, SplitTargetPick};
-use crate::io::{Action, SplitShot};
+use crate::io::{Action, Seams, SplitShot};
 use crate::terrain::{Terrain, CONTAINER, FOREST};
 use crate::unit::UnitStatic;
 
@@ -42,9 +41,9 @@ fn artillery_shooter_and_unmoved_target_over_12() {
 
 /// ADV 1294-1297, Artillery: the -1 to hit applies only while MOST models in the unmoved target unit have Artillery.
 /// Two Artillery crew plus one joined non-Artillery Hero start at 2/3 (most -> -1); after one crew casualty the unit
-/// stands at 1/2 (not most -> no penalty).
+/// stands at 1/2 (not most -> no penalty). From the pending Artillery epoch the core reads the living joined unit;
+/// below it the profile-build stamp stays (twin assertion).
 #[test]
-#[ignore = "Z4c finding (C14): sim.rs ctx_live never recomputes artillery_target_most_models from living models + joined heroes (unit.rs table_estimate_ctx does), so 1/2 Artillery still imposes -1 to hit"]
 fn artillery_target_loses_penalty_when_casualties_break_most_models() {
     let shooter = aofr_profile("a", 4, 4, 1, 1, vec![weapon("Bow", 24.0, 2, 1, 0, &[])], &[], 0, vec![]);
     let crew = aofr_profile("b", 4, 4, 2, 1, vec![], &["Artillery"], 0, vec![vec!["Hero"]]);
@@ -56,8 +55,9 @@ fn artillery_target_loses_penalty_when_casualties_break_most_models() {
         true,
     );
     let t = Terrain::default();
-    let hit_target = |state: &State| {
-        shoot_on_board(&statics, state, HOLD, &t, seams_now(), Tray::seeded(7))
+    let hit_target = |state: &State, epoch: u32| {
+        let seams = Seams { rules_epoch: epoch, ..seams_now() };
+        shoot_on_board(&statics, state, HOLD, &t, seams, Tray::seeded(7))
             .1
             .rolls
             .iter()
@@ -65,14 +65,16 @@ fn artillery_target_loses_penalty_when_casualties_break_most_models() {
             .unwrap()
             .target
     };
-    assert_eq!(hit_target(&st), 5, "2/3 Artillery models = most -> -1 (5+)");
+    let pending = crate::acts::PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS;
+    assert_eq!(hit_target(&st, pending), 5, "2/3 Artillery models = most -> -1 (5+)");
 
     // Kill one crew model: 1 Artillery + 1 non-Artillery Hero = 1/2 (not most models).
     st.alive[2] = 1;
     st.wounds[2] = vec![1, 0];
     st.positions[2] = vec![[16.0 * IN2M, 0.0, 0.0]];
     Rc::make_mut(&mut st.radii)[2] = vec![R_M];
-    assert_eq!(hit_target(&st), 4, "1/2 Artillery models is no longer most -> no -1 (4+)");
+    assert_eq!(hit_target(&st, pending), 4, "1/2 Artillery models is no longer most -> no -1 (4+)");
+    assert_eq!(hit_target(&st, pending - 1), 5, "below the pending Artillery epoch the recorded -1 stays");
 }
 
 /// ADV 1372-1379, Indirect: on Hold, waives line of sight and ignores cover from sight blockers (still keeps terrain

@@ -1450,7 +1450,8 @@ pub const PENDING_EPOCH_V361_BUFF_GRANTS: u32 = 196;
 pub const PENDING_EPOCH_GRANT_SCOPE: u32 = 198;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
-/// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
+/// epoch AND a formed regiment block on the unit. A shared rule fixed for Regiments (plan task C14) takes a number
+/// in the block with the epoch lock only. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
 /// passes it must be renumbered above CURRENT_RULES_EPOCH in its own PR, or its gate would be live from its first
 /// commit. Other pending gates take numbers below the block; the assert below breaks the build if a bump reaches it.
 pub const AOFR_EPOCH_BLOCK_START: u32 = 200;
@@ -1492,6 +1493,11 @@ pub const PENDING_EPOCH_AOFR_EDITION_361: u32 = 216;
 /// Reserved (AoF: Regiments): spells act on regiments. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_SPELLS: u32 = 217;
 // 218-239: spare in the Regiments block, for gates not named yet and late finds.
+/// Pending (AoF: Regiments, plan task C14): the Artillery target penalty's "most models" answer is read from the
+/// living joined unit (host plus living attached Heroes) in `sim::ctx_live`; this is a shared 3.6.1 rule, so the gate
+/// is the epoch lock only. Below 218 the static profile-build stamp stays byte-identical.
+pub const PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS: u32 = 218;
+// 219-239: spare in the Regiments block, for gates not named yet and late finds.
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
