@@ -13,6 +13,8 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
+- **Pending rules epoch 198: phase-scoped Rending, Shred, Unstoppable and Surge grants stay in their own phase.** Shooting-only grants (Rending when Shooting Aura, Blessed Ammo, Cursed Arrows and Age of Fantasy: Skirmish Outskirt Raiders Surge when Shooting Aura) no longer apply in melee, and melee-only grants (Head Bang, Magic Fists, Dark Assault and Drain Spirit) no longer apply when shooting. Both-phase grants keep working in shooting and melee, and earlier recordings replay unchanged.
+
 - **Pending rules epoch 195: Brute Courage and Thrust in Melee take effect in the rules core.** A Shaken Brute Coalitions (Grimdark Future: Firefight) or Brute Clans (Age of Fantasy: Skirmish) unit where most models carry Brute Courage now rolls its 4+ round-start recovery die in the core as well as at the table, and a model with Thrust in Melee (Grimdark Future and Grimdark Future: Firefight) now gains Thrust (+1 to hit and AP +1 on the charge) on its melee weapons, with a battle-log line when it applies. Earlier recordings replay unchanged.
 
 - **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.
@@ -45,7 +47,11 @@ kept as written.
 
 - **Pending rules epoch 188: NACHTMAHR picks its next unit by three sections along its deployment edge.** Under the 3.6 Solo & Co-op rules the opponent rolls a D3 for one of three equal sections along its own table edge, passes clockwise to the next section when the rolled one has no unit left to activate, then rolls for one unit there; Shaken units still go last. Before, it split the table into two halves at the centre line, which did not follow the edge it actually deployed on. The 3.5 rule that held Counter units back until last in their section is not in the 3.6 books and ends. The battle log names each pick. Games recorded before replay as they were played.
 
+- **Pending rules epoch 190: in The Raid, The Rescue and Last Stand the defending NACHTMAHR sets the objective within 12" of the table centre.** Today the one marker of these missions always stands on the exact centre. The book lets the defender place it anywhere within 12" of the centre, so from epoch 190 the opponent as defender does that by the Solo & Co-op procedure (a rolled one of six cells of the 12" disc), with a battle-log line. In The Raid its first deployment phase then sets up within 12" of the marker, as the mission says, not of the table centre. A human defender keeps the centre until the table offers that pick.
+
 ### Fixed
+
+- **A unit that arrives from Ambush can charge 12" and keeps its place when its activation is cancelled.** The placement from the army tray at the start of the round was booked as a move. So the unit's activation started on the tray: pressing Charge asked to put the unit back, kept Advance and its 6" if the player said no, and cancelling the activation returned the unit to the tray, where it could no longer arrive. The arrival placement is now deployment, not a move: it leaves no move trail and no moved mark, the activation starts where the unit arrived, and Charge switches at once. The rules are unchanged; no rules epoch is needed.
 
 - **A spell whose army-book name carries a stray space finds its spell data again.** Spells whose army-book name carries a stray space (e.g. Dwarf Guilds runes, Spirit Leech) show their effect text in the cast picker and the battle log again and keep their reach ring.
 
