@@ -1,7 +1,7 @@
 {
  "_meta": {
   "system": "aofr",
-  "generator": "hand-maintained",
+  "generator": "tools/spells_mechanics_export.py",
   "contract": "spells resolve by (system, faction); lists are BOOK-ORDERED (the official solo D3+X pick indexes them); never share lists across systems",
   "content": "derived mechanics only - spell names, thresholds and our own numeric target/effect encoding; no spell texts"
  },

@@ -6110,6 +6110,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     c.round = state.round;
     c.fold_stealth_alias_unmoved();
     apply_live_darkborn(&mut c, statics, state, i, rules_epoch);
+    if crate::buff_grants::enhanced_shadowborn(statics, state, i, rules_epoch) {
+        (c.ranged_shroud_unmoved, c.ranged_shroud_name) = (false, crate::buff_grants::ENHANCED_SHADOWBORN);
+    }
     if c.ranged_shroud_unmoved && !c.unmoved_this_round() {
         c.ranged_shrouding = false;
     }
@@ -6301,7 +6304,12 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         c.defense_mod = -mods::sum_logged(state, i, mods::Role::Defense, melee, un, "defense", |r| r.def_mod + r.defense_mod);
         c.defense_mod_parts = defense_mod_parts_of(state, i, melee);
     }
-    c.unstoppable_grant = grants && mods::granted(state, i, "Unstoppable");
+    let scoped_grants = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
+    c.unstoppable_grant = grants && if scoped_grants {
+        mods::granted_for_phase(state, i, "Unstoppable", melee)
+    } else {
+        mods::granted(state, i, "Unstoppable")
+    };
     // EPOCH 34 UNSTOPPABLE MARK — the mark's CLAMP half rides the SAME
     // once-grant ("Unstoppable", the mark's base name, spent with the
     // exchange like the Regeneration half — one record, never twice), but
@@ -6311,7 +6319,12 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // half of the grant (`""`/`"melee"` scopes): the shooting-scoped aura
     // record stops feeding the mark stamp, so it can no longer arm the MELEE
     // clamp (or log the mark's "(once)" line) through the scope-blind union.
-    c.unstoppable_mark = if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
+    // PENDING_EPOCH_GRANT_SCOPE (198) — melee-scoped records (e.g. Drain Spirit)
+    // stop arming `unstoppable_mark` on shooting reads while `""` and `"attacking"`
+    // stay active in both phases.
+    c.unstoppable_mark = if scoped_grants {
+        grants && mods::granted_mark_for_phase(state, i, "Unstoppable", melee)
+    } else if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
         grants && mods::granted_in_scope(state, i, "Unstoppable", false)
     } else {
         c.unstoppable_grant && rule_on(rules_epoch, EPOCH_34_UNSTOPPABLE_MARK)
@@ -6323,6 +6336,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // read's final answer (the scope-blind union below 37, the melee half from
     // 37 — the shooting-scoped aura stops bypassing melee Regeneration).
     c.unstoppable_aura = rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA)
+        && (!scoped_grants || !melee)
         && (grants && mods::granted_shooting_scoped(state, i, "Unstoppable"));
     if !melee && rule_on(rules_epoch, crate::acts::EPOCH_148_JOINED_SHOOTING_AURA) {
         let host = state.attached_to[i].unwrap_or(i);
@@ -6333,7 +6347,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             c.unstoppable_grant = true; // bypass Regeneration
         }
     }
-    c.unstoppable_regen_melee = if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
+    c.unstoppable_regen_melee = if scoped_grants {
+        melee && grants && mods::granted_for_phase(state, i, "Unstoppable", true)
+    } else if rule_on(rules_epoch, EPOCH_37_UNSTOPPABLE_AURA) {
         grants && mods::granted_in_scope(state, i, "Unstoppable", false)
     } else {
         c.unstoppable_grant
@@ -6346,11 +6362,20 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // The rending/thrust legs of the same grant bridge (main.gd:16576-16589),
     // and the Ctx-flag grants the rung E buffs hand out — each lands exactly
     // where the static has-rule test already stamped its flag.
-    c.rending_grant = grants && mods::granted(state, i, "Rending");
+    c.rending_grant = grants && if scoped_grants {
+        mods::granted_for_phase(state, i, "Rending", melee)
+    } else {
+        mods::granted(state, i, "Rending")
+    };
     c.thrust_grant = grants && mods::granted(state, i, "Thrust");
     c.relentless_grant = grants && mods::granted(state, i, "Relentless");
-    c.shred_grant = grants && mods::granted(state, i, "Shred");
+    c.shred_grant = grants && if scoped_grants {
+        mods::granted_for_phase(state, i, "Shred", melee)
+    } else {
+        mods::granted(state, i, "Shred")
+    };
     c.bane_grant = rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Bane when Shooting");
+    c.bane_melee_grant = melee && grants && crate::buff_grants::bane_in_melee(state, i, rules_epoch);
     c.unpredictable = c.unpredictable || (grants && mods::granted(state, i, "Unpredictable Fighter"));
     c.guarded = c.guarded || (grants && mods::granted(state, i, "Guarded"));
     c.melee_evasion = c.melee_evasion || (grants && mods::granted(state, i, "Melee Evasion"));
@@ -6666,13 +6691,22 @@ pub fn ctx_live_vs(
     rules_epoch: u32,
 ) -> Ctx {
     c = ctx_live(c, statics, state, i, melee, rules_epoch);
-    c.rending_grant = c.rending_grant || mods::granted_vs(state, target, "Rending");
+    let scoped_grants = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
+    c.rending_grant = c.rending_grant || if scoped_grants {
+        mods::granted_vs_for_phase(state, target, "Rending", melee)
+    } else {
+        mods::granted_vs(state, target, "Rending")
+    };
     c.furious = c.furious || mods::granted_vs(state, target, "Furious");
     c.relentless_grant = c.relentless_grant || mods::granted_vs(state, target, "Relentless");
     if c.relentless_grant {
         c.relentless_from = mods::grant_source(state, i, target, "Relentless");
     }
-    c.shred_grant = c.shred_grant || mods::granted_vs(state, target, "Shred");
+    c.shred_grant = c.shred_grant || if scoped_grants {
+        mods::granted_vs_for_phase(state, target, "Shred", melee)
+    } else {
+        mods::granted_vs(state, target, "Shred")
+    };
     c.bane_mark_grant = rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) && mods::marked_vs(state, target, "Bane Mark");
     if rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.slayer_grant = c.slayer_grant || mods::granted_vs(state, target, "Slayer");
@@ -8267,6 +8301,9 @@ fn sight_def(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32)
     let mut c = statics[state.roster.profile[ti]].ctx;
     if rule_on(rules_epoch, crate::acts::EPOCH_125_SHROUD_SIGHT_LIVE) {
         apply_live_darkborn(&mut c, statics, state, ti, rules_epoch);
+        if crate::buff_grants::enhanced_shadowborn(statics, state, ti, rules_epoch) {
+            c.ranged_shroud_unmoved = false;
+        }
         if c.ranged_shroud_unmoved {
             (c.act_moved_round, c.round) = (state.act_moved_round[ti], state.round);
             if !c.unmoved_this_round() {
@@ -9164,9 +9201,10 @@ fn strike_phase_closest(
         let want_counter = set == StrikeSet::CounterOnly;
         for (mi, sc, _) in parts.iter_mut() {
             let melee = &statics[next.roster.profile[*mi]].melee;
+            let granted = crate::buff_grants::counter_in_melee(next, *mi, seams.rules_epoch);
             let mut k = 0;
             while k < sc.keep.len() {
-                if melee[sc.keep[k]].counter != want_counter {
+                if (granted || melee[sc.keep[k]].counter) != want_counter {
                     sc.keep.remove(k);
                     sc.attacks.remove(k);
                 } else {
@@ -10602,8 +10640,15 @@ fn tray_charge_closest(
     // The table's announce line (`_solo_show_attack_announce`), after the pile-in and before any strike.
     let (sname, tname) = (statics[next.roster.profile[si]].name.clone(), statics[next.roster.profile[ti]].name.clone());
     say_melee(tray, next.player[si], format!("{sname} charges {tname}"));
-    let strikes_first =
-        |u: usize| statics[next.roster.profile[u]].melee.iter().any(|p| p.counter && p.counter_strikes_first.unwrap_or(true));
+    let granted_counter = |u: usize| crate::buff_grants::counter_in_melee(next, u, seams.rules_epoch);
+    let strikes_first = |u: usize| granted_counter(u)
+        || statics[next.roster.profile[u]].melee.iter().any(|p| p.counter && p.counter_strikes_first.unwrap_or(true));
+    if granted_counter(ti) && !statics[next.roster.profile[ti]].melee.iter().any(|p| p.counter) {
+        // Rules-must-log: the grant, not a weapon of the unit, makes it a Counter striker.
+        let line = format!("{}: {tname} gets Counter on its melee weapons", crate::buff_grants::COUNTER_IN_MELEE);
+        say_melee(tray, next.player[ti], line.clone());
+        shot.log.push(line);
+    }
     // The table asks the host AND its living attached heroes (`_solo_has_counter`, main.gd:7050);
     // tray-exact reads the heroes too, the old read sees the host only.
     let hero_counter = next.attached[ti].iter().any(|&h| next.alive[h] > 0 && strikes_first(h));

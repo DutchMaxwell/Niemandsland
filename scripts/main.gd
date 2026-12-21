@@ -2966,6 +2966,34 @@ func _solo_vip_setup() -> void:
 	_solo_vip_apply(MissionCatalog.vip_start(defender, table.table_size.y * 12.0))
 
 
+## The Raid / The Rescue / Last Stand: the defender sets up the one marker within `defender_disc_in` of the table centre. An
+## AI defender places it by the core's Solo & Co-op procedure (from its rules epoch; below it the marker keeps the centre);
+## a human's stays on the centre. The runtime style "marker_disc_12" (12" around the marker) follows it for The Raid.
+func _solo_defender_disc_marker() -> void:
+	var mission: Dictionary = MissionCatalog.get_mission(_solo_mission_id) if not _solo_mission_id.is_empty() else {}
+	var radius := float((mission.get("markers", {}) as Dictionary).get("defender_disc_in", 0.0))
+	if radius <= 0.0 or terrain_overlay == null or table == null or solo_controller == null or map_layout_editor == null:
+		return
+	var defender := int(SoloController.mission_roles.get("defender", 0))
+	var pos := Vector2.ZERO
+	if defender == solo_controller.ai_slot or solo_ai_slots.has(defender):
+		var board := _deploy_board_in()
+		var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
+		var grid: Array = []
+		for c in terrain_overlay.grid_cells:
+			if int(terrain_overlay.grid_cells[c]) != 0:
+				grid.append([(c as Vector2i).x, (c as Vector2i).y, int(terrain_overlay.grid_cells[c])])
+		var spot: Dictionary = solo_controller._core_node_ready().objectives_disc_spot(JSON.stringify({
+			"seed": int(_solo_deploy_fsm.get("seed", 0)), "radius_in": radius, "cells": grid,
+			"n": map_layout_editor._calculate_grid_dimensions().x, "table_in": [board.x, board.y], "placer": defender,
+			"style": style, "rules_epoch": AiActRecorder.rules_epoch}))
+		if spot.has("pos"):
+			pos = Vector2(float(spot["pos"][0]), float(spot["pos"][1]))
+			_solo_set_mission_markers([pos])
+			_log_rule_event(BattleLog.Category.GENERAL, str(spot["log"]), true)
+	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, radius))
+
+
 ## The editor and the AI choose a point in table inches. Install the core's marker and defender zone.
 func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	var spec: Dictionary = MissionCatalog.get_mission(_solo_mission_id).get("markers", {})
@@ -3766,6 +3794,16 @@ func _drag_admission(gu: GameUnit, for_drag: bool) -> Dictionary:
 var _arrival_pool_ids := {}
 
 
+## Is the drop of `node` a reserve arrival placement (a unit of the standing arrival prompt, still in reserve)?
+## GF / AoF Core Rules v3.6.1, Ambush: the unit is deployed at the start of the round, before and outside its activation,
+## so the drag from the tray is no move: it writes no move-ledger entry, no take-back and no moved stamp. Booked as a move,
+## the activation started at the tray (Cancel sent the unit back there) and a Charge press asked to reset the "move".
+func _is_arrival_placement(node: Node3D) -> bool:
+	var gu := _trail_unit_of(node)
+	var host := _solo_combat_unit(gu) if gu != null else null
+	return host != null and _arrival_pool_ids.has(host.unit_id) and SoloController.unit_in_reserve(host)
+
+
 ## One-core P3 step 30 (O9, O14 (1b)): a lifecycle unit whose activation is not open cannot be dragged. A joined hero
 ## activates with its host (GameUnit.activate), so the host's session opens the pair, and the hero's own as well.
 ## Step 40b: `for_drag` (the drag machine's gate) lets a unit that already activated through while "Enforce Movement Limit"
@@ -4289,6 +4327,7 @@ func _solo_roles_set(winner_slot: int, winner_role: String) -> void:
 	_solo_defender_places_markers()
 	_solo_secret_markers_assign()
 	_solo_vip_setup()
+	_solo_defender_disc_marker()
 	if _solo_points_factor() > 1.0 and _solo_army_points(atk) > 0 and _solo_army_points(dfn) > 0:
 		_log_rule_event(BattleLog.Category.GENERAL, "Points: attacker %d, defender %d (ratio %.2f, target %.2f)" % [
 			_solo_army_points(atk), _solo_army_points(dfn),
@@ -13999,8 +14038,8 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 		if node == null or not is_instance_valid(node) or path.size() < 2 or radius <= 0.0:
 			continue
 		var gu: GameUnit = _trail_unit_of(node)
-		if gu == null:
-			continue
+		if gu == null or _is_arrival_placement(node):
+			continue   # an Ambush arrival placement is deployment, not a move (no trail, no ledger, no take-back)
 		var owner: int = int(gu.unit_properties.get("player_id", 0))
 		var model_id: int = int(node.get_meta("network_id")) if node.has_meta("network_id") else 0
 		move_trails.commit_trail(owner, gu.unit_id, gu.get_name(), model_id, path,
@@ -18475,7 +18514,8 @@ func _on_units_dropped(moves: Array) -> void:
 	var placement := false
 	for mv in moves:
 		# A push consumes its answer. Stop at the first push, replacement or fall.
-		if CoreActivation.take_push_drop(self, mv) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)):
+		if CoreActivation.take_push_drop(self, mv) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)) \
+				or _is_arrival_placement((mv as Dictionary).get("node") as Node3D):   # an arrival is no move
 			placement = true
 			break
 		inches.append(float((mv as Dictionary).get("inches", 0.0)))

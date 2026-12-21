@@ -45,11 +45,12 @@ Each game system has one committed map: `assets/solo/rules_mechanics_<system>.js
   - `rated`;
   - `book_version`;
   - optionally `since_epoch` and `next`: a later edition of the row that applies from a rules epoch on.
-- The mechanics maps are the authored source of truth for engine play: edited by hand with the
+- The rules maps are the authored source of truth for engine play: edited by hand with the
   committed-map pin tests in `tools/`.
   - The maps carry only derived mechanics, never rule text. `tools/test_rules_mechanics_hygiene.py`
-    enforces the entry-key allow-list and refuses prose-like parameter values in every committed rules
-    map; `test/spells_registry_test.gd` checks the spell maps carry no spell prose.
+    enforces the entry-key allow-list and refuses prose-like parameter values in every committed map.
+  - `tools/spells_mechanics_export.py` remains a separate offline exporter for the spell maps, driven
+    by local registry and Army Forge data; it is not part of the rules-map path.
 - Every rules value in code is a named constant that cites its source: the book, the edition and the
   page (see [`CODING_STANDARDS.md`](CODING_STANDARDS.md) section 4.1).
 

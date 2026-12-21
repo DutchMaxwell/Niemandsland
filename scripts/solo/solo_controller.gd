@@ -1191,8 +1191,14 @@ func _section_pick(pool: Array) -> GameUnit:
 	if activation_log.is_valid():
 		activation_log.call("Activation Order: D3 rolls section %d of 3 along NACHTMAHR's table edge (%d/%d/%d eligible)%s; " % [
 			int(a["rolled"]), sizes[0], sizes[1], sizes[2], passed] + "the die picks %s" % picked.get_name())
+	var used := int(a["used"])
+	var large_first := int(a["drawn_from"]) < sizes[used - 1]
 	record_decision({"kind": "pick", "unit": picked.get_name(), "rule": "Solo 3.6 Activation Order: D3 section, clockwise, die",
-		"candidates": [], "chosen": picked.get_name(), "why": "section roll", "data": {}})
+		"candidates": [], "chosen": picked.get_name(),
+		"why": "large bases first" if large_first else ("passes clockwise" if passed != "" else ("shaken pool"
+			if (pool[0] as GameUnit).is_shaken else "section roll")),
+		"data": {"edge": edge, "sizes": Array(sizes), "rolled": int(a["rolled"]), "used": used,
+			"drawn_from": int(a["drawn_from"]), "eligible": pool.size(), "large_first": large_first}})
 	return picked
 
 

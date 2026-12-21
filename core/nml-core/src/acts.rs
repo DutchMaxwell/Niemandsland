@@ -1416,6 +1416,11 @@ pub const PENDING_EPOCH_AI_ACTIVATION_SECTIONS: u32 = 188;
 /// Channel's rated grant (Ravage Aura -> Ravage(+1)) lost its rating. From 189 `unit::apply_picked_aura_grants` reads the
 /// grant through the bearer's own aura row (or its rated `grants`); below 189 every recipient replays as recorded.
 pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
+/// Pending (0.3.17): The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight /
+/// AoF: Skirmish Advanced Rules v3.6.1 p.24, Attack & Defend Missions): the defender sets up the one marker within 12" of the table centre, so a solo AI
+/// defender places it there by the Solo & Co-op objective procedure (`objectives::solo_disc_spot`). Below 190 the
+/// marker stands on the exact centre, as recorded.
+pub const PENDING_EPOCH_MISSION_MARKER_SPOTS: u32 = 190;
 /// Pending (0.3.17): two v3.6.1 static unit rules that the rules map modeled but the core did not read.
 /// (1) Brute Courage (GF: Firefight Brute Coalitions, AoF: Skirmish Brute Clans, Battleborn primitive): a Shaken unit
 /// where most models carry it rolls its 4+ round-start recovery die in `unit::battleborn_recover_target_of` /
@@ -1423,6 +1428,18 @@ pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
 /// primitive): every melee weapon profile of the unit stamps `thrust` (and `thrust_alias` for the charge log line) in
 /// `UnitStatic::build_for`. Below 195 both rules stay unread so earlier recordings replay unchanged.
 pub const PENDING_EPOCH_V361_UNREAD_UNIT_RULES: u32 = 195;
+/// Pending (0.3.17): the 3.6.1 "<X> Buff" grants the core dropped are read (army books 3.6.1, GF / GFF Voidspace Stalkers
+/// Counter in Melee Buff and Enhanced Shadowborn Buff, GF / GFF Human Defense Force Bane in Melee Buff; no page): a live
+/// "Counter in Melee" grant makes a charged unit strike first, a live "Bane in Melee" grant gives its melee weapons Bane,
+/// and a live "Enhanced Shadowborn" grant keeps a Shadowborn unit's range cut after it moved (`buff_grants`). Below 196
+/// the records are stamped and spent as recorded, and nothing reads them.
+pub const PENDING_EPOCH_V361_BUFF_GRANTS: u32 = 196;
+/// Pending (0.3.17): live rule grants (`Rending`, `Shred`, `Unstoppable`) honour the record's phase scope
+/// (`"shooting"` reaches shooting only, `"melee"` reaches melee only, `""` and `"attacking"` stay both-phase) in
+/// `sim::ctx_live` and `sim::ctx_live_vs`, and AoF: Skirmish Outskirt Raiders `Surge when Shooting Aura` honours its
+/// `shooting_only` flag in `unit.rs` and `estimate.rs`. Below 198 the scope-blind grant reads and unscooped Surge walk
+/// replay unchanged.
+pub const PENDING_EPOCH_GRANT_SCOPE: u32 = 198;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
