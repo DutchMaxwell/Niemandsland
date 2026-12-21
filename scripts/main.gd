@@ -17958,6 +17958,7 @@ func _deployment_gate_refuses_start() -> bool:
 		_solo_show_toast("Still joining — your player slot is being assigned. Try again in a moment.")
 		return true
 	if _aura_picks_before_deployment() != null:
+		_solo_show_toast("Finish aura picks before starting the game.")
 		return true
 	var left := _units_still_on_tray(slot)
 	if left.is_empty():

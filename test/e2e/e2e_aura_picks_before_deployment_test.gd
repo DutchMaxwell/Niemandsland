@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 ## The table must get a human choice before it grants deployment rules. No draft may
 ## reach a synced unit, a battle log or another seat.
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "models": 1, "z_step_in": 1.2, "game_system": "gff",
 	"faction_folder": "dwarf_guilds", "rules": []}
@@ -182,6 +183,29 @@ func test_hot_seat_uses_a_private_handover() -> void:
 	_assert_fixed("Bearer", ["Elite"])
 	_assert_fixed("Captain", ["Foe"])
 	assert_array(_lines).has_size(2)
+
+
+func test_next_round_stays_disabled_until_the_online_reveal_closes() -> void:
+	_open("online")
+	if not _check_draft():
+		return
+	var bar := _main.get_node("UI/HUD/TopBar") as TopBar
+	var next: Button = bar.items()["next"]
+	bar.refresh()
+	assert_bool(next.disabled).is_true()
+	RollOffFacade.new(_main).press_start_game()
+	var toast := _main.get_node_or_null("UI/SoloActionToast") as Label
+	assert_str(toast.text if toast != null else "").contains("aura picks")
+	_press("Confirm")
+	bar.refresh()
+	assert_bool(next.disabled).is_true()
+	_real_net.command_received.emit("aura_ready", {}, 21)
+	_real_net.command_received.emit("aura_picks", {"picks": [[_units.Foe.unit_id]]}, 21)
+	bar.refresh()
+	assert_bool(next.disabled).is_true()
+	_press("Continue")
+	bar.refresh()
+	assert_bool(next.disabled).is_equal(_main.next_round_btn.disabled)
 
 
 func test_online_reveals_only_after_both_lock_and_validates_the_other_player() -> void:

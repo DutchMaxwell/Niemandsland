@@ -29,7 +29,6 @@ const GAP_ABOVE_TAB := 12
 const REFRESH_INTERVAL := 0.4
 
 # Injected by main.gd.
-var _marks := preload("res://scripts/hud/aura_pick_marks.gd").new()
 var army_manager: OPRArmyManager = null
 var save_manager: SaveManager
 var object_manager = null
@@ -59,11 +58,14 @@ var _presented_content: Control
 var _lesson_menu: Control
 var _above_objectives := false
 var _refresh_timer: Timer = null
+var _marks := preload("res://scripts/hud/aura_pick_marks.gd").new()
+
+func _init() -> void:
+	add_child(_marks)
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_marks)
 	_build_tab()
 	_build_strip()
 	_build_presented()
