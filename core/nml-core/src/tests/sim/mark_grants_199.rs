@@ -1,4 +1,4 @@
-//! `PENDING_EPOCH_MARK_GRANTS` (199):
+//! `EPOCH_199_MARK_GRANTS` (199):
 //! 1. Quick Shot Mark: a friendly unit without own Quick Shot that Rushes may shoot ONLY a marked enemy from 199,
 //!    spends the once-mark, and logs the mark in the battle log; unmarked enemies stay refused.
 //! 2. Increased Shooting Range Buff (`gf` soul_snatcher_cults / voidspace_stalkers, `gff` voidspace_stalkers):
@@ -9,7 +9,7 @@
 //! Every rule stays unchanged at <= 198.
 use super::*;
 use crate::activation::{rush_shot_refusal_at, step_activation, ActStep, Input};
-use crate::acts::PENDING_EPOCH_MARK_GRANTS as GATE;
+use crate::acts::EPOCH_199_MARK_GRANTS as GATE;
 use crate::mods::LiveMod;
 use crate::rules::Registries;
 use crate::terrain::Terrain;

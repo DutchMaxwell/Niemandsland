@@ -1,14 +1,14 @@
-//! `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`: a picking skirmish aura picks before the first unit deploys - the
+//! `EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT`: a picking skirmish aura picks before the first unit deploys - the
 //! highest-cost friendly units without the grant, up to the row's picks, ties by key.
 use super::*;
-use crate::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT as E;
+use crate::acts::EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT as E;
 use crate::rules::{deployment_aura_picks, PickUnit};
 
 /// (bearer, aura, picks) of each pre-deployment pick.
 type Picks = Vec<(String, String, Vec<String>)>;
 
 const OLD: u32 = E - 1;
-const _: () = assert!(E > crate::acts::CURRENT_RULES_EPOCH);
+const _: () = assert!(E <= crate::acts::CURRENT_RULES_EPOCH);
 
 fn unit(key: &str, player: i64, cost: i64, rules: &[&str]) -> PickUnit {
     PickUnit { key: key.into(), name: format!("Unit {key}"), player, cost, rules: rules.iter().map(|r| r.to_string()).collect() }

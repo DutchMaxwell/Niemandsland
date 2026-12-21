@@ -1,10 +1,10 @@
-//! `PENDING_EPOCH_V361_BUFF_GRANTS` (army books 3.6.1, no page): the live reads of three "<X> Buff" grants. The Utility
+//! `EPOCH_196_V361_BUFF_GRANTS` (army books 3.6.1, no page): the live reads of three "<X> Buff" grants. The Utility
 //! Buff stamp already records each grant on the picked unit's ledger; before 196 nothing asked for the granted name.
 //! GF / GFF Voidspace Stalkers: Counter in Melee Buff (the unit gets Counter in Melee: strikes first when charged) and
 //! Enhanced Shadowborn Buff (a Shadowborn unit's range cut holds always, not only while unmoved). GF / GFF Human Defense
 //! Force: Bane in Melee Buff (Bane on the unit's melee weapons). RED on main: all three positive tests fail at 196.
 use super::*;
-use crate::acts::{CURRENT_RULES_EPOCH, PENDING_EPOCH_V361_BUFF_GRANTS as E196};
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_196_V361_BUFF_GRANTS as E196};
 
 fn repo_root() -> String {
     format!("{}/../..", env!("CARGO_MANIFEST_DIR"))

@@ -267,7 +267,24 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Caster(X) permits at most one try per spell per activation across all five systems from EPOCH_179_CASTER_ONCE_PER_SPELL.
 ## Takedown offers joined Heroes and resolves any pick as a unit of [1] (own Stealth/Defense) from EPOCH_180_TAKEDOWN_HERO.
 ## A charge or volley named at a joined Hero engages its host's unit (Hero takes wounds last) from EPOCH_181_JOINED_HERO_TARGET_HOST.
-static var rules_epoch: int = 181
+## Gff melee mark goes live from EPOCH_182_GFF_MELEE_MARK.
+## Chain casualty count goes live from EPOCH_183_CHAIN_CASUALTY_COUNT.
+## Tray terrain mark goes live from EPOCH_184_TRAY_TERRAIN_MARK.
+## Tray fatigue test goes live from EPOCH_185_TRAY_FATIGUE_TEST.
+## Tray ap once goes live from EPOCH_186_TRAY_AP_ONCE.
+## Solo objective squares goes live from EPOCH_187_SOLO_OBJECTIVE_SQUARES.
+## Ai activation sections goes live from EPOCH_188_AI_ACTIVATION_SECTIONS.
+## Skirmish aura recipients goes live from EPOCH_189_SKIRMISH_AURA_RECIPIENTS.
+## Mission marker spots goes live from EPOCH_190_MISSION_MARKER_SPOTS.
+## Smash grab defender places goes live from EPOCH_191_SMASH_GRAB_DEFENDER_PLACES.
+## Unstoppable range cuts goes live from EPOCH_193_UNSTOPPABLE_RANGE_CUTS.
+## Aura reserve picks keep goes live from EPOCH_194_AURA_RESERVE_PICKS_KEEP.
+## V361 unread unit rules goes live from EPOCH_195_V361_UNREAD_UNIT_RULES.
+## V361 buff grants goes live from EPOCH_196_V361_BUFF_GRANTS.
+## Aura picks before deployment goes live from EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT.
+## Grant scope goes live from EPOCH_198_GRANT_SCOPE.
+## Mark grants goes live from EPOCH_199_MARK_GRANTS.
+static var rules_epoch: int = 199
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are

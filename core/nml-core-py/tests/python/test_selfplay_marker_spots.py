@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 import selfplay as sp  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
-#: acts.rs `PENDING_EPOCH_MISSION_MARKER_SPOTS`.
+#: acts.rs `EPOCH_190_MISSION_MARKER_SPOTS`.
 MARKER_SPOTS_EPOCH = 190
 RAID = sp.resolve_mission("the_raid", REPO)
 VIP = sp.resolve_mission("vip_escort", REPO)

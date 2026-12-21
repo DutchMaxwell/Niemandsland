@@ -2248,7 +2248,7 @@ impl NmlCore {
     }
 
     /// Quick Shot door (`nml_core::unit::quick_shot_allows`): own Quick Shot rule, own shooting grant,
-    /// or (from `PENDING_EPOCH_MARK_GRANTS`) an attackers-side Quick Shot mark on the target.
+    /// or (from `EPOCH_199_MARK_GRANTS`) an attackers-side Quick Shot mark on the target.
     #[func]
     fn quick_shot_allows(&mut self, profile: VarDictionary, own: Variant, target: Variant, rules_epoch: i64) -> bool {
         let root = self.root();
@@ -4029,7 +4029,7 @@ impl NmlCore {
         let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
         let mut lay = nml_core::objectives::generate_solo_for(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
             size(1, 48.0), &ai, placer, epoch);
-        if nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+        if nml_core::acts::rule_on(epoch, nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
             nml_core::objectives::ground::Ground::new(&cells, &q["board"], &q["style"], size(0, 72.0), size(1, 48.0))
                 .adjust_layout(&mut lay, &ai);
         }
@@ -4192,7 +4192,7 @@ impl NmlCore {
     }
 
     /// The solo opponent's activation pick by deployment-edge sections (`ai_sections::pick`), live from
-    /// `acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS`. `query_json` = `{edge, w_m, d_m, units: [{id, x_m, z_m, prefer}]}`.
+    /// `acts::EPOCH_188_AI_ACTIVATION_SECTIONS`. `query_json` = `{edge, w_m, d_m, units: [{id, x_m, z_m, prefer}]}`.
     /// Below the epoch: `{"live": false}` and no draw. From it: the D3 and the die drawn off the caller's
     /// `RandomNumberGenerator` (state written back), `{"live": true, "sizes": [n1, n2, n3], "rolled", "used", "die",
     /// "picked" (index into units), "drawn_from" (the units the die ran over)}`; `{}` + `last_error()` on a null stream, a bad query or nothing to pick.
@@ -4202,7 +4202,7 @@ impl NmlCore {
     ) -> VarDictionary {
         self.last_error.clear();
         let mut d = VarDictionary::new();
-        if !nml_core::acts::rule_on(u32::try_from(rules_epoch).unwrap_or(0), nml_core::acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS) {
+        if !nml_core::acts::rule_on(u32::try_from(rules_epoch).unwrap_or(0), nml_core::acts::EPOCH_188_AI_ACTIVATION_SECTIONS) {
             d.set("live", false);
             return d;
         }
@@ -4434,7 +4434,7 @@ impl NmlCore {
         let placement = placement.to_string();
         let epoch = data["rules_epoch"].as_f64().unwrap_or_default() as u32;
         let mut log = Vec::new();
-        let points = if nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+        let points = if nml_core::acts::rule_on(epoch, nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
             let raw = objectives::marker_positions(&placement, edge_in, &style, w, d);
             Ground::new(&objective_cells(&data), &data, &style, w, d).adjust(&raw, &placement, &[], false, |_, line| log.push(line))
         } else {

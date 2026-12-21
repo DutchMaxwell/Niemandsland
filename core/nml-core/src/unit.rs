@@ -644,7 +644,7 @@ pub struct Ctx {
     pub bane_grant: bool,
     /// `EPOCH_96_PARITY_BATCH`: a live Bane Mark on the TARGET's chain (`mods::marked_vs`) — this attack's weapons get Bane, once.
     pub bane_mark_grant: bool,
-    /// `PENDING_EPOCH_V361_BUFF_GRANTS`: a live "Bane in Melee" grant (Bane in Melee Buff) - this melee attack's weapons
+    /// `EPOCH_196_V361_BUFF_GRANTS`: a live "Bane in Melee" grant (Bane in Melee Buff) - this melee attack's weapons
     /// get Bane (dice.rs). Zero on every `ctx_of`.
     pub bane_melee_grant: bool,
     // --- Wave 2 "Utility Buff" family (gated `acts::rule_on(.., EPOCH_5_TABLE_RULES)`). ---
@@ -682,7 +682,7 @@ pub struct Ctx {
     pub indirect_weapons_from: &'static str,
     /// A live `grants_rule: "AP(+1) in melee"` (Piercing Fighting Mark).
     pub pierce_melee_grant: bool,
-    /// The marked-target spell behind `pierce_melee_grant` (Berserker Frenzy, `PENDING_EPOCH_GFF_MELEE_MARK`), named by the
+    /// The marked-target spell behind `pierce_melee_grant` (Berserker Frenzy, `EPOCH_182_GFF_MELEE_MARK`), named by the
     /// melee's AP line; "" for the Piercing Fighting Mark.
     pub pierce_melee_from: &'static str,
     /// A live `grants_rule: "Piercing Assault"` — AP(+1) while charging.
@@ -739,7 +739,7 @@ pub struct Ctx {
     /// them ("" = no such facet). Piercing Growth / Frenzy join their names with ", " like the table's `ap_names`; Fortified Growth is the
     /// first `enemy_ap_per_two` rule. Interned (`Ctx` is `Copy`).
     pub growth_ap_name: &'static str,
-    /// `PENDING_EPOCH_TRAY_AP_ONCE`: the own-weapon AP spell whose once-record this attack reads (`dice::say_spell_ap`), "" = none.
+    /// `EPOCH_186_TRAY_AP_ONCE`: the own-weapon AP spell whose once-record this attack reads (`dice::say_spell_ap`), "" = none.
     pub spell_ap_name: &'static str,
     pub growth_fortify_name: &'static str,
     /// Door lines: the growth ladder's Defense parts as the table's Pierce line lists them (`<rule> +<bonus>`, joined with ", ";
@@ -1213,7 +1213,7 @@ pub struct ShootProfile {
     /// arm applies; `Some("")` = one answers silently; `Some(name)` = the line `<name>: Regeneration ignored`. Data only (`stamp_regen_unit_arm`).
     pub regen_unit_arm: Option<String>,
     pub thrust: bool,
-    /// Unit-level "Thrust in Melee" stamp (`acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES`), set alongside `thrust`
+    /// Unit-level "Thrust in Melee" stamp (`acts::EPOCH_195_V361_UNREAD_UNIT_RULES`), set alongside `thrust`
     /// when the weapon itself lacks `Thrust` so melee logs name the unit rule; every effect read keeps `thrust`.
     pub thrust_alias: bool,
     /// The WEAPON's own "Unstoppable" rule, exact name — `_has_rule(w,
@@ -1658,7 +1658,7 @@ pub struct UnitStatic {
     /// only.
     pub battleborn_recover_target: u32,
     /// Rule name behind `battleborn_recover_target` when a named alias (Brute Courage,
-    /// `acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES`) owns the roll; empty keeps `"Battleborn recovery"`.
+    /// `acts::EPOCH_195_V361_UNREAD_UNIT_RULES`) owns the roll; empty keeps `"Battleborn recovery"`.
     pub battleborn_recover_rule: &'static str,
     /// Sweep H row Steadfast — the round-start Shaken clear for a Steadfast
     /// unit stays FREE only below the FROZEN `EPOCH_40_STEADFAST_ROLL`; from
@@ -1777,7 +1777,7 @@ pub struct UnitStatic {
     /// byte-exact and never hops. From EPOCH_73_V36 every carrier of this
     /// primitive spends the roll as a move instead (`sim::bounding_move_in`).
     pub bounding_place: Option<PlaceSpec>,
-    /// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Bounding move (`Dash`, `timing: "end_of_activation"`).
+    /// `EPOCH_198_GRANT_SCOPE` (198): end-of-activation Bounding move (`Dash`, `timing: "end_of_activation"`).
     pub dash_place: Option<PlaceSpec>,
     /// The Quick/Fast move-band family — the named carriers' own registry
     /// params, summed the way BOTH band passes stack them (per rule NAME:
@@ -1987,7 +1987,7 @@ pub fn live_aura_rules(
 /// the picks (key, printed name, off the table) that keep the grant (`rules::aura_pick_keeps`), with one battle-log line
 /// each. `None` while a living member carries it, and always below 194, so the table records nothing there.
 pub fn fallen_aura_keeps(rules_epoch: u32, source: &AuraSource, rows: &[(String, String, bool)]) -> Option<(Vec<String>, Vec<String>)> {
-    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP)
+    if !crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_194_AURA_RESERVE_PICKS_KEEP)
         || source.members.iter().any(|(alive, names)| *alive && names.contains(&source.aura))
     {
         return None;
@@ -2748,9 +2748,9 @@ fn battleborn_recover_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) ->
             best = target as u32;
         }
     }
-    // Pending epoch 195 (`PENDING_EPOCH_V361_UNREAD_UNIT_RULES`): GF: Firefight Brute Coalitions and AoF: Skirmish
+    // Pending epoch 195 (`EPOCH_195_V361_UNREAD_UNIT_RULES`): GF: Firefight Brute Coalitions and AoF: Skirmish
     // Brute Clans carry Brute Courage ("most models", Battleborn primitive, recover_target 4).
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES)
+    if rule_on(rules_epoch, crate::acts::EPOCH_195_V361_UNREAD_UNIT_RULES)
         && rule_on_most_models(p, p.model_count.max(1), "Brute Courage", false)
     {
         let target = match reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Brute Courage") {
@@ -2879,7 +2879,7 @@ fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u3
     live
 }
 
-/// `PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS` — a picked unit's "<X> (aura)" grant read through the bearer's own row, in
+/// `EPOCH_189_SKIRMISH_AURA_RECIPIENTS` — a picked unit's "<X> (aura)" grant read through the bearer's own row, in
 /// the books whose auras pick (`Book::auras_pick_from`). The faction's picked "<X> Aura" row (`aura_expand`, more than one
 /// pick) decides: an Aura Channel whose `grants` is rated ("Ravage(+1)") hands that rated name; any other primitive, when
 /// the map holds no row for the bare X, is read under the aura's own name, which every reader already reads for the
@@ -2901,7 +2901,7 @@ fn apply_picked_aura_grants(reg: &mut Registries, p: &mut Profile, rules_epoch: 
 /// grant is read as it stands. The table asks it too (`NmlCore.picked_aura_grant_read`): its solo "not automated" note
 /// stays silent for a grant the core plays this way, so the core is the one list.
 pub fn picked_aura_read(reg: &mut Registries, system: &str, faction: &str, raw: &str, rules_epoch: u32) -> Option<String> {
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS)
+    if !rule_on(rules_epoch, crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS)
         || !crate::rules::book(system).auras_pick_from.is_some_and(|e| rule_on(rules_epoch, e)) {
         return None;
     }
@@ -4886,7 +4886,7 @@ fn stamp(
         let scope_live = hit.shooting_only
             && (hit.name != "Surge when Shooting" || rule_on(rules_epoch, EPOCH_17_SURGE_SCOPE))
             && (hit.name != "Surge when Shooting Aura"
-                || rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE));
+                || rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE));
         // EPOCH_50_SURGE_LOW (sweep F, row "Great Sergeant"): the entry's own
         // printed low window — `surge_low: 5` on the plain auto-hit form was
         // dead data in BOTH stamp loops (this walk and the table's alias loop
@@ -5162,7 +5162,7 @@ fn stamp_regen_unit_arm(reg: &mut Registries, p: &Profile, shoot: &mut [ShootPro
     }
     let mut lacerate = rules_of_primitive(reg, p, "Lacerate");
     // 189: "Unstoppable when Shooting" reads as the full Unstoppable, shooting only; it keeps naming the Regeneration line.
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS) {
         lacerate.extend(rules_of_primitive(reg, p, "Unstoppable").into_iter().filter(|h| h.shooting_only));
     }
     let rending = rules_of_primitive(reg, p, "Rending");
@@ -5207,7 +5207,7 @@ fn stamp_unit_strikers(reg: &mut Registries, p: &Profile, shoot: &mut [ShootProf
     let unit_alias = rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
     // 189: "Rending when Shooting" (own, picked "(aura)" or an aura's granted base) rends the shooting profiles only, and a
     // shooting-only Unstoppable row (the 189 edition of "Unstoppable when Shooting") is the full Unstoppable on them.
-    let aura_scope = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS);
+    let aura_scope = rule_on(rules_epoch, crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS);
     let mut shooting_rend_own = false;
     let shooting_unstop = aura_scope && rules_of_primitive(reg, p, "Unstoppable").iter().any(|h| h.shooting_only);
     shooting_bypass |= shooting_unstop;
@@ -6507,7 +6507,7 @@ pub struct MindControlSpec {
     pub needs_los: bool,
     /// `move_in` — the printed 6" straight-line shift (main.gd:17037).
     pub move_in: f64,
-    /// `max_targets` — up to 3 in skirmish books from `PENDING_EPOCH_GRANT_SCOPE` (198), 1 below it and in mass battle.
+    /// `max_targets` — up to 3 in skirmish books from `EPOCH_198_GRANT_SCOPE` (198), 1 below it and in mass battle.
     pub max_targets: i64,
 }
 
@@ -6534,7 +6534,7 @@ fn mind_control_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<M
     if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         return Vec::new();
     }
-    let multi = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
+    let multi = rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE);
     let map = reg.rules_for(&p.game_system);
     let mut seen = std::collections::HashSet::new();
     p.special_rules.iter().chain(p.item_grants.iter())
@@ -6735,10 +6735,10 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
         } else {
             (String::new(), 0, 0, 0)
         };
-        // PENDING_EPOCH_MARK_GRANTS (199): Utility Buff rows that carry `range_bonus_in` without `grants_rule`
+        // EPOCH_199_MARK_GRANTS (199): Utility Buff rows that carry `range_bonus_in` without `grants_rule`
         // (Increased Shooting Range Buff in gf/gff and gff/mega_corps Increased Shooting Range Mark) map to the
         // existing `RANGE_MARK_GRANT` shooting grant from epoch 199, keeping the JSON rows and <= 198 untouched.
-        let range_bonus_grant = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+        let range_bonus_grant = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
             && e.param_s("grants_rule").is_empty()
             && e.param_f("range_bonus_in", 0.0) > 0.0;
         out.push(UtilityBuff {
@@ -7994,7 +7994,7 @@ fn best_bounding_alias(reg: &mut Registries, p: &Profile, skip_end: bool, only_e
     best
 }
 
-/// The Bounding family member a unit moves by at activation start at `rules_epoch`: from `PENDING_EPOCH_GRANT_SCOPE`
+/// The Bounding family member a unit moves by at activation start at `rules_epoch`: from `EPOCH_198_GRANT_SCOPE`
 /// (198), entries with `timing: "end_of_activation"` (`Dash`) leave pre-move Bounding for `dash_place_pick`.
 pub fn bounding_place_pick_at(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<PlaceSpec> {
     if unit_rule_active(reg, p, "Bounding") {
@@ -8004,12 +8004,12 @@ pub fn bounding_place_pick_at(reg: &mut Registries, p: &Profile, rules_epoch: u3
         };
         return Some(PlaceSpec { name: "Bounding".into(), dice, plus });
     }
-    best_bounding_alias(reg, p, rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE), false)
+    best_bounding_alias(reg, p, rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE), false)
 }
 
-/// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Bounding member (`timing: "end_of_activation"`, e.g. `Dash`).
+/// `EPOCH_198_GRANT_SCOPE` (198): end-of-activation Bounding member (`timing: "end_of_activation"`, e.g. `Dash`).
 pub fn dash_place_pick(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<PlaceSpec> {
-    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE)
+    rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE)
         .then(|| best_bounding_alias(reg, p, false, true))
         .flatten()
 }
@@ -8698,7 +8698,7 @@ pub fn shoot_flags(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Shoot
 }
 
 /// Quick Shot ("may shoot after using Rush actions"): own book rule, own shooting grant,
-/// or (from `PENDING_EPOCH_MARK_GRANTS`) an attackers-side Quick Shot mark on `target`.
+/// or (from `EPOCH_199_MARK_GRANTS`) an attackers-side Quick Shot mark on `target`.
 pub fn quick_shot_allows(
     reg: &mut Registries,
     p: &Profile,
@@ -8709,7 +8709,7 @@ pub fn quick_shot_allows(
     if shoot_flags(reg, p, rules_epoch).quick_shot {
         return true;
     }
-    let vs: &[crate::mods::TableMod] = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS) {
+    let vs: &[crate::mods::TableMod] = if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         target
     } else {
         &[]
@@ -9223,10 +9223,10 @@ impl UnitStatic {
                 sp.reliable_alias = true;
             }
         }
-        // Pending epoch 195 (`PENDING_EPOCH_V361_UNREAD_UNIT_RULES`): GF / GF: Firefight Thrust in Melee grants
+        // Pending epoch 195 (`EPOCH_195_V361_UNREAD_UNIT_RULES`): GF / GF: Firefight Thrust in Melee grants
         // Thrust on the model's weapons in melee. Read by name off the Thrust primitive walk (own rules and item
         // grants); ranged profiles and the weapon tag `Thrust` stay untouched.
-        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES)
+        if rule_on(rules_epoch, crate::acts::EPOCH_195_V361_UNREAD_UNIT_RULES)
             && rules_of_primitive(reg, p, "Thrust").iter().any(|h| h.name == "Thrust in Melee")
         {
             for sp in melee.iter_mut() {

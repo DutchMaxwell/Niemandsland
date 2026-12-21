@@ -1217,7 +1217,7 @@ pub(crate) fn say_growth_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
     }
 }
 
-/// `PENDING_EPOCH_TRAY_AP_ONCE`: the line for an own-weapon AP once-record a spell left (`Ctx::spell_ap_name`), next to the
+/// `EPOCH_186_TRAY_AP_ONCE`: the line for an own-weapon AP once-record a spell left (`Ctx::spell_ap_name`), next to the
 /// growth AP line: `<spell>: <striker> attacks with AP(+1|-1) (once)`, once per weapon profile that has hits to save.
 pub(crate) fn say_spell_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
     if let Some((ap, _)) = crate::spell::utility_ap_once(att.spell_ap_name, u32::MAX) {
@@ -2052,7 +2052,7 @@ pub(crate) fn resolve_volley_with_pick_label(
     // EPOCH_95_PARITY_BATCH: the die is owed only by a shooter with a weapon in reach (the loop's own range gate below);
     // a volley with none is no volley at the table ("no target in range or sight"), so no die. Below the epoch every shooter owes it.
     let unstop_reach = |att: &Ctx, p: &ShootProfile| {
-        rule_on(att.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+        rule_on(att.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)
             && (p.unstoppable || att.unstoppable_mark || att.unstoppable_aura)
     };
     let fires = |sh: &Shooter<'_>| {
@@ -3882,14 +3882,14 @@ pub fn resolve_melee_leg_wipe(
         .is_some_and(|sh| rule_on(sh.att.rules_epoch, EPOCH_73_V36))
         && crate::mv::plain_memo::trace_rules_on();
     // EPOCH_96_PARITY_BATCH: a striker attacking a Bane-Marked unit strikes with Bane (the volley's granted-Bane twin).
-    // PENDING_EPOCH_V361_BUFF_GRANTS: a live "Bane in Melee" grant (Bane in Melee Buff) lifts the striker's weapons the same way.
+    // EPOCH_196_V361_BUFF_GRANTS: a live "Bane in Melee" grant (Bane in Melee Buff) lifts the striker's weapons the same way.
     let marked: Vec<Vec<ShootProfile>> = strikers.iter().map(|sh| if sh.att.bane_mark_grant || sh.att.bane_melee_grant {
         let alias = if sh.att.bane_mark_grant { "Bane Mark" } else { crate::buff_grants::BANE_IN_MELEE };
         sh.profiles.iter().map(|p| if p.bane && p.bypass_regen { p.clone() } else {
             ShootProfile { bane: true, bypass_regen: true, bane_alias: if p.bane { p.bane_alias.clone() } else { alias.into() }, ..p.clone() }
         }).collect()
     } else { Vec::new() }).collect();
-    // PENDING_EPOCH_GFF_MELEE_MARK: a striker reading Berserker Frenzy's mark names the spell once, before its dice.
+    // EPOCH_182_GFF_MELEE_MARK: a striker reading Berserker Frenzy's mark names the spell once, before its dice.
     for sh in strikers.iter().filter(|sh| sh.att.pierce_melee_grant && !sh.att.pierce_melee_from.is_empty()) {
         say_rule(tray, "mark", sh.att.side, || format!("{}: {} strikes with AP(+1) against {def_owner} (once)",
             sh.att.pierce_melee_from, sh.owner));

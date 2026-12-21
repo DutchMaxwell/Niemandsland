@@ -132,7 +132,7 @@ func _noted_recipient_at(system: String, faction: String, grant: String, epoch: 
 @warning_ignore('unused_parameter')
 func test_a_picked_aura_recipient_is_noted_only_below_the_recipient_epoch(do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
-	var e := 189   # PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS (core/nml-core/src/acts.rs)
+	var e := 189   # EPOCH_189_SKIRMISH_AURA_RECIPIENTS (core/nml-core/src/acts.rs)
 	for x in ["Bravery", "Courage"]:
 		assert_array(_noted_recipient_at("gff", "battle_brothers", x + " (aura)", e - 1)).override_failure_message(
 			"below the epoch the core plays no picked %s, so the note must stay" % x).contains([x])
@@ -149,7 +149,7 @@ func test_a_picked_aura_recipient_is_noted_only_below_the_recipient_epoch(do_ski
 @warning_ignore('unused_parameter')
 func test_a_picked_grant_played_by_its_bare_row_is_noted_only_below_the_epoch(do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
-	var e := 189   # PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS (core/nml-core/src/acts.rs)
+	var e := 189   # EPOCH_189_SKIRMISH_AURA_RECIPIENTS (core/nml-core/src/acts.rs)
 	var x := "Indirect when Shooting"
 	assert_array(_noted_recipient_at("gff", "wormhole_daemons_of_change", x + " (aura)", e - 1)).override_failure_message(
 		"below the epoch nothing plays the picked %s, so the note must stay" % x).contains([x])

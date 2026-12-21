@@ -363,7 +363,7 @@ pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, decla
     rush_shot_refusal_at(statics, state, si, declared, t, crate::acts::CURRENT_RULES_EPOCH)
 }
 
-/// Epoch-aware `rush_shot_refusal`: from `PENDING_EPOCH_MARK_GRANTS` (199) an open post-Rush shot is also
+/// Epoch-aware `rush_shot_refusal`: from `EPOCH_199_MARK_GRANTS` (199) an open post-Rush shot is also
 /// offered when an enemy carries a Quick Shot Mark (enforced per target when the shot intent names its target).
 pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], rules_epoch: u32) -> Option<String> {
     let placed = t.iter().rev().find_map(|input| match input {

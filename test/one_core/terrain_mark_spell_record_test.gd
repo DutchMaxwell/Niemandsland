@@ -1,10 +1,10 @@
 extends GdUnitTestSuite
 ## Cursed Stride / Summoned Vipers (Dangerous Terrain), Aura of Pestilence / Desert Storm (Difficult Terrain), core pending epoch
-## 184 (`PENDING_EPOCH_TRAY_TERRAIN_MARK`): the table lands a cast the core resolved from its own spell entry
+## 184 (`EPOCH_184_TRAY_TERRAIN_MARK`): the table lands a cast the core resolved from its own spell entry
 ## (`CoreActivation.land_cast_effect`). The entries are kind "utility" with nothing to record, so from 184 `cast_effect_of` adds
 ## the terrain once-mark the core's cast placed (`NmlCore.terrain_mark`), and the table's record carries it. Below 184: unchanged.
 
-const TERRAIN_EPOCH := 184   # core acts.rs PENDING_EPOCH_TRAY_TERRAIN_MARK
+const TERRAIN_EPOCH := 184   # core acts.rs EPOCH_184_TRAY_TERRAIN_MARK
 
 
 func _record(spell_name: String, epoch: int) -> Dictionary:

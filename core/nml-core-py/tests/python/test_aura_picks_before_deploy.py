@@ -1,4 +1,4 @@
-"""A skirmish aura that grants a deployment rule picks before the first unit deploys (PENDING_EPOCH_AURA_PICKS_BEFORE_
+"""A skirmish aura that grants a deployment rule picks before the first unit deploys (EPOCH_197_AURA_PICKS_BEFORE_
 DEPLOYMENT): self-play asks the core per side, the picks stand at deployment end, and a picked unit deploys by its
 grant (the arena deployer's reserve / Scout flags)."""
 from __future__ import annotations
@@ -53,4 +53,4 @@ def test_the_pre_deployment_picks_stand_at_deployment_end():
 
 
 def test_the_epoch_is_pending():
-    assert nml_core.PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT > nml_core.CURRENT_RULES_EPOCH
+    assert nml_core.EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT > nml_core.CURRENT_RULES_EPOCH

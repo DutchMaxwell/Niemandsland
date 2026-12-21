@@ -1,11 +1,11 @@
 //! The solo opponent's own objective placement (GF / AoF Advanced Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish
 //! Advanced Rules v3.6.1 p.56, Solo & Co-op, Objectives Set Up): on its turn the AI rolls one of six equal cells of the
 //! allowed area and places the marker at the cell's centre; a centre the legality gate rejects moves toward a second
-//! rolled cell just far enough to pass. Gated by `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES`.
+//! rolled cell just far enough to pass. Gated by `EPOCH_187_SOLO_OBJECTIVE_SQUARES`.
 
 use nml_core::acts::{
-    PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES as SMASH_GRAB,
-    PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES as SQUARES,
+    EPOCH_191_SMASH_GRAB_DEFENDER_PLACES as SMASH_GRAB,
+    EPOCH_187_SOLO_OBJECTIVE_SQUARES as SQUARES,
 };
 use nml_core::mission;
 use nml_core::objectives::{self, Cells};
@@ -159,7 +159,7 @@ fn from_the_epoch_the_ai_markers_follow_the_cells() {
     assert!(differs > 150, "only {differs} of 200 layouts changed");
 }
 
-/// Smash & Grab (`PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES` = 191): the defender places EVERY D3+2
+/// Smash & Grab (`EPOCH_191_SMASH_GRAB_DEFENDER_PLACES` = 191): the defender places EVERY D3+2
 /// marker (never alternating), and when the defender is a solo AI slot every marker uses the Solo &
 /// Co-op Objectives Set Up procedure with one battle-log line per marker.
 #[test]
