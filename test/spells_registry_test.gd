@@ -160,3 +160,16 @@ func test_caster_rule_resolves_system_scoped_in_the_rules_maps() -> void:
 		assert_int(int(RulesRegistry.param(str(s), "", "Caster", "token_cap", 0))).is_equal(6)
 		assert_int(int(RulesRegistry.param(str(s), "", "Caster", "cast_target", 0))).is_equal(4)
 		assert_float(float(RulesRegistry.param(str(s), "", "Caster", "aura_in", 0.0))).is_equal(18.0)
+
+
+func test_aofr_spells_switch_at_epoch_217_without_warm_cache_leak() -> void:
+	var saved := AiActRecorder.rules_epoch
+	SpellsRegistry.reset_cache()
+	AiActRecorder.rules_epoch = 217
+	var sp_new := SpellsRegistry.entry_for("aofr", "change_disciples", "Shifting Form")
+	assert_str(str((sp_new.get("effect", {}) as Dictionary).get("kind", ""))).is_equal("utility")
+	AiActRecorder.rules_epoch = 216
+	var sp_old := SpellsRegistry.entry_for("aofr", "change_disciples", "Shifting Form")
+	assert_str(str((sp_old.get("effect", {}) as Dictionary).get("kind", ""))).is_equal("debuff")
+	assert_int(int(((sp_old.get("effect", {}) as Dictionary).get("modifier", {}) as Dictionary).get("casting_mod", 0))).is_equal(-3)
+	AiActRecorder.rules_epoch = saved

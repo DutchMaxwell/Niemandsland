@@ -1263,6 +1263,7 @@ impl Core {
     fn spell_ranges(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let profiles = self.profiles.as_ref().ok_or_else(Core::no_header)?;
         let reg = self.reg.as_mut().ok_or_else(Core::no_header)?;
+        reg.set_rules_epoch(self.knobs.rules_epoch);
         let base = profiles.base();
         let mut out = Map::new();
         for p in &base.list {

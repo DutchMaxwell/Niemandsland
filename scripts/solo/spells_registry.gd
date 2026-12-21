@@ -102,6 +102,15 @@ static func reset_cache() -> void:
 	missing_faction_warnings = 0
 
 
+## A faction book's latest live later edition (`"next"`, its own `since_epoch`), else the book —
+## twin of `RulesRegistry._edition` and the core's `SpellBook::live`.
+static func _live_book(fmap: Dictionary) -> Dictionary:
+	var cur := fmap
+	while cur.get("next") is Dictionary and int((cur["next"] as Dictionary).get("since_epoch", 0)) <= AiActRecorder.rules_epoch:
+		cur = cur["next"]
+	return cur
+
+
 ## THE lookup: the BOOK-ORDERED spell entries of (system, faction). [] when the map or faction is
 ## unknown (the caller's conservative fallback: no automated casting for that faction). A PRESENT map
 ## with no entry for `faction`, however, is loud: the key cannot resolve, and a caster of that faction
@@ -124,7 +133,7 @@ static func spells_for(system: String, faction: String) -> Array:
 					+ "a caster of this faction resolves ZERO spells. Check the "
 					+ "list filename slug (system prefix?) and the spell map.")
 		return []
-	var fmap: Dictionary = factions[key]
+	var fmap: Dictionary = _live_book(factions[key])
 	return fmap.get("spells", [])
 
 
@@ -142,7 +151,7 @@ static func range_in_for(system: String, faction: String, spell_name: String) ->
 	var fmap: Variant = map_for(s).get("factions", {}).get(book_key(s, faction), {})
 	if not (fmap is Dictionary):
 		return 0
-	for sp in fmap.get("spells", []):
+	for sp in _live_book(fmap).get("spells", []):
 		if sp is Dictionary and str(sp.get("name", "")) == spell_name:
 			return maxi(0, int(sp.get("range_in", 0)))
 	return 0
