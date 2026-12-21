@@ -260,13 +260,15 @@ class SyncMain:
 	var writes := []
 
 	func _sync_unit_property(gu: GameUnit, key: String, value: Variant) -> void:
+		if gu.unit_properties.has(key) and gu.unit_properties[key] == value:
+			return   # as main: an unchanged value is not sent
 		writes.append([gu.unit_id, key, value])
 		gu.unit_properties[key] = value
 
 
 ## The kept picks are rules state per unit, so they cross the wire as aura_picks does: from 194 the decision is written
 ## once through `_sync_unit_property` under a key the network may carry; at 193 nothing is written. RED: a direct write
-## (no sync call), the key off the allowlist, or a write of the stored dictionary itself (equal, so nothing is sent).
+## (no sync call) or the key off the allowlist.
 func test_the_kept_picks_are_written_through_the_sync_under_an_allowlisted_key() -> void:
 	assert_bool(preload("res://scripts/network_manager.gd").SYNCABLE_UNIT_PROPERTIES.has("aura_kept")).is_true()
 	var main: SyncMain = auto_free(SyncMain.new())
