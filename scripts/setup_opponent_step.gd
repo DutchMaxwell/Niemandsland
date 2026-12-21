@@ -158,7 +158,7 @@ func _fit_body() -> void:
 
 
 ## A card is its sheet height or as tall as its words need, whichever is more: below 1920 px of width the Solo card's
-## name wraps to two lines, and a Button does not grow with its words (nml-x58n: the caption was cut off).
+## name wraps to two lines, and a Button does not grow with its words (the caption was cut off).
 func _fit_card(card: Button) -> void:
 	var need := (card.get_child(0) as Control).get_combined_minimum_size().y + 2 * CARD_PAD
 	card.custom_minimum_size.y = maxf(float(card.get_meta(&"rest_h", 132.0)), need)
