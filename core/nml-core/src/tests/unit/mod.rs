@@ -1156,6 +1156,7 @@ mod skirmish_aura_old_schema;
 mod skirmish_aura_own_regeneration;
 mod skirmish_aura_recipients;
 mod skirmish_aura_channel_picks_189;
+mod skirmish_aura_class_h_189;
 mod table_unit_facts;
 mod table_estimate_ctx;
 mod table_rule_on;
