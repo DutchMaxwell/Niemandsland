@@ -3,7 +3,11 @@
 //! allowed area and places the marker at the cell's centre; a centre the legality gate rejects moves toward a second
 //! rolled cell just far enough to pass. Gated by `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES`.
 
-use nml_core::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES as SQUARES;
+use nml_core::acts::{
+    PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES as SMASH_GRAB,
+    PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES as SQUARES,
+};
+use nml_core::mission;
 use nml_core::objectives::{self, Cells};
 use serde_json::json;
 
@@ -153,4 +157,93 @@ fn from_the_epoch_the_ai_markers_follow_the_cells() {
         assert_eq!(got.log.len(), ai_plies, "seed {seed}: a line for each AI marker, none for the human's");
     }
     assert!(differs > 150, "only {differs} of 200 layouts changed");
+}
+
+/// Smash & Grab (`PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES` = 191): the defender places EVERY D3+2
+/// marker (never alternating), and when the defender is a solo AI slot every marker uses the Solo &
+/// Co-op Objectives Set Up procedure with one battle-log line per marker.
+#[test]
+fn smash_and_grab_ai_defender_places_every_marker_by_solo_procedure_from_191() {
+    let table = front_line(72.0, 48.0);
+    let zones = objectives::zones_of_style(&table);
+    let open = Cells::from_pairs(&[], 30);
+    for defender in [1i64, 2] {
+        let side = objectives::solo_side_of(&table, defender);
+        let centres = objectives::solo_square_centres(&zones, 72.0, 48.0, side).unwrap();
+        let mut on_centre = 0;
+        let who = format!("Solo & Co-op: Objectives Set Up: player {defender}");
+        for seed in 1..=200 {
+            let lay = objectives::generate_solo_for(
+                seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[defender], Some(defender), SMASH_GRAB,
+            );
+            let plan = mission::defender_marker_plan(seed, &json!("d3+2"), 0, true);
+            assert_eq!(lay.count_roll, plan.required, "defender {defender} seed {seed}: D3+2 parity");
+            assert_eq!(lay.first_placer, defender, "defender {defender} seed {seed}");
+            assert_eq!(lay.placed_by, vec![defender; lay.positions.len()], "defender {defender} seed {seed}");
+            assert_eq!(lay.log.len(), lay.positions.len(), "defender {defender} seed {seed}: one line per marker");
+            for (i, &(x, z)) in lay.positions.iter().enumerate() {
+                assert!(objectives::is_legal(x, z, &lay.positions[..i], &zones, &open), "seed {seed} marker {i}");
+                assert!(lay.log[i].contains(&who), "seed {seed} line {i}: {}", lay.log[i]);
+                on_centre += centres.contains(&(x, z)) as i64;
+            }
+        }
+        assert!(on_centre > 0, "defender {defender}: no marker landed on a Solo & Co-op centre");
+    }
+}
+
+/// Smash & Grab at 191 when a human defends (even if the attacker is in `ai_slots`): `placed_by`
+/// still names only the defender, while the seeded legal draw runs with no AI procedure lines.
+#[test]
+fn smash_and_grab_human_defender_never_runs_ai_procedure_at_191() {
+    let table = front_line(72.0, 48.0);
+    let zones = objectives::zones_of_style(&table);
+    let open = Cells::from_pairs(&[], 30);
+    for seed in 1..=50 {
+        let lay = objectives::generate_solo_for(
+            seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], Some(1), SMASH_GRAB,
+        );
+        let plan = mission::defender_marker_plan(seed, &json!("d3+2"), 0, true);
+        assert_eq!(lay.count_roll, plan.required, "seed {seed}");
+        assert_eq!(lay.first_placer, 1, "seed {seed}");
+        assert_eq!(lay.placed_by, vec![1; lay.positions.len()], "seed {seed}");
+        assert!(lay.log.is_empty(), "seed {seed}: human defender logs no AI procedure lines");
+        for (i, &(x, z)) in lay.positions.iter().enumerate() {
+            assert!(objectives::is_legal(x, z, &lay.positions[..i], &zones, &open), "seed {seed} marker {i}");
+        }
+    }
+}
+
+/// Below 191 (including 187..=190 where Solo & Co-op squares are already active for alternating
+/// missions), Smash & Grab stays byte-identical to the legacy seeded draw, and `single_placer = None`
+/// stays identical to `generate_solo` at every epoch.
+#[test]
+fn smash_and_grab_stays_byte_identical_below_191() {
+    let f = fixture();
+    let cells = fixture_cells(&f);
+    let style = json!({ "zones": f["zones"] });
+    let zones = objectives::zones_of_style(&style);
+    let (w, d) = (f["table_w_in"].as_f64().unwrap(), f["table_d_in"].as_f64().unwrap());
+    for c in f["cases"].as_array().unwrap() {
+        let seed = c["layout_seed"].as_i64().unwrap();
+        let old = objectives::generate(seed, &c["count_spec"], &zones, &cells, w, d);
+        for epoch in [0, SQUARES, SMASH_GRAB - 1] {
+            let got = objectives::generate_solo_for(seed, &c["count_spec"], &style, &cells, w, d, &[1, 2], Some(2), epoch);
+            assert_eq!(got, old, "fixture seed {seed} epoch {epoch}");
+        }
+    }
+    let table = front_line(72.0, 48.0);
+    let open = Cells::from_pairs(&[], 30);
+    let table_zones = objectives::zones_of_style(&table);
+    for seed in 1..=200 {
+        let old = objectives::generate(seed, &json!("d3+2"), &table_zones, &open, 72.0, 48.0);
+        for epoch in [0, SQUARES, SMASH_GRAB - 1] {
+            let got = objectives::generate_solo_for(seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], Some(2), epoch);
+            assert_eq!(got, old, "seed {seed} epoch {epoch}");
+            assert_eq!(
+                objectives::generate_solo_for(seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], None, epoch),
+                objectives::generate_solo(seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], epoch),
+                "alternating parity seed {seed} epoch {epoch}"
+            );
+        }
+    }
 }

@@ -2908,18 +2908,18 @@ func _solo_defender_places_markers() -> void:
 		_solo_defender_markers_pick = {"required": int(plan["required"]), "seed": seed_val, "defender": defender, "dropped": dropped}
 		_on_map_layout_pressed(); _solo_sync_relic_map(); map_layout_editor.begin_marker_pick(int(plan["required"]))
 		_log_rule_event(BattleLog.Category.GENERAL, "Smash & Grab: D3+2 rolled %d — defender (%s) has %d marker%s and must set up %d before deployment" % [int(plan["required"]), _solo_player_label(defender), dropped, "" if dropped == 1 else "s", int(plan["required"])], true); return
-	var stamp := _solo_place_core_layout(mission, seed_val)
+	var stamp := _solo_place_core_layout(mission, seed_val, solo_ai_slots.keys() if not solo_ai_slots.is_empty() else [solo_controller.ai_slot], defender)
 	_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) places the %d markers (D3+2 rolled %d)%s" % [_solo_player_label(defender), terrain_overlay.get_objectives().size(), int(stamp["count_roll"]), (" - the %d you placed were removed" % dropped) if dropped > 0 else ""], true)
 
 
 ## Draw the core layout once and give both the overlay and the editor the same positions.
-## `ai_slots`: the slots whose markers follow the Solo & Co-op procedure (the core gates it by the live rules epoch).
-func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Array = []) -> Dictionary:
+## `ai_slots`: the slots whose markers follow the Solo & Co-op procedure; `placer`: single-placer slot (0 = alternating).
+func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Array = [], placer: int = 0) -> Dictionary:
 	var board := _deploy_board_in()
 	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
 	var stamp := core_objectives_generate(solo_controller._core_node_ready(), layout_seed, mission, style,
 		terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y, ai_slots,
-		AiActRecorder.rules_epoch)
+		AiActRecorder.rules_epoch, placer)
 	for line in stamp.get("log", PackedStringArray()):
 		_log_rule_event(BattleLog.Category.GENERAL, str(line), true)
 	var world: Array = []
@@ -2936,14 +2936,14 @@ func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Ar
 ## first_placer, layout_seed, edge_margin_in, positions, placed_by, swept, log} (`log`: one line per AI marker).
 static func core_objectives_generate(core: Object, layout_seed: int, mission: Dictionary, style: Dictionary,
 		cells: Dictionary, n: int, table_w_in: float, table_d_in: float, ai_slots: Array = [],
-		rules_epoch: int = 0) -> Dictionary:
+		rules_epoch: int = 0, placer: int = 0) -> Dictionary:
 	var grid: Array = []
 	for c in cells:
 		if int(cells[c]) != 0:
 			grid.append([(c as Vector2i).x, (c as Vector2i).y, int(cells[c])])
 	var count: Variant = (mission.get("markers", {}) as Dictionary).get("count", "d3+2")
 	return core.objectives_generate(JSON.stringify({"seed": layout_seed, "count": count, "style": style, "cells": grid,
-		"n": n, "table_in": [table_w_in, table_d_in], "ai_slots": ai_slots, "rules_epoch": rules_epoch}))
+		"n": n, "table_in": [table_w_in, table_d_in], "ai_slots": ai_slots, "rules_epoch": rules_epoch, "placer": placer}))
 
 
 ## D14.4: a mission whose markers are `mobile` (VIP Escort) gets its marker once the defender is known:
@@ -3064,7 +3064,7 @@ func _on_defender_markers_done(auto: bool) -> void:
 	var pick := _solo_defender_markers_pick; var defender := int(pick["defender"]); var required := int(pick["required"])
 	if auto:
 		_solo_defender_markers_pick = {}
-		var stamp := _solo_place_core_layout(MissionCatalog.get_mission(_solo_mission_id), int(pick["seed"]))
+		var stamp := _solo_place_core_layout(MissionCatalog.get_mission(_solo_mission_id), int(pick["seed"]), [], defender)
 		_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) places the %d markers (D3+2 rolled %d) - the %d you placed were replaced" % [_solo_player_label(defender), terrain_overlay.get_objectives().size(), int(stamp["count_roll"]), int(pick["dropped"])], true)
 	else:
 		var world: Array = map_layout_editor.get_objectives_for_overlay()

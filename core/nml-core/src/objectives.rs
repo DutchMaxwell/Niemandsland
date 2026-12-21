@@ -94,24 +94,26 @@ pub fn generate(
     table_w_in: f64,
     table_d_in: f64,
 ) -> Layout {
-    layout(layout_seed, count, zones, cells, table_w_in, table_d_in, &HashMap::new())
+    layout(layout_seed, count, zones, cells, table_w_in, table_d_in, &HashMap::new(), None)
 }
 
 /// `generate`'s draw loop. `ai_cells`: the six cell centres of each slot that places by the Solo & Co-op procedure
 /// (`generate_solo`); empty = the seeded legal draw for every marker, byte for byte the recorded layouts.
+/// `single_placer`: when `Some(p)`, slot `p` places every marker instead of alternating after a roll-off.
+#[allow(clippy::too_many_arguments)]
 fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_w_in: f64, table_d_in: f64,
-    ai_cells: &HashMap<i64, [(i64, i64); 6]>) -> Layout {
+    ai_cells: &HashMap<i64, [(i64, i64); 6]>, single_placer: Option<i64>) -> Layout {
     let mut rng = GodotRng::new(layout_seed);
-    // Draw order, pinned: count, then the roll-off, then the placements.
+    // Draw order, pinned: count, then the roll-off (skipped for a single-placer mission), then the placements.
     let count_roll = count_of(count, &mut rng);
-    let first_placer = roll_off(&mut rng);
+    let first_placer = single_placer.unwrap_or_else(|| roll_off(&mut rng));
     let hx = (table_w_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let mut positions: Vec<(i64, i64)> = Vec::new();
     let mut swept = 0i64;
     let mut log: Vec<String> = Vec::new();
     for i in 0..count_roll {
-        let placer = if i % 2 == 0 { first_placer } else { 3 - first_placer };
+        let placer = single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { 3 - first_placer });
         let mut line = None;
         let spot = match ai_cells.get(&placer) {
             Some(centres) => {
@@ -133,7 +135,7 @@ fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_
         }
     }
     let placed_by = (0..positions.len() as i64)
-        .map(|i| if i % 2 == 0 { first_placer } else { 3 - first_placer })
+        .map(|i| single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { 3 - first_placer }))
         .collect();
     Layout {
         count_roll,
@@ -166,16 +168,32 @@ pub const SOLO_CELL_TRIES: usize = 6;
 #[allow(clippy::too_many_arguments)]
 pub fn generate_solo(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64, table_d_in: f64,
     ai_slots: &[i64], rules_epoch: u32) -> Layout {
+    generate_solo_for(layout_seed, count, style, cells, table_w_in, table_d_in, ai_slots, None, rules_epoch)
+}
+
+/// `generate_solo` with an optional single placer (`Some(defender)` for Smash & Grab, where the defender sets up
+/// every D3+2 marker instead of alternating). Gated by `PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES`: below 191 a
+/// `Some(_)` call keeps the legacy alternating draw so recorded layouts stay byte-identical; from 191 every
+/// marker belongs to `single_placer`, and when that slot is in `ai_slots` every marker follows the Solo & Co-op
+/// procedure with one battle-log line each.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64,
+    table_d_in: f64, ai_slots: &[i64], single_placer: Option<i64>, rules_epoch: u32) -> Layout {
     let zones = zones_of_style(style);
+    let (gate, active_placer) = match single_placer {
+        Some(p) if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES) => (true, Some(p)),
+        Some(_) => (false, None),
+        None => (crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES), None),
+    };
     let mut ai_cells = HashMap::new();
-    if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES) {
+    if gate {
         for &slot in ai_slots {
             if let Some(c) = solo_square_centres(&zones, table_w_in, table_d_in, solo_side_of(style, slot)) {
                 ai_cells.insert(slot, c);
             }
         }
     }
-    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells)
+    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells, active_placer)
 }
 
 /// The one marker of The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight / AoF:
