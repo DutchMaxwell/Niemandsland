@@ -89,6 +89,17 @@ func test_extract_spells_parses_faction_spell_list() -> void:
 	assert_that(army.spells[1].get("name")).is_equal("Frenzy")
 
 
+func test_extract_spells_trims_stray_space_from_names() -> void:
+	var api: OPRApiClient = auto_free(OPRApiClient.new())
+	var army := OPRApiClient.OPRArmy.new()
+	api._extract_spells(army, {"spells": [
+		{"name": " Battle Rune ", "threshold": 2, "effect": "Synthetic effect."},
+		{"name": "   ", "threshold": 1, "effect": "ignored (blank after trim)"},
+	]})
+	assert_int(army.spells.size()).is_equal(1)
+	assert_str(str(army.spells[0].get("name", ""))).is_equal("Battle Rune")
+
+
 func test_spell_radius_parsed_from_effect() -> void:
 	assert_int(OPRApiClient.spell_radius_inches("Pick one friendly unit within 12\", which gets X.")).is_equal(12)
 	assert_int(OPRApiClient.spell_radius_inches("Target enemy unit within 6\" takes 3 hits.")).is_equal(6)

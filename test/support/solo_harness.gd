@@ -193,6 +193,18 @@ static func activation_snapshot_taken(main: Node, unit: GameUnit) -> bool:
 	return main._solo_activation_wounds_start.has(main._solo_combat_unit(unit).get_instance_id())
 
 
+## Announce a resolved spell into the battle log (the solo cast's own announcement).
+static func announce_spell_effect(
+	main: Node,
+	caster: GameUnit,
+	spell_name: String,
+	effect: Dictionary,
+	targets: Array,
+	core_resolved := false
+) -> void:
+	main._solo_announce_spell_effect(caster, spell_name, effect, targets, core_resolved)
+
+
 ## Resolve a human unit's spell through the table's own cast path (it marks the core session).
 static func cast(
 	main: Node, caster: GameUnit, entry: Dictionary, targets: Array, member: GameUnit = null

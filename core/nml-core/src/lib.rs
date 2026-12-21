@@ -7,6 +7,7 @@
 
 pub mod acts;
 pub mod activation;
+pub mod ai_sections;
 pub mod arbitration;
 pub mod boardgen;
 pub mod buff_grants;
