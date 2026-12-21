@@ -1103,6 +1103,7 @@ mod mentioned_pins;
 mod playtest_rules;
 mod profile_ev;
 mod rending_shooting_aura;
+mod aura_phase_scope_sweep;
 mod renames;
 mod rules_alias_gate;
 mod spell_ev;
