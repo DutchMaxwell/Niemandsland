@@ -6,6 +6,8 @@ use super::*;
 use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as E;
 
 const OLD: u32 = E - 1;
+// The gate is pending: no released record is stamped at it.
+const _: () = assert!(E > crate::acts::CURRENT_RULES_EPOCH);
 
 fn carrier(system: &str, faction: &str, rules: &[&str], epoch: u32) -> UnitStatic {
     let printed = rules.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",");
@@ -26,7 +28,6 @@ fn recipient(system: &str, faction: &str, x: &str, epoch: u32) -> UnitStatic {
 
 #[test]
 fn a_picked_unit_gets_the_aura_from_the_epoch() {
-    assert!(E > crate::acts::CURRENT_RULES_EPOCH, "the gate is pending");
     for epoch in [OLD, E] {
         let on = i64::from(epoch >= E);
         let b = recipient("gff", "battle_brothers", "Bravery", epoch);
