@@ -135,6 +135,8 @@ pub struct TableMod {
     pub range_in: i64,
     pub advance_in: i64,
     pub rush_in: i64,
+    /// `ap_mod` — the own-weapon AP once-record (`spell::utility_ap_once`, `PENDING_EPOCH_TRAY_AP_ONCE`); 0 on every other record.
+    pub ap_mod: i64,
     pub spell: String,
     pub grants_rule: String,
     pub scope: String,
@@ -159,8 +161,8 @@ pub struct SpellRecord {
 pub fn spell_record(fields: TableMod, beneficiary: String, duration: String,
     used: bool, no_live_grant: bool, rules_epoch: u32) -> Option<SpellRecord> {
     let values = [fields.hit_mod, fields.def_mod, fields.casting_mod, fields.morale_mod,
-        fields.range_in, fields.advance_in, fields.rush_in];
-    if fields.grants_rule.is_empty() && values == [0; 7] { return None; }
+        fields.range_in, fields.advance_in, fields.rush_in, fields.ap_mod];
+    if fields.grants_rule.is_empty() && values == [0; 8] { return None; }
     let track = rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && duration == "once"
         && regen_rule(&fields.grants_rule);
     Some(SpellRecord { fields, beneficiary, duration, used: track.then_some(used), no_live_grant })
@@ -607,6 +609,16 @@ pub fn chain_has_grants(state: &State, i: usize) -> bool {
         .any(|u| state.buffs[u].iter().any(|r| !r.grants_rule.is_empty()))
 }
 
+/// The play-time granted rules the core plays on the unit that RECEIVES them, by these exact names: a Utility Buff
+/// record handing an enemy "Dangerous Terrain" / "Difficult Terrain" (`granted_terrain_debuff`) or the Increased Shooting
+/// Range Mark's "+6\" shooting range" (`granted_vs`). The readers ask these constants, and `PLAY_TIME_GRANTS` lists them
+/// for the table (`NmlCore.play_time_grants`): its solo "not automated" note stays silent for a live grant only when
+/// the name is here. A grant the core does not read by its name is NOT listed, so its note stays.
+pub const DANGEROUS_TERRAIN_GRANT: &str = "Dangerous Terrain";
+pub const DIFFICULT_TERRAIN_GRANT: &str = "Difficult Terrain";
+pub const RANGE_MARK_GRANT: &str = "+6\" shooting range";
+pub const PLAY_TIME_GRANTS: [&str; 3] = [DANGEROUS_TERRAIN_GRANT, DIFFICULT_TERRAIN_GRANT, RANGE_MARK_GRANT];
+
 /// Does unit `i` carry a live rule GRANT of `rule`? The overlay
 /// `_solo_apply_grant` (main.gd:3730) writes the granted name onto the whole
 /// JOINED CHAIN — bearer, host and attached heroes — so the read walks all
@@ -665,7 +677,7 @@ pub fn granted_terrain_debuff(state: &State, i: usize, rule: &str, rules_epoch: 
 /// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: a carried terrain once-mark ("counts as being in Difficult / Dangerous Terrain once"),
 /// spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack.
 pub fn terrain_once_mark(r: &LiveMod) -> bool {
-    r.once && !r.attackers && matches!(&*r.grants_rule, "Dangerous Terrain" | "Difficult Terrain")
+    r.once && !r.attackers && matches!(&*r.grants_rule, DANGEROUS_TERRAIN_GRANT | DIFFICULT_TERRAIN_GRANT)
 }
 
 /// EPOCH 23 INERT MARKS — the exact-string twin of `granted`: the Piercing

@@ -21,7 +21,9 @@ kept as written.
 
 - **Pending rules epoch 183: a unit of two models with a joined Hero keeps its coherency when it takes a casualty.** The game now removes the model whose loss keeps the unit together, as it already did for bigger groups; before, it could remove the middle model and split the unit.
 
-- **No false "apply it manually" note for a rule an aura grants.** A unit with a modeled aura, such as a Grimdark Future: Firefight Bravery Aura, no longer gets the battle-log note that the granted rule (Bravery) "is not automated in solo". The aura already applies it, and a player who followed the note added the bonus a second time. A rule that nothing plays still gets the note.
+- **Pending rules epoch 186: Corrode Weapons, Elemental Form and Psy-Emowerment take effect at the table.** Each picked unit now carries the spell's AP change for its next attack of the right kind (Corrode Weapons: -1 AP when shooting; Elemental Form: +1 AP in melee; Psy-Emowerment: +1 AP), the spell record shows it, and the battle log names the spell when that attack uses it. Before, the cast landed without an effect.
+
+- **No false "apply it manually" note for a rule an aura grants.** A unit with a modeled aura, such as a Grimdark Future: Firefight Bravery Aura, no longer gets the battle-log note that the granted rule (Bravery) "is not automated in solo". The aura already applies it, and a player who followed the note added the bonus a second time. The same holds for Dangerous or Difficult Terrain that an enemy's debuff hands a unit. A rule that nothing plays still gets the note.
 
 - **Pending rules epoch 184: Cursed Stride, Summoned Vipers, Aura of Pestilence and Desert Storm take effect at the table.** The picked unit now counts as being in Dangerous (Cursed Stride, Summoned Vipers) or Difficult (Aura of Pestilence, Desert Storm) terrain once: the Dangerous mark is used up by the unit's next Dangerous Terrain test, the Difficult mark by its next move, each with a battle-log line, and no attack uses it up any more. Before, the cast landed without an effect.
 
@@ -34,6 +36,8 @@ kept as written.
 - **Pending rules epoch 187: NACHTMAHR places its own objective markers by the Solo & Co-op procedure.** On its turn to place a marker, the opponent rolls one of six equal cells of the allowed area and puts the marker at the cell's centre; a centre the placement rules forbid moves toward a second rolled cell just far enough to be legal, and the battle log names the rule and the cell. The rules core does this from epoch 187; the table starts asking for it in a later step, and until then every layout is drawn as before.
 
 ### Fixed
+
+- **A spell's hover ring follows the repo spell list.** The purple reach ring around the caster now takes its radius from the built-in spell data used by the solo game, not from a distance parsed out of the army book's wording. They agree on every current spell, so no ring changes size today; a wording edit can no longer move it.
 
 - **No false "apply it manually" note for an upgrade item that only carries a weapon.** A unit whose selected upgrade is only a weapon profile no longer lists the item's name as a rule or gets the battle-log note to apply it by hand. The weapon itself plays as before.
 

@@ -4853,7 +4853,7 @@ fn cut_out_of_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
     if !(air || def.ranged_shrouding) {
         return false;
     }
-    let mark = if mods::granted_vs(state, ti, "+6\" shooting range") { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+    let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
     !chain.filter(|&m| state.alive[m] > 0).any(|m| {
         let um = &statics[state.roster.profile[m]];
@@ -4868,7 +4868,7 @@ fn cut_out_of_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
 fn cut_reach_record(statics: &[UnitStatic], state: &State, si: usize, ti: usize, seams: Seams) -> (f64, String) {
     let def = &sight_def(statics, state, ti, seams.rules_epoch);
     let air = state.aircraft[ti] && seams.sighting;
-    let mark = if mods::granted_vs(state, ti, "+6\" shooting range") { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+    let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
     let best = chain.filter(|&m| state.alive[m] > 0).flat_map(|m| {
         let um = &statics[state.roster.profile[m]];
@@ -5675,7 +5675,7 @@ pub(crate) fn dangerous_dice(
     // trigger and the same flying guard a crossing does; below 27 the grant
     // reads nothing, so every recorded game replays.
     let debuffed = |st: &State, u: usize| {
-        mods::granted_terrain_debuff(st, u, "Dangerous Terrain", seams.rules_epoch)
+        mods::granted_terrain_debuff(st, u, mods::DANGEROUS_TERRAIN_GRANT, seams.rules_epoch)
     };
     let radius = |st: &State, u: usize, m: usize| {
         st.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)
@@ -6280,6 +6280,11 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         let un = &statics[state.roster.profile[i]].name;
         c.ap_mod = mods::sum_logged(state, i, mods::Role::Ap, melee, un, "AP", |r| r.ap_mod);
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_AP_ONCE) {
+            c.spell_ap_name = [Some(i), state.attached_to[i]].into_iter().flatten().flat_map(|u| state.buffs[u].iter())
+                .filter(|r| mods::matches(r, mods::Role::Ap, melee)).map(|r| crate::spell::utility_ap_name(&r.name))
+                .find(|n| !n.is_empty()).unwrap_or("");
+        }
         c.defense_mod = -mods::sum_logged(state, i, mods::Role::Defense, melee, un, "defense", |r| r.def_mod + r.defense_mod);
         c.defense_mod_parts = defense_mod_parts_of(state, i, melee);
     }
@@ -6492,7 +6497,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
         c.indirect_mark = grants && mods::granted_vs(state, i, "Indirect");
         c.indirect_own = grants && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && mods::granted_own_indirect(state, i);
-        c.range_mark_in = if grants && mods::granted_vs(state, i, "+6\" shooting range") {
+        c.range_mark_in = if grants && mods::granted_vs(state, i, mods::RANGE_MARK_GRANT) {
             INCREASED_SHOOTING_RANGE_MARK_IN
         } else {
             0.0
@@ -8702,7 +8707,7 @@ fn sighted_profiles_of(
     let own_indirect = rule_on(sc.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && mods::granted_own_indirect(state, mi);
     // Ancestral Guidance's mark (and from 173 an Indirect mark): every weapon of the volley is an Indirect weapon.
     let guided = !indirect_weapons_source(state, ti, sc.rules_epoch).is_empty();
-    let mark_range = if epoch6 && mods::granted_vs(state, ti, "+6\" shooting range") {
+    let mark_range = if epoch6 && mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) {
         INCREASED_SHOOTING_RANGE_MARK_IN
     } else {
         0.0
@@ -12039,23 +12044,25 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
     // PENDING_EPOCH_TRAY_TERRAIN_MARK: Cursed Stride / Aura of Pestilence & co leave their terrain once-mark.
     let terrain = if spell.effect_kind == "utility" { crate::spell::terrain_mark_of(&spell.name, rules_epoch) } else { "" };
     let effect_less = spell_effect_less(spell) && terrain.is_empty();
+    // PENDING_EPOCH_TRAY_AP_ONCE: Corrode Weapons / Elemental Form / Psy-Emowerment leave their own-weapon AP once-record.
+    let ap_once = (spell.effect_kind == "utility").then(|| crate::spell::utility_ap_once(&spell.name, rules_epoch)).flatten();
     let rec = crate::io::PlainBuff {
         spell: spell.name.clone(),
         hit_mod: hit,
         casting_mod: cast,
         morale_mod: morale,
-        ap_mod: 0,
+        ap_mod: ap_once.map_or(0, |(ap, _)| ap),
         def_mod: def,
         defense_mod: 0,
         range_in: range,
         grants_rule: if terrain.is_empty() { spell.grants_rule.clone() } else { terrain.into() },
-        scope: spell.scope.clone(),
+        scope: ap_once.map_or_else(|| spell.scope.clone(), |(_, scope)| scope.into()),
         beneficiary: spell.beneficiary.clone(),
-        duration: if c.once || !terrain.is_empty() { "once" } else { "round" }.into(),
+        duration: if c.once || ap_once.is_some() || !terrain.is_empty() { "once" } else { "round" }.into(),
     };
     let mark = Some(crate::spell::marked_target_grant(&spell.name, rules_epoch))
         .filter(|g| !g.is_empty());
-    let effect_less = effect_less && mark.is_none();
+    let effect_less = effect_less && mark.is_none() && ap_once.is_none();
     let live = mark.map_or_else(|| rec.to_live_mod(rules_epoch), |grant| mark_vs_record(&spell.name, grant));
     for &t in targets {
         // EPOCH_95_PARITY_BATCH: the same spell does not stack (GF 3.6), an identical record already on the target is refreshed, none is added
@@ -13363,7 +13370,7 @@ fn spend_move_rows(statics: &[UnitStatic], next: &mut State, si: usize) {
 /// activation applied, each with its named line: "Dangerous Terrain" when the Dangerous Terrain test ran, "Difficult Terrain"
 /// when the unit moved.
 fn spend_terrain_marks(statics: &[UnitStatic], next: &mut State, si: usize, dangerous: bool, moved: bool, tray: Option<&mut Tray>) {
-    let applies = |r: &mods::LiveMod| mods::terrain_once_mark(r) && if &*r.grants_rule == "Dangerous Terrain" { dangerous } else { moved };
+    let applies = |r: &mods::LiveMod| mods::terrain_once_mark(r) && if &*r.grants_rule == mods::DANGEROUS_TERRAIN_GRANT { dangerous } else { moved };
     let (unit, side) = (statics[next.roster.profile[si]].name.clone(), next.player[si]);
     let mut spent: Vec<(Rc<str>, Rc<str>)> = Vec::new();
     for u in [Some(si), next.attached_to[si]].into_iter().flatten() {
@@ -13574,11 +13581,11 @@ pub(crate) fn terrain_debuff_folds(
     let strider = sr.iter().any(|r| r == "Strider");
     let difficult = !(flying || strider)
         && mods::granted_terrain_debuff(
-            state, si, "Difficult Terrain", crate::acts::EPOCH_27_TERRAIN_DEBUFF,
+            state, si, mods::DIFFICULT_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF,
         );
     let danger_loss = if flying
         || !mods::granted_terrain_debuff(
-            state, si, "Dangerous Terrain", crate::acts::EPOCH_27_TERRAIN_DEBUFF,
+            state, si, mods::DANGEROUS_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF,
         )
     {
         0.0
@@ -15813,7 +15820,7 @@ fn resolve_with(
                                     |msc: &Scratch, dm: f64, hero_own_gap: bool, host_gap: f64| {
                                     if hero_own_gap && dm < g.d {
                                         // Rules-must-log: the hero's own gap kept a weapon the host's gap would have dropped.
-                                        let mark = if mods::granted_vs(&next, g.ti, "+6\" shooting range") { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+                                        let mark = if mods::granted_vs(&next, g.ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
                                         for p in msc.keep.iter().map(|&k| &um.shoot[k]).filter(|p| p.range as f64 + p.reach_bonus_in + mark < g.d) {
                                             let line = format!("Shooting Range: {} fires {} from its own base, {dm:.1}\" away", um.name, p.name);
                                             say_rule(tray, "shooting_range", next.player[si], || line.clone());
