@@ -35,6 +35,8 @@ kept as written.
 
 - **Every alternating mission sets up its objectives on an empty table.** Pitched Battle, Capture & Hold, Relic Hunt and Ambush now get the rulebook layout automatically, as Duel always did: the count roll, the roll-off for the first placer and alternating markers. Markers already on the table stay, and nothing is drawn over them. The table tells the rules core which slots NACHTMAHR plays, so from epoch 187 its markers follow the Solo & Co-op procedure, with one battle-log line each.
 
+- **Pending rules epoch 190: in The Raid, The Rescue and Last Stand the defending NACHTMAHR sets the objective within 12" of the table centre.** Today the one marker of these missions always stands on the exact centre. The book lets the defender place it anywhere within 12" of the centre, so from epoch 190 the opponent as defender does that by the Solo & Co-op procedure (a rolled one of six cells of the 12" disc), with a battle-log line. In The Raid its first deployment phase then sets up within 12" of the marker, as the mission says, not of the table centre. A human defender keeps the centre until the table offers that pick.
+
 ### Fixed
 
 - **A spell's hover ring follows the repo spell list.** The purple reach ring around the caster now takes its radius from the built-in spell data used by the solo game, not from a distance parsed out of the army book's wording. They agree on every current spell, so no ring changes size today; a wording edit can no longer move it.

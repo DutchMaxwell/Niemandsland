@@ -1399,6 +1399,11 @@ pub const PENDING_EPOCH_TRAY_AP_ONCE: u32 = 186;
 /// equal cells of the allowed area, its centre, or a move toward a second rolled cell just far enough to be legal
 /// (`objectives::generate_solo`). Below 187, and on a human's turn, the seeded legal draw places the marker as recorded.
 pub const PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES: u32 = 187;
+/// Pending (0.3.17): The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight /
+/// AoF: Skirmish Advanced Rules v3.6.1 p.24, Attack & Defend Missions): the defender sets up the one marker within 12" of the table centre, so a solo AI
+/// defender places it there by the Solo & Co-op objective procedure (`objectives::solo_disc_spot`). Below 190 the
+/// marker stands on the exact centre, as recorded.
+pub const PENDING_EPOCH_MISSION_MARKER_SPOTS: u32 = 190;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
