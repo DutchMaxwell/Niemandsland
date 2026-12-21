@@ -61,7 +61,7 @@ func _table(rules: Array, models := 1) -> Dictionary:
 	var patient: ModelInstance = _unit(1, "Ally", 1.0, [], 6).models[0]
 	patient.wounds_current = 1
 	_unit(1, "Second", -3.0, [])
-	var near := _unit(2, "Near", 3.0, [], 1, 5)
+	var near := _unit(2, "Near", 1.0, [], 1, 5)
 	var foe := _unit(2, "Foe", 10.0, [], 1, 5)
 	for u in [near, foe]:
 		u.is_activated = true
@@ -105,7 +105,7 @@ func test_probe_charge_after_a_re_open(timeout := 240000) -> void:
 	var ok := await _re_open(t["healer"])
 	var charges := CoreActivation.human_charges
 	var mid: int = _main.battle_log.entries().size()
-	await SoloHarness.human_charge(_main, t["healer"], t["near"])
+	await SoloHarness.human_charge(_main, t["healer"], t["near"], true)   # Auto: the engine walks the charge
 	await E2EBoot.settle(get_tree(), 8)
 	_report("charge", t, start, "re_open=%s charges_delta=%d after_line=%d" % [ok, CoreActivation.human_charges - charges, mid - start])
 
@@ -122,8 +122,8 @@ func test_probe_split_after_a_re_open(timeout := 240000) -> void:
 
 
 func test_probe_cast_after_a_re_open(timeout := 240000) -> void:
-	var t := _table(["Caster(2)"])
-	(t["healer"] as GameUnit).set_caster_points(2)
+	var t := _table(["Caster(1)"])
+	(t["healer"] as GameUnit).set_caster_points(1)   # the cast spends it all: no token left, so no boost prompt
 	var start: int = _main.battle_log.entries().size()
 	var ok := await _re_open(t["healer"])
 	var mid: int = _main.battle_log.entries().size()
