@@ -1801,7 +1801,7 @@ func _extract_spells(army: OPRArmy, book_data: Dictionary) -> void:
 	for sp in spells:
 		if not (sp is Dictionary):
 			continue
-		var sname := str(sp.get("name", ""))
+		var sname := str(sp.get("name", "")).strip_edges()
 		if sname.is_empty():
 			continue
 		army.spells.append({

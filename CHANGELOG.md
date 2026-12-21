@@ -39,6 +39,8 @@ kept as written.
 
 ### Fixed
 
+- **A spell whose army-book name carries a stray space finds its spell data again.** Spells whose army-book name carries a stray space (e.g. Dwarf Guilds runes, Spirit Leech) show their effect text in the cast picker and the battle log again and keep their reach ring.
+
 - **A spell's hover ring follows the repo spell list.** The purple reach ring around the caster now takes its radius from the built-in spell data used by the solo game, not from a distance parsed out of the army book's wording. They agree on every current spell, so no ring changes size today; a wording edit can no longer move it.
 
 - **No false "apply it manually" note for an upgrade item that only carries a weapon.** A unit whose selected upgrade is only a weapon profile no longer lists the item's name as a rule or gets the battle-log note to apply it by hand. The weapon itself plays as before.
