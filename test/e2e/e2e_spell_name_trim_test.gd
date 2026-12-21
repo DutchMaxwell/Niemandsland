@@ -107,7 +107,7 @@ func test_padded_book_spell_name_reaches_picker_announcement_and_ring() -> void:
 		await _cancel_picker(picker)
 	var entry := SpellsRegistry.entry_for("gf", "dwarf_guilds", "Battle Rune")
 	var effect_map: Dictionary = entry.get("effect", {})
-	_main._solo_announce_spell_effect(caster, "Battle Rune", effect_map, [caster], true)
+	SoloHarness.announce_spell_effect(_main, caster, "Battle Rune", effect_map, [caster], true)
 	var logged := _log_text()
 	assert_str(logged).override_failure_message("announcement fell back:\n%s" % logged) \
 		.contains(EFFECT_TEXT)
