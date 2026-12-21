@@ -730,6 +730,11 @@ pub fn granted_shooting_scoped(state: &State, i: usize, rule: &str) -> bool {
     chain_grant_where(state, i, rule, false, |s| s == "shooting")
 }
 
+/// Target-side `beneficiary == "attackers"` grant usable by a shooting attack (`""`, `"shooting"`, or `"attacking"`).
+pub fn granted_vs_shooting(state: &State, target: usize, rule: &str) -> bool {
+    chain_grant_where(state, target, rule, true, |s| s.is_empty() || s == "shooting" || s == "attacking")
+}
+
 /// `PENDING_EPOCH_GRANT_SCOPE` (198): whether a grant record's `scope` applies in this attack phase.
 /// `"shooting"` answers only shooting (`!melee`), `"melee"` answers only melee (`melee`);
 /// `""` and `"attacking"` keep both-phase behaviour.

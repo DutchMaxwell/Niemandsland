@@ -19,10 +19,10 @@ integrated GPU.
 
 ## 2. Glossary
 
-- [ ] 2.1 The glossary gains "game table" and "fade band"; "venue" goes. Proof: the glossary check. Parallel to 1.2.
+- [x] 2.1 The glossary gains "game table" and "fade band"; "venue" goes. Proof: the glossary check. Parallel to 1.2.
 
 ## 3. Removal
 
-- [ ] 3.1 Delete the undercity hall, the town square, the venues, their kit entries, the floor shader, the surround
+- [x] 3.1 Delete the undercity hall, the town square, the venues, their kit entries, the floor shader, the surround
   plane, their tests and the `boardgen/venues` switch; delete the folder of `small-tables-in-venues`; archive this
   change. Proof: the full suite, no `SCRIPT ERROR`, the stills unchanged against 1.2. After 1.2 and 2.1.

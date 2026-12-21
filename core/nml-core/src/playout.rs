@@ -153,7 +153,8 @@ impl<'a> Policy<'a> {
             // (#821 is a NEW frozen gate: the epoch-7 fixtures were recorded
             // before the demotion existed and must keep their 109-wide menus).
             let quick_shot = self.statics[state.roster.profile[unit]].quick_shot_active
-                || crate::mods::granted(state, unit, "Quick Shot");
+                || crate::mods::granted(state, unit, "Quick Shot")
+                || crate::sim::any_enemy_quick_shot_marked(state, unit, self.seams.rules_epoch);
             if rule_on(self.seams.rules_epoch, EPOCH_8_PLANNER_MENU)
                 && !quick_shot
                 && rush_dominated(state, self.statics, self.terrain, unit, o.pos)

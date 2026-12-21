@@ -94,24 +94,26 @@ pub fn generate(
     table_w_in: f64,
     table_d_in: f64,
 ) -> Layout {
-    layout(layout_seed, count, zones, cells, table_w_in, table_d_in, &HashMap::new())
+    layout(layout_seed, count, zones, cells, table_w_in, table_d_in, &HashMap::new(), None)
 }
 
 /// `generate`'s draw loop. `ai_cells`: the six cell centres of each slot that places by the Solo & Co-op procedure
 /// (`generate_solo`); empty = the seeded legal draw for every marker, byte for byte the recorded layouts.
+/// `single_placer`: when `Some(p)`, slot `p` places every marker instead of alternating after a roll-off.
+#[allow(clippy::too_many_arguments)]
 fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_w_in: f64, table_d_in: f64,
-    ai_cells: &HashMap<i64, [(i64, i64); 6]>) -> Layout {
+    ai_cells: &HashMap<i64, [(i64, i64); 6]>, single_placer: Option<i64>) -> Layout {
     let mut rng = GodotRng::new(layout_seed);
-    // Draw order, pinned: count, then the roll-off, then the placements.
+    // Draw order, pinned: count, then the roll-off (skipped for a single-placer mission), then the placements.
     let count_roll = count_of(count, &mut rng);
-    let first_placer = roll_off(&mut rng);
+    let first_placer = single_placer.unwrap_or_else(|| roll_off(&mut rng));
     let hx = (table_w_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let mut positions: Vec<(i64, i64)> = Vec::new();
     let mut swept = 0i64;
     let mut log: Vec<String> = Vec::new();
     for i in 0..count_roll {
-        let placer = if i % 2 == 0 { first_placer } else { 3 - first_placer };
+        let placer = single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { 3 - first_placer });
         let mut line = None;
         let spot = match ai_cells.get(&placer) {
             Some(centres) => {
@@ -133,7 +135,7 @@ fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_
         }
     }
     let placed_by = (0..positions.len() as i64)
-        .map(|i| if i % 2 == 0 { first_placer } else { 3 - first_placer })
+        .map(|i| single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { 3 - first_placer }))
         .collect();
     Layout {
         count_roll,
@@ -166,16 +168,32 @@ pub const SOLO_CELL_TRIES: usize = 6;
 #[allow(clippy::too_many_arguments)]
 pub fn generate_solo(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64, table_d_in: f64,
     ai_slots: &[i64], rules_epoch: u32) -> Layout {
+    generate_solo_for(layout_seed, count, style, cells, table_w_in, table_d_in, ai_slots, None, rules_epoch)
+}
+
+/// `generate_solo` with an optional single placer (`Some(defender)` for Smash & Grab, where the defender sets up
+/// every D3+2 marker instead of alternating). Gated by `PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES`: below 191 a
+/// `Some(_)` call keeps the legacy alternating draw so recorded layouts stay byte-identical; from 191 every
+/// marker belongs to `single_placer`, and when that slot is in `ai_slots` every marker follows the Solo & Co-op
+/// procedure with one battle-log line each.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64,
+    table_d_in: f64, ai_slots: &[i64], single_placer: Option<i64>, rules_epoch: u32) -> Layout {
     let zones = zones_of_style(style);
+    let (gate, active_placer) = match single_placer {
+        Some(p) if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES) => (true, Some(p)),
+        Some(_) => (false, None),
+        None => (crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES), None),
+    };
     let mut ai_cells = HashMap::new();
-    if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES) {
+    if gate {
         for &slot in ai_slots {
             if let Some(c) = solo_square_centres(&zones, table_w_in, table_d_in, solo_side_of(style, slot)) {
                 ai_cells.insert(slot, c);
             }
         }
     }
-    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells)
+    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells, active_placer)
 }
 
 /// The one marker of The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight / AoF:
@@ -332,6 +350,57 @@ fn solo_spot(rng: &mut GodotRng, centres: &[(i64, i64); 6], placer: i64, legal: 
     (None, format!("{who}; no move toward another cell finds a legal spot, so the marker takes the first legal spot"))
 }
 
+
+/// The players place the markers one at a time at the table (Objectives Set Up, alternating): one AI marker of ply
+/// `ply` (0-based) given the markers `placed` so far. From `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES` it follows the Solo &
+/// Co-op procedure (GF / AoF Advanced Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56)
+/// and returns its battle-log line; below it, the seeded legal draw. Each ply draws from its own stream (`layout_seed`
+/// and `ply`), so one ply replays without the others. None: no legal spot is left.
+#[allow(clippy::too_many_arguments)]
+pub fn ai_ply(layout_seed: i64, ply: i64, placer: i64, placed: &[(i64, i64)], style: &Value, cells: &Cells,
+    table_w_in: f64, table_d_in: f64, rules_epoch: u32) -> Option<((i64, i64), Option<String>)> {
+    let zones = zones_of_style(style);
+    let hx = (table_w_in / 2.0) as i64 - EDGE_MARGIN_IN;
+    let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
+    let mut rng = GodotRng::new(layout_seed.wrapping_mul(PLY_SEED_STRIDE).wrapping_add(ply));
+    let centres = solo_square_centres(&zones, table_w_in, table_d_in, solo_side_of(style, placer))
+        .filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES));
+    let (spot, said) = match centres {
+        Some(c) => solo_spot(&mut rng, &c, placer, &|x, z| is_legal(x, z, placed, &zones, cells)),
+        None => (draw(&mut rng, hx, hz, placed, &zones, cells), String::new()),
+    };
+    let p = spot.or_else(|| sweep(hx, hz, placed, &zones, cells))?;
+    Some((p, (!said.is_empty()).then(|| format!("{said} ({}\", {}\")", p.0, p.1))))
+}
+
+/// OURS: the multiplier that gives every ply of a layout seed its own stream (a large odd prime).
+pub const PLY_SEED_STRIDE: i64 = 1_000_003;
+
+/// Why a spot is no legal objective marker spot, in the order `is_legal` tests it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpotRefusal {
+    /// Within 9" (centre to centre, exactly 9" included) of marker `index` of `placed`, the nearest such one.
+    TooClose { index: usize, dist_in: f64 },
+    /// Inside a deployment zone, its boundary included.
+    InZone,
+    /// On impassable terrain.
+    Impassable,
+}
+
+/// The reason `is_legal` rejects a spot, or None when it accepts it: one gate for a human click and the AI.
+pub fn spot_refusal(x: i64, z: i64, placed: &[(i64, i64)], zones: &[Zone], cells: &Cells) -> Option<SpotRefusal> {
+    let near = placed.iter().enumerate()
+        .map(|(i, &(qx, qz))| (i, (x - qx) * (x - qx) + (z - qz) * (z - qz)))
+        .filter(|&(_, d2)| d2 <= MARKER_GAP_IN * MARKER_GAP_IN)
+        .min_by_key(|&(_, d2)| d2);
+    if let Some((index, d2)) = near {
+        return Some(SpotRefusal::TooClose { index, dist_in: (d2 as f64).sqrt() });
+    }
+    if zones.iter().any(|zone| in_zone(x, z, zone)) {
+        return Some(SpotRefusal::InZone);
+    }
+    (cells.type_at_in(x, z) == CONTAINER).then_some(SpotRefusal::Impassable)
+}
 
 /// `ObjectiveLayout._count` — D3+2, or the mission's fixed int (which draws nothing).
 pub fn count_of(spec: &Value, rng: &mut GodotRng) -> i64 {

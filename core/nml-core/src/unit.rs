@@ -1980,6 +1980,21 @@ pub fn live_aura_rules(
     (lost, keep)
 }
 
+/// GF: Firefight / AoF: Skirmish 3.6.1 picking auras ("If this model is killed, picked models that are deployed lose the
+/// rule"), the table's twin of `rules::drop_fallen_aura_grants_at`: once no living member of the chain carries the aura,
+/// the picks (key, printed name, off the table) that keep the grant (`rules::aura_pick_keeps`), with one battle-log line
+/// each. `None` while a living member carries it, and always below 194, so the table records nothing there.
+pub fn fallen_aura_keeps(rules_epoch: u32, source: &AuraSource, rows: &[(String, String, bool)]) -> Option<(Vec<String>, Vec<String>)> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP)
+        || source.members.iter().any(|(alive, names)| *alive && names.contains(&source.aura))
+    {
+        return None;
+    }
+    let base = source.aura.strip_suffix(" Aura").unwrap_or(&source.aura);
+    let keep: Vec<_> = rows.iter().filter(|(_, _, off)| crate::rules::aura_pick_keeps(rules_epoch, !*off)).collect();
+    Some((keep.iter().map(|r| r.0.clone()).collect(), keep.iter().map(|r| crate::rules::aura_kept_line(&r.1, base)).collect()))
+}
+
 /// Ordered recipients and the writes still needed for one skirmish aura.
 pub struct BattleAuraPicks {
     pub picks: Vec<String>,
@@ -6688,6 +6703,12 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
         } else {
             (String::new(), 0, 0, 0)
         };
+        // PENDING_EPOCH_MARK_GRANTS (199): Utility Buff rows that carry `range_bonus_in` without `grants_rule`
+        // (Increased Shooting Range Buff in gf/gff and gff/mega_corps Increased Shooting Range Mark) map to the
+        // existing `RANGE_MARK_GRANT` shooting grant from epoch 199, keeping the JSON rows and <= 198 untouched.
+        let range_bonus_grant = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+            && e.param_s("grants_rule").is_empty()
+            && e.param_f("range_bonus_in", 0.0) > 0.0;
         out.push(UtilityBuff {
             name: n,
             vs_target,
@@ -6718,12 +6739,22 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
             // seam's band read — below 12 it stays 0 so the row keeps being
             // dropped and an old corpus's stamps are unchanged.
             move_mod: if rule_on(rules_epoch, EPOCH_12_MOVE_BUFF) { e.param_i("move_mod", 0) } else { 0 },
-            grants_rule: if bane_mark { "Bane".to_string() } else { e.param_s("grants_rule").to_string() },
-            scope: e.param_s("scope").to_string(),
+            grants_rule: if range_bonus_grant {
+                crate::mods::RANGE_MARK_GRANT.to_string()
+            } else if bane_mark {
+                "Bane".to_string()
+            } else {
+                e.param_s("grants_rule").to_string()
+            },
+            scope: if range_bonus_grant && e.param_s("scope").is_empty() {
+                "shooting".to_string()
+            } else {
+                e.param_s("scope").to_string()
+            },
             // EPOCH 15 MARK BENEFICIARY — see `mark_beneficiary_new` above.
-            beneficiary: if mark_beneficiary_new
-                && !rule_on(rules_epoch, EPOCH_15_MARK_BENEFICIARY)
-            {
+            beneficiary: if range_bonus_grant && target == "enemy" && e.param_s("beneficiary").is_empty() {
+                "attackers".to_string()
+            } else if mark_beneficiary_new && !rule_on(rules_epoch, EPOCH_15_MARK_BENEFICIARY) {
                 String::new()
             } else if bane_mark {
                 "attackers".to_string()
@@ -8620,6 +8651,26 @@ pub fn shoot_flags(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Shoot
             0.0
         },
     }
+}
+
+/// Quick Shot ("may shoot after using Rush actions"): own book rule, own shooting grant,
+/// or (from `PENDING_EPOCH_MARK_GRANTS`) an attackers-side Quick Shot mark on `target`.
+pub fn quick_shot_allows(
+    reg: &mut Registries,
+    p: &Profile,
+    own: &[crate::mods::TableMod],
+    target: &[crate::mods::TableMod],
+    rules_epoch: u32,
+) -> bool {
+    if shoot_flags(reg, p, rules_epoch).quick_shot {
+        return true;
+    }
+    let vs: &[crate::mods::TableMod] = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS) {
+        target
+    } else {
+        &[]
+    };
+    crate::mods::table_granted_rules(own, vs, true).iter().any(|r| r == "Quick Shot")
 }
 impl UnitStatic {
     /// The legacy epoch-0 build — every corpus recorded before

@@ -135,6 +135,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"ambush_return_round",  # the round a re-deployed unit is due back in (int; null = spent)
 	"command_picks",        # AoF: Skirmish command group: the unit ids its Banner / Musician reaches (Array of String, #3878)
 	"aura_picks",           # skirmish auras: per aura rule the unit ids it reaches besides its own (Dictionary rule -> Array)
+	"aura_kept",            # skirmish auras, from rules epoch 194: per fallen aura the picks that keep its grant (Dictionary rule -> Array)
 	"mission_arrival_round",  # a roles mission reserve's winning roll (int; 0 = none): the online host rolls, the owner places
 ]
 
