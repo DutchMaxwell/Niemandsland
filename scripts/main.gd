@@ -11571,6 +11571,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 				battle_log.log_event(BattleLog.Category.GENERAL,
 					"%s: %d of %d models on the table — it stays in reserve (place the whole unit)" % [
 						(pe2["unit"] as GameUnit).get_name(), int(pe2["on"]), int(pe2["total"])], false)
+		AuraPicks.settle()   # a fallen aura's picks are decided while these are still off the table
 		for g in placed:
 			var gu := g as GameUnit
 			gu.unit_properties["ambush_reserve"] = false

@@ -3337,6 +3337,29 @@ impl NmlCore {
         out
     }
 
+    /// [[key, printed name, off the table], ...] and [[alive count, printed rules], ...] of one picking source: from 194
+    /// the picks that keep a fallen aura's grant and their battle-log lines (`unit::fallen_aura_keeps`), {} while a living
+    /// member carries the aura and below 194.
+    #[func]
+    fn fallen_aura_keeps(&self, rules_epoch: i64, aura: GString, picks: VarArray, members: VarArray) -> VarDictionary {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let members = members.iter_shared().filter_map(|value| {
+            let pair = value.try_to::<VarArray>().ok()?;
+            Some((plain::int(&pair.get(0)?) > 0, names(&pair.get(1)?)))
+        }).collect();
+        let rows: Vec<_> = picks.iter_shared().filter_map(|v| {
+            let row = v.try_to::<VarArray>().ok()?;
+            Some((plain::text(&row.get(0)?), plain::text(&row.get(1)?), plain::flag(&row.get(2)?)))
+        }).collect();
+        let source = nml_core::unit::AuraSource { aura: aura.to_string(), picks: rows.iter().map(|r| r.0.clone()).collect(), members };
+        let mut out = VarDictionary::new();
+        if let Some((keep, lines)) = nml_core::unit::fallen_aura_keeps(u32::try_from(rules_epoch).unwrap_or(0), &source, &rows) {
+            out.set("keep", &keep.iter().map(|s| s.as_str().to_variant()).collect::<VarArray>());
+            out.set("lines", &lines.iter().map(|s| s.as_str().to_variant()).collect::<VarArray>());
+        }
+        out
+    }
+
     /// One ordered registry pass. The table pairs each base name with its lookup, including misses.
     /// An absent terrain sample must not overwrite an earlier placement trace.
     #[func]

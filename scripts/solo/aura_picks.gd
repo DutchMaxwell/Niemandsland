@@ -84,13 +84,10 @@ static func live_rules(u: GameUnit, rules: Array) -> Array:
 		var picks: Dictionary = bearer.unit_properties.get("aura_picks", {})
 		if picks.is_empty():
 			continue
-		var members := []
-		for item in [bearer] + bearer.get_attached_heroes():
-			var member := item as GameUnit
-			if member != null:
-				members.append([member.get_alive_count(), member.get_special_rules()])
+		var members := _members(bearer)
 		for aura in picks:
-			sources.append([str(aura), picks[aura], members])
+			var kept := _fallen_keeps(bearer, str(aura), picks[aura], members)
+			sources.append([str(aura), picks[aura] if kept.is_empty() else (picks[aura] as Array).filter(func(k): return not kept.has(k)), members])
 	if sources.is_empty():
 		return rules
 	var plan: Dictionary = CoreActivation.rules_core().live_aura_rules(u.unit_id, u.get_special_rules(), rules, sources)
@@ -100,9 +97,57 @@ static func live_rules(u: GameUnit, rules: Array) -> Array:
 		var key := "%s|%s" % [u.unit_id, r]
 		if not _said.has(key):
 			_said[key] = true
-			var line := "%s loses %s - the aura's bearer has fallen" % [u.get_name(), str(r).trim_suffix(MARK)]
-			said_lines.append(line)
-			var main = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Main") if Engine.get_main_loop() is SceneTree else null
-			if main != null and main.get("battle_log") != null:
-				main.battle_log.log_event(BattleLog.Category.GENERAL, line)
+			_say("%s loses %s - the aura's bearer has fallen" % [u.get_name(), str(r).trim_suffix(MARK)])
 	return plan.rules
+
+
+## Before a reserve unit arrives: settle every fallen aura's picks while the arriving pick is still off the table.
+static func settle() -> void:
+	var army := army_ref()
+	if army == null:
+		return
+	for value in army.game_units.values():
+		var bearer := value as GameUnit
+		if bearer == null:
+			continue
+		var picks: Dictionary = bearer.unit_properties.get("aura_picks", {})
+		for aura in picks:
+			_fallen_keeps(bearer, str(aura), picks[aura], _members(bearer))
+
+
+## From rules epoch 194 a pick that is not on the table when its bearer's chain falls keeps the grant: the core decides
+## once, at the first look after the fall, and the bearer keeps the answer (saved with the unit).
+static func _fallen_keeps(bearer: GameUnit, aura: String, ids: Array, members: Array) -> Array:
+	var decided: Dictionary = bearer.unit_properties.get("aura_kept", {})
+	if decided.has(aura):
+		return decided[aura]
+	var army := army_ref()
+	var rows := []
+	for k in ids:
+		var t := army.game_units.get(k) as GameUnit
+		if t != null:
+			rows.append([str(k), t.get_name(), SoloController.unit_in_reserve(t)])
+	var plan: Dictionary = CoreActivation.rules_core().fallen_aura_keeps(AiActRecorder.rules_epoch, aura, rows, members)
+	if plan.is_empty():
+		return []
+	decided[aura] = Array(plan.keep)
+	bearer.unit_properties["aura_kept"] = decided
+	for line in plan.lines:
+		_say(str(line))
+	return decided[aura]
+
+
+static func _members(bearer: GameUnit) -> Array:
+	var members := []
+	for item in [bearer] + bearer.get_attached_heroes():
+		var member := item as GameUnit
+		if member != null:
+			members.append([member.get_alive_count(), member.get_special_rules()])
+	return members
+
+
+static func _say(line: String) -> void:
+	said_lines.append(line)
+	var main = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Main") if Engine.get_main_loop() is SceneTree else null
+	if main != null and main.get("battle_log") != null:
+		main.battle_log.log_event(BattleLog.Category.GENERAL, line)
