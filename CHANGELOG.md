@@ -31,6 +31,8 @@ kept as written.
 
 ### Fixed
 
+- **No false "apply it manually" note for an upgrade item that only carries a weapon.** A unit whose selected upgrade is only a weapon profile no longer lists the item's name as a rule or gets the battle-log note to apply it by hand. The weapon itself plays as before.
+
 - **Saurian Warriors, Saurian Guardians, Geckos, the Gecko Champion and Teqi stand centred on their bases** (#1891). The game centred each model's whole outline, tail and weapons included, so the body stood off the base. Each affected model and weapon form now has its own small correction. Only the figure moves; the base and every rules measurement stay where they were. The Grimdark Future Saurian Warriors, Saurian Guardians and Tehaxi are corrected the same way.
 
 - **No chalk line over an animated shot.** While a volley's rounds fly from the weapons, the thin sight line between the models' sight points is no longer drawn on top of them, so a shot is shown once, not twice. On the Performance preset and with Reduce Motion, where the shots do not move, the sight line stays. Which models can see and shoot is unchanged.
