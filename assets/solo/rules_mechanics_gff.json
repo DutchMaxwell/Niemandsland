@@ -7275,6 +7275,19 @@
      "lost_if_bearer_killed": true
     }
    },
+   "Shred when Shooting Aura": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "extra_wound_per_save_one": 1,
+     "shooting_only": true,
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
+   },
    "Spell Conduit": {
     "primitive": "Spell Conduit",
     "rated": false,
@@ -10598,6 +10611,18 @@
     "params": {
      "grants": "Unpredictable Shooter"
     }
+   },
+   "Enhanced Brutal Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Brutal",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
    }
   },
   "plague_disciples": {
@@ -12642,6 +12667,19 @@
    }
   },
   "shadow_leagues": {
+   "Bane in Melee Aura": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "bypass_regen": true,
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
+   },
    "Disintegrate": {
     "primitive": "Disintegrate",
     "rated": false,

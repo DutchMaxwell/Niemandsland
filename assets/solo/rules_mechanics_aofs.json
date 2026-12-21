@@ -5635,6 +5635,18 @@
     "rated": false,
     "book_version": "3.5.3"
    },
+   "Unpredictable Fighter Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Unpredictable Fighter",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
+   },
    "Versatile Attack": {
     "primitive": "Versatile Attack",
     "rated": false,
@@ -8170,6 +8182,18 @@
     "params": {
      "place_in": 9.0
     }
+   },
+   "Enhanced Brutal Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Brutal",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
    }
   },
   "ossified_undead": {
@@ -10412,6 +10436,18 @@
      "no_save": true
     }
    },
+   "Regeneration Aura": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 5,
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
+   },
    "Reliable when Shooting": {
     "primitive": "Reliable",
     "rated": false,
@@ -11830,6 +11866,18 @@
       "lost_if_bearer_killed": true
      }
     }
+   },
+   "Fearless Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Fearless",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
    },
    "Fragment": {
     "primitive": "Bane",
