@@ -29,6 +29,8 @@ kept as written.
 
 - **Pending rules epoch 184: Cursed Stride, Summoned Vipers, Aura of Pestilence and Desert Storm take effect at the table.** The picked unit now counts as being in Dangerous (Cursed Stride, Summoned Vipers) or Difficult (Aura of Pestilence, Desert Storm) terrain once: the Dangerous mark is used up by the unit's next Dangerous Terrain test, the Difficult mark by its next move, each with a battle-log line, and no attack uses it up any more. Before, the cast landed without an effect.
 
+- **Pending rules epoch 189: units picked by a skirmish aura get its effect.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish an aura reaches its bearer's unit and up to two friendly units picked before the game. For Bravery, Courage, Increased Shooting Range, Rapid Charge, Precision Fighter and Shred when Shooting the picked units got nothing, in many factions without any note, and a unit picked by Ravage Aura lost the aura's Ravage(1). They now get the bearer's own bonus, named in the battle log, and lose it when the bearer falls, as before; the solo "apply it manually" note no longer names a grant the game now plays. The bearer's own unit is unchanged.
+
 ### Solo
 
 - **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.

@@ -1405,6 +1405,13 @@ pub const PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES: u32 = 187;
 /// unit (`ai_sections::pick`). The v3.5.1 overlay that activated Counter units last in their section is in no 3.6 book
 /// and ends here. Below 188 the table's two halves split at the table's centre line, its D6 and that overlay stay.
 pub const PENDING_EPOCH_AI_ACTIVATION_SECTIONS: u32 = 188;
+/// Pending (0.3.17): a picking skirmish aura's recipients (GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1, the
+/// "<X> Aura" text: the bearer's unit and up to two friendly units picked before the game get X). A picked unit carries
+/// "<X> (aura)" (`rules::AURA_GRANT_MARK`); where the faction's map holds no row for the bare X (Bravery, Courage,
+/// Increased Shooting Range, Rapid Charge, Precision Fighter, Shred when Shooting) the grant read nothing, and an Aura
+/// Channel's rated grant (Ravage Aura -> Ravage(+1)) lost its rating. From 189 `unit::apply_picked_aura_grants` reads the
+/// grant through the bearer's own aura row (or its rated `grants`); below 189 every recipient replays as recorded.
+pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
 /// Pending (0.3.17): The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight /
 /// AoF: Skirmish Advanced Rules v3.6.1 p.24, Attack & Defend Missions): the defender sets up the one marker within 12" of the table centre, so a solo AI
 /// defender places it there by the Solo & Co-op objective procedure (`objectives::solo_disc_spot`). Below 190 the
