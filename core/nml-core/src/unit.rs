@@ -6479,6 +6479,8 @@ pub struct MindControlSpec {
     pub needs_los: bool,
     /// `move_in` — the printed 6" straight-line shift (main.gd:17037).
     pub move_in: f64,
+    /// `max_targets` — up to 3 in skirmish books from `PENDING_EPOCH_GRANT_SCOPE` (198), 1 below it and in mass battle.
+    pub max_targets: i64,
 }
 
 impl MindControlSpec {
@@ -6491,7 +6493,7 @@ impl MindControlSpec {
             range_in: self.range_in,
             target: "enemy".into(),
             needs_los: self.needs_los,
-            max_targets: 1,
+            max_targets: self.max_targets.max(1),
             ..Default::default()
         }
     }
@@ -6504,6 +6506,7 @@ fn mind_control_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<M
     if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         return Vec::new();
     }
+    let multi = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
     let map = reg.rules_for(&p.game_system);
     let mut seen = std::collections::HashSet::new();
     p.special_rules.iter().chain(p.item_grants.iter())
@@ -6518,6 +6521,7 @@ fn mind_control_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<M
             range_in: e.param_f("range_in", 18.0),
             needs_los: e.param_b_or("needs_los", true),
             move_in: e.param_f("move_in", 6.0),
+            max_targets: if multi { e.param_i("max_targets", 1).max(1) } else { 1 },
         })
         .collect()
 }

@@ -277,7 +277,8 @@ def disc_style(centre_in: list[float], r_in: float) -> dict[str, Any]:
 def _vip_setup(mission_def: dict[str, Any], attacker: int) -> dict[str, Any] | None:
     """D14.4b: a `mobile` marker spec (VIP Escort) is placed by the defender's start rule once the roles
     are known: the objective, `deploy_edge`, the defender as its owner and the runtime zone style
-    "marker_disc_12" (12 in around it). None for every other mission."""
+    "marker_disc_12" (12 in around it). None for every other mission. (The table's AI-defender band spot of rules
+    epoch 190 is not twinned in self-play.)"""
     if not attacker or not (mission_def.get("markers") or {}).get("mobile"):
         return None
     defender = 3 - attacker

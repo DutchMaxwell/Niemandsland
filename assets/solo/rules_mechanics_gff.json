@@ -3439,6 +3439,20 @@
      "range_in": 18,
      "once": true,
      "needs_los": true
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Unwieldy",
+      "scope": "melee",
+      "target": "enemy",
+      "max_targets": 3,
+      "range_in": 18,
+      "once": true,
+      "needs_los": true
+     }
     }
    },
    "Versatile Defense": {
@@ -7565,6 +7579,19 @@
      "max_targets": 4,
      "range_in": 12,
      "once": true
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_mod": 1,
+      "scope": "shooting",
+      "target": "friendly",
+      "max_targets": 3,
+      "range_in": 12,
+      "once": true
+     }
     }
    },
    "Rapid Advance": {
@@ -8398,6 +8425,17 @@
      "move_in": 6,
      "needs_los": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Mind Control",
+     "book_version": "3.6.1",
+     "params": {
+      "range_in": 18,
+      "move_in": 6,
+      "needs_los": true,
+      "max_targets": 3
+     }
     }
    },
    "Precise": {
