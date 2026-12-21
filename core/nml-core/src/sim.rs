@@ -1036,6 +1036,14 @@ fn land_takedown_groups(
             Some(h) => (h, 0),
             None => (ti, chosen.unwrap_or_else(|| takedown_pick(state, ti))),
         };
+        // Rules must log: a melee Takedown carries no pick label from its dice (no pick info there), so it names the model
+        // from the state before the landing removes it - a joined Hero by its name, else the table's model label.
+        let own_label = line_info.as_ref().is_some_and(|(_, l)| l.is_empty()).then(|| if u != ti {
+            state.profile(u).name.clone()
+        } else {
+            let names: &[String] = state.kit_names.get(u).map_or(&[], |v| v.as_slice());
+            takedown_model_label(state.kits.get(u).map_or(&[], |k| k.as_slice()), names, state.profile(u).tough, pick)
+        });
         let take = w.min(state.wounds[u][pick]);
         dealt += take;
         state.wounds[u][pick] -= take;
@@ -1053,7 +1061,7 @@ fn land_takedown_groups(
         let what = if killed { "killed" } else { "wounded" };
         shot.log.push(format!("Takedown: {take} of {w} wounds on the picked model of {} - {what}", state.key(u)));
         if let (Some((t, def_name, side)), Some((weapon, label))) = (tray.as_mut(), line_info) {
-            let lbl = if label.is_empty() { "trooper" } else { label.as_str() };
+            let lbl = own_label.as_deref().unwrap_or(if label.is_empty() { "trooper" } else { label.as_str() });
             let text = format!("Takedown ({weapon}): the {lbl} of {def_name} is {what}");
             match inline.as_deref_mut() {
                 None => crate::dice::say_rule(t, "takedown", *side, || text),
@@ -9810,7 +9818,8 @@ fn strike_phase_closest(
     // LANDED, overkill included (`caused += td_dealt`, main.gd:7284), and the
     // table's order holds: Takedown, Deadly, then the pool.
     let mut dealt: i64 = shot.takedown_groups.iter().sum();
-    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), td_hero), None, None);
+    let td_side = next.player[si];
+    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), td_hero), Some((tray, &ut.name, td_side)), None);
     let alloc_id = if set == StrikeSet::CounterOnly {
         format!("wound_alloc:{}:{}:melee:counter", next.key(si), next.key(ti))
     } else if charging {
