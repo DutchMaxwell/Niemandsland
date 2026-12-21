@@ -5443,9 +5443,10 @@ fn tray_dash(
         let faces = tray.roll(count);
         reach_in += faces.iter().map(|&f| mend_d3(f) as f64).sum::<f64>();
         shot.rolls.push(crate::dice::Roll { kind: "dash", count: count as i64, target: 1, faces, owner: statics[next.roster.profile[si]].name.clone() });
-    } else if let Some(r) = rng {
+    } else {
+        let r = rng?;
         for _ in 0..count { reach_in += r.randi_range(1, 3) as f64; }
-    } else { return None; }
+    }
     let before = next.positions[si].clone();
     if let Cover::Board(t) = cover {
         if let Some(land) = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(next, t, si, goal, reach_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD) {
@@ -16682,7 +16683,7 @@ fn resolve_with(
                                 );
                                 (ev, phantom)
                             };
-                            apply_expected_wounds(&mut next, si, ev_back, rng.as_deref_mut());
+                            apply_expected_wounds(&mut next, si, ev_back, rng.as_mut().map(|r| &mut **r));
                             set_melee_fatigue(&mut next, ti, seams);
                             phantom_on_su = phantom;
                         }
@@ -16878,7 +16879,7 @@ fn resolve_with(
         }
     }
     if !dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) {
-        tray_dash(statics, &mut next, si, seams, cover, rng.as_deref_mut(), dice.as_mut());
+        tray_dash(statics, &mut next, si, seams, cover, rng, dice.as_mut());
     }
 
     // --- DANGEROUS-TERRAIN END MORALE (main.gd:1092-1098, GF v3.5.1 p.10
