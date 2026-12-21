@@ -3997,6 +3997,24 @@ impl NmlCore {
         d
     }
 
+    /// One AI marker while the players place in turns (`objectives::ai_ply`). `query_json`: `{"seed", "ply" (0-based),
+    /// "placer", "placed": [[x, z], ...] (integer inches), "style", "cells", "n", "table_in": [w, d], "rules_epoch"}`.
+    /// Returns `{pos: [x, z], log}` (`log` empty below the procedure's epoch), or `{}` when no legal spot is left.
+    #[func]
+    fn objectives_ai_ply(&self, query_json: GString) -> VarDictionary {
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let (int, cells, placed) = objective_query(&q);
+        let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
+        let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
+        let mut d = VarDictionary::new();
+        if let Some(((x, z), log)) = nml_core::objectives::ai_ply(int(&q["seed"]), int(&q["ply"]), int(&q["placer"]),
+            &placed, &q["style"], &cells, size(0, 72.0), size(1, 48.0), epoch) {
+            d.set("pos", &varray![x, z]);
+            d.set("log", &GString::from(log.unwrap_or_default().as_str()));
+        }
+        d
+    }
+
     /// The defender's one marker within `radius_in` of the table centre (The Raid, The Rescue, Last Stand), placed by an AI
     /// defender with the Solo & Co-op procedure (`objectives::solo_disc_spot`). `query_json`: `{"seed", "radius_in",
     /// "cells", "n", "table_in": [w, d] (inches), "style" (the DeploymentCatalog style: the defender's own edge),
@@ -4015,6 +4033,29 @@ impl NmlCore {
             d.set("pos", &varray![x, z]);
             d.set("log", &GString::from(log.as_str()));
         }
+        d
+    }
+
+    /// Why a human's marker spot is refused (`objectives::spot_refusal`, the gate every marker passes); the spot is in
+    /// whole table inches. `query_json`: `{"x", "z", "placed", "style", "cells", "n"}`. Returns `{}` when the spot is
+    /// legal, else `{reason: "too_close" | "in_zone" | "impassable", index, dist_in}` (`index`: the nearest blocking
+    /// marker in `placed`, with its distance in inches; -1 and 0.0 for the other reasons).
+    #[func]
+    fn objectives_spot_check(&self, query_json: GString) -> VarDictionary {
+        use nml_core::objectives::SpotRefusal;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let (int, cells, placed) = objective_query(&q);
+        let zones = nml_core::objectives::zones_of_style(&q["style"]);
+        let mut d = VarDictionary::new();
+        let (reason, index, dist) = match nml_core::objectives::spot_refusal(int(&q["x"]), int(&q["z"]), &placed, &zones, &cells) {
+            None => return d,
+            Some(SpotRefusal::TooClose { index, dist_in }) => ("too_close", index as i64, dist_in),
+            Some(SpotRefusal::InZone) => ("in_zone", -1, 0.0),
+            Some(SpotRefusal::Impassable) => ("impassable", -1, 0.0),
+        };
+        d.set("reason", reason);
+        d.set("index", index);
+        d.set("dist_in", dist);
         d
     }
 
@@ -6466,6 +6507,22 @@ fn reach_dict(statics: &[UnitStatic], st: &nml_core::state::State, shooter: &GSt
     d.set("aircraft_cut_in", r.aircraft_cut_in);
     d.set("shroud", r.shroud);
     d
+}
+
+/// The parts of an objective query both turn-by-turn doors read: the integer reader (whole inches; a float rounds),
+/// the board's non-empty 3" cells (`"cells": [[cx, cz, type], ...]`, `"n"`) and the markers `"placed": [[x, z], ...]`.
+#[allow(clippy::type_complexity)]
+fn objective_query(q: &serde_json::Value) -> (fn(&serde_json::Value) -> i64, nml_core::objectives::Cells, Vec<(i64, i64)>) {
+    fn int(v: &serde_json::Value) -> i64 {
+        v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64)).unwrap_or(0)
+    }
+    let rows = |key: &str| q[key].as_array().map(|a| a.as_slice()).unwrap_or(&[]).to_vec();
+    let pairs: Vec<((i64, i64), i32)> = rows("cells").iter()
+        .filter_map(|c| c.as_array().filter(|c| c.len() >= 3).map(|c| ((int(&c[0]), int(&c[1])), int(&c[2]) as i32)))
+        .collect();
+    let placed = rows("placed").iter().filter_map(|p| p.as_array().filter(|p| p.len() >= 2).map(|p| (int(&p[0]), int(&p[1]))))
+        .collect();
+    (int, nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"])), placed)
 }
 
 /// The board's non-empty 3" cells of an objective query (`"cells": [[cx, cz, type], ...]`, `"n"`: grid dimension).
