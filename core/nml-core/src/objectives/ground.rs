@@ -1,6 +1,6 @@
 //! Marker access is stricter than movement. A point on a seam touches both cells.
 //! Keep the board digest, movement, and the original placement draws unchanged.
-use super::{board_of, in_zone, zone_axis_x, zones_of_style, Cells, Zone, CELL_IN, CONTAINER, EDGE_MARGIN_IN, MARKER_GAP_IN};
+use super::{board_of, in_zone, zone_axis_x, zones_of_style, Cells, Layout, Zone, CELL_IN, CONTAINER, EDGE_MARGIN_IN, MARKER_GAP_IN};
 use serde_json::Value;
 
 type Point = (f64, f64);
@@ -84,4 +84,53 @@ impl Ground {
         best
     }
 
+    /// Reserve all untouched anchors. The editor supplies already placed markers as a
+    /// read-only prefix and asks for either one new spot or a point-symmetric pair.
+    pub fn adjust(&self, points: &[Point], placement: &str, placed: &[Point], mirror: bool, mut report: impl FnMut(usize, String)) -> Vec<Point> {
+        let quarter = if placement == "quarter_centres" && points.len() == 4 {
+            ((points[3].0 - points[0].0).abs() / 2.0, (points[3].1 - points[0].1).abs() / 2.0)
+        } else { self.half };
+        let mut out = placed.to_vec();
+        for (i, &p) in points.iter().enumerate() {
+            let index = out.len() + 1;
+            let reason = self.reason(p).or_else(|| if mirror { self.reason((-p.0, -p.1)) } else { None });
+            let mut dest = p;
+            if let Some(why) = reason {
+                let mut others = out.clone();
+                others.extend(points[i + 1..].iter().copied().filter(|&q| self.reason(q).is_none()));
+                let Some(to) = self.nearest(p, placement, quarter, &others, mirror) else {
+                    report(i, format!("Objective #{index} not placed ({why}): no legal ground left."));
+                    break;
+                };
+                dest = to;
+                for j in 0..=usize::from(mirror) {
+                    let s = if j == 0 { 1.0 } else { -1.0 };
+                    report(i + j, format!("Objective #{} moved {:.2}\" to ({}\", {}\") — {why}{}.",
+                        index + j, distance2(p, to).sqrt(), (s * to.0) as i64, (s * to.1) as i64, if mirror { " in mirrored pair" } else { "" }));
+                }
+            }
+            out.push(dest);
+            if mirror { out.push((-dest.0, -dest.1)); }
+        }
+        out.split_off(placed.len())
+    }
+
+    /// Align the AI-only roll lines with their markers before appending moves.
+    /// A roll and its correction are one battle-log entry, even with alternating seats.
+    pub fn adjust_layout(&self, layout: &mut Layout, ai_slots: &[i64]) {
+        let mut rolls = std::mem::take(&mut layout.log).into_iter();
+        let mut notes: Vec<_> = layout.placed_by.iter().map(|slot| {
+            if ai_slots.contains(slot) { rolls.next().unwrap_or_default() } else { String::new() }
+        }).collect();
+        let points: Vec<_> = layout.positions.iter().map(|&(x, z)| (x as f64, z as f64)).collect();
+        layout.positions = self.adjust(&points, "alternate", &[], false, |i, line| {
+            if !notes[i].is_empty() {
+                notes[i].push_str(". ");
+            }
+            notes[i].push_str(&line);
+        })
+            .into_iter().map(|(x, z)| (x as i64, z as i64)).collect();
+        layout.log = notes.into_iter().take(layout.positions.len() + 1).filter(|s| !s.is_empty()).collect();
+        layout.placed_by.truncate(layout.positions.len());
+    }
 }
