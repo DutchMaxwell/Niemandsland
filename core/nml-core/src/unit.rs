@@ -6682,11 +6682,12 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
         } else {
             (String::new(), 0, 0, 0)
         };
-        // PENDING_EPOCH_MARK_GRANTS (199): Increased Shooting Range Buff (gf/gff) and gff mega_corps Increased
-        // Shooting Range Mark carried only unread `range_bonus_in` below 199; keep their grant absent below 199.
-        let range_grant_gated = !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
-            && (n == "Increased Shooting Range Buff"
-                || (n == "Increased Shooting Range Mark" && p.game_system == "gff"));
+        // PENDING_EPOCH_MARK_GRANTS (199): Utility Buff rows that carry `range_bonus_in` without `grants_rule`
+        // (Increased Shooting Range Buff in gf/gff and gff/mega_corps Increased Shooting Range Mark) map to the
+        // existing `RANGE_MARK_GRANT` shooting grant from epoch 199, keeping the JSON rows and <= 198 untouched.
+        let range_bonus_grant = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+            && e.param_s("grants_rule").is_empty()
+            && e.param_f("range_bonus_in", 0.0) > 0.0;
         out.push(UtilityBuff {
             name: n,
             vs_target,
@@ -6717,18 +6718,22 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
             // seam's band read — below 12 it stays 0 so the row keeps being
             // dropped and an old corpus's stamps are unchanged.
             move_mod: if rule_on(rules_epoch, EPOCH_12_MOVE_BUFF) { e.param_i("move_mod", 0) } else { 0 },
-            grants_rule: if range_grant_gated {
-                String::new()
+            grants_rule: if range_bonus_grant {
+                crate::mods::RANGE_MARK_GRANT.to_string()
             } else if bane_mark {
                 "Bane".to_string()
             } else {
                 e.param_s("grants_rule").to_string()
             },
-            scope: if range_grant_gated { String::new() } else { e.param_s("scope").to_string() },
+            scope: if range_bonus_grant && e.param_s("scope").is_empty() {
+                "shooting".to_string()
+            } else {
+                e.param_s("scope").to_string()
+            },
             // EPOCH 15 MARK BENEFICIARY — see `mark_beneficiary_new` above.
-            beneficiary: if range_grant_gated
-                || (mark_beneficiary_new && !rule_on(rules_epoch, EPOCH_15_MARK_BENEFICIARY))
-            {
+            beneficiary: if range_bonus_grant && target == "enemy" && e.param_s("beneficiary").is_empty() {
+                "attackers".to_string()
+            } else if mark_beneficiary_new && !rule_on(rules_epoch, EPOCH_15_MARK_BENEFICIARY) {
                 String::new()
             } else if bane_mark {
                 "attackers".to_string()

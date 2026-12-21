@@ -5,6 +5,7 @@
 //!    picked friendly unit gets +6" shooting range once from 199, names itself in the battle log, and spends on its shot.
 //! 3. Increased Shooting Range Mark (`gff` mega_corps): marked enemy gives friendly shooters +6" reach once from 199,
 //!    names itself in the battle log, and spends on the shot.
+//!
 //! Every rule stays unchanged at <= 198.
 use super::*;
 use crate::activation::{rush_shot_refusal_at, step_activation, ActStep, Input};
