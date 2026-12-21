@@ -122,6 +122,10 @@ func test_solo_can_pick_one_cheaper_unit_and_ai_keeps_the_core_defaults() -> voi
 	if not _check_draft():
 		return
 	_pick("Warrior")
+	# A timer may create the marker after processing. It must not flash over the menu at (0, 0).
+	var mark := _panel.find_child("AuraMark", true, false) as Label
+	assert_object(mark).is_not_null()
+	assert_bool(mark.visible and mark.global_position == Vector2.ZERO).is_false()
 	SoloHarness.aura_picks_before_deployment(_main)
 	assert_object(_main.get_node("AuraPickPanel")).is_same(_panel)
 	_check_draft()
