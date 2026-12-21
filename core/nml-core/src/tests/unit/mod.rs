@@ -1138,6 +1138,7 @@ mod v36_w1_4b_defense;
 mod v36_w1_4b_evasion;
 mod v36_w1_4b_regen;
 mod v36_w1_4b_stealth;
+mod skirmish_aura_own_rest;
 mod v36_w1_6b;
 mod v36_w1_6c;
 mod v36_w1_6d;

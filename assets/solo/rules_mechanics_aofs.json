@@ -1467,6 +1467,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fearless Aura": {
@@ -2288,6 +2300,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -2945,6 +2968,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Slayer": {
@@ -3725,6 +3759,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable Fighter": {
@@ -4220,6 +4266,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -5737,6 +5794,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -5836,6 +5904,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Guardian": {
@@ -6015,6 +6095,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Tear": {
@@ -8146,6 +8238,17 @@
     "book_version": "3.5.3",
     "params": {
      "hit_penalty": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Evasive",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Infiltrate": {
@@ -8457,6 +8560,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -8823,6 +8938,17 @@
     "book_version": "3.5.3",
     "params": {
      "hit_penalty": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Evasive",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Hazardous": {
@@ -8958,6 +9084,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Takedown Strike": {
@@ -9936,6 +10074,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable Fighter": {
@@ -10748,6 +10897,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Swift": {
@@ -11644,6 +11805,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fragment": {
@@ -11844,6 +12017,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -12035,6 +12220,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Strider Aura": {
