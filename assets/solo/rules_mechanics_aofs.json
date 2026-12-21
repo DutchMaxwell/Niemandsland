@@ -1240,6 +1240,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bestial": {
@@ -1749,6 +1760,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Screened": {
@@ -2391,6 +2413,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Enhanced Harassing": {
@@ -4260,6 +4293,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Screened": {
@@ -5368,6 +5412,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -6948,6 +7003,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shatter": {
@@ -7637,6 +7703,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -8555,6 +8632,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Defense Debuff": {
@@ -8862,6 +8950,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -9010,6 +9109,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane in Melee Aura": {
@@ -9324,6 +9434,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bounding": {
@@ -9600,6 +9721,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Counter in Melee Aura": {
@@ -9929,6 +10061,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Decimate": {
@@ -10157,6 +10300,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bounding": {
@@ -12485,6 +12639,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -12901,6 +13066,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
