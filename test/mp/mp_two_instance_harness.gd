@@ -59,6 +59,7 @@ const REG_UNIT := "mp2_reg_h1"
 const REG_NET0 := 9800
 const REG_TRAY_NET := 9799
 const IN2M := 0.0254
+var _reg_old_pose: Dictionary = {}   # M4b mismatch: the guest's pre-landing block pose for the forced resend test
 
 var _args: Dictionary = {}
 var _main: Node = null
@@ -452,6 +453,10 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ok = _require_role("host", action) and _main.opr_army_manager.regiments.has(REG_UNIT)
 		if ok:   # the pooled-wound seam: re-ranks the host's block and sends sync_regiment_wounds
 			SoloHarness.pooled_wounds(_main, _unit(REG_UNIT), 1)
+	elif action == "regiment_rewind":
+		ok = _require_role("guest", action) and _regiment_rewind()
+	elif action == "regiment_mismatch":
+		ok = _require_role("host", action) and _regiment_mismatch()
 	elif action == "snapshot":
 		pass
 	elif action == "close_window":
@@ -652,6 +657,45 @@ func _setup_regiment() -> bool:
 		_failure = "setup_regiment: no regiment at frontage 5 (%s)" % (str(reg.frontage) if reg != null else "none")
 		return false
 	reg.tray.set_meta("network_id", REG_TRAY_NET)   # both peers mint their own; the fixture pins one id
+	_reg_old_pose = _regiment_pose_snapshot(reg)
+	return true
+
+
+## M4b mismatch: snapshot the formed block's tray pose and member-local positions on this peer.
+func _regiment_pose_snapshot(reg: Regiment) -> Dictionary:
+	var members: Array = []
+	for c in reg.tray.get_children():
+		if c is Node3D and c.has_meta(RegimentTray.MEMBER_META) and c.has_meta("network_id"):
+			members.append([int(c.get_meta("network_id")), (c as Node3D).position])
+	return {"pos": reg.tray.global_position, "yaw": reg.tray.rotation.y, "members": members}
+
+
+## M4b mismatch (test-only): put the guest's copy of the block back where it stood before the host's landing, so the
+## guest reports a mismatch and the host's on_mismatch resend has to restore it.
+func _regiment_rewind() -> bool:
+	var reg: Regiment = _main.opr_army_manager.regiments.get(REG_UNIT)
+	if reg == null or _reg_old_pose.is_empty():
+		_failure = "regiment_rewind: no regiment or saved pose"
+		return false
+	reg.tray.global_position = _reg_old_pose["pos"]
+	reg.tray.rotation.y = float(_reg_old_pose["yaw"])
+	for entry in _reg_old_pose["members"]:
+		for c in reg.tray.get_children():
+			if c is Node3D and c.has_meta(RegimentTray.MEMBER_META) and int(c.get_meta("network_id")) == int(entry[0]):
+				(c as Node3D).position = entry[1]
+				break
+	return true
+
+
+## M4b mismatch (test-only hook): let the production activation announce accept the regiment the core just moved, so the
+## guest's check reports the forced stale block and the host's production on_mismatch resend runs.
+func _regiment_mismatch() -> bool:
+	var gu := _unit(REG_UNIT)
+	if gu == null or not _main.opr_army_manager.regiments.has(REG_UNIT):
+		_failure = "regiment_mismatch: no regiment"
+		return false
+	CoreActivation._note_resolved(_main, gu)
+	CoreActivation.announce(_main, gu)
 	return true
 
 
