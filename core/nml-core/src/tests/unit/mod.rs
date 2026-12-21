@@ -1153,6 +1153,7 @@ mod skirmish_shot_mods;
 mod skirmish_texts_112;
 mod skirmish_aura_grants_114;
 mod skirmish_aura_old_schema;
+mod skirmish_aura_own_regeneration;
 mod skirmish_aura_recipients;
 mod table_unit_facts;
 mod table_estimate_ctx;
