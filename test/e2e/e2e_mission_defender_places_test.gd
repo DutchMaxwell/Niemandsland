@@ -11,11 +11,13 @@ const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _epoch_before: int
 var _roll: RollOffFacade
 
 
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
+	_epoch_before = AiActRecorder.rules_epoch
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
@@ -29,6 +31,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch_before
 	SoloController.mission_reset("end", {})
 	MissionCatalog.reset_cache()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
@@ -371,3 +374,44 @@ func test_defender_marker_setup_asks_the_rules_core() -> void:
 	if probe.plan_calls.size() >= 2:
 		assert_array(probe.plan_calls[1]).is_equal([0, 4, 2, true])
 	assert_int(target).is_equal(4)
+
+
+func _solo_setup_lines(needle: String) -> Array:
+	return _main.battle_log.entries().map(
+		func(e: Dictionary) -> String: return str(e.get("text", ""))
+	).filter(func(t: String) -> bool: return t.contains(needle))
+
+
+func test_an_ai_defender_places_all_markers_by_the_solo_procedure_from_epoch_191() -> void:
+	AiActRecorder.rules_epoch = 191
+	_roll.set_solo_fsm({"phase": "side", "seed": 42, "objectives": []})
+	_roll.set_solo_roles(1, "attacker")   # human attacks, AI slot 2 defends
+	var spots: Array = _main.terrain_overlay.get_objectives()
+	assert_int(spots.size()).is_between(3, 5)
+	assert_int(_solo_setup_lines("Solo & Co-op: Objectives Set Up: player 2").size()) \
+		.override_failure_message("AI defender must log one Solo & Co-op line per marker").is_equal(spots.size())
+	assert_int(SoloController.mission_markers.size()).is_equal(spots.size())
+	assert_int(_secret_kinds().count("relic")).is_equal(1)
+	assert_int(_secret_kinds().count("trap")).is_equal(1)
+
+
+func test_below_epoch_191_an_ai_defender_keeps_the_seeded_draw() -> void:
+	AiActRecorder.rules_epoch = 190
+	_roll.set_solo_fsm({"phase": "side", "seed": 42, "objectives": []})
+	_roll.set_solo_roles(1, "attacker")
+	assert_int(_main.terrain_overlay.get_objectives().size()).is_between(3, 5)
+	assert_array(_solo_setup_lines("Solo & Co-op: Objectives Set Up")) \
+		.override_failure_message("Smash & Grab must not run the Solo & Co-op procedure below 191").is_empty()
+
+
+func test_at_epoch_191_a_human_defender_never_runs_the_solo_ai_procedure() -> void:
+	AiActRecorder.rules_epoch = 191
+	_roll.set_solo_fsm({"phase": "side", "seed": 42, "objectives": []})
+	_main.terrain_overlay.update_objectives([])
+	_roll.set_solo_roles(2, "attacker")   # AI attacks, human slot 1 defends
+	var spots: Array = _main.terrain_overlay.get_objectives()
+	assert_int(spots.size()).is_between(3, 5)
+	assert_array(_solo_setup_lines("Solo & Co-op: Objectives Set Up")) \
+		.override_failure_message("human defender must not run the AI Solo & Co-op procedure").is_empty()
+	assert_int(_secret_kinds().count("relic")).is_equal(1)
+	assert_int(_secret_kinds().count("trap")).is_equal(1)

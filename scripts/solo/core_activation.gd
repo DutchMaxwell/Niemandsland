@@ -2882,7 +2882,7 @@ static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, 
 		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, indirect_uses_declaration() and indirect_granted(unit, null), indirect_held)
 		var attacks := int((d["report"] as Dictionary)["attacks"])
 		main._solo_record_shot(unit, shot["member"], target, shot["profile"], int(d["sighted"]), int(d["bearers"]),
-			int(shot["max"]), attacks, int(reach_vs(main.solo_controller, float(shot["reach"]), target)))
+			int(shot["max"]), attacks, int(reach_vs(main.solo_controller, float(shot["reach"]), target, shot["member"])))
 		if attacks > 0:
 			rolling.append(shot)
 	return rolling if not rolling.is_empty() else shots
@@ -5083,9 +5083,9 @@ static var _reach_sig := 0
 static var _reach_core_id := 0
 
 
-## `shoot_reach`'s reach alone: `range_in` against `target` (the old `effective_shoot_reach_in` seam).
-static func reach_vs(sc: SoloController, range_in: float, target: GameUnit) -> float:
-	return float(shoot_reach(sc, null, target, range_in)["reach_in"])
+## `shoot_reach`'s reach alone: `range_in` against `target` (optional `shooter` enables Unstoppable cut waivers).
+static func reach_vs(sc: SoloController, range_in: float, target: GameUnit, shooter: GameUnit = null) -> float:
+	return float(shoot_reach(sc, shooter, target, range_in)["reach_in"])
 
 
 ## `shoot_reach`'s bonus alone: `unit`'s range bonus in whole inches (the old `shooting_range_bonus` seam).
@@ -5297,8 +5297,8 @@ static var _reach_core: Object = null
 
 
 ## `shoot_reach`'s Aircraft cut alone: what `target` takes off a shooter's range (the old `target_range_penalty_in`).
-static func aircraft_cut_in(sc: SoloController, target: GameUnit) -> float:
-	return float(shoot_reach(sc, null, target)["aircraft_cut_in"])
+static func aircraft_cut_in(sc: SoloController, target: GameUnit, shooter: GameUnit = null, range_in := 0.0) -> float:
+	return float(shoot_reach(sc, shooter, target, range_in)["aircraft_cut_in"])
 
 
 ## Charge declaration gate (one-core-move MV-9b): asks `NmlCore.charge_reach` whether `unit`'s executable corridor

@@ -101,3 +101,20 @@ func test_no_table_objective_layout_is_left() -> void:
 	assert_int(seen).override_failure_message("no script scanned: the check is blind").is_greater(50)
 	assert_bool(FileAccess.get_file_as_string("res://tools/objective_doctrine.gd").contains("core_objectives_generate(")) \
 		.override_failure_message("the arena's layout does not ask the core").is_true()
+
+
+func test_the_door_routes_single_placer_smash_and_grab_at_epoch_191_only() -> void:
+	var core := _core()
+	var mission := MissionCatalog.get_mission("smash_and_grab")
+	var style := DeploymentCatalog.get_style("front_line")
+	var legacy: Dictionary = _main_script().core_objectives_generate(core, 42, mission, style, _cells(), 24, 72.0, 48.0)
+	var before: Dictionary = _main_script().core_objectives_generate(core, 42, mission, style, _cells(), 24, 72.0, 48.0, [2], 190, 2)
+	assert_str(JSON.stringify(_ints(before["positions"]))).is_equal(JSON.stringify(_ints(legacy["positions"])))
+	assert_str(JSON.stringify(_ints(Array(before["placed_by"])))).is_equal(JSON.stringify(_ints(Array(legacy["placed_by"]))))
+	assert_array(Array(before["log"])).is_empty()
+	var live: Dictionary = _main_script().core_objectives_generate(core, 42, mission, style, _cells(), 24, 72.0, 48.0, [2], 191, 2)
+	assert_int(int(live["first_placer"])).is_equal(2)
+	var placed_by: Array = Array(live["placed_by"])
+	assert_int(placed_by.size()).is_between(3, 5)
+	assert_int(placed_by.count(2)).is_equal(placed_by.size())
+	assert_int(Array(live["log"]).size()).is_equal(placed_by.size())
