@@ -501,7 +501,7 @@ func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, woun
 	for m in game_unit.models:
 		if m.node and is_instance_valid(m.node):
 			nodes.append(m.node)
-	tray.adopt_existing(nodes)
+	tray.adopt_existing(nodes, game_unit.unit_properties)
 
 	var regiment := Regiment.new(game_unit, tray, tray.frontage)
 	tray.set_meta("regiment", regiment)
