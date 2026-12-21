@@ -4076,6 +4076,24 @@ impl NmlCore {
         d
     }
 
+    /// The VIP Escort marker of an AI defender within `band_in` of any edge (`objectives::solo_band_spot`). `query_json`:
+    /// `{"seed", "band_in", "cells", "n", "table_in": [w, d] (inches), "side" (the defender's own edge, -1 or 1),
+    /// "placer", "rules_epoch"}`. Returns `{pos: [x, z] (integer inches, table-centred), log}`, or `{}` below the epoch.
+    #[func]
+    fn objectives_band_spot(&self, query_json: GString) -> VarDictionary {
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
+        let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
+        let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
+        let mut d = VarDictionary::new();
+        if let Some(((x, z), log)) = nml_core::objectives::solo_band_spot(int(&q["seed"]), int(&q["band_in"]),
+            &objective_cells(&q), size(0, 72.0), size(1, 48.0), int(&q["side"]), int(&q["placer"]), epoch) {
+            d.set("pos", &varray![x, z]);
+            d.set("log", &GString::from(log.as_str()));
+        }
+        d
+    }
+
     /// Why a human's marker spot is refused (`objectives::spot_refusal`, the gate every marker passes); the spot is in
     /// whole table inches. `query_json`: `{"x", "z", "placed", "style", "cells", "n"}`. Returns `{}` when the spot is
     /// legal, else `{reason: "too_close" | "in_zone" | "impassable", index, dist_in}` (`index`: the nearest blocking
