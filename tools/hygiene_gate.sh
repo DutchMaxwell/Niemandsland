@@ -25,6 +25,8 @@ PRIVATE_DIR='nml[-]mission'
 HOME_PATH='/home/[a-z]+/'
 WORKING_DOCS='(^|/)(CLAUDE|HANDOFF_|HANDOVER|[^/]*PLAYBOOK)[^/]*\.md$'
 ATTRIBUTION='(^|[[:space:]])co-authored-by:|/code/session_[a-z0-9]|^[a-z]+-session:'
+CARD_ID='\bnml[-][a-z0-9]{3,4}(\.[0-9]+)*\b'
+CARD_OK=':nml[-](core|kits|load)$'
 # Exempt from the private patterns by EXACT path: the imprint and privacy files name the responsible
 # person by decision (14.09.2026). A basename exclude here once skipped every README.md in the tree.
 EXEMPT=(':!README.md' ':!docs/PRIVACY_DATA_SHARING.md' ':!scripts/privacy/privacy_menu.gd' ':!scripts/startup_menu.gd')
@@ -67,12 +69,23 @@ check_text() { # check_text <what> <pattern>: one rule over the PR title and bod
   esac
 }
 
+check_text_case() { # check_text_case <what> <pattern>: one case-sensitive rule over the PR title and body
+  printf '%s\n' "$PR_TEXT" | grep -qE -e "$2"
+  case $? in
+    0) err "PR title/body: $1. Edit the PR text: it becomes the squash commit message on main." ;;
+    1) ;;
+    *) err "PR title/body: the pattern for '$1' is malformed" ;;
+  esac
+}
+
 if [ "$MODE" = pr-meta ]; then
   PR_TEXT="${PR_TITLE:-}"$'\n'"${PR_BODY:-}"
   PR_TEXT="${PR_TEXT//\/home\/runner\//}" # quoted CI logs name the runner's own home
   check_text "private ops, cache or home path" "$PRIVATE_DIR|${RATCHET[private_paths]}|$HOME_PATH"
   check_text "attribution trailer or session link" "$ATTRIBUTION"
   if [ -n "${FORBIDDEN:-}" ]; then check_text "private forbidden pattern (names withheld)" "$FORBIDDEN"; else no_secret; fi
+  PR_TEXT=$(printf '%s' "$PR_TEXT" | sed -E 's/nml[-](core|kits|load)//g')
+  check_text_case "private card id" "$CARD_ID"
   exit "$fail"
 fi
 
@@ -111,6 +124,11 @@ if [ -n "${FORBIDDEN:-}" ]; then
 else
   no_secret
 fi
+
+# Private work-queue card ids are not public; the project's own nml- names are allowed.
+out=$(hits -n -o -E -e "$CARD_ID") || err "git grep failed on the private card id pattern"
+out=$(printf '%s\n' "$out" | grep -vE -e "$CARD_OK" | cut -d: -f1,2 | sort -u)
+[ -z "$out" ] || err "private card ids (replace with a PR number or a plain phrase):" $out
 
 [ -f "$BASE" ] || err "no ratchet baseline at $BASE: run tools/hygiene_gate.sh --record"
 for name in "${RATCHET_NAMES[@]}"; do

@@ -1980,6 +1980,21 @@ pub fn live_aura_rules(
     (lost, keep)
 }
 
+/// GF: Firefight / AoF: Skirmish 3.6.1 picking auras ("If this model is killed, picked models that are deployed lose the
+/// rule"), the table's twin of `rules::drop_fallen_aura_grants_at`: once no living member of the chain carries the aura,
+/// the picks (key, printed name, off the table) that keep the grant (`rules::aura_pick_keeps`), with one battle-log line
+/// each. `None` while a living member carries it, and always below 194, so the table records nothing there.
+pub fn fallen_aura_keeps(rules_epoch: u32, source: &AuraSource, rows: &[(String, String, bool)]) -> Option<(Vec<String>, Vec<String>)> {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP)
+        || source.members.iter().any(|(alive, names)| *alive && names.contains(&source.aura))
+    {
+        return None;
+    }
+    let base = source.aura.strip_suffix(" Aura").unwrap_or(&source.aura);
+    let keep: Vec<_> = rows.iter().filter(|(_, _, off)| crate::rules::aura_pick_keeps(rules_epoch, !*off)).collect();
+    Some((keep.iter().map(|r| r.0.clone()).collect(), keep.iter().map(|r| crate::rules::aura_kept_line(&r.1, base)).collect()))
+}
+
 /// Ordered recipients and the writes still needed for one skirmish aura.
 pub struct BattleAuraPicks {
     pub picks: Vec<String>,
