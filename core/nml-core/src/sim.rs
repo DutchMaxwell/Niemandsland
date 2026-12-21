@@ -17459,7 +17459,7 @@ mod d6a_tests {
 mod pair_dist_memo_tests {
     use super::*;
 
-    fn arr(seed: u64, n: usize) -> Vec<[f64; 3]> {
+    pub(super) fn arr(seed: u64, n: usize) -> Vec<[f64; 3]> {
         let mut s = seed | 1;
         (0..n)
             .map(|_| {
