@@ -1,0 +1,130 @@
+extends GdUnitTestSuite
+## AoF: Skirmish: Takedown Strike played through the real table with REAL imported army lists, both seats, in melee.
+## The carrier list, its opponent and its carrier-free control come from the private probe manifest
+## (NML_PROBE_MANIFEST; army books from NML_ARMY_BOOKS_DIR). Without that input this integration suite skips, so
+## routine CI never reads private data; the dedicated run sets both and requires zero skips.
+## Real: the main scene, the game's own list import (OPRApiClient) and spawn, NmlCore, CoreActivation.pending_choices
+## and drive, the legal charge into melee, the pick prompt, the seeded tray dice, the battle log. Constructed: only the
+## two units' positions.
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
+const TG := preload("res://test/support/takedown_game_table.gd")
+const SEED := 7          # every dice stream starts here in before_test, whatever earlier suites left behind
+const CHARGE_GAP_IN := 4.0   # carrier to target: inside the charge move, clear of the 1" melee gap
+## The charger of both positive tests: the probe list's Takedown carrier (the red leg used the carrier-free control).
+const CHARGER_LIST := "control_list"
+const CHARGER_NAME := "control_shooter"
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+var _lines: Array = []
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	TG.reseed(_main, SEED)
+	_lines = []
+	_main.battle_log.entry_added.connect(_tap)
+
+
+func after_test() -> void:
+	_main.battle_log.entry_added.disconnect(_tap)
+	SoloHarness.instant(_main)
+	CoreActivation.reset_all(_main)
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _tap(e: Dictionary) -> void:
+	_lines.append(str(e["text"]))
+
+
+## Imports both sides, stands the charger and a 3+-model target CHARGE_GAP_IN apart, seats the AI, reseeds the dice.
+## [charger, target, all units].
+func _table(charger_list: String, carrier_name: String, opponent_list: String, ai_slot: int) -> Array:
+	var mine := await TG.import_list(_main, charger_list, 1)
+	var theirs := await TG.import_list(_main, opponent_list, 2)
+	assert_array(mine).override_failure_message("the list did not import: %s" % charger_list).is_not_empty()
+	assert_array(theirs).override_failure_message("the list did not import: %s" % opponent_list).is_not_empty()
+	SoloHarness.start(_main, [ai_slot], 3 - ai_slot)
+	SoloHarness.fast(_main)
+	SoloHarness.auto_saves(_main)
+	SoloHarness.lesson_paused(_main)
+	var charger := TG.pick_unit(mine, carrier_name, 0.0)
+	var target := TG.multi_model(theirs, 3)
+	assert_object(charger).override_failure_message("no charger '%s' in %s" % [carrier_name, charger_list]).is_not_null()
+	assert_object(target).override_failure_message("no unit of 3+ models in %s" % opponent_list).is_not_null()
+	TG.stand(charger, target, CHARGE_GAP_IN)
+	TG.reseed(_main, SEED)
+	return [charger, target, mine + theirs]
+
+
+## One legal charge, the way the table's own charge sends it (`no_defender_step` for a human-held defender).
+func _charge(charger: GameUnit, target: GameUnit, ai: bool, pick: int) -> Dictionary:
+	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id,
+		"no_defender_step": not _main._solo_is_ai_unit(target)}]
+	return await TG.drive(get_tree(), _main, charger, target, intent, ai, pick, _lines,
+		"takedown_model:%s:%s:melee" % [charger.unit_id, target.unit_id])
+
+
+## The human seat: the charge lands, the prompt opens, the click on a non-default model lands, the named line is
+## written, no choice is left over; the same start replays to the same picks, rolls, log and wounds.
+@warning_ignore('unused_parameter')
+func test_takedown_game(timeout := 300000, do_skip := not TG.has_input(),
+		skip_reason := TG.NO_INPUT) -> void:
+	var e := TG.entry("aofs")
+	var runs: Array = []
+	for attempt in 2:
+		var t := await _table(e[CHARGER_LIST], e[CHARGER_NAME], e["opponent_list"], 2)
+		var target: GameUnit = t[1]
+		var before := TG.wounds(target)
+		var r := await _charge(t[0], target, false, 0)
+		r["before"] = before
+		runs.append(r)
+		RosterSweep.free_units(_main, t[2])
+	var r: Dictionary = runs[0]
+	assert_bool(r["finished"]).override_failure_message("the activation never finished: %s" % [r["lines"]]).is_true()
+	assert_bool(r["prompted"]).override_failure_message("the pick prompt never opened: %s" % [r["lines"]]).is_true()
+	assert_int(int(r["wounds"][0])).override_failure_message("the clicked first model took no Takedown wound: %s -> %s %s" % [
+		r["before"], r["wounds"], r["lines"]]).is_less(int(r["before"][0]))
+	assert_array(TG.takedown_lines(r["lines"])).override_failure_message("no named Takedown line: %s" % [r["lines"]]) \
+		.is_not_empty()
+	assert_bool(r["open_after"] or r["stale"]).override_failure_message("a Takedown choice is left over").is_false()
+	assert_array(runs[1]["lines"]).override_failure_message("the replay's log differs").is_equal(r["lines"])
+	assert_array(runs[1]["wounds"]).override_failure_message("the replay's wounds differ").is_equal(r["wounds"])
+
+
+## The AI seat holds the carrier: it resolves its own pick in melee, no prompt opens for anyone, the named line is
+## written.
+@warning_ignore('unused_parameter')
+func test_takedown_game_ai_carrier(timeout := 300000, do_skip := not TG.has_input(),
+		skip_reason := TG.NO_INPUT) -> void:
+	var e := TG.entry("aofs")
+	var t := await _table(e[CHARGER_LIST], e[CHARGER_NAME], e["opponent_list"], 1)
+	var r := await _charge(t[0], t[1], true, 0)
+	assert_bool(r["finished"]).override_failure_message("the AI activation never finished: %s" % [r["lines"]]).is_true()
+	assert_bool(r["prompted"]).override_failure_message("a pick prompt blocked the AI's charge").is_false()
+	assert_array(TG.takedown_lines(r["lines"])).override_failure_message("no named Takedown line: %s" % [r["lines"]]).is_not_empty()
+	RosterSweep.free_units(_main, t[2])
+
+
+## Negative control: the identical charge from the carrier-free control list asks no pick and writes no Takedown line.
+@warning_ignore('unused_parameter')
+func test_the_carrier_free_control_asks_no_pick(timeout := 300000,
+		do_skip := not TG.has_input(), skip_reason := TG.NO_INPUT) -> void:
+	var e := TG.entry("aofs")
+	var t := await _table(e["control_list"], "", e["opponent_list"], 2)
+	var r := await _charge(t[0], t[1], false, 0)
+	assert_bool(r["finished"]).override_failure_message("the control charge never finished: %s" % [r["lines"]]).is_true()
+	assert_bool(r["prompted"]).override_failure_message("the control charge opened a pick prompt").is_false()
+	assert_array(TG.takedown_lines(r["lines"])).override_failure_message("the control wrote a Takedown line: %s" % [
+		r["lines"]]).is_empty()
+	RosterSweep.free_units(_main, t[2])
