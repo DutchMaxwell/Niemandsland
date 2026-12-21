@@ -1405,6 +1405,13 @@ pub const PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES: u32 = 187;
 /// unit (`ai_sections::pick`). The v3.5.1 overlay that activated Counter units last in their section is in no 3.6 book
 /// and ends here. Below 188 the table's two halves split at the table's centre line, its D6 and that overlay stay.
 pub const PENDING_EPOCH_AI_ACTIVATION_SECTIONS: u32 = 188;
+/// Pending (0.3.17): two v3.6.1 static unit rules that the rules map modeled but the core did not read.
+/// (1) Brute Courage (GF: Firefight Brute Coalitions, AoF: Skirmish Brute Clans, Battleborn primitive): a Shaken unit
+/// where most models carry it rolls its 4+ round-start recovery die in `unit::battleborn_recover_target_of` /
+/// `rollout::battleborn_recovery_roll`. (2) Thrust in Melee (GF / GF: Firefight Voidspace Stalkers and common, Thrust
+/// primitive): every melee weapon profile of the unit stamps `thrust` (and `thrust_alias` for the charge log line) in
+/// `UnitStatic::build_for`. Below 195 both rules stay unread so earlier recordings replay unchanged.
+pub const PENDING_EPOCH_V361_UNREAD_UNIT_RULES: u32 = 195;
 /// Pending (0.3.17): live rule grants (`Rending`, `Shred`, `Unstoppable`) honour the record's phase scope
 /// (`"shooting"` reaches shooting only, `"melee"` reaches melee only, `""` and `"attacking"` stay both-phase) in
 /// `sim::ctx_live` and `sim::ctx_live_vs`, and AoF: Skirmish Outskirt Raiders `Surge when Shooting Aura` honours its
