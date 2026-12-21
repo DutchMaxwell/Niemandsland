@@ -511,6 +511,7 @@ impl NmlCore {
     #[func]
     fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let seams = self.seams_for_step();
         let slot = self.slab[i].as_ref().unwrap();
         let state = &slot.cap.state;
         let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
@@ -518,7 +519,7 @@ impl NmlCore {
             Ok(t) => t,
             Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
         };
-        let why = nml_core::activation::rush_shot_refusal(&slot.statics, state, si, declared, &t);
+        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams.rules_epoch);
         vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
     }
 
@@ -2232,6 +2233,16 @@ impl NmlCore {
         d.set("quick_shot", f.quick_shot);
         d.set("versatile_reach_range_in", f.versatile_reach_range_in);
         d
+    }
+
+    /// Quick Shot door (`nml_core::unit::quick_shot_allows`): own Quick Shot rule, own shooting grant,
+    /// or (from `PENDING_EPOCH_MARK_GRANTS`) an attackers-side Quick Shot mark on the target.
+    #[func]
+    fn quick_shot_allows(&mut self, profile: VarDictionary, own: Variant, target: Variant, rules_epoch: i64) -> bool {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
+        nml_core::unit::quick_shot_allows(reg, &crate::plain::profile_of(&profile), &own, &target, rules_epoch.max(0) as u32)
     }
 
     /// MOR-15 (rules 3.6, `EPOCH_73_V36`): a WEAPON-borne "Spell Amplifier" adds its `casting_mod` to the bearer's own
@@ -3989,9 +4000,10 @@ impl NmlCore {
     /// never on impassable terrain. `query_json`: `{"seed", "count" (the mission's raw catalog value), "style" (a
     /// DeploymentCatalog style), "cells": [[cx, cz, type], ...] (the board's 3" grid, non-empty cells), "n" (grid
     /// dimension), "table_in": [w, d], "ai_slots" (optional: the slots that place by the Solo & Co-op procedure),
+    /// "placer" (optional: single-placer slot for missions such as Smash & Grab; 0 or omitted = alternating),
     /// "rules_epoch" (optional, 0 = the recorded draw)}`. Returns the stamp `{mode, count_roll, first_placer, layout_seed,
     /// edge_margin_in, positions: [[x, z], ...] (integer inches, table-centred), placed_by, swept, log}` (`log`: one
-    /// battle-log line per AI marker, `objectives::generate_solo`).
+    /// battle-log line per AI marker, `objectives::generate_solo_for`).
     #[func]
     fn objectives_generate(&self, query_json: GString) -> VarDictionary {
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
@@ -4000,9 +4012,10 @@ impl NmlCore {
         let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
         let count = if q["count"].is_null() { serde_json::json!("d3+2") } else { q["count"].clone() };
         let ai: Vec<i64> = q["ai_slots"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
+        let placer = match int(&q["placer"]) { p if p > 0 => Some(p), _ => None };
         let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
-        let lay = nml_core::objectives::generate_solo(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
-            size(1, 48.0), &ai, epoch);
+        let lay = nml_core::objectives::generate_solo_for(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
+            size(1, 48.0), &ai, placer, epoch);
         let mut positions = VarArray::new();
         for &(x, z) in &lay.positions {
             positions.push(&varray![x, z].to_variant());

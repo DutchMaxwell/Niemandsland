@@ -1364,6 +1364,18 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shot Modifier",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_bonus": 1,
+      "phase": "shoot",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Precision Tag": {
@@ -3424,6 +3436,18 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shot Modifier",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_bonus": 1,
+      "when": "charge",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Precision Frenzy": {
@@ -7229,6 +7253,20 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Indirect",
+     "book_version": "3.6.1",
+     "params": {
+      "moved_hit_penalty": 1,
+      "ignores_cover": true,
+      "ignores_los": true,
+      "hold_and_shoot": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -8845,6 +8883,17 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bounding",
+     "book_version": "3.6.1",
+     "params": {
+      "place_d3_plus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Changebound": {
@@ -8941,6 +8990,20 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Indirect",
+     "book_version": "3.6.1",
+     "params": {
+      "moved_hit_penalty": 1,
+      "ignores_cover": true,
+      "ignores_los": true,
+      "hold_and_shoot": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -9554,6 +9617,17 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bounding",
+     "book_version": "3.6.1",
+     "params": {
+      "place_d3_plus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Crack": {
@@ -10455,6 +10529,20 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Indirect",
+     "book_version": "3.6.1",
+     "params": {
+      "moved_hit_penalty": 1,
+      "ignores_cover": true,
+      "ignores_los": true,
+      "hold_and_shoot": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Obliterate": {

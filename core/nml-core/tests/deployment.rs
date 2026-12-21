@@ -3293,3 +3293,27 @@ fn deploy_partitions_matches_stream_invariants_and_table_dumps() {
         }
     }
 }
+
+/// The roll-off favours neither side. GF / AoF Advanced Rulebook v3.6.0 p.4, ROLL-OFFS: each player rolls one die, the
+/// higher result wins, ties re-roll; the winner deploys first and opens round 1 (p.7). Over 10,000 fresh seeds side 1
+/// must win inside the 99 % band of a fair coin (50 % +/- 2.576 standard errors), and ties re-roll at the fair rate of
+/// a 1-in-6 tie (0.2 extra pairs per roll-off on average). A seat that wins the roll-off more often would also take
+/// the first turn more often, and an AI gate would read that as a seat edge.
+#[test]
+fn the_roll_off_favours_neither_side() {
+    const SEEDS: i64 = 10_000;
+    const Z99: f64 = 2.576;
+    let rolls: Vec<_> = (0..SEEDS).map(deployment::roll_off_seeded).collect();
+    let side1 = rolls.iter().filter(|r| r.winner == 1).count() as f64 / SEEDS as f64;
+    let band = Z99 * (0.25 / SEEDS as f64).sqrt();
+    assert!((side1 - 0.5).abs() <= band, "side 1 wins {:.2} % of {SEEDS} roll-offs, fair band 50 +/- {:.2} %", 100.0 * side1, 100.0 * band);
+    assert!(rolls.iter().all(|r| r.winner == 1 || r.winner == 2), "every roll-off names a winner");
+    let extra = rolls.iter().map(|r| r.attempts.len() - 1).sum::<usize>() as f64 / SEEDS as f64;
+    // a tie per pair is 1/6, so the extra pairs per roll-off are (1/6) / (5/6) = 0.2 on average (sd about 0.49 per roll-off)
+    assert!((extra - 0.2).abs() <= Z99 * (0.24 / SEEDS as f64).sqrt(), "{extra:.3} tie re-rolls per roll-off, fair 0.2");
+    for r in &rolls {
+        let (a, b) = *r.attempts.last().expect("a roll-off draws a pair");
+        assert_eq!(deployment::roll_off_winner(a, b), r.winner, "the last pair decides: {:?}", r.attempts);
+        assert!(r.attempts[..r.attempts.len() - 1].iter().all(|&(x, y)| x == y), "only ties re-roll: {:?}", r.attempts);
+    }
+}
