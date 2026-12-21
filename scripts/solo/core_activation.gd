@@ -446,8 +446,8 @@ static func applies(main) -> bool:
 ## (or "off") is the way back until the switch and the #172 guard are deleted. Tests set the entry per kind. CC-14a / one-core-cast K1:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
-const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "spot_markers", "blast_split",
-	"push", "push_to", "push_replace", "post_melee", "interference", "reanimation", "hero_morale"]
+const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "spot_markers", "tag_target",
+	"blast_split", "push", "push_to", "push_replace", "post_melee", "interference", "reanimation", "hero_morale"]
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
 static var wound_morale_core_runs := 0
@@ -738,7 +738,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
 		+ cast_wound_probes(main, transcript) + effect_wound_probes(main, unit, transcript) \
 		+ dangerous_wound_probes(main, unit, transcript) + reanimation_probes(main, unit, transcript) \
-		+ hero_morale_probes(main, unit, transcript)
+		+ hero_morale_probes(main, unit, transcript) + tag_target_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -796,6 +796,25 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 				and int((target as GameUnit).unit_properties.get("spot_markers", 0)) > 0:
 			ids.append("spot_markers:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		return ids + _push_probes(main, unit)
+	return ids
+
+
+## one-core-beats 6.1: probe `tag_target:<bearer>` for a human Precision Tag bearer whose once-per-game tag is unspent
+## in any declared activation (Hold/Advance/Rush/Charge). AI bearers keep the core's automatic pick.
+static func tag_target_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if not choice_enabled("tag_target") or main._solo_is_ai_unit(unit) \
+			or not transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent"):
+		return []
+	var held := transcript.map(func(e: Dictionary) -> String: return str(e.get("id", "")) if str(e.get("t", "")) == "choice" else "")
+	var ids: Array = []
+	for b in [unit] + unit.get_attached_heroes():
+		var bu := b as GameUnit
+		if bu == null or bu.get_alive_count() <= 0 or bool(bu.unit_properties.get("precision_tag_used", false)):
+			continue
+		if bu.has_special_rule("Precision Tag"):
+			var id := "tag_target:%s" % bu.unit_id
+			if not held.has(id):
+				ids.append(id)
 	return ids
 
 
@@ -1266,6 +1285,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "Versatile Attack mode"
 		"spot_markers":
 			return "Precision Spotter markers"
+		"tag_target":
+			return "Precision Tag target"
 		"blast_split":
 			return "Blast split"
 		"push":
@@ -1306,10 +1327,10 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 			if not options.has(part):
 				return false
 		return true
-	if kind != "wound_alloc":
+	if kind != "wound_alloc" and kind != "tag_target":
 		return options.has(option)
 	for slot in option.split(","):
-		if not options.has(slot):
+		if (kind == "tag_target" and slot.begins_with("max:")) or not options.has(slot):
 			return false
 	return true
 

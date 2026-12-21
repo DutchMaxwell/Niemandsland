@@ -1139,6 +1139,9 @@ const SPOT_MARKERS: &str = "spot_markers:";
 /// The owner's Precision Spotter target (`spot_target:<bearer>`, a free answer: an enemy key in the entry's range and sight, the core
 /// refuses any other); no answer spots the nearest (the AI's rule).
 const SPOT_TARGET: &str = "spot_target:";
+/// The owner's Precision Tag target (`tag_target:<bearer>`, a free answer: one enemy key to stack X tokens, or at 3.6+ 2..=X
+/// comma-separated enemy keys to spread 1 token each); no answer keeps the automatic `tag_picks` rule (AI and recorded games).
+const TAG_TARGET: &str = "tag_target:";
 /// E-24: the ids of the defender's strike-back choice (`strike_back:<charger>:<defender>`, options `strike` / `hold`) start with this.
 const STRIKE_BACK: &str = "strike_back:";
 /// Step 29b: the ids of the defender's Blast split choice (`blast_split:<shooter>:<target>`) start with this.
@@ -1341,7 +1344,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
-        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) {
+        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) {
             free.retain(|w| w.1 != *id);
             free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
@@ -1369,7 +1372,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else {
             return ActStep::Refused {
                 index: i,
-                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {SPOT_TARGET}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE} or {VERSATILE_MODE})"),
+                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {SPOT_TARGET}, {TAG_TARGET}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE} or {VERSATILE_MODE})"),
             };
         }
     }

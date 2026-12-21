@@ -1132,7 +1132,7 @@ static func compare(expected: Dictionary, got: Dictionary, ran_only := false) ->
 		problems.append("provenance: epoch %d in the fixture, %d now" % [
 			int(ep.get("epoch", -1)), int(gp.get("epoch", -1))])
 	if str(ep.get("registry_sha256", "")) != str(gp.get("registry_sha256", "")):
-		problems.append("provenance: registry %s sha256 %s in the fixture, %s now" % [
+		problems.append("provenance: registry %s sha256 %s in the fixture, %s now — re-pin with: python3 tools/repin_goldens.py" % [
 			REGISTRY_SYSTEM, str(ep.get("registry_sha256", "")), str(gp.get("registry_sha256", ""))])
 	var want := {}
 	for c in expected.get("cases", []):

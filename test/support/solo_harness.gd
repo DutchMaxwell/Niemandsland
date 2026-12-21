@@ -895,3 +895,14 @@ static func action_confirm(main: Node) -> PromptCard:
 ## Open the online room's one-time "Play with rules automation?" prompt (layout tests).
 static func ask_rules_start_question(main: Node) -> void:
 	main._ask_rules_start_question()
+
+
+## Deployment begins on an engine-resolved table: the skirmish auras pick before the
+## first unit deploys (epoch 197).
+static func aura_picks_before_deployment(main: Node) -> void:
+	main._aura_picks_before_deployment()
+
+
+## The roll-off result is applied on this table: `side` deploys first, and the auras pick.
+static func roll_off_decided(main: Node, side: int) -> void:
+	main._roll_off_decided(side)
