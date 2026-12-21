@@ -150,7 +150,7 @@ func mesh_or(module: String, fallback: Mesh = null) -> Mesh:
 	return _meshes[path] if _meshes[path] != null else fallback
 
 
-## The module's mesh with the materials it was authored with (the venue kit's scans carry their own textures), LODs generated,
+## The module's mesh with the materials it was authored with (for scans that carry their own textures), LODs generated,
 ## or `fallback` when it is not cached or does not parse.
 func own_mesh_or(module: String, fallback: Mesh = null) -> Mesh:
 	var path := cached_path(module)
