@@ -1217,6 +1217,14 @@ pub(crate) fn say_growth_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
     }
 }
 
+/// `PENDING_EPOCH_TRAY_AP_ONCE`: the line for an own-weapon AP once-record a spell left (`Ctx::spell_ap_name`), next to the
+/// growth AP line: `<spell>: <striker> attacks with AP(+1|-1) (once)`, once per weapon profile that has hits to save.
+pub(crate) fn say_spell_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
+    if let Some((ap, _)) = crate::spell::utility_ap_once(att.spell_ap_name, u32::MAX) {
+        say_rule(tray, "spell_ap", att.side, || format!("{}: {owner} attacks with AP({ap:+}) (once)", att.spell_ap_name));
+    }
+}
+
 /// The table's line before the AP-on-6 batch (`say_on6_ap`): Rending, Destructive or the book entry's name, shooting and melee alike.
 fn say_on6_ap(tray: &mut Tray, p: &ShootProfile, att: &Ctx, ap4: i64, on6: i64) {
     if ap4 > 0 {
@@ -3048,6 +3056,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             }
         }
         say_growth_ap(tray, att, sh.owner);
+        say_spell_ap(tray, att, sh.owner);
         let normal = hits - ap4;
         // SHO-18 (rules 3.6): a Shred ALIAS fires only from a shot over 9".
         let shred_alias_fires = shred_alias_dice
@@ -4200,6 +4209,7 @@ pub fn resolve_melee_leg_wipe(
                 }
             }
             say_growth_ap(tray, sh.att, sh.owner);
+            say_spell_ap(tray, sh.att, sh.owner);
             // 1 = the base shred window — melee NEVER widens: the Shred
             // Boost's charge half needs a pre-charge gap this port never
             // measured (see the NOT-PORTED list on resolve_melee_with_tray).
