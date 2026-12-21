@@ -511,6 +511,7 @@ impl NmlCore {
     #[func]
     fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let seams = self.seams_for_step();
         let slot = self.slab[i].as_ref().unwrap();
         let state = &slot.cap.state;
         let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
@@ -518,7 +519,7 @@ impl NmlCore {
             Ok(t) => t,
             Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
         };
-        let why = nml_core::activation::rush_shot_refusal(&slot.statics, state, si, declared, &t);
+        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams.rules_epoch);
         vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
     }
 
@@ -2232,6 +2233,16 @@ impl NmlCore {
         d.set("quick_shot", f.quick_shot);
         d.set("versatile_reach_range_in", f.versatile_reach_range_in);
         d
+    }
+
+    /// Quick Shot door (`nml_core::unit::quick_shot_allows`): own Quick Shot rule, own shooting grant,
+    /// or (from `PENDING_EPOCH_MARK_GRANTS`) an attackers-side Quick Shot mark on the target.
+    #[func]
+    fn quick_shot_allows(&mut self, profile: VarDictionary, own: Variant, target: Variant, rules_epoch: i64) -> bool {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
+        nml_core::unit::quick_shot_allows(reg, &crate::plain::profile_of(&profile), &own, &target, rules_epoch.max(0) as u32)
     }
 
     /// MOR-15 (rules 3.6, `EPOCH_73_V36`): a WEAPON-borne "Spell Amplifier" adds its `casting_mod` to the bearer's own
