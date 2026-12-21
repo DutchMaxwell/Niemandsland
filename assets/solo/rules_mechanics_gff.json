@@ -1784,6 +1784,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Tear": {
@@ -2346,6 +2358,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fortified": {
@@ -3850,6 +3874,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Tear": {
@@ -4177,6 +4213,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Targeting Visor": {
@@ -5217,6 +5265,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Sturdy": {
@@ -5456,6 +5516,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -5843,6 +5914,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -6625,6 +6708,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Teleport": {
@@ -7230,6 +7325,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -7348,6 +7455,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fortified": {
@@ -7769,6 +7888,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Strafing": {
@@ -10350,6 +10481,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -10430,6 +10572,17 @@
     "book_version": "3.5.3",
     "params": {
      "hit_penalty": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Evasive",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Good Shot": {
@@ -10840,6 +10993,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Strider Aura": {
@@ -11103,6 +11267,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -11797,6 +11973,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Takedown Strike": {
@@ -14965,6 +15153,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Violent": {
