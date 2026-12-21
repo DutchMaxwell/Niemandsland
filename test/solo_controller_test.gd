@@ -2396,8 +2396,8 @@ func test_reanimation_gate_never_prefix_matches_the_aura() -> void:
 
 
 ## Stamp a unit as belonging to a book that actually fields the wave-4 rules, so the SYSTEM-SCOPED
-## registry gate (RulesRegistry) resolves them. The maps are hand-maintained in assets/solo/, so
-## this also proves the shipped data — not only the code.
+## registry gate (RulesRegistry) resolves them. The maps are generated from the local registry into
+## assets/solo/, so this also proves the shipped data — not only the code.
 func _hdf(u: GameUnit, rules: Array) -> GameUnit:
 	u.unit_properties["game_system"] = "gf"
 	u.unit_properties["faction_folder"] = "human_defense_force"

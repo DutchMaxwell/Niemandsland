@@ -644,6 +644,9 @@ pub struct Ctx {
     pub bane_grant: bool,
     /// `EPOCH_96_PARITY_BATCH`: a live Bane Mark on the TARGET's chain (`mods::marked_vs`) — this attack's weapons get Bane, once.
     pub bane_mark_grant: bool,
+    /// `PENDING_EPOCH_V361_BUFF_GRANTS`: a live "Bane in Melee" grant (Bane in Melee Buff) - this melee attack's weapons
+    /// get Bane (dice.rs). Zero on every `ctx_of`.
+    pub bane_melee_grant: bool,
     // --- Wave 2 "Utility Buff" family (gated `acts::rule_on(.., EPOCH_5_TABLE_RULES)`). ---
     /// A live `grants_rule: "Slayer"` — AP(+2) vs Tough 3+, charge or over 9".
     pub slayer_grant: bool,
@@ -4749,6 +4752,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         shred_grant: false,
         bane_grant: false,
         bane_mark_grant: false,
+        bane_melee_grant: false,
         slayer_grant: false,
         surge_grant: false,
         versatile_grant: false,
@@ -4855,7 +4859,9 @@ fn stamp(
         // reading; below 17 "Surge when Shooting" replays the unscooped walk
         // every corpus was recorded with.
         let scope_live = hit.shooting_only
-            && (hit.name != "Surge when Shooting" || rule_on(rules_epoch, EPOCH_17_SURGE_SCOPE));
+            && (hit.name != "Surge when Shooting" || rule_on(rules_epoch, EPOCH_17_SURGE_SCOPE))
+            && (hit.name != "Surge when Shooting Aura"
+                || rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE));
         // EPOCH_50_SURGE_LOW (sweep F, row "Great Sergeant"): the entry's own
         // printed low window — `surge_low: 5` on the plain auto-hit form was
         // dead data in BOTH stamp loops (this walk and the table's alias loop

@@ -10,6 +10,7 @@ pub mod activation;
 pub mod ai_sections;
 pub mod arbitration;
 pub mod boardgen;
+pub mod buff_grants;
 pub mod cast_move_ev;
 pub mod caster_tokens;
 pub mod casualty;

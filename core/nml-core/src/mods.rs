@@ -730,6 +730,31 @@ pub fn granted_shooting_scoped(state: &State, i: usize, rule: &str) -> bool {
     chain_grant_where(state, i, rule, false, |s| s == "shooting")
 }
 
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): whether a grant record's `scope` applies in this attack phase.
+/// `"shooting"` answers only shooting (`!melee`), `"melee"` answers only melee (`melee`);
+/// `""` and `"attacking"` keep both-phase behaviour.
+fn scope_matches_phase(scope: &str, melee: bool) -> bool {
+    !matches!((scope, melee), ("melee", false) | ("shooting", true))
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): phase-aware `granted`. `"shooting"` answers only shooting (`!melee`),
+/// `"melee"` answers only melee (`melee`); `""` and `"attacking"` stay active in both phases.
+pub fn granted_for_phase(state: &State, i: usize, rule: &str, melee: bool) -> bool {
+    chain_grant_where(state, i, rule, false, |s| scope_matches_phase(s, melee))
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): phase-aware `granted_vs`. Same phase-scope rule as `granted_for_phase`.
+pub fn granted_vs_for_phase(state: &State, target: usize, rule: &str, melee: bool) -> bool {
+    chain_grant_where(state, target, rule, true, |s| scope_matches_phase(s, melee))
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): phase-aware non-shooting grant for `unstoppable_mark` — excludes
+/// `"shooting"` (which rides `unstoppable_aura`), keeps `"melee"` out of shooting, and preserves `""` and
+/// `"attacking"` in both phases.
+pub fn granted_mark_for_phase(state: &State, i: usize, rule: &str, melee: bool) -> bool {
+    chain_grant_where(state, i, rule, false, |s| s != "shooting" && scope_matches_phase(s, melee))
+}
+
 /// The chain walk behind the scope-aware grant reads: `scope_ok` filters each
 /// record by its own `scope` ("", "melee", "shooting" — `LiveMod::scope`).
 fn chain_grant_where(
