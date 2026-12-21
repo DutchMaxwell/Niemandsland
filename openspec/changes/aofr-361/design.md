@@ -7,7 +7,8 @@ and a facing held only as the tray's `rotation.y`. The rules core (`core/nml-cor
 square bases are circles (`state.rs` model radius). The one Regiments outcome rule in the core is back-row casualties
 (`casualty.rs`, epoch 131). All shared AoF 3.6.x rules are epoch-wide and therefore already live for `aofr`; the aofr
 rules map is still the 3.5.1 edition. The table draws arcs with a centre apex (`regiment_facing_visualizer.gd
-classify_arc`) and names +X the right flank, which is the unit's left in Godot's frame (front = +Z, right = -X).
+classify_arc`); its flank names already follow the unit's own frame (front = +Z, right = -X, pinned by
+`test/regiment_facing_test.gd`).
 Since #5270 an AI move lands on the tray (centroid; yaw unchanged); the peer copy and the core pose are open.
 
 ## Goals / Non-Goals
@@ -131,7 +132,7 @@ gate per Regiments-only book reader (task 5.2) and per failing pin (task 3.14). 
    them. Reviewed against ADR 0006; boundary tests fix the convention. Blast radius large.
 4. Rules freeze: settled - the freeze comes after the Regiments release, and the epochs stay off until 0.3.18.
 5. Convention errors mirror rules silently (corner rays, left/right): one convention in the core; GDScript only displays
-   it (U1).
+   it (task 7.4), and the flank-name pins of `test/regiment_facing_test.gd` stay as they are.
 6. Army-book wordings unknown until the books are pulled: task 5.2 may grow from 2 to 4+ pull requests.
 7. The opponent has never played a real Regiments game: G-legal (200 games, 0 illegal) blocks the release; strength is
    a later change.

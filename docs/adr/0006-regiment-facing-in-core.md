@@ -9,7 +9,7 @@ Age of Fantasy: Regiments (`aofr`) is played in blocks that face a direction. Fa
 which models shoot, which side a charge hits, who strikes back and how morale is tested (AoF: Regiments Advanced Rules
 v3.6.1). Today the facing exists only on the table: a Regiments unit is a tray (`scripts/regiment_tray.gd`) whose
 `rotation.y` is the facing, the arcs are drawn from the block's centre (`scripts/regiment_facing_visualizer.gd`
-`classify_arc`) and its flank names are mirrored in Godot's frame. The rules core (`core/nml-core`) has no facing, no
+`classify_arc`; its flank names already follow the unit's own left and right). The rules core (`core/nml-core`) has no facing, no
 blocks and no rows, and measures every base as a circle. A rule that depends on facing can therefore only be applied by
 the table, which ADR 0001 (rulebook parity) rules out for engine play, and the opponent cannot plan with facing.
 

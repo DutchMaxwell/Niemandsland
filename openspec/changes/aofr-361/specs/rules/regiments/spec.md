@@ -153,7 +153,7 @@ ends in SHALL be a legal standing place for every model (ADV p.8).
 A block SHALL move and pivot as one rigid frame (RG-01b), and SHALL measure distances and collide from its real bases,
 each an oriented rectangle aligned with the block: it SHALL never end within 1" of another unit except when charging,
 and it SHALL never move through a unit; a straight leg crosses terrain per the shared rules (Difficult caps
-the whole move at 6", Dangerous tests the whole unit) (ADV pp.3-4, 8, 13). Units that are not blocks
+the whole move at 6", Dangerous tests the whole unit) (ADV pp.3-4, 8, 14). Units that are not blocks
 keep their discs; no other game system changes.
 
 #### Scenario: Flush blocks
@@ -243,7 +243,7 @@ battle log SHALL name how many of the unit's models strike.
 
 ### Requirement: (RG-18) A block charged in the flank or rear does not strike back
 A block charged in a flank or the rear SHALL NOT strike back and SHALL gain no fatigue from striking back; its Counter
-first strike SHALL NOT apply (ADV pp.10-11).
+first strike SHALL NOT apply (ADV pp.10-11, 16).
 
 #### Scenario: A flank charge
 - **WHEN** a block is charged in its right flank

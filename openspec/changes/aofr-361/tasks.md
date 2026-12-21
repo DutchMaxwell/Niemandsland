@@ -104,7 +104,9 @@ stated.
 - [ ] 7.1 Both tables agree on a regiment's facing (digest rows; heal by re-sending the tray) (RG-34). After 2.4.
 - [ ] 7.2 The owner answers the consolidation and Shaken pivots online. After 3.11, 3.12.
 - [ ] 7.3 A pivoted regiment survives save, load and rejoin; a save from before this change loads without migration. After 2.4, 1.8.
-- [ ] 7.4 The flank labels name the unit's own left and right (display of the core convention). After 1.1.
+- [ ] 7.4 The table's arcs are drawn from the block's corners as the core answers them (today `classify_arc` uses a
+  centre apex); the flank names keep the unit's own left and right (the pins in `test/regiment_facing_test.gd` stay).
+  After 1.1.
 - [ ] 7.5 A regiment shows its front arrow at all times and its four arcs on selection (RG-35). EYE.
   After 0.8, 7.4.
 - [ ] 7.6 Control hints and the rules cite say 3.6.1 for Regiments. After 5.1.
