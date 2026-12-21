@@ -183,6 +183,12 @@ func apply_mission(layout_seed: int = 0) -> void:
 	_main._solo_apply_mission_if_chosen(layout_seed)
 
 
+## The core objective layout the table draws for a mission (`ai_slots` place by the Solo & Co-op
+## procedure from its rules epoch on); returns the core's stamp.
+func place_core_layout(mission_id: String, layout_seed: int, ai_slots: Array) -> Dictionary:
+	return _main._solo_place_core_layout(MissionCatalog.get_mission(mission_id), layout_seed, ai_slots)
+
+
 func set_solo_roles(winner_slot: int, winner_role: String) -> void:
 	_main._solo_roles_set(winner_slot, winner_role)
 

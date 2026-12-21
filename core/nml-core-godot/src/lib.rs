@@ -3965,8 +3965,10 @@ impl NmlCore {
     /// count), the roll-off for the first placer, then alternate markers outside both deployment zones, over 9" apart and
     /// never on impassable terrain. `query_json`: `{"seed", "count" (the mission's raw catalog value), "style" (a
     /// DeploymentCatalog style), "cells": [[cx, cz, type], ...] (the board's 3" grid, non-empty cells), "n" (grid
-    /// dimension), "table_in": [w, d]}`. Returns the stamp `{mode, count_roll, first_placer, layout_seed, edge_margin_in,
-    /// positions: [[x, z], ...] (integer inches, table-centred), placed_by, swept}`.
+    /// dimension), "table_in": [w, d], "ai_slots" (optional: the slots that place by the Solo & Co-op procedure),
+    /// "rules_epoch" (optional, 0 = the recorded draw)}`. Returns the stamp `{mode, count_roll, first_placer, layout_seed,
+    /// edge_margin_in, positions: [[x, z], ...] (integer inches, table-centred), placed_by, swept, log}` (`log`: one
+    /// battle-log line per AI marker, `objectives::generate_solo`).
     #[func]
     fn objectives_generate(&self, query_json: GString) -> VarDictionary {
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
@@ -3975,10 +3977,12 @@ impl NmlCore {
             .filter_map(|c| c.as_array().filter(|c| c.len() >= 3).map(|c| ((int(&c[0]), int(&c[1])), int(&c[2]) as i32)))
             .collect();
         let cells = nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"]));
-        let zones = nml_core::objectives::zones_of_style(&q["style"]);
         let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
         let count = if q["count"].is_null() { serde_json::json!("d3+2") } else { q["count"].clone() };
-        let lay = nml_core::objectives::generate(int(&q["seed"]), &count, &zones, &cells, size(0, 72.0), size(1, 48.0));
+        let ai: Vec<i64> = q["ai_slots"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
+        let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
+        let lay = nml_core::objectives::generate_solo(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
+            size(1, 48.0), &ai, epoch);
         let mut positions = VarArray::new();
         for &(x, z) in &lay.positions {
             positions.push(&varray![x, z].to_variant());
@@ -3992,6 +3996,7 @@ impl NmlCore {
         d.set("positions", &positions);
         d.set("placed_by", &lay.placed_by.iter().copied().collect::<PackedInt64Array>());
         d.set("swept", lay.swept);
+        d.set("log", &lay.log.iter().map(|l| GString::from(l.as_str())).collect::<PackedStringArray>());
         d
     }
 
@@ -4053,6 +4058,48 @@ impl NmlCore {
         let mut d = VarDictionary::new();
         d.set("attempts", &attempts);
         d.set("winner", r.winner);
+        d
+    }
+
+    /// The solo opponent's activation pick by deployment-edge sections (`ai_sections::pick`), live from
+    /// `acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS`. `query_json` = `{edge, w_m, d_m, units: [{id, x_m, z_m, prefer}]}`.
+    /// Below the epoch: `{"live": false}` and no draw. From it: the D3 and the die drawn off the caller's
+    /// `RandomNumberGenerator` (state written back), `{"live": true, "sizes": [n1, n2, n3], "rolled", "used", "die",
+    /// "picked" (index into units), "drawn_from" (the units the die ran over)}`; `{}` + `last_error()` on a null stream, a bad query or nothing to pick.
+    #[func]
+    fn ai_activation_section(
+        &mut self, rng: Option<Gd<godot::classes::RandomNumberGenerator>>, query_json: GString, rules_epoch: i64,
+    ) -> VarDictionary {
+        self.last_error.clear();
+        let mut d = VarDictionary::new();
+        if !nml_core::acts::rule_on(u32::try_from(rules_epoch).unwrap_or(0), nml_core::acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS) {
+            d.set("live", false);
+            return d;
+        }
+        let Some(mut stream) = rng else {
+            self.last_error = "ai_activation_section: null RandomNumberGenerator".to_string();
+            return d;
+        };
+        let q: nml_core::ai_sections::SectionQuery = match serde_json::from_str(&query_json.to_string()) {
+            Ok(q) => q,
+            Err(e) => {
+                self.last_error = format!("ai_activation_section: bad query: {e}");
+                return d;
+            }
+        };
+        let mut core_rng = nml_core::rng::GodotRng { state: stream.get_state(), inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
+        let Some(p) = nml_core::ai_sections::pick(&q, &mut core_rng) else {
+            self.last_error = format!("ai_activation_section: nothing to pick on edge '{}'", q.edge);
+            return d;
+        };
+        stream.set_state(core_rng.state);
+        d.set("live", true);
+        d.set("sizes", &p.sizes.iter().map(|&n| n as i64).collect::<PackedInt64Array>());
+        d.set("rolled", p.rolled);
+        d.set("used", p.used);
+        d.set("die", p.die);
+        d.set("picked", p.picked as i64);
+        d.set("drawn_from", p.drawn_from as i64);
         d
     }
 

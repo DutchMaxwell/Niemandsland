@@ -33,9 +33,13 @@ kept as written.
 
 - **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.
 
-- **Pending rules epoch 187: NACHTMAHR places its own objective markers by the Solo & Co-op procedure.** On its turn to place a marker, the opponent rolls one of six equal cells of the allowed area and puts the marker at the cell's centre; a centre the placement rules forbid moves toward a second rolled cell just far enough to be legal, and the battle log names the rule and the cell. The rules core does this from epoch 187; the table starts asking for it in a later step, and until then every layout is drawn as before.
+- **Pending rules epoch 187: NACHTMAHR places its own objective markers by the Solo & Co-op procedure.** On its turn to place a marker, the opponent rolls one of six equal cells of the allowed area and puts the marker at the cell's centre; a centre the placement rules forbid moves toward a second rolled cell just far enough to be legal, and the battle log names the rule and the cell. The rules core does this from epoch 187; below it every layout is drawn as before.
+
+- **Every alternating mission sets up its objectives on an empty table.** Pitched Battle, Capture & Hold, Relic Hunt and Ambush now get the rulebook layout automatically, as Duel always did: the count roll, the roll-off for the first placer and alternating markers. Markers already on the table stay, and nothing is drawn over them. The table tells the rules core which slots NACHTMAHR plays, so from epoch 187 its markers follow the Solo & Co-op procedure, with one battle-log line each.
 
 ### Fixed
+
+- **A spell whose army-book name carries a stray space finds its spell data again.** Spells whose army-book name carries a stray space (e.g. Dwarf Guilds runes, Spirit Leech) show their effect text in the cast picker and the battle log again and keep their reach ring.
 
 - **A spell's hover ring follows the repo spell list.** The purple reach ring around the caster now takes its radius from the built-in spell data used by the solo game, not from a distance parsed out of the army book's wording. They agree on every current spell, so no ring changes size today; a wording edit can no longer move it.
 
