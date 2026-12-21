@@ -284,6 +284,23 @@ fn r6_melee_takedown_model_opens_and_differs_from_auto() {
     assert_eq!(pick_s.wounds[2], vec![2, 3]);
 }
 
+/// Rules must log: a melee Takedown names the model it took, in the volley's shape ("Takedown (<weapon>): the <label> of
+/// <unit> is killed"), whether the owner picked it or the core did. A log line moves no outcome.
+#[test]
+fn a_melee_takedown_names_the_picked_model_in_the_battle_log() {
+    let terrain = flat_board();
+    let mut td = blade(1, 1);
+    td.takedown = true;
+    td.deadly = 3;
+    let (st, statics) = melee_line(6.0, 1, 3, vec![td], 2, 3, vec![]);
+    let picked = vec![Begin, charge_intent("b"), Choice { id: "takedown_model:a:b:melee".into(), option: "slot:0".into() }];
+    for t in [picked, vec![Begin, charge_intent("b")]] {
+        let ActStep::Done { lines, .. } = drive_charge(&statics, &st, &terrain, t, hit_fail_pass) else { panic!("the charge must resolve") };
+        let said: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        assert!(said.contains(&"Takedown (Blade): the Tough(3) model of Defender is killed"), "no line names the Takedown pick: {said:?}");
+    }
+}
+
 /// EPOCH_131_REGIMENT_BACK_ROW at the step API: a 4-model `aofr` defender (a regiment on the table) charged by blades.
 /// Plain wounds land on its back row from 131 (below, the casualty rank's pick). A Takedown strike lands on the model it
 /// picks on BOTH legs, and the landing names that slot: AoF:R 3.5.1 p.16 "may pick any model in the target unit"; the
@@ -342,7 +359,9 @@ fn melee_takedown_at_joined_hero_full(epoch: u32, t: Vec<Input>, (host_def, hero
     st.roster = Rc::new(Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 2, 3] });
     let mut p = st.profiles.list[0].clone();
     p.game_system = "gf".into();
-    st.profiles = Rc::new(Profiles { list: vec![p; 4], index: Default::default() });
+    // the profile names match the statics' (as `unit.rs` builds a `UnitStatic` from its profile)
+    let list = ["Charger", "Defender", "Hero1", "Far"].map(|n| crate::state::Profile { name: n.into(), ..p.clone() }).to_vec();
+    st.profiles = Rc::new(Profiles { list, index: Default::default() });
     let at = |x: f64, z: f64| [x * IN2M, 0.0, z * IN2M];
     st.positions = vec![vec![at(0.0, 0.0)], vec![at(6.0, 0.0)], vec![at(6.0, 1.5)], vec![at(30.0, 30.0)]];
     st.radii = Rc::new(vec![vec![0.5 * IN2M]; 4]);
@@ -429,6 +448,7 @@ fn a_second_melee_takedown_group_saves_at_the_hosts_defense_from_192() {
     assert_eq!(saves.get(), 2, "two save rolls: {said:?}");
     assert_eq!(state.wounds[2], vec![2], "the first group wounds the Hero: {said:?}");
     assert!(state.wounds[1].is_empty(), "the second group's 4 fails at the host's 5+: {said:?}");
+    assert!(said.contains(&"Takedown (Blade): the Hero1 of Defender is wounded"), "the log names the picked Hero: {said:?}");
 }
 
 #[test]
