@@ -29,6 +29,7 @@ const GAP_ABOVE_TAB := 12
 const REFRESH_INTERVAL := 0.4
 
 # Injected by main.gd.
+var _marks := preload("res://scripts/hud/aura_pick_marks.gd").new()
 var army_manager: OPRArmyManager = null
 var save_manager: SaveManager
 var object_manager = null
@@ -62,6 +63,7 @@ var _refresh_timer: Timer = null
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_marks)
 	_build_tab()
 	_build_strip()
 	_build_presented()
@@ -456,6 +458,8 @@ func _refresh_status() -> void:
 	# after those links resolve, and the next tick can read the live units again.
 	if save_manager != null and save_manager.is_restore_in_flight():
 		return
+	if army_manager != null:
+		_marks.refresh(army_manager.game_units)
 	var rebuilt := false
 	for unit: GameUnit in _local_units():
 		var entry = _cards.get(unit.unit_id)
@@ -509,7 +513,8 @@ func _has_tough_rule(unit: GameUnit) -> bool:
 func _card_data(unit: GameUnit) -> Dictionary:
 	var alive: int = unit.get_alive_count()
 	var data: Dictionary = {
-		"name": unit.get_name(),
+		"name": AuraPicks.display_name(unit),
+		"aura_sources": _marks.sources.get(unit, []),
 		"points": unit.get_cost(),
 		"quality": unit.get_quality(),
 		"defense": unit.get_defense(),
@@ -557,6 +562,8 @@ func _card_data(unit: GameUnit) -> Dictionary:
 	var seen_rules := {}
 	for r in unit.get_special_rules():
 		var nm: String = str(r.get("name", "")) if r is Dictionary else str(r)
+		if nm in _marks.grants.get(unit, []):
+			continue
 		if not nm.is_empty() and not granted_by_item.has(nm) and not seen_rules.has(nm):
 			seen_rules[nm] = true
 			data["rules_list"].append(nm)

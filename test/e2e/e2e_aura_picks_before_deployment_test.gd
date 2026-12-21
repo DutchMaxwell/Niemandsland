@@ -1,26 +1,27 @@
 extends GdUnitTestSuite
-## From rules epoch 197 the skirmish auras pick before the first unit deploys on every table the engine resolves
-## (`CoreActivation.applies`): a solo table with an AI seat, an Automatic hot-seat table and an Automatic online room; a
-## Manual room keeps the battle-start picks. The real core picks (Firefight Dwarf Guilds' Infiltrate Aura: the two dearest
-## friendly units), so a picked unit may deploy by Infiltrate. RED: the main hook not calling `AuraPicks.before_deployment`.
-
+## The table must get a human choice before it grants deployment rules. No draft may
+## reach a synced unit, a battle log or another seat.
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "models": 1, "z_step_in": 1.2, "game_system": "gff",
 	"faction_folder": "dwarf_guilds", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
-const LINE := "Infiltrate: Bearer's Infiltrate Aura also reaches Veteran and Elite (picked before deployment)"
+const RULE := "Infiltrate Aura"
 
 
 class WireNet extends "res://scripts/network_manager.gd":
+	var sent := []
+	var slot := 1
 	func is_multiplayer_active() -> bool:
 		return true
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return true
 	func send_command(_type: String, _payload: Variant = {}, _target_peer: int = 0) -> bool:
+		if _type.begins_with("aura_"):
+			sent.append([_type, _payload.duplicate(true)])
 		return true
 	func get_my_player_slot() -> int:
-		return 1
+		return slot
 
 
 var _runner: GdUnitSceneRunner
@@ -28,6 +29,9 @@ var _main: Node
 var _root_before: Array
 var _real_net: Node
 var _epoch_before: int
+var _units: Dictionary[String, GameUnit] = {}
+var _lines: Array[String] = []
+var _panel: Node
 
 
 func before_test() -> void:
@@ -45,85 +49,243 @@ func after_test() -> void:
 	if _main != null:
 		_main.network_manager = _real_net
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_units.clear()
+	_lines.clear()
+	_panel = null
 	_main = null
 	_runner = null
 
 
-## Builds the board on the table `seat` ("solo", "hotseat", "online", "manual") at `epoch`, then runs `how`: the hook
-## itself, or the roll-off result. Answers who got the grant, the reserve claims and the battle-log lines.
-func _picks(seat: String, epoch: int, how := "hook") -> Dictionary:
+func _open(seat: String, epoch := 197, second := true, multiple := false) -> void:
 	AiActRecorder.rules_epoch = epoch
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL if seat == "manual" else RulesAutomation.Level.AUTOMATIC
 	if seat == "solo":
 		SoloHarness.start(_main, [2], 1)
 	else:
 		_main.solo_ai_slots = {}
-	if seat == "online":
+	if seat in ["online", "guest"]:
 		var net: WireNet = auto_free(WireNet.new())
 		net.army_manager = _main.opr_army_manager
 		_main.network_manager = net
-	var units := {}
-	for row in [["Bearer", 1, ["Infiltrate Aura"], 50, 0.0], ["Veteran", 1, [], 60, 4.0], ["Warrior", 1, [], 35, 8.0],
-			["Elite", 1, [], 55, 12.0], ["Foe", 2, [], 90, 30.0]]:
-		var u: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": row[1], "name": row[0], "x_in": row[4],
-			"rules": row[2]}, true), RIFLE)
-		u.unit_properties["cost"] = row[3]
-		units[row[0]] = u
-	var lines: Array = []
-	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
-	_main.battle_log.entry_added.connect(tap)
-	if how == "roll_off":
-		SoloHarness.roll_off_decided(_main, 1)
-	else:
-		SoloHarness.aura_picks_before_deployment(_main)
-		SoloHarness.aura_picks_before_deployment(_main)   # a second call (battle start after the roll-off) picks nothing
-	_main.battle_log.entry_added.disconnect(tap)
-	var granted: Array = []
-	var claims: Array = []
-	for name in ["Veteran", "Warrior", "Elite"]:
-		if (units[name] as GameUnit).unit_properties.get("special_rules", []).has("Infiltrate (aura)"):
-			granted.append(name)
-		if bool(SoloController.reserve_claim_of(units[name])["reserve"]):
-			claims.append(name)
-	return {"granted": granted, "claims": claims, "lines": lines.filter(func(l: String) -> bool: return l.begins_with("Infiltrate:"))}
+		net.peer_to_slot = {1: 1, 21: 2}
+		net.slot = 2 if seat == "guest" else 1
+	for row in [["Bearer", 1, [] if seat == "second_only" else [RULE], 50, 0.0], ["Veteran", 1, [], 60, 4.0], ["Warrior", 1, [], 35, 8.0],
+			["Elite", 1, [RULE] if multiple else [], 55, 12.0], ["Captain", 2, [RULE] if second else [], 45, 28.0], ["Foe", 2, [], 90, 30.0]]:
+		var unit: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": row[1], "name": row[0],
+			"x_in": row[4], "rules": row[2]}, true), RIFLE)
+		unit.unit_properties["cost"] = row[3]
+		_units[row[0]] = unit
+	if multiple:
+		_units.Warrior.unit_properties["display_suffix"] = " (2)"
+	_main.battle_log.entry_added.connect(func(e: Dictionary) -> void:
+		if RULE in str(e.text):
+			_lines.append(str(e.text)))
+	SoloHarness.roll_off_decided(_main, 1)
+	_panel = _main.get_node_or_null("AuraPickPanel")
 
 
-func _assert_picked(r: Dictionary, what: String) -> void:
-	assert_array(r["granted"]).override_failure_message("%s: the picks %s" % [what, r]).is_equal(["Veteran", "Elite"])
-	assert_array(r["claims"]).override_failure_message("%s: the picks do not deploy by Infiltrate %s" % [what, r]) \
-		.is_equal(["Veteran", "Elite"])
-	assert_array(r["lines"]).override_failure_message("%s: one line per aura %s" % [what, r]).is_equal([LINE])
+func _check_draft() -> bool:
+	for unit in _units.values():
+		assert_bool(unit.unit_properties.has("aura_picks_fixed")).is_false()
+		assert_bool(unit.has_special_rule("Infiltrate (aura)")).is_false()
+	assert_array(_lines).is_empty()
+	assert_object(_panel).is_not_null()
+	return _panel != null
 
 
-func test_a_solo_table_picks_before_deployment_from_197() -> void:
-	_assert_picked(_picks("solo", 197), "solo")
+func _pick(unit: String) -> void:
+	for row in _panel.get_node("%Rows").get_children():
+		if row.get_meta("unit_id", "") == _units[unit].unit_id:
+			assert_bool(row.disabled).is_false()
+			row.pressed.emit()
+			return
+	fail("No roster row for " + unit)
 
 
-func test_an_automatic_hot_seat_table_picks_when_the_roll_off_decides() -> void:
-	_assert_picked(_picks("hotseat", 197, "roll_off"), "hot-seat roll-off")
+func _press(button: String) -> void:
+	var control: Button = _panel.get_node("%" + button)
+	assert_bool(control.is_visible_in_tree()).is_true()
+	assert_bool(control.disabled).is_false()
+	control.pressed.emit()
 
 
-func test_an_automatic_hot_seat_table_picks_before_deployment_from_197() -> void:
-	_assert_picked(_picks("hotseat", 197), "hot-seat")
+func _assert_fixed(bearer: String, names: Array) -> void:
+	assert_array(_units[bearer].unit_properties.get("aura_picks_fixed", [])).is_equal([RULE])
+	var ids := names.map(func(n: String) -> String: return _units[n].unit_id)
+	assert_array(Array(_units[bearer].unit_properties.get("aura_picks", {}).get(RULE, []))).is_equal(ids)
+	for n in names:
+		assert_bool(bool(SoloController.reserve_claim_of(_units[n])["reserve"])).is_true()
 
 
-func test_an_automatic_online_room_picks_before_deployment_from_197() -> void:
-	_assert_picked(_picks("online", 197), "online")
+func test_solo_can_pick_one_cheaper_unit_and_ai_keeps_the_core_defaults() -> void:
+	_open("solo")
+	if not _check_draft():
+		return
+	_pick("Warrior")
+	SoloHarness.aura_picks_before_deployment(_main)
+	assert_object(_main.get_node("AuraPickPanel")).is_same(_panel)
+	_check_draft()
+	await _runner.simulate_frames(3)
+	var roster_height: float = _panel.get_node("%Panel").size.y
+	_press("Confirm")
+	await _runner.simulate_frames(3)
+	var bounds: Rect2 = _panel.get_node("%Panel").get_global_rect()
+	assert_float(bounds.position.y).is_greater(0.0)
+	assert_float(bounds.size.y).is_less(roster_height)
+	_assert_fixed("Bearer", ["Warrior"])
+	_assert_fixed("Captain", ["Foe"])
+	assert_bool(_units.Veteran.has_special_rule("Infiltrate (aura)")).is_false()
+	assert_array(_lines).has_size(2)
+	_press("Continue")
+	SoloHarness.aura_picks_before_deployment(_main)
+	assert_array(AuraPicks.at_battle_start(_main.opr_army_manager)).is_empty()
+	_assert_fixed("Bearer", ["Warrior"])
+	assert_array(_lines).has_size(2)
 
 
-func test_a_manual_room_keeps_the_battle_start_picks() -> void:
-	var r := _picks("manual", 197)
-	assert_array(r["granted"]).is_empty()
-	assert_array(r["lines"]).is_empty()
+func test_limit_remove_clear_and_skip_leave_both_slots_empty() -> void:
+	_open("hotseat", 197, false)
+	if not _check_draft():
+		return
+	_pick("Elite")
+	_pick("Warrior")
+	for row in _panel.get_node("%Rows").get_children():
+		assert_bool(row.disabled).is_equal(row.get_meta("unit_id") == _units.Veteran.unit_id)
+	_press("Slot1")
+	_pick("Veteran")
+	_press("Clear")
+	assert_str(_panel.get_node("%Confirm").text).is_equal("Skip picks")
+	_press("Confirm")
+	_assert_fixed("Bearer", [])
+	assert_array(AuraPicks.at_battle_start(_main.opr_army_manager)).is_empty()
+	_assert_fixed("Bearer", [])
+	assert_array(_lines).has_size(1)
+	assert_str(_lines[0]).contains("no other unit")
 
 
-func test_at_196_no_table_picks_before_deployment() -> void:
-	for seat in ["solo", "hotseat", "online"]:
-		var r := _picks(seat, 196)
-		assert_array(r["granted"] + r["claims"] + r["lines"]).override_failure_message("%s at 196: %s" % [seat, r]).is_empty()
+func test_hot_seat_uses_a_private_handover() -> void:
+	_open("hotseat")
+	if not _check_draft():
+		return
+	_pick("Elite")
+	_press("Confirm")
+	assert_bool(_panel.get_node("%Rows").is_visible_in_tree()).is_false()
+	_check_draft()
+	_press("Handover")
+	_pick("Foe")
+	_check_draft()
+	_press("Confirm")
+	_assert_fixed("Bearer", ["Elite"])
+	_assert_fixed("Captain", ["Foe"])
+	assert_array(_lines).has_size(2)
 
 
-## Online every table computes the picks itself at the roll-off result. Two table states built from the same shared data
+func test_online_reveals_only_after_both_lock_and_validates_the_other_player() -> void:
+	_open("online")
+	if not _check_draft():
+		return
+	var net := _main.network_manager as WireNet
+	_pick("Veteran")
+	_press("Confirm")
+	_check_draft()
+	assert_array(net.sent).is_equal([["aura_ready", {}]])
+	_real_net.command_received.emit("aura_ready", {}, 33)
+	assert_array(net.sent).has_size(1)
+	_real_net.command_received.emit("aura_ready", {}, 21)
+	assert_array(net.sent.back()).is_equal(["aura_picks", {"picks": [[_units.Veteran.unit_id]]}])
+	_real_net.command_received.emit("aura_picks", {"picks": [[_units.Warrior.unit_id]]}, 21)
+	_check_draft()
+	_real_net.command_received.emit("aura_picks", {"picks": [[_units.Foe.unit_id]]}, 21)
+	_assert_fixed("Bearer", ["Veteran"])
+	_assert_fixed("Captain", ["Foe"])
+	_real_net.command_received.emit("aura_picks", {"picks": [[]]}, 21)
+	_assert_fixed("Captain", ["Foe"])
+	assert_array(_lines).has_size(2)
+
+
+func test_the_second_player_gets_a_handover_even_if_the_first_has_no_choices() -> void:
+	_open("second_only")
+	if not _check_draft():
+		return
+	assert_bool(_panel.get_node("%Rows").is_visible_in_tree()).is_false()
+	_press("Handover")
+	_pick("Foe")
+	_press("Confirm")
+	_assert_fixed("Captain", ["Foe"])
+	assert_array(_lines).has_size(1)
+
+
+func test_guest_without_picks_waits_for_the_host() -> void:
+	_open("guest", 197, false)
+	if not _check_draft():
+		return
+	assert_bool(_panel.get_node("%Rows").is_visible_in_tree()).is_false()
+	_real_net.command_received.emit("aura_ready", {}, 1)
+	_real_net.command_received.emit("aura_picks", {"picks": [[_units.Veteran.unit_id]]}, 1)
+	_assert_fixed("Bearer", ["Veteran"])
+	assert_array(_lines).has_size(1)
+
+
+func _sources() -> String:
+	var text := ""
+	for label in _main.unit_dock.find_children("*", "Label", true, false):
+		if "From " in label.text and "Infiltrate" in label.text:
+			text += label.text
+	return text
+
+
+func test_multiple_auras_review_and_independent_source_loss_on_the_card() -> void:
+	_open("hotseat", 197, false, true)
+	if not _check_draft():
+		return
+	assert_str(CommandPicks.refusal(_main, _units.Bearer, RULE)).is_not_empty()
+	_pick("Warrior")
+	_press("Confirm")
+	_pick("Warrior")
+	_press("Confirm")
+	_press("Back")
+	_press("Confirm")
+	_check_draft()
+	_press("Confirm")
+	_assert_fixed("Bearer", ["Warrior"])
+	_assert_fixed("Elite", ["Warrior"])
+	assert_array(_lines).has_size(2)
+	for line in _lines:
+		assert_str(line).contains("Warrior (2)")
+	_press("Continue")
+	var army: OPRArmyManager = _main.opr_army_manager
+	AuraPicks.at_battle_start(army)
+	_main.unit_dock.present_unit(_units.Warrior)
+	await get_tree().create_timer(0.6).timeout
+	assert_str(_sources()).contains("From Bearer").contains("From Elite").contains("Lost if the bearer is killed")
+	_units.Bearer.models[0].is_alive = false
+	await get_tree().create_timer(0.6).timeout
+	assert_str(_sources()).not_contains("From Bearer").contains("From Elite")
+	_units.Warrior.unit_properties["ambush_reserve"] = true
+	await get_tree().create_timer(0.6).timeout
+	assert_str(_sources()).contains("From Elite").not_contains("Lost if")
+	_units.Elite.models[0].is_alive = false
+	AuraPicks.settle()
+	_units.Warrior.unit_properties["ambush_reserve"] = false
+	await get_tree().create_timer(0.6).timeout
+	assert_str(_sources()).contains("From Elite").not_contains("Lost if")
+
+
+func test_a_manual_room_keeps_battle_start_picks() -> void:
+	_open("manual")
+	assert_object(_panel).is_null()
+	assert_array(_lines).is_empty()
+	assert_bool(_units.Bearer.unit_properties.has("aura_picks_fixed")).is_false()
+
+
+func test_no_prompt_before_the_epoch() -> void:
+	_open("online", 196)
+	assert_object(_panel).is_null()
+	assert_array(_lines).is_empty()
+	assert_bool(_units.Bearer.unit_properties.has("aura_picks_fixed")).is_false()
+
+
+## Both tables must have the same default choices for an AI seat. Two tables built from the same shared data
 ## (the synced unit ids and unit_properties, the second built in the opposite order, as a guest rebuilds a transfer) reach
 ## the same picks, grants and line. Veteran and Elite cost the same: the core breaks the tie by unit key, not by order.
 func test_two_online_tables_from_the_same_shared_data_pick_alike() -> void:
@@ -155,11 +317,7 @@ func test_two_online_tables_from_the_same_shared_data_pick_alike() -> void:
 				u.unit_id = entry[0]
 				u.unit_properties = (entry[1] as Dictionary).duplicate(true)
 				_main.opr_army_manager.game_units[u.unit_id] = u
-		var lines: Array = []
-		var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
-		_main.battle_log.entry_added.connect(tap)
-		SoloHarness.roll_off_decided(_main, 1)
-		_main.battle_log.entry_added.disconnect(tap)
+		var lines := AuraPicks.before_deployment(_main.opr_army_manager)
 		var state := {"lines": lines.filter(func(l: String) -> bool: return l.begins_with("Infiltrate:"))}
 		for entry in shared:
 			var u: GameUnit = _main.opr_army_manager.game_units[entry[0]]
