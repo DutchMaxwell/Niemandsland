@@ -8631,6 +8631,26 @@ pub fn shoot_flags(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Shoot
         },
     }
 }
+
+/// Quick Shot ("may shoot after using Rush actions"): own book rule, own shooting grant,
+/// or (from `PENDING_EPOCH_MARK_GRANTS`) an attackers-side Quick Shot mark on `target`.
+pub fn quick_shot_allows(
+    reg: &mut Registries,
+    p: &Profile,
+    own: &[crate::mods::TableMod],
+    target: &[crate::mods::TableMod],
+    rules_epoch: u32,
+) -> bool {
+    if shoot_flags(reg, p, rules_epoch).quick_shot {
+        return true;
+    }
+    let vs: &[crate::mods::TableMod] = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS) {
+        target
+    } else {
+        &[]
+    };
+    crate::mods::table_granted_rules(own, vs, true).iter().any(|r| r == "Quick Shot")
+}
 impl UnitStatic {
     /// The legacy epoch-0 build — every corpus recorded before
     /// `Knobs::rules_epoch` existed reads back that epoch, so this answers

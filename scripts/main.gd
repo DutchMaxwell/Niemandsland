@@ -9756,8 +9756,7 @@ func _solo_auto_point_can_shoot(unit: GameUnit, verb: int) -> bool:
 		return false
 	return verb == AiDecision.Action.ADVANCE \
 		or (verb == AiDecision.Action.RUSH and (CoreActivation.quick_shot(unit, null) \
-			or (AiActRecorder.rules_epoch >= 199 and drag_line_targets(unit).any(
-				func(e: GameUnit) -> bool: return CoreActivation.quick_shot(unit, e)))))
+			or drag_line_targets(unit).any(func(e: GameUnit) -> bool: return CoreActivation.quick_shot(unit, e))))
 
 
 ## Automodus steps 1.8b/1.8f + OD 2/4/7: the Rush/Advance ghosts for a table point (clamped to the
@@ -9835,12 +9834,12 @@ func _solo_open_shot_pick(unit: GameUnit, verb: int) -> bool:
 		return false
 	var quick := verb == AiDecision.Action.RUSH
 	var own_quick := CoreActivation.quick_shot(unit, null)
-	var mark_quick := quick and not own_quick and AiActRecorder.rules_epoch >= 199
-	# The test player_intent uses (solo_controller.gd), with no target yet: own rule/grant, or a marked enemy from 199.
-	if quick and not own_quick and not mark_quick:
+	var mark_quick := quick and not own_quick
+	var targets: Array = drag_line_targets(unit)
+	if mark_quick and not targets.any(func(e: GameUnit) -> bool: return CoreActivation.quick_shot(unit, e)):
 		return false
 	var label := "Quick Shot" if quick else "Advance & Shoot"
-	var lit: Array = drag_line_targets(unit).filter(func(e: GameUnit) -> bool:
+	var lit: Array = targets.filter(func(e: GameUnit) -> bool:
 		return (not mark_quick or CoreActivation.quick_shot(unit, e)) and _solo_volley_sighted(unit, e) > 0)
 	if lit.is_empty():
 		if mark_quick:

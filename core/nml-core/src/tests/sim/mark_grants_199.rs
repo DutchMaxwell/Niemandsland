@@ -93,6 +93,19 @@ fn quick_shot_mark_lets_a_rushing_unit_shoot_only_a_marked_enemy_and_spends_the_
     assert!(shot_old.rolls.is_empty(), "at 198 Rush+shoot via Quick Shot Mark stays inactive");
     assert_eq!(next_old.buffs[2].len(), 1, "at 198 mark stays unspent");
     assert!(matches!(step_at("b", GATE - 1), ActStep::Refused { .. }), "at 198 human Rush+shoot at marked b is refused");
+
+    // Table Quick Shot door (`unit::quick_shot_allows`): target-side mark activates only from 199; own grant stays active at both.
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    let plain_p: crate::state::Profile = serde_json::from_str(
+        r#"{"unit_id":"a","name":"a","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"base_radius":0.016,"game_system":"gf","faction_folder":"battle_brothers"}"#,
+    ).unwrap();
+    let mark_mod = crate::mods::TableMod { grants_rule: "Quick Shot".into(), scope: "shooting".into(), attackers: true, ..Default::default() };
+    let own_mod = crate::mods::TableMod { grants_rule: "Quick Shot".into(), scope: "shooting".into(), attackers: false, ..Default::default() };
+    assert!(!crate::unit::quick_shot_allows(&mut reg, &plain_p, &[], std::slice::from_ref(&mark_mod), GATE - 1));
+    assert!(crate::unit::quick_shot_allows(&mut reg, &plain_p, &[], std::slice::from_ref(&mark_mod), GATE));
+    assert!(crate::unit::quick_shot_allows(&mut reg, &plain_p, std::slice::from_ref(&own_mod), &[], GATE - 1));
+    assert!(crate::unit::quick_shot_allows(&mut reg, &plain_p, std::slice::from_ref(&own_mod), &[], GATE));
+    assert!(!crate::unit::quick_shot_allows(&mut reg, &plain_p, &[], &[], GATE));
 }
 
 fn range_buff_fixture(system: &str, faction: &str, rule: &str, epoch: u32) -> (State, Vec<UnitStatic>) {
