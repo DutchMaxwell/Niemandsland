@@ -3733,7 +3733,7 @@ pub fn resolve_melee_leg(
 ) -> ShootResult {
     resolve_melee_leg_wipe(
         strikers, def, def_owner, charging, cond_ap_dice, shred_alias_dice, deadly_per_model, charge_from_in,
-        screened_melee, tray_exact, hits_first, fatigue_mutes_sixes, tally_post_regen, None, &[], tray,
+        screened_melee, tray_exact, hits_first, fatigue_mutes_sixes, tally_post_regen, None, &[], None, tray,
     )
 }
 
@@ -3761,6 +3761,9 @@ pub fn resolve_melee_leg_wipe(
     deadly_wipes: Option<&dyn Fn(&ShootResult) -> bool>,
     // The skirmish Blast spread's neighbour models, as the volley's `blast_spread`; empty = the plain multiply.
     blast_spread: &[i64],
+    // Pending epoch 192: the joined Hero a melee Takedown picked, as `(its own Defense, its label)`; its Takedown weapons save
+    // at that Defense as a unit of [1] (GF v3.6.1 p.2), the volley's pick since `EPOCH_180_TAKEDOWN_HERO`. `None` = the unit's.
+    takedown_own: Option<(i64, &str)>,
     tray: &mut Tray,
 ) -> ShootResult {
     // The alias's charged leg fires on the CHARGER's strikes only — a
@@ -3780,6 +3783,7 @@ pub fn resolve_melee_leg_wipe(
     // fold's melee twin (Shielded is the whole melee Defense ladder here).
     let mut shielded_alias_fired = false;
     let mut defense_token_fired = false;
+    let mut takedown_own_said = false;
     // (1) Unpredictable :5957 — ONE die for the whole phase, before anything
     //     else: 1-3 is AP(+1) on every melee weapon, 4-6 is +1 to hit
     //     (`unpredictable_fighter_effect` ai_combat_math.gd:387-388).
@@ -4152,8 +4156,12 @@ pub fn resolve_melee_leg_wipe(
             if pierce {
                 say_pierce(tray, sh.att.side, &p.name, def, false); // the table's line is said for a strike too (no Cover in melee)
             }
+            let own = takedown_own.filter(|_| tray_exact && p.takedown);
+            if let Some((d, label)) = own.filter(|&(d, _)| d != def.defense && !std::mem::replace(&mut takedown_own_said, true)) {
+                say_takedown_pick(tray, sh.att.side, p, label, def_owner, None, Some(d));
+            }
             let save_def = guarded_defense(
-                shielded_defense(def.defense, if pierce { 0 } else { def.shielded_bonus() }, def.def_floor()),
+                shielded_defense(own.map_or(def.defense, |(d, _)| d), if pierce { 0 } else { def.shielded_bonus() }, def.def_floor()),
                 applies && !pierce, def.def_floor());
             shielded_alias_fired |= def.shielded && def.shielded_alias != ShieldedAlias::None;
             if !defense_token_fired {
