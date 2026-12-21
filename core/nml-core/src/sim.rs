@@ -6433,6 +6433,14 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             {
                 c.shielded = false;
             }
+            // Shared 3.6.1 Artillery rule (pending 218): read the living joined unit, epoch lock only.
+            if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS) {
+                if let Some(on) = crate::unit::defence_family_live(
+                    host, alive, &heroes, &["Artillery"], rules_epoch,
+                ) {
+                    c.artillery_target_most_models = on;
+                }
+            }
         }
     }
     // Rules 3.6 (row W1.TRACE) — the utility-buff family's live hit grant
