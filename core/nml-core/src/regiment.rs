@@ -89,7 +89,7 @@ impl Block {
 pub fn arc_of(block: &Block, p: [f64; 3]) -> Arc {
     let [lx, lz] = block.to_local(p);
     let [hx, hz] = block.half_extents;
-    let side = lx.abs() - hx; // how far past the block's side edge, sideways
+    let side = lx.abs() - hx; // how far past the block's side edge, sideways (0 within its width)
     if lz - hz >= side - ON_RAY_EPS_M {
         return Arc::Front;
     }
@@ -137,7 +137,7 @@ mod tests {
         }
     }
 
-    /// The twelve boundary points on a 5x2 and a 1x1 block (yaw 0, front = world +Z, own right = world -X), and the
+    /// The thirteen boundary points on a 5x2 and a 1x1 block (yaw 0, front = world +Z, own right = world -X), and the
     /// same 5x2 block turned to face world +X, where its own right is world +Z.
     fn cases() -> Vec<(&'static str, Block, [f64; 3], Arc)> {
         let wide = make_block(5, 2, [0.3, 0.0, 0.4], 0.0);
@@ -156,6 +156,7 @@ mod tests {
             ("abeam on the left", wide, at(&wide, hx + 3.0 * inch, 0.0), Arc::FlankLeft),
             ("on the rear-left corner ray", wide, at(&wide, hx + inch, -(hz + inch)), Arc::FlankLeft),
             ("just inside the rear-left ray", wide, at(&wide, hx + inch - eps, -(hz + inch)), Arc::Rear),
+            ("right behind the middle of a wide block", wide, at(&wide, 0.0, -(hz + 0.25 * inch)), Arc::Rear),
             ("behind an end file", wide, at(&wide, -2.0 * BASE_M, -(hz + 0.25 * inch)), Arc::Rear),
             ("on the 1x1 front-right ray", one, at(&one, -(ox + inch), oz + inch), Arc::Front),
             ("on the 1x1 rear-right ray", one, at(&one, -(ox + inch), -(oz + inch)), Arc::FlankRight),
@@ -164,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn the_twelve_boundary_points_fall_in_their_corner_ray_arcs() {
+    fn the_boundary_points_fall_in_their_corner_ray_arcs() {
         for (name, b, p, want) in cases() {
             assert_eq!(arc_of(&b, p), want, "{name}: local {:?}", b.to_local(p));
         }
