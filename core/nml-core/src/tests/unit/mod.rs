@@ -1135,11 +1135,13 @@ mod solid_cells;
 mod skirmish_shot_mods;
 mod skirmish_texts_112;
 mod skirmish_aura_grants_114;
+mod skirmish_aura_recipients;
 mod table_unit_facts;
 mod table_estimate_ctx;
 mod table_rule_on;
 mod table_los_blockers;
 mod cover_holder;
+mod v361_unread_unit_rules;
 
     #[test]
     fn printed_rule_active_requires_a_carrier_even_without_a_book() {

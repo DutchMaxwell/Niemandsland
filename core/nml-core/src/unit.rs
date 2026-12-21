@@ -1210,6 +1210,9 @@ pub struct ShootProfile {
     /// arm applies; `Some("")` = one answers silently; `Some(name)` = the line `<name>: Regeneration ignored`. Data only (`stamp_regen_unit_arm`).
     pub regen_unit_arm: Option<String>,
     pub thrust: bool,
+    /// Unit-level "Thrust in Melee" stamp (`acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES`), set alongside `thrust`
+    /// when the weapon itself lacks `Thrust` so melee logs name the unit rule; every effect read keeps `thrust`.
+    pub thrust_alias: bool,
     /// The WEAPON's own "Unstoppable" rule, exact name — `_has_rule(w,
     /// "Unstoppable")` ai_shooting.gd:132, the table's DICE path (to-hit clamp
     /// main.gd:3149/6012/9857; Regeneration bypass main.gd:6941 via
@@ -1478,6 +1481,7 @@ impl ShootProfile {
             && self.rending == o.rending
             && self.bane == o.bane
             && self.thrust == o.thrust
+            && self.thrust_alias == o.thrust_alias
             && self.unstoppable == o.unstoppable
             && self.counter == o.counter
             && self.destructive == o.destructive
@@ -1650,6 +1654,9 @@ pub struct UnitStatic {
     /// registry answers once here and the round-start leg reads the number
     /// only.
     pub battleborn_recover_target: u32,
+    /// Rule name behind `battleborn_recover_target` when a named alias (Brute Courage,
+    /// `acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES`) owns the roll; empty keeps `"Battleborn recovery"`.
+    pub battleborn_recover_rule: &'static str,
     /// Sweep H row Steadfast — the round-start Shaken clear for a Steadfast
     /// unit stays FREE only below the FROZEN `EPOCH_40_STEADFAST_ROLL`; from
     /// 40 the unit rolls the recovery die instead (`battleborn_recovery_roll`
@@ -2658,9 +2665,14 @@ fn stationary_alias_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (
 /// first arm), so its OWN `recover_target` rides the same lowest-wins merge.
 /// Below 43 a Battleborn carrier keeps target 0 and the free clear it was
 /// recorded with.
+#[cfg(test)]
 fn battleborn_recover_target_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> u32 {
+    battleborn_recover_of(reg, p, rules_epoch).0
+}
+
+fn battleborn_recover_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (u32, &'static str) {
     if !rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
-        return 0;
+        return (0, "");
     }
     let carried = |name: &str| {
         if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && MOST_MODELS_MOR06.contains(&name) {
@@ -2671,6 +2683,7 @@ fn battleborn_recover_target_of(reg: &mut Registries, p: &Profile, rules_epoch: 
                 || p.attached_hero_rules.iter().all(|hr| has_special_rule(hr, name)))
     };
     let mut best = 0u32;
+    let mut rule: &'static str = "";
     for name in ["Honor Code", "Vale Oath", "Enhanced Vale Oath", "Unmovable"] {
         if !carried(name) {
             continue;
@@ -2707,7 +2720,21 @@ fn battleborn_recover_target_of(reg: &mut Registries, p: &Profile, rules_epoch: 
             best = target as u32;
         }
     }
-    best
+    // Pending epoch 195 (`PENDING_EPOCH_V361_UNREAD_UNIT_RULES`): GF: Firefight Brute Coalitions and AoF: Skirmish
+    // Brute Clans carry Brute Courage ("most models", Battleborn primitive, recover_target 4).
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES)
+        && rule_on_most_models(p, p.model_count.max(1), "Brute Courage", false)
+    {
+        let target = match reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Brute Courage") {
+            Some(e) => e.param_i("recover_target", 0),
+            None => 0,
+        };
+        if target > 0 && (best == 0 || (target as u32) < best) {
+            best = target as u32;
+            rule = "Brute Courage";
+        }
+    }
+    (best, rule)
 }
 
 /// The Fortified family's DATA-ALIAS stamp — main.gd:6447-6462's coverage wave
@@ -2822,6 +2849,44 @@ fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u3
         );
     }
     live
+}
+
+/// `PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS` — a picked unit's "<X> (aura)" grant read through the bearer's own row, in
+/// the books whose auras pick (`Book::auras_pick_from`). The faction's picked "<X> Aura" row (`aura_expand`, more than one
+/// pick) decides: an Aura Channel whose `grants` is rated ("Ravage(+1)") hands that rated name; any other primitive, when
+/// the map holds no row for the bare X, is read under the aura's own name, which every reader already reads for the
+/// bearer's unit. Only this build's copy changes: the stored profile keeps its grant, so a fallen bearer still takes it
+/// (`rules::drop_fallen_aura_grants`), and a recipient never becomes a picker. Each read writes one trace line.
+fn apply_picked_aura_grants(reg: &mut Registries, p: &mut Profile, rules_epoch: u32) {
+    let (system, faction, name) = (p.game_system.clone(), p.faction_folder.clone(), p.name.clone());
+    for list in std::iter::once(&mut p.special_rules).chain(p.attached_hero_rules.iter_mut()) {
+        for r in list.iter_mut() {
+            if let Some(read) = picked_aura_read(reg, &system, &faction, r, rules_epoch) {
+                crate::sim::trace_rule("aura-recipient", &read, &format!("{name}: picked grant '{r}' reads '{read}'"));
+                *r = read;
+            }
+        }
+    }
+}
+
+/// The name a picked "<X> (aura)" grant is read under at `rules_epoch` (`apply_picked_aura_grants`), `None` when the
+/// grant is read as it stands. The table asks it too (`NmlCore.picked_aura_grant_read`): its solo "not automated" note
+/// stays silent for a grant the core plays this way, so the core is the one list.
+pub fn picked_aura_read(reg: &mut Registries, system: &str, faction: &str, raw: &str, rules_epoch: u32) -> Option<String> {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS)
+        || !crate::rules::book(system).auras_pick_from.is_some_and(|e| rule_on(rules_epoch, e)) {
+        return None;
+    }
+    reg.set_rules_epoch(rules_epoch);
+    let map = reg.rules_for(system);
+    let base = raw.trim().strip_suffix(crate::rules::AURA_GRANT_MARK)?.trim();
+    let aura = format!("{base} Aura");
+    let e = map.lookup(faction, &aura).filter(|e| e.param_b("aura_expand") && e.param_i("max_picks", 0) > 1)?;
+    if e.primitive.as_deref() == Some("Aura Channel") {
+        let g = e.param_s("grants").trim();
+        return (base_rule_name(g) == base && g != base).then(|| g.to_string());
+    }
+    (e.has_primitive() && map.lookup(faction, base).is_none()).then_some(aura)
 }
 
 /// Sweep F row `Fortified Aura` (epoch 55) — the core's own `aura_expand`
@@ -8599,6 +8664,7 @@ impl UnitStatic {
         // spelling's own fold: capped grants + the trace line, after the
         // Aura-Channel fold so both additive legs see disjoint names.
         apply_fortified_aura_picks(reg, &mut p, rules_epoch);
+        apply_picked_aura_grants(reg, &mut p, rules_epoch);
         let p = &p;
         let trace73 = rule_on(rules_epoch, EPOCH_73_V36) && crate::mv::plain_memo::trace_rules_on();
         let mut shoot = profiles_in_range(&p.weapons, 0.0);
@@ -9056,6 +9122,19 @@ impl UnitStatic {
                 sp.reliable_alias = true;
             }
         }
+        // Pending epoch 195 (`PENDING_EPOCH_V361_UNREAD_UNIT_RULES`): GF / GF: Firefight Thrust in Melee grants
+        // Thrust on the model's weapons in melee. Read by name off the Thrust primitive walk (own rules and item
+        // grants); ranged profiles and the weapon tag `Thrust` stay untouched.
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES)
+            && rules_of_primitive(reg, p, "Thrust").iter().any(|h| h.name == "Thrust in Melee")
+        {
+            for sp in melee.iter_mut() {
+                if !sp.thrust {
+                    sp.thrust = true;
+                    sp.thrust_alias = true;
+                }
+            }
+        }
 
         // Wave 4 (port-quick-readjustment) — the penalty leg: every ranged
         // profile the Indirect facets reached takes the system's own
@@ -9155,6 +9234,8 @@ impl UnitStatic {
         } else {
             None
         };
+        let (battleborn_recover_target, battleborn_recover_rule) =
+            battleborn_recover_of(reg, p, rules_epoch);
         UnitStatic {
             ctx: ctx_for(reg, p, rules_epoch),
             name: p.name.clone(),
@@ -9255,7 +9336,8 @@ impl UnitStatic {
             // and from the FROZEN `EPOCH_43_BATTLEBORN_ROLL` the plain
             // "Battleborn" entry joins it the same way (sweep E row
             // Battleborn).
-            battleborn_recover_target: battleborn_recover_target_of(reg, p, rules_epoch),
+            battleborn_recover_target,
+            battleborn_recover_rule,
             mend_active: unit_rule_active(reg, p, "Mend"),
             breath_attack_active: unit_rule_active(reg, p, "Breath Attack"),
             // Rules 3.6 named heroes carry "Unique Hero" in place of "Hero"
