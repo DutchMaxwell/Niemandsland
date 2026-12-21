@@ -6350,7 +6350,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# the shared AiEv/core math (Deadly→Tough, Blast→big units, >9" Stealth devalued, …).
 		# An aircraft candidate's -12" folds into the EV distance so its range gates see the effective reach.
 		evs.append(AiEv.profile_ev(profile, att_ctx, AiEv.ctx_for(hu, in_cover, 0, _solo_unit_held(hu)),
-			dist + CoreActivation.aircraft_cut_in(solo_controller, hu), false) if not profile.is_empty() else 0.0)
+			dist + CoreActivation.aircraft_cut_in(solo_controller, hu, attacker, float(profile.get("range", 0))), false) if not profile.is_empty() else 0.0)
 	var idx: int = AiTargeting.best_index(cands, overlay)
 	if idx < 0:
 		return null
@@ -10399,7 +10399,7 @@ func _solo_reach_note(attacker: GameUnit, hovered: GameUnit) -> String:
 	if attacker == null or hovered == null:
 		return ""
 	var raw_reach: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
-	var reach := CoreActivation.shoot_reach(solo_controller, null, hovered, float(raw_reach))
+	var reach := CoreActivation.shoot_reach(solo_controller, attacker, hovered, float(raw_reach))
 	var eff_reach: int = int(reach["reach_in"])
 	if eff_reach >= raw_reach:
 		return ""

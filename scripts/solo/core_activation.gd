@@ -5293,8 +5293,8 @@ static var _reach_core: Object = null
 
 
 ## `shoot_reach`'s Aircraft cut alone: what `target` takes off a shooter's range (the old `target_range_penalty_in`).
-static func aircraft_cut_in(sc: SoloController, target: GameUnit) -> float:
-	return float(shoot_reach(sc, null, target)["aircraft_cut_in"])
+static func aircraft_cut_in(sc: SoloController, target: GameUnit, shooter: GameUnit = null, range_in := 0.0) -> float:
+	return float(shoot_reach(sc, shooter, target, range_in)["aircraft_cut_in"])
 
 
 ## Charge declaration gate (one-core-move MV-9b): asks `NmlCore.charge_reach` whether `unit`'s executable corridor

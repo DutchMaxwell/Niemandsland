@@ -730,6 +730,11 @@ pub fn granted_shooting_scoped(state: &State, i: usize, rule: &str) -> bool {
     chain_grant_where(state, i, rule, false, |s| s == "shooting")
 }
 
+/// Target-side `beneficiary == "attackers"` grant usable by a shooting attack (`""`, `"shooting"`, or `"attacking"`).
+pub fn granted_vs_shooting(state: &State, target: usize, rule: &str) -> bool {
+    chain_grant_where(state, target, rule, true, |s| s.is_empty() || s == "shooting" || s == "attacking")
+}
+
 /// The chain walk behind the scope-aware grant reads: `scope_ok` filters each
 /// record by its own `scope` ("", "melee", "shooting" — `LiveMod::scope`).
 fn chain_grant_where(

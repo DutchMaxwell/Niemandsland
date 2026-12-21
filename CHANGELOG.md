@@ -13,6 +13,8 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
+- **Pending rules epoch 193: Unstoppable weapons ignore target-side shooting range cuts.** A weapon with Unstoppable — its own rule or a live shooting grant such as Unstoppable when Shooting Aura or Unstoppable Mark against the target — now keeps its full reach against an Aircraft (-12") and against a target's Ranged Shrouding, matching the rulebook wording ("ignores all negative modifiers to this weapon which are not from this model's special rules"). Other weapons on the same unit still take the cut, and the hover reach and out-of-range refusal stop naming the cut for the Unstoppable weapon. Earlier recordings replay unchanged.
+
 - **Pending rules epoch 195: Brute Courage and Thrust in Melee take effect in the rules core.** A Shaken Brute Coalitions (Grimdark Future: Firefight) or Brute Clans (Age of Fantasy: Skirmish) unit where most models carry Brute Courage now rolls its 4+ round-start recovery die in the core as well as at the table, and a model with Thrust in Melee (Grimdark Future and Grimdark Future: Firefight) now gains Thrust (+1 to hit and AP +1 on the charge) on its melee weapons, with a battle-log line when it applies. Earlier recordings replay unchanged.
 
 - **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.

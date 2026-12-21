@@ -1392,7 +1392,7 @@ func nearest_human_unit(ai_unit: GameUnit) -> GameUnit:
 				# range gates inside shoot_ev see the effective reach (system-scoped; 0 otherwise).
 				td["ev"] = AiEv.shoot_ev(AiEv.stamp_sergeant(
 					filter_limited(ai_unit, AiShooting.profiles_in_range(our_weapons, 0.0)), ai_unit), us, them,
-					float(td["d"]) + CoreActivation.aircraft_cut_in(self, hu))
+					float(td["d"]) + CoreActivation.aircraft_cut_in(self, hu, ai_unit, float(AiArchetype.max_range_inches(our_weapons))))
 			else:
 				td["ev"] = AiEv.charge_score(our_melee, us,
 					AiEv.stamp_sergeant(filter_limited(hu, AiShooting.melee_profiles(_unit_weapons(hu))), hu), them,
@@ -3566,7 +3566,7 @@ func _flank_goal(unit: GameUnit, target: GameUnit, range_in: float, advance_in: 
 	var ring_in: float = maxf(range_in - FLANK_RANGE_SLACK_IN, minf(range_in, 6.0))
 	var us := AiEv.ctx_for(unit, false, 0)
 	var them := AiEv.ctx_for(target, CoreActivation.unit_in_cover(target, self), CoreActivation.counter_models(target), _held_now(target))
-	var ring_ev := AiEv.shoot_ev(profiles, us, them, ring_in + CoreActivation.aircraft_cut_in(self, target))
+	var ring_ev := AiEv.shoot_ev(profiles, us, them, ring_in + CoreActivation.aircraft_cut_in(self, target, unit, range_in))
 	if ring_ev <= 0.0:
 		return none
 	var base_ang := approach.angle()

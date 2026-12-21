@@ -2051,12 +2051,16 @@ pub(crate) fn resolve_volley_with_pick_label(
     let mut versatile_made: Vec<(Option<usize>, (i64, i64))> = Vec::new(); // the picks made in this volley (`Ctx::versatile_defer`)
     // EPOCH_95_PARITY_BATCH: the die is owed only by a shooter with a weapon in reach (the loop's own range gate below);
     // a volley with none is no volley at the table ("no target in range or sight"), so no die. Below the epoch every shooter owes it.
+    let unstop_reach = |att: &Ctx, p: &ShootProfile| {
+        rule_on(att.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+            && (p.unstoppable || att.unstoppable_mark || att.unstoppable_aura)
+    };
     let fires = |sh: &Shooter<'_>| {
         !rule_on(sh.att.rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH)
             || sh.keep.iter().any(|&pi| {
                 let p = &sh.profiles[pi];
                 let printed = p.range as f64 + p.reach_bonus_in.max(sh.att.granted_reach_in);
-                let reach = if def.ranged_shrouding { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
+                let reach = if def.ranged_shrouding && !unstop_reach(sh.att, p) { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
                 sh.att.strafe_volley || (p.range > 0 && reach + def.range_mark_in >= sh.att.member_gap_in.unwrap_or(dist_in).ceil())
             })
     };
@@ -2194,7 +2198,7 @@ pub(crate) fn resolve_volley_with_pick_label(
     if !def.guarded_said && !shots.is_empty() {
         say_guarded(tray, def, def_owner, mod_dist_in);
     }
-    if def.ranged_shrouding && !shots.is_empty() {
+    if def.ranged_shrouding && shots.iter().any(|&(sh, _, pi)| !unstop_reach(sh.att, &sh.profiles[pi])) {
         // The table's line (`resolve_volley_with_tray`), once per volley whether or not a weapon was shortened.
         say_rule(tray, "shroud", def.side, || format!("{}: {def_owner} — weapon ranges against it {}\" shorter (min {}\")",
             def.ranged_shroud_name, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in));
@@ -2213,7 +2217,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // Rules 3.6: the shooter's own range grant rides the PRINTED range, the target-side shrink
         // applies to the sum (main.gd: `base_range + range_bonus`, then `effective_shoot_reach_in`).
         let printed = p.range as f64 + p.reach_bonus_in.max(att.granted_reach_in);
-        let mut reach = if def.ranged_shrouding {
+        let mut reach = if def.ranged_shrouding && !unstop_reach(att, p) {
             let r = shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in);
             shroud_shortened |= r < printed;
             r
