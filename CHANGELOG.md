@@ -23,8 +23,6 @@ kept as written.
 
 - **Pending rules epoch 198: Custodian Brothers Dash moves at the end of the activation.** Dash (including Dash Aura) no longer adds to pre-move bands; instead, once per round at the end of its activation (including after Hold and Shoot), the unit rolls D3+1" and may move up to that distance. Earlier recordings replay unchanged.
 
-- **Pending rules epoch 198: Custodian Brothers Dash moves at the end of the activation.** Dash (including Dash Aura) no longer adds to pre-move bands; instead, once per round at the end of its activation (including after Hold and Shoot), the unit rolls D3+1" and may move up to that distance. Earlier recordings replay unchanged.
-
 - **Pending rules epoch 195: Brute Courage and Thrust in Melee take effect in the rules core.** A Shaken Brute Coalitions (Grimdark Future: Firefight) or Brute Clans (Age of Fantasy: Skirmish) unit where most models carry Brute Courage now rolls its 4+ round-start recovery die in the core as well as at the table, and a model with Thrust in Melee (Grimdark Future and Grimdark Future: Firefight) now gains Thrust (+1 to hit and AP +1 on the charge) on its melee weapons, with a battle-log line when it applies. Earlier recordings replay unchanged.
 
 - **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.

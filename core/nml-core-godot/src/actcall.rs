@@ -475,22 +475,14 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
 pub fn dash_step_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, rng_state: i64) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     let mut rng = nml_core::rng::GodotRng { state: rng_state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
-    let Some(a) = nml_core::sim::dash_step(statics, state, si, seams, nml_core::sim::Cover::Board(terrain), &mut rng) else {
-        return not_ok("no state for the unit");
-    };
+    let Some(a) = nml_core::sim::dash_step(statics, state, si, seams, nml_core::sim::Cover::Board(terrain), &mut rng) else { return not_ok("no state for the unit") };
     let mut units = VarDictionary::new();
     for (u, ps) in &a.units {
-        let mut row = VarArray::new();
-        for p in ps { row.push(&Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32).to_variant()); }
-        units.set(state.key(*u), &row);
+        units.set(state.key(*u), &ps.iter().map(|p| Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32).to_variant()).collect::<VarArray>());
     }
     let mut d = VarDictionary::new();
-    d.set("ok", true);
-    d.set("moved", a.moved);
-    d.set("rule", a.rule.as_str());
-    d.set("inches", a.inches);
-    d.set("state", rng.state_i64());
-    d.set("units", &units);
+    d.set("ok", true); d.set("moved", a.moved); d.set("rule", a.rule.as_str());
+    d.set("inches", a.inches); d.set("state", rng.state_i64()); d.set("units", &units);
     d
 }
 

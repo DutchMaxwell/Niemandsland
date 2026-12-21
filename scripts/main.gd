@@ -1426,11 +1426,9 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	elif shoot_leg and not unit.is_destroyed() and battle_log != null \
 			and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
 		battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
-	if not unit.is_destroyed():
-		var dashed := CoreActivation.dash_step(solo_controller, unit)
-		if not dashed.is_empty() and battle_log != null:
-			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" and moves at the end of its activation" % [
-				str(dashed["rule"]), unit.get_name(), float(dashed["inches"])], true)
+	var dashed := {} if unit.is_destroyed() else CoreActivation.dash_step(solo_controller, unit)
+	if not dashed.is_empty() and battle_log != null:
+		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" and moves at the end of its activation" % [str(dashed["rule"]), unit.get_name(), float(dashed["inches"])], true)
 	# END-of-activation morale from DANGEROUS-terrain wounds (GF/AoF v3.5.1 p.10/p.12 — field-test finding
 	# 7): tested only NOW, AFTER the unit has acted, so dangerous damage never stops it shooting. A CHARGE
 	# resolves through the melee comparison instead ("units in melee don't take morale tests from wounds at

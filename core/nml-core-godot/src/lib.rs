@@ -878,8 +878,7 @@ impl NmlCore {
     #[func]
     fn dash_step(&mut self, h: i64, unit: GString, state: i64) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
-        let seams = self.seams_for_step();
-        let absent = Terrain::absent();
+        let (seams, absent) = (self.seams_for_step(), Terrain::absent());
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
         actcall::dash_step_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, state)
@@ -3470,10 +3469,10 @@ impl NmlCore {
         reg.set_rules_epoch(epoch);
         let mut d = VarDictionary::new();
         let prof = crate::plain::profile_of(&profile);
-        let spec = if dash { nml_core::unit::dash_place_pick(reg, &prof, epoch) } else { nml_core::unit::bounding_place_pick_at(reg, &prof, epoch) };
-        let Some(spec) = spec else { return d };
+        let Some(spec) = (if dash { nml_core::unit::dash_place_pick(reg, &prof, epoch) } else { nml_core::unit::bounding_place_pick_at(reg, &prof, epoch) }) else { return d };
         let mut rng = nml_core::rng::GodotRng { state: state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
         let faces = nml_core::unit::bounding_roll(&spec, &mut rng);
+        // The flat inches are whole (the table always read them through `int()`).
         let plus = spec.plus as i64;
         d.set("rule", &GString::from(&spec.name));
         d.set("dice", spec.dice);
@@ -3484,15 +3483,12 @@ impl NmlCore {
         d
     }
 
-    #[func]
-    fn bounding_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary {
-        self.roll_place_spec(profile, rules_epoch, state, false)
-    }
+    #[func] fn bounding_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary { self.roll_place_spec(profile, rules_epoch, state, false) }
 
     /// End-of-activation Dash roll (`unit::dash_place_pick` + `unit::bounding_roll`, `PENDING_EPOCH_GRANT_SCOPE` 198).
-    #[func]
-    fn dash_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary {
-        self.roll_place_spec(profile, rules_epoch, state, true)
+    /// Returns `{}` when `shaken` or Immobile (`unit::is_unmovable`), matching `sim::tray_dash`.
+    #[func] fn dash_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64, shaken: bool) -> VarDictionary {
+        if shaken { VarDictionary::new() } else { self.roll_place_spec(profile, rules_epoch, state, true) }
     }
 
     /// The Bounding family member the unit `profile` moves by on activation, with no roll (`unit::bounding_place_pick_at`, the

@@ -43,11 +43,11 @@ func _tap(e: Dictionary) -> void:
 	_lines.append(str(e["text"]))
 
 
-func _make_dash_unit(player: int, x_in: float) -> GameUnit:
+func _make_dash_unit(player: int, x_in: float, rules: Array = ["Dash"]) -> GameUnit:
 	return ParityTable._make_unit(_main, {
 		"player": player, "name": "Custodian", "models": 1, "x_in": x_in, "z_step_in": 0.0,
 		"quality": 4, "defense": 4, "tough": 1, "game_system": "gf",
-		"faction_folder": "custodian_brothers", "rules": ["Dash"],
+		"faction_folder": "custodian_brothers", "rules": rules,
 	}, {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
 
 
@@ -97,6 +97,51 @@ func test_human_dash_opens_existing_drag_window_on_end_and_closes_on_second_end(
 	var second_end: bool = await CoreActivation.end(_main, gu)
 	assert_bool(second_end).is_false()
 	assert_bool(CoreActivation.dash_open(gu.unit_id)).is_false()
+	# Once per round (`per_round: true`): a second activation in the same round does not re-open Dash.
+	CoreActivation.close_session(_main, gu.unit_id)
+	assert_bool(CoreActivation.open_session(_main, gu)).is_true()
+	CoreActivation.last_target = _foe
+	assert_bool(await CoreActivation.end(_main, gu)).is_false()
+	assert_bool(CoreActivation.dash_open(gu.unit_id)).is_false()
+
+
+func test_shaken_human_dash_unit_recovers_without_opening_dash_at_198() -> void:
+	AiActRecorder.rules_epoch = 198
+	var gu := _make_dash_unit(1, 0.0)
+	var _foe := ParityTable._make_unit(_main, {
+		"player": 2, "name": "Target", "models": 1, "x_in": 12.0, "z_step_in": 0.0,
+		"quality": 4, "defense": 4, "tough": 1, "game_system": "gf",
+		"faction_folder": "battle_brothers", "rules": [],
+	}, {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
+	gu.is_shaken = true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	assert_dict(CoreActivation.dash_roll(gu, rng)).is_empty()
+	assert_bool(CoreActivation.open_session(_main, gu)).is_true()
+	var stay_open: bool = await CoreActivation.end(_main, gu)
+	assert_bool(stay_open).is_false()
+	assert_bool(CoreActivation.dash_open(gu.unit_id)).is_false()
+	assert_int(int(gu.unit_properties.get("dash_round", -1))).is_equal(-1)
+
+
+func test_immobile_human_dash_unit_does_not_open_dash_at_198() -> void:
+	AiActRecorder.rules_epoch = 198
+	var gu := _make_dash_unit(1, 0.0, ["Dash", "Immobile"])
+	var _foe := ParityTable._make_unit(_main, {
+		"player": 2, "name": "Target", "models": 1, "x_in": 12.0, "z_step_in": 0.0,
+		"quality": 4, "defense": 4, "tough": 1, "game_system": "gf",
+		"faction_folder": "battle_brothers", "rules": [],
+	}, {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	assert_dict(CoreActivation.dash_roll(gu, rng)).is_empty()
+	assert_bool(CoreActivation.open_session(_main, gu)).is_true()
+	gu.unit_properties["shot_round"] = 1
+	CoreActivation.last_target = _foe
+	var stay_open: bool = await CoreActivation.end(_main, gu)
+	assert_bool(stay_open).is_false()
+	assert_bool(CoreActivation.dash_open(gu.unit_id)).is_false()
+	assert_int(int(gu.unit_properties.get("dash_round", -1))).is_equal(-1)
 
 
 func test_ai_dash_step_stays_inert_at_197() -> void:

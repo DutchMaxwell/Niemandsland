@@ -3964,6 +3964,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	var start_t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "surprise": false}] if start_paid_input else [{"t": "begin"}]
 	var s := {"handle": h, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
+		"started_shaken": gu.is_shaken or (host != null and host.is_shaken),
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
 		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	if gu.unit_properties.has("moved_round"):
@@ -4718,9 +4719,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	_ending.erase(gu.unit_id)
 	if str(r["step"]) == "done":
 		_note_resolved(main, gu)
-		if _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu):
-			return true
-		return _try_open_dash(main, gu)
+		return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _try_open_dash(main, gu)
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
@@ -4740,15 +4739,15 @@ static func _try_open_dash(main, gu: GameUnit) -> bool:
 	if gu == null or gu.is_destroyed() or not _sessions.has(gu.unit_id) or main.opr_army_manager == null:
 		return false
 	var round_no := int(main.opr_army_manager.current_round)
-	if int(gu.unit_properties.get("dash_round", -1)) == round_no:
-		return false
+	var s: Dictionary = _sessions[gu.unit_id]
 	var rng: RandomNumberGenerator = main.solo_controller._rng if main.solo_controller != null else RandomNumberGenerator.new()
-	var d := dash_roll(gu, rng)
+	var d := {} if int(gu.unit_properties.get("dash_round", -1)) == round_no else dash_roll(gu, rng, gu.is_shaken or bool(s.get("started_shaken", false)))
 	if d.is_empty():
 		return false
 	var inches := float(d["inches"])
 	gu.unit_properties["dash_round"] = round_no
-	(_sessions[gu.unit_id] as Dictionary)["dash_open"] = true
+	s["dash_open"] = true
+	s["dice"] = true
 	begin_post_melee_move(main, gu, inches, str(d["rule"]))
 	var msg := "%s: %s rolled %.0f\" — drag up to %.0f\", then press End" % [str(d["rule"]), gu.get_name(), inches, inches]
 	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
@@ -4830,14 +4829,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 		sc.last_hit_and_run_note = "Hit & Run: %s stays put - not every model in the unit has the rule" % gu.get_name()
 	if not bool(r.get("moved", false)):
 		return false
-	_apply_step_units(sc, r.get("units", {}))
-	var round_no := int(sc._current_round())
-	gu.unit_properties["hit_and_run_round"] = round_no
-	sc._sync_unit_latch(gu, "moved_round", round_no)
-	return true
-
-
-static func _apply_step_units(sc: SoloController, units: Dictionary) -> void:
+	var units: Dictionary = r.get("units", {})
 	for key in units:
 		var mover: GameUnit = sc.army_manager.game_units.get(str(key))
 		if mover == null:
@@ -4853,25 +4845,32 @@ static func _apply_step_units(sc: SoloController, units: Dictionary) -> void:
 				to.append(ps[i])
 		if not models.is_empty():
 			sc._apply_model_positions(models, to)
+	var round_no := int(sc._current_round())
+	gu.unit_properties["hit_and_run_round"] = round_no
+	sc._sync_unit_latch(gu, "moved_round", round_no)
+	return true
 
 
 ## End-of-activation Dash step for an AI unit (`NmlCore.dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198).
 static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
-	if gu == null or gu.is_destroyed():
-		return {}
 	var round_no := int(sc._current_round())
-	if int(gu.unit_properties.get("dash_round", -1)) == round_no:
+	if gu == null or gu.is_destroyed() or int(gu.unit_properties.get("dash_round", -1)) == round_no:
 		return {}
 	var h := capture_sc(sc)
 	if h == 0:
 		return {}
-	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.dash_step(h, gu.unit_id, sc._rng.state)
-	core.release(h)
+	var r: Dictionary = sc._core_node_ready().dash_step(h, gu.unit_id, sc._rng.state)
+	sc._core_node_ready().release(h)
 	if not bool(r.get("ok", false)) or not bool(r.get("moved", false)):
 		return {}
 	sc._rng.state = int(r["state"])
-	_apply_step_units(sc, r.get("units", {}))
+	for key in r.get("units", {}):
+		var mover: GameUnit = sc.army_manager.game_units.get(str(key))
+		if mover != null:
+			var alive := mover.get_alive_models().filter(func(m): return m.node != null and is_instance_valid(m.node))
+			var ps: Array = (r["units"][key] as Array).slice(0, alive.size())
+			if not ps.is_empty():
+				sc._apply_model_positions(alive.slice(0, ps.size()), ps)
 	gu.unit_properties["dash_round"] = round_no
 	sc._sync_unit_latch(gu, "moved_round", round_no)
 	return r
@@ -5448,10 +5447,8 @@ static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionar
 
 
 ## End-of-activation Dash roll (`NmlCore.dash_roll`, `PENDING_EPOCH_GRANT_SCOPE` 198).
-static func dash_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionary:
-	if _roll_core == null:
-		_roll_core = ClassDB.instantiate("NmlCore")
-	var d: Dictionary = _roll_core.dash_roll(_rules_profile(gu), AiActRecorder.rules_epoch, rng.state)
+static func dash_roll(gu: GameUnit, rng: RandomNumberGenerator, shaken := false) -> Dictionary:
+	var d: Dictionary = rules_core().dash_roll(_rules_profile(gu), AiActRecorder.rules_epoch, rng.state, shaken or gu.is_shaken)
 	if not d.is_empty():
 		rng.state = int(d["state"])
 	return d
