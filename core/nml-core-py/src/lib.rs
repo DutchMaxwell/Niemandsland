@@ -2724,6 +2724,40 @@ fn objective_is_legal(
     ))
 }
 
+/// The one marker of The Raid, The Rescue and Last Stand set by a solo AI defender within `radius_in` of the table
+/// centre (`objectives::solo_disc_spot`), the twin of the table door `objectives_disc_spot`: the cell numbering's
+/// `side` comes from the mission's deployment `style`, as there. Returns `((x, z), log)` in integer table inches, or
+/// None below `PENDING_EPOCH_MISSION_MARKER_SPOTS` (the marker keeps the centre).
+#[pyfunction]
+#[pyo3(signature = (terrain, layout_seed, radius_in, style, placer, rules_epoch, table_w_in=72.0, table_d_in=48.0))]
+#[allow(clippy::too_many_arguments)]
+fn objective_disc_spot(terrain: Option<&Bound<'_, PyAny>>, layout_seed: i64, radius_in: i64, style: &Bound<'_, PyAny>,
+    placer: i64, rules_epoch: u32, table_w_in: f64, table_d_in: f64) -> PyResult<Option<((i64, i64), String)>> {
+    let side = objectives::solo_side_of(&value_of(style)?, placer);
+    Ok(objectives::solo_disc_spot(layout_seed, radius_in, &objectives::Cells::from_terrain(&board(terrain)?.inner),
+        table_w_in, table_d_in, side, placer, rules_epoch))
+}
+
+/// VIP Escort's marker set by a solo AI defender within `band_in` of any table edge (`objectives::solo_band_spot`),
+/// the twin of the table door `objectives_band_spot`; `side` is the defender's own edge (-1 or 1, as `vip_start`).
+/// Returns `((x, z), log)` in integer table inches, or None below `PENDING_EPOCH_MISSION_MARKER_SPOTS`.
+#[pyfunction]
+#[pyo3(signature = (terrain, layout_seed, band_in, side, placer, rules_epoch, table_w_in=72.0, table_d_in=48.0))]
+#[allow(clippy::too_many_arguments)]
+fn objective_band_spot(terrain: Option<&Bound<'_, PyAny>>, layout_seed: i64, band_in: i64, side: i64, placer: i64,
+    rules_epoch: u32, table_w_in: f64, table_d_in: f64) -> PyResult<Option<((i64, i64), String)>> {
+    Ok(objectives::solo_band_spot(layout_seed, band_in, &objectives::Cells::from_terrain(&board(terrain)?.inner),
+        table_w_in, table_d_in, side, placer, rules_epoch))
+}
+
+/// The VIP's start edge for a picked spot (`mission::vip_setup`, the table's `_solo_vip_apply`): the nearer edge, z
+/// edges -1 / 1, x edges -2 / 2; `edge` without a pick. Inches.
+#[pyfunction]
+#[pyo3(signature = (edge, picked=None, table_w_in=72.0, table_d_in=48.0))]
+fn vip_deploy_edge(edge: i64, picked: Option<(f64, f64)>, table_w_in: f64, table_d_in: f64) -> i64 {
+    nmlcore::mission::vip_setup(0, (0.0, 0.0), edge, picked, (table_w_in, table_d_in)).deploy_edge
+}
+
 /// `board(terrain).los_pairs(units)` — the one-shot form.
 #[pyfunction]
 fn los_pairs(
@@ -3318,6 +3352,9 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // per-side placement A/B.
     m.add_function(wrap_pyfunction!(doctrine_place_step, m)?)?;
     m.add_function(wrap_pyfunction!(objective_is_legal, m)?)?;
+    m.add_function(wrap_pyfunction!(objective_disc_spot, m)?)?;
+    m.add_function(wrap_pyfunction!(objective_band_spot, m)?)?;
+    m.add_function(wrap_pyfunction!(vip_deploy_edge, m)?)?;
     // `TerrainRules.TerrainType` — terrain_rules.gd:24.
     m.add("TERRAIN_NONE", nmlcore::terrain::NONE)?;
     m.add("TERRAIN_RUINS", nmlcore::terrain::RUINS)?;
