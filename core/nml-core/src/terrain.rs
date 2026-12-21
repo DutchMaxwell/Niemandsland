@@ -106,12 +106,12 @@ fn slab_holds(sl: &Slab, p: [f64; 2]) -> bool {
     obb_holds_m(sl.c, sl.he, sl.yaw, p)
 }
 
-fn obb_holds_m(c: [f64; 2], he: [f64; 2], yaw: f64, p: [f64; 2]) -> bool {
+pub(crate) fn obb_holds_m(c: [f64; 2], he: [f64; 2], yaw: f64, p: [f64; 2]) -> bool {
     let (dx, dz, (s, cs)) = (p[0] - c[0], p[1] - c[1], yaw.sin_cos());
     (dx * cs - dz * s).abs() <= he[0] + 1e-9 && (dx * s + dz * cs).abs() <= he[1] + 1e-9
 }
 
-fn obb_edges_m(c: [f64; 2], he: [f64; 2], yaw: f64) -> [([f64; 2], [f64; 2]); 4] {
+pub(crate) fn obb_edges_m(c: [f64; 2], he: [f64; 2], yaw: f64) -> [([f64; 2], [f64; 2]); 4] {
     let ((s, cs), k) = (yaw.sin_cos(), [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)]);
     let p = k.map(|(i, j)| [c[0] + i * cs * he[0] + j * s * he[1], c[1] - i * s * he[0] + j * cs * he[1]]);
     [(p[0], p[1]), (p[1], p[2]), (p[2], p[3]), (p[3], p[0])]
