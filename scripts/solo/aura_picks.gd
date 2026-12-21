@@ -84,6 +84,8 @@ static func before_deployment(army: OPRArmyManager, core: Object = null) -> Arra
 			bearer.unit_properties["aura_picks"] = by_rule
 			bearer.unit_properties["aura_picks_fixed"] = (bearer.unit_properties.get("aura_picks_fixed", []) as Array) + [str(pick.aura)]
 			lines.append(str(pick.line))
+			for note in plan.get("log", []):
+				lines.append(str(note))   # a pick beyond the cap is dropped and said
 	return lines
 
 
