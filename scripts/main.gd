@@ -3979,6 +3979,8 @@ func _ensure_solo_controller(geometry := false) -> void:
 			return terrain_overlay.get_terrain_at_world_position(p) if terrain_overlay != null else int(TerrainRules.TerrainType.NONE)
 		solo_controller.move_log = func(line: String) -> void:   # one-core-move B1: a move the rules core refused (the unit held)
 			_log_rule_event(BattleLog.Category.MOVEMENT, line, true)
+		solo_controller.activation_log = func(line: String) -> void:   # the official activation pick (Activation Order)
+			_log_rule_event(BattleLog.Category.GENERAL, line, true)
 		solo_controller.walls_provider = func() -> Array:
 			var w: Array = terrain_overlay.get_wall_segments_world() \
 				if terrain_overlay != null and terrain_overlay.has_method("get_wall_segments_world") else []
@@ -4593,6 +4595,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again
 	_solo_deploy_fsm["ai_neg_z"] = ai_neg_z   # D14.2: the phases' "own" zone follows the side actually chosen
 	_solo_deploy_fsm["ai_edge"] = edge
+	SoloController.ai_deploy_edge = edge if legal else ("neg_z" if ai_neg_z else "pos_z")   # the core's strip edge (side_edge)
 	var z: PackedFloat64Array = setup["zone"]
 	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
