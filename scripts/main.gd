@@ -7610,6 +7610,10 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 			pushed.get_name() if pushed else "The target"), "Try to push", "No") else "no"
 	if id.get_slice(":", 0) == "push_to":
 		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)))
+	if id.get_slice(":", 0) == "mind_control":
+		var band := float(options[0]) if not options.is_empty() else 6.0
+		var label := str(options[1]) if options.size() > 1 else "Mind Control"
+		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), band, label)
 	if id.get_slice(":", 0) == "push_replace":   # step 29e-2a: the defender places the rest
 		return await CoreActivation.pick_push_replace(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "post_melee":
@@ -7644,8 +7648,11 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return hero_option
 	if options.has(keyed):
 		return keyed
-	if picked == target and slot >= 0 and slot < options.size() and options.has("slot:%d" % slot):
-		return str(options[slot])
+	# The named target's model answers the option at its living position: the core lists one plain `slot:<n>` per living
+	# model in order, and `<n>` is a capture slot that skips models already removed in this activation (an Impact casualty).
+	var positional := str(options[slot]) if picked == target and slot >= 0 and slot < options.size() else ""
+	if positional.begins_with("slot:") and positional.count(":") == 1:
+		return positional
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"Takedown: the core does not offer %s here - the automatic pick stands" % picked.get_name(), true)

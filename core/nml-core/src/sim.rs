@@ -878,6 +878,19 @@ fn takedown_answer(seams: Seams) -> (Option<usize>, Option<usize>, bool) {
     (seams.takedown_pick, seams.takedown_hero.filter(|_| own), own)
 }
 
+/// Pending epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
+/// melee's numeric pick (`Tray::wound_alloc`) can offer it beside the host's models; the step API names it `hero:<key>`.
+pub(crate) const TAKEDOWN_HERO_TOKEN: usize = 1 << 20;
+
+pub(crate) fn takedown_hero_token(h: usize) -> usize {
+    TAKEDOWN_HERO_TOKEN + h
+}
+
+/// The joined Hero a melee Takedown pick token names, `None` for a host slot.
+pub(crate) fn takedown_hero_of(token: usize) -> Option<usize> {
+    token.checked_sub(TAKEDOWN_HERO_TOKEN)
+}
+
 /// The table AI's Takedown pick (`attacker_pick_target`): the host's most valuable living model,
 /// `casualty_order(..).last()`; without kits the core's last slot. Call with a living model.
 fn takedown_pick(state: &State, ti: usize) -> usize {
@@ -3881,6 +3894,9 @@ fn mind_control_on(
         tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: line });
         return;
     }
+    if mind_control_pick(next, bearer, ti, rule, tname, side, move_in, terrain, seams, tray, shot) {
+        return;
+    }
     let from = geom::centre(&next.positions[ti]);
     let goal = nearest_uncontrolled_objective(next, next.player[bearer], next.player[ti], from)
         .unwrap_or(geom::centre(&next.positions[bearer]));
@@ -3914,6 +3930,58 @@ fn mind_control_on(
         shot.log.push(format!("{}: {} is moved {:.0}\" in a straight line (away from the marker)",
             rule, statics[next.roster.profile[ti]].name, dist_in));
     }
+}
+
+/// Owner-chosen straight-line move for `mind_control:<bearer>:<target>` (`<slot>:<x>,<y>,<z>` or `"skip"`).
+/// Returns true when handled (applied, skipped, or refused); false when unprobed/empty so auto runs.
+#[allow(clippy::too_many_arguments)]
+fn mind_control_pick(
+    next: &mut State, bearer: usize, ti: usize, rule: &str, tname: &str, side: i64,
+    move_in: f64, terrain: Option<&Terrain>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
+) -> bool {
+    let (bkey, tkey) = (next.key(bearer).to_string(), next.key(ti).to_string());
+    let id = format!("mind_control:{bkey}:{tkey}");
+    if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
+    let Some(ans) = tray.reach_free_hinted(&id, &bkey, vec![format!("{move_in:.0}"), rule.to_string()]) else { return false; };
+    let say_mc = |tray: &mut Tray, shot: &mut ShootResult, text: String| {
+        tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: text.clone() });
+        shot.log.push(text);
+    };
+    if ans == "skip" { say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, stays put")); return true; }
+    let p = match push_answer(next, ti, &tkey, &ans) {
+        Ok(p) if p.to.iter().all(|v| v.is_finite()) => p,
+        Ok(_) => { tray.refuse_free(&id, format!("{rule}: {ans} is not a finite spot")); return true; }
+        Err(why) => { tray.refuse_free(&id, format!("{rule}: {why}")); return true; }
+    };
+    let from = next.positions[ti][p.model];
+    let (dx, dz) = (p.to[0] - from[0], p.to[2] - from[2]);
+    let dist_in = dx.hypot(dz) / IN2M;
+    if dist_in > move_in + 1e-3 {
+        tray.refuse_free(&id, format!("{rule}: {dist_in:.1}\" is over the {move_in:.0}\""));
+        return true;
+    }
+    let mut chain = vec![ti];
+    if seams.hero_attach { chain.extend(next.attached[ti].iter().copied()); }
+    if let Some(t) = terrain.filter(|t| t.is_valid()) {
+        let b = t.board_in();
+        let bounded = b[0] > 0.0 && b[1] > 0.0;
+        for q in chain.iter().flat_map(|&cm| &next.positions[cm]) {
+            let (nx, nz) = ((q[0] + dx) / IN2M, (q[2] + dz) / IN2M);
+            if bounded && (nx.abs() > b[0] * 0.5 + 1e-3 || nz.abs() > b[1] * 0.5 + 1e-3) {
+                tray.refuse_free(&id, format!("{rule}: spot moves {tname} off the table")); return true;
+            }
+            if t.solid_at(nx, nz) { tray.refuse_free(&id, format!("{rule}: a building is in the way")); return true; }
+        }
+    }
+    if dist_in < 1e-3 { say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, stays put")); return true; }
+    for cm in chain {
+        for q in next.positions[cm].iter_mut() { *q = [q[0] + dx, q[1], q[2] + dz]; }
+        let moved_to = next.positions[cm].clone();
+        tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to });
+    }
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) { next.mind_control_moved_round[ti] = next.round; }
+    say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, moved {dist_in:.1}\" in a straight line"));
+    true
 }
 
 
@@ -9644,17 +9712,35 @@ fn strike_phase_closest(
         let melee = &statics[next.roster.profile[*mi]].melee;
         sc.keep.iter().any(|&k| melee[k].takedown)
     });
-    let td_pick = if has_takedown && next.wounds[ti].len() >= 2 && tray.feed().is_some() {
+    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from pending epoch 192 the target's living joined Heroes
+    // are offered beside its models, as the volley offers them from 180.
+    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) {
+        next.attached[ti].iter().copied().filter(|&h| next.alive[h] > 0 && !next.wounds[h].is_empty()).collect()
+    } else {
+        Vec::new()
+    };
+    let (td_pick, td_hero) = if has_takedown && next.wounds[ti].len() + td_heroes.len() >= 2 && tray.feed().is_some() {
         let dead = tray.dead_slots(ti);
         let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(next.wounds[ti].len()).collect();
+        let options = slots.iter().copied().chain(td_heroes.iter().map(|&h| takedown_hero_token(h))).collect();
         let td_id = format!("takedown_model:{}:{}:melee", next.key(si), next.key(ti));
-        tray.wound_alloc(&td_id, slots.clone(), next.key(si))
-            .and_then(|v| v.first().copied())
-            .and_then(|s| slots.iter().position(|&x| x == s))
+        match tray.wound_alloc(&td_id, options, next.key(si)).and_then(|v| v.first().copied()) {
+            Some(s) => match takedown_hero_of(s) {
+                Some(h) => (None, Some(h)),
+                None => (slots.iter().position(|&x| x == s), None),
+            },
+            None => (None, None),
+        }
     } else {
-        None
+        (None, None)
     };
-    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, tray);
+    // Pending epoch 192: the picked joined Hero is a unit of [1] with its OWN Defense (the volley's shift since 180: its
+    // static Defense against the host's, on the defender's current Defense).
+    let td_own = td_hero.map(|h| {
+        let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);
+        (def.defense + hs.ctx.defense - us.ctx.defense, hs.name.clone())
+    });
+    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), tray);
     // WAVE 3, rules-must-log — the melee leg's Boost shape fired (no distance
     // here; the gated aliases never reach a melee save batch, exactly the
     // table's own `dist_in: -1.0` read, main.gd:6119).
@@ -9716,7 +9802,7 @@ fn strike_phase_closest(
     // LANDED, overkill included (`caused += td_dealt`, main.gd:7284), and the
     // table's order holds: Takedown, Deadly, then the pool.
     let mut dealt: i64 = shot.takedown_groups.iter().sum();
-    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), None), None, None);
+    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), td_hero), None, None);
     let alloc_id = if set == StrikeSet::CounterOnly {
         format!("wound_alloc:{}:{}:melee:counter", next.key(si), next.key(ti))
     } else if charging {

@@ -83,6 +83,7 @@
             kit_names: Vec::new(),
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
+            regiment: Vec::new(),
             mods: vec![Mods::default(); 4],
             mods_base: (0..4).map(|_| Rc::new(Mods::default())).collect(),
             attached: Rc::new(vec![vec![1], vec![], vec![3], vec![]]),
@@ -2089,3 +2090,4 @@ mod no_shot_explanation;
 mod takedown_joined_hero;
 mod joined_hero_target_host;
 mod unstoppable_range_cuts_193;
+mod mind_control_choice;

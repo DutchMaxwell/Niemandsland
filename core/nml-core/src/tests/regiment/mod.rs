@@ -6,3 +6,4 @@ mod shared36_setup;
 mod shared36_support;
 mod shared36_melee;
 mod shared36_shoot;
+mod shared36_cast;
