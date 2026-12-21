@@ -1367,7 +1367,7 @@ pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
 /// (Tough: Heroes are assigned wounds last). From 181 a charge or a volley NAMED at a joined Hero whose host still has
 /// living models engages the HOST's unit (`sim::combat_unit`), and the log names the rule. Below 181 only the
 /// `hero_last` header knob redirects it, which the table never stamps, so the Hero fought and took the hits alone
-/// (acceptance defect nml-6bqq, 19.12.). Earlier recordings keep that.
+/// (acceptance defect, 19.12.). Earlier recordings keep that.
 pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
 
 pub const CURRENT_RULES_EPOCH: u32 = 181;
@@ -1376,7 +1376,7 @@ pub const CURRENT_RULES_EPOCH: u32 = 181;
 /// (`spell::mark_since_epoch`): the record on each picked unit belongs to its next friendly melee attacker and is spent by
 /// that melee only. Below 182 the grant never lands, so every earlier recording replays byte-exact.
 pub const PENDING_EPOCH_GFF_MELEE_MARK: u32 = 182;
-/// Pending (0.3.17, nml-ukwb): the casualty pick keeps the group coherent (GF / AoF Core Rules v3.6.1 p.1 Coherency) for
+/// Pending (0.3.17): the casualty pick keeps the group coherent (GF / AoF Core Rules v3.6.1 p.1 Coherency) for
 /// every group of three or more bodies. `casualty::chain_casualty_order` skipped the pick for a unit of two models without
 /// counting its joined Heroes, so two models with a joined Hero lost the middle model and split. From 183 the short cut
 /// counts the whole group (host models plus joined Heroes); below 183 every recording replays its order.
