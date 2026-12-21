@@ -1419,7 +1419,9 @@ pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
 /// Pending (0.3.17): The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight /
 /// AoF: Skirmish Advanced Rules v3.6.1 p.24, Attack & Defend Missions): the defender sets up the one marker within 12" of the table centre, so a solo AI
 /// defender places it there by the Solo & Co-op objective procedure (`objectives::solo_disc_spot`). Below 190 the
-/// marker stands on the exact centre, as recorded.
+/// marker stands on the exact centre, as recorded. VIP Escort (same pages): the defender sets up its marker within 6"
+/// of any table edge, so a solo AI defender places it by the same procedure over that band (`objectives::solo_band_spot`);
+/// below 190 it starts at the middle of its own edge, 3" in, as recorded.
 pub const PENDING_EPOCH_MISSION_MARKER_SPOTS: u32 = 190;
 /// Pending (0.3.17): two v3.6.1 static unit rules that the rules map modeled but the core did not read.
 /// (1) Brute Courage (GF: Firefight Brute Coalitions, AoF: Skirmish Brute Clans, Battleborn primitive): a Shaken unit

@@ -3832,8 +3832,15 @@ pub(crate) fn tray_mind_control(
         if next.alive[bearer] <= 0 { continue; }
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
-            let Some(&ti) = utility_targets(statics, next, bearer, &pick, seams, board_of(cover)).first() else { continue; };
-            mind_control_on(statics, next, bearer, ti, &spec.name, spec.move_in, "Mind Control", seams, tray, shot, cover);
+            let targets = utility_targets(statics, next, bearer, &pick, seams, board_of(cover));
+            let limit = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE) {
+                targets.len()
+            } else {
+                targets.len().min(1)
+            };
+            for ti in targets.into_iter().take(limit) {
+                mind_control_on(statics, next, bearer, ti, &spec.name, spec.move_in, "Mind Control", seams, tray, shot, cover);
+            }
         }
     }
 }
