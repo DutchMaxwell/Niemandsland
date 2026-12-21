@@ -2227,6 +2227,21 @@ func test_spell_text_unrecognized_wording_defaults_to_round() -> void:
 	assert_bool(SoloController.spell_text_duration("Target enemy unit takes 8 hits.")["once"]).is_false()
 
 
+func test_spell_duration_reads_map_fields_ignoring_army_text() -> void:
+	var am: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var caster: GameUnit = _unit(1, [Vector3.ZERO])
+	am._session_spells[1] = [
+		{"name": "Fixture Round Spell", "effect": "Synthetic next time phrase."},
+		{"name": "Fixture Once Spell", "effect": "Synthetic until the end of phrase."},
+	]
+	assert_dict(SoloController.spell_duration(am, caster, "Fixture Round Spell", {"duration": "round"})) \
+		.is_equal({"once": false, "duration": "round"})
+	assert_dict(SoloController.spell_duration(am, caster, "Fixture Once Spell", {"duration": "once"})) \
+		.is_equal({"once": true, "duration": "once"})
+	assert_dict(SoloController.spell_duration(am, caster, "Fixture Round Spell", {"once": false, "duration": "once"})) \
+		.is_equal({"once": false, "duration": "round"})
+
+
 # ===== NML-216 wave B — Caster Group =====
 
 func test_caster_group_unit_is_a_caster_sized_by_alive_models() -> void:

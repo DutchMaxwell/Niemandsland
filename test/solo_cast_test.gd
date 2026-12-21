@@ -518,9 +518,12 @@ func test_spent_and_changed_effects_can_be_cast_again() -> void:
 		assert_int(result.helper).is_zero()
 
 
-func test_a_different_live_duration_is_a_real_change() -> void:
-	var result := _spirit_cast("planner_v0", [_spirit_record()], null, "Gain Flying until the end of the round.")
-	assert_str(result.casts[0].name).is_equal("Spirit Power")
+func test_conflicting_army_text_does_not_override_map_duration() -> void:
+	var result := _spirit_cast("planner_v0", [_spirit_record()], null, "Synthetic until the end of the round.")
+	assert_array(result.casts).is_empty()
+	assert_int(result.caster).is_equal(1)
+	assert_int(result.helper).is_equal(1)
+	assert_str(str(result.notes)).contains("already active")
 
 
 func test_a_two_target_spell_keeps_both_fresh_targets() -> void:

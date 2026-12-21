@@ -6293,15 +6293,10 @@ static func cast_pick_step(picked: Array, want: int, valid: Array, target) -> Di
 		"unpicked": false}
 
 
-static func spell_duration(army: OPRArmyManager, caster: GameUnit, spell_name: String, effect: Dictionary) -> Dictionary:
-	var text := ""
-	if army != null and army.has_method("get_spells_for_unit"):
-		for sp in army.get_spells_for_unit(caster):
-			if str((sp as Dictionary).get("name", "")) == spell_name:
-				text = str((sp as Dictionary).get("effect", ""))
-				if not text.is_empty():
-					break
-	return spell_text_duration(text, effect)
+## Spell marker duration comes from the repo spell map (`once` / `duration` fields), never from
+## runtime army-book prose.
+static func spell_duration(_army: OPRArmyManager, _caster: GameUnit, _spell_name: String, effect: Dictionary) -> Dictionary:
+	return spell_text_duration("", effect)
 
 
 ## Maintainer rules check (31.07.): a spell marker's duration comes from the spell's OWN text.
