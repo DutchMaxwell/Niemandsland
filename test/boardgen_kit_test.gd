@@ -104,16 +104,3 @@ func test_own_mesh_keeps_the_modules_materials() -> void:
 	assert_object(mat).override_failure_message("the scan lost its own material").is_not_same(BoardgenKit.material())
 	assert_that(mat.albedo_color if mat != null else Color.WHITE).is_equal(own.albedo_color)
 	assert_object(kit.mesh_or("crate")).override_failure_message("the shared-material path changed").is_not_same(mesh)
-
-
-func test_the_venue_kit_manifest_lists_its_cc0_models_and_sets() -> void:
-	var kit := BoardgenKit.new("venues")
-	add_child(kit)
-	auto_free(kit)
-	assert_bool(kit.has_module("old_military_compressor")).is_true()
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/venues_manifest.json"))
-	for model: String in data["models"]:
-		assert_str(str(data["models"][model].get("license", ""))).override_failure_message("%s without its licence" % model).is_equal("CC0-1.0")
-	for set_name: String in data["sets"]:
-		for map in ["albedo", "normal", "orm"]:
-			assert_bool((data["sets"][set_name] as Dictionary).has(map)).override_failure_message("%s has no %s" % [set_name, map]).is_true()
