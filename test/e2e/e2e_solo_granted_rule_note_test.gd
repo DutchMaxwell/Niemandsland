@@ -144,6 +144,19 @@ func test_a_picked_aura_recipient_is_noted_only_below_the_recipient_epoch(do_ski
 		.override_failure_message("the core reads the picked Rapid Charge through its aura row").is_equal("Rapid Charge Aura")
 
 
+## A picked unit of an aura the core plays under the bare name (the Firefight "Indirect when Shooting" row comes with the
+## same epoch; the bare name is not in the modeled list): noted below the epoch, where nothing played it, silent from it.
+@warning_ignore('unused_parameter')
+func test_a_picked_grant_played_by_its_bare_row_is_noted_only_below_the_epoch(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var e := 189   # PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS (core/nml-core/src/acts.rs)
+	var x := "Indirect when Shooting"
+	assert_array(_noted_recipient_at("gff", "wormhole_daemons_of_change", x + " (aura)", e - 1)).override_failure_message(
+		"below the epoch nothing plays the picked %s, so the note must stay" % x).contains([x])
+	assert_array(_noted_recipient_at("gff", "wormhole_daemons_of_change", x + " (aura)", e)).override_failure_message(
+		"from the epoch the core plays the picked %s, yet the log says to apply it by hand" % x).not_contains([x])
+
+
 ## A map Utility Buff entry's record as the table lays it on its target (`_solo_utility_record`'s shape).
 func _utility_effect(params: Dictionary) -> Dictionary:
 	return {"modifier": {}, "grants_rule": str(params.get("grants_rule", "")), "scope": str(params.get("scope", "")),
