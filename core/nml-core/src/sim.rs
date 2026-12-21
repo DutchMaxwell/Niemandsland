@@ -5426,6 +5426,73 @@ fn missing_attack(us: &UnitStatic, after_shoot: bool, attacked: bool, epoch: u32
     Some(if after_shoot { "no weapon fired" } else { "no melee" })
 }
 
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Dash (`timing: "end_of_activation"`, `per_round: true`).
+fn tray_dash(
+    statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover,
+    rng: Option<&mut GodotRng>, mut dice: Option<&mut (&mut Tray, &mut ShootResult)>,
+) -> Option<(String, f64)> {
+    if !rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE) || next.alive[si] <= 0 || next.dash_round[si] == next.round { return None; }
+    let spec = statics[next.roster.profile[si]].dash_place.as_ref()?;
+    let from = geom::centre(&next.positions[si]);
+    let foe_side = (0..next.units()).find_map(|u| (next.alive[u] > 0 && next.player[u] != next.player[si]).then_some(next.player[u])).unwrap_or(1 - next.player[si]);
+    let goal = nearest_uncontrolled_objective(next, next.player[si], foe_side, from)
+        .or_else(|| nearest_enemy_of(next, si).map(|e| geom::centre(&next.positions[e])))?;
+    let count = spec.dice.max(1) as usize;
+    let mut reach_in = spec.plus;
+    if let Some((tray, shot)) = dice.as_mut() {
+        let faces = tray.roll(count);
+        reach_in += faces.iter().map(|&f| mend_d3(f) as f64).sum::<f64>();
+        shot.rolls.push(crate::dice::Roll { kind: "dash", count: count as i64, target: 1, faces, owner: statics[next.roster.profile[si]].name.clone() });
+    } else if let Some(r) = rng {
+        for _ in 0..count { reach_in += r.randi_range(1, 3) as f64; }
+    } else { return None; }
+    let before = next.positions[si].clone();
+    if let Cover::Board(t) = cover {
+        if let Some(land) = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(next, t, si, goal, reach_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD) {
+            land.spend_sidestep(next);
+            for (i, m) in land.movers.iter().enumerate() { next.positions[m.unit][m.model] = geom::to_f64(land.end[i]); }
+        }
+    } else {
+        let d = geom::sub(goal, from);
+        let len = d[0].hypot(d[2]);
+        let step_in = if len >= 1e-6 { clamp_move_to_board(None, &next.positions[si], [d[0] / len, d[2] / len], reach_in as f32).min(len / IN2M as f32) } else { 0.0 };
+        if step_in > 0.0 {
+            let (dx, dz) = (f64::from(d[0] / len * step_in) * IN2M, f64::from(d[2] / len * step_in) * IN2M);
+            for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach)) {
+                for p in next.positions[u].iter_mut() { p[0] += dx; p[2] += dz; }
+            }
+        }
+    }
+    if next.positions[si] == before { return None; }
+    next.dash_round[si] = next.round;
+    next.moved_round[si] = next.round;
+    let line = format!("{}: {} rolled {reach_in:.0}\" and moves at the end of its activation", spec.name, statics[next.roster.profile[si]].name);
+    if let Some((tray, shot)) = dice {
+        for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
+            let moved_to = next.positions[u].clone();
+            tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
+        }
+        tray.say(|| LogLine { rule: "dash", category: Category::Movement, side: next.player[si], detail: None, text: line.clone() });
+        shot.log.push(line);
+    }
+    Some((spec.name.clone(), reach_in))
+}
+
+/// Answer of `dash_step` for the AI end-of-activation Dash door (`PENDING_EPOCH_GRANT_SCOPE`, 198).
+pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)> }
+
+/// Pure end-of-activation Dash step on a clone (`PENDING_EPOCH_GRANT_SCOPE`, 198).
+pub fn dash_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, rng: &mut GodotRng) -> Option<DashAnswer> {
+    if si >= state.units() { return None; }
+    let mut next = state.clone();
+    let Some((rule, inches)) = tray_dash(statics, &mut next, si, seams, cover, Some(rng), None) else {
+        return Some(DashAnswer { moved: false, rule: String::new(), inches: 0.0, units: Vec::new() });
+    };
+    let units = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| next.alive[h] > 0))
+        .filter(|&u| next.positions[u] != state.positions[u]).map(|u| (u, next.positions[u].clone())).collect();
+    Some(DashAnswer { moved: true, rule, inches, units })
+}
+
 pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool, attacked: bool) -> Option<HitAndRunAnswer> {
     if si >= state.units() {
         return None;
@@ -16615,7 +16682,7 @@ fn resolve_with(
                                 );
                                 (ev, phantom)
                             };
-                            apply_expected_wounds(&mut next, si, ev_back, rng);
+                            apply_expected_wounds(&mut next, si, ev_back, rng.as_deref_mut());
                             set_melee_fatigue(&mut next, ti, seams);
                             phantom_on_su = phantom;
                         }
@@ -16809,6 +16876,9 @@ fn resolve_with(
         if let (Some(ti), Some((tray, shot))) = (fought.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_117_DEFENDER_STEP)), dice.as_mut()) {
             defender_step(statics, &mut next, ti, seams, cover, tray, shot);
         }
+    }
+    if !dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) {
+        tray_dash(statics, &mut next, si, seams, cover, rng.as_deref_mut(), dice.as_mut());
     }
 
     // --- DANGEROUS-TERRAIN END MORALE (main.gd:1092-1098, GF v3.5.1 p.10
