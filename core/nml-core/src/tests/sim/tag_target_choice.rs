@@ -53,7 +53,7 @@ fn run_on(st: &State, statics: &[UnitStatic], answer: Option<&str>) -> ActStep {
 fn the_owner_picks_the_precision_tag_target() {
     let (st, statics) = tag_line(1);
     let ActStep::NeedChoice { id, options, owner, .. } = run_on(&st, &statics, Some("")) else { panic!("the probe asks") };
-    assert_eq!((id.as_str(), options, owner.as_str()), ("tag_target:a", vec!["b".to_string(), "bh".into()], "a"));
+    assert_eq!((id.as_str(), options, owner.as_str()), ("tag_target:a", vec!["max:1".to_string(), "b".into(), "bh".into()], "a"));
 
     let ActStep::Done { state, lines, .. } = run_on(&st, &statics, Some("bh")) else { panic!("the pick") };
     assert_eq!((state.tag_markers[2], state.tag_markers[3]), (0, 1), "picked weaker unit bh gets the marker");
@@ -71,6 +71,9 @@ fn the_owner_picks_the_precision_tag_target() {
 #[test]
 fn the_owner_can_stack_or_spread_rated_precision_tag() {
     let (st, statics) = tag_line(2);
+    let ActStep::NeedChoice { options, .. } = run_on(&st, &statics, Some("")) else { panic!("rated probe") };
+    assert_eq!(options, vec!["max:2".to_string(), "b".into(), "bh".into()]);
+
     let ActStep::Done { state, lines, .. } = run_on(&st, &statics, Some("bh")) else { panic!("stack pick") };
     assert_eq!((state.tag_markers[2], state.tag_markers[3]), (0, 2), "stack both tokens on bh");
     assert!(lines.iter().any(|l| l.text.contains("2 tokens, stacked on bh")), "{lines:?}");

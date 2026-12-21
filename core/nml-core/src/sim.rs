@@ -4591,38 +4591,27 @@ fn tray_precision_markers(
     }
 }
 
-/// The Precision Tag's target(s): the owner's answer to `tag_target:<bearer key>` (one enemy key
-/// among `precision_candidates` to stack all `b.markers` tokens, or at 3.6+ 2..=`b.markers`
-/// comma-separated distinct enemy keys to spread 1 token each), else `tag_picks` (the AI's and
-/// unprobed automatic pick). Only an offered id computes options; an invalid answer is refused at
-/// its input (no markers, no `precision_used` stamp).
+/// Precision Tag target(s): `tag_target:<bearer>` (hints: `max:<X>` then enemy keys; 1 key stacks
+/// X tokens, 2..=X distinct keys at 3.6+ spread 1 each), else `tag_picks` (AI / unprobed).
 #[allow(clippy::too_many_arguments)]
 fn tag_target_pick(
-    statics: &[UnitStatic],
-    next: &State,
-    bearer: usize,
-    b: &crate::unit::UtilityBuff,
-    probe: &UtilityBuff,
-    v36: bool,
-    seams: Seams,
-    board: Option<&Terrain>,
-    tray: &mut Tray,
+    statics: &[UnitStatic], next: &State, bearer: usize, b: &crate::unit::UtilityBuff,
+    probe: &UtilityBuff, v36: bool, seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
 ) -> Option<(Vec<usize>, i64)> {
     let key = next.roster.keys[bearer].clone();
     let id = format!("tag_target:{key}");
-    if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
+    let auto = || {
         let (hit, per) = tag_picks(statics, next, bearer, probe, b.markers, v36, seams, board);
-        return (!hit.is_empty()).then_some((hit, per));
-    }
+        (!hit.is_empty()).then_some((hit, per))
+    };
+    if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return auto(); }
     let options: Vec<usize> = precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
     if options.is_empty() { return None; }
-    let pick = tray.reach_free_hinted(&id, &key, options.iter().map(|&u| next.roster.keys[u].clone()).collect());
-    let Some(pick) = pick else {
-        let (hit, per) = tag_picks(statics, next, bearer, probe, b.markers, v36, seams, board);
-        return (!hit.is_empty()).then_some((hit, per));
-    };
-    let mut chosen: Vec<usize> = Vec::new();
     let max_spread = if v36 { b.markers.max(1) as usize } else { 1 };
+    let hints = std::iter::once(format!("max:{max_spread}"))
+        .chain(options.iter().map(|&u| next.roster.keys[u].clone())).collect();
+    let Some(pick) = tray.reach_free_hinted(&id, &key, hints) else { return auto(); };
+    let mut chosen: Vec<usize> = Vec::new();
     for part in pick.split(',') {
         if let Some(u) = options.iter().copied().find(|&u| next.roster.keys[u] == part) {
             if !chosen.contains(&u) { chosen.push(u); continue; }

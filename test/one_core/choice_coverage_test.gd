@@ -71,6 +71,7 @@ const NOT_CHOICE := {
 	"spawn": "a roster key of a spawned unit",
 	"spell": "a rules-row key",
 	"pushed": "a free-answer hint of push_replace",
+	"max": "a free-answer hint of tag_target",
 }
 
 var _runner: GdUnitSceneRunner

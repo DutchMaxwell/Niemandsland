@@ -10671,24 +10671,44 @@ func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
 	return {"split": true, "names": picked, "rest": rest}
 
 
-## one-core-beats 6.1: human owner picks the Precision Tag target (`tag_target:<bearer>`).
-## One button per core candidate enemy unit; "Automatic" / Esc keeps the core's toughest-enemy pick.
+## one-core-beats 6.1: human owner picks Precision Tag target(s) (`tag_target:<bearer>`):
+## 1 checked stacks X tokens; 2..X checked spreads 1 each; Cancel ("Automatic") keeps auto.
 func _solo_ask_tag_target(bearer: GameUnit, options: Array) -> String:
-	var card := PromptCard.new("Precision Tag",
-		"%s's Precision Tag (once per game). Pick an enemy unit to tag:" % (bearer.get_name() if bearer else "This unit"),
-		"", "Automatic")
+	var has_max := not options.is_empty() and str(options[0]).begins_with("max:")
+	var max_pick := maxi(1, int(str(options[0]).get_slice(":", 1))) if has_max else 1
+	var targets: Array = options.slice(1) if has_max else options
+	var bname := bearer.get_name() if bearer else "This unit"
+	var text := ("%s's Precision Tag: check 1 enemy to stack %d, or up to %d for 1 each:"
+		% [bname, max_pick, max_pick]) if max_pick > 1 else ("%s's Precision Tag: check 1 enemy:" % bname)
+	var card := PromptCard.new("Precision Tag", text, "Tag", "Automatic")
 	card.cancel_value = ""
-	for o in options:
-		var u := opr_army_manager.get_game_unit_by_id(str(o))
-		card.add_action(u.get_name() if u != null else str(o), str(o))
+	var checks: Array = []
+	for tid in targets:
+		var u := opr_army_manager.get_game_unit_by_id(str(tid))
+		var cb := CheckBox.new()
+		cb.text = u.get_name() if u != null else str(tid)
+		cb.set_meta("target_id", str(tid))
+		cb.toggled.connect(func(_on: bool) -> void:
+			var n := checks.filter(func(c: CheckBox) -> bool: return c.button_pressed).size()
+			card.ok_button.disabled = n < 1 or n > max_pick)
+		card.rows.add_child(cb)
+		checks.append(cb)
+	GameMenu.section(card.rows)
 	add_child(card)
+	card.ok_button.disabled = true
 	var owner_key := _bind_owner_cancel(func() -> void:
 		if is_instance_valid(card):
 			card.resolve(""))
-	var res := str(await card.answer(""))
+	var ans: Variant = await card.answer("")
 	if not owner_key.is_empty():
 		_solo_owner_cancel.erase(owner_key)
-	return res
+	if not (ans is bool and ans):
+		return ""
+	var picked := PackedStringArray()
+	for cb: CheckBox in checks:
+		if cb.button_pressed:
+			picked.append(str(cb.get_meta("target_id")))
+	return ",".join(picked) if picked.size() >= 1 and picked.size() <= max_pick else ""
 
 
 ## Step 29c (D-29-R1, "defender picks how"): the Blast hits split evenly; the owner picks which of its units take the extra

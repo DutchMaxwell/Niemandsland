@@ -1330,7 +1330,7 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 	if kind != "wound_alloc" and kind != "tag_target":
 		return options.has(option)
 	for slot in option.split(","):
-		if not options.has(slot):
+		if (kind == "tag_target" and slot.begins_with("max:")) or not options.has(slot):
 			return false
 	return true
 
