@@ -127,3 +127,31 @@ fn an_empty_pool_or_an_unknown_edge_draws_nothing() {
     assert_eq!(pick(&query("sideways", vec![unit("A", 0.0, 0.0)]), &mut r), None);
     assert_eq!(r.state, before);
 }
+
+/// The table hands positions as Godot's float32 (`Vector3`): a unit centre standing exactly on a third boundary arrives a
+/// hair off it in either direction (8" = 0.2032 m is stored as 0.20319999...), and must still fall on the half-open side
+/// of the convention, on every edge and both boundaries of a 48" and a 72" edge.
+#[test]
+fn a_float32_position_on_a_third_boundary_falls_on_the_half_open_side() {
+    let f32m = |inches: f64| ((inches as f32) * (IN as f32)) as f64;
+    for (w_in, d_in) in [(48.0, 48.0), (72.0, 48.0)] {
+        let (w, d) = (f32m(w_in), f32m(d_in));
+        for edge in ["neg_z", "pos_z", "neg_x", "pos_x"] {
+            let len_in = if edge.ends_with('z') { w_in } else { d_in };
+            let third = len_in / 6.0;
+            // `along` runs from the AI's left; turn it back into the axis coordinate for this edge.
+            let at = |along_in: f64| -> (f64, f64) {
+                match edge {
+                    "neg_z" => (f32m(-along_in), 0.0),
+                    "pos_z" => (f32m(along_in), 0.0),
+                    "neg_x" => (0.0, f32m(along_in)),
+                    _ => (0.0, f32m(-along_in)),
+                }
+            };
+            for (along_in, want) in [(-third, 1), (third, 2)] {
+                let (x, z) = at(along_in);
+                assert_eq!(section_of(edge, w, d, x, z), Some(want), "{w_in}x{d_in} {edge} at {along_in}\" from the centre");
+            }
+        }
+    }
+}
