@@ -33,6 +33,8 @@ kept as written.
 
 - **Pending rules epoch 194: a unit picked by a skirmish aura keeps it if it was not on the table when the bearer fell.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish only picked units that are deployed lose the aura when its bearer is killed. A picked unit still in reserve or in Ambush at that moment now keeps the rule when it arrives, with a battle-log line naming the rule; deployed picked units lose it as before. Earlier recordings replay unchanged.
 
+- **Pending rules epoch 196: Counter in Melee Buff and Enhanced Shadowborn Buff take effect at the table.** A unit picked by Counter in Melee Buff now strikes first when it is charged, with its melee weapons counting as Counter weapons, and the battle log names the grant. A Shadowborn unit picked by Enhanced Shadowborn Buff keeps its range cut after it moved, for shooting, line of sight reach and charges. Bane in Melee Buff follows with its own buff record in a later change; from 196 a granted Bane in Melee already gives the unit's melee weapons Bane. Before, the buffs were cast without an effect. Games recorded before epoch 196 replay unchanged.
+
 ### Solo
 
 - **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.
