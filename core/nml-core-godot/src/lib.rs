@@ -4014,8 +4014,12 @@ impl NmlCore {
         let ai: Vec<i64> = q["ai_slots"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
         let placer = match int(&q["placer"]) { p if p > 0 => Some(p), _ => None };
         let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
-        let lay = nml_core::objectives::generate_solo_for(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
+        let mut lay = nml_core::objectives::generate_solo_for(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
             size(1, 48.0), &ai, placer, epoch);
+        if nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+            nml_core::objectives::ground::Ground::new(&cells, &q["board"], &q["style"], size(0, 72.0), size(1, 48.0))
+                .adjust_layout(&mut lay, &ai);
+        }
         let mut positions = VarArray::new();
         for &(x, z) in &lay.positions {
             positions.push(&varray![x, z].to_variant());
@@ -4400,17 +4404,42 @@ impl NmlCore {
         }).collect()
     }
 
-    /// GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement,
-    /// `objectives::marker_positions_on`: `style_json` the deployment style, `board_json` the generated board's
-    /// `{tiers, solid_cells}` (`{}` = none), so a marker never stands in a solid cell. Pure data.
+    /// Positions-only callers retain their existing contract.
     #[func]
     fn mission_marker_positions(&self, placement: GString, edge_in: f64, style_json: GString, table_w_in: f64, table_d_in: f64,
         board_json: GString) -> PackedVector2Array {
-        let style: serde_json::Value = serde_json::from_str(&style_json.to_string()).unwrap_or_default();
-        let board = serde_json::from_str(&board_json.to_string()).ok().and_then(|v| nml_core::objectives::board_of(&v));
-        nml_core::objectives::marker_positions_on(&placement.to_string(), edge_in, &style, table_w_in, table_d_in,
-            board.as_ref().map(|(t, s)| (t, s.as_slice())))
-            .into_iter().map(|(x, z)| Vector2::new(x as f32, z as f32)).collect()
+        self.mission_marker_layout(placement, edge_in, style_json, table_w_in, table_d_in, board_json).at("positions").to()
+    }
+
+    /// The fixed mission anchors and one line per relocation. Older games keep GEN-20.
+    #[func]
+    fn mission_marker_layout(&self, placement: GString, edge_in: f64, style_json: GString, w: f64, d: f64,
+        board_json: GString) -> VarDictionary {
+        use nml_core::objectives::{self, ground::Ground};
+        let style = serde_json::from_str(&style_json.to_string()).unwrap_or_default();
+        let data: serde_json::Value = serde_json::from_str(&board_json.to_string()).unwrap_or_default();
+        let placement = placement.to_string();
+        let epoch = data["rules_epoch"].as_f64().unwrap_or_default() as u32;
+        let mut log = Vec::new();
+        let points = if nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+            let raw = objectives::marker_positions(&placement, edge_in, &style, w, d);
+            Ground::new(&objective_cells(&data), &data, &style, w, d).adjust(&raw, &placement, &[], false, |_, line| log.push(line))
+        } else {
+            let board = objectives::board_of(&data);
+            objectives::marker_positions_on(&placement, edge_in, &style, w, d, board.as_ref().map(|(t, s)| (t, s.as_slice())))
+        };
+        marker_result(points, log)
+    }
+
+    /// Editor coordinates are table-centred inches. Resolve both ends of a mirrored click together.
+    #[func]
+    fn objective_snap(&self, query: GString, click: Vector2, table: Vector2, mirror: bool) -> VarDictionary {
+        let q = serde_json::from_str(&query.to_string()).unwrap_or_default();
+        let (_, cells, placed) = objective_query(&q);
+        let placed: Vec<_> = placed.into_iter().map(|(x, z)| (x as f64, z as f64)).collect();
+        let ground = nml_core::objectives::ground::Ground::new(&cells, &q["board"], &q["style"], table.x.into(), table.y.into());
+        let mut log = Vec::new();
+        marker_result(ground.adjust(&[(click.x.into(), click.y.into())], "editor", &placed, mirror, |_, line| log.push(line)), log)
     }
 
     /// AI Ambush / reserve arrival placement (`deployment::arrive_one_plan_for_facts`): resolves
@@ -6579,10 +6608,17 @@ fn objective_query(q: &serde_json::Value) -> (fn(&serde_json::Value) -> i64, nml
     (int, nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"])), placed)
 }
 
+fn marker_result(points: Vec<(f64, f64)>, log: Vec<String>) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    d.set("positions", &points.into_iter().map(|(x, z)| Vector2::new(x as f32, z as f32)).collect::<PackedVector2Array>());
+    d.set("log", &log.iter().map(|l| GString::from(l.as_str())).collect::<PackedStringArray>());
+    d
+}
+
 /// The board's non-empty 3" cells of an objective query (`"cells": [[cx, cz, type], ...]`, `"n"`: grid dimension).
 fn objective_cells(q: &serde_json::Value) -> nml_core::objectives::Cells {
     let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
-    let pairs: Vec<((i64, i64), i32)> = q["cells"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
+    let pairs: Vec<((i64, i64), i32)> = q.get("grid").unwrap_or(&q["cells"]).as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
         .filter_map(|c| c.as_array().filter(|c| c.len() >= 3).map(|c| ((int(&c[0]), int(&c[1])), int(&c[2]) as i32)))
         .collect();
     nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"]))

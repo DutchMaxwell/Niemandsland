@@ -30,6 +30,8 @@ use serde_json::Value;
 use crate::rng::GodotRng;
 use crate::terrain::{Terrain, CELL_IN, CONTAINER};
 
+pub mod ground;
+
 /// Book: "over 9 inches away from other markers".
 pub const MARKER_GAP_IN: i64 = 9;
 /// OURS, NOT THE BOOK'S — the book names an edge distance only for King of the Hill

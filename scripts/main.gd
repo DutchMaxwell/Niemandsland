@@ -883,6 +883,7 @@ func _ready() -> void:
 	map_layout_editor.layout_updated.connect(_on_map_layout_updated)
 	map_layout_editor.deployment_type_changed.connect(_on_deployment_type_changed)
 	map_layout_editor.objectives_changed.connect(_on_objectives_changed)
+	map_layout_editor.objective_moved.connect(func(line: String) -> void: _log_rule_event(BattleLog.Category.GENERAL, line))
 	map_layout_editor.system_requested.connect(func(id: String) -> void:
 		set_table_system(id, "the map editor")
 		_update_system_chip())   # a refusal puts the row back on the real system
@@ -2919,7 +2920,7 @@ func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Ar
 	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
 	var stamp := core_objectives_generate(solo_controller._core_node_ready(), layout_seed, mission, style,
 		terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y, ai_slots,
-		AiActRecorder.rules_epoch, placer)
+		AiActRecorder.rules_epoch, placer, GeneratedBoard.tiers(generated_board()))
 	for line in stamp.get("log", PackedStringArray()):
 		_log_rule_event(BattleLog.Category.GENERAL, str(line), true)
 	var world: Array = []
@@ -2933,23 +2934,14 @@ func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Ar
 ## One-core D2: the rulebook objective layout from the rules core (`NmlCore.objectives_generate`): the count, the
 ## roll-off for the first placer and every marker spot. `cells` is the board's {Vector2i: terrain type} 3" grid, `n` its
 ## dimension. `ai_slots` place by the Solo & Co-op procedure from `rules_epoch` 187 on. Returns the stamp {mode, count_roll,
-## first_placer, layout_seed, edge_margin_in, positions, placed_by, swept, log} (`log`: one line per AI marker).
+## first_placer, layout_seed, edge_margin_in, positions, placed_by, swept, log} (`log`: one line per AI marker or moved spot).
 static func core_objectives_generate(core: Object, layout_seed: int, mission: Dictionary, style: Dictionary,
 		cells: Dictionary, n: int, table_w_in: float, table_d_in: float, ai_slots: Array = [],
-		rules_epoch: int = 0, placer: int = 0) -> Dictionary:
-	var grid := objective_grid(cells)
+		rules_epoch: int = 0, placer: int = 0, board: Dictionary = {}) -> Dictionary:
+	var grid := GeneratedBoard.marker_grid(cells)
 	var count: Variant = (mission.get("markers", {}) as Dictionary).get("count", "d3+2")
 	return core.objectives_generate(JSON.stringify({"seed": layout_seed, "count": count, "style": style, "cells": grid,
-		"n": n, "table_in": [table_w_in, table_d_in], "ai_slots": ai_slots, "rules_epoch": rules_epoch, "placer": placer}))
-
-
-## The board's non-empty 3" cells as the core's objective doors read them: `[[cx, cz, type], ...]`.
-static func objective_grid(cells: Dictionary) -> Array:
-	var grid: Array = []
-	for c in cells:
-		if int(cells[c]) != 0:
-			grid.append([(c as Vector2i).x, (c as Vector2i).y, int(cells[c])])
-	return grid
+		"n": n, "table_in": [table_w_in, table_d_in], "ai_slots": ai_slots, "rules_epoch": rules_epoch, "placer": placer, "board": board}))
 
 
 ## D14.4: a mission whose markers are `mobile` (VIP Escort) gets its marker once the defender is known:
@@ -2975,7 +2967,7 @@ func _solo_vip_setup() -> void:
 	var board := _deploy_board_in()
 	var spot: Dictionary = solo_controller._core_node_ready().objectives_band_spot(JSON.stringify({
 		"seed": int(_solo_deploy_fsm.get("seed", 0)), "band_in": int(map_layout_editor.VIP_BAND_IN),
-		"cells": objective_grid(terrain_overlay.grid_cells), "n": map_layout_editor._calculate_grid_dimensions().x,
+		"cells": GeneratedBoard.marker_grid(terrain_overlay.grid_cells), "n": map_layout_editor._calculate_grid_dimensions().x,
 		"table_in": [board.x, board.y], "side": start.deploy_edge, "placer": defender,
 		"rules_epoch": AiActRecorder.rules_epoch})) if solo_controller != null and map_layout_editor != null else {}
 	if spot.has("pos"):
@@ -2998,7 +2990,7 @@ func _solo_defender_disc_marker() -> void:
 		var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
 		var spot: Dictionary = solo_controller._core_node_ready().objectives_disc_spot(JSON.stringify({
 			"seed": int(_solo_deploy_fsm.get("seed", 0)), "radius_in": radius,
-			"cells": objective_grid(terrain_overlay.grid_cells),
+			"cells": GeneratedBoard.marker_grid(terrain_overlay.grid_cells),
 			"n": map_layout_editor._calculate_grid_dimensions().x, "table_in": [board.x, board.y], "placer": defender,
 			"style": style, "rules_epoch": AiActRecorder.rules_epoch}))
 		if spot.has("pos"):
@@ -4111,10 +4103,16 @@ func mission_markers(mission: Dictionary, style: Dictionary) -> Array:
 	var w: float = table.table_size.x * 12.0
 	var d: float = table.table_size.y * 12.0
 	var mk: Dictionary = mission.get("markers", {})
-	var pts: PackedVector2Array = (ClassDB.instantiate("NmlCore") as Object).call("mission_marker_positions",
-		str(mk.get("placement", "alternate")), float(mk.get("edge_in", 12.0)), JSON.stringify(style), w, d,
-		JSON.stringify(AiActRecorder.tiers_of_board(generated_board())))
-	return Array(pts)
+	var board := GeneratedBoard.tiers(generated_board())
+	board["rules_epoch"] = AiActRecorder.rules_epoch
+	if terrain_overlay != null and map_layout_editor != null:
+		board["grid"] = GeneratedBoard.marker_grid(terrain_overlay.grid_cells)
+		board["n"] = map_layout_editor._calculate_grid_dimensions().x
+	var layout: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("mission_marker_layout",
+		str(mk.get("placement", "alternate")), float(mk.get("edge_in", 12.0)), JSON.stringify(style), w, d, JSON.stringify(board))
+	for line in layout.log:
+		_log_rule_event(BattleLog.Category.GENERAL, line)
+	return Array(layout.positions)
 
 
 ## AoFS Advanced 3.6.1 p.6: a short-edge deployment moves the markers that depend on the deployment zones.
@@ -17140,6 +17138,7 @@ func _on_graphics_quality_changed(index: int) -> void:
 ## Open Map Layout Editor
 func _on_map_layout_pressed() -> void:
 	if map_layout_editor:
+		map_layout_editor.board_underlay = GeneratedBoard.tiers(generated_board())
 		map_layout_editor.set_table_size(table.table_size)
 		_update_system_chip()   # the editor's "Game system" row shows the table's system and whether it is locked
 		map_layout_editor.visible = true
