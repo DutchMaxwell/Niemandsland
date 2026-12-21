@@ -5431,8 +5431,12 @@ fn tray_dash(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover,
     rng: Option<&mut GodotRng>, mut dice: Option<&mut (&mut Tray, &mut ShootResult)>,
 ) -> Option<(String, f64)> {
-    if !rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE) || next.alive[si] <= 0 || next.dash_round[si] == next.round { return None; }
-    let spec = statics[next.roster.profile[si]].dash_place.as_ref()?;
+    let us = &statics[next.roster.profile[si]];
+    if !rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE)
+        || next.alive[si] <= 0 || next.dash_round[si] == next.round
+        || unit_shaken(next, si, seams) || us.unmovable
+    { return None; }
+    let spec = us.dash_place.as_ref()?;
     let from = geom::centre(&next.positions[si]);
     let foe_side = (0..next.units()).find_map(|u| (next.alive[u] > 0 && next.player[u] != next.player[si]).then_some(next.player[u])).unwrap_or(1 - next.player[si]);
     let goal = nearest_uncontrolled_objective(next, next.player[si], foe_side, from)

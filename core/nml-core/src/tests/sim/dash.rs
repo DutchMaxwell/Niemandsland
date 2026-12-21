@@ -266,3 +266,42 @@ use super::*;
         ).expect("dash_step 197");
         assert!(!ans_off.moved, "dash_step stays inert at <=197");
     }
+
+    /// GF 3.6.1 p.1 Shaken: a Shaken Dash unit spending its forced idle activation must not Dash-move,
+    /// and still recovers from Shaken at activation end; `dash_step` also refuses while Shaken.
+    #[test]
+    fn shaken_dash_unit_stays_idle_and_recovers_without_dashing_at_198() {
+        let e198 = crate::acts::PENDING_EPOCH_GRANT_SCOPE;
+        let (mut st, statics) = dash_hold_line(e198);
+        st.shaken[0] = true;
+        let (next, shot) = run_dash_at(&st, &statics, &buff_action(None), e198, 11);
+        assert_eq!(next.positions[0][0], st.positions[0][0], "Shaken Dash unit must not move on its forced idle activation");
+        assert_ne!(next.dash_round[0], next.round, "Shaken idle activation does not spend dash_round");
+        assert!(shot.log.iter().all(|l| !l.contains("Dash")), "no Dash log on Shaken idle activation: {:?}", shot.log);
+        assert!(!next.shaken[0], "forced idle Hold activation still clears Shaken");
+
+        let mut rng_door = crate::rng::GodotRng::new(7);
+        let ans = crate::sim::dash_step(
+            &statics, &st, 0, Seams { rules_epoch: e198, ..Seams::default() }, Cover::Board(&small_board()), &mut rng_door,
+        ).expect("dash_step shaken");
+        assert!(!ans.moved, "dash_step refuses a Shaken unit");
+    }
+
+    /// GF 3.6.1 p.2 Immobile: an Immobile (`UnitStatic::unmovable`) Dash carrier may not be moved at 198,
+    /// on either `resolve_with` or `dash_step`.
+    #[test]
+    fn immobile_dash_carrier_never_moves_at_198() {
+        let e198 = crate::acts::PENDING_EPOCH_GRANT_SCOPE;
+        let (st, mut statics) = dash_hold_line(e198);
+        statics[0].unmovable = true;
+        let (next, shot) = run_dash_at(&st, &statics, &buff_action(Some("b")), e198, 11);
+        assert_eq!(next.positions[0][0], st.positions[0][0], "Immobile Dash carrier must not move");
+        assert_ne!(next.dash_round[0], next.round, "Immobile carrier does not spend dash_round");
+        assert!(shot.log.iter().all(|l| !l.contains("Dash")), "no Dash log for Immobile carrier: {:?}", shot.log);
+
+        let mut rng_door = crate::rng::GodotRng::new(7);
+        let ans = crate::sim::dash_step(
+            &statics, &st, 0, Seams { rules_epoch: e198, ..Seams::default() }, Cover::Board(&small_board()), &mut rng_door,
+        ).expect("dash_step immobile");
+        assert!(!ans.moved, "dash_step refuses an Immobile carrier");
+    }
