@@ -21,7 +21,7 @@ static func army_ref() -> OPRArmyManager:
 	return _army.get_ref() as OPRArmyManager if _army != null else null
 
 
-## From rules epoch 197 (`PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`) before the first unit deploys: every picking aura
+## From rules epoch 197 (`EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT`) before the first unit deploys: every picking aura
 ## takes its picks now (`NmlCore.deployment_aura_picks`, one call per side: the highest-cost friendly units without the
 ## grant), each picked unit gets "<X> (aura)" at once, so a picked Infiltrate or Ambush unit deploys by it. The picks are
 ## fixed (`aura_picks_fixed`): battle start keeps them and fills no empty slot. Returns the core's battle-log line per
