@@ -128,19 +128,22 @@ func test_ai_fires_unstoppable_launcher_at_aircraft_from_epoch_193_and_not_at_19
 	var flyer := _armed(1, "Seer Plane", Vector3((20.4 + EDGE_SLACK_IN) * IN2M, 0, 0), [])
 	flyer.unit_properties["game_system"] = "gf"
 	flyer.unit_properties["special_rules"] = ["Aircraft"]
-	var ml_profile := {"name": "Missile Launcher", "range": 30, "attacks": 1, "unstoppable": true}
 
 	AiActRecorder.rules_epoch = 192
 	assert_float(CoreActivation.reach_vs(_main.solo_controller, 30.0, flyer, shooter)).is_equal(18.0)
+	var r_old := CoreActivation.shoot_reach(_main.solo_controller, shooter, flyer, 30.0)
+	assert_float(float(r_old["aircraft_cut_in"])).is_equal(12.0)
 	assert_object(_main.solo_controller.best_shoot_target_now(shooter)).is_null()
-	assert_object(_main._solo_pick_overlay_target(shooter, AiTargeting.Overlay.NONE, 30.0, ml_profile, true, true)).is_null()
-	assert_str(_main._solo_reach_note(shooter, flyer)).contains("Aircraft -12")
+	var intent_old: Dictionary = _main.solo_controller.player_intent(shooter, AiDecision.Action.HOLD, flyer)
+	assert_float(float(intent_old.get("shoot_range_in", 0.0))).is_equal(18.0)
 
 	AiActRecorder.rules_epoch = 193
 	assert_float(CoreActivation.reach_vs(_main.solo_controller, 30.0, flyer, shooter)).is_equal(30.0)
+	var r_new := CoreActivation.shoot_reach(_main.solo_controller, shooter, flyer, 30.0)
+	assert_float(float(r_new["aircraft_cut_in"])).is_equal(0.0)
 	assert_object(_main.solo_controller.best_shoot_target_now(shooter)).is_same(flyer)
-	assert_object(_main._solo_pick_overlay_target(shooter, AiTargeting.Overlay.NONE, 30.0, ml_profile, true, true)).is_same(flyer)
-	assert_str(_main._solo_reach_note(shooter, flyer)).is_equal("")
+	var intent_new: Dictionary = _main.solo_controller.player_intent(shooter, AiDecision.Action.HOLD, flyer)
+	assert_float(float(intent_new.get("shoot_range_in", 0.0))).is_equal(30.0)
 
 	# Control: a plain 24" rifle at 13" vs Aircraft stays refused at both 192 and 193.
 	var plain := _armed(2, "Rifleman", Vector3(7.4 * IN2M, 0, 0), [{"name": "Bolt Rifle", "range": 24}])
