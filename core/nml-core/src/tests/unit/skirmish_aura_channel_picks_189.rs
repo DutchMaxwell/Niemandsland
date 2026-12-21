@@ -69,46 +69,8 @@ fn a_bearer_only_aura_channel_row_picks_two_units_from_189() {
     }
 }
 
-/// Bearer-only Aura Channel rows that stay so after class A, by reason. Deploy-time grants (Ambush, Scout) wait for the
-/// pre-deployment pick (`PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`, 197); their picking edition removes them here.
-const DEPLOY_TIME_BEARER_ONLY: [(&str, &str, &str); 34] = [
-    ("gff", "badland_nomads", "Ambush Aura"),
-    ("gff", "brute_coalitions", "Scout Aura"),
-    ("gff", "change_disciples", "Scout Aura"),
-    ("gff", "city_runners", "Ambush Aura"),
-    ("gff", "havoc_brothers", "Scout Aura"),
-    ("gff", "high_elf_fleets", "Scout Aura"),
-    ("gff", "jackals", "Scout Aura"),
-    ("gff", "lust_disciples", "Scout Aura"),
-    ("gff", "plague_disciples", "Scout Aura"),
-    ("gff", "psycho_cults", "Scout Aura"),
-    ("gff", "ratmen_clans", "Ambush Aura"),
-    ("gff", "robot_legions", "Ambush Aura"),
-    ("gff", "saurian_starhost", "Scout Aura"),
-    ("gff", "war_disciples", "Scout Aura"),
-    ("gff", "wormhole_daemons_of_change", "Ambush Aura"),
-    ("gff", "wormhole_daemons_of_lust", "Ambush Aura"),
-    ("gff", "wormhole_daemons_of_plague", "Ambush Aura"),
-    ("gff", "wormhole_daemons_of_war", "Ambush Aura"),
-    ("aofs", "beastmen", "Ambush Aura"),
-    ("aofs", "change_disciples", "Scout Aura"),
-    ("aofs", "dark_elves", "Ambush Aura"),
-    ("aofs", "ghostly_undead", "Scout Aura"),
-    ("aofs", "havoc_warriors", "Scout Aura"),
-    ("aofs", "lust_disciples", "Scout Aura"),
-    ("aofs", "mummified_undead", "Scout Aura"),
-    ("aofs", "outskirt_raiders", "Ambush Aura"),
-    ("aofs", "plague_disciples", "Scout Aura"),
-    ("aofs", "ratmen", "Ambush Aura"),
-    ("aofs", "rift_daemons_of_change", "Ambush Aura"),
-    ("aofs", "rift_daemons_of_lust", "Ambush Aura"),
-    ("aofs", "rift_daemons_of_plague", "Ambush Aura"),
-    ("aofs", "rift_daemons_of_war", "Ambush Aura"),
-    ("aofs", "vampiric_undead", "Scout Aura"),
-    ("aofs", "war_disciples", "Scout Aura"),
-];
-
-/// Rows the 3.6.1 army books no longer print (they stay for older lists; removing them is a separate decision).
+/// The Aura Channel "<X> Aura" rows that stay bearer-only after class A: the 3.6.1 army books no longer print them (they
+/// stay for older lists; removing them is a separate decision).
 const NOT_IN_THE_3_6_1_BOOKS: [(&str, &str, &str); 95] = [
     ("gff", "alien_hives", "Hive Bond Boost Aura"),
     ("gff", "blessed_sisters", "Devout Boost Aura"),
@@ -208,7 +170,7 @@ const NOT_IN_THE_3_6_1_BOOKS: [(&str, &str, &str); 95] = [
 ];
 
 /// Class A is complete: with every pending epoch on, the only Aura Channel "<X> Aura" rows that still reach the bearer's
-/// unit alone are the two lists above. A new bearer-only row, or a class A row without its picking edition, fails here;
+/// unit alone are the list above. A new bearer-only row, or a class A row without its picking edition, fails here;
 /// a later picking edition for a listed row fails too until the row leaves its list. RED on main before the last class A
 /// rows: they are bearer-only and in neither list.
 #[test]
@@ -230,7 +192,7 @@ fn no_bearer_only_aura_channel_row_is_left_outside_the_named_exceptions() {
             }
         }
     }
-    let mut named: Vec<(String, String, String)> = DEPLOY_TIME_BEARER_ONLY.iter().chain(NOT_IN_THE_3_6_1_BOOKS.iter())
+    let mut named: Vec<(String, String, String)> = NOT_IN_THE_3_6_1_BOOKS.iter()
         .map(|(s, f, a)| (s.to_string(), f.to_string(), a.to_string())).collect();
     left.sort();
     named.sort();
@@ -238,5 +200,5 @@ fn no_bearer_only_aura_channel_row_is_left_outside_the_named_exceptions() {
     let gone: Vec<_> = named.iter().filter(|r| !left.contains(r)).collect();
     assert!(extra.is_empty(), "bearer-only Aura Channel rows outside the named exceptions: {extra:?}");
     assert!(gone.is_empty(), "listed rows that pick now - drop them from their list: {gone:?}");
-    assert_eq!(left.len(), 129, "34 deploy-time + 95 not in the 3.6.1 books");
+    assert_eq!(left.len(), 95, "the rows the 3.6.1 books no longer print");
 }
