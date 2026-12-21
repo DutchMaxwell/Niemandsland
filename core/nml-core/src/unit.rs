@@ -8007,9 +8007,15 @@ pub fn bounding_place_pick_at(reg: &mut Registries, p: &Profile, rules_epoch: u3
     best_bounding_alias(reg, p, rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE), false)
 }
 
+/// Core rules 3.6.1 Immobile ("may not move or be moved"; `"unmovable": true` on its `next` row).
+pub fn is_unmovable(reg: &mut Registries, p: &Profile) -> bool {
+    (has_special_rule(&p.special_rules, "Immobile") || has_special_rule(&p.item_grants, "Immobile"))
+        && reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Immobile").is_some_and(|e| e.param_b("unmovable"))
+}
+
 /// `EPOCH_198_GRANT_SCOPE` (198): end-of-activation Bounding member (`timing: "end_of_activation"`, e.g. `Dash`).
 pub fn dash_place_pick(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<PlaceSpec> {
-    rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE)
+    (rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE) && !is_unmovable(reg, p))
         .then(|| best_bounding_alias(reg, p, false, true))
         .flatten()
 }
@@ -9349,8 +9355,7 @@ impl UnitStatic {
             hold_only,
             melee_shroud_unmoved: shroud_unmoved(reg, p),
             darkborn: darkborn_choices(reg, p, rules_epoch),
-            unmovable: (has_special_rule(&p.special_rules, "Immobile") || has_special_rule(&p.item_grants, "Immobile"))
-                && reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Immobile").is_some_and(|e| e.param_b("unmovable")),
+            unmovable: is_unmovable(reg, p),
             rules_epoch,
             shoot,
             melee,

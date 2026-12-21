@@ -1437,6 +1437,13 @@ pub const EPOCH_190_MISSION_MARKER_SPOTS: u32 = 190;
 /// Below 191, Smash & Grab keeps the legacy alternating `placed_by` and seeded legal draw.
 pub const EPOCH_191_SMASH_GRAB_DEFENDER_PLACES: u32 = 191;
 
+/// a Takedown volley NAMED at a joined Hero asks its pick over the host's unit (GF v3.6.1 p.2, Hero and
+/// Takedown: pick any model in the target unit; GF / AoF Advanced Rulebook v3.6.0 p.14: shots at a joined Hero hit its
+/// host's unit, `EPOCH_181_JOINED_HERO_TARGET_HOST`). `activation::takedown_choice` resolves the named key through
+/// `sim::combat_unit`, so the host's slots and its joined Heroes are offered to the shooter's owner. Below 192 the pick
+/// reads the named Hero alone and the core's automatic pick stands, as recorded.
+pub const EPOCH_192_TAKEDOWN_JOINED_HERO_PICK: u32 = 192;
+
 /// GF/AoF Core Rules v3.6.1, Unstoppable ("ignores all negative modifiers to this weapon which are
 /// not from this model's special rules"): an Unstoppable weapon (own rule, or a live shooting grant
 /// such as Unstoppable when Shooting Aura or Unstoppable Mark against the target) ignores the target's

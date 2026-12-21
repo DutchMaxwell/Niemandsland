@@ -315,6 +315,21 @@ impl ProfileCache {
     }
 }
 
+/// How many `State::profile` reads found no profile (see there); logged on stderr, the 1st hit and every power of two.
+pub static PROFILE_MISSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn missing_profile(i: usize, pi: Option<usize>, table: usize) -> &'static Profile {
+    thread_local! {
+        static EMPTY: &'static Profile =
+            Box::leak(Box::new(serde_json::from_str(r#"{"unit_id": "", "name": ""}"#).expect("an empty profile parses")));
+    }
+    let n = PROFILE_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    if n.is_power_of_two() {
+        eprintln!("[core-profile] unit #{i}: profile index {pi:?} outside the table of {table} - an empty profile read (hit #{n})");
+    }
+    EMPTY.with(|p| *p)
+}
+
 /// Capture order + the profile index per unit. Never written after capture, so
 /// clones share it (`clone_state` battle_sim.gd:463-505 keeps the GameUnit ref).
 #[derive(Debug, PartialEq, Default)]
@@ -919,8 +934,14 @@ impl State {
     pub fn growth_total(&self, i: usize) -> i64 {
         self.growth_markers[i] + self.growth_regenerative_strength[i]
     }
+    /// Unit `i`'s profile. An index past the roster or the table (a malformed capture; the loader's `roster_of`
+    /// refuses an unknown key, so a decoded board never has one) reads an empty profile and is logged, never a panic.
     pub fn profile(&self, i: usize) -> &Profile {
-        &self.profiles.list[self.roster.profile[i]]
+        let pi = self.roster.profile.get(i).copied();
+        match pi.and_then(|pi| self.profiles.list.get(pi)) {
+            Some(p) => p,
+            None => missing_profile(i, pi, self.profiles.list.len()),
+        }
     }
     /// Game-system book for unit `i` (falls back to `"gf"` when a synthetic test omits `profiles.list` entries).
     pub fn book(&self, i: usize) -> &'static crate::rules::Book {

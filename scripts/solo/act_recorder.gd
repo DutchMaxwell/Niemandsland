@@ -277,6 +277,7 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Skirmish aura recipients goes live from EPOCH_189_SKIRMISH_AURA_RECIPIENTS.
 ## Mission marker spots goes live from EPOCH_190_MISSION_MARKER_SPOTS.
 ## Smash grab defender places goes live from EPOCH_191_SMASH_GRAB_DEFENDER_PLACES.
+## Takedown joined hero pick goes live from EPOCH_192_TAKEDOWN_JOINED_HERO_PICK.
 ## Unstoppable range cuts goes live from EPOCH_193_UNSTOPPABLE_RANGE_CUTS.
 ## Aura reserve picks keep goes live from EPOCH_194_AURA_RESERVE_PICKS_KEEP.
 ## V361 unread unit rules goes live from EPOCH_195_V361_UNREAD_UNIT_RULES.
@@ -1152,6 +1153,9 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	var hnr := int(u.unit_properties.get("hit_and_run_round", -1))
 	if hnr != -1:
 		ledger["hit_and_run_round"] = hnr
+	var dr := int(u.unit_properties.get("dash_round", -1))
+	if dr != -1:
+		ledger["dash_round"] = dr
 	var vsm := int(u.unit_properties.get("vs_mark_round", -1))
 	if vsm != -1:
 		ledger["vs_mark_round"] = vsm

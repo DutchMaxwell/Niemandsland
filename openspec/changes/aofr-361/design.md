@@ -1,0 +1,145 @@
+# Design
+
+## Context
+
+A Regiments unit today is a table tray (`scripts/regiment_tray.gd`, `regiment_mode`) with a free frontage (B key 5-4-3-2-1)
+and a facing held only as the tray's `rotation.y`. The rules core (`core/nml-core`) has no facing, no blocks and no rows;
+square bases are circles (`state.rs` model radius). The one Regiments outcome rule in the core is back-row casualties
+(`casualty.rs`, epoch 131). All shared AoF 3.6.x rules are epoch-wide and therefore already live for `aofr`; the aofr
+rules map is still the 3.5.1 edition. The table draws arcs with a centre apex (`regiment_facing_visualizer.gd
+classify_arc`); its flank names already follow the unit's own frame (front = +Z, right = -X, pinned by
+`test/regiment_facing_test.gd`).
+Since #5270 an AI move lands on the tray (centroid; yaw unchanged); the peer copy and the core pose are open.
+
+## Goals / Non-Goals
+
+Goals (release 0.3.18): the Basic Rules of the AoF: Regiments Advanced Rules
+v3.6.1 (pp. 4-17) with the 3.6.1 books, legal for two humans (hotseat, online) and against a legal opponent; every
+Regiments outcome in the rules core; records and the other four systems unchanged.
+
+Non-goals: see the proposal (AI strength, previews, human picks for every book choice, per-base rectangles in all systems,
+elevation for blocks, advanced optional content).
+
+## Terms
+
+New glossary terms (proposed in `glossary_terms.md`): **facing**, **arc**, **pivot**, **block**, **front row**, **full
+row**, **charged facing**. Existing terms used as defined: rules core, table, door, activation, volley, rules epoch,
+battle log, owner request, digest, living spec, capability. "Tray" stays the table's word for the node that holds a
+regiment's models; the rules core says block. Avoid "formation" for the block (it is the slot layout), "orientation" or
+"rotation" for facing, "wheel" for pivot.
+
+## Decisions
+
+### Rulebook readings (each is a requirement of `rules/regiments`)
+
+- L1 move law (RG-06..RG-09): Hold = pivot <= 180, no translation; Advance = ahead <= band OR sideways/back <= band/2,
+  plus one pivot <= 90 anywhere; Rush = ahead + one pivot <= 90; Charge = ahead + one pivot <= 90 + alignment, may finish
+  in the same direction. Pivots turn about the block centre and cost no distance. ADV p.8.
+- L2 arcs from the corners (RG-02): 45-degree rays out of the four corners; left/right in the unit's own frame. ADV p.5,
+  text and diagram. (A centre apex would make a model straight ahead of an end file "flank" for a 5x2 block.)
+- L3 front-arc shooting per model (RG-27), base-in-arc boundary inclusive. ADV pp.6, 9.
+- L4 charged facing by majority of the charger's front-row centres at declaration, tie by its front-row centre point
+  (RG-15). ADV p.10.
+- L5 a pivot ignores terrain and units while turning; the end pose must be legal (RG-09). ADV p.8.
+- L6 full rows = floor(E / F0) with fitting heroes (RG-04). ADV pp.6, 11.
+- L7 two front rows = slots 0..2F-1 after closing ranks (RG-05).
+- L8 the target realigns only when the charger alone cannot reach flush contact (RG-16). ADV p.10.
+- L9 Immobile: Hold pivot only; never moved by alignment, consolidation or separation (RG-11).
+- L10 casualties: back row, the core picks among equal ranks (RG-28; ADR 0001 D-PAR1).
+- L11 book frontage 5 / 3 / 1 / min(5, n); combined 2x5 -> 5, 2x3 -> 3 (RG-03). ADV pp.6-7.
+- L12 turn order per ADV p.8 (live today, pinned by task 0.4).
+- L13 a point on a ray (RG-02): on a front-corner ray it is in the front arc, on a rear-corner ray in the flank.
+- L14 the block's frame and anchor (RG-01b): full frontage wide, back to the rear of the last occupied rank (a short
+  rank counts full width, an emptied rank never). The frame is only the move and pivot frame ("pivot around its centre
+  point" = the frame's centre); every distance (charge, 1" gaps, Ambush, objectives, 9") is measured from real bases,
+  never from an empty corner of the frame. Anchor = centre of the front edge, kept in the plain state with the facing
+  and the starting frontage, never derived from the surviving models; casualties come off the last rank, so they never
+  move it.
+- Short last rank (RG-01c; a measuring method inside L14, the book is silent on slots): grid-aligned in the files of
+  the full ranks (edge to edge, corner to corner, ADV p.6), centred on the frontage, shifted half a file toward the
+  unit's own left when the centre falls between files. The table today centres a short rank on its own count (half a
+  file off the grid when the parity differs); task 1.2 ports the layout with this rule and the table follows it.
+- L15 Ambush at the edge (RG-14): "within 1 inch" of a table edge is measured like every distance, from the closest
+  point of the unit's closest base (ADV p.5); the book says "fully within" where it means the whole unit. A block deeper
+  than 1" therefore arrives with its nearest edge at the table edge.
+
+### Maintainer decisions (answered 2026-12-21)
+
+- Release: Regiments ships as 0.3.18, after 0.3.17; its epochs stay off until then (reserved block 200-239). The rules
+  freeze and the opponent's training restart follow the Regiments release.
+- Opponent: legal only, the value brain off for `aofr` (RG-33, tasks 6.x).
+- Geometry: one oriented rectangle per block as its move and pivot frame, distances from its real bases measured as
+  oriented rectangles; loose units keep discs; no other system changes (RG-10, task 1.6).
+- Human moves: refused with the core's reason in rules-automated play; the sandbox stays free (RG-12, task 2.5).
+  Deployment stays warn-and-allow for a hand-placed block (RG-13, `rules/deploy-legality`), so no MODIFIED delta.
+- Frontage: the book formation in rules play (rows of 5 for 5/10 models, of 3 for 3/6); the optional Large Formations
+  rule stays out; the B-key cycle stays in the sandbox (RG-03, task 1.7).
+- Owner requests: the consolidation pivot-or-3" and the Shaken pivot; the casualty pick, Counter weapons, effect order
+  and spell interference stay core-decided (RG-24, RG-25, RG-28, task 7.2).
+- List rules: the Basic Rules + the 3.6.1 books; force organisation and combined-unit validation stay with Army Forge
+  (task 5.4).
+- Look: today's front arrow in every mode; on selection the four arcs from the corners; the pivot as a ring with a degree
+  readout and a red hard stop at the limit (RG-12, RG-35, task 7.5).
+- Outward steps: the read-only pull of the 3.6.1 books is approved; the upload of the Regiments AI lists is its own go
+  (tasks 0.2, 5.7).
+- Online and saves: digest rows + tray batches + the existing version kick; saves at activation boundaries (RG-34,
+  tasks 7.1, 7.3).
+
+## Module structure
+
+- `core/nml-core/src/regiment.rs` (new, deep module; narrow interface):
+  `enum Arc { Front, FlankLeft, FlankRight, Rear }`, `struct Block { centre, facing_rad, frontage, start_frontage,
+  half_extents }`, `fn block(state, u) -> Option<Block>` (aofr AND facing present: the only way any rule reaches block
+  logic), `fn arc_of(&Block, p) -> Arc`, `slot_offsets(footprints, frontage)` (port of the table's layout with the short-rank rule, f32 seams),
+  `book_frontage(n)`, `full_rows(state, u)`, `front_rows_models(state, u)`, `hero_fits(host, hero)`,
+  `frame(&Block) -> Obb` (the move and pivot frame; reuses `terrain.rs` Obb), `base_obbs(state, u)` (real bases),
+  `gap_in`, `overlaps`, `inside_rect` (all over real bases).
+- `core/nml-core/src/regiment_move.rs` (new): `Pose`, `Mode { Hold, Advance, Rush, Charge }`,
+  `decompose(from, to, mode, band_in) -> Result<BlockPath, Refusal>` (L1), `trails(block, path)` (per-model polylines on
+  translate legs only, fed to the existing per-model gates), `charged_arc`, `charge_pose`, `target_realign`;
+  `approach(...)` is AI layer (tagged for the census).
+- State: `facing: Vec<Option<f64>>`, `frontage: Vec<u8>`, `start_models: Vec<u16>`, `charged_arc:
+  Vec<Option<(round, Arc, by)>>`; plain-state input with `#[serde(default)]`, omitted when absent, so old records parse
+  and replay unchanged. `io.rs Action` gains `#[serde(default)] facing: Option<f64>`.
+- Readers (each gated by `rule_on(epoch, PENDING_EPOCH_AOFR_*)` AND `block().is_some()`): `mv/step.rs plain_move` and
+  `charge_move` (block mover), `activation.rs check_move` (human door), `sim.rs melee_parts` / `strike_back_answer` /
+  melee score / `consolidate_after_melee` / `solve_post_melee_separation`, `dice.rs impact_pools_with` /
+  `resolve_morale_with_tray`, `unit.rs brace_cut`, `sim.rs parry_dice_total`, `sight.rs sighted_models_with` and twins,
+  `menu.rs charge_at` / `best_shoot`, `deployment.rs` block placement and Ambush edge band (`rules.rs BOOK_AOFR`
+  `ambush_edge_band`).
+- Table: captures the tray pose into the plain state (`battle_sim.gd`), lands the core pose on the tray
+  (`core_activation.gd land_move`), sends human pivots to the core door, draws arcs from the core convention
+  (`regiment_facing_visualizer.gd` becomes display only). No rule logic in GDScript (`tools/table_census.py`).
+
+### Epochs (reserved in `core/nml-core/src/acts.rs`, block 200-239)
+
+`PENDING_EPOCH_AOFR_HERO_FRONT_ROW` 200, `_BLOCK_MOVE` 201, `_FRONT_ARC_SHOOTING` 202, `_BLOCK_DEPLOY` 203,
+`_AMBUSH_EDGE` 204, `_CHARGE_ALIGN` 205, `_FRONT_ROWS_STRIKE` 206, `_NO_SIDE_STRIKE_BACK` 207, `_FULL_ROWS` 208,
+`_FLANK_MORALE` 209, `_IMPACT_ROWS` 210, `_BRACE_FRONT` 211, `_PARRY_FRONT` 212, `_POST_MELEE_PIVOT` 213,
+`_SHAKEN_PIVOT` 214, `_RIGID_SEPARATION` 215, `_EDITION_361` 216, `_SPELLS` 217. The spare numbers 218-239 take one
+gate per Regiments-only book reader (task 5.2) and per failing pin (task 3.14). A compile-time assert keeps
+`CURRENT_RULES_EPOCH` below the block until task 8.8 releases it into frozen `EPOCH_<n>_*` constants.
+
+## Risks
+
+1. The block mover is a new movement law in a core built for loose round bases; disc collision and the spacing repel
+   fight flush rectangles. Mitigation: pure geometry first (tasks 1.6, 2.1, 3.1) with exhaustive boundary tests; one rectangle
+   per block, discs elsewhere; a half-way check after task 3.3. Merge risk: two-way per task; blast radius medium (aofr only behind the double lock).
+2. Replay identity: about 15 new gates in hot shared functions (`melee_parts`, `sighted_models_with`, `plain_move`,
+   `impact_pools_with`). Mitigation: double lock, task 8.1 grows per task, gate G1 at the bump (8.2), identity controls frozen at the tag.
+   Merge risk: two-way per task; blast radius large if a gate leaks (every system) - hence Q1 in every task.
+3. The state shape and the angle convention (task 1.1) are a one-way door in spirit: every later task and every record reads
+   them. Reviewed against ADR 0006; boundary tests fix the convention. Blast radius large.
+4. Rules freeze: settled - the freeze comes after the Regiments release, and the epochs stay off until 0.3.18.
+5. Convention errors mirror rules silently (corner rays, left/right): one convention in the core; GDScript only displays
+   it (task 7.4), and the flank-name pins of `test/regiment_facing_test.gd` stay as they are.
+6. Army-book wordings unknown until the books are pulled: task 5.2 may grow from 2 to 4+ pull requests.
+7. The opponent has never played a real Regiments game: G-legal (200 games, 0 illegal) blocks the release; strength is
+   a later change.
+8. Mixed/hero bases and odd sizes can produce blocks the layout cannot close: fallback beside the block + a log line.
+9. Online: a 0.3.17 peer must not join a 0.3.18 Regiments game (version kick exists; asserted in the acceptance run).
+10. The epoch release (task 8.8) is a one-way door: blast radius large; gated by G-legal (8.4) on the pending build, then G1.
+
+Strongest counter-argument: the change is about 54 builder-days for the smallest player base. The smaller
+alternative - a labelled 3.5.1 table plus the 3.6.1 books and lists, no core rules - would put facing back into GDScript
+and leave the opponent unable to plan with facing, against ADR 0001; the maintainer chose the full change for 0.3.18.

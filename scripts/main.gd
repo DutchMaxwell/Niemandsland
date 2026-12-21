@@ -1426,6 +1426,9 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	elif shoot_leg and not unit.is_destroyed() and battle_log != null \
 			and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
 		battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
+	var dashed := {} if unit.is_destroyed() else CoreActivation.dash_step(solo_controller, unit)
+	if not dashed.is_empty() and battle_log != null:
+		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" and moves at the end of its activation" % [str(dashed["rule"]), unit.get_name(), float(dashed["inches"])], true)
 	# END-of-activation morale from DANGEROUS-terrain wounds (GF/AoF v3.5.1 p.10/p.12 — field-test finding
 	# 7): tested only NOW, AFTER the unit has acted, so dangerous damage never stops it shooting. A CHARGE
 	# resolves through the melee comparison instead ("units in melee don't take morale tests from wounds at
@@ -3668,7 +3671,8 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in
 	# One-core P3 step 34 (N2 b): a move-path unit's drop inside its open activation is re-checked by the core at the
 	# declared mode. A unit that already shot this round keeps the shot lock below.
-	if int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
+	if (int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
+			or CoreActivation.dash_open(unit.unit_id)) \
 			and CoreActivation.session_open(unit.unit_id) and CoreActivation.on_move_path(self, unit):
 		return CoreActivation.drop_refused(self, unit)
 	# Lead 09:16: narrow to a unit that SHOT this activation and did not fight — a melee
@@ -7627,16 +7631,22 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	var idx := int(pick.get("index", -1))
 	if picked == null or idx < 0 or idx >= picked.models.size():
 		return ""
-	if picked != target:   # a joined Hero answers with its own option, when the core lists one
-		var hero_option := "hero:%s" % picked.unit_id
-		if options.has(hero_option):
-			return hero_option
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-				"Takedown: the core does not offer %s here - the automatic pick stands" % picked.get_name(), true)
-		return ""
-	var slot: int = target.get_alive_models().find(picked.models[idx])
-	return str(options[slot]) if slot >= 0 and slot < options.size() else ""
+	# The click answers the option that names the clicked model: a joined Hero's `hero:<key>`, a slot the core resolved to
+	# another unit than the named one (`slot:<n>:<key>`, a shot named at a joined Hero hits its host), or the named
+	# target's own `slot:<n>`. The core decides which unit takes the hit; the table never works it out.
+	var slot: int = picked.get_alive_models().find(picked.models[idx])
+	var hero_option := "hero:%s" % picked.unit_id
+	var keyed := "slot:%d:%s" % [slot, picked.unit_id]
+	if options.has(hero_option):
+		return hero_option
+	if options.has(keyed):
+		return keyed
+	if picked == target and slot >= 0 and slot < options.size() and options.has("slot:%d" % slot):
+		return str(options[slot])
+	if battle_log != null:
+		battle_log.log_event(BattleLog.Category.COMBAT,
+			"Takedown: the core does not offer %s here - the automatic pick stands" % picked.get_name(), true)
+	return ""
 
 
 ## CC-14b: the owner's answer to the core's interference choice - the table's own tableau (`InterferenceDialog`, +/- tokens with a live

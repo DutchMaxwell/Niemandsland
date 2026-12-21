@@ -12,6 +12,7 @@ const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
 	"faction_folder": "battle_brothers", "rules": []}
 const TAKEDOWN_HERO_EPOCH := 180   # the core's EPOCH_180_TAKEDOWN_HERO
+const JOINED_HERO_PICK_EPOCH := 192   # the core's EPOCH_192_TAKEDOWN_JOINED_HERO_PICK
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -53,11 +54,11 @@ func _tap(e: Dictionary) -> void:
 	_lines.append(str(e["text"]))
 
 
-## [sniper (human, one Takedown rifle), host (AI, one model), hero (AI, joined to the host)].
-func _table() -> Array[GameUnit]:
+## [sniper (human, one Takedown rifle), host (AI, `host_models` models), hero (AI, joined to the host)].
+func _table(host_models := 1) -> Array[GameUnit]:
 	var sniper := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Sniper", "models": 1, "x_in": 0.0}, true),
 		{"name": "Long Rifle", "range_in": 30, "attacks": 1, "count": 1, "rules": ["Takedown"]})
-	var host := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Guard", "models": 1, "x_in": 12.0}, true), {})
+	var host := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Guard", "models": host_models, "x_in": 12.0}, true), {})
 	var hero := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Captain", "models": 1, "x_in": 13.0,
 		"rules": ["Hero"]}, true), {})
 	EquipmentDistributor.attach_hero_to_unit(hero, host)
@@ -90,4 +91,58 @@ func test_a_one_model_host_with_a_joined_hero_asks_the_pick_and_the_hero_click_l
 	assert_bool(done[0] != null).override_failure_message("the activation never finished: %s" % [_lines]).is_true()
 	var picks: Array = _lines.filter(func(l: String) -> bool: return l.contains("Takedown") and l.contains("Captain"))
 	assert_array(picks).override_failure_message("no Takedown line names the Hero: %s" % [_lines]).is_not_empty()
+	RosterSweep.free_units(_main, units)
+
+
+## Pending epoch 192 (GF v3.6.1 p.2, Takedown: "pick any model in the target unit"; a joined Hero is part of the unit): a
+## shot NAMED at the joined Hero hits the host's unit, and the core asks the pick over the host's models and its Heroes. The
+## table answers by the option that names the clicked model, never by the named key's slots. Host of two models + Hero;
+## the shooter clicks `click`'s model `index`. Returns the units, the drive's step and the battle-log lines.
+func _named_hero_pick(click: int, index: int) -> Array:
+	AiActRecorder.rules_epoch = JOINED_HERO_PICK_EPOCH
+	var units := _table(2)
+	var sniper: GameUnit = units[0]
+	var hero: GameUnit = units[2]
+	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": hero.unit_id}]
+	var key := "takedown_model:%s:%s" % [sniper.unit_id, hero.unit_id]
+	assert_array(CoreActivation.pending_choices(_main, sniper, intent)).override_failure_message(
+		"the seam never probes the pick named at the Hero").contains([key])
+	var h := CoreActivation.capture(_main)
+	var done := [null]
+	var go := func() -> void:
+		done[0] = await CoreActivation.drive(_main, h, sniper, intent + [{"t": "faces", "faces": [6]}, {"t": "faces", "faces": [1]}],
+			false)   # the hit, then the picked model's failed save
+	go.call()
+	var clicked := false
+	var until := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < until and done[0] == null:
+		if not clicked:
+			clicked = SoloHarness.click_model_pick(_main, units[click], index)
+		await get_tree().process_frame
+	assert_bool(clicked).override_failure_message("the pick prompt never opened: %s" % [_lines]).is_true()
+	assert_bool(done[0] != null).override_failure_message("the activation never finished: %s" % [_lines]).is_true()
+	return units
+
+
+@warning_ignore('unused_parameter')
+func test_a_shot_named_at_the_hero_lands_a_hero_click_on_the_hero_at_192(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	var units := await _named_hero_pick(2, 0)
+	var host: GameUnit = units[1]
+	var hero: GameUnit = units[2]
+	assert_array([host.get_alive_count(), hero.get_alive_count()]) \
+		.override_failure_message("the clicked Hero is not the one that fell: %s" % [_lines]).is_equal([2, 0])
+	RosterSweep.free_units(_main, units)
+
+
+@warning_ignore('unused_parameter')
+func test_a_shot_named_at_the_hero_lands_a_host_click_on_that_host_model_at_192(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	var units := await _named_hero_pick(1, 0)
+	var host: GameUnit = units[1]
+	var hero: GameUnit = units[2]
+	# the core's automatic pick is the host's LAST model, so the clicked first one tells the answer from the default
+	assert_array([host.models[0].is_alive, host.models[1].is_alive, hero.get_alive_count()]) \
+		.override_failure_message("the clicked first host model is not the one that fell: %s" % [_lines]) \
+		.is_equal([false, true, 1])
 	RosterSweep.free_units(_main, units)

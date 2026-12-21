@@ -8,6 +8,8 @@ use super::*;
         let r = &*st.roster;
         let index = r.keys.iter().enumerate().map(|(i, k)| (k.clone(), i)).collect();
         st.roster = Rc::new(Roster { keys: r.keys.clone(), index, profile: vec![0, 1, 2, 3] });
+        // One table entry per roster slot: the casualty pick reads every group member's base (`State::base_shape`).
+        st.profiles = Rc::new(Profiles { list: vec![st.profiles.list[0].clone(); 4], index: HashMap::new() });
         st.positions[2] = vec![[12.0 * IN2M, 0.0, 0.0], [12.0 * IN2M, 0.0, 2.5 * IN2M]];
         (st.wounds[2], st.alive[2]) = (vec![3, 3], 2);
         Rc::make_mut(&mut st.radii)[2] = vec![IN2M; 2];
@@ -169,4 +171,19 @@ use super::*;
         assert!(!old.iter().any(|l| l.starts_with("Hero: ")), "82 replays the old reading, no Hero rule: {old:?}");
         let split = said(crate::acts::EPOCH_88_SPLIT_LONE_HERO, "bh", Some(aim));
         assert_eq!(split[..2], [hero, "a fires at b"], "a split group, from 88: {split:?}");
+    }
+
+    /// A roster index past the profile table (or past the roster) reads an empty profile and counts the miss instead of
+    /// a panic; a recorded index reads its own profile. RED: `State::profile` indexing blindly panics here.
+    #[test]
+    fn a_profile_index_past_the_table_reads_an_empty_profile_not_a_panic() {
+        let mut st = four_unit_line();
+        let keys = st.roster.keys.clone();
+        st.roster = Rc::new(Roster { keys, index: HashMap::new(), profile: vec![0, 0, 5, 0] });
+        let before = crate::state::PROFILE_MISSES.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(st.profile(0).name, "u", "a recorded index reads its own profile");
+        assert_eq!(st.profile(2).name, "", "past the table");
+        assert!(matches!(st.base_shape(2), crate::geom::BaseShape::Round));
+        assert_eq!(st.profile(9).name, "", "past the roster");
+        assert!(crate::state::PROFILE_MISSES.load(std::sync::atomic::Ordering::Relaxed) >= before + 3);
     }

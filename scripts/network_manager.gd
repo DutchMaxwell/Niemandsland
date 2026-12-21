@@ -106,6 +106,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"reckless_ap_round",            # Reckless Piercing: the round the bearer's weapons carry AP(+1) (int)
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
+	"dash_round",                   # the round Dash last moved this unit (int; once per round)
 	"vengeance_markers",            # Vengeance markers on the destroyer (int): +1 to hit per marker for whoever attacks it
 	"spell_move_mod",   # {advance, rush} — the NET spell movement delta the move bands read.
 	"spell_range_mod",  # int — the NET spell shooting-range delta every volley/plan site reads.
@@ -311,7 +312,7 @@ func _validate_rpc_ready(context: String = "") -> bool:
 ## not be moved, and the Solo field test could not move the AI's player-2 units) and is_server() granted
 ## a phantom host slot.
 func is_multiplayer_active() -> bool:
-	if multiplayer == null:   # outside the tree (a quit frees the children before main's _exit_tree): no session
+	if not is_inside_tree() or multiplayer == null:   # outside the tree (a quit frees the children before main's _exit_tree): no session
 		return false
 	var mp = multiplayer.multiplayer_peer
 	if mp == null or mp is OfflineMultiplayerPeer:
@@ -321,6 +322,8 @@ func is_multiplayer_active() -> bool:
 
 ## Get our peer ID
 func get_my_peer_id() -> int:
+	if not is_inside_tree() or multiplayer == null:
+		return 0
 	if multiplayer.multiplayer_peer:
 		return multiplayer.get_unique_id()
 	return 0
@@ -466,6 +469,8 @@ func is_peer_validated(id: int) -> bool:
 ## Idempotently connect to the relay peer's channel-1 command stream. Called from the connect
 ## handlers (both roles) + send_command, so the channel is live whenever a session is.
 func _bind_command_channel() -> void:
+	if not is_inside_tree() or multiplayer == null:
+		return
 	var mp: MultiplayerPeer = multiplayer.multiplayer_peer
 	if mp and mp.has_signal("command_received") and not mp.command_received.is_connected(_on_raw_command):
 		mp.command_received.connect(_on_raw_command)
@@ -475,6 +480,8 @@ func _bind_command_channel() -> void:
 ## Routes over the relay's channel-1 frames, entirely below @rpc — no path-cache, survives a
 ## reconnect. Returns false if no relay transport is active. Payload must be plain Variant data.
 func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
+	if not is_inside_tree() or multiplayer == null:
+		return false
 	var mp: MultiplayerPeer = multiplayer.multiplayer_peer
 	if mp == null or not mp.has_method("send_command"):
 		return false
@@ -493,7 +500,11 @@ func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
 ## The @rpc-equivalent sender for a handler: the command sender during a command dispatch, else the
 ## @rpc remote sender (so handlers work whether invoked via the command channel or legacy @rpc).
 func _get_sender() -> int:
-	return _command_sender if _command_sender != 0 else multiplayer.get_remote_sender_id()
+	if _command_sender != 0:
+		return _command_sender
+	if not is_inside_tree() or multiplayer == null:
+		return 0
+	return multiplayer.get_remote_sender_id()
 
 
 ## The host's transport peer id. The relay stamps the true sender on every frame, so a guest
