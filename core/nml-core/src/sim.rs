@@ -272,6 +272,7 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
     let live = us.reach_grants.iter().filter(|(n, _)| mods::granted(state, mi, n));
     let (grant, grant_name) = live.fold((0.0, ""), |best, (n, b)| if *b > best.0 { (*b, n.as_str()) } else { best });
     let (mut spell_in, mut spell_name) = (0.0, "");
+    let mut range_buff_in = 0.0f64;
     for u in std::iter::once(mi).chain(state.attached_to[mi]).chain(state.attached[mi].iter().copied()) {
         for r in &state.buffs[u] {
             if mods::matches(r, mods::Role::Range, false) {
@@ -279,9 +280,15 @@ fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &
                 if spell_name.is_empty() {
                     spell_name = &r.name;
                 }
+            } else if mods::matches(r, mods::Role::Grant, false) && &*r.grants_rule == mods::RANGE_MARK_GRANT {
+                range_buff_in = range_buff_in.max(INCREASED_SHOOTING_RANGE_MARK_IN);
+                if spell_name.is_empty() {
+                    spell_name = &r.name;
+                }
             }
         }
     }
+    spell_in += range_buff_in;
     if spell_in > 0.0 {
         (us.royal_legion_range_in.max(grant) + spell_in, if grant > us.royal_legion_range_in { grant_name } else { spell_name })
     } else {
@@ -10876,7 +10883,7 @@ fn tray_charge_closest(
 ///
 /// Seam-gated on `hero_last` AND `hero_attach`, like every other chain read in
 /// this file: without the fold the resolver does not believe in the chain at all.
-fn combat_unit(state: &State, ti: usize, seams: Seams) -> usize {
+pub(crate) fn combat_unit(state: &State, ti: usize, seams: Seams) -> usize {
     // `EPOCH_181_JOINED_HERO_TARGET_HOST`: from 181 the book's rule is on whatever the header knob says.
     if !((seams.hero_last || rule_on(seams.rules_epoch, EPOCH_181_JOINED_HERO_TARGET_HOST)) && seams.hero_attach) {
         return ti;
@@ -14703,6 +14710,19 @@ pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> 
     profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
 }
 
+/// `PENDING_EPOCH_MARK_GRANTS` (199): whether enemy `ti` carries an attackers-side `Quick Shot` mark usable by `si`.
+pub(crate) fn quick_shot_marked(state: &State, si: usize, ti: usize, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+        && state.player[ti] != state.player[si]
+        && mods::granted_vs(state, ti, "Quick Shot")
+}
+
+/// `PENDING_EPOCH_MARK_GRANTS` (199): whether any living enemy unit carries an attackers-side `Quick Shot` mark.
+pub(crate) fn any_enemy_quick_shot_marked(state: &State, si: usize, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+        && (0..state.units()).any(|ti| state.alive[ti] > 0 && state.player[ti] != state.player[si] && mods::granted_vs(state, ti, "Quick Shot"))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn resolve_with(
     statics: &[UnitStatic],
@@ -15511,7 +15531,14 @@ fn resolve_with(
     // "may shoot after using Rush actions": its move-and-shoot band becomes
     // its RUSH distance). The `moved` decline right below still applies to a
     // Quick Shot RUSH exactly as it already does to a moved ADVANCE.
-    let quick_shot_active = has_quick_shot(&statics[pi_s], &next, si);
+    let quick_shot_own = has_quick_shot(&statics[pi_s], &next, si);
+    let quick_shot_mark = kind == RUSH
+        && !quick_shot_own
+        && !shoot_key.is_empty()
+        && next.roster.index.get(shoot_key.as_str()).copied()
+            .map(|t| combat_unit(&next, t, seams))
+            .is_some_and(|t| quick_shot_marked(&next, si, t, seams.rules_epoch));
+    let quick_shot_active = quick_shot_own || quick_shot_mark;
     // Rules 3.6 Cumbersome (SHO-16): a unit that moved fires no volley. The key
     // is dropped here, so the Hit & Run shot leg below sees no attack either.
     let shoot_key = if fell && !shoot_key.is_empty() {
@@ -15741,7 +15768,13 @@ fn resolve_with(
                         // impossible shot (solo_controller.gd:2260-2261's own
                         // "shoots after its Rush action" note).
                         if kind == RUSH && quick_shot_active {
-                            let line = format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name);
+                            let line = if quick_shot_mark {
+                                let mark = mods::grant_source(&next, si, ti, "Quick Shot");
+                                let mark = if mark.is_empty() { "Quick Shot Mark" } else { mark };
+                                format!("{mark}: {} shoots {} after its Rush action (once)", statics[pi_s].name, statics[next.roster.profile[ti]].name)
+                            } else {
+                                format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name)
+                            };
                             if rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT) {
                                 say_rule(tray, "quick_shot", next.player[si], || line.clone());
                             }

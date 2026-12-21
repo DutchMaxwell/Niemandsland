@@ -13,6 +13,8 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
+- **Pending rules epoch 199: Quick Shot Mark, Increased Shooting Range Buff and Mega Corps Increased Shooting Range Mark take effect.** A rushing friendly unit without Quick Shot can now shoot a unit marked with Quick Shot Mark (and only a marked unit), spending the mark and naming it in the battle log; Increased Shooting Range Buff gives its picked friendly unit +6" shooting range once; and Grimdark Future: Firefight Mega Corps Increased Shooting Range Mark gives friendly shooters +6" reach against the marked enemy once. Earlier recordings replay unchanged.
+
 - **Pending rules epoch 193: Unstoppable weapons ignore target-side shooting range cuts.** A weapon with Unstoppable — its own rule or a live shooting grant such as Unstoppable when Shooting Aura or Unstoppable Mark against the target — now keeps its full reach against an Aircraft (-12") and against a target's Ranged Shrouding, matching the rulebook wording ("ignores all negative modifiers to this weapon which are not from this model's special rules"). Other weapons on the same unit still take the cut, and the hover reach and out-of-range refusal stop naming the cut for the Unstoppable weapon. Earlier recordings replay unchanged.
 
 - **Pending rules epoch 198: phase-scoped Rending, Shred, Unstoppable and Surge grants stay in their own phase.** Shooting-only grants (Rending when Shooting Aura, Blessed Ammo, Cursed Arrows and Age of Fantasy: Skirmish Outskirt Raiders Surge when Shooting Aura) no longer apply in melee, and melee-only grants (Head Bang, Magic Fists, Dark Assault and Drain Spirit) no longer apply when shooting. Both-phase grants keep working in shooting and melee, and earlier recordings replay unchanged.
