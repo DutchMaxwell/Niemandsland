@@ -666,6 +666,7 @@ pub fn mint_template_slot(
     st.buffs.push(Vec::new());
     st.vs_mark_round.push(-1);
     st.hit_and_run_round.push(-1);
+    st.dash_round.push(-1);
     st.moved_round.push(-1);
     st.act_moved_round.push(-1);
     st.delayed_action_round.push(-1);

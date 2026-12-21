@@ -1945,6 +1945,7 @@ fn stamps_of(s: &State, u: usize) -> Vec<(&'static str, i64)> {
     vec![
         ("vs_mark_round", s.vs_mark_round[u]),
         ("hit_and_run_round", s.hit_and_run_round[u]),
+        ("dash_round", s.dash_round[u]),
         ("moved_round", s.moved_round[u]),
         ("act_moved_round", s.act_moved_round[u]),
         ("reckless_rolled_round", s.reckless_rolled_round[u]),
@@ -3510,6 +3511,7 @@ mod tests {
         st.buffs = vec![Vec::new(); n];
         st.vs_mark_round = vec![-1; n];
         st.hit_and_run_round = vec![-1; n];
+        st.dash_round = vec![-1; n];
         st.moved_round = vec![-1; n];
         st.act_moved_round = vec![-1; n];
         st.delayed_action_round = vec![-1; n];

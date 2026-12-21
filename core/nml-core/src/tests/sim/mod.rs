@@ -98,6 +98,7 @@
             cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
+            dash_round: vec![-1; 4],
             moved_round: vec![-1; 4],
             act_moved_round: vec![-1; 4],
             delayed_action_round: vec![-1; 4],

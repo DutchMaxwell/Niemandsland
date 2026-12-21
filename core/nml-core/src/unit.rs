@@ -1777,6 +1777,8 @@ pub struct UnitStatic {
     /// byte-exact and never hops. From EPOCH_73_V36 every carrier of this
     /// primitive spends the roll as a move instead (`sim::bounding_move_in`).
     pub bounding_place: Option<PlaceSpec>,
+    /// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Bounding move (`Dash`, `timing: "end_of_activation"`).
+    pub dash_place: Option<PlaceSpec>,
     /// The Quick/Fast move-band family — the named carriers' own registry
     /// params, summed the way BOTH band passes stack them (per rule NAME:
     /// `movement_range_controller.gd:164-188`'s `counted` dict,
@@ -7933,32 +7935,24 @@ fn bounding_place_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     if !rule_on(rules_epoch, crate::acts::EPOCH_26_PLACE_D3) {
         return None;
     }
-    bounding_place_pick(reg, p)
+    bounding_place_pick_at(reg, p, rules_epoch)
 }
 
-/// The Bounding family member a unit moves by on activation (`bounding_place_of`'s
-/// pick without its replay gate): the named `Bounding` rule first, else the
-/// longest DATA alias. The table's AI asks it through `NmlCore.bounding_roll`.
+/// The Bounding family member a unit moves by on activation (legacy epoch-0 view; keeps `Dash` pre-move).
 pub fn bounding_place_pick(reg: &mut Registries, p: &Profile) -> Option<PlaceSpec> {
-    // Borrow order: `unit_rule_active` and `rules_of_primitive` both take
-    // `&mut reg`; the map borrow starts only after both have returned.
-    let named = unit_rule_active(reg, p, "Bounding");
+    bounding_place_pick_at(reg, p, 0)
+}
+
+fn best_bounding_alias(reg: &mut Registries, p: &Profile, skip_end: bool, only_end: bool) -> Option<PlaceSpec> {
     let hits = rules_of_primitive(reg, p, "Bounding");
     let map = reg.rules_for(&p.game_system);
-    if named {
-        let (dice, plus) = match map.lookup(&p.faction_folder, "Bounding") {
-            Some(e) => (bounding_dice_count(e), e.param_f("place_d3_plus", 1.0)),
-            None => (1, 1.0),
-        };
-        return Some(PlaceSpec { name: "Bounding".into(), dice, plus });
-    }
     let mut best: Option<PlaceSpec> = None;
     let mut best_reach = -1.0f64;
     for hit in hits {
-        if hit.name == "Bounding" {
-            continue;
-        }
+        if hit.name == "Bounding" && !only_end { continue; }
         let Some(e) = map.lookup(&p.faction_folder, &hit.name) else { continue };
+        let is_end = e.param_s("timing") == "end_of_activation";
+        if (skip_end && is_end) || (only_end && !is_end) { continue; }
         let dice = bounding_dice_count(e);
         let plus = e.param_f("place_d3_plus", 0.0);
         let reach = dice as f64 * 2.0 + plus;
@@ -7968,6 +7962,26 @@ pub fn bounding_place_pick(reg: &mut Registries, p: &Profile) -> Option<PlaceSpe
         }
     }
     best
+}
+
+/// The Bounding family member a unit moves by at activation start at `rules_epoch`: from `PENDING_EPOCH_GRANT_SCOPE`
+/// (198), entries with `timing: "end_of_activation"` (`Dash`) leave pre-move Bounding for `dash_place_pick`.
+pub fn bounding_place_pick_at(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<PlaceSpec> {
+    if unit_rule_active(reg, p, "Bounding") {
+        let (dice, plus) = match reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Bounding") {
+            Some(e) => (bounding_dice_count(e), e.param_f("place_d3_plus", 1.0)),
+            None => (1, 1.0),
+        };
+        return Some(PlaceSpec { name: "Bounding".into(), dice, plus });
+    }
+    best_bounding_alias(reg, p, rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE), false)
+}
+
+/// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Bounding member (`timing: "end_of_activation"`, e.g. `Dash`).
+pub fn dash_place_pick(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<PlaceSpec> {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE)
+        .then(|| best_bounding_alias(reg, p, false, true))
+        .flatten()
 }
 
 /// The Bounding family's activation roll: one `randi_range(1, 3)` per die
@@ -9405,6 +9419,7 @@ impl UnitStatic {
             bounding: bounding_of(reg, p),
             bounding_dice: bounding_boost_dice_of(reg, p, rules_epoch),
             bounding_place: bounding_place_of(reg, p, rules_epoch),
+            dash_place: dash_place_pick(reg, p, rules_epoch),
             move_rule_mods: move_rule_mods_of(reg, p, rules_epoch),
             solo_move_grant_mods: solo_move_grant_mods_of(reg, p, rules_epoch),
             royal_legion_range_in: royal_legion.0,

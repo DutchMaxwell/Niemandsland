@@ -102,6 +102,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
         vs_mark_round: vec![-1; 2],
         hit_and_run_round: vec![-1; 2],
+        dash_round: vec![-1; 2],
         moved_round: vec![-1; 2],
         act_moved_round: vec![-1; 2],
         delayed_action_round: vec![-1; 2],
