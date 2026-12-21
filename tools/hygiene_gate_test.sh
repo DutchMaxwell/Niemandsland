@@ -16,6 +16,10 @@ OPS="Sheet: ~/nml""-mission/menu/x.png"
 HOMEP="/ho""me/someone/notes.txt"
 CACHE="\$HOME/.cac""he/nml-x/venv"
 PLANID="PLAN_FIRST""_DELETION 3e"
+CARD="nml-""6bqq"
+CARD_DOTTED="nml-""yffw.14.2"
+CARD_CORE="nml-""core-godot"
+CARD_KITS="nml-""kits"
 
 new_repo() { # new_repo <case>: a small repo with real copies of a nested and the root README
   local d="$TMP/$1"
@@ -69,6 +73,8 @@ new_repo cache_path_ratchet && plant cache_path_ratchet tools/x.py "VENV = \"$CA
 expect fail cache_path_ratchet "private_paths: 1 matching lines"
 new_repo plan_id_ratchet && plant plan_id_ratchet scripts/x.gd "# $PLANID: drop the old path"
 expect fail plan_id_ratchet "plan_ids: 1 matching lines"
+new_repo card_id_comment && plant card_id_comment scripts/x.gd "# $CARD: drop the old path"
+expect fail card_id_comment "private card ids (replace with a PR number or a plain phrase)"
 new_repo malformed_secret
 expect fail malformed_secret "pattern list is malformed" FORBIDDEN='('
 new_repo ci_without_secret
@@ -81,6 +87,8 @@ expect pass root_readme_exempt ""
 new_repo fake_homes && plant fake_homes test/x_test.gd "var p := \"$HOMEP\""
 plant fake_homes .github/workflows/y.yml "REMAP: --remap-path-prefix=/home/runner/work=/workspace"
 expect pass fake_homes ""
+new_repo card_id_allowed && plant card_id_allowed scripts/x.gd "# Uses $CARD_CORE and $CARD_KITS."
+expect pass card_id_allowed ""
 new_repo fork_pr_without_secret
 expect pass fork_pr_without_secret "" GITHUB_ACTIONS=true FORK_PR=true FORBIDDEN=
 # --- PR title and body (they become the squash commit message) ---
@@ -88,8 +96,10 @@ meta fail pr_body_ops_path "private ops, cache or home path" "docs(menu): new sh
 meta fail pr_body_trailer "attribution trailer" "fix(ui): x" "Body."$'\n\n'"Co-Authored-By: Someone <bot@example.com>"
 meta fail pr_body_session_link "attribution trailer or session link" "fix(ui): x" "Body."$'\n\n'"https://example.com/code/session_01ABC"
 meta fail pr_title_secret "private forbidden pattern" "fix(ui): $SECRET" "Body."
+meta fail pr_body_card_id "private card id" "fix(ui): x" "Body mentions $CARD_DOTTED."
 meta pass pr_clean "" "fix(ui): the dice window keeps its size" "Red before, green after: test/x_test.gd."
 meta pass pr_ci_log "" "fix(ui): x" "CI said: /home/runner/work/x/x/test/x_test.gd:12: assert failed"
+meta pass pr_card_id_allowed "" "chore(core): $CARD_CORE and $CARD_KITS" "Body."
 
 [ "$bad" -eq 0 ] && echo "hygiene_gate_test: all cases behave" || echo "hygiene_gate_test: FAILED"
 exit "$bad"
