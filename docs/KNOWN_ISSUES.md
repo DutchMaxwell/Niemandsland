@@ -7,13 +7,16 @@ not there yet and what to watch for. The full done / in-progress / planned break
 
 ## Known in 0.3.16.0-alpha
 
-- **NACHTMAHR vs built-in reference AI:** The opponent scores somewhat lower against the built-in
-  reference AI than in 0.3.15 (about 9 points in 200 paired games); we are investigating.
+- In Grimdark Future, **NACHTMAHR** scored about 6 percentage points lower against our test
+  opponent than in 0.3.15 (350 games, 95% range −10.7 to −1.9). The gain of about 6 percentage
+  points in Age of Fantasy is still uncertain (100 games, 95% range −0.3 to +13.3).
+- **Age of Fantasy: Regiments online:** When the AI or the rules automation moves a regiment (an
+  AI seat, or a room with automatic rules), the other player's table can keep the block at its old
+  place. Moving a regiment by hand is not affected. A fix is planned for 0.3.17.
 - **Firefight / Skirmish — Takedown:** Takedown has not yet been tried in a real game (no bundled
   opponent list carries it).
-- **Firefight / Skirmish — rare army-book rules:** A few rare army-book rules are not automated yet;
-  the game names them at game start ("Rules you apply by hand") and in the battle log instead of
-  guessing — apply them by hand. Full automation is planned for 0.3.17.
+- **Firefight — one spell by hand:** Berserker Frenzy (Berserker Clans) is not automated yet; when it
+  is cast, the battle log names it and asks you to apply it by hand.
 
 ## By design (not bugs)
 
@@ -88,13 +91,13 @@ not there yet and what to watch for. The full done / in-progress / planned break
 - **macOS: the rules core is verified on GitHub's macOS runners only.** Like Windows and Linux, the
   macOS build carries the Rust rules core (a universal arm64 + x86_64 library inside the app), so
   NACHTMAHR plays with Erlkönig. The release build proves on a macOS runner that the exported app
-  loads the core and plays; no person has tried it on a real Mac yet. If the start line or the
-  diagnostics report names the decision tree on your Mac, the core did not load — please report it.
+  loads the core and plays; no person has tried it on a real Mac yet. If your Mac shows the
+  "Rules core missing" screen, the core did not load — please report it.
 - **Windows: an in-game update from 0.3.12.0 restarts the game once.** The 0.3.12.0 updater
   replaces only `Niemandsland.exe`; on its first start 0.3.13.0 copies the missing rules-core file
   (`nml_core_godot.dll`) from the downloaded update next to the game and restarts once by itself.
-  If the diagnostics report (below) still names the decision tree after that, download the 0.3.13.0
-  Windows zip and unzip it over your game folder. Updates from 0.3.13.0 onward install every file.
+  If the game then shows the "Rules core missing" screen, download the newest Windows zip and unzip
+  it over your game folder. Updates from 0.3.13.0 onward install every file.
 - **Windows: from 0.3.12.0 or older, download the newest zip by hand once.** Since 0.3.15.0 the game
   data ships as `Niemandsland.pck` next to `Niemandsland.exe`, and the in-game updater of 0.3.12.0 and
   older replaces only the executable. Unzip the Windows zip over your game folder; keep

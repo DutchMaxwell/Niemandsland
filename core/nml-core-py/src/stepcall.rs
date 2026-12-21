@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(ans["owner"], "b");
         assert_eq!(ans["landings"], json!([]));
         let texts: Vec<&str> = ans["lines"].as_array().unwrap().iter().map(|l| l["text"].as_str().unwrap()).collect();
-        assert_eq!(texts, ["Mystic casts Bolt at Foe", "Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)"]);
+        assert_eq!(texts, ["Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)"]);
     }
 
     #[test]

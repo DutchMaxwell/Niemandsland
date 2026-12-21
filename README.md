@@ -1,123 +1,44 @@
-# Niemandsland — A Fan-Made Tabletop Simulator for OnePageRules Game Systems
+# Niemandsland
 
-A desktop tabletop simulator focused on miniature wargames, with first-class
-support for [OnePageRules](https://onepagerules.com/) (Grimdark Future / Age of
-Fantasy). Built in Godot.
+Play **Grimdark Future** and **Age of Fantasy** on a free 3D tabletop for [OnePageRules](https://onepagerules.com/).
+Bring your Army Forge list and play online, share a screen with a friend or take on NACHTMAHR, the built-in solo opponent.
+
+[**Download for Windows, Linux or macOS**](../../releases) · [First game](#quick-start) · [Known issues](docs/KNOWN_ISSUES.md)
+
+![Pink rings spiral around Teqi and the Chameleons between snow-covered pines.](docs/media/front_page.webp)
+
+*Age of Fantasy, round three. Teqi rolls a five for Jaguar Pounce. Three Drained Soldiers fall. The computer plays both sides.*
 
 <!-- The version badge and the Status line below track `application/config/version`
      (project.godot) — the single source. Bump them at release per docs/DEVELOPMENT.md
-     (§ Release checklist); never hardcode a version elsewhere in the UI. -->
+     (§ Release checklist). -->
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Godot](https://img.shields.io/badge/Godot-4.6-blue.svg)](https://godotengine.org/)
-[![Status](https://img.shields.io/badge/Status-0.3.16.0--alpha-orange.svg)]()
+[![Status](https://img.shields.io/badge/Status-0.3.16.0--alpha-orange.svg)](../../releases)
 
-> **Status: public alpha (`0.3.16.0`).** The tabletop sandbox, OPR army import, multiplayer
-> and the 3D-model pipeline work. Each table runs **Automatic or Manual**: on Automatic the game
-> resolves turns, combat, spells and terrain effects for both sides — solo against the built-in AI
-> (NACHTMAHR), human-vs-human online, or two players at one screen (hot-seat); on Manual it is a sandbox that shows but does not
-> decide. See [`PROJECT_STATUS.md`](PROJECT_STATUS.md) for the honest
-> done / in-progress / planned breakdown, and [`docs/ROADMAP.md`](docs/ROADMAP.md) for what's
-> planned next.
->
-> **Rules version:** Grimdark Future and Age of Fantasy play OnePageRules **3.6** (army books at edition
-> **3.6.1**); Firefight and Skirmish play the 3.6.1 core rules, Regiments still plays 3.5.1. The game
-> shows the rules version next to the game version.
+> **Status: public alpha (`0.3.16.0`).** Niemandsland is an independent fan project with open-source code
+> under the MIT license. It has no affiliation with OnePageRules.
 
 ## Features
 
-What the code actually does today:
+**Choose who handles the rules.** On an Automatic table the rules core resolves combat, spells and morale.
+The battle log shows which rules applied. On a Manual table you move the miniatures and make the calls yourself.
 
-- **Solo mode vs NACHTMAHR** — play a whole game against the built-in opponent. NACHTMAHR is a
-  game AI (no LLM) that decides entirely offline and never cheats. In the Windows, Linux and macOS builds it
-  plays with its new AI model **Erlkönig**: a search guided by a trained neural network (value net)
-  that ships with the game and runs in the Rust rules core. The game needs that core to run: where it does not load,
-  the start menu says so and opens no table. Mark an imported army as AI-controlled,
-  or let NACHTMAHR bring one of its own pre-built lists (fetched at runtime, cached locally).
-  Deployment is a click-guided rulebook flow (roll-off, alternating placement, scouts, ambush
-  arrivals), and you shoot, fight and cast through the radial menu with real dice in the tray.
-  Hundreds of special rules resolve automatically across all five systems. The last measured coverage
-  (446 of 452 rule names for GrimDark Future and Age of Fantasy, 2026-09-13) was taken on the 3.5 books,
-  before the 3.6.1 army books and before every rule moved into the rules core; it has not been
-  re-measured since. Firefight, Skirmish and Regiments load the same registry but carry no measured figure yet. **Every applied
-  rule writes its own battle-log line** — the remaining uncovered special rules are a small
-  residue, and the battle log names any rule it applies (or asks for manual handling) per unit, so
-  you can apply the rest by hand. When your unit takes wounds and the choice matters (Tough models,
-  mixed loadouts), **you allocate them by clicking** — LMB places one wound, RMB auto-allocates
-  the rest. Four selectable difficulty grades (Dämmerung, Zwielicht, Finsternis, Albtraum; Albtraum, the default,
-  is the Erlkönig-driven one), picked in the solo panel and remembered between games.
-- **Missions** — the Mission picker in the solo panel lists 18 catalogue missions (Relic Hunt, Capture & Hold,
-  The Raid, Ambush, Last Stand, VIP Escort, The Rescue, Smash & Grab and more) next to the plain Duel;
-  the setup follows the mission's roles, deployment zones and round limit.
-- **Combat effects** — what a resolved attack or cast did is drawn at the table (result marks, shots,
-  falls, spells, hero auras); it only shows the rules' own results. One **Combat Effects** switch and a
-  **Gore** setting (Off / Normal / Extra) sit in the Settings graphics panel. **Calm Mode**
-  (accessibility, off by default) turns down combat effects, motion, tilt-shift and pulsing selection
-  aids in one click and puts your own choices back when you switch it off.
-- **3D tabletop** — choose the table size (6×4 ft default, 4×4, or custom 12–240 in) and one of six
-  biomes before the match (Firefight and Skirmish lay their own board and ask for no biome); on the
-  Medium preset and above the biome also dresses the table (display only). Orbit/pan/zoom camera.
-- **Generated battlefields** — Tiefwerk for Firefight and the ruined town for Skirmish: the game builds
-  a whole 4×4 ft board, a pasted board code lays the same board again, **New board** redraws it
-  (online both players must agree), and a save keeps it.
-- **Object handling** — click / Alt-click / box select, drag, rotate, copy / paste /
-  duplicate, formation arrangement (rows `1`–`9`, arrow `Shift`+`A`) with constant base-edge
-  spacing across base sizes.
-- **Dice** — physics D6 dice via our own MIT dice scripts (`dice_tray.gd` / `dice_d6.gd`),
-  rendered in a scaled SubViewport (see [Scaling](#scaling-conventions)); click a die to colour-tag
-  it (e.g. red = Rending), with the cup composition and colours synced live in multiplayer.
-- **Measurement** — distance measuring in inches.
-- **Map layout editor** — top-down 3″ grid, terrain pieces (ruins / forest /
-  container / dangerous), front-line + custom-polygon deployment zones, objectives,
-  auto-generate, 3D overlay, save/load layouts. (On an **Automatic** table — solo or an agreed
-  online room — terrain is rules-active: line of sight, cover, difficult / dangerous ground; on a
-  **Manual** table it stays visual — though since `0.3.12` the measure tool's own LOS verdict is
-  volumetric and height-aware in every mode.)
-- **OPR units** — import Army Forge lists via the OPR API, per-model wounds, caster
-  points, unit coherency check + visualizer, radial context menu, a bottom unit-card
-  dock (the whole army as live stat cards) plus an in-game battle log (exportable to a
-  text file or the clipboard), unit-wide status tokens (Fatigue / Shaken / Activated),
-  and transports (embark / unload with book-exact capacity, saved and MP-synced).
-- **Sight & range fan** — press `F` on a selected unit to see exactly what it can legally see
-  and shoot: walls cast shadows, woods are seen into but not through, one band per weapon range.
-  Since `0.3.12` the fan is **height-aware**: it resolves through the same volumetric line of sight
-  as the engine, so the fan and the dice can no longer disagree. It also appears on its own for
-  every AI volley.
-- **Movement & trails** — drag a model to paint a base-width "chalk" trail (**Path
-  Painting**); the ruler and battle log report the actual traveled path (arc), while
-  weapon/charge range stays straight-line. Walking the cursor back inside your own chalk
-  erases and refunds the measured inches (corrections are free; real detours count), and
-  **`Ctrl`+`Z` takes a finished move back** — position, facing, chalk and inch proof all
-  revert (MP-synced) until dice hit the tray or the next activation starts. 1″ spacing
-  walls (red enemy / orange friendly) with base-contact snap and no-overlap drops; an
-  "dry-brush" cap (on by default; Settings → *Enforce Movement Limit*) stops the drag at the selected action band (Advance ~6″ /
-  Rush-Charge ~12″). A Deployment → **Start Game** → Playing phase gate (with an MP
-  ready-sync) frames setup vs play.
-- **Multiplayer** — per table: **Automatic** (the two players agree on it) resolves turns, shooting,
-  melee, morale and the modelled rules for both sides, one unit per side in turn — the host owns the
-  turn and each player rolls on their own tray; or **Manual** play, where the dice and combat are
-  yours and activations alternate like at a real table. Either way state, dice, rounds, rule lines and
-  round bookkeeping (Fatigue, spell tokens, growth markers, transport activations) stay in sync.
-  ENet over LAN, or over the internet via a WebSocket relay (see [`relay/`](relay/README.md));
-  full state sync (models, terrain, table size), shared dice log, player avatars/cursors,
-  save/load, and a deployment ready-sync.
-- **Import / export** — Army Forge (OPR) list import; `.nml` save format with OS file
-  association, plus autosave (every 5 minutes and at round changes, three rotating slots;
-  CONTINUE loads the newest save).
-- **Guided tutorial** — an event-gated classic tutorial of 62 steps in 11 chapters that teaches on a
-  real bundled board: camera & table, selecting, move/rotate/arrange, measuring & rings, the
-  dice tray, unit cards & the radial menu, wounds & casualties, a real army import, casual
-  terrain, the map-layout editor, and movement & trails.
-- **Trial by Fire (Game School)** — eleven short practice lessons you can play in any order and replay,
-  each on its own prepared table: First Steps, Build the Table, Bring Your Army, Activate & Move,
-  Shooting, Melee, Morale & Shaken, Terrain, Spellcasting, Mission Objectives and a short game against
-  NACHTMAHR. Lessons always play against the gentlest difficulty grade.
-- **What's new** — after an update the start menu shows a short release sheet once (English);
-  **Help & feedback → What's new?** shows it again.
-- **Asset pipeline** — the offline pipeline that generates the 3D miniatures
-  (image generation → TRELLIS mesh) lives in a separate private repository; the
-  game consumes only its R2-delivered outputs.
-- **Presentation** — a built-in dark-panel UI style (muted teal accents, gold for primary actions), atmosphere
-  presets (Day / Sunset / Night / Overcast / Rain), graphics quality presets, SSAO, glow.
+**Share a battlefield.** Fight through a ruined town in Age of Fantasy: Skirmish or climb the ladders of Tiefwerk in
+Grimdark Future: Firefight. Send a friend the board code for a rematch on the same terrain.
+
+![An Orc fires along the edge of a green acid pool. Ladders link three occupied platforms above the fighters on the floor.](docs/media/front_page_play.webp)
+
+*We placed the miniatures on all four levels for this Firefight shot. The little robots in front form one Bot Swarm on a single base. A script hid the player markers in both pictures.*
+
+To play on this terrain, choose a **4 × 4 ft** table in **Grimdark Future: Firefight**,
+select **Auto-Generate Layout**, enter `TW-3-74` in **Paste code** and press Enter.
+
+**Rules editions.** Grimdark Future, Age of Fantasy, Firefight and Skirmish use 3.6.1.
+Age of Fantasy: Regiments uses 3.5.1. In online Regiments games an automatic move can leave a unit
+[in its old position on the other player's screen](docs/KNOWN_ISSUES.md).
+
+See [what works today](PROJECT_STATUS.md#works-today) and [what’s next](docs/ROADMAP.md).
 
 ## Quick start
 
@@ -165,7 +86,7 @@ git clone https://github.com/DutchMaxwell/Niemandsland.git
 cd Niemandsland
 cargo build --release --features onnx-tract --manifest-path core/nml-core-godot/Cargo.toml
 bash core/install_gdextension.sh
-godot --headless --import    # re-import once so Godot picks up the extension
+godot --headless --editor --quit --path .   # import once: registers the extension and compiles every script
 godot --path . --editor      # open in the editor, then F5 to run
 # or run directly:
 godot --path .
@@ -179,8 +100,9 @@ invocation and the gdUnit4 test runner), see [`docs/DEVELOPMENT.md`](docs/DEVELO
 | Camera | |
 |---|---|
 | Rotate | Right-drag |
-| Pan | Middle-drag |
+| Pan | `W` `A` `S` `D` or middle-drag |
 | Zoom | Mouse wheel |
+| Measure | `Shift`+drag on the table (hold `Shift` as you press) |
 
 | Objects | |
 |---|---|
@@ -196,7 +118,7 @@ invocation and the gdUnit4 test runner), see [`docs/DEVELOPMENT.md`](docs/DEVELO
 |---|---|
 | Toggle 45° arc quadrants (front/flank/rear) — selected unit | `F` (nothing selected: all regiments) |
 | Cycle frontage (models per rank) on selected regiments | `B` |
-| Axis-locked drag (forward/backward only) | `Shift`+drag |
+| Axis-locked drag (forward/backward only) | drag a regiment, then hold `Shift` (holding `Shift` before the press measures instead) |
 | Mouse-driven rotation (R held) | `R` (drag mouse) |
 | Take/revive casualties (pooled Tough(1)) | Right-click model → `W` |
 | Take back the last finished move | `Ctrl`+`Z` (until dice roll / next activation) |
@@ -239,8 +161,8 @@ scale, **dice run in a separate scaled SubViewport** (our own MIT `dice_tray.gd`
 
 - [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — current status & roadmap
 - [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) — player quickstart (install, host/join, import an army)
-- [`docs/ROAD_TO_ALPHA.md`](docs/ROAD_TO_ALPHA.md) — the `0.3.6` Alpha release plan & checklist (shipped 2026-06-23 — historical)
-- [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — honest alpha limitations & caveats
+- [`docs/archive/ROAD_TO_ALPHA.md`](docs/archive/ROAD_TO_ALPHA.md) — the `0.3.6` Alpha release plan & checklist (shipped 2026-06-23 — historical)
+- [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — alpha limitations & caveats
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — curated feature backlog (Now / Next / Ideas / Shipped)
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — systems & code map
 - [`docs/REGIMENTS.md`](docs/REGIMENTS.md) — Age of Fantasy: Regiments design notes

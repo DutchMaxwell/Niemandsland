@@ -26,8 +26,9 @@ Rules enforced, all derived from incidents in this repo:
       table recordings stamping a stale epoch, which replays with every newer gate OFF (2026-09-14).
 
 
-Usage: epoch_gate_check.py <diff-file>   (reads a unified diff; exit 1 on refusal)
+Usage: epoch_gate_check.py <diff-file> [--repo-root <path>]   (reads a unified diff plus acts.rs and src/pending/*.rs; exit 1 on refusal)
 """
+from pathlib import Path
 import re
 import sys
 
@@ -37,6 +38,51 @@ CURRENT_OLD_RE = re.compile(r"^-\s*pub const CURRENT_RULES_EPOCH\s*:\s*u32\s*=\s
 LIVE_GATE_RE = re.compile(r"^\+(?![^\n]*//).*rule_on\s*\([^,]+,\s*CURRENT_RULES_EPOCH\s*\)")
 MIRROR_RE = re.compile(r"^\+\s*static var rules_epoch\s*:\s*int\s*=\s*(\d+)")
 MIRROR_HOLD_RE = re.compile(r"MIRROR HOLD:\s*\S")
+
+FILE_CURRENT_RE = re.compile(r"^\s*pub const CURRENT_RULES_EPOCH\s*:\s*u32\s*=\s*(\d+)\s*;", re.M)
+FILE_AOFR_START_RE = re.compile(r"^\s*pub const AOFR_EPOCH_BLOCK_START\s*:\s*u32\s*=\s*(\d+)\s*;", re.M)
+FILE_PENDING_RE = re.compile(r"^\s*pub const (PENDING_EPOCH_[A-Z0-9_]+)\s*:\s*u32\s*=\s*(\d+)\s*;", re.M)
+AOFR_BLOCK_END = 239
+
+
+def check_pending_registry(repo_root: Path):
+    """Validate PENDING_EPOCH_* declarations across acts.rs and src/pending/*.rs."""
+    acts_path = repo_root / "core/nml-core/src/acts.rs"
+    if not acts_path.is_file():
+        return []
+    acts_text = acts_path.read_text(encoding="utf-8", errors="replace")
+    cur_m = FILE_CURRENT_RE.search(acts_text)
+    if not cur_m:
+        return [f"pending registry: CURRENT_RULES_EPOCH not found in {acts_path}"]
+    current_epoch = int(cur_m.group(1))
+    aofr_m = FILE_AOFR_START_RE.search(acts_text)
+    aofr_start = int(aofr_m.group(1)) if aofr_m else 200
+    fails = []
+    if current_epoch >= aofr_start:
+        fails.append(f"pending registry: CURRENT_RULES_EPOCH ({current_epoch}) >= AOFR_EPOCH_BLOCK_START ({aofr_start})")
+    sources = [("core/nml-core/src/acts.rs", acts_text)]
+    pdir = repo_root / "core/nml-core/src/pending"
+    if pdir.is_dir():
+        sources += [(f"core/nml-core/src/pending/{p.name}", p.read_text(encoding="utf-8", errors="replace"))
+                    for p in sorted(pdir.glob("*.rs"), key=lambda x: x.name)]
+    by_num, by_name = {}, {}
+    for rel, text in sources:
+        for m in FILE_PENDING_RE.finditer(text):
+            name, num = m.group(1), int(m.group(2))
+            if num <= current_epoch:
+                fails.append(f"pending registry: {name} = {num} ({rel}) must be above CURRENT_RULES_EPOCH ({current_epoch})")
+            in_block, is_aofr = aofr_start <= num <= AOFR_BLOCK_END, name.startswith("PENDING_EPOCH_AOFR_")
+            if in_block != is_aofr:
+                fails.append(f"pending registry: {name} = {num} ({rel}) violates reserved AoF: Regiments block ({aofr_start}-{AOFR_BLOCK_END})")
+            if num in by_num:
+                fails.append(f"pending registry: duplicate pending epoch number {num}: {by_num[num][0]} ({by_num[num][1]}) and {name} ({rel})")
+            else:
+                by_num[num] = (name, rel)
+            if name in by_name:
+                fails.append(f"pending registry: duplicate pending epoch name {name}: {by_name[name][0]} ({by_name[name][1]}) and {num} ({rel})")
+            else:
+                by_name[name] = (num, rel)
+    return fails
 
 
 def literal_pins(added_lines, max_epoch):
@@ -138,7 +184,14 @@ def test_pins(hunk):
                     break
 
 
-def main(path):
+def main(path, repo_root=None):
+    if repo_root is None:
+        repo_root = Path(__file__).resolve().parent.parent
+    else:
+        repo_root = Path(repo_root)
+
+    pending_fails = check_pending_registry(repo_root)
+
     lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
     added = [l for l in lines if l.startswith("+") and not l.startswith("+++")]
 
@@ -153,18 +206,22 @@ def main(path):
             old_epoch = int(m.group(1))
 
     if new_epoch is None:
+        fails = list(pending_fails)
         if any(CONST_RE.match(l) for l in added):
-            print("epoch-gate: REFUSED")
-            print(
-                "::error::epoch-gate: rule 4: a new EPOCH_<n> constant was added without bumping "
+            fails.append(
+                "rule 4: a new EPOCH_<n> constant was added without bumping "
                 "CURRENT_RULES_EPOCH - a rules fix landing below the live epoch gates nothing"
             )
+        if fails:
+            print("epoch-gate: REFUSED")
+            for f in fails:
+                print(f"::error::epoch-gate: {f}")
             return 1
         print("epoch-gate: no CURRENT_RULES_EPOCH bump in this diff - nothing to check.")
         return 0
     print(f"epoch-gate: bump {old_epoch} -> {new_epoch}")
 
-    fails = []
+    fails = list(pending_fails)
 
     if old_epoch is not None and new_epoch <= old_epoch:
         fails.append(
@@ -243,4 +300,10 @@ def main(path):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    args = sys.argv[1:]
+    repo_root = None
+    if "--repo-root" in args:
+        idx = args.index("--repo-root")
+        repo_root = args[idx + 1]
+        args = args[:idx] + args[idx + 2:]
+    sys.exit(main(args[0], repo_root=repo_root))

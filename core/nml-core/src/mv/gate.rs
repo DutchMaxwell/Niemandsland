@@ -101,7 +101,7 @@ impl WorldDisc {
     /// `w / IN2M + board / 2` — and is read with ONE rounding, which inverts
     /// that write exactly (28,548 fixture coordinates, 0 off). Narrowing such
     /// a coordinate to f32 INCH first would put it on a third grid, 1.6-3x
-    /// coarser than the world's (docs/plans/PARITY_FRAME_PR3_DESIGN).
+    /// coarser than the world's (docs/archive/plans/PARITY_FRAME_PR3_DESIGN).
     pub fn from_disc(d: &Disc, board_in: [f64; 2]) -> WorldDisc {
         WorldDisc { c: world_pt(d.c, board_in), r_m: d.r * IN2M, shape: d.shape }
     }

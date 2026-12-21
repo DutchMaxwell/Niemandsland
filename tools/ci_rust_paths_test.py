@@ -47,3 +47,15 @@ def test_all_required_waits_for_rust_gate():
     m = re.search(r"^  all-required:.*?^    needs: \[([^\]]*)\]", _read("build.yml"), re.M | re.S)
     assert m, "all-required needs not found"
     assert "rust-gate" in [n.strip() for n in m.group(1).split(",")]
+
+
+def test_rust_yml_runs_cargo_test_for_all_three_crates():
+    wf = _read("rust.yml")
+    for manifest in (
+        "core/nml-core/Cargo.toml",
+        "core/nml-core-godot/Cargo.toml",
+        "core/nml-core-py/Cargo.toml",
+    ):
+        assert re.search(rf"cargo test\s+--manifest-path\s+{re.escape(manifest)}\b", wf), (
+            f"rust.yml must run `cargo test --manifest-path {manifest}` so its #[test] suite cannot rot unseen"
+        )

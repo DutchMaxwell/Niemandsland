@@ -871,7 +871,7 @@ func test_ledger_carries_a_units_buffs_and_growth_markers_the_other_stays_empty(
 	assert_bool((units["B"] as Dictionary).has("ledger")).is_true()
 	assert_bool(((units["B"] as Dictionary)["ledger"] as Dictionary).is_empty()).is_true()
 
-## ===== Spawn PR 1/2 (docs/plans/SPAWN_DESIGN_2026-09-08.md §3.1) =====
+## ===== Spawn PR 1/2 (docs/archive/plans/SPAWN_DESIGN_2026-09-08.md §3.1) =====
 ## The header ships the NAMED copy's profile under `spawn_profiles`: one entry
 ## per (state unit key, Spawn rule string) a living carrier (unit or attached
 ## hero — main._solo_try_spawn's member walk) carries, keyed

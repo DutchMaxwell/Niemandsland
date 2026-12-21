@@ -2,7 +2,7 @@ use super::*;
 
     // ------------------- wave 5 group (b): Precision + Piercing Feat -----
 
-    // FEAT PR 3 (docs/plans/FEAT_DESIGN_2026-09-08.md §3-4, PRs 3+4 folded
+    // FEAT PR 3 (docs/archive/plans/FEAT_DESIGN_2026-09-08.md §3-4, PRs 3+4 folded
     // by coordinator ruling). The two aof once-per-game latch feats ride the
     // #827 `feats_used` ledger: Precision Feat (primitive Shot Modifier,
     // hit_bonus 1 / all_attacks true — ghostly_undead + ossified_undead)

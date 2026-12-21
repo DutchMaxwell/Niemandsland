@@ -1157,7 +1157,8 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 	# one (count < size, e.g. "Synaptic Relay" on one model) keep it as structured
 	# per-model equipment so EquipmentDistributor can pin it to a model and the base
 	# ring can label it. Unit-wide items (count == size) stay folded into special_rules
-	# as before. Granted abilities (Caster(2), Spell Conduit, ...) always fold into
+	# as before, except a weapon-only container (no rule in its content) adds no rule
+	# name. Granted abilities (Caster(2), Spell Conduit, ...) always fold into
 	# special_rules, regardless of where the item itself is shown.
 	var loadout = data.get("loadout", data.get("equipment", []))
 	for item in loadout:
@@ -1186,7 +1187,8 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 		# Weapons list. Marked from_item so build_loadout does NOT distribute them again — they ride
 		# with the item's model (which already carries the special-equipment ring + enlarged base).
 		# Drop their names from the rules line (they're weapons now, not profile-less rules).
-		for gw in _granted_weapons_of_item(item):
+		var granted_weapons: Array = _granted_weapons_of_item(item)
+		for gw in granted_weapons:
 			gw.from_item = item_name
 			gw.count = maxi(1, item_count)
 			unit.weapons.append(gw)
@@ -1227,8 +1229,10 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 			if not item_name.is_empty() and item_name not in unit.equipment:
 				unit.equipment.append(item_name)
 		elif not item_name.is_empty() and item_name not in unit.special_rules:
-			# Unit-wide tool → keep its name in the unit's rule line (legacy behaviour).
-			unit.special_rules.append(item_name)
+			# Unit-wide tool → keep its name in the unit's rule line, unless the item carries
+			# only weapons and grants no rule (a container, not a rule).
+			if not granted.is_empty() or granted_weapons.is_empty():
+				unit.special_rules.append(item_name)
 
 		# Abilities the item grants stay unit-wide (rules engine / unit card), EXCEPT a
 		# per-model Tough(X): OPR Core Rules — Tough is a PER-MODEL stat, so an upgrade
@@ -1797,7 +1801,7 @@ func _extract_spells(army: OPRArmy, book_data: Dictionary) -> void:
 	for sp in spells:
 		if not (sp is Dictionary):
 			continue
-		var sname := str(sp.get("name", ""))
+		var sname := str(sp.get("name", "")).strip_edges()
 		if sname.is_empty():
 			continue
 		army.spells.append({
@@ -1818,12 +1822,9 @@ static func spell_radius_inches(effect: String) -> int:
 	return int(m.get_string(1)) if m else 0
 
 
-## The ring radius for a spell. With effect text: parsed from it, exactly as spell_radius_inches. With NO
-## text (the shipped lesson boards carry none): `range_in` from the text-free spell map for the caster's
+## The ring radius for a spell: `range_in` from the text-free spell map for the caster's
 ## (system, faction); 0 = no ring when the map does not know the spell.
-static func spell_radius_for(effect: String, system: String, faction: String, spell_name: String) -> int:
-	if not effect.strip_edges().is_empty():
-		return spell_radius_inches(effect)
+static func spell_radius_for(system: String, faction: String, spell_name: String) -> int:
 	return SpellsRegistry.range_in_for(system, faction, spell_name)
 
 
@@ -2171,7 +2172,7 @@ func named_unit_profile(book_id: String, system: String, faction: String,
 	return _parse_named_unit(book, system, unit_name, count)
 
 
-## Spawn PR 1/2 (design docs/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the SYNC twin
+## Spawn PR 1/2 (design docs/archive/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the SYNC twin
 ## of named_unit_profile — same lookup ladder (cache, snapshot) MINUS the network
 ## fetch: a miss answers null, and the caller drops the entry loudly instead of
 ## blocking. Exists because the act recorder's header write is synchronous

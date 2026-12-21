@@ -105,6 +105,32 @@ use super::*;
         assert_eq!(pl.rolls[1].target, 4, "the marks ride their grant, not the bearer");
     }
 
+    /// `PENDING_EPOCH_TRAY_AP_ONCE`: an own-weapon AP once-record a spell left folds its step and the battle log names the
+    /// spell once per weapon profile, in shooting (Corrode Weapons, AP -1) and melee (Elemental Form, AP +1); an unnamed AP
+    /// record (the Piercing Debuff) writes no such line.
+    #[test]
+    fn the_ap_once_spells_fold_their_step_and_name_the_spell() {
+        let def = defender(4, 5);
+        // Fixed dice, one batch per attack and one per save; a supplied tray keeps its lines (a seeded one writes none).
+        let dice = |n: usize| Tray::supplied(vec![vec![6; n], vec![1; n]]);
+        let (p, blades) = ([rifle(8)], [blade(6)]);
+        let corrode = Ctx { quality: 4, ap_mod: -1, spell_ap_name: "Corrode Weapons", ..shooter(4) };
+        let mut t1 = dice(8);
+        let v = resolve_volley_with_tray(&[striker(&p, &[0], &[8], &corrode)], &def, "Target", 12.0, 12.0, true, true, true, false, &mut t1);
+        assert_eq!(v.rolls[1].target, 4, "AP(-1) on an AP(0) rifle stays at the base save");
+        let line = |l: &str, t: &Tray| t.all_lines().iter().filter(|x| x.text == l).count();
+        assert_eq!(line("Corrode Weapons: Striker attacks with AP(-1) (once)", &t1), 1, "{:?}", t1.all_lines());
+        let form = Ctx { quality: 4, ap_mod: 1, spell_ap_name: "Elemental Form", ..shooter(4) };
+        let mut t2 = dice(6);
+        let m = resolve_melee_with_tray(&[striker(&blades, &[0], &[6], &form)], &def, "Target", false, true, true, &mut t2);
+        assert_eq!(m.rolls[1].target, 5, "AP(+1) in melee: saves on 5+");
+        assert_eq!(line("Elemental Form: Striker attacks with AP(+1) (once)", &t2), 1, "{:?}", t2.all_lines());
+        let debuff = Ctx { quality: 4, ap_mod: -1, ..shooter(4) };
+        let mut t3 = dice(8);
+        resolve_volley_with_tray(&[striker(&p, &[0], &[8], &debuff)], &def, "Target", 12.0, 12.0, true, true, true, false, &mut t3);
+        assert!(!t3.all_lines().iter().any(|l| l.text.contains("attacks with AP(")), "{:?}", t3.all_lines());
+    }
+
     #[test]
     fn the_primal_boost_buff_draws_the_granted_low_surge_dice() {
         let blades = [blade(6)];
@@ -143,4 +169,25 @@ use super::*;
             &[striker(&p, &[0], &[6], &us.ctx)], &def, "Target", true,
             false || rule_on(CURRENT_RULES_EPOCH, 1), true, &mut on);
         assert_eq!(shipped.rolls[1].target, 5, "epoch CURRENT_RULES_EPOCH, knob false: now saves at 5+");
+    }
+
+    /// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy (`PENDING_EPOCH_GFF_MELEE_MARK`): a striker reading the
+    /// melee mark gets one AP step, the same as the Piercing Fighting Mark (never two), and the battle log names the spell
+    /// once, before the dice; the unnamed Piercing Fighting Mark grant writes no such line.
+    #[test]
+    fn the_melee_mark_folds_one_ap_step_and_names_its_spell_once() {
+        let blades = [blade(6)];
+        let def = defender(4, 5);
+        let named = Ctx { quality: 4, pierce_melee_grant: true, pierce_melee_from: "Berserker Frenzy", ..shooter(4) };
+        let plain = Ctx { quality: 4, pierce_melee_grant: true, ..shooter(4) };
+        // Fixed dice: six 6s to hit, six 1s to save; a supplied tray keeps its lines (a seeded one writes none).
+        let dice = || Tray::supplied(vec![vec![6; 6], vec![1; 6]]);
+        let (mut t1, mut t2) = (dice(), dice());
+        let m = resolve_melee_with_tray(&[striker(&blades, &[0], &[6], &named)], &def, "Target", false, true, true, &mut t1);
+        let p = resolve_melee_with_tray(&[striker(&blades, &[0], &[6], &plain)], &def, "Target", false, true, true, &mut t2);
+        assert_eq!(m.rolls[1].target, 5, "AP(+1) once: saves on 5+, not 6+");
+        assert_eq!(m.rolls[1].target, p.rolls[1].target, "the same single step as the Piercing Fighting Mark");
+        let line = "Berserker Frenzy: Striker strikes with AP(+1) against Target (once)";
+        assert_eq!(t1.all_lines().iter().filter(|l| l.text == line).count(), 1, "{:?}", t1.all_lines());
+        assert!(!t2.all_lines().iter().any(|l| l.text.contains("strikes with AP(+1) against")), "{:?}", t2.all_lines());
     }

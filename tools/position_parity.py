@@ -37,7 +37,7 @@ IN2M = 0.0254
 # circle, a shorten branch) is 72 ULPs or more. Four ULPs of that scale
 # (3.05e-5 in on a 72 in board) sit an order of magnitude from both. The
 # bit-equal count in the summary line keeps its 1e-9 in meaning; only the
-# regression gate reads the slack (docs/plans/PARITY_FP6_2026-09-08.md).
+# regression gate reads the slack (docs/archive/plans/PARITY_FP6_2026-09-08.md).
 ULP_SLACK = 4
 REASONS = (
     "parse_error",

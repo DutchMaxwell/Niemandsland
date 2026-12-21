@@ -166,7 +166,7 @@ def test_last_stand_catalog_entry_pins_phases_recycling_and_the_central_marker()
     snap = sp.resolve_mission("last_stand", REPO)
     assert snap["name"] == "Last Stand" and snap["scoring"] == "end" and snap["rounds"] == 6 and snap["roles"] is True
     assert "attacker_points_factor" not in snap
-    assert snap["markers"] == {"count": 1, "placement": "table_centre"}
+    assert snap["markers"] == {"count": 1, "placement": "table_centre", "defender_disc_in": 12}
     assert snap["reserves"] == {"who": "attacker", "recycle": True, "arrive_on": 6, "from_round": 2,
                                 "zone": "edge_band_12", "gates": {}}
     ph = sp._phase_args(snap, 1, REPO)   # attacker = slot 1: the defender (side 1) goes first
@@ -190,7 +190,7 @@ def test_the_raid_catalog_entry_pins_disc_frame_rest_and_the_attackers_points():
     snap = sp.resolve_mission("the_raid", REPO)
     assert snap["name"] == "The Raid" and snap["scoring"] == "end" and snap["rounds"] == 6 and snap["roles"] is True
     assert snap["attacker_points_factor"] == 1.25 and "reserves" not in snap
-    assert snap["markers"] == {"count": 1, "placement": "table_centre"}
+    assert snap["markers"] == {"count": 1, "placement": "table_centre", "defender_disc_in": 12}
     ph = sp._phase_args(snap, 1, REPO)   # attacker = slot 1; the defender is slot 2 (side index 1)
     assert [(p["side"], p["share"]) for p in ph] == [(1, "half"), (0, "all"), (1, "rest")]
     assert "gates" not in ph[0] and "gates" not in ph[1]
@@ -202,7 +202,8 @@ def test_the_rescue_catalog_entry_pins_the_carry_marker_reserves_and_phases():
     snap = sp.resolve_mission("the_rescue", REPO)
     assert snap["name"] == "The Rescue" and snap["scoring"] == "extract" and snap["rounds"] == 6 and snap["roles"] is True
     assert snap["attacker_points_factor"] == 1.25
-    assert snap["markers"] == {"count": 1, "placement": "table_centre", "carry": True, "carry_by": "attacker", "drop_in": 6}
+    assert snap["markers"] == {"count": 1, "placement": "table_centre", "defender_disc_in": 12, "carry": True,
+                               "carry_by": "attacker", "drop_in": 6}
     assert sp.mission_markers(snap["markers"], 1) == [{"carry": True, "carried_by": -1, "drop_in": 6.0, "attacker_only": True}]
     flags, cfg = sp._reserve_args(snap, 1)
     assert flags == [True, True] and cfg["arrive_on"] == 4 and cfg["from_round"] == 2 and "recycle" not in cfg

@@ -25,7 +25,7 @@ static func _shown_texts(root: Node) -> Array:
 func _open_layout(dialog: TableSizeDialog) -> Control:
 	(dialog.find_child("LayoutRow", true, false) as Button).pressed.emit()
 	await get_tree().process_frame
-	return dialog.get("_step04") as Control   # the layout page (its left column now sits in a clip, nml-4wzz)
+	return dialog.get("_step04") as Control   # the layout page (its left column now sits in a clip)
 
 
 func _generate_cards(page: Control) -> Array:
@@ -129,7 +129,7 @@ func test_zones_and_objectives_on_the_generated_board(do_skip := not ClassDB.cla
 		DirAccess.remove_absolute(SetupLayout.FILE)
 
 
-## nml-hqgb (acceptance 0.3.16): the picture of a system without a biome step is its generated board on its game table, not
+## Acceptance 0.3.16: the picture of a system without a biome step is its generated board on its game table, not
 ## the fixed biome's photo of another table; a full-size system keeps its biome's photo (red before: the biome photo).
 func test_the_picture_of_a_small_system_is_its_board() -> void:
 	for system: String in SMALL:

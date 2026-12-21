@@ -3,7 +3,7 @@
   "system": "aofs",
   "core_version": "3.6.1",
   "faction_books": 46,
-  "generator": "tools/rules_mechanics_export.py",
+  "generator": "hand-maintained",
   "contract": "lookup (system, faction, name) -> fallback (system, common, name); never name-only across systems",
   "content": "derived mechanics only - rule names + our own primitive/param encoding; no rule texts"
  },
@@ -1364,6 +1364,18 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shot Modifier",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_bonus": 1,
+      "phase": "shoot",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Precision Tag": {
@@ -1455,6 +1467,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fearless Aura": {
@@ -2276,6 +2300,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -2560,6 +2595,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Enhanced Wave-Step": {
@@ -2921,6 +2968,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Slayer": {
@@ -3424,6 +3482,18 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shot Modifier",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_bonus": 1,
+      "when": "charge",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Precision Frenzy": {
@@ -3572,6 +3642,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bounding": {
@@ -3677,6 +3759,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable Fighter": {
@@ -4172,6 +4266,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -4347,6 +4452,19 @@
      "target": "friendly",
      "once": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_mod": 1,
+      "scope": "melee",
+      "range_in": 12,
+      "target": "friendly",
+      "once": true,
+      "max_targets": 3
+     }
     }
    },
    "Quick": {
@@ -4664,6 +4782,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Rending when Shooting Aura": {
@@ -5678,6 +5807,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -5777,6 +5917,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Guardian": {
@@ -5956,6 +6108,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Tear": {
@@ -6137,6 +6301,21 @@
      "needs_los": true,
      "max_targets": 4,
      "beneficiary": "attackers"
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_mod": 1,
+      "scope": "melee",
+      "range_in": 18,
+      "target": "enemy",
+      "once": true,
+      "needs_los": true,
+      "max_targets": 3,
+      "beneficiary": "attackers"
+     }
     }
    },
    "Precision Shooter Buff": {
@@ -6150,6 +6329,19 @@
      "max_targets": 4,
      "range_in": 12,
      "once": true
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_mod": 1,
+      "scope": "shooting",
+      "target": "friendly",
+      "max_targets": 3,
+      "range_in": 12,
+      "once": true
+     }
     }
    },
    "Rapid Rush": {
@@ -6179,6 +6371,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -6897,6 +7100,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -6924,6 +7138,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bounding": {
@@ -7163,6 +7389,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Destructive": {
@@ -7229,6 +7467,20 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Indirect",
+     "book_version": "3.6.1",
+     "params": {
+      "moved_hit_penalty": 1,
+      "ignores_cover": true,
+      "ignores_los": true,
+      "hold_and_shoot": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -7969,6 +8221,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Destructive": {
@@ -8015,6 +8279,17 @@
     "book_version": "3.5.3",
     "params": {
      "hit_penalty": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Evasive",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Infiltrate": {
@@ -8101,6 +8376,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Relentless Aura": {
@@ -8315,6 +8601,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -8330,7 +8628,20 @@
     "rated": false,
     "book_version": "3.5.3",
     "params": {
-     "bonus_hits_per_six": 1
+     "bonus_hits_per_six": 1,
+     "shooting_only": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "shooting_only": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -8566,6 +8877,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -8575,6 +8898,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Counter in Melee Aura": {
@@ -8656,6 +8991,17 @@
     "book_version": "3.5.3",
     "params": {
      "hit_penalty": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Evasive",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Hazardous": {
@@ -8791,6 +9137,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Takedown Strike": {
@@ -8844,6 +9202,17 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bounding",
+     "book_version": "3.6.1",
+     "params": {
+      "place_d3_plus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Changebound": {
@@ -8940,6 +9309,20 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Indirect",
+     "book_version": "3.6.1",
+     "params": {
+      "moved_hit_penalty": 1,
+      "ignores_cover": true,
+      "ignores_los": true,
+      "hold_and_shoot": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -9475,6 +9858,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Relentless Aura": {
@@ -9553,6 +9947,17 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bounding",
+     "book_version": "3.6.1",
+     "params": {
+      "place_d3_plus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Crack": {
@@ -9722,6 +10127,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable Fighter": {
@@ -10454,6 +10870,20 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Indirect",
+     "book_version": "3.6.1",
+     "params": {
+      "moved_hit_penalty": 1,
+      "ignores_cover": true,
+      "ignores_los": true,
+      "hold_and_shoot": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Obliterate": {
@@ -10520,6 +10950,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Swift": {
@@ -11265,6 +11707,21 @@
      "needs_los": true,
      "max_targets": 4,
      "beneficiary": "attackers"
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_mod": 1,
+      "scope": "melee",
+      "range_in": 18,
+      "target": "enemy",
+      "once": true,
+      "needs_los": true,
+      "max_targets": 3,
+      "beneficiary": "attackers"
+     }
     }
    },
    "Relentless Aura": {
@@ -11416,6 +11873,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fragment": {
@@ -11469,6 +11938,17 @@
      "move_in": 6,
      "needs_los": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Mind Control",
+     "book_version": "3.6.1",
+     "params": {
+      "range_in": 18,
+      "move_in": 6,
+      "needs_los": true,
+      "max_targets": 3
+     }
     }
    },
    "No Retreat": {
@@ -11616,6 +12096,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -11807,6 +12299,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Strider Aura": {

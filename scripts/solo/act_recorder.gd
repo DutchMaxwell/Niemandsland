@@ -28,7 +28,7 @@ static var _header_written := false
 ## verbatim, the same key the twin's stamp carries.
 static var objectives_stamp: Dictionary = {}
 
-## Spawn PR 1/2 (design docs/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the export-time
+## Spawn PR 1/2 (design docs/archive/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the export-time
 ## resolver for the header's `spawn_profiles` map — main.gd wires it in _ready()
 ## (_solo_spawn_profile_stamp). Contract: (carrier: GameUnit, raw: String) -> Dictionary,
 ## the NAMED unit's profile in EXACTLY the `profiles` map's shape (BattleSim._unit_profile),
@@ -832,7 +832,7 @@ static func _mission_stamp() -> Dictionary:
 	return stamp
 
 
-## Spawn PR 1/2 (design docs/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the NAMED copy's
+## Spawn PR 1/2 (design docs/archive/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the NAMED copy's
 ## profile rides the header so a record stays self-contained — the LOADER must never
 ## resolve names from an army book (books are not part of a record), so the RECORDER
 ## resolves at EXPORT time, before any Spawn beat has fired. One entry per

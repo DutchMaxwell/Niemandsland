@@ -8,6 +8,10 @@ same pull request; do not invent a synonym for a term that already exists.
 | --- | --- | --- |
 | rules core | The Rust crate `core/nml-core`: dice, state and legality of a game, deterministic for a given seed. The single source of truth for rules. | "engine", "backend", "simulator" for the core alone |
 | table | The Godot game (`scripts/`): what the player sees and touches - board, models, dialogs, battle log. It asks the rules core and presents the answer. | "frontend", "client" |
+| NACHTMAHR | The built-in solo opponent shown in the table setup and logs; runs on the rules core and searches with Erlkönig when its packed brain loads, else the core search's hand leaf. | "the AI" for a specific opponent |
+| Erlkönig | The trained neural-network value net that scores positions for NACHTMAHR's search when the rules core and its packed brain load. | "the model" alone |
+| Dämmerung | The gentler in-memory solo preset kept only for tutorial lessons; ordinary solo raises saved lower grades to NACHTMAHR. | "difficulty level" as a selectable grade |
+| Tiefwerk | The generated four-tier undercity board for Grimdark Future: Firefight. | "dungeon", "undercity map" |
 | table resolver | The GDScript code that still resolves a rule itself instead of asking the rules core. Legacy; removed step by step. | "old engine", "GD rules" |
 | door | `CoreActivation` (`scripts/solo/core_activation.gd`): the seam where the table hands an activation to the rules core and receives the result. See ADR 0001. | "bridge", "adapter" |
 | UI scale | The factor the player sets in Settings > Display (0.8 to 2.0) that multiplies every menu and HUD size. One UI-scale unit is one pixel at UI scale 1.0 in a 1920 x 1080 window. | "zoom", "DPI" |
@@ -24,7 +28,8 @@ same pull request; do not invent a synonym for a term that already exists.
 | placement overlay | What the table draws on the board while a player places a Scout or an Ambush unit: the allowed area and the no-go areas, as the rules core answers them. Display only; it changes no legality. | "deployment helper", "ghost zone" |
 | generated board | A board built from a seed by `boardgen` (layout, levels, walls, ladders); its grid is the gameplay truth for movement, cover and sight. | "map", "level" |
 | dressing | The authored modules placed over a generated board for its look; it never changes what the grid says. See ADR 0003. | "decoration", "skin" |
-| venue | The room a generated small-system board is played in at High and Ultra (`BoardgenVenue`): the foundry vault round a Tiefwerk board, the watchman's inn round a ruin town. Display only; behind the `boardgen/venues` switch until its acceptance. | "setting", "surroundings", "backdrop" for the room |
+| game table | The large textured table top under a generated small-system board (`BoardgenGameTable`) that fades into black beyond the board's rim, chosen by the board's theme (worn metal plates for Tiefwerk, weathered wood planks for ruin town). Display only. | "venue", "surround", "backdrop" for the table top |
+| fade band | The ring of a game table (1 ft to 4 ft beyond the board's table rim) where texture, specular and normal strength fade smoothly into black. | "vignette", "border haze" |
 | kit / module / manifest | The dressing's assets: a module is one authored mesh (wall panel, roof segment, ...), the kit is the set of modules, the manifest (`assets/ruintown_dress.json`) lists them with their materials and bounds. See ADR 0004. | "prefab", "tile" |
 | honesty rules | The checks R0-R5 in `BoardgenDressRules` that a dressing must pass so it never lies about the grid (no fake cover, no blocked ladder, no overhang over a walkable cell). | "validation" alone |
 | living spec | `openspec/specs/<capability>/spec.md`: the requirements and scenarios of one capability as `main` behaves today. Changed only by archiving a change, or directly for wording fixes. | "design doc", "spec" for a plan |

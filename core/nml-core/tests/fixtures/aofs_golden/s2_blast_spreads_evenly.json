@@ -1,0 +1,330 @@
+{
+  "answers": {},
+  "book": "AoF: Skirmish 3.6.1 core rules p.2 Blast(X) (our words): each hit becomes X hits, split evenly between the target and every enemy unit within 3 in of it, no unit taking more hits than it has models. One Blast(3) hit on a three-model group with a single model 2 in away: 3 hits, the group takes 2, its neighbour 1.",
+  "dice": {
+    "attack": [
+      [
+        5
+      ]
+    ],
+    "defense": [
+      [
+        1,
+        1
+      ],
+      [
+        1
+      ]
+    ],
+    "morale": [
+      [
+        1
+      ]
+    ]
+  },
+  "epoch": 181,
+  "golden": "s2_aof_skirmish_blast_spreads_evenly",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_a": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "dwarves",
+        "game_system": "aofs",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Thrower",
+        "quality": 3,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p1_0_a",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 1,
+            "name": "Fire Pot",
+            "range": 24,
+            "rules": [
+              "Blast(3)"
+            ]
+          }
+        ],
+        "wounds_max": [
+          1
+        ]
+      },
+      "p2_0_b": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 6,
+        "faction_folder": "beastmen",
+        "game_system": "aofs",
+        "item_grants": [],
+        "model_count": 3,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Group",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_0_b",
+        "weapons": [],
+        "wounds_max": [
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_1_c": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 6,
+        "faction_folder": "beastmen",
+        "game_system": "aofs",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Neighbour",
+        "quality": 4,
+        "special_rules": [],
+        "tough": 1,
+        "unit_id": "p2_1_c",
+        "weapons": [],
+        "wounds_max": [
+          1
+        ]
+      }
+    }
+  },
+  "intent": {
+    "kind": 0,
+    "shoot": "p2_0_b"
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            -10.0,
+            0.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_a",
+        "wounds": [
+          1
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            10.0,
+            1.5
+          ]
+        ],
+        "shaken": true,
+        "unit": "p2_0_b",
+        "wounds": [
+          1
+        ]
+      },
+      {
+        "alive": 0,
+        "at_in": [],
+        "shaken": false,
+        "unit": "p2_1_c",
+        "wounds": []
+      }
+    ],
+    "lines": [
+      "Thrower fires at Group",
+      "Blast(3): 1 hit -> 2 on Group, 1 on units within reach, 0 lost",
+      "Thrower fires Fire Pot at Group — 2 hits",
+      "Group saves on 6+",
+      "Group takes 2 wounds (1/3)",
+      "Group loses 2 models (1/3)",
+      "Thrower fires Fire Pot at Neighbour — 1 hit",
+      "Neighbour saves on 6+",
+      "Blast: Neighbour takes 1 hit from Thrower's Fire Pot - 1 unsaved",
+      "Group fails morale — Shaken",
+      "Push: Thrower does not push Group"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          5
+        ]
+      ],
+      [
+        "defense",
+        [
+          1,
+          1
+        ]
+      ],
+      [
+        "defense",
+        [
+          1
+        ]
+      ],
+      [
+        "morale",
+        [
+          1
+        ]
+      ]
+    ]
+  },
+  "plant": "the Blast spread read as 1.5 in instead of 3 (sim.rs blast_spread_units) - the neighbour drops out, the group takes all 3 hits",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_a": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            -0.254,
+            0.0,
+            0.0
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1
+        ]
+      },
+      "p2_0_b": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 3,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.254,
+            0.0,
+            -0.038099999999999995
+          ],
+          [
+            0.254,
+            0.0,
+            0.0
+          ],
+          [
+            0.254,
+            0.0,
+            0.038099999999999995
+          ]
+        ],
+        "radii": [
+          0.0127,
+          0.0127,
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1,
+          1
+        ]
+      },
+      "p2_1_c": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.254,
+            0.0,
+            0.1143
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_a"
+}

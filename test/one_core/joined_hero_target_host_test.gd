@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## A volley NAMED at a joined Hero hits its host's unit from the core's EPOCH_181_JOINED_HERO_TARGET_HOST (acceptance
-## defect nml-6bqq). GF / AoF Advanced Rulebook v3.6.0 p.14 (Hero: a joined Hero is part of the unit) and p.15 (Tough:
+## defect). GF / AoF Advanced Rulebook v3.6.0 p.14 (Hero: a joined Hero is part of the unit) and p.15 (Tough:
 ## Heroes are assigned wounds last). The table sends the Hero's own key when the target is the Hero (the AI's pick, or a
 ## click on the Hero's model), and it never stamps the `hero_last` header knob, so below 181 the Hero took every hit alone.
 ## Real: the main scene, NmlCore, `CoreActivation.capture` and `drive`, the battle log.
@@ -30,6 +30,8 @@ func before_test() -> void:
 	SoloHarness.start(_main, [2], 1)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
+	SoloHarness.instant(_main)
+	_main.seed_tray_rng(7)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	SoloHarness.lesson_paused(_main)

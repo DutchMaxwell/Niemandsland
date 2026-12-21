@@ -200,13 +200,14 @@
       "attacker_points_factor": 1.25,
       "deployment": "front_line",
       "deploy_phases": [
-        ["defender", "half", "centre_disc_12"],
+        ["defender", "half", "marker_disc_12"],
         ["attacker", "all", "edge_band_12"],
         ["defender", "rest", "anywhere", {"min_from_enemy_in": 12, "min_from_marker_in": 12}]
       ],
       "markers": {
         "count": 1,
-        "placement": "table_centre"
+        "placement": "table_centre",
+        "defender_disc_in": 12
       }
     },
     "the_rescue": {
@@ -231,6 +232,7 @@
       "markers": {
         "count": 1,
         "placement": "table_centre",
+        "defender_disc_in": 12,
         "carry": true,
         "carry_by": "attacker",
         "drop_in": 6
@@ -257,7 +259,8 @@
       },
       "markers": {
         "count": 1,
-        "placement": "table_centre"
+        "placement": "table_centre",
+        "defender_disc_in": 12
       }
     },
     "smash_and_grab": {

@@ -193,6 +193,9 @@ jobs:
       - name: Build nml-core-godot
         run: cargo build --manifest-path core/nml-core-godot/Cargo.toml --release
 
+      - name: Test nml-core-godot
+        run: cargo test --manifest-path core/nml-core-godot/Cargo.toml
+
   py:
     name: nml-core-py build, pytest and tools pytest
     runs-on: ubuntu-latest
@@ -216,6 +219,11 @@ jobs:
 
       - name: Check nml-core-py
         run: cargo check --manifest-path core/nml-core-py/Cargo.toml
+        env:
+          PYO3_PYTHON: python3
+
+      - name: Test nml-core-py (Rust unit tests)
+        run: cargo test --manifest-path core/nml-core-py/Cargo.toml
         env:
           PYO3_PYTHON: python3
 

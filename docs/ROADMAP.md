@@ -75,7 +75,7 @@ validated, so the rest waits for **alpha feedback** or the **Beta** cycle.
   are no longer pending resolver waves.
   See [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) for table coverage and its remaining limitations.
   Rust-core fidelity remains separate work: Spawn's activation timing and per-model carrier
-  handling still differ from the table ([Spawn design](plans/SPAWN_DESIGN_2026-09-08.md)), and
+  handling still differ from the table ([Spawn design](archive/plans/SPAWN_DESIGN_2026-09-08.md)), and
   movement endpoints are checked by the [position-parity gate](../test/fixtures/position_parity/README.md).
   A table implementation alone does not establish equivalent core behavior. _M_
 
