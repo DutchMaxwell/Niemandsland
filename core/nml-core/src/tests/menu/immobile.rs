@@ -106,6 +106,7 @@ use super::*;
             cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
             vs_mark_round: vec![-1; n],
             hit_and_run_round: vec![-1; n],
+            dash_round: vec![-1; n],
             moved_round: vec![-1; n],
             act_moved_round: vec![-1; n],
             delayed_action_round: vec![-1; n],
@@ -137,6 +138,7 @@ use super::*;
             tag_markers: vec![0; n],
             spot_round: vec![-1; n],
             precision_used: Rc::new(vec![Vec::new(); n]),
+            spells_tried: Rc::new(vec![Vec::new(); n]),
             storm_used: Rc::new(vec![Vec::new(); n]),
             feats_used: Rc::new(vec![Vec::new(); n]),
         }

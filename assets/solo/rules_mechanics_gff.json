@@ -3,7 +3,7 @@
   "system": "gff",
   "core_version": "3.6.1",
   "faction_books": 53,
-  "generator": "tools/rules_mechanics_export.py",
+  "generator": "hand-maintained",
   "contract": "lookup (system, faction, name) -> fallback (system, common, name); never name-only across systems",
   "content": "derived mechanics only - rule names + our own primitive/param encoding; no rule texts"
  },
@@ -644,7 +644,20 @@
     "max_targets": 3,
     "once": true
    },
-   "since_epoch": 112
+   "since_epoch": 112,
+   "next": {
+    "since_epoch": 196,
+    "primitive": "Utility Buff",
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Counter in Melee",
+     "range_in": 12,
+     "target": "friendly",
+     "max_targets": 3,
+     "once": false,
+     "scope": "melee"
+    }
+   }
   },
   "Crossing Strike": {
    "primitive": "Strafing",
@@ -1211,6 +1224,15 @@
    "params": {
     "bypass_regen": true,
     "shooting_only": true
+   },
+   "next": {
+    "since_epoch": 189,
+    "primitive": "Unstoppable",
+    "book_version": "3.6.1",
+    "params": {
+     "shooting_only": true,
+     "bypass_regen": true
+    }
    }
   },
   "Piercing Fighter": {
@@ -1286,6 +1308,19 @@
     }
    },
    "since_epoch": 111
+  },
+  "Indirect when Shooting": {
+   "since_epoch": 189,
+   "primitive": "Indirect",
+   "rated": false,
+   "book_version": "3.6.1",
+   "params": {
+    "moved_hit_penalty": 1,
+    "ignores_cover": true,
+    "ignores_los": true,
+    "hold_and_shoot": true,
+    "shooting_only": true
+   }
   }
  },
  "factions": {
@@ -1378,6 +1413,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Hit & Run Fighter": {
@@ -1548,6 +1594,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -1587,6 +1644,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 196,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Stealth",
+      "range_in": 12,
+      "target": "friendly",
+      "max_targets": 3,
+      "once": true
+     }
     }
    },
    "Surge": {
@@ -1610,6 +1679,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Badlands Hunter": {
@@ -1662,6 +1742,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bounding": {
@@ -1759,6 +1851,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Tear": {
@@ -1785,6 +1889,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -1794,6 +1910,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Battleborn": {
@@ -1920,6 +2048,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -1976,6 +2115,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -2060,6 +2210,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Melee Evasion"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Melee Evasion",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -2123,6 +2284,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Quick Shot"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Quick Shot",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Ravage": {
@@ -2321,6 +2493,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fortified": {
@@ -2461,6 +2645,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -2510,6 +2705,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -2519,6 +2726,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bloodborn": {
@@ -2689,6 +2908,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -2737,6 +2967,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -2748,6 +2989,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -2757,6 +3010,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bloodborn": {
@@ -2948,6 +3213,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Retaliate": {
@@ -3012,6 +3288,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -3030,6 +3317,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Fearless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Fearless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fortified": {
@@ -3075,6 +3373,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -3114,6 +3423,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unpredictable Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unpredictable Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unstoppable when Shooting Aura": {
@@ -3127,6 +3447,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unstoppable when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unwieldy": {
@@ -3150,6 +3481,20 @@
      "range_in": 18,
      "once": true,
      "needs_los": true
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Unwieldy",
+      "scope": "melee",
+      "target": "enemy",
+      "max_targets": 3,
+      "range_in": 18,
+      "once": true,
+      "needs_los": true
+     }
     }
    },
    "Versatile Defense": {
@@ -3169,6 +3514,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Defense"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Defense",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -3252,6 +3608,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -3270,6 +3637,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -3296,6 +3674,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Screened": {
@@ -3354,6 +3743,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Steadfast"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Steadfast",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -3397,6 +3797,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Defense"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Defense",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -3407,6 +3818,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Crack": {
@@ -3474,6 +3896,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Hit & Run Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Hit & Run Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Shrouding": {
@@ -3541,6 +3974,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Quick Shot"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Quick Shot",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Rapid Charge": {
@@ -3642,6 +4086,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Dash"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Dash",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Disintegrate": {
@@ -3730,6 +4185,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Hit & Run Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Hit & Run Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Piercing Target": {
@@ -3780,6 +4246,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -3816,6 +4293,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Steadfast"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Steadfast",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Stealth Aura": {
@@ -3825,6 +4313,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Tear": {
@@ -3848,6 +4348,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unstoppable in Melee"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unstoppable in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Versatile Attack": {
@@ -4033,6 +4544,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Hit & Run Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Hit & Run Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Increased Shooting Range Aura": {
@@ -4152,6 +4674,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Targeting Visor": {
@@ -4198,6 +4732,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -4207,6 +4753,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -4403,6 +4961,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -4491,6 +5060,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -4556,6 +5136,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Harassing": {
@@ -4743,6 +5334,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -4752,6 +5355,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -4969,6 +5584,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Retaliate": {
@@ -5057,6 +5683,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -5136,6 +5773,18 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Infiltrate",
+     "book_version": "3.6.1",
+     "params": {
+      "counts_as": "Ambush",
+      "min_enemy_dist_in": 3,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -5175,6 +5824,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -5192,6 +5852,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Sturdy": {
@@ -5245,6 +5917,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Swift"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Swift",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable": {
@@ -5268,6 +5951,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unpredictable Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unpredictable Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -5431,6 +6125,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -5501,6 +6206,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Teleport"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Teleport",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable": {
@@ -5524,6 +6240,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unpredictable Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unpredictable Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -5649,6 +6376,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Fearless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Fearless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fortified": {
@@ -5818,6 +6556,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -6004,6 +6754,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Melee Evasion"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Melee Evasion",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mischievous": {
@@ -6069,6 +6830,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Quick Shot"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Quick Shot",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Re-Deployment": {
@@ -6085,6 +6857,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Retaliate": {
@@ -6197,6 +6980,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Havocbound": {
@@ -6274,6 +7068,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -6300,6 +7105,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -6336,6 +7152,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Steadfast"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Steadfast",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable Fighter": {
@@ -6371,6 +7198,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Defense"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Defense",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -6484,6 +7322,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Hit & Run Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Hit & Run Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Increased Shooting Range Aura": {
@@ -6515,6 +7364,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -6541,6 +7401,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -6571,6 +7442,19 @@
      "lost_if_bearer_killed": true
     }
    },
+   "Shred when Shooting Aura": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "extra_wound_per_save_one": 1,
+     "shooting_only": true,
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
+   },
    "Spell Conduit": {
     "primitive": "Spell Conduit",
     "rated": false,
@@ -6600,6 +7484,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Teleport": {
@@ -6639,6 +7535,19 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 196,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Bane in Melee",
+      "range_in": 12,
+      "target": "friendly",
+      "max_targets": 3,
+      "once": true,
+      "scope": "melee"
+     }
     }
    },
    "Coordinate": {
@@ -6823,6 +7732,19 @@
      "max_targets": 4,
      "range_in": 12,
      "once": true
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_mod": 1,
+      "scope": "shooting",
+      "target": "friendly",
+      "max_targets": 3,
+      "range_in": 12,
+      "once": true
+     }
     }
    },
    "Rapid Advance": {
@@ -6851,6 +7773,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -6889,6 +7822,17 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bounding",
+     "book_version": "3.6.1",
+     "params": {
+      "place_d3_plus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -6961,6 +7905,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Defensive Growth"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Defensive Growth",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Delayed Action": {
@@ -6994,6 +7949,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Hit & Run": {
@@ -7057,6 +8023,18 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shot Modifier",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_bonus": 1,
+      "phase": "shoot",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Protected": {
@@ -7091,6 +8069,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -7192,6 +8181,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -7310,6 +8311,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fortified": {
@@ -7401,6 +8414,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "No Retreat"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "No Retreat",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Precision Growth": {
@@ -7432,6 +8456,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Thrust in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable": {
@@ -7460,6 +8495,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unpredictable Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unpredictable Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Vanguard": {
@@ -7587,6 +8633,17 @@
      "move_in": 6,
      "needs_los": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 198,
+     "primitive": "Mind Control",
+     "book_version": "3.6.1",
+     "params": {
+      "range_in": 18,
+      "move_in": 6,
+      "needs_los": true,
+      "max_targets": 3
+     }
     }
    },
    "Precise": {
@@ -7667,6 +8724,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Scrapper": {
@@ -7731,6 +8799,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Strafing": {
@@ -7776,6 +8856,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unpredictable Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unpredictable Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Vicious": {
@@ -7797,6 +8888,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -7806,6 +8909,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -7996,6 +9111,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -8076,6 +9202,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Warding": {
@@ -8115,6 +9252,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -8124,6 +9273,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -8325,6 +9486,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Retaliate": {
@@ -8404,6 +9576,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Warding": {
@@ -8465,6 +9648,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Lustbound": {
@@ -8565,6 +9759,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -8591,6 +9796,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shatter": {
@@ -8637,6 +9853,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Steadfast"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Steadfast",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable Fighter": {
@@ -8672,6 +9899,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Defense"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Defense",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -8874,6 +10112,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Screened": {
@@ -8929,6 +10178,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Teleport"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Teleport",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable": {
@@ -8952,6 +10212,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unpredictable Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unpredictable Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Versatile Attack": {
@@ -9191,6 +10462,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unstoppable in Melee"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unstoppable in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Versatile Reach": {
@@ -9209,6 +10491,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -9319,6 +10612,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -9473,6 +10777,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Hit & Run Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Hit & Run Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -9500,6 +10815,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Piercing Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Piercing Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Precision Charge Aura": {
@@ -9513,6 +10839,18 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shot Modifier",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_bonus": 1,
+      "when": "charge",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Protected": {
@@ -9571,6 +10909,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -9683,7 +11032,30 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unpredictable Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unpredictable Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
+   },
+   "Enhanced Brutal Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Brutal",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
    }
   },
   "plague_disciples": {
@@ -9705,6 +11077,17 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bounding",
+     "book_version": "3.6.1",
+     "params": {
+      "place_d3_plus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Decimate": {
@@ -9747,6 +11130,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -9811,6 +11205,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -9837,6 +11242,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -9873,6 +11289,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Steadfast"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Steadfast",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -9916,6 +11343,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Defense"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Defense",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -9927,6 +11365,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -9936,6 +11386,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -10084,6 +11546,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Retaliate": {
@@ -10148,6 +11621,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -10228,6 +11712,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Protection Feat"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Protection Feat",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Psychotic": {
@@ -10270,6 +11765,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -10286,6 +11792,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Self-Destruct": {
@@ -10312,6 +11829,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -10343,6 +11871,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unpredictable Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unpredictable Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -10353,6 +11892,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Enhanced Scurry": {
@@ -10392,6 +11942,17 @@
     "book_version": "3.5.3",
     "params": {
      "hit_penalty": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Evasive",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Good Shot": {
@@ -10426,6 +11987,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Melee Evasion"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Melee Evasion",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "No Retreat": {
@@ -10481,6 +12053,18 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shot Modifier",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_bonus": 1,
+      "phase": "shoot",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Predator": {
@@ -10506,6 +12090,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Predator Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Predator Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Quick Readjustment": {
@@ -10659,6 +12254,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Counter-Attack": {
@@ -10778,6 +12385,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Rending in Melee Aura": {
@@ -10786,6 +12404,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Rending in Melee"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -10802,6 +12431,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Strider Aura": {
@@ -10810,6 +12450,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Strider"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Strider",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -10847,6 +12498,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Ambushing Piercing Shot": {
@@ -10909,6 +12571,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "No Retreat"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "No Retreat",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Piercing Assault": {
@@ -10960,6 +12633,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Protection Feat"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Protection Feat",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Rapid Advance": {
@@ -10997,6 +12681,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Reanimation"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Reanimation",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Relentless Aura": {
@@ -11005,6 +12700,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -11065,6 +12771,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -11094,6 +12812,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unstoppable when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -11317,6 +13046,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Scout Aura": {
@@ -11325,6 +13065,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -11452,6 +13203,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Flying"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Flying",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Furious Aura": {
@@ -11460,6 +13222,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Lacerate": {
@@ -11602,6 +13375,19 @@
    }
   },
   "shadow_leagues": {
+   "Bane in Melee Aura": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "bypass_regen": true,
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 189
+   },
    "Disintegrate": {
     "primitive": "Disintegrate",
     "rated": false,
@@ -11643,6 +13429,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Fearless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Fearless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Precision Debuff": {
@@ -11759,6 +13556,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Takedown Strike": {
@@ -11845,6 +13654,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Rending when Shooting Aura": {
@@ -11858,6 +13678,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -11934,6 +13765,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Teleport"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Teleport",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -12003,6 +13845,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Grounded Precision"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Grounded Precision",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Grounded Reinforcement": {
@@ -12039,6 +13892,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Melee Slayer"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Melee Slayer",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Quick": {
@@ -12064,6 +13928,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Quick Shot"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Quick Shot",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Re-Deployment": {
@@ -12107,6 +13982,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Reinforcement": {
@@ -12461,6 +14347,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Evasion": {
@@ -12507,6 +14404,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -12533,6 +14441,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Scout"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Scout",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -12569,6 +14488,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Steadfast"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Steadfast",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unpredictable Fighter": {
@@ -12604,6 +14534,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Defense"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Defense",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Violent": {
@@ -12668,6 +14609,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -12677,6 +14630,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -12824,6 +14789,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -12881,6 +14857,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Watchborn": {
@@ -12915,6 +14902,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -12924,6 +14923,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -13100,6 +15111,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Retaliate": {
@@ -13165,6 +15187,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Watchborn": {
@@ -13199,6 +15232,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -13208,6 +15253,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -13383,6 +15440,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shielded": {
@@ -13439,6 +15507,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Wolfborn": {
@@ -13458,6 +15537,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -13467,6 +15558,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -13663,6 +15766,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Retaliate": {
@@ -13727,6 +15841,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Versatile Reach"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Versatile Reach",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Wolfborn": {
@@ -13774,6 +15899,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Grounded Defense": {
@@ -13814,6 +15950,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Grounded Precision"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Grounded Precision",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Grounded Reinforcement": {
@@ -13858,6 +16005,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "No Retreat"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "No Retreat",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Piercing Hunter": {
@@ -13929,6 +16087,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Quick Shot"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Quick Shot",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Reinforcement": {
@@ -13993,6 +16162,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Strider"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Strider",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Union Assault": {
@@ -14011,6 +16191,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bounding": {
@@ -14031,6 +16222,17 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bounding",
+     "book_version": "3.6.1",
+     "params": {
+      "place_d3_plus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Changebound": {
@@ -14112,6 +16314,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Fearless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Fearless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Indirect when Shooting Aura": {
@@ -14127,6 +16340,20 @@
      "max_targets": 3,
      "picked_pregame": true,
      "lost_if_bearer_dies": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Indirect",
+     "book_version": "3.6.1",
+     "params": {
+      "moved_hit_penalty": 1,
+      "ignores_cover": true,
+      "ignores_los": true,
+      "hold_and_shoot": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Protected": {
@@ -14144,6 +16371,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Protected"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Protected",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Resistance": {
@@ -14248,6 +16486,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Teleport"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Teleport",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Unstoppable in Melee Aura": {
@@ -14256,6 +16505,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Unstoppable in Melee"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unstoppable in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Vanguard": {
@@ -14274,6 +16534,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Counter in Melee Aura": {
@@ -14353,6 +16624,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Hit & Run Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Hit & Run Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Lustbound": {
@@ -14513,6 +16795,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Strider"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Strider",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -14534,6 +16827,17 @@
      "range_in": 0,
      "max_targets": 1,
      "once": false
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Unstoppable when Shooting",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    }
   },
@@ -14544,6 +16848,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Decimate": {
@@ -14670,6 +16985,17 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 5,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Regeneration Buff": {
@@ -14678,6 +17004,18 @@
     "book_version": "3.5.3",
     "params": {
      "ignore_target": 5
+    },
+    "next": {
+     "since_epoch": 196,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Regeneration",
+      "range_in": 12,
+      "target": "friendly",
+      "max_targets": 3,
+      "once": true
+     }
     }
    },
    "Relentless Aura": {
@@ -14686,6 +17024,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Relentless"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Relentless",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Rending in Melee Aura": {
@@ -14694,6 +17043,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Rending in Melee"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Rending in Melee",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Screened": {
@@ -14723,6 +17083,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Screened"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Screened",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Steadfast": {
@@ -14739,6 +17110,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Steadfast"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Steadfast",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -14765,6 +17147,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Ambush"
+    },
+    "next": {
+     "since_epoch": 197,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Ambush",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Crack": {
@@ -14824,6 +17217,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Furious"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Furious",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Evasion": {
@@ -14841,6 +17245,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Piercing Fighter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Piercing Fighter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Piercing Shooter Aura": {
@@ -14849,6 +17264,17 @@
     "book_version": "3.5.3",
     "params": {
      "grants": "Piercing Shooter"
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Piercing Shooter",
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Purge": {
@@ -14915,6 +17341,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Violent": {

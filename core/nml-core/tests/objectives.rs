@@ -221,6 +221,18 @@ fn breakthrough_headquarters_sabotage_demolition_use_deploy_zone_front() {
 }
 
 #[test]
+fn short_edge_style_puts_deploy_zone_front_and_quarter_centres_on_the_x_edges() {
+    let style = serde_json::json!({ "zones": {
+        "1": [[[-36, -24], [-24, -24], [-24, 24], [-36, 24]]],
+        "2": [[[24, -24], [36, -24], [36, 24], [24, 24]]],
+    }});
+    assert_eq!(objectives::marker_positions("deploy_zone_front", 12.0, &style, 72.0, 48.0),
+        vec![(-24.0, 0.0), (24.0, 0.0)]);
+    assert_eq!(objectives::marker_positions("quarter_centres", 12.0, &style, 72.0, 48.0),
+        vec![(-12.0, -12.0), (-12.0, 12.0), (12.0, -12.0), (12.0, 12.0)]);
+}
+
+#[test]
 fn king_of_the_hill_and_mosh_pit_use_table_centre() {
     let got = objectives::marker_positions("table_centre", 12.0, &front_line_style(), 72.0, 48.0);
     assert_eq!(got, vec![(0.0, 0.0)]);

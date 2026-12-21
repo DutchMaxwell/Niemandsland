@@ -25,7 +25,7 @@ static func _shown_texts(root: Node) -> Array:
 func _open_layout(dialog: TableSizeDialog) -> Control:
 	(dialog.find_child("LayoutRow", true, false) as Button).pressed.emit()
 	await get_tree().process_frame
-	return dialog.get("_step04") as Control   # the layout page (its left column now sits in a clip, nml-4wzz)
+	return dialog.get("_step04") as Control   # the layout page (its left column now sits in a clip)
 
 
 func _generate_cards(page: Control) -> Array:
@@ -127,3 +127,20 @@ func test_zones_and_objectives_on_the_generated_board(do_skip := not ClassDB.cla
 		assert_int((file.custom_zones.player1 as Array).size()).is_equal(3)
 		ProjectSettings.set_setting(PendingLayout.KEY, null)
 		DirAccess.remove_absolute(SetupLayout.FILE)
+
+
+## Acceptance 0.3.16: the picture of a system without a biome step is its generated board on its game table, not
+## the fixed biome's photo of another table; a full-size system keeps its biome's photo (red before: the biome photo).
+func test_the_picture_of_a_small_system_is_its_board() -> void:
+	for system: String in SMALL:
+		var dialog := _dialog(system)
+		var board := str(GameSystem.generated_boards(system)[0])
+		var script: Script = load("res://scripts/table_size_dialog.gd")
+		var known := script.get_script_method_list().any(func(m: Dictionary) -> bool: return m.name == "board_preview_path")
+		var path := str(script.callv("board_preview_path", [board])) if known else "(no board_preview_path)"
+		assert_bool(ResourceLoader.exists(path)).override_failure_message("%s: no picture of %s" % [system, board]).is_true()
+		var shown: Texture2D = dialog._preview.texture
+		assert_str(shown.resource_path if shown != null else "").override_failure_message("%s shows %s" % [system,
+			shown.resource_path if shown != null else "nothing"]).is_equal(path)
+	var full := _dialog("gf")
+	assert_str((full._preview.texture as Texture2D).resource_path).is_equal(TableSizeDialog.preview_path(full.selected_biome))

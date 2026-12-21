@@ -255,6 +255,20 @@ pub struct Search<'a> {
     pub leaf_value_w: f64,
 }
 
+/// The table's activation step path seams (`NmlCore.step_activation`, `check_move`, `move_allowance`), layered on top of
+/// the header epoch's seams: the moving shot, the table's sight (each model's own line of sight, shelf pieces block it),
+/// range and casualties as the table measures and takes them, and a joined hero inside its unit (`hero_attach` with the
+/// engage fold, its models counted in the unit's size). The header's `hero_attach` is the AI preset's search knob; the
+/// table always plays a joined hero. The golden harness (`tests/ff_golden.rs`) plays the same seams.
+pub fn table_step_seams(base: Seams) -> Seams {
+    Seams {
+        moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true, no_engage_fold: false,
+        range_by_base_edge: true, fire_in_range_only: true, casualties_bearers_last: true,
+        hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
+        ..base
+    }
+}
+
 /// The three seams `resolve` branches on, off the resolved knobs.
 pub fn seams_of(knobs: &Knobs) -> Seams {
     Seams {
@@ -295,6 +309,7 @@ pub fn seams_of(knobs: &Knobs) -> Seams {
         rules_epoch: knobs.rules_epoch,
         bands_prefolded: knobs.bands_prefolded,
         takedown_pick: None,
+        takedown_hero: None,
         charge_direct: false,
         legal_landing: false,
         human_seats: 0,

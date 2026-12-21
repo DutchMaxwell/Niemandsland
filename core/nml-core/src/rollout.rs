@@ -291,6 +291,9 @@ pub fn imagined_round_end(cur: &mut State) {
 pub(crate) fn round_start_refresh(statics: &[UnitStatic], state: &mut State, i: usize) {
     state.activated[i] = false;
     state.fatigued[i] = false;
+    if !state.spells_tried[i].is_empty() {
+        Rc::make_mut(&mut state.spells_tried)[i].clear();
+    }
     let us = &statics[state.roster.profile[i]];
     state.casts[i] = crate::caster_tokens::refill(state.casts[i], us.casts_per_round, us.caster_group, state.alive[i]);
     if state.shaken[i]
@@ -333,7 +336,8 @@ pub(crate) fn battleborn_recovery_roll(
     if joined_once && state.attached_to.get(i).copied().flatten().is_some() {
         return;
     }
-    let target = statics[state.roster.profile[i]].battleborn_recover_target;
+    let us = &statics[state.roster.profile[i]];
+    let target = us.battleborn_recover_target;
     if target == 0 || !state.shaken[i] || state.alive[i] == 0 {
         return;
     }
@@ -349,9 +353,14 @@ pub(crate) fn battleborn_recovery_roll(
     }
     // Rules-must-log: one stderr line when NML_TRACE_RULES=1, same shape as
     // sim.rs's S10 arms.
+    let rule = if us.battleborn_recover_rule.is_empty() {
+        "Battleborn recovery"
+    } else {
+        us.battleborn_recover_rule
+    };
     crate::sim::trace_rule(
         "round-start",
-        "Battleborn recovery",
+        rule,
         &format!(
             "{} rolls {face}, target {target}+ -> {}",
             state.key(i),
@@ -657,6 +666,7 @@ pub fn mint_template_slot(
     st.buffs.push(Vec::new());
     st.vs_mark_round.push(-1);
     st.hit_and_run_round.push(-1);
+    st.dash_round.push(-1);
     st.moved_round.push(-1);
     st.act_moved_round.push(-1);
     st.delayed_action_round.push(-1);
@@ -682,6 +692,7 @@ pub fn mint_template_slot(
     st.tag_markers.push(0);
     st.spot_round.push(-1);
     Rc::make_mut(&mut st.precision_used).push(Vec::new());
+    Rc::make_mut(&mut st.spells_tried).push(Vec::new());
     Rc::make_mut(&mut st.storm_used).push(Vec::new());
     Rc::make_mut(&mut st.feats_used).push(Vec::new());
     st.teleport_used.push(false);

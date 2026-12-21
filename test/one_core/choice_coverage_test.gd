@@ -65,6 +65,7 @@ const KNOWN_GAPS := {
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
 const NOT_CHOICE := {
 	"slot": "an option of wound_alloc / takedown_model",
+	"hero": "an option of takedown_model",
 	"dead": "an option of the reanimation choice",
 	"spawn": "a roster key of a spawned unit",
 	"spell": "a rules-row key",

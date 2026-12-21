@@ -75,7 +75,7 @@ validated, so the rest waits for **alpha feedback** or the **Beta** cycle.
   are no longer pending resolver waves.
   See [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) for table coverage and its remaining limitations.
   Rust-core fidelity remains separate work: Spawn's activation timing and per-model carrier
-  handling still differ from the table ([Spawn design](plans/SPAWN_DESIGN_2026-09-08.md)), and
+  handling still differ from the table ([Spawn design](archive/plans/SPAWN_DESIGN_2026-09-08.md)), and
   movement endpoints are checked by the [position-parity gate](../test/fixtures/position_parity/README.md).
   A table implementation alone does not establish equivalent core behavior. _M_
 
@@ -213,6 +213,13 @@ validated, so the rest waits for **alpha feedback** or the **Beta** cycle.
 ## ✅ Recently shipped
 
 See [`CHANGELOG.md`](../CHANGELOG.md).
+
+**`0.3.16.0-alpha` (2026-12-19):** **Generated battlefields, unified rules through edition 3.6.1, and a rebuilt menu and setup.**
+**Battlefields**: a 4 × 4 ft table can now be laid with a generated board — the four-tier undercity of Tiefwerk for Firefight and a lived-in ruined town for AoF: Skirmish — each resting on a game table that fades into the dark and shareable by a short code (`TW-…` / `RT-…`), saved in saves and synced online ([#3094](../../../pull/3094), [#3138](../../../pull/3138), [#3268](../../../pull/3268), [#3981](../../../pull/3981), [#5253](../../../pull/5253)).
+**Setup & deployment**: a guided five-step table setup ends with a real top-down preview of the table before play, with a visible dice roll-off in the tray and warnings instead of blocks for human placement breaks ([#3823](../../../pull/3823), [#4149](../../../pull/4149), [#4172](../../../pull/4172), [#4044](../../../pull/4044), [#5112](../../../pull/5112)).
+**Shared rules & 3.6.1 books**: NACHTMAHR and human play settle moves, charges, shots, spells and skirmish moments (push, falls, Blast splits) through the same rules core up to rules epoch 181; Grimdark Future, Age of Fantasy, Firefight and AoF: Skirmish follow the 3.6.1 army books (~300 skirmish rules, Enhanced skirmish-only rows, Saurians' Reliable when Shooting, AoF: Skirmish any-edge deployment, Caster once per spell, Takedown joined heroes, joined-Hero targeting) ([#4072](../../../pull/4072), [#4100](../../../pull/4100), [#5262](../../../pull/5262), [#5265](../../../pull/5265), [#5266](../../../pull/5266), [#5272](../../../pull/5272), [#5277](../../../pull/5277), [#5283](../../../pull/5283)).
+**Menus, lessons & online**: rebuilt main menu over a full-board backdrop, six-page Settings with UI Scale preview, two-track Learn to play lesson page, and a single Play online hub ([#3648](../../../pull/3648), [#3662](../../../pull/3662), [#3760](../../../pull/3760), [#3651](../../../pull/3651), [#5020](../../../pull/5020)).
+**Visuals & miniatures**: tracers, impact sparks, ground base rings under one summary badge, better miniature matching and army-book base sizes ([#4169](../../../pull/4169), [#4173](../../../pull/4173), [#5109](../../../pull/5109), [#5113](../../../pull/5113)); see the CHANGELOG for the full list and [known issues](KNOWN_ISSUES.md).
 
 **`0.3.15.0-alpha` (2026-11-11):** **Grimdark Future and Age of Fantasy play OnePageRules rules 3.6.**
 The game, the rules automation, the Game School and NACHTMAHR all follow it; Firefight, Skirmish and

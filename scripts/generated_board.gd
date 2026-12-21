@@ -59,11 +59,26 @@ static func parse(text: String, version: int = -1) -> Dictionary:
 	return {"id": id, "seed": int(parts[2]), "version": int(parts[1])}
 
 
-## GEN-18: the core's plain board of `record` (`boardgen_tiers`: tiers, cells, solid cells), for its picture; {} without one.
+## The padded editor grid in the core's placement format. The generated board
+## has its own unpadded grid, so keep these separate even on a mixed table.
+static func marker_grid(cells: Dictionary) -> Array:
+	var grid := []
+	for c: Vector2i in cells:
+		if int(cells[c]) != 0:
+			grid.append([c.x, c.y, int(cells[c])])
+	return grid
+
+
+## GEN-18: the plain board for the editor and placement, including carried layouts.
 static func tiers(record: Dictionary) -> Dictionary:
+	if record.is_empty():
+		return {}
+	var core := ClassDB.instantiate("NmlCore") as Object
+	if bool(record.get("from_layout", false)):
+		return core.call("boardgen_tiers_of", str(record.get("layout", "")), int(record.get("version", -1)))
 	if not record.has("seed"):
 		return {}
-	return _tiers_of(ClassDB.instantiate("NmlCore") as Object, int(record["seed"]), str(record["theme"]), int(record.get("version", -1)))
+	return _tiers_of(core, int(record["seed"]), str(record["theme"]), int(record.get("version", -1)))
 
 
 ## The drawn layout of `record` (`boardgen_layout_*`): its carried layout JSON when `from_layout` (GEN-15), else its

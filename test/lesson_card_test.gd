@@ -12,7 +12,7 @@ func after_test() -> void:
 
 
 func _rules_label() -> String:
-	return "Rules " + OPRApiClient._major_minor(OPRApiClient.rules_core_version("gf"))
+	return "Rules " + OPRApiClient._display_version(OPRApiClient.rules_core_version("gf"))
 
 
 func _card() -> LessonCard:

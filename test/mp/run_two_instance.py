@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -333,6 +334,7 @@ class Run:
         self.game_system = False  # game-system switch step 5: the table's system is host-owned and reaches a late joiner
         self.roll_off = False  # one-core-deploy/roll-off: each player presses for their own die, host draws from the core, both show it
         self.mission_reserves = False  # a roles mission online: the host rolls the mission reserves, the guest places a winner
+        self.regiment = False  # M4b: a core landing of the host's regiment reaches the guest's tray and members
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
         self.proxy: StallProxy | None = None
         self.proxies: dict[str, StallProxy] = {}
@@ -596,6 +598,9 @@ class Run:
             return
         if self.mission_reserves:
             self.mission_reserves_scenario()
+            return
+        if self.regiment:
+            self._regiment_landing_scenario()
             return
         if self.generated_board:
             self.generated_board_scenario()
@@ -1497,6 +1502,60 @@ class Run:
             raise HarnessFailure(f"auto verb: models vs the guest's preview {preview}: offsets {offsets} (limit 1 mm)")
         print(f"[mp2] auto verb: every model within {max(offsets) * 1000:.3f} mm of the guest's preview")
 
+    @staticmethod
+    def _regiment_gap(states: dict[str, dict], unit: str = "mp2_reg_h1") -> float | None:
+        """M4b: the largest host-guest distance in metres over the tray and every member (None: a peer lacks the block)."""
+        host, guest = (Run._unit(states, role, unit) for role in ("host", "guest"))
+        if "tray" not in host or "tray" not in guest or len(host["members"]) != len(guest["members"]):
+            return None
+        pairs = [(host["tray"][:2], guest["tray"][:2])] + list(zip(host["members"], guest["members"]))
+        return max(math.dist(a, b) for a, b in pairs)
+
+    def _regiment_landing_scenario(self) -> None:
+        """M4b: the host's AoF:R regiment moves through the core move door (as an AI Advance lands), then takes a wound;
+        after each, the guest's tray and every member must stand within 1 mm of the host's. A forced mismatch then rewinds
+        the guest's block and requires the production mismatch resend to restore it."""
+        unit = "mp2_reg_h1"
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        self.command_both("setup_regiment")
+
+        def tables(s: dict[str, dict]) -> str:
+            gap = self._regiment_gap(s, unit)
+            rows = [f"max gap {gap if gap is None else round(gap * 1000.0, 1)} mm"]
+            for role in ("host", "guest"):
+                u = self._unit(s, role, unit)
+                rows.append(f"{role}: tray {u.get('tray')} members {u.get('members')}")
+            return "\n  ".join(rows)
+
+        def converged(label: str) -> None:
+            states = self.wait_condition(label, lambda s: (g := self._regiment_gap(s, unit)) is not None and g <= 0.001,
+                                         timeout=20.0, diagnostic=tables)
+            print(f"[mp2] PASS {label}\n  {tables(states)}")
+
+        converged("regiment formed alike on both peers")
+        before = self._unit(self.states(), "host", unit)["tray"]
+        self.command("host", "regiment_core_landing", {"unit": unit, "dx_in": 4.0})
+        moved = self._unit(self.states(), "host", unit)["tray"]
+        if math.dist(before[:2], moved[:2]) < 0.0254:
+            raise HarnessFailure(f"regiment: the host's tray did not move: {before} -> {moved}")
+        converged("the guest sees the regiment where the core put it")
+        self.command("guest", "regiment_rewind")
+        stale = self._regiment_gap(self.states(), unit)
+        if stale is None or stale <= 0.001:
+            raise HarnessFailure(f"regiment: the guest did not go stale: {tables(self.states())}")
+        self.command("host", "regiment_mismatch")
+        states = self.wait_condition(
+            "the mismatch resend restores the guest's block",
+            lambda s: (g := self._regiment_gap(s, unit)) is not None and g <= 0.001
+            and int(s["guest"].get("one_core", {}).get("checks_ok", 0)) >= 1,
+            timeout=20.0, diagnostic=tables)
+        print(f"[mp2] PASS the mismatch resend restores the guest's block\n  {tables(states)}")
+        self.command("host", "regiment_wound")
+        converged("after a wound the guest's block still matches")
+
     def _one_core_scenario(self) -> None:
         """One-core P3 step 54 (agreed Automatic room): each plain activation runs
         through the production doors (Activate, a drag, End) and the other table's digest check is silent - also for the
@@ -1823,6 +1882,16 @@ def parse_args() -> argparse.Namespace:
         help="Run only the dangerous terrain remote wound_alloc and peer-drop mid-prompt fallback scenario.",
     )
     parser.add_argument(
+        "--include-regiment",
+        action="store_true",
+        help="Also run M4b: a core landing of the host's regiment, a forced mismatch resend and a wound must match on the guest's table.",
+    )
+    parser.add_argument(
+        "--regiment-only",
+        action="store_true",
+        help="Run only M4b, --repeat times: the regiment landing, mismatch resend and wound compared on both tables.",
+    )
+    parser.add_argument(
         "--include-one-core",
         action="store_true",
         help="Also run the one-core P3 step 54 scenario (agreed Automatic room).",
@@ -1891,7 +1960,8 @@ def main() -> int:
                  rejoin_race: bool = False, guest_owed_cut: bool = False,
                  guest_answers_during_cut: bool = False, feat_marks: bool = False,
                  one_core: bool = False, game_system: bool = False, generated_board: str = "",
-                 roll_off: bool = False, dangerous_alloc: bool = False, mission_reserves: bool = False) -> list[dict]:
+                 roll_off: bool = False, dangerous_alloc: bool = False, mission_reserves: bool = False,
+                 regiment: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = Run(args, run_dir)
         run.rules_online = rules_online
@@ -1909,6 +1979,7 @@ def main() -> int:
         run.roll_off = roll_off
         run.mission_reserves = mission_reserves
         run.generated_board = generated_board
+        run.regiment = regiment
         try:
             print(f"[mp2] run {run_dir.name}: {run_dir}")
             run.start()
@@ -1954,6 +2025,11 @@ def main() -> int:
         if args.mission_reserves_only:
             run_once(root / "mission-reserves-01", False, None, mission_reserves=True)
             print("[mp2] RESULT PASS: mission reserves")
+            return 0
+        if args.regiment_only:
+            for number in range(1, args.repeat + 1):
+                run_once(root / f"regiment-{number:02d}", False, None, regiment=True)
+            print(f"[mp2] RESULT PASS: regiment ({args.repeat} run(s))")
             return 0
         if args.generated_board_only:
             run_once(root / f"generated-board-{args.generated_board_only}", False, None, generated_board=args.generated_board_only)
@@ -2005,6 +2081,8 @@ def main() -> int:
         run_once(root / "generated-board-fallback-01", False, None, generated_board="fallback")
         if args.include_one_core:
             run_once(root / "one-core-01", False, None, one_core=True)
+        if args.include_regiment:
+            run_once(root / "regiment-01", False, None, regiment=True)
         if args.include_link_cut:
             run_once(root / "link-cut-01", False, None, link_cut=True)
         if args.guest_owed_cut:

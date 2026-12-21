@@ -486,11 +486,11 @@ func test_the_import_finish_matches_sheet_04() -> void:
 	var labels: Array = _dlg.army_preview.find_children("*", "Label", true, false)
 	var texts: Array = labels.map(func(l: Node) -> String: return (l as Label).text)
 	assert_array(texts).override_failure_message("a second line per unit: %s" % [texts]).not_contains(["Q4+ D4+"])
-	assert_array(texts).contains(["Core 3.6"])
+	assert_array(texts).contains(["Core 3.6.1"])
 	assert_array(texts).contains(["Book 3.6.0"])
 	var name_row := (labels.filter(func(l: Node) -> bool: return (l as Label).text == "Command Squad")[0] as Node).get_parent() as Control
 	assert_str(name_row.tooltip_text).contains("Q4+ D4+")
-	var chips: Array = labels.filter(func(l: Node) -> bool: return (l as Label).text == "Core 3.6")
+	var chips: Array = labels.filter(func(l: Node) -> bool: return (l as Label).text == "Core 3.6.1")
 	assert_bool(not chips.is_empty() and (chips[0] as Label).has_theme_stylebox_override("normal")).override_failure_message(
 		"no rimmed rules chip").is_true()
 

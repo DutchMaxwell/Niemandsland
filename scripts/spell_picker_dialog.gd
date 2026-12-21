@@ -26,7 +26,10 @@ func pick(caster_name: String, tokens: int, entries: Array, keep_centre_clear :=
 		var ed := e as Dictionary
 		var entry: Dictionary = ed.get("entry", {})
 		var cost := int(entry.get("threshold", 1))
-		var b := HouseStyle.action_line("%s  (%d token%s)" % [str(entry.get("name", "?")), cost, "" if cost == 1 else "s"])
+		var label := "%s  (%d token%s)" % [str(entry.get("name", "?")), cost, "" if cost == 1 else "s"]
+		if bool(ed.get("tried", false)):
+			label += " — tried"
+		var b := HouseStyle.action_line(label)
 		b.tooltip_text = str(ed.get("text", ""))
 		b.disabled = not bool(ed.get("enabled", true))
 		b.pressed.connect(card.resolve.bind(entry))

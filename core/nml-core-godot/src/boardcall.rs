@@ -65,12 +65,31 @@ pub fn tiers_value_versioned(seed: i64, theme: &str, version: i64) -> Value {
     out
 }
 
+/// Marker-only exclusion. The Deepworks crane's 10" arm crosses the next three
+/// 3" cells. Match BoardgenLandmarks._crane's turn back at the edge. The town
+/// uses a statue in this slot. Neither movement nor the board digest changes.
+fn overhead_cells(l: &Layout) -> Vec<usize> {
+    let mut out = Vec::new();
+    if l.theme != Theme::Deepworks { return out; }
+    for m in l.landmarks.iter().filter(|m| m.kind == boardgen::LandmarkKind::Crane) {
+        let (mut dx, mut dz) = [(1, 0), (0, 1), (-1, 0), (0, -1)][usize::from(m.turn % 4)];
+        let cell = |i: i64, j: i64| {
+            let (x, z) = (m.x as i64 + i, m.z as i64 + j);
+            (x >= 0 && z >= 0 && x < l.nx as i64 && z < l.nz as i64).then(|| z as usize * l.nx + x as usize)
+        };
+        if cell(dx, dz).is_none() { dx = -dx; dz = -dz; }
+        out.extend((1..=3).filter_map(|step| cell(dx * step, dz * step)));
+    }
+    out
+}
+
 /// [`tiers_value_themed`] of a layout already in hand, as generator `version` reads it (`plain::to_plain_at`: an older
 /// board code keeps its board); `unknown` adds the "unknown theme" problem.
 fn tiers_value_of(layout: &Layout, unknown: bool, version: u32) -> Value {
     let plain = boardgen::plain::to_plain_at(layout, version);
     let problems: Vec<&str> = layout.problems().into_iter().chain(unknown.then_some("unknown theme")).collect();
     json!({ "tiers": plain.tiers, "solid_cells": plain.solid_cells, "cells": plain.cells,
+            "overhead_cells": overhead_cells(layout),
             "version": version, "digest": format!("{:016x}", boardgen::plain::board_hash(&plain)), "problems": problems })
 }
 

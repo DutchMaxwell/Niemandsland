@@ -4,7 +4,7 @@ use crate::io;
 
     // ------------------- wave 5 group (b): the feat latch + Speed Feat ---
 
-    // FEAT PR 1 (docs/plans/FEAT_DESIGN_2026-09-08.md §4). The latch is
+    // FEAT PR 1 (docs/archive/plans/FEAT_DESIGN_2026-09-08.md §4). The latch is
     // `State.feats_used` (the Storm Attack shape); its first reader is the
     // move seam's Speed Feat band pass, gated on `EPOCH_7_TABLE_RULES`.
     // Four tests, one per brief line: the recorded spend replays and the

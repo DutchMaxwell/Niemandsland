@@ -316,6 +316,8 @@ pub struct PlainLedger {
     buffs: Vec<PlainBuff>,
     #[serde(default = "neg_one")]
     hit_and_run_round: i64,
+    #[serde(default = "neg_one")]
+    dash_round: i64,
     /// Wave 4 — `unit_properties["delayed_action_round"]`
     /// (`SoloController.delayed_action_stamp`, solo_controller.gd:7969), the
     /// once-per-ROUND Pass Turn stamp. Absent from every corpus recorded before
@@ -863,6 +865,10 @@ pub struct Seams {
     /// replayed transcript resolves exactly as before.
     #[serde(default)]
     pub takedown_pick: Option<usize>,
+    /// From `EPOCH_180_TAKEDOWN_HERO`: the joined Hero (its roster index) the step API's answer `hero:<key>` names for
+    /// the FIRST Takedown group, in place of a host slot. `None` keeps `takedown_pick` / the automatic pick.
+    #[serde(default)]
+    pub takedown_hero: Option<usize>,
     /// DS-GMC2: executed step-path CHARGE (`activation::step_activation`) runs `_charge_move` directly without
     /// `#857`'s replay-only `plain_move` fallback when `charge_cut && !overlap_free`. Default OFF: every recorded
     /// replay and search rollout stays byte-identical.
@@ -1170,6 +1176,7 @@ pub(crate) fn state_of(
         cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
+        dash_round: vec![-1; n],
         moved_round: vec![-1; n],
         act_moved_round: vec![-1; n],
         delayed_action_round: vec![-1; n],
@@ -1191,6 +1198,7 @@ pub(crate) fn state_of(
         tag_markers: vec![0; n],
         spot_round: vec![-1; n],
         precision_used: Rc::new(vec![Vec::new(); n]),
+        spells_tried: Rc::new(vec![Vec::new(); n]),
         growth_round: vec![-1; n],
         growth_strike_round: vec![-1; n],
         second_wind_used: vec![false; n],
@@ -1331,6 +1339,7 @@ pub fn fold_ledger(
 ) {
     st.buffs[ui].extend(ledger_buffs(ledger, rules_epoch));
     st.hit_and_run_round[ui] = ledger.hit_and_run_round;
+    st.dash_round[ui] = ledger.dash_round;
     st.delayed_action_round[ui] = ledger.delayed_action_round;
     // The table's bool is round-scoped by its own erase, so a stamp that
     // is present at all belongs to the act's own round.

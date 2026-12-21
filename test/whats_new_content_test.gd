@@ -28,19 +28,19 @@ func test_seen_version_survives_restart_and_new_version_is_unseen() -> void:
 
 ## The game is English only: no German block, and the chrome ignores the OS locale
 ## (red on main: a "de" block).
-func test_english_cards_have_two_sentences_and_no_german_block() -> void:
+func test_english_cards_have_title_body_and_no_german_block() -> void:
 	assert_bool(FileAccess.file_exists(SCRIPT)).is_true()
 	if not FileAccess.file_exists(SCRIPT):
 		return
 	var content = load(SCRIPT).new()
-	assert_int(content.cards().size()).is_equal(4)
+	assert_int(content.cards().size()).is_equal(16)
 	for card: Dictionary in content.cards():
 		# A card may ship without a picture; a named picture must exist.
 		if not str(card.image).is_empty():
 			assert_str(card.image).starts_with("res://assets/whats_new/")
 			assert_bool(ResourceLoader.exists(card.image)).is_true()
 		assert_str(card.en.title).is_not_empty()
-		assert_int(card.en.body.split(". ").size()).is_equal(2)
+		assert_str(card.en.body).is_not_empty()
 		assert_bool(card.has("de")).is_false()
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(content.DATA_PATH))
 	assert_bool(data.has("de")).is_false()

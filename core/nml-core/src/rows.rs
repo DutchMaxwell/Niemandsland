@@ -1255,7 +1255,7 @@ mod tests {
     /// unit2 (v7, the encoder-slot gap follow-up #786) — the 12 names the
     /// census measures as `core_ported` but still slotless after v6, appended
     /// at 989-1000 (the v6 band's 763-988 + 226) in the DOCUMENTED order of
-    /// docs/plans/ENCODER_SLOT_GAP_2026-09-07.md §2 (occurrence-descending).
+    /// docs/archive/plans/ENCODER_SLOT_GAP_2026-09-07.md §2 (occurrence-descending).
     /// This is the PREFIX test: it hardcodes every appended name's exact slot,
     /// so a base-offset bug (the append landing on top of 988, say) fails
     /// here loudly instead of silently colliding two bands — and it also

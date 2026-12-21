@@ -98,6 +98,7 @@
             cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
+            dash_round: vec![-1; 4],
             moved_round: vec![-1; 4],
             act_moved_round: vec![-1; 4],
             delayed_action_round: vec![-1; 4],
@@ -129,6 +130,7 @@
             tag_markers: vec![0; 4],
             spot_round: vec![-1; 4],
             precision_used: Rc::new(vec![Vec::new(); 4]),
+            spells_tried: Rc::new(vec![Vec::new(); 4]),
             storm_used: Rc::new(vec![Vec::new(); 4]),
             feats_used: Rc::new(vec![Vec::new(); 4]),
         }
@@ -1851,6 +1853,7 @@ mod melee_reach_table;
 mod mentioned2a_buffs;
 mod mind_control;
 mod morale_test_spells;
+mod terrain_mark_spells;
 mod mend;
 mod missions;
 mod objective_reach;
@@ -1910,13 +1913,14 @@ mod closest_base_reach;
 
     mod fire_in_range;
     mod range_edge;
-    #[path = "../regiment/shared36_setup.rs"]
-    mod regiment_shared36_setup;
+    #[path = "../regiment/mod.rs"]
+    mod regiment;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;
 mod surge_mark;
 mod mark_lines;
+mod mark_grants_199;
 mod spell_accumulator;
 mod spell_conduit;
 mod spell_grants_batch1;
@@ -1927,6 +1931,7 @@ mod terrain_debuff;
 mod traversal;
 mod v36_g4r4_granted_range;
 mod cover_screen;
+mod grant_scope_leak;
 mod unstoppable_aura;
 mod utility_move_buff_pins;
 mod v36_ai;
@@ -1942,6 +1947,7 @@ mod v36_g4r2_hero_spill;
 mod v36_g4r4_consolidation;
 mod v36_melee;
 mod v36_melee_rows;
+mod v361_buff_grants;
 mod v36_g4_c8b;
 mod v36_g4r4_banner_dead_host;
 mod v36_g4r4_lonehero_shaken;
@@ -2078,3 +2084,7 @@ mod weapons;
     }
 
 mod no_shot_explanation;
+
+mod takedown_joined_hero;
+mod joined_hero_target_host;
+mod unstoppable_range_cuts_193;

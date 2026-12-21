@@ -13,9 +13,11 @@ const EDGE_SLACK_IN := 2.0 * 0.016 / IN2M
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _saved_epoch: int
 
 
 func before_test() -> void:
+	_saved_epoch = AiActRecorder.rules_epoch
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -25,6 +27,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _saved_epoch
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -40,6 +43,8 @@ func _armed(pid: int, unit_name: String, at: Vector3, weapons: Array) -> GameUni
 		w.range_value = int((wd as Dictionary)["range"])
 		w.attacks = 2
 		w.count = 1
+		if (wd as Dictionary).has("rules"):
+			w.special_rules.assign((wd as Dictionary)["rules"])
 		ws.append(w)
 	var src := OPRApiClient.OPRUnit.new()
 	src.weapons = ws
@@ -107,3 +112,43 @@ func test_royal_legion_is_the_shooters_bonus_and_folds_in_before_the_cut() -> vo
 	var r := CoreActivation.shoot_reach(_main.solo_controller, line[0], line[1], 24.0, true)
 	assert_float(float(r["bonus_in"])).is_equal(4.0)
 	assert_float(float(r["reach_in"])).is_equal(24.0)   # 24 + 4 = 28, shrouded -4
+
+
+## PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS (193): the shipped AI's reach_vs callers (best_shoot_target_now,
+## _solo_pick_overlay_target, post-move fire) and hover reach waive the Aircraft -12" cut for a 30" Unstoppable
+## Missile Launcher at 20.4" from epoch 193, while refusing it at 192 and keeping the cut for a plain 24" rifle at 13".
+func test_ai_fires_unstoppable_launcher_at_aircraft_from_epoch_193_and_not_at_192() -> void:
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 2
+	var shooter := _armed(2, "Devastator", Vector3.ZERO, [
+		{"name": "Missile Launcher", "range": 30, "rules": ["AP(2)", "Deadly(3)", "Unstoppable"]},
+	])
+	shooter.unit_properties["game_system"] = "gf"
+	shooter.unit_properties["faction_folder"] = "battle_brothers"
+	var flyer := _armed(1, "Seer Plane", Vector3((20.4 + EDGE_SLACK_IN) * IN2M, 0, 0), [])
+	flyer.unit_properties["game_system"] = "gf"
+	flyer.unit_properties["special_rules"] = ["Aircraft"]
+
+	AiActRecorder.rules_epoch = 192
+	assert_float(CoreActivation.reach_vs(_main.solo_controller, 30.0, flyer, shooter)).is_equal(18.0)
+	var r_old := CoreActivation.shoot_reach(_main.solo_controller, shooter, flyer, 30.0)
+	assert_float(float(r_old["aircraft_cut_in"])).is_equal(12.0)
+	assert_object(_main.solo_controller.best_shoot_target_now(shooter)).is_null()
+	var intent_old: Dictionary = _main.solo_controller.player_intent(shooter, AiDecision.Action.HOLD, flyer)
+	assert_float(float(intent_old.get("shoot_range_in", 0.0))).is_equal(18.0)
+
+	AiActRecorder.rules_epoch = 193
+	assert_float(CoreActivation.reach_vs(_main.solo_controller, 30.0, flyer, shooter)).is_equal(30.0)
+	var r_new := CoreActivation.shoot_reach(_main.solo_controller, shooter, flyer, 30.0)
+	assert_float(float(r_new["aircraft_cut_in"])).is_equal(0.0)
+	assert_object(_main.solo_controller.best_shoot_target_now(shooter)).is_same(flyer)
+	var intent_new: Dictionary = _main.solo_controller.player_intent(shooter, AiDecision.Action.HOLD, flyer)
+	assert_float(float(intent_new.get("shoot_range_in", 0.0))).is_equal(30.0)
+
+	# Control: a plain 24" rifle at 13" vs Aircraft stays refused at both 192 and 193.
+	var plain := _armed(2, "Rifleman", Vector3(7.4 * IN2M, 0, 0), [{"name": "Bolt Rifle", "range": 24}])
+	plain.unit_properties["game_system"] = "gf"
+	for ep in [192, 193]:
+		AiActRecorder.rules_epoch = ep
+		assert_float(CoreActivation.reach_vs(_main.solo_controller, 24.0, flyer, plain)).is_equal(12.0)
+		assert_object(_main.solo_controller.best_shoot_target_now(plain)).is_null()

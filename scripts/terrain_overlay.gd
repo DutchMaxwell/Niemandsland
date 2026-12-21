@@ -84,9 +84,13 @@ const OBJECTIVE_SEIZE_RADIUS_INCHES := 3.0
 
 ## The Front Line zones of a table of `table_feet` (feet) on the table plane, centred on the table, in metres: x along
 ## the long edge, y along world Z. Player 1 first (the -Z edge), then player 2. Pure: the setup's picture draws these too.
-static func front_line_zone_rects(table_feet: Vector2) -> Array[Rect2]:
+## `axis` = "z" for the long edges, "x" for the short edges (AoFS Advanced 3.6.1 one table edge).
+static func front_line_zone_rects(table_feet: Vector2, axis: String = "z") -> Array[Rect2]:
 	var size_m := table_feet * 12.0 * INCHES_TO_METERS
 	var depth_m := FRONT_LINE_DEPTH_INCHES * INCHES_TO_METERS
+	if axis == "x":
+		return [Rect2(-size_m.x / 2.0, -size_m.y / 2.0, depth_m, size_m.y),
+			Rect2(size_m.x / 2.0 - depth_m, -size_m.y / 2.0, depth_m, size_m.y)]
 	return [Rect2(-size_m.x / 2.0, -size_m.y / 2.0, size_m.x, depth_m),
 		Rect2(-size_m.x / 2.0, size_m.y / 2.0 - depth_m, size_m.x, depth_m)]
 
@@ -330,6 +334,8 @@ var _deployment_preview := false
 ## When true the two deployment-zone colours are swapped, so a player who takes the OTHER table
 ## edge on an asymmetric map can make the zone colour match their side (issue: deployment flip).
 var deployment_colors_flipped := false
+## "z" = long edges (default), "x" = short edges (AoFS any table edge from EPOCH_175_AOFS_DEPLOY_ANY_EDGE).
+var deployment_axis := "z"
 var grid_cells := {}  # Dictionary[Vector2i, TerrainType] - stores terrain data
 var grid_rotation_degrees := 0.0
 
@@ -657,6 +663,15 @@ func _zone_color(player_key: String) -> Color:
 	return DEPLOYMENT_COLORS[key]
 
 
+## Set the Front Line deployment edge pair: "z" long edges or "x" short edges, and redraw.
+func set_deployment_axis(axis: String) -> void:
+	var next := "x" if axis == "x" else "z"
+	if deployment_axis == next:
+		return
+	deployment_axis = next
+	_update_deployment_zones()
+
+
 ## Swap the two deployment-zone colours (asymmetric-map side choice) and redraw. Idempotent set.
 func set_deployment_colors_flipped(flipped: bool) -> void:
 	if deployment_colors_flipped == flipped:
@@ -783,7 +798,8 @@ func _on_ground_lift_changed(lift_m: float) -> void:
 	_update_deployment_zones()
 	if bool(_scout_overlay_state.get("active", false)):
 		show_scout_phase_overlay(bool(_scout_overlay_state.get("own_neg_z", true)), float(_scout_overlay_state.get("band_in", 9.0)),
-			float(_scout_overlay_state.get("gap_in", 9.0)), _scout_overlay_state.get("_raw_shapes", []) as Array)
+			float(_scout_overlay_state.get("gap_in", 9.0)), _scout_overlay_state.get("_raw_shapes", []) as Array,
+			str(_scout_overlay_state.get("axis", "z")))
 	for node: Variant in overlay_meshes + objective_ring_meshes + objective_meshes:
 		if is_instance_valid(node) and (node as Node3D).has_meta(GROUND_LIFT_META):
 			(node as Node3D).position.y += lift_m - float((node as Node3D).get_meta(GROUND_LIFT_META))
@@ -794,7 +810,7 @@ func _on_ground_lift_changed(lift_m: float) -> void:
 ## Absolute world Y = DEPLOYMENT_ZONE_WORLD_Y (0.0006, just under the 3 mm base bodies); draw order vs bases/tokens is
 ## fixed by render_priority (issue #71).
 func _create_front_line_zones() -> void:
-	var rects := front_line_zone_rects(table_size_feet)
+	var rects := front_line_zone_rects(table_size_feet, deployment_axis)
 	for i in rects.size():
 		var rect: Rect2 = rects[i]
 		var centre := rect.get_center()
@@ -3870,13 +3886,13 @@ func clear_scout_phase_overlay() -> void:
 ## Draw the Scout deployment phase overlay:
 ##   1. The deploying player's own zone extended by `band_in` (inches, from NmlCore.scout_band), clamped to the table.
 ##   2. Red `gap_in` (inches) exclusion zones measured from base edges around `enemy_shapes` (SeparationChecker.BaseShape).
-func show_scout_phase_overlay(own_neg_z: bool, band_in: float, gap_in: float, enemy_shapes: Array) -> void:
+func show_scout_phase_overlay(own_neg_z: bool, band_in: float, gap_in: float, enemy_shapes: Array, axis: String = "z") -> void:
 	clear_scout_phase_overlay()
 	var table_poly := _table_rect_polygon_m()
 	var band_m := maxf(0.0, band_in) * INCHES_TO_METERS
 	var gap_m := maxf(0.0, gap_in) * INCHES_TO_METERS
 
-	var zone_geom := union_and_clip_polygons(_scout_extended_zone_polygons(own_neg_z, band_m, table_poly), table_poly)
+	var zone_geom := union_and_clip_polygons(_scout_extended_zone_polygons(own_neg_z, band_m, table_poly, axis), table_poly)
 	show_placement_layer(PLACEMENT_SCOUT_ZONE, zone_geom, "ScoutZone", SCOUT_ZONE_FILL_COLOR, SCOUT_ZONE_RIM_COLOR, PHASE_OVERLAY_RIM_RISE_M, DEPLOYMENT_ZONE_RENDER_PRIORITY)
 
 	var recorded_shapes: Array = []
@@ -3898,7 +3914,7 @@ func show_scout_phase_overlay(own_neg_z: bool, band_in: float, gap_in: float, en
 	var excl_geom := union_and_clip_polygons(excl_contours, table_poly)
 	show_placement_layer(PLACEMENT_SCOUT_GAP, excl_geom, "ScoutExcl", SCOUT_EXCLUSION_FILL_COLOR, SCOUT_EXCLUSION_RIM_COLOR, PHASE_OVERLAY_RIM_RISE_M * 2.0, SEIZE_RING_RENDER_PRIORITY)
 
-	_scout_overlay_state = {"active": true, "own_neg_z": own_neg_z, "band_in": band_in, "gap_in": gap_in,
+	_scout_overlay_state = {"active": true, "own_neg_z": own_neg_z, "axis": axis, "band_in": band_in, "gap_in": gap_in,
 		"zone_polygons": zone_geom["fills"], "exclusion_shapes": recorded_shapes,
 		"exclusion_polygons": excl_geom["fills"], "_raw_shapes": kept_raw_shapes}
 
@@ -4205,7 +4221,7 @@ static func _expand_zone_poly(pts: PackedVector2Array, band_m: float) -> Array[P
 	return _offset_polygon_outward(ccw, band_m) if band_m > 0.0 else [ccw]
 
 
-func _scout_extended_zone_polygons(own_neg_z: bool, band_m: float, table_poly: PackedVector2Array) -> Array:
+func _scout_extended_zone_polygons(own_neg_z: bool, band_m: float, table_poly: PackedVector2Array, axis: String = "z") -> Array:
 	var out: Array = []
 	if current_deployment_type == DeploymentType.STYLE and not _style_zones.is_empty():
 		var raw_elems: Variant = (_style_zones.get("zones", {}) as Dictionary).get(str(1 if own_neg_z else 2))
@@ -4234,8 +4250,14 @@ func _scout_extended_zone_polygons(own_neg_z: bool, band_m: float, table_poly: P
 			if not out.is_empty():
 				return out
 
-	# Standard Front-Line (12" from own long table edge) extended forward by band_m.
+	# Standard Front-Line (12" from own table edge) extended forward by band_m.
 	var rect := _poly_bbox(table_poly)
+	if axis == "x":
+		var ext_width := minf(12.0 * INCHES_TO_METERS + band_m, rect.size.x)
+		var strip_x := _rect_poly(rect.position.x if own_neg_z else rect.end.x - ext_width,
+			rect.position.y, rect.position.x + ext_width if own_neg_z else rect.end.x, rect.end.y)
+		out.append_array(_partition_winding(Geometry2D.intersect_polygons(strip_x, table_poly))["ccw"])
+		return out
 	var ext_depth := minf(12.0 * INCHES_TO_METERS + band_m, rect.size.y)
 	var strip := _rect_poly(rect.position.x, rect.position.y if own_neg_z else rect.end.y - ext_depth,
 		rect.end.x, rect.position.y + ext_depth if own_neg_z else rect.end.y)

@@ -5,9 +5,12 @@ A focused reference for the Regiments (AoF:R) subsystem. The full code map lives
 player-facing controls, and where each rule lives in code. Rule citations refer to
 **Age of Fantasy: Regiments v3.5.1** (the `aofr` game system).
 
-Niemandsland is a **sandbox tool, not an automated game** (see
-[`CODING_STANDARDS.md`](CODING_STANDARDS.md) §"show, don't decide"). The Regiments
-code **measures, visualises and synchronises** — the players apply the rules.
+A table runs **Automatic or Manual**. On a **Manual** table the Regiments code
+**measures, visualises and synchronises** and the players apply the rules. On an
+**Automatic** table (solo, or an agreed online room) the rules automation resolves dice,
+wounds and the back-row casualties; facing stays by hand: pivots, flank and rear charges
+and their morale penalties are yours to apply (the `F` key shows the arcs, see
+[`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
 
 ## Files
 

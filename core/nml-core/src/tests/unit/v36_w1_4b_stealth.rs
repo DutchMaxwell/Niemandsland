@@ -114,3 +114,49 @@ fn an_unlisted_alias_keeps_the_all_models_read() {
     assert_eq!(live_stealth(&host, &st, EPOCH_73_V36).stealth_alias_penalty, 0,
         "an unlisted alias keeps the all-models read: the live majority is for the family list only");
 }
+
+// --- Hero-attached Aura Channel: Enhanced Changebound Aura gives the unit the always-on alias. ---
+
+#[test]
+fn hero_enhanced_changebound_aura_gives_host_the_always_on_stealth_alias_at_181() {
+    let hero: &[&str] = &["Hero", "Enhanced Changebound Aura"];
+    let (host, profiles) = stealth_build(
+        &unit_json("aof", "change_disciples", &["Changebound"], 3, &[hero]), 181,
+    );
+    assert_eq!(host.ctx.stealth_alias_name, "Enhanced Changebound",
+        "the hero's aura grants Enhanced Changebound to the unit");
+    assert_eq!(host.ctx.stealth_alias_penalty, 1);
+    assert_eq!(host.ctx.stealth_alias_over_in, 0.0);
+    assert!(host.ctx.stealth_alias_applies_charged);
+    assert!(!host.ctx.stealth_alias_unmoved);
+    let mut st = stealth_state(profiles, 3, 1);
+    st.act_moved_round[0] = st.round;
+    let live = live_stealth(&host, &st, 181);
+    assert_eq!(live.stealth_alias_penalty, 1, "the enhanced alias holds after moving");
+    assert_eq!(live.stealth_alias_over_in, 0.0);
+    assert_eq!(
+        crate::combat::shooting_hit_modifier(
+            12.0, false, false, false, false, 0, 0,
+            live.stealth_alias_penalty, live.stealth_alias_over_in, 0, 0,
+        ),
+        -1,
+        "the always-on alias applies beyond 9 inches after the unit moved",
+    );
+}
+
+// --- Negative control: without the aura the base Changebound row still gates on not moving. ---
+
+#[test]
+fn a_hero_without_the_aura_leaves_the_changebound_row_at_181() {
+    let hero: &[&str] = &["Hero"];
+    let (host, profiles) = stealth_build(
+        &unit_json("aof", "change_disciples", &["Changebound"], 3, &[hero]), 181,
+    );
+    assert_eq!(host.ctx.stealth_alias_name, "Changebound");
+    assert_eq!(host.ctx.stealth_alias_over_in, 9.0);
+    assert!(host.ctx.stealth_alias_unmoved);
+    let mut st = stealth_state(profiles, 3, 1);
+    st.act_moved_round[0] = st.round;
+    assert_eq!(live_stealth(&host, &st, 181).stealth_alias_penalty, 0,
+        "the base row drops its penalty once the unit has moved");
+}

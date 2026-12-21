@@ -70,7 +70,7 @@ fn the_volley_keeps_the_targets_share_and_spills_the_rest() {
     let volley = |spread: &[i64]| {
         let mut tray = Tray::supplied(vec![vec![5], vec![1, 1, 1]]);
         resolve_volley_with_pick_label(&sh, &def, "Squad", 12.0, 12.0, true, true, true, true, true, true,
-            &|_| (false, false, "trooper".into(), 0), &|_, _| None, None, None, spread, &mut tray)
+            &|_| (false, false, "trooper".into(), 0, None), &|_, _| None, None, None, spread, &mut tray)
     };
     let spread = volley(&[3]);
     assert_eq!(spread.rolls[1].count, 2, "the target's share: {:?}", spread.rolls);
@@ -91,7 +91,7 @@ fn a_fixed_hits_weapon_rolls_only_the_saves() {
     let sh = [Shooter { profiles: &fixed, keep: &[0], attacks: &[1], att: &att, owner: "Gunner" }];
     let mut tray = Tray::supplied(vec![vec![1, 6, 2]]);
     let r = resolve_volley_with_pick_label(&sh, &def, "Squad", 12.0, 12.0, true, true, true, true, true, true,
-        &|_| (false, false, "trooper".into(), 0), &|_, _| None, None, None, &[], &mut tray);
+        &|_| (false, false, "trooper".into(), 0, None), &|_, _| None, None, None, &[], &mut tray);
     assert_eq!(r.rolls.len(), 1, "no attack roll: {:?}", r.rolls);
     assert_eq!((r.rolls[0].kind, r.rolls[0].count, r.rolls[0].target), ("defense", 3, 4), "{:?}", r.rolls);
     assert_eq!(r.wounds, 2, "two saves fail (1, 2); Rending reads no attack faces");
@@ -134,7 +134,7 @@ fn d29_r1_the_volley_splits_by_the_record_epoch() {
         let sh = [Shooter { profiles: &guns, keep: &[0], attacks: &[2], att: &att, owner: "Gunner" }];
         let mut tray = Tray::supplied(vec![vec![5, 5], vec![1; 6]]);
         let r = resolve_volley_with_pick_label(&sh, &def, "Squad", 12.0, 12.0, true, true, true, true, true, true,
-            &|_| (false, false, "trooper".into(), 0), &|_, _| None, None, None, &[5], &mut tray);
+            &|_| (false, false, "trooper".into(), 0, None), &|_, _| None, None, None, &[5], &mut tray);
         (r.rolls[1].count, r.blast_spill[0].hits.clone())
     };
     assert_eq!(kept(crate::acts::EPOCH_108_BLAST_EVEN), (3, vec![3]));

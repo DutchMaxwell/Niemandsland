@@ -245,6 +245,7 @@ pub fn table_mod(d: &VarDictionary) -> nml_core::mods::TableMod {
         range_in: dint(d, "range_in", 0),
         advance_in: dint(d, "advance_in", 0),
         rush_in: dint(d, "rush_in", 0),
+        ap_mod: dint(d, "ap_mod", 0),
         spell: dtext(d, "spell"),
         grants_rule: dtext(d, "grants_rule"),
         scope: dtext(d, "scope"),
@@ -603,6 +604,7 @@ pub fn build_state(
         cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
+        dash_round: vec![-1; n],
         moved_round: vec![-1; n],
         act_moved_round: vec![-1; n],
         delayed_action_round: vec![-1; n],
@@ -637,6 +639,7 @@ pub fn build_state(
         piercing_tag_persistent: vec![false; n],
         piercing_spot_round: vec![-1; n],
         spot_markers: vec![0; n], tag_markers: vec![0; n], spot_round: vec![-1; n], precision_used: Rc::new(vec![Vec::new(); n]),
+        spells_tried: Rc::new(vec![Vec::new(); n]),
         // Precision marker trio (epoch 61): the same fresh-game shape doctrine.rs:181-183 builds.
         storm_used: Rc::new(vec![Vec::new(); n]),
         feats_used: Rc::new(vec![Vec::new(); n]),

@@ -805,6 +805,7 @@ impl Core {
             bands_prefolded: self.knobs.bands_prefolded,
             // P4.0-5 — an answer, never a rule switch: the trainer supplies no choice.
             takedown_pick: None,
+            takedown_hero: None,
             // DS-GMC2: step-path CHARGE only; replay and trainer rollouts stay off.
             charge_direct: false,
             // The search's root menu sets it itself (`Policy::resolve_root_legal`).
@@ -1285,6 +1286,18 @@ impl Core {
             let auras = nmlcore::rules::picked_auras(reg, p, self.knobs.rules_epoch);
             (!auras.is_empty()).then(|| (p.unit_id.clone(), auras))
         }).collect())
+    }
+
+    /// The picks every picking skirmish aura takes before the first unit deploys, at the header's epoch
+    /// (`rules::deployment_aura_picks`): `units` = (key, name, player, cost, every rule its models carry) of one side's army in
+    /// `system` / `faction`. Answers (bearer key, aura, picked keys, battle-log line); empty below
+    /// `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`.
+    fn deployment_aura_picks(&mut self, system: &str, faction: &str, units: Vec<PickUnitRow>) -> PyResult<Vec<PreDeployPickRow>> {
+        let reg = self.reg.as_mut().ok_or_else(Core::no_header)?;
+        let units: Vec<nmlcore::rules::PickUnit> = units.into_iter()
+            .map(|(key, name, player, cost, rules)| nmlcore::rules::PickUnit { key, name, player, cost, rules }).collect();
+        Ok(nmlcore::rules::deployment_aura_picks(reg, system, faction, &units, self.knobs.rules_epoch)
+            .into_iter().map(|p| (p.bearer, p.aura, p.picks, p.line)).collect())
     }
 
     /// True when the header carried a board — a `Terrain::absent()` is the
@@ -2711,6 +2724,40 @@ fn objective_is_legal(
     ))
 }
 
+/// The one marker of The Raid, The Rescue and Last Stand set by a solo AI defender within `radius_in` of the table
+/// centre (`objectives::solo_disc_spot`), the twin of the table door `objectives_disc_spot`: the cell numbering's
+/// `side` comes from the mission's deployment `style`, as there. Returns `((x, z), log)` in integer table inches, or
+/// None below `PENDING_EPOCH_MISSION_MARKER_SPOTS` (the marker keeps the centre).
+#[pyfunction]
+#[pyo3(signature = (terrain, layout_seed, radius_in, style, placer, rules_epoch, table_w_in=72.0, table_d_in=48.0))]
+#[allow(clippy::too_many_arguments)]
+fn objective_disc_spot(terrain: Option<&Bound<'_, PyAny>>, layout_seed: i64, radius_in: i64, style: &Bound<'_, PyAny>,
+    placer: i64, rules_epoch: u32, table_w_in: f64, table_d_in: f64) -> PyResult<Option<((i64, i64), String)>> {
+    let side = objectives::solo_side_of(&value_of(style)?, placer);
+    Ok(objectives::solo_disc_spot(layout_seed, radius_in, &objectives::Cells::from_terrain(&board(terrain)?.inner),
+        table_w_in, table_d_in, side, placer, rules_epoch))
+}
+
+/// VIP Escort's marker set by a solo AI defender within `band_in` of any table edge (`objectives::solo_band_spot`),
+/// the twin of the table door `objectives_band_spot`; `side` is the defender's own edge (-1 or 1, as `vip_start`).
+/// Returns `((x, z), log)` in integer table inches, or None below `PENDING_EPOCH_MISSION_MARKER_SPOTS`.
+#[pyfunction]
+#[pyo3(signature = (terrain, layout_seed, band_in, side, placer, rules_epoch, table_w_in=72.0, table_d_in=48.0))]
+#[allow(clippy::too_many_arguments)]
+fn objective_band_spot(terrain: Option<&Bound<'_, PyAny>>, layout_seed: i64, band_in: i64, side: i64, placer: i64,
+    rules_epoch: u32, table_w_in: f64, table_d_in: f64) -> PyResult<Option<((i64, i64), String)>> {
+    Ok(objectives::solo_band_spot(layout_seed, band_in, &objectives::Cells::from_terrain(&board(terrain)?.inner),
+        table_w_in, table_d_in, side, placer, rules_epoch))
+}
+
+/// The VIP's start edge for a picked spot (`mission::vip_setup`, the table's `_solo_vip_apply`): the nearer edge, z
+/// edges -1 / 1, x edges -2 / 2; `edge` without a pick. Inches.
+#[pyfunction]
+#[pyo3(signature = (edge, picked=None, table_w_in=72.0, table_d_in=48.0))]
+fn vip_deploy_edge(edge: i64, picked: Option<(f64, f64)>, table_w_in: f64, table_d_in: f64) -> i64 {
+    nmlcore::mission::vip_setup(0, (0.0, 0.0), edge, picked, (table_w_in, table_d_in)).deploy_edge
+}
+
 /// `board(terrain).los_pairs(units)` — the one-shot form.
 #[pyfunction]
 fn los_pairs(
@@ -2858,6 +2905,11 @@ fn drop_fallen_aura_grants(py: Python<'_>, state: &PyState, picks: nmlcore::rule
 
 /// The two nearest LIVING friendly units of `others` `(key, player, alive, (x, z))` for a unit of `player` at `at` (world
 /// metres), ties by key - a skirmish aura's default picks (`rules::default_command_picks_of`, the table's auto-fill).
+/// One unit for `Core.deployment_aura_picks`: (key, name, player, cost, every rule its models carry).
+type PickUnitRow = (String, String, i64, i64, Vec<String>);
+/// One pre-deployment pick: (bearer key, aura, picked keys, battle-log line).
+type PreDeployPickRow = (String, String, Vec<String>, String);
+
 #[pyfunction]
 fn nearest_friendly_picks(player: i64, at: (f64, f64), others: Vec<(String, i64, bool, (f64, f64))>) -> Vec<String> {
     let others: Vec<(String, i64, bool, [f64; 2])> = others.into_iter().map(|(k, p, a, (x, z))| (k, p, a, [x, z])).collect();
@@ -3244,9 +3296,11 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // The CLASS FIX (external review 03.09. item 3 / F9): the epoch a fresh
     // `play_game()` stamps. See `acts::rule_on`.
     m.add("CURRENT_RULES_EPOCH", nmlcore::CURRENT_RULES_EPOCH)?;
+    m.add("EPOCH_181_JOINED_HERO_TARGET_HOST", nmlcore::acts::EPOCH_181_JOINED_HERO_TARGET_HOST)?;
     m.add("EPOCH_114_DELAYED_ACTION", nmlcore::pass_turn::EPOCH_114_DELAYED_ACTION)?;
     m.add("RETIRED_KNOBS", nmlcore::RETIRED_KNOBS.iter().copied().collect::<BTreeMap<&str, &str>>())?;
     m.add("EPOCH_111_SKIRMISH_CATALOGUE", nmlcore::acts::EPOCH_111_SKIRMISH_CATALOGUE)?;
+    m.add("PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT", nmlcore::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT)?;
     m.add("EPOCH_104_TWO_BEARERS", nmlcore::acts::EPOCH_104_TWO_BEARERS)?;
     m.add("EPOCH_66_DISTANCE_TRUTH", nmlcore::acts::EPOCH_66_DISTANCE_TRUTH)?;
     // Rules 3.6 (MOR-19b): the py-side band fold's gate for Ethereal's optional placement.
@@ -3298,6 +3352,9 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // per-side placement A/B.
     m.add_function(wrap_pyfunction!(doctrine_place_step, m)?)?;
     m.add_function(wrap_pyfunction!(objective_is_legal, m)?)?;
+    m.add_function(wrap_pyfunction!(objective_disc_spot, m)?)?;
+    m.add_function(wrap_pyfunction!(objective_band_spot, m)?)?;
+    m.add_function(wrap_pyfunction!(vip_deploy_edge, m)?)?;
     // `TerrainRules.TerrainType` — terrain_rules.gd:24.
     m.add("TERRAIN_NONE", nmlcore::terrain::NONE)?;
     m.add("TERRAIN_RUINS", nmlcore::terrain::RUINS)?;

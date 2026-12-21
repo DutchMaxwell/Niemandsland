@@ -248,8 +248,8 @@ fn unit_token(
     // every other granted base rule does, epoch-gated at
     // `EPOCH_27_TERRAIN_DEBUFF`; the vengeance count is the chain HOST's
     // (attached models inherit it), min 3, /3, not epoch-gated.
-    t[88] = b(crate::mods::granted_terrain_debuff(state, i, "Difficult Terrain", rules_epoch));
-    t[89] = b(crate::mods::granted_terrain_debuff(state, i, "Dangerous Terrain", rules_epoch));
+    t[88] = b(crate::mods::granted_terrain_debuff(state, i, crate::mods::DIFFICULT_TERRAIN_GRANT, rules_epoch));
+    t[89] = b(crate::mods::granted_terrain_debuff(state, i, crate::mods::DANGEROUS_TERRAIN_GRANT, rules_epoch));
     t[90] = (state.vengeance_markers[state.attached_to[i].unwrap_or(i)].min(3) as f64 / 3.0) as f32;
     t
 }
@@ -1126,6 +1126,7 @@ mod tests {
         rep!(buffs);
         rep!(vs_mark_round);
         rep!(hit_and_run_round);
+        rep!(dash_round);
         rep!(moved_round);
         rep!(delayed_action_round);
         rep!(coordinate_via_round);
@@ -1137,6 +1138,7 @@ mod tests {
         rep!(second_wind_used);
         rep!(reinforcement_used);
         big.feats_used = Rc::new((0..n).map(|_| base.feats_used[0].clone()).collect());
+        big.spells_tried = Rc::new((0..n).map(|_| base.spells_tried[0].clone()).collect());
         big.attached = Rc::new((0..n).map(|_| Vec::new()).collect());
         big.attached_to = Rc::new((0..n).map(|_| None).collect());
         big

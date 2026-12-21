@@ -49,16 +49,16 @@ func test_cards_use_house_style_and_stay_english_under_a_german_locale() -> void
 	dialog.open()
 	TranslationServer.set_locale(before)
 	assert_object(dialog.theme).is_same(HouseStyle.menu_theme())
-	assert_int(dialog._cards.get_child_count()).is_equal(4)
+	assert_int(dialog._cards.get_child_count()).is_equal(16)
 	for card: PanelContainer in dialog._cards.get_children():
 		assert_str(card.theme_type_variation).is_equal(HouseStyle.CARD)
-		# Title and body only: the 0.3.15 cards carry no picture.
+		# Title and body only: highlight stills are added separately.
 		assert_int(card.get_child(0).get_child_count()).is_equal(2)
 	assert_str(dialog.title).is_equal("What's new in %s" % _version)
 	assert_str(dialog.get_ok_button().text).is_equal("Close")
 	dialog.open(false, true)
 	assert_str(dialog.get_ok_button().text).is_equal("Back to the table")
-	assert_str(dialog._cards.get_child(0).get_child(0).get_child(0).text).is_equal("Rules 3.6 at your table")
+	assert_str(dialog._cards.get_child(0).get_child(0).get_child(0).text).is_equal("One rules engine for every mode")
 	for b: Node in dialog.find_children("*", "Button", true, false):
 		assert_bool((b as Button).text in ["English", "Deutsch"]).is_false()
 

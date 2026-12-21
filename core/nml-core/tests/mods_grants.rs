@@ -102,6 +102,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
         vs_mark_round: vec![-1; 2],
         hit_and_run_round: vec![-1; 2],
+        dash_round: vec![-1; 2],
         moved_round: vec![-1; 2],
         act_moved_round: vec![-1; 2],
         delayed_action_round: vec![-1; 2],
@@ -131,6 +132,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         piercing_tag_persistent: vec![false; 2],
         piercing_spot_round: vec![-1; 2],
         spot_markers: vec![0; 2], tag_markers: vec![0; 2], spot_round: vec![-1; 2], precision_used: Rc::new(vec![Vec::new(); 2]),
+        spells_tried: Rc::new(vec![Vec::new(); 2]),
         storm_used: Rc::new(vec![Vec::new(); 2]),
         feats_used: Rc::new(vec![Vec::new(); 2]),
     };

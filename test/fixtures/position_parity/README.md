@@ -69,7 +69,7 @@ qualifies and no stage declined. The regression gate alone allows `ULP_SLACK`
 pinned delta (3.05e-5 inch on a 72-inch board), and a model pinned equal that
 lands inside that slack keeps its bucket: float32 rounding between the three
 frames a coordinate crosses is not a regression, a shorten branch or a moved
-cap circle still is (docs/plans/PARITY_FP6_2026-09-08.md). Raw per-model deltas remain in the report for
+cap circle still is (docs/archive/plans/PARITY_FP6_2026-09-08.md). Raw per-model deltas remain in the report for
 declined positions; they do not inflate accepted parity. Model IDs and ordering
 must match exactly. Wall time is reported separately and excluded from both the
 baseline and determinism fingerprint.

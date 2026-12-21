@@ -221,6 +221,21 @@ func test_solo_names_nachtmahr_and_its_army_ticks_line_2() -> void:
 	assert_int(opponent.focus_mode).is_equal(Control.FOCUS_ALL)
 
 
+## Acceptance 0.3.16: the player's own list can also be marked AI-controlled ("AI plays P1"), so both
+## seats are AI-controlled. "Bring your army" is about a seat that is not NACHTMAHR's, not about who plays it.
+func test_bring_your_army_ticks_when_the_ai_also_plays_your_seat() -> void:
+	var card := await _arrival_with("solo")
+	if card == null:
+		fail("no arrival card")
+		return
+	_main.solo_ai_slots[2] = true
+	_main.opr_army_manager.armies[2] = OPRApiClient.OPRArmy.new()
+	_main.solo_ai_slots[1] = true
+	_main.opr_army_manager.armies[1] = OPRApiClient.OPRArmy.new()
+	_main.opr_army_manager.army_spawned.emit(_main.opr_army_manager.armies[1], [] as Array[Node3D])
+	assert_array([card.call("state", 0), card.call("state", 1)]).is_equal([&"done", &"done"])
+
+
 func test_two_players_bring_the_second_army_on_player_2() -> void:
 	var card := await _arrival_with("local")
 	if card == null:

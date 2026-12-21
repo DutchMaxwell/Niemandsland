@@ -20,6 +20,23 @@
         assert_eq!(read("near", false), (vec![rules[1].clone()], vec![0]));
     }
 
+    /// The table's door reads the same answer as the core drop: from 194 a pick off the table when the chain falls keeps
+    /// the grant (one line naming the rule), a deployed one does not; nothing is decided while a member carries the
+    /// aura, nor ever below 194.
+    #[test]
+    fn fallen_aura_keeps_holds_the_reserve_pick_from_194_only() {
+        let keep = crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP;
+        let source = |alive| crate::unit::AuraSource {
+            aura: "Relentless Aura".into(), picks: vec!["ah".into(), "b".into()],
+            members: vec![(alive, vec!["Relentless Aura".into()])],
+        };
+        let rows = [("ah".to_string(), "Ah".to_string(), false), ("b".to_string(), "B".to_string(), true)];
+        assert_eq!(crate::unit::fallen_aura_keeps(keep, &source(false), &rows), Some((vec!["b".to_string()],
+            vec!["B keeps Relentless - it was not on the table when the aura's bearer fell".to_string()])));
+        assert_eq!(crate::unit::fallen_aura_keeps(keep, &source(true), &rows), None, "the bearer lives");
+        assert_eq!(crate::unit::fallen_aura_keeps(keep - 1, &source(false), &rows), None, "193 records nothing");
+    }
+
     #[test]
     fn split_entries_use_the_first_source_of_each_exact_raw_key() {
         let row = |names: &[&str], reach| (
@@ -1047,6 +1064,7 @@ fn the_old_fearless_host_stamp_remains_below_epoch_65() {
 
 mod aura_channel;
 mod aura_grants;
+mod aura_picks_before_deployment;
 mod aura_generic;
 mod bane_bypass;
 mod bloodthirsty_fighter;
@@ -1070,6 +1088,8 @@ mod edition361_surge;
 mod edition361_versatile;
 mod edition361_visor;
 mod edition361_warding;
+mod reliable_when_shooting;
+mod regiments_epoch_block;
 mod spinoff_rows;
 mod estimate_weapon_rules;
 mod fortified_aura;
@@ -1084,6 +1104,7 @@ mod mentioned_pins;
 mod playtest_rules;
 mod profile_ev;
 mod rending_shooting_aura;
+mod aura_phase_scope_sweep;
 mod renames;
 mod rules_alias_gate;
 mod spell_ev;
@@ -1119,6 +1140,7 @@ mod v36_w1_4b_defense;
 mod v36_w1_4b_evasion;
 mod v36_w1_4b_regen;
 mod v36_w1_4b_stealth;
+mod skirmish_aura_own_rest;
 mod v36_w1_6b;
 mod v36_w1_6c;
 mod v36_w1_6d;
@@ -1133,11 +1155,19 @@ mod solid_cells;
 mod skirmish_shot_mods;
 mod skirmish_texts_112;
 mod skirmish_aura_grants_114;
+mod skirmish_aura_own_bane;
+mod skirmish_aura_old_schema;
+mod skirmish_aura_own_regeneration;
+mod skirmish_aura_recipients;
+mod skirmish_aura_missing_rows_189;
+mod skirmish_aura_channel_picks_189;
+mod skirmish_aura_class_h_189;
 mod table_unit_facts;
 mod table_estimate_ctx;
 mod table_rule_on;
 mod table_los_blockers;
 mod cover_holder;
+mod v361_unread_unit_rules;
 
     #[test]
     fn printed_rule_active_requires_a_carrier_even_without_a_book() {

@@ -27,6 +27,7 @@ use super::*;
     cow_case!(precision_used_is_cow, precision_used, Vec<String>, |v| Rc::make_mut(v)[1].push("x".into()), |v| !v[1].is_empty());
     cow_case!(storm_used_is_cow, storm_used, Vec<String>, |v| Rc::make_mut(v)[2].push("x".into()), |v| !v[2].is_empty());
     cow_case!(feats_used_is_cow, feats_used, Vec<String>, |v| Rc::make_mut(v)[3].push("x".into()), |v| !v[3].is_empty());
+    cow_case!(spells_tried_is_cow, spells_tried, Vec<String>, |v| Rc::make_mut(v)[0].push("x".into()), |v| !v[0].is_empty());
     cow_case!(radii_is_cow, radii, Vec<f64>, |v| Rc::make_mut(v)[0][0] += 1.0, |v| v[0][0] > 1.0);
 
     /// A real production write (the Storm burst's once-per-game stamp) on a clone never reaches the parent state.

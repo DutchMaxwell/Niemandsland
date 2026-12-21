@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## W1.1a (0.3.16, rules 3.6): the rule maps declare the core rules this build plays, so a book on
-## the same major.minor imports silently and an older book gets the warning. GF and AoF play the
-## 3.6.0 core, GFF and AoFS play the 3.6.1 core; AoF: Regiments stays on 3.5.1 for this release.
+## the same major.minor imports silently and an older book gets the warning. GF, AoF, GFF and AoFS play
+## the 3.6.1 core (GF/AoF since rules epoch 110); AoF: Regiments stays on 3.5.1 for this release.
 ## Every case reads the real maps through `rules_core_version` (their `_meta`) and the real warning
 ## text, never a second constant.
 
@@ -11,10 +11,10 @@ func before_test() -> void:
 	OPRApiClient._core_versions.clear()
 
 
-func test_gf_and_aof_maps_declare_rules_360() -> void:
+func test_gf_and_aof_maps_declare_rules_361() -> void:
 	for system: String in ["gf", "aof"]:
 		assert_str(OPRApiClient.rules_core_version(system)).override_failure_message(
-			"the %s rule map does not declare 3.6.0" % system).is_equal("3.6.0")
+			"the %s rule map does not declare 3.6.1" % system).is_equal("3.6.1")
 
 
 func test_a_360_book_imports_silently_on_gf_and_aof() -> void:

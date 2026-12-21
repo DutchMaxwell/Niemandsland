@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Export DERIVED, text-free faction SPELL mechanics maps for the solo AI.
 
-Sibling of tools/rules_mechanics_export.py, for the Caster(X) subsystem: reads
+The special-rules maps in assets/solo/rules_mechanics_*.json are hand-maintained in the repo;
+this helper only regenerates the spell maps for the Caster(X) subsystem. It reads
 the maintainer's LOCAL rules registry (for the (system, faction, book_uid)
 inventory) plus the registry sync tool's on-disk Army Forge cache (the fetched
 army-book JSONs, which carry each faction's spell list per game system) and
@@ -172,6 +173,13 @@ def parse_weapon_rules(clause: str) -> list | None:
     return out
 
 
+def spell_duration_is_once(text: str) -> bool:
+    """Mirror core/nml-core/src/spell.rs::spell_duration for non-empty text:
+    'next time' without 'until the end of' means single-use ('once')."""
+    lower = text.lower()
+    return "until the end of" not in lower and "next time" in lower
+
+
 def classify(text: str) -> dict | None:
     """Parse ONE spell effect text through the strict grammar. Returns
     {range_in, target{side,count,kind}, effect{...}} or None (unmodeled)."""
@@ -241,7 +249,10 @@ def classify(text: str) -> dict | None:
     # The assignment clause parsed but the effect clause matched no shape
     # (terrain state, forced morale, ...): the AI can still cast it LEGALLY
     # (side/count/range are known) and announce it — the effect stays manual.
-    return {"range_in": range_in, "target": target, "effect": {"kind": "utility"}}
+    effect = {"kind": "utility"}
+    if spell_duration_is_once(text):
+        effect["duration"] = "once"
+    return {"range_in": range_in, "target": target, "effect": effect}
 
 
 def mechanic_for(effect: dict) -> dict | None:

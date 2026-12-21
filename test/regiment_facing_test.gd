@@ -99,15 +99,15 @@ func test_classify_arc_behind_is_rear() -> void:
 	assert_int(q).is_equal(RegimentFacingVisualizer.ArcQuadrant.REAR)
 
 
-func test_classify_arc_right_is_flank_right() -> void:
-	# Facing +Z, point to +X (right).
-	var q := RegimentFacingVisualizer.classify_arc(Vector2(0, 1), Vector2.ZERO, Vector2(5, 0))
+func test_classify_arc_minus_x_is_the_right_flank_when_facing_plus_z() -> void:
+	# Facing +Z in Godot (+Y up), the unit's own right hand (facing x up) is -X.
+	var q := RegimentFacingVisualizer.classify_arc(Vector2(0, 1), Vector2.ZERO, Vector2(-5, 0))
 	assert_int(q).is_equal(RegimentFacingVisualizer.ArcQuadrant.FLANK_RIGHT)
 
 
-func test_classify_arc_left_is_flank_left() -> void:
-	# Facing +Z, point to -X (left).
-	var q := RegimentFacingVisualizer.classify_arc(Vector2(0, 1), Vector2.ZERO, Vector2(-5, 0))
+func test_classify_arc_plus_x_is_the_left_flank_when_facing_plus_z() -> void:
+	# Facing +Z in Godot (+Y up), the unit's own left hand is +X.
+	var q := RegimentFacingVisualizer.classify_arc(Vector2(0, 1), Vector2.ZERO, Vector2(5, 0))
 	assert_int(q).is_equal(RegimentFacingVisualizer.ArcQuadrant.FLANK_LEFT)
 
 
@@ -118,26 +118,37 @@ func test_classify_arc_30_deg_off_is_still_front() -> void:
 	assert_int(q).is_equal(RegimentFacingVisualizer.ArcQuadrant.FRONT)
 
 
-func test_classify_arc_60_deg_off_is_flank() -> void:
-	# 60° off facing is past the 45° boundary -> right flank.
+func test_classify_arc_positive_60_deg_off_is_left_flank() -> void:
+	# +60° from +Z toward +X (the unit's own left) is past the 45° boundary -> left flank.
 	var p := Vector2(sin(deg_to_rad(60.0)), cos(deg_to_rad(60.0))) * 5.0
-	var q := RegimentFacingVisualizer.classify_arc(Vector2(0, 1), Vector2.ZERO, p)
-	assert_int(q).is_equal(RegimentFacingVisualizer.ArcQuadrant.FLANK_RIGHT)
-
-
-func test_classify_arc_negative_60_deg_off_is_left_flank() -> void:
-	# -60° off facing (to the left) -> left flank.
-	var p := Vector2(sin(deg_to_rad(-60.0)), cos(deg_to_rad(-60.0))) * 5.0
 	var q := RegimentFacingVisualizer.classify_arc(Vector2(0, 1), Vector2.ZERO, p)
 	assert_int(q).is_equal(RegimentFacingVisualizer.ArcQuadrant.FLANK_LEFT)
 
 
-func test_classify_arc_diagonal_facing_uses_world_axis() -> void:
-	# Facing +X; a +X point is front, a +Z point is left flank (since +Z is 90° left of +X).
+func test_classify_arc_negative_60_deg_off_is_right_flank() -> void:
+	# -60° from +Z toward -X (the unit's own right) is past the 45° boundary -> right flank.
+	var p := Vector2(sin(deg_to_rad(-60.0)), cos(deg_to_rad(-60.0))) * 5.0
+	var q := RegimentFacingVisualizer.classify_arc(Vector2(0, 1), Vector2.ZERO, p)
+	assert_int(q).is_equal(RegimentFacingVisualizer.ArcQuadrant.FLANK_RIGHT)
+
+
+func test_classify_arc_plus_x_facing_puts_plus_z_on_right_flank() -> void:
+	# Facing +X; +X is front, and +Z is the unit's own right hand (+X x +Y = +Z).
 	var front := RegimentFacingVisualizer.classify_arc(Vector2(1, 0), Vector2.ZERO, Vector2(5, 0))
 	assert_int(front).is_equal(RegimentFacingVisualizer.ArcQuadrant.FRONT)
-	var left := RegimentFacingVisualizer.classify_arc(Vector2(1, 0), Vector2.ZERO, Vector2(0, 5))
-	assert_int(left).is_equal(RegimentFacingVisualizer.ArcQuadrant.FLANK_LEFT)
+	var right := RegimentFacingVisualizer.classify_arc(Vector2(1, 0), Vector2.ZERO, Vector2(0, 5))
+	assert_int(right).is_equal(RegimentFacingVisualizer.ArcQuadrant.FLANK_RIGHT)
+
+
+func test_a_point_on_the_trays_right_hand_reads_right_flank() -> void:
+	var tray: RegimentTray = auto_free(RegimentTray.new())
+	add_child(tray)
+	tray.rotation.y = deg_to_rad(70.0)
+	var right := tray.facing_dir().cross(Vector3.UP).normalized()
+	assert_int(tray.classify_arc(tray.global_position + right * 0.3)) \
+		.is_equal(RegimentFacingVisualizer.ArcQuadrant.FLANK_RIGHT)
+	assert_int(tray.classify_arc(tray.global_position - right * 0.3)) \
+		.is_equal(RegimentFacingVisualizer.ArcQuadrant.FLANK_LEFT)
 
 
 func test_classify_arc_at_apex_is_front() -> void:

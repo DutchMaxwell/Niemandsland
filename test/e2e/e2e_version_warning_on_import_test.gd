@@ -91,9 +91,9 @@ func test_control_a_book_without_a_version_imports_silently() -> void:
 
 
 ## The pinned rules version is the maps' own _meta.core_version (single source of truth): GF and AoF
-## play 3.6.0, GFF and AoFS play 3.6.1, AoF: Regiments stays on 3.5.1 for this release.
+## play 3.6.1 (edition 3.6.1, rules epoch 110 on), GFF and AoFS play 3.6.1, AoF: Regiments stays on 3.5.1 for this release.
 func test_the_maps_pin_the_core_editions() -> void:
-	var pins := {"gf": "3.6.0", "gff": "3.6.1", "aof": "3.6.0", "aofs": "3.6.1", "aofr": "3.5.1"}
+	var pins := {"gf": "3.6.1", "gff": "3.6.1", "aof": "3.6.1", "aofs": "3.6.1", "aofr": "3.5.1"}
 	for system: String in pins:
 		var path := "res://assets/solo/rules_mechanics_%s.json" % system
 		var text := FileAccess.get_file_as_string(path)
@@ -143,7 +143,7 @@ func test_an_old_35_book_imports_with_a_visible_warning() -> void:
 		assert_bool(toast.visible).override_failure_message(
 			"the %s version warning toast is hidden" % book_version).is_true()
 		assert_str(toast.text).contains(book_version)
-		assert_str(toast.text).contains("3.6.0")
+		assert_str(toast.text).contains("3.6.1")
 		assert_str(toast.text).override_failure_message(
 			"an older book is told the game runs on old rules: %s" % toast.text).not_contains("runs on the old rules")
 		assert_str(toast.text).override_failure_message(

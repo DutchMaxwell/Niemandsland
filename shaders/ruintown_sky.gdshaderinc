@@ -1,5 +1,5 @@
 // The ruin town's sky colour by the view's elevation (plan PLAN_RUINTOWN_TARGET_C, S1; lead call D-C2): a dark blue zenith, a paler band in the lowest 12 degrees, dark slate
-// below the horizon. Shared by the sky itself (ruintown_sky.gdshader) and the table round the board (ruintown_surround.gdshader), whose far edge fades into this very colour.
+// below the horizon, used by the town sky shader (ruintown_sky.gdshader).
 uniform vec3 zenith : source_color = vec3(0.216, 0.286, 0.345);   // sRGB (55, 73, 88)
 uniform vec3 horizon : source_color = vec3(0.471, 0.588, 0.725);   // sRGB (120, 150, 185)
 uniform vec3 below : source_color = vec3(0.110, 0.153, 0.176);   // sRGB (28, 39, 45)

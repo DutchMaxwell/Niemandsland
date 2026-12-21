@@ -3,6 +3,115 @@
 A map of how Niemandsland is actually put together. Engine: Godot 4.6, GDScript,
 Forward+ renderer. Entry scene: `scenes/startup_menu.tscn`.
 
+## How it fits together
+
+```mermaid
+flowchart LR
+  subgraph Table["Table: Godot 4.6, GDScript"]
+    UI["main.gd and the UI<br/>board, unit cards, battle log"]
+    Solo["SoloController<br/>turn flow, AI seat"]
+    Door["CoreActivation<br/>the door"]
+    Tray["dice_tray.gd<br/>physics dice"]
+  end
+  subgraph Core["Rules core: Rust GDExtension"]
+    Step["NmlCore.step_activation<br/>rules at the game's rules epoch"]
+    Search["NmlCore.plan_with_rollout<br/>search planner"]
+    Leaf["ONNX leaf evaluator<br/>erlkoenig.onnx"]
+    Sight["NmlSight<br/>line of sight"]
+  end
+  Relay["relay/<br/>Python WebSocket relay"]
+  Peer["the other player's table"]
+  Solo -->|"board snapshot"| Search
+  Search -->|"leaf positions"| Leaf
+  Search -->|"pick: unit and action"| Solo
+  UI -->|"a player's shot or charge"| Door
+  Solo -->|"the AI's intent"| Door
+  Door -->|"transcript: intent, choices, faces"| Step
+  Step -->|"lines, landings, next request"| Door
+  Door -->|"throw N dice"| Tray
+  Tray -->|"faces"| Door
+  UI -->|"can A see B?"| Sight
+  UI <-->|"RPCs: moves, rolls, state"| Relay
+  Relay <--> Peer
+```
+
+- **The table** owns everything a player sees and touches: the board, the miniatures, measuring,
+  the dice tray, saves and the network. In a human-vs-human table on Manual it only shows and
+  synchronises; the players apply the rules.
+- **The door** (`scripts/solo/core_activation.gd`, `CoreActivation`) is the one way from the table
+  into the rules core. An AI activation and a player's activation on an Automatic table both pass
+  through it.
+- **The rules core** (`core/`, loaded as the GDExtension classes `NmlCore` and `NmlSight`) resolves
+  the rules and runs the AI's search. It is required: without it the game shows one error screen
+  and opens no table (see [Rust rules core](#rust-rules-core-required)).
+- **The AI** is the core's search planner with a trained neural network (`assets/solo/brains/erlkoenig.onnx`)
+  as leaf evaluator. It chooses; the rules core decides what the choice does.
+- **The relay** (`relay/`) carries the game's RPC traffic between two tables for internet play. It
+  holds no game state and resolves no rules.
+
+## One activation, end to end
+
+What happens when NACHTMAHR (the solo opponent) activates a unit:
+
+1. `main.gd` `_solo_activate_one_ai_body` takes a core handle on the board as it stands
+   (`CoreActivation.capture`) and asks `SoloController.activate_next_ai_unit` for the activation.
+2. `_select_ai_unit` hands the eligible units to `_planner_pick_unit`, which snapshots the live game
+   as plain data (`BattleSim.capture`, then `BattleSim.state_to_plain`).
+3. `_core_plan` sends the game header once per game (`AiActRecorder._header_line`: unit profiles,
+   terrain, search knobs and the `rules_epoch`) through `NmlCore.set_game_header`, then calls
+   `NmlCore.plan_with_rollout`. The search rolls candidate activations forward and scores the
+   leaves with the ONNX evaluator (loaded once through `NmlCore.set_brain_onnx`). A decline names
+   its reason in the log.
+4. `_act` turns the pick into an intent (`ActIntent`); `execute_intent` runs it, the same entry a
+   player's own intent uses.
+5. The action goes through the door: `main.gd` `_solo_ai_core_call` calls `CoreActivation.run_ai`,
+   which calls `CoreActivation.drive`. A player's shot or charge takes `CoreActivation.human_shoot`
+   or `CoreActivation.human_charge` into the same `drive`.
+6. `drive` loops on `NmlCore.step_activation(handle, unit, transcript)`. The transcript is
+   everything the activation has received so far: the intent, the choices and the dice faces.
+7. Each answer brings the new battle-log lines (written by `main.gd` `_log_rule_event`), the
+   landings (moves, wounds, removed models, applied by `CoreActivation.land_step`) and the next
+   request.
+8. A `need_roll` request names the owner, the number of dice and the target. The table throws them
+   on that owner's dice tray (`main.gd` `_owner_roll`; a remote owner throws on their own table and
+   the faces come back over the network) and appends the faces to the transcript.
+9. A `need_choice` request asks the owner (a push spot, a Blast split, a wound allocation); a
+   choice the core refuses is said in the log and asked again.
+10. A `done` answer ends the activation. The table lands the final state and releases the handle.
+
+## Determinism and replay
+
+**Deterministic.** `step_activation` in `core/nml-core/src/activation.rs` is a function of its
+inputs: the unit profiles, the board, the terrain, the rules epoch and the transcript. The same
+inputs give the same lines and the same landings. A rules change that would alter a recorded outcome
+is gated by a frozen `EPOCH_<n>_<NAME>` constant through `rule_on`, so a game recorded at an older
+epoch still replays at its own epoch ([ADR 0002](adr/0002-rules-epochs.md)). The AI's search is
+deterministic for the same snapshot, header and build: its random draws come from
+`core/nml-core/src/rng.rs`, a bit-exact twin of Godot's `RandomNumberGenerator`, seeded from a
+signature of the game state. The wall-clock cut-off is a lab switch (`NML_POOL_WALL_MS`) and is off
+in the shipped game.
+
+**Not deterministic.**
+- The table's dice: the faces come from the physics of `dice_tray.gd`, not from a seed. A live
+  game is therefore not reproducible from a seed. It is reproducible from its transcript, because
+  the faces are part of it.
+- Multiplayer timing: when a message arrives over the relay, and who acts first after a reconnect.
+- Determinism across platforms or builds is not claimed. The ONNX evaluator does floating-point
+  arithmetic, and nothing proves that a Linux, Windows and macOS build pick bit-identically.
+
+**How it is proven.**
+- Rust tests in `core/nml-core/src/tests/` pin each rules epoch with an old-leg and a new-leg test.
+  `tools/epoch_gate_check.py` refuses a rules PR that moves the epoch without both legs.
+- The gdUnit suites in `test/one_core/` compare seeded core runs with the committed table records
+  in `test/fixtures/one_core/golden_*.json` (`golden_witness_harness.gd`; the tray is seeded through
+  `main.gd` `seed_tray_rng`).
+- The Python bindings carry the whole-game checks:
+  - `core/nml-core-py/tests/python/test_final_state_determinism.py` plays 100 seeds twice and
+    compares a digest of each final state. It needs army lists that are not in the repository, so it
+    skips in public CI.
+  - `test_game_identity_gate.py` and `test_gen0_replay_one.py` prove that their gates
+    (`core/nml-core-py/tools/game_identity_gate.py`, `core/nml-core-py/tools/gen0_replay_one.py`) can fail.
+
 ## Autoloads (singletons)
 
 | Autoload | Script | Responsibility |
@@ -41,10 +150,10 @@ layout that `AudioManager` builds on — load-bearing, not clutter; do not move 
 - `selectable_object.gd` — per-object selection behaviour.
 
 **Measurement & display aids** (display-only; pinned rulers are shared)
-- `volumetric_los.gd` (`VolumetricLos`) — the single line-of-sight truth: every model is a
-  cylinder off the official base-size table, every terrain piece is a real 3D volume, and a sight
-  query is one 3D eye-to-eye segment. Pure/static, no scene/mesh/physics dependency; shared by the
-  ruler, the sight fan, the engine and the AI (elevation program, Phase A).
+- Line of sight lives in the rules core: `NmlSight` (`core/nml-core-godot/src/sightcall.rs`), built from
+  the board's terrain by `terrain_overlay.gd` `sight()`. Every model is a shape off the official base-size
+  table, every terrain piece a 3D volume; `NmlSight.has_los` and `NmlSight.sighted` answer the ruler, the
+  sight fan, the shooting gate and the AI with the same truth.
 - `pinned_ruler.gd` / `pinned_rulers.gd` — persistent shared rulers (pin with P; replicated to
   all clients, including late-joiners).
 - `range_ring_controller.gd` — per-model base-edge range rings (G cycles 3″–24″).
@@ -113,42 +222,65 @@ layout that `AudioManager` builds on — load-bearing, not clutter; do not move 
 > [`ASSET_DELIVERY.md`](ASSET_DELIVERY.md). OPR stats/data load only via the Army Forge API
 > (never bundled).
 
-**Solo AI (`scripts/solo/`)**
+**Engine play (`scripts/solo/`, 33 scripts)**
 
-The solo opponent (**NACHTMAHR**) is a self-contained engine (no network). Its GDScript path below
-is rule-based and deterministic; a release build with the Rust core plays it through the core's
-search planner with a trained neural network (value net) as leaf evaluator — see
-[Rust rules core](#rust-rules-core-required). It runs only in a solo game; a
-human-vs-human table never touches it. Written from scratch against OPR's official Solo & Co-Op
-ruleset (the old root-level `ai_*.gd` / `battle_simulator.gd` were removed and **not** revived).
-- `solo_controller.gd` (`SoloController`) — the orchestrator wired into `main.gd`: the **AI
-  Opponent** flow, the click-guided deployment (roll-off → edge → alternating placement → scout
-  band → reserves), per-unit activation (`activate_next_ai_unit`), shooting / melee / morale /
-  consolidation, casting, and objective scoring.
-- `turn_manager.gd` (`TurnManager`) — round + alternating-activation state machine (end-of-round
-  objective scoring and the game end run in `main.gd` `_solo_end_round`).
-- `ai_decision.gd` / `ai_round_planner.gd` / `ai_position.gd` / `ai_targeting.gd` /
-  `ai_shooting.gd` / `ai_spell.gd` / `ai_combat_math.gd` / `ai_ev.gd` / `ai_archetype.gd` — the
-  decision brain: round plan + look-ahead activation ordering, positioning, target and
-  expected-value math, per-phase choices, and the per-archetype behaviour weights.
-- `movement_planner.gd` (`MovementPlanner`) — deterministic A* movement with wall segments as real
-  impassable barriers, dangerous terrain routed around, and individual models steered while the
-  unit is held in coherency; `move_intent.gd` (`MoveIntent`) is the planned-move value type.
-- `terrain_rules.gd` (`TerrainRules`) — applies Cover / Difficult / Dangerous / Impassable / LoS
-  to the AI's moves and rolls (the solo-only mechanical terrain the sandbox only *shows*); sight
-  itself resolves through `VolumetricLos`.
-- `rules_registry.gd` (`RulesRegistry`) — per-game-system special-rule values (a rule name means
-  different things in GF / GFF / AoF / AoFS / AoFR), driving automatic resolution for both sides.
-- `spells_registry.gd` (`SpellsRegistry`) — spell definitions, token costs and the mechanical
-  buff/debuff effects that feed the real dice / rings / target checks.
-- `sight_fan.gd` (`SightFan`) — per-model, base-edge line-of-sight + weapon-range geometry (also
-  the source for the `F`-key sight fan, presented by `sight_fan_controller.gd`); sight resolves
-  through `VolumetricLos`.
-- `transport_state.gd` (`TransportState`, in `scripts/`) — embark / capacity / disembark-formation / destruction-
-  spill state (see [Save format](#save-format-nml)).
-- `solo_grade.gd` (`SoloGrade`) — the player-facing difficulty ladder (Dämmerung, Zwielicht, Finsternis,
-  Albtraum selectable; the choice is stored in `user://solo.cfg`). `solo_difficulty.gd` (`SoloDifficulty`) holds the
-  policy presets the grades resolve to.
+The table side of engine play: the solo opponent NACHTMAHR, the Automatic table's rules resolution,
+and the door into the rules core. A human-vs-human table on Manual never touches it.
+
+*Orchestration*
+- `solo_controller.gd` (`SoloController`): the in-game AI seat, wired into `main.gd`. It runs the
+  click-guided deployment (roll-off, edge, alternating placement, scout band, reserves), picks the
+  next AI activation (`activate_next_ai_unit`), turns the core's pick into an intent (`_act`) and
+  executes it (`execute_intent`). Rounds, alternating activations, objective scoring and the game end
+  run in `main.gd` (`_solo_start_round_and_open`, `_solo_end_round`).
+- `act_intent.gd` (`ActIntent`): the one intent shape both the AI and a player hand to `execute_intent`.
+- `battle_sim.gd` (`BattleSim`): a read-only snapshot of the live game as plain data
+  (`BattleSim.capture`, `BattleSim.state_to_plain`), the board the core plans and resolves on.
+
+*The door into the rules core*
+- `core_activation.gd` (`CoreActivation`): every table path that resolves through the core asks
+  its predicates first; `capture`, `drive`, `run_ai`, `human_shoot` and `human_charge` run an
+  activation (see [One activation, end to end](#one-activation-end-to-end)).
+- `core_slice.gd` (`CoreSlice`): which units the shooting door takes, as data
+  (`assets/solo/core_slice_allow.json`).
+- `core_assets.gd` (`CoreAssets`): stages the files the core reads (rules and spell maps, the
+  shipped brain) out of the exported PCK into `user://nml_core/<version>/`.
+- `core_shadow.gd` (`CoreShadow`): a counting-only shadow run for test soaks (`NML_CORE_SHADOW=1`,
+  off by default).
+
+*AI layer* (the choices the rules leave open; it never changes what is legal)
+- `ai_planner.gd` (`AiPlanner`): the knobs of the core's search planner and the intent formatter.
+- `ai_decision.gd` (`AiDecision`), `ai_archetype.gd` (`AiArchetype`), `ai_targeting.gd`
+  (`AiTargeting`): the official OPR Solo & Co-Op decision flow, branched by a unit's fighting style.
+- `ai_round_planner.gd` (`AiRoundPlanner`), `ai_position.gd` (`AiPosition`): the round's objective
+  assignment and the joint move-and-target position solver.
+- `ai_ev.gd` (`AiEv`), `ai_shooting.gd` (`AiShooting`), `ai_spell.gd` (`AiSpell`): expected-value
+  math on the core's `combat_*` answers, the weapon profiles the core builds, and Caster(X) math.
+- `solo_grade.gd` (`SoloGrade`), `solo_difficulty.gd` (`SoloDifficulty`): the opponent the menu
+  offers (NACHTMAHR at the strongest shipped preset) and the presets behind it.
+
+*Rules and mission data*
+- `rules_registry.gd` (`RulesRegistry`), `spells_registry.gd` (`SpellsRegistry`): the per-system
+  special-rule and spell maps (`assets/solo/rules_mechanics_<system>.json`,
+  `assets/solo/spells_mechanics_<system>.json`); a rule name can mean different things in GF, GFF,
+  AoF, AoFS and AoFR.
+- `terrain_rules.gd` (`TerrainRules`): the typed terrain grid (Cover, Difficult, Dangerous, Impassable).
+- `mission_catalog.gd` (`MissionCatalog`), `deployment_catalog.gd` (`DeploymentCatalog`),
+  `school_terrain.gd` (`SchoolTerrain`): missions, deployment zones and the map layouts, as data.
+- `aura_picks.gd` (`AuraPicks`), `command_picks.gd` (`CommandPicks`): the Skirmish aura and
+  command-group picks made before the battle.
+
+*Geometry*
+- `sight_fan.gd` (`SightFan`): the per-model sight-and-range fan behind the `F` overlay; every ray
+  asks `NmlSight`.
+- `move_intent.gd` (`MoveIntent`), `geom2d.gd` (`Geom2D`): pure move and 2D segment geometry.
+
+*Recorders* (off unless an environment variable names a directory; they feed gates and training)
+- `act_recorder.gd` (`AiActRecorder`, `NML_ACT_DUMP`): every activation the planner picked, and
+  the game header the core plays by (`_header_line`).
+- `dice_recorder.gd` (`AiDiceRecorder`, `NML_DICE_DUMP`), `shot_recorder.gd` (`AiShotRecorder`,
+  `NML_SHOT_DUMP`): every tray roll and every shot of an AI volley.
+- `model_kits_export.gd` (`ModelKitsExport`): the table's own per-model loadout of an Army Forge list.
 
 **Play aids & dialogs**
 - `spell_picker_dialog.gd` (`SpellPickerDialog`) / `interference_dialog.gd` (`InterferenceDialog`)
@@ -192,15 +324,13 @@ loads it as a GDExtension (`core/nml_core.gdextension.in`, installed by
 fails without it on any platform, and since 06.12.2026 **the game does not run without it**. When the extension did
 not load, the start menu (`scripts/startup_menu.gd`) shows one error screen (`CoreLoadNotice`: what is missing, the
 releases page for players, `core/install_gdextension.sh` for a source checkout) whose only button quits, and it builds
-none of its routes, so no table, save, lesson or online room opens. No environment switch turns the core off
-(`BattleSim.core_enabled()` is the class table's fact; the `NML_CORE=0` opt-out and CI's dormant check, which proved
-the game byte-identical without the core, are retired); the GDScript rules paths that still answer an absent core are
-dead code, deleted family by family. Until 22.09.2026 the extension shipped dormant inside the Linux and Windows
-exports; since then the one player-facing grade runs the search planner with the packed ONNX leaf evaluator
-(`assets/solo/brains/erlkoenig.onnx`, handed to `NmlCore.set_brain_onnx`) when the model loads, and movement planning
-goes through the core's planner (`NML_CORE_MOVE=0` opts out until the move family retires it). With a refused model
-or that switch off, the GDScript engine runs and the game log says which path is live
-(`opponent: erlkoenig … move=core` / `opponent: tree — …`). macOS release builds carry a
+none of its routes, so no table, save, lesson or online room opens. No environment switch turns the core off (the
+`NML_CORE=0` opt-out and CI's dormant check, which proved the game byte-identical without the core, are retired); the
+GDScript rules paths that still answer an absent core are dead code, deleted family by family. Until 22.09.2026 the
+extension shipped dormant inside the Linux and Windows exports. Since then the one player-facing opponent runs the
+core's search planner with the packed ONNX leaf evaluator (`assets/solo/brains/erlkoenig.onnx`, handed to
+`NmlCore.set_brain_onnx`); when the model is refused, the log says so once and the search plays on its hand-written
+leaf. Movement planning goes through the core as well. macOS release builds carry a
 universal (arm64 + x86_64) core library: it can only be built on a macOS runner, so the `export-macos` job
 of `build.yml` builds it, exports and ad-hoc signs the app and runs the exported app headless
 (`tools/core_ship_probe.tscn`, judged by `tools/assert_ship_probe.py`) before the release ships that zip; if that job
@@ -258,7 +388,10 @@ double counting. No room codes, player names or IPs are ever recorded.
 
 Provided by our own `dice_tray.gd` + `dice_d6.gd` (MIT W6 physics), rendered in a
 **separate scaled SubViewport** because miniature-scale rigid bodies are unstable in
-Godot's default physics. Table dice are display-only.
+Godot's default physics. On a Manual table the dice are the players' own: the table shows the roll
+and applies nothing. In engine play the faces the tray settles on are the dice: the door appends them
+to the activation's transcript and the rules core resolves with them (see
+[Determinism and replay](#determinism-and-replay)).
 
 ## Scaling
 
@@ -305,5 +438,5 @@ GPU, recent log files) and scrubs room codes, file paths and player names before
 
 ## Tests
 
-gdUnit4 suites in `test/`; Python tests in `relay/` and in `core/nml-core-py/tests/python/` (153 pytest files, run by CI: `PYTHONPATH=core/nml-core-py/python python3 -m pytest core/nml-core-py/tests/python -q -x --timeout 900`); the Rust workspace tests run in `.github/workflows/rust.yml`.
+gdUnit4 suites in `test/`; Python tests in `relay/` and in `core/nml-core-py/tests/python/` (165 pytest files, run by CI: `PYTHONPATH=core/nml-core-py/python python3 -m pytest core/nml-core-py/tests/python -q -x --timeout 900`); the Rust workspace tests run in `.github/workflows/rust.yml`.
 Runner commands in [`DEVELOPMENT.md`](DEVELOPMENT.md).

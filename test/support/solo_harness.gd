@@ -68,12 +68,22 @@ static func show_notice(main: Node, text: String) -> void:
 	main._show_toast(text)
 
 
+## The label of the newest plain notice (null when none was shown or it faded and freed itself).
+static func notice_label(main: Node) -> Label:
+	return main._plain_toast as Label if is_instance_valid(main._plain_toast) else null
+
+
 static func modeled_rules_for(main: Node, unit: GameUnit) -> Array:
 	return main._solo_modeled_rules_for(unit)
 
 
 static func log_unmodeled_rules(main: Node, unit: GameUnit) -> void:
 	main._solo_log_unmodeled_rules(unit)
+
+
+## Forget which rules the once-per-session note already named, so the next call speaks again.
+static func clear_unmodeled_notes(main: Node) -> void:
+	main._solo_unmodeled_logged = {}
 
 
 static func consume_once_mods(
@@ -181,6 +191,18 @@ static func both_ai_game(main: Node, opener: int = 1) -> void:
 ## Whether `begin_activation` ran for `unit` (it takes the activation's wound snapshot first).
 static func activation_snapshot_taken(main: Node, unit: GameUnit) -> bool:
 	return main._solo_activation_wounds_start.has(main._solo_combat_unit(unit).get_instance_id())
+
+
+## Announce a resolved spell into the battle log (the solo cast's own announcement).
+static func announce_spell_effect(
+	main: Node,
+	caster: GameUnit,
+	spell_name: String,
+	effect: Dictionary,
+	targets: Array,
+	core_resolved := false
+) -> void:
+	main._solo_announce_spell_effect(caster, spell_name, effect, targets, core_resolved)
 
 
 ## Resolve a human unit's spell through the table's own cast path (it marks the core session).
@@ -779,6 +801,16 @@ static func choice_local(main: Node, unit: GameUnit, id: String, options: Array)
 	return await main._solo_choice_local(unit, id, options)
 
 
+## The model click of an open Takedown pick prompt (`_solo_model_pick_input`'s outcome).
+## False while no prompt waits.
+static func click_model_pick(main: Node, unit: GameUnit, index: int) -> bool:
+	var pick: Dictionary = main._solo_model_pick
+	if not pick.has("outcome"):
+		return false
+	(pick["outcome"] as Array).append({"unit": unit, "index": index})
+	return true
+
+
 ## Representative sight height (`_solo_unit_los_height_m`) without tests touching main privates.
 static func unit_los_height_m(main: Node, unit: GameUnit) -> float:
 	return float(main._solo_unit_los_height_m(unit))
@@ -863,3 +895,14 @@ static func action_confirm(main: Node) -> PromptCard:
 ## Open the online room's one-time "Play with rules automation?" prompt (layout tests).
 static func ask_rules_start_question(main: Node) -> void:
 	main._ask_rules_start_question()
+
+
+## Deployment begins on an engine-resolved table: the skirmish auras pick before the
+## first unit deploys (epoch 197).
+static func aura_picks_before_deployment(main: Node) -> void:
+	main._aura_picks_before_deployment()
+
+
+## The roll-off result is applied on this table: `side` deploys first, and the auras pick.
+static func roll_off_decided(main: Node, side: int) -> void:
+	main._roll_off_decided(side)

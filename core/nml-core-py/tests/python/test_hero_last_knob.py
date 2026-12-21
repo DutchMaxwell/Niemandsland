@@ -21,6 +21,11 @@ bundle replayed with the rule ON would part from its own recording, so
 `dice_gate` / `melee_replay_gate` / `shoot_replay_gate` must keep seeing the
 knob OFF while new self-play may turn it on.
 
+FROM EPOCH 181 THE KNOB IS MOOT. `EPOCH_181_JOINED_HERO_TARGET_HOST` turns
+the redirect on for every game stamped 181 or later, whatever the header says,
+because the table never stamps `hero_last`. The knob still decides below 181, so
+the game-level check below plays both legs at 180.
+
 SKIP: the game-level checks need the terrain bank and the private AI-list corpus
 outside the repo, the same escape hatch every knob-wiring test here uses.
 """
@@ -97,10 +102,11 @@ def test_hero_last_changes_the_game_and_says_so():
     a charge or a volley that used to land on a 1-model hero now lands on its
     host, so the game must diverge. If this ever passes with identical results
     the knob is not reaching `sim::combat_unit`."""
+    below = nml_core.EPOCH_181_JOINED_HERO_TARGET_HOST - 1   # the last epoch where the knob decides
     off = sp.play_game(SEED, str(ARMY1), str(ARMY2), str(REPO), str(BANK_DIR), None,
-                       hero_last=False, **GAME)
+                       hero_last=False, rules_epoch=below, **GAME)
     on = sp.play_game(
-        SEED, str(ARMY1), str(ARMY2), str(REPO), str(BANK_DIR), None, hero_last=True, **GAME
+        SEED, str(ARMY1), str(ARMY2), str(REPO), str(BANK_DIR), None, hero_last=True, rules_epoch=below, **GAME
     )
     assert on["knobs"]["hero_last"] is True
     units = sp.load_army(ARMY1, 1) + sp.load_army(ARMY2, 2)

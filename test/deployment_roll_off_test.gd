@@ -365,6 +365,17 @@ func test_solo_last_pair_tie_uses_the_cores_fallback_winner() -> void:
 	assert_int(int(last["attempt"])).is_equal(1)
 
 
+## The winner's score comes first in the table's roll-off result line (P2 wins 5 to 4, not 4 to 5).
+func test_the_table_result_line_puts_the_winners_roll_first() -> void:
+	var lines: Array = []
+	var table := DeploymentRollOffTable.new(func() -> bool: return true,
+		func(_faces: Array, _purpose: String) -> void: pass,
+		func(text: String, _is_ai: bool) -> void: lines.append(text),
+		func() -> String: return "cite", func(_side: int) -> void: pass, func() -> void: pass)
+	table.result_applied({"p1": 4, "p2": 5, "winner": 2})
+	assert_array(lines).contains("Deployment roll-off: P2 wins 5 to 4. It picks a table edge and deploys first (cite)")
+
+
 ## The slot lookup is defensive: a FakeNet without `get_my_player_slot` and an out-of-tree manager (null
 ## `multiplayer`) both name a side without a script error.
 func test_the_slot_lookup_survives_a_net_stub_without_the_slot_method() -> void:

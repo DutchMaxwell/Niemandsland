@@ -2,7 +2,7 @@
 //! (`aofr`) unit at `CURRENT_RULES_EPOCH`. Book: AoF: Regiments Advanced Rules v3.6.1 (ADV, the print-friendly text's
 //! line numbers cited per test).
 use super::*;
-use crate::acts::{CURRENT_RULES_EPOCH, PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT};
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT};
 use crate::mv::step::MoveRules;
 use crate::mv::FAST_PLANNER_GUARD as GUARD;
 use crate::rules::Registries;
@@ -117,7 +117,7 @@ fn a_dangerous_test_rolls_the_whole_units_remaining_wounds() {
 }
 
 /// ADV 1120-1128 and the Consolidation Moves section (a consolidation is a move like any other): from
-/// `PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT` the consolidating unit takes the whole-unit test (8 dice for four
+/// `EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT` (live in `CURRENT_RULES_EPOCH`) the consolidating unit takes the whole-unit test (8 dice for four
 /// Tough(2) models), in both game systems; below it the old per-model count stays byte-identical (4 dice).
 #[test]
 fn a_consolidation_dangerous_test_rolls_the_whole_units_remaining_wounds() {
@@ -125,10 +125,12 @@ fn a_consolidation_dangerous_test_rolls_the_whole_units_remaining_wounds() {
         let (st, statics) = column(-1.5, 2, &[]);
         let (st, statics) = with_system(st, statics, system);
         let t = one_cell(crate::terrain::DANGEROUS);
-        assert_eq!(standing_dice_at(&st, &statics, &t, true, PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT - 1), 4,
-            "{system}: below the pending epoch one die per affected model");
-        assert_eq!(standing_dice_at(&st, &statics, &t, true, PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT), 8,
-            "{system}: from the pending epoch the whole unit's remaining wounds");
+        assert_eq!(standing_dice_at(&st, &statics, &t, true, EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT - 1), 4,
+            "{system}: below epoch 178 one die per affected model");
+        assert_eq!(standing_dice_at(&st, &statics, &t, true, EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT), 8,
+            "{system}: from epoch 178 the whole unit's remaining wounds");
+        assert_eq!(standing_dice_at(&st, &statics, &t, true, CURRENT_RULES_EPOCH), 8,
+            "{system}: at live CURRENT_RULES_EPOCH the whole unit's remaining wounds");
     }
 }
 

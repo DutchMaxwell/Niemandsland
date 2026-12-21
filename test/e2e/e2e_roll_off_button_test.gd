@@ -84,6 +84,10 @@ func _log_since(n: int) -> String:
 	return lines
 
 
+func _winner_scores(want: Dictionary) -> Array:
+	return [int(want["a"]), int(want["b"])] if int(want["winner"]) == 1 else [int(want["b"]), int(want["a"])]
+
+
 func _tray_faces() -> Array:
 	var r: Dictionary = _main.dice_roller_control.per_dice_result()
 	return [int(r.get("die_0", 0)), int(r.get("die_1", 0))] if r.size() == 2 else []
@@ -121,8 +125,8 @@ func test_solo_start_deployment_waits_for_the_roll_off_button(timeout := 120000)
 	await E2EBoot.settle(get_tree())
 	var second := _log_since(n)
 	assert_str(second).contains("Deployment roll-off: NACHTMAHR rolls a %d." % int(want["b"]))
-	var winner_phrase := ("you win %d to %d" if int(want["winner"]) == 1 else "NACHTMAHR wins %d to %d") % [
-		int(want["a"]), int(want["b"])]
+	var score := _winner_scores(want)
+	var winner_phrase := ("you win %d to %d" if int(want["winner"]) == 1 else "NACHTMAHR wins %d to %d") % score
 	assert_str(second).contains(winner_phrase)
 	assert_array(_tray_values()).is_equal([int(want["a"]), int(want["b"])])
 	assert_bool(_f.solo_winner_is_ai()).is_equal(int(want["winner"]) == 2)
@@ -130,6 +134,25 @@ func test_solo_start_deployment_waits_for_the_roll_off_button(timeout := 120000)
 	await _f.press_start_deployment()   # pressed again mid-deployment: no second roll-off
 	await E2EBoot.settle(get_tree())
 	assert_int(_log_since(n).count("Deployment roll-off:")).is_equal(3)
+
+
+func test_solo_ai_win_puts_the_winners_score_first(timeout := 120000) -> void:
+	_reg(1, "Rifles", -TRAY_P2)
+	_reg(2, "Raiders", TRAY_P2)
+	_f.tick_ai(2)
+	await _f.press_start_deployment()
+	var fsm := _f.solo_fsm().duplicate()
+	fsm["seed"] = 2   # from_seed(9): you 1, NACHTMAHR 6
+	_f.set_solo_fsm(fsm)
+	SoloHarness.instant(_main, false)
+	SoloHarness.fast(_main, true)
+	var n: int = _main.battle_log.entries().size()
+	_f.press_strip()
+	await get_tree().create_timer(0.25).timeout
+	await E2EBoot.settle(get_tree())
+	var text := _log_since(n)
+	assert_str(text).contains("Deployment roll-off: NACHTMAHR wins 6 to 1.")
+	assert_str(text).not_contains("NACHTMAHR wins 1 to 6")
 
 
 func test_online_the_host_rolls_once_and_both_tables_see_the_same_dice(timeout := 120000) -> void:
@@ -164,7 +187,7 @@ func test_online_the_host_rolls_once_and_both_tables_see_the_same_dice(timeout :
 	_f.deliver("request_roll_off", {"side": 2}, 2)
 	await E2EBoot.settle(get_tree())
 	assert_str(_log_since(n)).contains("Deployment roll-off: Player 2 rolls a %d." % int(want["b"])) \
-		.contains("Deployment roll-off: P%d wins %d to %d" % [int(want["winner"]), int(want["a"]), int(want["b"])])
+		.contains("Deployment roll-off: P%d wins %d to %d" % [int(want["winner"]), _winner_scores(want)[0], _winner_scores(want)[1]])
 	var results := host.wire.filter(func(w: Dictionary) -> bool: return w["t"] == DeploymentRollOff.CMD_RESULT)
 	assert_int(results.size()).override_failure_message("host sent %d results" % results.size()).is_equal(1)
 	var res: Dictionary = _f.online_result()
@@ -281,7 +304,7 @@ func test_hotseat_rolls_off_with_the_same_button(timeout := 120000) -> void:
 	assert_int(int(res.get("p2", 0))).is_equal(int(want["b"]))
 	assert_int(int(res.get("winner", 0))).is_equal(int(want["winner"]))
 	assert_str(_log_since(n)).contains("Deployment roll-off: Player 2 rolls a %d." % int(want["b"])) \
-		.contains("Deployment roll-off: P%d wins %d to %d" % [int(want["winner"]), int(want["a"]), int(want["b"])])
+		.contains("Deployment roll-off: P%d wins %d to %d" % [int(want["winner"]), _winner_scores(want)[0], _winner_scores(want)[1]])
 	assert_array(_tray_faces()).is_equal([int(want["a"]), int(want["b"])])
 	assert_int(_f.deploy_first_slot()).is_equal(int(want["winner"]))
 	assert_bool(btn.disabled).is_true()
@@ -392,8 +415,8 @@ func test_solo_reveals_the_humans_die_then_the_ai_die_follows_after_a_beat(timeo
 	var second := _log_since(n)
 	assert_str(second).override_failure_message("the AI die did not follow:\n%s" % second) \
 		.contains("NACHTMAHR rolls a %d." % int(want["b"]))
-	var winner_phrase := ("you win %d to %d" if int(want["winner"]) == 1 else "NACHTMAHR wins %d to %d") % [
-		int(want["a"]), int(want["b"])]
+	var score := _winner_scores(want)
+	var winner_phrase := ("you win %d to %d" if int(want["winner"]) == 1 else "NACHTMAHR wins %d to %d") % score
 	assert_str(second).override_failure_message("no winner line after the two dice:\n%s" % second) \
 		.contains(winner_phrase)
 	assert_array(_tray_values()).override_failure_message("the final tray does not show both dice") \
@@ -479,7 +502,7 @@ func test_hotseat_each_press_rolls_the_next_players_own_die(timeout := 120000) -
 	assert_int(_f.deploy_first_slot()).is_equal(int(want["winner"]))
 	assert_int(_log_since(n).count("Player 1 rolls a")).is_equal(pairs.size())
 	assert_int(_log_since(n).count("Player 2 rolls a")).is_equal(pairs.size())
-	assert_str(_log_since(n)).contains("P%d wins %d to %d" % [int(want["winner"]), int(want["a"]), int(want["b"])])
+	assert_str(_log_since(n)).contains("P%d wins %d to %d" % [int(want["winner"]), _winner_scores(want)[0], _winner_scores(want)[1]])
 	assert_bool(btn.disabled).is_true()
 	assert_str(btn.text).is_equal("Roll-off: P%d won" % int(want["winner"]))
 
@@ -520,7 +543,7 @@ func test_online_each_player_presses_only_their_own_die_and_both_tables_show_it(
 	await E2EBoot.settle(get_tree())
 	assert_str(_log_since(n)).override_failure_message("P2 die or winner line missing:\n%s" % _log_since(n)) \
 		.contains("Player 2 rolls a %d." % int(want["b"])).contains(
-			"P%d wins %d to %d" % [int(want["winner"]), int(want["a"]), int(want["b"])])
+			"P%d wins %d to %d" % [int(want["winner"]), _winner_scores(want)[0], _winner_scores(want)[1]])
 	var host_res := _f.online_result()
 	assert_int(int(host_res.get("p1", 0))).is_equal(int(want["a"]))
 	assert_int(int(host_res.get("p2", 0))).is_equal(int(want["b"]))

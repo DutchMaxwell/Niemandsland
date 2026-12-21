@@ -68,6 +68,28 @@ func test_unit_wide_tool_stays_a_special_rule() -> void:
 	assert_array(unit.special_rules).contains(["Bane in Melee"])
 
 
+func test_weapon_only_item_does_not_enter_special_rules() -> void:
+	# A unit-wide item whose content holds only a weapon is a weapon container, not a rule.
+	var unit := _parse({
+		"name": "Herald of Lust", "size": 1, "quality": 3, "defense": 3,
+		"rules": [{"name": "Hero"}],
+		"loadout": [
+			{"name": "Song of Banishment", "type": "ArmyBookItem", "count": 1,
+				"content": [{"name": "Storm of Lust", "type": "ArmyBookWeapon", "range": 15, "attacks": 3,
+					"specialRules": [{"name": "Limited", "type": "ArmyBookRule"}]}]},
+		],
+	})
+	assert_bool("Song of Banishment" in unit.special_rules).is_false()
+	var storm: OPRApiClient.OPRWeapon = null
+	for w in unit.weapons:
+		if w.name == "Storm of Lust":
+			storm = w
+	assert_object(storm).is_not_null()
+	assert_int(storm.range_value).is_equal(15)
+	assert_int(storm.attacks).is_equal(3)
+	assert_str(storm.from_item).is_equal("Song of Banishment")
+
+
 func test_weapon_swaps_split_into_separate_counts() -> void:
 	# Two 1-of-10 weapon swaps arrive as separate count-1 entries (real AF behaviour).
 	var unit := _parse({

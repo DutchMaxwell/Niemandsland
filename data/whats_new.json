@@ -8,28 +8,132 @@
   },
   "cards": [
     {
-      "id": "factions",
+      "id": "one_rules_engine",
       "image": "",
-      "capture": "1920x1080 PNG, no UI or cursor. On a grassland table in daylight, place five Saurian infantry on the left and five Vampiric Undead infantry on the right, with one larger miniature behind each group. Frame both groups from a 35-degree elevated three-quarter view; keep all bases visible and the outer 10 percent clear. Use fully loaded textured models, no selection outlines.",
-      "en": {"title": "Rules 3.6 at your table", "body": "Grimdark Future and Age of Fantasy now play OnePageRules rules 3.6. Army Forge lists built with the 3.6 books import as they are."}
+      "en": {
+        "title": "One rules engine for every mode",
+        "body": "Every move, shot, charge, spell and morale test in solo, hot-seat, online and NACHTMAHR's own thinking is now settled by one shared rules core, so the same situation gives the same result everywhere and recorded games replay exactly. NACHTMAHR answers much faster too — measured over 200 games, 95% of its activations now take at most 0.3 s (0.3.15: up to 10.5 s), and the slowest takes 0.9 s (0.3.15: 70 s)."
+      }
     },
     {
-      "id": "effects",
+      "id": "generated_battlefields",
       "image": "",
-      "capture": "1920x1080 PNG split into equal left/right halves from actual gameplay, no UI or cursor. Left: capture a melee impact between two infantry units with Settings > Gore set to Normal, one visible hit and casualty. Right: capture a caster's spell effect at peak brightness with caster and target both in frame. Use matching grassland daylight and a 35-degree elevated camera; keep effects inside each half with 10 percent safe margins. Also verify Gore Off replaces blood with dust; do not include that verification shot in the card.",
-      "en": {"title": "Special rules follow the new books", "body": "Renamed and reworded special rules resolve on their own in the 3.6 books. Dice, saves, spells and the battle log received many fixes."}
+      "en": {
+        "title": "Generated battlefields",
+        "body": "A 4 x 4 ft table can be laid with a board the game builds itself, and every board carries a short code (TW-... or RT-...) that lays that same board again."
+      }
     },
     {
-      "id": "graphics",
+      "id": "tiefwerk_ruined_town",
       "image": "",
-      "capture": "1920x1080 PNG split into equal left/right halves, no UI or cursor. Use the same empty 4x4-foot table and fixed 40-degree elevated corner camera in daylight: grassland on the left, arid desert on the right. Include the near corner and both adjoining table-frame edges in each half, with the biome surface filling the rest. Wait for textures to finish loading; keep exposure and camera identical.",
-      "en": {"title": "Your armies keep their miniatures", "body": "Armies renamed in the 3.6 books keep their 3D models and their rules. Tutorial and Game School armies use the 3.6 lists."}
+      "en": {
+        "title": "Tiefwerk and the ruined town",
+        "body": "A four-tier undercity of ladders, decks and toxic sumps, and a whole town of streets, houses and gardens; every board lies on a game table that fades into the dark."
+      }
     },
     {
-      "id": "opponent",
+      "id": "table_setup",
       "image": "",
-      "capture": "1920x1080 PNG from a solo battle against NACHTMAHR on an auto-generated table. At the start of the opponent's activation, frame an objective with the opponent's approaching unit and a player's defending unit in a 45-degree elevated view. Keep the real turn indicator and objective marker visible, close all other panels, and move the cursor off the board. Capture an actual played position, with no debug overlays or fabricated tactical arrows.",
-      "en": {"title": "NACHTMAHR plays 3.6 too", "body": "Your solo opponent NACHTMAHR follows the 3.6 rules as well. The Game School teaches them step by step."}
+      "en": {
+        "title": "A new table setup",
+        "body": "Five steps from game system to layout: you pick who is at the table (solo against NACHTMAHR, two players on one screen, or an online room), NACHTMAHR and its army travel to the table, and the layout step shows a real preview of the ground you are about to play on."
+      }
+    },
+    {
+      "id": "roll_off",
+      "image": "",
+      "en": {
+        "title": "A roll-off you can see",
+        "body": "The deployment roll-off is a real step: the dice drop into the tray and each player rolls their own die."
+      }
+    },
+    {
+      "id": "nachtmahr_same_rules",
+      "image": "",
+      "en": {
+        "title": "NACHTMAHR plays by the same rules you do",
+        "body": "Every move, shot, charge and spell the computer opponent plays is settled by the same rules as your own game, and anything it cannot work out is named instead of guessed."
+      }
+    },
+    {
+      "id": "charges_close",
+      "image": "",
+      "en": {
+        "title": "Charges that used to be refused now close",
+        "body": "No charging model walks past its allowance any more, so a line a hair from its target closes instead of being turned away."
+      }
+    },
+    {
+      "id": "skirmish_choices",
+      "image": "",
+      "en": {
+        "title": "Push, falls and Blast splits you decide",
+        "body": "The skirmish moments that used to resolve automatically now ask the player, with dice in the tray and the choice on the table."
+      }
+    },
+    {
+      "id": "placement_warnings",
+      "image": "",
+      "en": {
+        "title": "Placement rule breaks are warned, not blocked",
+        "body": "An Ambush arrival too close, a broken coherency or a unit outside its deployment zone now stands with a line in the battle log and a short warning on screen, instead of being refused. A model inside impassable terrain is still refused."
+      }
+    },
+    {
+      "id": "main_menu",
+      "image": "",
+      "en": {
+        "title": "The rebuilt main menu",
+        "body": "A lit hero backdrop, readable type, drawn icons and a short arrival animation are the first thing every player sees."
+      }
+    },
+    {
+      "id": "settings_pages",
+      "image": "",
+      "en": {
+        "title": "Settings in six pages",
+        "body": "Display, Graphics, Audio, Gameplay, Accessibility and the Lighting lab, each row with a line of help, a Reset per page and a quality preset."
+      }
+    },
+    {
+      "id": "learn_to_play",
+      "image": "",
+      "en": {
+        "title": "Learn to play is a lesson page",
+        "body": "Two tracks, numbered cards, a tick for finished lessons and a gold highlight on the next one make starting or replaying a lesson one click."
+      }
+    },
+    {
+      "id": "play_online",
+      "image": "",
+      "en": {
+        "title": "Play online is one hub page",
+        "body": "Your name, Create a room, Join with a code and the public tables in one place, with the invite card right at the table."
+      }
+    },
+    {
+      "id": "army_books_361",
+      "image": "",
+      "en": {
+        "title": "The army books move to edition 3.6.1",
+        "body": "Grimdark Future and Age of Fantasy follow the 3.6.1 army books for attack, defence and morale. Grimdark Future: Firefight and AoF: Skirmish move to 3.6.1 as well: Ranged Shrouding now takes 4\" off enemy shooting range and Melee Shrouding 2\" off enemy charges, no longer 6\" and 3\". Knightborn and Angelic Blessing save against spells on a 2+, no longer on a 4+. An Immobile unit can no longer be moved or pushed. The Enhanced rules and auras of the skirmish-only factions now play, and about 300 army-book rules the skirmish books used to skip are read. The Saurians' Reliable when Shooting makes their ranged weapons Reliable. In AoF: Skirmish the roll-off winner may deploy from any of the four table edges."
+      }
+    },
+    {
+      "id": "miniatures_bases",
+      "image": "",
+      "en": {
+        "title": "Real miniatures and real base sizes",
+        "body": "A plural or a spelling difference no longer leaves a placeholder, and miniatures take their base size from the army book."
+      }
+    },
+    {
+      "id": "table_visuals",
+      "image": "",
+      "en": {
+        "title": "The table looks better",
+        "body": "Shots fly as bright tracers, blows flash with sparks and dust, and marks ring the struck base under one summary badge."
+      }
     }
   ]
 }

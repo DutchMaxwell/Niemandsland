@@ -3038,6 +3038,46 @@ fn side_marker_owners_follow_the_chosen_edge_on_owned_marker_missions_only() {
     assert!(serde_json::from_str::<deployment::SideSetupQuery>(r#"{"mission": "sabotage"}"#).is_err(), "fail closed");
 }
 
+/// AoFS Advanced 3.6.1 p.6: the winner chooses one table edge. From EPOCH_175_AOFS_DEPLOY_ANY_EDGE (live in
+/// CURRENT_RULES_EPOCH) an AoFS side may take a short edge; below it and for every other system the long edge stays.
+/// A non-square table gets a depth-wide, table-deep strip.
+#[test]
+fn aofs_short_edge_is_the_sides_strip_from_epoch_175_only() {
+    use nml_core::acts::{CURRENT_RULES_EPOCH, EPOCH_175_AOFS_DEPLOY_ANY_EDGE};
+    let (w, d, depth) = (6.0 * 0.3048, 4.0 * 0.3048, 12.0 * 0.0254);
+    let q = |mission: &str, system: &str, edge: &str, epoch: u32| serde_json::from_value::<deployment::SideSetupQuery>(
+        serde_json::json!({"mission": mission, "ai_neg_z": true, "ai_slot": 1, "human_slot": 2,
+            "w_m": w, "d_m": d, "system": system, "edge": edge, "rules_epoch": epoch})).unwrap();
+    assert_eq!(deployment::side_zone(&q("duel", "aofs", "neg_x", EPOCH_175_AOFS_DEPLOY_ANY_EDGE - 1)), [-w / 2.0, -d / 2.0, w, depth]);
+    for ep in [EPOCH_175_AOFS_DEPLOY_ANY_EDGE, CURRENT_RULES_EPOCH] {
+        assert_eq!(deployment::side_zone(&q("duel", "aofs", "neg_x", ep)), [-w / 2.0, -d / 2.0, depth, d]);
+        assert_eq!(deployment::side_zone(&q("duel", "aofs", "pos_x", ep)), [w / 2.0 - depth, -d / 2.0, depth, d]);
+        for system in ["gf", "aof", "gff", ""] {
+            assert_eq!(deployment::side_zone(&q("duel", system, "neg_x", ep)), [-w / 2.0, -d / 2.0, w, depth], "{system}");
+        }
+        assert_eq!(deployment::side_marker_owners(&q("sabotage", "aofs", "neg_x", ep)), Some([1, 2]));
+        assert_eq!(deployment::side_marker_owners(&q("sabotage", "aofs", "pos_x", ep)), Some([2, 1]));
+    }
+}
+
+/// The core answers the legal deployment edges and each edge's opposite: AoFS from epoch 175 (live in
+/// CURRENT_RULES_EPOCH) offers all four, every other system and earlier epoch the two long edges.
+#[test]
+fn deploy_edges_answers_the_legal_edges_and_their_opposites() {
+    use nml_core::acts::{CURRENT_RULES_EPOCH, EPOCH_175_AOFS_DEPLOY_ANY_EDGE};
+    let pairs = |system: &str, epoch: u32| deployment::deploy_edges(system, epoch)
+        .into_iter().map(|c| (c.edge, c.opposite)).collect::<Vec<_>>();
+    let long = vec![("neg_z", "pos_z"), ("pos_z", "neg_z")];
+    assert_eq!(pairs("aofs", EPOCH_175_AOFS_DEPLOY_ANY_EDGE - 1), long);
+    for ep in [EPOCH_175_AOFS_DEPLOY_ANY_EDGE, CURRENT_RULES_EPOCH] {
+        assert_eq!(pairs("aofs", ep), vec![
+            ("neg_z", "pos_z"), ("pos_z", "neg_z"), ("neg_x", "pos_x"), ("pos_x", "neg_x")]);
+        for system in ["gf", "aof", "gff", ""] {
+            assert_eq!(pairs(system, ep), long, "{system}");
+        }
+    }
+}
+
 /// GF Core Rules v3.6.1 p.2 Transport(X) / Tough(X): parse exact rule ratings and reject prefix collisions.
 #[test]
 fn transport_capacity_and_tough_parse_book_rules_and_reject_prefix_collisions() {
@@ -3251,5 +3291,29 @@ fn deploy_partitions_matches_stream_invariants_and_table_dumps() {
             let want: Vec<&str> = sd["placement_order"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
             assert_eq!(got, want);
         }
+    }
+}
+
+/// The roll-off favours neither side. GF / AoF Advanced Rulebook v3.6.0 p.4, ROLL-OFFS: each player rolls one die, the
+/// higher result wins, ties re-roll; the winner deploys first and opens round 1 (p.7). Over 10,000 fresh seeds side 1
+/// must win inside the 99 % band of a fair coin (50 % +/- 2.576 standard errors), and ties re-roll at the fair rate of
+/// a 1-in-6 tie (0.2 extra pairs per roll-off on average). A seat that wins the roll-off more often would also take
+/// the first turn more often, and an AI gate would read that as a seat edge.
+#[test]
+fn the_roll_off_favours_neither_side() {
+    const SEEDS: i64 = 10_000;
+    const Z99: f64 = 2.576;
+    let rolls: Vec<_> = (0..SEEDS).map(deployment::roll_off_seeded).collect();
+    let side1 = rolls.iter().filter(|r| r.winner == 1).count() as f64 / SEEDS as f64;
+    let band = Z99 * (0.25 / SEEDS as f64).sqrt();
+    assert!((side1 - 0.5).abs() <= band, "side 1 wins {:.2} % of {SEEDS} roll-offs, fair band 50 +/- {:.2} %", 100.0 * side1, 100.0 * band);
+    assert!(rolls.iter().all(|r| r.winner == 1 || r.winner == 2), "every roll-off names a winner");
+    let extra = rolls.iter().map(|r| r.attempts.len() - 1).sum::<usize>() as f64 / SEEDS as f64;
+    // a tie per pair is 1/6, so the extra pairs per roll-off are (1/6) / (5/6) = 0.2 on average (sd about 0.49 per roll-off)
+    assert!((extra - 0.2).abs() <= Z99 * (0.24 / SEEDS as f64).sqrt(), "{extra:.3} tie re-rolls per roll-off, fair 0.2");
+    for r in &rolls {
+        let (a, b) = *r.attempts.last().expect("a roll-off draws a pair");
+        assert_eq!(deployment::roll_off_winner(a, b), r.winner, "the last pair decides: {:?}", r.attempts);
+        assert!(r.attempts[..r.attempts.len() - 1].iter().all(|&(x, y)| x == y), "only ties re-roll: {:?}", r.attempts);
     }
 }

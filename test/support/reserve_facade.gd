@@ -122,3 +122,8 @@ static func refusal_text(main: Node, gu: GameUnit) -> String:
 ## Whether the unit's host is in the open arrival prompt's pool.
 static func in_arrival_pool(main: Node, gu: GameUnit) -> bool:
 	return main._arrival_pool_ids.has(main._solo_combat_unit(gu).unit_id)
+
+
+## Presses the movement-cap button `mode` (Advance / Rush / Charge) as the player does.
+static func press_movement_cap(main: Node, mode: int) -> void:
+	(main._movement_cap_buttons[mode] as Button).pressed.emit()

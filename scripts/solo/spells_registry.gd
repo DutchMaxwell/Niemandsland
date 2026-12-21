@@ -162,7 +162,7 @@ static func effect_fields(spell_name: String, effect: Dictionary) -> Dictionary:
 	var grants := str(effect.get("grants_rule", ""))
 	if modifier.is_empty() and grants.is_empty():
 		return {}
-	return {"spell": spell_name, "hit_mod": int(modifier.get("hit_mod", 0)),
+	var out := {"spell": spell_name, "hit_mod": int(modifier.get("hit_mod", 0)),
 		"def_mod": int(modifier.get("def_mod", 0)),
 		"casting_mod": int(modifier.get("casting_mod", 0)),
 		"morale_mod": int(modifier.get("morale_mod", 0)),
@@ -171,3 +171,6 @@ static func effect_fields(spell_name: String, effect: Dictionary) -> Dictionary:
 		"rush_in": int(modifier.get("rush_in", 0)),
 		"grants_rule": grants, "scope": str(effect.get("scope", "")),
 		"beneficiary": str(effect.get("beneficiary", "")), "duration": str(effect.get("duration", "round"))}
+	if int(modifier.get("ap_mod", 0)) != 0:   # only the own-weapon AP once-record carries the key: older records compare unchanged
+		out["ap_mod"] = int(modifier["ap_mod"])
+	return out

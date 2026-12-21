@@ -106,6 +106,20 @@ static func get_style(id: String, board_in: Vector2 = DEFAULT_BOARD_IN) -> Dicti
 	return c.get("front_line", FRONT_LINE)
 
 
+## Front Line on an edge pair: `axis` "z" is the catalogue's long-edge style; "x" is the short-edge strip built
+## from the board (12" deep from the left/right edge, the board's full depth long; AoFS Advanced 3.6.1 p.6).
+static func front_line_style_for_axis(axis: String, board_in: Vector2 = DEFAULT_BOARD_IN) -> Dictionary:
+	if axis != "x":
+		return get_style("front_line", board_in)
+	var w := board_in.x
+	var d := board_in.y
+	var depth := 12.0
+	return {"family": "standard", "zones": {
+		"1": [[[-w / 2.0, -d / 2.0], [-w / 2.0 + depth, -d / 2.0], [-w / 2.0 + depth, d / 2.0], [-w / 2.0, d / 2.0]]],
+		"2": [[[w / 2.0 - depth, -d / 2.0], [w / 2.0, -d / 2.0], [w / 2.0, d / 2.0], [w / 2.0 - depth, d / 2.0]]]},
+	}
+
+
 ## A player-drawn deployment zone (Custom Zones: its corners in world metres, the table's centre at the origin) as the
 ## AI's deployment reads a catalog zone: `rect`, its bounding box in world XZ metres (what the placer scans), and `shapes`,
 ## the one polygon in centred table inches, rounded to whole inches (what the rules core judges a base against). {} for

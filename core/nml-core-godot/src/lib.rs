@@ -405,6 +405,20 @@ impl NmlCore {
         out
     }
 
+    /// Spell names `caster` has already tried in handle `h`'s open activation (`nml_core::activation::tried_spells`,
+    /// gated on `EPOCH_179_CASTER_ONCE_PER_SPELL`).
+    #[func]
+    fn tried_spells(&mut self, h: i64, caster: GString) -> PackedStringArray {
+        let Some(i) = self.index(h) else { return PackedStringArray::new() };
+        let rules_epoch = self.seams_at_header_epoch().rules_epoch;
+        let slot = self.slab[i].as_ref().unwrap();
+        let mut out = PackedStringArray::new();
+        for name in nml_core::activation::tried_spells(&slot.cap.state, &caster.to_string(), rules_epoch) {
+            out.push(&GString::from(name.as_str()));
+        }
+        out
+    }
+
     /// The volley_shots DOOR: the weapons `unit`'s volley fires, read from the resolver's own selection seam on a
     /// throw-away replay of `transcript` (the session's inputs plus the `{"t":"intent","shoot":..}`) on handle `h`.
     /// `enforce` as `step_activation`'s. `h` is only read: no slot is made, nothing is rolled. `{"step", "exact", "shots": [{"target", "member", "weapon",
@@ -497,6 +511,7 @@ impl NmlCore {
     #[func]
     fn rush_shot_refusal(&mut self, h: i64, unit: GString, declared: i64, transcript: VarArray) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let seams = self.seams_for_step();
         let slot = self.slab[i].as_ref().unwrap();
         let state = &slot.cap.state;
         let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
@@ -504,7 +519,7 @@ impl NmlCore {
             Ok(t) => t,
             Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
         };
-        let why = nml_core::activation::rush_shot_refusal(&slot.statics, state, si, declared, &t);
+        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams.rules_epoch);
         vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
     }
 
@@ -859,6 +874,16 @@ impl NmlCore {
         actcall::hit_and_run_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, after_shoot, attacked)
     }
 
+    /// End-of-activation Dash step (`sim::dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198) on handle `h`.
+    #[func]
+    fn dash_step(&mut self, h: i64, unit: GString, state: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let (seams, absent) = (self.seams_for_step(), Terrain::absent());
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::dash_step_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, state)
+    }
+
     /// Read the human post-shot drag lock without running the automatic move or spending its stamp.
     #[func]
     fn hit_and_run_proposal(&mut self, h: i64, unit: GString, distance_in: f64, shot_round: i64, replacing: bool) -> VarDictionary {
@@ -914,6 +939,18 @@ impl NmlCore {
         let ask = movecall::Ask { unit: &unit, kind, dest, target: &target, band_in, fast, guard,
             rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), player };
         movecall::unit_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &ask)
+    }
+
+    /// The move door's Aircraft run (one-core-move MV-6): `unit`'s mandatory straight run on handle `h` along `heading`
+    /// (XZ) for `move_in` inches inside the table's half extents `half_m` (world metres), checked by the door's legality
+    /// checker; answers `movecall::aircraft_move_of` in `unit_move`'s shape (`ok` false = the table holds).
+    #[func]
+    fn aircraft_move(&mut self, h: i64, unit: GString, heading: Vector2, move_in: f64, half_m: Vector2, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        movecall::aircraft_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), [heading.x, heading.y],
+            move_in, [half_m.x as f64, half_m.y as f64], u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// DOOR (T25): whether `unit` may take an activation of its own on handle `h` at `rules_epoch` — the core's
@@ -2198,6 +2235,33 @@ impl NmlCore {
         nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
     }
 
+    /// The picks every picking skirmish aura of `units` takes before the first unit deploys, at `rules_epoch`
+    /// (`nml_core::rules::deployment_aura_picks`): one `[key, name, player, cost, rules]` row per unit of one side, in its
+    /// book `system` / `faction`. Answers one `{bearer, aura, picks, line}` per aura; empty below the epoch and outside the
+    /// skirmish books. The rule is the core's; this only converts.
+    #[func]
+    fn deployment_aura_picks(&mut self, system: GString, faction: GString, units: VarArray, rules_epoch: i64) -> VarArray {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let units: Vec<nml_core::rules::PickUnit> = units.iter_shared().filter_map(|v| {
+            let row = v.try_to::<VarArray>().ok()?;
+            Some(nml_core::rules::PickUnit {
+                key: plain::text(&row.get(0)?), name: plain::text(&row.get(1)?), player: plain::int(&row.get(2)?),
+                cost: plain::int(&row.get(3)?),
+                rules: plain::any_array(&row.get(4)?).iter_shared().map(|r| plain::text(&r)).collect(),
+            })
+        }).collect();
+        nml_core::rules::deployment_aura_picks(reg, &system.to_string(), &faction.to_string(), &units, rules_epoch.max(0) as u32)
+            .iter().map(|p| {
+                let mut d = VarDictionary::new();
+                d.set("bearer", p.bearer.as_str());
+                d.set("aura", p.aura.as_str());
+                d.set("picks", &p.picks.iter().map(|k| k.as_str().to_variant()).collect::<VarArray>());
+                d.set("line", p.line.as_str());
+                d.to_variant()
+            }).collect()
+    }
+
     /// DOOR-R: the Royal Legion family's range bonus of the unit `profile` (the table's profile dictionary;
     /// `nml_core::unit::royal_legion_range_in`), for a unit read with no board. The board's live bonus is `shoot_reach`.
     #[func]
@@ -2218,6 +2282,16 @@ impl NmlCore {
         d.set("quick_shot", f.quick_shot);
         d.set("versatile_reach_range_in", f.versatile_reach_range_in);
         d
+    }
+
+    /// Quick Shot door (`nml_core::unit::quick_shot_allows`): own Quick Shot rule, own shooting grant,
+    /// or (from `PENDING_EPOCH_MARK_GRANTS`) an attackers-side Quick Shot mark on the target.
+    #[func]
+    fn quick_shot_allows(&mut self, profile: VarDictionary, own: Variant, target: Variant, rules_epoch: i64) -> bool {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
+        nml_core::unit::quick_shot_allows(reg, &crate::plain::profile_of(&profile), &own, &target, rules_epoch.max(0) as u32)
     }
 
     /// MOR-15 (rules 3.6, `EPOCH_73_V36`): a WEAPON-borne "Spell Amplifier" adds its `casting_mod` to the bearer's own
@@ -2558,6 +2632,13 @@ impl NmlCore {
         d
     }
 
+    /// The play-time granted rules the core plays on their recipient by these exact names (`mods::PLAY_TIME_GRANTS`):
+    /// the table's solo "not automated" note mutes a live grant only when its name is listed. The list is the core's.
+    #[func]
+    fn play_time_grants(&self) -> PackedStringArray {
+        nml_core::mods::PLAY_TIME_GRANTS.iter().map(|n| GString::from(*n)).collect()
+    }
+
     /// The granted bases of a unit's carried "<X> Aura" rules (`unit::table_aura_granted_bases`, the old
     /// `AiEv.aura_granted_rules`): `view` is the member dictionary (`plain::profile_of`-shaped) - `game_system`,
     /// `faction_folder`, `special_rules` and `attached_hero_rules` (one rule list per attached hero). Answers one
@@ -2571,6 +2652,18 @@ impl NmlCore {
         let p = crate::plain::profile_of(&view);
         nml_core::unit::table_aura_granted_bases(reg, &p, epoch)
             .iter().map(|b| GString::from(b.as_str())).collect()
+    }
+
+    /// The name the core reads a picked skirmish aura grant `rule` ("<X> (aura)") under, for `system` / `faction` at
+    /// `rules_epoch` (`unit::picked_aura_read`), "" when the grant is read as it stands: the table's solo "not automated"
+    /// note stays silent for a grant the core plays this way. The rule is the core's; this only converts.
+    #[func]
+    fn picked_aura_grant_read(&mut self, system: GString, faction: GString, rule: GString, rules_epoch: i64) -> GString {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let read = nml_core::unit::picked_aura_read(reg, &system.to_string(), &faction.to_string(), &rule.to_string(),
+            u32::try_from(rules_epoch).unwrap_or(0));
+        GString::from(read.unwrap_or_default().as_str())
     }
 
     /// Whether EVERY living member of the joined unit carries `rule` (`unit::table_rule_on`, All). `view` is
@@ -3279,6 +3372,7 @@ impl NmlCore {
         out.set("picks", &ids(&plan.picks));
         out.set("grant", plan.grant.as_str());
         out.set("add", &ids(&plan.add));
+        out.set("log", &ids(&plan.log));
         out
     }
 
@@ -3300,6 +3394,29 @@ impl NmlCore {
             let all = plain::any_array(&rules);
             out.set("lost", &lost.iter().map(|s| s.as_str().to_variant()).collect::<VarArray>());
             out.set("rules", &keep.into_iter().filter_map(|i| all.get(i)).collect::<VarArray>());
+        }
+        out
+    }
+
+    /// [[key, printed name, off the table], ...] and [[alive count, printed rules], ...] of one picking source: from 194
+    /// the picks that keep a fallen aura's grant and their battle-log lines (`unit::fallen_aura_keeps`), {} while a living
+    /// member carries the aura and below 194.
+    #[func]
+    fn fallen_aura_keeps(&self, rules_epoch: i64, aura: GString, picks: VarArray, members: VarArray) -> VarDictionary {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let members = members.iter_shared().filter_map(|value| {
+            let pair = value.try_to::<VarArray>().ok()?;
+            Some((plain::int(&pair.get(0)?) > 0, names(&pair.get(1)?)))
+        }).collect();
+        let rows: Vec<_> = picks.iter_shared().filter_map(|v| {
+            let row = v.try_to::<VarArray>().ok()?;
+            Some((plain::text(&row.get(0)?), plain::text(&row.get(1)?), plain::flag(&row.get(2)?)))
+        }).collect();
+        let source = nml_core::unit::AuraSource { aura: aura.to_string(), picks: rows.iter().map(|r| r.0.clone()).collect(), members };
+        let mut out = VarDictionary::new();
+        if let Some((keep, lines)) = nml_core::unit::fallen_aura_keeps(u32::try_from(rules_epoch).unwrap_or(0), &source, &rows) {
+            out.set("keep", &keep.iter().map(|s| s.as_str().to_variant()).collect::<VarArray>());
+            out.set("lines", &lines.iter().map(|s| s.as_str().to_variant()).collect::<VarArray>());
         }
         out
     }
@@ -3385,13 +3502,14 @@ impl NmlCore {
     /// (`state` = its `rng.state`, `unit::bounding_roll`), the maps read at `rules_epoch`. `{"rule", "dice", "plus",
     /// "faces", "inches", "state"}`; the caller writes `state` back, so every later draw stays where its own dice would
     /// have left it. `{}` without one.
-    #[func]
-    fn bounding_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary {
+    fn roll_place_spec(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64, dash: bool) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
-        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let epoch = rules_epoch.max(0) as u32;
+        reg.set_rules_epoch(epoch);
         let mut d = VarDictionary::new();
-        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        let prof = crate::plain::profile_of(&profile);
+        let Some(spec) = (if dash { nml_core::unit::dash_place_pick(reg, &prof, epoch) } else { nml_core::unit::bounding_place_pick_at(reg, &prof, epoch) }) else { return d };
         let mut rng = nml_core::rng::GodotRng { state: state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
         let faces = nml_core::unit::bounding_roll(&spec, &mut rng);
         // The flat inches are whole (the table always read them through `int()`).
@@ -3405,16 +3523,25 @@ impl NmlCore {
         d
     }
 
-    /// The Bounding family member the unit `profile` moves by on activation, with no roll (`unit::bounding_place_pick`, the
+    #[func] fn bounding_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary { self.roll_place_spec(profile, rules_epoch, state, false) }
+
+    /// End-of-activation Dash roll (`unit::dash_place_pick` + `unit::bounding_roll`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+    /// Returns `{}` when `shaken` or Immobile (`unit::is_unmovable`), matching `sim::tray_dash`.
+    #[func] fn dash_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64, shaken: bool) -> VarDictionary {
+        if shaken { VarDictionary::new() } else { self.roll_place_spec(profile, rules_epoch, state, true) }
+    }
+
+    /// The Bounding family member the unit `profile` moves by on activation, with no roll (`unit::bounding_place_pick_at`, the
     /// pick `bounding_roll` rolls for), the maps read at `rules_epoch`: `{"rule", "dice", "plus"}`, `{}` without one. The
     /// table's worst-case reach (3" per die plus the flat: the human's rings and strict cap, the capture's advance bonus).
     #[func]
     fn bounding_place(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
-        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let epoch = rules_epoch.max(0) as u32;
+        reg.set_rules_epoch(epoch);
         let mut d = VarDictionary::new();
-        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        let Some(spec) = nml_core::unit::bounding_place_pick_at(reg, &crate::plain::profile_of(&profile), epoch) else { return d };
         // The flat inches are whole (the table always read them through `int()`).
         d.set("rule", &GString::from(&spec.name));
         d.set("dice", spec.dice);
@@ -3846,7 +3973,8 @@ impl NmlCore {
     /// Why a hand-placed unit breaks deployment (`deployment::deploy_break`, warn and allow). `query_json`:
     /// `{"unit": [base...], "scout": bool, "enemies": [base...] (the enemy's bases), "enemy_facts": [[scout, reserved,
     /// off_table]...] (one row per enemy base; the core keeps the bases the Scout gap counts; absent = all),
-    /// "area": "edge" | "style" | "custom", "board_d_in", "neg_z" (edge), "zones" (style: the side's catalogue polygons),
+    /// "area": "edge" | "edge_x" | "style" | "custom", "board_d_in", "neg_z" (edge), "board_w_in", "neg_x" (edge_x),
+    /// "zones" (style: the side's catalogue polygons),
     /// "epoch"}`, a base `[x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw]`. Returns `{"kind": "" | "scout_gap" |
     /// "outside_zone" | "past_edge", "gap_in", "enemy", "far_in", "limit_in"}`.
     #[func]
@@ -3862,6 +3990,7 @@ impl NmlCore {
         };
         let area = match q["area"].as_str().unwrap_or("") {
             "edge" => DeployArea::Edge { board_d_in: q["board_d_in"].as_f64().unwrap_or(0.0), neg_z: q["neg_z"].as_bool().unwrap_or(false) },
+            "edge_x" => DeployArea::EdgeX { board_w_in: q["board_w_in"].as_f64().unwrap_or(0.0), neg_x: q["neg_x"].as_bool().unwrap_or(false) },
             "style" => DeployArea::Style(nml_core::objectives::zones_of_list(&q["zones"])),
             _ => DeployArea::Custom,
         };
@@ -3930,20 +4059,27 @@ impl NmlCore {
     /// count), the roll-off for the first placer, then alternate markers outside both deployment zones, over 9" apart and
     /// never on impassable terrain. `query_json`: `{"seed", "count" (the mission's raw catalog value), "style" (a
     /// DeploymentCatalog style), "cells": [[cx, cz, type], ...] (the board's 3" grid, non-empty cells), "n" (grid
-    /// dimension), "table_in": [w, d]}`. Returns the stamp `{mode, count_roll, first_placer, layout_seed, edge_margin_in,
-    /// positions: [[x, z], ...] (integer inches, table-centred), placed_by, swept}`.
+    /// dimension), "table_in": [w, d], "ai_slots" (optional: the slots that place by the Solo & Co-op procedure),
+    /// "placer" (optional: single-placer slot for missions such as Smash & Grab; 0 or omitted = alternating),
+    /// "rules_epoch" (optional, 0 = the recorded draw)}`. Returns the stamp `{mode, count_roll, first_placer, layout_seed,
+    /// edge_margin_in, positions: [[x, z], ...] (integer inches, table-centred), placed_by, swept, log}` (`log`: one
+    /// battle-log line per AI marker, `objectives::generate_solo_for`).
     #[func]
     fn objectives_generate(&self, query_json: GString) -> VarDictionary {
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
         let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
-        let pairs: Vec<((i64, i64), i32)> = q["cells"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
-            .filter_map(|c| c.as_array().filter(|c| c.len() >= 3).map(|c| ((int(&c[0]), int(&c[1])), int(&c[2]) as i32)))
-            .collect();
-        let cells = nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"]));
-        let zones = nml_core::objectives::zones_of_style(&q["style"]);
+        let cells = objective_cells(&q);
         let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
         let count = if q["count"].is_null() { serde_json::json!("d3+2") } else { q["count"].clone() };
-        let lay = nml_core::objectives::generate(int(&q["seed"]), &count, &zones, &cells, size(0, 72.0), size(1, 48.0));
+        let ai: Vec<i64> = q["ai_slots"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
+        let placer = match int(&q["placer"]) { p if p > 0 => Some(p), _ => None };
+        let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
+        let mut lay = nml_core::objectives::generate_solo_for(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
+            size(1, 48.0), &ai, placer, epoch);
+        if nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+            nml_core::objectives::ground::Ground::new(&cells, &q["board"], &q["style"], size(0, 72.0), size(1, 48.0))
+                .adjust_layout(&mut lay, &ai);
+        }
         let mut positions = VarArray::new();
         for &(x, z) in &lay.positions {
             positions.push(&varray![x, z].to_variant());
@@ -3957,6 +4093,87 @@ impl NmlCore {
         d.set("positions", &positions);
         d.set("placed_by", &lay.placed_by.iter().copied().collect::<PackedInt64Array>());
         d.set("swept", lay.swept);
+        d.set("log", &lay.log.iter().map(|l| GString::from(l.as_str())).collect::<PackedStringArray>());
+        d
+    }
+
+    /// One AI marker while the players place in turns (`objectives::ai_ply`). `query_json`: `{"seed", "ply" (0-based),
+    /// "placer", "placed": [[x, z], ...] (integer inches), "style", "cells", "n", "table_in": [w, d], "rules_epoch"}`.
+    /// Returns `{pos: [x, z], log}` (`log` empty below the procedure's epoch), or `{}` when no legal spot is left.
+    #[func]
+    fn objectives_ai_ply(&self, query_json: GString) -> VarDictionary {
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let (int, cells, placed) = objective_query(&q);
+        let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
+        let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
+        let mut d = VarDictionary::new();
+        if let Some(((x, z), log)) = nml_core::objectives::ai_ply(int(&q["seed"]), int(&q["ply"]), int(&q["placer"]),
+            &placed, &q["style"], &cells, size(0, 72.0), size(1, 48.0), epoch) {
+            d.set("pos", &varray![x, z]);
+            d.set("log", &GString::from(log.unwrap_or_default().as_str()));
+        }
+        d
+    }
+
+    /// The defender's one marker within `radius_in` of the table centre (The Raid, The Rescue, Last Stand), placed by an AI
+    /// defender with the Solo & Co-op procedure (`objectives::solo_disc_spot`). `query_json`: `{"seed", "radius_in",
+    /// "cells", "n", "table_in": [w, d] (inches), "style" (the DeploymentCatalog style: the defender's own edge),
+    /// "placer", "rules_epoch"}`.
+    /// Returns `{pos: [x, z] (integer inches, table-centred), log}`, or `{}` below the epoch (the marker keeps the centre).
+    #[func]
+    fn objectives_disc_spot(&self, query_json: GString) -> VarDictionary {
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
+        let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
+        let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
+        let mut d = VarDictionary::new();
+        if let Some(((x, z), log)) = nml_core::objectives::solo_disc_spot(int(&q["seed"]), int(&q["radius_in"]),
+            &objective_cells(&q), size(0, 72.0), size(1, 48.0), nml_core::objectives::solo_side_of(&q["style"], int(&q["placer"])),
+            int(&q["placer"]), epoch) {
+            d.set("pos", &varray![x, z]);
+            d.set("log", &GString::from(log.as_str()));
+        }
+        d
+    }
+
+    /// The VIP Escort marker of an AI defender within `band_in` of any edge (`objectives::solo_band_spot`). `query_json`:
+    /// `{"seed", "band_in", "cells", "n", "table_in": [w, d] (inches), "side" (the defender's own edge, -1 or 1),
+    /// "placer", "rules_epoch"}`. Returns `{pos: [x, z] (integer inches, table-centred), log}`, or `{}` below the epoch.
+    #[func]
+    fn objectives_band_spot(&self, query_json: GString) -> VarDictionary {
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
+        let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
+        let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
+        let mut d = VarDictionary::new();
+        if let Some(((x, z), log)) = nml_core::objectives::solo_band_spot(int(&q["seed"]), int(&q["band_in"]),
+            &objective_cells(&q), size(0, 72.0), size(1, 48.0), int(&q["side"]), int(&q["placer"]), epoch) {
+            d.set("pos", &varray![x, z]);
+            d.set("log", &GString::from(log.as_str()));
+        }
+        d
+    }
+
+    /// Why a human's marker spot is refused (`objectives::spot_refusal`, the gate every marker passes); the spot is in
+    /// whole table inches. `query_json`: `{"x", "z", "placed", "style", "cells", "n"}`. Returns `{}` when the spot is
+    /// legal, else `{reason: "too_close" | "in_zone" | "impassable", index, dist_in}` (`index`: the nearest blocking
+    /// marker in `placed`, with its distance in inches; -1 and 0.0 for the other reasons).
+    #[func]
+    fn objectives_spot_check(&self, query_json: GString) -> VarDictionary {
+        use nml_core::objectives::SpotRefusal;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let (int, cells, placed) = objective_query(&q);
+        let zones = nml_core::objectives::zones_of_style(&q["style"]);
+        let mut d = VarDictionary::new();
+        let (reason, index, dist) = match nml_core::objectives::spot_refusal(int(&q["x"]), int(&q["z"]), &placed, &zones, &cells) {
+            None => return d,
+            Some(SpotRefusal::TooClose { index, dist_in }) => ("too_close", index as i64, dist_in),
+            Some(SpotRefusal::InZone) => ("in_zone", -1, 0.0),
+            Some(SpotRefusal::Impassable) => ("impassable", -1, 0.0),
+        };
+        d.set("reason", reason);
+        d.set("index", index);
+        d.set("dist_in", dist);
         d
     }
 
@@ -4018,6 +4235,48 @@ impl NmlCore {
         let mut d = VarDictionary::new();
         d.set("attempts", &attempts);
         d.set("winner", r.winner);
+        d
+    }
+
+    /// The solo opponent's activation pick by deployment-edge sections (`ai_sections::pick`), live from
+    /// `acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS`. `query_json` = `{edge, w_m, d_m, units: [{id, x_m, z_m, prefer}]}`.
+    /// Below the epoch: `{"live": false}` and no draw. From it: the D3 and the die drawn off the caller's
+    /// `RandomNumberGenerator` (state written back), `{"live": true, "sizes": [n1, n2, n3], "rolled", "used", "die",
+    /// "picked" (index into units), "drawn_from" (the units the die ran over)}`; `{}` + `last_error()` on a null stream, a bad query or nothing to pick.
+    #[func]
+    fn ai_activation_section(
+        &mut self, rng: Option<Gd<godot::classes::RandomNumberGenerator>>, query_json: GString, rules_epoch: i64,
+    ) -> VarDictionary {
+        self.last_error.clear();
+        let mut d = VarDictionary::new();
+        if !nml_core::acts::rule_on(u32::try_from(rules_epoch).unwrap_or(0), nml_core::acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS) {
+            d.set("live", false);
+            return d;
+        }
+        let Some(mut stream) = rng else {
+            self.last_error = "ai_activation_section: null RandomNumberGenerator".to_string();
+            return d;
+        };
+        let q: nml_core::ai_sections::SectionQuery = match serde_json::from_str(&query_json.to_string()) {
+            Ok(q) => q,
+            Err(e) => {
+                self.last_error = format!("ai_activation_section: bad query: {e}");
+                return d;
+            }
+        };
+        let mut core_rng = nml_core::rng::GodotRng { state: stream.get_state(), inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
+        let Some(p) = nml_core::ai_sections::pick(&q, &mut core_rng) else {
+            self.last_error = format!("ai_activation_section: nothing to pick on edge '{}'", q.edge);
+            return d;
+        };
+        stream.set_state(core_rng.state);
+        d.set("live", true);
+        d.set("sizes", &p.sizes.iter().map(|&n| n as i64).collect::<PackedInt64Array>());
+        d.set("rolled", p.rolled);
+        d.set("used", p.used);
+        d.set("die", p.die);
+        d.set("picked", p.picked as i64);
+        d.set("drawn_from", p.drawn_from as i64);
         d
     }
 
@@ -4205,17 +4464,42 @@ impl NmlCore {
         }).collect()
     }
 
-    /// GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement,
-    /// `objectives::marker_positions_on`: `style_json` the deployment style, `board_json` the generated board's
-    /// `{tiers, solid_cells}` (`{}` = none), so a marker never stands in a solid cell. Pure data.
+    /// Positions-only callers retain their existing contract.
     #[func]
     fn mission_marker_positions(&self, placement: GString, edge_in: f64, style_json: GString, table_w_in: f64, table_d_in: f64,
         board_json: GString) -> PackedVector2Array {
-        let style: serde_json::Value = serde_json::from_str(&style_json.to_string()).unwrap_or_default();
-        let board = serde_json::from_str(&board_json.to_string()).ok().and_then(|v| nml_core::objectives::board_of(&v));
-        nml_core::objectives::marker_positions_on(&placement.to_string(), edge_in, &style, table_w_in, table_d_in,
-            board.as_ref().map(|(t, s)| (t, s.as_slice())))
-            .into_iter().map(|(x, z)| Vector2::new(x as f32, z as f32)).collect()
+        self.mission_marker_layout(placement, edge_in, style_json, table_w_in, table_d_in, board_json).at("positions").to()
+    }
+
+    /// The fixed mission anchors and one line per relocation. Older games keep GEN-20.
+    #[func]
+    fn mission_marker_layout(&self, placement: GString, edge_in: f64, style_json: GString, w: f64, d: f64,
+        board_json: GString) -> VarDictionary {
+        use nml_core::objectives::{self, ground::Ground};
+        let style = serde_json::from_str(&style_json.to_string()).unwrap_or_default();
+        let data: serde_json::Value = serde_json::from_str(&board_json.to_string()).unwrap_or_default();
+        let placement = placement.to_string();
+        let epoch = data["rules_epoch"].as_f64().unwrap_or_default() as u32;
+        let mut log = Vec::new();
+        let points = if nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+            let raw = objectives::marker_positions(&placement, edge_in, &style, w, d);
+            Ground::new(&objective_cells(&data), &data, &style, w, d).adjust(&raw, &placement, &[], false, |_, line| log.push(line))
+        } else {
+            let board = objectives::board_of(&data);
+            objectives::marker_positions_on(&placement, edge_in, &style, w, d, board.as_ref().map(|(t, s)| (t, s.as_slice())))
+        };
+        marker_result(points, log)
+    }
+
+    /// Editor coordinates are table-centred inches. Resolve both ends of a mirrored click together.
+    #[func]
+    fn objective_snap(&self, query: GString, click: Vector2, table: Vector2, mirror: bool) -> VarDictionary {
+        let q = serde_json::from_str(&query.to_string()).unwrap_or_default();
+        let (_, cells, placed) = objective_query(&q);
+        let placed: Vec<_> = placed.into_iter().map(|(x, z)| (x as f64, z as f64)).collect();
+        let ground = nml_core::objectives::ground::Ground::new(&cells, &q["board"], &q["style"], table.x.into(), table.y.into());
+        let mut log = Vec::new();
+        marker_result(ground.adjust(&[(click.x.into(), click.y.into())], "editor", &placed, mirror, |_, line| log.push(line)), log)
     }
 
     /// AI Ambush / reserve arrival placement (`deployment::arrive_one_plan_for_facts`): resolves
@@ -4460,6 +4744,12 @@ impl NmlCore {
     #[func]
     fn transport_can_embark(&self, query: VarDictionary) -> VarDictionary {
         deploycall::can_embark(&query)
+    }
+
+    /// The legal deployment edges for `system` at `rules_epoch`, each with its opposite edge.
+    #[func]
+    fn deploy_edges(&self, system: GString, rules_epoch: i64) -> VarDictionary {
+        deploycall::edges(&system.to_string(), rules_epoch.max(0) as u32)
     }
 
     /// P-4 — one side's deployment setup after the roll-off winner picked the edges: `query_json` = `{mission,
@@ -4758,6 +5048,7 @@ impl NmlCore {
         d.set("range_in", f.range_in);
         d.set("advance_in", f.advance_in);
         d.set("rush_in", f.rush_in);
+        if f.ap_mod != 0 { d.set("ap_mod", f.ap_mod); }   // only the AP once-record carries the key: older records stay identical
         d.set("grants_rule", f.grants_rule.as_str());
         d.set("scope", f.scope.as_str());
         d.set("beneficiary", r.beneficiary.as_str());
@@ -4894,10 +5185,43 @@ impl NmlCore {
 
     /// The rule a landed marked-target spell (Coordinated Aggression, Ancestral Guidance) hands friendly attackers of the picked
     /// unit at `rules_epoch`, "" otherwise (`spell::marked_target_grant`): the table's record carries it as an attackers-side
-    /// once-record scoped to shooting, the same record the core's cast places.
+    /// once-record in the grant's scope (`marked_target_scope`), the same record the core's cast places.
     #[func]
     fn marked_target_grant(&self, spell: GString, rules_epoch: i64) -> GString {
         GString::from(nml_core::spell::marked_target_grant(&spell.to_string(), rules_epoch.max(0) as u32))
+    }
+
+    /// Whether the core's own cast resolves a landed `effect_kind` spell at `rules_epoch` (`spell::tray_resolves_utility`): the
+    /// table then writes no manual-application note for it.
+    #[func]
+    fn tray_resolves_utility(&self, spell: GString, effect_kind: GString, rules_epoch: i64) -> bool {
+        nml_core::spell::tray_resolves_utility(&spell.to_string(), &effect_kind.to_string(), u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// The attack a marked-target `grant` is read and spent by (`spell::mark_scope`): "melee" for Berserker Frenzy's mark,
+    /// "shooting" for the others. The table's record takes it, so the core reads and spends the record as its own cast's.
+    #[func]
+    fn marked_target_scope(&self, grant: GString) -> GString {
+        GString::from(nml_core::spell::mark_scope(&grant.to_string()))
+    }
+
+    /// The terrain a landed Cursed Stride / Summoned Vipers / Aura of Pestilence / Desert Storm makes the picked unit count as
+    /// being in once at `rules_epoch`, "" otherwise (`spell::terrain_mark_of`): the table's record carries it as a once-grant.
+    #[func]
+    fn terrain_mark(&self, spell: GString, rules_epoch: i64) -> GString {
+        GString::from(nml_core::spell::terrain_mark_of(&spell.to_string(), rules_epoch.max(0) as u32))
+    }
+
+    /// The own-weapon AP once-record a landed Corrode Weapons / Elemental Form / Psy-Emowerment leaves at `rules_epoch`
+    /// (`spell::utility_ap_once`): `{ap_mod, scope}`, empty otherwise. The table's record takes its number from here.
+    #[func]
+    fn utility_ap_once(&self, spell: GString, rules_epoch: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some((ap, scope)) = nml_core::spell::utility_ap_once(&spell.to_string(), rules_epoch.max(0) as u32) {
+            d.set("ap_mod", ap);
+            d.set("scope", scope);
+        }
+        d
     }
 
     /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
@@ -6270,16 +6594,11 @@ fn table_profile_out(p: &nml_core::unit::ShootProfile, rules: &Variant) -> VarDi
     d
 }
 
-/// The table's activation step path seams, layered on top of the header epoch's seams.
-/// Forces `hero_attach: true` AND `no_engage_fold: false` so joined heroes participate in
+/// The table's activation step path seams, layered on top of the header epoch's seams (`plan::table_step_seams`, which
+/// the golden harness plays too). Forces `hero_attach: true` AND `no_engage_fold: false` so joined heroes participate in
 /// `engage_gap_in` regardless of the AI preset's `BattleSim.hero_fold_enabled()` search knob.
 fn step_seams(base: Seams) -> Seams {
-    Seams {
-        moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true, no_engage_fold: false,
-        range_by_base_edge: true, fire_in_range_only: true, casualties_bearers_last: true,
-        hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
-        ..base
-    }
+    nml_core::plan::table_step_seams(base)
 }
 
 fn coherency_bases(q: &serde_json::Value, standing_height: bool) -> Vec<nml_core::coherency::Base> {
@@ -6331,6 +6650,38 @@ fn reach_dict(statics: &[UnitStatic], st: &nml_core::state::State, shooter: &GSt
     d.set("aircraft_cut_in", r.aircraft_cut_in);
     d.set("shroud", r.shroud);
     d
+}
+
+/// The parts of an objective query both turn-by-turn doors read: the integer reader (whole inches; a float rounds),
+/// the board's non-empty 3" cells (`"cells": [[cx, cz, type], ...]`, `"n"`) and the markers `"placed": [[x, z], ...]`.
+#[allow(clippy::type_complexity)]
+fn objective_query(q: &serde_json::Value) -> (fn(&serde_json::Value) -> i64, nml_core::objectives::Cells, Vec<(i64, i64)>) {
+    fn int(v: &serde_json::Value) -> i64 {
+        v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64)).unwrap_or(0)
+    }
+    let rows = |key: &str| q[key].as_array().map(|a| a.as_slice()).unwrap_or(&[]).to_vec();
+    let pairs: Vec<((i64, i64), i32)> = rows("cells").iter()
+        .filter_map(|c| c.as_array().filter(|c| c.len() >= 3).map(|c| ((int(&c[0]), int(&c[1])), int(&c[2]) as i32)))
+        .collect();
+    let placed = rows("placed").iter().filter_map(|p| p.as_array().filter(|p| p.len() >= 2).map(|p| (int(&p[0]), int(&p[1]))))
+        .collect();
+    (int, nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"])), placed)
+}
+
+fn marker_result(points: Vec<(f64, f64)>, log: Vec<String>) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    d.set("positions", &points.into_iter().map(|(x, z)| Vector2::new(x as f32, z as f32)).collect::<PackedVector2Array>());
+    d.set("log", &log.iter().map(|l| GString::from(l.as_str())).collect::<PackedStringArray>());
+    d
+}
+
+/// The board's non-empty 3" cells of an objective query (`"cells": [[cx, cz, type], ...]`, `"n"`: grid dimension).
+fn objective_cells(q: &serde_json::Value) -> nml_core::objectives::Cells {
+    let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
+    let pairs: Vec<((i64, i64), i32)> = q.get("grid").unwrap_or(&q["cells"]).as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
+        .filter_map(|c| c.as_array().filter(|c| c.len() >= 3).map(|c| ((int(&c[0]), int(&c[1])), int(&c[2]) as i32)))
+        .collect();
+    nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"]))
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # Niemandsland — Status & Roadmap
 
-**Version:** 0.3.15.0-alpha *(public alpha — forward-looking backlog in [`docs/ROADMAP.md`](docs/ROADMAP.md))* · **Engine:** Godot 4.6 · **Branch:** `main`
+**Version:** 0.3.16.0-alpha *(public alpha — forward-looking backlog in [`docs/ROADMAP.md`](docs/ROADMAP.md))* · **Engine:** Godot 4.6 · **Branch:** `main`
 
 This is the single source of truth for what works, what's in progress, and what's
 planned. Architecture details live in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md);
@@ -13,17 +13,17 @@ the full change history is in `git log`.
 setup ("Who is at the table?") and let NACHTMAHR bring a list of its own (faction, 1000–3000 pts and its seat
 selectable). On Linux, Windows and macOS
 builds NACHTMAHR searches its moves with a **trained neural network (value net)** that ships with
-the game, inside the bundled Rust rules core; when that core does not load, it plays
-the **rule-based decision tree**. No language model, and **every decision is made offline**: the same inputs produce the same decisions, and
+the game, inside the bundled Rust rules core (if the network does not load, the same core search runs
+with a hand-written evaluation). The game needs the core: without it the start menu shows a "Rules core
+missing" screen and opens no table. No language model, and **every decision is made offline**: the same inputs produce the same decisions, and
 nothing about a turn leaves the machine. One qualification, because "no network call" was too broad:
 if you let NACHTMAHR bring **its own** list, that list is fetched from the asset CDN the first time
 and cached (see below), so the very first Solo table with NACHTMAHR's own list needs a connection. Your own
 imported armies, and every decision NACHTMAHR makes, need none.
-**A four-grade difficulty ladder** (#1126 and
-#1127, shipped in 0.3.14.0): Dämmerung, Zwielicht and Finsternis play the decision tree; **Albtraum**, the default,
-plays with Erlkönig, NACHTMAHR's stronger model, where the core and its model load (otherwise the
-tree's ceiling). The picker sits in the solo panel and the choice is remembered
-(`scripts/solo/solo_grade.gd`). Every grade plays by the rules. The match
+**Single shipped solo strength** (#4671): the solo picker offers only **NACHTMAHR** at its strongest
+shipped preset — **Erlkönig** where the rules core and its trained model load, else the core search's
+hand leaf — and raises any older saved lower grade to NACHTMAHR on load (`scripts/solo/solo_grade.gd`);
+tutorial lessons keep their in-memory Dämmerung preset. Every match plays by the rules. The match
 runs the rulebook flow end to end: roll-off → the winner picks a table edge and deploys
 first → both sides alternate unit by unit with explicit hand-over clicks → scout phase (rules 3.6:
 up to 9″ ahead of the zone, more than 9″ from enemies that are not Scouts) → the roll-off winner opens round 1. Ambush / Infiltrate reserves wait off
@@ -66,7 +66,7 @@ automatically for both sides: the core combat set (Deadly, Blast, Takedown, Coun
 Fear, Rending, Furious, Relentless …), the modifier families (Stealth / Evasive / Shielded /
 Fortified / Guarded, the conditional-AP family, the "X Aura" variants) and the behaviour rules
 (Aircraft, Strider / Flying terrain, Hit & Run, Retaliate, Strafing, Re-Deployment, Vanguard,
-Bounding, Teleport …) — **100 % coverage over the bundled opponent lists**. The last book-wide census
+Bounding, Teleport …). The last book-wide census
 (`core/nml-core-py/tools/rule_universe_census.py`, 2026-09-13) counted **446 of 452 rule names (98.7 %)**
 at every layer of that time (registry, table mechanics, Rust core, value encoder) on the 3.5 books. It
 predates the 3.6.1 army books and the move of every rule into the rules core (the table-side rule copies
@@ -85,9 +85,9 @@ volume, and a sight query is a single 3D eye-to-eye segment — so the ruler's v
 fan, the engine and the AI can never disagree.
 
 **Rules 3.6 (shipped in 0.3.15.0)** — Grimdark Future and Age of Fantasy play OnePageRules 3.6
-(`_meta.core_version` 3.6.0 in `assets/solo/rules_mechanics_gf.json` and `_aof.json`), from army books at
-edition 3.6.1 (rules epoch 110); Firefight, Skirmish and
-Regiments stay on 3.5.1 until they are ported. The rules version shows next to the game version, an older book
+(`_meta.core_version` 3.6.1 since 0.3.16, 3.6.0 before, in `assets/solo/rules_mechanics_gf.json` and `_aof.json`), from army books at
+edition 3.6.1; Firefight and Skirmish play the 3.6.1 core rules (`rules_mechanics_gff.json`,
+`_aofs.json`), and Regiments stays on 3.5.1 until it is ported. The rules version shows next to the game version, an older book
 imports with a warning, and a save or an online room on other rules is refused. The 3.6 port began at rules
 epoch 73, and every later rules change gets its own rules epoch, so a recording replays at its own stamp. Examples: ruins no longer block sight (they
 are Unstable), Cumbersome units may only Hold or Advance, charges are measured edge to edge before the move, and
@@ -343,13 +343,102 @@ on demand from Cloudflare R2 (content-addressed `sha256.glb`, served from the as
 mapped by [`assets/model_manifest.json`](assets/model_manifest.json). Builds stay slim
 (GLBs are gitignored + excluded from every export preset); the editor/game fetches
 models at runtime. The publish tooling lives in the private pipeline repository. See
-[`docs/ASSET_DELIVERY.md`](docs/ASSET_DELIVERY.md). **Live today: 1,185 models across
-44 factions** (verified retrievable on R2 via `assets.niemandsland.xyz`) — from Alien Hives
-(41) and Robot Legions / Orc Marauders (29 each) through recent additions
-(havoc_brothers 26, dark_brothers 27, war_disciples 24) to the newest — **Mummified
-Undead** (171 modular socket + composition entries: mounts, chariots, fixed
-heavy-weapon variants), flipped live on R2 2026-07-15. Remaining factions are 2D
-generated and pick-ready.
+[`docs/ASSET_DELIVERY.md`](docs/ASSET_DELIVERY.md). The live manifest the game loads from the
+asset CDN lists **2,113 model entries across 53 factions** (counted 2026-12-19); the copy in this
+repo, used offline and on first run, lists 1,014 entries across 43 factions. An entry is one
+model or one modular part (mount, rider, weapon variant).
+
+### Feature summary (moved from the README)
+
+This section expands on the [README overview](README.md#features).
+
+- **Solo mode vs NACHTMAHR** — play a whole game against the built-in opponent.
+  NACHTMAHR searches for moves offline using the Rust rules core. When available, a trained
+  neural network bundled with the game helps it evaluate positions. If the rules core fails
+  to load, the start menu explains why the table cannot open. Mark an imported army as AI-controlled,
+  or let NACHTMAHR bring one of its own pre-built lists (fetched at runtime, cached locally).
+  Deployment is a click-guided rulebook flow (roll-off, alternating placement, scouts, ambush
+  arrivals), and you shoot, fight and cast through the radial menu with real dice in the tray.
+  On 2026-12-19 we counted special-rule occurrences in the 3.6.1 army books for which the
+  rules core had no model. We found 0 of 25,144 in Grimdark Future, 1 of 11,818 in Age of Fantasy,
+  0 of 17,773 in Firefight and 0 of 9,979 in Skirmish. We did not measure Regiments.
+  **Every applied rule writes its own battle-log line.** The log also names rules you need
+  to apply by hand. When your unit takes wounds and the choice matters (Tough models,
+  mixed loadouts), **you allocate them by clicking** — LMB places one wound, RMB auto-allocates
+  the rest. The solo picker offers one opponent, NACHTMAHR at full strength; the Trial by Fire lessons
+  play a gentler preset.
+- **Missions** — the Mission picker in the solo panel lists 18 catalogue missions (Relic Hunt, Capture & Hold,
+  The Raid, Ambush, Last Stand, VIP Escort, The Rescue, Smash & Grab and more) next to the plain Duel;
+  the setup follows the mission's roles, deployment zones and round limit.
+- **Combat effects** — what a resolved attack or cast did is drawn at the table (result marks, shots,
+  falls, spells, hero auras); it only shows the rules' own results. One **Combat Effects** switch and a
+  **Gore** setting (Off / Normal / Extra) sit in the Settings graphics panel. **Calm Mode**
+  (accessibility, off by default) turns down combat effects, motion, tilt-shift and pulsing selection
+  aids in one click and puts your own choices back when you switch it off.
+- **3D tabletop** — choose the table size (6×4 ft default, 4×4, or custom 12–240 in) and one of six
+  biomes before the match (Firefight and Skirmish lay their own board and ask for no biome); on the
+  Medium preset and above the biome also dresses the table (display only). Orbit/pan/zoom camera.
+- **Generated battlefields** — Tiefwerk for Firefight and the ruined town for Skirmish: the game builds
+  a whole 4×4 ft board, a pasted board code lays the same board again, **New board** redraws it
+  (online both players must agree), and a save keeps it.
+- **Object handling** — click / Alt-click / box select, drag, rotate, copy / paste /
+  duplicate, formation arrangement (rows `1`–`9`, arrow `Shift`+`A`) with constant base-edge
+  spacing across base sizes.
+- **Dice** — physics D6 dice via our own MIT dice scripts (`dice_tray.gd` / `dice_d6.gd`),
+  rendered in a scaled SubViewport (see [Scaling](README.md#scaling-conventions)); click a die to colour-tag
+  it (e.g. red = Rending), with the cup composition and colours synced live in multiplayer.
+- **Measurement** — distance measuring in inches.
+- **Map layout editor** — top-down 3″ grid, terrain pieces (ruins / forest /
+  container / dangerous), front-line + custom-polygon deployment zones, objectives,
+  auto-generate, 3D overlay, save/load layouts. (On an **Automatic** table — solo or an agreed
+  online room — terrain is rules-active: line of sight, cover, difficult / dangerous ground; on a
+  **Manual** table it stays visual — though since `0.3.12` the measure tool's own LOS verdict is
+  volumetric and height-aware in every mode.)
+- **OPR units** — import Army Forge lists via the OPR API, per-model wounds, caster
+  points, unit coherency check + visualizer, radial context menu, a bottom unit-card
+  dock (the whole army as live stat cards) plus an in-game battle log (exportable to a
+  text file or the clipboard), unit-wide status tokens (Fatigue / Shaken / Activated),
+  and transports (embark / unload with book-exact capacity, saved and MP-synced).
+- **Sight & range fan** — press `F` on a selected unit to see exactly what it can legally see
+  and shoot: walls cast shadows, woods are seen into but not through, one band per weapon range.
+  Since `0.3.12` the fan is **height-aware**: it resolves through the same volumetric line of sight
+  as the engine, so the fan and the dice can no longer disagree. It also appears on its own for
+  every AI volley.
+- **Movement & trails** — drag a model to paint a base-width "chalk" trail (**Path
+  Painting**); the ruler and battle log report the actual traveled path (arc), while
+  weapon/charge range stays straight-line. Walking the cursor back inside your own chalk
+  erases and refunds the measured inches (corrections are free; real detours count), and
+  **`Ctrl`+`Z` takes a finished move back** — position, facing, chalk and inch proof all
+  revert (MP-synced) until dice hit the tray or the next activation starts. 1″ spacing
+  walls (red enemy / orange friendly) with base-contact snap and no-overlap drops; an
+  "dry-brush" cap (on by default; Settings → *Enforce Movement Limit*) stops the drag at the selected action band (Advance ~6″ /
+  Rush-Charge ~12″). A Deployment → **Start Game** → Playing phase gate (with an MP
+  ready-sync) frames setup vs play.
+- **Multiplayer** — per table: **Automatic** (the two players agree on it) resolves turns, shooting,
+  melee, morale and the modelled rules for both sides, one unit per side in turn — the host owns the
+  turn and each player rolls on their own tray; or **Manual** play, where the dice and combat are
+  yours and activations alternate like at a real table. Either way state, dice, rounds, rule lines and
+  round bookkeeping (Fatigue, spell tokens, growth markers, transport activations) stay in sync.
+  ENet over LAN, or over the internet via a WebSocket relay (see [`relay/`](relay/README.md));
+  full state sync (models, terrain, table size), shared dice log, player avatars/cursors,
+  save/load, and a deployment ready-sync.
+- **Import / export** — Army Forge (OPR) list import; `.nml` save format with OS file
+  association, plus autosave (every 5 minutes and at round changes, three rotating slots;
+  CONTINUE loads the newest save).
+- **Guided tutorial** — an event-gated classic tutorial of 62 steps in 11 chapters that teaches on a
+  real bundled board: camera & table, selecting, move/rotate/arrange, measuring & rings, the
+  dice tray, unit cards & the radial menu, wounds & casualties, a real army import, casual
+  terrain, the map-layout editor, and movement & trails.
+- **Trial by Fire (Game School)** — eleven short practice lessons you can play in any order and replay,
+  each on its own prepared table: First Steps, Build the Table, Bring Your Army, Activate & Move,
+  Shooting, Melee, Morale & Shaken, Terrain, Spellcasting, Mission Objectives and a short game against
+  NACHTMAHR. Lessons always play against the gentlest difficulty grade.
+- **What's new** — after an update the start menu shows a short release sheet once (English);
+  **Help & feedback → What's new?** shows it again.
+- **Miniatures** — a separate offline pipeline generates the 3D models. The game downloads
+  the finished models on first use and caches them locally.
+- **Presentation** — a built-in dark-panel UI style (muted teal accents, gold for primary actions), atmosphere
+  presets (Day / Sunset / Night / Overcast / Rain), graphics quality presets, SSAO, glow.
 
 ## In progress
 
@@ -381,28 +470,21 @@ Automatic by necessity**, because an opponent that resolves nothing cannot play:
 AI-controlled the game runs activations, dice, wounds, morale and special rules for both sides. Those
 systems are the same engine an agreed Automatic room uses; today's solo engine (`scripts/solo/`) was
 written from scratch against OPR's official Solo & Co-Op ruleset, deterministic and explainable by
-design, and on Linux and Windows builds NACHTMAHR's move search also scores positions with a trained
+design, and on Linux, Windows and macOS builds NACHTMAHR's move search scores positions with a trained
 neural network (value net) in the bundled Rust rules core.
 
 **Co-op** (two or more people in one multiplayer room against an AI-controlled army) is a
 first version: the AI designation reaches every player, and each player rolls saves for their
 own units.
-Still out of scope: campaigns and ladders. The rule-based decision tree stays in every build as
-the fallback when the core does not load (see
-[`docs/plans/AI_ROLLOUT_WORKFLOW_2026-09-04.md`](docs/plans/AI_ROLLOUT_WORKFLOW_2026-09-04.md)).
+Still out of scope: campaigns and ladders. The rule-based decision tree is no longer a fallback for a
+missing core (the game does not start without it); it still plays the gentler preset of the Trial by
+Fire lessons (see [`docs/archive/plans/AI_ROLLOUT_WORKFLOW_2026-09-04.md`](docs/archive/plans/AI_ROLLOUT_WORKFLOW_2026-09-04.md)).
 Sharing game records with the developer will only ever be opt-in and is off by default (see
 [`docs/PRIVACY_DATA_SHARING.md`](docs/PRIVACY_DATA_SHARING.md)).
 
-## Not built (despite older docs)
-
-The old root-level `ai_*.gd` scripts and `battle_simulator.gd` are gone and were not revived —
-the `scripts/solo/ai_*.gd` files are the new, unrelated solo engine. `activation_tracker.gd`
-and `hero_attachment_dialog.gd` were removed as dead code in January 2026 — that logic lives in
-`game_unit.gd` / `radial_menu*.gd` / `network_manager.gd`.
-
 ## Known issues
 
-- **Solo is alpha.** Four selectable difficulty grades (see above); co-op against the AI is
+- **Solo is alpha.** One opponent at full strength (see above); co-op against the AI is
   a first version; the rules listed under *Not automated* above must be
   applied by hand; the game UI and every game window are English. The macOS rules core
   is verified on GitHub's macOS runners only (no real-Mac test yet); AI thinking time has been measured on one machine.
@@ -416,7 +498,7 @@ and `hero_attachment_dialog.gd` were removed as dead code in January 2026 — th
 
 ## Tests
 
-gdUnit4: about **8,300 test functions** across **1,371 suites** in `test/` and its subfolders (incl. `coherency_checker`,
+gdUnit4: **8,477 test functions** across **1,403 suites** in `test/` and its subfolders (incl. `coherency_checker`,
 `save_manager`, `startup_menu`, `internet_lobby`, `relay_multiplayer_peer`, `network_manager` /
 `network_version_handshake`, `dice_rules`, `player_identity`, the movement/spacing
 suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_ledger` /
@@ -424,10 +506,11 @@ suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_l
 suites — `solo_controller`, `ai_decision` /
 `ai_targeting` / `ai_position` / `ai_round_planner` / `ai_spell`,
 `rules_registry`, `spells_registry`, `terrain_rules`, `sight_fan`, `transport_state` / `transport_embark`, `autosave_controller`). The
-**end-to-end layer** (`test/e2e/`, **369 suites**)
+**end-to-end layer** (`test/e2e/`, **382 suites**)
 boots the real `scenes/main.tscn` and drives the real menu / deployment-gate / click-ownership
 / battle-log-export / AI-path-label flows that unit tests skip. Python: the nml-core-py bindings
-suite (**166 pytest files**) and `relay/test_relay_server.py` (83 test functions); the Rust workspace tests
+suite (**165 pytest files**) and `relay/` (**107 test functions** across 4 pytest files, 83 in
+`relay/test_relay_server.py`); the Rust workspace tests
 run in `.github/workflows/rust.yml`. How to run: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). Coverage of the
 solo / movement / MP / tutorial paths is solid; some older gameplay scripts are still
 untested.

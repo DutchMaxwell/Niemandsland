@@ -23,6 +23,10 @@ use crate::menu::Candidate;
 use crate::state::{Profile, ProfileCache, Profiles, Roster, State};
 use crate::terrain::{PlainTerrain, Terrain};
 
+// Pending epochs from 199 on live one-per-file under `src/pending/`, concatenated by `build.rs`
+// so parallel pending-epoch PRs do not conflict at the tail of this file (ADR 0002).
+include!(concat!(env!("OUT_DIR"), "/pending_epochs.rs"));
+
 /// The header's `"knobs"` object — `AiActRecorder._header_line`
 /// act_recorder.gd:126-133. Search settings, recorded so a replay never guesses
 /// which A/B arm produced the line.
@@ -1169,18 +1173,6 @@ pub const EPOCH_140_REANIMATION_TAIL_WOUNDS: u32 = 140;
 /// - MIRROR: `act_recorder.gd` stamps 141 in the same change.
 pub const EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT: u32 = 141;
 
-
-
-
-
-
-/// GFF / AoFS v3.6.1 army books: the rows the skirmish-only factions never got. Each "Enhanced X (Aura)" is the 3.6 name of
-/// the faction's 3.5.3 "X Boost (Aura)" row, read as its GF / AoF twin with the same text; the partial rows (Purge, Smash,
-/// Fragment, the picking auras, ...) copy the same rule's row from another faction (`rules_mechanics_export.py`
-/// PENDING_SPINOFF_ROWS). From 176 the rows answer and the name seams below read the new names; earlier recordings
-/// keep the rules unmodeled.
-pub const PENDING_EPOCH_SPINOFF_ROWS: u32 = 176;
-
 /// After a human solo arrival, refresh all live bases and enemy rings before the next computer landing.
 /// Earlier recordings keep the single centre disc and the enemy rings from the start of the phase.
 pub const EPOCH_142_SOLO_ARRIVAL_BLOCKERS: u32 = 142;
@@ -1329,16 +1321,177 @@ pub const EPOCH_173_INDIRECT_MARK_HOLD: u32 = 173;
 /// Firefight / AoF: Skirmish army books v3.6.1 and Core Rules v3.6.1 Immobile: from 174 the 38 gff and 28 aofs rows
 /// (Stealth, Surge, Shred, Versatile, Havocbound, Regeneration/Knightborn/Angelic Blessing aliases, Targeting Visor /
 /// Buccaneer, Shrouding family and Immobile) read their sibling's 3.6.1 edition (`next` in
-/// `assets/solo/rules_mechanics_{gff,aofs}.json`, `tools/rules_mechanics_export.py` `SPINOFF_361_EPOCH`). Earlier
+/// `assets/solo/rules_mechanics_{gff,aofs}.json`; the maps are hand-maintained in the repo). Earlier
 /// gff / aofs recordings keep the 3.5.3 skirmish reads.
 pub const EPOCH_174_SPINOFF_361: u32 = 174;
+
+/// AoF: Skirmish Advanced Rules v3.6.1 p.6 Deployment: "The winner chooses one table edge to deploy on" (the Core
+/// sheet says the long table edge, but Advanced outranks it). From 175 the side setup may pick any of the four
+/// table edges; earlier epochs and every other system keep the long edge.
+pub const EPOCH_175_AOFS_DEPLOY_ANY_EDGE: u32 = 175;
+
+/// GFF / AoFS v3.6.1 army books: the rows the skirmish-only factions never got. Each "Enhanced X (Aura)" is the 3.6 name of
+/// the faction's 3.5.3 "X Boost (Aura)" row, read as its GF / AoF twin with the same text; the partial rows (Purge, Smash,
+/// Fragment, the picking auras, ...) copy the same rule's row from another faction (the
+/// `assets/solo/rules_mechanics_{gff,aofs}.json` maps are hand-maintained in the repo). From 176 the rows answer and
+/// the name seams below read the new names; earlier recordings
+/// keep the rules unmodeled.
+pub const EPOCH_176_SPINOFF_ROWS: u32 = 176;
+
+/// AoFS v3.6.1 Saurians, Reliable when Shooting ("Hana, Deadly Sniper"): the model's ranged weapons count as Reliable. From 177 the
+/// catalogue row answers and `UnitStatic::build_for` stamps every ranged profile Reliable, the volley log naming the rule; earlier
+/// recordings keep the rule unread.
+pub const EPOCH_177_RELIABLE_WHEN_SHOOTING: u32 = 177;
 
 /// GF Advanced Rulebook v3.6.0 :615-621 and AoF: Regiments Advanced Rules v3.6.1 :1120-1128 (Dangerous Terrain):
 /// if any model in a unit moves into or through Dangerous terrain, the entire unit takes the test, rolling as many
 /// dice as the wounds it would take to destroy the unit. Below this epoch a consolidation keeps its per-model
 /// count; from it a consolidation uses the same whole-unit test as every other move at `EPOCH_73_V36`.
-pub const PENDING_EPOCH_CONSOLIDATE_DANGEROUS_UNIT: u32 = 178;
-pub const CURRENT_RULES_EPOCH: u32 = 174;
+pub const EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT: u32 = 178;
+
+/// GF / GFF / AoF / AoFS / AoFR v3.6.1 Core Rules, Caster(X): once per activation, before attacking, a caster may
+/// try casting one or more spells, with only one try per spell. From 179 the core records each caster's tried spells
+/// in per-activation `State::spells_tried`, refuses a repeat in the same activation (within one transcript or across
+/// successive `Input::Casts` calls on the session state), and reports tried spells to the table picker. Earlier
+/// recordings keep the pre-179 behaviour byte-exact.
+pub const EPOCH_179_CASTER_ONCE_PER_SPELL: u32 = 179;
+
+/// GF Advanced Rules v3.6.0 / AoF / AoF: Regiments Advanced Rules v3.6.1, Takedown: "pick any model in the target unit
+/// ... resolve as if it was a unit of [1]" (the book's example: a Stealth Hero in a unit without Stealth, -1 to hit).
+/// From 180 the Takedown choice also offers the target's joined Heroes (after the host slots), and the pick is resolved
+/// with its OWN Stealth and OWN Defense (a unit of [1] overrides the Hero's "unit Defense" clause). Earlier recordings
+/// pick host models only, at the unit's Stealth and Defense.
+pub const EPOCH_180_TAKEDOWN_HERO: u32 = 180;
+
+/// GF Advanced Rulebook v3.6.0 / AoF Advanced Rulebook v3.6.0 p.14 (Hero: a joined Hero is part of the unit) and p.15
+/// (Tough: Heroes are assigned wounds last). From 181 a charge or a volley NAMED at a joined Hero whose host still has
+/// living models engages the HOST's unit (`sim::combat_unit`), and the log names the rule. Below 181 only the
+/// `hero_last` header knob redirects it, which the table never stamps, so the Hero fought and took the hits alone
+/// (acceptance defect, 19.12.). Earlier recordings keep that.
+pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
+
+pub const CURRENT_RULES_EPOCH: u32 = 181;
+/// Berserker Frenzy (GF: Firefight v3.6.1, Berserker Clans): up to two enemy units in sight within 18"; the next friendly
+/// melee against each gets AP+1, once. From 182 the marked-target grant `spell::MARK_AP_MELEE` lands
+/// (`spell::mark_since_epoch`): the record on each picked unit belongs to its next friendly melee attacker and is spent by
+/// that melee only. Below 182 the grant never lands, so every earlier recording replays byte-exact.
+pub const PENDING_EPOCH_GFF_MELEE_MARK: u32 = 182;
+/// Pending (0.3.17): the casualty pick keeps the group coherent (GF / AoF Core Rules v3.6.1 p.1 Coherency) for
+/// every group of three or more bodies. `casualty::chain_casualty_order` skipped the pick for a unit of two models without
+/// counting its joined Heroes, so two models with a joined Hero lost the middle model and split. From 183 the short cut
+/// counts the whole group (host models plus joined Heroes); below 183 every recording replays its order.
+pub const PENDING_EPOCH_CHAIN_CASUALTY_COUNT: u32 = 183;
+/// Pending (0.3.17): Cursed Stride and Summoned Vipers (one enemy unit in sight within 18" counts as being in Dangerous Terrain
+/// once), Aura of Pestilence and Desert Storm (the same, Difficult Terrain), GF, GF: Firefight, AoF, AoF: Skirmish v3.6.1. From
+/// 184 the table's cast (`sim::tray_spell_effect`) leaves the once-mark `spell::terrain_mark_of` names, and a carried terrain
+/// once-mark (`mods::terrain_once_mark`) is spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack
+/// on either side. Below 184 the cast lands without effect and the sim's mark waits for the unit's next attack, as recorded.
+pub const PENDING_EPOCH_TRAY_TERRAIN_MARK: u32 = 184;
+/// Pending (0.3.17): Terrifying Fury and Searing Heat (GF, GF: Firefight, AoF, AoF: Skirmish v3.6.1: one enemy unit in sight
+/// within 18" takes a morale test; failed = Shaken, as every failed morale test, and Fatigued). From 185 the table's cast
+/// (`sim::tray_cast`) rolls that test on the target's tray through the Fatigue Debuff's own `fatigue_test_on`; below 185 the
+/// cast lands without effect, as every earlier recording did.
+pub const PENDING_EPOCH_TRAY_FATIGUE_TEST: u32 = 185;
+/// Pending (0.3.17): Corrode Weapons (GF, AoF v3.6.1: up to two enemy units in sight within 18" lose AP(1) when shooting, once),
+/// Elemental Form (GF: Firefight, AoF: Skirmish v3.6.1: up to three friendly units within 18" get AP(+1) in melee, once) and
+/// Psy-Emowerment (GF: Firefight v3.6.1: up to three friendly units within 18" get AP(+1) when attacking, once). From 186 the
+/// table's cast (`sim::tray_spell_effect`) leaves the own-weapon AP once-record `spell::utility_ap_once` names, the table's
+/// record carries the same `ap_mod`, and the attack that uses it names the spell; below 186 the cast lands without effect.
+pub const PENDING_EPOCH_TRAY_AP_ONCE: u32 = 186;
+/// Pending (0.3.17): the solo opponent places its own objective markers by the Solo & Co-op procedure (GF / AoF Advanced
+/// Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56, Objectives Set Up): a rolled one of six
+/// equal cells of the allowed area, its centre, or a move toward a second rolled cell just far enough to be legal
+/// (`objectives::generate_solo`). Below 187, and on a human's turn, the seeded legal draw places the marker as recorded.
+pub const PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES: u32 = 187;
+/// Pending (0.3.17): the solo opponent picks its next activation by three deployment-edge sections (GF / AoF Advanced
+/// Rulebook v3.6.0, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1, Solo & Co-op "Activation Order"): a D3 picks
+/// one of three equal sections along the AI's deployment-zone edge, an empty section passes clockwise, a die picks the
+/// unit (`ai_sections::pick`). The v3.5.1 overlay that activated Counter units last in their section is in no 3.6 book
+/// and ends here. Below 188 the table's two halves split at the table's centre line, its D6 and that overlay stay.
+pub const PENDING_EPOCH_AI_ACTIVATION_SECTIONS: u32 = 188;
+/// Pending (0.3.17): a picking skirmish aura's recipients (GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1, the
+/// "<X> Aura" text: the bearer's unit and up to two friendly units picked before the game get X). A picked unit carries
+/// "<X> (aura)" (`rules::AURA_GRANT_MARK`); where the faction's map holds no row for the bare X (Bravery, Courage,
+/// Increased Shooting Range, Rapid Charge, Precision Fighter, Shred when Shooting) the grant read nothing, and an Aura
+/// Channel's rated grant (Ravage Aura -> Ravage(+1)) lost its rating. From 189 `unit::apply_picked_aura_grants` reads the
+/// grant through the bearer's own aura row (or its rated `grants`); below 189 every recipient replays as recorded.
+pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
+/// Pending (0.3.17): The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight /
+/// AoF: Skirmish Advanced Rules v3.6.1 p.24, Attack & Defend Missions): the defender sets up the one marker within 12" of the table centre, so a solo AI
+/// defender places it there by the Solo & Co-op objective procedure (`objectives::solo_disc_spot`). Below 190 the
+/// marker stands on the exact centre, as recorded. VIP Escort (same pages): the defender sets up its marker within 6"
+/// of any table edge, so a solo AI defender places it by the same procedure over that band (`objectives::solo_band_spot`);
+/// below 190 it starts at the middle of its own edge, 3" in, as recorded.
+pub const PENDING_EPOCH_MISSION_MARKER_SPOTS: u32 = 190;
+/// Pending (0.3.17): a Takedown volley NAMED at a joined Hero asks its pick over the host's unit (GF v3.6.1 p.2, Hero and
+/// Takedown: pick any model in the target unit; GF / AoF Advanced Rulebook v3.6.0 p.14: shots at a joined Hero hit its
+/// host's unit, `EPOCH_181_JOINED_HERO_TARGET_HOST`). `activation::takedown_choice` resolves the named key through
+/// `sim::combat_unit`, so the host's slots and its joined Heroes are offered to the shooter's owner. Below 192 the pick
+/// reads the named Hero alone and the core's automatic pick stands, as recorded.
+pub const PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK: u32 = 192;
+/// Pending (0.3.17): two v3.6.1 static unit rules that the rules map modeled but the core did not read.
+/// (1) Brute Courage (GF: Firefight Brute Coalitions, AoF: Skirmish Brute Clans, Battleborn primitive): a Shaken unit
+/// where most models carry it rolls its 4+ round-start recovery die in `unit::battleborn_recover_target_of` /
+/// `rollout::battleborn_recovery_roll`. (2) Thrust in Melee (GF / GF: Firefight Voidspace Stalkers and common, Thrust
+/// primitive): every melee weapon profile of the unit stamps `thrust` (and `thrust_alias` for the charge log line) in
+/// `UnitStatic::build_for`. Below 195 both rules stay unread so earlier recordings replay unchanged.
+pub const PENDING_EPOCH_V361_UNREAD_UNIT_RULES: u32 = 195;
+/// Pending (0.3.17): the 3.6.1 "<X> Buff" grants the core dropped are read (army books 3.6.1, GF / GFF Voidspace Stalkers
+/// Counter in Melee Buff and Enhanced Shadowborn Buff, GF / GFF Human Defense Force Bane in Melee Buff; no page): a live
+/// "Counter in Melee" grant makes a charged unit strike first, a live "Bane in Melee" grant gives its melee weapons Bane,
+/// and a live "Enhanced Shadowborn" grant keeps a Shadowborn unit's range cut after it moved (`buff_grants`). Below 196
+/// the records are stamped and spent as recorded, and nothing reads them.
+pub const PENDING_EPOCH_V361_BUFF_GRANTS: u32 = 196;
+/// Pending (0.3.17): live rule grants (`Rending`, `Shred`, `Unstoppable`) honour the record's phase scope
+/// (`"shooting"` reaches shooting only, `"melee"` reaches melee only, `""` and `"attacking"` stay both-phase) in
+/// `sim::ctx_live` and `sim::ctx_live_vs`, and AoF: Skirmish Outskirt Raiders `Surge when Shooting Aura` honours its
+/// `shooting_only` flag in `unit.rs` and `estimate.rs`. Below 198 the scope-blind grant reads and unscooped Surge walk
+/// replay unchanged.
+pub const PENDING_EPOCH_GRANT_SCOPE: u32 = 198;
+/// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
+/// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
+/// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
+/// passes it must be renumbered above CURRENT_RULES_EPOCH in its own PR, or its gate would be live from its first
+/// commit. Other pending gates take numbers below the block; the assert below breaks the build if a bump reaches it.
+pub const AOFR_EPOCH_BLOCK_START: u32 = 200;
+const _: () = assert!(CURRENT_RULES_EPOCH < AOFR_EPOCH_BLOCK_START);
+/// Reserved (AoF: Regiments): a Hero joined to a regiment stands in its front row. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_HERO_FRONT_ROW: u32 = 200;
+/// Reserved (AoF: Regiments): a regiment moves as one block. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_BLOCK_MOVE: u32 = 201;
+/// Reserved (AoF: Regiments): a regiment shoots only into its front arc. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING: u32 = 202;
+/// Reserved (AoF: Regiments): a regiment deploys as one block. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_BLOCK_DEPLOY: u32 = 203;
+/// Reserved (AoF: Regiments): a regiment arriving from ambush is placed at the table edge. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_AMBUSH_EDGE: u32 = 204;
+/// Reserved (AoF: Regiments): a charging regiment aligns its front to the target. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_CHARGE_ALIGN: u32 = 205;
+/// Reserved (AoF: Regiments): only the front rows of a regiment strike in melee. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE: u32 = 206;
+/// Reserved (AoF: Regiments): a regiment charged in the side or rear does not strike back. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK: u32 = 207;
+/// Reserved (AoF: Regiments): a regiment counts its full rows. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_FULL_ROWS: u32 = 208;
+/// Reserved (AoF: Regiments): a charge into a regiment's flank weighs on its morale. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
+/// Reserved (AoF: Regiments): impact hits come from a regiment's front rows. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_IMPACT_ROWS: u32 = 210;
+/// Reserved (AoF: Regiments): a regiment braces against a charge to its front. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
+/// Reserved (AoF: Regiments): a regiment parries only to its front. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_PARRY_FRONT: u32 = 212;
+/// Reserved (AoF: Regiments): a regiment pivots after a melee. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_POST_MELEE_PIVOT: u32 = 213;
+/// Reserved (AoF: Regiments): a shaken regiment pivots. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_SHAKEN_PIVOT: u32 = 214;
+/// Reserved (AoF: Regiments): regiments keep their separation from each other. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_RIGID_SEPARATION: u32 = 215;
+/// Reserved (AoF: Regiments): the regiment rules follow the 3.6.1 edition. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_EDITION_361: u32 = 216;
+/// Reserved (AoF: Regiments): spells act on regiments. Nothing reads it yet.
+pub const PENDING_EPOCH_AOFR_SPELLS: u32 = 217;
+// 218-239: spare in the Regiments block, for gates not named yet and late finds.
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2626,7 +2779,7 @@ mod tests {
         EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF, EPOCH_82_IGNORE_BY_NAME, EPOCH_83_LONE_HERO_TARGET, EPOCH_84_IGNORE_GROUPS, EPOCH_85_INDIRECT_GATE,
         EPOCH_86_VOLLEY_HEIGHT_REACH, EPOCH_87_WALKED_DANGEROUS, EPOCH_88_SPLIT_LONE_HERO, EPOCH_89_SHARED_BEARERS,
         EPOCH_90_JOINED_ONE_RECOVERY, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_93_DANGER_RULES_RIDER,
-        EPOCH_94_PARITY_BATCH, EPOCH_95_PARITY_BATCH, EPOCH_96_PARITY_BATCH,
+        EPOCH_94_PARITY_BATCH, EPOCH_95_PARITY_BATCH, EPOCH_96_PARITY_BATCH, EPOCH_181_JOINED_HERO_TARGET_HOST,
     };
 
     #[test]
@@ -2743,7 +2896,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 174, "the live epoch is EPOCH_174_SPINOFF_361");
+        assert_eq!(CURRENT_RULES_EPOCH, EPOCH_181_JOINED_HERO_TARGET_HOST, "the live epoch is EPOCH_181_JOINED_HERO_TARGET_HOST");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2753,7 +2906,7 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":174}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":181}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,

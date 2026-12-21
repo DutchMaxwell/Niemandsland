@@ -159,15 +159,15 @@ func _progress(..._args: Array) -> void:
 	if not is_instance_valid(_arrival):
 		return
 	var seats: Array = _main._solo_seat_ids()
-	var second: bool = seats.size() >= 2
-	var status_only := false
+	var solo := PendingOpponent.who == "solo"
+	var second: bool = seats.any(_is_ai) if solo else seats.size() >= 2
 	if _online():
 		second = not _main.network_manager.connected_peers.is_empty()
-	elif PendingOpponent.who == "solo":
-		second = seats.any(_is_ai)
-		status_only = second   # Solo only retries a missing list. Local import and online invites can reopen.
+	var status_only := solo and not _online() and second   # Solo only retries a missing list. Local import and online invites can reopen.
 	var action := "Invite your group" if _online() else _second_line(second)
-	_arrival.set_lines(["Bring your army", action, "Deploy and start"], [not seats.all(_is_ai), second])
+	var yours: bool = seats.any(func(seat: Variant) -> bool:
+		return not solo or int(seat) != PendingOpponent.slot)
+	_arrival.set_lines(["Bring your army", action, "Deploy and start"], [yours, second])
 	_arrival.set_line_enabled(1, not status_only)
 
 

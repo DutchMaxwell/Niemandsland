@@ -71,7 +71,7 @@ fn the_takedown_pick_reads_its_own_screen() {
     st.kits = vec![Rc::new(vec![k(1, 2), k(0, 1), k(0, 1)])];
     let hidden = [true, false, false];
     let at = |h: Option<&[bool]>, groups: &[i64]| {
-        let (c, s, _, _) = takedown_pick_info_after(&[], &st, 0, Cover::Recorded(None), false, h, groups, None);
+        let (c, s, _, _, _) = takedown_pick_info_after(&[], &st, 0, Cover::Recorded(None), false, h, groups, (None, None, false));
         c || s
     };
     assert!(at(Some(&hidden), &[]), "the launcher behind the wall is in cover of its own");

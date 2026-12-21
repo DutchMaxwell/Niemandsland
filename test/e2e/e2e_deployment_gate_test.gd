@@ -248,6 +248,39 @@ func test_a_base_just_inside_an_impassable_cell_is_refused_and_never_started_ove
 		.is_false()
 
 
+## Acceptance 0.3.16 (stacked drops): seven hand drops landed on top of each other, the core's deployment settlement
+## reported "overlaps another unit" and the battle began without a word at the table. A human rule break is warned and
+## allowed (29.11.): the settlement names every unit it leaves illegal, not only forbidden rest. RED on main: no line.
+func test_the_settlement_warns_about_overlapping_human_units(timeout := 120000) -> void:
+	SoloHarness.start(_main)
+	_register(1, "Stacked A", ON_TABLE, 1)
+	_register(1, "Stacked B", ON_TABLE, 1)
+	_register(2, "Pathfinders", ON_TABLE_2)
+
+	_main.solo_controller.deploy_finish()
+
+	assert_str(_log_text()) \
+		.override_failure_message("the settlement left overlapping units with no table warning:\n" + _log_text()) \
+		.contains("stands on top of another unit").contains("Stacked").contains("stands as placed")
+
+
+## Acceptance 0.3.16 (Done after a hand-over): a unit moved past the table edge after its hand-over was not judged
+## again, and Done started the battle with two models off the table. RED on main: the settlement said nothing.
+func test_the_settlement_warns_about_a_human_unit_off_the_table(timeout := 120000) -> void:
+	SoloHarness.start(_main)
+	var rect := preload("res://test/support/arrival_facade.gd").table_rect(_main)
+	# Three models 30 mm apart: the unit's centre stays on the table (a unit wholly past the edge is a tray unit and
+	# Start refuses it), the last model stands 20 mm past the edge - as the acceptance game's Cyber Lizards did.
+	_register(1, "Edge Walkers", Vector3(rect.end.x - 0.04, 0.0, 0.0), 3)
+	_register(2, "Pathfinders", ON_TABLE_2)
+
+	_main.solo_controller.deploy_finish()
+
+	assert_str(_log_text()) \
+		.override_failure_message("the settlement left a unit off the table with no table warning:\n" + _log_text()) \
+		.contains("has models off the table").contains("Edge Walkers").contains("stands as placed")
+
+
 # ===== Door 2 — the first solo activation =====
 
 func test_first_solo_activation_refuses_and_does_not_spend_the_unit(timeout := 120000) -> void:

@@ -1,373 +1,576 @@
 # Changelog
 
-All notable changes to Niemandsland. Versions follow the project's alpha line
-(`config/version` in `project.godot`). Game-state save format (`.nml`) is versioned
-separately (`SAVE_VERSION` in `save_manager.gd`).
+All notable changes to Niemandsland, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+style. Versions use a four-part scheme `MAJOR.MINOR.PATCH.BUILD[-prerelease]` matching
+`config/version` in `project.godot` (for example `0.3.16.0-alpha`); the `.nml` save format is
+versioned separately (`SAVE_VERSION` in `save_manager.gd`). New release entries follow
+[`docs/RELEASE_NOTES_TEMPLATE.md`](docs/RELEASE_NOTES_TEMPLATE.md) (capped at player-facing
+highlights plus a collapsed PR list and compare link; `.github/workflows/build.yml` publishes the
+matching `## [<version>]` section directly as the GitHub Release body). Earlier entries below are
+kept as written.
 
 ## [Unreleased]
 
-### Changed — rules corrections
-- **Rules epoch 117 is live: a charged unit takes its Hit & Run step.** A unit that was charged fought in the melee
-  too: when every model carries Hit & Run (or Hit & Run Fighter) it steps up to 3" out of the melee once per round, for
-  every charge, and may lash out with Retreating Strike. A player's own charged unit stays the player's to move; the
-  battle log says so. Games recorded before epoch 117 replay unchanged.
-- **Rules epoch 116 is live: a joined hero rolls its own Impact dice.** Impact is rolled per model carrying it, and a
-  hero joined to a unit is a model of that unit: on a charge the hero's Impact (and Heavy Impact) dice now join the
-  unit's. Until now only the unit's own models rolled. Games recorded before epoch 116 replay unchanged.
-- **Rules epoch 115 is live: a charge lands where the player dropped it.** The rules core takes the player's own charge
-  placement as the landing and refuses one with no model in base contact. Games recorded before epoch 115 replay
-  unchanged (their placement is ignored and the core's own charge move stands).
-- **Rules epoch 114 is live: arriving units keep their checked formation, and four rules reach the rules core.** A unit
-  arriving from reserve (Ambush, a reinforcement copy, a Spawn) now stands on the formation its arrival spot was checked
-  with, as deployed units do since epoch 113. In Grimdark Future: Firefight and AoF: Skirmish, Ravage Aura (Wormhole and
-  Rift Daemons of Plague) and Increased Shooting Range with its Aura (Elven Jesters) now work. The AI's own game loop
-  offers the Delayed Action pass, and a restored model needs coherency by plain distance only, as the book says. Games
-  recorded before epoch 114 replay unchanged.
-- **Rules epoch 113 is live: deployed units stand where they were checked, and charges reach their target.** A unit
-  deployed into its zone now stands on the formation that was checked against the zone, so no base pokes out of it.
-  Every charging model now closes in on the target by its own route as far as its charge allows, and the target piles in
-  up to 3", so far more charging models end in base contact; no charging model ends inside an enemy base. Games recorded
-  before epoch 113 replay unchanged.
-- **Rules epoch 112 is live: the two skirmish games follow their own army-book wording.** In Grimdark Future: Firefight
-  and AoF: Skirmish, a buff or debuff that the skirmish book lets pick "up to 3" units now does so; Disintegrate, Melee
-  Slayer and Obliterate hit Tough(9) models where the mass-battle books say Tough(3); about a hundred more auras reach
-  the bearer's unit and up to two friendly units you pick at deployment; and Battle-Hardened counts only when most
-  models in the unit have it. Games recorded before epoch 112 replay unchanged.
-- **Rules epoch 111 is live: the two skirmish games read far more of their army books.** In Grimdark Future: Firefight
-  and AoF: Skirmish, about 300 army-book rules that were silently skipped now work as their books say. Auras now reach
-  the bearer's unit and up to two friendly units you pick at deployment (each aura has its own "Picks" button; empty
-  slots take the nearest units), and a picked unit loses the rule when the bearer falls. Battle-Hardened now works like
-  Valiant (+1 to Morale Test rolls only while the unit has not activated and moved this round). Games recorded before
-  epoch 111 replay unchanged.
-- **Rules epoch 110 is live: the army books play edition 3.6.1.** In all four games (Grimdark Future, Age of Fantasy and
-  their skirmish versions) the army-wide rules follow the 3.6.1 army books. Rules that used to work "from over 9"/6"
-  away" now work against the closest enemy (attacks such as Brutal, Violent, Havocbound, Versatile Warrior, Targeting
-  Visor, Buccaneer) or while the unit has not moved this round (defences such as Guarded, Screened, Valiant, Warding and
-  the Shrouding rules). Fragment, Reap and Obliterate re-roll Defense results of 4-6, and an Immobile unit can no longer
-  be moved by Mind Control or a push. Rules the 3.6.1 books renamed or added (Brutal Gunner, Enhanced Brutal, Enhanced
-  Violent and others) now work. Points and unit stats arrive with the imported army list as before. Games recorded
-  before epoch 110 replay unchanged.
-- **Rules epoch 109 is live: Precision Charge and Imprecise work in the two skirmish games.** In Grimdark Future:
-  Firefight and AoF: Skirmish, a model with Precision Charge now gets +1 to hit when it charges, and a unit that carries
-  Imprecise itself now gets -1 to hit, as in their army books. Both rules were silently skipped there before. Games
-  recorded before epoch 109 replay unchanged.
-- **Rules epoch 108 is live: a Blast splits the whole attack evenly in the two skirmish games.** The hits of one Blast
-  attack are shared evenly between the target and the units within reach (up to each unit's room), and the defender
-  picks where the remainder goes. A single hit, or a target alone, lands as before. Games recorded before epoch 108 replay
-  unchanged.
-- **Rules epoch 107 is live: a ruin's upper floors are ledges in the two skirmish games.** Stepping off a ruin's floor
-  now drops, jumps or is refused by the same rules as a step on a generated board. Line of sight is unchanged. Games
-  recorded before epoch 107 replay unchanged.
-- **Rules epoch 106 is live: jumps and falls in the two skirmish games play on the board you see.** On a generated
-  board the core now knows its ledges, so a model that jumps or is pushed off a step rolls its jump and fall dice and
-  the others re-place within 1 in, the same online. Games recorded before epoch 106 replay unchanged (they played a
-  flat board), and tables without steps are unchanged.
-- **Rules epoch 105 is live: a deployment zone takes a model only when its whole base is inside.** On deployment maps
-  with shaped zones (diagonals, discs, side bands) the AI no longer sets a base that overhangs the zone line; the
-  standard front-line deployment already kept every base inside and is unchanged. Games recorded before epoch 105 replay
-  unchanged.
-- **Rules epoch 104 is live: each command upgrade lives with its own model in Age of Fantasy: Skirmish.** A command
-  group's Musician is lost only when the model that carries it dies, not with the Banner's bearer; a list that names
-  neither keeps one bearer for both. Games recorded before epoch 104 replay unchanged.
-- **Rules epoch 103 is live: command groups in Age of Fantasy: Skirmish, and the Firefight casualty chain.** A
-  command group's Banner (+1 to morale test rolls after shooting or melee) and Musician (+1" on move actions) also reach
-  the units its list picked, and both are lost - for the own unit and the picks - once the model carrying them is
-  killed. In Grimdark Future: Firefight, removing casualties keeps the unit's 9" chain instead of 6". Games recorded
-  before epoch 103 replay unchanged.
-- **Rules epoch 101 is live: pushing in the two skirmish games.** In Grimdark Future: Firefight and
-  Age of Fantasy: Skirmish, when an attack leaves an enemy unit Shaken, the attacker may try to push
-  it: on a 4+ one of its models moves up to 2" and the rest regroup within 1" of it. A model pushed
-  off a drop of 2" or more falls. The AI does not push yet. Games recorded before epoch 101 replay
-  unchanged.
-- **Rules epoch 100 is live: jumping and falling in the two skirmish games.** In Grimdark Future:
-  Firefight and Age of Fantasy: Skirmish, a drop of over 3" and up to 6", or a gap, is a jump: one
-  die per inch, every die needs a 2+. A failed jump falls: one die per inch, each 1-3 is a wound on
-  the falling model, it lands at the foot of the drop and its activation ends. Games recorded
-  before epoch 100 replay unchanged.
-- **Rules epoch 99 is live: Blast in the two skirmish games spreads to nearby units.** In Grimdark
-  Future: Firefight and Age of Fantasy: Skirmish, Blast hits beyond the target's models spread to
-  enemy units within 3" of it. Spilled hits ignore cover and carry no unmodified six. Bystanders of a
-  melee Blast test morale at half strength and do not count towards the melee result. Games recorded
-  before epoch 99 replay unchanged.
-- **Rules epoch 98 is live: three rules corrections reach the AI and the rules core.** In Grimdark
-  Future: Firefight a unit's models stay in coherency up to 9" apart (the book's chain), not 6". In
-  the two skirmish games (Firefight and Age of Fantasy: Skirmish) heroes never join units, and every
-  friendly hero within 6" lends its Quality to a morale test, whatever its Tough. Banner, Musician,
-  Sergeant and Great Banner bought in an army list now reach their unit: 830 command upgrades in the
-  AI's lists were lost before. Games recorded before epoch 98 replay unchanged.
-- **Banner, Musician, Sergeant and Great Banner reach their unit in the rules core.** These upgrades
-  grant their rule on the army list's selected upgrade, not in the unit's equipment. The rules core's
-  list loader now reads them there, as the table already does for an Army Forge export, so an AI
-  army's Banner, Musician, Sergeant and Great Banner take effect. Behind the next rules epoch; games
-  recorded before it replay unchanged. (#3570)
-- **A Crossing Strike volley shreds like any shooting attack.** The attack on the unit a Crossing
-  Strike bearer moved through counts as shooting, so a bearer with a unit-level Shred rule (Shred
-  when Shooting and its aliases) now deals the extra wound on unmodified Defense 1s, and the battle
-  log names the rule. (#2612)
-- **The Protection Feat rolls once per game.** The first volley that rolls it spends it and the
-  battle log says so; a later volley no longer rolls it again and the log says why. (#2613)
-- **Enhanced Warbound, Enhanced Destroyer and Enhanced Infected pay at any distance.** On a shot
-  and on a charge their unmodified 1s to block deal the extra wound whatever the distance, and they
-  no longer widen the window to 1-2 as the old 3.5 Boost did. On a strike-back they pay nothing, like
-  the base forms, which keep their distance condition. The battle log names the Enhanced form. (#2615)
-- **A hero joined to a unit rolls its own Impact dice on a charge.** Impact(X) belongs to the model,
-  so a hero that has joined a unit now rolls its dice when the unit charges, as the unit's own
-  models do. Before, only the host unit's models rolled. (#2632)
-- **Bravery Aura keeps its +1 on a morale test that a spell forces.** A test caused by a spell, such
-  as Spell Drain, no longer loses the +1 from Bravery Aura. The rest of the Banner bonus is still
-  stripped, and the battle log says so. (#2633)
-- **A Musician unit's move rings and strict cap include its +1".** The rings and the strict
-  movement cap now show 7" and 13" for a Musician unit, where they showed 6" and 12". (#2635)
-- **A group drag is capped by its slowest model.** With Enforce Movement Limit on, dragging a unit
-  together with a joined hero (or any group of models) stops at the shortest move of the dragged
-  models. Before, the model you grabbed set the cap for all of them. (#2693)
-- **Parry dice count only the models that carry a Parry weapon.** When Parry comes from a weapon, a
-  unit rolls its Parry dice for the models that carry that weapon, not for every model in the unit.
-  (#2642)
-- **Versatile Expert does not pick its bonus when striking back.** In the enemy's activation the
-  Expert no longer picks AP(+1) or +1 to hit, and the pick does not leak into the unit's own next
-  activation. (#2643)
-- **A Great Musician's +1" is used up by the unit's next move.** When a player's unit that moved
-  ends its activation, a one-time move bonus such as Great Musician's +1" is spent and its move rings
-  shrink back. Before, the bonus never ran out on the player's side. A Speed Feat bonus still lasts
-  the whole round. (#2694)
-- **A transport refuses non-Heroes with Tough(4) or Tough(5).** Under rules 3.6 a transport takes
-  non-Heroes only up to Tough(3). A Tough(4) or Tough(5) non-Hero is now refused; Heroes are
-  unchanged. (#2655)
-- **A Banner and a Bravery Aura on the same unit add up to +2 on morale tests.** Before, only the
-  better of the two counted. This is the maintainer's ruling for rules 3.6. (#2656)
-- **Parry does not reduce Impact hits in the AI's estimate.** Impact hits are not parried under
-  rules 3.6. The AI's charge estimate counted an expected Parry cancel and no longer does. The table
-  already worked this way. (#2657)
-- **The morale test's dice line says passed or failed instead of hits.** The line used to read like a
-  hit roll ("6 → 1 hit (4+)") and now reads "6 → passed (4+)" or "3 → failed (4+)". Hit and save lines
-  are unchanged.
-- **The strict movement cap drops to 6" once a move touches Difficult terrain.** With Enforce
-  Movement Limit on, a drag whose path touches Difficult terrain stops at 6" for the rest of that
-  drag, and the distance readout says "Difficult terrain: 6" cap". Strider and Flying units are not
-  capped. Before, the drag line only turned orange. (#2691)
+### Rules (OPR 3.6.1)
 
-### Changed — NACHTMAHR (the AI opponent)
-- **Every charge of NACHTMAHR is resolved by the rules core.** At every AI seat (solo, AI against AI, an online room's AI
-  seat) the rules core fights the AI's charges with every unit rule, size, Dangerous test, cast and pre-attack ability; the
-  old separate melee code for the AI is gone. The battle log now names every rule the melee applies (Evasive, the Stealth
-  family by the name the unit carries, Precise, Unpredictable Fighter, Ravage, Armor, Unstoppable, Strafing weapons, the
-  Warding gate, a spent Limited weapon, the charger's Hit & Run step). A charging AI no longer teleports first.
-- **Every spell NACHTMAHR casts is resolved by the rules core.** A caster that charges, carries a pre-attack ability
-  (such as a buff it hands out before attacking) or follows a Surprise Attack used to cast with the older table rules;
-  its casts now go through the rules core too, with the same dice, lines and tokens. A caster whose spell the core cannot
-  resolve yet still casts on the table, and its unit's shooting is now resolved by the rules core afterwards instead of
-  being held. In an online game with two players against NACHTMAHR, each player may now spend tokens against its
-  spell, each on their own machine.
-- **You choose your opponent while you prepare the table.** The table setup has a new step 04, "Who is at
-  the table?": Solo against NACHTMAHR (pick its faction, the points and the seat it plays), two players on one
-  screen, or an online room. NACHTMAHR's army stands in its seat when the table opens, and the "First steps" card
-  at the table follows your choice ("NACHTMAHR brings ..." or "Bring the second army"). The setup remembers your
-  choice for the next table. "Lay out the table" is now step 05. The game menu's AI Opponent button is gone; to
-  play NACHTMAHR with a list of your own, tick "AI-controlled (Solo)" when you import it, as before. Changing
-  NACHTMAHR's own list means preparing a new table.
-- **NACHTMAHR pays for every climb.** A unit of several models that crossed a container could spend
-  more than its move once ground and climb were added up (an 8" Rush measured 9.6"). Every step that
-  trims or re-routes its move now counts the climb, so its units climb less often and stop short of a
-  ledge they cannot pay for. (#2608)
-- **Its reason lines cite the rules version, not a page number.** Lines that named a fixed rules
-  version and page (and "Grimdark Future" even in Firefight, Skirmish and Regiments games) now cite
-  the unit's own system and rules version. So do the charge and Hold-only refusals and the climb note
-  on a move line in the battle log, and the Caster lines say "within 18"". (#2607, #2616)
-- **NACHTMAHR moves a Flying unit through other units.** Under rules 3.6 a Flying unit may move
-  through units. The AI planner had blocked it at every other unit, friend or foe. Terrain was
-  already right. (#2639)
-- **NACHTMAHR's look-ahead takes casualties in the table's order.** In-game the core got no
-  per-model kit data, so the look-ahead removed casualties in list order. It now gets each model's
-  kit, so its choice matches the table. (#2648)
-- **The rules engine resolves NACHTMAHR's shots for units with special rules.** A volley of an AI
-  unit that carries rules such as Tough, AP, Blast or Regeneration is now resolved by the rules
-  engine, not only the volleys of units with no special rule at all. A short list of rules still goes
-  through the table (the pre-attack beats such as Mend, some item auras, rules whose state the engine
-  does not yet hand back), and so does a shot at a joined hero whose unit has no models left. In a
-  soak of 24 AI games and a 5-seed roster sweep every volley the engine took came out identical to
-  the table's. Your own units' moves and shots are unchanged by this. Setting `NML_CORE_SLICE=allow`
-  before starting the game brings the old, narrower slice back for this release. (#3043)
+- **Pending rules epoch 192: a Takedown shot at a joined Hero asks you which model to pick.** A volley aimed at a Hero joined to a unit hits the unit (epoch 181), but a Takedown weapon in that volley still looked at the Hero alone, so the game picked the model for you without asking. From epoch 192 you pick any model of the unit, the Hero included, as with a shot at the unit itself; recorded games below 192 replay unchanged.
 
-### Changed — activations
-- **Assisted Move and Attack (Charge, Advance & Shoot, Rush) is now a switch in Settings → Gameplay.** Off by default
-  everywhere, including online games. Turning it on adds **Charge**, **Advance (& Shoot)** and **Rush** (with landing
-  preview and shooting-line hover) to the unit radial menu in solo after Activate, co-op, hotseat Automatic tables and
-  agreed online Automatic rooms; Manual online rooms never show them. (#1828)
-- **Your spells are resolved by the rules core, and you may still shoot after a cast.** At every seat (against the AI,
-  hotseat on Automatic, online on Automatic) your cast, its boost, the opponent's interference and the spell's damage go
-  through the rules core, which pays every token once. A spell is measured from where your caster stands when it casts,
-  even after it moved. A shot after a cast in the same activation is no longer a free dice roll: the core resolves it
-  with the spell's effect in place. A spell the core cannot resolve is refused before any die, with the reason, and
-  nothing is spent. Spell damage now also honours Pierce, Smash, Demolish and Scourge and the target's Armor, Guarded,
-  Fortified and growth markers (Shielded never counts against spells). NACHTMAHR's casts the core cannot resolve are held
-  with one line instead of being cast on the table. The table's own cast resolution is gone: there is no switch back.
-- **Activations are explicit, and a move is checked by the rules engine.** Against the AI, and in an
-  online room set to Automatic, a unit of yours is activated with the card's Activate button before it
-  can be dragged, shoot, cast or spend its Speed Feat. Cancel takes the activation back until the
-  first die is rolled (the Speed Feat tooltip now says so), and End ends it. The Movement selector
-  (Advance, Rush or Charge) is always on and the drag stops at its limit; the final positions are
-  re-checked and an illegal move is refused with the reason. Online, both tables compare their state
-  after each activation and correct a difference by themselves. Hotseat tables and Manual rooms play
-  as before. (The old-flow switch `NML_ONE_CORE_ACTIVATION=0` is retired: see the next entry.)
-- **The old table flow switch is deprecated and will be removed.** The rules core now decides every activation, so the
-  developer switch `NML_ONE_CORE_ACTIVATION=0` (or `off`) no longer brings the old flow back: the game ignores it, says
-  so once in the log ("the old table flow was removed; the rules core always runs"), and plays through the rules core.
-  The switch itself will be removed in a later release.
+- **Pending rules epoch 199: Quick Shot Mark, Increased Shooting Range Buff and Mega Corps Increased Shooting Range Mark take effect.** A rushing friendly unit without Quick Shot can now shoot a unit marked with Quick Shot Mark (and only a marked unit), spending the mark and naming it in the battle log; Increased Shooting Range Buff gives its picked friendly unit +6" shooting range once; and Grimdark Future: Firefight Mega Corps Increased Shooting Range Mark gives friendly shooters +6" reach against the marked enemy once. Earlier recordings replay unchanged.
 
-### Changed — multiplayer
-- **The relay counts each player's own address.** Behind the hosting proxy the limit of 10
-  connections per address applied to all players together. The relay now reads the client address the
-  proxy states, and only when that proxy is there, so a relay reached directly cannot be told a false
-  address; it also runs as an unprivileged user. Nothing new is logged or stored. (#2603)
-- **A connection that is in no room gets a slower pace for control messages**: 20 per second
-  (create, join, list, heartbeat), then it is closed. A game client sends about one per second there,
-  so players do not notice it, and army sync and all traffic inside a room keep the general limit.
-  (#2604)
-- **Once-per-game feat spends reach both tables and survive a guest rejoin.** Piercing, Precision
-  and Protection Feat marks were kept only on the table that spent them, so a guest who rejoined
-  could spend the feat again. The mark now syncs and stays. (#2621)
+- **Pending rules epoch 193: Unstoppable weapons ignore target-side shooting range cuts.** A weapon with Unstoppable — its own rule or a live shooting grant such as Unstoppable when Shooting Aura or Unstoppable Mark against the target — now keeps its full reach against an Aircraft (-12") and against a target's Ranged Shrouding, matching the rulebook wording ("ignores all negative modifiers to this weapon which are not from this model's special rules"). Other weapons on the same unit still take the cut, and the hover reach and out-of-range refusal stop naming the cut for the Unstoppable weapon. Earlier recordings replay unchanged.
 
-### Changed — Game School
-- **The movement, shooting, melee, morale, terrain, objectives and spell chapters teach the explicit activation.**
-  Each lesson now has you press Activate on the unit's card, set the Movement row, drag, shoot, fight
-  or cast, and press End activation where the action does not end it. Chapter 4 also shows Cancel.
-  A lesson only moves on once the activation is really open.
+- **Pending rules epoch 189: skirmish auras on their own rule reach their picked units.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish every aura reaches its bearer's unit and up to two friendly units picked before the game. The Regeneration, Bane in Melee, Bane when Shooting, Stealth, Shielded, Fast, Evasive and Surge when Shooting auras were stored for the bearer's unit only, so their bearers picked nobody and no other unit got the rule. They now pick and hand out their rule like every other skirmish aura; the bearer's own unit is unchanged. This lands in parts, starting with Regeneration Aura. Earlier recordings replay unchanged.
 
-### Changed — game system
-- **You pick the game system when you set up the table.** The table setup has a **Game system**
-  row (Grimdark Future, Grimdark Future: Firefight, Age of Fantasy, Age of Fantasy: Skirmish, Age of
-  Fantasy: Regiments); the last pick is remembered. It decides what is on offer, never a rule: the
-  board size the setup starts on (4 × 4 ft for the two skirmish games, 6 × 4 ft otherwise; you can
-  still pick another size), the biomes (no urban ruins or alien jungle on a fantasy table), the free
-  terrain shelf, the "Blocker" label and stone look of the grid editor's container type on a
-  fantasy table, a wreck that leaves blood instead of oil there, the army lists of the AI opponent
-  dialog (exactly the lists of the table's system), and the deployment styles printed for the board.
-  A table already built, a save, or a piece a peer sends is always drawn and played as it is.
-- **A list of another game system is refused when you import it.** The table's system is set
-  first; a list of another system is refused at the import, with one line naming the list and both
-  systems, before anything is placed. A table with no system yet (an old save, the tutorial) takes
-  the system of its first list. The system can be changed in the map editor while no list is on the
-  table, travels with the save, and in multiplayer belongs to the host: it reaches a joiner before
-  the first list does and a guest cannot change it. The game shows it as a small chip beside the
-  rules chip.
+- **Pending rules epoch 198: phase-scoped grants, skirmish buffs and marks stay in their own phase, and skirmish Mind Control picks up to three targets.** Shooting-only grants (Rending when Shooting Aura, Blessed Ammo, Cursed Arrows and Age of Fantasy: Skirmish Outskirt Raiders Surge when Shooting Aura) no longer apply in melee, and melee-only grants (Head Bang, Magic Fists, Dark Assault and Drain Spirit) no longer apply when shooting. In Grimdark Future: Firefight and Age of Fantasy: Skirmish, Precision Shooter Buff now applies only to shooting, Unwieldy Debuff, Precision Fighter Buff and Precision Fighting Mark now apply only to melee (so wrong-phase attacks no longer spend them), and those rules plus Mind Control pick up to three targets as printed in the 3.6.1 books. Both-phase grants keep working in shooting and melee, mass-battle Mind Control stays at one target, and earlier recordings replay unchanged.
 
-### Changed — startup
-- **The main menu shows the whole table.** Behind the menu the 4 x 4 ft board now lies on a wooden table as one lit
-  object in the dark: seen from above, a corner towards you, both forces deployed, dice on the wood. The view slowly
-  closes in on the squads in the middle and opens again (not with Reduce Motion). On the Low preset the board keeps
-  the two squads and the terrain round them only.
-- **A rules core that fails to load is reported at start.** Every start writes a line to the log
-  saying whether the Rust rules core loaded. An exported build whose core did not load also shows a
-  "Rules core missing" warning dialog that asks the player to reinstall the game. (#2619, #2623)
-- **Without the rules core the game offers Manual play only, and says so.** NACHTMAHR and Automatic
-  rules need the Rust rules core. Where it did not load, the AI Opponent button, the AI tick on
-  import, the Solo panel's AI seats, F11 and the Automatic switch each refuse with one line (battle
-  log and message) instead of starting a game the table cannot resolve. A saved game with an AI seat
-  or Automatic rules opens as a Manual game. Release builds ship the core, so only a build whose core
-  library is missing sees this. (#2865)
-- **The game no longer starts without its rules core.** Every game rule now runs in the Rust rules core, so where it
-  did not load the start menu shows one "Rules core missing" screen instead of the menu: reinstall the game from the
-  releases page (a source checkout builds the core and runs `core/install_gdextension.sh`). Its one button quits; no
-  table, save, lesson or online room opens. This replaces the warning and the Manual-only play above. The developer
-  switch `NML_CORE=0` no longer turns the core off.
+- **Pending rules epoch 198: Custodian Brothers Dash moves at the end of the activation.** Dash (including Dash Aura) no longer adds to pre-move bands; instead, once per round at the end of its activation (including after Hold and Shoot), the unit rolls D3+1" and may move up to that distance. Earlier recordings replay unchanged.
 
-### Changed — saves
-- **A damaged save file no longer wipes the table.** Loading a file whose sections have the wrong
-  shape (for example a broken table, unit list or model position) is refused before anything is
-  cleared, with a message that the file is damaged. Before, the table was cleared first, also for
-  every guest when the host loaded, and the load then failed halfway. A file whose object counter is
-  not a number, or whose position or rotation list has fewer than three entries, is refused the same
-  way. (#2712, #2721)
-- **An autosave no longer catches a half-loaded table.** While a save file loads, the periodic
-  autosave waits until every piece is back on the table. Before, an autosave that fell during a
-  long load could write the half-rebuilt table into one of the recovery slots. (#2716)
-- **A save that cannot be written completely keeps the previous file.** A save is now written
-  next to its file, checked, and only then put in place. If the disk is full or the write fails,
-  the save reports the failure, there is no "saved" message, and the previous save stays as it was.
-  Before, a failed write could leave a cut-off file and still report success. (#2718)
+- **Pending rules epoch 195: Brute Courage and Thrust in Melee take effect in the rules core.** A Shaken Brute Coalitions (Grimdark Future: Firefight) or Brute Clans (Age of Fantasy: Skirmish) unit where most models carry Brute Courage now rolls its 4+ round-start recovery die in the core as well as at the table, and a model with Thrust in Melee (Grimdark Future and Grimdark Future: Firefight) now gains Thrust (+1 to hit and AP +1 on the charge) on its melee weapons, with a battle-log line when it applies. Earlier recordings replay unchanged.
+
+- **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.
+
+- **Pending rules epoch 182: Berserker Frenzy marks enemies for melee.** The Grimdark Future: Firefight Berserker Clans spell picks up to two enemy units, and the next friendly melee against each strikes with AP +1, once per marked unit. It used to be cast without an effect. Games recorded before epoch 182 replay unchanged.
+
+- **Pending rules epoch 185: Terrifying Fury and Searing Heat take effect at the table.** The target now takes the morale test the spell calls for; a failed test leaves it Shaken and Fatigued, with both lines in the battle log. Before, the cast landed without an effect.
+
+- **Pending rules epoch 183: a unit of two models with a joined Hero keeps its coherency when it takes a casualty.** The game now removes the model whose loss keeps the unit together, as it already did for bigger groups; before, it could remove the middle model and split the unit.
+
+- **Pending rules epoch 186: Corrode Weapons, Elemental Form and Psy-Emowerment take effect at the table.** Each picked unit now carries the spell's AP change for its next attack of the right kind (Corrode Weapons: -1 AP when shooting; Elemental Form: +1 AP in melee; Psy-Emowerment: +1 AP), the spell record shows it, and the battle log names the spell when that attack uses it. Before, the cast landed without an effect.
+
+- **No false "apply it manually" note for a rule an aura grants.** A unit with a modeled aura, such as a Grimdark Future: Firefight Bravery Aura, no longer gets the battle-log note that the granted rule (Bravery) "is not automated in solo". The aura already applies it, and a player who followed the note added the bonus a second time. The same holds for Dangerous or Difficult Terrain that an enemy's debuff hands a unit. A rule that nothing plays still gets the note.
+
+- **Pending rules epoch 184: Cursed Stride, Summoned Vipers, Aura of Pestilence and Desert Storm take effect at the table.** The picked unit now counts as being in Dangerous (Cursed Stride, Summoned Vipers) or Difficult (Aura of Pestilence, Desert Storm) terrain once: the Dangerous mark is used up by the unit's next Dangerous Terrain test, the Difficult mark by its next move, each with a battle-log line, and no attack uses it up any more. Before, the cast landed without an effect.
+
+- **Pending rules epoch 189: units picked by a skirmish aura get its effect.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish an aura reaches its bearer's unit and up to two friendly units picked before the game. For Bravery, Courage, Increased Shooting Range, Rapid Charge, Precision Fighter and Shred when Shooting the picked units got nothing, in many factions without any note, and a unit picked by Ravage Aura lost the aura's Ravage(1). They now get the bearer's own bonus, named in the battle log, and lose it when the bearer falls, as before; the solo "apply it manually" note no longer names a grant the game now plays. The bearer's own unit is unchanged.
+
+- **Pending rules epoch 189: fourteen more skirmish auras reach their picked units.** Bounding Aura, Indirect when Shooting Aura, Precision Shooter Aura and Precision Charge Aura were stored in an older form that nothing read, so in Grimdark Future: Firefight and Age of Fantasy: Skirmish their bearers never picked units and the picked units got nothing. They now pick and hand out their rule like every other skirmish aura. In Firefight the Wormhole Daemons of Change bearer of Indirect when Shooting Aura now shoots Indirect itself too. Infiltrate Aura stays off until picks are made before deployment.
+- **Pending rules epoch 189: seven skirmish auras from the army books get the rule they were missing.** Bane in Melee Aura (Shadow Leagues), Shred when Shooting Aura (High Elf Fleets) and Enhanced Brutal Aura (Orc Marauders) in Grimdark Future: Firefight, and Unpredictable Fighter Aura (Hidden Syndicates), Enhanced Brutal Aura (Orcs), Regeneration Aura (Saurians) and Fearless Aura (Vampiric Undead) in Age of Fantasy: Skirmish had no rule entry, so they reached no picked unit. From epoch 189 they work like the same aura in the other armies: the bearer's unit and two picked units get the rule, and the picked units lose it when the bearer is killed. Earlier recordings replay unchanged.
+
+- **Pending rules epoch 194: a unit picked by a skirmish aura keeps it if it was not on the table when the bearer fell.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish only picked units that are deployed lose the aura when its bearer is killed. A picked unit still in reserve or in Ambush at that moment now keeps the rule when it arrives, with a battle-log line naming the rule; deployed picked units lose it as before. Earlier recordings replay unchanged.
+
+- **Pending rules epoch 189: auras that reached only their bearer's unit pick two units.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish every aura reaches the bearer's unit and up to two friendly units picked before the game, but 194 auras that hand on a rule (for example Furious Aura or Quick Shot Aura) reached the bearer's unit only. From epoch 189 they pick their two units like the other skirmish auras, and the picked units lose the rule when the bearer is killed. Earlier recordings replay unchanged.
+- **Pending rules epoch 189: the Rending, Unstoppable and Thrust auras pick two units and stay in their phase.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish, Rending when Shooting Aura, Unstoppable when Shooting Aura and Thrust in Melee Aura (15 auras) handed their rule to one unit per activation and picked nobody. From epoch 189 they reach the bearer's unit and two picked units. Rending when Shooting now rends only when shooting, not in melee. Unstoppable when Shooting now gives the full Unstoppable when shooting, not only the Regeneration part. Age of Fantasy: Skirmish gains the Thrust in Melee rule its aura hands on. Earlier recordings replay unchanged.
+
+- **Pending rules epoch 197: skirmish auras pick their units before deployment.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish the units an aura reaches are picked before the start of the game. The game picked them only at the end of deployment, by distance, so a unit picked by Infiltrate Aura or the Vampiric Undead's Ambush Aura could never deploy by that rule. In self-play every picking aura now picks before the first unit deploys: the friendly units with the highest cost that lack the rule, named in the battle log. Infiltrate Aura (Dwarf Guilds) now picks.
+
+- **Pending rules epoch 196: Counter in Melee Buff, Bane in Melee Buff, Enhanced Shadowborn Buff, and the Stealth Buff and Regeneration Buff of some factions take effect at the table.** A unit picked by Counter in Melee Buff strikes first when it is charged, with its melee weapons counting as Counter weapons; the grant lasts until the end of the round, and shooting no longer uses it up. A unit picked by Bane in Melee Buff gets Bane on its melee weapons for its next melee; its own shooting does not use it up. A Shadowborn unit picked by Enhanced Shadowborn Buff keeps its range cut after it moved, for shooting, line of sight reach and charges. Stealth Buff (Grimdark Future Alien Hives and Dark Brothers, Grimdark Future: Firefight Alien Hives, Age of Fantasy and Age of Fantasy: Regiments Deep-Sea Elves) and Regeneration Buff (Age of Fantasy: Regiments Ossified Undead, Grimdark Future: Firefight Wormhole Daemons of Plague) now hand Stealth or Regeneration to the picked unit, instead of giving it to the caster. Before, the first three buffs were cast without an effect. Games recorded before epoch 196 replay unchanged.
+
+### Solo
+
+- **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.
+
+- **Pending rules epoch 187: NACHTMAHR places its own objective markers by the Solo & Co-op procedure.** On its turn to place a marker, the opponent rolls one of six equal cells of the allowed area and puts the marker at the cell's centre; a centre the placement rules forbid moves toward a second rolled cell just far enough to be legal, and the battle log names the rule and the cell. The rules core does this from epoch 187; below it every layout is drawn as before.
+
+- **Every alternating mission sets up its objectives on an empty table.** Pitched Battle, Capture & Hold, Relic Hunt and Ambush now get the rulebook layout automatically, as Duel always did: the count roll, the roll-off for the first placer and alternating markers. Markers already on the table stay, and nothing is drawn over them. The table tells the rules core which slots NACHTMAHR plays, so from epoch 187 its markers follow the Solo & Co-op procedure, with one battle-log line each.
+
+- **Pending rules epoch 188: NACHTMAHR picks its next unit by three sections along its deployment edge.** Under the 3.6 Solo & Co-op rules the opponent rolls a D3 for one of three equal sections along its own table edge, passes clockwise to the next section when the rolled one has no unit left to activate, then rolls for one unit there; Shaken units still go last. Before, it split the table into two halves at the centre line, which did not follow the edge it actually deployed on. The 3.5 rule that held Counter units back until last in their section is not in the 3.6 books and ends. The battle log names each pick. Games recorded before replay as they were played.
+
+- **Pending rules epoch 190: in The Raid, The Rescue and Last Stand the defending NACHTMAHR sets the objective within 12" of the table centre.** Today the one marker of these missions always stands on the exact centre. The book lets the defender place it anywhere within 12" of the centre, so from epoch 190 the opponent as defender does that by the Solo & Co-op procedure (a rolled one of six cells of the 12" disc), with a battle-log line. In The Raid its first deployment phase then sets up within 12" of the marker, as the mission says, not of the table centre. A human defender keeps the centre until the table offers that pick.
+
+- **Pending rules epoch 190: in VIP Escort the defending NACHTMAHR picks where the VIP starts.** Today the opponent as defender always starts the VIP at the middle of its own table edge. The book lets the defender set it up anywhere within 6" of any table edge, so from epoch 190 the opponent places it by the Solo & Co-op procedure over that band, with a battle-log line. A band has no six equal squares, so the six cells are six equal lengths of the band's centre line, 3" in from the edges; this reading is ours. The VIP then walks toward the edge opposite the one it starts on, which may be a short edge. A human defender still clicks the spot.
+
+- **Pending rules epoch 191: in Smash & Grab the defender sets up every objective marker, and a defending NACHTMAHR places all of them by the Solo & Co-op procedure.** The mission gives all D3+2 markers to the defender rather than alternating between both players. From epoch 191 the rules core assigns every marker to the defender, and when NACHTMAHR defends it places each marker by the Solo & Co-op procedure with one battle-log line per marker; a human defender still places by hand, and earlier recordings replay unchanged.
 
 ### Fixed
-- **The guided tutorial no longer writes its board into an autosave slot.** Autosave pauses
-  while the tutorial runs, so Continue never opens the tutorial board as a plain game and your
-  own autosaves stay untouched. Once the tutorial ends and you play on, or you load one of your own
-  saves during it, autosave runs again. (#4248)
-- **Solo: a Piercing Tag marker is used up by the volley the rules engine resolved, and the
-  battle log says so.** Against the AI and in an online room set to Automatic, a unit with
-  markers on it kept them after being shot (the +1 AP applied again on every later volley) and
-  no "token spent" line was written. (#2870)
-- **Online: wounding a Tough model no longer logs a false return to the battle on the other
-  table.**
-- **Online: a Precision Tag now shows up on the other table when it is placed.**
-- **Online co-op: Piercing tags and the AI's Speed Feat now count on both machines.**
-- **Online co-op: the AI no longer repeats a once-per-game ability on the second machine.**
-  Surprise Attack, Second Wind, Limited weapons, Ambush redeployment and similar abilities now
-  are now remembered on both machines.
-- **Online: a Reinforcement copy now returns exactly once.** Before, it could be missing or come
-  back twice.
-- **Online: a returning Reinforcement copy is placed by its owner.**
-- **Online co-op: the AI keeps answering after round one on both machines.**
-- **Solo: pressing Start Deployment again during deployment or mid-battle no longer resets the
-  mission score, the captured markers or the roll-off.** Mid-battle the press now says the battle
-  is running; during deployment it is ignored, so the Attack & Defend roles stay as rolled.
-- **Solo: a squad inside its transport keeps its turn.** The AI no longer takes all its
-  activations in a row.
-- **Solo: Delayed Action counts a squad inside a transport as a unit still to activate.**
-- **On a two-player Automatic table, the autosave at the end of a round now keeps the round's last
-  activation.** The save written as the new round began stored the board from before that last
-  activation, so Continue reopened the old round with its wounds undone.
-- **A buff that applies "once" is used up by the shot or the morale test it was meant for.** Against
-  the AI and in an online room set to Automatic, a spell effect that gives +1 for one attack, or +1
-  to one morale test, stayed on its unit after the shot or the morale test the rules engine
-  resolved, so the next one used it again. It is now spent right after, and the battle log says so.
-  (#2803, #2804)
-- **Solo: the wound-allocation choice is back when the AI shoots a unit with mixed weapons.** Since
-  the rules engine became the default, the AI's volley at your unit landed its casualties without
-  asking you, so a squad with different weapons or a Tough model lost models you did not pick. You
-  click your own casualties again, and the battle log says when the table resolves such a volley.
-  (#172)
-- **The spellcasting lesson now explains that a Caster(X) gains X tokens per round and spends as
-  many tokens as the spell costs.** It used to say a caster gains one token and spends one, while
-  the same screen shows spells costing 1-3 tokens.
-- **The casting-modifier line states both numbers.** A caster with Spell Amplifier +1 used to be
-  logged as "base target is 3+", which read as if the +1 had been ignored (the base is 4+). The line
-  now reads "casts on 3+ (base 4+)". The roll itself did not change.
-- **Solo: a unit loaded from an old save is shot at by the rules engine like any other.** A unit
-  saved before the army-list profile was stored (or a hand-written one) kept the old, slower path
-  when it was the target of a volley. A unit with no Quality or Defense at all is not a valid target
-  there: the battle log says so and nobody shoots it. (#2867)
-- **Game School chapter 2 and the classic tutorial no longer ask for a table size or biome change
-  the table cannot make; both can be finished without Skip.** The table size and the biome are
-  chosen when you create a new table, so "Build the table" now says so and asks you to place
-  terrain, lay out the table and pick a deployment type, and the tutorial chapter "Casual
-  terrain" starts with Terrain Mode. (#4253)
 
-### Removed
-- **The Ruined Borderland ready-made table** is no longer offered in the table setup or the map layout editor; a
-  saved setup that named it opens an auto-generated table instead and says so once in the log.
+- **A unit that arrives from Ambush can charge 12" and keeps its place when its activation is cancelled.** The placement from the army tray at the start of the round was booked as a move. So the unit's activation started on the tray: pressing Charge asked to put the unit back, kept Advance and its 6" if the player said no, and cancelling the activation returned the unit to the tray, where it could no longer arrive. The arrival placement is now deployment, not a move: it leaves no move trail and no moved mark, the activation starts where the unit arrived, and Charge switches at once. The rules are unchanged; no rules epoch is needed.
 
-### Internal
-- CI and test groundwork for running the tests against the Rust core: a new job "All required
-  checks" passes when every gating job is green or skipped, the core build action takes two inputs
-  (debug-symbols, cache-shared-key) with defaults that change no caller, and the core-reload test
-  for the fallback without the core switches the core off itself. (#2605, #2610, #2611)
-- Each fix above ships with a test that fails without it; the old Enhanced Destroyer test now pins
-  the 3.5 reading at rules epoch 72. (#2607, #2608, #2612, #2613, #2615, #2616)
-- CI for the Rust core (one-core phase 1): the test lane builds and loads the core, and its 12 core
-  test cases run instead of skipping (#2614, #2624). Core-only PRs run the test shards (#2625).
-  Exported builds and the release fail unless the core loads, an advisory job boots the Windows build, and a release zip
-  guard checks that the core is in the zip (#2627, #2628, #2630, #2618). The docs call the core
-  required (#2626).
-- Test harness: the two-instance multiplayer test binds every model after a guest rejoin, so the
-  feat-mark check compares whole units again (#2622).
-- Table-vs-core parity gate (test tooling): the shoot and melee lanes run the table and the Rust
-  core on the same seeds and fail on any difference that is not on a dated exception list. That list
-  may only shrink (#2631, #2634, #2636, #2637, #2638, #2640, #2641, #2649, #2650, #2651).
-- One-core spikes (groundwork, no player effect): the dice tray can serve faces handed in from
-  outside, and a step API runs the tray resolvers on those faces (#2644, #2645).
-- Rust core ports of the rules fixes above, gated on the new rules epoch 75 (#2629): Protection
-  Feat, Crossing Strike, Enhanced Shred, Impact, Banner and Bravery Aura, Bravery on a spell-forced
-  test, and Parry weapons (#2652, #2653, #2654, #2658, #2659, #2661, #2662).
+- **A spell whose army-book name carries a stray space finds its spell data again.** Spells whose army-book name carries a stray space (e.g. Dwarf Guilds runes, Spirit Leech) show their effect text in the cast picker and the battle log again and keep their reach ring.
+
+- **A spell's hover ring follows the repo spell list.** The purple reach ring around the caster now takes its radius from the built-in spell data used by the solo game, not from a distance parsed out of the army book's wording. They agree on every current spell, so no ring changes size today; a wording edit can no longer move it.
+
+- **No false "apply it manually" note for an upgrade item that only carries a weapon.** A unit whose selected upgrade is only a weapon profile no longer lists the item's name as a rule or gets the battle-log note to apply it by hand. The weapon itself plays as before.
+
+- **Saurian Warriors, Saurian Guardians, Geckos, the Gecko Champion and Teqi stand centred on their bases** (#1891). The game centred each model's whole outline, tail and weapons included, so the body stood off the base. Each affected model and weapon form now has its own small correction. Only the figure moves; the base and every rules measurement stay where they were. The Grimdark Future Saurian Warriors, Saurian Guardians and Tehaxi are corrected the same way.
+
+- **No chalk line over an animated shot.** While a volley's rounds fly from the weapons, the thin sight line between the models' sight points is no longer drawn on top of them, so a shot is shown once, not twice. On the Performance preset and with Reduce Motion, where the shots do not move, the sight line stays. Which models can see and shoot is unchanged.
+
+- **A shot's muzzle flash, smoke and flamer gout start at the firing model's weapon.** They started at the line-of-sight point above the model's head, so a flamer's first flame floated over the shooter. The chalk line still runs between the sight points the rules measure. With Reduce Motion a shot shows only that thin chalk line, not a second dashed thread beside it.
+
+## [0.3.16.0-alpha] — 2026-12-19
+
+**Download** · [Windows](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-windows.zip) · [Linux](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-linux.zip) · [macOS](https://github.com/DutchMaxwell/Niemandsland/releases/download/v0.3.16.0-alpha/Niemandsland-macos.zip) · [Known issues](https://github.com/DutchMaxwell/Niemandsland/blob/v0.3.16.0-alpha/docs/KNOWN_ISSUES.md)
+
+Three ladders lead from the acid pool to the roof in Tiefwerk. Who gets there first?
+
+Choose **Grimdark Future: Firefight** on a **4 × 4 ft** table. Select **Auto-Generate Layout**, enter `TW-3-74` in **Paste code** and press Enter. Send a friend the code to share the terrain.
+
+### Highlights
+
+- **One rules engine for every mode.** Every move, shot, charge, spell and morale test in solo, hot-seat, online and NACHTMAHR's own thinking is now settled by one shared rules core, so the same situation gives the same result everywhere and recorded games replay exactly. In 120 test games NACHTMAHR needed 0.4 seconds or less for 95% of its activations. (#3546, #4294, #4318, #4381, #4476, #2629, #4440, #5175, #5208)
+- **Generated battlefields.** A 4 x 4 ft table can be laid with a board the game builds itself, and every board carries a short code (TW-... or RT-...) that lays that same board again. (#3094, #3850, #3981)
+- **Tiefwerk and the ruined town.** A four-tier undercity of ladders, decks and toxic sumps, and a whole town of streets, houses and gardens; every board lies on a game table that fades into the dark. (#3138, #3268, #5253)
+- **A new table setup.** Five steps from game system to layout: you pick who is at the table (solo against NACHTMAHR, two players on one screen, or an online room), NACHTMAHR and its army travel to the table, and the layout step shows a real preview of the ground you are about to play on. (#3823, #3827, #4149)
+- **A roll-off you can see.** The deployment roll-off is a real step: the dice drop into the tray and each player rolls their own die. (#4172, #5112)
+- **NACHTMAHR plays by the same rules you do.** Every move, shot, charge and spell the computer opponent plays is settled by the same rules as your own game, and anything it cannot work out is named instead of guessed. (#2736, #4288, #3480)
+- **Charges that used to be refused now close.** No charging model walks past its allowance any more, so a line a hair from its target closes instead of being turned away. (#2851, #2880, #4326)
+- **Push, falls and Blast splits you decide.** The skirmish moments that used to resolve automatically now ask the player, with dice in the tray and the choice on the table. (#3891, #3821, #3770)
+- **Placement rule breaks are warned, not blocked.** An Ambush arrival too close, a broken coherency or a unit outside its deployment zone now stands with a line in the battle log and a short warning on screen, instead of being refused. A model inside impassable terrain is still refused. (#4044, #4049, #5245)
+- **The rebuilt main menu.** A lit hero backdrop, readable type, drawn icons and a short arrival animation are the first thing every player sees. (#3648, #3699, #3663)
+- **Settings in six pages.** Display, Graphics, Audio, Gameplay, Accessibility and the Lighting lab, each row with a line of help, a Reset per page and a quality preset. (#3662, #3695, #3685)
+- **Learn to play is a lesson page.** Two tracks, numbered cards, a tick for finished lessons and a gold highlight on the next one make starting or replaying a lesson one click. (#3760, #3786)
+- **Play online is one hub page.** Your name, Create a room, Join with a code and the public tables in one place, with the invite card right at the table. (#3651, #3795)
+- **The army books move to edition 3.6.1.** Grimdark Future and Age of Fantasy follow the 3.6.1 army books for attack, defence and morale. Grimdark Future: Firefight and AoF: Skirmish move to 3.6.1 as well: Ranged Shrouding now takes 4" off enemy shooting range and Melee Shrouding 2" off enemy charges, no longer 6" and 3". Knightborn and Angelic Blessing save against spells on a 2+, no longer on a 4+. An Immobile unit can no longer be moved or pushed. The Enhanced rules and auras of the skirmish-only factions now play, and about 300 army-book rules the skirmish books used to skip are read. The Saurians' Reliable when Shooting makes their ranged weapons Reliable. In AoF: Skirmish the roll-off winner may deploy from any of the four table edges. (#4072, #4100, #5262, #5265, #5266, #5272)
+- **Real miniatures and real base sizes.** A plural or a spelling difference no longer leaves a placeholder, and miniatures take their base size from the army book. (#5113, #5109)
+- **The table looks better.** Shots fly as bright tracers, blows flash with sparks and dust, and marks ring the struck base under one summary badge. (#4173, #4180, #4169)
+
+### Rules (OPR 3.6.1)
+
+- **Rules epoch 181 is live: a charge or a shot aimed at a joined Hero hits its unit first.** A charge or a shot aimed at a joined Hero now hits its unit first; the Hero takes wounds last, as in the book. Games recorded before epoch 181 replay unchanged. (#5283)
+- **Rules epoch 180 is live: Takedown may pick a joined hero.** A Takedown attack may pick any model of the target unit, a joined hero included, and the pick is hit and saved as a unit of one with its own Stealth and its own Defense; the battle log names each value that differs from the unit's. Grimdark Future, Age of Fantasy and AoF: Regiments. Games recorded before epoch 180 replay unchanged. (#5277, #5274)
+- **Rules epoch 179 is live: a caster tries each spell once per activation.** A caster may attempt the same spell only once in its activation, whether the cast worked, failed or was blocked; the spell picker greys a spell already tried. All five systems. Games recorded before epoch 179 replay unchanged. (#5277, #5275)
+- **Rules epoch 178 is live: a consolidation's Dangerous terrain test rolls for the whole unit.** After a consolidation move into or through Dangerous terrain the unit rolls one die per wound it has left (a unit of four Tough(2) models rolls 8 dice, not 4), as every other Dangerous test already does. All systems, including AoF: Regiments. Games recorded before epoch 178 replay unchanged. (#5277, #5273)
+- **Rules epoch 177 is live: the Saurians' Reliable when Shooting works.** In AoF: Skirmish a model with Reliable when Shooting fires all its ranged weapons as Reliable, and the volley's battle-log line names the rule. Games recorded before epoch 177 replay unchanged. (#5277, #5266)
+- **Rules epoch 176 is live: the skirmish-only factions' Enhanced rules work.** In Grimdark Future: Firefight and AoF: Skirmish the "Enhanced" rules and auras of the factions that have no big-game army book (for example Enhanced Runner: +2" on Advance and +4" on Rush in total), and the rules some of their army books lacked (Purge, Smash, Fragment and the picking auras), now play instead of being skipped. Games recorded before epoch 176 replay unchanged. (#5277, #5265)
+- **Rules epoch 175 is live: AoF: Skirmish deploys from any table edge.** The roll-off winner picks any one of the four table edges, short edges included; the deployment zone is the 12" strip along that edge, the opponent takes the opposite edge, and the zone markers, the Scout band and the edge prompt follow the choice. Grimdark Future, Age of Fantasy and Firefight keep the long edges. Games recorded before epoch 175 replay unchanged. (#5277, #5272)
+- **Rules epoch 174 is live: Grimdark Future: Firefight and AoF: Skirmish read their shared army-book rules in the 3.6.1 edition.** 66 skirmish army-book rows (38 Firefight, 28 Skirmish) now play the 3.6.1 numbers of their Grimdark Future / Age of Fantasy twins: Ranged Shrouding takes -4" off enemy shooting instead of -6", Melee Shrouding -2" instead of -3", and Knightborn / Angelic Blessing save against spells on 2+ instead of 4+. An Immobile unit can no longer be pushed or moved. Games recorded before epoch 174 replay unchanged. (#5271, #5262)
+- **Rules epoch 173 is live: an Indirect mark needs a Hold.** After Indirect Mark, Triangulation Bots or Nature's Guidance mark a unit, the next friendly volley at it ignores line of sight and sight-blocker cover only when the shooting unit holds; a unit that moved shoots normally. Hold stays selectable for a marked target even without Indirect weapons. Grimdark Future and Age of Fantasy. Games recorded before epoch 173 replay unchanged. (#5271, #5258)
+- **Rules epoch 172 is live: the drag check treats Aircraft and Difficult-terrain debuffs like the rules core.** In hotseat and online games an Aircraft's drag is no longer stopped by Difficult terrain, and a unit under a Difficult-terrain debuff is held to 6" on clear ground too. Games recorded before epoch 172 replay unchanged. (#5271, #5232)
+- **Rules epoch 170 is live: Coordinated Aggression and Ancestral Guidance work.** The Grimdark Future DAO Union spell picks up to two enemy units, and the next friendly volley against each shoots with AP +1; the Age of Fantasy Dragon Empire spell lets the next friendly volley against each shoot as if its weapons had Indirect. Both used to be cast without an effect. Games recorded before epoch 170 replay unchanged. (#5271, #5214)
+- **Rules epoch 169 is live: Deep Hypnosis and Seductive Invocation push a unit that fails its morale test.** A hit by the Grimdark Future Soul-Snatcher Cults or Age of Fantasy Vampiric Undead spell makes the target take a morale test; if it fails, the caster moves it up to 6" in a straight line, once per unit per round. Both used to be cast without an effect. Games recorded before epoch 169 replay unchanged. (#5271, #5226)
+- **Rules epoch 168 is live: token-drain spells take spell tokens away.** Shifting Form, Aether-Cloud Rune and Burn the Heretic remove up to 2 spell tokens from the target unit (the unit first, then its joined heroes), and the target cannot spend those 2 tokens to block the spell. All four systems. Games recorded before epoch 168 replay unchanged. (#5271, #5210)
+- **Rules epoch 167 is live: Good Fighter for the Age of Fantasy Human Empire.** Human Empire units with Good Fighter now get +1 to hit in melee, as goblins, halflings and shadow stalkers already did. Games recorded before epoch 167 replay unchanged. (#5271, #5207)
+- **Rules epoch 166 is live: Brace stacks.** Brace(X) adds up over every living model of the unit and its joined heroes that carries it, so a nine-dice Impact charge into ten Brace(1) models is stopped completely instead of losing 1 die; a Fatigued unit gets no Brace. Age of Fantasy. Games recorded before epoch 166 replay unchanged. (#5261)
+- **Rules epoch 165 is live: Spell Accumulator and Spell Conduit lend only to other units.** A caster may spend an accumulator's tokens or cast from a conduit's position only when it belongs to another friendly unit within 12", and not while the lending unit is Shaken. Grimdark Future. Games recorded before epoch 165 replay unchanged. (#5261)
+- **Rules epoch 164 is live: more terrain counts as a climbable ledge.** Solid sandbox pieces, container boxes without walls and floor slabs up to 3" tall can be climbed; a climb with no move left stops just short of the edge, and a drop of up to 3" off a slab is no longer charged twice. Games recorded before epoch 164 replay unchanged. (#5261)
+- **Rules epoch 163 is live: a joined hero is in contact when its unit is.** The move check treats a hero and the unit it joined as one when it asks whether they are in base contact with an enemy, so a joined hero no longer counts as free to move away from a melee its unit is in. Grimdark Future and Age of Fantasy. Games recorded before epoch 163 replay unchanged. (#5261)
+- **Rules epoch 162 is live: models at different heights stay in coherency at 3" during the game too.** Moves and the Regroup check link two models whose standing heights are more than 1" apart at 3", as deployment already did (epoch 128); models at the same height keep 1". Games recorded before epoch 162 replay unchanged. (#5261)
+- **Rules epoch 161 is live: a Fatigued charger rolls no Impact in melee estimates.** A Fatigued charger rolls no Impact or Heavy Impact dice in melee combat estimates, matching what the dice tray already rolls. Games recorded before epoch 161 replay unchanged. (#5248)
+- **Rules epoch 160 is live: a cast must spend at least the spell's value.** Before rolling a cast, the payment must spend at least the spell's token cost; an underpaid cast is refused. Games recorded before epoch 160 replay unchanged. (#5248)
+- **Rules epoch 159 is live: range and proximity measure between the closest living bases.** Spells, conduits, boosts, interference, batteries, Mend, utility buffs, Spotter, reposition, no-dice reach, Retreating Strike, closest-valid bonuses and Instinctive now measure between the closest living bases instead of unit centres. Games recorded before epoch 159 replay unchanged. (#5248)
+- **Rules epoch 158 is live: an Aircraft's post-flight volley measures to the closest base edge.** After its flight, an Aircraft's volley checks range by the closest living base-edge gap rather than unit centres. Games recorded before epoch 158 replay unchanged. (#5248)
+- **Rules epoch 157 is live: Indirect needs a declared Hold.** Indirect ignores line of sight and Sight-Blocker cover only on a declared Hold action; a stationary Advance or Rush is not a Hold. Games recorded before epoch 157 replay unchanged. (#5248)
+- **Rules epoch 156 is live: Regeneration rolls before Dangerous-terrain wounds.** Regeneration rolls before allocating Dangerous-terrain wounds, and spends a once-only Regeneration grant when terrain causes wounds. Games recorded before epoch 156 replay unchanged. (#5233)
+- **Rules epoch 155 is live: a Smash & Grab trap deals 2D3 hits.** A revealed trap in Smash & Grab now deals 2D3 hits (two D6 halved up) instead of D6+1. Games recorded before epoch 155 replay unchanged. (#5228)
+- **Rules epoch 154 is live: an Aircraft flies over everything and may only Advance.** An Aircraft flight ignores units and terrain on its way and where it ends, an Aircraft may only use the Advance action, and Aircraft cannot charge, be charged or fight in melee. Games recorded before epoch 154 replay unchanged.
+- **Rules epoch 153 is live: Darkborn needs only most models.** The -4" to enemy shooting reach, the -2" to enemy charges and the 6" floor apply while most living models of a Darkborn unit carry the rule, so a Darkborn unit with a joined hero that lacks it now counts, and losing models re-checks the majority. Games recorded before epoch 153 replay unchanged.
+- **Rules epoch 152 is live: an Aircraft adds 30" to its Advance.** An Aircraft's Advance is 30" longer, and a Shaken Aircraft flies only those 30". Games recorded before epoch 152 replay unchanged.
+- **Rules epoch 151 is live: Hit & Run needs a shot or a melee.** Hit & Run, Hit & Run Shooter, Hit & Run Fighter and Harassing step only when the unit fired a weapon (an all-miss volley counts) or fought in melee; without one it stays put and the battle log names why. A spent Limited weapon does not count as fire. Games recorded before epoch 151 replay unchanged.
+- **Rules epoch 150 is live: Martial Prowess checks the joined heroes too.** Martial Prowess and Inquisitorial Agent grant the extra activation only when every living joined hero carries the rule as well, checked at setup and again at use. Games recorded before epoch 150 replay unchanged.
+- **Rules epoch 149 is live: a human unit with Quick Shot may shoot after a Rush.** A player's Rush that declares a shot passes when the unit carries Quick Shot, printed, from Quick Shot Aura or as a live grant, and the battle log names the rule; a plain Rush keeps the refusal. Games recorded before epoch 149 replay unchanged.
+- **Rules epoch 148 is live: Unstoppable when Shooting Aura reaches the joined unit.** The aura covers the bearer and its unit while the bearer lives, so the joined hero's shots and the host's shots ignore Regeneration and outside negative modifiers. Games recorded before epoch 148 replay unchanged.
+- **Rules epoch 147 is live: the Martial Prowess allowance is fixed at game start.** Martial Prowess and Inquisitorial Agent count the qualifying units at game start, including reserves, so a casualty no longer shrinks the once-per-game allowance. Games recorded before epoch 147 replay unchanged.
+- **Rules epoch 146 is live: chargers separate after a melee.** When both units survive, each charger moves straight back the minimum legal distance that reaches 1" from every living enemy, further when wrapped by the defender's pile-in, or the largest legal backward gap when blocked; Retreating Strike checks its 3" reach at the end of that pullback. Games recorded before epoch 146 replay unchanged.
+- **Rules epoch 145 is live: Piercing Frenzy and Regenerative Strength read their own balances.** Piercing Frenzy counts up to two enemy units the unit fully destroyed, Regenerative Strength counts every wound the model ignored without a cap, and each rule spends only its own balance. Games recorded before epoch 145 replay unchanged.
+- **Rules epoch 144 is live: a Scout or Vanguard deployment measures against the right enemies.** The computer opponent's deployment measures a Scout against enemies that are not Scouts and a Vanguard unit against enemies without Vanguard, with the mission gates taking precedence. Games recorded before epoch 144 replay unchanged.
+- **Rules epoch 143 is live: hotseat and online alternate Ambush placements.** The two sides take turns placing successful Ambush units, and a pass ends that side's offers for the round. Games recorded before epoch 143 replay unchanged.
+- **Rules epoch 142 is live: the computer's next solo arrival sees the player's new unit.** After a human arrival the live bases and enemy rings are refreshed before the next computer landing. Games recorded before epoch 142 replay unchanged.
+- **Rules epoch 141 is live: a Takedown pick under Indirect lifts sight-blocker cover.** Held rules-3.6 Indirect and an Indirect mark lift per-model sight-blocker cover on a Takedown pick while terrain cover stays, and the battle log names the lift. Games recorded before epoch 141 replay unchanged.
+- **Rules epoch 140 is live: Reanimation reads the right Tough models.** A unit with mixed Tough models reads each standing model's own maximum wounds and restores casualties in their own place, so a Tough(1) survivor no longer heals like a fallen Tough(3). Games recorded before epoch 140 replay unchanged.
+- **Rules epoch 139 is live: a lone hero fights on alone.** A joined hero whose host unit is wiped out becomes the unit and can activate on its own; a hero with a living host still cannot. Games recorded before epoch 139 replay unchanged.
+- **Rules epoch 138 is live: every "<X> Aura" grants its rule.** Any carried aura, such as Stealth Aura or Evasive Aura, now grants X to the bearer and its unit, not only the auras the game listed before. Games recorded before epoch 138 replay unchanged.
+- **Rules epoch 137 is live: the wounded Tough model takes the wounds first.** The owning player must finish the wounded Tough model of a unit before placing wounds on another Tough model, and a pick that does not is refused with the reason; joined heroes still take wounds last. Games recorded before epoch 137 replay unchanged.
+- **Rules epoch 136 is live: the round start runs recovery and arrivals before Growth.** Battleborn and Steadfast recovery, Ambush and Reinforcement arrivals happen before the Growth sweep, so a unit that recovered or arrived at that round start now gets its Growth marker. Games recorded before epoch 136 replay unchanged.
+- **Rules epoch 135 is live: a mission reserve stands wholly inside its zone.** A reserve placed by a mission arrives with every base fully within its 12" band instead of only its centre. Games recorded before epoch 135 replay unchanged.
+- **Rules epoch 134 is live: a spell's Rapid Charge grant counts on the charge.** World of Pain and Running Shock now give their friendly units the +4" Rapid Charge, even though their record names no scope. Games recorded before epoch 134 replay unchanged.
+- **Rules epoch 133 is live: a torn unit gathers as close as its action allows.** The Regroup gather stays inside its Advance or Rush band and the 6" Difficult cap, stops short of 1" from enemies, and keeps its best effort instead of moving nobody. Games recorded before epoch 133 replay unchanged.
+- **Rules epoch 132 is live: a GF Infiltrate Aura carrier arrives at 3".** A unit carrying Infiltrate Aura now arrives at Infiltrate's 3" ring instead of the plain Ambush 9". Games recorded before epoch 132 replay unchanged.
+- **Rules epoch 131 is live: an Age of Fantasy: Regiments unit loses its back row first.** Plain wounds remove the rearmost models first, each model soaking until it dies; a Takedown pick may still choose any model. Games recorded before epoch 131 replay unchanged.
+- **Rules epoch 130 is live: Speed Feat is one feat per unit and the player's choice.** A Speed Feat Aura hands the unit one Speed Feat, and the game no longer spends a player's feat for it near the end of the game. Games recorded before epoch 130 replay unchanged.
+- **Rules epoch 129 is live: No Retreat rolls for the whole unit.** A No Retreat morale test inside an activation rolls the host's and its joined heroes' wounds, and the self-wounds land on the host first and the heroes last. Games recorded before epoch 129 replay unchanged.
+- **Rules epoch 128 is live: models at different heights stay in coherency at 3".** During deployment a model on a ruin floor and one on the ground link at 3" when their heights differ by more than 1", instead of being pulled together on the flat. Games recorded before epoch 128 replay unchanged.
+- **Rules epoch 127 is live: a base on a rotated grid finds the terrain it stands in.** On a rotated board a model touching a wood now counts as inside it for line of sight; unrotated boards answer as before. Games recorded before epoch 127 replay unchanged.
+- **Rules epoch 126 is live: cargo rides its transport at deployment.** A transport deploys with its cargo aboard, counting the cargo's spaces instead of deploying the cargo as its own drop. Games recorded before epoch 126 replay unchanged.
+- **Rules epoch 125 is live: a moved shrouded target no longer cuts every shot.** Ranged Shrouding and Shrouded hold only while the unit has not moved in its own activation, so a moved unit can be shot at its normal reach. Games recorded before epoch 125 replay unchanged.
+- **Rules epoch 124 is live: a weapon's Shred and a differently named Shred rule both pay.** An unmodified 1 to block now deals the weapon's Shred extra wound and the unit rule's extra wound from Warbound, Violent, Infected or Destroyer; the unit's own rule named Shred still pays once, and a weapon listed twice fires one die per bearer. Games recorded before epoch 124 replay unchanged. (#4375, #3071, #2978)
+- **Rules epoch 123 is live: NACHTMAHR no longer stacks units on one spot.** When the deployment zone has no spot clear of the placed bases, NACHTMAHR takes the spot that overlaps the fewest bases and logs it, instead of putting every such unit on the same spot. Games recorded before epoch 123 replay unchanged.
+- **Rules epoch 122 is live: Re-Deployment works by the book.** After all other units are deployed (excluding reserves set aside), a side with Re-Deployment may remove up to two friendly units from the table (not only the carriers) and deploy them again, with both sides alternating from the player who activates next. Games recorded before epoch 122 replay unchanged. (#4356)
+- **Rules epoch 121 is live: a Reinforcement copy is the whole unit at its one moment.** A copy is due only at the round start its promise names, a copy with no legal spot is lost, and a Reinforcement carrier whose army has no rules entry lands within 9" of a table edge. Games recorded before epoch 121 replay unchanged.
+- **Rules epoch 120 is live: an Age of Fantasy: Skirmish unit keeps coherency at 6".** The rest check judges a skirmish unit at its book's 6" chain instead of 9", so a unit spread past 6" is out of coherency. Games recorded before epoch 120 replay unchanged.
+- **Rules epoch 119 is live: rules that name line of sight use the live board.** Surprise Attack, the Utility Buff picks, Spell Drain, the Marks that pay against a chosen target, the Precision Spotter pick, Re-Position Artillery and Breath Attack now read the game's per-model sight at the current positions instead of an empty line-of-sight matrix. Games recorded before epoch 119 replay unchanged.
+- **Rules epoch 117 is live: a charged unit takes its Hit & Run step.** A unit that was charged fought in the melee too: when every model carries Hit & Run (or Hit & Run Fighter) it steps up to 3" out of the melee once per round, for every charge, and may lash out with Retreating Strike. A player's own charged unit stays the player's to move; the battle log says so. Games recorded before epoch 117 replay unchanged.
+- **Rules epoch 116 is live: a joined hero rolls its own Impact dice.** Impact is rolled per model carrying it, and a hero joined to a unit is a model of that unit: on a charge the hero's Impact (and Heavy Impact) dice now join the unit's. Until now only the unit's own models rolled. Games recorded before epoch 116 replay unchanged. (#2632)
+- **Rules epoch 115 is live: a charge lands where the player dropped it.** The rules core takes the player's own charge placement as the landing and refuses one with no model in base contact. Games recorded before epoch 115 replay unchanged (their placement is ignored and the core's own charge move stands).
+- **Rules epoch 114 is live: arriving units keep their checked formation, and four rules reach the rules core.** A unit arriving from reserve (Ambush, a reinforcement copy, a Spawn) now stands on the formation its arrival spot was checked with, as deployed units do since epoch 113. In Grimdark Future: Firefight and AoF: Skirmish, Ravage Aura (Wormhole and Rift Daemons of Plague) and Increased Shooting Range with its Aura (Elven Jesters) now work. The computer's own game loop offers the Delayed Action pass, and a restored model needs coherency by plain distance only, as the book says. Games recorded before epoch 114 replay unchanged.
+- **Rules epoch 113 is live: deployed units stand where they were checked, and charges reach their target.** A unit deployed into its zone now stands on the formation that was checked against the zone, so no base pokes out of it. Every charging model now closes in on the target by its own route as far as its charge allows, and the target piles in up to 3", so far more charging models end in base contact; no charging model ends inside an enemy base. Games recorded before epoch 113 replay unchanged.
+- **Rules epoch 112 is live: the two skirmish games follow their own army-book wording.** In Grimdark Future: Firefight and AoF: Skirmish, a buff or debuff that the skirmish book lets pick "up to 3" units now does so; Disintegrate, Melee Slayer and Obliterate hit Tough(9) models where the mass-battle books say Tough(3); about a hundred more auras reach the bearer's unit and up to two friendly units you pick at deployment; and Battle-Hardened counts only when most models in the unit have it. Games recorded before epoch 112 replay unchanged.
+- **Rules epoch 111 is live: the two skirmish games read far more of their army books.** In Grimdark Future: Firefight and AoF: Skirmish, roughly 300 army-book rules that were silently skipped now work as their books say. Auras now reach the bearer's unit and up to two friendly units you pick at deployment (each aura has its own "Picks" button; empty slots take the nearest units), and a picked unit loses the rule when the bearer falls. Battle-Hardened now works like Valiant (+1 to Morale Test rolls only while the unit has not activated and moved this round). Games recorded before epoch 111 replay unchanged. (#4100, #3988, #4086, #4090, #4092, #4098, #3969)
+- **Rules epoch 110 is live: the army books play edition 3.6.1.** In all four games (Grimdark Future, Age of Fantasy and their skirmish versions) the army-wide rules follow the 3.6.1 army books. Rules that used to work "from over 9"/6" away" now work against the closest enemy (attacks such as Brutal, Violent, Havocbound, Piercing Warrior, Versatile Warrior, Targeting Visor and its aura forms, Buccaneer) or while the unit has not moved this round (defences such as Guarded, Screened, Valiant, Warding, Enhanced Screened, Enhanced Warding and the Shrouding rules). Fragment, Reap and Obliterate re-roll Defense results of 4-6, and an Immobile unit can no longer be moved by Mind Control or a push. Rules the 3.6.1 books renamed or added (Brutal Gunner, Enhanced Brutal, Enhanced Violent and others) now work. Points and unit stats arrive with the imported army list as before. Games recorded before epoch 110 replay unchanged. (#4072, #4001, #4041, #4070)
+- **Rules epoch 109 is live: Precision Charge and Imprecise work in the two skirmish games.** In Grimdark Future: Firefight and AoF: Skirmish, a model with Precision Charge now gets +1 to hit when it charges, and a unit that carries Imprecise itself now gets -1 to hit, as in their army books. Both rules were silently skipped there before. Games recorded before epoch 109 replay unchanged.
+- **Rules epoch 108 is live: a Blast splits the whole attack evenly in the two skirmish games.** The hits of one Blast attack are shared evenly between the target and the units within reach (up to each unit's room), and the defender picks where the remainder goes; where an even split leaves a real choice, the target's owner places the extra hits. A single hit, or a target alone, lands as before. Games recorded before epoch 108 replay unchanged. (#3821)
+- **Rules epoch 107 is live: a ruin's upper floors are ledges in the two skirmish games.** Stepping off a ruin's floor now drops, jumps or is refused by the same rules as a step on a generated board. Line of sight is unchanged. Games recorded before epoch 107 replay unchanged.
+- **Rules epoch 106 is live: jumps and falls in the two skirmish games play on the board you see.** On a generated board the rules know its ledges, so a model that jumps or is pushed off a step rolls its jump and fall dice and the others re-place within 1", the same online. Games recorded before epoch 106 replay unchanged (they played a flat board), and tables without steps are unchanged.
+- **Rules epoch 105 is live: a deployment zone takes a model only when its whole base is inside.** On deployment maps with shaped zones (diagonals, discs, side bands) the computer no longer sets a base that overhangs the zone line; the standard front-line deployment already kept every base inside and is unchanged. Games recorded before epoch 105 replay unchanged. (#3945)
+- **Rules epoch 104 is live: each command upgrade lives with its own model in Age of Fantasy: Skirmish.** A command group's Musician is lost only when the model that carries it dies, not with the Banner's bearer; a list that names neither keeps one bearer for both. An army may field at most one Sergeant, one Musician and one Banner; a list over that limit imports with a warning and still plays. Games recorded before epoch 104 replay unchanged. (#3563, #3937, #3863)
+- **Rules epoch 103 is live: command groups in Age of Fantasy: Skirmish, and the Firefight casualty chain.** A command group's Banner (+1 to morale test rolls after shooting or melee) and Musician (+1" on move actions) also reach the units its list picked, and both are lost — for the own unit and the picks — once the model carrying them is killed. A command group gets its two default units at battle start, and its owner picks the two units its Banner and Musician reach on the table; the models that carry them are named. In Grimdark Future: Firefight, removing casualties keeps the unit's 9" chain instead of 6". Games recorded before epoch 103 replay unchanged. (#3640, #3667, #3677, #3693, #3789, #3801)
+- **Rules epoch 101 is live: pushing in the two skirmish games.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish, when an attack leaves an enemy unit Shaken, the attacker may try to push it: one die, 4+, and on a success one of its models moves up to 2" and the rest regroup within 1" of it; the "place the rest" prompt no longer appears when the pushed model is alone. A model pushed off a drop of 2" or more falls. The computer does not push yet. Games recorded before epoch 101 replay unchanged. (#3891, #3901, #3610, #3613, #4571)
+- **Rules epoch 100 is live: jumping and falling in the two skirmish games.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish, a drop of over 3" and up to 6", or a gap, is a jump: one die per inch, every die needs a 2+. A failed jump falls: one die per inch, each 1-3 is a wound on the falling model, it lands at the foot of the drop and its activation ends. A fall rolls once and lands; the fall wounds of a pushed model and a Blast's spread onto neighbouring units now land on the table, and a fall also locks End until the unit's other models stand within 1" of the fallen model, marked by a solid 1" ring; placing them by hand is not counted as a move. Games recorded before epoch 100 replay unchanged. (#3730, #3740, #3770, #3775, #3932, #3963, #3967)
+- **Rules epoch 99 is live: Blast in the two skirmish games spreads to nearby units.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish, Blast hits beyond the target's models spread to enemy units within 3" of it. Spilled hits ignore cover and carry no unmodified six. Bystanders of a melee Blast test morale at half strength and do not count towards the melee result. Games recorded before epoch 99 replay unchanged.
+- **Rules epoch 98 is live: three rules corrections reach the computer opponent and the shared rules.** In Grimdark Future: Firefight a unit's models stay in coherency up to 9" apart (the book's chain), not 6". In the two skirmish games (Firefight and Age of Fantasy: Skirmish) heroes never join units, and every friendly hero within 6" lends its Quality to a morale test, whatever its Tough. Banner, Musician, Sergeant and Great Banner bought in an army list now reach their unit: 830 command upgrades in the computer's lists were lost before. Games recorded before epoch 98 replay unchanged. (#3570)
+- **A Crossing Strike volley shreds like any shooting attack.** The attack on the unit a Crossing Strike bearer moved through counts as shooting, so a bearer with a unit-level Shred rule (Shred when Shooting and its aliases) now deals the extra wound on unmodified Defense 1s, and the battle log names the rule. (#2612)
+- **The Protection Feat rolls once per game.** The first volley that rolls it spends it and the battle log says so; a later volley no longer rolls it again and the log says why. (#2613)
+- **Enhanced Warbound, Enhanced Destroyer and Enhanced Infected pay at any distance.** On a shot and on a charge their unmodified 1s to block deal the extra wound whatever the distance, and they no longer widen the window to 1-2 as the old 3.5 Boost did. On a strike-back they pay nothing, like the base forms, which keep their distance condition. The battle log names the Enhanced form. (#2615)
+- **A Hero joined to a unit rolls one Battleborn recovery with it.** Table and rules now roll once for the pair and share the result, so a failed roll keeps both Shaken and a passed one clears both; a Hero is only joined to a host of its own army. (#2981, #2982, #2997)
+- **A unit that becomes Shaken through the rules drops a carried mission relic.** The marker is dropped within 1" as the mission rules say, instead of staying with the unit. (#4583)
+- **Bravery Aura keeps its +1 on a morale test that a spell forces.** A test caused by a spell, such as Spell Drain, no longer loses the +1 from Bravery Aura. The rest of the Banner bonus is still stripped, and the battle log says so. (#2633)
+- **A Great Musician's +1" is used up by the unit's next move.** When a player's unit that moved ends its activation, a one-time move bonus such as Great Musician's +1" is spent and its move rings shrink back. Before, the bonus never ran out on the player's side. A Speed Feat bonus still lasts the whole round. (#2694)
+- **A transport refuses non-Heroes with Tough(4) or Tough(5).** Under rules 3.6 a transport takes non-Heroes only up to Tough(3). A Tough(4) or Tough(5) non-Hero is now refused; Heroes are unchanged. (#2655)
+- **A Banner and a Bravery Aura on the same unit add up to +2 on morale tests.** Before, only the better of the two counted. This is the ruling for rules 3.6. (#2656)
+- **The morale test's dice line says passed or failed instead of hits.** The line used to read like a hit roll ("6 → 1 hit (4+)") and now reads "6 → passed (4+)" or "3 → failed (4+)". Hit and save lines are unchanged. (#2685)
+- **A charge stays open until its post-melee move lands.** Ending a manual charge while the pullback prompt was open used to release the board and report an unknown handle; the first End now waits, the drag or automatic placement lands, and both fatigue markers reach the table. (#4654)
+- **The defender's pile-in is shown before the first melee dice.** (#4663)
+- **A drag spends only its remaining allowance after a pickup.** A 6" Advance that picks the same model up again after 4" now shows and allows 2", and none after 6"; every activation drag is capped the same way, and a group uses its smallest remainder. (#4660, #5018)
+- **Picking a shooting or melee target during a spell roll no longer interrupts the spell.** The target picker stays open and the game asks the player to finish the spell first; a late click no longer reports an unknown handle. (#4830)
+- **A spell cast again after reloading a save refreshes instead of stacking.** The same spell cast a second time on a reloaded game now refreshes its first record and keeps the "same spell does not stack" line. (#5166)
+- **The Deadly line no longer claims a kill.** The battle log now says a Deadly wound was assigned to an already-wounded Tough model and leaves the removal to the loss lines. (#4876)
+- **The Spotted token follows the Precision Spotter marker.** A marker the game places now shows its token on the table and removes it with the last marker. (#4448)
+- **A unit that moves and then casts keeps its moved-this-round state.** Rules such as Ranged Shrouding now judge a caster that moved before its spell correctly. (#4656)
+- **The game checks the player's shooting target.** An illegal pick, such as a moved Ranged Shrouding target, a spent Limited weapon, Indirect without a Hold, or an Aircraft out of reach, is refused with its reason in the battle log. (#4390)
+- **A recaptured charge runs its pre-attack beats.** A player charge the game resolves on a fresh board now rolls Mend and the Spotter before it resolves. (#4449)
+- **A human Piercing Spotter can shoot again.** The 4+ beat no longer makes the shot-target check inexact and refuses the bearer's shot. (#4447)
+- **A charge that stops short is closed in before the landing is judged.** The charge landing the game checks now includes the move into base contact, so a charge that can reach base contact is no longer refused as standing too close. (#4378)
+- **A fallen aura bearer's own unit keeps the rule.** In skirmish games only the units the aura picked lose it when its bearer falls; the bearer's own unit keeps it. (#4087)
+
+### Battlefields and terrain
+
+- **A hand-placed Smash & Grab defender is asked for the rolled number of markers.** An untouched table receives the seeded layout; a hand-placed layout with the rolled D3+2 is kept, and a mismatch opens the layout editor with the rolled count, Auto-place and a Continue button that waits for the exact count. (#5169)
+- **A volley lights at most two muzzle and two impact flashes.** A full squad firing no longer floods the table with light, and an impact glows at 0.6x the muzzle's strength. (#4178)
+- **Generated battlefields.** A 4 x 4 ft table can now be laid with a board the game builds itself: Tiefwerk for Grimdark Future: Firefight and the ruined town for Age of Fantasy: Skirmish. The setup offers the board as one way to lay out the table, the card waits for its kit to download and shows the progress, and Create table lays the board with its own Front Line deployment. The board owns its footprint, so the table's own ground relief and grass no longer show through it, and the view opens framed on the whole board. (#3094, #3101, #3102, #3283, #3420, #3850, #3853, #3883, #3887, #3902, #3907, #3976, #4114, #4140)
+- **Share a board by its code.** Every generated board has a short code (TW-... or RT-...). Copy it, and paste a code in the setup to lay that same board again; a code from another version or another game is refused with a plain reason. (#3845, #3887, #3981)
+- **New board until you like it.** Before any unit is on the table, a New board button draws a fresh board. (#4052)
+- **Boards stay in saves and online games.** A save keeps the generated board and a joining player receives it too. A board this build of the game would make differently is laid from the layout the table carries, and one that cannot be laid says why. (#3859, #3869, #3995)
+- **The rules know the board's height.** On a generated board a jump, a fall and a push off a step roll their dice on the board the player sees, and in the skirmish games a ruin's upper floors are ledges too. Mission markers are never placed inside a solid house. (#3722, #3875, #3950, #3959, #3992, #4003)
+- **Model bases show the ground they stand on.** A miniature on cobbles or on a metal deck now shows that surface on its base instead of grass. (#3661)
+
+#### Tiefwerk
+
+- **A four-tier undercity.** Ground, decks at 3" and 6", and a few towers at 9". The only ways up are ladders; every other edge is a cliff. (#3094, #3121, #3138)
+- **Its surface.** Wet concrete with puddles, rusted plate decks, roof slabs, chipped hazard bands, worn paint, pipes with flanges and valves, crates, barrels, drain grates, sodium lamps, railings and kick plates. Every block edge catches a thin worn highlight, and urban debris lies where the table's grass would be. (#3118, #3119, #3126, #3127, #3129, #3135, #3136, #3158, #3176, #3186, #3217, #3231, #3235)
+- **Its landmarks.** Storage tanks with a pipe manifold, a lattice crane, a pump house with a roof housing of its own, and a toxic sump, each as a mirrored pair so both sides get the same board. (#3139, #3140, #3171, #3182, #3216, #3580)
+- **Toxic sumps.** The acid pools get a kerb, slow ripples, depth, scum and bubbles that rise and burst instead of flat green discs. (#3166, #5069)
+- **Mist, fog and steam.** A ground fog veils the board and a low mist drifts over the acid sumps (off on the lowest graphics settings and in calm mode), the lamps glow in it, and the wall vents breathe a soft volumetric steam. (#3169, #3680, #3691, #3696, #3985, #3986, #3994, #5134)
+- **It lies on a game table.** At every quality preset the board lies on dark metal plates that fade into black a few feet beyond the board's edge. (#5253)
+
+#### The ruined town
+
+- **A whole town board.** Streets of setts and worn earth, city walls with towers, a market square, gardens and yards, intact houses and ruined shells, mirrored so both sides get the same town. Terraces and free raised runs are ruined shells too, and the towers carry a heavier broken crown. (#3243, #3244, #3268, #3280, #3335, #3336, #3337, #3339, #3582, #3641, #3647, #3658, #3723, #4154)
+- **Streets and ground.** Worn setts and flags with mud, puddles and damage where their cause is, stone walls broken into courses with rubble in lifts, tower quoins and darker wall feet, moss on the earth instead of the stone tops, and a dark plank table that fades into the dusk. The biome's own grass and puddles stay off the town board. (#3288, #3291, #3295, #3312, #3313, #3330, #3333, #3345, #3400, #3402, #3404, #3407, #3416, #3419, #3577, #3583, #3585, #3591, #3594, #3596, #3715, #5065)
+- **Houses and roofs.** Half-timbered fronts as real timber, doors and windows, timber gables, snapped corner posts, taller broken gables and chimney stacks on the ruins, sagging slate roofs with one dull clay in five and no bright tiles, weathered merlons, an octagonal fountain basin, and one burnt shell per board half. (#3314, #3315, #3317, #3318, #3340, #3343, #3347, #3408, #3467, #3576, #3578, #3584)
+- **A lived-in town.** Clutter and small story scenes at house and ruin feet (a toppled cart, a collapsed stall, fences, a woodpile), iron lamp posts with caged lanterns that never stand in front of an entrance and burn low beside a house, ivy on walls and towers, signs, flat litter on the streets, wall decals where their cause is, and crows, rats and drifting smoke. (#3299, #3303, #3326, #3328, #3334, #3351, #3579, #3586, #3595, #3632, #3633, #3636, #3656, #5074)
+- **Gardens that grow.** Yards and plots carry grass and weeds with relief and colour drift, dense clumps in the green patches and weeds at every wall foot. (#3589, #3590, #3592, #3645, #3646)
+- **The market square.** Its landmark is picked from the board's own seed: a fountain, a statue plinth, a collapsed monument or nothing. The fountain holds water that catches the moon and the lamps. (#5071, #3644)
+- **Its sky and light.** Blue hour kept under every mood but Night, a moon or sun where the light actually comes from, stars, a moonlit cloud deck and horizon haze, ground fog that stays off the models, and lamps that light a soft pool and glow slowly instead of flickering. (#3305, #3284, #3587, #3598, #3600, #3616, #3618, #3626, #3627, #3629, #5066)
+- **It lies on a game table.** At every quality preset the board lies on dark old wood that fades into black a few feet beyond the board's edge. (#5253)
+- **Skirmish tables start at night.** Grimdark Future: Firefight and Age of Fantasy: Skirmish open at Night unless you have picked a mood, and both players see the same board under it. (#3608, #3622)
+
+#### Rules at the table
+
+- **Difficult terrain holds a drag at 6".** With Enforce Movement Limit on, a drag that touches Difficult terrain stops at 6" and the readout says so; Flying and Strider units are not capped. (#2691, #2706)
+- **Dangerous terrain tells the truth.** The test counts the ground the models actually walked, a 6" Advance is not over 6" through a ruin, an idle Shaken unit wiped out by the test takes its morale test, and a regiment's wounds land. (#2947, #3033, #3225, #4479)
+- **Clearer refusals and log lines.** A move stopped by the Difficult terrain cap says so instead of quoting the Rush allowance, and a Dangerous test caused only by an Unstable ruin says why it happened. (#3558, #3560)
+- **The same spell does not stack.** Casting an identical spell on a unit that already has it refreshes the effect instead of adding a second one. (#3256)
+- **Regeneration Buff no longer heals its carrier.** A unit that only grants Regeneration to another unit no longer rolls free regeneration dice when it is shot at. (#3156)
+- **Bane counts from the unit.** A unit that carries Bane now bypasses Regeneration with its shooting, not only when the weapon carries it. (#2976)
+- **Rules that need sight ask the board.** A rule that needs line of sight, such as a Mark placed against a target, no longer lands on a unit behind a wall. (#4355)
+- **Teleported units keep their volley.** Ethereal units that teleport now shoot as they should instead of silently holding their fire. (#3543)
+- **Reanimation revives stand on a legal spot.** A revived model no longer appears inside a container, a house, off the table or on another base; the revive searches a ring round the unit, never beyond a wall or a step, and spends the unit's members in the table's order. (#3382, #3390, #3392)
+- **The closest valid target decides.** A charge's target is judged on the board before the move, Surge and Shred pay only against the closest valid target, a Versatile Warrior pick needs a charge at it, and the not-moved Stealth, Valiant and Melee Shrouding effects end once the unit or its target has moved. (#4081, #4088, #4089, #4091, #4093, #4095, #4099, #4101)
+- **A charging flier stays off the wall.** A flier that charges now always ends its close-in on the table, never on a wall or a house. (#4131)
+- **The defender answers a strike-back.** When a charge brings the fight to a human defender, the defender now answers the strike-back choice in the table's own prompt. (#3278)
+- **Rule breaks are warned and allowed.** A human placement that breaks a rule (an Ambush arrival too close, a broken coherency, a Shaken unit that moved, a unit outside its deployment zone or a Scout placed early) now stands, with a line in the battle log and a short warning on screen, instead of being refused. (#4044, #4049, #4051, #4060)
+- **Not-moved rules follow your own move.** When you move a unit yourself, the rules that depend on it not having moved this round (Guarded, Stealth, Valiant, Warding, Shrouding) now see that move. (#4073)
+- **Last Stand.** A unit still held in reserve is not on the table, and every remaining reserve is lost as the mission says. (#4511)
+- **Smash and Grab defenders get their objectives.** A human defender who chose Defend on an empty table now gets the D3+2 objective markers and the secret relic and trap. (#4984)
+- **Solid generated pieces block the way.** Solid pieces of a generated board now block movement and deployment. (#5222)
+
+### The computer opponent (NACHTMAHR)
+
+- **NACHTMAHR plays by the same rules you do.** Every action the computer opponent takes — its move, its charge, its volley, its spells, the rules that fire before an attack (Mend, Breath Attack, utility buffs, Teleport), its Reanimation, and its Ambush and reserve arrival — is now settled by the same rules that settle your own game, at every table: a solo game, a game with two computer sides, a hotseat table on Automatic and the computer seat of an online room. Its charges fight with every unit rule, size, Dangerous test, cast and pre-attack ability, and its volleys from units with Tough, AP, Blast or Regeneration are resolved the same way. The battle log names every rule the melee applies, and a charging computer no longer teleports first. Your own units' moves and shots are unchanged. (#2736, #2747, #2752, #2864, #2887, #2937, #3043, #4288, #4292, #4296, #4302, #4304)
+- **Every spell NACHTMAHR casts is settled by the same rules.** A caster that charges, carries a pre-attack ability or follows a Surprise Attack now casts with the same dice, lines and tokens; a spell that cannot be resolved still casts on the table, and its unit's shooting is resolved afterwards instead of being held. In an online game with two players against NACHTMAHR, each player may spend tokens against its spell, each on their own machine.
+- **Your spells are settled by the same rules, and you may still shoot after a cast.** At every seat (against the computer, hotseat on Automatic, online on Automatic) your cast, its boost, the opponent's interference and the spell's damage go through the same rules, which pay every token once. A spell is measured from where your caster stands when it casts, even after it moved. A shot after a cast in the same activation is no longer a free dice roll: it is resolved with the spell's effect in place. A spell that cannot be resolved is refused before any die, with the reason, and nothing is spent. Spell damage now also honours Pierce, Smash, Demolish and Scourge and the target's Armor, Guarded, Fortified and growth markers (Shielded never counts against spells). The table's own cast resolution is gone: there is no switch back.
+- **Your own shots, casts and move-through strikes are settled the same way.** A hotseat table on Automatic now resolves through the game's own rules by default; a player's Auto verb shot (Advance & Shoot, Quick Shot after an Auto Rush) and a player's cast are resolved from where the models actually ended; a player's unit that moves through an enemy with Crossing Attack now rolls that mandatory attack, and Strafing is settled the same way and cannot spend or log its strike twice. (#3541, #3542, #3495, #4305, #5151, #5156, #5164)
+- **Activations are explicit, and a move is checked by the rules.** Against the computer, and in an online room set to Automatic, a unit of yours is activated with the card's Activate button before it can be dragged, shoot, cast or spend its Speed Feat. Cancel takes the activation back until the first die is rolled (the Speed Feat tooltip now says so), and End ends it. The Movement selector (Advance, Rush or Charge) is always on and the drag stops at its limit; the final positions are re-checked and an illegal move is refused with the reason. Online, both tables compare their state after each activation and correct a difference by themselves. Hotseat tables and Manual rooms play as before.
+- **The old table-flow switch is retired.** The game ignores it, says so once in the battle log ("the old table flow was removed; the rules always run"), and plays through the shared rules. The switch itself will be removed in a later release.
+- **What the game cannot work out is named, not guessed.** A volley it refuses is held with one battle-log line naming the reason; a player's shot it cannot take becomes a free dice roll you roll in the tray and apply by hand; a player's charge it cannot take is held and the activation stays open; and a pre-attack rule it did not resolve is named for the players. A volley or strike that was only refused over a wording gap no longer is. The owner of a unit with a wound choice is still asked which models take the wounds. (#3480, #3540, #4322, #4313, #4316, #4268, #2854)
+- **Charges stop being refused for a few extra inches.** No charging model now walks past its allowance: a model whose shared push would have overshot slides back to the furthest point that still fits, and each model pays only its own snap, so a line a hair from its target that used to be refused now closes. The melee after it shows its phase cards and hit bursts again. (#2851, #2880, #2886, #4326, #4130)
+- **After the melee, the pull-back and the Consolidation are their own moves.** The 1" step back when neither side is destroyed, and the up-to-3" Consolidation after one is, are no longer added to the charge and refused for passing 12". (#3557)
+- **A melee winner's Consolidation heads for the objective.** The up-to-3" move after winning a melee now aims where it matters: the marker of a seize task, the garrison marker of a fight task, or the nearest worthwhile spot otherwise. (#3391)
+- **Multi-model units pay for every climb inside their move.** Going up or down over a wall or container is movement spent, and the later stages of a move no longer hand it back; a unit that used to overshoot its allowance now stops where the rules allow. (#2608, #2617)
+- **Flying units move like the rulebook says.** A Flying unit may fly over other units, friendly or enemy, and its landing spot is cut back along its own route to legal ground instead of finishing inside a wall or container. (#2639, #2827)
+- **The computer skips the rough ground it can walk around.** On a long move it routes around Unstable ruins instead of crossing them for a Dangerous test, and it steps sideways around Dangerous ground it could skirt; a final trail that turns out to cross Difficult terrain is re-planned at 6" before the unit is placed. It also no longer picks a landing the game would refuse, so a unit no longer stands still for its turn. (#2825, #3103, #3124, #4994, #4335)
+- **Impact hits are not parried, and Parry counts only where it exists.** The computer's estimate of a charge no longer subtracts Parry from Impact and Heavy Impact, and it counts Parry dice only for the models that carry a Parry weapon, so it charges Parry units and mixed units at their real worth. (#2657, #2668, #2670)
+- **The Speed Feat is spent only when the unit actually moves, and Grounded Speed asks the whole unit.** A Speed Feat unit that ends up holding keeps its once-per-game feat; a human player's feat band stays printed until they spend it; and Grounded Speed reads whether most of the unit's models stand near terrain, as the rule asks. (#2688, #2689, #4443)
+- **Rule names are matched exactly, so a label no longer grants a rule.** A rule that only labels a grant ("Relentless Mark", "Deadly Gaze", "Counter in Melee Aura") no longer counts as the rule for Immobile, Artillery, Counter, Relentless, Indirect, Takedown, Deadly, AP, Blast, Bane, Rending or Unstoppable, and "Indirect when Shooting" now waives line of sight for the computer's target choices. (#3157, #3159, #3163, #4515)
+- **The computer measures on the right board and keeps units together by the right distance.** Its judgement of an escort or extract objective now uses the board of the game being played instead of a fixed size, and it keeps a unit together by its army book's coherency distance: up to 9" in Firefight and the large games, 6" in AoF: Skirmish. (#3847, #3882)
+- **A unit no longer holds for rounds because the placement check broke it apart.** When a fix would break a unit's coherency, the check now tries a smaller fix first and keeps it when the unit stays in coherency, so a unit that used to give up its turn moves again. (#2839, #2842)
+- **A computer move ends where the rules left it.** The slide of a computer move now stops every model on the spot the game placed it, instead of on the last point of a re-drawn route, so models no longer creep off their legal spot. (#3168)
+- **NACHTMAHR's look-ahead takes casualties in the table's order.** Its look-ahead used to remove casualties in list order because it got no per-model kit data; it now gets each model's kit, so its choice matches the table. (#2648)
+- **Deployment is clean and faces the right way.** NACHTMAHR no longer stacks units on one spot or tears cavalry on oval bases, its round-base models face straight across toward your zone, and with Custom Zones it deploys inside the zone you drew in its colour. Your side choice now follows the seat colour, and both zones are shown while the winner chooses a side. (#4365, #4683, #5219, #4875, #4869)
+- **A placement outside the rules stands with a warning instead of being refused.** A Scout within 9" of an enemy, and a unit placed outside its zone during a guided solo deployment, are now taken with a warning line and a toast, like on a hand-placed table; a mission with its own phases still refuses a unit placed outside its zone. (#4064, #4066)
+- **Start and Next Round respect where the game is.** Start Deployment can no longer reset the mission during deployment or mid-battle; a solo round cannot be settled before deployment ends; Start names the units still on the tray first; and a finished solo opponent step no longer takes clicks. (#4262, #4871, #4868, #4867)
+- **The Solo card in the table setup picks NACHTMAHR's army.** Choose its faction, points and seat right on "Who is at the table?"; the army import shows your recent lists, links to Army Forge and offers a way to NACHTMAHR at an offline table; the picker offers only NACHTMAHR at full strength instead of named difficulty grades; and a default opponent that is still loading says so. (#3830, #3897, #4671, #4824)
+- **The table shows your own army, and names the one it could not load.** The solo Units tab now shows your units instead of the computer's cards, and a missing opponent army gets its own "Retry" button in First Steps. (#4887, #4823)
+- **Saves survive the middle of a computer turn.** Loading a battle rebuilds NACHTMAHR's reserve list, resumes a pending Ambush or Reinforcement decision before the round opens, resumes an interrupted computer reply instead of handing play back, and closes an open activation before the round autosave. (#4860, #4862, #4974, #4822)
+- **The table stops when the game is over.** Activations, shots and the computer's replies stop at the result, and the top bar reads GAME OVER instead of a turn while you can still select and inspect units. (#4971, #4992)
+- **Reinforcement says 9", as the 3.6 books do, everywhere.** The promise in the battle log, the tooltip, the arrival line and the placement prompt all say "fully within 9" of a table edge and over 9" from every enemy", and the band is 9" in the Skirmish and Regiments maps too. (#4342, #4346, #4351)
+- **An Ambush unit is placed from the tray again.** Dragging it no longer asks you to Activate it first and no longer bounces back; and a human arrival refreshes the placed bases and the enemy ring before the computer places its next reserve, so arrivals no longer overlap. (#4380, #4584)
+- **A transport loads and unloads sensibly.** The computer counts a transport's spaces rather than whole units when it fills one, so multi-model cargo leaves nothing behind, and a passenger's volley after leaving the transport is resolved from the exit spot instead of treating the ride as movement. (#4315, #4808)
+- **Mend and Breath Attack roll once per activation, and the round start runs its steps.** An activation the game settled by its own rules no longer mends or breathes a second time on the table, the both-computer round start walks the VIP Escort marker, and the hotseat Automatic round start ticks Growth markers. (#4277, #4516, #4517)
+- **Spell lists and the spell economy follow the 3.6.1 books.** The spell lists of GF, GFF, AoF and AoFS are taken from the 3.6.1 army books, army books that 3.6 renamed resolve their spells again, the computer no longer pays a boost for a spell effect its target already has, and a human caster's tokens stay spent after a failed cast. (#5070, #3098, #4669, #3554)
+- **Small rules that grant extra attacks now apply.** A human attacker chooses how many Precision Spotter markers to remove, a joined Hero's Growth markers add AP to his own ranged attacks, a shot's spent weapons are named once per volley, and a revived model stands on a legal spot in coherency, with the rule checked on every model of its unit. (#3483, #2977, #4893, #4155)
+- **Regiments and joined Heroes behave.** A landing on an Age of Fantasy: Regiments unit goes on its wound pool and takes the back row first, a Hero joins only where its book allows and otherwise deploys as its own unit, and the computer still plays a unit that joins after the game started. (#4436, #4349, #4135)
+- **A refused shot says why, and Cancel really cancels.** A shot declared with the Charge selector or with no movement mode is refused with a short toast and nothing is rolled; right-click, Escape or the unit card's Cancel during target selection now aborts the shot instead of firing at the first target. (#3526, #3556)
+- **A Rush picked before Activate is kept, and the drag band tells the truth.** Dragging 10" in Rush is no longer refused at 6"; the band shows 6" while the move crosses Difficult terrain, instead of refusing the drop afterwards. (#3555, #3561)
+- **Small solo-table fixes.** A model dragged by hand across several pick-ups now counts all of that travel, and the "hits it before it acts" note appears only for the enemy the move actually heads for. (#5062, #4667)
+- **"Place for me" after a fall.** While a fall locks the end of an activation you can let the game place the rest of the unit, and a computer unit that fell takes that placer at once. (#3785)
+- **Computer turns come quicker.** The computer reuses the line-of-sight answers it has already worked out within one decision, so fewer turns make you wait. (#5084)
+- **Decision labels name the right rulebook.** The rule citations in the computer's decision labels now name the game's own system and version, so a Firefight, Skirmish or Regiments game no longer says "GF"; the charge and Hold-only refusals, the climb note on a move line and the Caster lines ("within 18"") follow the same citation. (#2607, #2616)
+- **A game without its rules says so.** If the game's rules are missing, it tells you and offers no computer or Automatic play instead of failing mid-volley. (#2865)
+- **A shot at a unit whose models are all dead resolves against its joined Hero.** A single volley and a split-fire group now use the Hero's Defense, models and wounds, as the table already does, and the battle log names the unit the shot is aimed at. (#2928, #2953, #3062)
+- **A Piercing Tag marker is used up by the volley that resolved it, and the battle log says so.** Against the computer and in an online room set to Automatic, a unit with markers on it kept them after being shot (the +1 AP applied again on every later volley) and no "token spent" line was written. (#2870)
+- **A buff that applies "once" is used up by the shot or the morale test it was meant for.** Against the computer and in an online room set to Automatic, a spell effect that gives +1 for one attack, or +1 to one morale test, stayed on its unit after the shot or the morale test the rules resolved, so the next one used it again. It is now spent right after, and the battle log says so. (#2803, #2804)
+- **The wound-allocation choice is back when the computer shoots a unit with mixed weapons.** The computer's volley at your unit landed its casualties without asking you, so a squad with different weapons or a Tough model lost models you did not pick. You click your own casualties again, and the battle log says when the table resolves such a volley. (#172)
+- **A unit loaded from an old save is shot at by the rules like any other.** A unit saved before the army-list profile was stored (or a hand-written one) kept the old, slower path when it was the target of a volley. A unit with no Quality or Defense at all is not a valid target there: the battle log says so and nobody shoots it. (#2867)
+- **Fast AI is remembered.** The Fast AI setting stays as you left it across loads and new tables. (#5236)
+- **NACHTMAHR's army names are English.** Its army names drop the German strength word. (#5240)
+- **Next Round closes NACHTMAHR's explanation, and the view comes back to you after its turn** unless you moved the camera yourself. (#5247)
+- **A Regiments block the computer moves keeps its tray.** When NACHTMAHR advances, rushes or charges with an AoF: Regiments unit, the block's tray now moves with its models, so the next casualty no longer snaps the block back to where it started. (#5270)
+- **NACHTMAHR's units offer no Activate or Remove on the wheel.** The right-click wheel greys Activate, Remove and Delete on a unit the computer plays and says why in the tooltip. (#5250)
+
+### Armies and factions
+
+- **A rebuilt army import window.** "Bring your army." opens as one wide sheet: the share-link field comes first, the player choice is the pair Player 1 (Blue) | Player 2 (Red), and the preview shows one row per unit with its model count and points, with quality, defence and weapons in the row's tooltip. The last five imported lists are kept on this computer for quick reloading, Enter in the link field never imports the same list twice, and the opponent line carries NACHTMAHR's shield. (#3753, #3806, #3870, #3880, #3889, #3933, #3947, #3975, #3997, #4021, #4877)
+- **The import says what went wrong instead of half-loading a list.** A malformed unit row is named by its row number, a cancelled load no longer takes over a reopened window, the preview stays tied to the link that loaded it, a share link without a list ID says so, and a list over its own points limit shows an amber warning (it still imports). A missing points total reads PTS UNKNOWN instead of 0. (#4874, #4885, #4883, #5127, #4897, #4899)
+- **Replacing an army behaves.** The old army leaves only when the replacement is complete, a seat that holds models but no local list asks once before its models are replaced, and online only the owner of a seat may import into it. (#4880, #4954, #4892, #4918)
+- **A refused opponent list no longer announces the opponent as ready.** (#4882)
+- **Spawn and Split find their target even when the book names it in the plural.** (#5078)
+- **Units show their real miniature more often.** A plural or spelling difference no longer leaves a placeholder, a variant without its own sculpt uses its family's model, and the Firefight and Skirmish books now find their faction's miniatures too. (#5113, #5118, #5123)
+- **Bikes and steeds show their mounted model and face along the oval base.** (#5120, #5124)
+- **The same model keeps the same size in every game system.** A shared sculpt is no longer taller in Firefight than in Grimdark Future. (#5122)
+- **Miniatures take their base size from the army book.** Instead of an estimate, Tough 3 infantry now stand on their 25 mm bases. (#5109)
+- **A Deadly kill no longer drops the target's to-hit penalty.** The weapons still to fire in the same volley keep it, so a Stealth or Evasive target keeps its penalty against the rest of the shots. (#3534)
+- **Parry dice come only from the models that carry the Parry weapon.** (#2642)
+- **A weapon carried by fewer models than the unit has fires its share of attacks.** Before, it fired nothing. (#2760)
+- **A charging model no longer slides past its charge distance:** a 12" charge ends within 12" (6" through difficult ground). (#2876)
+- **Line of sight stands models on the free floors of ruins and shelves.** A model that ended its move on an upper floor is no longer treated as standing on the ground. (#4397)
+- **In a human volley, the tracers and the split-fire weapon choices now match the weapons that actually fire.** (#4373)
+- **An imported 3.6 list that still uses an old army-book name resolves its faction rules.** Before, it resolved none. (#3107)
+- **Dragging a unit together with a slower joined hero now stops at the slowest model's move.** (#2693)
+- **Reopening a battle no longer throws errors while joined heroes are still being reattached.** (#4878)
+- **Redrawing a movement ring after a Speed Feat now clears correctly.** It no longer leaves errors in the log. (#4833)
+- **The cast die in the battle log reads "casting attempt".** It is no longer logged as "1 hit", so it is not confused with the spell's attacks. (#4666)
+- **The morale message for a single model says "at half its tough value or less".** (#4863)
+- **The army book's spell effect text now appears before any interference decision.** It shows in the battle log and the interference prompt. (#4686)
+- **Saving, loading or clearing the table during the army's 1.5-second spawn drop no longer throws errors or saves models in mid-air.** (#4684)
+- **Weapons inside upgrade items.** A model that takes an upgrade item now carries the weapon printed inside it, for example drones, mounts and songs. (#5213)
+
+### Game setup and deployment
+
+- **A new numbered setup flow.** Preparing a table now starts with "01 Choose a game system": five cards, one per system, each with its name, whether it is Battle or Skirmish and the board it starts on. Biome and size follow as steps 02 and 03. In a tall window a framed card on the right summarises system, biome, size and opponent, the chosen card carries a gold tick, the header carries a trail of the menu above and a "Back to main menu" button with its Esc key, and the step headings are bigger, with the number in gold and a short hint; in a short window the three choices stand in the footer. The key legend shows Tab for the next step, the arrows to choose, Enter to create the table and Esc to go back, and Enter creates the table when the choice is valid. (#3240, #3727, #3732, #3867, #3884, #3905, #3913, #3978, #4020, #4032, #4033, #4035, #4050)
+- **A new table setup.** Preparing a table walks through who is at the table, then how the table is laid out: solo against NACHTMAHR (pick its faction, points and seat), two players on one screen, or an online room. The chosen opponent travels to the table, the setup remembers the last opponent, the table takes the layout the setup chose, and the six biomes stand in one row. The game menu's AI Opponent button is gone; to play NACHTMAHR with a list of your own, tick "AI-controlled (Solo)" when you import it. (#3774, #3811, #3823, #3825, #3826, #3827, #3828, #3834, #3836, #3837, #3839, #3873)
+- **You pick the game system when you set up the table.** The table setup has a **Game system** row (Grimdark Future, Grimdark Future: Firefight, Age of Fantasy, Age of Fantasy: Skirmish, Age of Fantasy: Regiments); the last pick is remembered. It decides what is on offer, never a rule: the board size the setup starts on (4 × 4 ft for the two skirmish games, 6 × 4 ft otherwise; you can still pick another size), the biomes (no urban ruins or alien jungle on a fantasy table), the free terrain shelf, the "Blocker" label and stone look of the grid editor's container type on a fantasy table, a wreck that leaves blood instead of oil there, the army lists of the computer opponent dialog (exactly the lists of the table's system), and the deployment styles printed for the board. A table already built, a save, or a piece a peer sends is always drawn and played as it is.
+- **A list of another game system is refused when you import it.** The table's system is set first; a list of another system is refused at the import, with one line naming the list and both systems, before anything is placed. A table with no system yet (an old save, the tutorial) takes the system of its first list. The system can be changed in the map editor while no list is on the table, travels with the save, and in multiplayer belongs to the host: it reaches a joiner before the first list does and a guest cannot change it. The game shows it as a small chip beside the rules chip.
+- **The unit switch is a pair of buttons.** The old dropdown for table units is now an "Inches | Centimeters" pair, with the chosen one in gold. (#3669)
+- **Step 05 "Lay out the table".** A new page in the setup lays out the terrain before the table is created: the earlier steps fold into rows with a "Change" link, a choice of Empty table, Auto-Generate Layout or Load a layout, a top-down picture of the board with a legend of terrain types and a coverage line, the layout editor's own guideline lines, and buttons for Generate again, Point Symmetry (Mirror) and Edit in the layout editor. Deployment zones can be picked or drawn and mission objectives placed from here, and Esc in the editor now closes the editor instead of the layout page beneath it. (#3781, #3788, #3794, #3798, #3804, #3808, #3814, #3816, #3846, #3890, #4258)
+- **A real preview of your table.** The layout step shows the real table from above under its overlay, with the editor's picture and its caption on the board; on a generated board it draws the board's own top-down picture under zones and objectives, built in the background so the menu does not freeze. (#3920, #3953, #3974, #4146, #4147, #4149, #4151, #4156, #4161, #5110)
+- **Terrain or zones.** The setup's overview map has a Terrain / Zones switch, with the true objective and deployment zones in both views. (#5108)
+- **The "Who is at the table?" page.** The opponent page now has its own right-hand summary card, a row that leads on to laying out the table, taller opponent cards with larger names, and the chosen card in the lighter fill the design shows; its summary rows and small type match the rest of the setup. (#3832, #3838, #3874, #4004, #4007, #4016)
+- **Smaller tables are their own games.** Grimdark Future: Firefight and Age of Fantasy: Skirmish no longer ask for a biome: they lay their own board, the later steps move up one, and their army lists resolve from the book index without the network. (#3684, #4140)
+- **Fantasy tables get fantasy terrain.** A fantasy table draws a thorn field, a sinkhole or a stone circle instead of a sci-fi minefield, is offered only the biomes and terrain its game system offers, and the map editor uses each system's official terrain minimums. (#3228, #3229, #3260, #4832)
+- **4 x 4 tables answer their missions.** A 4 x 4 ft table reads its own deployment styles and uses the mission zones the mission text describes instead of falling back to a front line. (#3204, #3263)
+- **The setup fits small windows and every UI scale.** At 1280 x 720 and at every UI scale up to 2.0 the setup pages now fit the window: the title and header stay on top, long opponent names are shortened instead of pushing "Change" out of its row, the layout page's column stays left of its card, and nothing runs under the key legend. (#3818, #3855, #3931, #3939, #3942, #3949, #5146, #5215)
+- **The setup fades straight into the loading picture.** Creating a table no longer flashes a flat grey or house-coloured frame; the setup crossfades onto the loading picture. (#3956)
+- **The deployment roll-off is a step you see, and each player rolls their own die.** Start Deployment now opens a roll-off strip with one gold Roll off button; the two dice drop into the real dice tray and the purpose line shows both results, with a tie shown before rolling again. In hot-seat each player presses for their own die and online each player rolls once, and the dice and the winner are the same as before. (#4172, #5112, #4359)
+- **Deployment order is watched.** The side that places first is taken as the roll-off winner, and a side that places twice in a row out of turn is warned in the battle log. Confirming several new units with one click now also explains that all stay while the opponent places one. The Start Game shortcut now honours the roll-off winner instead of dropping into play with the guide still open. (#4067, #4870, #4985)
+- **Deployed units stand where the game checked them.** A deployed unit now stands on the exact formation that was tested against its zone, so bases no longer cross a zone line or overlap each other on the table, and every base must sit fully inside the deployment zone. A placement that pushes a base past the limit is now warned and allowed, and in the same update every charging model closes in on its target by its own route and a target piles in up to 3". (#3683, #4110, #4211, #4495, #4938)
+- **Deployment distances measure units on the table only.** Models still on a side's tray no longer count for the "within 6 of a friend" and "more than 12 from enemies" rules, so a mission's first unit can be placed normally and the ground near a tray is no longer refused. (#4392)
+- **Mission reserves arrive and land correctly.** A human reserve placed outside its marked zone, too close to an enemy or with a base over the zone line now stands with a warning instead of being refused, and a landed reserve is an ordinary unit again, so a destroyed Last Stand attacker comes back as the rules say. (#4508, #4512, #4518)
+- **Ambush arrival rules are applied unit by unit.** In hot-seat and online play a Reinforcement copy is now placed as the whole unit or not at all, an arriving Infiltrate unit is no longer warned for its legal 3" distance, a wider Repel Ambushers ring is applied, the warning fires at exactly the 9" limit, and the arrival prompt shows each reserve unit's own distance instead of one blanket figure. (#4417, #4488, #4920, #4990)
+- **A unit inside a transport rides as cargo.** A unit inside a transport casts no arrival ring and is no longer set aside as its own reserve, so it rides as cargo as intended. (#4502, #4503)
+- **The legal areas are drawn on the table.** During the Scout stage the board shows the extended Scout area and red rings around enemy units a Scout must keep away from, and while the Ambush prompt is open the no-go areas are drawn in red, follow the reserve unit you select, and cut out your own Ambush Beacon's circle. (#5068, #5179, #5183, #5187)
+- **Each picking aura has its own buttons at deployment.** Aura picks that grant an effect to other units now get their own pick buttons on the unit card, with a "Same units as above" shortcut, and clicking a model now checks the aura you actually picked instead of the default command group. (#4084, #4936)
+- **The top bar says what the computer just did.** When NACHTMAHR places during deployment, the top bar shows one line naming the unit or units with a short highlight, instead of a separate floating announcement. (#4677)
+- **The deployment zones checkbox matches what is shown.** After loading a saved table or joining a game, "Show Deployment Zones" now reflects whether the zones are on the table, so the first click no longer leaves the zones visible with an unchecked box. (#4741)
+- **Point Symmetry is on the Objectives and Deployment tabs.** The mirror setting can now be changed from all three layout tabs, custom deployment zones follow it instead of their own checkbox, and an objective at the table centre stays single instead of being mirrored onto itself. The Objectives tab also counts the objectives it draws. (#5064, #5114)
+- **Duel objectives are placed before deployment.** Choosing Duel now puts its objectives on the board before guided deployment starts, so the game no longer reaches turn one with an empty board; a layout you prepared yourself is kept. (#4987)
+- **VIP Escort is clearer and follows the full table edge.** The VIP Escort prompts are English only, the defender may start within 6" of any table edge and the objective must finish near the opposite edge, the side choice waits until the VIP marker is placed, and the opening prompt names the role that really deploys first. (#4113, #4996, #4989, #4991)
+- **Mission points advice uses the side the human plays.** When the computer takes the Blue side, the mission picker now bases its opponent-points recommendation on the human's list instead of the computer's. (#4894)
+- **No more phantom climb lines during deployment.** Dragging models onto the table while deploying no longer writes "climbs over 3, impassable" into the battle log. (#2833)
+- **The deployment hint names the right menu button.** The hint now points to "Map Layout...", the button that actually opens the editor. (#4835)
+- **Deployment: a selected own Scout shows its band.** On a table without a computer seat, selecting one of your Scouts during deployment draws your deployment zone grown by the Scout band, with gap contours around the other side's units that are not Scouts; online, only the owning player sees it. (#5193)
+- **Setup fixes.** The back button works and names the page it returns to, Custom Zones opens the editor on drawing zones instead of with a ruin on the cursor, objective marks sit on the table, the editor's zone choice follows the setup, a table-size change resets a hand-edited layout and says so, the Opponent page's key legend says what Enter and Esc do, and the main page fits the window at every UI scale. (#3854, #4142, #4145, #4263, #4829, #4844, #5103, #5141, #5218)
+- **The Ruined Borderland ready-made table is gone.** It is no longer offered in the table setup or the map layout editor; a saved setup that named it opens an auto-generated table instead and says so once in the log.
+- **The Scout overlay is clean.** The Scout placement overlay no longer draws a band of its own numbers. (#5190)
+- **A hand-placed unit is judged against its drawn Custom Zone.** (#5224)
+- **First Steps "Deploy and start" opens guided deployment.** (#5241)
+- **The import preview names the rules edition each system plays.** Firefight and AoF: Skirmish lists show Core 3.6.1 + Book 3.6.1 without a warning; an AoF: Regiments list shows Core 3.5.1 + Book 3.6.1 with a warning that this build plays the 3.5.1 Regiments rules; the HUD says the same. (#5256)
+- **The deploy hand-over box stays off the board.** A unit card resting at the right edge no longer lifts the box onto the table. (#5244)
+
+### Menus and settings
+
+- **The boot splash carries the signature rule and the tagline.** Under the wordmark is a gold-to-accent rule and "TABLETOP FOR ONEPAGERULES". (#3758)
+- **A new start screen.** The game opens on a wordmark boot splash in the house colour that carries straight into the menu, over a lit and closer hero backdrop that gently breathes; the wordmark and rows then arrive once in a short animation, and the lowest quality preset shows a finished backdrop still instead of an empty sky. (#3648, #3699, #4047, #3654, #3698, #3714, #3668)
+- **A main menu you can read.** Larger, better-weighted type set as the design sheets set it, drawn icons in place of missing text characters, a hover that no longer blurs the text, Enter and Esc key hints, rows at a steadier pitch, the gold main row ending in its Enter cap, gold corner brackets on the Continue card, and Settings as a fifth row of the list. (#3655, #3663, #3675, #3716, #3719, #3739, #3744, #4010, #4011, #4024, #4027, #4030, #3682, #3952)
+- **The menu's backdrop is a whole board.** The main menu shows the whole 4 x 4 ft board from above as one lit object on a table in the dark, with both forces deployed and dice on the wood; the view slowly closes in on the squads in the middle and opens again (not with Reduce Motion), and on Low the board keeps the two squads and the terrain round them only. (#5020)
+- **Sub-menus that open where you expect.** The Play online / Learn to play / Help panel opens right beside the list with its full descriptions, and slides and fades in and out. (#3657, #3706)
+- **The Continue card tells you what you continue.** It now shows the game system, round, biome and table size of the save, in a tighter card with a readable date. (#3707, #3748, #3713)
+- **A first launch opens on the menu.** New players land on the menu instead of the release notes and are pointed at Learn to play with a "NEW HERE?" tag; the notes still open by themselves after an update. (#3679, #3747)
+- **A What's new card.** The menu shows a card with the first highlight and a "Read" link that opens the release notes, plus a scene line naming the table on the backdrop. (#3755, #3929, #4031, #5205)
+- **Release notes and update windows, redrawn.** The release notes fit their cards and end in one Close with its Esc key, the update prompt is compact with Later and Update & Restart, the update shows a real progress bar, and the notes are English only with no language switch. (#3756, #3955, #3993, #3746, #3750, #4111)
+- **Every menu window in one house style.** Windows have a single title, a dimmed and blurred backdrop, round corners without a grey square behind them, full-size buttons, a 32-pixel close box, and type at the menu's own scale; the credits read in full, and the settings and save sheets get the drawn 44-pixel close box. (#3688, #3856, #4045, #3649, #3930, #3738, #3687, #4014, #3906)
+- **Cards and notices.** Quit, the notice that the rules did not load, "Auto-update unavailable" and "Report a problem" are now the house prompt cards, with Enter/Esc keys and a fade-in; the report names the folder and file instead of your full home path, and the rules notice wraps instead of running off the screen. (#3672, #3678, #3749, #3708, #3982, #3666)
+- **Sounds and motion.** Buttons play their confirm and back tones again, panels and sheets have their own soft sound, Continue, Create table and Join play a short commit beat before the screen changes, and the menu music fades out when the table loads and lowers while a window is open. (#3650, #3701, #3702, #3726)
+- **Trial by Fire fits the window.** The lesson window is now a readable, scrolling panel instead of one taller than the screen. (#3652)
+- **Footer and page fixes.** Footer links keep their last letters on hover, the online hub's buttons and room rows match the sheets, the refresh icon is centred, the list's info line has its (i) mark, and page headers and the quiet Learn track read as drawn. (#3665, #3844, #4017, #4012, #4025, #3915, #3991)
+- **A controller can confirm and go back.** In the menu, A confirms and B goes back, alongside Enter and Esc. (#3694)
+- **Table setup follows the sheets.** The system card's family line is tracked, the Inches | Centimeters pair sits in the size row, the mirror switch stands before its words, and segment groups (Quality, the player pair, deployment zones, the units) are drawn as one joined control. (#4034, #4006, #4013, #4005)
+- **Settings, rebuilt as six pages.** Display, Graphics, Audio, Gameplay, Accessibility and the Lighting lab, each with its own heading and one row per setting with a line of help; the sheet opens at the mockup's size with a headed rail, page rows with icons and a gold tick, and its controls styled as drawn. (#3662, #3673, #3686, #3866, #3763, #3764, #3980, #3954, #4015, #3743, #3754, #3692, #3721, #3720)
+- **Settings no longer jump under the mouse.** Scrolling the list with the pointer over a slider no longer changes it, and every control keeps its whole border inside its row. (#3653, #5115)
+- **Settings look and controls.** One joined group for Quality, full-height dropdowns, drawn switches and sliders, the menu background row on Graphics, the rail set off, close boxes in the corner, per-cent volumes with the dB as a tooltip, and check boxes with a fine rim that keeps its contrast. (#3898, #3762, #4048, #3990, #3996, #3690, #4046, #4170, #3983)
+- **Reset this page.** Display, Graphics, Gameplay and Accessibility each get a Reset button that asks first and puts the page back to its shipped defaults. (#3695)
+- **A quality preset in Settings.** The five presets are a row in Graphics, and the in-game dropdown now follows a preset set elsewhere. (#3685)
+- **The UI Scale asks before it applies.** Moving the slider proposes a scale, Apply sets it, and a 10-second "Keep this scale?" card reverts unless you keep it; Settings and the help page also fit the window at every UI scale. (#5107, #5136, #5121, #5128)
+- **The UI Scale slider previews the change with a ghost of the UI.** While the slider stands at a value other than the live scale, a faint picture of the whole UI at that scale covers the screen; Apply, Cancel or a return to the live value fades it out. (#5178)
+- **The join code reads as a code.** The "Join with a code" field shows uppercase letters and digits as ABC-123. (#3724)
+- **A real save list.** "Load game" opens a list of your saves, newest first, with each save's system, round, biome and size, a message when you have no saves yet, and "Browse files…" for anything else; the list fits the window at every UI scale and a chosen row keeps its height. (#3765, #3768, #3772, #3776, #4018, #5125, #5216)
+- **Saving is safer.** A save is now written next to its file, checked, and only then put in place; a failed write keeps your previous save instead of truncating it and reports the failure, the autosave no longer captures a half-loaded table, and saving mid-activation restores that activation from its start. (#2718, #2716, #2820)
+- **A damaged save file no longer wipes the table.** Loading a file whose sections have the wrong shape (for example a broken table, unit list or model position) is refused before anything is cleared, with a message that the file is damaged. Before, the table was cleared first, also for every guest when the host loaded, and the load then failed halfway. A file whose object counter is not a number, or whose position or rotation list has fewer than three entries, is refused the same way. (#2712, #2721)
+- **Saving warns and loads clean.** Saving an unfinished activation warns you what will be undone, autosave names fit on one line, and a save left with a spell waiting for a target releases that targeting on load. (#4855, #4858, #4853)
+- **The menu refuses saves it cannot open.** Load, Browse files and Continue check a save before leaving the menu; an incompatible save is refused with a dismissible reason, and Continue skips it for the next playable one. (#4849, #5159)
+- **Missing miniatures are fetched before a battle.** Opening a save now downloads its miniatures first; if a download fails, the game says so and the table stays playable. (#4956)
+- **The HUD arrives piece by piece.** When the table is revealed the HUD fades in part by part instead of as one block, and the First steps card follows with its three numbered lines, a close box, and long faction lines that stay inside it. (#3812, #3800, #3805, #4947, #4116)
+- **The side menu and chat.** The game menu's close button stays reachable while its rows scroll, the menu reverses cleanly from a mid-fade press, its scrollbar is centred, and the chat panel docks in the corner and slides beside the open menu. (#4629, #4632, #5102, #5104)
+- **Clearer guidance while you play.** A Rush that cannot shoot now explains why on its wheel option before you pick a target, the Fight prompt names both ways to cancel, the charge card explains how to fight, the wheel's action reads "End activation", the activation hint clears when the unit starts, and the Fatigued chip explains the melee rule. (#4898, #4840, #4888, #4884, #4973, #4957)
+- **Cards and readouts keep out of each other's way.** The combat card sits beside the open battle log, wider melee results stay clear of the dice tray, action and warning notices replace each other instead of overlapping, the separation readout faces the camera and clears after a charge, and the automatic one-inch pullback no longer warns you as if you had moved. (#4838, #4891, #4896, #4834, #4902)
+- **The enemy card no longer spends the computer's turn.** Inspecting a NACHTMAHR unit can no longer mark it spent; the game points you to the separate Activated chip instead. (#4889)
+- **Rounds and game over.** The round button names the final round correctly after a load and becomes "Game over" once the result is recorded. (#4861)
+- **Warnings and the opponent list.** A stale table-size warning clears when you generate a compatible layout, and an unreadable opponent list names NACHTMAHR and suggests another list. (#4843, #4879)
+- **Game over says which markers survived Sabotage.** The summary and log state the deciding condition and each side's marker status. (#4960)
+- **Game School keeps its text readable.** Drag distances stay upright, combat results sit beside the instructions, and the setup instructions stay clear of the map grid. (#4783, #4787, #4809)
+- **Battle log text fixes.** The "takes N wounds" line counts Deadly wounds, casting lines state both the roll and the real base ("casts on 3+ (base 4+)"), repeated clicks no longer spam "Activate X first", same-named aura grants share one line, impossible saves read 6+, prompts say "an enemy", and a spell is announced once with its caster and targets. (#2826, #2831, #3562, #4673)
+- **Rules that now name themselves in the log.** A player's Dangerous terrain test and a flyer's drop say so, a human unit recovering from Shaken after an idle activation is logged, the last activation is recorded before the round is handed over, Fearless reads passed or failed, and the volley reports the wounds that actually landed. (#3936, #4864, #4865, #4859, #4872)
+- **The log stops lying about saves and losses.** Regeneration summaries count the wounds ignored, restored casualties are not reported as fresh losses, new entries carry the loaded round, and a revealed trap reports its hits once. (#4850, #4852, #4856, #4997)
+- **Build info in the footer.** The main menu's footer can show the build id next to the version. (#5063)
+- **Menu dropdowns take the thin chevron, and the Solo fields get the sheet's height.** (#3925, #4029)
+- **Movement distance labels fade as one piece, appear once per unit along the rear edge, and no longer overlap in Game School.** (#4703, #4705, #4778)
+- **Selected unit cards sit below the dice window.** They scroll inside their frame when tall. (#4848)
+- **Spells on unit cards show their cost in tokens.** The cost now matches the picker. (#4886)
+- **A battle that ends with no objectives left explains the result with the number of models that survived on each side.** (#4962)
+- **Menu details follow the design sheets:** the way back keeps its whole label and its Esc key in one frame, the legal line and update prompt are tidied, the finale card carries a FINALE chip, the setup's board footprint is drawn at the sheet's size with inch labels in mono, and player labels on the deployment bands stay legible. (#3918, #4115, #4037, #5130)
+- **The game no longer starts without its rules.** Every start writes a line to the log saying whether the rules loaded, and where they did not the start menu shows one card saying the rules are missing instead of the menu: reinstall the game from the releases page, and its one button quits. No table, save, lesson or online room opens, and the developer switch no longer turns the rules off. Release builds ship the rules. (#2619, #2623, #2865, #4286)
+- **Terrain labels stay on their piece.** Rule text on terrain now wraps into a compact plaque that stays on the piece and on the table. (#3552)
+- **Centimetre table sizes are symmetric.** On 180 x 120 cm and other centimetre sizes, mirrored terrain, objectives and custom zones no longer sit half a cell off the table centre. (#5093)
+- **Zones and markers lie on a generated board.** Deployment zones, terrain tiles and objective markers sit on the board's own ground, with a rim line and a faint tint instead of a flat pool of colour. (#4143, #4148, #4150)
+- **A hand-over without the intro.** The loading picture knows the table it is preparing, holds until the table is ready, counts the scene and table steps on one bar, and the table opens without the old intro. (#3674, #3725, #3731, #3948, #4009, #4821)
+- **Menu cards and panels.** Save rows show their biome picture with a clear selected row, the invite card lists who is at the table, a new table greets you with its first steps, credits read as a table, the setup fades in and out, and Settings opened from the menu is modal. (#3671, #3703, #3752, #3783, #3790, #3809)
+- **The map editor.** The map tool refuses a layout made for another table size, toolbar clicks no longer drop terrain, terrain coverage is measured against the playable table, and the Ruined Borderland table's pieces are counted in its summary. (#4164, #4798, #4842, #4866)
+- **Save and load fixes.** The round-end autosave of a hotseat Automatic table keeps the round's last activation, loading a mid-activation save discards the old move records, and the previous table's pickers and dice results are cleared. (#4260, #4857, #4972, #4977)
+- **Small fixes at the table.** A faded combat result no longer catches clicks, menu rows no longer draw over the round header, objective numbers no longer show through terrain, Settings draws above the HUD, a right-drag over an army tray moves the camera, moss decals stay off the table frame, a movement ring no longer leaves a stale terrain verdict on a model, replacing an army in a held seat asks first, an empty clipboard says so, and only army lists the table accepted enter the recent lists. (#3848, #4137, #4139, #4695, #4771, #4837, #4881, #4895, #5111, #5202)
+- **Muzzle and impact flashes light a small warm pool.** They no longer strike a hard white flash on the table. (#4177)
+- **The loading picture got a full pass.** It now names the real stages (Table, Battlemap, Terrain, Miniatures) with a mark per stage, stands at the size the design shows with a gradient bar and a legal line, and shows a controls tip card when the window is tall enough. (#3718, #3745, #3757, #3761, #3664, #3924, #4023)
+- **The UI scale preview stays readable.** Apply and Cancel no longer show up inside the UI scale preview. (#5242)
+- **Save cards name their board.** A save card names its generated board, and a loading picture shows its photo. (#5243)
+- **Switches show when they are off.** Off switches show their tracks, and the relay summary stays in step with the settings. (#5249)
+- **Save Game asks for a name.** Save Game opens a dialog with an editable, dated name and saves into the game's saves folder without showing a file path; Browse files... still picks another place. (#5255)
+- **The FPS counter is off by default.** The top-centre counter (FPS, objects, zoom) is hidden until you switch on "Show FPS counter" in Settings > Display; lessons still hide it and give it back as you set it. (#5269)
+- **The dice window starts closed.** A new or loaded table, and the tutorial, start with the dice window folded into the tool rail; every roll still opens it, and lesson 5 opens it by itself. (#5244)
+
+### Tutorial
+
+- **Learn to play is now a lesson page.** "Learn to play", Help's "Learn the controls" and returning from a lesson open a page with two tracks, the classic tutorial and Trial by Fire. Each track shows numbered lesson cards, a tick on finished lessons, a gold highlight on the next one, a "Finale" card for the last Trial by Fire lesson and a "Reset tutorial progress" link; titles are in sentence case and the page can be walked with Tab. (#3760, #3773, #3778, #3786, #3791, #3796, #3802, #3926, #4028)
+- **Skipped lessons are kept apart from finished ones.** The page shows "Skipped · replay" without a tick, and the next marker and main button follow the first playable lesson you have not touched. A skipped lesson can be replayed, and skipping a Trial by Fire step no longer counts as finishing the chapter or shows a false result. (#4633, #4639, #4678)
+- **The tutorial no longer overwrites a save.** Autosave is paused while the classic tutorial runs, so the tutorial table can no longer replace one of your rotating automatic saves; Continue never opens the tutorial board as a plain game, and once the tutorial ends and you play on, autosave resumes. (#4248)
+- **The three practice armies are refreshed to 875 points.** Both player variants and the opponent list now import at 875 points with current unit costs and options. (#4611)
+- **Practice squads start in coherent formations.** The practice boards' squads now stand in tidy two-rank formations at their current practice costs, so the units pass the in-game coherency and price checks. (#4651, #4652, #4662, #4665, #4668, #4670, #4672, #4674, #4675)
+- **Practice boards look like what the lessons describe.** All eleven Trial by Fire boards use the volcanic ash surface, the Shooting board has the containers that block sight, the Terrain board has tree and mine markers, and the finale keeps its dangerous ground clear of its objectives. (#4646, #4729, #4735, #4818)
+- **Lessons no longer wait on table changes the game cannot make.** Trial by Fire's "Build the table" chapter and the classic tutorial only ask for terrain, layout and deployment choices the game offers; the table size and biome are explained as chosen when you create a new table, so those steps can be finished instead of only skipped. (#4253)
+- **The movement, shooting, melee, morale, terrain, objectives and spell chapters teach the explicit activation.** Each lesson now has you press Activate on the unit's card, set the Movement row, drag, shoot, fight or cast, and press End activation where the action does not end it. Chapter 4 also shows Cancel. A lesson only moves on once the activation is really open.
+- **The spellcasting lesson matches the rules.** Its tokens step now explains that a Caster(X) gains X spell tokens each round (at most 6) and spends as many as the spell costs; the spell list sits to the right so the caster and its targets stay in view, and casting a spell with no legal target shows the battle-log refusal with a prompt to reopen Cast. (#4264, #4792, #4931)
+- **The Continue button is reliable.** Continue now appears when a Melee or Morale step needs it, survives a melee wipeout that leaves no survivors, and the classic tutorial's two exits and "Start Game" stay clear of "Next Round" and reachable. (#4620, #4621, #4694)
+- **The assisted first game is explained first.** The finale is identified in the chapter list and explains the smaller forces, your points advantage and the easiest opponent before the first activation, and it starts with the deployment bands hidden. (#4628, #4736)
+- **The lesson camera shows the action.** Each Trial by Fire lesson opens framed on the squads for that drill, the camera returns to your view after the computer opponent's reply, and tray labels (including the Scout in "Bring your army") stay in view. (#4730, #4758, #4782, #4786)
+- **Lesson card and notices stay out of the way.** The card keeps clear of the models you are asked to move or target, turn-change notices and table warnings sit below it, instructions use the free space left of an open Battle Log, and drag advice clears once the squad activates. (#4774, #4791, #4930, #4935, #4999)
+- **Prompts point at the right control.** Five movement prompts now say where the Movement row is when Dice is folded, Shooting waits for the Alpha Squad card instead of advancing, the Rush step accepts a Rush just beyond 6", and First steps, Activate & move and Mission objectives explain starting on empty ground and which squad starts on the left or right. (#4816, #4921, #4923, #4924)
+- **The Melee finale explains separation.** The final Melee instruction separates the charger's 1" pullback when both units survive from the survivor's optional move when a unit is destroyed; combat is unchanged. (#4928)
+- **Units named in an instruction are marked.** A ground ring follows the unit an instruction names, in amber for the target in the Shooting steps, so it is clear which models to use; it respects Reduce Motion. (#4839)
+- **Smaller lesson presentation fixes.** The dice tray folds on lesson start, Sunset no longer draws broad cloud bands over Trial by Fire boards, the performance label is hidden during lessons, and the import menu closes so the practice tray is visible in "Bring your army". (#4731, #4734, #4770, #4927)
+- **Miniatures load before the practice table opens.** Trial by Fire and the classic tutorial now load the miniatures placed on the board before the lesson starts, and a lesson whose miniature is not yet in the bundled catalogue waits for it (with Retry) instead of freezing the catalogue, so the first unit appears without placeholders. (#4659, #4943)
+- **The lesson page fits the window at every UI scale.** At larger UI scales the lesson page stacks its panels and scrolls instead of running past the window edge; at normal scale nothing moves. (#5201)
+- **Practice deployment in the lessons.** Optional deployment exercises are tracked on their own, practice placements are checked at the hand-over, a lesson offers a retry before it hands placement to the opponent, a Saurian Ambush table is ready, and objective ownership is checked at round end. (#4961, #4967, #4968, #4969, #4995)
+
+### Multiplayer
+
+- **Play online is now one hub page.** "Play online" opens a page with your player name, a Create a room block, Join with a code, and the public tables with their player count and a refresh button. Enter joins or prepares a table, Tab walks the page in reading order, and the relay address sits folded on a single line. The old create-a-room window is gone, and the working codes that stood on the online screens no longer appear. (#3651, #3717, #3759, #3779, #3787, #3797, #3803, #3807, #3810, #3815, #3910, #3935, #3938, #3977, #3792)
+- **The host's invite card opens at the table.** Once the relay gives the room its code, the host sees the invite card during deployment, once per code; the ONLINE chip reopens it for host and guest alike. An empty seat is drawn dashed, and READY / NOT READY are small bordered chips. (#3795, #3921, #3777)
+- **The table setup's Online room card starts the online room.** Choosing Online room prepares an online table and sets the rules to Manual; going back to a local card restores your remembered rules level. (#3835, #4256)
+- **New board online needs both players.** Laying a new board online asks the other player first. If the other table cannot take a new board, the board stays; if the two tables end up with different boards, the mismatch is named. (#4061)
+- **A late or rejoining guest gets the roll-off.** The host's roll-off result now reaches a guest who joins or rejoins during deployment, so they see the host's dice and who deploys first instead of being asked to roll again. (#4174)
+- **Online: a refused drag snaps back on both tables.** A drag that is refused on release, because the unit is off turn or already attacked, now puts the models back on the other table too instead of leaving them floating where they were dropped. (#2665)
+- **Online: wounding a Tough model no longer logs a false return.** A wound on a living model is just a wound; the other table's battle log no longer says the unit returns to the battle for every wound it takes. A real revive still logs its line. (#2741)
+- **Online co-op: a once-per-game ability counts once for the whole game.** Piercing, Precision and Protection Feats, Surprise Attack, Storm Attack, Takedown, Second Wind, Limited weapons, Ambush Re-Deployment and the computer's Speed Feat are now spent on both machines and survive a guest rejoin. A placed Piercing or Precision Tag shows on the other table too. (#2621, #2748, #2749, #2755, #2756)
+- **Online co-op: the computer keeps answering on both machines.** The round a unit earned its reply, the round it arrived in, the rounds it moved and attacked and its once-per-round marks now agree on both tables, so a unit no longer loses the computer's reply for the rest of the game, the computer no longer passes twice in one round, and a unit that just arrived cannot seize or contest an objective in that round. (#2757, #2758, #2761, #2762)
+- **Online co-op: a returning Reinforcement copy comes back exactly once, and its owner places it.** The promise is now shared, so the copy is neither missing nor doubled, and the player who owns the unit chooses where it returns (Esc takes the first legal spot) instead of the machine that closed the round. (#2757, #2767)
+- **Online: marking a unit Shaken, or clearing it, shows on the other table again.** (#2882)
+- **Online: Ambush works.** The host sets both sides' off-table Ambush units aside, Rapid Ambush can arrive in round 1, and the automatic round start asks for Ambush arrivals and rolls a roles mission's reserves (The Rescue, Last Stand) so they can land and their losses fire. (#4418, #4522)
+- **Online: a picked regiment model dies in its place on both tables.** When a Takedown picks one model of an Age of Fantasy: Regiments unit, that model is the one killed or wounded on both tables, and a later pooled wound still takes the back row. (#4469)
+- **Online: a command group's picks agree on both tables.** In Age of Fantasy: Skirmish the units a Banner or Musician also reaches now travel with the unit, so both tables use the same picks. (#3934)
+- **Online: stale prompts close, and leaving a table with a prompt open no longer crashes.** A prompt that is abandoned or times out now closes on the other machine, and a prompt still waiting when the table is left is cleaned up instead of crashing the game later. (#4562, #5198)
+- **A leaving player's name stays out of the problem report.** The host's log line for a player who left no longer names them, so "Report a problem" no longer ships the name of someone who already left the table. (#4246)
+- **The relay counts each player's connection separately.** When several players connect through the same network, the relay used to count them as one and could refuse the rest; behind the hosting proxy it now reads the client address the proxy states, and only when that proxy is there, so a relay reached directly cannot be told a false address. A busy relay no longer turns the others away, the relay runs as an unprivileged user, and nothing new is logged or stored. (#2603)
+- **A connection that is in no room gets a slower pace for control messages:** 20 per second (create, join, list, heartbeat), then it is closed. A game client sends about one per second there, so players do not notice it, and army sync and all traffic inside a room keep the general limit. (#2604)
+- **An anonymous game log on the relay.** When an online game starts, the relay records the time to the minute, the game system, the factions, the number of seated players and the game version. It never records addresses, room codes, names, army lists or results; the log is not public and is kept for 365 days. PRIVACY.md describes it. (#3537)
+
+### Other fixes
+
+- **Wound, kill, hit and save marks draw as rings on the ground.** The marks sit around the struck model's base instead of over the miniature, and the struck model's rim flashes briefly. (#4168)
+- **A melee hit now flashes at the struck models with sparks and a puff of dust.** It is neutral like a shot's impact, so the rings and badge still tell wounds from kills. (#4180)
+- **One summary badge per struck unit.** A compact label above a struck unit sums up what happened ("1 KILLED · -2 WOUNDS · SAVED x1"); marks that land close together merge into it, and it stays still on Low and under Reduce Motion. (#4169)
+- **Shots and impacts have a new look.** Particle bursts now use shaped smoke, stretched sparks and bouncing debris; rifle, auto, energy and neutral shots fly as bright tapered tracers along the sight line (still dashed threads under Reduce Motion); and a blast lands in three beats with a fireball and lingering smoke while a flamer throws a real stream. (#4173, #4176, #4179)
+- **Versatile Expert no longer picks its bonus on a strike-back.** The unit only chooses AP(+1) or +1 to hit when it is activated, so a strike-back in the enemy's activation no longer latches a bonus into its own next turn. (#2643)
+- **Move rings show the full distance for Musician and Wolfborn units.** A Musician unit's rings and strict move cap are 1" longer, and a Wolfborn unit's include its D3" (up to 3", or 6" for the Enhanced form), instead of showing the plain 6"/12". (#2635, #2664)
+- **Units still aboard a transport count as units left to activate.** The computer no longer plays out its whole army in a row while your squad is still aboard, and Delayed Action now compares the true counts on both sides. (#2751, #2754)
+- **The 3.6 skirmish and regiments books apply their shared rules.** The skirmish books now resolve Assault, Shred, Surge, Spell Amplifier, Brace, Parry and Unique Hero and use the 3.6 Sergeant, Artillery, Indirect, Banner and Musician; the regiments book gains Assault, Shred, Surge, Spell Amplifier, Cumbersome and Unique Hero and the 3.6 Sergeant, Artillery and Indirect. All three drop Entrenched. (#2805, #2806, #2807)
+- **A legal climb is no longer called impassable.** The battle log now judges the 3" climb limit by the tallest single step instead of the total climb up and down, so crossing a 2.5" container no longer reads as over the limit. (#2835)
+- **The map editor names its terrain by game system.** The container terrain type reads "Blocker" on a fantasy table and "Container" on a grimdark one; the rules behind it are unchanged. (#3238)
+- **"Consumed (applies once)" is printed once.** When several casts stack on one unit and all are used up, the battle log now says the line a single time instead of repeating it. (#3255)
+- **Houses are closed.** No model ends up standing on top of a house or tower, a drag, pile-in or Teleport/Reposition can no longer pass through or land inside one (the log says a building is impassable), and a model no longer settles on a roof. (#3322, #3324, #3327, #3329, #3356)
+- **Ruin-town houses look finer.** The stone houses use a finer stone, and every roofed lot now gets gables, roof segments, verges and chimneys. (#3476, #3482)
+- **A shared file is downloaded once.** When two parts of the game ask for the same file at the same moment, it is now fetched once instead of both writing it at once, so the download no longer fails. (#3989)
+- **The privacy window and the after-game card are English only.** Both no longer switch to German on a German system; the English text is unchanged. (#4112)
+- **Foot moss stays off vertical faces.** The moss decal at a ruin wall no longer paints green streaks up the face of a container standing next to it. (#4144)
+- **Row-spacing shortcuts.** After a row arrangement shortcut (1 to 9), pressing + or - changes the gap between bases in 1/4" steps from 0" up to the 1" coherency limit, remembered per unit. (#4685)
+- **No more cooled lava patches on volcanic ground.** The dark cracked patches are gone and the volcanic table uses fine ash and basalt chips, while playable lava hazards, cloud shadows and lighting stay. (#4772)
+- **Shaken units cannot start an attack.** A Shaken unit can no longer shoot, fight or charge; a pending volley or split is stopped before any dice, and the unit can still end idle to recover. A Shaken defender still strikes back as Fatigued. (#4958)
+- **A climb counts toward the distance moved.** Climbing terrain's height now counts in the drag limit, the live readout, the movement rings and the end-of-move check, so a unit that climbs a wall is limited by the real distance moved. (#5117)
+- **Quitting a room with an open activation no longer errors.** Leaving a game while an activation was still open no longer ends in an error on either side. (#2774)
+- **Closing during the first start works.** Closing the game while it starts for the first time no longer leaves a window that never closes. (#5211)
+- **Saves keep every army name.** A save made after a load keeps the names of every army. (#5246)
+- **A drag stopped at Advance says how to charge.** The hint names the way to charge, and Controls lists the actions. (#5239)
+- **The hover hint hides under the radial wheel.** The hint line at the bottom hides while the radial wheel is open. (#5252)
+- **Automatic moves guide you.** The game walks you through automatic move and shot choices, shows a new landing before it accepts a move click, includes the Musician in the movement rings, logs Grounded Speed once when a move is confirmed, and resolves Dangerous once at the end of an Auto Rush without Quick Shot. (#4700, #4702, #4706, #4707, #4760)
+- **Shooting lines on hover.** Hovering Advance or Quick Shot Rush shows the shooting lines. (#5204)
+- **Clearer battle log lines.** A consolidation that moved nothing says so, the Dangerous terrain dice line counts the 1s, an Advance or Rush that left every model in place does not count as moved, and a jump the rules core owns is rolled once. (#3025, #3092, #3254, #3700)
+- **Next Round warns about activations you have left.** In a solo game the Next Round question says "You still have N activations left this round; moving on skips them." (#5250)
+- **Load Game inside a game clears the old table's prompts.** The previous deployment prompt and a unit card from the old table no longer stay on screen after a load. (#5257)
+- **The battle log recognises the rules of renamed factions.** Factions whose army-book folder 3.6 renamed now have their played rules listed correctly in the battle log in all four systems. (#5264)
+- **The window disappears as soon as you close the game.** Closing the menu or a running game hides the window at once instead of leaving it on screen while the game shuts down. (#5276)
+- **The menu names the rules edition the game plays.** The main-menu footer, the Controls list and the tutorial's lesson card read "rules 3.6.1" for Grimdark Future and Age of Fantasy instead of "3.6"; saves from 0.3.15 still load.
+
+### Known issues
+
+- In Grimdark Future, **NACHTMAHR** scored about 6 percentage points lower against our test opponent than in 0.3.15 (350 games, 95% range −10.7 to −1.9). The gain of about 6 percentage points in Age of Fantasy is still uncertain (100 games, 95% range −0.3 to +13.3).
+- Age of Fantasy: Regiments — the rules automation resolves dice, wounds and the back-row casualties, but not facing: pivots, flank and rear charges and their morale penalties are yours to apply (the F key shows the arcs).
+- Age of Fantasy: Regiments online: when the AI or the rules automation moves a regiment (an AI seat, or a room with automatic rules), the other player's table can keep the block at its old place. Moving a regiment by hand is not affected. A fix is planned for 0.3.17.
+- Firefight / Skirmish: Takedown has not yet been tried in a real game (no bundled opponent list carries it).
+- Firefight: one spell, Berserker Frenzy (Berserker Clans), is not automated yet; when it is cast, the battle log names it and asks you to apply it by hand.
+
+### Under the hood
+
+- **Every fight, volley and spell is decided in one place.** Solo, hot-seat, online and automatic play now all settle shooting, melee, spells and the rules that fire before an attack by the same rules, so the same situation gives the same result in every mode. (#3546 #3548 #4294 #4318 #4323 #4321 #4381 #4476 #4465)
+- **Rulebook corrections reach every mode at once.** A correction is now made once in the shared rules and applies in every mode instead of one mode's own copy — for example, a Banner and a Bravery Aura on one unit now add up to +2 on a morale test. (#2652 #2654 #2658 #2659 #2662 #2687 #3099)
+- **Recorded games replay as they were played.** Each recorded game remembers the rules it was played with, and a new rules change only applies to games recorded after it, so an older recording replays exactly while new games get the correction. (#2629 #2686 #3111)
+- **NACHTMAHR judges with the same rules.** The computer opponent's estimates for shooting, melee, spells and charges now come from the same rules as the game instead of a separate copy on the table, so what it expects to happen matches what the rules actually do. (#4440 #4442 #4529 #4532 #5175 #5197 #5208)
+- **Faster tables.** All tracers of a volley draw in one call, ruin rubble and walls are batched into fewer draw calls, and the town dressing is built from memory with its modules read back once per kit version, so towns load faster. (#4175, #5080, #4157, #4162)
+- **The rules are always in the build.** The automatic tests load the real rules, and the exported Linux, Windows and macOS builds are checked: every release archive must contain the rules, Linux and macOS must load them and play the computer opponent the game ships with, and the Windows load check is a warning for now. So a release cannot quietly ship without the rules that settle the game. (#2614 #2626 #2627 #2628 #2630 #2832)
+- **Generated boards and skirmish tables play by the same rules.** Tests show that a generated board's ledges and walls reach the rules, that NACHTMAHR deploys inside its band and activates on the board, that a push off a ledge falls and that Dangerous or Difficult terrain applies on Firefight tables, while the board's decoration is shown not to change the layout or the ground the models stand on. (#3433 #3879 #3893 #3957 #3958 #3962)
+- **Fewer false alarms while testing.** Cases that used to fail because of timing, a port already in use or what an earlier test left behind now wait for the real event, so a failing test points at a real problem and fixes can ship without chasing ghosts. (#3535 #4374 #4609 #5170 #5192 #5196)
+- **CI and test groundwork for running the tests against the shared rules:** a new job "All required checks" passes when every gating job is green or skipped, the rules build action takes two inputs (debug-symbols, cache-shared-key) with defaults that change no caller, and the reload test for the fallback without the rules switches them off itself. (#2605, #2610, #2611)
+- **Each fix above ships with a test that fails without it.** The old Enhanced Destroyer test now pins the 3.5 reading at rules epoch 72. (#2607, #2608, #2612, #2613, #2615, #2616)
+- **CI for the shared rules:** the test lane builds and loads the rules, and its 12 test cases run instead of skipping (#2614, #2624). Rules-only pull requests run the test shards (#2625). Exported builds and the release fail unless the rules load, an advisory job boots the Windows build, and a release zip guard checks that the rules are in the zip (#2627, #2628, #2630, #2618). The docs call the rules required (#2626).
+- **Test setup:** the two-instance multiplayer test binds every model after a guest rejoin, so the feat-mark check compares whole units again (#2622).
+- **Table-versus-rules check:** the shoot and melee lanes run the table and the shared rules on the same seeds and fail on any difference that is not on a dated exception list. That list may only shrink (#2631, #2634, #2636, #2637, #2638, #2640, #2641, #2649, #2650, #2651).
+- **Groundwork, no player effect:** the dice tray can serve faces handed in from outside, and a step API runs the tray resolvers on those faces (#2644, #2645).
+- **The rules fixes above now also run in the shared rules.** They are gated on rules epoch 75 (#2629): Protection Feat, Crossing Strike, Enhanced Shred, Impact, Banner and Bravery Aura, Bravery on a spell-forced test, and Parry weapons (#2652, #2653, #2654, #2658, #2659, #2661, #2662).
 
 ## [0.3.15.0-alpha] — 2026-11-11
 

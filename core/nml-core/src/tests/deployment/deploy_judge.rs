@@ -27,6 +27,16 @@ fn a_unit_past_12_in_from_its_edge_breaks_and_one_inside_does_not() {
     assert_eq!(deploy_break(&[base(0.0, -10.0)], false, &[], &DeployArea::Custom, e), None, "a drawn zone is not checked");
 }
 
+/// AoFS short edge: the same 12" strip measured along X (a 72" wide board's -X edge is x = -36").
+#[test]
+fn a_short_edge_strip_measures_from_the_x_edge() {
+    let area = DeployArea::EdgeX { board_w_in: 72.0, neg_x: true };
+    let e = EPOCH_105_ZONE_BASE_EDGE;
+    assert_eq!(deploy_break(&[base(-30.0, 0.0)], false, &[], &area, e), None);
+    assert!(matches!(deploy_break(&[base(-20.0, 0.0)], false, &[], &area, e),
+        Some(DeployBreak::PastEdge { limit_in, .. }) if limit_in == 12.0));
+}
+
 #[test]
 fn a_scout_may_stand_in_the_band_past_12_in() {
     let e = EPOCH_73_V36;

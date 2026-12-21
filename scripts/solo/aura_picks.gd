@@ -21,8 +21,77 @@ static func army_ref() -> OPRArmyManager:
 	return _army.get_ref() as OPRArmyManager if _army != null else null
 
 
+## From rules epoch 197 (`PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`) before the first unit deploys: every picking aura
+## takes its picks now (`NmlCore.deployment_aura_picks`, one call per side: the highest-cost friendly units without the
+## grant), each picked unit gets "<X> (aura)" at once, so a picked Infiltrate or Ambush unit deploys by it. The picks are
+## fixed (`aura_picks_fixed`): battle start keeps them and fills no empty slot. Returns the core's battle-log line per
+## aura; empty below the epoch and outside the skirmish books, and for an aura already fixed (a second call). A joined
+## hero is part of its host (cost and rules). Online every table computes this itself, so it reads shared state only:
+## unit ids, `player_id`, `cost`, `special_rules`, `game_system` and `faction_folder` (all in the synced unit_properties),
+## the joined heroes, the build's rules epoch and its rule maps; the core sorts by cost, then key (no dice, no positions).
+static func before_deployment(army: OPRArmyManager, core: Object = null) -> Array[String]:
+	var lines: Array[String] = []
+	if army == null:
+		return lines
+	if core == null:
+		core = ClassDB.instantiate("NmlCore")
+	var sides: Dictionary = {}   # player -> [[key, name, player, cost, rules], ...] of its host units, in key order
+	var uids: Array = army.game_units.keys()
+	uids.sort()
+	for uid in uids:
+		var u := army.game_units[uid] as GameUnit
+		# A joined hero belongs to its host. A join not yet rebuilt after a load or a transfer is still the other unit's
+		# id: read it through the table by that id (every table holds it), so each table builds the same units.
+		if u == null:
+			continue
+		var host: Variant = u.unit_properties.get("attached_to", null)
+		if host is GameUnit or (host is String and not (host as String).is_empty()):
+			if not host is GameUnit and army.game_units.get(host) == null:
+				push_warning("AuraPicks.before_deployment: %s's host %s is not on the table; the hero picks as no unit" % [u.get_name(), host])
+			continue
+		var player := int(u.unit_properties.get("player_id", 0))
+		var cost := u.get_cost()
+		var rules: Array = Array(u.get_special_rules())
+		for h in u.get_attached_heroes():
+			var hero := h as GameUnit if h is GameUnit else army.game_units.get(str(h)) as GameUnit
+			if hero == null:
+				push_warning("AuraPicks.before_deployment: %s's joined hero %s is not on the table; its cost and rules are left out" % [u.get_name(), str(h)])
+				continue
+			cost += hero.get_cost()
+			rules += Array(hero.get_special_rules())
+		(sides.get_or_add(player, []) as Array).append([str(uid), u.get_name(), player, cost, PackedStringArray(rules)])
+	var has_grant := func(key: String, grant: String) -> bool:
+		var target := army.game_units.get(key) as GameUnit
+		return target != null and target.unit_properties.get("special_rules", []).has(grant)
+	var players: Array = sides.keys()
+	players.sort()
+	for player in players:
+		var first := army.game_units[sides[player][0][0]] as GameUnit
+		for pick in core.deployment_aura_picks(RulesRegistry.system_of_unit(first), RulesRegistry.faction_of_unit(first),
+				sides[player], AiActRecorder.rules_epoch):
+			var bearer := army.game_units.get(str(pick.bearer)) as GameUnit
+			if bearer == null or (bearer.unit_properties.get("aura_picks_fixed", []) as Array).has(str(pick.aura)):
+				continue   # picked already: a second call changes nothing
+			# No candidates: the core's plan keeps the picks as given and names the grant each new recipient gets.
+			var plan: Dictionary = core.battle_aura_picks(str(pick.bearer), str(pick.aura), PackedStringArray(pick.picks),
+				int(player), Vector2.ZERO, [], has_grant)
+			for key in plan.add:
+				var target := army.game_units.get(key) as GameUnit
+				if target != null:
+					target.unit_properties["special_rules"] = (target.unit_properties.get("special_rules", []) as Array) + [plan.grant]
+			var by_rule: Dictionary = (bearer.unit_properties.get("aura_picks", {}) as Dictionary).duplicate(true)
+			by_rule[str(pick.aura)] = plan.picks
+			bearer.unit_properties["aura_picks"] = by_rule
+			bearer.unit_properties["aura_picks_fixed"] = (bearer.unit_properties.get("aura_picks_fixed", []) as Array) + [str(pick.aura)]
+			lines.append(str(pick.line))
+			for note in plan.get("log", []):
+				lines.append(str(note))   # a pick beyond the cap is dropped and said
+	return lines
+
+
 ## At battle start: every picking aura of every unit reaches its picks (the owner's, then the nearest), each picked unit
 ## gets "<X> (aura)" once. Returns one battle-log line per aura. `core` is for the tests; null builds one when needed.
+## An aura whose picks were fixed before deployment (`before_deployment`) keeps them as they are, said already.
 static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[String]:
 	var lines: Array[String] = []
 	if core == null:
@@ -48,7 +117,10 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 		if at == null:
 			continue
 		var picks_by_rule: Dictionary = (u.unit_properties.get("aura_picks", {}) as Dictionary).duplicate(true)
+		var fixed: Array = u.unit_properties.get("aura_picks_fixed", [])
 		for aura in core.picked_auras(BattleSim._unit_profile(u), AiActRecorder.rules_epoch):
+			if fixed.has(aura):
+				continue
 			var chosen: Array = picks_by_rule.get(aura, [])
 			var plan: Dictionary = core.battle_aura_picks(str(uid), aura, PackedStringArray(chosen),
 				int(u.unit_properties.get("player_id", 0)), at, others, has_grant)
@@ -66,6 +138,8 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 				names.append(t.get_name() + ("" if chosen.has(k) else " (nearest)"))
 			lines.append("%s: %s's %s also reaches %s" % [base, u.get_name(), aura, " and ".join(names)] if not names.is_empty()
 				else "%s: %s's %s reaches no other unit" % [base, u.get_name(), aura])
+			for note in plan.get("log", []):
+				lines.append(str(note))
 		if not picks_by_rule.is_empty():
 			u.unit_properties["aura_picks"] = picks_by_rule
 	return lines
@@ -84,13 +158,10 @@ static func live_rules(u: GameUnit, rules: Array) -> Array:
 		var picks: Dictionary = bearer.unit_properties.get("aura_picks", {})
 		if picks.is_empty():
 			continue
-		var members := []
-		for item in [bearer] + bearer.get_attached_heroes():
-			var member := item as GameUnit
-			if member != null:
-				members.append([member.get_alive_count(), member.get_special_rules()])
+		var members := _members(bearer)
 		for aura in picks:
-			sources.append([str(aura), picks[aura], members])
+			var kept := _fallen_keeps(bearer, str(aura), picks[aura], members)
+			sources.append([str(aura), picks[aura] if kept.is_empty() else (picks[aura] as Array).filter(func(k): return not kept.has(k)), members])
 	if sources.is_empty():
 		return rules
 	var plan: Dictionary = CoreActivation.rules_core().live_aura_rules(u.unit_id, u.get_special_rules(), rules, sources)
@@ -100,9 +171,66 @@ static func live_rules(u: GameUnit, rules: Array) -> Array:
 		var key := "%s|%s" % [u.unit_id, r]
 		if not _said.has(key):
 			_said[key] = true
-			var line := "%s loses %s - the aura's bearer has fallen" % [u.get_name(), str(r).trim_suffix(MARK)]
-			said_lines.append(line)
-			var main = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Main") if Engine.get_main_loop() is SceneTree else null
-			if main != null and main.get("battle_log") != null:
-				main.battle_log.log_event(BattleLog.Category.GENERAL, line)
+			_say("%s loses %s - the aura's bearer has fallen" % [u.get_name(), str(r).trim_suffix(MARK)])
 	return plan.rules
+
+
+## Before a reserve unit arrives: settle every fallen aura's picks while the arriving pick is still off the table.
+static func settle() -> void:
+	var army := army_ref()
+	if army == null:
+		return
+	for value in army.game_units.values():
+		var bearer := value as GameUnit
+		if bearer == null:
+			continue
+		var picks: Dictionary = bearer.unit_properties.get("aura_picks", {})
+		for aura in picks:
+			_fallen_keeps(bearer, str(aura), picks[aura], _members(bearer))
+
+
+## From rules epoch 194 a pick that is not on the table when its bearer's chain falls keeps the grant: the core decides
+## once, at the first look after the fall, and the bearer keeps the answer (saved with the unit).
+static func _fallen_keeps(bearer: GameUnit, aura: String, ids: Array, members: Array) -> Array:
+	var stored: Dictionary = bearer.unit_properties.get("aura_kept", {})
+	if stored.has(aura):
+		return stored[aura]
+	var decided := stored.duplicate(true)   # a fresh value, or the sync below sees no change and sends nothing
+	var army := army_ref()
+	var rows := []
+	for k in ids:
+		var t := army.game_units.get(k) as GameUnit
+		if t != null:
+			rows.append([str(k), t.get_name(), SoloController.unit_in_reserve(t)])
+	var plan: Dictionary = CoreActivation.rules_core().fallen_aura_keeps(AiActRecorder.rules_epoch, aura, rows, members)
+	if plan.is_empty():
+		return []
+	decided[aura] = Array(plan.keep)
+	var main = _main()
+	if main != null and main.has_method("_sync_unit_property"):
+		main._sync_unit_property(bearer, "aura_kept", decided)   # rules state: it rides the wire, like aura_picks
+	else:
+		bearer.unit_properties["aura_kept"] = decided
+	for line in plan.lines:
+		_say(str(line))
+	return decided[aura]
+
+
+static func _members(bearer: GameUnit) -> Array:
+	var members := []
+	for item in [bearer] + bearer.get_attached_heroes():
+		var member := item as GameUnit
+		if member != null:
+			members.append([member.get_alive_count(), member.get_special_rules()])
+	return members
+
+
+static func _main() -> Node:
+	return (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Main") if Engine.get_main_loop() is SceneTree else null
+
+
+static func _say(line: String) -> void:
+	said_lines.append(line)
+	var main = _main()
+	if main != null and main.get("battle_log") != null:
+		main.battle_log.log_event(BattleLog.Category.GENERAL, line)

@@ -1,60 +1,31 @@
-"""tools/rules_mechanics_export.py PENDING_SPINOFF_ROWS / SPINOFF_ENHANCED (acts PENDING_EPOCH_SPINOFF_ROWS): the committed
-gff / aofs maps carry exactly the rows the generator writes. The registry the full export reads is not in the repo, so the
-check strips the pending rows from the committed maps and lets the generator's own pass put them back."""
-import copy
+"""Committed mechanics-map pins for the pending spin-off rows (epoch 176) and the lookup-only AoF Human Empire row."""
 import json
 import os
-import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import rules_mechanics_export as rme  # noqa: E402
+from test_rules_mechanics_hygiene import committed_rows, digest_rows
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "solo")
 
-
 def _load(system):
-    with open(os.path.join(ROOT, "rules_mechanics_%s.json" % system), encoding="utf-8") as fh:
-        return json.load(fh)
+    return json.loads(Path(os.path.join(ROOT, "rules_mechanics_%s.json" % system)).read_text(encoding="utf-8"))
 
+def test_pending_spinoff_rows_are_pinned():
+    rows = committed_rows(where=lambda e: e.get("since_epoch") == 176, next_where=lambda e: e.get("since_epoch") == 176)
+    assert len(rows) == 76 and digest_rows(rows) == "18485fa5fb5c5355de5bdf6b343bc465eb92326b9f1c22cd4452490b77a988d1"
 
-def _strip(m):
-    """The map without the pending epoch's rows and editions."""
-    out = copy.deepcopy(m)
-    for section in [out["common"]] + list(out["factions"].values()):
-        for name in [n for n, e in section.items() if e.get("since_epoch") == rme.PENDING_SPINOFF_EPOCH]:
-            del section[name]
-        for entry in section.values():
-            if (entry.get("next") or {}).get("since_epoch") == rme.PENDING_SPINOFF_EPOCH:
-                del entry["next"]
-    return out
-
-
-def _regenerated(system):
-    built = {s: _load(s) for s in ("gf", "gff", "aof", "aofs")}
-    m = _strip(built[system])
-    rme.add_pending_spinoff_rows(system, m["common"], m["factions"], built)
-    return m
-
-
-def test_the_committed_maps_carry_the_generated_spinoff_rows():
-    for system in ("gff", "aofs"):
-        assert _regenerated(system) == _load(system), system
-
-
-def test_every_enhanced_base_reads_3_6_1_from_the_pending_epoch():
-    for (system, faction, base) in rme.SPINOFF_ENHANCED:
-        section = _load(system)["factions"][faction]
-        assert section[base]["next"]["since_epoch"] == rme.PENDING_SPINOFF_EPOCH, (faction, base)
-        enhanced = section["Enhanced " + base]
-        assert enhanced["since_epoch"] == rme.PENDING_SPINOFF_EPOCH, (faction, base)
-        assert enhanced["params"].get("upgrades", base) == base, (faction, base)  # a whole-form twin (AP(-2)) has none
-        aura = section["Enhanced %s Aura" % base]["params"]
-        assert aura["grants"] == "Enhanced " + base and aura["max_picks"] == 3, (faction, base)
-
-
-def test_the_pass_never_overwrites_a_modeled_row():
-    for system in ("gff", "aofs"):
-        m = _load(system)
-        before = copy.deepcopy(m)
-        rme.add_pending_spinoff_rows(system, m["common"], m["factions"], {s: _load(s) for s in ("gf", "gff", "aof", "aofs")})
-        assert m == before, system
+def test_human_empire_versatile_warrior_aura():
+    """AoF v3.6.1 Human Empire carries the Saurians' Versatile Warrior Aura row gated on the frozen generic-aura epoch
+    138 (from which the core plays the aura the same without the row); no other map carries the epoch-138 lookup row."""
+    committed = _load("aof")
+    row = committed["factions"]["human_empire"].get("Versatile Warrior Aura")
+    assert row is not None and row["since_epoch"] == 138
+    assert row["primitive"] == "Aura Channel" and row["book_version"] == "3.6.1"
+    assert row["params"] == {"grants": "Versatile Warrior"}
+    assert dict(row, since_epoch=None) == dict(committed["factions"]["saurians"]["Versatile Warrior Aura"], since_epoch=None)
+    found = []
+    for system in ("gf", "gff", "aof", "aofs", "aofr"):
+        data = _load(system)
+        found += [(system, f) for f, s in [("common", data["common"])] + list(data["factions"].items())
+                  if isinstance(s.get("Versatile Warrior Aura"), dict) and s["Versatile Warrior Aura"].get("since_epoch") == 138]
+    assert found == [("aof", "human_empire")], found

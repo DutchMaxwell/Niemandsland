@@ -877,6 +877,9 @@ func _refresh_biome_step() -> void:
 			number.text = _step_number(3)
 	(_hero.get_node("HeroTag") as Label).text = "GENERATED BOARD · EXAMPLE LOOK" if none else "BIOME REFERENCE · EXAMPLE ARRANGEMENT"
 	if none:
+		var boards := GameSystem.generated_boards(selected_system)
+		if not boards.is_empty():   # the board's own render, not the biome photo of another table
+			_preview.texture = load(board_preview_path(str(boards[0])))
 		_preview_title.text = _board_name()
 		_preview_description.text = "This game lays its own battlefield. Generate it when you lay out the table."
 
@@ -1247,6 +1250,11 @@ func _chip_tone(chips: Control, chosen: bool) -> void:
 ## A menu or table biome id -> the table's id (what table.set_biome accepts).
 static func table_biome(key: String) -> String:
 	return MENU_TO_TABLE.get(key,key)
+
+
+## A generated board's picture (an id of GameSystem.generated_boards): a render of the board on its game table.
+static func board_preview_path(board: String) -> String:
+	return "res://assets/ui/table_setup/board_%s.webp" % board
 
 
 static func _preview_path(key: String) -> String:

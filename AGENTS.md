@@ -28,7 +28,7 @@ Start with [`README.md`](README.md), [`CONTRIBUTING.md`](CONTRIBUTING.md) and
 |---|---|
 | `project.godot`, `scenes/` | The Godot project. The main scene is `scenes/startup_menu.tscn`; the table is `scenes/main.tscn`. |
 | `scripts/` | The GDScript game. `scripts/main.gd` is the top-level controller that wires subsystems and UI (large; see "Known structure debt"). |
-| `scripts/solo/` | The engine-play side of the table: solo controller, turn manager, the GDScript battle simulation, recorders, rule registries. |
+| `scripts/solo/` | The engine-play side of the table: the solo controller (the AI seat), the door into the rules core, the board snapshot the core plans on (`battle_sim.gd`), the AI layer, recorders, rule registries. |
 | `scripts/solo/core_activation.gd` | The **door** between the table and the rules core: every table path that may resolve through the core asks its predicates first. The old kill switch `NML_ONE_CORE_ACTIVATION=0` is deprecated and ignored: the rules core always runs. |
 | `core/` | One Cargo workspace (`core/Cargo.toml`) with three crates. |
 | `core/nml-core/` | The rules port and the search (pure Rust, no Godot). `src/acts.rs` holds the rules epochs. |
@@ -92,10 +92,10 @@ bash core/install_gdextension.sh
 # headless import: generates .godot/, registers class_names, compile-checks every script
 godot --headless --editor --quit --path .
 # all suites; -c keeps going after a failure so the report shows every failing case
-godot --headless --path . -s -d res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+timeout 6h godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode -c -a res://test
 # one suite
-godot --headless --path . -s -d res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+timeout 900 godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode -c -a res://test/boardgen_dress_rules_test.gd
 ```
 
@@ -108,6 +108,8 @@ owns. Pitfalls:
   `Identifier "Foo" not declared` for a class that exists, or runs an old method count.
   Re-run the headless import, then the suite.
 - `--ignoreHeadlessMode` is required; without it gdUnit exits with code 103.
+- Do not add `-d` (debugger): on a script parse error Godot stops at a `debug>` prompt and waits
+  forever. The `timeout` ends any other hang.
 - A suite that fails to parse can report "No test cases found" and exit 0. Grep the output for
   `SCRIPT ERROR` / `Parse Error` (a German-locale Godot prints `Fehler bei`) on every run.
 - The import and the unit suites do not compile scene-only scripts such as `scripts/main.gd`;

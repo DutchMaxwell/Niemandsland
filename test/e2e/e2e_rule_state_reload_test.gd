@@ -292,14 +292,14 @@ func _durations(unit: GameUnit) -> Array:
 	return records.map(func(r: Dictionary): return [r.spell, r.duration, unit.models[0].markers.has(r.spell)])
 
 
-func test_printed_duration_lands_with_the_token_and_survives_reload_until_use() -> void:
+func test_map_duration_lands_with_the_token_and_survives_reload_until_use() -> void:
 	var u := E2EBoot.make_unit(_main, 1, "Runner", [Vector3.ZERO])
 	_main.opr_army_manager.game_units[u.unit_id] = u
 	_main.opr_army_manager.merge_player_spells({1: [
-		{"name": "Shock Speed", "effect": "once (NeXt TiMe the effect would apply)"},
-		{"name": "Ward", "effect": "Next time, UNTIL THE END OF the round."}]})
-	var speed := {"modifier": {"advance_in": 2, "rush_in": 4}, "once": false, "duration": "round"}
-	var ward := {"modifier": {"def_mod": 1}, "once": true, "duration": "once"}
+		{"name": "Shock Speed", "effect": "Synthetic UNTIL THE END OF the round."},
+		{"name": "Ward", "effect": "Synthetic NeXt TiMe effect."}]})
+	var speed := {"modifier": {"advance_in": 2, "rush_in": 4}, "once": true, "duration": "once"}
+	var ward := {"modifier": {"def_mod": 1}, "once": false, "duration": "round"}
 	var cx := {"landed": {}, "casts": [
 		{"name": "Shock Speed", "caster": u, "targets": [u], "spell": {"effect": speed}},
 		{"name": "Ward", "caster": u, "targets": [u], "spell": {"effect": ward}}]}

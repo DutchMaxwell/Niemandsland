@@ -314,6 +314,30 @@ func test_the_side_setup_door_answers_the_old_table_strip_and_owners() -> void:
 	assert_str(str(core.call("last_error"))).contains("malformed")
 
 
+## AoFS Advanced 3.6.1 p.6: from EPOCH_175_AOFS_DEPLOY_ANY_EDGE the table's side setup may take a short edge, and an owned-marker
+## mission follows the chosen edge pair. Before epoch 175 the same request stays on the long edge.
+func test_the_side_setup_door_opens_aofs_short_edges_from_epoch_175() -> void:
+	var core := _core()
+	var w := 1.8288
+	var d := 1.2192
+	var depth := 12.0 * IN2M
+	var q := {"mission": "sabotage", "ai_neg_z": true, "ai_slot": 1, "human_slot": 2,
+		"w_m": w, "d_m": d, "depth_m": depth, "edge": "neg_x", "system": "aofs",
+		"rules_epoch": AiActRecorder.EPOCH_175_AOFS_DEPLOY_ANY_EDGE}
+	var got: Variant = core.call("deploy_side_setup", JSON.stringify(q, "", false, true))
+	assert_array(Array(got["zone"])).is_equal([-w / 2.0, -d / 2.0, depth, d])
+	assert_array(Array(got["marker_owners"])).is_equal([1, 2])
+	q["rules_epoch"] = AiActRecorder.EPOCH_175_AOFS_DEPLOY_ANY_EDGE - 1
+	var before: Variant = core.call("deploy_side_setup", JSON.stringify(q, "", false, true))
+	assert_array(Array(before["zone"])).is_equal([-w / 2.0, -d / 2.0, w, depth])
+	SoloController.mission_reset("sabotage", {}, SoloController.marker_metadata({"owned": true, "destructible": true}))
+	var setup := SoloController.deploy_side_setup("sabotage", true, 1, 2, w, d, "neg_x", "aofs",
+		AiActRecorder.EPOCH_175_AOFS_DEPLOY_ANY_EDGE)
+	assert_array(Array(setup["zone"])).is_equal([-w / 2.0, -d / 2.0, depth, d])
+	assert_array(SoloController.mission_markers.map(func(m: Dictionary) -> int: return int(m["owned_by"]))).is_equal([1, 2])
+	SoloController.mission_reset("end", {})
+
+
 ## The Scout band and gap are the core's (NmlCore.scout_band); the table keeps no epoch copy of them.
 func test_the_scout_band_and_gap_are_the_cores() -> void:
 	var core := _core()
@@ -485,3 +509,32 @@ func test_live_deploy_spot_vanguard_passes_enemy_vanguard_from_epoch_144() -> vo
 	var gap := _gap_in(live, [0.0, -2.0 * IN2M])
 	assert_float(gap).override_failure_message(
 		"live deploy_spot AI Vanguard passes the enemy Vanguard via core (gap %.2f in)" % gap).is_less(9.0)
+
+
+## A zone far too small for the army: the core has no "no spot" answer, so every queued AI unit still lands on its
+## own turn (the fewest-overlap spot once the zone is full) and the queue empties. Guard: green on main, measured
+## before the no-room line was added (a re-queue would have fixed nothing: the same query gives the same answer).
+func test_a_crowded_zone_never_costs_the_opponent_its_deployment_turn() -> void:
+	var units: Array = []
+	for k in 6:
+		var at: Array = []
+		for i in 10:
+			at.append(Vector3(3.0 + 0.04 * i, 0, 3.0 + 0.1 * k))
+		units.append(_unit(2, "Block%d" % k, at))
+	var solo := _solo(units)
+	solo.deploy_begin(Rect2(Vector2(-0.1, -0.6), Vector2(0.2, 0.08)), [Vector2(0.0, -0.56)], Callable(), Callable(), 7)
+	var turns := 0
+	var empty_turns := 0
+	while solo.deploy_pending() > 0 and turns < 12:
+		turns += 1
+		if solo.deploy_next_one() == null:
+			empty_turns += 1
+	assert_int(empty_turns).override_failure_message("an AI deployment turn placed no unit in a crowded zone").is_equal(0)
+	assert_int(turns).is_equal(6)
+	assert_int(solo.deploy_pending()).is_equal(0)
+	var off_tray := 0
+	for u in units:
+		for p: Vector2 in _xz(u as GameUnit):
+			if absf(p.x) < 0.5 and absf(p.y) < 0.7:
+				off_tray += 1
+	assert_int(off_tray).override_failure_message("a unit was left on its tray").is_equal(60)

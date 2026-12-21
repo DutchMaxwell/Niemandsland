@@ -315,6 +315,21 @@ impl ProfileCache {
     }
 }
 
+/// How many `State::profile` reads found no profile (see there); logged on stderr, the 1st hit and every power of two.
+pub static PROFILE_MISSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn missing_profile(i: usize, pi: Option<usize>, table: usize) -> &'static Profile {
+    thread_local! {
+        static EMPTY: &'static Profile =
+            Box::leak(Box::new(serde_json::from_str(r#"{"unit_id": "", "name": ""}"#).expect("an empty profile parses")));
+    }
+    let n = PROFILE_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    if n.is_power_of_two() {
+        eprintln!("[core-profile] unit #{i}: profile index {pi:?} outside the table of {table} - an empty profile read (hit #{n})");
+    }
+    EMPTY.with(|p| *p)
+}
+
 /// Capture order + the profile index per unit. Never written after capture, so
 /// clones share it (`clone_state` battle_sim.gd:463-505 keeps the GameUnit ref).
 #[derive(Debug, PartialEq, Default)]
@@ -601,6 +616,8 @@ pub struct State {
     /// 9685), the once-per-ROUND stamp of the Hit & Run free move, -1 for
     /// never; the same shape as `vs_mark_round`.
     pub hit_and_run_round: Vec<i64>,
+    /// `PENDING_EPOCH_GRANT_SCOPE` (198): round stamp of the once-per-round end-of-activation Dash move (-1 = never).
+    pub dash_round: Vec<i64>,
     /// Wave 4 (port-entrenched) — `unit_properties["moved_round"]`
     /// (main.gd:7786): the round of this unit's last EXECUTED move, -1 for
     /// never; the `hit_and_run_round` shape (self-clears by comparison).
@@ -767,6 +784,10 @@ pub struct State {
     /// `["precision_target_used"]`, the recorder stamps them off the same
     /// flags, act_recorder.gd `_ledger_of`). Never resets on a later round.
     pub precision_used: Rc<Vec<Vec<String>>>,
+    /// GF / GFF / AoF / AoFS / AoFR v3.6.1, Caster(X) (`EPOCH_179_CASTER_ONCE_PER_SPELL`):
+    /// spell names already attempted by each caster in the current activation (per-activation
+    /// memory only: cleared when the activation ends, on Second Wind, and at round refresh).
+    pub spells_tried: Rc<Vec<Vec<String>>>,
 }
 
 /// Activation within one owner's roster. Only a folded hero supplies a host count.
@@ -913,8 +934,14 @@ impl State {
     pub fn growth_total(&self, i: usize) -> i64 {
         self.growth_markers[i] + self.growth_regenerative_strength[i]
     }
+    /// Unit `i`'s profile. An index past the roster or the table (a malformed capture; the loader's `roster_of`
+    /// refuses an unknown key, so a decoded board never has one) reads an empty profile and is logged, never a panic.
     pub fn profile(&self, i: usize) -> &Profile {
-        &self.profiles.list[self.roster.profile[i]]
+        let pi = self.roster.profile.get(i).copied();
+        match pi.and_then(|pi| self.profiles.list.get(pi)) {
+            Some(p) => p,
+            None => missing_profile(i, pi, self.profiles.list.len()),
+        }
     }
     /// Game-system book for unit `i` (falls back to `"gf"` when a synthetic test omits `profiles.list` entries).
     pub fn book(&self, i: usize) -> &'static crate::rules::Book {
