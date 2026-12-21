@@ -162,6 +162,7 @@ func test_a_melee_takedown_hero_click_lands_on_the_joined_hero_at_192(timeout :=
 	var brute := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Brute", "models": 1, "x_in": 9.0}, true),
 		{"name": "Garrotte", "range_in": 0, "attacks": 1, "count": 1, "rules": ["Takedown"]})
 	units.append(brute)
+	hero.unit_properties["defense"] = 2   # the picked Hero saves at its own Defense 2+, not the host's 4+
 	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": host.unit_id,
 		"no_defender_step": false}]
 	var key := "takedown_model:%s:%s:melee" % [brute.unit_id, host.unit_id]
@@ -184,6 +185,8 @@ func test_a_melee_takedown_hero_click_lands_on_the_joined_hero_at_192(timeout :=
 	assert_bool(done[0] != null).override_failure_message("the activation never finished: %s" % [_lines]).is_true()
 	assert_array([host.get_alive_count(), hero.get_alive_count()]) \
 		.override_failure_message("the clicked Hero is not the one that fell: %s" % [_lines]).is_equal([2, 0])
+	assert_bool(_lines.any(func(l: String) -> bool: return l.ends_with("saves at its own Defense 2+"))) \
+		.override_failure_message("no line names the Hero's own Defense: %s" % [_lines]).is_true()
 	RosterSweep.free_units(_main, units)
 
 
