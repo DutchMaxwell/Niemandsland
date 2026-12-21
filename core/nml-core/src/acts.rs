@@ -1410,6 +1410,13 @@ pub const PENDING_EPOCH_AI_ACTIVATION_SECTIONS: u32 = 188;
 /// defender places it there by the Solo & Co-op objective procedure (`objectives::solo_disc_spot`). Below 190 the
 /// marker stands on the exact centre, as recorded.
 pub const PENDING_EPOCH_MISSION_MARKER_SPOTS: u32 = 190;
+/// Pending (0.3.17): two v3.6.1 static unit rules that the rules map modeled but the core did not read.
+/// (1) Brute Courage (GF: Firefight Brute Coalitions, AoF: Skirmish Brute Clans, Battleborn primitive): a Shaken unit
+/// where most models carry it rolls its 4+ round-start recovery die in `unit::battleborn_recover_target_of` /
+/// `rollout::battleborn_recovery_roll`. (2) Thrust in Melee (GF / GF: Firefight Voidspace Stalkers and common, Thrust
+/// primitive): every melee weapon profile of the unit stamps `thrust` (and `thrust_alias` for the charge log line) in
+/// `UnitStatic::build_for`. Below 195 both rules stay unread so earlier recordings replay unchanged.
+pub const PENDING_EPOCH_V361_UNREAD_UNIT_RULES: u32 = 195;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH

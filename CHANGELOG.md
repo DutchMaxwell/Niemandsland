@@ -13,6 +13,8 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
+- **Pending rules epoch 195: Brute Courage and Thrust in Melee take effect in the rules core.** A Shaken Brute Coalitions (Grimdark Future: Firefight) or Brute Clans (Age of Fantasy: Skirmish) unit where most models carry Brute Courage now rolls its 4+ round-start recovery die in the core as well as at the table, and a model with Thrust in Melee (Grimdark Future and Grimdark Future: Firefight) now gains Thrust (+1 to hit and AP +1 on the charge) on its melee weapons, with a battle-log line when it applies. Earlier recordings replay unchanged.
+
 - **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.
 
 - **Pending rules epoch 182: Berserker Frenzy marks enemies for melee.** The Grimdark Future: Firefight Berserker Clans spell picks up to two enemy units, and the next friendly melee against each strikes with AP +1, once per marked unit. It used to be cast without an effect. Games recorded before epoch 182 replay unchanged.
