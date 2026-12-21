@@ -874,6 +874,16 @@ impl NmlCore {
         actcall::hit_and_run_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, after_shoot, attacked)
     }
 
+    /// End-of-activation Dash step (`sim::dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198) on handle `h`.
+    #[func]
+    fn dash_step(&mut self, h: i64, unit: GString, state: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let (seams, absent) = (self.seams_for_step(), Terrain::absent());
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::dash_step_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, state)
+    }
+
     /// Read the human post-shot drag lock without running the automatic move or spending its stamp.
     #[func]
     fn hit_and_run_proposal(&mut self, h: i64, unit: GString, distance_in: f64, shot_round: i64, replacing: bool) -> VarDictionary {
@@ -3465,13 +3475,14 @@ impl NmlCore {
     /// (`state` = its `rng.state`, `unit::bounding_roll`), the maps read at `rules_epoch`. `{"rule", "dice", "plus",
     /// "faces", "inches", "state"}`; the caller writes `state` back, so every later draw stays where its own dice would
     /// have left it. `{}` without one.
-    #[func]
-    fn bounding_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary {
+    fn roll_place_spec(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64, dash: bool) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
-        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let epoch = rules_epoch.max(0) as u32;
+        reg.set_rules_epoch(epoch);
         let mut d = VarDictionary::new();
-        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        let prof = crate::plain::profile_of(&profile);
+        let Some(spec) = (if dash { nml_core::unit::dash_place_pick(reg, &prof, epoch) } else { nml_core::unit::bounding_place_pick_at(reg, &prof, epoch) }) else { return d };
         let mut rng = nml_core::rng::GodotRng { state: state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
         let faces = nml_core::unit::bounding_roll(&spec, &mut rng);
         // The flat inches are whole (the table always read them through `int()`).
@@ -3485,16 +3496,25 @@ impl NmlCore {
         d
     }
 
-    /// The Bounding family member the unit `profile` moves by on activation, with no roll (`unit::bounding_place_pick`, the
+    #[func] fn bounding_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary { self.roll_place_spec(profile, rules_epoch, state, false) }
+
+    /// End-of-activation Dash roll (`unit::dash_place_pick` + `unit::bounding_roll`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+    /// Returns `{}` when `shaken` or Immobile (`unit::is_unmovable`), matching `sim::tray_dash`.
+    #[func] fn dash_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64, shaken: bool) -> VarDictionary {
+        if shaken { VarDictionary::new() } else { self.roll_place_spec(profile, rules_epoch, state, true) }
+    }
+
+    /// The Bounding family member the unit `profile` moves by on activation, with no roll (`unit::bounding_place_pick_at`, the
     /// pick `bounding_roll` rolls for), the maps read at `rules_epoch`: `{"rule", "dice", "plus"}`, `{}` without one. The
     /// table's worst-case reach (3" per die plus the flat: the human's rings and strict cap, the capture's advance bonus).
     #[func]
     fn bounding_place(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
-        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let epoch = rules_epoch.max(0) as u32;
+        reg.set_rules_epoch(epoch);
         let mut d = VarDictionary::new();
-        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        let Some(spec) = nml_core::unit::bounding_place_pick_at(reg, &crate::plain::profile_of(&profile), epoch) else { return d };
         // The flat inches are whole (the table always read them through `int()`).
         d.set("rule", &GString::from(&spec.name));
         d.set("dice", spec.dice);

@@ -159,6 +159,37 @@ func test_dressing_adds_no_collider_and_keeps_line_of_sight_geometry(timeout := 
 			.override_failure_message("dressing %s changed the wall segments" % biome).is_true()
 
 
+## The setup preview hides the distant world even on a meadow. Only the town supplies its own street mist.
+func test_only_a_town_hides_the_biome_fog_until_the_last_town_leaves(timeout := 120000) -> void:
+	var table: Node3D = _main.table
+	var surface := table.get_node("TableMesh")
+	var preview := Node3D.new()
+	preview.add_to_group(TableBiomePresenter.HIDES_WORLD_GROUP)
+	table.add_child(preview)
+	GraphicsSettings.current_preset = 4
+	var presenter := await _dress("temperate_grassland")
+	var fog := surface.find_children("*", "FogVolume", false, false).front() as FogVolume
+	assert_bool(fog.visible).is_true()
+	var town := Node3D.new()
+	town.add_to_group("hides_table_biome_fog")
+	table.add_child(town)
+	assert_bool(fog.visible).override_failure_message("biome fog over a town on an existing meadow").is_false()
+	var replacement := Node3D.new()
+	replacement.add_to_group("hides_table_biome_fog")
+	table.add_child(replacement)
+	town.free()
+	assert_bool(fog.visible).override_failure_message("replacing a town exposed the meadow fog").is_false()
+	GraphicsSettings.current_preset = 2
+	await presenter.rebuild()
+	await _runner.simulate_frames(2)
+	var volumes := surface.find_children("*", "FogVolume", false, false)
+	assert_int(volumes.size()).is_equal(1)
+	fog = volumes.front()
+	assert_bool(fog.visible).override_failure_message("a preset rebuild put meadow fog over the town").is_false()
+	replacement.free()
+	assert_bool(fog.visible).override_failure_message("meadow fog did not return").is_true()
+
+
 func test_teardown_gives_the_table_back(timeout := 120000) -> void:
 	var table: Node3D = _main.table
 	var surface := table.get_node("TableMesh") as MeshInstance3D

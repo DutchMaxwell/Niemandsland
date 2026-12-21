@@ -2,6 +2,7 @@ extends Node3D
 ## Opt-in art-direction reference. Uses the real board and original miniatures.
 ## Existing rule geometry, terrain footprints and source models remain untouched.
 
+const HIDES_BIOME_FOG_GROUP := "hides_table_biome_fog"
 const TREE_BUILDER = preload("res://scripts/visual/reference_tree.gd")
 const GROUND = preload("res://shaders/visual/reference_ground.gdshader")
 ## Game-table tier variant: same surface, derivative bump instead of three extra surface samples.
@@ -265,6 +266,8 @@ func _build_fog(main: Node) -> void:
 		fog.edge_fade = 0.55
 		fog.albedo = Color(0.80,0.85,0.90) if biome == "grassland" else _profile.fog_color
 	_fog = volume
+	if table_tier:
+		_sync_biome_fog(table)
 
 
 ## Local, terrain-following sand streams with separate gust phases.
@@ -756,6 +759,17 @@ func _exit_tree() -> void:
 func _on_table_child(node: Node, leaving: bool) -> void:
 	if table_tier and node.is_in_group(TableBiomePresenter.HIDES_WORLD_GROUP):
 		_sync_world(node if leaving else null)
+	if table_tier and node.is_in_group(HIDES_BIOME_FOG_GROUP):
+		_sync_biome_fog(node.get_parent(), node if leaving else null)
+
+
+## A setup preview can hide the world even on a meadow. Only the town replaces the biome fog with street mist.
+func _sync_biome_fog(table: Node, leaving: Node = null) -> void:
+	if not is_instance_valid(_fog) or _fog.is_queued_for_deletion():
+		return
+	_fog.visible = not table.get_children().any(func(child: Node) -> bool:
+		return child != leaving and not child.is_queued_for_deletion() and child.is_in_group(HIDES_BIOME_FOG_GROUP)
+	)
 
 
 ## True when a child of `table` other than `leaving` is in TableBiomePresenter.HIDES_WORLD_GROUP.
