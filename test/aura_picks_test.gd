@@ -252,3 +252,33 @@ func test_at_193_every_pick_loses_a_fallen_auras_grant_and_nothing_is_recorded()
 	assert_array(out[2]).is_equal(["Near loses Relentless - the aura's bearer has fallen",
 		"Mid loses Relentless - the aura's bearer has fallen"])
 	assert_bool(out[3]).is_false()   # the bearer carries no kept list below 194
+
+
+## A table stand-in for `main._sync_unit_property`: records every write and applies it.
+class SyncMain:
+	extends Node
+	var writes := []
+
+	func _sync_unit_property(gu: GameUnit, key: String, value: Variant) -> void:
+		writes.append([gu.unit_id, key, value])
+		gu.unit_properties[key] = value
+
+
+## The kept picks are rules state per unit, so they cross the wire as aura_picks does: from 194 the decision is written
+## once through `_sync_unit_property` under a key the network may carry; at 193 nothing is written. RED: a direct write
+## (no sync call), the key off the allowlist, or a write of the stored dictionary itself (equal, so nothing is sent).
+func test_the_kept_picks_are_written_through_the_sync_under_an_allowlisted_key() -> void:
+	assert_bool(preload("res://scripts/network_manager.gd").SYNCABLE_UNIT_PROPERTIES.has("aura_kept")).is_true()
+	var main: SyncMain = auto_free(SyncMain.new())
+	main.name = "Main"
+	get_tree().root.add_child(main)
+	var out := _fall_with_one_pick_in_reserve(194)
+	var writes := main.writes.duplicate(true)
+	main.writes.clear()
+	_fall_with_one_pick_in_reserve(193)
+	var old := main.writes.duplicate()
+	get_tree().root.remove_child(main)
+	if out.is_empty():
+		return
+	assert_array(writes).is_equal([["Bearer", "aura_kept", {"Relentless Aura": ["Mid"]}]])
+	assert_array(old).is_empty()

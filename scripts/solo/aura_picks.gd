@@ -118,9 +118,10 @@ static func settle() -> void:
 ## From rules epoch 194 a pick that is not on the table when its bearer's chain falls keeps the grant: the core decides
 ## once, at the first look after the fall, and the bearer keeps the answer (saved with the unit).
 static func _fallen_keeps(bearer: GameUnit, aura: String, ids: Array, members: Array) -> Array:
-	var decided: Dictionary = bearer.unit_properties.get("aura_kept", {})
-	if decided.has(aura):
-		return decided[aura]
+	var stored: Dictionary = bearer.unit_properties.get("aura_kept", {})
+	if stored.has(aura):
+		return stored[aura]
+	var decided := stored.duplicate(true)   # a fresh value, or the sync below sees no change and sends nothing
 	var army := army_ref()
 	var rows := []
 	for k in ids:
@@ -131,7 +132,11 @@ static func _fallen_keeps(bearer: GameUnit, aura: String, ids: Array, members: A
 	if plan.is_empty():
 		return []
 	decided[aura] = Array(plan.keep)
-	bearer.unit_properties["aura_kept"] = decided
+	var main = _main()
+	if main != null and main.has_method("_sync_unit_property"):
+		main._sync_unit_property(bearer, "aura_kept", decided)   # rules state: it rides the wire, like aura_picks
+	else:
+		bearer.unit_properties["aura_kept"] = decided
 	for line in plan.lines:
 		_say(str(line))
 	return decided[aura]
@@ -146,8 +151,12 @@ static func _members(bearer: GameUnit) -> Array:
 	return members
 
 
+static func _main() -> Node:
+	return (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Main") if Engine.get_main_loop() is SceneTree else null
+
+
 static func _say(line: String) -> void:
 	said_lines.append(line)
-	var main = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Main") if Engine.get_main_loop() is SceneTree else null
+	var main = _main()
 	if main != null and main.get("battle_log") != null:
 		main.battle_log.log_event(BattleLog.Category.GENERAL, line)
