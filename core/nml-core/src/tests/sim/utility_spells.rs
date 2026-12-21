@@ -179,6 +179,45 @@ use super::*;
         assert!(st.buffs[3].is_empty(), "no enemy record — the spell targets the friendly side");
     }
 
+    /// Corrode Weapons, Elemental Form and Psy-Emowerment at the table (`PENDING_EPOCH_TRAY_AP_ONCE`): the tray cast leaves on
+    /// each picked unit the own-weapon AP once-record `spell::utility_ap_once` names; the table's record (`mods::spell_record`
+    /// over a `TableMod` carrying `ap_mod`) exists and captures back to the same `LiveMod`. Corrode's record is read and spent by
+    /// the unit's next shooting only (named), never by its melee; one below the gate nothing lands.
+    #[test]
+    fn the_ap_once_spells_land_their_record_at_the_table_from_their_pending_epoch() {
+        let e = crate::acts::PENDING_EPOCH_TRAY_AP_ONCE;
+        let cast = crate::activation::CastInput::default();
+        for (name, ap, scope) in [("Corrode Weapons", -1, "shooting"), ("Elemental Form", 1, "melee"), ("Psy-Emowerment", 1, "")] {
+            let spell = utility_spell(name);
+            let (mut st, _) = utility_line(name);
+            tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e);
+            let want = mods::LiveMod {
+                hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: ap, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+                grants_rule: Rc::from(""), scope: Rc::from(scope), attackers: false, once: true, game: false, name: Rc::from(name),
+            };
+            assert_eq!((st.buffs[2].clone(), st.buffs[3].clone()), (vec![want.clone()], vec![want.clone()]), "{name}: one record each");
+            let table = mods::TableMod { spell: name.into(), ap_mod: ap, scope: scope.into(), duration: "once".into(), ..Default::default() };
+            let rec = mods::spell_record(table, String::new(), "once".into(), false, false, e).expect("the table keeps an AP-only record");
+            assert_eq!(rec.fields.ap_mod, ap, "{name}");
+            let json = format!(r#"{{"spell":"{name}","ap_mod":{ap},"scope":"{scope}","duration":"once"}}"#);
+            let captured: crate::io::PlainBuff = serde_json::from_str(&json).unwrap();
+            assert_eq!(captured.to_live_mod(e), want, "{name}: the table's record captures to the core's");
+            let (mut below, _) = utility_line(name);
+            tray_spell_effect(&mut below, &[2, 3], &cast, &spell, e - 1);
+            assert!(below.buffs[2].is_empty() && below.buffs[3].is_empty(), "{name}: below {e} nothing lands");
+        }
+        let (mut st, statics) = utility_line("Corrode Weapons");
+        tray_spell_effect(&mut st, &[2], &cast, &utility_spell("Corrode Weapons"), e);
+        let melee = ctx_live(Ctx::default(), &statics, &st, 2, true, e);
+        assert_eq!((melee.ap_mod, melee.spell_ap_name), (0, ""), "melee neither reads it");
+        mods::spend_once(&mut st, 2, &[mods::Role::Ap], true);
+        assert_eq!(st.buffs[2].len(), 1, "nor spends it");
+        let volley = ctx_live(Ctx::default(), &statics, &st, 2, false, e);
+        assert_eq!((volley.ap_mod, volley.spell_ap_name), (-1, "Corrode Weapons"), "the next volley reads it, named");
+        mods::spend_once(&mut st, 2, &[mods::Role::Ap], false);
+        assert!(st.buffs[2].is_empty(), "and the volley spends it");
+    }
+
     /// The 9 unmapped instances stay skipped: charging-scoped AP (the
     /// ledger's scope reader refuses "charging" records — the GDScript's own
     /// v1 limitation); the forced 6" displacements (Deep Hypnosis,

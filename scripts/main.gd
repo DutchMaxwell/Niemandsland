@@ -5936,6 +5936,8 @@ func _solo_place_spell_rec(tu: GameUnit, spell_name: String, effect: Dictionary,
 			parts.append("%+d to morale test rolls" % rec["morale_mod"])
 		if rec["range_in"] != 0:
 			parts.append("%+d\" shooting range" % rec["range_in"])
+		if int(rec.get("ap_mod", 0)) != 0:
+			parts.append("AP(%+d)" % int(rec["ap_mod"]))
 		if rec["advance_in"] != 0 or rec["rush_in"] != 0:
 			parts.append("%+d\" advance / %+d\" rush" % [rec["advance_in"], rec["rush_in"]])
 		if not grants.is_empty():
