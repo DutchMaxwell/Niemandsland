@@ -3903,6 +3903,14 @@ pub fn resolve_melee_leg_wipe(
                 crate::sim::trace_rule("thrust-in-melee", "Thrust in Melee", &format!(
                     "{}: Thrust adds its charge bonus to {}", sh.owner, p.name));
             }
+            if charging && p.thrust_alias {
+                let line = format!(
+                    "Thrust in Melee: {} gets +1 to hit and AP(+1) with {} on the charge",
+                    sh.owner, p.name,
+                );
+                out.log.push(line.clone());
+                say_rule(tray, "thrust", sh.att.side, || line);
+            }
             // Wave 4 follow-up — "Takedown Strike" names itself once per
             // strike (rules-must-log, the table's own log line at
             // main.gd:16780-16783).
