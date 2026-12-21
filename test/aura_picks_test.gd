@@ -207,3 +207,48 @@ func test_a_freed_table_takes_nothing() -> void:
 	u.unit_properties = {"special_rules": ["Relentless (aura)"]}
 	assert_array(AuraPicks.live_rules(u, u.get_special_rules())).is_equal(["Relentless (aura)"])
 	assert_object(AuraPicks.army_ref()).is_null()
+
+
+## GF: Firefight / AoF: Skirmish 3.6.1 picking auras: "If this model is killed, picked models that are deployed lose the
+## rule". The bearer falls while "Mid" waits in reserve: the table settles the picks before Mid arrives (the core's
+## `fallen_aura_keeps`); from 194 Mid keeps the grant after it arrives, with one line naming the kept rule, and "Near"
+## (deployed) loses it as before. RED: without the keep, Mid loses it too.
+func _fall_with_one_pick_in_reserve(epoch: int) -> Array:
+	var core := _core()
+	if core == null:
+		return []
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var army := _board()
+	AuraPicks.at_battle_start(army, core)
+	var near: GameUnit = army.game_units["Near"]
+	var mid: GameUnit = army.game_units["Mid"]
+	mid.unit_properties["ambush_reserve"] = true
+	_kill(army.game_units["Bearer"])
+	AuraPicks.settle()   # the arrival step's look, before the reserve flag clears
+	mid.unit_properties["ambush_reserve"] = false   # Mid arrives
+	var out := [AuraPicks.live_rules(near, near.get_special_rules()), AuraPicks.live_rules(mid, mid.get_special_rules()),
+		AuraPicks.said_lines.duplicate(), army.game_units["Bearer"].unit_properties.has("aura_kept")]
+	AiActRecorder.rules_epoch = before
+	return out
+
+
+func test_from_194_a_pick_in_reserve_keeps_a_fallen_auras_grant_when_it_arrives() -> void:
+	var out := _fall_with_one_pick_in_reserve(194)
+	if out.is_empty():
+		return
+	assert_array(out[0]).not_contains(["Relentless (aura)"])   # Near was deployed
+	assert_array(out[1]).contains(["Relentless (aura)"])   # Mid was in reserve and arrived with it
+	assert_array(out[2]).is_equal(["Mid keeps Relentless - it was not on the table when the aura's bearer fell",
+		"Near loses Relentless - the aura's bearer has fallen"])
+
+
+func test_at_193_every_pick_loses_a_fallen_auras_grant_and_nothing_is_recorded() -> void:
+	var out := _fall_with_one_pick_in_reserve(193)
+	if out.is_empty():
+		return
+	assert_array(out[0]).not_contains(["Relentless (aura)"])
+	assert_array(out[1]).not_contains(["Relentless (aura)"])
+	assert_array(out[2]).is_equal(["Near loses Relentless - the aura's bearer has fallen",
+		"Mid loses Relentless - the aura's bearer has fallen"])
+	assert_bool(out[3]).is_false()   # the bearer carries no kept list below 194
