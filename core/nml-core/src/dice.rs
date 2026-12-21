@@ -4156,7 +4156,9 @@ pub fn resolve_melee_leg_wipe(
             if pierce {
                 say_pierce(tray, sh.att.side, &p.name, def, false); // the table's line is said for a strike too (no Cover in melee)
             }
-            let own = takedown_own.filter(|_| tray_exact && p.takedown);
+            // Only the first Takedown group with a hit lands on the picked Hero (`sim::land_takedown_groups`); a later
+            // group lands on the host and saves at the host's Defense (the volley's `takedown_pick_info_after`).
+            let own = takedown_own.filter(|_| tray_exact && p.takedown && out.takedown_groups.iter().all(|&g| g <= 0));
             if let Some((d, label)) = own.filter(|&(d, _)| d != def.defense && !std::mem::replace(&mut takedown_own_said, true)) {
                 say_takedown_pick(tray, sh.att.side, p, label, def_owner, None, Some(d));
             }
