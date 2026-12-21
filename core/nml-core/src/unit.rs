@@ -2831,30 +2831,35 @@ fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u3
 /// bearer's unit. Only this build's copy changes: the stored profile keeps its grant, so a fallen bearer still takes it
 /// (`rules::drop_fallen_aura_grants`), and a recipient never becomes a picker. Each read writes one trace line.
 fn apply_picked_aura_grants(reg: &mut Registries, p: &mut Profile, rules_epoch: u32) {
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS)
-        || !crate::rules::book(&p.game_system).auras_pick_from.is_some_and(|e| rule_on(rules_epoch, e)) {
-        return;
-    }
-    let map = reg.rules_for(&p.game_system);
-    let read_as = |raw: &str| -> Option<String> {
-        let base = raw.strip_suffix(crate::rules::AURA_GRANT_MARK)?.trim();
-        let aura = format!("{base} Aura");
-        let e = map.lookup(&p.faction_folder, &aura).filter(|e| e.param_b("aura_expand") && e.param_i("max_picks", 0) > 1)?;
-        if e.primitive.as_deref() == Some("Aura Channel") {
-            let g = e.param_s("grants").trim();
-            return (base_rule_name(g) == base && g != base).then(|| g.to_string());
-        }
-        (e.has_primitive() && map.lookup(&p.faction_folder, base).is_none()).then_some(aura)
-    };
-    let name = p.name.clone();
+    let (system, faction, name) = (p.game_system.clone(), p.faction_folder.clone(), p.name.clone());
     for list in std::iter::once(&mut p.special_rules).chain(p.attached_hero_rules.iter_mut()) {
         for r in list.iter_mut() {
-            if let Some(read) = read_as(r) {
+            if let Some(read) = picked_aura_read(reg, &system, &faction, r, rules_epoch) {
                 crate::sim::trace_rule("aura-recipient", &read, &format!("{name}: picked grant '{r}' reads '{read}'"));
                 *r = read;
             }
         }
     }
+}
+
+/// The name a picked "<X> (aura)" grant is read under at `rules_epoch` (`apply_picked_aura_grants`), `None` when the
+/// grant is read as it stands. The table asks it too (`NmlCore.picked_aura_grant_read`): its solo "not automated" note
+/// stays silent for a grant the core plays this way, so the core is the one list.
+pub fn picked_aura_read(reg: &mut Registries, system: &str, faction: &str, raw: &str, rules_epoch: u32) -> Option<String> {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS)
+        || !crate::rules::book(system).auras_pick_from.is_some_and(|e| rule_on(rules_epoch, e)) {
+        return None;
+    }
+    reg.set_rules_epoch(rules_epoch);
+    let map = reg.rules_for(system);
+    let base = raw.trim().strip_suffix(crate::rules::AURA_GRANT_MARK)?.trim();
+    let aura = format!("{base} Aura");
+    let e = map.lookup(faction, &aura).filter(|e| e.param_b("aura_expand") && e.param_i("max_picks", 0) > 1)?;
+    if e.primitive.as_deref() == Some("Aura Channel") {
+        let g = e.param_s("grants").trim();
+        return (base_rule_name(g) == base && g != base).then(|| g.to_string());
+    }
+    (e.has_primitive() && map.lookup(faction, base).is_none()).then_some(aura)
 }
 
 /// Sweep F row `Fortified Aura` (epoch 55) — the core's own `aura_expand`

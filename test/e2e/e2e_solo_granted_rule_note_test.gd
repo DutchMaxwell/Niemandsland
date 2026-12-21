@@ -116,6 +116,34 @@ func test_no_aura_granted_name_gets_the_note_in_any_system(timeout := 600000,
 		noted.size(), noted]).is_empty()
 
 
+## A unit a skirmish aura picked, at `epoch`: what the note tells the player to apply by hand.
+func _noted_recipient_at(system: String, faction: String, grant: String, epoch: int) -> Array:
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var said := _noted(_unit(system, faction, [grant]))
+	AiActRecorder.rules_epoch = before   # statics leak across gdUnit tests: restore
+	return said
+
+
+## A picked unit's "<X> (aura)" grant (the bearer's unit and up to two picked units get X): from the pending epoch the
+## core plays it through the bearer's own aura row and says so (NmlCore.picked_aura_grant_read), so the note goes
+## silent there; below it the recipient played nothing and the note stays true. Rapid Charge is listed as modeled, so
+## its note was silent while nothing played: silent at both epochs, and from the epoch it is played.
+@warning_ignore('unused_parameter')
+func test_a_picked_aura_recipient_is_noted_only_below_the_recipient_epoch(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var e := 189   # PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS (core/nml-core/src/acts.rs)
+	for x in ["Bravery", "Courage"]:
+		assert_array(_noted_recipient_at("gff", "battle_brothers", x + " (aura)", e - 1)).override_failure_message(
+			"below the epoch the core plays no picked %s, so the note must stay" % x).contains([x])
+		assert_array(_noted_recipient_at("gff", "battle_brothers", x + " (aura)", e)).override_failure_message(
+			"from the epoch the core plays the picked %s, yet the log says to apply it by hand" % x).not_contains([x])
+	for epoch in [e - 1, e]:
+		assert_array(_noted_recipient_at("gff", "alien_hives", "Rapid Charge (aura)", epoch)).not_contains(["Rapid Charge"])
+	assert_str(str(CoreActivation.rules_core().picked_aura_grant_read("gff", "alien_hives", "Rapid Charge (aura)", e))) \
+		.override_failure_message("the core reads the picked Rapid Charge through its aura row").is_equal("Rapid Charge Aura")
+
+
 ## A map Utility Buff entry's record as the table lays it on its target (`_solo_utility_record`'s shape).
 func _utility_effect(params: Dictionary) -> Dictionary:
 	return {"modifier": {}, "grants_rule": str(params.get("grants_rule", "")), "scope": str(params.get("scope", "")),

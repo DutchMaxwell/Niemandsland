@@ -2594,6 +2594,18 @@ impl NmlCore {
             .iter().map(|b| GString::from(b.as_str())).collect()
     }
 
+    /// The name the core reads a picked skirmish aura grant `rule` ("<X> (aura)") under, for `system` / `faction` at
+    /// `rules_epoch` (`unit::picked_aura_read`), "" when the grant is read as it stands: the table's solo "not automated"
+    /// note stays silent for a grant the core plays this way. The rule is the core's; this only converts.
+    #[func]
+    fn picked_aura_grant_read(&mut self, system: GString, faction: GString, rule: GString, rules_epoch: i64) -> GString {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let read = nml_core::unit::picked_aura_read(reg, &system.to_string(), &faction.to_string(), &rule.to_string(),
+            u32::try_from(rules_epoch).unwrap_or(0));
+        GString::from(read.unwrap_or_default().as_str())
+    }
+
     /// Whether EVERY living member of the joined unit carries `rule` (`unit::table_rule_on`, All). `view` is
     /// `AiEv.rules_view`: `alive`, `special_rules` and `heroes` (one such member per attached hero; none for Takedown's
     /// unit of [1]). The rule is the core's; this only converts.
