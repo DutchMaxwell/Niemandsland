@@ -238,6 +238,7 @@
         "scripts/main.gd:_tray_names": "builds a log or prompt text from values other functions decided",
         "scripts/main.gd:_solo_place_core_layout": "passes the board and mission to objectives_generate and syncs its positions to the table and map editor; decides nothing",
         "scripts/main.gd:core_objectives_generate": "packs the board and mission for the core door objectives_generate and returns its stamp; decides nothing",
+        "scripts/main.gd:_solo_layout_ai_slots": "reads which slots the opponent plays from the table's solo state for the core door objectives_generate; decides nothing",
         "scripts/main.gd:_reinforcement_model_radius": "reads the original model's base radius (the default radius when that model is gone) for the arrival query and the placement ghost; decides nothing",
         "scripts/main.gd:_reinforcement_blockers": "packs every standing model's facts (side, base radius, position, reserve and embarked flags) for the core door reinforcement_blockers and returns its circles (which bases block the returning copy, and with which radius); decides nothing",
         "scripts/main.gd:_reinforcement_pick_spots": "routes the returning copy's landing between the core's arrival spots (_core_arrival_spots), the owner's machine (_reinforcement_owner_spots) and the human placement ghost (_reinforcement_human_ghost), asking the core door deploy_unit_kind for the landing flag; the max base radius it hands on is measuring, not a rule; decides nothing",
