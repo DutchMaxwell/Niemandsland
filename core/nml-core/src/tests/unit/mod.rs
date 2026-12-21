@@ -1064,6 +1064,7 @@ fn the_old_fearless_host_stamp_remains_below_epoch_65() {
 
 mod aura_channel;
 mod aura_grants;
+mod aura_picks_before_deployment;
 mod aura_generic;
 mod bane_bypass;
 mod bloodthirsty_fighter;

@@ -67,7 +67,7 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
         for (i, _) in text.match_indices("\"since_epoch\"") {
             let tail = &text[i + 14..];
             let n: u32 = tail.trim_start_matches([':', ' ']).split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
-            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE, crate::acts::EPOCH_112_SKIRMISH_TEXTS, crate::acts::EPOCH_114_SKIRMISH_AURA_GRANTS, crate::acts::EPOCH_138_GENERIC_AURA, crate::acts::EPOCH_167_HUMAN_EMPIRE_GOOD_FIGHTER, crate::acts::EPOCH_174_SPINOFF_361, crate::acts::EPOCH_176_SPINOFF_ROWS, crate::acts::EPOCH_177_RELIABLE_WHEN_SHOOTING, crate::acts::PENDING_EPOCH_V361_BUFF_GRANTS, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS, crate::acts::PENDING_EPOCH_GRANT_SCOPE].contains(&n), "{s}: since_epoch {n} is no named gate");
+            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE, crate::acts::EPOCH_112_SKIRMISH_TEXTS, crate::acts::EPOCH_114_SKIRMISH_AURA_GRANTS, crate::acts::EPOCH_138_GENERIC_AURA, crate::acts::EPOCH_167_HUMAN_EMPIRE_GOOD_FIGHTER, crate::acts::EPOCH_174_SPINOFF_361, crate::acts::EPOCH_176_SPINOFF_ROWS, crate::acts::EPOCH_177_RELIABLE_WHEN_SHOOTING, crate::acts::PENDING_EPOCH_V361_BUFF_GRANTS, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS, crate::acts::PENDING_EPOCH_GRANT_SCOPE, crate::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT].contains(&n), "{s}: since_epoch {n} is no named gate");
         }
     }
 }
