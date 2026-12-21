@@ -153,3 +153,46 @@ fn below_196_or_without_shadowborn_the_grant_cuts_nothing() {
     assert!(!moved_shadowborn(CURRENT_RULES_EPOCH, &["Shadowborn"], true).ranged_shrouding);
     assert!(!moved_shadowborn(E196, &[], true).ranged_shrouding);
 }
+
+// ---- The rows (army books 3.6.1; the AoF: Regiments twins of the AoF rows were not checked against an AoFR book). ----
+
+fn granted_names(us: &UnitStatic) -> Vec<&str> {
+    us.utility_buffs.iter().map(|b| b.grants_rule.as_str()).collect()
+}
+
+/// Bane in Melee Buff (GF / GFF Human Defense Force) stamps a melee-scoped Utility Buff that grants "Bane in Melee",
+/// with the skirmish book's three targets on GFF. Below 196 the row stays the recorded Bane label: no stamp.
+#[test]
+fn bane_in_melee_buff_stamps_a_melee_grant_at_196() {
+    for (sys, targets) in [("gf", 1), ("gff", 3)] {
+        let us = build(&carrier(sys, "human_defense_force", &["Bane in Melee Buff"]), E196);
+        assert_eq!(granted_names(&us), ["Bane in Melee"], "{sys}");
+        assert_eq!((us.utility_buffs[0].scope.as_str(), us.utility_buffs[0].max_targets), ("melee", targets), "{sys}");
+        assert!(build(&carrier(sys, "human_defense_force", &["Bane in Melee Buff"]), CURRENT_RULES_EPOCH).utility_buffs.is_empty());
+    }
+}
+
+/// Stealth Buff: the faction rows that carried a passive Stealth primitive grant Stealth from 196, and the carrier no
+/// longer gets Stealth itself. Below 196 each keeps its recorded reading (the carrier's own Stealth, no grant).
+#[test]
+fn stealth_buff_faction_rows_grant_stealth_at_196() {
+    for (sys, fac) in [("gf", "alien_hives"), ("gf", "dark_brothers"), ("gff", "alien_hives"), ("aof", "deep_sea_elves"),
+                       ("aofr", "deep_sea_elves")] {
+        let us = build(&carrier(sys, fac, &["Stealth Buff"]), E196);
+        assert_eq!((us.ctx.stealth_alias_penalty, granted_names(&us)), (0, vec!["Stealth"]), "{sys}/{fac}");
+        let old = build(&carrier(sys, fac, &["Stealth Buff"]), CURRENT_RULES_EPOCH);
+        assert_eq!((old.ctx.stealth_alias_penalty, old.utility_buffs.len()), (1, 0), "{sys}/{fac} below 196");
+    }
+}
+
+/// Regeneration Buff: the two faction rows that carried a passive Regeneration primitive grant Regeneration from 196;
+/// the carrier no longer regenerates itself. Below 196 each keeps its recorded reading.
+#[test]
+fn regeneration_buff_faction_rows_grant_regeneration_at_196() {
+    for (sys, fac) in [("aofr", "ossified_undead"), ("gff", "wormhole_daemons_of_plague")] {
+        let us = build(&carrier(sys, fac, &["Regeneration Buff"]), E196);
+        assert_eq!((us.ctx.regeneration, granted_names(&us)), (false, vec!["Regeneration"]), "{sys}/{fac}");
+        let old = build(&carrier(sys, fac, &["Regeneration Buff"]), CURRENT_RULES_EPOCH);
+        assert_eq!((old.ctx.regeneration, old.utility_buffs.len()), (true, 0), "{sys}/{fac} below 196");
+    }
+}
