@@ -23,6 +23,10 @@ use crate::menu::Candidate;
 use crate::state::{Profile, ProfileCache, Profiles, Roster, State};
 use crate::terrain::{PlainTerrain, Terrain};
 
+// Pending epochs from 199 on live one-per-file under `src/pending/`, concatenated by `build.rs`
+// so parallel pending-epoch PRs do not conflict at the tail of this file (ADR 0002).
+include!(concat!(env!("OUT_DIR"), "/pending_epochs.rs"));
+
 /// The header's `"knobs"` object — `AiActRecorder._header_line`
 /// act_recorder.gd:126-133. Search settings, recorded so a replay never guesses
 /// which A/B arm produced the line.
@@ -1419,6 +1423,12 @@ pub const PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: u32 = 189;
 /// primitive): every melee weapon profile of the unit stamps `thrust` (and `thrust_alias` for the charge log line) in
 /// `UnitStatic::build_for`. Below 195 both rules stay unread so earlier recordings replay unchanged.
 pub const PENDING_EPOCH_V361_UNREAD_UNIT_RULES: u32 = 195;
+/// Pending (0.3.17): the 3.6.1 "<X> Buff" grants the core dropped are read (army books 3.6.1, GF / GFF Voidspace Stalkers
+/// Counter in Melee Buff and Enhanced Shadowborn Buff, GF / GFF Human Defense Force Bane in Melee Buff; no page): a live
+/// "Counter in Melee" grant makes a charged unit strike first, a live "Bane in Melee" grant gives its melee weapons Bane,
+/// and a live "Enhanced Shadowborn" grant keeps a Shadowborn unit's range cut after it moved (`buff_grants`). Below 196
+/// the records are stamped and spent as recorded, and nothing reads them.
+pub const PENDING_EPOCH_V361_BUFF_GRANTS: u32 = 196;
 /// Reserved block for the AoF: Regiments rules. Numbers 200-239. Every constant is pending: nothing is live until a
 /// release moves CURRENT_RULES_EPOCH past it and renames it to EPOCH_<n>_*. A Regiments gate is double-locked: this
 /// epoch AND a formed regiment block on the unit. A reserved constant whose rule is NOT merged when CURRENT_RULES_EPOCH
