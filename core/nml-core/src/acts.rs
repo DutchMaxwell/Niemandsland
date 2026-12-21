@@ -1388,6 +1388,12 @@ pub const PENDING_EPOCH_TRAY_TERRAIN_MARK: u32 = 184;
 /// (`sim::tray_cast`) rolls that test on the target's tray through the Fatigue Debuff's own `fatigue_test_on`; below 185 the
 /// cast lands without effect, as every earlier recording did.
 pub const PENDING_EPOCH_TRAY_FATIGUE_TEST: u32 = 185;
+/// Pending (0.3.17): Corrode Weapons (GF, AoF v3.6.1: up to two enemy units in sight within 18" lose AP(1) when shooting, once),
+/// Elemental Form (GF: Firefight, AoF: Skirmish v3.6.1: up to three friendly units within 18" get AP(+1) in melee, once) and
+/// Psy-Emowerment (GF: Firefight v3.6.1: up to three friendly units within 18" get AP(+1) when attacking, once). From 186 the
+/// table's cast (`sim::tray_spell_effect`) leaves the own-weapon AP once-record `spell::utility_ap_once` names, the table's
+/// record carries the same `ap_mod`, and the attack that uses it names the spell; below 186 the cast lands without effect.
+pub const PENDING_EPOCH_TRAY_AP_ONCE: u32 = 186;
 /// Pending (0.3.17): the solo opponent places its own objective markers by the Solo & Co-op procedure (GF / AoF Advanced
 /// Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56, Objectives Set Up): a rolled one of six
 /// equal cells of the allowed area, its centre, or a move toward a second rolled cell just far enough to be legal

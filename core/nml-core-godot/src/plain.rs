@@ -245,6 +245,7 @@ pub fn table_mod(d: &VarDictionary) -> nml_core::mods::TableMod {
         range_in: dint(d, "range_in", 0),
         advance_in: dint(d, "advance_in", 0),
         rush_in: dint(d, "rush_in", 0),
+        ap_mod: dint(d, "ap_mod", 0),
         spell: dtext(d, "spell"),
         grants_rule: dtext(d, "grants_rule"),
         scope: dtext(d, "scope"),

@@ -776,6 +776,22 @@ pub fn terrain_mark_of(spell: &str, rules_epoch: u32) -> &'static str {
     }
 }
 
+/// `PENDING_EPOCH_TRAY_AP_ONCE`: the own-weapon AP once-record (AP step, scope) a landed Corrode Weapons, Elemental Form or
+/// Psy-Emowerment leaves on each picked unit at `rules_epoch`, `None` otherwise. The one number source for the core's tray cast
+/// and the table's record (`NmlCore.utility_ap_once`).
+pub fn utility_ap_once(spell: &str, rules_epoch: u32) -> Option<(i64, &'static str)> {
+    match utility_archetype_of(spell) {
+        Some(UtilityArchetype::ApOwn { ap, scope }) if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_AP_ONCE) => Some((ap, scope)),
+        _ => None,
+    }
+}
+
+/// The interned name of an own-weapon AP spell (`Ctx::spell_ap_name`, `Ctx` is `Copy`), "" for any other name.
+pub fn utility_ap_name(spell: &str) -> &'static str {
+    ["Corrode Weapons", "Elemental Form", "Psy-Emowerment", "Psy-Empowerment"].into_iter()
+        .find(|n| *n == spell && matches!(utility_archetype_of(n), Some(UtilityArchetype::ApOwn { .. }))).unwrap_or("")
+}
+
 /// The rule a landed marked-target spell hands friendly attackers of the picked unit, "" when `spell` is none or the record's
 /// epoch is below the grant's own gate (`mark_since_epoch`). The one answer for the sim's cast, the core's tray cast and the table's
 /// record (`NmlCore.marked_target_grant`), so all three place the same attackers-side once-record.

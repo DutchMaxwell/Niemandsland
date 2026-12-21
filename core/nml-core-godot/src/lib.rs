@@ -4780,6 +4780,7 @@ impl NmlCore {
         d.set("range_in", f.range_in);
         d.set("advance_in", f.advance_in);
         d.set("rush_in", f.rush_in);
+        if f.ap_mod != 0 { d.set("ap_mod", f.ap_mod); }   // only the AP once-record carries the key: older records stay identical
         d.set("grants_rule", f.grants_rule.as_str());
         d.set("scope", f.scope.as_str());
         d.set("beneficiary", r.beneficiary.as_str());
@@ -4941,6 +4942,18 @@ impl NmlCore {
     #[func]
     fn terrain_mark(&self, spell: GString, rules_epoch: i64) -> GString {
         GString::from(nml_core::spell::terrain_mark_of(&spell.to_string(), rules_epoch.max(0) as u32))
+    }
+
+    /// The own-weapon AP once-record a landed Corrode Weapons / Elemental Form / Psy-Emowerment leaves at `rules_epoch`
+    /// (`spell::utility_ap_once`): `{ap_mod, scope}`, empty otherwise. The table's record takes its number from here.
+    #[func]
+    fn utility_ap_once(&self, spell: GString, rules_epoch: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some((ap, scope)) = nml_core::spell::utility_ap_once(&spell.to_string(), rules_epoch.max(0) as u32) {
+            d.set("ap_mod", ap);
+            d.set("scope", scope);
+        }
+        d
     }
 
     /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
