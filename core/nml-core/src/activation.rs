@@ -2868,8 +2868,9 @@ mod tests {
     }
 
     /// The owner places a Deadly(2) volley's wounds too: a wound goes to the next pick and deals X there; a wound
-    /// the auto pick FORCES onto the already-wounded Tough model takes no pick. Two unsaved wounds, pick slot 1: slot 1 takes
-    /// 2 of its 3, then the forced second wound finishes it - slot 0 stands; the automatic landing spares the other model.
+    /// the auto pick FORCES onto the already-wounded Tough model takes no pick. Two unsaved wounds, pick slot 0: slot 0 takes
+    /// 2 of its 3, then the forced second wound finishes it - slot 1 stands; the automatic landing spares the other model
+    /// (from `EPOCH_183_CHAIN_CASUALTY_COUNT` the joined "bh" makes "b" a group of three, so the coherency pick takes slot 1).
     /// With no pool wound the ask still opens. RED: land Deadly by the automatic pick -> both runs equal.
     #[test]
     fn a_deadly_volley_lands_on_the_owners_picks_and_forced_wounds_take_none() {
@@ -2884,9 +2885,9 @@ mod tests {
             other => panic!("expected Done, got {other:?}"),
         };
         let (auto_at, ..) = end(None);
-        let (at, wounds, lines) = end(Some("slot:1,slot:0"));
-        assert_eq!((at.clone(), wounds), (vec![st.positions[2][0]], vec![3]), "slot 1 died, slot 0 stands untouched");
-        assert_eq!(auto_at, vec![st.positions[2][1]], "the automatic landing kills the lead, slot 0");
+        let (at, wounds, lines) = end(Some("slot:0,slot:1"));
+        assert_eq!((at.clone(), wounds), (vec![st.positions[2][1]], vec![3]), "slot 0 died, slot 1 stands untouched");
+        assert_eq!(auto_at, vec![st.positions[2][0]], "the automatic landing (coherency pick, 183) kills slot 1");
         assert!(lines.iter().any(|l| l.text == "b: the owner allocates 1 wound"), "the forced wound took no pick: {lines:?}");
     }
 
