@@ -48,6 +48,13 @@ func test_v2_keys_are_compared_and_a_v1_fixture_ignores_them() -> void:
 	assert_int(rng_problems.size()).override_failure_message(
 		"a changed rng state went unnoticed: %s" % str(rng_problems)).is_equal(1)
 	assert_str("\n".join(rng_problems)).contains("rng")
+	# A changed registry provenance names the repin tool in the failure.
+	var stale_registry: Dictionary = got.duplicate(true)
+	stale_registry["provenance"]["registry_sha256"] = "0".repeat(64)
+	var registry_problems := Harness.compare(stale_registry, got)
+	assert_int(registry_problems.size()).override_failure_message(
+		"a changed registry hash must be one difference: %s" % str(registry_problems)).is_equal(1)
+	assert_str(str(registry_problems[0])).contains("tools/repin_goldens.py")
 	# A v1 fixture has neither key: the same capture still matches it, and a changed count is still reported.
 	var old: Dictionary = got.duplicate(true)
 	old["schema"] = Harness.SCHEMA_V1
