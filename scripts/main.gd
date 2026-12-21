@@ -4620,6 +4620,8 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	SoloController.ai_deploy_edge = edge if legal else ("neg_z" if ai_neg_z else "pos_z")   # the core's strip edge (side_edge)
 	var z: PackedFloat64Array = setup["zone"]
 	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
+	for line in AuraPicks.before_deployment(opr_army_manager):   # from epoch 197 the auras pick before anyone deploys
+		_log_rule_event(BattleLog.Category.GENERAL, line)
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone

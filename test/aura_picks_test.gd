@@ -284,3 +284,64 @@ func test_the_kept_picks_are_written_through_the_sync_under_an_allowlisted_key()
 		return
 	assert_array(writes).is_equal([["Bearer", "aura_kept", {"Relentless Aura": ["Mid"]}]])
 	assert_array(old).is_empty()
+
+
+# ---- From rules epoch 197 the auras pick before deployment (the real core: Firefight Dwarf Guilds' Infiltrate Aura) ----
+
+func _deployment_board() -> OPRArmyManager:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	for row in [["Bearer", 1, ["Infiltrate Aura"], 50], ["Veteran", 1, [], 60], ["Warrior", 1, [], 35], ["Elite", 1, [], 55],
+			["Foe", 2, [], 90]]:
+		var u := _unit(army, row[0], row[1], 0.0, row[2])
+		u.unit_properties["faction_folder"] = "dwarf_guilds"
+		u.unit_properties["cost"] = row[3]
+	return army
+
+
+func _before_deployment_at(epoch: int) -> Dictionary:
+	assert_bool(ClassDB.class_exists("NmlCore")).override_failure_message("NmlCore is not loaded").is_true()
+	if not ClassDB.class_exists("NmlCore"):
+		return {}
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var army := _deployment_board()
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var lines := AuraPicks.before_deployment(army, core)
+	var claims := {}
+	for uid in ["Veteran", "Warrior", "Elite"]:
+		claims[uid] = bool(SoloController.reserve_claim_of(army.game_units[uid])["reserve"])
+	var battle := AuraPicks.at_battle_start(army, core)
+	var out := {"lines": lines, "claims": claims, "battle": battle, "army": army,
+		"refusal": CommandPicks.refusal(null, army.game_units["Bearer"], "Infiltrate Aura")}
+	AiActRecorder.rules_epoch = before
+	return out
+
+
+func test_from_197_a_pick_with_infiltrate_aura_may_deploy_by_infiltrate() -> void:
+	var r := _before_deployment_at(197)
+	if r.is_empty():
+		return
+	var army: OPRArmyManager = r["army"]
+	assert_array(army.game_units["Veteran"].unit_properties["special_rules"]).contains(["Infiltrate (aura)"])
+	assert_array(army.game_units["Elite"].unit_properties["special_rules"]).contains(["Infiltrate (aura)"])
+	assert_array(army.game_units["Warrior"].unit_properties["special_rules"]).not_contains(["Infiltrate (aura)"])
+	assert_array(army.game_units["Foe"].unit_properties["special_rules"]).not_contains(["Infiltrate (aura)"])
+	assert_dict(r["claims"]).override_failure_message("the dearest two picks deploy by Infiltrate, the third unit does not") \
+		.is_equal({"Veteran": true, "Warrior": false, "Elite": true})
+	assert_array(r["lines"]).is_equal(["Infiltrate: Bearer's Infiltrate Aura also reaches Veteran and Elite (picked before deployment)"])
+	# Battle start keeps the fixed picks, fills no slot and says nothing again; a later click is refused.
+	assert_dict(army.game_units["Bearer"].unit_properties["aura_picks"]).is_equal({"Infiltrate Aura": ["Veteran", "Elite"]})
+	assert_array(r["battle"]).is_empty()
+	assert_str(r["refusal"]).is_equal("Infiltrate Aura picked its units before deployment and keeps them for the battle")
+
+
+func test_at_196_no_aura_picks_before_deployment() -> void:
+	var r := _before_deployment_at(196)
+	if r.is_empty():
+		return
+	var army: OPRArmyManager = r["army"]
+	assert_array(r["lines"]).is_empty()
+	assert_dict(r["claims"]).override_failure_message("no unit deploys by a picked Infiltrate below 197") \
+		.is_equal({"Veteran": false, "Warrior": false, "Elite": false})
+	assert_bool(army.game_units["Bearer"].unit_properties.has("aura_picks_fixed")).is_false()
+	assert_str(r["refusal"]).is_not_equal("Infiltrate Aura picked its units before deployment and keeps them for the battle")

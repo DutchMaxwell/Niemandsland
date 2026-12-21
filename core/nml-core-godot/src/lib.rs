@@ -2213,6 +2213,33 @@ impl NmlCore {
         nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
     }
 
+    /// The picks every picking skirmish aura of `units` takes before the first unit deploys, at `rules_epoch`
+    /// (`nml_core::rules::deployment_aura_picks`): one `[key, name, player, cost, rules]` row per unit of one side, in its
+    /// book `system` / `faction`. Answers one `{bearer, aura, picks, line}` per aura; empty below the epoch and outside the
+    /// skirmish books. The rule is the core's; this only converts.
+    #[func]
+    fn deployment_aura_picks(&mut self, system: GString, faction: GString, units: VarArray, rules_epoch: i64) -> VarArray {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let units: Vec<nml_core::rules::PickUnit> = units.iter_shared().filter_map(|v| {
+            let row = v.try_to::<VarArray>().ok()?;
+            Some(nml_core::rules::PickUnit {
+                key: plain::text(&row.get(0)?), name: plain::text(&row.get(1)?), player: plain::int(&row.get(2)?),
+                cost: plain::int(&row.get(3)?),
+                rules: plain::any_array(&row.get(4)?).iter_shared().map(|r| plain::text(&r)).collect(),
+            })
+        }).collect();
+        nml_core::rules::deployment_aura_picks(reg, &system.to_string(), &faction.to_string(), &units, rules_epoch.max(0) as u32)
+            .iter().map(|p| {
+                let mut d = VarDictionary::new();
+                d.set("bearer", p.bearer.as_str());
+                d.set("aura", p.aura.as_str());
+                d.set("picks", &p.picks.iter().map(|k| k.as_str().to_variant()).collect::<VarArray>());
+                d.set("line", p.line.as_str());
+                d.to_variant()
+            }).collect()
+    }
+
     /// DOOR-R: the Royal Legion family's range bonus of the unit `profile` (the table's profile dictionary;
     /// `nml_core::unit::royal_legion_range_in`), for a unit read with no board. The board's live bonus is `shoot_reach`.
     #[func]
