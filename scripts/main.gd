@@ -8641,12 +8641,15 @@ func _solo_log_unmodeled_rules(unit: GameUnit) -> void:
 	var is_modeled := func(n: String) -> bool: return modeled_tokens.any(func(k) -> bool: return GameUnit.rule_name_matches(n, str(k)))
 	# A name a modeled carried aura grants is played through that aura's entry (Bravery from Bravery Aura).
 	var granted_by: Dictionary = OPRArmyManager.aura_grant_carriers(unit)
+	# A live grant ("<rule> (spell)") the core plays on its recipient by that very name (Dangerous Terrain from a Debuff).
+	var core_grants: PackedStringArray = CoreActivation.rules_core().play_time_grants()
 	for r in rules:
 		var rule_name := RulesRegistry.base_rule_name(str(r))
 		if rule_name.is_empty() or _solo_unmodeled_logged.has(rule_name):
 			continue
 		var modeled: bool = is_modeled.call(rule_name) or (granted_by.get(rule_name, []) as Array).any(
-			func(c) -> bool: return is_modeled.call(str(c)))
+			func(c) -> bool: return is_modeled.call(str(c))) or (str(r).ends_with(SOLO_SPELL_GRANT_SUFFIX)
+			and core_grants.has(str(r).trim_suffix(SOLO_SPELL_GRANT_SUFFIX).strip_edges()))
 		_solo_unmodeled_logged[rule_name] = true
 		if not modeled:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Note: \"%s\" is not automated in solo — apply it manually" % rule_name, true)
