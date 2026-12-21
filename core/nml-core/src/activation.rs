@@ -1149,6 +1149,8 @@ const BLAST_SPLIT: &str = "blast_split:";
 /// Step 29d: the attacker's push (`push:<attacker>:<target>`, push | no) and its spot (`push_to:<attacker>:<target>`).
 const PUSH: &str = "push:";
 const PUSH_TO: &str = "push_to:";
+/// Owner's straight-line push spot for Mind Control and its spell twins (`mind_control:<bearer>:<target>`).
+const MIND_CONTROL: &str = "mind_control:";
 /// Step 29d-2: the defender's own placement of the pushed unit's other models (`push_replace:<target>`).
 const PUSH_REPLACE: &str = "push_replace:";
 /// Post-melee consolidation or 1" pull-back (`post_melee:<unit>`), answered by the moving unit's owner.
@@ -1341,7 +1343,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
-        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) {
+        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) || id.starts_with(MIND_CONTROL) {
             free.retain(|w| w.1 != *id);
             free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
@@ -1369,7 +1371,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else {
             return ActStep::Refused {
                 index: i,
-                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {SPOT_TARGET}, {TAG_TARGET}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE} or {VERSATILE_MODE})"),
+                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {SPOT_TARGET}, {TAG_TARGET}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE}, {MIND_CONTROL} or {VERSATILE_MODE})"),
             };
         }
     }

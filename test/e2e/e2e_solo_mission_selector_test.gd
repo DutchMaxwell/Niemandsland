@@ -27,6 +27,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	SoloController.mission_reset("end", {})   # statics: never leak this game's mission into the next suite
+	DeploymentCatalog.reset_cache()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 
 
