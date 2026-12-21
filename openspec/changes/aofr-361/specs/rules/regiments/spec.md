@@ -18,19 +18,38 @@ the angle of the unit's front in the table plane (yaw = Godot `rotation.y`, fron
 - **WHEN** a `gf` unit's plain state carries a facing value
 - **THEN** it is not a block and no Regiments rule applies to it
 
-### Requirement: (RG-01b) A block's rectangle ends at its last occupied rank and is anchored at its front edge
-The block's rectangle SHALL span its full frontage and end at the rear edge of its last occupied rank; a ragged last rank
-counts at full width and an emptied rank never counts. The block's anchor SHALL be the centre of its front edge, kept with
-its facing and starting frontage in the plain state; it SHALL NOT be derived from the surviving models, so removing
-back-row casualties never moves the front. Pivots turn about the centre of the rectangle (RG-09).
+### Requirement: (RG-01b) A block's frame ends at its last occupied rank and is anchored at its front edge
+A block's frame SHALL be a rectangle of its full frontage, ending at the rear edge of its last occupied rank; a short
+last rank counts at full width and an emptied rank never counts. The frame is only the move and pivot frame: every
+distance SHALL be measured from the block's real bases, never from an empty corner of the frame. The anchor SHALL be the
+centre of the front edge, kept with the facing and starting frontage in the plain state, never derived from the
+surviving models.
 
 #### Scenario: Back-row casualties keep the front
 - **WHEN** a block 5 wide and 3 deep loses 6 models from the back
 - **THEN** its front edge stays where it was and its rectangle now ends at the rear of its second rank
 
-#### Scenario: A ragged last rank
+#### Scenario: A short last rank
 - **WHEN** a block 5 wide has 7 models
-- **THEN** its rectangle is 5 bases wide and 2 ranks deep
+- **THEN** its frame is 5 bases wide and 2 ranks deep
+
+#### Scenario: An enemy at the empty corner
+- **WHEN** an enemy model stands 0.5" from the empty corner of a block's short last rank and 1.2" from its nearest base
+- **THEN** the block is not within 1" of that enemy
+
+### Requirement: (RG-01c) A short last rank stands in the files of the full ranks
+The models of a short last rank SHALL stand in the files of the full ranks, edge to edge and corner to corner with the
+rank in front (ADV p.6). They SHALL take the files centred on the frontage; when that centre falls between two files,
+the rank SHALL shift half a file toward the unit's own left. Casualties come off this rank (RG-28), so the anchor and the
+front ranks never move.
+
+#### Scenario: Two models behind five
+- **WHEN** a block 5 wide has 7 models
+- **THEN** the 2 models of the last rank stand behind the second and third files from the unit's left
+
+#### Scenario: Three models behind five
+- **WHEN** a block 5 wide has 8 models
+- **THEN** the 3 models of the last rank stand behind the second, third and fourth files
 
 ### Requirement: (RG-02) The four arcs are drawn from the block's corners
 A block SHALL have four arcs - front, left flank, right flank, rear - bounded by the block's edges and by rays at 45
@@ -130,9 +149,10 @@ ends in SHALL be a legal standing place for every model (ADV p.8).
 - **WHEN** a pivot would end with a model overlapping another unit's base
 - **THEN** the pivot is refused
 
-### Requirement: (RG-10) A block measures and collides as one rectangle
-A block SHALL measure distances and collide as one oriented rectangle: it SHALL never end within 1" of another unit except
-when charging, and it SHALL never move through a unit; a straight leg crosses terrain per the shared rules (Difficult caps
+### Requirement: (RG-10) A block moves as one rigid frame and measures from its real bases
+A block SHALL move and pivot as one rigid frame (RG-01b), and SHALL measure distances and collide from its real bases,
+each an oriented rectangle aligned with the block: it SHALL never end within 1" of another unit except when charging,
+and it SHALL never move through a unit; a straight leg crosses terrain per the shared rules (Difficult caps
 the whole move at 6", Dangerous tests the whole unit) (ADV pp.3-4, 8, 13). Units that are not blocks
 keep their discs; no other game system changes.
 
@@ -166,8 +186,8 @@ SHALL stop at its limit with a red hard stop. In the sandbox the regiment SHALL 
 - **THEN** the block stands in its pose from before the activation
 
 ### Requirement: (RG-13) A block deploys whole and faces across the table
-A block SHALL be checked at deployment as one rectangle: its whole rectangle within its deployment zone and at least 1"
-from other units. The opponent SHALL place its blocks only where the check passes, facing straight across the table
+A block SHALL be checked at deployment as one unit: every base fully within its deployment zone and at least 1" from
+other units. The opponent SHALL place its blocks only where the check passes, facing straight across the table
 toward the enemy edge (AI layer). A hand-placed block that breaks the check SHALL be warned and allowed, like every
 hand-placed deployment rule break (`rules/deploy-legality`) (ADV p.7).
 
@@ -177,11 +197,12 @@ hand-placed deployment rule break (`rules/deploy-legality`) (ADV p.7).
 
 #### Scenario: The opponent deploys a block
 - **WHEN** the opponent deploys a 20-model block
-- **THEN** the whole rectangle lies within its zone, at least 1" from other units, facing the enemy edge
+- **THEN** every base lies within its zone, at least 1" from other units, facing the enemy edge
 
 ### Requirement: (RG-14) A Regiments Ambush arrives within 1" of a table edge
 A Regiments unit with Ambush SHALL arrive within 1" of any table edge, measured like every distance from the closest
-point of its closest model's base, with the whole unit on the table and more than 9" from enemy units, from round 2 on;
+point of its closest model's base, with every model on the table and more than 9" from every enemy unit (closest point
+to closest point), from round 2 on;
 it SHALL NOT seize or contest objectives in the round it arrives (ADV pp.5, 15). A block deeper than 1" can therefore
 arrive with its nearest edge at the table edge.
 

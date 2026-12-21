@@ -27,13 +27,14 @@ stated.
 - [ ] 1.1 `regiment.rs`: `Block`, `Arc`, `block()`, `arc_of()` (RG-01, RG-02); plain-state facing, frontage, start
   size and the front-edge anchor with `#[serde(default)]`. Nothing reads it yet. Proof: 12 boundary points on 5x2 and 1x1 blocks incl. the end-file
   case (red with a centre apex); goldens byte-identical. One-way in spirit (state shape). Depends on 0.9. Root.
-- [ ] 1.2 Slots, rows, front rows, hero fit (RG-04, RG-05). Proof: offsets equal the table layout for 1, 3, 5, 6,
+- [ ] 1.2 Slots, rows, front rows, hero fit (RG-01c, RG-04, RG-05); the table's layout follows the short-rank rule.
+  Proof: full ranks equal the table layout, 7 and 8 models fill files 2-3 and 2-4 (red with today's centring), for 1, 3, 5, 6,
   10, 20; the book's 10 -> 2 rows / 8 -> 1. After 1.1; parallel to 1.6 and 2.1.
 - [ ] 1.3 Both bindings carry facing and frontage. After 1.1; parallel to 1.4.
 - [ ] 1.4 The table sends the tray yaw, frontage and start size; deploy queries send the tray yaw. Proof: a pivoted
   regiment's plain state carries its yaw; non-aofr plain states byte-identical. After 1.1, 1.3.
 - [ ] 1.5 Records carry the regiment fields; records from before this change and all other systems' records replay identically. After 1.4.
-- [ ] 1.6 One oriented rectangle per block: footprint, gap, overlap, inside-zone (RG-10). Proof: flush gap 0; red with a disc substitute. After 1.1.
+- [ ] 1.6 The move and pivot frame per block; base-to-base gap, overlap, inside-zone over real bases (RG-01b, RG-10). Proof: flush gap 0; red with a disc substitute. After 1.1.
 - [ ] 1.7 Book frontage in automated play; B-cycle only in the sandbox (RG-03). After 1.2.
 - [ ] 1.8 A fitting hero stands in the front row (RG-29). Epoch `PENDING_EPOCH_AOFR_HERO_FRONT_ROW` (200). After 1.2.
 

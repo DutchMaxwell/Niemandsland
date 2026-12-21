@@ -1,8 +1,8 @@
 ## ADDED Requirements
 
-### Requirement: A Regiments block is checked as one rectangle inside its zone
-A hand-placed `aofr` block SHALL be checked with its whole oriented rectangle: every corner fully within the deployment
-zone and at least 1" from other units. The check SHALL name the zone or the unit it breaks against. A breach SHALL be
+### Requirement: A Regiments block is checked as one unit inside its zone
+A hand-placed `aofr` block SHALL be checked as one unit: every base, measured as an oriented rectangle aligned with the
+block, fully within the deployment zone and at least 1" from other units. The check SHALL name the zone or the unit it breaks against. A breach SHALL be
 warned and allowed, like every other hand-placed deployment rule break.
 
 #### Scenario: A block hanging out of the zone

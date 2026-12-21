@@ -23,9 +23,10 @@ the table, which ADR 0001 (rulebook parity) rules out for engine play, and the o
   unit's right = local -X. Arcs are drawn from the block's **corners** with 45-degree rays; a point on a front-corner
   ray belongs to the front arc, a point on a rear-corner ray to the flank. `regiment::arc_of` is the only implementation; the table's `classify_arc` becomes a display of the
   core's answer.
-- A block measures and collides as one oriented rectangle (`regiment::footprint`, reusing `terrain.rs` Obb); loose units
-  keep their discs. The rectangle spans the full frontage and ends at the rear of the last occupied rank; its anchor is
-  the centre of the front edge, kept in the plain state and never derived from the surviving models.
+- A block moves and pivots as one oriented rectangle, its frame (`regiment::frame`, reusing `terrain.rs` Obb): the full
+  frontage wide, back to the rear of the last occupied rank. Its anchor is the centre of the front edge, kept in the
+  plain state and never derived from the surviving models. Every distance is measured from the block's real bases (each
+  an oriented rectangle aligned with the block), never from an empty corner of the frame. Loose units keep their discs.
 - The tray is the view: the table captures the tray pose into the plain state, sends human pivots to the core's move
   door, and lands the core's pose on the tray (`scripts/solo/battle_sim.gd`, `scripts/solo/core_activation.gd`).
 - Every rule that reads facing is gated by its own rules epoch AND by `block().is_some()` (ADR 0002), so records without

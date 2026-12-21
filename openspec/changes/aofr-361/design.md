@@ -48,9 +48,16 @@ regiment's models; the rules core says block. Avoid "formation" for the block (i
 - L11 book frontage 5 / 3 / 1 / min(5, n); combined 2x5 -> 5, 2x3 -> 3 (RG-03). ADV pp.6-7.
 - L12 turn order per ADV p.8 (live today, pinned by task 0.4).
 - L13 a point on a ray (RG-02): on a front-corner ray it is in the front arc, on a rear-corner ray in the flank.
-- L14 the block's rectangle and anchor (RG-01): full frontage wide, back to the rear of the last occupied rank (a ragged
-  rank counts full width, an emptied rank never); anchor = centre of the front edge, kept in the plain state with the
-  facing and the starting frontage, never derived from the surviving models.
+- L14 the block's frame and anchor (RG-01b): full frontage wide, back to the rear of the last occupied rank (a short
+  rank counts full width, an emptied rank never). The frame is only the move and pivot frame ("pivot around its centre
+  point" = the frame's centre); every distance (charge, 1" gaps, Ambush, objectives, 9") is measured from real bases,
+  never from an empty corner of the frame. Anchor = centre of the front edge, kept in the plain state with the facing
+  and the starting frontage, never derived from the surviving models; casualties come off the last rank, so they never
+  move it.
+- Short last rank (RG-01c; a measuring method inside L14, the book is silent on slots): grid-aligned in the files of
+  the full ranks (edge to edge, corner to corner, ADV p.6), centred on the frontage, shifted half a file toward the
+  unit's own left when the centre falls between files. The table today centres a short rank on its own count (half a
+  file off the grid when the parity differs); task 1.2 ports the layout with this rule and the table follows it.
 - L15 Ambush at the edge (RG-14): "within 1 inch" of a table edge is measured like every distance, from the closest
   point of the unit's closest base (ADV p.5); the book says "fully within" where it means the whole unit. A block deeper
   than 1" therefore arrives with its nearest edge at the table edge.
@@ -60,7 +67,8 @@ regiment's models; the rules core says block. Avoid "formation" for the block (i
 - Release: Regiments ships as 0.3.18, after 0.3.17; its epochs stay off until then (reserved block 200-239). The rules
   freeze and the opponent's training restart follow the Regiments release.
 - Opponent: legal only, the value brain off for `aofr` (RG-33, tasks 6.x).
-- Geometry: one oriented rectangle per block; loose units keep discs; no other system changes (RG-10, task 1.6).
+- Geometry: one oriented rectangle per block as its move and pivot frame, distances from its real bases measured as
+  oriented rectangles; loose units keep discs; no other system changes (RG-10, task 1.6).
 - Human moves: refused with the core's reason in rules-automated play; the sandbox stays free (RG-12, task 2.5).
   Deployment stays warn-and-allow for a hand-placed block (RG-13, `rules/deploy-legality`), so no MODIFIED delta.
 - Frontage: the book formation in rules play (rows of 5 for 5/10 models, of 3 for 3/6); the optional Large Formations
@@ -81,9 +89,10 @@ regiment's models; the rules core says block. Avoid "formation" for the block (i
 - `core/nml-core/src/regiment.rs` (new, deep module; narrow interface):
   `enum Arc { Front, FlankLeft, FlankRight, Rear }`, `struct Block { centre, facing_rad, frontage, start_frontage,
   half_extents }`, `fn block(state, u) -> Option<Block>` (aofr AND facing present: the only way any rule reaches block
-  logic), `fn arc_of(&Block, p) -> Arc`, `slot_offsets(footprints, frontage)` (port of the table's layout, f32 seams),
+  logic), `fn arc_of(&Block, p) -> Arc`, `slot_offsets(footprints, frontage)` (port of the table's layout with the short-rank rule, f32 seams),
   `book_frontage(n)`, `full_rows(state, u)`, `front_rows_models(state, u)`, `hero_fits(host, hero)`,
-  `footprint(&Block) -> Obb` (reuses `terrain.rs` Obb), `gap_in`, `overlaps`, `inside_rect`.
+  `frame(&Block) -> Obb` (the move and pivot frame; reuses `terrain.rs` Obb), `base_obbs(state, u)` (real bases),
+  `gap_in`, `overlaps`, `inside_rect` (all over real bases).
 - `core/nml-core/src/regiment_move.rs` (new): `Pose`, `Mode { Hold, Advance, Rush, Charge }`,
   `decompose(from, to, mode, band_in) -> Result<BlockPath, Refusal>` (L1), `trails(block, path)` (per-model polylines on
   translate legs only, fed to the existing per-model gates), `charged_arc`, `charge_pose`, `target_realign`;

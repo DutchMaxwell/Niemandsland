@@ -21,14 +21,15 @@ ADR 0006).
 
 - **Facing is core state.** The plain state gains a facing, a frontage and a starting size per unit; a regiment block
   exists in the core when the unit is `aofr` and has a facing. Arcs are drawn from the block's corners (ADR 0006).
-- **Block geometry and movement law.** One oriented rectangle per block; loose units keep their discs. Hold pivots in place, Advance/Rush/Charge move straight with one
+- **Block geometry and movement law.** One oriented rectangle per block as its move and pivot frame; distances are
+  measured from its real bases; loose units keep their discs. Hold pivots in place, Advance/Rush/Charge move straight with one
   pivot, sideways/back at half the move; pivots cost no distance and ignore terrain while turning; the end pose must be a
   legal standing place.
 - **Human moves through the core.** In rules-automated play an illegal drag or pivot is refused with the core's
   reason; the sandbox stays free.
 - **Formation.** The book formation in rules play (rows of 5 for 5 and 10 models, of 3 for 3 and 6); the B-key cycle
   stays in the sandbox.
-- **Deployment and Ambush.** A block is checked as a whole rectangle inside its zone; a hand-placed break is warned
+- **Deployment and Ambush.** A block is checked as one unit inside its zone; a hand-placed break is warned
   and allowed like every deployment rule break, and the opponent places only legal blocks. Regiments Ambush arrives within 1" of a
   table edge (today it plays AoF's "anywhere over 9"").
 - **Charge, melee and morale.** The charged facing is decided at declaration; chargers align flush; only the two front
@@ -80,7 +81,7 @@ ADR 0006).
 ### Modified Capabilities
 
 - `table-setup/layout`: a Regiments table asks for at least 15 terrain pieces.
-- `rules/deploy-legality`: a Regiments block is checked as one rectangle fully inside its zone. A hand-placed break
+- `rules/deploy-legality`: a Regiments block is checked as one unit, every base fully inside its zone. A hand-placed break
   stays warn-and-allow, so the living requirement "Hand-placed deployment checks remain warn-and-allow" is unchanged.
 
 ## Impact
