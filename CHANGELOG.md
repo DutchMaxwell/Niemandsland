@@ -37,6 +37,8 @@ kept as written.
 
 - **Every alternating mission sets up its objectives on an empty table.** Pitched Battle, Capture & Hold, Relic Hunt and Ambush now get the rulebook layout automatically, as Duel always did: the count roll, the roll-off for the first placer and alternating markers. Markers already on the table stay, and nothing is drawn over them. The table tells the rules core which slots NACHTMAHR plays, so from epoch 187 its markers follow the Solo & Co-op procedure, with one battle-log line each.
 
+- **Pending rules epoch 188: NACHTMAHR picks its next unit by three sections along its deployment edge.** Under the 3.6 Solo & Co-op rules the opponent rolls a D3 for one of three equal sections along its own table edge, passes clockwise to the next section when the rolled one has no unit left to activate, then rolls for one unit there; Shaken units still go last. Before, it split the table into two halves at the centre line, which did not follow the edge it actually deployed on. The 3.5 rule that held Counter units back until last in their section is not in the 3.6 books and ends. The battle log names each pick. Games recorded before replay as they were played.
+
 ### Fixed
 
 - **A spell whose army-book name carries a stray space finds its spell data again.** Spells whose army-book name carries a stray space (e.g. Dwarf Guilds runes, Spirit Leech) show their effect text in the cast picker and the battle log again and keep their reach ring.
