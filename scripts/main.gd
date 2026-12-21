@@ -4624,6 +4624,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	SoloController.ai_deploy_edge = edge if legal else ("neg_z" if ai_neg_z else "pos_z")   # the core's strip edge (side_edge)
 	var z: PackedFloat64Array = setup["zone"]
 	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
+	_aura_picks_before_deployment()   # the AI's reserve partition below already sees the picked units' grants
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
@@ -18229,6 +18230,7 @@ func _on_game_phase_changed(phase: int) -> void:
 				battle_log.log_event(BattleLog.Category.GENERAL, line)
 			# Skirmish auras: each picking aura reaches its picks (the owner's, else the nearest) from battle start; a loss
 			# (the bearer fell) is said once when the next activation reads it.
+			_aura_picks_before_deployment()   # a table that skipped the roll-off: the core's picks, not the nearest
 			for line in AuraPicks.at_battle_start(opr_army_manager):
 				battle_log.log_event(BattleLog.Category.GENERAL, line)
 			# Step 28a: only the core rolls skirmish jumps; a table it does not run says so once.
@@ -18444,6 +18446,23 @@ func _roll_off_my_slot() -> int:
 	return DeploymentRollOffTable.my_slot(network_manager)
 
 
+## From rules epoch 197 the skirmish auras pick before the first unit deploys (`AuraPicks.before_deployment`) on every
+## table the engine resolves (`CoreActivation.applies`: an AI seat, an Automatic online room or hot-seat table); a Manual
+## room keeps the battle-start picks, its players apply the rules. Called when deployment begins (the solo deployment's
+## side setup, the roll-off result) and at battle start for a table that skipped the roll-off; a second call picks nothing.
+func _aura_picks_before_deployment() -> void:
+	if opr_army_manager == null or battle_log == null or not CoreActivation.applies(self):
+		return
+	for line in AuraPicks.before_deployment(opr_army_manager):
+		battle_log.log_event(BattleLog.Category.GENERAL, line)
+
+
+## The roll-off decided who deploys first (`side`): deployment begins, so the auras pick now.
+func _roll_off_decided(side: int) -> void:
+	_deploy_first_slot = side
+	_aura_picks_before_deployment()
+
+
 ## This table's side of the roll-off: the die display/log/apply callbacks wired to main's tray, log and phase UI.
 func _roll_off_table_view() -> DeploymentRollOffTable:
 	if _roll_off_table == null:
@@ -18452,7 +18471,7 @@ func _roll_off_table_view() -> DeploymentRollOffTable:
 			func(text: String, is_ai: bool) -> void:
 				_log_rule_event(BattleLog.Category.GENERAL, text, is_ai),
 			func() -> String: return OPRApiClient.rules_cite(_solo_rules_system()),
-			func(side: int) -> void: _deploy_first_slot = side,
+			_roll_off_decided,
 			_update_game_phase_ui)
 	return _roll_off_table
 
