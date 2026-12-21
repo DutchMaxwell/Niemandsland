@@ -4518,7 +4518,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
 			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
 		return false
-	if main.core_door_refused(attacker) or refuses_re_run(main, attacker, "split shot"):
+	if main.core_door_refused(attacker):
 		return true
 	var mode := declared_mode(main)
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
@@ -4614,7 +4614,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	if cast_pending(main, attacker):
 		return true   # refused, not a free roll
 	if not applies(main): return false
-	if charge_pending(main) or refuses_re_run(main, attacker, "charge"): return true
+	if charge_pending(main): return true
 	if refuses_statlineless(main, attacker, target) or (not auto and main.core_door_refused(attacker)): return true
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
@@ -4722,10 +4722,9 @@ static func _resolved_before(main, gu: GameUnit) -> bool:
 	return was != null and int(was) == int(main.opr_army_manager.current_round)
 
 
-## One-core-beats 2.3: every core door that would run `gu`'s activation (its Start beats, then the shot, split shot or
-## charge) refuses a re-opened activation the core already resolved this round (an un-mark, then a re-mark):
-## a unit activates once per round, so no beat (Mend) and no attack runs twice. One battle-log line and a toast say why;
-## the End of the re-opened activation still closes it (`end`).
+## One-core-beats 2.3: the shot door refuses a re-opened activation (an un-mark, then a re-mark) the core already
+## resolved this round: a unit activates once per round, and the re-opened shot would run its Start beats (Mend) again.
+## One battle-log line and a toast say why; the End of the re-opened activation still closes it (`end`).
 static func refuses_re_run(main, gu: GameUnit, what: String) -> bool:
 	if gu == null or main.opr_army_manager == null or not _resolved_before(main, gu):
 		return false

@@ -364,13 +364,6 @@ func test_the_mark_keeps_through_a_re_mark_and_clears_with_cancel_round_and_rese
 func _re_opened(leg: String) -> Dictionary:
 	_seat("hotseat")
 	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
-	if leg == "split":   # a second weapon: the declared split fires the Rifle at Foe and the Pistol at Near
-		var pistol := OPRApiClient.OPRWeapon.new()
-		pistol.name = "Pistol"
-		pistol.range_value = 12
-		pistol.attacks = 1
-		pistol.count = 1
-		(healer.source_data as OPRApiClient.OPRUnit).weapons.append(pistol)
 	var patient: ModelInstance = _unit(1, "Ally", 1.0, [], "battle_brothers", 6).models[0]
 	patient.wounds_current = 1
 	_unit(1, "Second", -3.0, [], "battle_brothers")   # P1 keeps an unspent unit: no round end, the mark stays this round's
@@ -391,7 +384,6 @@ func _re_opened(leg: String) -> Dictionary:
 	await E2EBoot.settle(get_tree(), 4)
 	var reopened: bool = await E2EBoot.start_activation(_main, healer)   # re-mark
 	var kept := true
-	var charges := CoreActivation.human_charges
 	if leg == "cancel":
 		_main.core_activation_cancel(healer)
 		kept = CoreActivation.resolved_by_core(_main, healer)
@@ -399,10 +391,6 @@ func _re_opened(leg: String) -> Dictionary:
 		_main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
 	elif leg == "shot":
 		await SoloHarness.fire(_main, healer, near)
-	elif leg == "split":
-		await SoloHarness.split_fire(_main, healer, foe, near, ["Pistol"])
-	elif leg == "charge":
-		await SoloHarness.human_charge(_main, healer, near)
 	await E2EBoot.settle(get_tree(), 8)
 	var refused := _count(lines, func(l: String) -> bool: return l.begins_with("Healer already activated this round"))
 	if not healer.is_activated:
@@ -410,8 +398,7 @@ func _re_opened(leg: String) -> Dictionary:
 	await E2EBoot.settle(get_tree(), 8)
 	_main.battle_log.entry_added.disconnect(tap)
 	return {"first": first, "reopened": reopened, "kept": kept, "activated": healer.is_activated, "lines": lines,
-		"healed_again": patient.wounds_current - healed_first, "refused": refused,
-		"charged_again": CoreActivation.human_charges - charges}
+		"healed_again": patient.wounds_current - healed_first, "refused": refused}
 
 
 func _assert_mends_once(r: Dictionary, what: String) -> void:
@@ -429,26 +416,17 @@ func test_hotseat_a_re_marked_activation_is_not_run_again_by_the_core(timeout :=
 	_assert_mends_once(await _re_opened("end"), "re-mark, End")
 
 
-## Each core door that would run the activation (its Start beats, then the attack) refuses the re-opened one with
-## one line, so Mend does not heal again and no second charge runs. RED: a door without the shared guard (`refuses_re_run`).
+## The shot door refuses the re-opened activation with one line, so its Start beats do not run again: Mend heals once.
+## RED: the shot door without the guard (`refuses_re_run`).
 func _assert_door_refuses(leg: String) -> void:
 	var r := await _re_opened(leg)
 	_assert_mends_once(r, "re-mark, %s" % leg)
 	assert_int(int(r["refused"])).override_failure_message("re-mark, %s: the door did not refuse with one line\n%s" % [
 		leg, "\n".join(r["lines"])]).is_equal(1)
-	assert_int(int(r["charged_again"])).override_failure_message("re-mark, %s: the core charged again" % leg).is_equal(0)
 
 
 func test_hotseat_a_re_marked_activation_cannot_shoot_again(timeout := 240000) -> void:
 	await _assert_door_refuses("shot")
-
-
-func test_hotseat_a_re_marked_activation_cannot_split_its_shot_again(timeout := 240000) -> void:
-	await _assert_door_refuses("split")
-
-
-func test_hotseat_a_re_marked_activation_cannot_charge_again(timeout := 240000) -> void:
-	await _assert_door_refuses("charge")
 
 
 func test_hotseat_a_cancel_of_a_re_opened_activation_keeps_the_earlier_mark(timeout := 240000) -> void:
