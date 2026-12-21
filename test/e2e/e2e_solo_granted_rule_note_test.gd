@@ -9,9 +9,11 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const NOTE_TAIL := "is not automated in solo — apply it manually"
 ## Faction-name pairs where a map "<X> Aura" entry grants a name that misses the modeled list, per system: the
-## denominator of the count test (88 pairs). A change to a map or to the aura read moves it on purpose; update it then.
+## denominator of the count test (84 pairs at the live epoch; from EPOCH_189_SKIRMISH_AURA_RECIPIENTS the skirmish rows
+## that reach their picked units model 1 gff and 3 aofs names more). A change to a map or to the aura read moves it on
+## purpose; update it then.
 ## Not counted here: the Utility Buff entries that grant a rule to an ENEMY at play time; see ENEMY_GRANT_PAIRS.
-const GRANTED_PAIRS := {"gf": 18, "gff": 41, "aof": 6, "aofs": 23}
+const GRANTED_PAIRS := {"gf": 18, "gff": 40, "aof": 6, "aofs": 20}
 ## The same count for the map Utility Buff entries that grant a rule to an ENEMY and whose grant lands on the target as a
 ## live "<rule> (spell)": 13 Dangerous Terrain Debuff + 3 Difficult Terrain Debuff pairs. The 2 Increased Shooting Range
 ## Marks are attackers-side records that put no rule on their target, so no note can name them.
