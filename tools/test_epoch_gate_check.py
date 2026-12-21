@@ -25,12 +25,13 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _CHECKER = os.path.join(_HERE, "epoch_gate_check.py")
 
 
-def run_checker(tmp_path, diff_text):
+def run_checker(tmp_path, diff_text, repo_root=None):
     diff = tmp_path / "pr.diff"
     diff.write_text(textwrap.dedent(diff_text))
-    return subprocess.run(
-        [sys.executable, _CHECKER, str(diff)], capture_output=True, text=True
-    )
+    cmd = [sys.executable, _CHECKER, str(diff)]
+    if repo_root is not None:
+        cmd += ["--repo-root", str(repo_root)]
+    return subprocess.run(cmd, capture_output=True, text=True)
 
 
 def test_new_epoch_constant_without_bump_is_refused(tmp_path):
@@ -267,3 +268,54 @@ def test_diff_without_any_epoch_symbol_still_passes(tmp_path):
     )
     assert r.returncode == 0, r.stdout + r.stderr
     assert "nothing to check" in r.stdout
+
+
+def _make_pending_tree(tmp_path, pending_files):
+    root = tmp_path / "repo"
+    pending = root / "core/nml-core/src/pending"
+    pending.mkdir(parents=True)
+    (root / "core/nml-core/src/acts.rs").write_text(
+        "pub const CURRENT_RULES_EPOCH: u32 = 181;\n"
+        "pub const PENDING_EPOCH_EXISTING: u32 = 195;\n"
+        "pub const AOFR_EPOCH_BLOCK_START: u32 = 200;\n"
+        "pub const PENDING_EPOCH_AOFR_FIRST: u32 = 200;\n"
+    )
+    for name, body in pending_files.items():
+        (pending / name).write_text(body)
+    return root
+
+
+_NO_BUMP = "diff --git a/core/nml-core/src/pending/199_p.rs b/core/nml-core/src/pending/199_p.rs\n--- /dev/null\n+++ b/core/nml-core/src/pending/199_p.rs\n@@ -0,0 +1 @@\n+pub const PENDING_EPOCH_P: u32 = 199;\n"
+
+
+def test_duplicate_pending_epoch_number_across_acts_and_pending_file_is_refused(tmp_path):
+    r = run_checker(tmp_path, _NO_BUMP, repo_root=_make_pending_tree(tmp_path, {"195_clash.rs": "pub const PENDING_EPOCH_CLASH: u32 = 195;\n"}))
+    assert r.returncode == 1 and "duplicate pending epoch number 195" in r.stdout
+
+
+def test_duplicate_pending_epoch_name_across_pending_files_is_refused(tmp_path):
+    r = run_checker(tmp_path, _NO_BUMP, repo_root=_make_pending_tree(tmp_path, {
+        "199_a.rs": "pub const PENDING_EPOCH_SAME: u32 = 199;\n",
+        "240_b.rs": "pub const PENDING_EPOCH_SAME: u32 = 240;\n",
+    }))
+    assert r.returncode == 1 and "duplicate pending epoch name PENDING_EPOCH_SAME" in r.stdout
+
+
+def test_pending_epoch_reserved_aofr_block_is_enforced(tmp_path):
+    for sub, files in [("c1", {"218_other.rs": "pub const PENDING_EPOCH_OTHER: u32 = 218;\n"}),
+                       ("c2", {"199_aofr.rs": "pub const PENDING_EPOCH_AOFR_OUTSIDE: u32 = 199;\n"})]:
+        r = run_checker(tmp_path / sub, _NO_BUMP, repo_root=_make_pending_tree(tmp_path / sub, files))
+        assert r.returncode == 1 and "reserved AoF: Regiments block" in r.stdout
+
+
+def test_pending_epoch_at_or_below_current_rules_epoch_is_refused(tmp_path):
+    r = run_checker(tmp_path, _NO_BUMP, repo_root=_make_pending_tree(tmp_path, {"181_stale.rs": "pub const PENDING_EPOCH_STALE: u32 = 181;\n"}))
+    assert r.returncode == 1 and "must be above CURRENT_RULES_EPOCH (181)" in r.stdout
+
+
+def test_valid_pending_epoch_files_alongside_acts_are_accepted(tmp_path):
+    r = run_checker(tmp_path, _NO_BUMP, repo_root=_make_pending_tree(tmp_path, {
+        "199_alpha.rs": "pub const PENDING_EPOCH_ALPHA: u32 = 199;\n",
+        "218_aofr_beta.rs": "pub const PENDING_EPOCH_AOFR_BETA: u32 = 218;\n",
+    }))
+    assert r.returncode == 0, r.stdout + r.stderr
