@@ -69,6 +69,27 @@ func _table(rules: Array, models := 1) -> Dictionary:
 	return {"healer": healer, "patient": patient, "near": near, "foe": foe}
 
 
+## A two-model Healer (Mend) armed like the split suite's shooter: an OPR unit with a Rifle and a Cannon, 2 attacks each.
+func _armed_healer() -> GameUnit:
+	var u := E2EBoot.make_unit(_main, 1, "Healer", [Vector3.ZERO, Vector3(0, 0, 1.2 * 0.0254)])
+	var opr := OPRApiClient.OPRUnit.new()
+	var ws: Array[OPRApiClient.OPRWeapon] = []
+	for wn in ["Rifle", "Cannon"]:
+		var w := OPRApiClient.OPRWeapon.new()
+		w.name = wn
+		w.range_value = 24
+		w.attacks = 2
+		ws.append(w)
+	opr.weapons = ws
+	u.source_type = "opr"
+	u.source_data = opr
+	u.unit_properties.merge({"special_rules": ["Mend"], "faction_folder": "battle_brothers", "game_system": "gf"}, true)
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	for m in u.models:
+		(m as ModelInstance).node.set_meta("model_instance", m)
+	return u
+
+
 func _lines_since(start: int) -> Array:
 	var out: Array = []
 	var all: Array = _main.battle_log.entries()
@@ -121,15 +142,29 @@ func test_probe_split_after_a_re_open(timeout := 240000) -> void:
 	_report("split", t, start, "re_open=%s after_line=%d last_target=%s" % [ok, mid - start, CoreActivation.last_target])
 
 
+func test_probe_true_split_after_a_re_open(timeout := 240000) -> void:
+	var t := _table([])
+	(t["healer"] as GameUnit).models[0].is_alive = false   # the plain Healer steps aside: the armed one heals
+	_main.opr_army_manager.game_units.erase((t["healer"] as GameUnit).unit_id)
+	t["healer"] = _armed_healer()
+	var start: int = _main.battle_log.entries().size()
+	var ok := await _re_open(t["healer"])
+	var mid: int = _main.battle_log.entries().size()
+	await SoloHarness.split_fire(_main, t["healer"], t["near"], t["foe"], ["Cannon"])
+	await E2EBoot.settle(get_tree(), 8)
+	_report("tsplit", t, start, "re_open=%s after_line=%d last_target=%s" % [ok, mid - start, CoreActivation.last_target])
+
+
 func test_probe_cast_after_a_re_open(timeout := 240000) -> void:
+	var spell: Dictionary = SpellsRegistry.entry_for("gf", "battle_brothers", "Protective Dome")
 	var t := _table(["Caster(1)"])
-	(t["healer"] as GameUnit).set_caster_points(1)   # the cast spends it all: no token left, so no boost prompt
+	(t["healer"] as GameUnit).set_caster_points(int(spell["threshold"]))   # the cast spends it all: no boost prompt
 	var start: int = _main.battle_log.entries().size()
 	var ok := await _re_open(t["healer"])
 	var mid: int = _main.battle_log.entries().size()
 	var done := [false]
 	var run := func() -> void:
-		await SoloHarness.cast(_main, t["healer"], {"name": "Shock Speed", "threshold": 1}, [t["healer"]])
+		await SoloHarness.cast(_main, t["healer"], spell, [t["healer"]])
 		done[0] = true
 	run.call()
 	for i in 200:   # up to ~10 s at 20 frames a second
