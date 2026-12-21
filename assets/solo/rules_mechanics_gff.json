@@ -1722,6 +1722,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bounding": {
@@ -1819,6 +1831,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Tear": {
@@ -1845,6 +1869,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -1854,6 +1890,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Battleborn": {
@@ -2425,6 +2473,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fortified": {
@@ -2625,6 +2685,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -2634,6 +2706,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bloodborn": {
@@ -2885,6 +2969,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -2894,6 +2990,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bloodborn": {
@@ -4127,6 +4235,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Tear": {
@@ -4476,6 +4596,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Targeting Visor": {
@@ -4522,6 +4654,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -4531,6 +4675,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -5100,6 +5256,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -5109,6 +5277,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -5582,6 +5762,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Sturdy": {
@@ -5843,6 +6035,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Shred": {
@@ -6263,6 +6466,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -7089,6 +7304,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Teleport": {
@@ -7739,6 +7966,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -7857,6 +8096,18 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 4
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 2,
+      "rush_mod": 4,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Fortified": {
@@ -8278,6 +8529,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Strafing": {
@@ -8344,6 +8607,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -8353,6 +8628,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -8673,6 +8960,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -8682,6 +8981,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -10541,6 +10852,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -10550,6 +10873,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -10937,6 +11272,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -11017,6 +11363,17 @@
     "book_version": "3.5.3",
     "params": {
      "hit_penalty": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Evasive",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Good Shot": {
@@ -11296,6 +11653,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Counter-Attack": {
@@ -11450,6 +11819,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Strider Aura": {
@@ -11713,6 +12093,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Surge": {
@@ -12407,6 +12799,18 @@
     "params": {
      "hit_penalty": 1,
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9.0,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Takedown Strike": {
@@ -13338,6 +13742,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -13347,6 +13763,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -13596,6 +14024,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -13605,6 +14045,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -13891,6 +14343,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -13900,6 +14364,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -14161,6 +14637,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bane when Shooting Aura": {
@@ -14170,6 +14658,18 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Bravery Aura": {
@@ -15677,6 +16177,17 @@
     "book_version": "3.5.3",
     "params": {
      "defense_bonus": 1
+    },
+    "next": {
+     "since_epoch": 189,
+     "primitive": "Shielded",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_bonus": 1,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Violent": {
