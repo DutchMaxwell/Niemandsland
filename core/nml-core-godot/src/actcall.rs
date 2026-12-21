@@ -471,6 +471,21 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d
 }
 
+/// `NmlCore.dash_step`'s answer: end-of-activation Dash step (`sim::dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+pub fn dash_step_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, rng_state: i64) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
+    let mut rng = nml_core::rng::GodotRng { state: rng_state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
+    let Some(a) = nml_core::sim::dash_step(statics, state, si, seams, nml_core::sim::Cover::Board(terrain), &mut rng) else { return not_ok("no state for the unit") };
+    let mut units = VarDictionary::new();
+    for (u, ps) in &a.units {
+        units.set(state.key(*u), &ps.iter().map(|p| Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32).to_variant()).collect::<VarArray>());
+    }
+    let mut d = VarDictionary::new();
+    d.set("ok", true); d.set("moved", a.moved); d.set("rule", a.rule.as_str());
+    d.set("inches", a.inches); d.set("state", rng.state_i64()); d.set("units", &units);
+    d
+}
+
 /// `NmlCore.charge_close_in`'s answer: the charger's units after `close_in::table_charge_close_in`.
 pub fn close_in_of(state: &State, terrain: &Terrain, charger: &str, target: &str, origins: &PackedVector3Array, band_in: f64,
     rules_epoch: u32) -> VarDictionary {

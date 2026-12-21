@@ -1135,6 +1135,9 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	var hnr := int(u.unit_properties.get("hit_and_run_round", -1))
 	if hnr != -1:
 		ledger["hit_and_run_round"] = hnr
+	var dr := int(u.unit_properties.get("dash_round", -1))
+	if dr != -1:
+		ledger["dash_round"] = dr
 	var vsm := int(u.unit_properties.get("vs_mark_round", -1))
 	if vsm != -1:
 		ledger["vs_mark_round"] = vsm
