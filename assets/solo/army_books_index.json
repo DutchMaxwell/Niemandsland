@@ -201,6 +201,188 @@
 			"version": "3.6.1"
 		}
 	},
+	"aofr": {
+		"-MrGWaleoZR7pxIn": {
+			"book_name": "Eternal Wardens",
+			"faction_folder": "eternal_wardens",
+			"version": "3.6.1"
+		},
+		"05ICj2EFntjZAPD9": {
+			"book_name": "Giant Tribes War Disciples",
+			"faction_folder": "giant_tribes_war_disciples",
+			"version": "3.6.1"
+		},
+		"0EXXlzFwAk3q1n5e": {
+			"book_name": "Halflings",
+			"faction_folder": "halflings",
+			"version": "3.6.1"
+		},
+		"8siLk9I6-H8lk78b": {
+			"book_name": "Havoc Dwarves",
+			"faction_folder": "havoc_dwarves",
+			"version": "3.6.1"
+		},
+		"AQSDPFVL1DiNNnSU": {
+			"book_name": "Orcs",
+			"faction_folder": "orcs",
+			"version": "3.6.1"
+		},
+		"AcDXPPXmWrgHChlS": {
+			"book_name": "Sky-City Dwarves",
+			"faction_folder": "sky_city_dwarves",
+			"version": "3.6.1"
+		},
+		"BubhE1kUpgYbqZvW": {
+			"book_name": "Saurians",
+			"faction_folder": "saurians",
+			"version": "3.6.1"
+		},
+		"CNOmkR5Q2C7Dc4Nm": {
+			"book_name": "Change Disciples",
+			"faction_folder": "change_disciples",
+			"version": "3.6.1"
+		},
+		"EiBIYQlLB0-9V8W8": {
+			"book_name": "Giant Tribes Plague Disciples",
+			"faction_folder": "giant_tribes_plague_disciples",
+			"version": "3.6.1"
+		},
+		"FF4UemWHh60T1VRq": {
+			"book_name": "Chivalrous Kingdoms",
+			"faction_folder": "chivalrous_kingdoms",
+			"version": "3.6.1"
+		},
+		"HjmV6_v6dmBmEdy7": {
+			"book_name": "Giant Tribes",
+			"faction_folder": "giant_tribes",
+			"version": "3.6.1"
+		},
+		"IKT625BeGZtF67EA": {
+			"book_name": "Dark Elves",
+			"faction_folder": "dark_elves",
+			"version": "3.6.1"
+		},
+		"Ir5XtqTM8JS3YEAJ": {
+			"book_name": "Volcanic Dwarves",
+			"faction_folder": "volcanic_dwarves",
+			"version": "3.6.1"
+		},
+		"KAmoZbLcBoqrt6ZS": {
+			"book_name": "Giant Tribes Lust Disciples",
+			"faction_folder": "giant_tribes_lust_disciples",
+			"version": "3.6.1"
+		},
+		"L1zCkfmeAongLj1X": {
+			"book_name": "Deep-Sea Elves",
+			"faction_folder": "deep_sea_elves",
+			"version": "3.6.1"
+		},
+		"Lo39Hss3bevFj44V": {
+			"book_name": "Dragon Empire",
+			"faction_folder": "dragon_empire",
+			"version": "3.6.1"
+		},
+		"PGxKcq4R571OtwqD": {
+			"book_name": "Havoc Warriors",
+			"faction_folder": "havoc_warriors",
+			"version": "3.6.1"
+		},
+		"RJDq2ZD7wjlAcUVB": {
+			"book_name": "Dwarves",
+			"faction_folder": "dwarves",
+			"version": "3.6.1"
+		},
+		"RgHxqAlAXnUuF3ty": {
+			"book_name": "Kingdom of Angels",
+			"faction_folder": "kingdom_of_angels",
+			"version": "3.6.1"
+		},
+		"TciwNI3AOMXAM-dr": {
+			"book_name": "Beastmen",
+			"faction_folder": "beastmen",
+			"version": "3.6.1"
+		},
+		"TjNtGnCDVts3l3ER": {
+			"book_name": "War Disciples",
+			"faction_folder": "war_disciples",
+			"version": "3.6.1"
+		},
+		"VU1EFPa2uODffW8D": {
+			"book_name": "Duchies of Vinci",
+			"faction_folder": "duchies_of_vinci",
+			"version": "3.6.1"
+		},
+		"a_HXTYv06IFtSs9G": {
+			"book_name": "Ossified Undead",
+			"faction_folder": "ossified_undead",
+			"version": "3.6.1"
+		},
+		"bPAtRGFrpFfyAjLW": {
+			"book_name": "High Elves",
+			"faction_folder": "high_elves",
+			"version": "3.6.1"
+		},
+		"cZEjmUJf-qCSdWSA": {
+			"book_name": "Giant Tribes Change Disciples",
+			"faction_folder": "giant_tribes_change_disciples",
+			"version": "3.6.1"
+		},
+		"gHTrjw-g76vfGCSt": {
+			"book_name": "Shadow Stalkers",
+			"faction_folder": "shadow_stalkers",
+			"version": "3.6.1"
+		},
+		"jZ02AVPLx_S48Mnb": {
+			"book_name": "Human Empire",
+			"faction_folder": "human_empire",
+			"version": "3.6.1"
+		},
+		"lpRj9EBwROpO1um7": {
+			"book_name": "Ogres",
+			"faction_folder": "ogres",
+			"version": "3.6.1"
+		},
+		"mdT4HVzHUmxGevc_": {
+			"book_name": "Ghostly Undead",
+			"faction_folder": "ghostly_undead",
+			"version": "3.6.1"
+		},
+		"q9BQlBp583ZuuOnQ": {
+			"book_name": "Goblins",
+			"faction_folder": "goblins",
+			"version": "3.6.1"
+		},
+		"qABIfXYbYxmA75yL": {
+			"book_name": "Vampiric Undead",
+			"faction_folder": "vampiric_undead",
+			"version": "3.6.1"
+		},
+		"qtuyeoRfXKlNflK0": {
+			"book_name": "Wood Elves",
+			"faction_folder": "wood_elves",
+			"version": "3.6.1"
+		},
+		"t-sIke2snonFSL6Q": {
+			"book_name": "Mummified Undead",
+			"faction_folder": "mummified_undead",
+			"version": "3.6.1"
+		},
+		"tOWt5fgqK2nfpoBN": {
+			"book_name": "Ratmen",
+			"faction_folder": "ratmen",
+			"version": "3.6.1"
+		},
+		"upWNWC9UIXtQP2o_": {
+			"book_name": "Plague Disciples",
+			"faction_folder": "plague_disciples",
+			"version": "3.6.1"
+		},
+		"zZ3RNHVtFJIZqzzN": {
+			"book_name": "Lust Disciples",
+			"faction_folder": "lust_disciples",
+			"version": "3.6.1"
+		}
+	},
 	"aofs": {
 		"-MrGWaleoZR7pxIn": {
 			"book_name": "Eternal Wardens",
