@@ -17,7 +17,7 @@ use crate::combat::{
     at_or_below_half, block_chance, charge_estimate_gap_in, effective_attacks, melee_ev, morale_target,
     shielded_defense,
     shoot_ev, should_test_shooting_morale, shrouded_reach, RAVAGE_WOUND_TARGET,
-    ANGELIC_BLESSING_BOOST_TARGET_SPELL, BEST_HIT_TARGET, CURSED_UNDEAD_BOOST_TARGET,
+    ANGELIC_BLESSING_BOOST_TARGET, ANGELIC_BLESSING_BOOST_TARGET_SPELL, BEST_HIT_TARGET, CURSED_UNDEAD_BOOST_TARGET,
     BANNER_MORALE_BONUS, HOLD_THE_LINE_BOOST_MORALE_BONUS, REGENERATION_TARGET, SELF_REPAIR_BOOST_TARGET, UNMODIFIED_SIX,
 };
 // NML-1073 M5 D6a-B4 — the per-model sight twin, used only behind `sighting`.
@@ -6738,12 +6738,15 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             c.regen_target = fold_min(c.regen_target, REGENERATION_TARGET);
             c.regen_target_spell = fold_min(c.regen_target_spell, REGENERATION_TARGET);
         }
-        // spell_only: the Angelic stamp folds the spell twin ONLY.
-        c.regen_target_spell = if grants && mods::granted(state, i, "Enhanced Angelic Blessing") {
-            fold_min(c.regen_target_spell, ANGELIC_BLESSING_BOOST_TARGET_SPELL)
-        } else {
-            c.regen_target_spell
-        };
+        if grants && mods::granted(state, i, "Enhanced Angelic Blessing") {
+            c.regen_target_spell = fold_min(c.regen_target_spell, ANGELIC_BLESSING_BOOST_TARGET_SPELL);
+            if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                c.regen_target = fold_min(c.regen_target, ANGELIC_BLESSING_BOOST_TARGET);
+                c.regen_gate_over_in = 0.0;
+                c.regen_gate_charge_in = 0.0;
+                c.regen_gate_unmoved = false;
+            }
+        }
     }
     // Row W1.4b — the family's "most models" majority reads the LIVING models; below 73 unchanged.
     if rule_on(rules_epoch, EPOCH_73_V36) {

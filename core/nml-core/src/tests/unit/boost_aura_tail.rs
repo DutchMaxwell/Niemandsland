@@ -788,12 +788,17 @@ use super::*;
     }
 
     #[test]
-    fn enhanced_angelic_blessing_is_spell_only_on_2_epoch_gated() {
+    fn enhanced_angelic_blessing_spell_only_before_199_and_full_from_199() {
         let header = read_act_header(REGEN_FAMILY_HEADER).expect("header");
         assert_eq!(
             regen_pair_at(&header, "angelic_boost", CURRENT_RULES_EPOCH),
+            (6, 2),
+            "from 199 the row drops the spell-only gate: 6+ normal and 2+ spell"
+        );
+        assert_eq!(
+            regen_pair_at(&header, "angelic_boost", 198),
             (0, 2),
-            "spell_only entry: no normal leg, spells ignored on 2+"
+            "below 199 the 3.6.1 row stays spell-only on 2+"
         );
         assert_eq!(regen_pair_at(&header, "angelic_boost", 0), (0, 0), "epoch 0 replays legacy");
     }
