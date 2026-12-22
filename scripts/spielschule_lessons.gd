@@ -243,6 +243,8 @@ static func steps_for(chapter_id: String) -> Array:
 			return _S09_STEPS
 		"S-10":
 			return _S10_STEPS
+		"P-GF-AMBUSH":
+			return _ambush_steps("Battle Brothers", "Destroyers", "Warriors", "Guardians")
 	return []
 
 
