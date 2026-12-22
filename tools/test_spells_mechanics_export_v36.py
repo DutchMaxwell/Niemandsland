@@ -115,3 +115,41 @@ def test_armyforge_cli_writes_then_checks(tmp_path):
     assert subprocess.run(run + ["--check"], capture_output=True).returncode == 0
     (tmp_path / "out" / "spells_mechanics_aof.json").write_text("{}\n", encoding="utf-8")
     assert subprocess.run(run + ["--check"], capture_output=True).returncode == 1
+
+
+def test_books_next_epoch_merges_without_network_and_preserves_base(tmp_path, monkeypatch):
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("network")))
+    base_spell = sme.spell_entry({"name": "Old Hex", "threshold": 1, "effect": 'Pick one enemy unit within 12", which takes 2 hits.'})
+    out_path = tmp_path / "spells_mechanics_aofr.json"
+    out_path.write_text(json.dumps({"_meta": {"system": "aofr"}, "factions": {
+        "rift_daemons_of_change": {"book_uid": "U1", "book_version": "3.5.3", "spells": [base_spell]}}}, indent=1), encoding="utf-8")
+    books = tmp_path / "books"
+    books.mkdir()
+    (books / "book-U1-gs6.json").write_text(json.dumps({
+        "uid": "U1", "name": "Daemons of Change", "versionString": "3.6.1",
+        "spells": [{"name": "New Bolt", "threshold": 2, "effect": LOS_DAMAGE}]}), encoding="utf-8")
+    (books / "book-empty-gs6.json").write_text(json.dumps({"uid": "U0", "name": "Rift Daemons", "versionString": "3.6.1", "spells": []}), encoding="utf-8")
+    updated, stats = sme.merge_books_next_epoch(str(out_path), str(books), "aofr", 217)
+    fmap = updated["factions"]["rift_daemons_of_change"]
+    assert (stats["factions"], stats["spells"]) == (1, 1) and fmap["book_version"] == "3.5.3" and fmap["spells"] == [base_spell]
+    assert fmap["next"]["since_epoch"] == 217 and [s["name"] for s in fmap["next"]["spells"]] == ["New Bolt"]
+    bad = json.loads(json.dumps(updated))
+    bad["factions"]["rift_daemons_of_change"]["next"]["spells"][0]["effect_text"] = "leaked"
+    with pytest.raises(SystemExit):
+        sme.hygiene_check(bad)
+
+
+def test_committed_aofr_spells_map_has_240_361_rows_matching_aof():
+    repo = TOOL.parent.parent
+    aofr = json.loads((repo / "assets/solo/spells_mechanics_aofr.json").read_text(encoding="utf-8"))
+    aof = json.loads((repo / "assets/solo/spells_mechanics_aof.json").read_text(encoding="utf-8"))
+    assert len(aofr["factions"]) == 40
+    counts = {"modeled": 0, "castable": 0, "unmodeled": 0}
+    for slug, fmap in aofr["factions"].items():
+        nxt = fmap.get("next")
+        assert isinstance(nxt, dict) and nxt.get("since_epoch") == 217 and nxt.get("book_version") == "3.6.1"
+        assert nxt["spells"] == aof["factions"][slug.removeprefix("rift_")]["spells"], slug
+        for sp in nxt["spells"]:
+            counts[sp["status"]] += 1
+    assert (sum(counts.values()), counts["modeled"], counts["castable"], counts["unmodeled"]) == (240, 138, 102, 0)
