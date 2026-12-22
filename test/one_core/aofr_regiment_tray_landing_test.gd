@@ -50,10 +50,10 @@ static func _flat(v: Vector3) -> Vector3:
 	return Vector3(v.x, 0.0, v.z)
 
 
-## A 10-model AoF:R regiment of the AI, formed on its tray (frontage 5, 25 mm bases).
-func _regiment() -> Regiment:
+## An AoF:R regiment of the AI, formed on its tray (frontage 5, 25 mm bases).
+func _regiment(models := 10) -> Regiment:
 	var side := {"game_system": "aofr", "faction_folder": "vampiric_undead", "defense": 5, "tough": 1, "z_step_in": 1.0}
-	var gu := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Block", "quality": 5, "models": 10,
+	var gu := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Block", "quality": 5, "models": models,
 		"x_in": 0.0, "rules": []}, true), {})
 	# square 25 mm bases as the importer stores them (`base_size_round` = the longer side)
 	gu.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25,
@@ -130,3 +130,29 @@ func test_from_the_block_epoch_the_tray_stands_and_turns_where_the_core_says(tim
 		assert_float(_flat(at).distance_to(_flat(landed[i]))) \
 			.override_failure_message("a re-rank moved model %d by %.2f in" % [i, _flat(at).distance_to(_flat(landed[i])) / IN2M]) \
 			.is_less(0.001)
+
+
+## A one-model block whose goal lies behind it turns on the spot: the core answers "not moved" with a new pose. The tray
+## still turns, and the battle log names the pivot.
+func test_a_one_model_block_that_only_turns_still_turns_on_the_table(timeout := 120000) -> void:
+	AiActRecorder.rules_epoch = 201   # PENDING_EPOCH_AOFR_BLOCK_MOVE
+	var reg := _regiment(1)
+	var gu: GameUnit = reg.game_unit
+	var tray: RegimentTray = reg.tray
+	var goal := _centroid(gu) - tray.facing_dir() * ADVANCE_IN * IN2M
+
+	var sc: SoloController = _main.solo_controller
+	var h := CoreActivation.move_board(sc)
+	var r := CoreActivation.ask_move(sc, h, gu, CoreActivation.CAP_ADVANCE, goal, null, 6.0)
+	sc._core_node_ready().release(h)
+	assert_bool(bool(r.get("ok", false)) and r.has("pose") and not bool(r.get("moved", true))) \
+		.override_failure_message("expected a turn on the spot, got moved=%s pose=%s" % [r.get("moved"), r.get("pose")]).is_true()
+	var facing0 := float(tray.core_pose()["facing"])
+	sc.board_clamp_notes.clear()
+	CoreActivation.land_move(sc, gu, r, 6.0, goal)
+
+	var turned := float(tray.core_pose()["facing"])
+	assert_float(absf(angle_difference(turned, float((r.get("pose", {}) as Dictionary).get("facing", facing0 + PI))))) \
+		.override_failure_message("the tray did not turn: %.3f, was %.3f" % [turned, facing0]).is_less(0.001)
+	assert_bool(sc.board_clamp_notes.any(func(l: String) -> bool: return l.begins_with("Pivot: Block turns"))) \
+		.override_failure_message("no pivot line: %s" % [sc.board_clamp_notes]).is_true()
