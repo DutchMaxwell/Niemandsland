@@ -169,7 +169,8 @@ static func _practice(stage: String, step: String, now: Dictionary, base: Dictio
 	var confirmed: bool = result.get("stage") == stage and result.get("slot") == 1
 	match step:
 		"reserve":
-			return turn.get("stage") == "main" and unit.get("on_tray", false) and unit.get("reserve", false)
+			var eligible: bool = unit.get("scout" if stage == "scout" else "reserve", false)
+			return turn.get("stage") == "main" and unit.get("on_tray", false) and eligible
 		"ordinary":
 			if not placed.get("line", {}).get("accepted", false):
 				return false
@@ -179,8 +180,22 @@ static func _practice(stage: String, step: String, now: Dictionary, base: Dictio
 			return score.get("round") == 1
 		"offer":
 			return turn.get("stage") == stage and turn.get("slot") == 1 and unit.get("ready", false)
+		"order":
+			return turn.get("stage") == "scout" and turn.get("slot") == 1
 		"warning":
 			return confirmed
+		"formation":
+			return result.accepted if confirmed else unit.get("scout_clear", false)
+		"enemy":
+			return confirmed and result.accepted
+		"scoring":
+			if not confirmed or not result.accepted:
+				return false
+			for i in score.get("owners", []).size():
+				var args := {"index": i, "tag": "special", "inches": MARKER_RANGE_IN,
+					"from": 0, "to": 1, "when": "opening"}
+				if _marker_result(args, score, base.get("last_score", {})):
+					return true
 		"landing":
 			if not confirmed or not result.accepted or unit.get("arrival_round") != result.round:
 				return false

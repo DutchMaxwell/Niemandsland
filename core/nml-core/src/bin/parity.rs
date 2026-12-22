@@ -225,7 +225,7 @@ fn main() {
             Err(u) => {
                 let label = match u {
                     Unsupported::ActionKind(k) => {
-                        format!("action kind {k} ({}) — plan step M1-3", kind_name(k))
+                        format!("action kind {k} ({}) — unsupported action kind", kind_name(k))
                     }
                     Unsupported::UnknownUnit => "action names an unknown unit".to_string(),
                     Unsupported::MovedShootLos => {
