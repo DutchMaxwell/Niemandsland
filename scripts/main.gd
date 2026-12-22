@@ -1953,6 +1953,12 @@ func _solo_ai_delayed_action_pass(advance_replies: bool = true) -> bool:
 ## the unit carries the rule, never hidden when the condition happens to fail: a rule that silently
 ## disappears from the menu reads exactly like a missing rule (#224 transparency doctrine), so an
 ## illegal pass is answered with the measured reason instead.
+## The ring's "Second Wind" on a spent carrier (`SecondWindPrompt.restart`).
+func solo_begin_second_wind(unit: GameUnit) -> void:
+	_ensure_solo_controller()
+	await SecondWindPrompt.restart(self, unit)
+
+
 func solo_begin_pass(unit: GameUnit) -> void:
 	if unit == null or solo_controller == null or opr_army_manager == null:
 		return
@@ -2238,6 +2244,8 @@ func _solo_after_activation() -> void:
 		return
 	# Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): before the round closes,
 	# a carrier may buy a SECOND activation (once per game, 1/3-of-carriers cap per round).
+	if await SecondWindPrompt.offer(self, [solo_controller.human_slot]) != 0:
+		return
 	var sw := solo_controller.second_wind_candidate()
 	var sw_rule := solo_controller.spend_second_wind(sw) if sw != null else ""
 	if not sw_rule.is_empty():
@@ -3402,8 +3410,14 @@ func hotseat_record_activation(slot: int) -> void:
 		_hotseat_turn.side_on_turn = _hotseat_turn.slot_a
 	_hotseat_turn.after_activation(slot, _hotseat_eligible_counts())
 	if _hotseat_turn.side_on_turn == TwoHumanTurn.NONE:
-		await _hotseat_end_round()
-		return
+		_ensure_solo_controller()
+		var again: int = await SecondWindPrompt.offer(self, [_hotseat_turn.slot_a, _hotseat_turn.slot_b])
+		if again == 0:
+			await _hotseat_end_round()
+			return
+		if again < 0:
+			return
+		_hotseat_turn.side_on_turn = again
 	_hotseat_handover_line(slot)
 	_update_round_button()
 	# 3.3a: the host owns the token — after a completed activation it tells every peer the next side.

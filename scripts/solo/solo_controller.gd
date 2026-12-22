@@ -8716,9 +8716,9 @@ static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int, 
 	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch, selected)
 
 
-func _live_second_wind_pool(units: Array[GameUnit], selected := -1) -> Dictionary:
+func _live_second_wind_pool(units: Array[GameUnit], selected := -1, seat := -1) -> Dictionary:
 	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
-	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
+	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot if seat < 0 else seat), -1))
 	return _second_wind_pool(units, uses, starting, selected)
 
 
@@ -8739,11 +8739,25 @@ func second_wind_candidate() -> GameUnit:
 	return best if pool.open else null
 
 
+## The units of side `seat` the rules core lets use Second Wind now (the pool is open and they qualify).
+func second_wind_eligible(seat: int) -> Array[GameUnit]:
+	var out: Array[GameUnit] = []
+	if army_manager == null:
+		return out
+	var units := army_manager.get_game_units_for_player(seat)
+	var pool := _live_second_wind_pool(units, -1, seat)
+	if pool.open:
+		for i in pool.eligible:
+			out.append(units[i])
+	return out
+
+
 func spend_second_wind(unit: GameUnit) -> String:
 	if army_manager == null or unit == null:
 		return ""
-	var units := army_manager.get_game_units_for_player(ai_slot)
-	var spend: Dictionary = _live_second_wind_pool(units, units.find(unit)).get("reopen", {})
+	var seat := int(unit.unit_properties.get("player_id", ai_slot))
+	var units := army_manager.get_game_units_for_player(seat)
+	var spend: Dictionary = _live_second_wind_pool(units, units.find(unit), seat).get("reopen", {})
 	if spend.is_empty():
 		return ""
 	_second_wind_round_uses[str(_second_wind_round_no())] = spend.uses

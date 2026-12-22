@@ -88,7 +88,7 @@ func test_against_the_computer_a_human_carrier_is_asked_and_may_activate_again(t
 	var carrier := _carrier(1, "Missionary", P1_LINE)
 	_unit(2, "Grenzer", P2_LINE).is_activated = true
 
-	_main._solo_after_activation()   # not awaited: it waits on the card
+	RoundHarness.after_activation(_main)   # not awaited: it waits on the card
 	var card: PromptCard = await _wait_for_card()
 	assert_object(card).override_failure_message("no Second Wind prompt for the human carrier:\n" + _log_text()).is_not_null()
 	if card == null:
@@ -107,7 +107,7 @@ func test_a_declined_second_wind_is_logged_and_the_round_goes_on(timeout := 1200
 	var carrier := _carrier(1, "Missionary", P1_LINE)
 	_unit(2, "Grenzer", P2_LINE).is_activated = true
 
-	_main._solo_after_activation()
+	RoundHarness.after_activation(_main)
 	var card: PromptCard = await _wait_for_card()
 	assert_object(card).override_failure_message("no Second Wind prompt:\n" + _log_text()).is_not_null()
 	if card == null:
@@ -135,7 +135,7 @@ func test_two_players_at_one_table_are_asked_before_the_round_closes(timeout := 
 
 	assert_bool(carrier.is_activated).override_failure_message("the carrier is still spent").is_false()
 	assert_int(_main.opr_army_manager.current_round).override_failure_message("the round closed").is_equal(1)
-	assert_int(_main._hotseat_side_on_turn()).override_failure_message("the turn did not go to the carrier's side").is_equal(1)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).override_failure_message("the turn did not go to the carrier's side").is_equal(1)
 
 
 ## The book lets the unit activate again in place of another one, so a player may also start a spent carrier on their
