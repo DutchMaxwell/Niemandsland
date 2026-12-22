@@ -11,16 +11,19 @@ extends GdUnitTestSuite
 ## No inches move: the bands and placements are asserted unchanged where they are cheap to assert.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 const INCH := 0.0254
 const TRAY := Vector3(5.0, 0.0, 0.0)
 
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _epoch_before: int
 
 
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
+	_epoch_before = AiActRecorder.rules_epoch
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
@@ -31,6 +34,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -151,6 +155,39 @@ func test_the_ai_arrival_line_states_the_units_real_ring() -> void:
 		.override_failure_message("a plain Ambush arrival must log 9\"") \
 		.contains(">9\" from your units") \
 		.contains("AI Ambush:")
+
+
+## AoF: Regiments army books 3.6.1, Infiltrate: "may be deployed within 6\" of any table edge, over 9\" away from enemy
+## units". From PENDING_EPOCH_AOFR_INFILTRATE_EDGE (220) the AI infiltrator lands in the 6" band and its line says so;
+## at 219 it still lands on the central objective, anywhere over 3".
+func test_a_regiments_infiltrator_lands_in_the_edge_band_and_says_so_from_its_pending_epoch() -> void:
+	for epoch in [219, 220]:
+		AiActRecorder.rules_epoch = epoch
+		var solo = _main.solo_controller
+		var enemy := _carrier(1, "Watchers %d" % epoch, "human_defense_force", ["Fearless"])
+		var ranger := _carrier(2, "Rangers %d" % epoch, "dwarves", ["Infiltrate"])
+		ranger.unit_properties["game_system"] = "aofr"
+		ranger.unit_properties["ambush_reserve"] = true
+		solo.ambush_reserve = [ranger]
+		solo._deploy_objectives = [Vector2.ZERO]
+		var entries: Array = []
+		for m in enemy.get_alive_models():
+			var mi := m as ModelInstance
+			entries.append({"pos": Vector2(mi.node.global_position.x, mi.node.global_position.z), "min_dist_m": 0.0,
+				"pad_m": SoloController.model_base_radius_m(mi)})
+		assert_object(solo.arrive_one_ambush_unit(_zone(), entries, [], 2, [])).is_equal(ranger)
+		var in_band := true
+		for m in ranger.get_alive_models():
+			var mi := m as ModelInstance
+			in_band = in_band and ArrivalFacade.spot_in_edge_strip(mi.node.global_position,
+				SoloController.model_base_radius_m(mi), _zone(), 6.0 * INCH)
+		var text := ArrivalFacade.ambush_arrival_text(_main, ranger)
+		if epoch == 220:
+			assert_bool(in_band).override_failure_message("at 220 the infiltrator must land within 6\" of an edge").is_true()
+			assert_str(text).contains("AI Infiltrate: Rangers 220 arrives — within 6\" of a table edge, >9\" from your units")
+		else:
+			assert_bool(in_band).override_failure_message("at 219 the old arrival lands on the objective").is_false()
+			assert_str(text).contains("near an objective, >3\" from your units")
 
 
 ## The Versatile pick line names the BOOK rule (Versatile Expert), not the primitive label.
