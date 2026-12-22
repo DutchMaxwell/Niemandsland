@@ -226,3 +226,22 @@ fn aofr_361_lustbound_and_highborn_swap_quick_and_royal_legion() {
     assert_eq!((bands.advance, bands.rush), (2.0, 2.0), "aofr/high_elves Highborn one below");
     assert_eq!((old.royal_legion_range_in, old.royal_legion_charge_in), (0.0, 0.0), "aofr/high_elves Highborn one below");
 }
+
+#[test]
+fn aofr_361_e24_copy_rows_switch_at_the_pending_epoch() {
+    let old = carrier("aofr", "goblins", "Surprise Attack", AOFR_OLD).surprise_attack.expect("old Surprise Attack");
+    let new = carrier("aofr", "goblins", "Surprise Attack", AOFR_NEW).surprise_attack.expect("new Surprise Attack");
+    assert_eq!((old.range_in, new.range_in), (6.0, 12.0));
+    let old = carrier("aofr", "kingdom_of_angels", "Angelic Blessing", AOFR_OLD).ctx;
+    let new = carrier("aofr", "kingdom_of_angels", "Angelic Blessing", AOFR_NEW).ctx;
+    assert!(!old.regen_gate_unmoved && new.regen_gate_unmoved);
+    assert_eq!((old.regen_target_spell, new.regen_target_spell), (4, 2));
+    let old = carrier("aofr", "shadow_stalkers", "Shadowborn", AOFR_OLD).ctx;
+    let new = carrier("aofr", "shadow_stalkers", "Shadowborn", AOFR_NEW).ctx;
+    assert!(!old.ranged_shroud_unmoved && new.ranged_shroud_unmoved);
+    assert_eq!(new.ranged_shroud_name, "Shadowborn");
+    let old = carrier("aofr", "dwarves", "Enhanced Sturdy", AOFR_OLD).ctx;
+    let new = carrier("aofr", "dwarves", "Enhanced Sturdy", AOFR_NEW).ctx;
+    assert_eq!((old.shielded, new.shielded), (false, true));
+    assert_eq!((old.shielded_bonus(), new.shielded_bonus()), (0, 1));
+}

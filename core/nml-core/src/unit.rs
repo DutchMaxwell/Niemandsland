@@ -228,6 +228,9 @@ pub struct Ctx {
     /// `defense` already includes the effect.
     /// H-17b records the rating only for `armor >= BEST_HIT_TARGET && armor < p.defense`, when `armored_defense` improves the printed value.
     pub armor_line: i64,
+    /// The set Defense comes from an AoF: Regiments `Defense(X)` read as Armor (`armor_rule`), so the step log names the
+    /// rule `Defense`; false for `Armor(X)` and for no armor.
+    pub armor_by_defense: bool,
     /// The volley die's own registry params (`assets/solo/rules_mechanics_*
     /// .json`, both "Unpredictable" and "Unpredictable Shooter"): a face at
     /// or under `low_roll_max` is AP(+ap_bonus) on every profile of the
@@ -2992,6 +2995,20 @@ pub fn printed_rule_active(printed: bool, book: impl FnOnce() -> (bool, bool)) -
     }
 }
 
+/// The rating of the rule that sets a unit's Defense to X+, and whether it is the AoF: Regiments `Defense(X)`: `Armor(X)`
+/// (GF Daemons of Change v3.6.1, Armor: "Counts as having Defense X+"), or from `PENDING_EPOCH_AOFR_DEFENSE_ALIAS` a
+/// `Defense(X)` whose map row reads the Armor primitive (AoF: Regiments army books 3.6.1, Defense: "Counts as having
+/// Defense X+"; only the aofr map's `next` does). Every other `Defense(X)` stays the Shielded kind (`shielded_alias_of`).
+fn armor_rule(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (i64, bool) {
+    if unit_rule_active(reg, p, "Armor") {
+        return (unit_rating(&p.special_rules, "Armor"), false);
+    }
+    let by_defense = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_DEFENSE_ALIAS)
+        && has_special_rule(&p.special_rules, "Defense")
+        && reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Defense").is_some_and(|e| e.primitive.as_deref() == Some("Armor"));
+    if by_defense { (unit_rating(&p.special_rules, "Defense"), true) } else { (0, false) }
+}
+
 pub(crate) fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) -> bool {
     printed_rule_active(has_special_rule(&p.special_rules, rule), || {
         let map = reg.rules_for(&p.game_system);
@@ -4246,11 +4263,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     // aliases stay off below `EPOCH_93_DANGER_RULES_RIDER`, byte-exact).
     reg.set_rules_epoch(rules_epoch);
     let trace73 = rule_on(rules_epoch, EPOCH_73_V36) && crate::mv::plain_memo::trace_rules_on();
-    let armor = if unit_rule_active(reg, p, "Armor") {
-        unit_rating(&p.special_rules, "Armor")
-    } else {
-        0
-    };
+    let (armor, armor_by_defense) = armor_rule(reg, p, rules_epoch);
     let morale_bonus = if unit_rule_active(reg, p, "Banner") {
         let map = reg.rules_for(&p.game_system);
         match map.lookup(&p.faction_folder, "Banner") {
@@ -4584,6 +4597,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         unpredictable_shooting: upr_shooting,
         unpredictable_name: upr_name,
         armor_line: if armor >= crate::combat::BEST_HIT_TARGET && armor < p.defense { armor } else { 0 },
+        armor_by_defense,
         // The die's three params come off the carried rule's own registry
         // entry (defaults 1/1/3, the table's `unpredictable_fighter_effect`).
         unpredictable_ap_bonus: upr_ap_bonus,
@@ -10070,7 +10084,7 @@ pub fn table_estimate_ctx(
     let facts = table_unit_facts(reg, host, &heroes, fatigued, rules_epoch);
     let p = &host.p;
     let v36 = rule_on(rules_epoch, EPOCH_73_V36);
-    let armor = if unit_rule_active(reg, p, "Armor") { unit_rating(&p.special_rules, "Armor") } else { 0 };
+    let (armor, _) = armor_rule(reg, p, rules_epoch);
     let morale_bonus = if v36 {
         captured_morale(reg, host, &heroes, rules_epoch).0 - facts.morale_rating
     } else if unit_rule_active(reg, p, "Banner") {
