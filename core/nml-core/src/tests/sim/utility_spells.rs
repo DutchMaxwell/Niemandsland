@@ -242,6 +242,20 @@ use super::*;
         assert!(crate::spell::utility_archetype_of("Psy-Empowerment").is_some());
     }
 
+    /// The release of the rules epochs 182-199: a game recorded at 181 replays Berserker Frenzy without an effect, a new
+    /// game at 199 marks an enemy unit with it.
+    #[test]
+    fn a_recorded_berserker_frenzy_keeps_no_mark_and_a_new_game_marks_an_enemy() {
+        let marks = |e: u32| {
+            let (mut st, statics) = utility_line("Berserker Frenzy");
+            let los = vec![true; st.units()];
+            cast_phase(&statics, &mut st, 0, &los, epoch(e), None);
+            st.buffs.iter().map(Vec::len).sum::<usize>()
+        };
+        assert_eq!(marks(crate::acts::EPOCH_182_GFF_MELEE_MARK - 1), 0, "a recording at 181");
+        assert!(marks(crate::acts::EPOCH_199_MARK_GRANTS) > 0, "a new game at 199");
+    }
+
     /// GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: from `EPOCH_170_MARKED_TARGET_SPELLS`, Coordinated Aggression and
     /// Ancestral Guidance leave an attackers-side once-record ("AP(+1) when shooting" / "Indirect weapons") on the picked
     /// enemy unit; one below they are cast without an effect and the target keeps nothing.
