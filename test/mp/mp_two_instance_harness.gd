@@ -413,6 +413,18 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		_main._hotseat_turn = null
 	elif action == "activate":
 		await _activate(str(payload.get("unit", "")), int(payload.get("slot", 0)))
+	elif action == "setup_second_wind":
+		ok = _setup_second_wind()
+	elif action == "second_wind_activate":
+		# The round's last activation WITHOUT awaiting it: the host then waits on the Second Wind card.
+		var last := _unit(str(payload.get("unit", "")))
+		ok = last != null
+		if ok:
+			last.activate(opr_round())
+			_main.call("hotseat_record_activation", int(payload.get("slot", 0)))
+			_main.network_manager.broadcast_unit_activation(last)
+	elif action == "second_wind_press":
+		ok = _press_second_wind(str(payload.get("button", "")))
 	elif action == "one_core_activate_move_end":
 		ok = await _one_core_activate_move_end(_unit(str(payload.get("unit", ""))))
 	elif action == "setup_wound_alloc":
@@ -956,6 +968,34 @@ func _require_role(required: String, action: String) -> bool:
 ## 3.6: the production activation door, exactly as the radial Activate does — an off-turn side is
 ## refused and the refusal is logged (nothing on the wire), else the unit is marked, the activation
 ## is recorded (which hands the token over / ends the round) and the flag is broadcast.
+## One "Inquisitorial Agent" carrier per seat (same ids on both peers); every other unit is spent, the guest's carrier
+## too, so the host's carrier takes the round's last activation.
+func _setup_second_wind() -> bool:
+	for u in _main.opr_army_manager.get_all_game_units():
+		u.is_activated = true
+	var net_id := 9500
+	for spec in [["mp2_sw_host", 1, "Warden", Vector3(-0.35, 0.0, 0.25)], ["mp2_sw_guest", 2, "Retinue", Vector3(0.35, 0.0, 0.25)]]:
+		var u := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id, 2)
+		if u == null:
+			return false
+		net_id += 2
+		u.unit_properties.merge({"game_system": "gf", "faction_folder": "human_inquisition", "special_rules": ["Inquisitorial Agent"]}, true)
+		u.is_activated = int(spec[1]) == 2
+		_main.opr_army_manager.game_units[u.unit_id] = u
+	return true
+
+
+func _press_second_wind(text: String) -> bool:
+	var card := _main.get_node_or_null("SecondWindCard")
+	if card == null:
+		return false
+	for b in card.find_children("*", "Button", true, false):
+		if (b as Button).text.contains(text):
+			(b as Button).pressed.emit()
+			return true
+	return false
+
+
 func _activate(unit_id: String, slot: int) -> void:
 	var unit := _unit(unit_id)
 	if unit == null:
@@ -1347,6 +1387,7 @@ func _snapshot() -> Dictionary:
 		"rolled_lines": [],
 		"reserve_prompt": ReserveFacade.prompt_open(_main) if _main != null else false,
 		"ambush_card": _find_card("Ambush Re-Deployment") != null,
+		"sw_card": (_main.get_node("SecondWindCard") as PromptCard).title if _main != null and _main.has_node("SecondWindCard") else "",
 		"one_core": {"received": _oc_received.duplicate(), "checks_ok": CoreActivation.checks_ok, "wound_prompt": _wa_prompt.duplicate(), "push_replace": _pr.duplicate(), "dangerous": _dang.duplicate()},
 	}
 	if _main != null and _main.get("object_manager") != null:
@@ -1408,6 +1449,7 @@ func _snapshot() -> Dictionary:
 				"growth": int(unit.unit_properties.get(GROWTH_KEY, 0)),
 				"mission_arrival_round": unit.unit_properties.get("mission_arrival_round", null),
 				"in_reserve": SoloController.unit_in_reserve(unit),
+				"second_wind_used": bool(unit.unit_properties.get("second_wind_used", false)),
 				"markers": markers,
 				"spell_records": records.size(),
 				"spell_move_mod": unit.unit_properties.get("spell_move_mod", null),
