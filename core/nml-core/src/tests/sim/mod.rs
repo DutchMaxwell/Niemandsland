@@ -120,7 +120,7 @@
             reinforcement_used: vec![false; 4],
             second_wind_start: Default::default(),
             second_wind_round: -1,
-            second_wind_uses: 0,
+            second_wind_uses: Default::default(),
             sidestep_budget: Default::default(),
             limited_used: Rc::new(vec![Vec::new(); 4]),
             piercing_tag_used: vec![false; 4],

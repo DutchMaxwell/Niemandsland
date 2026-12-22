@@ -663,12 +663,18 @@ static func step_ledger_of(gu: GameUnit) -> Dictionary:
 
 
 static func _stamp_step_ledger(state: Dictionary, plain: Dictionary, sc: SoloController) -> void:
+	var round_no := sc._second_wind_round_no()
+	var computer := int(sc.ai_slot)
+	var rules := sc.army_manager.rule_state
+	var by_player := {computer: SoloController.second_wind_uses(rules, round_no, computer, computer)}
 	for key in state["units"]:
+		var seat := int(state["units"][key]["player"])
+		if not by_player.has(seat):
+			by_player[seat] = SoloController.second_wind_uses(rules, round_no, seat, computer)
 		var sl := step_ledger_of((state["units"][key] as Dictionary)["unit"])
 		if not sl.is_empty() and plain["units"].has(str(key)):
 			plain["units"][str(key)]["step_ledger"] = sl
-	var round_no := sc._second_wind_round_no()
-	plain["second_wind"] = {"round": round_no, "uses": SoloController.second_wind_uses(sc.army_manager.rule_state, round_no, int(sc.ai_slot), int(sc.ai_slot))}
+	plain["second_wind"] = {"round": round_no, "uses": by_player[computer], "by_player": by_player}
 
 
 ## P4.D-38a: the once-per-game ignore feat (the Protection Feat family) a table roll spent closes the core's latch: its name
