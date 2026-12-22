@@ -179,6 +179,7 @@ func _drop(att: GameUnit) -> void:
 		moves.append({"node": (m as ModelInstance).node, "inches": 6.0, "path": PackedVector2Array([Vector2(from.x, from.z),
 			Vector2(to.x, to.z)])})
 	att.unit_properties["moved_round"] = 1   # what the drop door stamps (`_on_units_dropped`)
+	assert_bool(_main.attacked_unit_drag_refused(att, 6.0)).override_failure_message("the drop was refused").is_false()
 	await CoreActivation.human_strafing(_main, moves)
 
 
