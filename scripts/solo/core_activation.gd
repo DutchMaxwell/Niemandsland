@@ -4800,6 +4800,15 @@ static func _note_resolved(main, gu: GameUnit) -> void:
 		(_sessions[gu.unit_id] as Dictionary)["resolved"] = true
 
 
+## A rule bought `gu` one more whole activation this round (Second Wind): the marks its earlier one left - resolved by the
+## core, shot, answered by the computer - do not count against it. An un-mark by hand keeps them.
+static func forget_activation(main, gu: GameUnit) -> void:
+	_resolved.erase(gu.unit_id)
+	_resolved_unit.erase(gu.unit_id)
+	main._solo_replied_ids.erase(gu.unit_id)
+	gu.unit_properties.erase("shot_round")
+
+
 ## Whether the core resolved `gu`'s activation (see `_resolved`): the table must not run the beats the core ran.
 static func resolved_by_core(main, gu: GameUnit) -> bool:
 	if gu == null or main.opr_army_manager == null:
