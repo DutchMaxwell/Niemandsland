@@ -1596,6 +1596,35 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             }
         }
     }
+    if let Some(si) = at.filter(|_| !casts_alone && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
+        let board = terrain.is_valid().then_some(terrain);
+        let trial = placed.as_ref().map(|(p, _)| {
+            let mut tr = state.clone();
+            tr.positions[si] = p.iter().take(tr.positions[si].len()).copied().collect();
+            tr
+        });
+        let targets: Vec<&str> = if kind == CHARGE {
+            action.charge.as_deref().into_iter().collect()
+        } else {
+            action.shoot.as_deref().into_iter()
+                .chain(action.split.iter().flatten().map(|s| s.target.as_str())).collect()
+        };
+        for ti in targets.iter().filter_map(|k| state.roster.index.get(*k).copied()) {
+            let post = (kind != CHARGE).then_some(trial.as_ref()).flatten();
+            if let Some(reason) = crate::sim::instinctive_target_refusal(statics, state, board, si, kind, ti, seams)
+                .or_else(|| post.and_then(|tr| crate::sim::instinctive_target_refusal(statics, tr, board, si, kind, ti, seams)))
+            {
+                return ActStep::Refused { index: at_intent, reason };
+            }
+        }
+        if targets.is_empty() {
+            if let Some(text) = crate::sim::instinctive_declined_line(statics, state, board, si, seams)
+                .or_else(|| trial.as_ref().and_then(|tr| crate::sim::instinctive_declined_line(statics, tr, board, si, seams)))
+            {
+                moved.push(LogLine { rule: "instinctive", category: Category::Combat, side: state.player[si], text, detail: None });
+            }
+        }
+    }
     let faces: Vec<Vec<u8>> = t.iter().filter_map(|x| if let Input::Faces(f) = x { Some(f.clone()) } else { None }).collect();
     // The spike's non-tray seed: a plain activation never draws from it.
     let reached_wound = std::cell::RefCell::new(Vec::new());

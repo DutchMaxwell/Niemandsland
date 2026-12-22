@@ -268,45 +268,25 @@ use super::*;
 
     #[test]
     fn instinctive_advance_toward_farther_enemy_does_not_earn_bonus_from_199() {
-        use crate::activation::{step_activation, ActStep, Input};
         let (mut st, statics, board) = instinctive_fixture(10.0, 14.0);
         // Near at (+10", 0), Far at (-14", 0). Advancing 6" toward Far puts unit at (-6", 0):
         // Far is now 8" and Near is 16", but Near was closer BEFORE the move.
         st.positions[2] = vec![[-14.0 * IN2M, 0.0, 0.0], [-14.0 * IN2M, 0.0, 1.5 * IN2M]];
-        let s199 = Seams {
-            rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS,
-            tray_exact: true,
-            moved_shoot: true,
-            ..Seams::default()
+        let hit_target = |epoch: u32| -> i64 {
+            let seams = Seams { rules_epoch: epoch, tray_exact: true, moved_shoot: true, ..Seams::default() };
+            let mut tray = Tray::supplied(vec![vec![1; 4], vec![1; 4]]);
+            tray.place(vec![[-6.0 * IN2M, 0.0, 0.0], [-6.0 * IN2M, 0.0, 1.5 * IN2M]], vec![]);
+            let act = Action {
+                kind: ADVANCE, unit: "att".into(), dest: None, shoot: Some("far".into()),
+                charge: None, patient: false, split: None, traced: None, teleport: None,
+            };
+            let (_, shot) = resolve_stochastic_tray_on_board(
+                &statics, &st, &act, &board, seams, &mut GodotRng::new(0), &mut tray,
+            ).expect("resolved");
+            shot.rolls.iter().find(|r| r.kind == "attack" && r.owner == "Goblins").expect("hit roll").target
         };
-        let s198 = Seams {
-            rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS - 1,
-            tray_exact: true,
-            moved_shoot: true,
-            ..Seams::default()
-        };
-        let adv_far = vec![
-            Input::Begin,
-            Input::Placed {
-                at: vec![[-6.0 * IN2M, 0.0, 0.0], [-6.0 * IN2M, 0.0, 1.5 * IN2M]],
-                trails: vec![],
-                pose: None,
-            },
-            Input::Intent {
-                kind: ADVANCE, shoot: Some("far".into()), split: None, charge: None,
-                no_step: false, no_defender_step: false, teleport: None,
-            },
-        ];
-        let step = step_activation(&statics, &st, "att", &board, s199, &adv_far, false);
-        assert!(
-            matches!(step, ActStep::NeedRoll { target: 4, .. }),
-            "advancing toward Far must not make Far the closest target or grant +1 at 199: got {step:?}"
-        );
-        let step198 = step_activation(&statics, &st, "att", &board, s198, &adv_far, false);
-        assert!(
-            matches!(step198, ActStep::NeedRoll { target: 3, .. }),
-            "at 198 legacy post-move closest keeps +1: got {step198:?}"
-        );
+        assert_eq!(hit_target(crate::acts::EPOCH_199_MARK_GRANTS), 4, "advancing toward Far must not grant +1 at 199");
+        assert_eq!(hit_target(crate::acts::EPOCH_199_MARK_GRANTS - 1), 3, "at 198 legacy post-move closest keeps +1");
     }
 
     #[test]
@@ -345,4 +325,114 @@ use super::*;
         };
         assert_eq!(save_count(crate::acts::EPOCH_199_MARK_GRANTS - 1), 4, "at 198 post-advance closest triggers surge_closest");
         assert_eq!(save_count(crate::acts::EPOCH_199_MARK_GRANTS), 4, "at 199 post-advance closest must still trigger surge_closest");
+    }
+
+    #[test]
+    fn instinctive_step_refuses_non_closest_shot_split_charge_and_advance_toward_far() {
+        use crate::activation::{step_activation, ActStep, Input};
+        let (mut st, statics, board) = instinctive_fixture(8.0, 11.0);
+        st.positions[2] = vec![[-11.0 * IN2M, 0.0, 0.0], [-11.0 * IN2M, 0.0, 1.5 * IN2M]];
+        let s199 = Seams { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, tray_exact: true, moved_shoot: true, ..Seams::default() };
+        let s198 = Seams { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS - 1, tray_exact: true, moved_shoot: true, ..Seams::default() };
+
+        // HOLD shot at Far refused at 199, allowed at 198.
+        let shot_far = vec![Input::Begin, Input::Intent {
+            kind: HOLD, shoot: Some("far".into()), split: None, charge: None,
+            no_step: false, no_defender_step: false, teleport: None,
+        }];
+        let ActStep::Refused { reason, .. } = step_activation(&statics, &st, "att", &board, s199, &shot_far, false) else {
+            panic!("shot at Far must be refused at 199");
+        };
+        assert!(reason.contains("Instinctive") && reason.contains("Near"), "{reason}");
+        assert!(matches!(step_activation(&statics, &st, "att", &board, s198, &shot_far, false), ActStep::NeedRoll { .. }));
+
+        // Split fire sending a weapon at Far refused at 199.
+        let split_far = vec![Input::Begin, Input::Intent {
+            kind: HOLD, shoot: Some("near".into()),
+            split: Some(vec![
+                crate::io::SplitShot { member: "att".into(), weapon: "Rifle".into(), target: "near".into() },
+                crate::io::SplitShot { member: "att".into(), weapon: "Pistol".into(), target: "far".into() },
+            ]),
+            charge: None, no_step: false, no_defender_step: false, teleport: None,
+        }];
+        assert!(matches!(step_activation(&statics, &st, "att", &board, s199, &split_far, false), ActStep::Refused { .. }));
+
+        // Charge at Far refused at 199, allowed at 198.
+        let charge_far = vec![Input::Begin, Input::Intent {
+            kind: CHARGE, shoot: None, split: None, charge: Some("far".into()),
+            no_step: false, no_defender_step: false, teleport: None,
+        }];
+        assert!(matches!(step_activation(&statics, &st, "att", &board, s199, &charge_far, false), ActStep::Refused { .. }));
+        assert!(matches!(step_activation(&statics, &st, "att", &board, s198, &charge_far, false), ActStep::NeedRoll { .. }));
+
+        // Point 5: Advancing 6" toward Far (now 5" vs Near 14") must STILL be refused at 199 (pre-move target pinned).
+        let adv_far = vec![
+            Input::Begin,
+            Input::Placed { at: vec![[-6.0 * IN2M, 0.0, 0.0], [-6.0 * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None },
+            Input::Intent { kind: ADVANCE, shoot: Some("far".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
+        ];
+        assert!(matches!(step_activation(&statics, &st, "att", &board, s199, &adv_far, false), ActStep::Refused { .. }),
+            "advancing toward Far must still be refused when Near was closer pre-move");
+
+        // Ending without attack at 199: Done (never blocked) + 1 instinctive log line; 0 when Shaken or at 198.
+        let idle = vec![Input::Begin, Input::Intent {
+            kind: HOLD, shoot: None, split: None, charge: None,
+            no_step: true, no_defender_step: false, teleport: None,
+        }];
+        let ActStep::Done { lines, .. } = step_activation(&statics, &st, "att", &board, s199, &idle, false) else {
+            panic!("idle must not block");
+        };
+        assert_eq!(lines.iter().filter(|l| l.rule == "instinctive").count(), 1, "{lines:?}");
+        let mut shaken = st.clone();
+        shaken.shaken[0] = true;
+        let ActStep::Done { lines: sl, .. } = step_activation(&statics, &shaken, "att", &board, s199, &idle, false) else { panic!("shaken") };
+        assert_eq!(sl.iter().filter(|l| l.rule == "instinctive").count(), 0);
+        let ActStep::Done { lines: l198, .. } = step_activation(&statics, &st, "att", &board, s198, &idle, false) else { panic!("198") };
+        assert_eq!(l198.iter().filter(|l| l.rule == "instinctive").count(), 0);
+    }
+
+    #[test]
+    fn instinctive_menu_enforces_pre_move_closest_and_falls_back_past_impassable() {
+        use crate::menu::{candidates_tuned, Tuning};
+        let (mut st, mut statics, board) = instinctive_fixture(10.0, 14.0);
+        st.positions[2] = vec![[-14.0 * IN2M, 0.0, 0.0], [-14.0 * IN2M, 0.0, 1.5 * IN2M]];
+        statics[1].ctx.defense = 2;
+        statics[1].ctx.tough = 3;
+        st.wounds[1] = vec![3, 3];
+        st.objectives = vec![crate::state::Objective { pos: [0.0, 0.0, 10.0 * IN2M], owner: 0 }];
+        let tuning = Tuning { wide_shoot: true, all_targets: 4, ..Tuning::default() };
+
+        // Point 5: at 199 every candidate attacks Near (no Advance-toward-Far, no idle Hold/Rush).
+        let c199 = candidates_tuned(&st, &board, &statics, 0, &mut Scratch::default(), tuning);
+        assert!(!c199.is_empty());
+        assert!(c199.iter().all(|c| c.shoot.is_some() || c.charge.is_some()), "no non-attack candidate: {c199:?}");
+        assert!(
+            c199.iter().all(|c| c.shoot.as_deref().unwrap_or("near") == "near" && c.charge.as_deref().unwrap_or("near") == "near"),
+            "must never offer Far (including Advance toward Far): {c199:?}"
+        );
+
+        // Point 1: Near behind impassable barrier (cannot charge, can shoot), no other enemy -> falls back to HOLD shoot Near.
+        let mut st_blk = st.clone();
+        st_blk.positions[1] = vec![[6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 1.5 * IN2M]];
+        st_blk.alive[2] = 0;
+        st_blk.positions[2].clear();
+        statics[1].ctx.tough = 9;
+        st_blk.wounds[1] = vec![9, 9];
+        let barrier = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
+            walls: vec![[[3.0 * IN2M, -15.0 * IN2M], [3.0 * IN2M, 15.0 * IN2M]]],
+            cell_params: crate::terrain::CellParams {
+                table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M,
+            },
+            ..Default::default()
+        });
+        let cb = candidates_tuned(&st_blk, &barrier, &statics, 0, &mut Scratch::default(), tuning);
+        assert!(cb.iter().any(|c| c.shoot.as_deref() == Some("near")), "must fall back to shooting Near: {cb:?}");
+        assert!(cb.iter().all(|c| c.charge.as_deref() != Some("near")), "must not offer blocked charge: {cb:?}");
+
+        // At 198: bare HOLD and Far remain in the menu.
+        statics[0].rules_epoch = crate::acts::EPOCH_199_MARK_GRANTS - 1;
+        statics[0].ctx.rules_epoch = crate::acts::EPOCH_199_MARK_GRANTS - 1;
+        let c198 = candidates_tuned(&st, &board, &statics, 0, &mut Scratch::default(), tuning);
+        assert!(c198.iter().any(|c| c.kind == HOLD && c.shoot.is_none()), "198 keeps bare HOLD");
+        assert!(c198.iter().any(|c| c.shoot.as_deref() == Some("far")), "198 allows Far");
     }
