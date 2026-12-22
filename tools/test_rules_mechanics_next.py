@@ -176,6 +176,18 @@ def test_aofr_e24_changed_rows_read_the_sibling_edition_behind_the_pending_epoch
     assert len(rows) == 31 and digest_rows(rows) == "00bef29be0d47b8b4d88d27432eb460cd40435799a553f32eedba5ebdc274e01"
 
 
+def test_aofr_modeled_list_does_not_claim_rows_born_at_the_pending_epoch():
+    """The aofr `modeled` list is not epoch-gated: a name whose only aofr rows are born at epoch 216
+    would lose its manual note before the flip. Names with a live older row (Guarded, Precise) stay allowed."""
+    aofr = _assets()["aofr"]
+    live_below = {name for _, name, entry in _rows(aofr)
+                  if entry.get("primitive") and entry.get("since_epoch", 0) < AOFR_361_EPOCH}
+    pending_only = {name for _, name, entry in _rows(aofr)
+                    if entry.get("since_epoch") == AOFR_361_EPOCH and name not in live_below}
+    assert pending_only
+    assert not (set(aofr["modeled"]) & pending_only), sorted(set(aofr["modeled"]) & pending_only)
+
+
 def test_sibling_361_encoding_prefers_the_own_faction_row_and_refuses_conflicts():
     aof = {"common": {}, "factions": {
         "one": {"Clash": {"primitive": "Shred", "params": {"extra_wound_per_save_one": 1}}},
