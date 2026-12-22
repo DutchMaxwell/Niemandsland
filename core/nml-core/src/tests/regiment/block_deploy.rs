@@ -1,0 +1,101 @@
+//! The opponent deploys a regiment as one block. Book: AoF: Regiments Advanced Rules v3.6.1, Deploying Armies, General
+//! Movement (1" from other units); spec RG-13. Metres, 25 mm bases, a 6 ft x 4 ft table.
+use crate::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY as NOW;
+use crate::deployment::{across_yaw, block_spec, deploy_base_radius_of, deploy_turn, ModelShape, Occupied, Placement, Rect, UnitSpec};
+use crate::regiment::obb_gap_m;
+use crate::terrain::{obb_edges_m, Obb, Terrain};
+
+const BASE_M: f64 = 0.025;
+const INCH_M: f64 = 0.0254;
+/// The far side's 12" zone, its centre toward +z.
+const FAR: Rect = Rect { pos: (-0.9144, 0.3048), size: (1.8288, 0.3048) };
+
+fn regiment(n: usize, heroes: &[[f64; 2]], zone: &Rect) -> UnitSpec {
+    wide(n, 5, heroes, zone)
+}
+
+fn wide(n: usize, files: usize, heroes: &[[f64; 2]], zone: &Rect) -> UnitSpec {
+    let mut s = UnitSpec {
+        key: "Block".into(),
+        model_count: (n + heroes.len()) as i64,
+        model_shapes: vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 25, tough: 1, n: n + heroes.len() }],
+        block: Some(block_spec([BASE_M, BASE_M], n, heroes, files, across_yaw(zone))),
+        ..UnitSpec::default()
+    };
+    s.base_r_m = deploy_base_radius_of(&s);
+    s
+}
+
+/// The square bases of a placed block of `n` models and its heroes' bases.
+fn bases(p: &Placement, n: usize, heroes: &[[f64; 2]], yaw: f64) -> Vec<Obb> {
+    assert_eq!(p.models.len(), n + heroes.len());
+    let he = |i: usize| if i < n { [BASE_M / 2.0; 2] } else { heroes[i - n].map(|v| v / 2.0) };
+    p.models.iter().enumerate().map(|(i, m)| Obb { c: [m.0, m.1], he: he(i), yaw, kind: crate::terrain::NONE, slabs: Vec::new() }).collect()
+}
+
+fn inside(b: &Obb, z: &Rect) -> bool {
+    let end = z.end();
+    obb_edges_m(b.c, b.he, b.yaw).iter().all(|(p, _)| p[0] >= z.pos.0 - 1e-6 && p[0] <= end.0 + 1e-6 && p[1] >= z.pos.1 - 1e-6 && p[1] <= end.1 + 1e-6)
+}
+
+/// The side's units one after another, as the live table asks: placed bases carried as half widths.
+fn deploy(units: &[UnitSpec], zone: &Rect, objectives: &[(f64, f64)]) -> (Vec<Placement>, Vec<String>) {
+    let (mut occupied, mut friends, mut out, mut lines) = (Vec::new(), Vec::<Occupied>::new(), Vec::new(), Vec::new());
+    for (i, s) in units.iter().enumerate() {
+        let (p, events) = deploy_turn(s, (i % 3) as i64 + 1, zone, None, None, &mut occupied, &friends, &[], objectives, &Terrain::default(), NOW);
+        friends.extend(p.models.iter().map(|&pos| Occupied { pos, radius: BASE_M / 2.0 }));
+        lines.extend(events.into_iter().map(|e| e.rule));
+        out.push(p);
+    }
+    (out, lines)
+}
+
+/// The spec's scenario: a 20-model block in a 12" zone, with the objective pulling it to the zone's inner and side edge.
+/// Every base lies within the zone, the models touch in ranks of five and the front rank stands toward the enemy.
+#[test]
+fn a_block_of_twenty_deploys_whole_in_the_zone_facing_the_enemy_edge() {
+    for (zone, objective) in [(FAR, (0.9, 0.0)), (Rect { pos: (-0.9144, -0.6096), size: (1.8288, 0.3048) }, (-0.9, 0.0)), (Rect { pos: (-0.9144, -0.6096), size: (0.3048, 1.2192) }, (0.0, 0.6))] {
+        let yaw = across_yaw(&zone);
+        let (p, lines) = deploy(&[regiment(20, &[], &zone)], &zone, &[objective]);
+        let all = bases(&p[0], 20, &[], yaw);
+        assert!(all.iter().all(|b| inside(b, &zone)) && lines.is_empty(), "{zone:?}: {:?} {lines:?}", p[0].spot);
+        assert!(obb_gap_m(&all[0], &all[1]) < 1e-6 && obb_gap_m(&all[0], &all[5]) < 1e-6, "base to base");
+        let (s, c) = yaw.sin_cos();
+        let ahead = |b: &Obb| b.c[0] * s + b.c[1] * c;
+        assert!((ahead(&all[0]) - ahead(&all[15]) - 3.0 * BASE_M).abs() < 1e-6, "the front rank is ahead of the last");
+        let to_enemy = -(zone.centre().0 * s + zone.centre().1 * c);
+        assert!(to_enemy > 0.1, "{zone:?} faces across: {yaw}");
+    }
+}
+
+/// Eight blocks of seven shapes fill a 30" wide zone, so the search has to go by the real bases: every pair stays at least
+/// 1" apart, base edge to base edge, and every base in the zone. RED: the block's inch dropped (0.16" apart); the corners
+/// of the placed bases ignored (0.997" apart).
+#[test]
+fn blocks_keep_an_inch_from_each_other_in_a_full_zone() {
+    let zone = Rect { pos: (-0.381, 0.3048), size: (0.762, 0.3048) };
+    let sizes = [(4, 4), (3, 3), (15, 5), (15, 5), (20, 5), (9, 3), (1, 1), (10, 5)];
+    let units: Vec<UnitSpec> = sizes.iter().map(|&(n, files)| wide(n, files, &[], &zone)).collect();
+    let (placed, lines) = deploy(&units, &zone, &[(0.0, 0.2)]);
+    let all: Vec<Vec<Obb>> = placed.iter().zip(&sizes).map(|(p, &(n, _))| bases(p, n, &[], across_yaw(&zone))).collect();
+    assert!(all.iter().flatten().all(|b| inside(b, &zone)) && lines.is_empty(), "{lines:?}");
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            let gap = a.iter().flat_map(|x| b.iter().map(move |y| obb_gap_m(x, y))).fold(f64::INFINITY, f64::min);
+            assert!(gap >= INCH_M - 1e-6, "{:.3} in apart", gap / INCH_M);
+        }
+    }
+}
+
+/// The whole rectangle must fit: a block of seven takes the ground of ten, its empty files too, and a Hero whose base does
+/// not fit into the ranks stands beside the block, inside the zone as well. RED: only the models' own places checked.
+#[test]
+fn the_empty_files_and_a_hero_beside_the_block_need_room_too() {
+    let hero = [0.060, 0.060];
+    let b = regiment(7, &[hero], &FAR).block.unwrap();
+    assert_eq!((b.cells.len(), b.models.len()), (11, 8), "two ranks of five and the Hero");
+    let (p, _) = deploy(&[regiment(7, &[hero], &FAR)], &FAR, &[(-0.9, 0.0)]);
+    let all = bases(&p[0], 7, &[hero], b.yaw);
+    assert!(all.iter().all(|b| inside(b, &FAR)));
+    assert!(all[..7].iter().all(|m| obb_gap_m(m, &all[7]) > -1e-6) && obb_gap_m(&all[4], &all[7]) < 1e-6, "the Hero touches the front rank's end");
+}

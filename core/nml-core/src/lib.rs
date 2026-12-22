@@ -44,6 +44,7 @@ pub mod playout;
 pub mod playout_memo;
 pub mod regiment;
 pub mod regiment_move;
+mod regiment_terrain;
 pub mod rng;
 pub mod rollout;
 pub mod round;

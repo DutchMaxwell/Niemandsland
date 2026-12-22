@@ -5,18 +5,9 @@ not there yet and what to watch for. The full done / in-progress / planned break
 [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md); the forward-looking plan is in
 [`ROADMAP.md`](ROADMAP.md).
 
-## Known in 0.3.16.0-alpha
+## Known in the development build
 
-- In Grimdark Future, **NACHTMAHR** scored about 6 percentage points lower against our test
-  opponent than in 0.3.15 (350 games, 95% range −10.7 to −1.9). The gain of about 6 percentage
-  points in Age of Fantasy is still uncertain (100 games, 95% range −0.3 to +13.3).
-- **Age of Fantasy: Regiments online:** When the AI or the rules automation moves a regiment (an
-  AI seat, or a room with automatic rules), the other player's table can keep the block at its old
-  place. Moving a regiment by hand is not affected. A fix is planned for 0.3.17.
-- **Firefight / Skirmish — Takedown:** Takedown has not yet been tried in a real game (no bundled
-  opponent list carries it).
-- **Firefight — one spell by hand:** Berserker Frenzy (Berserker Clans) is not automated yet; when it
-  is cast, the battle log names it and asks you to apply it by hand.
+- **Solo play.** How NACHTMAHR’s playing strength compares with 0.3.16 is still unknown.
 
 ## By design (not bugs)
 
@@ -113,7 +104,8 @@ not there yet and what to watch for. The full done / in-progress / planned break
 - **Auto buff-tokens** from special rules use a curated list + a heuristic (auras / buffs /
   `+1`-`-1` / re-rolls). It won't catch every faction's custom rule; missed ones are a one-line map
   addition.
-- **Large armies** can briefly hitch on first import while each new model is parsed (cached after).
+- **Large armies** may pause on first import as the game reads each new model. The game caches
+  those models for later use. The length of any pause is unknown.
 
 ## Found a bug? Send us a report
 

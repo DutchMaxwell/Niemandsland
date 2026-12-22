@@ -367,9 +367,11 @@ The newest slot is offered by CONTINUE / the load dialog and announced by toast 
 ## Multiplayer
 
 - `network_manager.gd` — ENet host/join, state sync, RPCs (models, terrain, rotation,
-  table size, wounds/markers/activation) with batched updates. Regiment-specific
-  sync: `broadcast_regiment_frontage` / `sync_regiment_frontage` (frontage cycle)
-  and `broadcast_regiment_wounds` / `sync_regiment_wounds` (pooled-tough counter).
+  table size, wounds/markers/activation) with batched updates. Regiment messages pair
+  `broadcast_regiment_frontage` with `sync_regiment_frontage` for width,
+  `broadcast_regiment_wounds` with `sync_regiment_wounds` for pooled wounds and
+  `broadcast_regiment_pose` with `sync_regiment_pose` for the tray and its members
+  after an automatic move or a board resync.
 - `relay_multiplayer_peer.gd` — custom `MultiplayerPeer` that carries the game's RPC traffic
   over a WebSocket relay for internet play.
 - `relay/` — standalone Python WebSocket relay server (Fly.io deployable); see
@@ -440,5 +442,5 @@ GPU, recent log files) and scrubs room codes, file paths and player names before
 
 ## Tests
 
-gdUnit4 suites in `test/`; Python tests in `relay/` and in `core/nml-core-py/tests/python/` (165 pytest files, run by CI: `PYTHONPATH=core/nml-core-py/python python3 -m pytest core/nml-core-py/tests/python -q -x --timeout 900`); the Rust workspace tests run in `.github/workflows/rust.yml`.
+gdUnit4 suites in `test/`; Python tests in `relay/` and in `core/nml-core-py/tests/python/` (170 pytest files, run by CI: `PYTHONPATH=core/nml-core-py/python python3 -m pytest core/nml-core-py/tests/python -q -x --timeout 900`); the Rust workspace tests run in `.github/workflows/rust.yml`.
 Runner commands in [`DEVELOPMENT.md`](DEVELOPMENT.md).

@@ -287,6 +287,14 @@ fn heroes_in_room(state: &State, u: usize) -> Option<(usize, Vec<(usize, HeroCel
     Some((f, heroes.into_iter().zip(room).collect()))
 }
 
+/// Every host cell of a block's whole rectangle, `[x, z]` in metres in the block's frame, the empty files of a short last
+/// rank among them: the ground a block with these joined Heroes takes (`hero_block_slots`; a Hero beside it aside).
+pub fn block_cells(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
+    let (f, room) = hero_room(host, n, heroes, frontage.max(1), frontage.max(1));
+    let total = n + room.iter().flatten().map(Vec::len).sum::<usize>();
+    slot_offsets(&vec![host; total.div_ceil(f) * f], f)
+}
+
 /// A block's slots with its joined Heroes, `[x, z]` in metres in the block's frame (as `slot_offsets`): the `n` host
 /// models first, then one slot per hero (the centre of its base). A hero that fits (`hero_room`) stands first in the
 /// front row on its cells and pushes the host models back; they fill the free cells in their own order. A hero that

@@ -315,3 +315,37 @@ fn below_the_epoch_the_step_ignores_the_pose() {
     let (after, _) = done(step(&st, OLD, RUSH, shifted(&st, 2.0, 0.0), pose(2.0, 0.0, 0.0)));
     assert_eq!(after.regiment[0], st.regiment[0]);
 }
+
+/// A wall across x from -10" to 10" at `z_in` inches.
+fn walled(z_in: f64) -> Terrain {
+    painted(crate::terrain::FOREST, &[], |p| p.walls = vec![[[-10.0 * IN2M, z_in * IN2M], [10.0 * IN2M, z_in * IN2M]]])
+}
+
+/// RED on main: a straight leg that crosses a wall is refused, for the whole block and at both ends of the path.
+#[test]
+fn a_leg_through_a_wall_is_refused() {
+    let st = table(0.0, -9.0);
+    let wall = walled(-4.0);
+    assert_eq!(refused(go(&st, &wall, NEW, RUSH, vec![], pose(0.0, 0.0, 0.0))), "Block: a block's move may not cross a wall");
+    assert!(matches!(go(&st, &wall, NEW, RUSH, vec![], pose(0.0, -6.5, 0.0)), Check::Ok { .. }), "stopping short is legal");
+    assert!(matches!(go(&st, &walled(3.0), NEW, RUSH, vec![], pose(0.0, -2.0, 0.0)), Check::Ok { .. }), "a wall beyond the end");
+    assert!(matches!(go(&st, &wall, OLD, RUSH, shifted(&st, 0.0, 9.0), pose(0.0, 0.0, 0.0)), Check::Ok { .. }), "one epoch below, as before");
+}
+
+/// The pivot is walked by nobody: a wall stub only the turning corners sweep does not refuse the turn.
+#[test]
+fn a_wall_only_the_pivot_sweeps_does_not_refuse_it() {
+    let st = table(0.0, 0.0);
+    let stub = painted(crate::terrain::FOREST, &[], |p| p.walls = vec![[[1.6 * IN2M, 1.7 * IN2M], [1.8 * IN2M, 1.7 * IN2M]]]);
+    assert!(matches!(go(&st, &stub, NEW, HOLD, vec![], pose(0.0, 0.0, 90.0)), Check::Ok { .. }));
+}
+
+/// A Flying block moves through terrain (walls too), as the loose move does.
+#[test]
+fn a_flying_block_crosses_a_wall() {
+    let mut st = table(0.0, -9.0);
+    let mut list = st.profiles.list.clone();
+    list[0].special_rules = vec!["Flying".into()];
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    assert!(matches!(go(&st, &walled(-4.0), NEW, RUSH, vec![], pose(0.0, 0.0, 0.0)), Check::Ok { .. }));
+}

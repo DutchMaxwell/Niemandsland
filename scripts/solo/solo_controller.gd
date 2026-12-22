@@ -7409,7 +7409,7 @@ func _deploy_place_id(id: int) -> GameUnit:
 	if res.is_empty():
 		return null   # fail closed: deploy_spot logged the core's refusal; the unit stays on its tray
 	var spot: Vector2 = res["spot"]
-	_land_core_models(unit, spot, res["models"])
+	_land_core_models(unit, spot, res["models"], float(res.get("yaw", NAN)))
 	(_deploy_alt.get_or_add("placed", []) as Array).append(unit)
 	# containment for the cleanup (Bug 8), the core's answer: the side zone (under its catalog shape), a Scout's
 	# band, or none for a Vanguard unit it pushed ahead
@@ -7474,10 +7474,13 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
 	var kind := deploy_unit_kind(unit)
 	var enemy_bases := bases_of_slot(human_slot)
+	var reg := army_manager.regiments.get(unit.unit_id) as Regiment if _is_regiment(unit) else null
+	var block: Variant = {"hosts": unit.get_alive_models().size(), "frontage": reg.tray.frontage} \
+		if reg != null and is_instance_valid(reg.tray) else null   # the tray the core places as one block
 	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
 			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"], "place_in_in": kind["place_in_in"],
 			"regiment": _is_regiment(unit), "skirmish": kind["skirmish"],
-			"facing_rad": _deploy_facing_rad(unit, first)},
+			"facing_rad": _deploy_facing_rad(unit, first), "block": block},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
 		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
 		"occupied": discs.call(_deploy_alt["occupied"]), "friends": discs.call(friends),
@@ -7501,10 +7504,13 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 	return res
 
 
-## Land a placed unit on the core's model rows (host first, then joined heroes); a regiment reforms as its tray.
-func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array) -> void:
+## Land a placed unit on the core's model rows (host first, then joined heroes); a regiment reforms as its tray, turned
+## to the core's `yaw` when it deploys as one block.
+func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array, yaw := NAN) -> void:
 	var alive: Array = _deploy_models(unit)
 	if _is_regiment(unit) or models.size() != alive.size():
+		if _is_regiment(unit) and not is_nan(yaw):
+			(army_manager.regiments[unit.unit_id] as Regiment).tray.global_rotation.y = yaw
 		_place_unit_at(unit, spot, "deploy")
 		return
 	for i in range(alive.size()):

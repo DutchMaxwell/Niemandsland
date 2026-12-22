@@ -1,5 +1,5 @@
 """SELFPLAY-BOARD: self-play plays a game on its list's rules-book table (`nml_core.book_board_in`), not on a fixed 72 x 48.
-A Firefight game deploys inside the 48 x 48 table; a gf game keeps the 72 x 48 front line it always had."""
+A Firefight game deploys inside the 48 x 48 table; a gf or aofr game keeps the 72 x 48 front line it always had."""
 import json
 import sys
 from pathlib import Path
@@ -19,6 +19,7 @@ ALPHA, BETA = FIX / "goldtest_alpha_400.json", FIX / "goldtest_beta_400.json"
 def test_the_book_tables():
     assert list(nml_core.book_board_in("gff")) == [48.0, 48.0]
     assert list(nml_core.book_board_in("aofs")) == [48.0, 48.0]
+    assert list(nml_core.book_board_in("aofr")) == [72.0, 48.0]
     assert list(nml_core.book_board_in("gf")) == [72.0, 48.0]
 
 
@@ -45,12 +46,12 @@ def test_a_firefight_game_deploys_inside_the_48_in_table(monkeypatch):
     assert (sp.TABLE_W_IN, sp.TABLE_D_IN) == (72.0, 48.0), "the module table is restored after the game"
 
 
-def test_a_gf_game_keeps_the_72_in_front_line(monkeypatch, tmp_path):
+def _played_on_a_72x48_board(monkeypatch, tmp_path, system: str) -> list[list[float]]:
     lists = []
     for src in (ALPHA, BETA):
         data = json.loads(src.read_text(encoding="utf-8"))
-        data["gameSystem"] = "gf"
-        dst = tmp_path / src.name.replace("goldtest", "goldtestgf")
+        data["gameSystem"] = system
+        dst = tmp_path / src.name.replace("goldtest", "goldtest" + system)
         dst.write_text(json.dumps(data), encoding="utf-8")
         lists.append(dst)
     board = json.loads((FIX / "board_1.json").read_text(encoding="utf-8"))
@@ -66,7 +67,14 @@ def test_a_gf_game_keeps_the_72_in_front_line(monkeypatch, tmp_path):
 
     monkeypatch.setattr(sp, "deploy_zone", spy)
     sp.play_game(1, lists[0], lists[1], REPO, tmp_path)
-    assert max(abs(x) for x, _ in placed) > 24.0, "a gf front line still spans the 72 in table"
+    return placed
+
+
+@pytest.mark.parametrize("system", ["gf", "aofr"])
+def test_a_game_keeps_its_72_in_book_table(monkeypatch, tmp_path, system):
+    placed = _played_on_a_72x48_board(monkeypatch, tmp_path, system)
+    assert placed, "the game deployed nothing - the spy saw no deploy_zone"
+    assert max(abs(x) for x, _ in placed) > 24.0, "a %s game still spans the 72 in table" % system
 
 
 def test_a_banked_board_of_another_size_with_terrain_is_refused(tmp_path):

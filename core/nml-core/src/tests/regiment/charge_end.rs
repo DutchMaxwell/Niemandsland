@@ -1,0 +1,130 @@
+//! A whole charge: the approach, then flush on the charged facing; the target realigns when another unit stands in the way.
+//! Book: AoF: Regiments Advanced Rules v3.6.1, Charge Moves; spec RG-15, RG-16. Inches; the target's block centre is the
+//! origin and it faces +z (its left is +x); 25 mm bases, so a rank of five is 4.92" wide and 0.98" deep.
+use super::charge_reach::{facing_off, put, BASE_IN, BASE_M, TOUCH_IN};
+use super::*;
+use crate::regiment::{block, gap_in, obb_gap_m, overlaps, Arc, Block};
+use crate::regiment_move::{charge_end, charge_pose, ChargeEnd, Pose};
+use crate::terrain::Obb;
+
+const OVERLAP_M: f64 = 0.0005;
+
+/// `st` with unit `u` (and its joined Heroes) carried to `to`.
+fn carried(st: &State, u: usize, to: Pose) -> State {
+    let (b, mut e) = (block(st, u).unwrap(), st.clone());
+    let frame = Block { centre: to.centre, facing_rad: to.facing_rad, ..b };
+    for m in std::iter::once(u).chain(st.attached[u].iter().copied()) {
+        e.positions[m] = st.positions[m].iter().map(|&p| frame.to_world(b.to_local(p))).collect();
+    }
+    let pose = e.regiment[u].as_mut().unwrap();
+    (pose.facing_rad, pose.anchor) = (to.facing_rad, frame.to_world([0.0, b.half_extents[1]]));
+    e
+}
+
+/// The board after `end`.
+fn after(st: &State, end: &ChargeEnd) -> State {
+    let e = carried(st, 0, end.charger);
+    end.target.map_or(e.clone(), |t| carried(&e, 1, t))
+}
+
+/// How many models of unit `u` stand in base contact with unit `v`, both square blocks.
+fn in_contact(st: &State, u: usize, v: usize) -> usize {
+    let bases = |u: usize| -> Vec<Obb> {
+        let yaw = block(st, u).unwrap().facing_rad;
+        st.positions[u].iter().map(|p| Obb { c: [p[0], p[2]], he: [BASE_M / 2.0; 2], yaw, kind: crate::terrain::NONE, slabs: Vec::new() }).collect()
+    };
+    bases(u).iter().filter(|a| bases(v).iter().any(|b| obb_gap_m(a, b) <= TOUCH_IN * IN2M)).count()
+}
+
+fn clear(st: &State) -> bool {
+    [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)].iter().all(|&(u, v)| st.positions[v].is_empty() || overlaps(st, u, v, OVERLAP_M) != Some(true))
+}
+
+/// The spec's front charge, from straight ahead and from askew: both front edges flush, five models of each in contact.
+#[test]
+fn a_front_charge_ends_with_five_models_of_each_in_contact() {
+    for (x, deg) in [(0.0, 180.0), (3.0, 215.0), (-2.0, 140.0)] {
+        let st = facing_off(10, 10, 5, [x, 10.0], deg);
+        let end = charge_end(&st, 0, 1, "A", 12.0, false).unwrap();
+        let e = after(&st, &end);
+        assert_eq!((end.side, end.target), (Some(Arc::Front), None), "{x} {deg}: {end:?}");
+        assert_eq!((in_contact(&e, 0, 1), in_contact(&e, 1, 0)), (5, 5), "{x} {deg}: {end:?}");
+        assert!(clear(&e) && ((end.charger.facing_rad - std::f64::consts::PI).sin()).abs() < 1e-9, "{x} {deg}: {end:?}");
+    }
+}
+
+/// A model of a third unit stands where the right end of the charger would come to rest: the charger closes up beside it
+/// with as many models in contact as fit. RED: only the unhindered place tried.
+#[test]
+fn the_shuffle_stops_beside_another_unit() {
+    let mut st = facing_off(10, 10, 5, [-1.0, 10.0], 180.0);
+    put(&mut st, 2, 1, 1, [2.2, 2.4], 0.0);
+    let end = charge_end(&st, 0, 1, "A", 12.0, true).unwrap();
+    let e = after(&st, &end);
+    assert_eq!((end.side, end.target), (Some(Arc::Front), None), "{end:?}");
+    assert!((end.charger.centre[0] / IN2M - (2.2 - 3.0 * BASE_IN)).abs() < 1e-6, "right beside it: {end:?}");
+    assert!(clear(&e) && gap_in(&e, 0, 2).unwrap() < 1e-6 && gap_in(&e, 0, 1).unwrap() < 1e-6);
+}
+
+/// A rank of five stands an inch before the target's front, so no block fits flush between them. The charger comes past
+/// it onto the target's corner and the target realigns onto the charger (design L8); an Immobile target does not (L9) and
+/// the charger takes the next facing, its left flank. RED: no realignment; Immobile ignored; only the charged facing tried.
+#[test]
+fn the_target_realigns_when_the_charger_cannot_and_an_immobile_one_is_charged_elsewhere() {
+    let mut st = facing_off(10, 10, 5, [5.5, 8.0], 205.0);
+    put(&mut st, 2, 5, 5, [0.0, 2.5 * BASE_IN], 0.0);
+    let end = charge_end(&st, 0, 1, "A", 12.0, false).unwrap();
+    let e = after(&st, &end);
+    let turned = end.target.expect("the target realigns");
+    assert_eq!((end.side, end.charger), (Some(Arc::Front), end.approach.path.to), "{end:?}");
+    assert!(((turned.facing_rad - end.charger.facing_rad - std::f64::consts::PI).sin()).abs() < 1e-9, "square to the charger");
+    assert!(clear(&e) && gap_in(&e, 0, 1).unwrap() < 1e-6 && in_contact(&e, 0, 1) > 1, "{end:?}");
+    let held = charge_end(&st, 0, 1, "A", 12.0, true).unwrap();
+    let e = after(&st, &held);
+    assert_eq!((held.side, held.target), (Some(Arc::FlankLeft), None), "{held:?}");
+    assert!(clear(&e) && in_contact(&e, 0, 1) > 1, "{held:?}");
+}
+
+/// Two ranks of three stand close before an Immobile target's front, on both sides of the charger's way: it reaches the front
+/// with a corner, but no block fits flush on any side, so it stays as it came into contact. RED: such a charge refused.
+#[test]
+fn where_nothing_fits_the_charger_stays_as_it_came_into_contact() {
+    let mut st = facing_off(10, 10, 5, [-3.0, 5.5], 107.0);
+    put(&mut st, 2, 3, 3, [1.5, 2.75], 135.0);
+    put(&mut st, 3, 3, 3, [-4.25, 1.0], 180.0);
+    let end = charge_end(&st, 0, 1, "A", 12.0, true).unwrap();
+    let e = after(&st, &end);
+    assert_eq!((end.side, end.charger, end.target), (Some(Arc::Front), end.approach.path.to, None), "{end:?}");
+    assert!(clear(&e) && gap_in(&e, 0, 1).unwrap() <= TOUCH_IN, "{end:?}");
+}
+
+/// A Hero joined to the target covers its left flank, one joined to the charger stands proud of its front: the flush pose
+/// touches with the Heroes and puts no base on another. RED on the block frames alone.
+#[test]
+fn a_flush_pose_makes_room_for_joined_heroes() {
+    let mut st = facing_off(10, 10, 5, [10.0, 0.0], 270.0);
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![3], vec![2], vec![], vec![]]), Rc::new(vec![None, None, Some(1), Some(0)]));
+    let r = st.radii[2][0];
+    let (a, t) = (block(&st, 0).unwrap(), block(&st, 1).unwrap());
+    (st.positions[2], st.alive[2]) = (vec![t.to_world([t.half_extents[0] + r, 0.0])], 1);
+    (st.positions[3], st.alive[3]) = (vec![a.to_world([0.0, a.half_extents[1] + 0.5 * IN2M - r])], 1);
+    let to = charge_pose(&st, 0, 1, Arc::FlankLeft).unwrap();
+    let e = carried(&st, 0, to);
+    let hero_gap = ((e.positions[3][0][0] - e.positions[2][0][0]).hypot(e.positions[3][0][2] - e.positions[2][0][2]) - 2.0 * r) / IN2M;
+    assert!(hero_gap.abs() < 1e-6, "the two Heroes touch: {hero_gap}");
+    assert!((to.centre[0] / IN2M - (2.5 * BASE_IN + 2.0 * r / IN2M + 0.5 + BASE_IN)).abs() < 1e-6, "{to:?}");
+}
+
+/// A target without a block has no facing: the charger stays as it came into contact. One no facing of which can be
+/// reached is not charged at all, and the reason is the charged facing's.
+#[test]
+fn a_lone_target_keeps_the_contact_pose_and_an_unreachable_one_is_refused() {
+    let mut st = facing_off(1, 10, 5, [0.0, 8.0], 180.0);
+    st.regiment[1] = None;
+    let end = charge_end(&st, 0, 1, "A", 12.0, false).unwrap();
+    assert_eq!((end.side, end.charger, end.target), (None, end.approach.path.to, None));
+    let mut blocked = facing_off(10, 10, 5, [0.0, 11.0], 180.0);
+    put(&mut blocked, 2, 1, 1, [0.0, 6.0], 0.0);
+    let why = format!("A: a block may never move through another unit ({})", blocked.roster.keys[2]);
+    assert_eq!(charge_end(&blocked, 0, 1, "A", 12.0, false).unwrap_err(), why);
+}
