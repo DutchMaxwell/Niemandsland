@@ -12,7 +12,7 @@
 # (default 0 = every batch) — re-run the script (its own resumability picks up
 # where the last invocation left off) to continue under a watcher.
 #
-# Usage:  farm/m3_oracle.sh
+# Usage:  tools/research/m3_oracle.sh
 # Env:    ARMY_DIR=$HOME/ai_lists_gf         army-list source
 #         OUT_ROOT=$HOME/selfplay_out/m3_oracle
 #         GODOT=$HOME/bin/godot
@@ -23,7 +23,7 @@
 #         GAME_TIMEOUT=600                   per-game timeout (seconds)
 set -euo pipefail
 
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARMY_DIR="${ARMY_DIR:-$HOME/ai_lists_gf}"
 OUT_ROOT="${OUT_ROOT:-$HOME/selfplay_out/m3_oracle}"
 GODOT="${GODOT:-$HOME/bin/godot}"
