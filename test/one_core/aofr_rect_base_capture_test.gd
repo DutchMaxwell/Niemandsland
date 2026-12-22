@@ -60,6 +60,15 @@ func test_from_the_block_epoch_the_capture_carries_width_and_depth() -> void:
 	assert_array(_captured_base(_regiment("25x25").game_unit, BLOCK_EPOCH)).is_equal([25, 25])
 
 
+func test_the_deployment_rows_carry_width_and_depth_too() -> void:
+	var sc: SoloController = _main.solo_controller
+	var gu: GameUnit = _regiment("25x50").game_unit
+	AiActRecorder.rules_epoch = BLOCK_EPOCH
+	assert_array((sc._deploy_base_rows(gu.get_alive_models())[0] as Array).slice(0, 3)).is_equal([false, 25, 50])
+	AiActRecorder.rules_epoch = BLOCK_EPOCH - 1
+	assert_array((sc._deploy_base_rows(gu.get_alive_models())[0] as Array).slice(0, 3)).is_equal([false, 50, 50])
+
+
 func test_a_core_move_stands_the_models_on_the_trays_footprints(timeout := 120000) -> void:
 	AiActRecorder.rules_epoch = BLOCK_EPOCH
 	var reg := _regiment("25x50")
