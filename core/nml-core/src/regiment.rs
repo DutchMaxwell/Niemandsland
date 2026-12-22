@@ -15,7 +15,8 @@
 //! The block frame (design L14): full start frontage wide, back to the rear of the last occupied rank, its front edge on the
 //! pose's anchor. The frame is only the move and pivot frame; distances are measured from real bases (later steps).
 //!
-//! Nothing reads this module yet: the callers come with the change's later tasks.
+//! Nothing reads this module yet: the callers come with the change's later tasks. Slots, rows and front rows below follow
+//! AoF: Regiments Advanced Rules v3.6.1, Unit Formations, Heroes & Units with Mixed Base Sizes and Melee Resolution.
 //!
 //! Rectangles (`terrain::Obb`, world XZ metres: centre, half extents along the local x and z axes, yaw as Godot's
 //! `rotation.y`) are measured by their closest points: the book measures between two models from the closest point of
@@ -106,6 +107,127 @@ pub fn arc_of(block: &Block, p: [f64; 3]) -> Arc {
     } else {
         Arc::FlankRight
     }
+}
+
+/// Models per row in a unit of five or ten, and in a unit of three or six (AoF: Regiments Advanced Rules v3.6.1, Unit
+/// Formations); the widest row any other unit forms.
+const ROW_OF_FIVE: u8 = 5;
+const ROW_OF_THREE: u8 = 3;
+
+/// How far (in files) a short last rank shifts toward the unit's left when its centre falls between two files (spec RG-01c).
+const HALF_FILE: f64 = 0.5;
+
+/// Our slack (metres) for "a whole number of the host's bases": half a millimetre.
+const FIT_SLACK_M: f64 = 0.0005;
+
+/// Models per row of a unit of `models` (AoF: Regiments Advanced Rules v3.6.1, Unit Formations: 5 for 5 / 10, 3 for
+/// 3 / 6). Our reading for the rest: a lone model stands alone, a multiple of five forms rows of five first (15 -> 5),
+/// any other unit the widest row up to five. Equal to the table's `RegimentFormation.default_frontage`.
+pub fn book_frontage(models: usize) -> u8 {
+    if models <= 1 {
+        1
+    } else if models.is_multiple_of(usize::from(ROW_OF_FIVE)) {
+        ROW_OF_FIVE
+    } else if models.is_multiple_of(usize::from(ROW_OF_THREE)) {
+        ROW_OF_THREE
+    } else {
+        models.min(usize::from(ROW_OF_FIVE)) as u8
+    }
+}
+
+/// Each model's slot `[x, z]` in metres in a block of `frontage` files, centred on the origin: rank 0 (the front) toward
+/// +z, files from -x (the unit's right), every cell the size of the unit's largest base, bases touching. `footprints` are
+/// `[width, depth]` in metres. A short last rank stands in the files of the full ranks, centred on the frontage and half a
+/// file toward the unit's own left (+x) when that centre falls between two files (spec RG-01c; AoF: Regiments Advanced
+/// Rules v3.6.1, Unit Formations: edge to edge and corner to corner). Full ranks are a port of the table's
+/// `RegimentFormation.local_offsets` with its f32 seams (Godot's vectors are single precision), so both place the same
+/// bits; the table still centres a short rank on its own models until its layout follows this rule.
+pub fn slot_offsets(footprints: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
+    let n = footprints.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let f = frontage.clamp(1, n);
+    let f32_seam = |v: f64| f64::from(v as f32);
+    let (cell_w, cell_d) = footprints.iter().fold((0.0_f64, 0.0_f64), |(w, d), fp| (w.max(f32_seam(fp[0])), d.max(f32_seam(fp[1]))));
+    let ranks = n.div_ceil(f);
+    (0..n)
+        .map(|i| {
+            let (rank, file) = (i / f, i % f);
+            let in_rank = f.min(n - rank * f);
+            let toward_left = if (f - in_rank) % 2 == 1 { HALF_FILE } else { 0.0 };
+            let x = (file as f64 - (in_rank as f64 - 1.0) / 2.0 + toward_left) * cell_w;
+            let z = ((ranks as f64 - 1.0) / 2.0 - rank as f64) * cell_d;
+            [f32_seam(x), f32_seam(z)]
+        })
+        .collect()
+}
+
+/// The `(files, ranks)` of host cells joined Hero `hero` covers when its base fits into host `host`'s formation, else
+/// `None` (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes: a fitting footprint stands first
+/// in the front row). Our reading of "fits": its width and depth are whole numbers of the host's base and it is no wider
+/// than the host's start frontage.
+fn hero_cells(state: &State, host: usize, hero: usize) -> Option<(usize, usize)> {
+    let b = block(state, host)?;
+    let ((w, d), (hw, hd)) = (base_m(state, host), base_m(state, hero));
+    let whole = |v: f64, cell: f64| {
+        let k = (v / cell).round();
+        (k >= 1.0 && (v - k * cell).abs() <= FIT_SLACK_M).then_some(k as usize)
+    };
+    let (files, ranks) = (whole(hw, w)?, whole(hd, d)?);
+    (files <= usize::from(b.start_frontage)).then_some((files, ranks))
+}
+
+/// Does joined Hero `hero`'s base fit into host `host`'s formation (see `hero_cells`)?
+pub fn hero_fits(state: &State, host: usize, hero: usize) -> bool {
+    hero_cells(state, host, hero).is_some()
+}
+
+/// Unit `u`'s living joined Heroes, in join order.
+fn living_heroes(state: &State, u: usize) -> impl Iterator<Item = usize> + '_ {
+    state.attached.get(u).into_iter().flatten().copied().filter(|&h| state.positions.get(h).is_some_and(|p| !p.is_empty()))
+}
+
+/// Unit `u`'s full rows for melee resolution, `None` without a block (AoF: Regiments Advanced Rules v3.6.1, Melee
+/// Resolution; Heroes & Units with Mixed Base Sizes). Rows are whole multiples of the front row at the start, before
+/// Heroes; a fitting joined Hero counts as the models its base covers; one that does not fit counts as one model once
+/// only the last row remains; a unit that started with one model always has one full row.
+pub fn full_rows(state: &State, u: usize) -> Option<usize> {
+    let b = block(state, u)?;
+    if state.regiment[u]?.start_models <= 1 {
+        return Some(1);
+    }
+    let own = state.positions[u].len();
+    let last_row_only = own <= usize::from(b.frontage);
+    let heroes: usize = living_heroes(state, u)
+        .map(|h| match hero_cells(state, u, h) {
+            Some((files, ranks)) => files * ranks,
+            None => usize::from(last_row_only),
+        })
+        .sum();
+    Some((own + heroes) / usize::from(b.start_frontage))
+}
+
+/// The members in unit `u`'s two front rows once its ranks are closed, `(unit, model)` pairs; empty without a block
+/// (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes). Fitting joined Heroes stand first in
+/// the front row, side by side in join order, and push the unit's models back; the unit's models fill the free slots of
+/// both rows in their own order.
+pub fn front_rows_models(state: &State, u: usize) -> Vec<(usize, usize)> {
+    let Some(b) = block(state, u) else {
+        return Vec::new();
+    };
+    let files = usize::from(b.frontage);
+    let (mut out, mut used_files, mut taken) = (Vec::new(), 0, 0);
+    for h in living_heroes(state, u) {
+        if let Some((w, d)) = hero_cells(state, u, h).filter(|&(w, _)| used_files + w <= files) {
+            out.push((h, 0));
+            used_files += w;
+            taken += w * d.min(2);
+        }
+    }
+    let free = (2 * files).saturating_sub(taken);
+    out.extend((0..state.positions[u].len().min(free)).map(|m| (u, m)));
+    out
 }
 
 /// The block's frame as a rectangle (design L14): the move, pivot and arc frame, never a distance.
@@ -560,5 +682,123 @@ mod tests {
         let mut st = posed(REGIMENTS, 7, pose(0.0, 5, 10));
         st.regiment.clear();
         assert!(block(&st, 0).is_none(), "a state without any pose");
+    }
+
+    /// The table's `RegimentFormation.local_offsets` for n = 1, 3, 5, 6, 10, 20 models at the book frontage, 25 mm bases
+    /// except a 25 x 32 mm second model (its depth sets every rank's depth), as the f32 bits of each `[x, z]` (captured
+    /// from a headless Godot run of the table script).
+    const TABLE_LAYOUT: &[(usize, &[[u32; 2]])] = &[
+        (1, &[[0x00000000, 0x00000000]]),
+        (3, &[[0xbccccccd, 0x00000000], [0x00000000, 0x00000000], [0x3ccccccd, 0x00000000]]),
+        (5, &[
+            [0xbd4ccccd, 0x00000000], [0xbccccccd, 0x00000000], [0x00000000, 0x00000000], [0x3ccccccd, 0x00000000],
+            [0x3d4ccccd, 0x00000000],
+        ]),
+        (6, &[
+            [0xbccccccd, 0x3c83126f], [0x00000000, 0x3c83126f], [0x3ccccccd, 0x3c83126f], [0xbccccccd, 0xbc83126f],
+            [0x00000000, 0xbc83126f], [0x3ccccccd, 0xbc83126f],
+        ]),
+        (10, &[
+            [0xbd4ccccd, 0x3c83126f], [0xbccccccd, 0x3c83126f], [0x00000000, 0x3c83126f], [0x3ccccccd, 0x3c83126f],
+            [0x3d4ccccd, 0x3c83126f], [0xbd4ccccd, 0xbc83126f], [0xbccccccd, 0xbc83126f], [0x00000000, 0xbc83126f],
+            [0x3ccccccd, 0xbc83126f], [0x3d4ccccd, 0xbc83126f],
+        ]),
+        (20, &[
+            [0xbd4ccccd, 0x3d449ba6], [0xbccccccd, 0x3d449ba6], [0x00000000, 0x3d449ba6], [0x3ccccccd, 0x3d449ba6],
+            [0x3d4ccccd, 0x3d449ba6], [0xbd4ccccd, 0x3c83126f], [0xbccccccd, 0x3c83126f], [0x00000000, 0x3c83126f],
+            [0x3ccccccd, 0x3c83126f], [0x3d4ccccd, 0x3c83126f], [0xbd4ccccd, 0xbc83126f], [0xbccccccd, 0xbc83126f],
+            [0x00000000, 0xbc83126f], [0x3ccccccd, 0xbc83126f], [0x3d4ccccd, 0xbc83126f], [0xbd4ccccd, 0xbd449ba6],
+            [0xbccccccd, 0xbd449ba6], [0x00000000, 0xbd449ba6], [0x3ccccccd, 0xbd449ba6], [0x3d4ccccd, 0xbd449ba6],
+        ]),
+    ];
+
+    #[test]
+    fn slot_offsets_place_the_same_bits_as_the_table_layout() {
+        for &(n, want) in TABLE_LAYOUT {
+            let fps: Vec<[f64; 2]> = (0..n).map(|i| if i == 1 { [0.025, 0.032] } else { [0.025, 0.025] }).collect();
+            // compared as the exact f64 values: a slot off the f32 grid (no seam) differs from the table's
+            let want: Vec<[f64; 2]> = want.iter().map(|w| [f64::from(f32::from_bits(w[0])), f64::from(f32::from_bits(w[1]))]).collect();
+            assert_eq!(slot_offsets(&fps, usize::from(book_frontage(n))), want, "n = {n}");
+        }
+        assert!(slot_offsets(&[], 5).is_empty());
+    }
+
+    /// Spec RG-01c: a short last rank stands in the files of the full ranks, centred on the frontage, half a file toward
+    /// the unit's left (+x at yaw 0) when the centre falls between files. Seven at five: the second and third files from
+    /// the left (x = +1 and 0 cells); eight: the second to fourth; six: the middle file. RED on centring on its own models.
+    #[test]
+    fn a_short_last_rank_stands_in_the_files_of_the_full_ranks() {
+        let cell = f64::from(0.025_f32);
+        let last_rank_files = |n: usize| -> Vec<f64> {
+            let got = slot_offsets(&vec![[0.025, 0.025]; n], 5);
+            got[5..].iter().map(|o| o[0] / cell).collect()
+        };
+        assert_eq!(last_rank_files(7), [0.0, 1.0]);
+        assert_eq!(last_rank_files(8), [-1.0, 0.0, 1.0]);
+        assert_eq!(last_rank_files(6), [0.0]);
+        let front: Vec<f64> = slot_offsets(&[[0.025, 0.025]; 7], 5)[..5].iter().map(|o| o[0] / cell).collect();
+        assert_eq!(front, [-2.0, -1.0, 0.0, 1.0, 2.0], "the full rank keeps its files");
+    }
+
+    #[test]
+    fn the_book_frontage_is_five_for_five_and_ten_three_for_three_and_six() {
+        let got: Vec<u8> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20].iter().map(|&n| book_frontage(n)).collect();
+        assert_eq!(got, [1, 2, 3, 4, 5, 3, 5, 5, 3, 5, 3, 5, 5]);
+        assert_eq!(book_frontage(0), 1);
+    }
+
+    /// `posed` with its joined Hero "ah" (unit 1) on a base of `hero_mm` (`[0, 0]` = no Hero on the table).
+    fn with_hero(alive: usize, start_models: u16, hero_mm: [f64; 2]) -> crate::state::State {
+        let mut st = posed(REGIMENTS, alive, pose(0.0, 5, start_models));
+        let mut list = st.profiles.list.clone();
+        list.push(list[0].clone());
+        (list[1].base_w_mm, list[1].base_d_mm) = (hero_mm[0], hero_mm[1]);
+        st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+        let r = &*st.roster;
+        st.roster = std::rc::Rc::new(crate::state::Roster { keys: r.keys.clone(), index: r.index.clone(), profile: vec![0, 1, 0, 0] });
+        st.positions[1] = if hero_mm == [0.0, 0.0] { Vec::new() } else { vec![[0.0, 0.0, 0.0]] };
+        st
+    }
+
+    /// The book's example: ten models in rows of five have two full rows, eight have one; a unit that started with one
+    /// model always has one; a unit without a block has none.
+    #[test]
+    fn full_rows_follow_the_book_example() {
+        assert_eq!(full_rows(&with_hero(10, 10, [0.0, 0.0]), 0), Some(2));
+        assert_eq!(full_rows(&with_hero(8, 8, [0.0, 0.0]), 0), Some(1));
+        assert_eq!(full_rows(&with_hero(1, 1, [0.0, 0.0]), 0), Some(1));
+        assert_eq!(full_rows(&with_hero(1, 1, [25.0, 25.0]), 0), Some(1), "a lone model with a Hero still has one");
+        assert_eq!(full_rows(&posed("aof", 10, pose(0.0, 5, 10)), 0), None);
+    }
+
+    /// A fitting Hero counts as the models its base covers (2 x 2 = 4: nine models become two rows); one that does not fit
+    /// counts nothing until only the last row remains, then one model. RED: drop the Hero term -> 9 stays one row.
+    #[test]
+    fn a_fitting_hero_counts_its_cells_and_a_misfit_counts_one_in_the_last_row() {
+        assert_eq!(full_rows(&with_hero(9, 10, [50.0, 50.0]), 0), Some(2));
+        assert_eq!(full_rows(&with_hero(9, 10, [32.0, 32.0]), 0), Some(1));
+        assert_eq!(full_rows(&with_hero(4, 10, [32.0, 32.0]), 0), Some(1), "last row: the misfit counts one model");
+        assert_eq!(full_rows(&with_hero(3, 10, [32.0, 32.0]), 0), Some(0));
+    }
+
+    #[test]
+    fn a_hero_fits_on_whole_bases_no_wider_than_the_start_frontage() {
+        assert!(hero_fits(&with_hero(10, 10, [50.0, 50.0]), 0, 1));
+        assert!(hero_fits(&with_hero(10, 10, [50.0, 25.0]), 0, 1));
+        assert!(hero_fits(&with_hero(10, 10, [25.0, 25.0]), 0, 1));
+        assert!(!hero_fits(&with_hero(10, 10, [32.0, 32.0]), 0, 1), "not a whole number of bases");
+        assert!(!hero_fits(&with_hero(10, 10, [150.0, 25.0]), 0, 1), "six files are wider than five");
+        assert!(!hero_fits(&posed("aof", 10, pose(0.0, 5, 10)), 0, 1), "no block");
+    }
+
+    /// Two rows of five: twelve models put ten in front; a fitting 2 x 2 Hero stands first and takes four slots, so six
+    /// of the unit's models stay in front; a misfit stands beside the unit and takes none.
+    #[test]
+    fn the_front_rows_hold_two_ranks_and_a_fitting_hero_first() {
+        let ids = |v: Vec<(usize, usize)>| v.into_iter().map(|(u, m)| u * 100 + m).collect::<Vec<_>>();
+        assert_eq!(ids(front_rows_models(&with_hero(12, 12, [0.0, 0.0]), 0)), (0..10).collect::<Vec<_>>());
+        assert_eq!(ids(front_rows_models(&with_hero(12, 12, [50.0, 50.0]), 0)), [100, 0, 1, 2, 3, 4, 5]);
+        assert_eq!(ids(front_rows_models(&with_hero(3, 10, [32.0, 32.0]), 0)), [0, 1, 2]);
+        assert!(front_rows_models(&posed("aof", 10, pose(0.0, 5, 10)), 0).is_empty());
     }
 }
