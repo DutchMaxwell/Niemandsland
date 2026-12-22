@@ -44,6 +44,37 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
         assert!(lines(|_, _| {}, vec![]).iter().all(|l| !l.contains("Unpredictable")), "no rule, no line");
     }
 
+    /// Generic `Unpredictable` in melee logs its own rule name (`Unpredictable: ...`), while `Unpredictable Fighter`
+    /// (including alongside `Unpredictable Shooter`) keeps logging `Unpredictable Fighter: ...`. RED: hardcoded `Unpredictable Fighter:`.
+    #[test]
+    fn unpredictable_in_melee_logs_its_own_name() {
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let base = four_unit_line().profiles.list[0].clone();
+        let build = |reg: &mut crate::rules::Registries, rule: &str| {
+            let mut p = base.clone();
+            p.unit_id = "att".into();
+            p.name = "Att".into();
+            p.model_count = 3;
+            p.wounds_max = vec![1; 3];
+            p.game_system = "gff".into();
+            p.faction_folder = "brute_coalitions".into();
+            p.special_rules = vec![rule.into()];
+            UnitStatic::build_for(reg, &p, CURRENT_RULES_EPOCH)
+        };
+        let u_gen = build(&mut reg, "Unpredictable");
+        let u_ftr = build(&mut reg, "Unpredictable Fighter");
+        let gen_low = lines(|s, _| { s[0].ctx.unpredictable = u_gen.ctx.unpredictable; s[0].ctx.unpredictable_name = u_gen.ctx.unpredictable_name; }, vec![vec![2]]);
+        assert!(says(&gen_low, "Unpredictable: Att rolls 2 → AP(+1)"), "{gen_low:?}");
+        assert!(gen_low.iter().all(|l| !l.contains("Unpredictable Fighter")), "{gen_low:?}");
+        let gen_high = lines(|s, _| { s[0].ctx.unpredictable = u_gen.ctx.unpredictable; s[0].ctx.unpredictable_name = u_gen.ctx.unpredictable_name; }, vec![vec![5]]);
+        assert!(says(&gen_high, "Unpredictable: Att rolls 5 → +1 to hit"), "{gen_high:?}");
+        let ftr_low = lines(|s, _| { s[0].ctx.unpredictable = u_ftr.ctx.unpredictable; s[0].ctx.unpredictable_name = u_ftr.ctx.unpredictable_name; }, vec![vec![2]]);
+        assert!(says(&ftr_low, "Unpredictable Fighter: Att rolls 2 → AP(+1)"), "{ftr_low:?}");
+        // Unpredictable Fighter alongside Unpredictable Shooter must never log "Unpredictable Shooter" in melee.
+        let mixed = lines(|s, _| { s[0].ctx.unpredictable = true; s[0].ctx.unpredictable_name = "Unpredictable Shooter"; }, vec![vec![2]]);
+        assert!(says(&mixed, "Unpredictable Fighter: Att rolls 2 → AP(+1)"), "{mixed:?}");
+    }
+
     /// Ravage's direct-wound dice name the rule, the dice and the wounds. RED: they roll silently.
     #[test]
     fn a_ravage_roll_names_its_dice_and_wounds() {

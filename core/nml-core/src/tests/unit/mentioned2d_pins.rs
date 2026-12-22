@@ -194,6 +194,8 @@ use super::*;
             Some(2.0),
             "the raw-name arm reads the base entry's charge_bonus_in"
         );
+        // Below epoch 6 no aura leg hands the bearer the base rule: only the raw-name arm knows it.
+        assert_eq!(pin_unit("gf", "battle_brothers", &["Versatile Reach Aura"], 5).versatile_reach_charge_in, Some(2.0));
         assert_eq!(
             pin_unit("gf", "battle_brothers", &[], epoch).versatile_reach_charge_in,
             None,

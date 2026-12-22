@@ -464,6 +464,9 @@ struct RedeployUnit {
     re_deploy: bool,
     /// The registry's `max_units` for a carrier (2 = the book).
     max_units: i64,
+    /// Already deployed again in this Re-Deployment (a one-at-a-time caller).
+    #[serde(default)]
+    re_deployed: bool,
     /// `[x, y, w, h]` metres: the rectangle this unit's deployment recorded; absent = none. The core takes a side's
     /// zone of record from its first non-Scout row in list order (`deployment::redeploy_side_zone`).
     #[serde(default)]
@@ -485,6 +488,9 @@ struct RedeployQuery {
     first_side: i64,
     table_ft: [f64; 2],
     rules_epoch: u32,
+    /// Most units to re-place in this call; absent = all.
+    #[serde(default)]
+    limit: Option<usize>,
 }
 
 /// Re-Deployment (`deployment::redeployment_pass_from`): who may be moved, how many and in which order are the core's;
@@ -509,6 +515,7 @@ pub fn redeploy(query_json: &str, terrain: &Variant) -> Result<VarDictionary, St
             scout: u.scout,
             ignores_terrain: u.ignores_terrain,
             re_deploy: u.re_deploy,
+            re_deployed: u.re_deployed,
             re_deploy_max_units: Some(u.max_units),
             facing_rad: u.facing_rad,
             model_shapes,
@@ -527,7 +534,7 @@ pub fn redeploy(query_json: &str, terrain: &Variant) -> Result<VarDictionary, St
     let objectives: Vec<(f64, f64)> = q.objectives.iter().map(|o| (o[0], o[1])).collect();
     let [side1, side2] = &mut sides;
     let out = deployment::redeployment_pass_from_row_zones(&specs[0], &specs[1], side1, side2, &row_zones[0], &row_zones[1],
-        z(q.zones[0]), z(q.zones[1]), &objectives, board, first, q.rules_epoch);
+        z(q.zones[0]), z(q.zones[1]), &objectives, board, first, q.rules_epoch, q.limit.unwrap_or(usize::MAX));
     let mut rows = VarArray::new();
     for r in &out.re_placed {
         let side = &sides[(r.side - 1) as usize];

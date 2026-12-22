@@ -1793,8 +1793,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# until the end of the activation all models with this rule in it either get +4\" range when
 	# shooting, or move +2\" when charging."): the AI picks the CHARGE mode exactly when the +2" turns
 	# its target's charge from out-of-reach into reachable (the one case where the choice flips the
-	# decision — documented heuristic); otherwise the +4" range mode (re-derived through the working-
-	# reach seam so Aircraft/Shrouding penalties apply to the boosted base).
+	# decision — documented heuristic); otherwise the +4" range mode, which every shot of the unit has anyway.
 	if RulesRegistry.unit_rule_active(unit, "Versatile Reach"):
 		var vr_charge_in := float(RulesRegistry.unit_param(unit, "Versatile Reach", "charge_bonus_in", 2.0))
 		var vr_range_in := float(CoreActivation.shoot_flags(unit)["versatile_reach_range_in"])
@@ -1810,14 +1809,11 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 				enemy_dist, advance, vr_charge_in, vr_range_in)
 		if vr_unlocks and vr_charge_better:
 			bands = CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat, vr_charge_in)
-		elif shoot_range > 0:
-			shoot_range = int(CoreActivation.reach_vs(self,
-				float(CoreActivation.joined_reach_in(self, unit)) + vr_range_in, target_unit, unit))
-			if not vr_unlocks:
-				record_decision({"kind": "target", "unit": unit.get_name(),
-					"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
-					"candidates": [], "chosen": "+%.0f\" range" % vr_range_in, "why": "versatile reach: range mode",
-					"data": {"shoot_range_in": shoot_range}})
+		elif shoot_range > 0 and not vr_unlocks:   # shoot_range has the +4": the core's reach carries it from rules epoch 199
+			record_decision({"kind": "target", "unit": unit.get_name(),
+				"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
+				"candidates": [], "chosen": "+%.0f\" range" % vr_range_in, "why": "versatile reach: range mode",
+				"data": {"shoot_range_in": shoot_range}})
 	# The core folds the target's attackers-side Rapid Charge grant (Mark record, #845 option (b): this charge only) and
 	# its Melee Shrouding (-3" to a min. of 6") into the working charge band; the table names both.
 	var rcm_bonus := float(bands.get("rapid_mark_in", 0.0))

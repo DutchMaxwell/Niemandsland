@@ -77,6 +77,10 @@ pub struct UnitSpec {
     pub skirmish: bool,
     #[serde(default)]
     pub re_deploy: bool,
+    /// Re-Deployment: this unit was already deployed again (a one-at-a-time caller says so): not picked again, and it
+    /// counts against its side's cap.
+    #[serde(default)]
+    pub re_deployed: bool,
     /// The registry entry's own `max_units` — `RulesRegistry.unit_param(gu,
     /// "Re-Deployment", "max_units", 2)` (solo_controller.gd:9778) via
     /// list_to_profile.py's `_rules_of_primitive`, the same read the
@@ -3195,7 +3199,7 @@ pub fn redeploy_eligible(specs: &[UnitSpec], side: &SideDeploy) -> Vec<usize> {
     if redeploy_cap(specs) == 0 { return Vec::new(); }
     specs.iter().enumerate().filter_map(|(i, s)| {
         let placed = side.placements.iter().any(|p| p.key == s.key);
-        (s.model_count > 0 && !s.ambush && placed).then_some(i)
+        (s.model_count > 0 && !s.ambush && !s.re_deployed && placed).then_some(i)
     }).collect()
 }
 
@@ -3302,11 +3306,11 @@ pub fn redeploy_side_zone(specs: &[UnitSpec], side: &SideDeploy, row_zones: &[Op
 pub fn redeployment_pass_from_row_zones(
     specs1: &[UnitSpec], specs2: &[UnitSpec], side1: &mut SideDeploy, side2: &mut SideDeploy,
     row_zones1: &[Option<Rect>], row_zones2: &[Option<Rect>], fallback1: Rect, fallback2: Rect,
-    objectives: &[(f64, f64)], board: &Terrain, first_side: usize, rules_epoch: u32,
+    objectives: &[(f64, f64)], board: &Terrain, first_side: usize, rules_epoch: u32, limit: usize,
 ) -> RedeployPass {
     let zone1 = redeploy_side_zone(specs1, side1, row_zones1, fallback1);
     let zone2 = redeploy_side_zone(specs2, side2, row_zones2, fallback2);
-    redeployment_pass_from(specs1, specs2, side1, side2, &zone1, &zone2, objectives, board, first_side, rules_epoch)
+    redeployment_pass_limited(specs1, specs2, side1, side2, &zone1, &zone2, objectives, board, first_side, rules_epoch, limit)
 }
 
 /// [`redeployment_pass`] with the side that activates next (`first_side` 0 = side 1, 1 = side 2). From
@@ -3320,6 +3324,16 @@ pub fn redeployment_pass_from_row_zones(
 pub fn redeployment_pass_from(
     specs1: &[UnitSpec], specs2: &[UnitSpec], side1: &mut SideDeploy, side2: &mut SideDeploy,
     zone1: &Rect, zone2: &Rect, objectives: &[(f64, f64)], board: &Terrain, first_side: usize, rules_epoch: u32,
+) -> RedeployPass {
+    redeployment_pass_limited(specs1, specs2, side1, side2, zone1, zone2, objectives, board, first_side, rules_epoch, usize::MAX)
+}
+
+/// [`redeployment_pass_from`] that re-places at most `limit` units in this call: the table's alternation with a player
+/// asks for one at a time, marking what already moved (`UnitSpec::re_deployed`).
+#[allow(clippy::too_many_arguments)]
+fn redeployment_pass_limited(
+    specs1: &[UnitSpec], specs2: &[UnitSpec], side1: &mut SideDeploy, side2: &mut SideDeploy,
+    zone1: &Rect, zone2: &Rect, objectives: &[(f64, f64)], board: &Terrain, first_side: usize, rules_epoch: u32, limit: usize,
 ) -> RedeployPass {
     let mut out = RedeployPass::default();
     if !rule_on(rules_epoch, EPOCH_33_REDEPLOYMENT) { return out; } // below: the choice stays table-side
@@ -3342,9 +3356,11 @@ pub fn redeployment_pass_from(
     }
     if rule_on(rules_epoch, EPOCH_122_REDEPLOY_BOOK) {
         let mut pool = [redeploy_eligible(specs[0], sides[0]), redeploy_eligible(specs[1], sides[1])];
-        let mut left = [0, 1].map(|side| if pool[side].is_empty() { 0 } else { redeploy_cap(specs[side]) });
+        let mut left = [0, 1].map(|side| if pool[side].is_empty() { 0 } else {
+            redeploy_cap(specs[side]).saturating_sub(specs[side].iter().filter(|s| s.re_deployed).count())
+        });
         let mut turn = first_side.min(1);
-        while left[0] > 0 || left[1] > 0 {
+        while (left[0] > 0 || left[1] > 0) && out.re_placed.len() < limit {
             if left[turn] > 0 {
                 let mut best: Option<(usize, (f64, f64), f64)> = None;
                 for &ci in &pool[turn] {
@@ -5684,6 +5700,31 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
             (far_in > limit_in).then_some(DeployBreak::PastEdge { far_in, limit_in })
         }
     }
+}
+
+/// Why a player's Vanguard placement breaks its rule (`vanguard_place_break`), in inches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VanguardBreak {
+    /// A base reaches `far_in` from where its model was deployed, past the rule's `limit_in`.
+    TooFar { far_in: f64, limit_in: f64 },
+    /// A base stands `gap_in` from base `enemy`; the rule asks for more than `limit_in`.
+    EnemyGap { gap_in: f64, enemy: usize, limit_in: f64 },
+}
+
+/// GF / AoF army books v3.6.1, Vanguard (Union Assault, Fanatic, Drakesworn read the same): a deployed unit may be placed
+/// anywhere fully within `reach_in` of its position, over 9" from enemy units without the rule. `from` is where each model of
+/// `unit` was deployed, so several drags are one displacement; `enemies` are the bases that count (`scout_gap_foes`). Neither
+/// the zone nor a mission's gates bind it, as in the opponent's own `vanguard_free_place`.
+pub fn vanguard_place_break(unit: &[JudgedBase], from: &[(f64, f64)], enemies: &[JudgedBase], reach_in: f64, rules_epoch: u32) -> Option<VanguardBreak> {
+    let far_in = unit.iter().zip(from)
+        .flat_map(|(m, f)| m.outline().into_iter().map(|b| (v2_dist(b.pos, *f) + b.radius) / crate::IN2M))
+        .fold(0.0, f64::max);
+    if far_in > reach_in + 1e-6 {
+        return Some(VanguardBreak::TooFar { far_in, limit_in: reach_in });
+    }
+    let gaps = enemies.iter().enumerate().flat_map(|(enemy, e)| unit.iter().map(move |m| (m.gap_in(e, rules_epoch), enemy)));
+    gaps.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|g| g.0 <= VANGUARD_GAP_IN)
+        .map(|(gap_in, enemy)| VanguardBreak::EnemyGap { gap_in, enemy, limit_in: VANGUARD_GAP_IN })
 }
 
 /// Why a hand-placed unit breaks the deployment ORDER (`deploy_order_break`, warn and allow).
