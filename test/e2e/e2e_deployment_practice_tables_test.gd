@@ -23,6 +23,13 @@ func test_fantasy_ambush(timeout := 90000) -> void:
 	})
 
 
+func test_grimdark_scout(timeout := 90000) -> void:
+	await _load_table("gf", "Scout", {
+		"line": ["Battle Brothers", 5, 130], "special": ["Pathfinders", 5, 120, "Forward Sentries"],
+		"enemy_line": ["Warriors", 5, 80], "enemy_special": ["Destroyer Snakes", 3, 220, "Elite Vanguard"],
+	})
+
+
 func _load_table(system: String, rule: String, roster: Dictionary) -> void:
 	var path := "res://assets/tutorial/scenarios/p_%s_%s.nml" % [system, rule.to_lower()]
 	assert_bool(FileAccess.file_exists(path)).override_failure_message("Missing " + path).is_true()
@@ -33,6 +40,16 @@ func _load_table(system: String, rule: String, roster: Dictionary) -> void:
 	await Boot.settle(get_tree(), 6)
 	assert_int(await main.save_manager.load_game(path)).is_equal(OK)
 	await Boot.settle(get_tree())
+	_check_table(main, system, rule, roster)
+	var copy := "user://practice_%s_%s_%d.nml" % [system, rule, OS.get_process_id()]
+	assert_int(main.save_manager.save_game(copy)).is_equal(OK)
+	assert_int(await main.save_manager.load_game(copy)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(copy))
+	await Boot.settle(get_tree())
+	_check_table(main, system, rule, roster)
+
+
+func _check_table(main: Node, system: String, rule: String, roster: Dictionary) -> void:
 	var manager: OPRArmyManager = main.opr_army_manager
 	assert_str(manager.table_system).is_equal(system)
 	assert_int(manager.game_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
@@ -59,5 +76,8 @@ func _load_table(system: String, rule: String, roster: Dictionary) -> void:
 		assert_str(unit.unit_properties.game_system).is_equal(system)
 		assert_bool(CoherencyChecker.check_unit_coherency(unit).valid).override_failure_message(tag).is_true()
 		assert_bool(unit.has_special_rule(rule)).is_equal(tag.ends_with("special"))
-		assert_dict(unit.unit_properties.item_grants).is_empty()
+		if expected.size() > 3:
+			assert_array(unit.unit_properties.item_grants.get(expected[3], [])).contains([rule])
+		else:
+			assert_dict(unit.unit_properties.item_grants).is_empty()
 	assert_that(remaining).is_empty()
