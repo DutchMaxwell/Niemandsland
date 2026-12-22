@@ -4979,10 +4979,9 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		return _try_open_dash(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main)
 	if mode == 0 or mode == 3:
-		if mode == 3:
-			var dec := str(instinctive_check(main.solo_controller, gu, AiDecision.Action.HOLD).get("declined", ""))
-			if not dec.is_empty():
-				main._log_rule_event(BattleLog.Category.COMBAT, dec)
+		var dec := str(instinctive_check(main.solo_controller, gu, AiDecision.Action.HOLD).get("declined", ""))
+		if not dec.is_empty():
+			main._log_rule_event(BattleLog.Category.COMBAT, dec)
 		return _try_open_dash(main, gu)
 	var t: Array = (_sessions[gu.unit_id]["transcript"] as Array).duplicate()
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})

@@ -218,34 +218,36 @@ func test_player_instinctive_refuses_non_closest_shot_and_charge_across_seats() 
 ## When no valid target exists, ends quietly with no Instinctive line.
 func test_player_instinctive_end_without_attack_logs_one_line_and_does_not_block() -> void:
 	_seat("solo")
-	var att := _unit(1, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
-	var near := _unit(2, "Near", 10.0, {"defense": 4}, [])
-	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
-	CoreActivation.open_session(_main, att)
-	var lines: Array = []
-	var tap: Callable = Harness._line_tap(lines)
-	_main.battle_log.entry_added.connect(tap)
-	var blocked: bool = await CoreActivation.end(_main, att)
-	_main.battle_log.entry_added.disconnect(tap)
-	assert_bool(blocked).override_failure_message("End must not block the player: %s" % [lines]).is_false()
-	var inst_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("Instinctive"))
-	assert_int(inst_lines.size()).override_failure_message("expected 1 Instinctive line on End without attack, got %s" % [inst_lines]).is_equal(1)
-	if not inst_lines.is_empty():
-		assert_str(str(inst_lines[0])).contains("Near")
-	Harness._free_units(_main, [att, near])
-	CoreActivation.reset_all(_main)
-	await get_tree().process_frame
+	for cap in [ObjectManager.MovementCap.OFF, ObjectManager.MovementCap.CHARGE]:
+		var att := _unit(1, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
+		var near := _unit(2, "Near", 10.0, {"defense": 4}, [])
+		_main.object_manager.set_movement_cap(cap)
+		CoreActivation.open_session(_main, att)
+		var lines: Array = []
+		var tap: Callable = Harness._line_tap(lines)
+		_main.battle_log.entry_added.connect(tap)
+		var blocked: bool = await CoreActivation.end(_main, att)
+		_main.battle_log.entry_added.disconnect(tap)
+		assert_bool(blocked).override_failure_message("End must not block the player (cap=%d): %s" % [cap, lines]).is_false()
+		var inst_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("Instinctive"))
+		assert_int(inst_lines.size()).override_failure_message("expected 1 Instinctive line on End without attack (cap=%d), got %s" % [cap, inst_lines]).is_equal(1)
+		if not inst_lines.is_empty():
+			assert_str(str(inst_lines[0])).contains("Near")
+		Harness._free_units(_main, [att, near])
+		CoreActivation.reset_all(_main)
+		await get_tree().process_frame
 
 	var att2 := _unit(1, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
 	var far_out := _unit(2, "Out", 30.0, {"defense": 4}, [])
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
 	CoreActivation.open_session(_main, att2)
-	lines.clear()
-	_main.battle_log.entry_added.connect(tap)
+	var lines2: Array = []
+	var tap2: Callable = Harness._line_tap(lines2)
+	_main.battle_log.entry_added.connect(tap2)
 	var blocked2: bool = await CoreActivation.end(_main, att2)
-	_main.battle_log.entry_added.disconnect(tap)
+	_main.battle_log.entry_added.disconnect(tap2)
 	assert_bool(blocked2).is_false()
-	var inst_lines2: Array = lines.filter(func(l: String) -> bool: return l.contains("Instinctive"))
+	var inst_lines2: Array = lines2.filter(func(l: String) -> bool: return l.contains("Instinctive"))
 	assert_int(inst_lines2.size()).override_failure_message("no valid target = no Instinctive line: %s" % [inst_lines2]).is_equal(0)
 	Harness._free_units(_main, [att2, far_out])
 	CoreActivation.reset_all(_main)

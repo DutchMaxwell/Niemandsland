@@ -548,7 +548,7 @@ impl NmlCore {
         let has_valid = if targets.is_empty() {
             mk >= 0
         } else {
-            nml_core::sim::instinctive_has_valid(&slot.statics, state, board, si, kind == nml_core::acts::CHARGE, seams)
+            nml_core::sim::instinctive_has_valid(&slot.statics, state, board, si, kind == nml_core::sim::CHARGE, seams)
         };
         vdict! { "ok" => true, "has_valid" => has_valid, "refused" => &refused,
             "declined" => declined.unwrap_or_default(), "mandatory_kind" => mk, "mandatory_target" => mt }
