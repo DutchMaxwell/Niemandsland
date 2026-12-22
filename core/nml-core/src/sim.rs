@@ -1690,7 +1690,7 @@ fn blast_spill_morale(
         if let Some(line) = shooting_morale_line(next, statics, seams, un, nj, alive_before, wounds_before) {
             say_rule(tray, "morale", next.player[nj], || line);
         }
-        tray_morale(next, statics, nj, false, seams, tray, shot, over_in, None);
+        land_morale_for(next, statics, nj, false, true, None, seams, tray, shot, over_in, None);
     }
 }
 
@@ -1899,7 +1899,7 @@ pub(crate) fn tray_breath_attack(
     land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, ti, before);
     if shooting_morale_trigger(next, statics, seams, ut, ti, alive_before, wounds_before) {
-        tray_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
+        land_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
     }
 }
 
@@ -2452,7 +2452,7 @@ fn surprise_strike(
     land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
-        tray_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
+        land_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
     }
 }
 
@@ -2916,7 +2916,7 @@ pub(crate) fn tray_strafing(
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
     say_scourge(tray, next.player[target], &shot.log[log_from..]);
     if trigger {
-        tray_morale(next, statics, target, false, seams, tray, shot, Some(d), None);
+        land_morale_for(next, statics, target, false, true, None, seams, tray, shot, Some(d), None);
     }
 }
 
@@ -2989,7 +2989,7 @@ pub(crate) fn tray_storm_attack(
                 land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
                 land_chain_report(statics, next, tray, best, before);
                 if shooting_morale_trigger(next, statics, seams, ut, best, alive_before, wounds_before) {
-                    tray_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
+                    land_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
                 }
             }
         }
@@ -3747,17 +3747,22 @@ fn control_morale_passed(
     let (outcome, rolled) = crate::dice::resolve_morale_with_tray(
         &ctx, roller, roller_unit, false, false, next.shaken[ti], wounds_left(next, ti), tray,
     );
+    let self_wounds = shot.absorb(rolled);
     let shown = &statics[next.roster.profile[morale_root(next, ti, seams)]].name;
-    if source.on_target { tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: next.player[ti], detail: None,
-        text: if outcome == Morale::Passed { format!("{shown} passes morale") } else { format!("{shown} fails morale — Shaken") } }); }
+    if source.on_target {
+        tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: next.player[ti], detail: None,
+            text: if outcome == Morale::Passed { format!("{shown} passes morale") } else { format!("{shown} fails morale — Shaken") } });
+        if self_wounds > 0 { tray.hold_outcome(); }
+    }
     // EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: an auto-failed test (no die) spends no once morale buff (`control_morale_passed`, #2804).
     if !(next.shaken[ti] && rule_on(seams.rules_epoch, crate::acts::EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF)) {
         mods::spend_once_except(next, ti, &[mods::Role::Morale], false, |r| {
             rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && &*r.name == "Great Banner"
         });
     }
-    let self_wounds = shot.absorb(rolled);
+    let before = (self_wounds > 0).then(|| chain_snapshot(next, ti, tray)).flatten();
     land_wounds_with(next, ti, self_wounds, seams.tray_exact, seams.rules_epoch);
+    land_chain_report(statics, next, tray, ti, before);
     if outcome == Morale::Passed { return true; }
     next.shaken[ti] = true;
     if seams.hero_attach {
@@ -10631,6 +10636,20 @@ pub(crate) fn hero_morale_available(statics: &[UnitStatic], state: &State, i: us
         || hero_aura_quality(statics, state, root, statics[state.roster.profile[root]].quality, seams).is_some())
 }
 
+/// `tray_morale_for` plus its landing report (`chain_snapshot` + `land_chain_report`):
+/// every activation-side morale test must land any No Retreat self-wounds or Rout
+/// removals onto the tray so the table applies them (`LANDING-INVARIANT`).
+#[allow(clippy::too_many_arguments)]
+fn land_morale_for(
+    state: &mut State, statics: &[UnitStatic], i: usize, melee: bool, charged_by_enemy: bool,
+    cause: Option<&str>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
+    over_in: Option<f64>, charge_from_in: Option<f64>,
+) {
+    let before = chain_snapshot(state, i, tray);
+    tray_morale_for(state, statics, i, melee, charged_by_enemy, cause, seams, tray, shot, over_in, charge_from_in);
+    land_chain_report(statics, state, tray, i, before);
+}
+
 /// `tray_morale` with its cause: `None` = shooting or melee, `Some(rule)` =
 /// any other rule that forced the test (`drop_banner_for_cause`).
 #[allow(clippy::too_many_arguments)]
@@ -16619,7 +16638,7 @@ fn resolve_with(
                                 say_scourge(tray, next.player[g.ti], &shot.log[log_from..]);
                             }
                             if trigger {
-                                tray_morale(&mut next, statics, g.ti, false, seams, tray, shot, Some(g.mod_d), None);
+                                land_morale_for(&mut next, statics, g.ti, false, true, None, seams, tray, shot, Some(g.mod_d), None);
                             }
                             // The skirmish Blast spread: every neighbour that took wounds tests morale like the target, in order.
                             blast_spill_morale(statics, &mut next, &spilled, Some(g.mod_d), seams, tray, shot);
@@ -17058,7 +17077,7 @@ fn resolve_with(
             if let Some((tray, shot)) = dice.as_mut() {
                 let us = &statics[pi_s];
                 if shooting_morale_trigger(&next, statics, seams, us, si, alive_before, wounds_before) {
-                    tray_morale_for(&mut next, statics, si, false, true, Some("Dangerous terrain"), seams, tray, shot, None, None);
+                    land_morale_for(&mut next, statics, si, false, true, Some("Dangerous terrain"), seams, tray, shot, None, None);
                 }
             }
         }
@@ -17068,7 +17087,7 @@ fn resolve_with(
     if let (Some((alive_before, wounds_before)), true) = (fall_morale_due, next.alive[si] > 0) {
         if let Some((tray, shot)) = dice.as_mut() {
             if shooting_morale_trigger(&next, statics, seams, &statics[pi_s], si, alive_before, wounds_before) {
-                tray_morale_for(&mut next, statics, si, false, true, Some("Falling"), seams, tray, shot, None, None);
+                land_morale_for(&mut next, statics, si, false, true, Some("Falling"), seams, tray, shot, None, None);
             }
         }
     }
