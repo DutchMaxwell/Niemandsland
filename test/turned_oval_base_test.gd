@@ -72,10 +72,10 @@ func test_the_drawn_zone_reaches_the_long_end() -> void:
 
 
 ## The core's doors and the table's checker give the same gap for two ovals at an angle, on both sides of the epoch, and the
-## epoch changes it.
+## epoch changes it: 2.06" as the two stand, 3.34" at the opposite turns.
 func test_the_table_and_the_core_agree_on_both_sides_of_the_epoch() -> void:
 	var a := _oval_unit(Vector2.ZERO, 45.0)
-	var b := _oval_unit(Vector2(0.10, 0.12), -30.0)
+	var b := _oval_unit(Vector2(0.10, 0.12), 30.0)
 	var seen := []
 	for epoch: int in [NEW_EPOCH, NEW_EPOCH - 1]:
 		AiActRecorder.rules_epoch = epoch
@@ -83,7 +83,8 @@ func test_the_table_and_the_core_agree_on_both_sides_of_the_epoch() -> void:
 		assert_float(float(CoreActivation.melee_gap(a, b, false)["gap_in"])).override_failure_message("melee %d" % epoch).is_equal_approx(table, 1e-4)
 		assert_float(float(CoreActivation.nearest_pair(a, b)["gap"])).override_failure_message("pair %d" % epoch).is_equal_approx(table, 1e-4)
 		seen.append(table)
-	assert_float(absf(float(seen[0]) - float(seen[1]))).is_greater(0.1)
+	assert_float(float(seen[0])).is_equal_approx(2.0629, 1e-3)
+	assert_float(float(seen[1])).is_equal_approx(3.3427, 1e-3)
 
 
 ## Coherency reads the same turn: two ovals end to end along their long axes link at 1" from the epoch on; at the opposite
