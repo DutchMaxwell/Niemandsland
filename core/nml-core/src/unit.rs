@@ -2849,8 +2849,12 @@ fn fortified_alias_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Fo
 /// (a carrier's own list) or an alive attached hero (`ProfileDyn` keeps
 /// ALIVE heroes only, so a fallen bearer's list is gone exactly when the
 /// table's chain read loses him). Every other shape answers true.
+///
+/// From `EPOCH_199_MARK_GRANTS` the systems whose Heroes never join have no such chain (`fortified_aura_by_pick`), and
+/// every Fortified on the profile is live: a printed one, the carrier's own, or a picked unit's, whose mark leaves the
+/// profile when the carrier falls (`rules::drop_fallen_aura_grants_at`).
 fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> bool {
-    if !rule_on(rules_epoch, EPOCH_55_FORTIFIED_AURA) {
+    if !rule_on(rules_epoch, EPOCH_55_FORTIFIED_AURA) || fortified_aura_by_pick(p, rules_epoch) {
         return true;
     }
     let e = match reg.rules_for(&p.game_system).lookup(&p.faction_folder, FORTIFIED_AURA_RULE) {
@@ -2863,9 +2867,7 @@ fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u3
     {
         return true;
     }
-    if has_exact_rule(&p.special_rules, FORTIFIED_AURA_RULE)
-        || p.item_grants.iter().any(|r| base_rule_name(r) == FORTIFIED_AURA_RULE)
-    {
+    if carries_fortified_aura(p) {
         return true;
     }
     let live = p
@@ -2880,6 +2882,17 @@ fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u3
         );
     }
     live
+}
+
+/// The unit itself carries the Fortified Aura, printed or by an item.
+fn carries_fortified_aura(p: &Profile) -> bool {
+    has_exact_rule(&p.special_rules, FORTIFIED_AURA_RULE) || p.item_grants.iter().any(|r| base_rule_name(r) == FORTIFIED_AURA_RULE)
+}
+
+/// GF: Firefight / AoF: Skirmish army books v3.6.1, Fortified Aura: the carrier's unit has Fortified, and so have the units
+/// picked for it before the game. Heroes never join there (`HeroAura::joins`), so no unit holds it through a joined carrier.
+fn fortified_aura_by_pick(p: &Profile, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !crate::rules::book(&p.game_system).hero_aura_at(rules_epoch).joins
 }
 
 /// `EPOCH_189_SKIRMISH_AURA_RECIPIENTS` — a picked unit's "<X> (aura)" grant read through the bearer's own row, in
@@ -2940,7 +2953,7 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
         return;
     }
     let max_picks = e.param_i("max_picks", 0).max(0);
-    if max_picks <= 0 {
+    if max_picks <= 0 || (fortified_aura_by_pick(p, rules_epoch) && !carries_fortified_aura(p)) {
         return;
     }
     let mut picks: Vec<String> = Vec::new();

@@ -1489,7 +1489,9 @@ pub const EPOCH_198_GRANT_SCOPE: u32 = 198;
 
 /// Quick Shot Mark lets a friendly unit that Rushes shoot only a marked enemy once (spending the
 /// mark and naming it in the battle log); Increased Shooting Range Buff (GF / GF: Firefight) and Increased Shooting
-/// Range Mark (GF: Firefight Mega Corps) grant +6" shooting range once. Below 199 all three stay unchanged.
+/// Range Mark (GF: Firefight Mega Corps) grant +6" shooting range once. A Fortified in the ten GF: Firefight / AoF:
+/// Skirmish books with a picking Fortified Aura counts wherever it stands, printed or picked (`fortified_aura_by_pick`);
+/// before, only the carrier's own unit had it. Below 199 all of it stays unchanged.
 pub const EPOCH_199_MARK_GRANTS: u32 = 199;
 
 pub const CURRENT_RULES_EPOCH: u32 = 199;
