@@ -42,7 +42,7 @@ use crate::acts::{
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
 use crate::logline::{Category, LogLine};
-use crate::dice::{say_rule, Morale, ShootResult, Tray};
+use crate::dice::{say_rule, AttackMarkers, Morale, ShootResult, Tray};
 use crate::mods;
 use crate::mission::{drop_carried, sync_carried_positions};
 use crate::rng::GodotRng;
@@ -4468,10 +4468,38 @@ fn piercing_tag_spend(next: &mut State, ti: usize, rules_epoch: u32) -> i64 {
     spent
 }
 
+/// The marker tokens on `ti` for ONE attack of `si`, a volley or a melee attack (`attack` is the word the lines use): the
+/// Piercing Tag's token or the standing Piercing Target, the Piercing Spotter's, then the Precision Spotter's and Tag's.
+/// `hits` false = the attacker hits on an unmodified 6 only, so the tokens that help to hit stay where they are.
+#[allow(clippy::too_many_arguments)]
+fn attack_markers_spend(
+    statics: &[UnitStatic], next: &mut State, si: usize, ti: usize, hits: bool, attack: &str, rules_epoch: u32,
+    log: &mut Vec<String>, tray: &mut Tray,
+) -> AttackMarkers {
+    let side = next.player[si];
+    let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
+    let tag_ap = piercing_tag_spend(next, ti, rules_epoch);
+    if tag_ap > 0 {
+        let tn = &statics[next.roster.profile[ti]].name;
+        log.push(if next.piercing_tag_persistent[ti] {
+            if v36 { format!("Piercing Target: +1 (Target) stands while {tn} lives") }
+            else { format!("Piercing Target: +AP({tag_ap}) stands while {tn} lives") }
+        } else if v36 {
+            format!("Piercing Tag: one token spent — +1 AP on this {attack} ({} left)", next.piercing_tag_markers[ti])
+        } else {
+            format!("Piercing Tag: {tag_ap} marker{} spent — +AP({tag_ap}) on this {attack}", if tag_ap == 1 { "" } else { "s" })
+        });
+        say_rule(tray, "piercing_tag_spend", side, || log.last().cloned().unwrap_or_default());
+    }
+    let ap = tag_ap + piercing_spot_spend(next, si, ti, attack, log, tray);
+    let (spot, tag) = if hits { precision_markers_spend(next, si, ti, rules_epoch, attack, log, tray) } else { (0, 0) };
+    AttackMarkers { spot, tag, ap }
+}
+
 /// Piercing Spotter (army books v3.6.1): the attack gets AP(+1) for each token its owner removes from the target. The owner
 /// names the number (`spot_markers:<attacker>:<target>:ap`), no answer removes them all. Below `EPOCH_199_MARK_GRANTS` the
 /// pool is empty.
-fn piercing_spot_spend(next: &mut State, si: usize, ti: usize, log: &mut Vec<String>, tray: &mut Tray) -> i64 {
+fn piercing_spot_spend(next: &mut State, si: usize, ti: usize, attack: &str, log: &mut Vec<String>, tray: &mut Tray) -> i64 {
     let pool = next.piercing_spot_markers[ti].max(0);
     if pool == 0 {
         return 0;
@@ -4479,7 +4507,7 @@ fn piercing_spot_spend(next: &mut State, si: usize, ti: usize, log: &mut Vec<Str
     let id = format!("spot_markers:{}:{}:ap", next.key(si), next.key(ti));
     let spent = tray.interference(&id, pool, next.key(si)).unwrap_or(pool);
     next.piercing_spot_markers[ti] = pool - spent;
-    log.push(spotter_line("Piercing Spotter", spent, pool - spent, &format!("AP(+{spent})")));
+    log.push(spotter_line("Piercing Spotter", spent, pool - spent, &format!("AP(+{spent}) this {attack}")));
     say_rule(tray, "marker_spend", next.player[si], || log.last().cloned().unwrap_or_default());
     spent
 }
@@ -4490,7 +4518,7 @@ fn spotter_line(rule: &str, spent: i64, left: i64, effect: &str) -> String {
         return format!("{rule}: no marker removed ({left} stay{})", if left == 1 { "s" } else { "" });
     }
     let rest = if left > 0 { format!(" ({left} remain{})", if left == 1 { "s" } else { "" }) } else { String::new() };
-    format!("{rule}: {spent} marker{} removed — {effect} this volley{rest}", if spent == 1 { "" } else { "s" })
+    format!("{rule}: {spent} marker{} removed — {effect}{rest}", if spent == 1 { "" } else { "s" })
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`) Tag placement: X tokens stacked on the toughest pick, or, when two or more enemy
@@ -4858,10 +4886,11 @@ fn precision_markers_spend(
     si: usize,
     ti: usize,
     rules_epoch: u32,
+    attack: &str,
     log: &mut Vec<String>,
     tray: &mut Tray,
-    side: i64,
 ) -> (i64, i64) {
+    let side = next.player[si];
     if !rule_on(rules_epoch, EPOCH_61_PRECISION_MARKERS) {
         return (0, 0);
     }
@@ -4870,9 +4899,10 @@ fn precision_markers_spend(
     // takes all of them, the AI's rule (an interference-shaped count choice on the step path).
     let id = format!("spot_markers:{}:{}", next.key(si), next.key(ti));
     let spot = if pool > 0 { tray.interference(&id, pool, next.key(si)).unwrap_or(pool) } else { 0 };
-    if spot > 0 {
+    // From 199 an owner who removes none is named too, as for Piercing Spotter.
+    if spot > 0 || (pool > 0 && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
         next.spot_markers[ti] = pool - spot;
-        log.push(spotter_line("Precision Spotter", spot, pool - spot, &format!("+{spot} to hit")));
+        log.push(spotter_line("Precision Spotter", spot, pool - spot, &format!("+{spot} to hit this {attack}")));
         // The table's line (`precision_markers_spend`, the AI takes them all): the same words on the tray.
         say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
     }
@@ -4884,10 +4914,10 @@ fn precision_markers_spend(
         tag_spent = if v36 { 1 } else { tag };
         next.tag_markers[ti] = tag - tag_spent;
         log.push(if v36 {
-            format!("Precision Tag: one token spent — +1 to hit this volley ({} left)", tag - 1)
+            format!("Precision Tag: one token spent — +1 to hit this {attack} ({} left)", tag - 1)
         } else {
             format!(
-                "Precision Tag: {tag} marker{} removed — +{tag} to hit this volley",
+                "Precision Tag: {tag} marker{} removed — +{tag} to hit this {attack}",
                 if tag == 1 { "" } else { "s" })
         });
         say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
@@ -9627,6 +9657,39 @@ fn strike_phase(
     strike_phase_closest(statics, next, si, ti, charging, charge_from_in, false, seams, tray, shot, set, cover)
 }
 
+/// The marker tokens a melee attack spends (`EPOCH_199_MARK_GRANTS`; a strike-back and a Counter strike are attacks too). A
+/// defender that strikes with its Counter weapons first makes ONE attack in two phases: the second one keeps what the
+/// first one spent. Nothing is spent when no model strikes; a Fatigued unit keeps the tokens that would help it to hit.
+#[allow(clippy::too_many_arguments)]
+fn melee_markers(
+    statics: &[UnitStatic], next: &mut State, si: usize, ti: usize, parts: &[(usize, Scratch, Ctx)], set: StrikeSet,
+    rules_epoch: u32, shot: &mut ShootResult, tray: &mut Tray,
+) -> AttackMarkers {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return AttackMarkers::default();
+    }
+    if set == StrikeSet::NonCounter {
+        if let Some(first) = shot.counter_markers.take() {
+            return first;
+        }
+    }
+    let mut striking = parts.iter().filter(|(_, sc, _)| sc.attacks.iter().any(|&a| a > 0)).peekable();
+    if striking.peek().is_none() {
+        return AttackMarkers::default();
+    }
+    let hits = striking.any(|(_, _, att)| !att.fatigued);
+    if !hits && next.spot_markers[ti] + next.tag_markers[ti] > 0 {
+        let line = format!("Precision tokens stay: {} is Fatigued and hits on an unmodified 6 only", statics[next.roster.profile[si]].name);
+        say_rule(tray, "marker_spend", next.player[si], || line.clone());
+        shot.log.push(line);
+    }
+    let marks = attack_markers_spend(statics, next, si, ti, hits, "attack", rules_epoch, &mut shot.log, tray);
+    if set == StrikeSet::CounterOnly {
+        shot.counter_markers = Some(marks);
+    }
+    marks
+}
+
 fn melee_members<'a>(statics: &'a [UnitStatic], next: &State, parts: &'a [(usize, Scratch, Ctx)]) -> Vec<crate::dice::Shooter<'a>> {
     parts.iter().map(|(mi, sc, att)| {
         let u = &statics[next.roster.profile[*mi]];
@@ -9666,6 +9729,12 @@ fn strike_phase_closest(
                 }
             }
         }
+    }
+    let marks = melee_markers(statics, next, si, ti, &parts, set, seams.rules_epoch, shot, tray);
+    for (_, _, att) in parts.iter_mut() {
+        att.tag_ap_mod = marks.ap;
+        att.hit_mod += marks.spot + marks.tag;
+        (att.spot_hit_note, att.tag_hit_note) = (marks.spot, marks.tag);
     }
     // R3-X1b (`EPOCH_73_V36`, lead ruling 1): Precision Feat is ONE latch per game shared by shooting and melee. The bearer's
     // first attack of any kind - a strike-back included - gets +1 to hit on this whole phase, then the latch is spent.
@@ -16420,41 +16489,8 @@ fn resolve_with(
                             // BEFORE this group's profiles and contexts are
                             // read (:3082), so the grant reaches this volley.
                             tray_vs_marks(statics, &mut next, si, g.ti, g.d, seams, tray, shot, board_of(cover));
-                            // Wave 3 — Piercing Tag: the marked target's pool
-                            // spends EVERY marker on THIS volley (main.gd
-                            // :3123 AI / :9857 human, shooting only — the
-                            // melee seams never call it), once per group.
-                            // The Piercing spend lines (`Piercing Tag: one token spent ...`, `Piercing Target: ... stands`) say themselves on the
-                            // door tray in the table's words (formerly the table's, now alongside `piercing_tag_spend`); the pool lands through the delta.
-                            let tag_ap = piercing_tag_spend(&mut next, g.ti, seams.rules_epoch);
-                            if tag_ap > 0 {
-                                if next.piercing_tag_persistent[g.ti] {
-                                    let tn = statics[next.roster.profile[g.ti]].name.clone();
-                                    if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
-                                        shot.log.push(format!("Piercing Target: +1 (Target) stands while {tn} lives"));
-                                    } else {
-                                        shot.log.push(format!(
-                                            "Piercing Target: +AP({tag_ap}) stands while {tn} lives"
-                                        ));
-                                    }
-                                } else if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
-                                    let left = next.piercing_tag_markers[g.ti];
-                                    shot.log.push(format!("Piercing Tag: one token spent — +1 AP on this volley ({left} left)"));
-                                } else {
-                                    let s = if tag_ap == 1 { "" } else { "s" };
-                                    shot.log.push(format!(
-                                        "Piercing Tag: {tag_ap} marker{s} spent — +AP({tag_ap}) on this volley"
-                                    ));
-                                }
-                                say_rule(tray, "piercing_tag_spend", next.player[si], || shot.log.last().cloned().unwrap_or_default());
-                            }
-                            let tag_ap = tag_ap + piercing_spot_spend(&mut next, si, g.ti, &mut shot.log, tray);
-                            // Wave 6 — Precision Spotter/Tag: the marked
-                            // target's pools spend EVERY marker on THIS
-                            // volley (+1 to hit per marker), once per group.
-                            let side_now = next.player[si];
-                            let (spot_hit, tag_hit) = precision_markers_spend(&mut next, si, g.ti, seams.rules_epoch, &mut shot.log, tray, side_now);
-                            let precision_hit = spot_hit + tag_hit;
+                            // The marker tokens on the target, once per target group: the spends and their lines (`attack_markers_spend`).
+                            let marks = attack_markers_spend(statics, &mut next, si, g.ti, true, "volley", seams.rules_epoch, &mut shot.log, tray);
                             let ut_g = &statics[next.roster.profile[g.ti]];
                             let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut_g, &next, g.ti), statics, &next, g.ti, false, seams.rules_epoch), statics, &next, g.ti, seams), seams.rules_epoch);
                             stamp_blast_models(&mut def, &next, g.ti, seams);
@@ -16656,14 +16692,14 @@ fn resolve_with(
                                     att.hit_mod += att.instinctive_hit_bonus;
                                     att.instinctive_applied = att.instinctive_hit_bonus;
                                 }
-                                att.tag_ap_mod = tag_ap;
+                                att.tag_ap_mod = marks.ap;
                                 // Wave 6 — the Precision pools' +1-per-marker
                                 // rides the SAME attacker-side net the
                                 // instinctive bonus folds into (both legs
                                 // read `att.hit_mod` at the roll).
-                                att.hit_mod += precision_hit;
-                                att.spot_hit_note = spot_hit;
-                                att.tag_hit_note = tag_hit;
+                                att.hit_mod += marks.spot + marks.tag;
+                                att.spot_hit_note = marks.spot;
+                                att.tag_hit_note = marks.tag;
                                 // Reckless Piercing (epoch 7, `resolve_with`):
                                 // the chain's buff stamp and the TARGET's
                                 // backfire stamp — the net in `att.reckless_ap`.

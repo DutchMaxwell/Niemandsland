@@ -1,6 +1,7 @@
 //! `EPOCH_199_MARK_GRANTS`, two token rules of the army books v3.6.1. The +1 to hit of Precision Frenzy (each token) and
 //! Precision Growth (every two tokens) names no kind of attack, so it counts on strikes too. An attack removes as many
-//! Piercing Spotter tokens from its target as its owner wants, each for AP(+1).
+//! Piercing Spotter tokens from its target as its owner wants, each for AP(+1). The tokens of all four marker rules, and the
+//! standing Piercing Target, help an attack of any kind: a volley, a charge, a strike-back and a Counter strike.
 use super::melee_landing_gaps::{exact_seams, two_unit_melee};
 use super::*;
 use crate::activation::{step_activation, ActStep, Input};
@@ -85,11 +86,15 @@ fn a_tag_token_and_the_spotter_tokens_are_spent_side_by_side() {
 }
 
 fn shoot(statics: &[UnitStatic], st: &State, answer: Option<&str>) -> ActStep {
+    shoot_at(statics, st, "spot_markers:a:b:ap", answer, NEW)
+}
+
+fn shoot_at(statics: &[UnitStatic], st: &State, id: &str, answer: Option<&str>, epoch: u32) -> ActStep {
     let board = crate::terrain::Terrain::default();
     let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
-    t.extend(answer.map(|o| Input::Choice { id: "spot_markers:a:b:ap".into(), option: o.into() }));
+    t.extend(answer.map(|o| Input::Choice { id: id.into(), option: o.into() }));
     for _ in 0..40 {
-        match step_activation(statics, st, "a", &board, at(NEW), &t, false) {
+        match step_activation(statics, st, "a", &board, at(epoch), &t, false) {
             ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
             other => return other,
         }
@@ -113,4 +118,85 @@ fn the_attacker_picks_how_many_piercing_spotter_tokens_to_remove() {
     st.piercing_spot_markers[2] = 1;
     let ActStep::Done { lines, .. } = shoot(&statics, &st, Some("0")) else { panic!("0 tokens") };
     assert!(lines.iter().any(|l| l.text == "Piercing Spotter: no marker removed (1 stays)"), "{lines:?}");
+}
+
+/// RED: an owner who keeps every Precision Spotter token on the target gets no line.
+#[test]
+fn keeping_the_precision_spotter_tokens_is_named_from_199() {
+    let (mut st, statics) = buff_line();
+    st.spot_markers[2] = 2;
+    for (epoch, said) in [(NEW, 1), (OLD, 0)] {
+        let ActStep::Done { state, lines, .. } = shoot_at(&statics, &st, "spot_markers:a:b", Some("0"), epoch) else { panic!("0 tokens") };
+        assert_eq!(state.spot_markers[2], 2);
+        assert_eq!(lines.iter().filter(|l| l.text == "Precision Spotter: no marker removed (2 stay)").count(), said, "{epoch}: {lines:?}");
+    }
+}
+
+/// "Att" strikes "Def" once, or strikes back at it (`charging` false), with the dice of the first seed that hits: the state
+/// after it, what was said and the save's target. A seeded tray says nothing, so its dice are played again on a supplied one.
+fn melee(set: fn(&mut State), charging: bool, epoch: u32) -> (State, Vec<String>, i64) {
+    let run = |tray: &mut Tray| {
+        let (mut statics, mut st) = two_unit_melee(3, 5, 1);
+        (statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (epoch, true);
+        set(&mut st);
+        let mut shot = ShootResult::default();
+        strike_phase(&statics, &mut st, 0, 1, charging, 7.0, at(epoch), tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
+        (st, shot.rolls)
+    };
+    let rolls = (0..40).map(|seed| run(&mut Tray::seeded(seed)).1).find(|r| r.iter().any(|r| r.kind == "defense")).expect("a hit in 40 seeds");
+    let save = rolls.iter().find(|r| r.kind == "defense").map_or(0, |r| r.target);
+    let mut tray = Tray::supplied(rolls.into_iter().map(|r| r.faces).collect());
+    let st = run(&mut tray).0;
+    (st, tray.all_lines().into_iter().map(|l| l.text).collect(), save)
+}
+
+/// RED: the tokens help volleys only. Each kind helps a charge and a strike-back, is removed as its own text says, and
+/// names itself.
+#[test]
+fn every_marker_kind_counts_in_melee_from_199() {
+    type Kind = (fn(&mut State), fn(&State) -> i64, i64, &'static str, &'static str, i64); // tokens, pool, left, line, to-hit line, save
+    let kinds: [Kind; 5] = [
+        (|s| s.spot_markers[1] = 2, |s| s.spot_markers[1], 0, "Precision Spotter: 2 markers removed — +2 to hit this attack", "To-hit vs Def: Spotted +2 → hits on 2+", 4),
+        (|s| s.tag_markers[1] = 2, |s| s.tag_markers[1], 1, "Precision Tag: one token spent — +1 to hit this attack (1 left)", "To-hit vs Def: Tagged +1 → hits on 3+", 4),
+        (|s| s.piercing_spot_markers[1] = 2, |s| s.piercing_spot_markers[1], 0, "Piercing Spotter: 2 markers removed — AP(+2) this attack", "", 6),
+        (|s| s.piercing_tag_markers[1] = 2, |s| s.piercing_tag_markers[1], 1, "Piercing Tag: one token spent — +1 AP on this attack (1 left)", "", 5),
+        (|s| { s.piercing_tag_markers[1] = 1; s.piercing_tag_persistent[1] = true; }, |s| s.piercing_tag_markers[1], 1, "Piercing Target: +1 (Target) stands while Def lives", "", 5),
+    ];
+    for charging in [true, false] {
+        for (set, pool, left, spend, to_hit, save) in kinds {
+            let (st, lines, target) = melee(set, charging, NEW);
+            assert_eq!((pool(&st), target), (left, save), "{spend}: {lines:?}");
+            assert!(lines.iter().filter(|l| *l == spend).count() == 1, "{spend}: {lines:?}");
+            assert!(to_hit.is_empty() || lines.iter().any(|l| l == to_hit), "{to_hit}: {lines:?}");
+            let (mut before, (st, lines, target)) = (two_unit_melee(3, 5, 1).1, melee(set, charging, OLD));
+            set(&mut before);
+            assert_eq!((pool(&st), target), (pool(&before), 4), "below 199: volleys only, {lines:?}");
+        }
+    }
+}
+
+/// A Fatigued unit hits on an unmodified 6 only: the tokens for its hits stay on the target and the log says why; the
+/// tokens for AP still help it.
+#[test]
+fn a_fatigued_unit_keeps_the_tokens_that_would_help_it_to_hit() {
+    let (st, lines, save) = melee(|s| { s.fatigued[0] = true; (s.spot_markers[1], s.tag_markers[1], s.piercing_spot_markers[1]) = (1, 1, 1); }, false, NEW);
+    assert_eq!((st.spot_markers[1], st.tag_markers[1], st.piercing_spot_markers[1], save), (1, 1, 0, 5), "{lines:?}");
+    assert!(lines.contains(&"Precision tokens stay: Att is Fatigued and hits on an unmodified 6 only".to_string()), "{lines:?}");
+}
+
+/// Counter weapons strike first and the rest strike back later, but it is ONE attack: one Tag token for both halves, and
+/// both hit better. The charger strikes in between.
+#[test]
+fn a_counter_strike_and_the_strike_back_share_one_spend() {
+    let (mut statics, mut st) = two_unit_melee(5, 5, 3);
+    for s in &mut statics { (s.ctx.rules_epoch, s.ctx.v36_rules) = (NEW, true); }
+    let spear = ShootProfile { name: "Spear".into(), attacks: 1, count: 1, counter: true, ..Default::default() };
+    statics[1].melee.insert(0, spear);
+    st.tag_markers[0] = 2;
+    let (mut tray, mut shot) = (Tray::supplied((0..40).map(|_| vec![1u8; 40]).collect()), ShootResult::default());
+    tray_charge(&statics, &mut st, 0, 1, at(NEW), &mut tray, &mut shot, 7.0, Cover::Recorded(None));
+    let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
+    assert_eq!(st.tag_markers[0], 1, "{lines:?}");
+    assert_eq!(lines.iter().filter(|l| l.starts_with("Precision Tag:")).count(), 1, "{lines:?}");
+    assert_eq!(lines.iter().filter(|l| *l == "To-hit vs Att: Tagged +1 → hits on 3+").count(), 2, "Spear and Blade: {lines:?}");
 }

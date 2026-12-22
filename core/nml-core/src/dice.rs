@@ -1000,6 +1000,16 @@ pub struct ShootResult {
     /// own shot only): the table wounds the firer there, ahead of the "fires" line. The sim lands them on the
     /// bearer (`sim::land_hazardous_self`, GF Goblin Reclaimers v3.6.1, Hazardous); below the gate they are ignored.
     pub hazardous_self: Vec<HazardousSelf>,
+    /// What the Counter half of a defender's attack spent on marker tokens, for the half that follows it (`sim::melee_markers`).
+    pub counter_markers: Option<AttackMarkers>,
+}
+
+/// What the marker tokens on a target give ONE attack: Precision Spotter and Precision Tag to hit, the Piercing kinds as AP.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct AttackMarkers {
+    pub spot: i64,
+    pub tag: i64,
+    pub ap: i64,
 }
 
 /// One Hazardous self-wound entry of `ShootResult::hazardous_self`: owner, weapon, unmodified 1s, X, the volley's tray mark after the hit roll.
@@ -4203,7 +4213,7 @@ pub fn resolve_melee_leg_wipe(
             defense_token_fired = true;
             // Block B7 — Piercing Growth's AP delta, melee half (see the
             // shooting site's own note above).
-            let mut ap = p.ap + uf_ap + versatile_ap + sh.att.growth_ap_mod
+            let mut ap = p.ap + uf_ap + versatile_ap + sh.att.growth_ap_mod + sh.att.tag_ap_mod
                 + sh.att.reckless_ap
                 // FEAT PR 3 — Piercing Feat's once-per-game window, the melee
                 // half of the volley seam's stamp (see the volley fold above).
@@ -4618,6 +4628,8 @@ fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) 
     if gp != 0 { notes.push(format!("Grounded Precision {gp:+}")); }
     if att.feat_hit_bonus != 0 { notes.push(format!("Precision Feat {:+}", att.feat_hit_bonus)); }
     if strike_growth_hit(att) != 0 { notes.push(format!("{} {:+}", att.growth_hit_name, att.growth_hit_mod)); }
+    if att.spot_hit_note != 0 { notes.push(format!("Spotted {:+}", att.spot_hit_note)); }
+    if att.tag_hit_note != 0 { notes.push(format!("Tagged {:+}", att.tag_hit_note)); }
     notes.join(", ")
 }
 
