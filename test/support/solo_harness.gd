@@ -308,6 +308,11 @@ static func activate_one_ai(main: Node) -> GameUnit:
 	return await main._solo_activate_one_ai()
 
 
+## The glide of an executed move (`last_move_paths` entries), which also stamps the round its units moved in.
+static func glide(main: Node, move_paths: Array) -> void:
+	await main._solo_animate_move(move_paths)
+
+
 ## One AI charge through the core's charge door, as the AI body hands it over (one-core-melee M1:
 ## the table's AI melee is gone): a fresh core header at the current rules epoch (a test may switch
 ## the epoch between charges) and the door's own board capture, released after.
