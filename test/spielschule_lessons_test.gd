@@ -90,6 +90,24 @@ func test_step_texts_never_leak_lesson_tags() -> void:
 				.is_false()
 
 
+func test_gf_scout_instructions() -> void:
+	var steps := SpielschuleLessons.steps_for("P-GF-SCOUT")
+	var order := steps.map(func(step: Dictionary) -> String: return step.id)
+	assert_array(order).is_equal(["reserve", "ordinary", "order", "warning", "formation", "enemy", "scoring"])
+	var cues := [
+		["Pathfinders", "Scout tray", "Start Deployment", "Roll off"],
+		["Battle Brothers", "enemy Warriors", "Retry"],
+		["ordinary deployment", "before the first activation", "roll-off winner", "one unit", "enemy Destroyer Snakes"],
+		["rear base", "beyond 9\"", "warning", "Retry"],
+		["every base", "within 9\"", "deployment zone", "boundary"],
+		["more than 9\"", "non-Scout", "enemy Warriors", "enemy Destroyer Snakes", "Scouts", "exempt"],
+		["Unit placed", "within 3\"", "round one", "seize"],
+	]
+	for i in steps.size():
+		for cue in cues[i]:
+			assert_str(steps[i].text).contains(cue)
+
+
 func test_s01_ai_mode_is_none() -> void:
 	assert_str(SpielschuleLessons.ai_mode("S-01")).is_equal("none")
 
