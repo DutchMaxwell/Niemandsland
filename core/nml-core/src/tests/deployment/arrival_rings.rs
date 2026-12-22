@@ -27,7 +27,7 @@ fn rings(system: &str, faction: &str, rules: &[&str], grants: &[&str]) -> Arriva
 
 #[test]
 fn a_plain_ambusher_keeps_nine_inches_and_projects_nothing() {
-    let want = ArrivalRings { ring_m: AMBUSH_MIN_ENEMY_DIST_M, repel_m: 0.0, beacon_m: 0.0 };
+    let want = ArrivalRings { ring_m: AMBUSH_MIN_ENEMY_DIST_M, repel_m: 0.0, beacon_m: 0.0, edge_band_m: 0.0 };
     assert_eq!(rings("gf", "dark_brothers", &["Ambush"], &[]), want);
     assert_eq!(rings("aof", "beastmen", &["Ambush(1)"], &[]), want);
     assert_eq!(rings("gf", "dark_brothers", &["Scout"], &[]), want, "not an arriver: the plain ring, nothing projected");
@@ -155,7 +155,7 @@ fn a_gf_infiltrate_aura_carrier_keeps_three_inches_from_epoch_132() {
         assert_eq!(at(rules, grants, hero, BELOW).ring_m, AMBUSH_MIN_ENEMY_DIST_M, "below 132 the plain 9\" replays");
     }
     // The aura moves the own ring only: no Repel Ambushers, no beacon; an Ambush Aura keeps Ambush's 9".
-    assert_eq!(at(&["Infiltrate Aura"], &[], &[], AURA), ArrivalRings { ring_m: 3.0 * IN2M, repel_m: 0.0, beacon_m: 0.0 });
+    assert_eq!(at(&["Infiltrate Aura"], &[], &[], AURA), ArrivalRings { ring_m: 3.0 * IN2M, repel_m: 0.0, beacon_m: 0.0, edge_band_m: 0.0 });
     let ambush_aura = arrival_rings(&mut Registries::new(&repo_root()), &profile("gf", "robot_legions", &["Ambush Aura"], &[]), AURA);
     assert_eq!(ambush_aura.ring_m, AMBUSH_MIN_ENEMY_DIST_M);
     // A carrier the import already handed Infiltrate reads the same 3" on both legs.

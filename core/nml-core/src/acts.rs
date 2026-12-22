@@ -1502,7 +1502,12 @@ pub const PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS: u32 = 218;
 /// primitive sets the save to X+ (`unit::armor_rule`) instead of folding +X as the Shielded kind. Other systems keep
 /// "+X to Defense rolls". Below 219 the old aofr +X read stays byte-identical.
 pub const PENDING_EPOCH_AOFR_DEFENSE_ALIAS: u32 = 219;
-// 220-239: spare in the Regiments block, for gates not named yet and late finds.
+/// Pending (AoF: Regiments): the Regiments army books 3.6.1 Infiltrate "counts as having Ambush, and may
+/// be deployed within 6" of any table edge, over 9" away from enemy units" (AoF keeps "anywhere over 3" away"). From 220
+/// the aofr Infiltrate rows read their `next` (ring 9", `edge_band_in` 6") and the arrival lands in that band
+/// (`deployment::edge_band_zone`). Below 220 the old anywhere-over-3" arrival stays byte-identical.
+pub const PENDING_EPOCH_AOFR_INFILTRATE_EDGE: u32 = 220;
+// 221-239: spare in the Regiments block, for gates not named yet and late finds.
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
