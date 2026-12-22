@@ -27,7 +27,7 @@ WORKING_DOCS='(^|/)(CLAUDE|HANDOFF_|HANDOVER|[^/]*PLAYBOOK)[^/]*\.md$'
 ATTRIBUTION='(^|[[:space:]])co-authored-by:|/code/session_[a-z0-9]|^[a-z]+-session:'
 CARD_ID='\bnml[-][a-z0-9]{3,4}(\.[0-9]+)*\b'
 CARD_OK=':nml[-](core|kits|load)$'
-PLAN_REF='\bplan[[:space:]]+(task|row)[[:space:]]+[A-Za-z][0-9]+(\.[0-9]+)*[A-Za-z]?\b'
+PLAN_REF='\bplan[[:space:]]+(task|row|step)s?[[:space:]]*:?[[:space:]]+([A-Za-z]+[[:space:]]+)?[A-Za-z][0-9]+(\.[0-9]+)*[A-Za-z]?\b'
 # Exempt from the private patterns by EXACT path: the imprint and privacy files name the responsible
 # person by decision (14.09.2026). A basename exclude here once skipped every README.md in the tree.
 EXEMPT=(':!README.md' ':!docs/PRIVACY_DATA_SHARING.md' ':!scripts/privacy/privacy_menu.gd' ':!scripts/startup_menu.gd')
@@ -87,7 +87,7 @@ if [ "$MODE" = pr-meta ]; then
   if [ -n "${FORBIDDEN:-}" ]; then check_text "private forbidden pattern (names withheld)" "$FORBIDDEN"; else no_secret; fi
   PR_TEXT=$(printf '%s' "$PR_TEXT" | sed -E 's/nml[-](core|kits|load)//g')
   check_text_case "private card id" "$CARD_ID"
-  check_text "private plan task or row id" "$PLAN_REF"
+  check_text "private plan task, row or step id" "$PLAN_REF"
   exit "$fail"
 fi
 
@@ -134,7 +134,7 @@ out=$(printf '%s\n' "$out" | grep -vE -e "$CARD_OK" | cut -d: -f1,2 | sort -u)
 
 out=$(hits -n -i -E -e "$PLAN_REF") || err "git grep failed on the private plan reference pattern"
 out=$(printf '%s\n' "$out" | cut -d: -f1,2 | sort -u)
-[ -z "$out" ] || err "private plan task or row ids (replace with a plain phrase):" $out
+[ -z "$out" ] || err "private plan task, row or step ids (replace with a plain phrase):" $out
 
 [ -f "$BASE" ] || err "no ratchet baseline at $BASE: run tools/hygiene_gate.sh --record"
 for name in "${RATCHET_NAMES[@]}"; do

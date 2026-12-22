@@ -1,4 +1,4 @@
-//! Roofs plan step K1: no move passes through a roofed house. On generated town boards (seeds 7, 25, 41) a ground model
+//! Roofed houses are closed: no move passes through a roofed house. On generated town boards (seeds 7, 25, 41) a ground model
 //! stands beside an intact house (`LotKind::Roofed`, terrain class CONTAINER) and the core's move planner is asked to
 //! take it straight across to legal ground on the far side, along every lane through the house. The planner's route
 //! (`Landing::trails`, the inch frame) must never enter a roofed cell; the end must never be one either.
