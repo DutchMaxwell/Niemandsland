@@ -5364,8 +5364,19 @@ pub(crate) fn tray_retreating_strike(
             spec.name, statics[next.roster.profile[bearer]].name, dice, w, if w == 1 { "" } else { "s" }, def_owner));
     }
 }
+/// The battle-log lines a solved move brings along (`MoveNotes::lines`: a regiment block's pivot), in both logs.
+fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, shot: &mut ShootResult) {
+    for text in lines {
+        shot.log.push(text.clone());
+        tray.say(|| LogLine { rule: "pivot", category: Category::Movement, side, detail: None, text });
+    }
+}
+/// `tray_hit_and_run_said` for a caller that logs no line of the move itself (`hit_and_run_step`, the table's own door).
+fn tray_hit_and_run(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, after_shoot: bool) -> bool {
+    tray_hit_and_run_said(statics, next, si, seams, cover, after_shoot, &mut Vec::new())
+}
 /// Returns whether the unit actually moved — the caller logs the battle-log
-/// line on it (main.gd:1089).
+/// line on it (main.gd:1089) — and adds the move's own lines to `said`.
 ///
 /// BLOCK C1 — `after_shoot` is the table's caller flag (main.gd:1083-1089:
 /// true after a shot, false after melee): the rule pick solo_controller.gd:
@@ -5373,13 +5384,14 @@ pub(crate) fn tray_retreating_strike(
 /// own — `var half := "Hit & Run Shooter" if after_shoot else "Hit & Run
 /// Fighter"`, an EXACT name match (`AiEv.has_exact_rule`). The shared
 /// per-round stamp (:9685) and `move_in` (:9687) are unchanged.
-fn tray_hit_and_run(
+fn tray_hit_and_run_said(
     statics: &[UnitStatic],
     next: &mut State,
     si: usize,
     seams: Seams,
     cover: Cover,
     after_shoot: bool,
+    said: &mut Vec<String>,
 ) -> bool {
     let us = &statics[next.roster.profile[si]];
     if next.alive[si] <= 0
@@ -5445,9 +5457,8 @@ fn tray_hit_and_run(
             });
             if let Some(land) = land {
                 land.spend_sidestep(next);
-                for (i, m) in land.movers.iter().enumerate() {
-                    next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
-                }
+                land.place(next);
+                said.extend(land.notes.lines);
                 next.hit_and_run_round[si] = next.round;
                 next.moved_round[si] = next.round;
                 return true;
@@ -5586,11 +5597,12 @@ fn tray_dash(
         let r = rng?;
         for _ in 0..count { reach_in += r.randi_range(1, 3) as f64; }
     }
-    let before = next.positions[si].clone();
+    let (before, mut said) = (next.positions[si].clone(), Vec::new());
     if let Cover::Board(t) = cover {
         if let Some(land) = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(next, t, si, goal, reach_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD) {
             land.spend_sidestep(next);
-            for (i, m) in land.movers.iter().enumerate() { next.positions[m.unit][m.model] = geom::to_f64(land.end[i]); }
+            land.place(next);
+            said = land.notes.lines;
         }
     } else {
         let d = geom::sub(goal, from);
@@ -5614,6 +5626,7 @@ fn tray_dash(
         }
         tray.say(|| LogLine { rule: "dash", category: Category::Movement, side: next.player[si], detail: None, text: line.clone() });
         shot.log.push(line);
+        say_move_lines(said, next.player[si], tray, shot);
     }
     Some((spec.name.clone(), reach_in))
 }
@@ -5674,6 +5687,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Sea
     } else {
         ((if ut.hit_and_run_active { "Hit & Run" } else { "Hit & Run Fighter" }).to_string(), HIT_AND_RUN_MOVE_IN.to_string())
     };
+    let mut said = Vec::new();
     // (line, its rule tag): "hit_and_run" = the step, "hit_and_run_owner" = its player moves it (the normal rule for a
     // player's unit), "hit_and_run_held" = a refusal (the mixed unit, UX-19; no enemy to step from or no room on the board).
     let (text, tag) = if hit_and_run_mixed(statics, next, ti, false, seams.rules_epoch) {
@@ -5682,7 +5696,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Sea
         return;
     } else if tray.no_defender_step() {
         (format!("{rule}: {} may step up to {band}\" out of the melee - its player moves it", ut.name), "hit_and_run_owner")
-    } else if tray_hit_and_run(statics, next, ti, seams, cover, false) {
+    } else if tray_hit_and_run_said(statics, next, ti, seams, cover, false, &mut said) {
         (format!("{rule}: {} steps up to {band}\" out of the melee", ut.name), "hit_and_run")
     } else {
         (format!("{rule}: {} stays put - it finds no step out of the melee", ut.name), "hit_and_run_held")
@@ -5690,6 +5704,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Sea
     let stepped = tag == "hit_and_run";
     shot.log.push(text.clone());
     tray.say(|| LogLine { rule: tag, category: Category::Movement, side: next.player[ti], detail: None, text });
+    say_move_lines(said, next.player[ti], tray, shot);
     if stepped {
         tray_retreating_strike(statics, next, ti, seams, tray, shot);
     }
@@ -14669,6 +14684,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 call: None,
                 charge_cut: false,
                 notes: Default::default(),
+                pose: None,
             }
         });
         let what = if separated { "moves back 1\" (the charger separates)" } else { "moves back partially (blocked from full 1\" separation)" };
@@ -14712,9 +14728,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             n = dangerous_dice(statics, next, next, winner, seams, Some(&land), cover, shot, true);
         }
         land.spend_sidestep(next);
-        for (i, m) in land.movers.iter().enumerate() {
-            next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
-        }
+        land.place(next);
         if !sep_146 || moved {
             // Wave 4 (port-entrenched) — consolidation counts as moving. Lead ruling R2 (3.6.1): only a move in the unit's
             // OWN activation counts for the not-moved rules, so a winner that is not the active unit keeps its own stamp.
@@ -14725,6 +14739,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             }
         }
         if let Some((tray, shot)) = dice {
+            say_move_lines(land.notes.lines, next.player[winner], tray, shot);
             if n > 0 { roll_consolidate_dangerous(statics, next, winner, name, n, seams, (&mut *tray, &mut *shot)); }
             // From `EPOCH_146_POST_MELEE_SEPARATION` the pullback is the charger's move after melee (GF/AoF 3.6.1 p.1):
             // Retreating Strike ("when this unit ends its move within 3\" of enemy units after being in melee", army book)
@@ -15281,9 +15296,8 @@ fn resolve_with(
         }
         // Wave 4 (port-entrenched) — every EXECUTED move stamps (main.gd:7786).
         stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
-        for (i, m) in land.movers.iter().enumerate() {
-            next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
-        }
+        land.place(&mut next);
+        if let Some((tray, shot)) = dice.as_mut() { say_move_lines(land.notes.lines.clone(), next.player[si], tray, shot); }
         // Rules-must-log (main.gd:1210-1212): a climb names the Terrain rule and the inches it cost.
         if let (true, Some((_, shot))) = (land.climb_in > 0.0, dice.as_mut()) {
             shot.log.push(format!("Terrain: {} climbs onto terrain (+{:.1}\" of its move)", statics[pi_s].name, land.climb_in));
@@ -17001,6 +17015,7 @@ fn resolve_with(
         let hnr_attacked = hnr_attacked && !dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
         let fired = dice.as_ref().is_some_and(|(_, shot)| shot.volley_fired);
         let refusal = missing_attack(&statics[pi_s], shot_leg, fired || fought.is_some(), seams.rules_epoch);
+        let mut said = Vec::new();
         if let Some(why) = refusal.filter(|_| hnr_attacked && next.alive[si] > 0) {
             let us = &statics[pi_s];
             let rule = if us.hit_and_run_rule.is_empty() { "Hit & Run" } else { &us.hit_and_run_rule };
@@ -17012,7 +17027,7 @@ fn resolve_with(
                     tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
                 }
             }
-        } else if hnr_attacked && tray_hit_and_run(statics, &mut next, si, seams, cover, shot_leg) {
+        } else if hnr_attacked && tray_hit_and_run_said(statics, &mut next, si, seams, cover, shot_leg, &mut said) {
             // The table's own battle-log line, main.gd:1089 — the rules-must-
             // log twin of `record_decision`'s "hit-and-run" entry. Wave 4
             // (rules-wave4-boostbases): a Boost carrier names its own spelling
@@ -17032,6 +17047,7 @@ fn resolve_with(
                     let text = format!("{rule}: {} steps up to {band}\" after its attack", us.name);
                     tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
                 }
+                say_move_lines(said, next.player[si], tray, shot);
             }
             // Rules 3.6 (row W1.TRACE) — the melee leg's post-attack step
             // names itself once (arm `hit-and-run`).
