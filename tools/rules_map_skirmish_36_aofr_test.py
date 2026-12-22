@@ -17,10 +17,18 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SYSTEM = "aofr"
+
+
+def _current_epoch() -> int:
+    text = (REPO / "core" / "nml-core" / "src" / "acts.rs").read_text(encoding="utf-8")
+    m = re.search(r"pub const CURRENT_RULES_EPOCH:\s*u32\s*=\s*(\d+);", text)
+    assert m, "CURRENT_RULES_EPOCH not found in core/nml-core/src/acts.rs"
+    return int(m.group(1))
 
 ARTILLERY_36 = {
     "shooter_hit_bonus": 1,
@@ -76,8 +84,9 @@ def _load() -> dict:
     return json.loads((REPO / "assets" / "solo" / f"rules_mechanics_{SYSTEM}.json").read_text())
 
 
-def check(system_map: dict, spec: dict) -> list[str]:
+def check(system_map: dict, spec: dict, current_epoch: int | None = None) -> list[str]:
     problems: list[str] = []
+    epoch = _current_epoch() if current_epoch is None else current_epoch
     common = system_map.get("common", {})
     modeled = set(system_map.get("modeled", []))
     for name, entry in spec.get("add", {}).items():
@@ -85,7 +94,10 @@ def check(system_map: dict, spec: dict) -> list[str]:
         actual = {k: v for k, v in row.items() if k != "next"}
         if actual != entry:
             problems.append(f"common/{name} is not the 3.6 row: {row!r}")
-        if name not in modeled:
+        pending = entry.get("since_epoch", 0) > epoch
+        if pending and name in modeled:
+            problems.append(f"modeled list carries pending row {name} (since {entry['since_epoch']} > {epoch})")
+        elif not pending and name not in modeled:
             problems.append(f"modeled list does not carry {name}, so the row would sit unused")
     for name, nxt in spec.get("next", {}).items():
         actual = (common.get(name) or {}).get("next")
@@ -101,7 +113,8 @@ def check(system_map: dict, spec: dict) -> list[str]:
     return problems
 
 
-def _clean_map(spec: dict) -> dict:
+def _clean_map(spec: dict, current_epoch: int | None = None) -> dict:
+    epoch = _current_epoch() if current_epoch is None else current_epoch
     common = copy.deepcopy(spec.get("add", {}))
     for name, params in spec.get("params", {}).items():
         common[name] = {"primitive": name, "rated": False, "book_version": "3.5.1",
@@ -109,7 +122,7 @@ def _clean_map(spec: dict) -> dict:
     for name, nxt in spec.get("next", {}).items():
         common[name] = {"primitive": name, "rated": False, "book_version": "3.5.1",
                         "next": copy.deepcopy(nxt)}
-    return {"common": common, "modeled": list(spec.get("add", {}))}
+    return {"common": common, "modeled": [n for n, e in spec.get("add", {}).items() if e.get("since_epoch", 0) <= epoch]}
 
 
 def test_the_aofr_map_carries_the_shared_36_rows() -> None:
@@ -118,16 +131,16 @@ def test_the_aofr_map_carries_the_shared_36_rows() -> None:
 
 
 def test_the_check_reports_each_planted_fault() -> None:
-    assert not check(_clean_map(SPEC), SPEC), "the clean map must pass, else this control proves nothing"
-    broken = _clean_map(SPEC)
+    assert not check(_clean_map(SPEC, 181), SPEC, 181), "the clean map must pass, else this control proves nothing"
+    broken = _clean_map(SPEC, 181)
     del broken["common"]["Shred"]
     del broken["common"]["Brace"]
     del broken["common"]["Parry"]
     del broken["common"]["Counter"]["next"]
     broken["common"]["Artillery"]["params"]["over_in"] = 12.0
     broken["common"]["Entrenched"] = {"primitive": "Stealth"}
-    broken["modeled"] = [n for n in broken["modeled"] if n != "Unique Hero"]
-    found = check(broken, SPEC)
+    broken["modeled"] = [n for n in broken["modeled"] if n != "Unique Hero"] + ["Brace"]
+    found = check(broken, SPEC, 181)
     assert any("common/Shred" in f for f in found), found
     assert any("common/Brace" in f for f in found), found
     assert any("common/Parry" in f for f in found), found
@@ -135,3 +148,4 @@ def test_the_check_reports_each_planted_fault() -> None:
     assert any("common/Artillery" in f for f in found), found
     assert any("common/Entrenched" in f for f in found), found
     assert any("Unique Hero" in f for f in found), found
+    assert any("modeled list carries pending row Brace" in f for f in found), found
