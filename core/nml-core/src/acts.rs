@@ -1526,7 +1526,7 @@ pub const PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK: u32 = 207;
 pub const PENDING_EPOCH_AOFR_FULL_ROWS: u32 = 208;
 /// Reserved (AoF: Regiments): a charge into a regiment's flank weighs on its morale. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
-/// Reserved (AoF: Regiments): impact hits come from a regiment's front rows. Nothing reads it yet.
+/// Pending (AoF: Regiments): impact hits come from a regiment's two front rows (`sim::stamp_impact_models`).
 pub const PENDING_EPOCH_AOFR_IMPACT_ROWS: u32 = 210;
 /// Reserved (AoF: Regiments): a regiment braces against a charge to its front. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
