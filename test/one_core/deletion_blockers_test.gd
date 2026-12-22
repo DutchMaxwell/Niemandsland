@@ -23,7 +23,8 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
 	# The move family (OpenSpec change one-core-move): NACHTMAHR's decisions and moves that still run in GDScript. Each
 	# needle is the call its step removes, with the guard that makes it live where a guard decides, never a bare name.
-	{"name": "every grade but Albtraum plays the decision tree", "retire": "one-core-move MV-15 / MV-16 (open question Q1)",
+	{"name": "every grade but Albtraum plays the decision tree",
+		"retire": "one-core-move MV-15 / MV-16 (deferred until the decision tree is replaced)",
 		"file": GRADE, "header": "static func preset_for(",
 		"needles": ["return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == \"nachtmahr\" else p"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
