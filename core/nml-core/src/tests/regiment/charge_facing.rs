@@ -1,4 +1,4 @@
-//! C1 (Regiments 3.6.1): which facing a charge hits and the pose the charger ends in. Book: AoF: Regiments Advanced Rules
+//! Which facing a charge hits and the pose the charger ends in. Book: AoF: Regiments Advanced Rules
 //! v3.6.1, Charge Moves (ADV 737-748); design readings L4 (majority, tie by the row's centre point) and L13 (on-ray).
 use super::*;
 use crate::regiment::{block, footprint, obb_gap_m, obbs_overlap, slot_offsets, Arc, Block};

@@ -1,6 +1,6 @@
 //! AoF: Regiments block movement on the board's XZ plane (Advanced Rules v3.6.1, pp.7-8).
-//! `decompose` solves for a path between two poses; terrain and landing are separate checks. `charged_arc` and
-//! `charge_pose` give the facing a charge hits and the pose it ends in (Charge Moves).
+//! `decompose` solves for a path between two poses; terrain and landing are separate checks. A charge (Charge Moves) hits
+//! the facing `charged_arc`, comes into base contact by `charge_reach` and closes up to `charge_pose`.
 
 use crate::regiment::{arc_of, block, Arc, Block};
 use crate::{state::State, terrain::Obb, IN2M};
@@ -343,8 +343,8 @@ const AIMS: [f64; 7] = [0.0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75];
 /// a unit without a block, any contact counts. The simplest path wins: straight ahead, then a pivot on the spot, then a
 /// pivot further on; each pivot tries the aims, then every way that just passes a corner (a gap opens at one). `Err` is
 /// the player's reason, of the path that came furthest. Terrain is the caller's, as for `check`.
-pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<crate::regiment::Arc>, name: &str, band: impl Into<Band>) -> Result<BlockMove, String> {
-    use crate::regiment::{block, joined, obb_gap_m, rects_ahead_m, rects_gap_m, shapes, Arc, Shapes};
+pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>) -> Result<BlockMove, String> {
+    use crate::regiment::{joined, obb_gap_m, rects_ahead_m, rects_gap_m, shapes, Shapes};
     let band = band.into();
     let refuse = |r: Refusal| refusal_text(name, Mode::Charge, r);
     let rect = |c: [f64; 3], he: [f64; 2], yaw: f64| Obb { c: [c[0], c[2]], he, yaw, kind: crate::terrain::NONE, slabs: Vec::new() };
