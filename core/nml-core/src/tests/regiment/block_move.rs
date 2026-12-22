@@ -29,6 +29,7 @@ fn table(system: &str, models: usize) -> State {
     let frame = Block { centre: [0.0; 3], facing_rad: 0.0, frontage: 5, start_frontage: 5, half_extents: [2.5 * BASE, half_depth] };
     st.positions[0] = slots(&frame, models);
     st.alive[0] = models as i64;
+    std::rc::Rc::make_mut(&mut st.radii)[0] = vec![BASE / 2.0; models];
     for v in 1..4 {
         put(&mut st, v, 30.0 + 5.0 * v as f64, 20.0);
     }
@@ -239,4 +240,60 @@ fn the_step_after_an_attack_names_its_pivot_too() {
     assert_eq!(said, vec![format!("Pivot: {} turns 90 degrees (up to 90)", st.profile(0).name)]);
     let b = block(&st, 0).unwrap();
     assert!(b.centre[0] > 1.0 * IN2M && b.centre[2].abs() < 1e-4, "the block stepped to its left: {b:?}");
+}
+
+/// The 4 ft board of 3" cells with `cells` of `kind` (cell `i` spans `3 (i - 12)` to `3 (i - 11)` inches) and `walls`.
+/// `solid` lists tier-grid cells (16 x 16 of 3", row-major, cell (8, 8) from the centre outward) as an intact building.
+fn piece_board(kind: i32, cells: &[[f64; 2]], walls: &[[[f64; 2]; 2]], solid: &[u16]) -> Terrain {
+    let typed: Vec<[f64; 3]> = cells.iter().map(|c| [c[0], c[1], f64::from(kind)]).collect();
+    let mut plain: crate::terrain::PlainTerrain = serde_json::from_value(serde_json::json!({
+        "cells": typed, "sandbox": [], "walls": walls,
+        "cell_params": {"table_size_feet": [4.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0, "inches_to_meters": IN2M},
+    })).expect("plain terrain");
+    if !solid.is_empty() {
+        plain.tiers = Some(crate::terrain::TierGrid { nx: 16, nz: 16, cell_in: 3.0, level_in: vec![0.0; 256], ladders: vec![], stairs: vec![] });
+        plain.solid_cells = solid.to_vec();
+    }
+    Terrain::build(&plain)
+}
+
+/// How far (inches) the block's centre moved along +z, and the lines its move logs.
+fn advanced_on(st: &State, t: &Terrain, band_in: f64, z_in: f64) -> (f64, Vec<String>) {
+    let to = [0.0, 0.0, (z_in * IN2M) as f32];
+    let land = MoveRules { rules_epoch: NEW }.plain_move(st, t, 0, to, band_in, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
+    let n = st.positions[0].len();
+    let end = land.end[..n].iter().map(|p| f64::from(p[2])).sum::<f64>() / n as f64;
+    let start = st.positions[0].iter().map(|p| p[2]).sum::<f64>() / n as f64;
+    ((end - start) / IN2M, land.notes.lines.clone())
+}
+
+/// RED on main: the mover walks through a wall. It now stops short of it, at the furthest step the front rank clears, and
+/// says why.
+#[test]
+fn a_block_stops_short_of_a_wall() {
+    let st = table("aofr", 10);
+    let wall = [[[-10.0 * IN2M, 4.0 * IN2M], [10.0 * IN2M, 4.0 * IN2M]]];
+    let (moved_in, lines) = advanced_on(&st, &piece_board(0, &[], &wall, &[]), 6.0, 10.0);
+    assert!((moved_in - 3.0).abs() < 1e-6, "{moved_in}");
+    assert!(lines.iter().any(|l| l.starts_with("Terrain: ") && l.contains("may not cross a wall")), "{lines:?}");
+}
+
+/// RED on main: Difficult ground caps the block's whole move at 6", and it names itself.
+#[test]
+fn a_block_crossing_difficult_ground_moves_at_most_six_inches() {
+    let st = table("aofr", 10);
+    let forest = piece_board(crate::terrain::FOREST, &[[11.0, 13.0], [12.0, 13.0]], &[], &[]);
+    let (moved_in, lines) = advanced_on(&st, &forest, 12.0, 20.0);
+    assert!((moved_in - 6.0).abs() < 1e-6, "{moved_in}");
+    assert!(lines.iter().any(|l| l == "Difficult Terrain: u moves at most 6\""), "{lines:?}");
+}
+
+/// RED on main: an intact building is Impassable; the block stops short of it.
+#[test]
+fn a_block_stops_short_of_a_building() {
+    let st = table("aofr", 10);
+    let house = piece_board(0, &[], &[], &[151, 152]);
+    let (moved_in, lines) = advanced_on(&st, &house, 12.0, 20.0);
+    assert!(moved_in < 3.0, "the house starts 3\" ahead: {moved_in}");
+    assert!(lines.iter().any(|l| l.starts_with("Terrain: ")), "{lines:?}");
 }

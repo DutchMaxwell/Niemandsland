@@ -289,6 +289,14 @@ fn answer(state: &State, t: &Terrain, land: &Landing) -> VarDictionary {
     d.set("climb_in", land.climb_in);
     d.set("sidestep_spent", land.sidestep_spent);
     d.set("notes", &notes_of(&land.notes));
+    // AoF: Regiments: the block's pose after the move (from the block-move epoch), for the table's tray.
+    if let Some((u, pose)) = land.pose {
+        let mut block = VarDictionary::new();
+        block.set("unit", &GString::from(state.key(u)));
+        block.set("facing", pose.facing_rad);
+        block.set("anchor", Vector3::new(pose.anchor[0] as f32, pose.anchor[1] as f32, pose.anchor[2] as f32));
+        d.set("pose", &block);
+    }
     d
 }
 
@@ -320,6 +328,8 @@ fn notes_of(n: &MoveNotes) -> VarDictionary {
     d.set("debuff", n.debuff);
     d.set("dangerous_dice", n.dangerous_dice);
     d.set("unstable", n.unstable);
+    // the mover's own rule lines (a block's Pivot), for the table's battle log
+    d.set("lines", &n.lines.iter().map(GString::from).collect::<PackedStringArray>());
     d
 }
 

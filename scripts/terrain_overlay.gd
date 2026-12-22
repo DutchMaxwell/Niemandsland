@@ -466,6 +466,8 @@ var _last_wall_rotation := 0.0
 
 ## Placed object instances (trees + containers)
 var _object_instances: Array[Node3D] = []
+var _tree_clearance := preload("res://scripts/visual/table_tree_clearance.gd").new(
+	TREE_TRUNK_RADIUS_INCHES * INCHES_TO_METERS)
 var _rebuild_serial := 0   # bumped on every update_placed_objects entry; a moved serial = a nested rebuild ran
 
 ## Always-visible Asgard terrain-effect labels (one Label3D per terrain zone).
@@ -1489,6 +1491,7 @@ func _rebuild_terrain_labels() -> void:
 ## (playtest feedback: the plaques stay flat on the table but follow the viewing direction instead
 ## of staying grid-aligned). Cheap — only a handful of labels, no per-frame allocations.
 func _process(_delta: float) -> void:
+	_tree_clearance.update(get_tree())
 	if _terrain_labels.is_empty():
 		return
 	var cam := get_viewport().get_camera_3d()
@@ -3063,6 +3066,8 @@ func update_placed_objects(objects: Array, t_size: Vector2, rot_deg: float) -> v
 			model.rotation.y = randf() * TAU
 		add_child(model)
 		_object_instances.append(model)
+		if object_type == "tree":
+			_tree_clearance.track(model)
 	objects_rebuilt.emit()
 
 
@@ -3859,6 +3864,7 @@ func _clear_placed_objects() -> void:
 		if is_instance_valid(instance):
 			instance.queue_free()
 	_object_instances.clear()
+	_tree_clearance.clear()
 
 
 ## Check if a world-space position is within the table boundaries
