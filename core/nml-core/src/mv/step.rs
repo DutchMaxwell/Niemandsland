@@ -13,7 +13,8 @@
 //! Epoch-6 charges share the table's contact-aware final gate and budgeted snap.
 //! Ordinary moves also run stall escalation and the gate-collapse ladder.
 //! Epoch-6 ordinary moves also use the table's bounded boxed/sidestep escape.
-//! The prewarm cache and regiment tray slide are outside this loose-model port.
+//! The prewarm cache and regiment tray slide are outside this loose-model port. From `PENDING_EPOCH_AOFR_BLOCK_MOVE` an
+//! AoF: Regiments block does not reach it: `plain_move` hands it to the block mover (`mv::block`).
 //!
 //! WALLS. `plan_unit_step` routes around `TerrainOverlay.get_wall_segments_world()`
 //! and the act corpus carried none before rung D5-2a. `Terrain::walls_in` is
@@ -133,6 +134,9 @@ pub struct Landing {
     pub charge_cut: bool,
     /// What the table logs about this move. Metadata only: nothing above reads it.
     pub notes: MoveNotes,
+    /// AoF: Regiments (`PENDING_EPOCH_AOFR_BLOCK_MOVE`): the unit and the block pose it ends in (`mv::block`), `None` for
+    /// every loose move. `place` writes it with the ends.
+    pub pose: Option<(usize, crate::state::RegimentPose)>,
 }
 
 /// The table's log of one move (see `MoveNotes`): clamp-note counts, the Dangerous count and its causes. Outcome-neutral
@@ -170,6 +174,8 @@ pub struct MoveNotes {
     pub dangerous_dice: i64,
     /// `last_dangerous_unstable_unit`: every counted model tests only for an Unstable ruin.
     pub unstable: bool,
+    /// AoF: Regiments: the battle-log lines of the rules a block's move applied (`mv::block`: its pivot).
+    pub lines: Vec<String>,
 }
 
 /// #3090 `Move::danger_detour`'s clamp note.
@@ -210,6 +216,16 @@ impl Landing {
         }).then_some(self.notes.dangerous_models)
     }
 
+    /// Writes this landing into `state`: every mover at its end and, for a regiment block, the pose it ends in.
+    pub fn place(&self, state: &mut State) {
+        for (m, p) in self.movers.iter().zip(&self.end) {
+            state.positions[m.unit][m.model] = geom::to_f64(*p);
+        }
+        if let Some((u, pose)) = self.pose {
+            state.regiment[u] = Some(pose);
+        }
+    }
+
     pub(crate) fn spend_sidestep(&self, state: &mut State) {
         if self.sidestep_spent { state.sidestep_budget.spend(state.round); }
     }
@@ -248,7 +264,7 @@ fn pos_of(state: &State, m: Mover) -> V3 {
 }
 
 /// `_moving_models` :5375 — own models first, then each attached hero's.
-fn movers_of(state: &State, u: usize) -> Vec<Mover> {
+pub(super) fn movers_of(state: &State, u: usize) -> Vec<Mover> {
     let mut out: Vec<Mover> =
         (0..state.positions[u].len()).map(|model| Mover { unit: u, model }).collect();
     for &h in state.attached[u].iter() {
@@ -426,7 +442,7 @@ pub fn aircraft_landing(state: &State, u: usize, heading: V2, move_in: f64, half
     let end: Vec<V3> = aircraft_trails(&starts, heading, move_in, half_m).into_iter().map(|[_, e]| e).collect();
     let arc_in = starts.iter().zip(&end).map(|(&a, &b)| f64::from(geom::length(geom::sub(b, a))) / IN2M).fold(0.0, f64::max);
     Landing { sidestep_spent: false, shorten_covered: false, dangerous: vec![false; movers.len()], trails: Vec::new(),
-        movers, end, budget_in: move_in, arc_in, climb_in: 0.0, call: None, charge_cut: false, notes: MoveNotes::default() }
+        movers, end, budget_in: move_in, arc_in, climb_in: 0.0, call: None, charge_cut: false, notes: MoveNotes::default(), pose: None }
 }
 
 /// `MoveIntent.plan_unit_move` move_intent.gd:49 — anchor, clamp, rigid delta.
@@ -830,6 +846,7 @@ pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Ve
         call: None,
         charge_cut: false,
         notes: MoveNotes::default(),
+        pose: None,
     }
 }
 
@@ -1540,7 +1557,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
             if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) && !best_coherent && start_coherent {
                 return Landing { sidestep_spent: false, shorten_covered: true, budget_in: 0.0,
                     movers: self.movers.clone(), end: self.pos.clone(), arc_in: 0.0, climb_in: 0.0,
-                    dangerous: vec![false; self.movers.len()], trails: Vec::new(), call: best_call, charge_cut: false, notes };
+                    dangerous: vec![false; self.movers.len()], trails: Vec::new(), call: best_call, charge_cut: false, notes, pose: None };
             }
             (planned, trails, budget_in, call) = (best_pos, best_trails, best_reach, best_call);
         }
@@ -1711,7 +1728,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         })
         .collect();
     Landing { sidestep_spent, shorten_covered: !self.allow_contact && rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES),
-        movers: self.movers.clone(), end, budget_in, arc_in, climb_in, dangerous, trails, call, charge_cut, notes }
+        movers: self.movers.clone(), end, budget_in, arc_in, climb_in, dangerous, trails, call, charge_cut, notes, pose: None }
 }
 }
 
@@ -2228,6 +2245,10 @@ fn plain_move_fresh(
         return None;
     }
     let half = [board[0] * 0.5 * IN2M, board[1] * 0.5 * IN2M];
+    // AoF: Regiments pp.7-8: a block moves as one block (`mv::block`); every other unit keeps the loose move below.
+    if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some() {
+        return super::block::block_landing(state, t, si, clamp_to_bounds(dest, half), band_in, self.rules_epoch);
+    }
     let mut movers = movers_of(state, si);
     if !hero_attach {
         movers.retain(|m| m.unit == si);
@@ -2540,6 +2561,7 @@ pub(crate) mod tests {
             call: None,
             charge_cut: false,
             notes: MoveNotes::default(),
+            pose: None,
         };
         let tough1 = vec![UnitStatic { wounds_max: vec![1, 1, 1], ..Default::default() }];
         let mut shot = crate::dice::ShootResult::default();

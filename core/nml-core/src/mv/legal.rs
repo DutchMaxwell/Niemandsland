@@ -147,9 +147,7 @@ pub fn landing_illegal(before: &State, after: &State, t: &Terrain, rules_epoch: 
 /// `end` (the solver's own answer, never re-solved). `[]` = the door may land it.
 pub fn move_illegal(before: &State, t: &Terrain, land: &super::step::Landing, rules_epoch: u32) -> Vec<Illegal> {
     let mut after = before.clone();
-    for (m, p) in land.movers.iter().zip(&land.end) {
-        after.positions[m.unit][m.model] = geom::to_f64(*p);
-    }
+    land.place(&mut after);
     landing_illegal(before, &after, t, rules_epoch)
 }
 

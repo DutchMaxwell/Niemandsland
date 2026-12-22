@@ -9,6 +9,7 @@ mod charge_facing;
 mod charge_end;
 mod shared36_support;
 mod shared36_melee;
+mod block_move;
 mod shared36_shoot;
 mod shared36_cast;
 mod full_rows_melee;

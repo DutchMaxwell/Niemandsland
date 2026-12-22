@@ -1458,9 +1458,10 @@ pub const AOFR_EPOCH_BLOCK_START: u32 = 200;
 const _: () = assert!(CURRENT_RULES_EPOCH < AOFR_EPOCH_BLOCK_START);
 /// Pending (AoF: Regiments): a Hero joined to a regiment stands in its front row when it fits (`deployment::regiment_block_slots`).
 pub const PENDING_EPOCH_AOFR_HERO_FRONT_ROW: u32 = 200;
-/// Reserved (AoF: Regiments): a regiment moves as one block. Nothing reads it yet.
+/// Pending (AoF: Regiments): a regiment moves as one block. `plain_move` lands a block on a pose the block check admits,
+/// its models in their slots (`mv::block`). Below 201 the loose-model move stays byte-identical.
 pub const PENDING_EPOCH_AOFR_BLOCK_MOVE: u32 = 201;
-/// Reserved (AoF: Regiments): a regiment shoots only into its front arc. Nothing reads it yet.
+/// Pending (AoF: Regiments): only models with the target in their front arc shoot (`regiment::shooting_arc`).
 pub const PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING: u32 = 202;
 /// Reserved (AoF: Regiments): a regiment deploys as one block. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_BLOCK_DEPLOY: u32 = 203;

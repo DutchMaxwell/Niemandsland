@@ -15,13 +15,15 @@
 //! The block frame (design L14): full start frontage wide, back to the rear of the last occupied rank, its front edge on the
 //! pose's anchor. The frame is only the move and pivot frame; distances are measured from real bases (later steps).
 //!
-//! Nothing reads this module yet: the callers come with the change's later tasks. Slots, rows and front rows below follow
+//! The shooting arc (`shooting_arc`) is read by the shooting callers alone (the volley's die count and sight, the menu's
+//! shot offers); the rest waits for the change's later tasks. Slots, rows and front rows below follow
 //! AoF: Regiments Advanced Rules v3.6.1, Unit Formations, Heroes & Units with Mixed Base Sizes and Melee Resolution.
 //!
 //! Rectangles (`terrain::Obb`, world XZ metres: centre, half extents along the local x and z axes, yaw as Godot's
 //! `rotation.y`) are measured by their closest points: the book measures between two models from the closest point of
 //! their bases (AoF: Regiments Advanced Rules v3.6.1, Measuring Distances). Touching edges are 0 apart.
 
+use crate::acts::{rule_on, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING};
 use crate::state::State;
 use crate::terrain::{obb_edges_m, obb_holds_m, Obb};
 
@@ -114,6 +116,66 @@ pub fn arc_of(block: &Block, p: [f64; 3]) -> Arc {
     } else {
         Arc::FlankRight
     }
+}
+
+/// A shooting model's own front arc (lead reading L3): bounded by its base's front edge and the 45-degree rays out of
+/// its two front corners, the unit's facing (AoF: Regiments Advanced Rules v3.6.1, Line of Sight; Who Can Shoot).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelArc {
+    facing_rad: f64,
+    half: [f64; 2],
+}
+
+/// How far a front-arc corner ray is followed (metres): past any table.
+const ARC_RAY_M: f64 = 1.0e3;
+
+impl ModelArc {
+    /// Does a target base (a disc of `r_m` metres at `tp`) reach into the front arc of the model standing at `sp`? Any
+    /// point of the base counts, the boundary included.
+    pub fn holds(&self, sp: [f64; 3], tp: [f64; 3], r_m: f64) -> bool {
+        let own = Block { centre: sp, facing_rad: self.facing_rad, frontage: 1, start_frontage: 1, half_extents: self.half };
+        let (p, [hx, hz]) = (own.to_local(tp), self.half);
+        if p[1] - hz >= (p[0].abs() - hx).max(0.0) - ON_RAY_EPS_M {
+            return true;
+        }
+        let (fl, fr) = ([hx, hz], [-hx, hz]);
+        let gap = point_seg_m(p, fr, fl)
+            .min(point_seg_m(p, fl, [hx + ARC_RAY_M, hz + ARC_RAY_M]))
+            .min(point_seg_m(p, fr, [-hx - ARC_RAY_M, hz + ARC_RAY_M]));
+        gap <= r_m + ON_RAY_EPS_M
+    }
+}
+
+/// Unit `u`'s per-model shooting arc from `PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING`: `None` before it and for every unit
+/// without a block (any other game system), whose models shoot all round as before. A Hero joined to a block is one of
+/// its models: the block's facing, its own base's corners (a round base: the square around it, as the block move reads
+/// it). Shooting alone asks this: a rule that needs line of sight only (a spell, a Mark, a buff) has no arc.
+pub fn shooting_arc(state: &State, u: usize, rules_epoch: u32) -> Option<ModelArc> {
+    if !rule_on(rules_epoch, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING) {
+        return None;
+    }
+    let b = block(state, state.attached_to.get(u).copied().flatten().unwrap_or(u))?;
+    let (w, d) = base_m(state, u);
+    Some(ModelArc { facing_rad: b.facing_rad, half: [w / 2.0, d / 2.0] })
+}
+
+/// `(n, m)`: how many of unit `u`'s `m` models hold a model of target `t` (or of its joined heroes) in their front arc
+/// (`shooting_arc`), sight and range aside; `None` where no arc applies. The volley's "Front arc" line reads it.
+pub fn front_arc_count(state: &State, u: usize, t: usize, rules_epoch: u32) -> Option<(usize, usize)> {
+    let arc = shooting_arc(state, u, rules_epoch)?;
+    let targets: Vec<([f64; 3], f64)> = std::iter::once(t)
+        .chain(state.attached[t].iter().copied())
+        .flat_map(|v| state.positions[v].iter().enumerate().map(move |(k, &p)| (p, state.radii[v].get(k).copied().unwrap_or(0.0))))
+        .collect();
+    let own = &state.positions[u];
+    Some((own.iter().filter(|&&sp| targets.iter().any(|&(tp, r)| arc.holds(sp, tp, r))).count(), own.len()))
+}
+
+/// Does any model of `u`, its joined Heroes included, have target `t` in its front arc (`front_arc_count`)? True where no
+/// arc applies.
+pub fn front_arc_open(state: &State, u: usize, t: usize, rules_epoch: u32) -> bool {
+    std::iter::once(u).chain(state.attached.get(u).into_iter().flatten().copied())
+        .any(|m| front_arc_count(state, m, t, rules_epoch).is_none_or(|(n, _)| n > 0))
 }
 
 /// Models per row in a unit of five or ten, and in a unit of three or six (AoF: Regiments Advanced Rules v3.6.1, Unit
@@ -599,6 +661,65 @@ mod tests {
 
     fn pose(facing_rad: f64, frontage: u8, start_models: u16) -> Option<crate::state::RegimentPose> {
         Some(crate::state::RegimentPose { facing_rad, anchor: [1.0, 0.0, 2.0], frontage, start_models })
+    }
+
+    const ARC: u32 = PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING;
+
+    /// Five models of `system` on 25 mm bases in one rank along x, facing +z (yaw 0), and an enemy model of 25 mm at `at`.
+    fn rank_and_target(system: &str, at: [f64; 3]) -> crate::state::State {
+        let mut st = posed(system, 5, pose(0.0, 5, 5));
+        st.positions[0] = (0..5).map(|i| [-0.05 + 0.025 * i as f64, 0.0, 0.0]).collect();
+        std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 5];
+        st.positions[2] = vec![at];
+        std::rc::Rc::make_mut(&mut st.radii)[2] = vec![0.0125];
+        st.positions[3] = Vec::new();
+        st
+    }
+
+    fn sighted(st: &crate::state::State, epoch: u32) -> i64 {
+        crate::sight::sighted_count(st, &[], &[], 0, 2, 24.0, false, true, shooting_arc(st, 0, epoch), epoch)
+    }
+
+    /// L3: a model's front arc runs from its base's front edge along the 45-degree rays out of its front corners; a
+    /// target base counts with any point inside, the ray itself included.
+    #[test]
+    fn a_models_front_arc_holds_a_base_ahead_or_touching_a_corner_ray() {
+        let arc = ModelArc { facing_rad: 0.0, half: [0.0125, 0.0125] };
+        let at = |p: [f64; 3], r: f64| arc.holds([0.0; 3], p, r);
+        assert!(at([0.0, 0.0, 0.5], 0.0) && at([0.3, 0.0, 0.3], 0.0), "ahead, and the point on the left corner ray");
+        assert!(!at([0.0, 0.0, -0.5], 0.0125) && !at([0.4, 0.0, 0.3], 0.0), "behind, and past the ray");
+        let off = 0.1 / std::f64::consts::SQRT_2; // the point (0.4, 0.3) lies this far from the ray
+        assert!(at([0.4, 0.0, 0.3], off + 1e-12) && !at([0.4, 0.0, 0.3], off - 1e-6), "a base reaching the ray counts");
+        let turned = ModelArc { facing_rad: std::f64::consts::PI, half: [0.0125, 0.0125] };
+        assert!(turned.holds([0.0; 3], [0.0, 0.0, -0.5], 0.0) && !turned.holds([0.0; 3], [0.0, 0.0, 0.5], 0.0));
+    }
+
+    /// From the epoch a target fully behind the rank has no shooter, though the unit still sees it; a target
+    /// off to the front-left is in the arc of only the two models nearest it; before the epoch every model sees both.
+    #[test]
+    fn only_models_with_the_target_in_their_front_arc_shoot_from_the_epoch() {
+        let behind = rank_and_target(REGIMENTS, [0.0, 0.0, -0.3]);
+        assert_eq!((sighted(&behind, ARC - 1), sighted(&behind, ARC)), (5, 0));
+        assert!(crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC - 1) && !crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC));
+        assert!(crate::sight::unit_sees(&behind, &[], 0, 2, ARC), "sight itself knows no arc");
+        assert!(front_arc_open(&behind, 0, 2, ARC - 1) && !front_arc_open(&behind, 0, 2, ARC));
+        assert_eq!(front_arc_count(&behind, 0, 2, ARC), Some((0, 5)));
+        let aside = rank_and_target(REGIMENTS, [0.13, 0.0, 0.1]);
+        assert_eq!((sighted(&aside, ARC - 1), sighted(&aside, ARC)), (5, 2));
+        assert_eq!(front_arc_count(&aside, 0, 2, ARC), Some((2, 5)));
+        assert_eq!(front_arc_count(&aside, 0, 2, ARC - 1), None);
+        assert_eq!(sighted(&aside, ARC), crate::sight::sighted_count(&aside, &[], &[], 0, 2, 24.0, true, true, shooting_arc(&aside, 0, ARC), ARC) - 3,
+            "Indirect waives the arc with the sight");
+    }
+
+    /// A Grimdark Future unit with the same geometry and pose has no block: its models see all round at every epoch.
+    #[test]
+    fn a_unit_of_another_system_with_the_same_geometry_keeps_its_all_round_sight() {
+        for at in [[0.0, 0.0, -0.3], [0.13, 0.0, 0.1]] {
+            let gf = rank_and_target("gf", at);
+            assert_eq!((sighted(&gf, ARC - 1), sighted(&gf, ARC)), (5, 5));
+            assert_eq!(front_arc_count(&gf, 0, 2, ARC), None);
+        }
     }
 
     /// Design L14: the frame is the start frontage wide and reaches back to the last occupied rank; the anchor is its front
