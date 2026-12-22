@@ -1953,6 +1953,14 @@ func _solo_ai_delayed_action_pass(advance_replies: bool = true) -> bool:
 ## the unit carries the rule, never hidden when the condition happens to fail: a rule that silently
 ## disappears from the menu reads exactly like a missing rule (#224 transparency doctrine), so an
 ## illegal pass is answered with the measured reason instead.
+## Does the ring offer `unit` "Second Wind"? A spent carrier of a player on a table that automates the rules (two humans on
+## Automatic, or against the computer). The core's pool judges it on the click.
+func second_wind_offered(unit: GameUnit) -> bool:
+	var u := _solo_combat_unit(unit)
+	return u != null and u.is_activated and not _solo_is_ai_unit(u) and (_solo_engine_automatic() or _solo_alternation_active()) \
+		and not RulesRegistry.unit_rules_of_primitive(u, "Second Wind").is_empty()
+
+
 ## The ring's "Second Wind" on a spent carrier (`SecondWindPrompt.restart`).
 func solo_begin_second_wind(unit: GameUnit) -> void:
 	_ensure_solo_controller()

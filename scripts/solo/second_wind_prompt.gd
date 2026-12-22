@@ -44,11 +44,9 @@ static func offer(main: Node, seats: Array) -> int:
 ## The ring's "Second Wind" on a spent carrier: on its side's own turn, after a confirmation.
 static func restart(main: Node, unit: GameUnit) -> void:
 	var sc: SoloController = main.solo_controller
-	if sc == null or unit == null or _asking:
+	if sc == null or unit == null or _asking or not main.second_wind_offered(unit):
 		return
 	var host: GameUnit = main._solo_combat_unit(unit)
-	if main._solo_is_ai_unit(host):
-		return
 	var seat := int(host.unit_properties.get("player_id", 0))
 	var why: String = main.hotseat_turn_refusal(seat)
 	if why.is_empty() and (main._online_turn_room() or main._solo_ai_busy or CoreActivation.open_unit_name(main, null) != ""):

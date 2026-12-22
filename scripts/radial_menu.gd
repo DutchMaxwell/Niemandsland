@@ -655,11 +655,13 @@ static func solo_combat_items(game_unit: GameUnit = null, auto_ok: bool = false,
 	if game_unit != null and SoloController.delayed_action_member_of(game_unit) != null:
 		out.append(RadialMenuItem.new("solo_pass", "Pass", "⏸", true,
 			"Delayed Action: pass this turn instead of activating — legal once per round while your opponent has more units left to activate than you; the unit may still be activated later"))
-	# Second Wind: a spent carrier may activate again in place of another unit; the core's pool judges it on the click.
-	if game_unit != null and game_unit.is_activated and not RulesRegistry.unit_rules_of_primitive(game_unit, "Second Wind").is_empty():
-		out.append(RadialMenuItem.new("solo_second_wind", "Second Wind", "↻", true,
-			"Second Wind: activate this unit again this round (once per game, at most a third of the carriers per round)"))
 	return out
+
+
+## A spent Second Wind carrier's own entry (the solo list is hidden for a spent unit, so the controller adds this one).
+static func second_wind_item() -> RadialMenuItem:
+	return RadialMenuItem.new("solo_second_wind", "Second Wind", "↻", true,
+		"Second Wind: activate this unit again this round (once per game, at most a third of the carriers per round)")
 
 
 ## The member (unit itself or a joined hero) bearing Precision Spotter, or null.

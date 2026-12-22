@@ -125,7 +125,7 @@ func test_two_players_at_one_table_are_asked_before_the_round_closes(timeout := 
 	var carrier := _carrier(1, "Missionary", P1_LINE)
 	_unit(2, "Grenzer", P2_LINE).is_activated = true
 
-	_main.hotseat_record_activation(2)   # the last activation of the round
+	_main.hotseat_record_activation(1)   # P1 is on turn: the round's last activation
 	var card: PromptCard = await _wait_for_card()
 	assert_object(card).override_failure_message("no Second Wind prompt at the two-player table:\n" + _log_text()).is_not_null()
 	if card == null:
@@ -138,6 +138,16 @@ func test_two_players_at_one_table_are_asked_before_the_round_closes(timeout := 
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).override_failure_message("the turn did not go to the carrier's side").is_equal(1)
 
 
+## The ids on the ring the player gets when they select `unit` and open it.
+func _ring(unit: GameUnit) -> Array:
+	var nodes: Array = unit.models.map(func(m: ModelInstance) -> Node3D: return m.node)
+	_main.radial_menu_controller.open_menu(Vector2(400, 300), nodes)
+	await _runner.simulate_frames(2)
+	var ids: Array = _main.radial_menu_controller.radial_menu._items.map(func(i) -> String: return i.id)
+	_main.radial_menu_controller.radial_menu.close()
+	return ids
+
+
 ## The book lets the unit activate again in place of another one, so a player may also start a spent carrier on their
 ## own turn: a "Second Wind" entry on its ring, a confirmation, then it is open (and no longer Fatigued).
 func test_on_their_turn_a_player_starts_a_spent_carrier_again(timeout := 120000) -> void:
@@ -145,8 +155,8 @@ func test_on_their_turn_a_player_starts_a_spent_carrier_again(timeout := 120000)
 	var carrier := _carrier(1, "Missionary", P1_LINE)
 	carrier.is_fatigued = true
 	_unit(2, "Grenzer", P2_LINE)
-	var ids: Array = RadialMenu.solo_combat_items(carrier).map(func(i) -> String: return i.id)
-	assert_array(ids).override_failure_message("the spent carrier's ring offers no Second Wind: %s" % [ids]) \
+	var ring: Array = await _ring(carrier)
+	assert_array(ring).override_failure_message("the spent carrier's ring offers no Second Wind: %s" % [ring]) \
 		.contains(["solo_second_wind"])
 	if not _main.has_method("solo_begin_second_wind"):
 		return
@@ -175,3 +185,27 @@ func test_off_turn_a_second_wind_is_refused(timeout := 120000) -> void:
 	await _runner.simulate_frames(10)
 	assert_object(_card()).override_failure_message("asked off turn").is_null()
 	assert_bool(carrier.is_activated).is_true()
+
+
+## A manual table keeps its units: nothing is asked and nothing is offered there (the players do it by hand).
+func test_a_manual_table_is_not_asked(timeout := 120000) -> void:
+	_table([])
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	_unit(2, "Grenzer", P2_LINE).is_activated = true
+	assert_array(await _ring(carrier)).not_contains(["solo_second_wind"])
+	_main.hotseat_record_activation(1)
+	await _runner.simulate_frames(20)
+	assert_object(_card()).is_null()
+	assert_bool(carrier.is_activated).is_true()
+
+
+## Nobody has attacked yet at this table, so it has no SoloController: the question still comes.
+func test_a_table_without_a_controller_is_asked_at_the_round_close(timeout := 120000) -> void:
+	_table([])
+	RoundHarness.clear_controller(_main)
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	_unit(2, "Grenzer", P2_LINE).is_activated = true
+	_main.hotseat_record_activation(1)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("no prompt without a controller:\n" + _log_text()).is_not_null()
