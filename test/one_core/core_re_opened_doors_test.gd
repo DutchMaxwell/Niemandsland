@@ -175,3 +175,51 @@ func test_hotseat_a_re_opened_activation_cannot_fire_a_two_group_split_again(tim
 	assert_array([(t["near"] as GameUnit).get_alive_count(), (t["foe"] as GameUnit).get_alive_count()]).is_equal(alive)
 	assert_int(_mends(lines)).override_failure_message("Mend did not heal exactly once\n%s" % text).is_equal(1)
 	assert_int(_refusals(lines, "shot")).override_failure_message("no refusal line\n%s" % text).is_equal(1)
+
+
+## Every alive model of `att` 6" along +x through the defender line: the player's drop, then the drop door's strike.
+func _drop(att: GameUnit) -> void:
+	var moves: Array = []
+	for m in att.get_alive_models():
+		var from: Vector3 = (m as ModelInstance).node.global_position
+		var to := Vector3(from.x + 6.0 * 0.0254, from.y, from.z)
+		(m as ModelInstance).node.global_position = to
+		moves.append({"node": (m as ModelInstance).node, "inches": 6.0, "path": PackedVector2Array([Vector2(from.x, from.z),
+			Vector2(to.x, to.z)])})
+	att.unit_properties["moved_round"] = _main.opr_army_manager.current_round   # what the drop door stamps
+	await CoreActivation.human_strafing(_main, moves)
+
+
+## Strafing needs no guard of its own: with an open activation the drop door holds the trails (no table strike), and the
+## core strikes with the activation's Fire or End, both refused for a re-opened activation. Can fail: drop the End
+## door's `_resolved_before` check -> the core strikes a second time.
+func test_solo_a_re_opened_strafing_activation_does_not_strike_again(timeout := 240000) -> void:
+	SoloHarness.start(_main, [2], 1)
+	var gun := {"name": "Strafe Gun", "range_in": 24, "attacks": 2, "count": 10, "rules": ["Crossing Strike"]}
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Att", "models": 10, "x_in": 0.0}, true), gun)
+	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Def", "models": 20, "x_in": 3.0}, true),
+		RIFLE.merged({"count": 20}, true))
+	foe.is_activated = true
+	ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare", "x_in": 40.0}, true), {})
+	for m in att.models:
+		m.node.set_meta("network_id", 901 + att.models.find(m))
+		m.node.set_meta("model_instance", m)
+	_main.seed_tray_rng(3)
+	var start: int = _main.battle_log.entries().size()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	await _drop(att)
+	assert_bool(await CoreActivation.end(_main, att)).override_failure_message("the End stayed open").is_false()
+	var alive := foe.get_alive_count()
+	var struck := _lines_since(start).filter(func(l: String) -> bool: return l.contains("passes over Def")).size()
+	await _main.radial_menu_controller._toggle_activation({"game_unit": att})   # un-mark
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no re-opened Start").is_true()
+	await _drop(att)
+	await CoreActivation.end(_main, att)
+	await E2EBoot.settle(get_tree(), 8)
+	var lines := _lines_since(start)
+	var text := "\n".join(lines)
+	assert_int(struck).override_failure_message("the first activation did not strike\n%s" % text).is_equal(1)
+	assert_int(lines.filter(func(l: String) -> bool: return l.contains("passes over Def")).size()) \
+		.override_failure_message("the re-opened activation struck again\n%s" % text).is_equal(1)
+	assert_int(foe.get_alive_count()).override_failure_message("the defender lost models again\n%s" % text).is_equal(alive)

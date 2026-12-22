@@ -4560,7 +4560,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
 			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
 		return false
-	if main.core_door_refused(attacker):
+	if main.core_door_refused(attacker) or refuses_re_run(main, attacker, "shot"):
 		return true
 	var mode := declared_mode(main)
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
