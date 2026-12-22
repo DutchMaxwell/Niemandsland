@@ -114,6 +114,9 @@ pub fn arc_of(block: &Block, p: [f64; 3]) -> Arc {
 const ROW_OF_FIVE: u8 = 5;
 const ROW_OF_THREE: u8 = 3;
 
+/// How far (in files) a short last rank shifts toward the unit's left when its centre falls between two files (spec RG-01c).
+const HALF_FILE: f64 = 0.5;
+
 /// Our slack (metres) for "a whole number of the host's bases": half a millimetre.
 const FIT_SLACK_M: f64 = 0.0005;
 
@@ -133,9 +136,12 @@ pub fn book_frontage(models: usize) -> u8 {
 }
 
 /// Each model's slot `[x, z]` in metres in a block of `frontage` files, centred on the origin: rank 0 (the front) toward
-/// +z, files from -x, a short last rank centred on its own models, every cell the size of the unit's largest base,
-/// bases touching. `footprints` are `[width, depth]` in metres. A port of the table's `RegimentFormation.local_offsets`
-/// with its f32 seams (Godot's vectors are single precision), so both sides place the same bits.
+/// +z, files from -x (the unit's right), every cell the size of the unit's largest base, bases touching. `footprints` are
+/// `[width, depth]` in metres. A short last rank stands in the files of the full ranks, centred on the frontage and half a
+/// file toward the unit's own left (+x) when that centre falls between two files (spec RG-01c; AoF: Regiments Advanced
+/// Rules v3.6.1, Unit Formations: edge to edge and corner to corner). Full ranks are a port of the table's
+/// `RegimentFormation.local_offsets` with its f32 seams (Godot's vectors are single precision), so both place the same
+/// bits; the table still centres a short rank on its own models until its layout follows this rule.
 pub fn slot_offsets(footprints: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
     let n = footprints.len();
     if n == 0 {
@@ -149,7 +155,8 @@ pub fn slot_offsets(footprints: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
         .map(|i| {
             let (rank, file) = (i / f, i % f);
             let in_rank = f.min(n - rank * f);
-            let x = (file as f64 - (in_rank as f64 - 1.0) / 2.0) * cell_w;
+            let toward_left = if (f - in_rank) % 2 == 1 { HALF_FILE } else { 0.0 };
+            let x = (file as f64 - (in_rank as f64 - 1.0) / 2.0 + toward_left) * cell_w;
             let z = ((ranks as f64 - 1.0) / 2.0 - rank as f64) * cell_d;
             [f32_seam(x), f32_seam(z)]
         })
@@ -714,6 +721,23 @@ mod tests {
             assert_eq!(slot_offsets(&fps, usize::from(book_frontage(n))), want, "n = {n}");
         }
         assert!(slot_offsets(&[], 5).is_empty());
+    }
+
+    /// Spec RG-01c: a short last rank stands in the files of the full ranks, centred on the frontage, half a file toward
+    /// the unit's left (+x at yaw 0) when the centre falls between files. Seven at five: the second and third files from
+    /// the left (x = +1 and 0 cells); eight: the second to fourth; six: the middle file. RED on centring on its own models.
+    #[test]
+    fn a_short_last_rank_stands_in_the_files_of_the_full_ranks() {
+        let cell = f64::from(0.025_f32);
+        let last_rank_files = |n: usize| -> Vec<f64> {
+            let got = slot_offsets(&vec![[0.025, 0.025]; n], 5);
+            got[5..].iter().map(|o| o[0] / cell).collect()
+        };
+        assert_eq!(last_rank_files(7), [0.0, 1.0]);
+        assert_eq!(last_rank_files(8), [-1.0, 0.0, 1.0]);
+        assert_eq!(last_rank_files(6), [0.0]);
+        let front: Vec<f64> = slot_offsets(&[[0.025, 0.025]; 7], 5)[..5].iter().map(|o| o[0] / cell).collect();
+        assert_eq!(front, [-2.0, -1.0, 0.0, 1.0, 2.0], "the full rank keeps its files");
     }
 
     #[test]
