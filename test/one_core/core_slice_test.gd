@@ -710,41 +710,17 @@ class _StubMain extends RefCounted:
 		return false
 
 
-## The dice-only pin (the production deny list minus its line refusals) still keeps the STATE refusals: the own Shred beside an
-## alias changes the target's wounds, so it stays refused under the pin. The last line-only rows left the file (D-PAR1), so the
-## production list and the pin agree on the names: Grounded Protection is taken. RED: drop the own-Shred predicate from the pin ->
-## the state refusal reads [].
-func test_the_dice_only_slice_keeps_the_state_refusals() -> void:
-	var grounded := _unit(["Grounded Protection"], [])
-	grounded.unit_properties["faction_folder"] = "soul_snatcher_cults"
-	SlicePin.dice_only()
-	assert_bool(CoreSlice.takes(grounded, true)).override_failure_message("Grounded Protection is taken: no line-only row stays").is_true()
-	var both := _unit(["Warbound"], [["Shred"]])
-	both.unit_properties["faction_folder"] = "war_disciples"
-	assert_bool(CoreSlice.takes(both)).override_failure_message("an own Shred beside an alias changes the state: still refused").is_false()
-	SlicePin.release_dice_only()
-	assert_bool(CoreSlice.takes(both)).override_failure_message("the production list keeps the state refusal").is_false()
-
-
-## DLINES3: a weapon's own Shred beside a unit-level Shred rule of another name is two rules in the table (R-1 A2) and one in the core: the target's
-## wounds differ (found by the Shred door test, 5 of 12 seeds), so the deny file refuses it by predicate. Controls: either alone, or the plain
-## unit-level Shred beside the weapon's (one group), stay taken; the dice-only pin keeps the refusal (a state difference, not a missing line).
-func test_an_own_shred_beside_an_alias_is_refused() -> void:
+## Grounded Protection is taken: no line-only refusal is left. A weapon's own Shred beside a unit rule of the Shred family under another
+## name is taken too, by a gun or a claw: the core pays both (EPOCH_124_SHRED_STACKS).
+func test_grounded_protection_and_an_own_shred_beside_an_alias_are_taken() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	CoreSlice.reset_cache()
+	var grounded := _unit(["Grounded Protection"], [])
+	grounded.unit_properties["faction_folder"] = "soul_snatcher_cults"
+	assert_array(CoreSlice.refusals(grounded, true)).is_empty()
 	var both := _unit(["Warbound"], [["Shred"]])
 	both.unit_properties["faction_folder"] = "war_disciples"
-	assert_array(CoreSlice.refusals(both)).is_equal(["own_shred_beside_alias"])
-	assert_bool(CoreSlice.takes(both, true)).override_failure_message("a target is not refused for what it would fire").is_true()
-	var alias_only := _unit(["Warbound"], [["AP(1)"]])
-	alias_only.unit_properties["faction_folder"] = "war_disciples"
-	assert_bool(CoreSlice.takes(alias_only)).is_true()
-	assert_bool(CoreSlice.takes(_unit([], [["Shred"]]))).is_true()
-	var same_group := _unit(["Shred"], [["Shred"]])
-	assert_bool(CoreSlice.takes(same_group)).override_failure_message("the plain unit-level Shred is the weapon's own group").is_true()
-	SlicePin.dice_only()
-	assert_array(CoreSlice.refusals(both)).override_failure_message("a state difference stays refused in the dice-only slice").is_equal(["own_shred_beside_alias"])
-	SlicePin.release_dice_only()
+	assert_array(CoreSlice.refusals(both)).is_empty()
 	OS.unset_environment("NML_CORE_SLICE")
 	CoreSlice.reset_cache()
 

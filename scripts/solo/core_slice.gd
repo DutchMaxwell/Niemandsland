@@ -19,7 +19,6 @@ const PATH := "res://assets/solo/core_slice_allow.json"
 const DENY_PATH := "res://assets/solo/core_slice_deny.json"
 ## DLINES2/3: the deny file's primitive-less groups that switch a refusal PREDICATE on (a refusal that is no rule name). A slice file without
 ## the group (a test's own, the dice-only pin for the line-only one) refuses nothing of the kind.
-const OWN_SHRED_GROUP := "door_own_shred_beside_alias"
 const AMBUSH_FLYING_GROUP := "ambush_flying_landing"
 const FORTIFIED_LOSS_GROUP := "door_omits_fortified_aura_loss_line"
 ## The primitives whose rules move a SHOOTING to-hit number: on the target (Artillery's -1, the Stealth and Evasive families, Aircraft) and on the shooter.
@@ -186,11 +185,6 @@ static func refusals(gu: GameUnit, as_target := false, shooters_hero := false) -
 		for r in w.special_rules:
 			if not _rule_taken(gu, rule_label(r), shot_at):
 				out.append("weapon_rule:" + rule_label(r))
-	# Deny mode, a SHOOTER: a weapon's own Shred beside a unit-level Shred rule of ANOTHER name (Warbound, Destroyer, Infected, ...) is two
-	# rules in the table (R-1 A2: each pays its extra wounds, the alias gated by distance); the core pays the unmodified 1s once. A STATE
-	# difference (the target's wounds), not a missing line, so the dice-only pin keeps this refusal.
-	if not as_target and out.is_empty() and config()["mode"] == "deny" and _has_group(OWN_SHRED_GROUP) and _own_shred_beside_alias(gu):
-		out.append("own_shred_beside_alias")
 	# Deny mode, a CHARGER carrying both Ambush and Flying (melee95, the melee soak's Blood Guard Brothers at an Organ Tank): on a real board the core's landing
 	# and the table's end up 5.7 in apart. Not a rule name: either rule alone is taken equal in the sweep, so the refusal is the pair on one charger.
 	if not as_target and out.is_empty() and config()["mode"] == "deny" and _has_group(AMBUSH_FLYING_GROUP) and gu.has_special_rule("Ambush") and gu.has_special_rule("Flying"):
@@ -267,44 +261,6 @@ static func _fortified_aura_bearer_dead(gu: GameUnit) -> bool:
 		if RulesRegistry.fortified_aura_dead_bearer(gu, str(granted)) != "":
 			return true
 	return false
-
-
-## `gu` (with its joined heroes) carries an inline-landing ranged weapon (Deadly or Takedown) beside at least one OTHER ranged weapon entry.
-## One of `gu`'s units (itself, a joined hero: each stamps its own profiles) has a weapon with its own Shred and a unit-level rule of the Shred
-## primitive whose group is not plain Shred (`shred_group_key`: Enhanced / Aura / Buff / Boost / in Melee / when Shooting forms
-## belong to their base).
-static func _own_shred_beside_alias(gu: GameUnit) -> bool:
-	for u in [gu] + gu.get_attached_heroes():
-		if not (u is GameUnit and (u as GameUnit).source_data is OPRApiClient.OPRUnit):
-			continue
-		var unit := u as GameUnit
-		var own := ((unit.source_data as OPRApiClient.OPRUnit).weapons as Array).any(func(w) -> bool:
-			return (w.special_rules as Array).any(func(r) -> bool: return rule_label(r) == "Shred"))
-		if not own:
-			continue
-		var system := RulesRegistry.system_of_unit(unit)
-		var faction := RulesRegistry.faction_of_unit(unit)
-		for r in unit.get_special_rules():
-			var label := rule_label(r)
-			if RulesRegistry.lookup(system, faction, label).get("primitive") == "Shred" and shred_group_key(label) != "Shred":
-				return true
-	return false
-
-
-## R-1 (A2): the base name of a Shred form. "Enhanced X", "X Aura" / "X Buff" / "X Boost" and the scoped
-## "X in Melee" / "X when Shooting" are forms of X (lead ruling D2): one rule, never two rolls.
-static func shred_group_key(rule_name: String) -> String:
-	var n := rule_name.strip_edges()
-	if n.begins_with("Enhanced "):
-		n = n.substr(9)
-	var trimmed := true
-	while trimmed:
-		trimmed = false
-		for suffix in [" Aura", " Buff", " Boost", " in Melee", " when Shooting"]:
-			if n.ends_with(suffix):
-				n = n.left(n.length() - suffix.length())
-				trimmed = true
-	return n
 
 
 ## C-18 (shadow only): `refusals` under the slice file at `path` (e.g. DENY_PATH) without switching the live slice.
