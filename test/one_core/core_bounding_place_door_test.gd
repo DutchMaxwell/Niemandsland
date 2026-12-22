@@ -6,9 +6,22 @@ extends GdUnitTestSuite
 ## Witness: `_frozen_table_worst` is that deleted table function, verbatim. The sweep builds one unit per Bounding-family rule
 ## of every faction of the five mechanics maps, plus one unit per faction carrying the whole family at once, and asks both.
 ## The control leg plants one difference (an alias member's flat inches +1) and must find mismatches, so the sweep can fail.
+## The deleted function is the rule below epoch 198 (`EPOCH_198_GRANT_SCOPE`); from 198 Dash moves at the end of the activation
+## and leaves this pick, every other member stays.
 ## RED on main: `NmlCore.bounding_place` and `CoreActivation.bounding_worst_reach_in` do not exist.
 
 const SYSTEMS := ["gf", "gff", "aof", "aofs", "aofr"]
+const DASH_AT_THE_END_EPOCH := 198
+
+var _epoch_before: int
+
+
+func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
+
+
+func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch_before
 
 
 func _unit(system: String, faction: String, rules: Array) -> GameUnit:
@@ -53,7 +66,8 @@ func _cases() -> Array:
 	return out
 
 
-func test_the_core_pick_gives_the_table_worst_reach_for_every_bounding_rule() -> void:
+func test_the_core_pick_gives_the_table_worst_reach_for_every_bounding_rule_below_198() -> void:
+	AiActRecorder.rules_epoch = DASH_AT_THE_END_EPOCH - 1
 	var cases := _cases()
 	var same := 0
 	var diffs: Array = []
@@ -74,6 +88,18 @@ func test_the_core_pick_gives_the_table_worst_reach_for_every_bounding_rule() ->
 	assert_int(same).is_equal(cases.size())
 	# Control: an alias member's flat +1 must show, so a silent sweep is not a broken one.
 	assert_int(planted_diffs).override_failure_message("the planted difference did not show").is_greater(0)
+
+
+func test_from_198_only_dash_leaves_the_pick() -> void:
+	AiActRecorder.rules_epoch = DASH_AT_THE_END_EPOCH
+	var moved: Array = []
+	for c in _cases():
+		var gu := _unit(c[0], c[1], c[2])
+		var door := CoreActivation.bounding_worst_reach_in(gu)
+		if not is_equal_approx(door, _frozen_table_worst(gu)):
+			assert_float(door).is_equal(0.0)
+			moved.append([c[0], c[1], c[2]])
+	assert_array(moved).contains_exactly_in_any_order([["gf", "custodian_brothers", ["Dash"]], ["gff", "custodian_brothers", ["Dash"]]])
 
 
 func test_named_bounding_is_d3_plus_one_and_an_alias_is_its_dice_only() -> void:
