@@ -111,7 +111,7 @@ mod human_drop {
         let statics = vec![UnitStatic { name: "Squad".into(), ..Default::default() }];
         let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
         let t = painted(vec![0.0; 16], vec![5, 6, 9, 10], true);
-        check_move(&statics, &st, 0, seams, &t, &Drop { mode: RUSH, placed: vec![[end[0], 0.0, end[1]]], trails: vec![trail] }, true)
+        check_move(&statics, &st, 0, seams, &t, &Drop { pose: None, mode: RUSH, placed: vec![[end[0], 0.0, end[1]]], trails: vec![trail] }, true)
     }
 
     fn refused() -> Check {
@@ -149,7 +149,7 @@ mod human_drop {
         let statics = vec![UnitStatic { name: "Squad".into(), ..Default::default() }];
         let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
         let t = painted(levels, vec![5], true);
-        let drop = Drop { mode: RUSH, placed: vec![[b[0], 0.0, b[1]]], trails: vec![vec![a, b]] };
+        let drop = Drop { pose: None, mode: RUSH, placed: vec![[b[0], 0.0, b[1]]], trails: vec![vec![a, b]] };
         assert_eq!(check_move(&statics, &st, 0, seams, &t, &drop, true), refused());
     }
 }
