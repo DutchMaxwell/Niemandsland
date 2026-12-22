@@ -24,6 +24,8 @@ generation time — never by the game.
 
 `--merge` keeps every system section already in the file and replaces only the systems given, so the
 skirmish books (same armyIds as their GF/AoF twins, own book names) join without re-reading the rest.
+A book renamed in 3.6 keeps its new name here, as the online import writes it; the rules maps find their older section through
+the renamed-folder table. A book shell without units is left out.
 """
 
 from __future__ import annotations
@@ -34,6 +36,9 @@ import json
 import os
 import sys
 import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "nml-core-py", "python"))
+from list_to_profile import _SPELL_FACTION_ALIASES as FACTION_ALIASES  # noqa: E402 - the one Python copy of the core's `faction_alias`
 
 API_BASE = "https://army-forge.onepagerules.com/api"
 SYSTEM_IDS = {"gf": 2, "gff": 3, "aof": 4, "aofs": 5, "aofr": 6}
@@ -84,6 +89,9 @@ def build_index(pools: dict, book_dirs: dict) -> dict:
                 url = "%s/army-books/%s?gameSystem=%d" % (API_BASE, army_id, SYSTEM_IDS[system])
                 with urllib.request.urlopen(url, timeout=60) as response:
                     book = json.load(response)
+            if book.get("units") == []:
+                print("army_books_index: left out %s/%s '%s' - a shell without units" % (system, army_id, book.get("name")), file=sys.stderr)
+                continue
             name = str(book.get("name", "")).strip()
             if not name:
                 raise SystemExit("army book %s/%s has no name" % (system, army_id))
@@ -97,9 +105,14 @@ def build_index(pools: dict, book_dirs: dict) -> dict:
     return index
 
 
+def has_section(system: str, folder: str, known: set) -> bool:
+    """Whether the rules map answers for `folder`: under its own key, or for a renamed book under the one the map keeps."""
+    return folder in known or FACTION_ALIASES.get(system, {}).get(folder) in known
+
+
 def drop_unknown(index: dict, repo_root: str) -> dict:
     """`--known-only`: every entry whose slug its rules map does not know yet is left out and named on stderr (a book
-    renamed in a newer edition than the map, e.g. the 3.6 Daemons of Change against a 3.5 map), so the rest can land."""
+    newer than the map), so the rest can land."""
     kept = {}
     for system, section in sorted(index.items()):
         path = os.path.join(repo_root, "assets/solo/rules_mechanics_%s.json" % system)
@@ -107,7 +120,7 @@ def drop_unknown(index: dict, repo_root: str) -> dict:
             known = set(json.load(handle).get("factions", {}).keys())
         kept[system] = {}
         for army_id, entry in sorted(section.items()):
-            if entry["faction_folder"] in known:
+            if has_section(system, entry["faction_folder"], known):
                 kept[system][army_id] = entry
             else:
                 print("army_books_index: left out %s/%s '%s' - no faction section of rules_mechanics_%s.json yet"
@@ -125,7 +138,7 @@ def check_hygiene(index: dict, repo_root: str) -> None:
             extra = sorted(set(entry) - ALLOWED_ENTRY_KEYS)
             if extra:
                 raise SystemExit("%s/%s carries forbidden keys: %s" % (system, army_id, extra))
-            if entry["faction_folder"] not in known:
+            if not has_section(system, entry["faction_folder"], known):
                 raise SystemExit("%s/%s slug '%s' is no faction section of rules_mechanics_%s.json"
                                  % (system, army_id, entry["faction_folder"], system))
 
