@@ -1577,6 +1577,7 @@ fn deploy_side_pipeline_replays_every_fixture_side() {
                         transport_capacity: 0,
                         facing_rad: if g.is_null() { 0.0 } else { g["facing_rad"].as_f64().unwrap() },
                         model_shapes,
+                        block: None,
                     }
                 })
                 .collect();
