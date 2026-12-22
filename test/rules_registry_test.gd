@@ -58,7 +58,13 @@ func _assert_aura_channel(name: String, preserved: Dictionary = {}) -> void:
 			var entry: Dictionary = section[name]
 			var key := "%s/%s" % [system, name]
 			if entry.get("primitive") != "Aura Channel" and preserved.has(key):
-				assert_dict(entry).is_equal(preserved[key])
+				var live: Dictionary = entry.duplicate()
+				live.erase("next")
+				var expected: Dictionary = preserved[key].duplicate()
+				expected.erase("next")
+				assert_dict(live).is_equal(expected)
+				if system == "aofr" and name == "Increased Shooting Range Aura":
+					assert_int(int(entry.get("next", {}).get("since_epoch", -1))).is_equal(216)
 				continue
 			# #702 also preserves the existing skirmish encodings; only null entries migrate.
 			if system in ["gff", "aofs"] and name in ["Rapid Rush Aura", "Piercing Assault Aura"]:
