@@ -353,7 +353,7 @@ mod charge_step {
 
     /// `stepped_paid` whose `Paid` also carries the charger's activation-start wounds (`wounds_start`).
     fn stepped_paid_from(st: &State, statics: &[UnitStatic], seed: i64, paid: Option<[i64; 2]>, wounds_start: Option<i64>) -> ActStep {
-        let lead: Vec<Input> = paid.map(|pre_melee| Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee, wounds_start }).into_iter().collect();
+        let lead: Vec<Input> = paid.map(|pre_melee| Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee, wounds_start, bounding_in: 0.0 }).into_iter().collect();
         let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false, no_defender_step: false, teleport: None };
         let (mut t, mut dice) = ([vec![Input::Begin], lead, vec![charge]].concat(), Tray::seeded(seed));
         dice.set_zero_draws(true);
