@@ -439,14 +439,53 @@ pub fn aircraft_trails(starts: &[V3], heading: V2, move_in: f64, half_m: [f64; 2
     starts.iter().map(|&p| [p, geom::add(p, delta)]).collect()
 }
 
-/// The move door's Aircraft run (one-core-move MV-6): `aircraft_trails` for every mover of `u` (own models first, then
+/// Fraction of the straight run available to the whole formation and signed clearance (m)
+/// at the requested endpoint. Project each ellipse onto the table axes, including its turn.
+pub fn aircraft_lane(bases: &[crate::combat::ContactBase], delta: V3, half: [f64; 2]) -> (f64, f64) {
+    let (mut scale, mut margin) = (1.0_f64, f64::INFINITY);
+    for b in bases {
+        let [rx, rz] = match b.foot {
+            geom::Footprint::Round(r) => [r, r],
+            geom::Footprint::Oval { sx, sz, yaw } => {
+                let (s, c) = f64::from(yaw).sin_cos();
+                [(sx * c).hypot(sz * s), (sx * s).hypot(sz * c)]
+            }
+        };
+        for (i, limit) in [(0, half[0] - rx), (2, half[1] - rz)] {
+            let (p, d) = (b.at[i], f64::from(delta[i]));
+            margin = margin.min(limit - (p + d).abs());
+            if d != 0.0 { scale = scale.min((limit - p * d.signum()) / d.abs()); }
+        }
+    }
+    (scale.max(0.0), margin)
+}
+
+/// Allow a tenth of a micrometre for the rounding of an f32 landing.
+pub fn aircraft_on_board(bases: &[crate::combat::ContactBase], half: [f64; 2]) -> bool {
+    !bases.is_empty() && aircraft_lane(bases, [0.0; 3], half).1 >= -1e-7
+}
+
+pub(crate) fn aircraft_bases(state: &State, u: usize) -> Vec<crate::combat::ContactBase> {
+    movers_of(state, u).into_iter().map(|m| crate::combat::ContactBase {
+        at: state.positions[m.unit][m.model], foot: state.base_shape(m.unit).footprint(radius_of(state, m)),
+    }).collect()
+}
+
+/// Aircraft run with live bases from epoch 199, legacy `aircraft_trails` otherwise (own models first, then
 /// each attached hero's) as a `Landing` the legality checker can judge. `budget_in` is the mandatory length; `arc_in` the
 /// longest model shift; no climb, no Dangerous test (GF 3.6.1 p.2 Aircraft: ignores units and terrain while moving and
 /// stopping). `trails` stay empty: the door publishes each model's straight start-end pair itself.
-pub fn aircraft_landing(state: &State, u: usize, heading: V2, move_in: f64, half_m: [f64; 2]) -> Landing {
+pub fn aircraft_landing(state: &State, u: usize, heading: V2, move_in: f64, half_m: [f64; 2],
+    bases: Option<&[crate::combat::ContactBase]>) -> Landing {
     let movers = movers_of(state, u);
     let starts: Vec<V3> = movers.iter().map(|&m| pos_of(state, m)).collect();
-    let end: Vec<V3> = aircraft_trails(&starts, heading, move_in, half_m).into_iter().map(|[_, e]| e).collect();
+    let end: Vec<V3> = if let Some(bases) = bases {
+        let run = geom::mul(geom::mul([heading[0], 0.0, heading[1]], move_in), IN2M);
+        let delta = geom::mul(run, aircraft_lane(bases, run, half_m).0);
+        starts.iter().map(|&p| geom::add(p, delta)).collect()
+    } else {
+        aircraft_trails(&starts, heading, move_in, half_m).into_iter().map(|[_, e]| e).collect()
+    };
     let arc_in = starts.iter().zip(&end).map(|(&a, &b)| f64::from(geom::length(geom::sub(b, a))) / IN2M).fold(0.0, f64::max);
     Landing { sidestep_spent: false, shorten_covered: false, dangerous: vec![false; movers.len()], trails: Vec::new(),
         movers, end, budget_in: move_in, arc_in, climb_in: 0.0, call: None, charge_cut: false, notes: MoveNotes::default(), pose: None, hit: None }

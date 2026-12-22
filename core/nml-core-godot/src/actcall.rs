@@ -575,6 +575,15 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
 /// `NmlCore.check_move`: `{"ok": true, "lines"}` or `{"ok": false, "reason"}` for one drop of `unit` (its start is `state`).
 pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, drop: &VarDictionary, enforce: bool) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
+    if state.aircraft[si] && nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::EPOCH_199_MARK_GRANTS) {
+        if let (Some(rows), Some(half)) = (drop.get("aircraft_bases"), drop.get("half")) {
+            let half = half.to::<Vector2>();
+            let bases = crate::contact_bases(&rows.to::<PackedFloat64Array>(), i64::from(seams.rules_epoch));
+            if !nml_core::mv::step::aircraft_on_board(&bases, [half.x as f64, half.y as f64]) {
+                return not_ok("Aircraft base crosses the table edge");
+            }
+        }
+    }
     let drop = match drop_of(drop) {
         Ok(d) => match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d },
         Err(why) => return not_ok(why),

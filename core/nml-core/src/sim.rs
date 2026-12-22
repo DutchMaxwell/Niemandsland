@@ -14323,7 +14323,7 @@ const AIRCRAFT_MOVE_IN: f64 = 30.0;
 const AIRCRAFT_HEADINGS: usize = 16;
 /// Rules 3.6 `Aircraft` (`EPOCH_73_V36`), `_act_aircraft` :2968 / `_aircraft_heading` :3018: a mandatory straight 30" run
 /// toward an enemy centre or one of 16 compass points, legal while it stays on the board, the best volley from the
-/// endpoint wins (1e-4 better; ties to the larger edge margin). `None` = no board or no legal lane.
+/// endpoint wins (1e-4 better; ties to the larger edge margin). `None` = no board or (before epoch 199) no legal lane.
 pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t: &Terrain, shelf: bool, rules_epoch: u32) -> Option<V3> {
     let board = t.board_in(); // an absent board is [0, 0]: no lane is legal, the answer is None
     // The table's `los_checker` (main.gd:3373): point to point, infantry height, terrain volumes only.
@@ -14341,11 +14341,22 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
     heads.extend((0..AIRCRAFT_HEADINGS).map(|i| (std::f64::consts::TAU * i as f64 / AIRCRAFT_HEADINGS as f64) as f32)
         .map(|a| [a.cos(), 0.0, a.sin()]));
     let mut best: Option<(f64, f64, V3)> = None;
+    let half = board.map(|x| x * 0.5 * IN2M);
+    let bases = (rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && half.iter().all(|&x| x > 0.0))
+        .then(|| crate::mv::step::aircraft_bases(state, si));
+    let mut longest = None;
     for h in heads {
         let delta = geom::mul(h, AIRCRAFT_MOVE_IN * IN2M);
         let end = geom::add(c, delta);
         let (mx, mz) = (lim[0] - (end[0] as f64).abs(), lim[1] - (end[2] as f64).abs());
-        if mx < 0.0 || mz < 0.0 { continue; }
+        let margin = if let Some(bases) = &bases {
+            let (scale, margin) = crate::mv::step::aircraft_lane(bases, delta, half);
+            if longest.is_none_or(|(s, _)| scale > s + 1e-6) {
+                longest = Some((scale, geom::mul(delta, scale)));
+            }
+            margin
+        } else { mx.min(mz) };
+        if margin < 0.0 { continue; }
         let mut ev = 0.0f64;
         for &e in &foes {
             let ec = geom::centre(&state.positions[e]);
@@ -14356,12 +14367,11 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
                 ev = ev.max(shoot_ev(&bare, &sc.keep, &sc.attacks, &ctx_of(us, state, si), &def, d));
             }
         }
-        let margin = mx.min(mz);
         if best.is_none_or(|(be, bm, _)| ev > be + 1e-4 || ((ev - be).abs() <= 1e-4 && margin > bm)) {
             best = Some((ev, margin, delta));
         }
     }
-    best.map(|b| b.2)
+    best.map(|b| b.2).or_else(|| longest.map(|(_, d)| d))
 }
 
 /// S10-a/b — rewrite the (dest, band) the plain arm is aimed with, per the
@@ -15583,8 +15593,12 @@ fn resolve_with(
             }
             (flew, moved) = (true, true);
             stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+            let distance = f64::from(geom::length(d)) / IN2M;
+            let flight = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && distance + 1e-5 < AIRCRAFT_MOVE_IN {
+                format!("{distance:.2}\" straight to the table edge")
+            } else { format!("{AIRCRAFT_MOVE_IN:.0}\" straight") };
             let line = format!(
-                "Aircraft: {} flies {AIRCRAFT_MOVE_IN:.0}\" straight (heading {:.0}\u{b0})",
+                "Aircraft: {} flies {flight} (heading {:.0}\u{b0})",
                 statics[pi_s].name, (d[2] as f64).atan2(d[0] as f64).to_degrees()
             );
             trace_rule("aircraft", "Aircraft", &line);
