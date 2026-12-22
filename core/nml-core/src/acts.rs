@@ -1472,7 +1472,8 @@ pub const PENDING_EPOCH_AOFR_CHARGE_ALIGN: u32 = 205;
 pub const PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE: u32 = 206;
 /// Reserved (AoF: Regiments): a regiment charged in the side or rear does not strike back. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK: u32 = 207;
-/// Reserved (AoF: Regiments): a regiment counts its full rows. Nothing reads it yet.
+/// Pending (AoF: Regiments): a melee total adds the enemy's full rows (`regiment::melee_rows`). Below 208
+/// the plain wound count stays byte-identical.
 pub const PENDING_EPOCH_AOFR_FULL_ROWS: u32 = 208;
 /// Reserved (AoF: Regiments): a charge into a regiment's flank weighs on its morale. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
