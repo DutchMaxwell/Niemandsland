@@ -1338,19 +1338,18 @@ class Run:
         self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
         self.command("host", "activate", {"unit": "mp2_ar_host", "slot": 1})
         self.wait_condition("the turn handed to P2", lambda s: all(v.get("turn") == 2 for v in s.values()))
-        self.command("guest", "activate", {"unit": unit, "slot": 2})
+        # The guest's activation is the round's last one: the question comes before the round moves on.
+        self.command("guest", "menu_activate", {"unit": unit})
         self.wait_condition("the card on the owner's screen only",
                             lambda s: s["guest"].get("ambush_card") is True and s["host"].get("ambush_card") is False,
                             diagnostic=lambda s: "card=%r" % {r: s[r].get("ambush_card") for r in s})
         self.command("guest", "answer_ambush_card")
-        self.wait_condition("the unit off both tables", lambda s: self.require_unit_value(s, unit, "in_reserve", True),
-                            diagnostic=lambda s: "unit=%r" % {r: self._unit(s, r, unit) for r in s})
-        # The host's last unit ends round 1: round 2's arrival step asks the guest.
-        self.command("host", "activate", {"unit": "mp2_ar_host2", "slot": 1})
-        self.wait_condition("round 2 and the guest's arrival prompt",
-                            lambda s: all(v.get("round") == 2 for v in s.values()) and s["guest"].get("reserve_prompt") is True,
-                            diagnostic=lambda s: "round=%r prompt=%r" % ({r: s[r].get("round") for r in s},
-                                                                        s["guest"].get("reserve_prompt")))
+        self.wait_condition(
+            "the unit off both tables, round 2 and the guest asked to place it",
+            lambda s: self.require_unit_value(s, unit, "in_reserve", True)
+            and all(v.get("round") == 2 for v in s.values()) and s["guest"].get("reserve_prompt") is True,
+            diagnostic=lambda s: "round=%r prompt=%r unit=%r" % (
+                {r: s[r].get("round") for r in s}, s["guest"].get("reserve_prompt"), {r: self._unit(s, r, unit) for r in s}))
         self.command("guest", "place_ambush_return")
         states = self.wait_condition(
             "the unit stands again on both tables",

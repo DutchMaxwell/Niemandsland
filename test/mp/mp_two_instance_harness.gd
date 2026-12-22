@@ -370,6 +370,9 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			var other: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_layout_themed", int(record["seed"]) + 1, "deepworks")
 			record["layout"] = JSON.stringify(other)
 		ok = _require_role("host", action) and _main.apply_generated_board(record)
+	elif action == "menu_activate":   # the radial menu's Activate, then End, as the player presses them (not awaited: the card waits)
+		_menu_activate(_unit(str(payload.get("unit", ""))))
+		ok = true
 	elif action == "answer_ambush_card":
 		var ambush_card := _find_card("Ambush Re-Deployment")
 		ok = ambush_card != null
@@ -496,6 +499,15 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	_command_busy = false
 
 
+func _menu_activate(unit: GameUnit) -> void:
+	SoloHarness.instant(_main, false)   # the owner's prompt is asked off the headless batch
+	_main.radial_menu_controller.card_toggle_activation(unit)
+	for i in 10:
+		await get_tree().process_frame
+	if not unit.is_activated:
+		_main.radial_menu_controller.card_toggle_activation(unit)
+
+
 func _find_card(card_title: String) -> PromptCard:
 	if not is_instance_valid(_main):
 		return null
@@ -558,8 +570,7 @@ func _setup_fixture() -> bool:
 			plain.unit_properties.merge({"game_system": "gf", "faction_folder": "robot_legions"}, true)
 			_main.opr_army_manager.game_units[plain.unit_id] = plain
 	elif _args.has("ambush-redeploy"):
-		for spec in [["mp2_ar_host", 1, "Host Unit", Vector3(-0.35, 0.0, -0.25)], ["mp2_ar_host2", 1, "Host Second", Vector3(-0.35, 0.0, 0.25)],
-				["mp2_ar_guest", 2, "Jesters", Vector3(0.30, 0.0, 0.30)]]:
+		for spec in [["mp2_ar_host", 1, "Host Unit", Vector3(-0.35, 0.0, -0.25)], ["mp2_ar_guest", 2, "Jesters", Vector3(0.30, 0.0, 0.30)]]:
 			var au := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
 			if au == null:
 				return false
