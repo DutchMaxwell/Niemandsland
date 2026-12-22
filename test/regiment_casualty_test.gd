@@ -54,8 +54,11 @@ func test_reform_from_unit_closes_rank_on_casualty() -> void:
 
 	var alive: Array = gu.get_alive_models()
 	assert_int(alive.size()).is_equal(8)
-	var offs := RegimentFormation.local_offsets(_fps(8), 5)
+	var offs := RegimentFormation.local_offsets(_fps(8), 5, 10)
 	assert_vector((alive[7].node as Node3D).position).is_equal_approx(offs[7], APPROX)
+	assert_vector((alive[7].node as Node3D).position).is_equal_approx(
+		Vector3(0.0, 0.0, -CELL / 2.0), APPROX
+	)
 
 
 func test_revive_reopens_rank() -> void:
@@ -72,3 +75,24 @@ func test_revive_reopens_rank() -> void:
 	assert_int(gu.get_alive_models().size()).is_equal(10)
 	var offs := RegimentFormation.local_offsets(_fps(10), 5)
 	assert_vector((gu.models[9].node as Node3D).position).is_equal_approx(offs[9], APPROX)
+
+
+func test_casualties_keep_the_front_rank_fixed() -> void:
+	var gu := _game_unit(10)
+	var tray := _tray()
+	var m0 := RegimentTray.collect_members(gu)
+	tray.form(m0.nodes, m0.footprints, 5)
+	var front_before: Array = []
+	for i in range(5):
+		front_before.append((gu.models[i].node as Node3D).position)
+	for i in range(5, 10):
+		gu.models[i].is_alive = false
+	tray.reform_from_unit(gu)
+
+	var alive: Array = gu.get_alive_models()
+	assert_int(alive.size()).is_equal(5)
+	var offs := RegimentFormation.local_offsets(_fps(5), 5, 10)
+	assert_float(offs[0].z).is_equal_approx(CELL / 2.0, 0.0001)
+	for i in range(5):
+		assert_vector((alive[i].node as Node3D).position).is_equal_approx(front_before[i], APPROX)
+		assert_vector((alive[i].node as Node3D).position).is_equal_approx(offs[i], APPROX)

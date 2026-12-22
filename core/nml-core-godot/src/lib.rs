@@ -3929,6 +3929,18 @@ impl NmlCore {
             .collect()
     }
 
+    /// Each model's slot `[x, z]` in metres in an AoF: Regiments block of `frontage` files, centred on the origin,
+    /// front rank toward +z (`regiment::slot_offsets`). `footprints` are each base's `[width, depth]` in metres.
+    #[func]
+    fn regiment_slot_offsets(&self, footprints: PackedVector2Array, frontage: i64) -> PackedVector2Array {
+        let fps: Vec<[f64; 2]> = footprints.as_slice().iter().map(|p| [f64::from(p.x), f64::from(p.y)]).collect();
+        let frontage = usize::try_from(frontage).unwrap_or(0);
+        nml_core::regiment::slot_offsets(&fps, frontage)
+            .iter()
+            .map(|o| Vector2::new(o[0] as f32, o[1] as f32))
+            .collect()
+    }
+
     /// Ordered passenger positions or an empty result if any model cannot fit.
     /// Blockers are successive x, y, z, radius rows in metres. Heading is in radians.
     #[func]

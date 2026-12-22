@@ -22,6 +22,10 @@ const FRONT_EDGE_MARGIN_M := 0.0125
 
 var frontage: int = 5
 
+## Models the unit started the battle with; the slot grid keeps this depth so a
+## casualty never moves the front rank or the front edge (RG-28).
+var start_models: int = 0
+
 # === Private state ===
 
 ## Display-only facing aids (arrow + toggleable arc quadrants); rebuilt on layout.
@@ -38,10 +42,11 @@ func _ready() -> void:
 ## Adopt `models` into this tray and rank them at `new_frontage`. The tray is placed
 ## at the models' current XZ centroid so the block forms in place; each model is
 ## reparented and snapped to its rank-and-file slot, facing the tray's +Z.
-func form(models: Array, footprints: Array, new_frontage: int) -> void:
+func form(models: Array, footprints: Array, new_frontage: int, p_start_models: int = 0) -> void:
 	frontage = maxi(new_frontage, 1)
 	if models.is_empty():
 		return
+	start_models = maxi(maxi(p_start_models, models.size()), 1)
 	var centroid := Vector3.ZERO
 	for m in models:
 		centroid += (m as Node3D).global_position
@@ -55,6 +60,7 @@ func form(models: Array, footprints: Array, new_frontage: int) -> void:
 func reform(models: Array, footprints: Array, new_frontage: int = -1) -> void:
 	if new_frontage > 0:
 		frontage = new_frontage
+	start_models = maxi(start_models, models.size())
 	_layout(models, footprints)
 
 ## The unit's facing direction in world space (local +Z).
@@ -121,6 +127,8 @@ func reform_from_unit(game_unit) -> void:
 	var members := collect_members(game_unit)
 	if members.nodes.is_empty():
 		return
+	if game_unit != null:
+		start_models = maxi(start_models, game_unit.models.size())
 	reform(members.nodes, members.footprints)
 
 ## A landing (the core's move answer) set the members' world positions, but the members are
@@ -238,7 +246,8 @@ static func collect_members(game_unit) -> Dictionary:
 # === Private ===
 
 func _layout(models: Array, footprints: Array) -> void:
-	var offsets := RegimentFormation.local_offsets(footprints, frontage)
+	var start := maxi(start_models, models.size())
+	var offsets := RegimentFormation.local_offsets(footprints, frontage, start)
 	for i in range(models.size()):
 		var m := models[i] as Node3D
 		if m == null or not is_instance_valid(m):

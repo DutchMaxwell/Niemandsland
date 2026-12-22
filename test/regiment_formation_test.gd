@@ -52,14 +52,21 @@ func test_ten_models_at_frontage_five_form_two_full_ranks() -> void:
 	assert_float(offs[5].x).is_equal_approx(offs[0].x, 0.0001)
 
 
-func test_partial_rear_rank_is_centred() -> void:
-	# 8 models @ 5 => front rank of 5, rear rank of 3 (centred on its own count).
-	var offs := RegimentFormation.local_offsets(_uniform(8), 5)
-	assert_int(offs.size()).is_equal(8)
-	# Rear rank = indices 5,6,7 -> centred at columns -1,0,+1.
-	assert_float(offs[5].x).is_equal_approx(-1.0 * CELL, 0.0001)
-	assert_float(offs[6].x).is_equal_approx(0.0, 0.0001)
-	assert_float(offs[7].x).is_equal_approx(1.0 * CELL, 0.0001)
+func test_short_last_rank_follows_rg_01c() -> void:
+	# RG-01c: a short last rank stands in the files of the full ranks, centred on
+	# the frontage and shifted half a file toward the unit's own left (+x) when
+	# that centre falls between two files.
+	var seven := RegimentFormation.local_offsets(_uniform(7), 5)
+	assert_float(seven[5].x).is_equal_approx(0.0, 0.0001)
+	assert_float(seven[6].x).is_equal_approx(1.0 * CELL, 0.0001)
+	for i in range(5):
+		assert_float(seven[i].x).is_equal_approx(float(i - 2) * CELL, 0.0001)
+	var eight := RegimentFormation.local_offsets(_uniform(8), 5)
+	assert_float(eight[5].x).is_equal_approx(-1.0 * CELL, 0.0001)
+	assert_float(eight[6].x).is_equal_approx(0.0, 0.0001)
+	assert_float(eight[7].x).is_equal_approx(1.0 * CELL, 0.0001)
+	var six := RegimentFormation.local_offsets(_uniform(6), 5)
+	assert_float(six[5].x).is_equal_approx(0.0, 0.0001)
 
 
 func test_rerank_after_casualties_is_relayout() -> void:
@@ -79,11 +86,39 @@ func test_empty_returns_empty() -> void:
 	assert_int(RegimentFormation.local_offsets([], 5).size()).is_equal(0)
 
 
-func test_gap_widens_spacing() -> void:
-	var offs := RegimentFormation.local_offsets(_uniform(2), 2, 0.01)
-	# Two models side by side, cell = 25mm + 10mm gap = 35mm -> +/- 17.5mm.
-	assert_float(offs[0].x).is_equal_approx(-0.0175, 0.0001)
-	assert_float(offs[1].x).is_equal_approx(0.0175, 0.0001)
+func test_layout_matches_the_core_door_bit_for_bit() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	(
+		assert_bool(core.has_method("regiment_slot_offsets"))
+		. override_failure_message("NmlCore has no regiment_slot_offsets")
+		. is_true()
+	)
+	for n in [1, 3, 5, 6, 7, 8, 10, 20]:
+		var fps: Array = []
+		for i in range(n):
+			fps.append(Vector2(0.025, 0.032) if i == 1 else Vector2(CELL, CELL))
+		var frontage := RegimentFormation.default_frontage(n)
+		var packed := PackedVector2Array(fps)
+		var door: PackedVector2Array = core.call("regiment_slot_offsets", packed, frontage)
+		var offs := RegimentFormation.local_offsets(fps, frontage)
+		assert_int(offs.size()).is_equal(n)
+		for i in range(n):
+			(
+				assert_bool(
+					(offs[i] as Vector3).x == door[i].x and (offs[i] as Vector3).z == door[i].y
+				)
+				. override_failure_message("n = %d slot %d differs from the core door" % [n, i])
+				. is_true()
+			)
+
+
+func test_start_models_keeps_the_front_rank_slot() -> void:
+	var full := RegimentFormation.local_offsets(_uniform(10), 5)
+	var five := RegimentFormation.local_offsets(_uniform(5), 5, 10)
+	assert_int(five.size()).is_equal(5)
+	for i in range(5):
+		assert_vector(five[i]).is_equal(full[i])
+	assert_float(five[0].z).is_equal_approx(CELL / 2.0, 0.0001)
 
 
 # ===== next_frontage (cycle) =====
