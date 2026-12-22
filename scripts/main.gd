@@ -8248,7 +8248,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 		var owners := PackedInt64Array()
 		for entry in move_paths:
 			var mi := (entry as Dictionary).get("model") as ModelInstance
-			owners.append(mi.unit.get_instance_id() if mi != null and mi.unit is GameUnit else 0)
+			owners.append(mi.unit.get_instance_id() if mi != null and mi.unit is GameUnit and not CoreActivation.glide_stands(entry) else 0)
 		var stamps: PackedInt64Array = CoreActivation.rules_core().animated_move_stamps(
 				opr_army_manager.current_round, owners)
 		for i in range(0, stamps.size(), 2):
