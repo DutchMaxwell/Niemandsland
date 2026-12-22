@@ -80,3 +80,22 @@ func test_guest_waits_for_host_marker_and_reserves_get_none() -> void:
 		if frame.t == "rpc" and frame.p.m == "sync_unit_property":
 			t.net.sync_unit_property.callv(frame.p.a)
 	assert_int(u.unit_properties.get(KEY, 0)).is_equal(1)
+
+
+func test_loading_round_one_does_not_award_another_marker() -> void:
+	t = await SkirmishTable.boot(self, "H")
+	var u := _carrier()
+	_open()
+	assert_int(u.unit_properties.get(KEY, 0)).is_equal(1)
+	var state: Dictionary = t.main.save_manager.serialize_game_state()
+	t.teardown()
+	t = await SkirmishTable.boot(self, "H")
+	t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	# The synthetic models have no asset files. Restore their saved properties before
+	# the phase callback, in the same order as SaveManager.
+	var loaded := _carrier()
+	loaded.unit_properties = GameUnit.from_dict(state.game_units[0]).unit_properties
+	assert_int(loaded.unit_properties.get(KEY, 0)).is_equal(1)
+	await Growth.restore_match(t.main, state.game_state)
+	assert_int(loaded.unit_properties.get(KEY, 0)).is_equal(1)
+	assert_int(t.count("Piercing Growth:")).is_zero()

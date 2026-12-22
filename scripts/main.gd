@@ -18332,6 +18332,9 @@ func _on_game_phase_changed(phase: int) -> void:
 		_solo_show_rule_cards(slots)
 	if phase != OPRArmyManager.GamePhase.PLAYING or not solo_ai_slots.is_empty() or not _turn_is_host():
 		return
+	# A resumed battle already owns its opening, even in saves without a round-one flag.
+	if save_manager != null and save_manager.is_restore_in_flight():
+		return
 	if not _solo_engine_automatic():
 		if network_manager == null or not network_manager.is_multiplayer_active():
 			_hotseat_rapid_ambush_round_one()
