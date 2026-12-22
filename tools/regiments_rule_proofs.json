@@ -1,0 +1,173 @@
+{
+  "RG-01": [
+    "core/nml-core/src/regiment.rs::only_a_posed_regiments_unit_on_the_table_has_a_block"
+  ],
+  "RG-01b": [
+    "core/nml-core/src/regiment.rs::a_posed_regiment_block_stands_behind_its_front_edge_anchor",
+    "core/nml-core/src/regiment.rs::the_frame_keeps_its_start_width_and_drops_an_emptied_rank",
+    "core/nml-core/src/regiment.rs::a_short_last_row_is_measured_from_its_real_bases_not_the_frame"
+  ],
+  "RG-01c": {
+    "tests": [
+      "core/nml-core/src/regiment.rs::a_short_last_rank_stands_in_the_files_of_the_full_ranks",
+      "core/nml-core/src/regiment.rs::slot_offsets_place_the_same_bits_as_the_table_layout"
+    ],
+    "pending": "1.2"
+  },
+  "RG-02": [
+    "core/nml-core/src/regiment.rs::the_boundary_points_fall_in_their_corner_ray_arcs",
+    "core/nml-core/src/regiment.rs::a_centre_apex_would_call_the_end_files_front_a_flank"
+  ],
+  "RG-03": {
+    "tests": [
+      "core/nml-core/src/regiment.rs::the_book_frontage_is_five_for_five_and_ten_three_for_three_and_six"
+    ],
+    "pending": "1.7"
+  },
+  "RG-04": [
+    "core/nml-core/src/regiment.rs::full_rows_follow_the_book_example",
+    "core/nml-core/src/regiment.rs::a_fitting_hero_counts_its_cells_and_a_misfit_counts_one_in_the_last_row",
+    "core/nml-core/src/regiment.rs::a_hero_fits_on_whole_bases_no_wider_than_the_start_frontage"
+  ],
+  "RG-05": [
+    "core/nml-core/src/regiment.rs::the_front_rows_hold_two_ranks_and_a_fitting_hero_first"
+  ],
+  "RG-06": [
+    "core/nml-core/src/regiment_move.rs::mode_table"
+  ],
+  "RG-07": [
+    "core/nml-core/src/regiment_move.rs::mode_table",
+    "core/nml-core/src/regiment_move.rs::advance_cannot_pivot_out_and_back",
+    "core/nml-core/src/regiment_move.rs::both_legs_count_and_the_moving_pivot_is_limited",
+    "core/nml-core/src/regiment_move.rs::sideways_pivot_keeps_the_same_side_and_shares_the_half_band"
+  ],
+  "RG-08": [
+    "core/nml-core/src/regiment_move.rs::mode_table",
+    "core/nml-core/src/regiment_move.rs::exact_rush_at_table_precision"
+  ],
+  "RG-09": [
+    "core/nml-core/src/regiment_move.rs::pivot_uses_the_block_centre_and_crosses_the_yaw_seam",
+    "core/nml-core/src/regiment_move.rs::mode_table"
+  ],
+  "RG-10": [
+    "core/nml-core/src/regiment.rs::flush_blocks_are_zero_apart_and_do_not_overlap",
+    "core/nml-core/src/regiment.rs::a_short_last_row_is_measured_from_its_real_bases_not_the_frame",
+    "core/nml-core/src/regiment.rs::flush_blocks_on_the_table_touch_and_measure_from_their_bases",
+    "core/nml-core/src/regiment.rs::a_round_base_against_a_block_and_two_loose_units"
+  ],
+  "RG-11": [
+    "core/nml-core/src/regiment_move.rs::immobile_only_holds_and_cumbersome_can_still_advance",
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::immobile_holds_and_cumbersome_keeps_an_advance_without_its_shot"
+  ],
+  "RG-12": {
+    "pending": "2.5"
+  },
+  "RG-13": {
+    "tests": [
+      "core/nml-core/src/regiment.rs::a_block_is_inside_a_zone_only_with_every_corner"
+    ],
+    "pending": "2.6"
+  },
+  "RG-14": {
+    "pending": "2.7"
+  },
+  "RG-15": {
+    "pending": "3.1"
+  },
+  "RG-16": {
+    "pending": "3.1"
+  },
+  "RG-17": {
+    "pending": "3.3"
+  },
+  "RG-18": {
+    "pending": "3.4"
+  },
+  "RG-19": {
+    "pending": "3.5"
+  },
+  "RG-20": {
+    "pending": "3.6"
+  },
+  "RG-21": {
+    "pending": "3.7"
+  },
+  "RG-22": {
+    "pending": "3.8"
+  },
+  "RG-23": {
+    "pending": "3.9"
+  },
+  "RG-24": {
+    "pending": "3.11"
+  },
+  "RG-25": [
+    "core/nml-core/src/tests/activation_shaken_pivot.rs::the_epoch_opens_one_signed_pivot_about_the_block_centre",
+    "core/nml-core/src/tests/activation_shaken_pivot.rs::refuses_an_excessive_or_invalid_turn",
+    "core/nml-core/src/tests/activation_shaken_pivot.rs::only_the_recovering_block_can_answer_and_it_cannot_move_or_attack"
+  ],
+  "RG-26": {
+    "pending": "3.13"
+  },
+  "RG-27": {
+    "pending": "4.1"
+  },
+  "RG-28": [
+    "core/nml-core/src/tests/sim/regiment_split_wound.rs::regiment_split_wound_counts_each_slot_once_and_keeps_the_anchor",
+    "test/one_core/regiment_core_landing_test.gd::test_a_core_volley_at_a_pooled_regiment_lands_on_its_back_row",
+    "test/regiment_wound_counter_test.gd::test_apply_tough1_two_wounds_kills_back_two_models"
+  ],
+  "RG-29": {
+    "tests": [
+      "core/nml-core/src/regiment.rs::the_front_rows_hold_two_ranks_and_a_fitting_hero_first",
+      "core/nml-core/src/regiment.rs::a_fitting_hero_counts_its_cells_and_a_misfit_counts_one_in_the_last_row"
+    ],
+    "pending": "1.8"
+  },
+  "RG-30a": [
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::the_side_that_finished_first_opens_the_next_round",
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::a_scout_deploys_within_9_of_its_zone_and_over_9_from_non_scouts",
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::a_musician_moves_its_unit_one_inch_further",
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::fast_and_slow_move_two_and_four_inches_either_way"
+  ],
+  "RG-30b": [
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::a_dangerous_test_rolls_the_whole_units_remaining_wounds",
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::a_consolidation_dangerous_test_rolls_the_whole_units_remaining_wounds",
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::a_move_through_difficult_terrain_is_capped_at_6",
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::flying_ignores_difficult_and_dangerous_terrain"
+  ],
+  "RG-30c": [
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::shaken_units_and_this_rounds_ambushers_cannot_seize_or_contest",
+    "core/nml-core/src/tests/regiment/shared36_setup.rs::a_marker_is_held_within_3_of_its_centre_from_the_base_edge"
+  ],
+  "RG-31": [
+    "core/nml-core/src/tests/activation_shaken_pivot.rs::the_epoch_opens_one_signed_pivot_about_the_block_centre",
+    "core/nml-core/src/tests/regiment/shared36_melee.rs::a_shaken_regiment_strikes_back_on_sixes"
+  ],
+  "RG-32": [
+    "core/nml-core/src/tests/regiment/other_systems_identity.rs::gf",
+    "core/nml-core/src/tests/regiment/other_systems_identity.rs::gff",
+    "core/nml-core/src/tests/regiment/other_systems_identity.rs::aof",
+    "core/nml-core/src/tests/regiment/other_systems_identity.rs::aofs"
+  ],
+  "RG-33": {
+    "pending": "6.1"
+  },
+  "RG-34": [
+    "test/one_core/core_activation_test.gd::test_a_regiment_rows_carry_its_facing_and_frontage_and_loose_rows_stay_unchanged",
+    "test/one_core/core_activation_test.gd::test_a_regiment_facing_at_the_wrap_has_one_value",
+    "test/one_core/core_activation_mp_test.gd::test_a_tray_yaw_mismatch_is_reported_and_the_pose_resend_heals_the_other_table"
+  ],
+  "RG-35": {
+    "pending": "7.5"
+  },
+  "deploy-legality": {
+    "tests": [
+      "core/nml-core/src/regiment.rs::a_block_is_inside_a_zone_only_with_every_corner"
+    ],
+    "pending": "2.6"
+  },
+  "table-setup/layout": [
+    "test/map_layout_stats_card_test.gd::test_regiments_generated_layout_has_at_least_15_pieces"
+  ]
+}
