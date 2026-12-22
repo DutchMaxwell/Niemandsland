@@ -401,7 +401,7 @@ pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &
     let c = nml_core::activation::charge_vs(statics, state, si, ti, band_in, rules_epoch);
     let mut d = VarDictionary::new();
     d.set("ok", true);
-    for (k, v) in [("rapid_mark_in", c.rapid_mark), ("charge", c.charge), ("charge_band", c.charge_band)] {
+    for (k, v) in [("rapid_mark_in", c.rapid_mark), ("charge", c.charge), ("charge_band", c.charge_band), ("versatile_in", c.versatile)] {
         d.set(k, v);
     }
     let shroud: VarArray = c.shroud.into_iter().flatten().map(|v| v.to_variant()).collect();
@@ -566,7 +566,7 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
     let trails = list("trails").iter_shared().map(trail).collect::<Option<Vec<_>>>();
     let pose = d.get("pose").map(|p| block_pose(p).ok_or("pose needs an anchor (Vector3) and a facing (float)")).transpose()?;
     match (placed, trails) {
-        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, ..Default::default() }),
+        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or(0.0, |v| plain::num(&v)), ..Default::default() }),
         (None, _) => Err("positions are not all Vector3"),
         _ => Err("trails are not all Vector2"),
     }
@@ -576,7 +576,7 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
 pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, drop: &VarDictionary, enforce: bool) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     let drop = match drop_of(drop) {
-        Ok(d) => d,
+        Ok(d) => match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d },
         Err(why) => return not_ok(why),
     };
     match check_move(statics, state, si, seams, terrain, &drop, enforce) {

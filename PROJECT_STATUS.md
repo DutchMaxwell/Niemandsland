@@ -10,8 +10,8 @@ the full change history is in `git log`.
 
 **Solo mode — a full game against NACHTMAHR** — mark any imported army as AI-controlled
 (checkbox at import, or later in the solo panel), or pick **Solo against NACHTMAHR** in step 04 of the table
-setup ("Who is at the table?") and let NACHTMAHR bring a list of its own (faction, 1000–3000 pts and its seat
-selectable). On Linux, Windows and macOS
+setup ("Who is at the table?") and let NACHTMAHR bring a list of its own (pick a faction, a points bracket
+and the seat it plays; the points options come from the selected game system). On Linux, Windows and macOS
 builds NACHTMAHR searches its moves with a **trained neural network (value net)** that ships with
 the game, inside the bundled Rust rules core (if the network does not load, the same core search runs
 with a hand-written evaluation). Age of Fantasy: Regiments plays without the network and uses that
@@ -72,11 +72,11 @@ Bounding, Teleport …). The last book-wide census
 (`core/nml-core-py/tools/rule_universe_census.py`, 2026-09-13) counted **446 of 452 rule names (98.7 %)**
 at every layer of that time (registry, table mechanics, Rust core, value encoder) on the 3.5 books. It
 predates the 3.6.1 army books and the move of every rule into the rules core (the table-side rule copies
-it counted are gone), so it has to be re-run before a current figure can be quoted; two of the six names
+it counted are gone), so it is historical; two of the six names
 it missed (`Unique`, `Sniper REMOVE`) are not table primitives at all.
-**That figure is GrimDark Future and Age of Fantasy only** — the census walks those two book
-families (`SYSTEMS = ("gf", "aof")`), so Firefight, Skirmish and Regiments have registry entries and
-**no measured coverage number**. The registry itself loads per system for all five.
+**That census figure is GrimDark Future and Age of Fantasy only** — the census walks those two book
+families (`SYSTEMS = ("gf", "aof")`). The later occurrence counts (below) cover Firefight and Skirmish
+too; Age of Fantasy: Regiments has no book-wide count. The registry itself loads per system for all five.
 **Every applied rule writes its own battle-log line** (a silently-correct rule
 reads like a broken one), and any rule the automation does *not* cover is named per unit in the
 log. Measurement has a single truth: shooting gates, charge reach, melee reach, spell range and
@@ -109,9 +109,10 @@ resist without line of sight, and Spell Drain rolls a real Morale test on the tr
 same rules — its damage, morale and movement estimates count what the table rolls, a shot is measured
 to the nearest model of the target's whole unit, and it acts against a lone joined hero. **Battle log**:
 a destroyed unit is announced once, a volley writes one loss line, and a solo player's own lines read
-"You defend" and "You roll". **Automodus** — the one-click Charge, Advance & Shoot and Rush verbs — stays
-switched off in this release (its landing preview, lit targets and hover preview are merged behind the
-switch); you move and attack by hand. The per-change list is in `CHANGELOG.md`.
+"You defend" and "You roll". **Assisted Move and Attack** — the one-click Charge, Advance & Shoot and Rush
+verbs with a landing preview — is off by default. Turn it on in **Settings → Gameplay → Assisted Move and
+Attack** to add the verbs to the radial menu; online rooms must use Automatic rules. Without it, you move
+and attack by hand. The per-change list is in `CHANGELOG.md`.
 
 **Solo — the 0.3.11 wave in play** — **Reanimation** rolls on activation and you allocate its
 restores by clicking; **Reinforcement** returns a destroyed unit as a fresh copy on the game's
@@ -236,10 +237,11 @@ runs on the same **volumetric** truth as everything else, the rules core's sight
 base-size table, every terrain piece is a real 3D volume, and a sight query is one 3D eye-to-eye
 segment (a 🚫 marker on the measure line when LOS is blocked). **Units also block sight lines**:
 a model blocks the line when it stands tall enough to, gaps under 1″ inside a unit count as
-closed, and a unit never blocks its own line. In a **human-vs-human** game the players apply
-the effects themselves — terrain has **no automated movement/cover/damage effects**
-there, by design. In a **solo** game the same pieces are rules-active for both sides
-(line of sight, cover, difficult and dangerous ground — `scripts/solo/terrain_rules.gd`).
+closed, and a unit never blocks its own line. On a **Manual** human-vs-human table the players apply
+terrain effects themselves — terrain is displayed but has **no automated movement, cover or damage
+effects**. On an **Automatic** table (solo, local hotseat or an agreed online room) the same pieces are
+rules-active for both sides (line of sight, cover, difficult and dangerous ground —
+`scripts/solo/terrain_rules.gd`).
 
 **Units (OPR)** — Army Forge import via the OPR API; per-model architecture
 (`ModelInstance`) wrapped by system-agnostic `GameUnit`; automatic equipment
@@ -261,9 +263,10 @@ corrections actually refund (a genuine detour wider than the base still counts i
 all revert, synced to the other player; the window closes when dice hit the tray or the
 next activation begins (a take-back is final — it never enters the redo stack). A **game-phase gate** frames setup vs play (Deployment → *Start Game*
 → Playing, with a multiplayer ready-sync and save/load persistence); trails auto-suppress
-during deployment. Trail-visibility and movement-cap toggles persist in settings. For
-**your own** models this is UX/measurement only — no move is resolved or forced; you still
-move the models. In a solo game the phase gate flips automatically (solo deploy / first
+during deployment. Trail-visibility and movement-cap toggles persist in settings. On a **Manual**
+table these movement tools are display and measurement only — you move the models and make the rulings
+yourself. On an **Automatic** table the rules core checks the dropped placement and applies the move's
+rule effects, but you still drag the models. In a solo game the phase gate flips automatically (solo deploy / first
 activation), so the opening moves are painted too, and NACHTMAHR moves its own models along
 the same measured, base-width corridors with a distance label.
 
@@ -364,7 +367,9 @@ This section expands on the [README overview](README.md#features).
   arrivals), and you shoot, fight and cast through the radial menu with real dice in the tray.
   On 2026-12-19 we counted special-rule occurrences in the 3.6.1 army books for which the
   rules core had no model. We found 0 of 25,144 in Grimdark Future, 1 of 11,818 in Age of Fantasy,
-  0 of 17,773 in Firefight and 0 of 9,979 in Skirmish. We did not measure Regiments.
+  0 of 17,773 in Firefight and 0 of 9,979 in Skirmish. 0.3.17 fixed that one Age of Fantasy
+  occurrence (#5319), and a fresh count found no unmodelled occurrences in the four systems.
+  We did not measure Regiments.
   **Every applied rule writes its own battle-log line.** The log also names rules you need
   to apply by hand. When your unit takes wounds and the choice matters (Tough models,
   mixed loadouts), **you allocate them by clicking** — LMB places one wound, RMB auto-allocates
@@ -433,9 +438,9 @@ This section expands on the [README overview](README.md#features).
   dice tray, unit cards & the radial menu, wounds & casualties, a real army import, casual
   terrain, the map-layout editor, and movement & trails.
 - **Trial by Fire (Game School)** — eleven short practice lessons you can play in any order and replay,
-  each on its own prepared table: First Steps, Build the Table, Bring Your Army, Activate & Move,
-  Shooting, Melee, Morale & Shaken, Terrain, Spellcasting, Mission Objectives and a short game against
-  NACHTMAHR. Lessons always play against the gentlest difficulty grade.
+  each on its own prepared table: First steps, Build the table, Bring your army, Activate & move,
+  Shooting, Melee, Morale & shaken, Terrain, Spellcasting, Mission objectives and Assisted first
+  game. Lessons always play against the gentlest difficulty grade.
 - **What's new** — after an update the start menu shows a short release sheet once (English);
   **Help & feedback → What's new?** shows it again.
 - **Miniatures** — a separate offline pipeline generates the 3D models. The game downloads
@@ -502,7 +507,7 @@ Sharing game records with the developer will only ever be opt-in and is off by d
 
 ## Tests
 
-gdUnit4: **8,679 test functions** across **1,442 suites** in `test/` and its subfolders (incl. `coherency_checker`,
+gdUnit4: **8,796 test functions** across **1,464 suites** in `test/` and its subfolders (incl. `coherency_checker`,
 `save_manager`, `startup_menu`, `internet_lobby`, `relay_multiplayer_peer`, `network_manager` /
 `network_version_handshake`, `dice_rules`, `player_identity`, the movement/spacing
 suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_ledger` /
@@ -510,7 +515,7 @@ suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_l
 suites — `solo_controller`, `ai_decision` /
 `ai_targeting` / `ai_position` / `ai_round_planner` / `ai_spell`,
 `rules_registry`, `spells_registry`, `terrain_rules`, `sight_fan`, `transport_state` / `transport_embark`, `autosave_controller`). The
-**end-to-end layer** (`test/e2e/`, **396 suites**)
+**end-to-end layer** (`test/e2e/`, **407 suites**)
 boots the real `scenes/main.tscn` and drives the real menu / deployment-gate / click-ownership
 / battle-log-export / AI-path-label flows that unit tests skip. Python: the nml-core-py bindings
 suite (**170 pytest files**) and `relay/` (**107 test functions** across 4 pytest files, 83 in

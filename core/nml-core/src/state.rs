@@ -10,7 +10,7 @@
 //! difference cannot move a score away from a ring boundary — and `CONTROL_EPS`
 //! guards the one inclusive comparison.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use crate::geom;
@@ -729,11 +729,10 @@ pub struct State {
     /// while the core has one roster index for both — the statics are per
     /// PROFILE, so the two instances would share one.
     pub reinforcement_used: Vec<bool>,
-    /// `army_manager.rule_state["second_wind_round_uses"]` (solo_controller.
-    /// gd:10401-10411): the army-wide (single `ai_slot` on the table) count of
-    /// Second Winds granted in `second_wind_round`; -1 = never counted.
+    /// Round of the Second Wind grants below. -1 means none counted yet.
     pub second_wind_round: i64,
-    pub second_wind_uses: i64,
+    /// Grants spent per army. Older records share a single count.
+    pub second_wind_uses: Rc<BTreeMap<i64, i64>>,
     /// Starting carriers by army. Missing on old saves and pre-147 activation records.
     pub second_wind_start: Rc<HashMap<i64, i64>>,
     /// GF v3.5.1 "Limited" — "may only be used once per game"
@@ -759,6 +758,9 @@ pub struct State {
     /// unlike Tag/Spotter which still spend whole. False below the gate and
     /// for every other family name.
     pub piercing_tag_persistent: Vec<bool>,
+    /// `EPOCH_199_MARK_GRANTS` — `unit_properties["piercing_spot_markers"]`: the Piercing Spotter tokens ON the unit, apart
+    /// from the Tag's pool, because an attack removes any number of them (`sim::piercing_spot_spend`) and one Tag token.
+    pub piercing_spot_markers: Vec<i64>,
     /// Wave 3 batch D (`EPOCH_67_MARKERS_BURSTS`, W3-4 a) — the round Piercing
     /// Spotter last rolled its 4+, per bearer (the `spot_round` shape): -1 =
     /// never. Below the gate `place_roll` stays dead data and the bearer's
@@ -843,7 +845,24 @@ pub fn live_unit_eligible(activated: bool, alive: i64, host_alive: Option<i64>, 
         && activation_blocker(activated, alive, host_alive, crate::acts::CURRENT_RULES_EPOCH).is_none()
 }
 
+fn second_wind_uses_key(epoch: u32, player: i64) -> i64 {
+    if crate::acts::rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { player } else { -1 }
+}
+
 impl State {
+    pub fn second_wind_uses_at(&self, epoch: u32, player: i64) -> i64 {
+        if self.second_wind_round != self.round { return 0; }
+        self.second_wind_uses.get(&second_wind_uses_key(epoch, player)).copied().unwrap_or(0)
+    }
+
+    pub fn set_second_wind_uses(&mut self, epoch: u32, player: i64, uses: i64) {
+        let counts = Rc::make_mut(&mut self.second_wind_uses);
+        if self.second_wind_round != self.round {
+            counts.clear();
+            self.second_wind_round = self.round;
+        }
+        counts.insert(second_wind_uses_key(epoch, player), uses);
+    }
 
     /// NML-1073 M5 D1-B4b — may unit `i` take an activation of its OWN this
     /// round? `SoloController.can_activate` (solo_controller.gd:405-411) ends on

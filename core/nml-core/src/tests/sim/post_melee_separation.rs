@@ -284,7 +284,7 @@ fn completely_boxed_in_stays_put_and_logs_no_legal_spot() {
     );
     let before = st.positions[0][0];
     let boxed_seams = Seams { movement: true, rules_epoch: EPOCH_146_POST_MELEE_SEPARATION, ..Seams::default() };
-    let (_, human_moved) = apply_post_melee(&st, &board, (0, 1), "Alpha", (1.0, true), "", boxed_seams)
+    let (_, human_moved) = apply_post_melee(&st, &board, (0, 1), "Alpha", (1.0, true, "pull-back"), "", boxed_seams)
         .expect("boxed-in human charger staying put must not be soft-locked at epoch 146");
     assert!(!human_moved);
     let (said, _) = run_consolidate(&mut st, &statics, &board, EPOCH_146_POST_MELEE_SEPARATION);
@@ -308,9 +308,9 @@ fn human_apply_post_melee_accepts_wrapped_minimum_and_refuses_excess() {
         .map(|(i, p)| format!("{i}:{},{},{}", p[0], p[1], p[2]))
         .collect::<Vec<_>>()
         .join(";");
-    assert!(apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true), &ans, seams_old).is_err(),
+    assert!(apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true, "pull-back"), &ans, seams_old).is_err(),
         "below 146 keeps the hard 1\" allowance refusal");
-    let (cand, moved) = apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true), &ans, seams_146)
+    let (cand, moved) = apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true, "pull-back"), &ans, seams_146)
         .expect("epoch 146 accepts the minimum separating drag past 1\"");
     assert!(moved);
     assert!(min_gap_in(&cand, 0, 1) >= 1.0 - 0.01);
@@ -320,7 +320,7 @@ fn human_apply_post_melee_accepts_wrapped_minimum_and_refuses_excess() {
         .map(|(i, p)| format!("{i}:{},{},{}", p[0], p[1], p[2] as f64 + 1.5 * IN2M))
         .collect::<Vec<_>>()
         .join(";");
-    assert!(apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true), &excess_ans, seams_146).is_err(),
+    assert!(apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true, "pull-back"), &excess_ans, seams_146).is_err(),
         "excess travel beyond minimum separating distance must be refused");
 }
 

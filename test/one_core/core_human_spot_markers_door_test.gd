@@ -13,6 +13,7 @@ const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_s
 	"faction_folder": "battle_brothers", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 3, "rules": []}
 const MARKERS := 3
+const RecordingNet := preload("res://test/e2e/recording_net.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -39,10 +40,10 @@ func after_test() -> void:
 	_runner = null
 
 
-func _pair(player: int, markers: int = MARKERS) -> Array:
+func _pair(player: int, markers: int = MARKERS, pool: String = "spot_markers") -> Array:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": player, "name": "Gunners", "models": 3, "x_in": 0.0}, true), RIFLE)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 3 - player, "name": "Foe", "models": 5, "x_in": 12.0}, true), {})
-	foe.unit_properties["spot_markers"] = markers
+	foe.unit_properties[pool] = markers
 	return [att, foe]
 
 
@@ -76,31 +77,78 @@ func test_the_door_probes_the_markers_of_a_human_shooter_only() -> void:
 
 ## The owner's answer: the table's marker dialog; the stepper's count is one of the core's options.
 func test_the_owner_answers_with_the_tables_marker_dialog() -> void:
-	var units := _pair(1)
+	for ask: Array in [["", "+1 to hit"], [":ap", "AP(+1)"]]:
+		var units := _pair(1)
+		var att: GameUnit = units[0]
+		SoloHarness.instant(_main, false)   # the dialog is asked as on the table (the headless batch keeps the take-all)
+		var out := {}
+		var answer := func() -> void: out["option"] = await _main._solo_choice_local(att,
+			"spot_markers:%s:%s%s" % [att.unit_id, (units[1] as GameUnit).unit_id, ask[0]], ["0", "1", "2", "3"])
+		answer.call()
+		var card: PromptCard = null
+		for _i in 300:
+			for n in _main.get_children():
+				if n is InterferenceDialog:
+					for c in n.get_children():
+						card = c if c is PromptCard and (c as PromptCard).title == "Spotted target!" else card
+			if card != null or out.has("option"):
+				break
+			await get_tree().process_frame
+		assert_object(card).override_failure_message("no marker dialog was shown (%s)" % [out]).is_not_null()
+		if card == null:
+			return
+		assert_str(card.ok_button.text).is_equal("Remove 1: %s" % ask[1])
+		card.resolve(2)
+		for _i in 300:
+			if out.has("option"):
+				break
+			await get_tree().process_frame
+		assert_str(str(out.get("option", "still waiting"))).is_equal("2")
+		_free(units)
+		await get_tree().process_frame
+
+
+## Piercing Spotter's tokens have their own pool and their own question; the core removes the number the player names, the
+## rest stay on the target, and the line names the rule. RED: no such pool on the table, no question, one token removed.
+func test_a_player_picks_how_many_piercing_spotter_tokens_to_remove() -> void:
+	var units := _pair(1, MARKERS, "piercing_spot_markers")
 	var att: GameUnit = units[0]
-	SoloHarness.instant(_main, false)   # the dialog is asked as on the table (the headless batch keeps the take-all)
-	var out := {}
-	var ask := func() -> void: out["option"] = await _main._solo_choice_local(att,
-		"spot_markers:%s:%s" % [att.unit_id, (units[1] as GameUnit).unit_id], ["0", "1", "2", "3"])
-	ask.call()
-	var card: PromptCard = null
-	for _i in 300:
-		for n in _main.get_children():
-			if n is InterferenceDialog:
-				for c in n.get_children():
-					card = c if c is PromptCard and (c as PromptCard).title == "Spotted target!" else card
-		if card != null or out.has("option"):
-			break
-		await get_tree().process_frame
-	assert_object(card).override_failure_message("no marker dialog was shown (%s)" % [out]).is_not_null()
-	if card == null:
-		return
-	card.resolve(2)
-	for _i in 300:
-		if out.has("option"):
-			break
-		await get_tree().process_frame
-	assert_str(str(out.get("option", "still waiting"))).is_equal("2")
+	var foe: GameUnit = units[1]
+	var id := "spot_markers:%s:%s:ap" % [att.unit_id, foe.unit_id]
+	assert_array(CoreActivation.pending_choices(_main, att, _intent(units))).contains([id])
+	assert_str(CoreActivation.choice_purpose(id)).is_equal("Piercing Spotter markers")
+	for take in [0, 2]:
+		foe.unit_properties["piercing_spot_markers"] = MARKERS
+		var from: int = _main.battle_log.entries().size()
+		var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att,
+			_intent(units) + [{"t": "choice", "id": id, "option": str(take)}], false)
+		assert_str(str(r["step"])).override_failure_message("%d: %s" % [take, r]).is_equal("done")
+		assert_int(int(foe.unit_properties.get("piercing_spot_markers", -1))).is_equal(MARKERS - take)
+		var lines: Array = _main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"]))
+		assert_array(lines).contains(["Piercing Spotter: no marker removed (3 stay)" if take == 0
+			else "Piercing Spotter: 2 markers removed — AP(+2) this volley (1 remains)"])
+	_free(units)
+	var ai := _pair(2, MARKERS, "piercing_spot_markers")
+	assert_bool(CoreActivation.pending_choices(_main, ai[0], _intent(ai)).any(func(x: String) -> bool: return x.begins_with("spot_markers:"))) \
+		.override_failure_message("an AI attacker removes them all, unasked").is_false()
+
+
+## Online: the volley sends the count that is left, and the other player's table takes it (the receiver's allow-list).
+func test_the_other_players_table_hears_how_many_piercing_spotter_tokens_are_left() -> void:
+	var units := _pair(1, MARKERS, "piercing_spot_markers")
+	var foe: GameUnit = units[1]
+	var real: Node = _main.network_manager
+	var net: RecordingNet = auto_free(RecordingNet.new())   # the real sender with only the wire swapped out
+	net.army_manager = _main.opr_army_manager
+	_main.network_manager = net
+	await CoreActivation.drive(_main, CoreActivation.capture(_main), units[0], _intent(units)
+		+ [{"t": "choice", "id": "spot_markers:%s:%s:ap" % [units[0].unit_id, foe.unit_id], "option": "2"}], false)
+	_main.network_manager = real
+	foe.unit_properties["piercing_spot_markers"] = MARKERS   # the other table still shows all of them
+	for frame: Dictionary in net.sent.filter(func(f: Dictionary) -> bool: return f["m"] == "sync_unit_property"):
+		real.callv("sync_unit_property", frame["a"])
+	assert_int(int(foe.unit_properties["piercing_spot_markers"])).is_equal(MARKERS - 2)
+	_free(units)
 
 
 ## The core removes the count the player picked; the rest stay on the target.

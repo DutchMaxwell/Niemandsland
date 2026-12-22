@@ -55,7 +55,6 @@ use super::*;
         st.activated[0] = true;
         st.activated[1] = true;
         st.second_wind_used[1] = true; // spent, but still a carrier for the cap
-        st.second_wind_round = st.round;
-        st.second_wind_uses = 1;
+        st.set_second_wind_uses(149, 0, 1);
         assert_eq!(second_wind_candidate(&statics, &st, 0, 149), None);
     }

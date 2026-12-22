@@ -2714,10 +2714,10 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 	if is_aircraft(unit) or _is_regiment(unit) or army_manager.transport_of(unit) != null:
 		return {"refused": "moves by hand in this version"}
 	var bands: Dictionary = move_bands_for_unit(unit, movement_range, log_verdict)
-	var musician_in := musician_move_bonus_in(unit)
-	var advance := float(bands.get("advance", 6)) + musician_in
-	var rush := float(bands.get("rush", 12)) + musician_in
-	var charge := float(bands.get("charge", bands.get("rush", 12))) + musician_in
+	var more_in := musician_move_bonus_in(unit) + CoreActivation.rolled_inches(unit)
+	var advance := float(bands.get("advance", 6)) + more_in
+	var rush := float(bands.get("rush", 12)) + more_in
+	var charge := float(bands.get("charge", bands.get("rush", 12))) + more_in
 	# Automodus 1.8b/1.8f (OD 5, OD 13): a Rush or an Advance to a FREE POINT is the AI's own move-to-position
 	# intent — with to_objective, execute_intent steers at the goal and stops at the reach or the point, whichever
 	# is nearer. It never shoots by itself: main lights the targets from the landing and the player picks the shot.
@@ -2740,6 +2740,9 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 			# call site, :2226, passes the same pre-adjustment band) — passing it the ALREADY-adjusted
 			# charge_band_in would double-count both. The intent's execution band still gets the full
 			# adjustment; only the legality check reads the raw pre-adjustment band.
+			# Versatile Reach: a charge that needs the inches picks them (main says it when the charge runs).
+			extra["versatile_in"] = float(CoreActivation.charge_band_vs(self, unit, target, charge)["versatile_in"])
+			charge += float(extra["versatile_in"])
 			var charge_band_in := float(CoreActivation.charge_band_vs(self, unit, target, charge)["charge_band"])
 			var deny := charge_illegal_why(unit, target, charge)
 			if deny != "":

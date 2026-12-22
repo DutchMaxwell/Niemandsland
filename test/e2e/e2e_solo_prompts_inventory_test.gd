@@ -511,7 +511,7 @@ func test_spot_and_boost_modes_word_their_choices(timeout := 120000) -> void:
 	var p := await _await_prompt("Spotted target!")
 	assert_str(_text_of(p)).contains("Guards attacks Raiders.")
 	assert_str(_text_of(p)).contains("Spot markers on the target: 2")
-	_assert_controls(p, ["Remove 1 (+1 to hit)", "Leave markers"])
+	_assert_controls(p, ["Remove 1: +1 to hit", "Leave markers"])
 	assert_str(_text_of(p)).contains(InterferenceDialog.format_preview_spot(1))
 	await _click(_button(p, "−"))
 	await _click(_button(p, "Attack without markers"))
