@@ -69,6 +69,7 @@ func _shot(shooter: int, book: Array, rules: Array, gap_in: float) -> Array:
 
 
 func test_the_computers_shot_reaches_four_inches_farther() -> void:
+	SoloHarness.start(_main, [1, 2], 1)   # a person's target would be asked for its saves
 	await _check(2)
 
 
