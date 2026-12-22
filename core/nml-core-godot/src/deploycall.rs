@@ -341,6 +341,16 @@ struct PlaceQuery {
     rules_epoch: u32,
 }
 
+/// The regiment `block` of `models` (base rows, the tray's own first) at `yaw`, from `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`.
+fn block_of(models: &[(bool, i64, i64, i64)], block: Option<&PlaceBlock>, yaw: f64, rules_epoch: u32) -> Option<deployment::BlockSpec> {
+    let on = nml_core::acts::rule_on(rules_epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
+    let base_m = |&(_, w_mm, d_mm, _): &(bool, i64, i64, i64)| [w_mm as f64 / 1000.0, d_mm as f64 / 1000.0];
+    block.filter(|b| on && (1..=models.len()).contains(&b.hosts)).map(|b| {
+        let heroes: Vec<[f64; 2]> = models[b.hosts..].iter().map(base_m).collect();
+        deployment::block_spec(base_m(&models[0]), b.hosts, &heroes, b.frontage, yaw)
+    })
+}
+
 fn disc(b: &[f64; 3]) -> Occupied {
     Occupied { pos: (b[0], b[1]), radius: b[2] }
 }
@@ -370,13 +380,8 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
         model_shapes,
         ..UnitSpec::default()
     };
-    let base_m = |&(_, w_mm, d_mm, _): &(bool, i64, i64, i64)| [w_mm as f64 / 1000.0, d_mm as f64 / 1000.0];
     let zone_rect = Rect::new(q.zone[0], q.zone[1], q.zone[2], q.zone[3]);
-    let block_on = nml_core::acts::rule_on(q.rules_epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
-    spec.block = u.block.as_ref().filter(|b| block_on && (1..=u.models.len()).contains(&b.hosts)).map(|b| {
-        let heroes: Vec<[f64; 2]> = u.models[b.hosts..].iter().map(base_m).collect();
-        deployment::block_spec(base_m(&u.models[0]), b.hosts, &heroes, b.frontage, deployment::across_yaw(&zone_rect))
-    });
+    spec.block = block_of(&u.models, u.block.as_ref(), deployment::across_yaw(&zone_rect), q.rules_epoch);
     spec.base_r_m = deploy_base_radius_of(&spec);
     spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
     let gate = |k: &str| q.gates.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0) * nml_core::IN2M;
@@ -463,6 +468,9 @@ struct RedeployUnit {
     /// zone of record from its first non-Scout row in list order (`deployment::redeploy_side_zone`).
     #[serde(default)]
     zone: Option<[f64; 4]>,
+    /// A regiment's tray (`PlaceUnit::block`): it is re-placed as one block and keeps the facing it stands in.
+    #[serde(default)]
+    block: Option<PlaceBlock>,
 }
 
 #[derive(Deserialize)]
@@ -504,6 +512,7 @@ pub fn redeploy(query_json: &str, terrain: &Variant) -> Result<VarDictionary, St
             re_deploy_max_units: Some(u.max_units),
             facing_rad: u.facing_rad,
             model_shapes,
+            block: block_of(&u.models, u.block.as_ref(), u.facing_rad, q.rules_epoch),
             ..UnitSpec::default()
         };
         spec.base_r_m = deploy_base_radius_of(&spec);

@@ -7474,13 +7474,10 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
 	var kind := deploy_unit_kind(unit)
 	var enemy_bases := bases_of_slot(human_slot)
-	var reg := army_manager.regiments.get(unit.unit_id) as Regiment if _is_regiment(unit) else null
-	var block: Variant = {"hosts": unit.get_alive_models().size(), "frontage": reg.tray.frontage} \
-		if reg != null and is_instance_valid(reg.tray) else null   # the tray the core places as one block
 	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
 			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"], "place_in_in": kind["place_in_in"],
 			"regiment": _is_regiment(unit), "skirmish": kind["skirmish"],
-			"facing_rad": _deploy_facing_rad(unit, first), "block": block},
+			"facing_rad": _deploy_facing_rad(unit, first), "block": _deploy_block_of(unit)},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
 		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
 		"occupied": discs.call(_deploy_alt["occupied"]), "friends": discs.call(friends),
@@ -7502,6 +7499,12 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 		carried.append({"pos": Vector2(row[0], row[1]), "radius": row[2]})
 	_deploy_alt["occupied"] = carried
 	return res
+
+
+## A regiment's tray as the deploy doors read it: its own living models and its files; null for a loose unit.
+func _deploy_block_of(unit: GameUnit) -> Variant:
+	var reg := army_manager.regiments.get(unit.unit_id) as Regiment if _is_regiment(unit) else null
+	return {"hosts": unit.get_alive_models().size(), "frontage": reg.tray.frontage} if reg != null and is_instance_valid(reg.tray) else null
 
 
 ## Land a placed unit on the core's model rows (host first, then joined heroes); a regiment reforms as its tray, turned
@@ -7765,7 +7768,7 @@ func redeployment_pass(first_side: int = 1) -> Array:
 		var row := {"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
 			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
-			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node),
+			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit),
 			"re_deploy": int(facts["hero_index"]) >= 0 and ai_slots.has(pid),
 			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2}
 		if _deploy_zone_of.has(unit):
