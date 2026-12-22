@@ -107,7 +107,7 @@ fn stand(state: &State, si: usize, b: &Block, to: Pose) -> State {
 
 /// Block unit `si` stands on the table and on nobody.
 fn stands_clear(placed: &State, t: &Terrain, si: usize) -> bool {
-    let table = Obb { c: [0.0; 2], he: t.board_in().map(|side| f64::from(side) * 0.5 * IN2M), yaw: 0.0, kind: terrain::NONE, slabs: Vec::new() };
+    let table = Obb { c: [0.0; 2], he: t.board_in().map(|side| side * 0.5 * IN2M), yaw: 0.0, kind: terrain::NONE, slabs: Vec::new() };
     let own = |v: usize| v == si || placed.attached[si].contains(&v);
     regiment::inside_rect(placed, si, &table) == Some(true)
         && (0..placed.units()).filter(|&v| !own(v) && placed.alive[v] > 0)
