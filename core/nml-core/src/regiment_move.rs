@@ -1,8 +1,9 @@
 //! AoF: Regiments block movement on the board's XZ plane (Advanced Rules v3.6.1, pp.7-8).
-//! `decompose` solves for a path between two poses; terrain and landing are separate checks. A charge (Charge Moves) hits
-//! the facing `charged_arc`, comes into base contact by `charge_reach` and closes up to `charge_pose`.
+//! `decompose` solves for a path between two poses; terrain and landing are separate checks. A charge (Charge Moves) is
+//! `charge_end`: it hits the facing `charged_arc`, comes into base contact by `charge_reach` and closes up to `charge_pose`,
+//! or the target realigns.
 
-use crate::regiment::{arc_of, block, Arc, Block};
+use crate::regiment::{arc_of, block, Arc, Block, Shapes};
 use crate::{state::State, terrain::Obb, IN2M};
 
 /// Block centre in world metres and Godot facing in radians (local +Z ahead).
@@ -195,33 +196,119 @@ pub fn charged_arc(state: &State, charger: usize, target: usize) -> Option<Arc> 
     }
 }
 
-/// Where `charger` ends when it charges `target`'s `arc`: turned to face that side head-on (the closing pivot), its front
-/// edge flush on it, and shuffled sideways only as far as needed for the most frontage in contact (AoF: Regiments
-/// Advanced Rules v3.6.1, Charge Moves). Both frames are the block frames (design L14). Reach, terrain and other units
-/// are not checked here. `None` unless both units are regiment blocks.
+/// Where `charger` ends when it charges `target`'s `arc`: turned to face that side head-on (the closing pivot), flush on
+/// it, and shuffled sideways only as far as needed for the most frontage in contact (AoF: Regiments Advanced Rules
+/// v3.6.1, Charge Moves). Both frames are the block frames (design L14); a joined Hero standing proud of either block
+/// makes the contact. Reach, terrain and other units are not checked here. `None` unless both units are regiment blocks.
 pub fn charge_pose(state: &State, charger: usize, target: usize, arc: Arc) -> Option<Pose> {
-    let (cb, tb) = (block(state, charger)?, block(state, target)?);
-    let (s, c) = tb.facing_rad.sin_cos();
-    let (left, front) = ([c, -s], [s, c]); // the target's own +X (its left) and +Z (its front), world XZ
-    let [hx, hz] = tb.half_extents;
-    // outward normal of the charged side, the side's own axis, the centre-to-side distance and the side's half length
-    let (normal, along, to_side, half_side) = match arc {
-        Arc::Front => (front, left, hz, hx),
-        Arc::Rear => ([-front[0], -front[1]], left, hz, hx),
-        Arc::FlankLeft => (left, front, hx, hz),
-        Arc::FlankRight => ([-left[0], -left[1]], front, hx, hz),
-    };
-    let [cx, cz] = cb.half_extents;
-    let rel = [cb.centre[0] - tb.centre[0], cb.centre[2] - tb.centre[2]];
-    let slack = (half_side - cx).abs();
-    let offset = (rel[0] * along[0] + rel[1] * along[1]).clamp(-slack, slack);
-    let out = to_side + cz;
-    let centre = [
-        tb.centre[0] + normal[0] * out + along[0] * offset,
-        cb.centre[1],
-        tb.centre[2] + normal[1] * out + along[1] * offset,
-    ];
-    Some(Pose { centre, facing_rad: (-normal[0]).atan2(-normal[1]) })
+    flush_poses(state, charger, Arc::Front, &side_rect(state, target, arc)?, &[])?.first().copied()
+}
+
+fn rect(c: [f64; 3], he: [f64; 2], yaw: f64) -> Obb {
+    Obb { c: [c[0], c[2]], he, yaw, kind: crate::terrain::NONE, slabs: Vec::new() }
+}
+
+/// Block unit `u` seen with its `arc` side as the front: the frame turned to that side (half extents along it and across
+/// it), and the right, left and front edge (metres) of every base it carries, joined Heroes included.
+fn seen_from(state: &State, u: usize, arc: Arc) -> Option<(Block, [f64; 3])> {
+    let (b, quarter) = (block(state, u)?, std::f64::consts::FRAC_PI_2);
+    let (turn, flank) = match arc { Arc::Front => (0.0, false), Arc::FlankLeft => (quarter, true), Arc::Rear => (2.0 * quarter, false), Arc::FlankRight => (-quarter, true) };
+    let across = |[x, z]: [f64; 2]| if flank { [z, x] } else { [x, z] };
+    let seen = Block { facing_rad: b.facing_rad + turn, half_extents: across(b.half_extents), ..b };
+    let edges = moved_bases(state, u).into_iter().fold([0.0, 0.0, seen.half_extents[1]], |e, (p, he)| {
+        let (l, [x, z]) = (seen.to_local(p), across(he));
+        [e[0].min(l[0] - x), e[1].max(l[0] + x), e[2].max(l[1] + z)]
+    });
+    Some((seen, edges))
+}
+
+/// Block unit `u`'s `arc` side as a rectangle turned outward, as deep as a joined Hero stands proud of it.
+fn side_rect(state: &State, u: usize, arc: Arc) -> Option<Obb> {
+    let (seen, [_, _, front]) = seen_from(state, u, arc)?;
+    let line = seen.half_extents[1];
+    Some(rect(seen.to_world([0.0, (line + front) / 2.0]), [seen.half_extents[0], (front - line) / 2.0], seen.facing_rad))
+}
+
+/// The poses in which block unit `u` stands flush with its `shown` side on `wall` (a `side_rect`), the best first: the most
+/// frontage in contact, then the least shuffle from where it stands. Beside the unhindered pose, the ones that just stand
+/// next to a corner of a unit in `beside`. `None` without a block.
+fn flush_poses(state: &State, u: usize, shown: Arc, wall: &Obb, beside: &[usize]) -> Option<Vec<Pose>> {
+    const SAME_CONTACT_M: f64 = 1e-6;
+    let (b, (seen, [right, left, front])) = (block(state, u)?, seen_from(state, u, shown)?);
+    let along = Block { centre: [wall.c[0], b.centre[1], wall.c[1]], facing_rad: wall.yaw, ..b };
+    let (half, slack) = (seen.half_extents[0], (wall.he[0] - seen.half_extents[0]).abs());
+    let best = along.to_local(b.centre)[0].clamp(-slack, slack);
+    let contact = |x: f64| ((wall.he[0].min(x + half) - (x - half).max(-wall.he[0])) / SAME_CONTACT_M).round() as i64;
+    // the block faces the wall, so its left edge stands on the wall's right
+    let next_to = beside.iter().flat_map(|&v| corners(&crate::regiment::shapes(state, v)))
+        .flat_map(|(q, r)| { let x = along.to_local([q[0], 0.0, q[1]])[0]; [x + r + left, x - r + right] });
+    let mut at: Vec<f64> = std::iter::once(best).chain(next_to).filter(|&x| contact(x) > 0).collect();
+    at.sort_by(|p, q| contact(*q).cmp(&contact(*p)).then((p - best).abs().total_cmp(&(q - best).abs())));
+    let turn = wall.yaw + std::f64::consts::PI - (seen.facing_rad - b.facing_rad);
+    Some(at.into_iter().map(|x| Pose { centre: along.to_world([x, wall.he[1] + front]), facing_rad: turn.sin().atan2(turn.cos()) }).collect())
+}
+
+/// Every corner of a unit's outline with radius 0; a round base as its centre and radius.
+fn corners(m: &Shapes) -> Vec<([f64; 2], f64)> {
+    match m {
+        Shapes::Bases(r) => r.iter().flat_map(|o| crate::terrain::obb_edges_m(o.c, o.he, o.yaw)).map(|(p, _)| (p, 0.0)).collect(),
+        Shapes::Discs(d) => d.clone(),
+    }
+}
+
+/// `state` with block unit `u` and its joined Heroes carried to `to` as one rigid frame.
+fn stood(state: &State, u: usize, to: Pose) -> Option<State> {
+    let (b, mut st) = (block(state, u)?, state.clone());
+    let frame = Block { centre: to.centre, facing_rad: to.facing_rad, ..b };
+    for m in std::iter::once(u).chain(state.attached[u].iter().copied()) {
+        for p in &mut st.positions[m] { *p = frame.to_world(b.to_local(*p)); }
+    }
+    let pose = st.regiment[u].as_mut()?;
+    (pose.facing_rad, pose.anchor) = (to.facing_rad, frame.to_world([0.0, b.half_extents[1]]));
+    Some(st)
+}
+
+/// The best flush pose (`flush_poses`) of block unit `u` in which no base it carries stands on another unit.
+fn flush(state: &State, u: usize, shown: Arc, wall: &Obb) -> Option<Pose> {
+    let others: Vec<usize> = (0..state.units()).filter(|v| *v != u && !state.attached[u].contains(v) && state.alive[*v] > 0).collect();
+    flush_poses(state, u, shown, wall, &others)?.into_iter().find(|&to| stood(state, u, to).is_some_and(|st| {
+        let rects: Vec<Obb> = moved_bases(&st, u).into_iter().map(|(p, he)| rect(p, he, to.facing_rad)).collect();
+        others.iter().all(|&v| !crate::regiment::rects_hit(&rects, &st, v, OVERLAP_M))
+    }))
+}
+
+/// How a charge ends: the side it hit, the approach into contact, the charger's pose after it closed the gap and shuffled,
+/// and the target's pose when the target had to realign instead.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChargeEnd {
+    pub side: Option<Arc>,
+    pub approach: BlockMove,
+    pub charger: Pose,
+    pub target: Option<Pose>,
+}
+
+/// The whole charge of block unit `charger` on `target` (AoF: Regiments Advanced Rules v3.6.1, Charge Moves; spec RG-15,
+/// RG-16): the approach onto the charged facing, then flush on it. Where another unit stands in every flush pose, the
+/// target realigns onto the charger instead (design L8), unless `target_holds` (Immobile, L9). A facing that allows
+/// neither gives way to the next one; if none allows it, the charger stays as it came into contact. `Err` when no facing
+/// can be reached: such a charge is not offered.
+pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band: impl Into<Band>, target_holds: bool) -> Result<ChargeEnd, String> {
+    let (band, first) = (band.into(), charged_arc(state, charger, target));
+    let (mut touched, mut why) = (None, None);
+    for side in std::iter::once(first).chain(ARCS.into_iter().filter(|_| first.is_some()).map(Some).filter(|&a| a != first)) {
+        let approach = match charge_reach(state, charger, target, side, name, band) {
+            Ok(approach) => approach,
+            Err(e) => { why.get_or_insert(e); continue }
+        };
+        let end = ChargeEnd { side, charger: approach.path.to, target: None, approach };
+        let aligned = side.zip(stood(state, charger, end.charger)).and_then(|(arc, there)| {
+            let closed = flush(&there, charger, Arc::Front, &side_rect(&there, target, arc)?).map(|charger| ChargeEnd { charger, ..end.clone() });
+            closed.or_else(|| flush(&there, target, arc, &side_rect(&there, charger, Arc::Front)?).filter(|_| !target_holds).map(|t| ChargeEnd { target: Some(t), ..end.clone() }))
+        });
+        if let Some(aligned) = aligned { return Ok(aligned); }
+        touched.get_or_insert(end);
+    }
+    touched.ok_or(why.unwrap_or_default())
 }
 
 /// Our snap for a dragged end pose: the door's player slack, 0.01" (metres), for a leg and for the arc a corner turns.
@@ -344,10 +431,9 @@ const AIMS: [f64; 7] = [0.0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75];
 /// pivot further on; each pivot tries the aims, then every way that just passes a corner (a gap opens at one). `Err` is
 /// the player's reason, of the path that came furthest. Terrain is the caller's, as for `check`.
 pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>) -> Result<BlockMove, String> {
-    use crate::regiment::{joined, obb_gap_m, rects_ahead_m, rects_gap_m, shapes, Shapes};
+    use crate::regiment::{joined, obb_gap_m, rects_ahead_m, rects_gap_m, shapes};
     let band = band.into();
     let refuse = |r: Refusal| refusal_text(name, Mode::Charge, r);
-    let rect = |c: [f64; 3], he: [f64; 2], yaw: f64| Obb { c: [c[0], c[2]], he, yaw, kind: crate::terrain::NONE, slabs: Vec::new() };
     let facing = |p: [f64; 3], q: [f64; 2]| (q[0] - p[0]).atan2(q[1] - p[2]);
     let ahead = |p: Pose, m: f64| { let (s, c) = p.facing_rad.sin_cos(); Pose { centre: [p.centre[0] + s * m, p.centre[1], p.centre[2] + c * m], ..p } };
     let least = |it: &mut dyn Iterator<Item = f64>| it.fold(f64::INFINITY, f64::min);
@@ -374,25 +460,14 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
     let others: Vec<Shapes> = (0..state.units())
         .filter(|v| *v != charger && !state.attached[charger].contains(v) && !whole.contains(v) && state.alive[*v] > 0 && rects_gap_m(&start, state, *v) <= around_m)
         .map(outline).collect();
-    let corners: Vec<([f64; 2], f64)> = others.iter().map(|m| (m, 0.0)).chain(goal.iter().map(|m| (m, -SNAP_M))).flat_map(|(m, by)| match m {
-        Shapes::Bases(r) => r.iter().flat_map(|o| crate::terrain::obb_edges_m(o.c, o.he, o.yaw)).map(|(p, _)| (p, by)).collect::<Vec<_>>(),
-        Shapes::Discs(d) => d.iter().map(|&(p, r)| (p, r + by)).collect(),
-    }).collect();
+    let corners: Vec<([f64; 2], f64)> = others.iter().map(|m| (m, 0.0)).chain(goal.iter().map(|m| (m, -SNAP_M)))
+        .flat_map(|(m, by)| corners(m).into_iter().map(move |(p, r)| (p, r + by))).collect();
     let (right, left) = own.iter().fold((0.0_f64, 0.0_f64), |m, o| (m.0.min(o.c[0] - o.he[0]), m.1.max(o.c[0] + o.he[0])));
 
-    // the charged side as a rectangle turned outward, as deep as a joined Hero stands proud of it; without a side, the
-    // first model seen square on
-    let radius = |h: usize| state.radii[h].first().copied().unwrap_or(0.0);
-    let edge = side.zip(block(state, target)).map(|(arc, t)| {
-        let ([hx, hz], quarter) = (t.half_extents, std::f64::consts::FRAC_PI_2);
-        let (turn, out, half) = match arc { Arc::Front => (0.0, hz, hx), Arc::FlankLeft => (quarter, hx, hz), Arc::Rear => (2.0 * quarter, hz, hx), Arc::FlankRight => (-quarter, hx, hz) };
-        let line = ahead(Pose { centre: t.centre, facing_rad: t.facing_rad + turn }, out);
-        let frame = Block { centre: line.centre, facing_rad: line.facing_rad, ..t };
-        let proud = whole[1..].iter().flat_map(|&h| state.positions[h].iter().map(move |&p| (h, p))).fold(0.0_f64, |m, (h, p)| m.max(frame.to_local(p)[1] + radius(h)));
-        rect(ahead(line, proud / 2.0).centre, [half, proud / 2.0], line.facing_rad)
-    });
+    // the charged side; without one, the first model seen square on
+    let edge = side.and_then(|arc| side_rect(state, target, arc));
     let model = whole.iter().flat_map(|&v| &state.positions[v]).next().copied().unwrap_or(b.centre);
-    let aim = edge.clone().unwrap_or_else(|| rect(model, [radius(target), 0.0], facing(b.centre, [model[0], model[2]])));
+    let aim = edge.clone().unwrap_or_else(|| rect(model, [state.radii[target].first().copied().unwrap_or(0.0), 0.0], facing(b.centre, [model[0], model[2]])));
     let (s, c) = aim.yaw.sin_cos();
 
     let (mut turned_in, mut blocked) = (false, None);

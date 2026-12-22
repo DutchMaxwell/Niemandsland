@@ -6,6 +6,7 @@ mod charge_reach;
 mod shared36_setup;
 mod other_systems_identity;
 mod charge_facing;
+mod charge_end;
 mod shared36_support;
 mod shared36_melee;
 mod shared36_shoot;
