@@ -22,8 +22,10 @@ const AT_GOAL_M: f64 = 1e-6;
 /// Our slack (metres) for a slot end that differs from the rigid end: the trail gains a last step to the slot.
 const SLOT_STEP_M: f64 = 0.0005;
 
-/// The block move of unit `si` toward `dest` (world metres) within `band_in` inches, or `None` without a block.
-pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, band_in: f64, hero_attach: bool, rules_epoch: u32) -> Option<Landing> {
+/// The block move of unit `si` toward `dest` (world metres) within `band_in` inches, or `None` without a block. A Hero
+/// joined to a regiment stands in its block (Heroes & Units with Mixed Base Sizes), so the block always carries its joined
+/// Heroes, whatever the older `hero_attach` fold says: `check` judges the pose with them, and they land with it.
+pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, band_in: f64, rules_epoch: u32) -> Option<Landing> {
     let b = regiment::block(state, si)?;
     let (dx, dz) = (f64::from(dest[0]) - b.centre[0], f64::from(dest[2]) - b.centre[2]);
     let turn = if dx.hypot(dz) <= AT_GOAL_M {
@@ -59,16 +61,13 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
                 trail.push([end[0], end[2]]);
             }
             placed.positions[m.unit][m.model] = end;
-            trails.push(if hero_attach || m.unit == si { trail } else { Vec::new() });
+            trails.push(trail);
         }
         let pose = placed.regiment[si].as_mut().expect("a block has a pose");
         pose.facing_rad = to.facing_rad;
         pose.anchor = { let a = to.to_world([0.0, b.half_extents[1]]); [a[0], pose.anchor[1], a[2]] };
     }
-    if !hero_attach {
-        trails.truncate(state.positions[si].len());
-    }
-    let mut land = placed_landing(&placed, si, t, &trails, band_in, hero_attach, rules_epoch);
+    let mut land = placed_landing(&placed, si, t, &trails, band_in, true, rules_epoch);
     land.pose = placed.regiment[si].map(|p| (si, p));
     Some(land)
 }

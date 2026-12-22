@@ -2245,7 +2245,7 @@ fn plain_move_fresh(
     let half = [board[0] * 0.5 * IN2M, board[1] * 0.5 * IN2M];
     // AoF: Regiments pp.7-8: a block moves as one block (`mv::block`); every other unit keeps the loose move below.
     if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some() {
-        return super::block::block_landing(state, t, si, clamp_to_bounds(dest, half), band_in, hero_attach, self.rules_epoch);
+        return super::block::block_landing(state, t, si, clamp_to_bounds(dest, half), band_in, self.rules_epoch);
     }
     let mut movers = movers_of(state, si);
     if !hero_attach {

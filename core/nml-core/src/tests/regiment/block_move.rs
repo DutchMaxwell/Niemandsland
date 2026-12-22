@@ -129,3 +129,18 @@ fn the_landing_carries_the_pose_and_a_second_move_starts_from_it() {
     assert_eq!(moved(&st, OLD, [0.0, 12.0], 6.0).pose, None, "a loose move carries no pose");
 }
 
+
+/// A Hero joined to the block lands with it even when the older `hero_attach` fold is off: the block check judged the
+/// pose with the Hero in it, so leaving the Hero behind could put a rear rank onto it.
+#[test]
+fn a_joined_hero_moves_with_the_block_even_with_the_fold_off() {
+    let mut st = table("aofr", 10);
+    (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![1], vec![], vec![], vec![]]), std::rc::Rc::new(vec![None, Some(0), None, None]));
+    put(&mut st, 1, 0.0, -1.5);
+    let to = [0.0, 0.0, (12.0 * IN2M) as f32];
+    for fold in [true, false] {
+        let land = MoveRules { rules_epoch: NEW }.plain_move(&st, &board(), 0, to, 6.0, fold, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
+        let hero = land.movers.iter().zip(&land.end).find(|(m, _)| m.unit == 1).map(|(_, e)| f64::from(e[2]) / IN2M);
+        assert!(hero.is_some_and(|z| (z - 4.5).abs() < 1e-3), "fold {fold}: the Hero ends 6\" ahead of its start, {hero:?}");
+    }
+}
