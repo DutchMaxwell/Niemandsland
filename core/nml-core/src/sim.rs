@@ -13291,7 +13291,7 @@ fn versatile_latch(
     guarded: bool,
     prof: Option<&ShootProfile>,
     log: &mut Vec<String>,
-    tray: Option<&mut Tray>,
+    mut tray: Option<&mut Tray>,
     rules_epoch: u32,
 ) -> (i64, i64, bool) {
     if next.versatile_pick_round[mi] == next.round {
@@ -13303,12 +13303,19 @@ fn versatile_latch(
             p.versatile_say_name.as_str()),
         None => (0, false, "Versatile Attack", ""),
     };
-    let (hit_mod, ap_mod) = crate::combat::versatile_best_mode(
+    let best = crate::combat::versatile_best_mode(
         hit_target,
         crate::combat::guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), guarded, def.def_floor()),
         ap,
         bane,
     );
+    // Ask the player's own pick (`versatile_mode:<unit>`) before the strike dice, matching the volley (`dice.rs`);
+    // no choice offered or unanswered keeps the computer's best mode.
+    let (hit_mod, ap_mod) = match tray.as_deref_mut().and_then(|t| t.versatile_mode()) {
+        Some(true) => (0, 1),
+        Some(false) => (1, 0),
+        None => best,
+    };
     next.versatile_pick_round[mi] = next.round;
     next.versatile_pick_mode[mi] = if ap_mod > 0 { 2 } else { 1 };
     say_versatile_pick(rule_name, say_name, &statics[next.roster.profile[mi]].name, ap_mod > 0, next.player[mi], log, tray, rules_epoch);
