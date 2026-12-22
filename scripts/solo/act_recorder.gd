@@ -1184,6 +1184,10 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	if ptm > 0:
 		ledger["piercing_tag_markers"] = ptm
 		ledger["piercing_tag_source"] = str(u.unit_properties.get("piercing_tag_source", ""))
+	# EPOCH_199_MARK_GRANTS: Piercing Spotter's own pool (an attack removes any number of these, one of the Tag's)
+	var psm := int(u.unit_properties.get("piercing_spot_markers", 0))
+	if psm > 0:
+		ledger["piercing_spot_markers"] = psm
 	# C-12: the bearer's once-per-game placement latch (main.gd _solo_apply_piercing_tag), the
 	# second_wind_used shape: without it the core places the tag again on every activation.
 	if bool(u.unit_properties.get("piercing_tag_used", false)):

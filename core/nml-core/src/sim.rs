@@ -4407,8 +4407,10 @@ fn tray_piercing_tag(
             }
             let v36_tag = v36 && t.name == "Piercing Tag";
             let (hit, per) = tag_picks(statics, next, bearer, &probe, t.markers, v36_tag, seams, board);
+            // Piercing Spotter's tokens are spent by their own rule (`piercing_spot_spend`), so from 199 they have their own pool
+            let own_pool = spotter && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
             for &u in &hit {
-                next.piercing_tag_markers[u] += per;
+                if own_pool { next.piercing_spot_markers[u] += per; } else { next.piercing_tag_markers[u] += per; }
             }
             if v36_tag {
                 let line = tag_place_line("Piercing Tag", &statics[pb].name, statics, next, &hit, per, "+1 AP");
@@ -4464,6 +4466,31 @@ fn piercing_tag_spend(next: &mut State, ti: usize, rules_epoch: u32) -> i64 {
     let spent = if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) { markers.min(1) } else { markers };
     next.piercing_tag_markers[ti] = markers - spent;
     spent
+}
+
+/// Piercing Spotter (army books v3.6.1): the attack gets AP(+1) for each token its owner removes from the target. The owner
+/// names the number (`spot_markers:<attacker>:<target>:ap`), no answer removes them all. Below `EPOCH_199_MARK_GRANTS` the
+/// pool is empty.
+fn piercing_spot_spend(next: &mut State, si: usize, ti: usize, log: &mut Vec<String>, tray: &mut Tray) -> i64 {
+    let pool = next.piercing_spot_markers[ti].max(0);
+    if pool == 0 {
+        return 0;
+    }
+    let id = format!("spot_markers:{}:{}:ap", next.key(si), next.key(ti));
+    let spent = tray.interference(&id, pool, next.key(si)).unwrap_or(pool);
+    next.piercing_spot_markers[ti] = pool - spent;
+    log.push(spotter_line("Piercing Spotter", spent, pool - spent, &format!("AP(+{spent})")));
+    say_rule(tray, "marker_spend", next.player[si], || log.last().cloned().unwrap_or_default());
+    spent
+}
+
+/// What an attack says when it removes `spent` tokens of the Spotter `rule` for `effect`, or none of the `left` ones.
+fn spotter_line(rule: &str, spent: i64, left: i64, effect: &str) -> String {
+    if spent == 0 {
+        return format!("{rule}: no marker removed ({left} stay)");
+    }
+    let rest = if left > 0 { format!(" ({left} remain{})", if left == 1 { "s" } else { "" }) } else { String::new() };
+    format!("{rule}: {spent} marker{} removed — {effect} this volley{rest}", if spent == 1 { "" } else { "s" })
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`) Tag placement: X tokens stacked on the toughest pick, or, when two or more enemy
@@ -4845,10 +4872,7 @@ fn precision_markers_spend(
     let spot = if pool > 0 { tray.interference(&id, pool, next.key(si)).unwrap_or(pool) } else { 0 };
     if spot > 0 {
         next.spot_markers[ti] = pool - spot;
-        let left = pool - spot;
-        log.push(format!(
-            "Precision Spotter: {spot} marker{} removed — +{spot} to hit this volley{}",
-            if spot == 1 { "" } else { "s" }, if left > 0 { format!(" ({left} remain{})", if left == 1 { "s" } else { "" }) } else { String::new() }));
+        log.push(spotter_line("Precision Spotter", spot, pool - spot, &format!("+{spot} to hit")));
         // The table's line (`precision_markers_spend`, the AI takes them all): the same words on the tray.
         say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
     }
@@ -6886,7 +6910,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     let (ap, hit) = growth_bonus_of(statics, state, i);
     c.growth_ap_mod = ap;
     c.growth_hit_mod = hit;
-    c.growth_ap_name = growth_ap_name_of(statics, state, i);
+    c.growth_ap_name = growth_name_of(statics, state, i, |g| (g.ap_per_marker, g.ap_per_two));
+    c.growth_hit_name = growth_name_of(statics, state, i, |g| (g.hit_per_marker, g.hit_per_two));
     // rules-wave3-growthmark — the family's DEFENDER-side facets, gated on
     // `EPOCH_6_TABLE_RULES` (frozen at 6, the stamping-gap rule): a record
     // stamping `rules_epoch: 5` (the recording fleet's live epoch) replays
@@ -7016,12 +7041,12 @@ fn growth_bonus_of(statics: &[UnitStatic], state: &State, i: usize) -> (i64, i64
     (ap, hit)
 }
 
-/// Door lines: the names of the rules that gave `i` its marker AP (Piercing Growth / Frenzy), joined with ", " like the table's
-/// `_solo_growth_attack_bonus` `ap_names`; "" when none did.
-fn growth_ap_name_of(statics: &[UnitStatic], state: &State, i: usize) -> &'static str {
+/// Door lines: the names of the rules that gave `i` its marker bonus, joined with ", " like the table's
+/// `_solo_growth_attack_bonus` `ap_names`; "" when none did. `rate`: the facet's bonus per marker and per two markers.
+fn growth_name_of(statics: &[UnitStatic], state: &State, i: usize, rate: fn(&crate::unit::GrowthRule) -> (i64, i64)) -> &'static str {
     let markers = state.growth_markers[i];
     let names: Vec<&str> = statics[state.roster.profile[i]].growth.iter()
-        .filter(|g| markers > 0 && g.ap_per_marker * markers + g.ap_per_two * (markers / 2) > 0)
+        .filter(|g| { let (one, two) = rate(g); markers > 0 && one * markers + two * (markers / 2) > 0 })
         .map(|g| g.name.as_str()).collect();
     if names.is_empty() { "" } else { crate::rules::intern(&names.join(", ")) }
 }
@@ -16229,6 +16254,7 @@ fn resolve_with(
                                 }
                                 say_rule(tray, "piercing_tag_spend", next.player[si], || shot.log.last().cloned().unwrap_or_default());
                             }
+                            let tag_ap = tag_ap + piercing_spot_spend(&mut next, si, g.ti, &mut shot.log, tray);
                             // Wave 6 — Precision Spotter/Tag: the marked
                             // target's pools spend EVERY marker on THIS
                             // volley (+1 to hit per marker), once per group.

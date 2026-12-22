@@ -793,11 +793,12 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
 				and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
 			ids.append("versatile_mode:%s" % unit.unit_id)
-		# A human attacker picks how many Precision Spotter markers to remove from the target (the core asks where the volley
-		# spends them; no answer takes them all, as the AI does).
-		if choice_enabled("spot_markers") and not main._solo_is_ai_unit(unit) \
-				and int((target as GameUnit).unit_properties.get("spot_markers", 0)) > 0:
-			ids.append("spot_markers:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
+		# A human attacker picks how many Precision and Piercing Spotter markers to remove from the target (the core asks where
+		# the volley spends them; no answer takes them all, as the AI does).
+		if choice_enabled("spot_markers") and not main._solo_is_ai_unit(unit):
+			for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""]]:
+				if int((target as GameUnit).unit_properties.get(pool[0], 0)) > 0:
+					ids.append("spot_markers:%s:%s%s" % [unit.unit_id, (target as GameUnit).unit_id, pool[1]])
 		return ids + _push_probes(main, unit)
 	return ids
 
@@ -1324,7 +1325,7 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 		"versatile_mode":
 			return "Versatile Attack mode"
 		"spot_markers":
-			return "Precision Spotter markers"
+			return "Piercing Spotter markers" if id.ends_with(":ap") else "Precision Spotter markers"
 		"tag_target":
 			return "Precision Tag target"
 		"blast_split":
@@ -3868,12 +3869,12 @@ static func _reposition_beat_name(actor: GameUnit) -> String:
 const BEAT_STAMPS := ["mind_control_moved_round", "piercing_spot_round", "spot_round",
 	"reckless_rolled_round", "reckless_ap_round", "reckless_backfire_round"]
 ## Marker pools whose first writer is the rules core when the beats guard holds pre-attack beats (`_beat_actor != null`).
-const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers"]
+const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers", "piercing_spot_markers"]
 ## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision and Piercing Tag beats;
 ## Vengeance on a unit's destruction, whose table writer left with #5223) and spends them (the table's spends left with
 ## #3566; the Piercing spend and its line are the core's too), so a count that differs from the table's lands as the
 ## core's own write, never a split.
-const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers", "vengeance_markers"]
+const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers", "piercing_spot_markers", "vengeance_markers"]
 
 
 ## Is this glide (a `last_move_paths` entry) no move? The core reads an Advance or Rush that ends within 0.1" of its start as standing
