@@ -545,8 +545,13 @@ impl NmlCore {
         let (mk, mt) = targets.is_empty()
             .then(|| nml_core::sim::instinctive_mandatory_attack(&slot.statics, state, board, si, seams)).flatten()
             .map_or((-1i64, ""), |(k, e)| (k, state.key(e)));
-        vdict! { "ok" => true, "refused" => &refused, "declined" => declined.unwrap_or_default(),
-            "mandatory_kind" => mk, "mandatory_target" => mt }
+        let has_valid = if targets.is_empty() {
+            mk >= 0
+        } else {
+            nml_core::sim::instinctive_has_valid(&slot.statics, state, board, si, kind == nml_core::acts::CHARGE, seams)
+        };
+        vdict! { "ok" => true, "has_valid" => has_valid, "refused" => &refused,
+            "declined" => declined.unwrap_or_default(), "mandatory_kind" => mk, "mandatory_target" => mt }
     }
 
     /// Whether this action bars a follow-up shot under the activation's Rush rule.

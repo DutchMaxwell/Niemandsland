@@ -285,3 +285,47 @@ func test_instinctive_cost_guard_zero_for_plain_and_one_capture_for_pool() -> vo
 
 	sc._core_node = real_core
 	Harness._free_units(_main, [plain, inst, e1, e2, e3])
+
+
+## (e) Real player drag past the middle: pre-move Near (8") stays the fixed target after dragging 6" toward Far (11").
+## Near shoots with Instinctive +1, Far is refused (both player_intent and human_shoot), best_shoot_target_now picks Near.
+func test_player_instinctive_drag_past_middle_keeps_pre_move_near_and_refuses_far() -> void:
+	_seat("solo")
+	var att := _unit(1, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
+	var near := _unit(2, "Near", 8.0, {"defense": 4}, [])
+	var far := _unit(2, "Far", -11.0, {"defense": 6}, [])
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	CoreActivation.open_session(_main, att)
+
+	# Drag every model 6" toward Far (-X): Far is now 5" away and Near is 14" away, but Near was closest pre-move.
+	for m in att.get_alive_models():
+		(m as ModelInstance).node.global_position.x -= 6.0 * 0.0254
+	var placed := CoreActivation.place(_main, att, ObjectManager.MovementCap.ADVANCE, {})
+	assert_bool(bool(placed.get("ok", false))).override_failure_message("advance drag must be legal: %s" % [placed]).is_true()
+
+	var sc: SoloController = _main.solo_controller
+	var pi_near: Dictionary = sc.player_intent(att, AiDecision.Action.HOLD, near)
+	assert_str(str(pi_near.get("refused", ""))).override_failure_message("player_intent at pre-move Near must not be refused: %s" % [pi_near]).is_empty()
+	var pi_far: Dictionary = sc.player_intent(att, AiDecision.Action.HOLD, far)
+	assert_str(str(pi_far.get("refused", ""))).override_failure_message("player_intent at Far must be refused naming Near: %s" % [pi_far]).contains("Near")
+	assert_object(sc.best_shoot_target_now(att, false)).override_failure_message("post-drag best_shoot_target_now must pick pre-move Near").is_equal(near)
+
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	CoreActivation.last_target = null
+	await CoreActivation.human_shoot(_main, att, far)
+	assert_object(CoreActivation.last_target).override_failure_message("human_shoot at Far after drag must be refused: %s" % [lines]).is_null()
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("Instinctive") and l.contains("Near"))) \
+		.override_failure_message("refusal must name Near: %s" % [lines]).is_true()
+
+	lines.clear()
+	_main.seed_tray_rng(5)
+	await CoreActivation.human_shoot(_main, att, near)
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_object(CoreActivation.last_target).override_failure_message("human_shoot at Near after drag must succeed: %s" % [lines]).is_equal(near)
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("Instinctive +1"))) \
+		.override_failure_message("human_shoot at Near after drag must log Instinctive +1: %s" % [lines]).is_true()
+
+	Harness._free_units(_main, [att, near, far])
+	CoreActivation.reset_all(_main)

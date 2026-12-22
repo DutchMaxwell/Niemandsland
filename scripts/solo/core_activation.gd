@@ -4532,7 +4532,14 @@ static func has_instinctive(unit: GameUnit) -> bool:
 
 static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedStringArray()) -> Dictionary:
 	var core: Object = sc._core_node_ready() if sc != null and has_instinctive(unit) else null
-	var h := capture_sc(sc) if core != null and core.has_method("instinctive_check") else 0
+	if core == null or not core.has_method("instinctive_check"):
+		return {}
+	var sh := int((_sessions.get(unit.unit_id, {}) as Dictionary).get("handle", 0))
+	if sh != 0:
+		var pre: Dictionary = core.instinctive_check(sh, unit.unit_id, kind, targets)
+		if bool(pre.get("ok", false)) and bool(pre.get("has_valid", false)):
+			return pre
+	var h := capture_sc(sc)
 	if h == 0:
 		return {}
 	var res: Dictionary = core.instinctive_check(h, unit.unit_id, kind, targets)
