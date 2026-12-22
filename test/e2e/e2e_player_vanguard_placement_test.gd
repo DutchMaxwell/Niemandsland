@@ -122,6 +122,7 @@ func test_a_manual_table_is_quiet_and_warns_of_nothing(timeout := 120000) -> voi
 	_drop(u, 0.0, 19.0)
 	_t.main._table_warn_deployment([u])
 	assert_str(_text()).override_failure_message(_text()).not_contains("⚠")
+	assert_str(_text()).contains("takes its free")   # the one line that says why no warning comes
 	_drop(u, 0.0, 26.0)
 	assert_str(_t.toast_text()).is_empty()
 	_t.main._table_warn_deployment([u])

@@ -335,6 +335,7 @@ class Run:
         self.roll_off = False  # one-core-deploy/roll-off: each player presses for their own die, host draws from the core, both show it
         self.vanguard = False  # a room still deploying: the guest drags its Vanguard unit on after deploying it
         self.mission_reserves = False  # a roles mission online: the host rolls the mission reserves, the guest places a winner
+        self.ambush_redeploy = False  # Ambush Re-Deployment online: the guest's card, the withdrawal and the return
         self.regiment = False  # M4b: a core landing of the host's regiment reaches the guest's tray and members
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
         self.proxy: StallProxy | None = None
@@ -442,6 +443,8 @@ class Run:
             cmd += ["--mission-reserves"]
         if self.vanguard:
             cmd += ["--vanguard"]
+        if self.ambush_redeploy:
+            cmd += ["--ambush-redeploy"]
         if self.one_core or self.dangerous_alloc:
             cmd += ["--one-core"]
         if self.leave:
@@ -599,11 +602,14 @@ class Run:
         if self.roll_off:
             self.roll_off_scenario()
             return
+        if self.mission_reserves:
+            self.mission_reserves_scenario()
+            return
         if self.vanguard:
             self.vanguard_scenario()
             return
-        if self.mission_reserves:
-            self.mission_reserves_scenario()
+        if self.ambush_redeploy:
+            self.ambush_redeploy_scenario()
             return
         if self.regiment:
             self._regiment_landing_scenario()
@@ -1358,6 +1364,38 @@ class Run:
         self.checkpoint("vanguard-too-far", states)
         print(f"[mp2] PASS vanguard placement: {lines(states, 'host')}")
 
+    def ambush_redeploy_scenario(self) -> None:
+        """Ambush Re-Deployment online: the guest's unit ends its activation, only the guest is asked, the withdrawal
+        reaches the host, and the next round asks the guest to place it again; it stands on both tables."""
+        unit = "mp2_ar_guest"
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        self.command("host", "activate", {"unit": "mp2_ar_host", "slot": 1})
+        self.wait_condition("the turn handed to P2", lambda s: all(v.get("turn") == 2 for v in s.values()))
+        # The guest's activation is the round's last one: the question comes before the round moves on.
+        self.command("guest", "menu_activate", {"unit": unit})
+        self.wait_condition("the card on the owner's screen only",
+                            lambda s: s["guest"].get("ambush_card") is True and s["host"].get("ambush_card") is False,
+                            diagnostic=lambda s: "card=%r" % {r: s[r].get("ambush_card") for r in s})
+        self.command("guest", "answer_ambush_card")
+        self.wait_condition(
+            "the unit off both tables, round 2 and the guest asked to place it",
+            lambda s: self.require_unit_value(s, unit, "in_reserve", True)
+            and all(v.get("round") == 2 for v in s.values()) and s["guest"].get("reserve_prompt") is True,
+            diagnostic=lambda s: "round=%r prompt=%r unit=%r" % (
+                {r: s[r].get("round") for r in s}, s["guest"].get("reserve_prompt"), {r: self._unit(s, r, unit) for r in s}))
+        self.command("guest", "place_ambush_return")
+        states = self.wait_condition(
+            "the unit stands again on both tables",
+            lambda s: self.require_unit_value(s, unit, "in_reserve", False)
+            and self._unit(s, "host", unit).get("positions") == self._unit(s, "guest", unit).get("positions")
+            and s["guest"].get("reserve_prompt") is False,
+            diagnostic=lambda s: "unit=%r" % {r: self._unit(s, r, unit) for r in s})
+        self.checkpoint("ambush-redeploy-returned", states)
+        print("[mp2] PASS ambush re-deployment (owner asked, unit withdrawn and returned on both tables)")
+
     def generated_board_scenario(self) -> None:
         """GEN-12: the host lays a generated board (Tiefwerk, seed GEN_BOARD_SEED) through the release door; a guest that
         joins afterwards gets it through the join state (the save's table block). Both peers must name the same board
@@ -1954,6 +1992,11 @@ def parse_args() -> argparse.Namespace:
         help="Run only the Vanguard scenario: the guest drags its unit on after deploying it, both tables read the answer.",
     )
     parser.add_argument(
+        "--ambush-redeploy-only",
+        action="store_true",
+        help="Run only the Ambush Re-Deployment scenario: the guest is asked, withdraws and places the unit again.",
+    )
+    parser.add_argument(
         "--game-system-only",
         action="store_true",
         help="Run only the game-system switch step 5 scenario: the host-owned table system, a guest's push ignored.",
@@ -2002,7 +2045,7 @@ def main() -> int:
                  guest_answers_during_cut: bool = False, feat_marks: bool = False,
                  one_core: bool = False, game_system: bool = False, generated_board: str = "",
                  roll_off: bool = False, dangerous_alloc: bool = False, mission_reserves: bool = False,
-                 regiment: bool = False, vanguard: bool = False) -> list[dict]:
+                 regiment: bool = False, vanguard: bool = False, ambush_redeploy: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = Run(args, run_dir)
         run.rules_online = rules_online
@@ -2020,6 +2063,7 @@ def main() -> int:
         run.roll_off = roll_off
         run.mission_reserves = mission_reserves
         run.vanguard = vanguard
+        run.ambush_redeploy = ambush_redeploy
         run.generated_board = generated_board
         run.regiment = regiment
         try:
@@ -2064,13 +2108,17 @@ def main() -> int:
             run_once(root / "roll-off-01", False, None, roll_off=True)
             print("[mp2] RESULT PASS: roll-off")
             return 0
+        if args.mission_reserves_only:
+            run_once(root / "mission-reserves-01", False, None, mission_reserves=True)
+            print("[mp2] RESULT PASS: mission reserves")
+            return 0
         if args.vanguard_only:
             run_once(root / "vanguard-01", False, None, vanguard=True)
             print("[mp2] RESULT PASS: vanguard placement")
             return 0
-        if args.mission_reserves_only:
-            run_once(root / "mission-reserves-01", False, None, mission_reserves=True)
-            print("[mp2] RESULT PASS: mission reserves")
+        if args.ambush_redeploy_only:
+            run_once(root / "ambush-redeploy-01", False, None, ambush_redeploy=True)
+            print("[mp2] RESULT PASS: ambush re-deployment")
             return 0
         if args.regiment_only:
             for number in range(1, args.repeat + 1):
