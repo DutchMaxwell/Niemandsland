@@ -57,7 +57,7 @@ static func _ask(main: Node, seat: int, units: Array[GameUnit], round_no: int) -
 	var waited := 0.0
 	while not main.second_wind_wait.has("unit_id") and waited < main._ambush_turn_timeout_s \
 			and main._solo_peer_for_slot(seat) == peer and main.opr_army_manager.current_round == round_no:
-		await main.get_tree().create_timer(0.1).timeout
+		await main.create_tween().tween_interval(0.1).finished   # bound to the table: a torn-down scene drops the wait
 		waited += 0.1
 	var reply: Dictionary = main.second_wind_wait
 	main.second_wind_wait = {}
@@ -127,6 +127,8 @@ static func close(main: Node) -> void:
 	var card := main.get_node_or_null(CARD_NAME) as PromptCard
 	if card != null:
 		card.resolve(CLOSED)
+	# A host still waiting for the guest gives up without closing the round: its table moved on.
+	main.second_wind_wait = {"unit_id": CLOSED} if main.second_wind_wait.has("slot") else {}
 	if main.radial_menu_controller != null and main.radial_menu_controller.radial_menu != null:
 		main.radial_menu_controller.radial_menu.close()
 

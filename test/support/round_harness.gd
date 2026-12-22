@@ -42,6 +42,30 @@ static func is_alternation_active(main: Node) -> bool:
 
 
 ## The solo round-end check, as the alternation runs it after an activation (it may wait on a prompt).
+static func network_command(main: Node, type: String, payload: Dictionary, from_peer: int) -> void:
+	main._on_network_command(type, payload, from_peer)
+
+
+static func set_online_wait_bound(main: Node, seconds: float) -> void:
+	main._ambush_turn_timeout_s = seconds
+
+
+static func remote_round_advanced(main: Node) -> void:
+	main._on_remote_round_advanced()
+
+
+static func peer_session_ended(main: Node, peer: int) -> void:
+	main._on_peer_session_ended(peer)
+
+
+static func turn_token(main: Node, slot: int) -> void:
+	main._on_turn_state_received(slot)
+
+
+static func network_disconnected(main: Node) -> void:
+	main._on_network_disconnected()
+
+
 static func after_activation(main: Node) -> void:
 	await main._solo_after_activation()
 

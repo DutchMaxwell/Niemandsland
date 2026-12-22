@@ -15,6 +15,10 @@ var _main: Node
 var _ring_titles := {}   # id -> label of the last ring `_ring` read
 var _ring_drawn := {}    # id -> the text its wedge shows (lines joined)
 var _root_before: Array
+var _real_net: Node
+var _net: Node
+
+const GUEST_PEER := 42
 
 
 func before_test() -> void:
@@ -23,10 +27,15 @@ func before_test() -> void:
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
+	_real_net = _main.network_manager
 
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
+	_main.network_manager = _real_net
+	if _net != null:
+		_net.free()
+		_net = null
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -240,3 +249,180 @@ func test_an_unanswered_card_does_not_block_the_next_question(timeout := 120000)
 	assert_bool(carrier.is_activated).is_true()
 	_main.hotseat_record_activation(1)
 	assert_object(await _wait_for_card()).override_failure_message("no second question:\n" + _log_text()).is_not_null()
+
+
+# === online (the host judges and books, the guest asks, answers and mirrors) ===
+
+## An agreed Automatic room with a REAL NetworkManager and only the transport swapped out: the host on slot 1, the
+## guest (peer 42) on slot 2; every command this machine sends is recorded.
+func _session(host: bool) -> void:
+	var src := GDScript.new()
+	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\nvar my_slot := 1\n" \
+		+ "func is_multiplayer_active() -> bool:\n\treturn true\n" \
+		+ "func get_my_player_slot() -> int:\n\treturn my_slot\n" \
+		+ "func disconnect_game() -> void:\n\tpass\n" \
+		+ "func _validate_rpc_ready(_context: String = \"\") -> bool:\n\treturn true\n" \
+		+ "func _remote_call(_method: String, _args: Array, _target_peer: int = 0) -> void:\n\tpass\n" \
+		+ "func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:\n" \
+		+ "\tsent.append({\"cmd\": type, \"p\": payload, \"to\": target_peer})\n\treturn true\n"
+	assert_int(src.reload()).is_equal(OK)
+	_table([])
+	_net = src.new()
+	_net.is_host = host
+	_net.my_slot = 1 if host else 2
+	_net.army_manager = _main.opr_army_manager
+	_net.peer_to_slot = {1: 1, GUEST_PEER: 2}
+	_main.network_manager = _net
+	_main.opr_army_manager.current_round = 2
+
+
+func _sent(type: String) -> Array:
+	return _net.sent.filter(func(c: Dictionary) -> bool: return c.cmd == type)
+
+
+func _command(type: String, payload: Dictionary, from_peer: int) -> void:
+	RoundHarness.network_command(_main, type, payload, from_peer)
+	await _runner.simulate_frames(4)
+
+
+func _used(unit: GameUnit) -> bool:
+	return bool(unit.unit_properties.get("second_wind_used", false))
+
+
+func test_online_the_host_asks_its_own_seat_first_then_the_guest(timeout := 120000) -> void:
+	_session(true)
+	_carrier(1, "Missionary", P1_LINE)
+	var theirs := _carrier(2, "Retinue", P2_LINE)
+	_main.hotseat_record_activation(1)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("the host's seat was not asked:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	assert_str(card.title).contains("P1")
+	assert_array(_sent("second_wind_request")).is_empty()   # the same seat order as at one table
+	card.cancel_button.pressed.emit()
+	await _runner.simulate_frames(10)
+	var asked := _sent("second_wind_request")
+	assert_int(asked.size()).override_failure_message("the guest was not asked:\n" + _log_text()).is_equal(1)
+	assert_int(asked[0].to).is_equal(GUEST_PEER)
+	assert_array(asked[0].p.units).contains([theirs.unit_id])
+
+	await _command("second_wind_done", {"round": 2, "unit_id": theirs.unit_id}, GUEST_PEER)
+	await _runner.simulate_frames(20)
+	assert_bool(theirs.is_activated).override_failure_message("the guest's carrier is still spent").is_false()
+	assert_bool(_used(theirs)).is_true()
+	assert_int(int(_sent("second_wind_spent")[0].p.uses["2"])).is_equal(1)
+	assert_int(_main.opr_army_manager.current_round).is_equal(2)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(2)
+
+
+func test_no_answer_ends_the_round_and_a_late_one_is_refused(timeout := 120000) -> void:
+	_session(true)
+	var theirs := _carrier(2, "Retinue", P2_LINE)
+	_unit(1, "Grenzer", P1_LINE).is_activated = true
+	RoundHarness.set_online_wait_bound(_main, 0.3)
+	_main.hotseat_record_activation(1)
+	for _i in 600:
+		if _main.opr_army_manager.current_round == 3:
+			break
+		await get_tree().process_frame
+	assert_int(_main.opr_army_manager.current_round).override_failure_message("the round hung:\n" + _log_text()).is_equal(3)
+	assert_int(_sent("second_wind_close").size()).is_equal(1)
+	await _command("second_wind_done", {"round": 2, "unit_id": theirs.unit_id}, GUEST_PEER)
+	assert_bool(_used(theirs)).override_failure_message("a late answer was booked").is_false()
+	assert_str(_log_text()).contains("answered Second Wind too late — refused")
+
+
+func test_a_loaded_table_ends_the_hosts_wait_without_closing_the_round(timeout := 120000) -> void:
+	_session(true)
+	var theirs := _carrier(2, "Retinue", P2_LINE)
+	_unit(1, "Grenzer", P1_LINE).is_activated = true
+	_main.hotseat_record_activation(1)
+	await _runner.simulate_frames(10)
+	assert_int(_sent("second_wind_request").size()).override_failure_message("not asked:\n" + _log_text()).is_equal(1)
+	_main.opr_army_manager.armies_cleared.emit()   # a load or a cleared table under the open question
+	await _runner.simulate_frames(20)
+	assert_int(_main.opr_army_manager.current_round).override_failure_message("the loaded round was closed").is_equal(2)
+	await _command("second_wind_done", {"round": 2, "unit_id": theirs.unit_id}, GUEST_PEER)
+	assert_bool(_used(theirs)).override_failure_message("booked on the loaded table").is_false()
+	assert_str(_log_text()).contains("too late — refused")
+
+
+func test_the_guest_answers_and_its_card_closes_when_the_table_moves_on(timeout := 120000) -> void:
+	_session(false)
+	var mine := _carrier(2, "Retinue", P2_LINE)
+	var ask := {"slot": 2, "round": 2, "units": [mine.unit_id]}
+	await _command("second_wind_request", ask, 1)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("the guest got no card").is_not_null()
+	if card == null:
+		return
+	_press_unit(card, "Retinue")
+	await _runner.simulate_frames(4)
+	assert_str(str(_sent("second_wind_done")[0].p.unit_id)).is_equal(mine.unit_id)
+	assert_bool(mine.is_activated).override_failure_message("the guest booked it itself").is_true()
+
+	_net.sent.clear()
+	var closers := {
+		"timeout": func() -> void: RoundHarness.network_command(_main, "second_wind_close", {}, 1),
+		"new round": func() -> void: RoundHarness.remote_round_advanced(_main),
+		"cleared or loaded table": func() -> void: _main.opr_army_manager.armies_cleared.emit(),
+		"lost server": func() -> void: RoundHarness.network_disconnected(_main),
+		"host left": func() -> void: RoundHarness.peer_session_ended(_main, 1),
+	}
+	for what: String in closers:
+		_main.network_manager = _net
+		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		await _command("second_wind_request", ask, 1)
+		assert_object(_main.get_node_or_null("SecondWindCard")).override_failure_message("%s: no card to close" % what).is_not_null()
+		closers[what].call()
+		await _runner.simulate_frames(6)
+		assert_object(_main.get_node_or_null("SecondWindCard")).override_failure_message("%s: the card stayed" % what).is_null()
+	assert_array(_sent("second_wind_done")).is_empty()
+
+
+func test_the_guests_ring_closes_on_a_new_round_and_its_own_turn_asks_the_host(timeout := 120000) -> void:
+	_session(false)
+	var mine := _carrier(2, "Retinue", P2_LINE)
+	_main.radial_menu_controller.open_menu(Vector2(400, 300), mine.models.map(func(m: ModelInstance) -> Node3D: return m.node))
+	await _runner.simulate_frames(2)
+	assert_bool(_main.radial_menu_controller.radial_menu.is_open()).is_true()
+	RoundHarness.remote_round_advanced(_main)
+	await _runner.simulate_frames(2)
+	assert_bool(_main.radial_menu_controller.radial_menu.is_open()).override_failure_message("the ring stayed").is_false()
+
+	RoundHarness.turn_token(_main, 1)
+	_main.solo_begin_second_wind(mine)   # off turn: refused with a line, no card
+	await _runner.simulate_frames(4)
+	assert_object(_card()).is_null()
+	assert_str(_log_text()).contains("It is P1's turn")
+	RoundHarness.turn_token(_main, 2)
+	_main.solo_begin_second_wind(mine)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("no confirmation on the guest:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	card.ok_button.pressed.emit()
+	await _runner.simulate_frames(4)
+	assert_str(str(_sent("second_wind_ask")[0].p.unit_id)).is_equal(mine.unit_id)
+	assert_bool(mine.is_activated).override_failure_message("the guest booked it itself").is_true()
+
+
+func test_the_guest_books_once_and_the_host_refuses_a_request_off_turn(timeout := 120000) -> void:
+	_session(false)
+	var mine := _carrier(2, "Retinue", P2_LINE)
+	mine.unit_properties["second_wind_used"] = true   # the state push arrived first
+	var booked := {"unit_id": mine.unit_id, "uses": {"2": 1}}
+	await _command("second_wind_spent", booked, 1)
+	await _command("second_wind_spent", booked, 1)
+	assert_bool(mine.is_activated).is_false()
+	assert_int(int(_main.opr_army_manager.rule_state["second_wind_round_uses"]["2"])).is_equal(1)
+
+	_net.is_host = true
+	_net.my_slot = 1
+	mine.is_activated = true
+	mine.unit_properties.erase("second_wind_used")
+	_main.opr_army_manager.rule_state.erase("second_wind_round_uses")
+	_main.hotseat_record_activation(2)   # not P2's turn any more once P1 is on turn
+	await _command("second_wind_ask", {"unit_id": mine.unit_id}, GUEST_PEER)
+	assert_bool(_used(mine)).override_failure_message("booked off turn").is_false()
