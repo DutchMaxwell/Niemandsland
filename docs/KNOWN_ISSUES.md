@@ -90,7 +90,8 @@ not there yet and what to watch for. The full done / in-progress / planned break
   README's macOS note. The in-browser (web) build is parked (post-Alpha).
 - **macOS: the rules core is verified on GitHub's macOS runners only.** Like Windows and Linux, the
   macOS build carries the Rust rules core (a universal arm64 + x86_64 library inside the app), so
-  NACHTMAHR plays with Erlkönig. The release build proves on a macOS runner that the exported app
+  NACHTMAHR plays with Erlkönig (except in Age of Fantasy: Regiments, which uses a hand-written
+  evaluation). The release build proves on a macOS runner that the exported app
   loads the core and plays; no person has tried it on a real Mac yet. If your Mac shows the
   "Rules core missing" screen, the core did not load — please report it.
 - **Windows: an in-game update from 0.3.12.0 restarts the game once.** The 0.3.12.0 updater
