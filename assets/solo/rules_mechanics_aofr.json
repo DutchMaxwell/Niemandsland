@@ -754,6 +754,16 @@
    "book_version": "3.5.1",
    "params": {
     "defense_bonus_from_rating": true
+   },
+   "next": {
+    "since_epoch": 219,
+    "primitive": "Armor",
+    "book_version": "3.6.1",
+    "params": {
+     "rating": "X",
+     "defense_value": "X",
+     "best_of": true
+    }
    }
   },
   "Fast": {
