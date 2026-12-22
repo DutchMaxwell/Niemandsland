@@ -153,3 +153,25 @@ func test_hotseat_a_re_opened_activation_cannot_cast_again(timeout := 240000) ->
 	assert_int(healer.casts_current).override_failure_message("a second token was spent").is_equal(tokens)
 	assert_int(_mends(lines)).override_failure_message("Mend did not heal exactly once\n%s" % text).is_equal(1)
 	assert_int(_refusals(lines, "spell")).override_failure_message("no refusal line\n%s" % text).is_equal(1)
+
+
+func test_hotseat_a_re_opened_activation_cannot_fire_a_two_group_split_again(timeout := 240000) -> void:
+	var t := _table([], 2)
+	_weapon(t["healer"], "Cannon", 24)
+	for m in (t["foe"] as GameUnit).models:   # Foe off to the side, out of Near's way: the Cannon group has its own target
+		var n: Node3D = (m as ModelInstance).node
+		n.global_position = Vector3(n.global_position.z, 0, -10.0 * 0.0254)
+	var start: int = _main.battle_log.entries().size()
+	assert_bool(await _re_open(t["healer"])).override_failure_message("the core's End or the re-mark did not happen").is_true()
+	var alive := [(t["near"] as GameUnit).get_alive_count(), (t["foe"] as GameUnit).get_alive_count()]
+	# the door itself, both groups firing (one core call): the prompt reaches it only with both targets in sight
+	var refused: bool = await CoreActivation.human_shoot_split(_main, t["healer"], t["near"], t["foe"], ["Cannon"])
+	await E2EBoot.settle(get_tree(), 8)
+	var lines := _lines_since(start)
+	var text := "\n".join(lines)
+	assert_bool(refused).override_failure_message("the door handed the split back to the table").is_true()
+	assert_int(lines.filter(func(l: String) -> bool: return l.begins_with("Healer fires ")).size()) \
+		.override_failure_message("the re-opened activation fired again\n%s" % text).is_equal(0)
+	assert_array([(t["near"] as GameUnit).get_alive_count(), (t["foe"] as GameUnit).get_alive_count()]).is_equal(alive)
+	assert_int(_mends(lines)).override_failure_message("Mend did not heal exactly once\n%s" % text).is_equal(1)
+	assert_int(_refusals(lines, "shot")).override_failure_message("no refusal line\n%s" % text).is_equal(1)
