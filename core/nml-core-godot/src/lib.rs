@@ -959,12 +959,22 @@ impl NmlCore {
     /// (XZ) for `move_in` inches inside the table's half extents `half_m` (world metres), checked by the door's legality
     /// checker; answers `movecall::aircraft_move_of` in `unit_move`'s shape (`ok` false = the table holds).
     #[func]
-    fn aircraft_move(&mut self, h: i64, unit: GString, heading: Vector2, move_in: f64, half_m: Vector2, rules_epoch: i64) -> VarDictionary {
+    #[allow(clippy::too_many_arguments)]
+    fn aircraft_move(&mut self, h: i64, unit: GString, heading: Vector2, move_in: f64, half_m: Vector2, rules_epoch: i64,
+        rows: PackedFloat64Array) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         movecall::aircraft_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), [heading.x, heading.y],
-            move_in, [half_m.x as f64, half_m.y as f64], u32::try_from(rules_epoch).unwrap_or(0))
+            move_in, [half_m.x as f64, half_m.y as f64], u32::try_from(rules_epoch).unwrap_or(0), contact_bases(&rows, rules_epoch))
+    }
+
+    /// The fraction of a flight that fits, and the clearance at its requested end in metres.
+    #[func]
+    fn aircraft_lane(&self, rows: PackedFloat64Array, delta: Vector2, half: Vector2, rules_epoch: i64) -> Vector2 {
+        let (scale, margin) = nml_core::mv::step::aircraft_lane(&contact_bases(&rows, rules_epoch),
+            [delta.x, 0.0, delta.y], [half.x as f64, half.y as f64]);
+        Vector2::new(scale as f32, margin as f32)
     }
 
     /// DOOR (T25): whether `unit` may take an activation of its own on handle `h` at `rules_epoch` — the core's

@@ -1281,7 +1281,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 			# Clear ground and a mandatory flight need only the verdict. A second activation could repeat start effects.
 			return unit
 		if bool(report.get("aircraft", false)) and not solo_controller.last_move_paths.is_empty():
-			if battle_log != null:
+			if battle_log != null and not report.get("flight_logged", false):
 				battle_log.log_event(BattleLog.Category.MOVEMENT,
 					"%s makes its mandatory %d\" flight (Aircraft)" % [unit.get_name(), int(solo_controller.last_move_budget_in)], true)
 			await _solo_animate_move(solo_controller.last_move_paths)
@@ -1296,8 +1296,9 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		# Aircraft narration (GF v3.5.1): the move is a straight strafing lane, never a ground walk —
 		# logged even with no target left (the flight is mandatory).
 		var strafe_label: String = ("(→ %s)" % target.get_name()) if target != null else "(no target in reach)"
-		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s flies %d\" in a straight line %s" % [
-			unit.get_name(), int(solo_controller.last_move_budget_in), strafe_label], true)
+		if not report.get("flight_logged", false):
+			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s flies %d\" in a straight line %s" % [
+				unit.get_name(), int(solo_controller.last_move_budget_in), strafe_label], true)
 	elif battle_log != null and target != null:
 		# Narrate the TRUE move goal (field-test finding 1): an objective-seeking move used to print the enemy
 		# unit's name ("rushes → Snipers") even though it was heading for a marker, masking whether the AI ever

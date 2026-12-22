@@ -4470,6 +4470,9 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 ## already stands) with the inches the unit rolled. {} without a core.
 static func _check_drop(main, gu: GameUnit, drop: Dictionary) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
+	if core != null and AiActRecorder.rules_epoch >= 199 and SoloController.is_aircraft(gu):
+		drop["aircraft_bases"] = _contact_rows(gu, {})
+		drop["half"] = (main.solo_controller as SoloController)._table_half_extents()
 	return {} if core == null else core.check_move(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
 		drop.merged({"bounding_in": rolled_inches(gu)}), main.object_manager._strict_movement_enforced())
 
@@ -5203,7 +5206,7 @@ static func aircraft_move(sc: SoloController, unit: GameUnit, dir: Vector2, move
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
 	var r: Dictionary = sc._core_node_ready().aircraft_move(h, unit.unit_id, dir, move_in, sc._table_half_extents(),
-		AiActRecorder.rules_epoch)
+		AiActRecorder.rules_epoch, _contact_rows(unit, {}) if AiActRecorder.rules_epoch >= 199 else PackedFloat64Array())
 	sc._core_node_ready().release(h)
 	if not bool(r.get("ok", false)):
 		return r
