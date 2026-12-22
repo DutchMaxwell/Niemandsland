@@ -177,3 +177,31 @@ func test_the_side_that_activates_next_opens(timeout := 120000) -> void:
 	var passes: Array = _main.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])) \
 			.filter(func(t: String) -> bool: return t.contains("passes"))
 	assert_array(passes).contains_exactly(["Re-Deployment: P2 passes", "Re-Deployment: P1 passes"])
+
+
+## Units set aside are excluded (3.6.1): an Ambush unit still on the tray is no redeployment when it is dragged in.
+func test_an_ambush_unit_on_the_tray_is_no_redeployment(timeout := 120000) -> void:
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	_unit(2, "Charlie", Vector3(0.3, 0, 0), ["Re-Deployment"])
+	var one := _unit(1, "Lurker", Vector3(5.0, 0, 0), ["Ambush"])
+	var two := _unit(2, "Skulker", Vector3(5.0, 0, 0.3), ["Ambush"])
+	await _press_start()
+	assert_bool(SoloController.unit_in_reserve(one) and SoloController.unit_in_reserve(two)).override_failure_message(
+		"set aside before the question").is_true()
+	E2EBoot.place_unit_at(one, Vector3(-0.3, 0, 0.3))
+	await _press_start()
+	E2EBoot.place_unit_at(two, Vector3(0.3, 0, 0.3))
+	await _press_start()
+	assert_int(_count("removes Lurker")).is_equal(0)
+	assert_int(_count("removes Skulker")).is_equal(0)
+
+
+## An Ambush unit that stands on the table already was not set aside: it may be redeployed like any other.
+func test_an_ambush_unit_on_the_table_may_be_redeployed(timeout := 120000) -> void:
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var lurker := _unit(1, "Lurker", Vector3(-0.3, 0, 0.3), ["Ambush"])
+	await _press_start()
+	E2EBoot.place_unit_at(lurker, Vector3(-0.3, 0, -0.3))
+	_answer = false
+	await _press_start()
+	assert_int(_count("Re-Deployment: P1 removes Lurker")).is_equal(1)

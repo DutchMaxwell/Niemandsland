@@ -18186,12 +18186,12 @@ func _deployment_gate_refuses_start() -> bool:
 			var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
 			_table_warn_deployment(own)
 			_vanguard.settle(own)
+		_set_aside_offtable_ambush()   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
 		# two humans: the books' Re-Deployment is answered before the game starts (the engine's tables; host only online for now)
 		if solo_ai_slots.is_empty() and slot < 0 and _solo_engine_automatic():
 			_ensure_solo_controller()
 			if _redeploy_setup.refuses_start(self):
 				return true
-		_set_aside_offtable_ambush()
 		return false
 	var message: String
 	var detail: String
