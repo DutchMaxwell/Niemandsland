@@ -802,6 +802,13 @@ static func ai_cast_and_beats(
 	}
 
 
+## Ask the owner with the attack context provided by the activation.
+static func owner_choice(
+	main: Node, unit: GameUnit, id: String, options: Array, ctx: Dictionary
+) -> String:
+	return await main._owner_choice(unit, id, options, CoreActivation.choice_purpose(id), 0, ctx)
+
+
 ## The local prompt of one owner choice (`_solo_choice_local`): "" when nobody answers.
 static func choice_local(main: Node, unit: GameUnit, id: String, options: Array) -> String:
 	return await main._solo_choice_local(unit, id, options)

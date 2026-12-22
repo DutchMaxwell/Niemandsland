@@ -28,6 +28,7 @@
 use crate::activation::{CastInput, ConsolidatePlan};
 #[cfg(test)]
 use crate::combat::modified_hit_target;
+mod versatile_defense;
 use crate::acts::{rule_on, EPOCH_73_V36};
 use crate::combat::{
     cond_ap_why, cond_met, conditional_ap_bonus, conditional_ap_bonus_vs, covered_defense, deadly_multiplier, fortified_ap, guarded_defense, hit_ev, CondApTarget,
@@ -432,8 +433,12 @@ impl Tray {
 
     /// Step 29d: the transcript names a free-answer choice `id` (`None` = only asked). A seeded tray ignores the call.
     pub fn offer_free(&mut self, id: String, answer: Option<String>) {
+        self.offer_free_for(id, answer, None);
+    }
+
+    pub(crate) fn offer_free_for(&mut self, id: String, answer: Option<String>, defense_unit: Option<usize>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.free_choices.push(FreeChoice { id, hints: Vec::new(), answer, reached: None, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.free_choices.push(FreeChoice { id, defense_unit, hints: Vec::new(), answer, reached: None, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
         }
     }
 
@@ -776,6 +781,7 @@ pub struct InterferenceChoice {
 /// to the defender's strike-back; `lines` / `landings` = everything before that point (when `answer` is `None`).
 #[derive(Debug, Clone)]
 pub struct FreeChoice {
+    pub(crate) defense_unit: Option<usize>,
     pub id: String,
     pub hints: Vec<String>,
     pub answer: Option<String>,
@@ -1134,7 +1140,7 @@ fn piercing_assault_grant_cond() -> CondAp {
 /// the announce, so the door's volley says it there (`sim.rs`, `Ctx::guarded_said`); a volley with no announce (the Strafing move-through)
 /// still says it from the fold.
 pub(crate) fn say_guarded(tray: &mut Tray, def: &Ctx, def_owner: &str, mod_dist_in: f64) {
-    if def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded {
+    if def.guarded && !def.picks_defense() && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded {
         let saves = guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), true, def.def_floor());
         say_rule(tray, "guarded", def.side, || format!("{def_owner} ({}): {} — +1 Defense (saves on {}+)",
             def.guarded_name, def.guarded_why("shot", LONG_RANGE_IN), saves.clamp(BEST_HIT_TARGET, 6)));
@@ -2048,6 +2054,8 @@ pub(crate) fn resolve_volley_with_pick_label(
     let mut wiped = false;
     let mut live_models: Option<i64> = None; // the target's models after the Deadly groups landed so far (inline mode only)
     let mut out = ShootResult::default();
+    let picked = versatile_defense::pick(shooters, def, def_owner, mod_dist_in, false, tray, &mut out);
+    let def = picked.as_ref().unwrap_or(def);
     let (mut regenable, mut regen_proof) = (0i64, 0i64);
     // the wounds of bypass weapons that JOINED the pool (the target has no group named Regeneration): the table's `ignore only Regeneration` line counts them
     let mut regen_joined = 0i64;
@@ -3792,6 +3800,8 @@ pub fn resolve_melee_leg_wipe(
         .or_else(|| def.regen_names.iter().copied().find(|n| !n.is_empty() && *n != "regeneration")).unwrap_or("Warding");
     let def = &if gate_on && def.regen_gate_charge_in > 0.0 && def.regen_gap_shut(charge_from_in, def.regen_gate_charge_in) { def.gate_shut() } else { def.open_named(charge_from_in, true) };
     let mut out = ShootResult::default();
+    let picked = versatile_defense::pick(strikers, def, def_owner, charge_from_in, charging, tray, &mut out);
+    let def = picked.as_ref().unwrap_or(def);
     // Wave 3 — the Shielded-family alias's rules-must-log flag, the volley
     // fold's melee twin (Shielded is the whole melee Defense ladder here).
     let mut shielded_alias_fired = false;
@@ -4161,7 +4171,7 @@ pub fn resolve_melee_leg_wipe(
             if over9 && !applies {
                 out.mark("guarded_over9");
             }
-            if over9 && applies && def.guarded_charge_over_in > 0.0 {
+            if over9 && applies && def.guarded_charge_over_in > 0.0 && picked.is_none() {
                 let rule = if def.guarded_name.is_empty() { "Guarded" } else { def.guarded_name };
                 out.log.push(format!("{rule}: {def_owner} {} — +1 Defense", def.guarded_why("charged", gate_in).replace('"', "in")));
             }
