@@ -7048,7 +7048,19 @@
      "spell_only": true,
      "all_models": true
     },
-    "since_epoch": 111
+    "since_epoch": 111,
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 2,
+      "ignore_target_spell_v36": 2,
+      "all_models": true,
+      "no_gate_v36": true
+     }
+    }
    },
    "Enhanced Angelic Blessing Buff": {
     "primitive": "Utility Buff",

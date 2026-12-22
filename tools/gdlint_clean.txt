@@ -100,7 +100,6 @@ test/e2e/e2e_rules_online_level_test.gd
 test/e2e/e2e_takedown_shooting_test.gd
 test/fire_placement_test.gd
 test/fixtures/boardgen/lighting_stub.gd
-test/fortified_aura_test.gd
 test/graphics_settings_screen_test.gd
 test/hazards_library_test.gd
 test/hover_glow_test.gd

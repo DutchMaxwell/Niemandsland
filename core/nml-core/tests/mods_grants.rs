@@ -125,7 +125,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         reinforcement_used: vec![false; 2],
         second_wind_start: Default::default(),
         second_wind_round: -1,
-        second_wind_uses: 0,
+        second_wind_uses: Default::default(),
         sidestep_budget: Default::default(),
         limited_used: Rc::new(vec![Vec::new(); 2]),
         piercing_tag_used: vec![false; 2],
