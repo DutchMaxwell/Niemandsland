@@ -39,7 +39,7 @@ In Firefight and Skirmish, more spells, auras and morale tests now take effect a
 - **Share an aura before deployment.** Choose up to two allies in Firefight or Skirmish. A unit that gains Ambush this way can wait off the table and arrive later.
 - **Let the game handle the spell.** Cast Berserker Frenzy on up to two enemy units in Firefight. The next friendly melee attack against each gets an extra point of armour piercing.
 - **Dash into cover.** Custodian Brothers can roll for an extra move after shooting when you end the activation.
-- **Solo play.** With our four Grimdark Future and Age of Fantasy test armies, **NACHTMAHR** plays as it did in 0.3.16: all 120 paired games against our test opponent ended with the same result. Armies whose rules changed in this version may play differently. Firefight, Skirmish and Regiments were not part of this test.
+- **Follow the solo opponent’s rolls.** Check the battle log to see where it places objectives and how it chooses its next unit.
 - **Rulebook editions.** Grimdark Future, Age of Fantasy, Firefight and Skirmish use 3.6.1. Regiments stays on 3.5.1.
 
 ### Known issues
@@ -82,6 +82,7 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 
 #### Fixed
 
+- Computer-controlled units can still shoot after moving the extra distance they roll for Bounding, Wolfborn, Wave-Step or Rapid Blink. (#5507)
 - A unit with Second Wind keeps its Fatigue until it actually gets a second activation. (#5484)
 - An Advance or Rush that ends within 0.1″ of the starting point counts as standing still. With a joined Hero, any movement counts. (#5484)
 - Dash and Hit & Run no longer trigger a false movement warning, even when there is no room to move. (#5484)
