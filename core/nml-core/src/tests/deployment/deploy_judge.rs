@@ -8,7 +8,7 @@ const IN: f64 = crate::IN2M;
 const R: f64 = 0.016; // a 32 mm round base
 
 fn base(x_in: f64, z_in: f64) -> JudgedBase {
-    JudgedBase { pos: (x_in * IN, z_in * IN), radius: R, oval: false, semi_x: 0.0, semi_z: 0.0, yaw: 0.0 }
+    JudgedBase { pos: (x_in * IN, z_in * IN), radius: R, oval: false, semi_x: 0.0, semi_z: 0.0, yaw: 0.0, square: false }
 }
 
 /// Player 1's edge on a 48" deep board is z = -24".
