@@ -182,7 +182,7 @@ func test_second_wind_does_not_offer_the_withdrawn_unit(seat: String, test_param
 	await _wait_until(func() -> bool: return not _second_wind_offers().is_empty())
 	assert_array(_second_wind_offers()).is_equal(["Activate First again"])
 	assert_int(t.main.opr_army_manager.current_round).override_failure_message("the round closed under the question").is_equal(1)
-	(t.main.get_node(NodePath(SecondWindPrompt.CARD_NAME)) as PromptCard).resolve(-1)
+	(t.main.get_node(NodePath(SecondWindPrompt.CARD_NAME)) as PromptCard).cancel_button.pressed.emit()
 	await _next_round_asks()
 	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
 
