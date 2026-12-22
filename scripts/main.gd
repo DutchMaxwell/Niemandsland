@@ -19685,6 +19685,10 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
 			and CoreActivation.teleport_rule_name(unit) == "Teleport":
 		return false
+	if report.has("teleport_to") and report["teleport_to"] is Vector2:
+		if not report.has("teleport_space"):
+			report["teleport_space"] = solo_controller.teleport_space_for(unit)
+		return true
 	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
 	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)
 	var rule := str(dec.get("rule", ""))

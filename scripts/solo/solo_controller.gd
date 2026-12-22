@@ -1954,7 +1954,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	if act_wall_enabled():
 		_ph_plan = _phase_enter()
 	if _planner_active():
-		pl = _solve_planner(unit)
+		pl = _solve_planner(unit, report)
 	if act_wall_enabled():
 		_phase_mark("plan", _ph_plan)
 	if bool(pl.get("used", false)):
@@ -4262,8 +4262,12 @@ func _spend_speed_feat(unit: GameUnit, report: Dictionary, taken: Dictionary) ->
 
 ## The planner as a position-solver-style overlay: executes the rollout intent the unit pick cached (R3) and maps it onto
 ## the solver-adoption shape. {} (no valid cached intent) => the caller keeps the decision-tree plan byte-identically.
+## Core `sim::REPOSITION` (5): standalone Ethereal placement on Hold (`core/nml-core/src/sim.rs`).
+const CORE_ACTION_REPOSITION := 5
+
+
 ## Emits the "planner" explainability record (intent sentence + expectation numbers).
-func _solve_planner(unit: GameUnit) -> Dictionary:
+func _solve_planner(unit: GameUnit, report: Dictionary = {}) -> Dictionary:
 	var sp_diff := active_difficulty()
 	AiPlanner.playout_search = sp_diff != null and sp_diff.playout_search   # S-wave: per preset
 	BattleSim.hero_fold = sp_diff != null and sp_diff.hero_fold   # NML-1073 M5 BUG-3: per preset
@@ -4285,7 +4289,9 @@ func _solve_planner(unit: GameUnit) -> Dictionary:
 		var tgt: GameUnit = cached["target"]
 		if tgt == null or not tgt.get_alive_models().is_empty():
 			var cact: Dictionary = cached["action"]
-			var ckind := int(cact.get("kind", AiDecision.Action.HOLD))
+			var raw_kind := int(cact.get("kind", AiDecision.Action.HOLD))
+			var reposition := raw_kind == CORE_ACTION_REPOSITION
+			var ckind := AiDecision.Action.HOLD if reposition else raw_kind
 			var cexp: Dictionary = cached["expectation"]
 			record_decision({"kind": "planner", "unit": unit.get_name(),
 				"rule": "PLANNER_V0 (NML-995): executes the round-rollout intent decided at the unit pick",
@@ -4296,7 +4302,13 @@ func _solve_planner(unit: GameUnit) -> Dictionary:
 				"toward": AiDecision.Toward.OBJECTIVE if ckind == AiDecision.Action.RUSH \
 					else AiDecision.Toward.ENEMY,
 				"why": str(cached["why"])}
-			if cact.has("dest"):
+			if reposition:
+				if cact.has("dest") and cact["dest"] is Vector3:
+					var d: Vector3 = cact["dest"]
+					cout["teleport_to"] = Vector2(d.x, d.z)
+					report["teleport_to"] = cout["teleport_to"]
+					report["teleport_space"] = teleport_space_for(unit)
+			elif cact.has("dest"):
 				cout["goal"] = cact["dest"]
 			if tgt != null:
 				cout["target"] = tgt
@@ -7898,6 +7910,14 @@ static func teleport_candidates(from: Vector2, cap_m: float, objective: Vector2,
 				out.append(p)
 				break
 	return out
+
+## Live clearance geometry for `Input::TeleportSpace` around `unit`'s current centre.
+func teleport_space_for(unit: GameUnit) -> Dictionary:
+	var centre := unit_centre(unit)
+	return {"t": "teleport_space", "from": Vector2(centre.x, centre.z),
+		"radius": _deploy_footprint_radius(unit), "walls": _rest_walls().duplicate(true),
+		"discs": _spacing_zones_world(unit, null)}
+
 
 ## The policy probe (design §3, decisions 1-3): EV-score the candidate set with the SAME
 ## move-EV terms the position solver ranks by (AiPosition._evaluate — shot EV, cover, exposure,
