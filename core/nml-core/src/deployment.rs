@@ -5025,6 +5025,8 @@ pub struct ArrivalFacts<'a> {
     pub mission_arrival: Option<&'a MissionArrival>,
     /// The unit's own arrival ring in metres (`arrival_rings` output, or direct caller value).
     pub own_ring_m: f64,
+    /// The unit's own edge band in metres (`arrival_rings`' `edge_band_m`; 0 = anywhere). A mission reserve ignores it.
+    pub own_edge_band_m: f64,
     /// Caller-supplied objective-marker keep-out in metres when not overridden by `mission_arrival`.
     pub min_from_marker_m: f64,
     /// Raw special-rule names of the arriving unit; `None` falls back to `flying` for legacy callers.
@@ -5830,6 +5832,9 @@ pub struct ArrivalRings {
     /// The waiver circle each of this unit's models projects for FRIENDLY arrivals: Ambush Beacon "Friendly units using
     /// Ambush may ignore distance restrictions from enemies if they are deployed within 6" of this model"; 0 without.
     pub beacon_m: f64,
+    /// The band from any table edge the unit must arrive within, in metres; 0 = anywhere. AoF: Regiments 3.6.1
+    /// Infiltrate "within 6" of any table edge" (`PENDING_EPOCH_AOFR_INFILTRATE_EDGE`, the row's `edge_band_in`).
+    pub edge_band_m: f64,
 }
 
 /// D7 (M4) — the arrival rings of the unit `p` at `rules_epoch`, read off the rules registry the way the table reads
@@ -5888,6 +5893,7 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         } else {
             0.0
         },
+        edge_band_m: 0.0,
     }
 }
 
