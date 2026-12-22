@@ -73,6 +73,46 @@ func test_the_drawn_zone_and_the_no_go_rim_reach_the_long_end() -> void:
 			"rim %d" % epoch).is_equal_approx(reach + RIM_M, 1e-4)
 
 
+## A regiment's tray is a turned rectangle and takes the same turn: its zone's corners, its no-go rim, its reach
+## and its gap to a round base and to other trays stand where Godot draws the tray.
+func test_a_turned_tray_is_measured_and_drawn_where_it_stands() -> void:
+	const HALF := Vector2(0.0625, 0.025)
+	const GAP_M := 0.03
+	const RIM_M := 9.0 * 0.0254
+	for deg: float in ANGLES:
+		var basis := Basis(Vector3.UP, deg_to_rad(deg))
+		var at := func(x: float, z: float) -> Vector2:
+			var p := basis * Vector3(x, 0.0, z)
+			return Vector2(p.x, p.z)
+		var tray := func(center: Vector2) -> SeparationChecker.BaseShape:
+			return SeparationChecker.BaseShape.make_rect(center, deg_to_rad(deg), HALF.x, HALF.y)
+		var one: SeparationChecker.BaseShape = tray.call(Vector2.ZERO)
+		var beside: SeparationChecker.BaseShape = tray.call(at.call(2.0 * HALF.x + GAP_M, 0.0))
+		# a corner of a tray turned 45 degrees further, 10 mm off this tray's short side: only this tray's own axis parts the two
+		var corner := SeparationChecker.BaseShape.make_rect(at.call(HALF.x + 0.01 + (HALF.x + HALF.y) * sqrt(0.5), -HALF.y),
+			deg_to_rad(deg + 45.0), HALF.x, HALF.y)
+		var disc := SeparationChecker.BaseShape.make_round(at.call(HALF.x + GAP_M + SHORT_M, 0.0), SHORT_M)
+		var along: Vector2 = at.call(1.0, 0.0)
+		for epoch: int in [NEW_EPOCH, NEW_EPOCH - 1]:
+			AiActRecorder.rules_epoch = epoch
+			var off := 0.0
+			for p: Vector2 in SeparationZone.polygon_for_shape(one):
+				var corners := [at.call(HALF.x, HALF.y), at.call(-HALF.x, HALF.y), at.call(-HALF.x, -HALF.y), at.call(HALF.x, -HALF.y)]
+				off = maxf(off, corners.map(func(c: Vector2) -> float: return c.distance_to(p)).min())
+			var rim: float = Array(TerrainOverlayScript.exclusion_contour_for_shape(one, RIM_M, 360)).map(func(p: Vector2) -> float: return p.dot(along)).max()
+			var stands := {
+				"zone": off < 1e-5,
+				"rim": absf(rim - HALF.x - RIM_M) < 1e-4,
+				"reach": absf(SeparationChecker._support_extent(one, along) - HALF.x) < 1e-5,
+				"round": absf(SeparationChecker.edge_distance(one, disc) * 0.0254 - GAP_M) < 1e-5,
+				"tray": absf(SeparationChecker.edge_distance(one, beside) * 0.0254 - GAP_M) < 1e-5,
+				"corner": absf(SeparationChecker.edge_distance(one, corner) * 0.0254 - 0.01) < 1e-5,
+				"corner first": absf(SeparationChecker.edge_distance(corner, one) * 0.0254 - 0.01) < 1e-5,
+			}
+			for reader: String in stands:
+				assert_bool(stands[reader]).override_failure_message("%s at %s degrees, epoch %d" % [reader, deg, epoch]).is_equal(epoch == NEW_EPOCH)
+
+
 ## The core's doors and the table's checker give the same gap for two ovals at an angle, on both sides of the epoch, and the
 ## epoch changes it: 2.06" as the two stand, 3.34" at the opposite turns.
 func test_the_table_and_the_core_agree_on_both_sides_of_the_epoch() -> void:
