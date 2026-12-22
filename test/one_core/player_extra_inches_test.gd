@@ -118,6 +118,25 @@ func test_cancel_and_a_new_start_keep_the_roll_and_the_next_round_rolls_again() 
 	assert_int(_said("Wolf rolled")).is_equal(2)
 
 
+## Second Wind activates a unit a second time in the round, and the inches are rolled "when this unit is activated". RED before:
+## the roll was kept for the round, so the second activation moved by the first one's inches.
+func test_second_wind_rolls_again_and_a_cancel_there_does_not() -> void:
+	var gu := _unit(1, "Agent", 0.0, "gff", "human_inquisition", ["Bounding", "Inquisitorial Agent"])
+	await _start(gu, 1)
+	var first := CoreActivation.rolled_inches(gu)
+	assert_float(first).is_greater(0.0)
+	await _main.core_activation_cancel(gu)
+	gu.is_activated = true
+	assert_str(_main.solo_controller.spend_second_wind(gu)).is_equal("Inquisitorial Agent")
+	await _start(gu, 3)
+	assert_float(CoreActivation.rolled_inches(gu)).is_equal(first + 2.0)
+	assert_int(_said("Agent rolled")).is_equal(2)
+	await _main.core_activation_cancel(gu)
+	await _start(gu, 1)
+	assert_float(CoreActivation.rolled_inches(gu)).override_failure_message("a Cancel rolls nothing new").is_equal(first + 2.0)
+	assert_int(_said("Agent rolled")).is_equal(2)
+
+
 func test_a_unit_without_the_rule_draws_no_die_and_keeps_its_bands() -> void:
 	var gu := _unit(1, "Plain", 0.0, "gff", "wolf_brothers", [])
 	_main.solo_controller._rng.seed = 7

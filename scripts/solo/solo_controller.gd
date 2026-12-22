@@ -8787,6 +8787,7 @@ func spend_second_wind(unit: GameUnit) -> String:
 		return ""
 	_second_wind_round_uses["%d:%d" % [_second_wind_round_no(), seat]] = spend.uses
 	_sync_unit_latch(unit, "second_wind_used", spend.used)
+	_sync_unit_latch(unit, "bounding_roll", null)   # a new activation rolls its extra inches again (Bounding, Wolfborn, ...)
 	unit.is_activated = spend.activated
 	unit.is_fatigued = spend.fatigued
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Second Wind"):
