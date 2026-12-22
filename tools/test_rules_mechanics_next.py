@@ -222,7 +222,7 @@ def test_aofr_defense_reads_the_armor_rule_behind_its_pending_epoch():
 
 
 def test_aofr_infiltrate_arrives_in_the_edge_band_behind_its_pending_epoch():
-    """Regiments 3.6.1 (Z3 E2.2): Infiltrate "counts as having Ambush, and may be deployed within 6" of any table edge,
+    """Regiments 3.6.1: Infiltrate "counts as having Ambush, and may be deployed within 6" of any table edge,
     over 9" away from enemy units". The seven aofr Infiltrate rows carry that `next` at
     PENDING_EPOCH_AOFR_INFILTRATE_EDGE (220); no other row and no other system carries 220."""
     maps = _assets()

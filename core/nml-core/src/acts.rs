@@ -1502,7 +1502,7 @@ pub const PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS: u32 = 218;
 /// primitive sets the save to X+ (`unit::armor_rule`) instead of folding +X as the Shielded kind. Other systems keep
 /// "+X to Defense rolls". Below 219 the old aofr +X read stays byte-identical.
 pub const PENDING_EPOCH_AOFR_DEFENSE_ALIAS: u32 = 219;
-/// Pending (AoF: Regiments, plan task E2.2): the Regiments army books 3.6.1 Infiltrate "counts as having Ambush, and may
+/// Pending (AoF: Regiments): the Regiments army books 3.6.1 Infiltrate "counts as having Ambush, and may
 /// be deployed within 6" of any table edge, over 9" away from enemy units" (AoF keeps "anywhere over 3" away"). From 220
 /// the aofr Infiltrate rows read their `next` (ring 9", `edge_band_in` 6") and the arrival lands in that band
 /// (`deployment::edge_band_zone`). Below 220 the old anywhere-over-3" arrival stays byte-identical.
