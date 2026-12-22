@@ -3949,6 +3949,19 @@ impl NmlCore {
             .collect()
     }
 
+    /// The slots `[x, z]` in metres in the tray's frame of a regiment's `n` models on `host` bases with its joined heroes'
+    /// bases `heroes` (`[width, depth]`, metres) at `frontage` (`deployment::regiment_block_slots`): the models first,
+    /// then one slot per hero; empty before the hero front-row epoch (the tray and `regiment_hero_spots` place them).
+    #[func]
+    fn regiment_block_slots(&self, host: Vector2, n: i64, heroes: PackedVector2Array, frontage: i64, rules_epoch: i64) -> PackedVector2Array {
+        let heroes: Vec<[f64; 2]> = heroes.as_slice().iter().map(|h| [f64::from(h.x), f64::from(h.y)]).collect();
+        let (n, frontage, epoch) = (usize::try_from(n).unwrap_or(0), usize::try_from(frontage).unwrap_or(1), u32::try_from(rules_epoch).unwrap_or(0));
+        nml_core::deployment::regiment_block_slots([f64::from(host.x), f64::from(host.y)], n, &heroes, frontage, epoch)
+            .iter()
+            .map(|s| Vector2::new(s[0] as f32, s[1] as f32))
+            .collect()
+    }
+
     /// Models per row of a Regiments unit of `start_models` in its book formation (`regiment::book_frontage`: AoF:
     /// Regiments Advanced Rules v3.6.1, Unit Formations: 5 for 5 / 10, 3 for 3 / 6, our reading for the rest). The table
     /// forms with it and refuses a re-rank in rules-automated play; it decides nothing.

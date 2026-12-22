@@ -2247,6 +2247,17 @@ pub fn regiment_hero_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
     (0..n).map(|i| ((sx + i as f64 * DEPLOY_SPACING_M) as f32 as f64, (sz + back) as f32 as f64)).collect()
 }
 
+/// `_place_unit_at`'s regiment branch from `PENDING_EPOCH_AOFR_HERO_FRONT_ROW`: the block of `n` host models on `host`
+/// bases (`[width, depth]`, metres) with its joined heroes' bases `heroes`, laid out in the tray's frame at `frontage`
+/// (`regiment::hero_block_slots`: a fitting hero stands first in the front row, the others next to it). Empty before the
+/// epoch: the tray lays out its own models and the heroes stand in `regiment_hero_models`' row behind.
+pub fn regiment_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize, rules_epoch: u32) -> Vec<[f64; 2]> {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_HERO_FRONT_ROW) {
+        return Vec::new();
+    }
+    crate::regiment::hero_block_slots(host, n, heroes, frontage)
+}
+
 /// One side's whole pregame (design §3.2): `deploy_begin`'s draw phases on a
 /// FRESH stream, then the queue drain — normals first, scouts last, ambush
 /// reserved — through the table's placement ladder, occupied growing from the

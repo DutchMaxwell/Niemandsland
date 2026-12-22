@@ -1456,7 +1456,7 @@ pub const PENDING_EPOCH_GRANT_SCOPE: u32 = 198;
 /// commit. Other pending gates take numbers below the block; the assert below breaks the build if a bump reaches it.
 pub const AOFR_EPOCH_BLOCK_START: u32 = 200;
 const _: () = assert!(CURRENT_RULES_EPOCH < AOFR_EPOCH_BLOCK_START);
-/// Reserved (AoF: Regiments): a Hero joined to a regiment stands in its front row. Nothing reads it yet.
+/// Pending (AoF: Regiments): a Hero joined to a regiment stands in its front row when it fits (`deployment::regiment_block_slots`).
 pub const PENDING_EPOCH_AOFR_HERO_FRONT_ROW: u32 = 200;
 /// Reserved (AoF: Regiments): a regiment moves as one block. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_BLOCK_MOVE: u32 = 201;
