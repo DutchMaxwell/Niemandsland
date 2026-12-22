@@ -83,6 +83,7 @@ static func _spend(main: Node, unit: GameUnit) -> bool:
 	if rule.is_empty():
 		return false
 	unit.deactivate()
+	CoreActivation.forget_activation(main, unit)
 	for hero in unit.get_attached_heroes():
 		hero.is_fatigued = false
 	if main.radial_menu_controller != null:
