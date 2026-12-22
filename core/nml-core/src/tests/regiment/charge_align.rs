@@ -201,3 +201,55 @@ fn a_whole_charge_keeps_both_blocks_and_names_the_facing() {
     let (_, log) = fight(duel("aofr", 2.0, 8.0, 180.0), OLD);
     assert!(!log.iter().any(|l| l.starts_with("Charge: a hits b in the")), "no facing line at {OLD}: {log:#?}");
 }
+
+/// The way to contact may be ahead, a pivot, and ahead again. A model walks the two straight legs; the turn between them
+/// is walked by nobody (RG-09), so a Dangerous piece that only the line across the turn meets is not tested.
+#[test]
+fn dangerous_ground_is_read_leg_by_leg() {
+    use crate::regiment_move::{check, Mode, Pose};
+    let mut st = duel("aofr", 0.0, 0.0, 0.0);
+    put(&mut st, 1, -20.0, -10.0, 0.0);
+    let b = crate::regiment::block(&st, 0).unwrap();
+    let end = Pose { centre: [4.0 * IN2M, 0.0, 3.0 * IN2M], facing_rad: std::f64::consts::FRAC_PI_2 };
+    let mv = check(&st, 0, "A", end, Mode::Charge, BAND).expect("3\" ahead, a quarter turn, 4\" ahead");
+    let crossed = |c: [f64; 2], he: f64| {
+        let t = super::block_move::dangerous_board(c, [he; 2]);
+        let land = crate::mv::block::land(&st, &t, 0, &b, &mv, mv.path.to, BAND, NEW);
+        assert!((land.arc_in - 7.0).abs() < 1e-3, "3\" and 4\", nothing for the turn: {}", land.arc_in);
+        land.dangerous.iter().any(|d| *d)
+    };
+    assert!(!crossed([-0.029, 3.0 * IN2M + 0.039], 0.003), "between the two legs, on the turn");
+    assert!(crossed([0.0, 1.5 * IN2M], 0.5 * IN2M), "on the first leg");
+    assert!(crossed([2.5 * IN2M, 3.0 * IN2M], 0.5 * IN2M), "on the second leg");
+}
+
+/// Another unit stands where the shuffle would end: the block keeps the place where it came into contact.
+#[test]
+fn a_unit_in_the_way_of_the_shuffle_stops_it() {
+    let mut st = duel("aofr", 2.5, 8.0, 180.0);
+    (st.positions[2], st.regiment[2]) = (vec![[-1.5 * IN2M, 0.0, 2.0 * HALF[1]]], None);
+    st.alive[2] = 1;
+    assert_flush(&st, &frame([2.5 * IN2M, 2.0 * HALF[1]], 180.0), "beside the other unit");
+}
+
+/// A target without a block has no facing to align with: the charger stops in base contact, still one block.
+#[test]
+fn a_target_without_a_block_is_met_in_contact() {
+    let mut st = duel("aofr", 1.0, 8.0, 180.0);
+    (st.positions[1], st.regiment[1]) = (vec![[0.0; 3]], None);
+    st.alive[1] = 1;
+    assert_flush(&st, &frame([1.0 * IN2M, BASE / 2.0 + HALF[1]], 180.0), "a lone model");
+}
+
+/// Out of reach, the charge is no charge: the block moves toward the target as one and stays out of contact.
+#[test]
+fn a_charge_that_cannot_reach_moves_the_block_closer() {
+    let mut st = duel("aofr", 0.0, 16.0, 180.0);
+    let land = MoveRules { rules_epoch: NEW }.charge_move(&st, &board(), 0, 1, BAND, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
+    let mut snapped = land.clone();
+    assert_eq!(snapped.snap_charge(&st, 1, NEW), Some(-1.0), "falls short");
+    assert_eq!(snapped.end, land.end, "no model leaves its slot");
+    land.place(&mut st);
+    let gap = crate::regiment::gap_in(&st, 0, 1).unwrap();
+    assert!((1.0 - 1e-2..3.0).contains(&gap), "{gap}\"");
+}
