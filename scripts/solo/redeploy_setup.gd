@@ -37,24 +37,20 @@ func refuses_start(main: Node) -> bool:
 	return true
 
 
-## The sides with a carrier, up to its cap each, one unit at a time; player 1 opens (the hot-seat opener).
+## The carriers go to the core, which names the sides still to answer (player 1 opens, the hot-seat opener).
 func _build(main: Node) -> void:
 	_built = true
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var caps := {}
+	var sides := PackedInt64Array()
+	var caps := PackedInt64Array()
 	for gu: GameUnit in main.opr_army_manager.get_all_game_units():
 		if gu == null or gu.get_alive_count() == 0 or (gu.has_method("is_attached") and gu.is_attached()):
 			continue
 		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
-		var pid := int(gu.unit_properties.get("player_id", 0))
-		if int(facts["hero_index"]) >= 0 and not caps.has(pid):
-			caps[pid] = int(facts["max_units"])   # one cap per side: a second carrier adds nothing
-	var sides := caps.keys()
-	sides.sort()
-	for i in 2:
-		for pid in sides:
-			if int(caps[pid]) > i:
-				_turns.append(pid)
+		if int(facts["hero_index"]) >= 0:
+			sides.append(int(gu.unit_properties.get("player_id", 0)))
+			caps.append(int(facts["max_units"]))
+	_turns = Array(core.call("redeploy_turns", sides, caps, 1))
 
 
 func _side_units(main: Node, pid: int) -> Array:
@@ -83,24 +79,25 @@ func _ask(main: Node) -> void:
 			_ask(main)   # the next side answers right away
 
 
-## The side on turn has moved its one unit (false = not yet, or more than one).
+## The core's verdict on what the side on turn moved (false = refused, the start stays closed).
 func _settle(main: Node) -> bool:
 	var pid: int = _turns[0]
-	var moved: Array = []
+	var moved := {}
 	for gu: GameUnit in _side_units(main, pid):
 		var was: Variant = _before.get(gu.unit_id)
 		if was != null and (main.solo_controller.unit_centre(gu) as Vector3).distance_to(was) > MOVED_M:
-			moved.append(gu)
-	if moved.is_empty():
-		_before.clear()   # nothing moved: ask again (the side may pass)
-		return true
-	if moved.size() > 1 or _moved.has((moved[0] as GameUnit).unit_id):
-		main._solo_show_toast("%s: move ONE unit that has not been deployed again, then press Start." % CARD)
+			moved[gu.unit_id] = gu
+	var verdict: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("redeploy_move",
+		PackedStringArray(moved.keys()), PackedStringArray(_moved.keys()))
+	if not bool(verdict["ok"]):
+		main._solo_show_toast("%s: %s, then press Start." % [CARD, verdict["reason"]])
 		return false
-	var unit := moved[0] as GameUnit
+	_before.clear()
+	if str(verdict["unit"]).is_empty():
+		return true   # nothing moved: ask again (the side may pass)
+	var unit := moved[str(verdict["unit"])] as GameUnit
 	_moved[unit.unit_id] = true
 	_turns.pop_front()
-	_before.clear()
 	_log(main, "%s: P%d removes %s and deploys it again — %s" % [CARD, pid, unit.get_name(),
 		OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 	return true

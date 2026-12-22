@@ -420,7 +420,14 @@
         "scripts/main.gd:_solo_deploy_done_tail": "the deployment's DONE tail: the start gate is the core door deploy_start_refusal's answer (asked in _units_still_on_tray through _deployment_gate_refuses_start); it hides the panel, flips the engine to the playing phase, logs and routes the first turn the roll-off winner holds (p.7; the winner is the core door roll_off's answer, recorded as winner_is_ai); decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing",
         "scripts/main.gd:_hotseat_ambush_arrivals": "Refreshes held units for NmlCore.arrival_turn and runs the named hotseat owner's placement prompt, decides nothing",
-        "scripts/main.gd:_online_ambush_arrivals": "Refreshes the room for NmlCore.arrival_turn and routes each offer to its local or remote owner with a bounded wait, decides nothing"
+        "scripts/main.gd:_online_ambush_arrivals": "Refreshes the room for NmlCore.arrival_turn and routes each offer to its local or remote owner with a bounded wait, decides nothing",
+        "scripts/solo/redeploy_setup.gd:refuses_start": "keeps the deployment gate closed while sides still answer the core's redeploy_turns list; decides nothing",
+        "scripts/solo/redeploy_setup.gd:_build": "packs each unit's carrier facts (redeploy_unit_facts) for the core door redeploy_turns, which names the order and the cap",
+        "scripts/solo/redeploy_setup.gd:_side_units": "lists a side's living units on the table (a joined hero rides its host); decides nothing",
+        "scripts/solo/redeploy_setup.gd:_ask": "asks the side on turn to redeploy or pass and records positions; a pass drops that side's remaining turns",
+        "scripts/solo/redeploy_setup.gd:_settle": "collects the units that moved and applies the core door redeploy_move's verdict; writes the line",
+        "scripts/solo/redeploy_setup.gd:_log": "writes a battle-log line; decides nothing",
+        "scripts/solo/redeploy_setup.gd:reset": "clears the recorded state for a new deployment; decides nothing"
       }
     },
     "planner_spell": {

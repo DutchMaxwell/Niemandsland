@@ -3318,3 +3318,18 @@ fn the_roll_off_favours_neither_side() {
         assert!(r.attempts[..r.attempts.len() - 1].iter().all(|&(x, y)| x == y), "only ties re-roll: {:?}", r.attempts);
     }
 }
+
+/// With players: each side answers up to its first carrier's cap, one unit at a time, the opener first.
+#[test]
+fn redeployment_turns_alternate_and_one_unit_answers_a_turn() {
+    use deployment::{redeploy_move, redeploy_turns};
+    assert_eq!(redeploy_turns(&[(1, 2), (2, 2), (1, 5)], 1), [1, 2, 1, 2]);
+    assert_eq!(redeploy_turns(&[(1, 2), (2, 1)], 2), [2, 1, 1]);
+    assert_eq!(redeploy_turns(&[(2, 2)], 1), [2, 2]);
+    assert!(redeploy_turns(&[], 1).is_empty());
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(redeploy_move(&ids(&["a"]), &ids(&[])), Ok(Some("a")));
+    assert_eq!(redeploy_move(&ids(&[]), &ids(&[])), Ok(None));
+    assert!(redeploy_move(&ids(&["a", "b"]), &ids(&[])).is_err());
+    assert!(redeploy_move(&ids(&["a"]), &ids(&["a"])).is_err());
+}
