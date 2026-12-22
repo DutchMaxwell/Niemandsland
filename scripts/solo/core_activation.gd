@@ -448,7 +448,7 @@ static func applies(main) -> bool:
 ## (or "off") is the way back until the switch and the #172 guard are deleted. Tests set the entry per kind. CC-14a / one-core-cast K1:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
-const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "spot_markers", "tag_target",
+const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers", "tag_target",
 	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale"]
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
@@ -663,12 +663,18 @@ static func step_ledger_of(gu: GameUnit) -> Dictionary:
 
 
 static func _stamp_step_ledger(state: Dictionary, plain: Dictionary, sc: SoloController) -> void:
+	var round_no := sc._second_wind_round_no()
+	var computer := int(sc.ai_slot)
+	var rules := sc.army_manager.rule_state
+	var by_player := {computer: SoloController.second_wind_uses(rules, round_no, computer, computer)}
 	for key in state["units"]:
+		var seat := int(state["units"][key]["player"])
+		if not by_player.has(seat):
+			by_player[seat] = SoloController.second_wind_uses(rules, round_no, seat, computer)
 		var sl := step_ledger_of((state["units"][key] as Dictionary)["unit"])
 		if not sl.is_empty() and plain["units"].has(str(key)):
 			plain["units"][str(key)]["step_ledger"] = sl
-	var round_no := sc._second_wind_round_no()
-	plain["second_wind"] = {"round": round_no, "uses": int(sc._second_wind_round_uses.get(str(round_no), 0))}
+	plain["second_wind"] = {"round": round_no, "uses": by_player[computer], "by_player": by_player}
 
 
 ## P4.D-38a: the once-per-game ignore feat (the Protection Feat family) a table roll spent closes the core's latch: its name
@@ -750,6 +756,16 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			return ids   # already asked in this transcript: never a second probe
 		if str(e.get("t", "")) != "intent":
 			continue
+		if choice_enabled("versatile_defense"):
+			# One probe per target, including split fire and the charger on a strike back.
+			var targets := [e.charge, unit.unit_id] if e.has("charge") else [e.get("shoot", "")]
+			for shot in e.get("split", []):
+				if shot.target not in targets:
+					targets.append(shot.target)
+			for key in targets:
+				var defender = main.opr_army_manager.game_units.get(key)
+				if defender is GameUnit and not main._solo_is_ai_unit(defender):
+					ids.append("versatile_defense:%s" % defender.unit_id)
 		# Plan E-25: a charge at a human-owned defender probes its strike-back (`strike_back:<charger>:<defender>`): the core asks
 		# where the table's `_solo_confirm_strike_back` would, the owner's answer follows; an AI defender always strikes back.
 		var charged = main.opr_army_manager.game_units.get(str(e.get("charge", "")))
@@ -777,6 +793,8 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 					ids.append("post_melee:%s" % unit.unit_id)
 				if not main._solo_is_ai_unit(cg):
 					ids.append("post_melee:%s" % cg.unit_id)
+					ids.append("post_melee:%s:step" % cg.unit_id)
+					ids.append("post_melee:%s:target" % cg.unit_id)
 			return ids + _push_probes(main, unit)
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
 		if not target is GameUnit:
@@ -793,11 +811,12 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
 				and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
 			ids.append("versatile_mode:%s" % unit.unit_id)
-		# A human attacker picks how many Precision Spotter markers to remove from the target (the core asks where the volley
-		# spends them; no answer takes them all, as the AI does).
-		if choice_enabled("spot_markers") and not main._solo_is_ai_unit(unit) \
-				and int((target as GameUnit).unit_properties.get("spot_markers", 0)) > 0:
-			ids.append("spot_markers:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
+		# A human attacker picks how many Precision and Piercing Spotter markers to remove from the target (the core asks where
+		# the volley spends them; no answer takes them all, as the AI does).
+		if choice_enabled("spot_markers") and not main._solo_is_ai_unit(unit):
+			for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""]]:
+				if int((target as GameUnit).unit_properties.get(pool[0], 0)) > 0:
+					ids.append("spot_markers:%s:%s%s" % [unit.unit_id, (target as GameUnit).unit_id, pool[1]])
 		return ids + _push_probes(main, unit)
 	return ids
 
@@ -1247,7 +1266,7 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 
 
 ## Player drag for a post-melee consolidation (up to 3") or 1" pull-back (`post_melee:<unit>`): reuses `replace_pick`
-## so the unit's drags pass the turn/activation locks; Enter confirms spots, Esc falls back to the core's automatic goal.
+## so the unit's drags pass turn and activation locks. Escape declines a voluntary step or takes the automatic goal.
 static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	if gu == null: return ""
 	var band := float(hints[0]) if not hints.is_empty() else 3.0
@@ -1255,7 +1274,11 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
 	replace_pick = {"unit": gu, "band": band, "out": []}
 	var msg := ("Consolidation: drag %s back 1\" (Enter to confirm, Esc for auto)" % gu.get_name()) if (hints.size() > 1 and str(hints[1]) == "pullback") else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
-	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
+	var step := hints.size() >= 4 and str(hints[1]) == "step"
+	if step:
+		msg = "%s: drag %s up to %.0f\". End within %s\" of an enemy to use Retreating Strike. Enter to confirm, Esc to stay." % [hints[2], gu.get_name(), band, hints[3]]
+	else:
+		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
 	var out: Array = replace_pick["out"]
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
@@ -1263,7 +1286,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	if not is_same(replace_pick.get("out"), out):
 		return ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
-	if not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
+	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
@@ -1275,7 +1298,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 			var p: Vector3 = main.object_manager.resting_position(nd) if main.object_manager != null else nd.global_position
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 		nd.global_position = before[k]
-	return ";".join(spots) if ok else ""
+	return ";".join(spots) if ok else ("stay" if step else "")
 
 
 ## True while `gu`'s owner places the rest after a push, drags a post-melee move, or places after a fall: its drags pass
@@ -1305,12 +1328,15 @@ static func skip_push_pick() -> bool:
 ## Step 22b: what the owner's Versatile prompt shows - the weapon and the mode the AI's own EV would pick (the recommended button), as the
 ## table's `_solo_prompt_versatile` did; {} for any other choice.
 static func _versatile_context(main, unit: GameUnit, transcript: Array, id: String) -> Dictionary:
-	if not id.begins_with("versatile_mode:"):
+	if not (id.begins_with("versatile_mode:") or id.begins_with("versatile_defense:")):
 		return {}
 	var src := unit.source_data as OPRApiClient.OPRUnit
 	var w: OPRApiClient.OPRWeapon = src.weapons[0] if src != null and not src.weapons.is_empty() else null
 	var intent: Dictionary = transcript.filter(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent").back()
 	var target = main.opr_army_manager.game_units.get(str(intent.get("shoot", intent.get("charge", ""))))
+	if id.begins_with("versatile_defense:"):
+		var attacker: GameUnit = target if id == "versatile_defense:%s" % unit.unit_id else unit
+		return {"attacker": attacker.get_name()} if attacker != null else {}
 	var defense := int((target as GameUnit).get_defense()) if target is GameUnit else 4
 	return {"weapon": w.name if w != null else "Weapon",
 		"recommended": AiEv.versatile_best_mode(unit.get_quality(), defense, 0, false)}
@@ -1325,10 +1351,12 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "wound allocation"
 		"strike_back":
 			return "strike-back choice"
+		"versatile_defense":
+			return "Versatile Defense against this attack"
 		"versatile_mode":
 			return "Versatile Attack mode"
 		"spot_markers":
-			return "Precision Spotter markers"
+			return "Piercing Spotter markers" if id.ends_with(":ap") else "Precision Spotter markers"
 		"tag_target":
 			return "Precision Tag target"
 		"blast_split":
@@ -1340,7 +1368,7 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 		"push_replace":
 			return "placement after the push"
 		"post_melee":
-			return "post-melee move"
+			return "Retreating Strike target" if id.ends_with(":target") else "post-melee move"
 		"mind_control":
 			return "Mind Control move"
 		"interference":
@@ -1364,6 +1392,8 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 	if option.is_empty():
 		return false
 	var kind := id.get_slice(":", 0)
+	if kind == "post_melee" and id.ends_with(":target"):
+		return option == "auto" or options.has(option)
 	if kind in ["push_to", "push_replace", "post_melee", "mind_control"]:
 		return true   # a free answer (a spot or spots); the core referees it and refuses with the reason
 	if kind == "reanimation":
@@ -3872,12 +3902,12 @@ static func _reposition_beat_name(actor: GameUnit) -> String:
 const BEAT_STAMPS := ["mind_control_moved_round", "piercing_spot_round", "spot_round",
 	"reckless_rolled_round", "reckless_ap_round", "reckless_backfire_round"]
 ## Marker pools whose first writer is the rules core when the beats guard holds pre-attack beats (`_beat_actor != null`).
-const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers"]
+const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers", "piercing_spot_markers"]
 ## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision and Piercing Tag beats;
 ## Vengeance on a unit's destruction, whose table writer left with #5223) and spends them (the table's spends left with
 ## #3566; the Piercing spend and its line are the core's too), so a count that differs from the table's lands as the
 ## core's own write, never a split.
-const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers", "vengeance_markers"]
+const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers", "piercing_spot_markers", "vengeance_markers"]
 
 
 ## Is this glide (a `last_move_paths` entry) no move? The core reads an Advance or Rush that ends within 0.1" of its start as standing
@@ -4787,6 +4817,15 @@ static func _note_resolved(main, gu: GameUnit) -> void:
 	_resolved_unit[host.unit_id] = host.get_instance_id()
 	if _sessions.has(gu.unit_id):
 		(_sessions[gu.unit_id] as Dictionary)["resolved"] = true
+
+
+## A rule bought `gu` one more whole activation this round (Second Wind): the marks its earlier one left - resolved by the
+## core, shot, answered by the computer - do not count against it. An un-mark by hand keeps them.
+static func forget_activation(main, gu: GameUnit) -> void:
+	_resolved.erase(gu.unit_id)
+	_resolved_unit.erase(gu.unit_id)
+	main._solo_replied_ids.erase(gu.unit_id)
+	gu.unit_properties.erase("shot_round")
 
 
 ## Whether the core resolved `gu`'s activation (see `_resolved`): the table must not run the beats the core ran.

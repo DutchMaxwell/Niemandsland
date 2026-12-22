@@ -922,3 +922,64 @@ fn aircraft_passage_does_not_allow_a_direct_charge() {
     assert!(go(153).is_ok());
     assert!(matches!(go(154), Err(crate::sim::Unsupported::IllegalLanding)));
 }
+
+#[test]
+fn player_retreat_after_being_charged_needs_a_legal_move_and_an_enemy_in_reach() {
+    let (mut st, mut statics) = melee_line(6.0, 1, 30, vec![blade(1, 1)], 1, 9, vec![]);
+    statics[2].hit_and_run_fighter_active = true;
+    statics[2].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec {
+        name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into(),
+    }];
+    let id = "post_melee:b:step";
+    let run_target = |epoch, state: &State, answer: &str, target: &str| {
+        let intent = Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true,
+            no_defender_step: true, teleport: None };
+        drive_charge_at(Seams { rules_epoch: epoch, ..melee_seams() }, &statics, state, &flat_board(),
+            vec![Begin, intent, Choice { id: id.into(), option: answer.into() },
+                 Choice { id: "post_melee:b:target".into(), option: target.into() }],
+            |kind, n| vec![if kind == "ravage" || kind == "morale" { 6 } else { 1 }; n])
+    };
+    let run = |epoch, state: &State, answer: &str| run_target(epoch, state, answer, "");
+    let base = match run(199, &st, "") {
+        ActStep::NeedChoice { id: got, options, owner, landings, .. } => {
+            assert_eq!((got.as_str(), owner.as_str()), (id, "b"));
+            assert_eq!(options, ["3", "step", "Hit & Run Fighter", "3"]);
+            landings.iter().rev().find(|l| l.unit == 2 && !l.moved_to.is_empty()).unwrap().moved_to[0]
+        }
+        other => panic!("missing step of the charged player: {other:?}"),
+    };
+    let drag = |inches: f64| format!("0:{},0,{}", base[0] + inches * IN2M, base[2]);
+    assert!(matches!(run(199, &st, &drag(3.5)), ActStep::Refused { reason, .. }
+        if reason.contains("Hit & Run Fighter allowance")));
+    for (answer, moved, struck) in [("stay".into(), false, false), (drag(0.0), false, false),
+                                    (drag(1.0), true, true), (drag(2.5), true, false)] {
+        let ActStep::Done { state, lines, .. } = run(199, &st, &answer) else { panic!("failed step {answer}") };
+        assert_eq!(state.hit_and_run_round[2] == st.round, moved, "{answer}");
+        assert_eq!(state.retreating_strike_round[2] == st.round, struck, "{answer}");
+        assert_eq!(lines.iter().filter(|l| l.text.starts_with("Retreating Strike:")).count(), 1);
+        assert_eq!(lines.iter().any(|l| l.text.contains("2 dice → 2 wounds on Charger")), struck);
+    }
+    // A second, farther enemy enters reach at the landing. The charged player can pick either.
+    let mut two = st.clone();
+    two.positions[1][0] = [base[0] + IN2M, 0.0, base[2] + 3.8 * IN2M];
+    let ActStep::NeedChoice { id, owner, options, .. } = run(199, &two, &drag(1.0)) else { panic!("no target choice") };
+    assert_eq!((id.as_str(), owner.as_str()), ("post_melee:b:target", "b"));
+    assert_eq!(options, ["a", "a2"]);
+    assert!(matches!(run_target(199, &two, &drag(1.0), "b2"), ActStep::Refused { .. }));
+    for (pick, expected) in [("a2", (30, 0)), ("auto", (28, 1))] {
+        let ActStep::Done { state, .. } = run_target(199, &two, &drag(1.0), pick) else { panic!("target {pick}") };
+        assert_eq!((state.wounds[0][0], state.alive[1]), expected, "{pick}");
+    }
+    drop(two);
+    let unchanged = |epoch, state: &State| {
+        let ActStep::Done { lines, .. } = run(epoch, state, "") else { panic!("unexpected owner step") };
+        assert!(lines.iter().any(|l| l.text.contains("its player moves it")));
+        assert!(!lines.iter().any(|l| l.text.contains("Retreating Strike")));
+    };
+    unchanged(198, &st);
+    st.retreating_strike_round[2] = st.round;
+    unchanged(199, &st);
+    st.retreating_strike_round[2] = -1;
+    Rc::get_mut(&mut st.profiles).unwrap().list[2].game_system = "aofr".into();
+    unchanged(199, &st);
+}

@@ -23,6 +23,40 @@ func test_both_skirmish_sections_resolve_and_a_missing_book_stays_empty() -> voi
 	assert_dict(OPRApiClient.book_index_entry("no-such-book", "gff")).is_empty()
 
 
+## Rules 3.6.1: every faction the two skirmish maps know has its book in the index, under the name the book carries today. A book
+## that is missing leaves its army on the common rules, without a word, whenever Army Forge cannot be reached.
+func test_every_skirmish_faction_has_its_book_in_the_index() -> void:
+	var index := JSON.parse_string(FileAccess.get_file_as_string(OPRApiClient.ARMY_BOOKS_INDEX_PATH)) as Dictionary
+	for system: String in ["gff", "aofs"]:
+		var sections: Dictionary = RulesRegistry.map_for(system)["factions"]
+		var without_book: Array = sections.keys()
+		for book_id: String in index[system]:
+			var folder := str(index[system][book_id]["faction_folder"])
+			var section := folder if sections.has(folder) else SpellsRegistry.book_key(system, folder)
+			assert_bool(sections.has(section)).override_failure_message("%s/%s leads to no faction section" % [system, folder]).is_true()
+			without_book.erase(section)
+		assert_array(without_book).override_failure_message("%s: %d factions without a book: %s" % [
+			system, without_book.size(), ", ".join(without_book)]).is_empty()
+
+
+## The player's side of it: a list of a renamed book and of one the index lacked, read with no network, find their faction rule.
+func test_a_list_finds_its_faction_rule_without_the_network(system: String, book_id: String, rule: String, test_parameters := [
+	["gff", "04z57ua0bwth37zh", "Changebound"],
+	["gff", "qLonG2G2KzkRQoGf", "Cyber-Eyes"],
+	["aofs", "Q59-nh6A1AhRBrLR", "Defensive Frenzy"],
+	["aofs", "kQRIk8Zu_bQ58pnB", "Grounded Defense"],
+]) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FIXTURE))
+	data["gameSystem"] = system
+	data["units"][0]["armyId"] = book_id
+	var client := OPRApiClient.new()
+	var army: OPRApiClient.OPRArmy = client.build_army_offline(data)
+	client.free()
+	assert_dict(RulesRegistry.lookup(system, "", rule)).override_failure_message("%s is a common rule, it proves nothing" % rule).is_empty()
+	assert_dict(RulesRegistry.lookup(system, army.faction_folder, rule)).override_failure_message(
+		"%s: '%s' does not find %s" % [system, army.faction_folder, rule]).is_not_empty()
+
+
 func test_the_snapshot_path_reads_a_gff_book() -> void:
 	var dir := "user://skirmish_book_index_test"
 	DirAccess.make_dir_recursive_absolute(dir.path_join("gff"))

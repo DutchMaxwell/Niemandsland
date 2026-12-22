@@ -1,0 +1,148 @@
+class_name VanguardPlacement
+extends RefCounted
+## A player's free Vanguard placement (GF / AoF army books v3.6.1, Vanguard; Union Assault, Fanatic and Drakesworn read the same):
+## once deployed, a unit may be placed anywhere fully within 9" of its position, over 9" from enemy units without the rule.
+## The player drags and the rules core judges (`NmlCore.vanguard_place_break`); this remembers where the unit was deployed and
+## words the answer. A spot inside its zone is the deployment. A spot past the zone is the placement, always measured from the
+## deployed one, so drags never add up.
+
+## Unit property: each model's [x, z] in metres where the unit last stood in its zone. It is saved with the unit, and an online
+## room's other table holds it for a rejoin; only the owner's table judges.
+const FROM := "vanguard_from"
+
+var _main: Node
+var _ring: MeshInstance3D
+var _said := {}       # unit id -> what the battle log last said of it: "placed" or "stayed"
+var _placed := {}     # unit id -> the spots the core allowed last: an enemy that comes closer afterwards breaks nothing
+
+
+func _init(main: Node) -> void:
+	_main = main
+
+
+static func _dragged_unit(anchor: Node3D) -> GameUnit:
+	var gu := UnitUtils.get_game_unit(anchor)
+	if gu != null and gu.is_attached():
+		return gu.unit_properties.get("attached_to") as GameUnit
+	return gu
+
+
+## A drag previews the same judgement as a drop, without changing the saved spots.
+## A null anchor ends the preview on either release or cancellation.
+func preview(anchor: Node3D) -> void:
+	var gu := _dragged_unit(anchor)
+	if gu == null or not gu.unit_properties.has(FROM) or not _main.opr_army_manager.is_deployment_phase() \
+			or not _offers() or not _main._solo_i_own_unit(gu) or not _may_place(gu) or _from(gu).is_empty():
+		if _ring != null:
+			_ring.free()
+			_ring = null
+		return
+	if _ring == null:
+		# Trays have no individual model under the cursor. Use their first base.
+		var index := gu.get_alive_models_with_attached().find(UnitUtils.get_model_instance(anchor))
+		var spot: Array = _from(gu)[maxi(index, 0)]
+		var reach_m := float(SoloController.deploy_unit_kind(gu)["place_in_in"]) * SoloController.INCHES_TO_METERS
+		_ring = PlacementGhost.range_ring(Vector3(spot[0], 0, spot[1]), reach_m)
+		_ring.name = "VanguardRing"
+		_main.add_child(_ring)
+	var mat := _ring.material_override as StandardMaterial3D
+	mat.albedo_color = PlacementGhost.placement_color(_place_break(gu, false).is_empty())
+
+
+## The battle begins: no unit is placed any more.
+func close() -> void:
+	for gu: GameUnit in _main.opr_army_manager.get_all_game_units():
+		gu.unit_properties.erase(FROM)
+
+
+## Every unit a player dropped during deployment.
+func dropped(moves: Array) -> void:
+	var seen := {}
+	for mv in moves:
+		var gu := _dragged_unit((mv as Dictionary).get("node") as Node3D)
+		if gu == null or seen.has(gu.unit_id) or not _may_place(gu):
+			continue
+		seen[gu.unit_id] = true
+		_judge(gu)
+
+
+## `why` a unit's spot breaks deployment, or for a unit that was deployed before what breaks its Vanguard placement there
+## ("" = nothing).
+func verdict(gu: GameUnit, why: String) -> String:
+	return why if why.is_empty() or _from(gu).is_empty() else _place_break(gu)
+
+
+## The deployment of `units` is handed over: one line for each that could have used the rule and stayed.
+func settle(units: Array) -> void:
+	for gu: GameUnit in units:
+		if _offers() and _said.get(gu.unit_id) != "stayed" and not _from(gu).is_empty() and _main.deploy_spot_break(gu).is_empty():
+			_said[gu.unit_id] = "stayed"
+			_main._log_rule_event(BattleLog.Category.GENERAL, "%s: %s stays where it was deployed" % [_rule(gu), gu.get_name()])
+
+
+func _judge(gu: GameUnit) -> void:
+	if _main.deploy_spot_break(gu).is_empty():
+		if _from(gu).is_empty() and _offers():
+			var kind := SoloController.deploy_unit_kind(gu)
+			_main._solo_show_toast("%s: %s may now be dragged anywhere fully within %d\" of this spot, over %d\" from enemy units without %s" % [
+				_rule(gu), gu.get_name(), int(kind["place_in_in"]), int(kind["place_gap_in"]), _rule(gu)])
+		_main._sync_unit_property(gu, FROM, _spots(gu))
+		return
+	if _from(gu).is_empty():
+		return   # never stood in its zone: the deployment's own check speaks
+	var why := _place_break(gu)
+	if not why.is_empty():
+		if _offers():
+			_main._solo_show_toast("%s %s" % [gu.get_name(), why])
+	elif _said.get(gu.unit_id) != "placed":
+		_said[gu.unit_id] = "placed"
+		_main._log_rule_event(BattleLog.Category.GENERAL, SoloController._vanguard_note(gu))
+
+
+func _place_break(gu: GameUnit, remember := true) -> String:
+	var stands: bool = _placed.get(gu.unit_id, []) == _spots(gu)
+	var foes: Dictionary = _main.deploy_foes(gu, func(u: GameUnit) -> bool: return stands or bool(SoloController.deploy_unit_kind(u)["vanguard"]))
+	var others: Array = _main.deploy_others(gu)
+	var q := {"unit": gu.get_alive_models_with_attached().map(func(m: ModelInstance) -> Array: return _main._judged_base(m)),
+		"from": _from(gu), "enemies": foes["bases"], "enemy_facts": foes["facts"],
+		"others": others.map(func(o: Array) -> Array: return o[0]),
+		"reach_in": float(SoloController.deploy_unit_kind(gu)["place_in_in"]), "epoch": AiActRecorder.rules_epoch}
+	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("vanguard_place_break", JSON.stringify(q))
+	match str(why.get("kind", "")):
+		"too_far":
+			return "reaches %.1f\" from where it was deployed — %s places it fully within %d\"" % [float(why["far_in"]), _rule(gu), int(why["limit_in"])]
+		"enemy_gap":
+			return "stands %.1f\" from %s — %s keeps it over %d\" from enemy units without %s" % [
+				float(why["gap_in"]), (foes["units"][int(why["enemy"])] as GameUnit).get_name(), _rule(gu), int(why["limit_in"]), _rule(gu)]
+		"too_close":
+			return "stands %.1f\" from %s — units keep 1\" from other units" % [float(why["gap_in"]), (others[int(why["other"])][1] as GameUnit).get_name()]
+	if remember:
+		_placed[gu.unit_id] = _spots(gu)
+	return ""
+
+
+## The table offers the rule against the computer and between players on an Automatic table. On a manual one it asks nothing, and
+## only keeps the zone warning off a placement the rule allows.
+func _offers() -> bool:
+	return not _main.solo_ai_slots.is_empty() or _main._solo_engine_automatic()
+
+
+## A living player's unit that carries the rule and stands whole on the table.
+func _may_place(gu: GameUnit) -> bool:
+	var on: Dictionary = _main._unit_presence_on_table(gu, _main._table_rect())
+	return int(on["total"]) > 0 and int(on["on"]) == int(on["total"]) and not _main._solo_is_ai_unit(gu) \
+		and not SoloController.unit_in_reserve(gu) and bool(SoloController.deploy_unit_kind(gu)["vanguard"])
+
+
+## The spots the unit was deployed on, or none when they are not this unit's models (a Hero joined it since).
+static func _from(gu: GameUnit) -> Array:
+	var from: Array = gu.unit_properties.get(FROM, [])
+	return from if from.size() == gu.get_alive_models_with_attached().size() else []
+
+
+static func _rule(gu: GameUnit) -> String:
+	return RulesRegistry.primitive_book_name(gu, "Vanguard")
+
+
+static func _spots(gu: GameUnit) -> Array:
+	return gu.get_alive_models_with_attached().map(func(m: ModelInstance) -> Array: return [m.node.global_position.x, m.node.global_position.z])

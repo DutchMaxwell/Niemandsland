@@ -1369,3 +1369,141 @@ func _check_pile_in(counter: bool) -> void:
 	assert_int(foe.get_alive_models().size()).override_failure_message(text).is_equal(2)
 	for survivor: ModelInstance in foe.get_alive_models():
 		assert_float(survivor.node.global_position.distance_to(first[survivor])).is_less(0.000001)
+
+
+func test_player_retreat_hotseat() -> void:
+	await _player_retreat("hotseat")
+
+
+func test_player_retreat_solo() -> void:
+	await _player_retreat("solo")
+
+
+func test_player_retreat_online() -> void:
+	await _player_retreat("online")
+
+
+func test_player_retreat_owner_picks_farther_enemy() -> void:
+	await _player_retreat("online", true)
+
+
+func test_player_retreat_declined_step_restores_position() -> void:
+	await _player_retreat("hotseat", false, true)
+
+
+func _drag_back(def: GameUnit, inches: float) -> void:
+	var model := (def.models[0] as ModelInstance).node
+	var cam := _main.get_viewport().get_camera_3d()
+	var om: Object = _main.object_manager
+	var origin := model.global_position
+	if _net != null:
+		_net.my_slot = 2
+	om.call("select_objects", [model])
+	om.call("_start_dragging", cam.unproject_position(origin))
+	om.call("_update_drag", cam.unproject_position(origin + Vector3.RIGHT * inches * IN2M))
+	om.call("_stop_dragging")
+	if _net != null:
+		_net.my_slot = 1
+
+
+func _answer_retreat(req: int, ask: Dictionary, def: GameUnit) -> void:
+	var reply := await SoloHarness.choice_local(_main, def, str(ask.id), ask.options)
+	SoloHarness.owner_roll_result(_main, req, [reply])
+
+
+func _player_retreat(mode: String, pick_other := false, decline := false) -> void:
+	SoloHarness.instant(_main, false)
+	_main.solo_ai_slots = {1: true} if mode == "solo" else {}
+	if mode == "online":
+		_session({GUEST_PEER: 2})
+	var att := _unit(1, "Att", 1, 0.0, 1, 30, {"game_system": "aofs", "faction_folder": "dark_elves"})
+	var def := _unit(2, "Def", 1, 1.2 if mode == "solo" else 6.0, 0, 9, STRIKER.merged({"game_system": "aofs"}, true))
+	var model := def.models[0] as ModelInstance
+	var charger := att.models[0] as ModelInstance
+	var start := model.node.global_position
+	var other: GameUnit
+	if pick_other:
+		other = _unit(1, "Other", 1, 7.0, 0, 30, {"game_system": "aofs", "faction_folder": "dark_elves"})
+		(other.models[0] as ModelInstance).node.global_position.z += 3.8 * IN2M
+	if mode != "solo":
+		_start_charge(att)
+		assert_bool(bool(_place_charge(att, def).get("ok", false))).is_true()
+	_main.seed_tray_rng(7)
+	var n: int = _main.battle_log.entries().size()
+	var done: Array = []
+	(func() -> void:
+		if mode == "solo":
+			done.append(await SoloHarness.ai_charge(_main, att, {"target": def}))
+		else:
+			await SoloHarness.human_charge(_main, att, def, false)
+			done.append(true)).call()
+	var seen := 0
+	var asked := 0
+	var remote: Array = []
+	var picked := 0
+	var deadline := Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < deadline:
+		if not done.is_empty():
+			break
+		while _net != null and seen < _net.sent.size():
+			var pkt: Dictionary = _net.sent[seen]
+			seen += 1
+			if pkt.t != "request_roll":
+				continue
+			var p: Dictionary = pkt.p
+			var choice: Dictionary = p.get("ask", {}).get("choice", {})
+			if str(choice.get("id", "")).begins_with("post_melee:"):
+				remote.append(str(choice.id).get_slice(":", 2))
+				_answer_retreat(int(p.req), choice, def)
+			elif not choice.is_empty():
+				SoloHarness.owner_roll_result(_main, int(p.req), ["hold"])
+			else:
+				if str(p.get("kind", "")) == "ravage":
+					remote.append("dice")
+				var faces: Array = []
+				faces.resize(int(p.count))
+				faces.fill(6)
+				SoloHarness.owner_roll_result(_main, int(p.req), faces)
+		for card in _prompt_cards():
+			var take := false
+			if pick_other:
+				for row in (card as PromptCard).rows.get_children():
+					if row is CheckBox and row.get_meta("target_id", "") == other.unit_id:
+						row.button_pressed = true
+						take = true
+						picked += 1
+			(card as PromptCard).resolve(take)
+		if CoreActivation.replacing(def):
+			asked += 1
+			if asked == 1:
+				_drag_back(def, 1.0)
+			CoreActivation.finish_replace_pick(asked == 1 and not decline)
+		elif CoreActivation.replacing(att):
+			CoreActivation.finish_replace_pick(false)
+		await get_tree().process_frame
+	await _runner.simulate_frames(3)
+	var text := _log_from(n)
+	var gap := (model.node.global_position.distance_to(charger.node.global_position) - SoloController.model_base_radius_m(model) - SoloController.model_base_radius_m(charger)) / IN2M
+	assert_array(done).is_equal([true])
+	assert_int(asked).override_failure_message(text).is_equal(1)
+	if decline:
+		assert_float(model.node.global_position.distance_to(start)).is_less(0.00001)
+		assert_str(text).contains("Retreating Strike: Def stays put").not_contains("strikes while retreating")
+		assert_int(int(def.unit_properties.get("retreating_strike_round", -1))).is_not_equal(1)
+		return
+	assert_float(gap).is_between(1.98, 2.02)
+	assert_int(picked).is_equal(1 if pick_other else 0)
+	if mode == "online":
+		assert_array(remote).is_equal(["step", "target", "dice"] if pick_other else ["step", "dice"])
+		var markers := _net.sent.filter(func(frame: Dictionary) -> bool:
+			return frame.t == "rpc" and frame.p.m == "sync_unit_property" and frame.p.a == [def.unit_id, "retreating_strike_round", 1])
+		assert_int(markers.size()).override_failure_message("Send the spent Retreating Strike to the peer once").is_equal(1)
+	var struck := (other.models[0] as ModelInstance) if pick_other else charger
+	var w := _strike_wounds(text, "Other" if pick_other else "Att")
+	assert_int(w).override_failure_message(mode + " strike missing: " + text).is_greater_equal(0)
+	assert_int(struck.wounds_max - struck.wounds_current).is_equal(w)
+	if mode == "online":
+		assert_int(w).is_equal(6)
+	if pick_other:
+		assert_int(charger.wounds_current).is_equal(charger.wounds_max)
+	assert_int(int(def.unit_properties.get("retreating_strike_round", -1))).is_equal(1)

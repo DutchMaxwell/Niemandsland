@@ -44,8 +44,11 @@ const SHAPES := {
 	"takedown_model:*:*": {"scenario": "takedown", "seats": ["solo", "hotseat", "online"]},
 	"takedown_model:*:*:melee": {"scenario": "takedown_melee", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*": {"scenario": "post_melee", "seats": ["solo", "hotseat", "online"]},
+	"post_melee:*:step": {"scenario": "defender_step", "seats": ["solo", "hotseat", "online"]},
+	"post_melee:*:target": {"scenario": "defender_target", "seats": ["solo", "hotseat", "online"]},
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
+	"spot_markers:*:*:ap": {"scenario": "spot_markers_ap", "seats": ["solo", "hotseat", "online"]},
 	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
 	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
@@ -53,6 +56,7 @@ const SHAPES := {
 	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
 	"push_replace:*": {"scenario": "push_replace", "seats": ["hotseat", "online"]},
 	"mind_control:*:*": {"scenario": "mind_control", "seats": ["solo", "hotseat", "online"]},
+	"versatile_defense:*": {"scenario": "versatile_defense", "seats": ["solo", "hotseat", "online"]},
 	"versatile_mode:*": {"scenario": "versatile", "seats": ["solo", "hotseat", "online"]},
 	"reanimation:*": {"scenario": "reanimation", "seats": ["solo", "hotseat"]},
 }
@@ -283,6 +287,12 @@ func _probe(scenario: String) -> Dictionary:
 			prey.unit_properties["spot_markers"] = 2
 			return {"ids": CoreActivation.pending_choices(_main, spotter, _shoot(prey)),
 				"want": "spot_markers:%s:%s" % [spotter.unit_id, prey.unit_id]}
+		"spot_markers_ap":
+			var spotter := _unit(1, "Spotter", 0.0)
+			var prey := _unit(2, "Prey", 12.0)
+			prey.unit_properties["piercing_spot_markers"] = 2
+			return {"ids": CoreActivation.pending_choices(_main, spotter, _shoot(prey)),
+				"want": "spot_markers:%s:%s:ap" % [spotter.unit_id, prey.unit_id]}
 		"tag_target":
 			var tagger := _unit(1, "Tagger", 0.0, {"faction_folder": "jackals", "rules": ["Precision Tag"]})
 			var prey := _unit(2, "Prey", 12.0)
@@ -313,6 +323,10 @@ func _probe(scenario: String) -> Dictionary:
 			var foe := _unit(2, "Foe", 12.0)
 			return {"ids": CoreActivation.pending_choices(_main, psion, _shoot(foe)),
 				"want": "mind_control:%s:%s" % [psion.unit_id, foe.unit_id]}
+		"versatile_defense":
+			var vets := _unit(1, "Guard", 0.0, {"rules": ["Versatile Defense"]})
+			var foe := _unit(2, "Foe", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, foe, _shoot(vets)), "want": "versatile_defense:%s" % vets.unit_id}
 		"versatile":
 			var vets := _unit(1, "Vets", 0.0, {"rules": ["Versatile Attack"]})
 			var foe := _unit(2, "Foe", 12.0)
@@ -344,12 +358,13 @@ func _probe(scenario: String) -> Dictionary:
 			var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": holder.unit_id}]
 			return {"ids": CoreActivation.pending_choices(_main, charger, t),
 				"want": "wound_alloc:%s:%s:melee:%s" % [holder.unit_id, charger.unit_id, phase]}
-		"post_melee":
-			var charger := _unit(1, "Charger", 0.0)
-			var holder := _unit(2, "Holder", 6.0)
+		"post_melee", "defender_step", "defender_target":
+			var defender := scenario.begins_with("defender_")
+			var charger := _unit(2 if defender else 1, "Charger", 0.0)
+			var holder := _unit(1 if defender else 2, "Holder", 6.0)
 			var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": holder.unit_id}]
 			return {"ids": CoreActivation.pending_choices(_main, charger, t),
-				"want": "post_melee:%s" % charger.unit_id}
+				"want": ("post_melee:%s:%s" % [holder.unit_id, scenario.trim_prefix("defender_")]) if defender else "post_melee:%s" % charger.unit_id}
 		"reanimation":
 			var bots := _unit(1, "Bots", 0.0, {"faction_folder": "robot_legions", "rules": ["Reanimation"]})
 			return {"ids": CoreActivation.pending_choices(_main, bots, [{"t": "begin"}, {"t": "start"}]),
