@@ -324,6 +324,7 @@ var _rules_restored_in_sync := false
 const RULES_AGREEMENT_TIMEOUT := 30.0
 var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat Automatic table (plan 2.T2a)
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
+var second_wind_wait: Dictionary = {}        # the guest seat the host waits on for Second Wind (SecondWindPrompt)
 var _ambush_turn_timeout_s := 120.0         # 3.4b: tests shorten it; play never does
 var solo_panel_box: VBoxContainer = null     # left-panel "Solo" section (per-army AI toggles)
 var rules_panel_box: VBoxContainer = null    # left-panel "Rules" section (the Rules automation switch)
@@ -1958,6 +1959,7 @@ func _solo_ai_delayed_action_pass(advance_replies: bool = true) -> bool:
 func second_wind_offered(unit: GameUnit) -> bool:
 	var u := _solo_combat_unit(unit)
 	return u != null and u.is_activated and not _solo_is_ai_unit(u) and (_solo_engine_automatic() or _solo_alternation_active()) \
+		and (not _online_turn_room() or _solo_i_own_unit(u)) \
 		and not RulesRegistry.unit_rules_of_primitive(u, "Second Wind").is_empty()
 
 
@@ -12749,6 +12751,7 @@ func _do_next_round() -> void:
 
 ## A remote peer advanced the round (the RPC already advanced our state).
 func _on_remote_round_advanced() -> void:
+	SecondWindPrompt.close(self)
 	_solo_growth_round_start()   # coverage wave: same tick as the local MP branch — both peers land identical counters
 	_refresh_round_visuals()
 	if move_trails:
@@ -13208,6 +13211,7 @@ func _on_peer_session_ended(from_peer: int) -> void:
 	if from_peer != 1:
 		_solo_show_toast(text)
 		return
+	SecondWindPrompt.close(self)
 	_end_online_session(false)
 	var card := PromptCard.new("Host left", text + ".", "Back to menu", "Stay")
 	add_child(card)
@@ -14777,6 +14781,7 @@ func _on_network_failed() -> void:
 
 
 func _on_network_disconnected() -> void:
+	SecondWindPrompt.close(self)
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
 
@@ -16086,6 +16091,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		# 3.4b: the host asked THIS machine (the owner) to run its own Ambush prompt; the bare call
 		# starts the coroutine, which answers with ambush_turn_done when done.
 		_online_ambush_owner_turn(payload)
+	elif type.begins_with("second_wind_") and payload is Dictionary:
+		SecondWindPrompt.on_command(self, type, payload, _from_peer)
 	elif type == "ambush_turn_done" and payload is Dictionary:
 		var _slot := int((payload as Dictionary).get("slot", 0))
 		if _ambush_turn_waiters.has(_slot):
@@ -17634,6 +17641,7 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int) -> void:
 ## No AI without its tick (#1719): the controller outlives its AI seat (the geometry of a local
 ## Automatic table borrows it), so the seat's own queues go — whatever a ticked game left in them.
 func _solo_drop_ai_queues() -> void:
+	SecondWindPrompt.close(self)   # a cleared or loaded table keeps no open question
 	if solo_controller != null:
 		solo_controller.drop_ai_queues()
 

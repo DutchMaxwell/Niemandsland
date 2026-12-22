@@ -4,20 +4,23 @@ extends RefCounted
 ## already activated this round, in place of another one, so a player has two doors: "Second Wind" on a spent carrier's
 ## ring on their own turn (`restart`), and a question at the point the round would close (`offer`), since the round
 ## would otherwise end by itself. The rules core judges both (`second_wind_pool`); the table only asks and shows.
-## Online rooms are not asked yet (the other table cannot answer).
+## Online the host asks each seat in the same order (the guest's on the guest's screen), judges and books every spend;
+## the guest asks, answers and mirrors what the host booked (`on_command`).
 
 const USED_LINE := "%s: %s activates a SECOND time this round (once per game — fatigue cleared)"
 
 const CARD_NAME := "SecondWindCard"
+## The card was taken away (timeout, new round, cleared table, lost connection): nothing is answered.
+const CLOSED := "closed"
 
 
 ## Asks each seat of `seats` that has an open pool, before the round closes. Returns the seat that took a second
-## activation, 0 when none did, -1 when a question is already open (the round must not close under it).
+## activation, 0 when none did, -1 when the round must not close here (a question is open, or the table moved on).
 static func offer(main: Node, seats: Array) -> int:
 	if _is_asking(main):
 		return -1
 	var sc: SoloController = main.solo_controller
-	if sc == null or main._online_turn_room():
+	if sc == null or not main._turn_is_host():
 		return 0
 	var round_no: int = sc.army_manager.current_round
 	var declined: Dictionary = sc.army_manager.rule_state.get_or_add("second_wind_declined", {})
@@ -27,13 +30,11 @@ static func offer(main: Node, seats: Array) -> int:
 		var units := sc.second_wind_eligible(seat)
 		if units.is_empty():
 			continue
-		var card := PromptCard.new("Second Wind — P%d" % seat, "The round is about to end. One unit may activate again "
-			+ "(once per game; it stops being Fatigued).", "", "Not this round")
-		card.cancel_value = -1
-		for i in units.size():
-			card.add_action("Activate %s again" % units[i].get_name(), i)
-		var picked: int = await _answer(main, card, -1)
-		if picked >= 0 and picked < units.size() and _spend(main, units[picked]):
+		var picked := await _ask(main, seat, units, round_no)
+		if picked == CLOSED or sc.army_manager.current_round != round_no:
+			return -1
+		var unit: GameUnit = sc.army_manager.game_units.get(picked)
+		if units.has(unit) and _spend(main, unit):
 			return seat
 		declined[str(seat)] = round_no
 		main._log_rule_event(BattleLog.Category.GENERAL,
@@ -41,33 +42,134 @@ static func offer(main: Node, seats: Array) -> int:
 	return 0
 
 
-## The ring's "Second Wind" on a spent carrier: on its side's own turn, after a confirmation.
+## The seat's pick (a unit id, "" = none): the card here, or on the other screen when the seat sits there, bounded
+## like the online Ambush ask.
+static func _ask(main: Node, seat: int, units: Array[GameUnit], round_no: int) -> String:
+	if not main._online_turn_room() or seat == main._local_slot():
+		return await _card(main, seat, units)
+	var peer: int = main._solo_peer_for_slot(seat)
+	if peer == 0:
+		return ""
+	main.second_wind_wait = {"slot": seat, "round": round_no}
+	main.network_manager.send_command("second_wind_request", {"slot": seat, "round": round_no,
+		"units": units.map(func(u: GameUnit) -> String: return u.unit_id)}, peer)
+	main._log_rule_event(BattleLog.Category.GENERAL, "Waiting for P%d — Second Wind" % seat, true)
+	var waited := 0.0
+	while not main.second_wind_wait.has("unit_id") and waited < main._ambush_turn_timeout_s \
+			and main._solo_peer_for_slot(seat) == peer and main.opr_army_manager.current_round == round_no:
+		await main.get_tree().create_timer(0.1).timeout
+		waited += 0.1
+	var reply: Dictionary = main.second_wind_wait
+	main.second_wind_wait = {}
+	if reply.has("unit_id"):
+		return str(reply.unit_id)
+	main.network_manager.send_command("second_wind_close", {}, peer)
+	main._log_rule_event(BattleLog.Category.GENERAL, "P%d Second Wind: no answer — skipped" % seat, true)
+	return ""
+
+
+static func _card(main: Node, seat: int, units: Array[GameUnit]) -> String:
+	var card := PromptCard.new("Second Wind — P%d" % seat, "The round is about to end. One unit may activate again "
+		+ "(once per game; it stops being Fatigued).", "", "Not this round")
+	card.cancel_value = ""
+	for unit in units:
+		card.add_action("Activate %s again" % unit.get_name(), unit.unit_id)
+	return await _answer(main, card, CLOSED)
+
+
+## The other machine's messages (`main._on_network_command`).
+static func on_command(main: Node, type: String, p: Dictionary, from_peer: int) -> void:
+	if not main._online_turn_room():
+		return
+	var unit: GameUnit = main.opr_army_manager.game_units.get(str(p.get("unit_id", "")))
+	if not main._turn_is_host():
+		if from_peer != 1:
+			return
+		if type == "second_wind_request":
+			_answer_host(main, p)
+		elif type == "second_wind_close":
+			close(main)
+		elif type == "second_wind_spent" and unit != null:
+			_mirror(main, unit, p)
+		return
+	var slot: int = main._slot_for_peer(from_peer)
+	if type == "second_wind_done":
+		if int(main.second_wind_wait.get("slot", 0)) == slot and int(main.second_wind_wait.get("round", 0)) == int(p.get("round", -1)):
+			main.second_wind_wait["unit_id"] = str(p.get("unit_id", ""))
+		else:
+			main._log_rule_event(BattleLog.Category.GENERAL, "P%d answered Second Wind too late — refused" % slot, true)
+	elif type == "second_wind_ask" and unit != null and int(unit.unit_properties.get("player_id", 0)) == slot:
+		main._ensure_solo_controller()
+		var why := _refusal(main, unit, true)
+		if why.is_empty():
+			_spend(main, unit)
+		else:
+			main._log_rule_event(BattleLog.Category.GENERAL, why, true)
+
+
+## Guest: the host asks this seat.
+static func _answer_host(main: Node, p: Dictionary) -> void:
+	var slot := int(p.get("slot", 0))
+	var units: Array[GameUnit] = []
+	for id in p.get("units", []):
+		var unit: GameUnit = main.opr_army_manager.game_units.get(str(id))
+		if unit != null:
+			units.append(unit)
+	if slot != main._local_slot() or units.is_empty() or _is_asking(main):
+		return
+	var picked := await _card(main, slot, units)
+	if picked != CLOSED:
+		main.network_manager.send_command("second_wind_done", {"round": int(p.get("round", 0)), "unit_id": picked}, 1)
+
+
+## The table moved on: an open Second Wind card and ring go, unanswered.
+static func close(main: Node) -> void:
+	var card := main.get_node_or_null(CARD_NAME) as PromptCard
+	if card != null:
+		card.resolve(CLOSED)
+	if main.radial_menu_controller != null and main.radial_menu_controller.radial_menu != null:
+		main.radial_menu_controller.radial_menu.close()
+
+
+## The ring's "Second Wind" on a spent carrier: on its side's own turn, after a confirmation. A guest's is judged by
+## the host.
 static func restart(main: Node, unit: GameUnit) -> void:
-	var sc: SoloController = main.solo_controller
-	if sc == null or unit == null or _is_asking(main) or not main.second_wind_offered(unit):
+	if main.solo_controller == null or unit == null or _is_asking(main) or not main.second_wind_offered(unit):
 		return
 	var host: GameUnit = main._solo_combat_unit(unit)
-	var seat := int(host.unit_properties.get("player_id", 0))
-	var why: String = main.hotseat_turn_refusal(seat)
-	if why.is_empty() and (main._online_turn_room() or main._solo_ai_busy or CoreActivation.open_unit_name(main, null) != ""):
-		why = "%s cannot use Second Wind right now — finish the running activation first" % host.get_name()
-	if why.is_empty() and not sc.second_wind_eligible(seat).has(host):
-		why = "%s cannot use Second Wind now (once per game, at most a third of the carriers per round)" % host.get_name()
+	var guest: bool = main._online_turn_room() and not main._turn_is_host()
+	var why := _refusal(main, host, not guest)
 	if not why.is_empty():
 		main._log_rule_event(BattleLog.Category.GENERAL, why, true)
 		main._solo_show_toast(why)
 		return
 	var card := PromptCard.new("Second Wind", "Activate %s again? This is its once-per-game Second Wind: it stops being "
 		% host.get_name() + "Fatigued.", "Activate again", "Cancel")
-	if bool(await _answer(main, card, false)):
+	var yes: Variant = await _answer(main, card, false)
+	if not (yes is bool and yes):
+		return
+	if guest:
+		main.network_manager.send_command("second_wind_ask", {"unit_id": host.unit_id}, 1)
+	else:
 		_spend(main, host)
 
 
-## Is a Second Wind question already on this table? Read off the table itself, so a scene that goes away with its
-## card takes the answer with it.
+## Why `unit` may not use Second Wind now ("" = it may). `judge_pool`: the core's pool, which only the host holds online.
+static func _refusal(main: Node, unit: GameUnit, judge_pool: bool) -> String:
+	var seat := int(unit.unit_properties.get("player_id", 0))
+	var why: String = main.hotseat_turn_refusal(seat)
+	if why.is_empty() and (main._solo_ai_busy or CoreActivation.open_unit_name(main, null) != ""):
+		why = "%s cannot use Second Wind right now — finish the running activation first" % unit.get_name()
+	if why.is_empty() and judge_pool and not main.solo_controller.second_wind_eligible(seat).has(unit):
+		why = "%s cannot use Second Wind now (once per game, at most a third of the carriers per round)" % unit.get_name()
+	return why
+
+
+## Is a Second Wind question already open — a card on this table, or one the host waits for? The card is read off the
+## table itself, so a scene that goes away with it takes the answer with it.
 static func _is_asking(main: Node) -> bool:
 	var card := main.get_node_or_null(CARD_NAME)
-	return card != null and not card.is_queued_for_deletion()
+	return (card != null and not card.is_queued_for_deletion()) or not main.second_wind_wait.is_empty()
 
 
 static func _answer(main: Node, card: PromptCard, unanswered: Variant) -> Variant:
@@ -76,16 +178,32 @@ static func _answer(main: Node, card: PromptCard, unanswered: Variant) -> Varian
 	return await card.answer(unanswered)
 
 
-## Books the once-per-game use (`SoloController.spend_second_wind`), opens the unit and its joined heroes again, and names
-## the rule in the battle log.
+## Books the once-per-game use (`SoloController.spend_second_wind`), opens the unit again, names the rule in the battle
+## log and, online, sends the guest what was booked.
 static func _spend(main: Node, unit: GameUnit) -> bool:
 	var rule: String = main.solo_controller.spend_second_wind(unit)
 	if rule.is_empty():
 		return false
+	_reopen(main, unit)
+	main._log_rule_event(BattleLog.Category.GENERAL, USED_LINE % [rule, unit.get_name()], true)
+	if main._online_turn_room():
+		main.network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id,
+			"uses": main.opr_army_manager.rule_state.get("second_wind_round_uses", {})}, 0)
+	return true
+
+
+## Guest: book what the host booked. Absolute values, so a state push for the same spend stamps nothing twice.
+static func _mirror(main: Node, unit: GameUnit, p: Dictionary) -> void:
+	main.opr_army_manager.rule_state["second_wind_round_uses"] = (p.get("uses", {}) as Dictionary).duplicate()
+	unit.unit_properties["second_wind_used"] = true
+	unit.is_fatigued = false
+	_reopen(main, unit)
+
+
+## The unit and its joined heroes stand open and rested again.
+static func _reopen(main: Node, unit: GameUnit) -> void:
 	unit.deactivate()
 	for hero in unit.get_attached_heroes():
 		hero.is_fatigued = false
 	if main.radial_menu_controller != null:
 		main.radial_menu_controller._update_activated_markers(unit)
-	main._log_rule_event(BattleLog.Category.GENERAL, USED_LINE % [rule, unit.get_name()], true)
-	return true
