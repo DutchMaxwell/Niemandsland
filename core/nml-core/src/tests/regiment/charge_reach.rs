@@ -7,10 +7,10 @@ use crate::regiment_move::{charge_reach, Band, BlockMove};
 use crate::state::RegimentPose;
 use crate::terrain::Obb;
 
-const BASE_M: f64 = 0.025;
-const BASE_IN: f64 = BASE_M / IN2M;
+pub(super) const BASE_M: f64 = 0.025;
+pub(super) const BASE_IN: f64 = BASE_M / IN2M;
 /// The contact slack of the move's own snap: 0.01".
-const TOUCH_IN: f64 = 0.01;
+pub(super) const TOUCH_IN: f64 = 0.01;
 
 /// Four units of 25 mm bases off the table, none joined.
 fn table() -> State {
@@ -24,7 +24,7 @@ fn table() -> State {
 }
 
 /// Stands unit `u` as a block of `n` models, `files` wide, its frame centred on `[x, z]` inches, facing `deg` degrees.
-fn put(st: &mut State, u: usize, n: usize, files: u8, [x, z]: [f64; 2], deg: f64) {
+pub(super) fn put(st: &mut State, u: usize, n: usize, files: u8, [x, z]: [f64; 2], deg: f64) {
     let (yaw, ranks) = (deg.to_radians(), n.div_ceil(usize::from(files)) as f64);
     let half_extents = [f64::from(files) * BASE_M / 2.0, ranks * BASE_M / 2.0];
     let frame = Block { centre: [x * IN2M, 0.0, z * IN2M], facing_rad: yaw, frontage: files, start_frontage: files, half_extents };
@@ -35,7 +35,7 @@ fn put(st: &mut State, u: usize, n: usize, files: u8, [x, z]: [f64; 2], deg: f64
 }
 
 /// The target 5 files wide with `n` models, and a charger of `m` models, `files` wide.
-fn facing_off(n: usize, m: usize, files: u8, at: [f64; 2], deg: f64) -> State {
+pub(super) fn facing_off(n: usize, m: usize, files: u8, at: [f64; 2], deg: f64) -> State {
     let mut st = table();
     put(&mut st, 1, n, 5, [0.0, 0.0], 0.0);
     put(&mut st, 0, m, files, at, deg);
