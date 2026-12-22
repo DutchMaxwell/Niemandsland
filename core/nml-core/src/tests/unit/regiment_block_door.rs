@@ -3,7 +3,9 @@
 //! per-model gates, caps the whole move at 6" once a leg crosses Difficult terrain and keeps every model on the table
 //! on its legs and at the end (the pivot is not checked against the edge). One epoch below, the pose is ignored and the
 //! placed models are checked as before.
-use crate::activation::{check_move, BlockPose, Check, Drop};
+use crate::activation::{check_move, step_activation, ActStep, BlockPose, Check, Drop, Input};
+use crate::regiment_move::{check, Mode, Pose};
+use crate::state::State;
 use crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE as NEW;
 use crate::io::Seams;
 use crate::sim::{ADVANCE, HOLD, RUSH};
@@ -31,6 +33,9 @@ fn table_facing(x_in: f64, z_in: f64, deg: f64) -> crate::state::State {
     let b = crate::regiment::block(&st, 0).unwrap();
     st.positions[0] = (0..10).map(|i| b.to_world([b.half_extents[0] - BASE * ((i % 5) as f64 + 0.5), b.half_extents[1] - BASE * ((i / 5) as f64 + 0.5)])).collect();
     st.alive[0] = 10;
+    // the step looks units up by their roster key
+    let keys = st.roster.keys.clone();
+    st.roster = std::rc::Rc::new(crate::state::Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0; 4] });
     st.bands[0] = crate::state::Bands { advance: 6.0, rush: 12.0, ..Default::default() };
     std::rc::Rc::make_mut(&mut st.radii)[0] = vec![BASE / 2.0; 10];
     // the fixture's unit 1 is unit 0's joined Hero: this block stands alone
@@ -243,6 +248,92 @@ fn immobile_only_turns_and_cumbersome_never_rushes() {
     assert!(matches!(rules(true, false, HOLD, pose(0.0, 0.0, 90.0)), Check::Ok { .. }));
     assert_eq!(refused(rules(false, true, RUSH, pose(0.0, 1.0, 0.0))), "Block: Cumbersome - may only Hold or Advance");
     assert!(matches!(rules(false, true, ADVANCE, pose(0.0, 1.0, 0.0)), Check::Ok { .. }));
+}
+
+/// Where the table's tray puts every model for the end pose `(x, z, deg)`: the block check's own rigid frame.
+fn tray(st: &State, x_in: f64, z_in: f64, deg: f64) -> Vec<[f64; 3]> {
+    let to = Pose { centre: [x_in * IN2M, 0.0, z_in * IN2M], facing_rad: deg.to_radians() };
+    check(st, 0, "Block", to, Mode::Advance, 40.0).expect("a legal path").placed
+}
+
+/// The activation step over a placed block: begin, the drop with its pose, the declared mode.
+fn step(st: &State, epoch: u32, mode: i64, at: Vec<[f64; 3]>, to: BlockPose) -> ActStep {
+    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
+    let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() };
+    let t = [Input::Begin, Input::Placed { at, trails: vec![], pose: Some(to) },
+        Input::Intent { kind: mode, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+    step_activation(&statics, st, &st.roster.keys[0], &board(&[]), seams, &t, true)
+}
+
+#[track_caller]
+fn done(step: ActStep) -> (State, Vec<String>) {
+    match step {
+        ActStep::Done { state, lines, .. } => (state, lines.iter().map(|l| l.text.clone()).collect()),
+        other => panic!("expected a finished activation, got {other:?}"),
+    }
+}
+
+#[track_caller]
+fn step_refused(step: ActStep) -> String {
+    match step {
+        ActStep::Refused { reason, .. } => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+/// The pose a landed block stands in afterwards: facing and front-edge centre.
+#[track_caller]
+fn stands_at(st: &State, to: BlockPose) {
+    let pose = st.regiment[0].expect("a block keeps its pose");
+    assert!((pose.facing_rad - to.facing_rad).abs() < 1e-6, "facing {pose:?}");
+    assert!((pose.anchor[0] - to.anchor[0]).abs() < 1e-6 && (pose.anchor[2] - to.anchor[2]).abs() < 1e-6, "anchor {pose:?}");
+}
+
+/// The activation step reads a placed block as one block: an Advance with a pivot whose outer model travels further than
+/// the band is legal, the block stands in its new pose and the pivot is logged. The old reading refuses it.
+#[test]
+fn the_step_accepts_a_legal_pivot_and_moves_the_block_pose() {
+    let st = table(0.0, 0.0);
+    let (s, c) = 60f64.to_radians().sin_cos();
+    let (x, z) = (3.0 * s, 3.0 + 3.0 * c);
+    let to = pose(x, z, 60.0);
+    let (after, lines) = done(step(&st, NEW, ADVANCE, tray(&st, x, z, 60.0), to));
+    stands_at(&after, to);
+    assert!(lines.iter().any(|l| l == "Pivot: Block turns 60 degrees (Advance: up to 90)"), "{lines:?}");
+}
+
+/// A Hold turns the block: its models stand in the new frame, the pose moves with them and the unit counts as not moved.
+#[test]
+fn the_step_turns_a_block_on_a_hold_without_stamping_a_move() {
+    let st = table(0.0, 0.0);
+    let to = pose(0.0, 0.0, 90.0);
+    let at = check(&st, 0, "Block", Pose { centre: [0.0; 3], facing_rad: to.facing_rad }, Mode::Hold, 0.0).unwrap().placed;
+    let (after, lines) = done(step(&st, NEW, HOLD, at.clone(), to));
+    stands_at(&after, to);
+    assert_eq!(after.positions[0], at);
+    assert_eq!((after.moved_round[0], after.act_moved_round[0]), (st.moved_round[0], st.act_moved_round[0]));
+    assert!(lines.iter().any(|l| l == "Pivot: Block turns 90 degrees (Hold: up to 180)"), "{lines:?}");
+}
+
+/// An illegal block move is refused by the step as by the drop: a sideways Rush, and models that do not stand where the
+/// pose puts them (the table's drop may not move them apart from the block).
+#[test]
+fn the_step_refuses_an_illegal_block_move() {
+    let st = table(0.0, 0.0);
+    let why = step_refused(step(&st, NEW, RUSH, shifted(&st, 2.0, 0.0), pose(2.0, 0.0, 0.0)));
+    assert!(why.contains("Rush moves ahead only"), "{why}");
+    let why = step_refused(step(&st, NEW, ADVANCE, shifted(&st, 0.0, 1.0), pose(0.0, 3.0, 0.0)));
+    assert!(why.contains("do not stand where the block's pose puts them"), "{why}");
+    let why = step_refused(step(&st, NEW, ADVANCE, vec![], pose(0.0, 3.0, 0.0)));
+    assert!(why.contains("placement does not match the unit's models"), "{why}");
+}
+
+/// One epoch below, the pose is not read: the placement is checked model by model and the block's pose stays.
+#[test]
+fn below_the_epoch_the_step_ignores_the_pose() {
+    let st = table(0.0, 0.0);
+    let (after, _) = done(step(&st, OLD, RUSH, shifted(&st, 2.0, 0.0), pose(2.0, 0.0, 0.0)));
+    assert_eq!(after.regiment[0], st.regiment[0]);
 }
 
 /// A wall across x from -10" to 10" at `z_in` inches.

@@ -199,7 +199,7 @@ fn separate_calls_refuse_repeat_after_success_or_failure_and_allow_different_spe
 fn placed_mid_activation_cast_preserves_tried_spells_across_back_to_start() {
     let (st, statics) = scene("aof", "goblins", ON, false);
     let moved_pos = vec![[2.0 * crate::IN2M, 0.0, 0.0]];
-    let placed = Input::Placed { at: moved_pos.clone(), trails: vec![vec![[0.0, 0.0], [2.0 * crate::IN2M, 0.0]]] };
+    let placed = Input::Placed { pose: None, at: moved_pos.clone(), trails: vec![vec![[0.0, 0.0], [2.0 * crate::IN2M, 0.0]]] };
     let ActStep::Done { state: after1, .. } = drive_cast(
         &statics,
         &st,

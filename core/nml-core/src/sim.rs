@@ -14738,7 +14738,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 call: None,
                 charge_cut: false,
                 notes: Default::default(),
-                pose,
+                pose, hit: None,
             }
         });
         let what = if separated { "moves back 1\" (the charger separates)" } else { "moves back partially (blocked from full 1\" separation)" };
@@ -15275,7 +15275,9 @@ fn resolve_with(
     // carry one (inert); a placed CHARGE recorded below the epoch keeps the core's own charge move (ff golden g7_melee).
     let placed: Option<Vec<[f64; 3]>> = dice.as_ref().and_then(|d| d.0.placed().map(|p| p.to_vec()))
         .filter(|p| p.len() == next.positions[si].len() || p.len() == crate::activation::placed_chain_len(&next, si))
-        .filter(|_| matches!(kind, ADVANCE | RUSH) || (kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE)));
+        // AoF: Regiments: a block's placement carries its pose, a turn on a Hold included.
+        .filter(|_| matches!(kind, ADVANCE | RUSH) || (kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE))
+            || dice.as_ref().is_some_and(|d| d.0.placed_pose().is_some()));
     if placed.is_none() && matches!(kind, ADVANCE | RUSH) && next.aircraft[si] && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         if let Some(d) = if let Cover::Board(t) = cover { aircraft_delta(statics, &next, si, t, seams.shelf_sight, seams.rules_epoch) } else { None } {
             let chain = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach));
@@ -15508,8 +15510,15 @@ fn resolve_with(
             }
         }
         next.positions[si] = p.into_iter().take(host_n).collect();
-        moved = true;
-        stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+        // AoF: Regiments: the block's pose moves with its models. A turn on a Hold is no move (Pivoting).
+        let pose = dice.as_ref().and_then(|d| d.0.placed_pose());
+        if let Some((pose, block)) = pose.zip(next.regiment.get_mut(si).and_then(Option::as_mut)) {
+            (block.facing_rad, block.anchor) = (pose.facing_rad, [pose.anchor[0], block.anchor[1], pose.anchor[2]]);
+        }
+        moved = pose.is_none() || action.kind != HOLD;
+        if moved {
+            stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+        }
         // Jumping (3.6 skirmish p.15): each jumping model rolls one die per inch at 2+; any miss and that model falls.
         if let Some((tray, shot)) = dice.as_mut() {
             let name = statics[pi_s].name.clone();
@@ -15572,7 +15581,7 @@ fn resolve_with(
                 land_cover(statics, &mut next, si, t, seams, dice.as_mut().map(|d| &mut *d.1));
             }
         }
-        if !left_place && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
+        if (!left_place || !moved) && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
             for (u, round, act) in stamps {
                 (next.moved_round[u], next.act_moved_round[u]) = (round, act);
             }
@@ -16774,12 +16783,20 @@ fn resolve_with(
                     said_snap = s;
                 }
                 let (sname, tname) = (statics[pi_s].name.clone(), statics[next.roster.profile[ti]].name.clone());
-                // AoF: Regiments p.10: the facing that held most of the charger's front row when the charge was declared
+                // AoF: Regiments p.10: the facing the block hit, and the target's own turn where the charger could not close up
                 let closes = |u| crate::mv::block::closes_as_block(state, u, seams.rules_epoch);
-                if let (true, Some(arc), Some((tray, shot))) = (closes(si), crate::regiment_move::charged_arc(state, si, ti), dice.as_mut()) {
-                    let line = format!("Charge: {sname} hits {tname} in the {}", arc.label());
-                    shot.log.push(line.clone());
-                    say_melee(tray, next.player[si], line);
+                if let Some(hit) = landing.as_ref().and_then(|land| land.hit) {
+                    let turned = hit.target.and_then(|to| crate::regiment_move::stood(&next, ti, to));
+                    let lines = [Some((si, format!("Charge: {sname} hits {tname} in the {}", hit.side.label()))),
+                        turned.is_some().then(|| (ti, format!("Charge: {tname} turns to close up on {sname}")))];
+                    if let Some(turned) = turned { next = turned; }
+                    if let Some((tray, shot)) = dice.as_mut() {
+                        if hit.target.is_some() { land_melee_positions(&next, ti, tray); }
+                        for (u, line) in lines.into_iter().flatten() {
+                            shot.log.push(line.clone());
+                            say_melee(tray, next.player[u], line);
+                        }
+                    }
                 }
                 if seams.movement && !seams.plain_only {
                     if !rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP) || charge_arcs.is_none() {

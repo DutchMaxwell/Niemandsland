@@ -3950,6 +3950,18 @@ impl NmlCore {
             .collect()
     }
 
+    /// Each model's slot `[x, z]` in metres in an AoF: Regiments block of `frontage` files, centred on the origin,
+    /// front rank toward +z (`regiment::slot_offsets`). `footprints` are each base's `[width, depth]` in metres.
+    #[func]
+    fn regiment_slot_offsets(&self, footprints: PackedVector2Array, frontage: i64) -> PackedVector2Array {
+        let fps: Vec<[f64; 2]> = footprints.as_slice().iter().map(|p| [f64::from(p.x), f64::from(p.y)]).collect();
+        let frontage = usize::try_from(frontage).unwrap_or(0);
+        nml_core::regiment::slot_offsets(&fps, frontage)
+            .iter()
+            .map(|o| Vector2::new(o[0] as f32, o[1] as f32))
+            .collect()
+    }
+
     /// The slots `[x, z]` in metres in the tray's frame of a regiment's `n` models on `host` bases with its joined heroes'
     /// bases `heroes` (`[width, depth]`, metres) at `frontage` (`deployment::regiment_block_slots`): the models first,
     /// then one slot per hero; empty before the hero front-row epoch (the tray and `regiment_hero_spots` place them).
