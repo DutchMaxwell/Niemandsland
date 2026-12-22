@@ -77,7 +77,7 @@ func test_reform_with_fewer_models_reranks() -> void:
 	tray.reform(survivors, _fps(8))
 	var offs := RegimentFormation.local_offsets(_fps(8), 5, 10)
 	assert_vector(survivors[7].position).is_equal_approx(offs[7], APPROX)
-	assert_vector(survivors[7].position).is_equal_approx(Vector3(0.0, 0.0, -CELL / 2.0), APPROX)
+	assert_vector(survivors[7].position).is_equal_approx(Vector3(CELL, 0.0, -CELL / 2.0), APPROX)
 	assert_int(tray.frontage).is_equal(5)
 	assert_int(tray.start_models).is_equal(10)
 

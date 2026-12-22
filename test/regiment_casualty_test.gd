@@ -57,7 +57,7 @@ func test_reform_from_unit_closes_rank_on_casualty() -> void:
 	var offs := RegimentFormation.local_offsets(_fps(8), 5, 10)
 	assert_vector((alive[7].node as Node3D).position).is_equal_approx(offs[7], APPROX)
 	assert_vector((alive[7].node as Node3D).position).is_equal_approx(
-		Vector3(0.0, 0.0, -CELL / 2.0), APPROX
+		Vector3(CELL, 0.0, -CELL / 2.0), APPROX
 	)
 
 
@@ -75,6 +75,43 @@ func test_revive_reopens_rank() -> void:
 	assert_int(gu.get_alive_models().size()).is_equal(10)
 	var offs := RegimentFormation.local_offsets(_fps(10), 5)
 	assert_vector((gu.models[9].node as Node3D).position).is_equal_approx(offs[9], APPROX)
+
+
+func _reformed_10(alive: int) -> Array:
+	var gu := _game_unit(10)
+	var tray := _tray()
+	var m0 := RegimentTray.collect_members(gu)
+	tray.form(m0.nodes, m0.footprints, 5)
+	for i in range(alive, 10):
+		gu.models[i].is_alive = false
+	tray.reform_from_unit(gu)
+	var positions: Array = []
+	for m in gu.get_alive_models():
+		positions.append((m.node as Node3D).position)
+	return positions
+
+
+func test_short_last_rank_after_casualties_keeps_rg_01c_and_front_z() -> void:
+	var cases := [
+		{"alive": 8, "last_x": [-CELL, 0.0, CELL]},
+		{"alive": 7, "last_x": [0.0, CELL]},
+		{"alive": 3, "last_x": [-CELL, 0.0, CELL]},
+	]
+	for c in cases:
+		var alive := int(c["alive"])
+		var pos := _reformed_10(alive)
+		assert_int(pos.size()).is_equal(alive)
+		assert_float((pos[0] as Vector3).z).is_equal_approx(CELL / 2.0, 0.0001)
+		var last_x: Array = c["last_x"]
+		var first := 0 if alive <= 5 else 5
+		for i in range(last_x.size()):
+			assert_float((pos[first + i] as Vector3).x).is_equal_approx(float(last_x[i]), 0.0001)
+		if alive > 5:
+			assert_float((pos[5] as Vector3).z).is_equal_approx(-CELL / 2.0, 0.0001)
+	var five := _reformed_10(5)
+	for i in range(5):
+		assert_float((five[i] as Vector3).x).is_equal_approx(float(i - 2) * CELL, 0.0001)
+		assert_float((five[i] as Vector3).z).is_equal_approx(CELL / 2.0, 0.0001)
 
 
 func test_casualties_keep_the_front_rank_fixed() -> void:

@@ -121,6 +121,33 @@ func test_start_models_keeps_the_front_rank_slot() -> void:
 	assert_float(five[0].z).is_equal_approx(CELL / 2.0, 0.0001)
 
 
+func test_start_models_reforms_the_short_last_rank_by_rg_01c() -> void:
+	var eight := RegimentFormation.local_offsets(_uniform(8), 5, 10)
+	assert_float(eight[5].x).is_equal_approx(-CELL, 0.0001)
+	assert_float(eight[6].x).is_equal_approx(0.0, 0.0001)
+	assert_float(eight[7].x).is_equal_approx(CELL, 0.0001)
+	assert_float(eight[5].z).is_equal_approx(-CELL / 2.0, 0.0001)
+	assert_float(eight[0].z).is_equal_approx(CELL / 2.0, 0.0001)
+
+	var seven := RegimentFormation.local_offsets(_uniform(7), 5, 10)
+	assert_float(seven[5].x).is_equal_approx(0.0, 0.0001)
+	assert_float(seven[6].x).is_equal_approx(CELL, 0.0001)
+	assert_float(seven[5].z).is_equal_approx(-CELL / 2.0, 0.0001)
+	assert_float(seven[0].z).is_equal_approx(CELL / 2.0, 0.0001)
+
+	var three := RegimentFormation.local_offsets(_uniform(3), 5, 10)
+	assert_float(three[0].x).is_equal_approx(-CELL, 0.0001)
+	assert_float(three[1].x).is_equal_approx(0.0, 0.0001)
+	assert_float(three[2].x).is_equal_approx(CELL, 0.0001)
+	for i in range(3):
+		assert_float(three[i].z).is_equal_approx(CELL / 2.0, 0.0001)
+
+	var five := RegimentFormation.local_offsets(_uniform(5), 5, 10)
+	for i in range(5):
+		assert_float(five[i].x).is_equal_approx(float(i - 2) * CELL, 0.0001)
+		assert_float(five[i].z).is_equal_approx(CELL / 2.0, 0.0001)
+
+
 # ===== next_frontage (cycle) =====
 
 
