@@ -47,7 +47,7 @@ pub struct Block {
 }
 
 /// The AoF: Regiments game system key (`Profile::game_system`).
-const REGIMENTS: &str = "aofr";
+pub(crate) const REGIMENTS: &str = "aofr";
 
 /// Unit `u`'s block, the only way a rule reaches block logic: `Some` for an AoF: Regiments unit with a pose and a model
 /// on the table, `None` for every other unit (AoF: Regiments Advanced Rules v3.6.1, Unit Facing and Formation, pp.5-6).

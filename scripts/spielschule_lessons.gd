@@ -215,14 +215,39 @@ const _S10_STEPS := [
 ]
 
 
+# Age of Fantasy and Grimdark Future Core Rules 3.6.1, p.1 Deployment, Playing the Game
+# and Mission, p.2 Scout. Empty checks keep these steps pending until the runner observes play.
+static func _scout_steps(line: String, scouts: String, enemy_line: String, enemy_scouts: String) -> Array:
+	return [
+		{"id": "reserve", "text": "Set your %s aside on the Scout tray. Open the menu, press Start Deployment, then Roll off." % scouts,
+			"pulse": ["special"], "rule": "p.1", "all": []},
+		{"id": "ordinary", "text": "Deploy your %s in your zone. Watch where the enemy %s go. If you also deployed your %s, press Retry to set them aside." % [line, enemy_line, scouts],
+			"pulse": ["line", "enemy_line"], "rule": "p.1", "all": []},
+		{"id": "order", "text": "After ordinary deployment, place Scouts before the first activation. The roll-off winner starts. Take turns placing one unit at a time. Watch for the enemy %s." % enemy_scouts,
+			"pulse": ["enemy_special"], "rule": "p.2", "all": []},
+		{"id": "warning", "text": "On your turn, place your %s with just the rear base beyond 9\" from your zone. Read the warning. Press Retry to try that placement again." % scouts,
+			"pulse": ["special"], "rule": "p.2", "all": []},
+		{"id": "formation", "text": "Move your %s towards a neutral marker. Keep every base entirely within 9\" of your deployment zone. A base edge may touch the boundary." % scouts,
+			"pulse": ["special"], "rule": "p.2", "all": []},
+		{"id": "enemy", "text": "Stay more than 9\" from every non-Scout enemy, including the enemy %s. Measure between the nearest base edges. The enemy %s are Scouts, exempt from this distance check." % [enemy_line, enemy_scouts],
+			"pulse": ["enemy_line", "enemy_special"], "rule": "p.2", "all": []},
+		{"id": "scoring", "text": "Press Unit placed. End round one with only your %s within 3\" of the neutral marker to seize it." % scouts,
+			"pulse": ["special"], "rule": "p.1", "all": []},
+	]
+
+
 ## The ordered steps for a chapter id, or [] when the chapter has no lesson data yet (so it can
 ## never fake completion — see LessonRunner).
 static func steps_for(chapter_id: String) -> Array:
 	match chapter_id:
+		"P-AOF-AMBUSH":
+			return _ambush_steps("Geckos", "Pterodactyl Riders", "Geckos", "Pterodactyl Riders")
 		"S-01":
 			return _S01_STEPS
 		"S-02":
 			return _S02_STEPS
+		"P-GF-SCOUT":
+			return _scout_steps("Battle Brothers", "Pathfinders", "Warriors", "Destroyer Snakes")
 		"S-03":
 			return _S03_STEPS
 		"S-04":
@@ -241,6 +266,8 @@ static func steps_for(chapter_id: String) -> Array:
 			return _S09_STEPS
 		"S-10":
 			return _S10_STEPS
+		"P-GF-AMBUSH":
+			return _ambush_steps("Battle Brothers", "Destroyers", "Warriors", "Guardians")
 	return []
 
 
@@ -271,3 +298,28 @@ static func ai_mode(chapter_id: String) -> String:
 		"S-10":
 			return "live"
 	return "none"
+
+
+# Age of Fantasy and Grimdark Future Core Rules 3.6.1, p.1 Deployment, Playing the Game
+# and Mission, p.2 Ambush. Empty checks keep these steps pending until the runner observes play.
+static func _ambush_steps(line: String, reserve: String, enemy_line: String, enemy_reserve: String) -> Array:
+	return [
+		{"id": "reserve", "text": "Set your %s aside on the Ambush tray. Open the menu, press Start Deployment, then Roll off." % reserve,
+			"pulse": ["special"], "rule": "p.1", "all": []},
+		{"id": "ordinary", "text": "Deploy your %s in your zone. Watch where the enemy %s go. If you also deployed your %s, press Retry to set them aside." % [line, enemy_line, reserve],
+			"pulse": ["line", "enemy_line"], "rule": "p.1", "all": []},
+		{"id": "opening", "text": "Finish deployment and play round one with your %s. Ambush opens in round two, before the first activation." % line,
+			"pulse": ["line"], "rule": "p.2", "all": []},
+		{"id": "offer", "text": "Whoever finished activating first last round starts. Take turns placing one unit at a time. Watch for the enemy %s. Land now or keep waiting until next round. Save one round to score." % enemy_reserve,
+			"pulse": ["enemy_special"], "rule": "p.2", "all": []},
+		{"id": "warning", "text": "On your turn, try leaving exactly 9\" between the nearest base edges. Read the warning. That gap is too small. Press Retry to try the same landing again.",
+			"rule": "p.2", "all": []},
+		{"id": "landing", "text": "Land your %s by a neutral marker. Keep more than 9\" from every enemy, including Scouts. Press Unit placed." % reserve,
+			"pulse": ["special"], "rule": "p.2", "all": []},
+		{"id": "arrival", "text": "End this round with only your %s within 3\" of the marker. They cannot seize or contest it on arrival, so it stays neutral." % reserve,
+			"pulse": ["special"], "rule": "p.2", "all": []},
+		{"id": "later", "text": "Stay alone within 3\" through the end of the next round. Now your %s can seize the marker." % reserve,
+			"pulse": ["special"], "rule": "p.1", "all": []},
+		{"id": "contest", "text": "On replay, an enemy moves within 3\" after you land and seizes the marker at round end. If both units stay and can contest it next round, it turns neutral at round end.",
+			"rule": "p.1", "all": []},
+	]
