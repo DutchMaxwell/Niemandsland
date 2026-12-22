@@ -1472,7 +1472,8 @@ pub const PENDING_EPOCH_AOFR_CHARGE_ALIGN: u32 = 205;
 pub const PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE: u32 = 206;
 /// Reserved (AoF: Regiments): a regiment charged in the side or rear does not strike back. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK: u32 = 207;
-/// Reserved (AoF: Regiments): a regiment counts its full rows. Nothing reads it yet.
+/// Pending (AoF: Regiments): a melee total adds the enemy's full rows (`regiment::melee_rows`). Below 208
+/// the plain wound count stays byte-identical.
 pub const PENDING_EPOCH_AOFR_FULL_ROWS: u32 = 208;
 /// Reserved (AoF: Regiments): a charge into a regiment's flank weighs on its morale. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
@@ -1497,7 +1498,17 @@ pub const PENDING_EPOCH_AOFR_SPELLS: u32 = 217;
 /// living joined unit (host plus living attached Heroes) in `sim::ctx_live`; this is a shared 3.6.1 rule, so the gate
 /// is the epoch lock only. Below 218 the static profile-build stamp stays byte-identical.
 pub const PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS: u32 = 218;
-// 219-239: spare in the Regiments block, for gates not named yet and late finds.
+/// Pending (AoF: Regiments, plan task E2.1): the Regiments army books 3.6.1 print `Defense(X)` as the old Armor rule
+/// ("Counts as having Defense X+", Armor's rule id), so from 219 an aofr `Defense` whose map row reads the Armor
+/// primitive sets the save to X+ (`unit::armor_rule`) instead of folding +X as the Shielded kind. Other systems keep
+/// "+X to Defense rolls". Below 219 the old aofr +X read stays byte-identical.
+pub const PENDING_EPOCH_AOFR_DEFENSE_ALIAS: u32 = 219;
+/// Pending (AoF: Regiments): the Regiments army books 3.6.1 Infiltrate "counts as having Ambush, and may
+/// be deployed within 6" of any table edge, over 9" away from enemy units" (AoF keeps "anywhere over 3" away"). From 220
+/// the aofr Infiltrate rows read their `next` (ring 9", `edge_band_in` 6") and the arrival lands in that band
+/// (`deployment::edge_band_zone`). Below 220 the old anywhere-over-3" arrival stays byte-identical.
+pub const PENDING_EPOCH_AOFR_INFILTRATE_EDGE: u32 = 220;
+// 221-239: spare in the Regiments block, for gates not named yet and late finds.
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff

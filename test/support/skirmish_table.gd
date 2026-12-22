@@ -422,7 +422,8 @@ func placement_lesson(chapter: String, retry := false) -> LessonFacts:
 	main._scenario_mode = true
 	main._scenario_chapter = chapter
 	var facts := LessonFacts.new()
-	facts.setup({"main": main, "army_manager": main.opr_army_manager, "deployment_practice": true, "allow_retry": retry})
+	facts.setup({"main": main, "army_manager": main.opr_army_manager, "terrain_overlay": main.terrain_overlay,
+		"deployment_practice": true, "allow_retry": retry})
 	return facts
 
 

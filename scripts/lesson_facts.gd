@@ -249,6 +249,10 @@ func snapshot() -> Dictionary:
 				"terrain": _terrain_mode(alive),
 				"obj_dist_in": _obj_dists(alive, objectives),
 				"enemy_gap_in": _enemy_gap_in(unit, all_units)}
+			if tag == "special" and not _placement_turn.is_empty():
+				facts.tags[tag].on_tray = _main._unit_is_off_table(unit, _main._table_rect())
+				facts.tags[tag].reserve = bool(unit.unit_properties.get("ambush_reserve", false))
+				facts.tags[tag].ready = _placement_turn.ready.has(str(unit.get_instance_id()))
 	return facts
 
 

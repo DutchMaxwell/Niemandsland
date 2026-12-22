@@ -391,6 +391,12 @@ pub fn plan_with_rollout(
     Search::new(roll, act).run(state, player, &mut sc, None)
 }
 
+/// Whether the shipped value brain answers the leaves of a game of `game_system`. The brain never saw an AoF: Regiments
+/// block, so a Regiments game searches with the unarmed leaf: legal moves only, the brain off.
+pub fn brain_plays(game_system: &str) -> bool {
+    game_system != crate::regiment::REGIMENTS
+}
+
 /// The search with the recorded playout signature (`sig`, what a corpus whose
 /// acts arbitrated must be replayed with) and an optional batched leaf
 /// evaluator; `leaf_value: None` is the unarmed search.
