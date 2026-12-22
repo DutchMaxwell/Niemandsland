@@ -56,6 +56,15 @@ func test_two_long_names_already_take_a_row_each() -> void:
 	_assert_words_whole(card)
 
 
+## No word breaks here, but side by side a label would stand four lines high.
+func test_a_label_of_more_than_two_lines_takes_a_row_each() -> void:
+	var card := await _card(2, Vector2i(1920, 1080), ["Surveillance Ministry Assassin", "Inquisitorial Officer"])
+	var rows := _choices(card)
+	assert_float(rows[1].global_position.y).override_failure_message("a four-line button stays in the row").is_greater(
+		rows[0].global_position.y)
+	_assert_words_whole(card)
+
+
 func test_short_names_that_fit_stay_side_by_side() -> void:
 	var card := await _card(2, Vector2i(1920, 1080), ["Wardens", "Guards"])
 	var rows := _choices(card)

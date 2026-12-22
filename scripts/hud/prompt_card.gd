@@ -14,6 +14,7 @@ extends CanvasLayer
 
 const LAYER := 90       # over the HUD and the action strip (85), under the loading overlay (200)
 const WIDTH := 420      # data text never decides the width (UI audit 2026-07-24)
+const LABEL_LINES := 2   # side by side a button's label may take this many lines, no more
 const LIST_SHARE := 0.5   # the tallest the list of answers gets, as a share of the screen; beyond it, it scrolls
 
 var title := ""
@@ -32,7 +33,7 @@ var menu_scale := false
 var cancel_value: Variant = false
 var _outcome: Array = []
 var _extra: Array[Button] = []   # the answers added by `add_action`
-var _list: VBoxContainer   # their rows, once one row would break a word
+var _list: VBoxContainer   # their rows, once one row would not hold their labels
 var _holder := CenterContainer.new()
 var _scrim: ColorRect
 var _title_label: Label
@@ -120,7 +121,7 @@ func beside_centre_card() -> void:
 func _ready() -> void:
 	rows.visible = rows.get_child_count() > 0
 	if not _extra.is_empty():   # measured once the row has its width
-		(_extra[0].get_parent() as Container).sort_children.connect(_stack_if_a_word_breaks, CONNECT_DEFERRED)
+		(_extra[0].get_parent() as Container).sort_children.connect(_stack_if_a_label_does_not_fit, CONNECT_DEFERRED)
 	if menu_scale:
 		_apply_menu_scale()
 	if animate and not UiMotion.reduced():
@@ -254,11 +255,11 @@ func add_action(text: String, value: Variant) -> Button:
 	return b
 
 
-## Side by side while every word fits its button, else the added answers stand one per row in a list that scrolls, above
+## Side by side while every label fits its button, else the added answers stand one per row in a list that scrolls, above
 ## the way out (and OK).
-func _stack_if_a_word_breaks() -> void:
+func _stack_if_a_label_does_not_fit() -> void:
 	var row := _extra[0].get_parent() as Control
-	if _list != null or row.size.x <= 0.0 or row.get_children().all(_words_fit):
+	if _list != null or row.size.x <= 0.0 or row.get_children().all(_label_fits):
 		return
 	var scroll := ScrollContainer.new()
 	scroll.name = "Choices"
@@ -277,13 +278,14 @@ func _stack_if_a_word_breaks() -> void:
 	_fit_list()
 
 
-## A word wider than the room its button has breaks inside.
-func _words_fit(b: Button) -> bool:
+## A word wider than the room its button has breaks inside; a long label stacks up too high.
+func _label_fits(b: Button) -> bool:
 	var box := b.get_theme_stylebox(&"normal")
 	var room := b.size.x - box.get_margin(SIDE_LEFT) - box.get_margin(SIDE_RIGHT)
 	var font := b.get_theme_font(&"font")
 	var font_size := b.get_theme_font_size(&"font_size")
-	return Array(b.text.split(" ")).all(func(word: String) -> bool:
+	var high := font.get_multiline_string_size(b.text, HORIZONTAL_ALIGNMENT_CENTER, room, font_size).y
+	return high <= font.get_height(font_size) * LABEL_LINES + 1.0 and Array(b.text.split(" ")).all(func(word: String) -> bool:
 		return font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= room)
 
 
