@@ -5041,6 +5041,8 @@ pub struct ArrivalPolicy<'a> {
     pub beacons: &'a [ArrivalBeacon],
     pub shape: Option<&'a [Zone]>,
     pub own_ring_m: f64,
+    /// The band from any table edge the arrival must land within, in metres (0 = the zone as given).
+    pub edge_band_m: f64,
     pub min_from_marker_m: f64,
     pub flying: bool,
 }
@@ -5057,14 +5059,15 @@ pub fn resolve_arrival_policy<'a>(
     beacons: &'a [ArrivalBeacon],
 ) -> ArrivalPolicy<'a> {
     let mission_land = facts.mission_reserve && facts.mission_arrival.is_some();
-    let (active_beacons, active_shape, own_ring_m, min_from_marker_m) = match (mission_land, facts.mission_arrival) {
+    let (active_beacons, active_shape, own_ring_m, edge_band_m, min_from_marker_m) = match (mission_land, facts.mission_arrival) {
         (true, Some(ma)) => (
             &[][..],
             if ma.zones.is_empty() { shape } else { Some(ma.zones.as_slice()) },
             ma.min_from_enemy_in * crate::IN2M,
+            0.0,
             ma.min_from_marker_in * crate::IN2M,
         ),
-        _ => (beacons, shape, facts.own_ring_m, facts.min_from_marker_m),
+        _ => (beacons, shape, facts.own_ring_m, facts.own_edge_band_m, facts.min_from_marker_m),
     };
     let flying = match facts.special_rules {
         Some(rules) => {
@@ -5072,7 +5075,18 @@ pub fn resolve_arrival_policy<'a>(
         }
         None => facts.flying,
     };
-    ArrivalPolicy { beacons: active_beacons, shape: active_shape, own_ring_m, min_from_marker_m, flying }
+    ArrivalPolicy { beacons: active_beacons, shape: active_shape, own_ring_m, edge_band_m, min_from_marker_m, flying }
+}
+
+/// The arrival zone narrowed to a band of `band_m` metres from any table edge: a table `Rect` becomes the `EdgeStrip`
+/// of that depth (every base fully inside one of the four bands); a band of 0, or a zone that is already shaped, stays.
+/// AoF: Regiments 3.6.1 Infiltrate reads 6" (`PENDING_EPOCH_AOFR_INFILTRATE_EDGE`); its Ambush ("within 1\" of any
+/// table edge") is meant to read the same helper.
+pub fn edge_band_zone(zone: &ArrivalZone, band_m: f64) -> ArrivalZone {
+    match zone {
+        ArrivalZone::Rect(table) if band_m > 0.0 => ArrivalZone::EdgeStrip { table: *table, band_m },
+        other => *other,
+    }
 }
 
 /// Computes the arrival spot and per-model landing layout after resolving [`ArrivalFacts`] in the rules core.
@@ -5085,7 +5099,7 @@ pub fn arrive_one_plan_for_facts(
 ) -> Option<ArrivalPlan> {
     let policy = resolve_arrival_policy(facts, shape, beacons);
     arrive_one_plan(
-        zone, policy.shape, objectives, occupied, enemies, policy.beacons, policy.own_ring_m,
+        &edge_band_zone(zone, policy.edge_band_m), policy.shape, objectives, occupied, enemies, policy.beacons, policy.own_ring_m,
         policy.min_from_marker_m, board, model_count, base_r, policy.flying, regiment, system, rules_epoch,
     )
 }
@@ -5883,6 +5897,15 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
     } else {
         AMBUSH_MIN_ENEMY_DIST_M
     };
+    // AoF: Regiments 3.6.1 Infiltrate "within 6\" of any table edge": the widest `edge_band_in` its Infiltrate rows read.
+    let edge_band_m = if infiltrator && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
+        own_names.iter()
+            .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
+            .map(|e| e.param_f("edge_band_in", 0.0))
+            .fold(0.0, f64::max) * crate::IN2M
+    } else {
+        0.0
+    };
     let repel = has_special_rule(&p.special_rules, "Repel Ambushers") && (map.empty || map.has_primitive(&p.faction_folder, "Repel Ambushers"));
     let param = |n: &str, key: &str, fallback: f64| entry(n).map_or(fallback, |e| e.param_f(key, fallback));
     ArrivalRings {
@@ -5893,7 +5916,7 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         } else {
             0.0
         },
-        edge_band_m: 0.0,
+        edge_band_m,
     }
 }
 

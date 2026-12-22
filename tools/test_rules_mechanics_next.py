@@ -10,6 +10,7 @@ from test_rules_mechanics_hygiene import committed_rows, digest_rows  # noqa: E4
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "solo")
 PENDING_SPINOFF_EPOCH, SKIRMISH_TEXT_EPOCH, SPINOFF_361_EPOCH, AOFR_361_EPOCH = 176, 112, 174, 216
+AOFR_INFILTRATE_EDGE_EPOCH = 220  # acts.rs PENDING_EPOCH_AOFR_INFILTRATE_EDGE
 SPINOFF_361_SIBLINGS = {"gff": "gf", "aofs": "aof"}
 EDITION_361_NAMES = {
     "gf": set("Brutal|Changebound|Darkborn|Devout|Enhanced Darkborn|Enhanced Hive Bond|Enhanced Hold the Line|Enhanced Shadowborn|Enhanced Targeting Visor|Ferocious|Fragment|Havocbound|Immobile|Infected|Knightborn|Machine-Fog|Melee Shrouding|Obliterate|Piercing Warrior|Ranged Shrouding|Reap|Screened|Shadowborn|Shrouded|Targeting Visor|Versatile Warrior|Violent|Warbound|Warding|Watchborn".split("|")),
@@ -120,7 +121,7 @@ def test_aofr_same_text_rows_read_the_sibling_edition_behind_the_pending_epoch()
             assert nxt == _sibling_361_encoding(aof, faction, name), (faction, name)
             checked += 1
     assert checked == 650, checked
-    assert sorted(epochs) == [196, 216], sorted(epochs)
+    assert sorted(epochs) == [196, 216, AOFR_INFILTRATE_EDGE_EPOCH], sorted(epochs)
     assert sorted(epochs[196]) == [("deep_sea_elves", "Stealth Buff"), ("ossified_undead", "Regeneration Buff")]
     assert len(epochs[216]) == 650
     rows = committed_rows(where=lambda e: False, next_where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
@@ -139,3 +140,23 @@ def test_sibling_361_encoding_prefers_the_own_faction_row_and_refuses_conflicts(
     aof["factions"]["rift_daemons_of_lust"] = {"Clash": {"primitive": "Surge", "params": {"bonus_hits_per_six": 1}}}
     aof["factions"]["daemons_of_lust"] = {"Clash": {"primitive": "Surge", "params": {"bonus_hits_per_six": 1, "closest": True}}}
     assert _sibling_361_encoding(aof, "rift_daemons_of_lust", "Clash")["params"] == {"bonus_hits_per_six": 1, "closest": True}
+
+
+def test_aofr_infiltrate_arrives_in_the_edge_band_behind_its_pending_epoch():
+    """Regiments 3.6.1 (Z3 E2.2): Infiltrate "counts as having Ambush, and may be deployed within 6" of any table edge,
+    over 9" away from enemy units". The seven aofr Infiltrate rows carry that `next` at
+    PENDING_EPOCH_AOFR_INFILTRATE_EDGE (220); no other row and no other system carries 220."""
+    maps = _assets()
+    want = {"since_epoch": AOFR_INFILTRATE_EDGE_EPOCH, "primitive": "Infiltrate", "book_version": "3.6.1",
+            "params": {"counts_as": "Ambush", "min_enemy_dist_in": 9.0, "edge_band_in": 6.0}}
+    rows = []
+    for faction, name, entry in _rows(maps["aofr"]):
+        if (entry.get("next") or {}).get("since_epoch") == AOFR_INFILTRATE_EDGE_EPOCH:
+            assert name == "Infiltrate" and entry["next"] == want, (faction, name)
+            assert entry["params"] == {"counts_as": "Ambush", "min_enemy_dist_in": 3.0}, (faction, name)
+            rows.append(faction)
+    assert sorted(rows) == ["dwarves", "eternal_wardens", "goblins", "halflings", "mummified_undead",
+                            "ossified_undead", "vampiric_undead"]
+    for system in ("gf", "aof", "gff", "aofs"):
+        for faction, name, entry in _rows(maps[system]):
+            assert (entry.get("next") or {}).get("since_epoch") != AOFR_INFILTRATE_EDGE_EPOCH, (system, faction, name)

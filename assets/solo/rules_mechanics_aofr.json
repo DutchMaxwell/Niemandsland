@@ -4163,6 +4163,16 @@
     "params": {
      "counts_as": "Ambush",
      "min_enemy_dist_in": 3.0
+    },
+    "next": {
+     "since_epoch": 220,
+     "primitive": "Infiltrate",
+     "book_version": "3.6.1",
+     "params": {
+      "counts_as": "Ambush",
+      "min_enemy_dist_in": 9.0,
+      "edge_band_in": 6.0
+     }
     }
    },
    "Melee Slayer": {
@@ -4486,6 +4496,16 @@
     "params": {
      "counts_as": "Ambush",
      "min_enemy_dist_in": 3.0
+    },
+    "next": {
+     "since_epoch": 220,
+     "primitive": "Infiltrate",
+     "book_version": "3.6.1",
+     "params": {
+      "counts_as": "Ambush",
+      "min_enemy_dist_in": 9.0,
+      "edge_band_in": 6.0
+     }
     }
    },
    "Lacerate": {
@@ -5667,6 +5687,16 @@
     "params": {
      "counts_as": "Ambush",
      "min_enemy_dist_in": 3.0
+    },
+    "next": {
+     "since_epoch": 220,
+     "primitive": "Infiltrate",
+     "book_version": "3.6.1",
+     "params": {
+      "counts_as": "Ambush",
+      "min_enemy_dist_in": 9.0,
+      "edge_band_in": 6.0
+     }
     }
    },
    "Instinctive": {
@@ -6099,6 +6129,16 @@
     "params": {
      "counts_as": "Ambush",
      "min_enemy_dist_in": 3.0
+    },
+    "next": {
+     "since_epoch": 220,
+     "primitive": "Infiltrate",
+     "book_version": "3.6.1",
+     "params": {
+      "counts_as": "Ambush",
+      "min_enemy_dist_in": 9.0,
+      "edge_band_in": 6.0
+     }
     }
    },
    "Lacerate": {
@@ -8618,6 +8658,16 @@
     "params": {
      "counts_as": "Ambush",
      "min_enemy_dist_in": 3.0
+    },
+    "next": {
+     "since_epoch": 220,
+     "primitive": "Infiltrate",
+     "book_version": "3.6.1",
+     "params": {
+      "counts_as": "Ambush",
+      "min_enemy_dist_in": 9.0,
+      "edge_band_in": 6.0
+     }
     }
    },
    "Mend": {
@@ -9725,6 +9775,16 @@
     "params": {
      "counts_as": "Ambush",
      "min_enemy_dist_in": 3.0
+    },
+    "next": {
+     "since_epoch": 220,
+     "primitive": "Infiltrate",
+     "book_version": "3.6.1",
+     "params": {
+      "counts_as": "Ambush",
+      "min_enemy_dist_in": 9.0,
+      "edge_band_in": 6.0
+     }
     }
    },
    "Mobile Artillery": {
@@ -13347,6 +13407,16 @@
     "params": {
      "counts_as": "Ambush",
      "min_enemy_dist_in": 3.0
+    },
+    "next": {
+     "since_epoch": 220,
+     "primitive": "Infiltrate",
+     "book_version": "3.6.1",
+     "params": {
+      "counts_as": "Ambush",
+      "min_enemy_dist_in": 9.0,
+      "edge_band_in": 6.0
+     }
     }
    },
    "Instinctive": {

@@ -3099,6 +3099,7 @@ impl NmlCore {
         let mut d = VarDictionary::new();
         d.set("ring_m", r.ring_m);
         d.set("repel_m", r.repel_m);
+        d.set("edge_band_m", r.edge_band_m);
         d.set("beacon_m", r.beacon_m);
         d
     }

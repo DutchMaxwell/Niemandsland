@@ -117,7 +117,7 @@ pub fn arrive_one(q: &VarDictionary) -> Result<VarDictionary, String> {
         mission_reserve,
         mission_arrival: mission_arrival.as_ref(),
         own_ring_m: own_ring_m_of(q),
-        own_edge_band_m: 0.0,
+        own_edge_band_m: q.get("arrival_rings").and_then(|v| v.try_to::<VarDictionary>().ok()).map_or(0.0, |r| dnum(&r, "edge_band_m", 0.0)),
         min_from_marker_m: dnum(q, "min_from_marker_m", 0.0),
         special_rules: special_rules.as_deref(),
         flying: q.get("flying").is_some_and(|v| plain::flag(&v)),

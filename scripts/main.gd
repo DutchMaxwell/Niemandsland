@@ -11511,8 +11511,11 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 func _solo_ambush_arrival_text(unit: GameUnit) -> String:
 	var label := "Infiltrate" if unit.has_special_rule(SoloController.RULE_INFILTRATE) \
 		or bool(SoloController.reserve_claim_of(unit)["infiltrate_alias"]) else "Ambush"
-	var ring_in: int = roundi(float(SoloController.arrival_rings_of(unit)["ring_m"]) / SoloController.INCHES_TO_METERS)
-	return "AI %s: %s arrives — near an objective, >%d\" from your units, clear of all standing bases" % [label, unit.get_name(), ring_in]
+	var rings: Dictionary = SoloController.arrival_rings_of(unit)
+	var ring_in: int = roundi(float(rings["ring_m"]) / SoloController.INCHES_TO_METERS)
+	var band_in: int = roundi(float(rings.get("edge_band_m", 0.0)) / SoloController.INCHES_TO_METERS)
+	var where := "within %d\" of a table edge" % band_in if band_in > 0 else "near an objective"
+	return "AI %s: %s arrives — %s, >%d\" from your units, clear of all standing bases" % [label, unit.get_name(), where, ring_in]
 
 
 ## The variant lines an arrival owes (rules-must-log — a rule that silently does nothing reads exactly
