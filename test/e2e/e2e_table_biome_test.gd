@@ -415,6 +415,63 @@ func _under_any(node: Node, roots: Array) -> bool:
 	return false
 
 
+func test_decorative_pillar_clears_an_occupied_base_even_after_the_tree_swap(timeout := 120000) -> void:
+	await _paint_forest("volcanic_")
+	var overlay: Node3D = _main.terrain_overlay
+	var tree: Node3D = overlay._object_instances[0]
+	var position := tree.global_position
+	var sight: Dictionary = AiActRecorder.terrain_line_of(overlay).duplicate(true)
+	# The pillar is 11 mm off the base centre. A second 32 mm base just clips the trunk.
+	var model: Node3D = _main.object_manager.spawn_miniature(tree.global_position + Vector3.RIGHT * 0.011, false)
+	var pose := model.global_transform
+	await _runner.simulate_frames(2)
+	assert_bool(overlay._object_instances[0].is_visible_in_tree()).is_false()
+	var source := _source_tree()
+	TreePass.inject_sources("volcanic_ash", {"natives": {
+		"volcanic_tree_a": source, "volcanic_tree_b": source, "volcanic_tree_c": source}})
+	await _dress("volcanic_ash")
+	# A biome change may rebuild the overlay while the model stands still.
+	tree = overlay._object_instances[0]
+	var anchor := tree.global_transform
+	var neighbour: Node3D = overlay._object_instances[1]
+	var blocker: Node3D = overlay._object_instances[3]
+	var pillar := tree.get_node("ReferenceMonolith") as Node3D
+	assert_bool(pillar.is_visible_in_tree()).is_false()
+	assert_bool(neighbour.is_visible_in_tree()).is_true()
+	assert_bool(model.global_transform.is_equal_approx(pose)).is_true()
+	assert_bool(tree.global_position.is_equal_approx(position)).is_true()
+	assert_bool(AiActRecorder.terrain_line_of(overlay) == sight).is_true()
+	var second: Node3D = _main.object_manager.spawn_miniature(tree.global_position + Vector3.LEFT * 0.021, false)
+	model.global_position = blocker.global_position
+	await _runner.simulate_frames(2)
+	assert_bool(blocker.is_visible_in_tree()).is_true()
+	assert_bool(pillar.is_visible_in_tree()).is_false()
+	second.global_position += Vector3.BACK * 0.1
+	await _runner.simulate_frames(2)
+	assert_bool(pillar.is_visible_in_tree()).is_true()
+	assert_bool(tree.global_transform.is_equal_approx(anchor)).is_true()
+
+
+func test_restoring_a_save_clears_the_rebuilt_tree_under_the_same_base(timeout := 120000) -> void:
+	var objects: Array[Dictionary] = [{"object_type": "tree", "cell": Vector2i(16, 16), "offset": Vector2(0.5, 0.5)}]
+	_main.map_layout_editor.placed_objects = objects
+	_main.terrain_overlay.update_placed_objects(objects, _main.table.table_size, 0.0)
+	var tree: Node3D = _main.terrain_overlay._object_instances[0]
+	var position := tree.global_position + Vector3.RIGHT * 0.005
+	_main.object_manager.spawn_miniature(position, false)
+	await _runner.simulate_frames(2)
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	assert_int(await _main.save_manager.restore_state(state)).is_equal(OK)
+	await _runner.simulate_frames(3)
+	var rebuilt: Node3D = _main.terrain_overlay._object_instances[0]
+	var restored := get_tree().get_first_node_in_group("miniature") as Node3D
+	assert_bool(restored.global_position.is_equal_approx(position)).is_true()
+	assert_bool(rebuilt.is_visible_in_tree()).is_false()
+	restored.hide()
+	await _runner.simulate_frames(2)
+	assert_bool(rebuilt.is_visible_in_tree()).is_true()
+
+
 func test_tree_pass_swaps_the_trees_and_keeps_line_of_sight_geometry(timeout := 180000) -> void:
 	var group := await _paint_forest("desert_")
 	var presenter := await _dress("arid_desert")
