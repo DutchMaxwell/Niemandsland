@@ -688,7 +688,7 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // to 6" in a straight line in any direction." (GF Soul-Snatcher Cults,
         // AoF Vampiric Undead v3.6.1).
         "Deep Hypnosis" | "Seductive Invocation" => Some(UtilityArchetype::PushOnFailedMorale { move_in: 6 }),
-        // GF / GFF / AoF / AoFS v3.6.1: utility spells that drain 2 spell tokens.
+        // GF / GFF / AoF / AoFS / AoFR (from PENDING_EPOCH_AOFR_SPELLS) v3.6.1: utility spells that drain 2 spell tokens.
         "Shifting Form" | "Aether-Cloud Rune" | "Burn the Heretic" => Some(UtilityArchetype::TokenDrain { tokens: 2 }),
         // GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: "Pick up to two enemy units within 18\" in line of sight,
         // which friendly units get AP(1) ... when shooting against once" / "... Indirect on their weapons against once".
@@ -701,7 +701,7 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
     }
 }
 
-/// Spell tokens drained by a utility spell at `rules_epoch` (0 for aofr 3.5 debuffs or below gate).
+/// Spell tokens drained by a utility spell at `rules_epoch` (0 for aofr 3.5 debuffs below PENDING_EPOCH_AOFR_SPELLS or below gate).
 pub fn token_drain_of(name: &str, effect_kind: &str, rules_epoch: u32) -> i64 {
     match (effect_kind == "utility").then(|| utility_archetype_of(name)).flatten() {
         Some(a @ UtilityArchetype::TokenDrain { tokens }) if rule_on(rules_epoch, a.since_epoch()) => tokens,
