@@ -308,3 +308,41 @@ use super::*;
             "at 198 legacy post-move closest keeps +1: got {step198:?}"
         );
     }
+
+    #[test]
+    fn non_instinctive_closest_target_rule_still_judges_at_shot_after_advance_at_199() {
+        use crate::activation::{step_activation, ActStep, Input};
+        let (mut st, mut statics, board) = instinctive_fixture(10.0, 14.0);
+        // Plain Brutal-like (surge_closest) shooter with no Instinctive: Near at (+10", 0), Far at (-14", 0).
+        // Advancing 6" to (-6", 0) makes Far (8") the closest valid target at the moment of the shot.
+        st.positions[2] = vec![[-14.0 * IN2M, 0.0, 0.0], [-14.0 * IN2M, 0.0, 1.5 * IN2M]];
+        statics[0].ctx.instinctive_hit_bonus = 0;
+        statics[0].ctx.instinctive_name = "";
+        statics[0].shoot = vec![gun("Rifle", 2, 24)];
+        statics[0].shoot[0].surge = true;
+        statics[0].shoot[0].surge_closest = true;
+        statics[0].shoot[0].alias_gate = true;
+        let save_count = |epoch: u32| -> i64 {
+            let seams = Seams { rules_epoch: epoch, tray_exact: true, moved_shoot: true, ..Seams::default() };
+            let t = vec![
+                Input::Begin,
+                Input::Placed {
+                    at: vec![[-6.0 * IN2M, 0.0, 0.0], [-6.0 * IN2M, 0.0, 1.5 * IN2M]],
+                    trails: vec![],
+                    pose: None,
+                },
+                Input::Intent {
+                    kind: ADVANCE, shoot: Some("far".into()), split: None, charge: None,
+                    no_step: false, no_defender_step: false, teleport: None,
+                },
+                Input::Faces(vec![6, 6]),
+            ];
+            let step = step_activation(&statics, &st, "att", &board, seams, &t, false);
+            let ActStep::NeedRoll { count, .. } = step else {
+                panic!("expected defense roll after 2 sixes: got {step:?}");
+            };
+            count
+        };
+        assert_eq!(save_count(crate::acts::EPOCH_199_MARK_GRANTS - 1), 4, "at 198 post-advance closest triggers surge_closest");
+        assert_eq!(save_count(crate::acts::EPOCH_199_MARK_GRANTS), 4, "at 199 post-advance closest must still trigger surge_closest");
+    }

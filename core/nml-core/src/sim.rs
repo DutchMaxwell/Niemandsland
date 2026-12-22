@@ -16526,11 +16526,9 @@ fn resolve_with(
                                     })
                                 };
                                 att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                                    && closest_shot(&next)
-                                    && (!rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-                                        || closest_shot(state));
+                                    && closest_shot(&next);
                                 let inst_ok = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-                                    att.target_closest
+                                    att.target_closest && closest_shot(state)
                                 } else {
                                     instinctive_applies(&next, *mi, g.ti, seams.rules_epoch)
                                 };
