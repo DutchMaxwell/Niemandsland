@@ -604,6 +604,7 @@ func _ready() -> void:
 	object_manager.measurement_finished.connect(_on_measurement_finished)
 	object_manager.drag_ended.connect(_on_drag_ended)
 	object_manager.drag_updated.connect(_check_coherency_for_selected_units)
+	object_manager.drag_preview.connect(func(anchor: Node3D) -> void: _vanguard.preview(anchor))
 	# Proactive during drag: nearby foreign units fade their wall in (~3"); violations pulse.
 	object_manager.drag_updated.connect(_check_separation_for_selected_units.bind(true))
 	object_manager.selection_changed.connect(_on_selection_changed_update_card)
@@ -18518,6 +18519,7 @@ func _on_start_game_pressed() -> void:
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
 	_deploy_down.clear()   # a new deployment counts its placements afresh
+	_vanguard.preview(null)
 	_vanguard = VanguardPlacement.new(self)
 	_deploy_first_slot = 0
 	if _roll_off != null:
