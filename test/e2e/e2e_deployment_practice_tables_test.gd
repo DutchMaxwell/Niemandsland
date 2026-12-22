@@ -88,3 +88,10 @@ func _check_table(main: Node, system: String, rule: String, roster: Dictionary) 
 		else:
 			assert_dict(unit.unit_properties.item_grants).is_empty()
 	assert_that(remaining).is_empty()
+
+
+func test_fantasy_scout(timeout := 90000) -> void:
+	await _load_table("aof", "Scout", {
+		"line": ["Geckos", 5, 45], "special": ["Chameleons", 5, 110],
+		"enemy_line": ["Geckos", 5, 45], "enemy_special": ["Chameleons", 5, 110],
+	})
