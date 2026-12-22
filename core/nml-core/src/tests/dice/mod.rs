@@ -463,3 +463,4 @@ mod v36_surge_alias_range;
 mod v36_ux;
 mod v36_w1;
 mod v36_w1_trace_c;
+mod versatile_defense;

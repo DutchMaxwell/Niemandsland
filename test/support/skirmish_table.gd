@@ -51,7 +51,7 @@ var _tree: SceneTree
 
 
 ## Boot main.tscn for `suite` in `seat`: PLAYING, round 1, instant dice, fast pacing, auto saves, the lesson paused, the log tapped.
-static func boot(suite: Node, seat: String) -> SkirmishTable:
+static func boot(suite: Node, seat: String, build_controller := true) -> SkirmishTable:
 	var t := SkirmishTable.new()
 	t._tree = suite.get_tree()
 	t._epoch_before = AiActRecorder.rules_epoch
@@ -67,7 +67,8 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 		"H":
 			t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 			t.main.solo_ai_slots = {}
-			SoloHarness.controller(t.main)
+			if build_controller:
+				SoloHarness.controller(t.main)
 		"S":
 			SoloHarness.start(t.main, [2], 1)
 		"A":
@@ -86,7 +87,8 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 			for pair in RECEIVE_DOORS:   # main wired its receive doors to the real manager in _ready: wire the swapped one
 				if t.net.has_signal(pair[0]) and t.main.has_method(pair[1]):
 					t.net.connect(pair[0], Callable(t.main, pair[1]))
-			SoloHarness.controller(t.main)
+			if build_controller:
+				SoloHarness.controller(t.main)
 			t.main._apply_turn_token(1)
 	SoloHarness.instant(t.main)
 	SoloHarness.fast(t.main)
@@ -307,6 +309,17 @@ func shoot(att: GameUnit, target: GameUnit) -> void:
 ## it and logs the refusal or resolves the attack.
 func aim(att: GameUnit, target: GameUnit, melee := false) -> void:
 	await main.solo_begin_targeting(att, melee)
+	await prepare_pick(target)
+	var at: Vector3 = (target.get_alive_models()[0] as ModelInstance).node.global_position + Vector3(0, 0.03, 0)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = main.get_viewport().get_camera_3d().unproject_position(at)
+	await main._solo_targeting_input(click)
+	await E2EBoot.settle(_tree)
+
+
+func prepare_pick(target: GameUnit) -> void:
 	for m in target.get_alive_models():
 		var n: Node3D = (m as ModelInstance).node
 		if n.get_node_or_null("FtPick") == null:
@@ -321,13 +334,6 @@ func aim(att: GameUnit, target: GameUnit, melee := false) -> void:
 			n.add_child(body)
 			body.position = Vector3(0, 0.03, 0)
 	await runner.simulate_frames(3)
-	var at: Vector3 = (target.get_alive_models()[0] as ModelInstance).node.global_position + Vector3(0, 0.03, 0)
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = true
-	click.position = main.get_viewport().get_camera_3d().unproject_position(at)
-	await main._solo_targeting_input(click)
-	await E2EBoot.settle(_tree)
 
 
 ## The guided solo deployment (vs the AI) standing in its SCOUT phase with the human on turn and `placed` (units already

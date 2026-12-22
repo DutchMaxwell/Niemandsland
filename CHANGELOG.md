@@ -11,6 +11,8 @@ kept as written.
 
 ## [Unreleased]
 
+## [0.3.17.0-alpha]
+
 Three models are holding the objective. You have one Takedown Shot. Who do you pick?
 In Firefight, you can now click the exact model you want to target.
 In Firefight and Skirmish, more spells, auras and morale tests now take effect automatically.
@@ -70,6 +72,7 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 - In Age of Fantasy: Regiments, the solo opponent looks ahead at legal moves and scores the resulting positions with hand-written rules. The other four games keep their usual opponent. (#5441)
 - The game remembers up to 50 table previews between sessions. Reopening a saved layout shows its preview without drawing it again. The oldest previews make room for new ones. (#5427)
 - On ruined town tables, roofs and streets are clearer without the grassland fog. The town keeps its own street mist and smoke. (#5327)
+- On fantasy tables, blocking terrain on the grid now has stonework to match the landscape. You can still stand on top, and sight lines stay the same. (#5498)
 - Dash and Dash Aura give Custodian Brothers an optional move at the end of an activation, once per round. Even after Hold and Shoot, press End to roll D3+1″, drag up to that distance and press End again. You cannot cancel after the roll. Immobile units and units that began the activation Shaken cannot Dash. (#5394, #5408)
 - When the solo opponent rolls for its next activation, it picks one of three sections along its deployment edge, then a unit there. An empty section passes the choice clockwise. (#5359, #5364)
 - The solo opponent leaves Shaken units until last. Units with Counter no longer have to wait. (#5359, #5364)
@@ -80,6 +83,7 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 
 #### Fixed
 
+- Computer-controlled units can still shoot after moving the extra distance they roll for Bounding, Wolfborn, Wave-Step or Rapid Blink. (#5507)
 - A unit with Second Wind keeps its Fatigue until it actually gets a second activation. (#5484)
 - An Advance or Rush that ends within 0.1″ of the starting point counts as standing still. With a joined Hero, any movement counts. (#5484)
 - Dash and Hit & Run no longer trigger a false movement warning, even when there is no room to move. (#5484)
@@ -112,6 +116,9 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 - The game recognises Versatile Warrior Aura for the Human Empire in Age of Fantasy. (#5319)
 - In online Regiments games, the other player sees where a regiment ends an automatic move, even after the tables resynchronise. (#5297, #5301, #5353)
 - Left and right flank labels follow the regiment’s own facing. (#5302)
+- In Regiments, the coloured arcs and the measuring tool now use 45° lines from the corners of the formation. The front arc includes both front lines. Each flank includes its rear line. (#5438)
+- In Regiments, a short last rank lines up with the files ahead of it. When you remove casualties from the back, the survivors close ranks and the front rank stays put. (#5449)
+- Decorative trees and volcanic pillars disappear when a model’s base overlaps them and return when the last base moves clear. Line of sight stays the same. (#5499)
 - Notices leave the battle log filters, Copy and Export accessible. (#5300)
 - If you close the game during startup, it stops setting up the table. (#5312)
 - Muzzle flashes, smoke and flamer bursts start at the firing model’s weapon. (#5328)

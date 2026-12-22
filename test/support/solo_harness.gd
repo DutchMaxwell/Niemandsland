@@ -521,12 +521,36 @@ static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
 
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
 ## handle, run the AI shooting body for `report`, then release the handle.
-static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:
-	main._solo_core_ai_h = CoreActivation.capture(main, true)
+static func ai_shoot_through_core(main: Node, report: Dictionary, capture_board := true) -> void:
+	main._solo_core_ai_h = CoreActivation.capture(main, true) if capture_board else 0
 	await main._run_ai_shooting(report)
 	if int(main._solo_core_ai_h) != 0:
 		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))
 	main._solo_core_ai_h = 0
+
+
+## Fire once with a fixed tray seed. The solo loop only captures a board for an eligible shooter.
+static func seeded_volley(main: Node, att: GameUnit, foe: GameUnit, human: bool) -> Dictionary:
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	main.battle_log.entry_added.connect(tap)
+	main.seed_tray_rng(1)
+	var before := tray_rng_state(main)
+	var started := true
+	if human:
+		started = await main.core_activation_start(att)
+		if started:
+			await fire(main, att, foe)
+	else:
+		var report := {"unit": att, "moved": false, "action": AiDecision.Action.HOLD}
+		await ai_shoot_through_core(main, report, CoreActivation.is_plain(att))
+	main.battle_log.entry_added.disconnect(tap)
+	return {
+		"started": started,
+		"before": before,
+		"after": tray_rng_state(main),
+		"text": "\n".join(lines)
+	}
 
 
 ## Press a movement-cap row button (ObjectManager.MovementCap) as the player's click runs it.
@@ -800,6 +824,13 @@ static func ai_cast_and_beats(
 	return {
 		"takes": takes, "start": start, "marked": marked, "ran": ran, "after_casts": after_casts
 	}
+
+
+## Ask the owner with the attack context provided by the activation.
+static func owner_choice(
+	main: Node, unit: GameUnit, id: String, options: Array, ctx: Dictionary
+) -> String:
+	return await main._owner_choice(unit, id, options, CoreActivation.choice_purpose(id), 0, ctx)
 
 
 ## The local prompt of one owner choice (`_solo_choice_local`): "" when nobody answers.

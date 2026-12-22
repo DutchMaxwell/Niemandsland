@@ -1489,7 +1489,8 @@ pub const EPOCH_198_GRANT_SCOPE: u32 = 198;
 
 /// Quick Shot Mark lets a friendly unit that Rushes shoot only a marked enemy once (spending the
 /// mark and naming it in the battle log); Increased Shooting Range Buff (GF / GF: Firefight) and Increased Shooting
-/// Range Mark (GF: Firefight Mega Corps) grant +6" shooting range once. Below 199 all three stay unchanged.
+/// Range Mark (GF: Firefight Mega Corps) grant +6" shooting range once. The range half of Versatile Reach (+4" when
+/// shooting) reaches every shot of its carrier. Below 199 all four stay unchanged.
 pub const EPOCH_199_MARK_GRANTS: u32 = 199;
 
 pub const CURRENT_RULES_EPOCH: u32 = 199;

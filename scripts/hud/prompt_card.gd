@@ -16,6 +16,7 @@ const LAYER := 90       # over the HUD and the action strip (85), under the load
 const WIDTH := 420      # data text never decides the width (UI audit 2026-07-24)
 
 var title := ""
+var close_accepts := false      # Both buttons are options when closing takes a recommendation.
 var rows: VBoxContainer         # the caller's controls, between the text and the buttons
 var ok_button: Button           # null without an OK ("" as its text)
 var cancel_button: Button       # null when the question has no way out (the saves)
@@ -75,7 +76,7 @@ func _init(title_text: String, text: String = "", ok_text: String = "OK", cancel
 		ok_button = _action(actions, ok_text, HouseStyle.PRIMARY, func() -> void: resolve(ok_value))
 	var close := header.get_node("CloseButton") as Button
 	close.visible = cancel_button != null
-	close.pressed.connect(func() -> void: _press(cancel_button))
+	close.pressed.connect(func() -> void: _press(ok_button if close_accepts else cancel_button))
 
 
 ## Centre the prompt beside `rect` (right when it fits, else below/above), keeping that card readable.
@@ -234,7 +235,7 @@ func _input(event: InputEvent) -> void:
 		_press(focused if focused != null and is_ancestor_of(focused) else ok_button)
 	elif event.is_action(&"ui_cancel"):
 		if cancel_button != null:
-			_press(cancel_button)
+			_press(ok_button if close_accepts else cancel_button)
 		else:
 			resolve(cancel_value)
 

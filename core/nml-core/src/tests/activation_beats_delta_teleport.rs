@@ -254,3 +254,29 @@ fn proposed_teleport_veto_keeps_the_board_and_the_stamp() {
         assert_eq!(old.beat_teleported, Some(0));
     }
 }
+
+#[test]
+fn live_charge_tests_contact_after_the_landing_but_checks_the_walk_separately() {
+    let (st, statics) = beat_scene("gf", "daemons_of_change", &["Teleport"], 1);
+    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, tray_exact: true, hero_attach: true, ..Seams::default() };
+    let charge = |walk: f64, land: f64, blocked: bool| {
+        let mut table = crate::sim::TeleportClearance::default();
+        if blocked { table.discs.push(([(land * crate::IN2M) as f32, 0.0], 0.01)); }
+        let x = walk * crate::IN2M;
+        let t = [
+            Input::Begin,
+            Input::Placed { at: vec![[x, 0.0, 0.0]], trails: vec![], pose: None },
+            Input::TeleportSpace { from: [x as f32, 0.0, 0.0], table },
+            Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true,
+                no_defender_step: true, teleport: Some([land * crate::IN2M, 0.0]) },
+        ];
+        step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true)
+    };
+    // Two 1-inch radii, enemy at 8. The end of the walk is short of contact.
+    let result = charge(3.0, 6.0, false);
+    assert!(!matches!(result, ActStep::Refused { .. }), "{result:?}");
+    for result in [charge(3.0, 6.0, true), charge(2.0, 6.0, false), charge(3.0, 4.0, false), charge(6.0, 3.0, false)] {
+        assert!(matches!(result, ActStep::Refused { ref reason, .. } if reason.contains("contact")), "{result:?}");
+    }
+    assert!(matches!(charge(13.0, 10.0, false), ActStep::Refused { reason, .. } if reason.contains("allowance")));
+}

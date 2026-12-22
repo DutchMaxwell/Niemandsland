@@ -10,6 +10,7 @@ extends GdUnitTestSuite
 ## activation never mends.
 ## PLAN_FIRST_DELETION 34 FT-C3: the table arm left before step 31 (the AI table resolver retires); door values are pinned as literals read on main af5c83610.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -99,7 +100,7 @@ func _digest(units: Array) -> Dictionary:
 
 
 ## One whole AI activation (`_solo_activate_one_ai`) of a Mend bearer with a wounded Tough model, a target 7 in away. `target_rules` /
-## `target_faction`: the target's rules. `target_ledger`: a target state (Vengeance markers make the core refuse the call, so the table pays the beat).
+## `target_faction`: the target's rules. `target_ledger`: a target state (a denied test rule makes the core refuse the call, so the table pays the beat).
 func _activation(seed_n: int, target_rules: Array = [], target_faction := "battle_brothers", beat := "Mend", x_in := 7.0, att_faction := "battle_brothers", target_ledger := {}) -> Dictionary:
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "battle_brothers"}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -x_in, "rules": [beat], "faction_folder": att_faction}, true),
@@ -145,7 +146,7 @@ func test_a_mend_bearer_the_core_takes_mends_once_and_lands_what_the_table_lands
 ## battle-log line naming Mend and one `held_beats` count. RED: a table Mend call back in `_solo_pay_dangerous` -> a Mend die.
 func test_a_refused_call_holds_the_mend_with_one_line() -> void:
 	for s in SEEDS:
-		var on := await _activation(s, [], "battle_brothers", "Mend", 7.0, "battle_brothers", {"vengeance_markers": 1})
+		var on := await _activation(s, [], "battle_brothers", "Mend", 7.0, "battle_brothers", SlicePin.denied_properties())
 		var held: Array = (on["lines"] as Array).filter(func(l: String) -> bool: return l.contains("Att: Mend is held - the rules core"))
 		assert_int(int(on["ran"])).override_failure_message("seed %d: the core took a volley at a denied target" % s).is_equal(0)
 		assert_int(int(on["mend_dice"])).override_failure_message("seed %d: the refused activation rolled Mend %d times" % [s, on["mend_dice"]]).is_equal(0)
@@ -274,8 +275,8 @@ func test_courage_and_furious_buffs_run_through_the_core_without_held_beats() ->
 			assert_int(active_lines).override_failure_message("%s: expected 1 ACTIVE beat line" % tag).is_equal(1)
 			assert_array(on["friend_sigs"]).override_failure_message("%s: landed record differs from door-off parity" % tag).is_equal(off["friend_sigs"])
 			assert_int((on["friend_sigs"] as Array).size()).is_equal(1)
-	# Refused call (target holds vengeance markers): _solo_pay_dangerous holds Courage Buff (OD-B1), no table record.
-	var ref_on := await _utility_probe("Courage Buff", "blessed_sisters", 0, {"vengeance_markers": 1})
+	# Refused call (target has a denied test rule): _solo_pay_dangerous holds Courage Buff (OD-B1), no table record.
+	var ref_on := await _utility_probe("Courage Buff", "blessed_sisters", 0, SlicePin.denied_properties())
 	assert_int(int(ref_on["ran"])).is_equal(0)
 	assert_int(int(ref_on["held_beats"])).override_failure_message("refused call must count held_beats == 1").is_equal(1)
 	assert_array(ref_on["friend_sigs"]).override_failure_message("a refused buff must leave no record").is_empty()

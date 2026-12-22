@@ -1701,12 +1701,12 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# plan, so the EV solver, the decision tree and the executor all see the longer reach. Which member moves the unit and
 	# its dice are the core's (`NmlCore.bounding_roll`), rolled on the controller's seeded stream; the records stay here.
 	var bounding := CoreActivation.bounding_roll(unit, _rng)
-	var bounding_in := 0.0
+	var bounding_in := float(bounding.get("inches", 0.0))
 	if not bounding.is_empty():
+		report["bounding_in"] = bounding_in   # `CoreActivation.ai_transcript` tells the core
 		var bounding_rule := str(bounding["rule"])
 		var bounding_dice := int(bounding["dice"])
 		var bounding_plus := int(bounding["plus"])
-		bounding_in = float(bounding["inches"])
 		var bounding_faces: Array = Array(bounding["faces"])
 		if _rng_trace_enabled:
 			for face in bounding_faces:
@@ -1792,8 +1792,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# until the end of the activation all models with this rule in it either get +4\" range when
 	# shooting, or move +2\" when charging."): the AI picks the CHARGE mode exactly when the +2" turns
 	# its target's charge from out-of-reach into reachable (the one case where the choice flips the
-	# decision — documented heuristic); otherwise the +4" range mode (re-derived through the working-
-	# reach seam so Aircraft/Shrouding penalties apply to the boosted base).
+	# decision — documented heuristic); otherwise the +4" range mode, which every shot of the unit has anyway.
 	if RulesRegistry.unit_rule_active(unit, "Versatile Reach"):
 		var vr_charge_in := float(RulesRegistry.unit_param(unit, "Versatile Reach", "charge_bonus_in", 2.0))
 		var vr_range_in := float(CoreActivation.shoot_flags(unit)["versatile_reach_range_in"])
@@ -1809,14 +1808,11 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 				enemy_dist, advance, vr_charge_in, vr_range_in)
 		if vr_unlocks and vr_charge_better:
 			bands = CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat, vr_charge_in)
-		elif shoot_range > 0:
-			shoot_range = int(CoreActivation.reach_vs(self,
-				float(CoreActivation.joined_reach_in(self, unit)) + vr_range_in, target_unit, unit))
-			if not vr_unlocks:
-				record_decision({"kind": "target", "unit": unit.get_name(),
-					"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
-					"candidates": [], "chosen": "+%.0f\" range" % vr_range_in, "why": "versatile reach: range mode",
-					"data": {"shoot_range_in": shoot_range}})
+		elif shoot_range > 0 and not vr_unlocks:   # shoot_range has the +4": the core's reach carries it from rules epoch 199
+			record_decision({"kind": "target", "unit": unit.get_name(),
+				"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
+				"candidates": [], "chosen": "+%.0f\" range" % vr_range_in, "why": "versatile reach: range mode",
+				"data": {"shoot_range_in": shoot_range}})
 	# The core folds the target's attackers-side Rapid Charge grant (Mark record, #845 option (b): this charge only) and
 	# its Melee Shrouding (-3" to a min. of 6") into the working charge band; the table names both.
 	var rcm_bonus := float(bands.get("rapid_mark_in", 0.0))
@@ -1954,7 +1950,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	if act_wall_enabled():
 		_ph_plan = _phase_enter()
 	if _planner_active():
-		pl = _solve_planner(unit)
+		pl = _solve_planner(unit, report)
 	if act_wall_enabled():
 		_phase_mark("plan", _ph_plan)
 	if bool(pl.get("used", false)):
@@ -4262,8 +4258,12 @@ func _spend_speed_feat(unit: GameUnit, report: Dictionary, taken: Dictionary) ->
 
 ## The planner as a position-solver-style overlay: executes the rollout intent the unit pick cached (R3) and maps it onto
 ## the solver-adoption shape. {} (no valid cached intent) => the caller keeps the decision-tree plan byte-identically.
+## Core `sim::REPOSITION` (5): standalone Ethereal placement on Hold (`core/nml-core/src/sim.rs`).
+const CORE_ACTION_REPOSITION := 5
+
+
 ## Emits the "planner" explainability record (intent sentence + expectation numbers).
-func _solve_planner(unit: GameUnit) -> Dictionary:
+func _solve_planner(unit: GameUnit, report: Dictionary = {}) -> Dictionary:
 	var sp_diff := active_difficulty()
 	AiPlanner.playout_search = sp_diff != null and sp_diff.playout_search   # S-wave: per preset
 	BattleSim.hero_fold = sp_diff != null and sp_diff.hero_fold   # NML-1073 M5 BUG-3: per preset
@@ -4285,7 +4285,9 @@ func _solve_planner(unit: GameUnit) -> Dictionary:
 		var tgt: GameUnit = cached["target"]
 		if tgt == null or not tgt.get_alive_models().is_empty():
 			var cact: Dictionary = cached["action"]
-			var ckind := int(cact.get("kind", AiDecision.Action.HOLD))
+			var raw_kind := int(cact.get("kind", AiDecision.Action.HOLD))
+			var reposition := raw_kind == CORE_ACTION_REPOSITION
+			var ckind := AiDecision.Action.HOLD if reposition else raw_kind
 			var cexp: Dictionary = cached["expectation"]
 			record_decision({"kind": "planner", "unit": unit.get_name(),
 				"rule": "PLANNER_V0 (NML-995): executes the round-rollout intent decided at the unit pick",
@@ -4296,7 +4298,13 @@ func _solve_planner(unit: GameUnit) -> Dictionary:
 				"toward": AiDecision.Toward.OBJECTIVE if ckind == AiDecision.Action.RUSH \
 					else AiDecision.Toward.ENEMY,
 				"why": str(cached["why"])}
-			if cact.has("dest"):
+			if reposition:
+				if cact.has("dest") and cact["dest"] is Vector3:
+					var d: Vector3 = cact["dest"]
+					cout["teleport_to"] = Vector2(d.x, d.z)
+					report["teleport_to"] = cout["teleport_to"]
+					report["teleport_space"] = teleport_space_for(unit)
+			elif cact.has("dest"):
 				cout["goal"] = cact["dest"]
 			if tgt != null:
 				cout["target"] = tgt
@@ -7810,7 +7818,7 @@ static func arrival_rings_of(gu: GameUnit) -> Dictionary:
 
 
 ## How the deployment doors treat the unit, asked of the rules core (`NmlCore.deploy_unit_kind`, read off the unit's
-## rules, the registry and its book): {ignores_terrain (Strider / Flying), vanguard, place_in_in, skirmish}.
+## rules, the registry and its book): {ignores_terrain (Strider / Flying), vanguard, place_in_in, place_gap_in, skirmish}.
 static func deploy_unit_kind(gu: GameUnit) -> Dictionary:
 	if _claim_core == null:
 		_claim_core = ClassDB.instantiate("NmlCore")
@@ -7898,6 +7906,14 @@ static func teleport_candidates(from: Vector2, cap_m: float, objective: Vector2,
 				out.append(p)
 				break
 	return out
+
+## Live clearance geometry for `Input::TeleportSpace` around `unit`'s current centre.
+func teleport_space_for(unit: GameUnit) -> Dictionary:
+	var centre := unit_centre(unit)
+	return {"t": "teleport_space", "from": Vector2(centre.x, centre.z),
+		"radius": _deploy_footprint_radius(unit), "walls": _rest_walls().duplicate(true),
+		"discs": _spacing_zones_world(unit, null)}
+
 
 ## The policy probe (design §3, decisions 1-3): EV-score the candidate set with the SAME
 ## move-EV terms the position solver ranks by (AiPosition._evaluate — shot EV, cover, exposure,

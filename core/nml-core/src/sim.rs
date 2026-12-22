@@ -6498,14 +6498,19 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // Rules 3.6 (row W1.TRACE) — the utility-buff family's live hit grant
     // names itself (arm `utility-grant-live`), one line per firing record.
     let mut hit_mod = 0;
+    let mut own_notes = Vec::new();
+    let mut vs_notes = Vec::new();
     for u in [Some(i), state.attached_to[i]].into_iter().flatten() {
         for r in &state.buffs[u] {
             if mods::matches(r, mods::Role::AttackerOwn, melee) {
                 hit_mod += r.hit_mod;
+                if !melee { own_notes.push(format!("{} {:+}", r.name, r.hit_mod)); }
                 if rule_on(rules_epoch, EPOCH_73_V36) {
                     trace_rule("utility-grant-live", &r.name, &format!(
                         "{:+} to hit on {}", r.hit_mod, statics[state.roster.profile[i]].name));
                 }
+            } else if !melee && mods::matches(r, mods::Role::VsTarget, false) {
+                vs_notes.push(format!("{} {:+}", r.name, r.hit_mod));
             }
         }
     }
@@ -6520,8 +6525,12 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // on the FROZEN `EPOCH_7_TABLE_RULES`: a record below 7 keeps the sum
     // byte-exact.
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-        c.vs_hit_mod += state.vengeance_markers[state.attached_to[i].unwrap_or(i)];
+        let markers = state.vengeance_markers[state.attached_to[i].unwrap_or(i)];
+        c.vs_hit_mod += markers;
+        if !melee && markers > 0 { vs_notes.push(format!("Vengeance {markers:+}")); }
     }
+    c.hit_note = if own_notes.is_empty() { "" } else { crate::rules::intern(&own_notes.join(", ")) };
+    c.vs_hit_note = if vs_notes.is_empty() { "" } else { crate::rules::intern(&vs_notes.join(", ")) };
     // SEAM 4 step 2 (design §4 step 2, the FROZEN `EPOCH_7_TABLE_RULES`) —
     // the ledger's two new knobs, summed the way `hit_mod` is:
     //   ap_mod — "loses AP(+1) when attacking" (Piercing Debuff): the
@@ -9425,6 +9434,13 @@ fn strike_phase(
     strike_phase_closest(statics, next, si, ti, charging, charge_from_in, false, seams, tray, shot, set, cover)
 }
 
+fn melee_members<'a>(statics: &'a [UnitStatic], next: &State, parts: &'a [(usize, Scratch, Ctx)]) -> Vec<crate::dice::Shooter<'a>> {
+    parts.iter().map(|(mi, sc, att)| {
+        let u = &statics[next.roster.profile[*mi]];
+        crate::dice::Shooter { profiles: &u.melee, keep: &sc.keep, attacks: &sc.attacks, att, owner: &u.name }
+    }).collect()
+}
+
 /// `strike_phase` with the charge's "closest valid target" verdict (ruling R1), judged by the caller on the pre-move board.
 #[allow(clippy::too_many_arguments)]
 fn strike_phase_closest(
@@ -9590,7 +9606,7 @@ fn strike_phase_closest(
     // movement this round. Older replays use the charge distance instead.
     // The next line gives +1 Defense on a qualifying charge. In distance-based replays the charge must exceed the gate.
     let gate = if def.guarded_charge_over_in > 0.0 { def.guarded_charge_over_in } else { crate::combat::LONG_RANGE_IN };
-    if charging && def.guarded && def.guarded_gap_open(charge_from_in, gate) && !def.sturdy_boost_gates_guarded && (seams.tray_exact || def.guarded_charge_over_in > 0.0) {
+    if charging && def.guarded && !def.picks_defense() && def.guarded_gap_open(charge_from_in, gate) && !def.sturdy_boost_gates_guarded && (seams.tray_exact || def.guarded_charge_over_in > 0.0) {
         let saves = crate::combat::guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), true, def.def_floor());
         say_rule(tray, "guarded", def.side, || format!("{} ({}): {} — +1 Defense (saves on {}+)",
             ut.name, def.guarded_name, def.guarded_why("charged", gate), saves.clamp(BEST_HIT_TARGET, 6)));
@@ -9726,19 +9742,7 @@ fn strike_phase_closest(
             }
         }
     }
-    let members: Vec<crate::dice::Shooter<'_>> = parts
-        .iter()
-        .map(|(mi, sc, att)| {
-            let um = &statics[next.roster.profile[*mi]];
-            crate::dice::Shooter {
-                profiles: &um.melee,
-                keep: &sc.keep,
-                attacks: &sc.attacks,
-                att,
-                owner: &um.name,
-            }
-        })
-        .collect();
+    let members = melee_members(statics, next, &parts);
     // CLASS FIX (external review 03.09. item 3 / F9, `acts::rule_on`): a
     // pre-epoch record with the boolean legacy-OFF (or absent) stays
     // unaffected; `rules_epoch >= 1` (fresh games from this build on) turns
@@ -9790,7 +9794,7 @@ fn strike_phase_closest(
         let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);
         (def.defense + hs.ctx.defense - us.ctx.defense, hs.name.clone())
     });
-    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), tray);
+    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), if charging { shot.impact_save.take() } else { None }, tray);
     // WAVE 3, rules-must-log — the melee leg's Boost shape fired (no distance
     // here; the gated aliases never reach a melee save batch, exactly the
     // table's own `dist_in: -1.0` read, main.gd:6119).
@@ -10183,6 +10187,16 @@ fn impact_phase(
     if parry_dice > 0 {
         return impact_with_parry(statics, next, si, ti, us, ut, pools, parry_dice, Some((charge_from_in, exact)), tray, shot, tally_post_regen, seams);
     }
+    // One defense for every Impact pool and the following strikes, chosen before seeing any dice.
+    let versatile = ut.ctx.guarded_name == "Versatile Defense" && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    shot.impact_save = None;
+    if versatile && pools.iter().any(|&(n, _)| n > 0) {
+        let mut def = ctx_live(ctx_of(ut, next, ti), statics, next, ti, true, rules_epoch);
+        def.side = next.player[ti];
+        let parts = melee_parts(statics, next, si, ti, seams);
+        shot.impact_save = crate::dice::versatile_defense::pick(&melee_members(statics, next, &parts), &def, &ut.name,
+            charge_from_in, true, &pools, None, tray, shot).map(|d| d.guarded);
+    }
     // The line names the host's rating; a host without the rule names its hero's (only reachable from `EPOCH_116_HERO_IMPACT`).
     let rating_of = |host: i64, of: fn(&Ctx) -> i64| if host > 0 || hero_dice == (0, 0) { host } else {
         next.attached[si].iter().filter(|&&h| next.alive[h] > 0).map(|&h| of(&statics[next.roster.profile[h]].ctx)).max().unwrap_or(0)
@@ -10204,6 +10218,9 @@ fn impact_phase(
         }
         let mut def = ctx_of_melee(ut, next, ti, rules_epoch);
         def.side = next.player[ti];
+        if versatile {
+            def = Ctx { guarded: shot.impact_save == Some(true), round: next.round, act_moved_round: next.act_moved_round[ti], rules_epoch, ..def };
+        }
         let r = crate::dice::impact_saves_with_tray(
             hits, ap, &def, &ut.name, Some((charge_from_in, exact)), tray,
         );
@@ -13291,7 +13308,7 @@ fn versatile_latch(
     guarded: bool,
     prof: Option<&ShootProfile>,
     log: &mut Vec<String>,
-    tray: Option<&mut Tray>,
+    mut tray: Option<&mut Tray>,
     rules_epoch: u32,
 ) -> (i64, i64, bool) {
     if next.versatile_pick_round[mi] == next.round {
@@ -13303,12 +13320,19 @@ fn versatile_latch(
             p.versatile_say_name.as_str()),
         None => (0, false, "Versatile Attack", ""),
     };
-    let (hit_mod, ap_mod) = crate::combat::versatile_best_mode(
+    let best = crate::combat::versatile_best_mode(
         hit_target,
         crate::combat::guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), guarded, def.def_floor()),
         ap,
         bane,
     );
+    // Ask the player's own pick (`versatile_mode:<unit>`) before the strike dice, matching the volley (`dice.rs`);
+    // no choice offered or unanswered keeps the computer's best mode.
+    let (hit_mod, ap_mod) = match tray.as_deref_mut().and_then(|t| t.versatile_mode()) {
+        Some(true) => (0, 1),
+        Some(false) => (1, 0),
+        None => best,
+    };
     next.versatile_pick_round[mi] = next.round;
     next.versatile_pick_mode[mi] = if ap_mod > 0 { 2 } else { 1 };
     say_versatile_pick(rule_name, say_name, &statics[next.roster.profile[mi]].name, ap_mod > 0, next.player[mi], log, tray, rules_epoch);
@@ -14394,11 +14418,24 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     if !t.is_valid() { return None; }
     let chain = post_melee_chain(next, si, seams.hero_attach);
     let fought = post_melee_chain(next, ti, seams.hero_attach);
+    // AoF: Regiments (Advanced Rules v3.6.1 p.11): a block steps straight back with its facing kept, measured from its
+    // square bases; a blocked straight path takes the closest legal translation.
+    let block = crate::regiment::block(next, si).filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION));
+    let gap_of = |st: &State| match block {
+        Some(_) => {
+            let rects = crate::regiment_move::standing_rects(st, si);
+            (0..st.units())
+                .filter(|&v| st.alive[v] > 0 && !st.dormant[v] && st.player[v] != st.player[si] && !st.positions[v].is_empty())
+                .map(|v| crate::regiment::rects_gap_m(&rects, st, v) / IN2M)
+                .fold(f64::INFINITY, f64::min)
+        }
+        None => min_all_enemy_gap_in(st, &chain),
+    };
     let movers: Vec<crate::mv::step::Mover> = chain.iter()
         .flat_map(|&u| (0..next.positions[u].len()).map(move |m| crate::mv::step::Mover { unit: u, model: m }))
         .collect();
     if movers.is_empty() { return None; }
-    let before_gap = min_all_enemy_gap_in(next, &chain);
+    let before_gap = gap_of(next);
     if before_gap >= 1.0 && crate::mv::legal::rest_illegal(next, t, &chain, seams.rules_epoch).is_empty() {
         let end = movers.iter().map(|m| geom::to_f32(next.positions[m.unit][m.model])).collect();
         return Some(PostMeleeSep { movers, end, dist_in: 0.0, separated_1in: true });
@@ -14426,7 +14463,7 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     let before_clear: Vec<bool> = (0..next.units())
         .map(|v| next.alive[v] > 0 && !next.dormant[v] && next.player[v] != side && min_unit_enemy_gap_in(next, &chain, v) >= 1.0 - 0.01)
         .collect();
-    let away = pullback_away_dir(next, &chain, &fought);
+    let away = block.map_or_else(|| pullback_away_dir(next, &chain, &fought), |b| { let (s, c) = b.facing_rad.sin_cos(); [-s, -c] });
 
     // Returns (wall_blocked, Option<(end, gap, full_sep)>). `wall_blocked` stops scanning further along that ray.
     let eval = |dir: [f64; 2], d_in: f64| -> (bool, Option<(Vec<geom::V3>, f64, bool)>) {
@@ -14464,7 +14501,18 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
         {
             return (false, None);
         }
-        let gap = min_all_enemy_gap_in(&cand, &chain);
+        if block.is_some() {
+            // the square corners too: on the table, and on no other unit
+            let rects = crate::regiment_move::standing_rects(&cand, si);
+            let he = t.board_in().map(|v| v * t.in2m() / 2.0 + 1e-6);
+            let table = crate::terrain::Obb { c: [0.0, 0.0], he, yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+            if !rects.iter().all(|r| crate::regiment::obb_inside(r, &table))
+                || (0..cand.units()).any(|v| !chain.contains(&v) && cand.alive[v] > 0 && !cand.dormant[v] && crate::regiment::rects_hit(&rects, &cand, v, 0.0005))
+            {
+                return (false, None);
+            }
+        }
+        let gap = gap_of(&cand);
         let full = ill.is_empty() && gap >= 1.0;
         (false, Some((end, gap, full)))
     };
@@ -14516,6 +14564,10 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
                 };
                 if take { best_part = Some((gap, d, deg.abs(), end)); }
             }
+        }
+        // a block that reaches 1" straight back looks no further; when that is blocked, the shortest translation wins
+        if block.is_some() && deg == 0.0 && best_full.is_some() {
+            break;
         }
     }
     if let Some((dist_in, _, end)) = best_full {
@@ -14681,6 +14733,13 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             let trails: Vec<Vec<[f32; 2]>> = r.movers.iter().zip(&r.end).map(|(m, e)| {
                 vec![t.to_inch(geom::to_f32(next.positions[m.unit][m.model])), t.to_inch(*e)]
             }).collect();
+            // AoF: Regiments: the block's anchor steps back with its models
+            let pose = crate::regiment::block(next, winner).filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION))
+                .and_then(|_| next.regiment.get(winner).copied().flatten()).zip(r.movers.first().zip(r.end.first())).map(|(mut p, (m, e))| {
+                    let a = geom::to_f32(next.positions[m.unit][m.model]);
+                    (p.anchor[0], p.anchor[2]) = (p.anchor[0] + f64::from(e[0] - a[0]), p.anchor[2] + f64::from(e[2] - a[2]));
+                    (winner, p)
+                });
             let flying = next.profile(winner).special_rules.iter().any(|sr| sr == "Flying");
             let dangerous: Vec<bool> = r.movers.iter().zip(&trails).map(|(m, leg)| {
                 !flying && crate::mv::step::leg_crosses(
@@ -14703,7 +14762,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 call: None,
                 charge_cut: false,
                 notes: Default::default(),
-                pose: None, hit: None,
+                pose, hit: None,
             }
         });
         let what = if separated { "moves back 1\" (the charger separates)" } else { "moves back partially (blocked from full 1\" separation)" };
@@ -15463,7 +15522,7 @@ fn resolve_with(
         // The skirmish Jumping rule: the jumps `check_move` accepted for this placement, read off the START positions.
         let jumps = match (cover, dice.is_some()) {
             (Cover::Board(t), true) => crate::activation::jump_dice_of(&next, si, seams, t,
-                &crate::activation::Drop { pose: None, mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default() }),
+                &crate::activation::Drop { pose: None, bounding_in: 0.0, mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default() }),
             _ => Vec::new(),
         };
         if seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si) {
