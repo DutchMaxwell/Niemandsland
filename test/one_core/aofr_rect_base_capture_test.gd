@@ -6,7 +6,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
-const BLOCK_EPOCH := 201   # PENDING_EPOCH_AOFR_BLOCK_MOVE
+const BLOCK_EPOCH := AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
 
 var _runner: GdUnitSceneRunner
 var _main: Node

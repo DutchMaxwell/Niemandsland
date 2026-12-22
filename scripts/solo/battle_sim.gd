@@ -646,10 +646,10 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 	for m in u.models:
 		wounds_max.append((m as ModelInstance).wounds_max)
 	var bands := SoloController.sim_move_bands(u)
-	# An AoF: Regiments square or rectangular base carries its own width and depth from the block epochs (201,
-	# PENDING_EPOCH_AOFR_BLOCK_MOVE: the block's outline reads them); older games keep the longer side for both.
+	# An AoF: Regiments square or rectangular base carries its own width and depth from the block epochs (the block's
+	# outline reads them); older games keep the longer side for both.
 	var sized: bool = u.unit_properties.get("base_is_oval", false) \
-		or (u.unit_properties.get("base_is_square", false) and AiActRecorder.rules_epoch >= 201)
+		or (u.unit_properties.get("base_is_square", false) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	var profile := {
 		"unit_id": u.unit_id, "name": u.get_name(), "quality": u.get_quality(),
 		"defense": u.get_defense(), "tough": maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(u, false), "Tough"), 1),

@@ -7616,7 +7616,7 @@ func _deploy_base_rows(models: Array) -> Array:
 		var props: Dictionary = (mi.unit as GameUnit).unit_properties if mi.unit is GameUnit else {}
 		var oval := bool(props.get("base_is_oval", false))
 		var round_mm := int(props.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM))
-		var sized := oval or (bool(props.get("base_is_square", false)) and AiActRecorder.rules_epoch >= 201)   # as `_unit_profile`
+		var sized := oval or (bool(props.get("base_is_square", false)) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)   # as `_unit_profile`
 		rows.append([oval, int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm,
 			int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm,
 			int(mi.properties.get("tough", 1)) if mi.properties else 1])
