@@ -117,7 +117,7 @@ invocation and the gdUnit4 test runner), see [`docs/DEVELOPMENT.md`](docs/DEVELO
 | Regiments (AoF:R) | |
 |---|---|
 | Toggle 45° arc quadrants (front/flank/rear) — selected unit | `F` (nothing selected: all regiments) |
-| Cycle frontage (models per rank) on selected regiments | `B` |
+| Cycle frontage (models per rank) on selected regiments in sandbox and manual play | `B` |
 | Axis-locked drag (forward/backward only) | drag a regiment, then hold `Shift` (holding `Shift` before the press measures instead) |
 | Mouse-driven rotation (R held) | `R` (drag mouse) |
 | Take/revive casualties (pooled Tough(1)) | Right-click model → `W` |
