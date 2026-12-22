@@ -666,6 +666,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 		game_unit.activate(1)
 		ended = true
 		activation_committed.emit(game_unit)
+		if main_node != null and main_node.has_method("hotseat_offer_ambush_redeploy"):
+			await main_node.call("hotseat_offer_ambush_redeploy", game_unit)
 		if main_node != null and main_node.has_method("hotseat_record_activation"):
 			# 2.6b: awaiting the door lets a round end (and its round-start recovery roll) finish
 			# before the activation is closed out.
@@ -2906,6 +2908,9 @@ func _consume_transport_activation(unit: GameUnit, verb: String) -> void:
 	_transport_log("%s spends its activation to %s (any move action — %s)" % [
 		str(unit.unit_properties.get("name", "unit")), verb, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 	activation_committed.emit(unit)
+	var main_node := get_node_or_null("/root/Main")
+	if main_node != null and main_node.has_method("hotseat_offer_ambush_redeploy"):
+		await main_node.call("hotseat_offer_ambush_redeploy", unit)   # a transport move ends an activation too
 	unit_activated.emit(unit)
 
 

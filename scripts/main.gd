@@ -1617,6 +1617,14 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 	return _solo_ambush_redeploy_execute(gu)
 
 
+## Two humans: the Ambush Re-Deployment "may" at the end of `gu`'s activation, on a table the engine runs (there the round
+## start asks for the return). The activation menu calls it BEFORE the turn moves on: it may be the round's last one.
+func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
+	if _solo_engine_automatic() and gu != null and not _solo_is_ai_unit(gu):
+		_ensure_solo_controller()   # a table that never attacked has no controller yet
+		await _solo_try_ambush_redeploy(gu)
+
+
 ## The withdrawal itself (decision already taken): the unit leaves the table into Ambush reserve with
 ## an exact return date. Split from the prompt so the mechanics are drivable without a dialog.
 func _solo_ambush_redeploy_execute(gu: GameUnit) -> bool:
@@ -1831,8 +1839,6 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 			if not core_beats:
 				CoreActivation.hold_beats(self, gu, "activation")
 				await CoreActivation.run_surprise(self, gu)   # DOOR-1b / OD-4: a room without an AI seat gets the burst too
-			# Ambush Re-Deployment: the "may" at the end of the activation, asked of the owner with two humans too.
-			await _solo_try_ambush_redeploy(gu)
 		return
 	# ONE reply per unit per round (round 7, finding 5): the radial activation marker is a TOGGLE, so
 	# un-marking and re-marking a unit (a mis-click fix, or re-marking after an attack) re-emitted

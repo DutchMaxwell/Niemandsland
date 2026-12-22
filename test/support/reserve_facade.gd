@@ -127,3 +127,8 @@ static func in_arrival_pool(main: Node, gu: GameUnit) -> bool:
 ## Presses the movement-cap button `mode` (Advance / Rush / Charge) as the player does.
 static func press_movement_cap(main: Node, mode: int) -> void:
 	(main._movement_cap_buttons[mode] as Button).pressed.emit()
+
+
+## The radial menu's activation signal, as the table hears it for `gu`.
+static func human_activated(main: Node, gu: GameUnit) -> void:
+	await main._on_solo_human_activated(gu)
