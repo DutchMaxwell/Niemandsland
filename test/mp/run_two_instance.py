@@ -895,6 +895,9 @@ class Run:
         atomic_json(self.run_dir / f"{name}-after.json", {"name": f"{name}-after", **after})
         print(f"[mp2] PASS {name} ({expect}): round on both peers after {latency:.1f}s, ids {ids} kept")
 
+    def host_handshakes(self) -> int:
+        return sum("passed handshake" in line for line in self.clients["host"].lines)
+
     def link_cut_scenario(self) -> None:
         """Step 23 / test 5 on the laptop: the host's link is cut for LINK_CUT_S (the Windows host's
         WLAN off), then restored. Proven here, on the production code path: the host comes back with
@@ -934,6 +937,7 @@ class Run:
         )
         self.checkpoint("link-cut-pending", states)
         assert self.proxy is not None
+        handshakes = self.host_handshakes()
         started = time.monotonic()
         self.proxy.cut(LINK_CUT_S)
         print(f"[mp2] link-cut: host link cut for {LINK_CUT_S:.0f}s")
@@ -943,6 +947,10 @@ class Run:
             "the host rejoined with the owner prompt still open",
             lambda s: ("relay_reconnected" in [e.get("e") for e in s["host"].get("link_events", [])]
                        or "host_rejoined" in [e.get("e") for e in s["host"].get("link_events", [])])
+            # A host that rejoined still holds the guest's old seat until the relay flushes it: only the guest's new
+            # handshake says that the session stands again.
+            and ("relay_reconnected" in [e.get("e") for e in s["host"].get("link_events", [])]
+                 or self.host_handshakes() > handshakes)
             and s["host"].get("session_ready") and s["guest"].get("session_ready")
             and s["host"].get("save_prompt_visible") is True
             and s["guest"].get("remote_save_wounds", -1) == -1,
