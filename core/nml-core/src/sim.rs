@@ -4956,11 +4956,21 @@ fn has_shoot_target(statics: &[UnitStatic], state: &State, arty: usize, seams: S
         if reach <= 0.0 || geom::dist_in(&state.positions[arty], &state.positions[e]) > reach {
             continue;
         }
-        if indirect || rule_sight(state, board, arty, e, seams) {
+        if indirect || (rule_sight(state, board, arty, e, seams) && crate::regiment::front_arc_open(state, arty, e, seams.rules_epoch)) {
             return true;
         }
     }
     false
+}
+
+/// AoF: Regiments Advanced Rules v3.6.1, Who Can Shoot: the log names how many of member `mi`'s models have the target in
+/// their front arc when not all do, also when none has and the volley is not fired.
+fn say_front_arc(statics: &[UnitStatic], state: &State, mi: usize, ti: usize, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) {
+    let Some((n, m)) = crate::regiment::front_arc_count(state, mi, ti, seams.rules_epoch).filter(|&(n, m)| n < m) else { return };
+    let name = |u: usize| &statics[state.roster.profile[u]].name;
+    let line = format!("Front arc: {n} of {m} {} models have {} in their front arc", name(mi), name(ti));
+    say_rule(tray, "front_arc", state.player[mi], || line.clone());
+    shot.log.push(line);
 }
 
 /// `EPOCH_85_INDIRECT_GATE` (table twin `_solo_pick_overlay_target`, whose per-shot sight count ignores LOS for a weapon's own Indirect;
@@ -5226,9 +5236,10 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
 }
 
 /// Lead ruling R1: an enemy is a valid SHOT target of `from` when it is in line of sight and within `range_in` (the longest
-/// firing weapon's range) of `from`'s nearest model.
-pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64) -> bool {
+/// firing weapon's range) of `from`'s nearest model, and for a Regiments block in a model's front arc (Who Can Shoot).
+pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64, rules_epoch: u32) -> bool {
     state.sees_idx(from, e)
+        && crate::regiment::front_arc_open(state, from, e, rules_epoch)
         && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M) <= range_in
 }
 
@@ -9027,6 +9038,7 @@ fn sighted_profiles_of(
     }
     let guided_shoot = guided.then(|| us.indirect_stamp.indirect_copies(&us.shoot));
     let granted_unstop = shooting_unstoppable_granted(statics, state, mi, Some(ti), sc.rules_epoch);
+    let arc = crate::regiment::shooting_arc(state, mi, sc.rules_epoch);
     for (i, p) in guided_shoot.as_deref().unwrap_or(&us.shoot).iter().enumerate() {
         let bonus = p.reach_bonus_in.max(granted);
         if (p.range as f64) + bonus + mark_range < d {
@@ -9042,7 +9054,7 @@ fn sighted_profiles_of(
         let lost = p.indirect_los_needs_hold && !held; // Rules 3.6 (SHO-01a): the waiver needs Hold
         let seen = sight::sighted_count(state, zones, &blockers, mi, ti, reach,
             profile_waives_sight(p.indirect, p.indirect_ignores_los.unwrap_or(true) && !lost, own_indirect, mark_indirect),
-            rule_on(sc.rules_epoch, EPOCH_66_DISTANCE_TRUTH), sc.rules_epoch);
+            rule_on(sc.rules_epoch, EPOCH_66_DISTANCE_TRUTH), arc, sc.rules_epoch);
         if let Some(n) = sc.sighted.get_mut(i) {
             *n = seen;
             let after_aircraft = sight_reach_for(printed, state.aircraft[ti], &Ctx { ranged_shrouding: false, ..*def }, unstop, sc.rules_epoch);
@@ -15861,8 +15873,9 @@ fn resolve_with(
                     Cover::Board(t) if t.is_valid() && rule_on(sc.rules_epoch, EPOCH_73_V36) => {
                         let zones = board_zones(t, seams.shelf_sight, seams.rules_epoch);
                         let chain = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach));
-                        let seen_by = chain.filter(|&m| next.alive[m] > 0).find(|&m| sight::unit_sees(&next, &zones, m, ti, sc.rules_epoch));
-                        blind_host_hero = seen_by.filter(|&m| m != si && next.alive[si] > 0);
+                        let seen_by = chain.filter(|&m| next.alive[m] > 0).find(|&m| sight::unit_can_shoot(&next, &zones, m, ti, sc.rules_epoch));
+                        // a host that sees the target outside its front arc is not blind: the volley's "Front arc" line says why
+                        blind_host_hero = seen_by.filter(|&m| m != si && next.alive[si] > 0 && !sight::unit_sees(&next, &zones, si, ti, sc.rules_epoch));
                         seen_by.is_some()
                     }
                     Cover::Board(t) if t.is_valid() => !t.los_blocked_at(
@@ -15887,12 +15900,14 @@ fn resolve_with(
             // The volley_shots record (shoot-target door): no chain member sees the target, so there is no volley; one row
             // without a weapon says so, with the chain's reach (so a target also out of reach reads as such).
             if !(plan.is_some() || sighted) {
-                if let Some((tray, _)) = dice.as_mut() {
+                if let Some((tray, shot)) = dice.as_mut() {
+                    say_front_arc(statics, &next, si, ti, seams, tray, shot);
+                    let why = if crate::regiment::front_arc_open(&next, si, ti, seams.rules_epoch) { "no line of sight" } else { "outside the front arc" };
                     tray.note_shot(|exact| {
                         let (reach, cut) = cut_reach_record(statics, &next, si, ti, seams);
                         let hold_lost = !indirect_held && statics[pi_s].shoot.iter().any(|p| p.indirect && p.indirect_los_needs_hold);
                         crate::dice::VolleyShot { target: shoot_key.clone(), member: next.roster.keys[si].clone(), weapon: String::new(),
-                            index: usize::MAX, attacks: 0, models: 0, why: "no line of sight", exact, reach, cut, hold_lost }
+                            index: usize::MAX, attacks: 0, models: 0, why, exact, reach, cut, hold_lost }
                     });
                 }
             }
@@ -15933,7 +15948,7 @@ fn resolve_with(
                         let profiles = folded_slice(&us.shoot, &sc);
                         let fire_in = sc.keep.iter().map(|&pi| profiles[pi].range as f64).fold(0.0, f64::max);
                         att.target_closest = closest_valid_target(&next, si, ti, seams.rules_epoch,
-                            |e| valid_shot_target(&next, si, e, fire_in));
+                            |e| valid_shot_target(&next, si, e, fire_in, seams.rules_epoch));
                     }
                     let mut def = ctx_of(ut, &next, ti);
                     // FAB-A5 (`EPOCH_79_EV_MOVED_ROUND`, `def.moved_round` against `def.round`): the target's own move stamp.
@@ -16224,12 +16239,7 @@ fn resolve_with(
                                         }
                                     }
                                 }) else { continue };
-                                // AoF: Regiments: the log names how many of the member's models have the target in their front arc.
-                                if let Some((n, m)) = crate::regiment::front_arc_count(&next, mi, g.ti, seams.rules_epoch).filter(|&(n, m)| n < m) {
-                                    let line = format!("Front arc: {n} of {m} {} models have {} in their front arc", um.name, ut_g.name);
-                                    say_rule(tray, "front_arc", next.player[si], || line.clone());
-                                    shot.log.push(line);
-                                }
+                                say_front_arc(statics, &next, mi, g.ti, seams, tray, shot);
                                 // The volley_shots record: what this member fires, as selected above (the step path only).
                                 for (k, &pi) in msc.keep.iter().enumerate() {
                                     tray.note_shot(|exact| crate::dice::VolleyShot {
@@ -16308,7 +16318,7 @@ fn resolve_with(
                                 let fire_in = statics[next.roster.profile[*mi]].shoot.iter().enumerate()
                                     .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
                                 att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                                    && closest_valid_target(&next, *mi, g.ti, seams.rules_epoch, |e| valid_shot_target(&next, *mi, e, fire_in));
+                                    && closest_valid_target(&next, *mi, g.ti, seams.rules_epoch, |e| valid_shot_target(&next, *mi, e, fire_in, seams.rules_epoch));
                                 if att.instinctive_hit_bonus > 0
                                     && instinctive_applies(&next, *mi, g.ti, seams.rules_epoch)
                                 {

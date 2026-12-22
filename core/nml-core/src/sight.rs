@@ -52,6 +52,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::acts::{rule_on, CURRENT_RULES_EPOCH, EPOCH_127_ROTATED_GRID_CELLS, EPOCH_66_DISTANCE_TRUTH, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_94_PARITY_BATCH};
 use crate::geom::{self, BaseShape};
+use crate::regiment::{shooting_arc, ModelArc};
 use crate::state::State;
 use crate::terrain::{self, Terrain};
 
@@ -822,6 +823,7 @@ fn blockers_of_at(state: &State, from: usize, to: usize, rules_epoch: u32, heigh
 /// (:4141-4145, GF v3.5.1 p.4 "measure from the closest point") is added here,
 /// which is also the fix for the port's centre-to-centre range gate.
 /// `indirect` waives the sight half and keeps the range gate (:4136-4138).
+/// `arc` is the caller's: a SHOT hands in `regiment::shooting_arc`, a question of sight alone hands in `None`.
 #[allow(clippy::too_many_arguments)]
 pub fn sighted_count(
     state: &State,
@@ -832,6 +834,7 @@ pub fn sighted_count(
     reach_in: f64,
     indirect: bool,
     horizontal_sort: bool,
+    arc: Option<ModelArc>,
     rules_epoch: u32,
 ) -> i64 {
     let mut targets: Vec<[f64; 3]> = Vec::new();
@@ -842,8 +845,6 @@ pub fn sighted_count(
     let (from_h, to_h) = (unit_height_m(state, member, rules_epoch), unit_height_m(state, target, rules_epoch));
     let to_air = state.aircraft[target];
     let range_m = reach_in * IN2M + from_r + to_r;
-    // AoF: Regiments (`PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING`): a block's model sees only into its own front arc.
-    let arc = crate::regiment::shooting_arc(state, member, rules_epoch);
     sighted_models(&state.positions[member], &targets, range_m, horizontal_sort, |sp, tp| {
         indirect
             || (arc.is_none_or(|a| a.holds(sp, tp, to_r))
@@ -991,9 +992,19 @@ pub const UNBOUNDED_RANGE_IN: f64 = 9999.0;
 /// volumes and every other unit's bases included, the range half switched off. Only the model HEIGHTS follow
 /// `rules_epoch` (an oval base reads its mean axis from `EPOCH_73_V36`); the rest still reads `CURRENT_RULES_EPOCH`.
 pub fn unit_sees(state: &State, zones: &[Zone], i: usize, j: usize, rules_epoch: u32) -> bool {
+    any_sighted(state, zones, i, j, None, rules_epoch)
+}
+
+/// `unit_sees` for a SHOT: one model of `i` both sees `j` and has it in its front arc (`regiment::shooting_arc`; every
+/// unit without a block shoots all round, so the two answers are one). Spells, Marks and buffs ask `unit_sees`.
+pub fn unit_can_shoot(state: &State, zones: &[Zone], i: usize, j: usize, rules_epoch: u32) -> bool {
+    any_sighted(state, zones, i, j, shooting_arc(state, i, rules_epoch), rules_epoch)
+}
+
+fn any_sighted(state: &State, zones: &[Zone], i: usize, j: usize, arc: Option<ModelArc>, rules_epoch: u32) -> bool {
     let blockers = blockers_of_at(state, i, j, CURRENT_RULES_EPOCH, rules_epoch);
     sighted_count(state, zones, &blockers, i, j, UNBOUNDED_RANGE_IN, false,
-        rule_on(CURRENT_RULES_EPOCH, EPOCH_66_DISTANCE_TRUTH), rules_epoch) > 0
+        rule_on(CURRENT_RULES_EPOCH, EPOCH_66_DISTANCE_TRUTH), arc, rules_epoch) > 0
 }
 
 /// `BattleSim.capture`'s sight sweep (battle_sim.gd:1563-1576) as one row-major
@@ -1274,7 +1285,7 @@ mod tests {
         let blockers = blockers_of(&st, 0, 2, 95);
         for reach in 0..=40 {
             assert_eq!(sighted_in_snapshot(&shooter, &target, &ask(reach as f64, 95), &[], &blockers, |_| false, None),
-                sighted_count(&st, &[], &blockers, 0, 2, reach as f64, false, true, 95), "reach {reach}");
+                sighted_count(&st, &[], &blockers, 0, 2, reach as f64, false, true, None, 95), "reach {reach}");
         }
     }
 

@@ -15,7 +15,8 @@
 //! The block frame (design L14): full start frontage wide, back to the rear of the last occupied rank, its front edge on the
 //! pose's anchor. The frame is only the move and pivot frame; distances are measured from real bases (later steps).
 //!
-//! The shooting arc (`shooting_arc`) is read by `sight::sighted_count`; the rest waits for the change's later tasks. Slots, rows and front rows below follow
+//! The shooting arc (`shooting_arc`) is read by the shooting callers alone (the volley's die count and sight, the menu's
+//! shot offers); the rest waits for the change's later tasks. Slots, rows and front rows below follow
 //! AoF: Regiments Advanced Rules v3.6.1, Unit Formations, Heroes & Units with Mixed Base Sizes and Melee Resolution.
 //!
 //! Rectangles (`terrain::Obb`, world XZ metres: centre, half extents along the local x and z axes, yaw as Godot's
@@ -139,7 +140,8 @@ impl ModelArc {
 }
 
 /// Unit `u`'s per-model shooting arc from `PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING`: `None` before it and for every unit
-/// without a block (any other game system, a joined hero), whose models see all round as before.
+/// without a block (any other game system, a joined hero), whose models shoot all round as before. Shooting alone asks
+/// it: a rule that needs line of sight only (a spell, a Mark, a buff) is not limited to the front arc.
 pub fn shooting_arc(state: &State, u: usize, rules_epoch: u32) -> Option<ModelArc> {
     if !rule_on(rules_epoch, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING) {
         return None;
@@ -159,6 +161,11 @@ pub fn front_arc_count(state: &State, u: usize, t: usize, rules_epoch: u32) -> O
         .collect();
     let own = &state.positions[u];
     Some((own.iter().filter(|&&sp| targets.iter().any(|&(tp, r)| arc.holds(sp, tp, r))).count(), own.len()))
+}
+
+/// Does any model of `u` have target `t` in its front arc (`front_arc_count`)? True where no arc applies.
+pub fn front_arc_open(state: &State, u: usize, t: usize, rules_epoch: u32) -> bool {
+    front_arc_count(state, u, t, rules_epoch).is_none_or(|(n, _)| n > 0)
 }
 
 /// Models per row in a unit of five or ten, and in a unit of three or six (AoF: Regiments Advanced Rules v3.6.1, Unit
@@ -868,7 +875,7 @@ mod tests {
     }
 
     fn sighted(st: &crate::state::State, epoch: u32) -> i64 {
-        crate::sight::sighted_count(st, &[], &[], 0, 2, 24.0, false, true, epoch)
+        crate::sight::sighted_count(st, &[], &[], 0, 2, 24.0, false, true, shooting_arc(st, 0, epoch), epoch)
     }
 
     /// L3: a model's front arc runs from its base's front edge along the 45-degree rays out of its front corners; a
@@ -885,19 +892,21 @@ mod tests {
         assert!(turned.holds([0.0; 3], [0.0, 0.0, -0.5], 0.0) && !turned.holds([0.0; 3], [0.0, 0.0, 0.5], 0.0));
     }
 
-    /// From the epoch a target fully behind the rank has no shooter (and no unit sight, so it is not offered); a target
+    /// From the epoch a target fully behind the rank has no shooter, though the unit still sees it; a target
     /// off to the front-left is in the arc of only the two models nearest it; before the epoch every model sees both.
     #[test]
     fn only_models_with_the_target_in_their_front_arc_shoot_from_the_epoch() {
         let behind = rank_and_target(REGIMENTS, [0.0, 0.0, -0.3]);
         assert_eq!((sighted(&behind, ARC - 1), sighted(&behind, ARC)), (5, 0));
-        assert!(crate::sight::unit_sees(&behind, &[], 0, 2, ARC - 1) && !crate::sight::unit_sees(&behind, &[], 0, 2, ARC));
+        assert!(crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC - 1) && !crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC));
+        assert!(crate::sight::unit_sees(&behind, &[], 0, 2, ARC), "sight itself knows no arc");
+        assert!(front_arc_open(&behind, 0, 2, ARC - 1) && !front_arc_open(&behind, 0, 2, ARC));
         assert_eq!(front_arc_count(&behind, 0, 2, ARC), Some((0, 5)));
         let aside = rank_and_target(REGIMENTS, [0.13, 0.0, 0.1]);
         assert_eq!((sighted(&aside, ARC - 1), sighted(&aside, ARC)), (5, 2));
         assert_eq!(front_arc_count(&aside, 0, 2, ARC), Some((2, 5)));
         assert_eq!(front_arc_count(&aside, 0, 2, ARC - 1), None);
-        assert_eq!(sighted(&aside, ARC), crate::sight::sighted_count(&aside, &[], &[], 0, 2, 24.0, true, true, ARC) - 3,
+        assert_eq!(sighted(&aside, ARC), crate::sight::sighted_count(&aside, &[], &[], 0, 2, 24.0, true, true, shooting_arc(&aside, 0, ARC), ARC) - 3,
             "Indirect waives the arc with the sight");
     }
 

@@ -7,7 +7,7 @@ use super::*;
     /// `boost_line`'s carrier as an AoF: Regiments block of five 25 mm models in one rank facing +z, and the target `b`
     /// a single model at `at` (metres).
     fn rank_volley(epoch: u32, at: [f64; 3]) -> (State, Vec<UnitStatic>) {
-        let (mut st, statics) = boost_line("aof", "havoc_dwarves", &[], epoch);
+        let (mut st, mut statics) = boost_line("aof", "havoc_dwarves", &[], epoch);
         let k = st.roster.profile[0];
         let mut list = st.profiles.list.clone();
         list[k].game_system = "aofr".into();
@@ -22,7 +22,9 @@ use super::*;
         st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0, 0.0, 0.0125], frontage: 5, start_models: 5 });
         st.positions[2] = vec![at];
         Rc::make_mut(&mut st.radii)[2] = vec![0.0125];
-        st.positions[1] = vec![[-2.0, 0.0, -2.0]];
+        (st.alive[2], st.wounds[2], statics[2].model_count, statics[2].wounds_max) = (1, vec![1], 1, vec![1]);
+        st.positions[1] = vec![[-0.5, 0.0, -0.5]];
+        (st.attached, st.attached_to) = (Rc::new(vec![Vec::new(); 4]), Rc::new(vec![None; 4]));
         (st, statics)
     }
 
@@ -37,4 +39,75 @@ use super::*;
         assert!(line(&run_marked(&st, &statics, ARC - 1, &[])).is_empty(), "before the epoch nothing changes");
         let (st, statics) = rank_volley(ARC, [0.0, 0.0, 0.3]);
         assert!(line(&run_marked(&st, &statics, ARC, &[])).is_empty(), "all five see it: no line");
+    }
+
+    /// A 6x4 ft board with nothing on it: every sight line is open.
+    fn open_board() -> crate::terrain::Terrain {
+        crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
+            cell_params: crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+            ..Default::default()
+        })
+    }
+
+    fn moved_volley(st: &State, statics: &[UnitStatic], action: &Action, epoch: u32) -> ShootResult {
+        let seams = Seams { rules_epoch: epoch, sighting: true, moved_shoot: true, hero_attach: true, ..Seams::default() };
+        let (mut rng, mut tray) = (crate::rng::GodotRng::new(0), Tray::seeded(7));
+        resolve_stochastic_tray_on_board(statics, st, action, &open_board(), seams, &mut rng, &mut tray).unwrap().1
+    }
+
+    /// A block that advances 3" ahead and fires at a target its front arc never held: no model shoots, and the log says
+    /// so with the count (rules-must-log), not with silence.
+    #[test]
+    fn a_moved_volley_with_no_model_in_arc_names_the_front_arc() {
+        let (st, statics) = rank_volley(ARC, [0.0, 0.0, -0.3]);
+        let mut action = advance_shoot("b");
+        action.dest = Some([0.0, 0.0, 3.0 * IN2M]);
+        let run = |epoch: u32| moved_volley(&st, &statics, &action, epoch);
+        let shot = run(ARC);
+        assert!(!shot.rolls.iter().any(|r| r.kind == "attack"), "nobody shoots backwards: {:?}", shot.rolls);
+        assert!(shot.log.iter().any(|l| l == "Front arc: 0 of 5 a models have b in their front arc"), "{:?}", shot.log);
+        assert!(run(ARC - 1).rolls.iter().any(|r| r.kind == "attack"), "before the epoch the volley fires");
+    }
+
+    /// A joined hero has no block and shoots all round: it fires the moved volley its host has no arc for. The host is not
+    /// blind, so the log names the front arc and not a missing line of sight.
+    #[test]
+    fn a_joined_hero_fires_at_a_target_outside_its_hosts_front_arc() {
+        let (mut st, mut statics) = rank_volley(ARC, [0.0, 0.0, -0.3]);
+        st.positions[1] = vec![[0.075, 0.0, 0.0]];
+        Rc::make_mut(&mut st.radii)[1] = vec![0.0125];
+        st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+        st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+        statics[1].shoot = vec![gun("Pistol", 2, 24)];
+        let mut action = advance_shoot("b");
+        action.dest = Some([0.0, 0.0, 1.0 * IN2M]);
+        let shot = moved_volley(&st, &statics, &action, ARC);
+        let fired: Vec<(&str, i64)> = shot.rolls.iter().filter(|r| r.kind == "attack").map(|r| (r.owner.as_str(), r.count)).collect();
+        assert_eq!(fired, [("ah", 2)], "the hero's two shots alone: {:?} {:?}", shot.rolls, shot.log);
+        assert!(shot.log.iter().any(|l| l == "Front arc: 0 of 5 a models have b in their front arc"), "{:?}", shot.log);
+        assert!(!shot.log.iter().any(|l| l.contains("has no model that sees")), "a is not blind: {:?}", shot.log);
+    }
+
+    /// What no model has in its front arc is a target for no shooting question: the menu's four shot legs, the
+    /// artillery's "has a target" and the closest valid target of a shot. The sight matrix still says the unit sees it.
+    #[test]
+    fn a_target_behind_the_block_is_offered_to_no_shooting_caller() {
+        let open = open_board();
+        let offered = |epoch: u32, z: f64| {
+            let (st, statics) = rank_volley(epoch, [0.0, 0.0, z]);
+            assert!(crate::sight::sight_matrix_at(&st, &open, epoch)[2], "epoch {epoch}, z {z}: the unit sees it");
+            let (mut sc, t) = (Scratch::default(), crate::menu::Tuning::default());
+            let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+            [
+                crate::menu::best_shoot(&st, &statics, 0, &mut sc, t, epoch, None) == Some(2),
+                crate::menu::ranked_shoots(&st, &statics, 0, &mut sc, t, epoch) == [2],
+                crate::menu::advance_shoots(&st, &statics, 0, &mut sc, t, epoch) == [2],
+                crate::menu::best_shoot_from(&st, &statics, 0, &st.positions[0], &mut sc, t) == Some(2),
+                has_shoot_target(&statics, &st, 0, seams, board_of(Cover::Board(&open))),
+                valid_shot_target(&st, 0, 2, 24.0, epoch),
+            ]
+        };
+        assert_eq!(offered(ARC, -0.3), [false; 6], "behind the block, from the epoch");
+        assert_eq!(offered(ARC, 0.3), [true; 6], "ahead of the block");
+        assert_eq!(offered(ARC - 1, -0.3), [true; 6], "behind the block, before the epoch");
     }

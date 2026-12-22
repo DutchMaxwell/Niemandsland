@@ -16,7 +16,7 @@ fn line() -> State {
 }
 
 fn closest(st: &State, range_in: f64) -> bool {
-    closest_valid_target(st, 0, 2, Seams::default().rules_epoch, |e| valid_shot_target(st, 0, e, range_in))
+    closest_valid_target(st, 0, 2, Seams::default().rules_epoch, |e| valid_shot_target(st, 0, e, range_in, Seams::default().rules_epoch))
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn a_nearer_enemy_out_of_sight_or_range_does_not() {
     assert!(closest(&hidden, 24.0), "out of sight: not a valid target");
     let mut far = line();
     far.positions[3] = vec![[10.0 * IN2M, 0.0, 0.0]];
-    assert!(closest(&far, 8.0) || !valid_shot_target(&far, 0, 3, 8.0), "8\" range: the 10\" enemy is out of range");
-    assert!(!valid_shot_target(&far, 0, 3, 8.0), "the 10\" enemy (1\" bases) is beyond an 8\" weapon");
+    assert!(closest(&far, 8.0) || !valid_shot_target(&far, 0, 3, 8.0, Seams::default().rules_epoch), "8\" range: the 10\" enemy is out of range");
+    assert!(!valid_shot_target(&far, 0, 3, 8.0, Seams::default().rules_epoch), "the 10\" enemy (1\" bases) is beyond an 8\" weapon");
     assert!(closest(&far, 8.0), "out of range: not a valid target, the target stays the closest valid one");
 }
