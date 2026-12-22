@@ -48,6 +48,33 @@ fn board() -> Terrain {
     crate::mv::step::tests::board(vec![])
 }
 
+/// The open board with one Dangerous piece, its centre `c` and half size `he` in metres.
+fn dangerous_board(c: [f64; 2], he: [f64; 2]) -> Terrain {
+    let plain: crate::terrain::PlainTerrain = serde_json::from_value(serde_json::json!({
+        "cells": [], "walls": [], "sandbox": [{"c": c, "he": he, "yaw": 0.0, "type": crate::terrain::DANGEROUS}],
+        "cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0, "inches_to_meters": IN2M},
+    })).expect("plain terrain");
+    Terrain::build(&plain)
+}
+
+/// Unit 0's whole Advance toward `dest` (inches) on `t` at `epoch`, resolved with dice: the lines it logs.
+fn advance_log(st: &State, t: &Terrain, epoch: u32, dest: [f64; 2]) -> Vec<String> {
+    let mut st = st.clone();
+    let n = st.positions[0].len();
+    let radii: Vec<Vec<f64>> = (0..4).map(|u| if u == 0 { vec![BASE / 2.0; n] } else { st.radii[u].clone() }).collect();
+    (st.radii, st.wounds[0]) = (std::rc::Rc::new(radii), vec![1; n]);
+    let keys = st.roster.keys.clone();
+    let index = keys.iter().cloned().enumerate().map(|(i, k)| (k, i)).collect();
+    st.roster = std::rc::Rc::new(crate::state::Roster { keys, index, profile: st.roster.profile.clone() });
+    let statics: Vec<crate::unit::UnitStatic> = st.profiles.list.iter()
+        .map(|p| crate::unit::UnitStatic { name: p.name.clone(), rules_epoch: epoch, wounds_max: vec![1; n], ..Default::default() }).collect();
+    let act = crate::io::Action { kind: crate::sim::ADVANCE, unit: st.roster.keys[0].clone(), dest: Some([dest[0] * IN2M, 0.0, dest[1] * IN2M]),
+        shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
+    let seams = crate::sim::Seams { rules_epoch: epoch, movement: true, hero_attach: true, ..Default::default() };
+    let (mut tray, mut rng) = (crate::dice::Tray::seeded(11), crate::rng::GodotRng::new(0));
+    crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &act, t, seams, &mut rng, &mut tray).expect("the Advance resolves").1.log
+}
+
 /// Unit 0's move toward `dest` (inches) with `band_in` at `epoch`.
 fn moved(st: &State, epoch: u32, dest: [f64; 2], band_in: f64) -> Landing {
     let to = [(dest[0] * IN2M) as f32, 0.0, (dest[1] * IN2M) as f32];
@@ -143,4 +170,59 @@ fn a_joined_hero_moves_with_the_block_even_with_the_fold_off() {
         let hero = land.movers.iter().zip(&land.end).find(|(m, _)| m.unit == 1).map(|(_, e)| f64::from(e[2]) / IN2M);
         assert!(hero.is_some_and(|z| (z - 4.5).abs() < 1e-3), "fold {fold}: the Hero ends 6\" ahead of its start, {hero:?}");
     }
+}
+
+/// AoF: Regiments pp.7-8 and RG-09 (openspec aofr-361): a pivot turns about the centre, costs no distance and ignores
+/// terrain, so each model walks only the straight leg from where it stands after the turn. Every model's route is as
+/// long as the block's leg, and a turn in place walks nothing.
+#[test]
+fn the_walked_route_starts_after_the_pivot() {
+    let st = table("aofr", 10);
+    let land = moved(&st, NEW, [12.0, 0.0], 6.0);
+    for (i, arc) in land.arcs().into_iter().enumerate() {
+        assert!((arc - 6.0).abs() < 1e-3, "model {i} walks {arc}\" of a 6\" Advance");
+    }
+    assert!((land.arc_in - 6.0).abs() < 1e-3, "{}", land.arc_in);
+    let turned = moved(&st, NEW, [0.0, -12.0], 6.0);
+    assert_eq!(turned.pose.map(|(_, p)| p.facing_rad.abs()), Some(std::f64::consts::FRAC_PI_2), "a goal behind: a turn in place");
+    assert_eq!((turned.arc_in, turned.arcs()), (0.0, vec![0.0; 10]), "a turn in place walks nothing");
+}
+
+/// Does unit 0's Advance toward `dest` on `t` take the Dangerous Terrain test?
+fn tests_dangerous(st: &State, t: &Terrain, dest: [f64; 2]) -> bool {
+    advance_log(st, t, NEW, dest).iter().any(|l| l.starts_with("Dangerous terrain:"))
+}
+
+/// "Units with models moving across Dangerous terrain" (AoF Core Rules v3.6.1) reads the route walked. A deep block turns
+/// 90 degrees and moves ahead: a piece beside its lane, on the straight line from a model's old place to its new one, is
+/// crossed by nobody.
+#[test]
+fn dangerous_ground_beside_the_lane_is_not_crossed_by_the_pivot() {
+    let mut deep = table("aofr", 12);
+    let frame = Block { centre: [0.0; 3], facing_rad: 0.0, frontage: 3, start_frontage: 3, half_extents: [1.5 * BASE, 2.0 * BASE] };
+    deep.positions[0] = slot_offsets(&[[BASE, BASE]; 12], 3).into_iter().map(|l| frame.to_world(l)).collect();
+    deep.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [0.0, 0.0, 2.0 * BASE], frontage: 3, start_models: 12 });
+    let beside = dangerous_board([0.075, -0.0475], [0.030, 0.006]);
+    assert!(!tests_dangerous(&deep, &beside, [12.0, 0.0]), "three wide, the lane ends 1.5 bases from the middle");
+    assert!(!tests_dangerous(&deep, &beside, [0.0, -12.0]), "a turn in place crosses nothing");
+}
+
+/// The other way round: a piece in the lane is crossed by the outer file, also where the straight line from a model's old
+/// place to its new one would miss it.
+#[test]
+fn dangerous_ground_in_the_lane_is_crossed_after_the_pivot() {
+    let in_lane = dangerous_board([0.055, 0.057], [0.012, 0.0065]);
+    assert!(tests_dangerous(&table("aofr", 10), &in_lane, [12.0, 0.0]), "five wide, the outer file walks through the piece");
+}
+
+/// Every applied rule writes its line: the pivot is named with its degrees, once; a move straight ahead names none, and
+/// neither does the loose move below the epoch.
+#[test]
+fn a_pivot_is_named_in_the_battle_log() {
+    let st = table("aofr", 10);
+    let name = &st.profile(0).name;
+    let pivots = |epoch, dest| advance_log(&st, &board(), epoch, dest).into_iter().filter(|l| l.starts_with("Pivot:")).collect::<Vec<_>>();
+    assert_eq!(pivots(NEW, [12.0, 12.0]), vec![format!("Pivot: {name} turns 45 degrees (up to 90)")]);
+    assert_eq!(pivots(NEW, [0.0, 12.0]), Vec::<String>::new(), "straight ahead");
+    assert_eq!(pivots(OLD, [12.0, 12.0]), Vec::<String>::new(), "loose models do not pivot");
 }
