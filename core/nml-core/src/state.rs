@@ -758,6 +758,9 @@ pub struct State {
     /// unlike Tag/Spotter which still spend whole. False below the gate and
     /// for every other family name.
     pub piercing_tag_persistent: Vec<bool>,
+    /// `EPOCH_199_MARK_GRANTS` — `unit_properties["piercing_spot_markers"]`: the Piercing Spotter tokens ON the unit, apart
+    /// from the Tag's pool, because an attack removes any number of them (`sim::piercing_spot_spend`) and one Tag token.
+    pub piercing_spot_markers: Vec<i64>,
     /// Wave 3 batch D (`EPOCH_67_MARKERS_BURSTS`, W3-4 a) — the round Piercing
     /// Spotter last rolled its 4+, per bearer (the `spot_round` shape): -1 =
     /// never. Below the gate `place_roll` stays dead data and the bearer's

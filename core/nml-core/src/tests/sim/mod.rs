@@ -126,6 +126,7 @@
             piercing_tag_used: vec![false; 4],
             piercing_tag_markers: vec![0; 4],
             piercing_tag_persistent: vec![false; 4],
+            piercing_spot_markers: vec![0; 4],
             piercing_spot_round: vec![-1; 4],
             spot_markers: vec![0; 4],
             tag_markers: vec![0; 4],
@@ -1832,6 +1833,7 @@ mod grounded_reinforcement;
 mod grounded_speed;
 mod teleport;
 mod revive_spot;
+mod attack_markers_199;
 mod spot_markers_choice;
 mod spot_target_choice;
 mod tag_target_choice;

@@ -688,6 +688,7 @@ pub fn mint_template_slot(
     Rc::make_mut(&mut st.limited_used).push(Vec::new());
     st.piercing_tag_used.push(false);
     st.piercing_tag_markers.push(0);
+    st.piercing_spot_markers.push(0);
     st.spot_markers.push(0);
     st.tag_markers.push(0);
     st.spot_round.push(-1);

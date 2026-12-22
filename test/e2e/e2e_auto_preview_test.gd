@@ -991,7 +991,8 @@ func test_esc_after_a_point_advance_holds_fire(timeout := 60000) -> void:
 		assert_bool(is_instance_valid(r)).override_failure_message("a lit ring survived Esc").is_false()
 
 
-## The automatic actions use Musician, but do not roll Wolfborn or include its manual drag maximum.
+## The automatic actions use Musician and the inches the activation rolled at its start (Wolfborn, D3), kept over a cancel;
+## the roll is a 1 here, so a ring that showed the best possible roll would be 2" too wide.
 func test_musician_auto_rings_match_the_reachable_landings(timeout := 60000) -> void:
 	_bystanders()
 	var unit := _shooter(1, "Pack", 0.0)
@@ -1004,12 +1005,19 @@ func test_musician_auto_rings_match_the_reachable_landings(timeout := 60000) -> 
 	var model := unit.models[0] as ModelInstance
 	var cam := _main.get_viewport().get_camera_3d() as Camera3D
 	var goal := cam.unproject_position(Vector3(21.0 * INCH, 0, 0))
+	var dice := RandomNumberGenerator.new()
+	for s in range(1, 60):
+		dice.seed = s
+		if float(CoreActivation.bounding_roll(unit, dice)["inches"]) == 1.0:
+			SoloHarness.controller(_main)._rng.seed = s
+			break
 	for verb in [AiDecision.Action.CHARGE, AiDecision.Action.RUSH, AiDecision.Action.ADVANCE]:
 		await _begin_auto(unit, verb)
+		assert_float(CoreActivation.rolled_inches(unit)).is_equal(1.0)
 		var root := model.node.get_node(RangeRingController.SPELL_PREVIEW_NODE_NAME)
 		var ring := root.find_children("*", "MeshInstance3D", true, false).front() as MeshInstance3D
 		var reach := (ring.mesh.get_aabb().size.x * 0.5 - SoloController.model_base_radius_m(model)) / INCH
-		assert_float(reach).is_equal_approx(7.0 if verb == AiDecision.Action.ADVANCE else 13.0, 0.01)
+		assert_float(reach).is_equal_approx(8.0 if verb == AiDecision.Action.ADVANCE else 14.0, 0.01)
 		if verb == AiDecision.Action.CHARGE:
 			var gap := CoreActivation.melee_gap_in(unit, foe)
 			assert_float(gap).is_greater(12.0)

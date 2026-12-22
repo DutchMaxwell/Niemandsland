@@ -1662,6 +1662,12 @@ class Run:
             lambda s: all(v.get("round") == 2 for v in s.values()) and oc(s, "host", "checks_ok") == 1, diagnostic=diag))
         if any(oc(self.checkpoints[-1], r, "activation_mismatch") for r in ("host", "guest")):
             raise HarnessFailure(f"one-core: a mismatch on equal tables: {self.checkpoints[-1]['host']['one_core']}")
+        # the guest's unit rolled its Bounding inches at its start: one roll, the same number and the same line on both tables
+        rolls = [self._unit(self.checkpoints[-1], r, "mp2_oc_g1").get("bounding_roll") for r in ("host", "guest")]
+        said = [[t for t in self.checkpoints[-1][r].get("rolled_lines", []) if t.startswith("Wolfborn: ")] for r in ("host", "guest")]
+        if not rolls[0] or rolls[0] != rolls[1] or len(said[0]) != 1 or said[0] != said[1]:
+            raise HarnessFailure(f"one-core: the start roll differs: host {rolls[0]} {said[0]}, guest {rolls[1]} {said[1]}")
+        print(f"[mp2] PASS the guest's start roll reached the host: {said[0][0]}")
         turn = self.checkpoints[-1]["host"].get("turn")
         self.command("host", "plant_desync")
         self.command("guest", "resend_check")

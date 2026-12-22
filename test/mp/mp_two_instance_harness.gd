@@ -580,6 +580,8 @@ func _setup_fixture() -> bool:
 			plain.source_data = OPRApiClient.OPRUnit.new()
 			(plain.source_data as OPRApiClient.OPRUnit).weapons.assign([rifle])
 			plain.unit_properties.merge({"game_system": "gf", "faction_folder": "robot_legions"}, true)
+			if int(spec[1]) == 2:   # the guest's unit rolls its Bounding inches at its start
+				plain.unit_properties.merge({"faction_folder": "wolf_brothers", "special_rules": ["Wolfborn"]}, true)
 			_main.opr_army_manager.game_units[plain.unit_id] = plain
 	elif _args.has("ambush-redeploy"):
 		for spec in [["mp2_ar_host", 1, "Host Unit", Vector3(-0.35, 0.0, -0.25)], ["mp2_ar_guest", 2, "Jesters", Vector3(0.30, 0.0, 0.30)]]:
@@ -976,6 +978,7 @@ func _activate(unit_id: String, slot: int) -> void:
 func _one_core_activate_move_end(unit: GameUnit) -> bool:
 	if unit == null:
 		return false
+	SoloHarness.controller(_main)._rng.seed = 11   # the start's Bounding roll: the same in every run of the scenario
 	await _main.radial_menu_controller.card_start_activation(unit)
 	if not CoreActivation.session_open(unit.unit_id):
 		_failure = "no open activation after Activate: %s" % _main.battle_log.entries().back()
@@ -1396,6 +1399,7 @@ func _snapshot() -> Dictionary:
 				"player_id": int(unit.unit_properties.get("player_id", 0)),
 				"activated": unit.is_activated,
 				"activation_round": unit.activation_round,
+				"bounding_roll": unit.unit_properties.get("bounding_roll", null),
 				"fatigued": unit.is_fatigued,
 				"status_markers": {
 					"activated": unit.is_activated,
@@ -1429,7 +1433,7 @@ func _snapshot() -> Dictionary:
 	if _main != null and _main.get("battle_log") != null:
 		var entries: Array = _main.battle_log.entries()
 		for e in entries:   # 3.5: "<owner> rolled their ..." lines anywhere in the log, not only the tail
-			if str((e as Dictionary).get("text", "")).contains(" rolled their "):
+			if str((e as Dictionary).get("text", "")).contains(" rolled their ") or str((e as Dictionary).get("text", "")).begins_with("Wolfborn: "):
 				state.rolled_lines.append(str(e["text"]))
 		# The tail leaves out the autosave line: autosave also fires on a wall-clock timer, so whether it lands inside the
 		# last 8 lines differs between two runs of the same scenario (the determinism check compares the tails).

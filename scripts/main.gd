@@ -7728,6 +7728,10 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
+	elif id.begins_with("post_melee:") and id.ends_with(":step"):
+		return "stay"   # No volunteer for the optional step. The core logs the decline.
+	elif id.begins_with("post_melee:") and id.ends_with(":target"):
+		return "auto"
 	elif id.begins_with("post_melee:") and battle_log != null:
 		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
 	elif battle_log != null:
@@ -7786,14 +7790,18 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if id.get_slice(":", 0) == "push_replace":   # step 29e-2a: the defender places the rest
 		return await CoreActivation.pick_push_replace(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "post_melee":
-		return await CoreActivation.pick_post_melee(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
+		var defender := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
+		if id.ends_with(":target"):
+			var picked := await _solo_ask_tag_target(defender, options, true)
+			return "auto" if picked.is_empty() else picked
+		return await CoreActivation.pick_post_melee(self, defender, options)
 	if id.get_slice(":", 0) == "blast_split":   # step 29c: the defender picks which units take the Blast remainder
 		return await _solo_ask_blast_split(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "spot_markers":   # the table's own marker dialog; the count is one of the core's options "0".."N"
 		var marked := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
 		if marked == null or options.is_empty():
 			return ""
-		return str(await _solo_ask_spot_markers(unit, marked, options.size() - 1))
+		return str(await _solo_ask_spot_markers(unit, marked, options.size() - 1, "spot_ap" if id.ends_with(":ap") else "spot"))
 	if id.get_slice(":", 0) == "tag_target":   # one-core-beats 6.1: human owner picks the Precision Tag target
 		return await _solo_ask_tag_target(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) != "takedown_model":
@@ -9308,11 +9316,10 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		return
 	# one-core-beats DOOR-2b: no table beat at the attack door (the core's Fire resolves the pre-attack slot).
 	_solo_target_mode = {"unit": unit, "auto_verb": verb}
-	# Match player_intent: sample the whole unit, include Musician, and leave the manual
-	# drag's maximum Bounding roll out of these automatic actions.
+	# Match player_intent: sample the whole unit, include Musician and the inches rolled at the activation's start.
 	var bands: Dictionary = CoreActivation.rules_core().human_preview_bands(
 		SoloController.move_bands_for_unit(unit, solo_controller.movement_range, false),
-		SoloController.musician_move_bonus_in(unit), 0.0)
+		SoloController.musician_move_bonus_in(unit), CoreActivation.rolled_inches(unit))
 	var band: float
 	var verb_label: String
 	match verb:
@@ -9422,6 +9429,8 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	solo_controller.last_move_paths = []
 	solo_controller.board_clamp_notes = []
 	solo_controller._move_extra = {}
+	if float(intent.get("versatile_in", 0.0)) > 0.0:
+		_log_rule_event(BattleLog.Category.MOVEMENT, "Versatile Reach: %s picks +%.0f\" when charging" % [unit.get_name(), intent["versatile_in"]])
 	# A Rush without Quick Shot goes straight to End. Give it the same walked placement as a manual drop.
 	var end_rush := verb == AiDecision.Action.RUSH and not CoreActivation.quick_shot(unit, target) \
 			and CoreActivation.session_open(unit.unit_id) and CoreActivation.is_core_unit(self, unit) \
@@ -10485,7 +10494,7 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 		# strike reach). The table keeps the measure and the refusal texts only.
 		var verdict := CoreActivation.melee_verdict(attacker, target)
 		if bool(verdict["ok"]):
-			return ""
+			return CoreActivation.charge_target_refusal(self, attacker, target)   # its own charge band, too
 		if str(verdict["reason"]) == "aircraft":
 			return "Aircraft cannot charge or be charged."
 		if str(verdict["reason"]) == "above":
@@ -10862,14 +10871,18 @@ func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
 
 ## one-core-beats 6.1: human owner picks Precision Tag target(s) (`tag_target:<bearer>`):
 ## 1 checked stacks X tokens; 2..X checked spreads 1 each; Cancel ("Automatic") keeps auto.
-func _solo_ask_tag_target(bearer: GameUnit, options: Array) -> String:
+## Retreating Strike also uses this card for one enemy. Its automatic pick is the nearest.
+func _solo_ask_tag_target(bearer: GameUnit, options: Array, retreat := false) -> String:
 	var has_max := not options.is_empty() and str(options[0]).begins_with("max:")
 	var max_pick := maxi(1, int(str(options[0]).get_slice(":", 1))) if has_max else 1
 	var targets: Array = options.slice(1) if has_max else options
 	var bname := bearer.get_name() if bearer else "This unit"
 	var text := ("%s's Precision Tag: check 1 enemy to stack %d, or up to %d for 1 each:"
 		% [bname, max_pick, max_pick]) if max_pick > 1 else ("%s's Precision Tag: check 1 enemy:" % bname)
-	var card := PromptCard.new("Precision Tag", text, "Tag", "Automatic")
+	if retreat:
+		text = "%s's Retreating Strike: check 1 enemy:" % bname
+	var card := PromptCard.new("Retreating Strike" if retreat else "Precision Tag", text,
+		"Strike" if retreat else "Tag", "Nearest" if retreat else "Automatic")
 	card.cancel_value = ""
 	var checks: Array = []
 	for tid in targets:
@@ -11005,14 +11018,14 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	human_attack_resolved.emit(attacker, melee)
 
 
-## The attacker's marker dialog (+/- stepper): how many of the target's `sm` markers to remove.
-func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int) -> int:
+## The attacker's marker dialog (+/- stepper): how many of the target's `sm` markers to remove (`mode`: what they give).
+func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int, mode: String) -> int:
 	var dlg := InterferenceDialog.new()
 	add_child(dlg)
 	var owner_key := _bind_owner_cancel(func() -> void:
 		if is_instance_valid(dlg):
 			dlg.cancel())
-	var spent: int = await dlg.ask(attacker.get_name(), "", target.get_name(), 0, 0, sm, "spot")
+	var spent: int = await dlg.ask(attacker.get_name(), "", target.get_name(), 0, 0, sm, mode)
 	if not owner_key.is_empty():
 		_solo_owner_cancel.erase(owner_key)
 	return spent
@@ -12849,7 +12862,7 @@ func _on_next_round() -> void:
 func _do_next_round(asked_in := 0) -> void:
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
-	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.charge_pending(self):
+	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.attack_pending(self):
 		return
 	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
@@ -13545,7 +13558,7 @@ func _build_movement_cap_row() -> void:
 
 
 func _on_movement_cap_pressed(mode: int) -> void:
-	if CoreActivation.charge_pending(self):
+	if CoreActivation.attack_pending(self):
 		_update_movement_cap_display()
 		return
 	var gu := _core_mode_switch_unit(mode)
