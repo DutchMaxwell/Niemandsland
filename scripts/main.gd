@@ -15986,6 +15986,7 @@ func _on_save_completed(path: String) -> void:
 func _on_load_replacing_table() -> void:
 	_solo_deploy_fsm = {}
 	_solo_deploy_ui_hide()
+	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
 
 
 ## Load completed callback
