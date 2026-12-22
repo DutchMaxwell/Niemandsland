@@ -2,22 +2,26 @@
 //! `plain_move`'s answer for a unit with a block. The block turns toward the goal (one pivot of up to 90 degrees) and moves
 //! straight ahead up to its band; when the block check (`regiment_move::check`) refuses that end pose (another unit in
 //! the way, or the 1" gap), the leg shortens in even steps down to a turn in place, and the block holds when no step
-//! passes. Every host model lands in its slot of the end pose (`regiment::slot_offsets`), joined Heroes ride the rigid
-//! frame, and the landing carries the new pose. The pose choice is ours (a free choice of the core); legality is the
-//! check's. A model's trail is the straight leg from where it stands after the pivot: the pivot costs no distance and
-//! ignores terrain, and a turn in place walks nothing. Terrain is read through the trails (`placed_landing`: Dangerous
-//! ground), not yet as a refusal.
-use super::step::{movers_of, placed_landing, Landing};
+//! passes. The pose choice is ours (a free choice of the core); legality is the check's.
+//!
+//! And the Charge of a block, behind `PENDING_EPOCH_AOFR_CHARGE_ALIGN` (p.10, Charge Moves): the way into base contact
+//! (`charge_reach`), then the closing pivot and the shuffle onto the charged facing (`charge_pose`), which cost nothing.
+//!
+//! Every host model lands in its slot of the end pose (`regiment::slot_offsets`), joined Heroes ride the rigid frame, and
+//! the landing carries the new pose. A model walks the straight legs only, each from where it stands after the pivot: a
+//! pivot costs no distance and ignores terrain, and a turn in place walks nothing. Terrain is read through those legs
+//! (`walked_landing`: Dangerous ground), not yet as a refusal.
+use super::step::{movers_of, placed_landing, walked_landing, Landing, Mover, OVERLAP_EPS_M};
 use crate::geom::V3;
 use crate::regiment::{self, Block};
-use crate::regiment_move::{check, Mode, Pose, MOVE_TURN_RAD};
+use crate::regiment_move::{charge_pose, charge_reach, charged_arc, check, BlockMove, Mode, Pose, MOVE_TURN_RAD};
 use crate::state::State;
-use crate::terrain::Terrain;
+use crate::terrain::{self, Obb, Terrain};
 use crate::IN2M;
 
 /// Our number of even steps between the full leg and a turn in place when the check refuses the end pose.
 const SHORTEN_STEPS: usize = 8;
-/// Our slack (metres) for "the goal is the block's own centre" (no turn) and "level with it after the turn" (no leg).
+/// Our slack (metres) for "the goal is the block's own centre" (no turn) and for a leg that is none.
 const AT_GOAL_M: f64 = 1e-6;
 
 /// The block move of unit `si` toward `dest` (world metres) within `band_in` inches, or `None` without a block. A Hero
@@ -43,28 +47,90 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
         let to = Pose { centre: [b.centre[0] + s * d, b.centre[1], b.centre[2] + c * d], facing_rad };
         check(state, si, name, to, Mode::Advance, band_in).ok()
     });
-    let mut placed = state.clone();
-    let mut trails = Vec::new();
-    if let Some(mv) = &step {
-        // this mover turns first: the leg starts where the turned block stands, and the turn itself is walked by nobody
-        let [turned, to] = [mv.path.from.centre, mv.path.to.centre].map(|centre| Block { centre, facing_rad: mv.path.to.facing_rad, ..b });
-        let (w, d) = regiment::base_m(state, si);
-        let slots = regiment::slot_offsets(&vec![[w, d]; state.positions[si].len()], usize::from(b.frontage));
-        for m in movers_of(state, si) {
-            let here = state.positions[m.unit][m.model];
-            let l = if m.unit == si { slots[m.model] } else { b.to_local(here) };
-            let (start, end) = (turned.to_world(l), to.to_world(l));
-            placed.positions[m.unit][m.model] = [end[0], here[1], end[2]];
-            trails.push(if mv.path.distance_in > 0.0 { vec![[start[0], start[2]], [end[0], end[2]]] } else { Vec::new() });
+    Some(match step {
+        Some(mv) => land(state, t, si, &b, &mv, mv.path.to, band_in, rules_epoch),
+        None => {
+            let mut held = placed_landing(state, si, t, &[], band_in, true, rules_epoch);
+            held.pose = state.regiment[si].map(|p| (si, p));
+            held
         }
-        let pose = placed.regiment[si].as_mut().expect("a block has a pose");
-        pose.facing_rad = to.facing_rad;
-        pose.anchor = { let a = to.to_world([0.0, b.half_extents[1]]); [a[0], pose.anchor[1], a[2]] };
+    })
+}
+
+/// The Charge of unit `si` at `ci` within `band_in` inches: `None` without a block, `Err` with the player's reason when no
+/// legal way comes into base contact. The block ends flush on the facing that held most of its front row at declaration;
+/// it stays where it came into contact when the target is no block, or when another unit or the table edge is in the way of
+/// the flush pose.
+pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_epoch: u32) -> Option<Result<Landing, String>> {
+    let b = regiment::block(state, si)?;
+    let side = charged_arc(state, si, ci);
+    Some(charge_reach(state, si, ci, side, &state.profile(si).name, band_in).map(|mv| {
+        let flush = side.and_then(|arc| charge_pose(state, si, ci, arc)).filter(|&p| stands_clear(&stand(state, si, &b, p), t, si));
+        land(state, t, si, &b, &mv, flush.unwrap_or(mv.path.to), band_in, rules_epoch)
+    }))
+}
+
+/// Does unit `u` close up on an enemy as one block (`block_charge`, from `PENDING_EPOCH_AOFR_CHARGE_ALIGN`)? Then no single
+/// model of it snaps, closes in or piles in.
+pub(crate) fn closes_as_block(state: &State, u: usize, rules_epoch: u32) -> bool {
+    crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN) && regiment::block(state, u).is_some()
+}
+
+/// The charge snap of unit `si` onto `ci` when it closes up as one block: 0 in base contact (joined Heroes of both sides
+/// included), negative when the charge fell short. `None` for loose models.
+pub(crate) fn block_snap(state: &State, si: usize, ci: usize, rules_epoch: u32) -> Option<f64> {
+    let with_heroes = |u: usize| std::iter::once(u).chain(state.attached[u].iter().copied());
+    let gap_in = || with_heroes(si).flat_map(|u| with_heroes(ci).map(move |v| (u, v)))
+        .filter_map(|(u, v)| regiment::gap_in(state, u, v)).fold(f64::INFINITY, f64::min);
+    closes_as_block(state, si, rules_epoch).then(|| if gap_in() <= crate::sim::BASE_CONTACT_EPSILON_IN { 0.0 } else { -1.0 })
+}
+
+/// Every model that moves with block unit `si`, and its place in the block's own frame: the host's models in their slots,
+/// a joined Hero where it stands.
+fn places(state: &State, si: usize, b: &Block) -> Vec<(Mover, [f64; 2])> {
+    let (w, d) = regiment::base_m(state, si);
+    let slots = regiment::slot_offsets(&vec![[w, d]; state.positions[si].len()], usize::from(b.frontage));
+    movers_of(state, si).into_iter().map(|m| (m, if m.unit == si { slots[m.model] } else { b.to_local(state.positions[m.unit][m.model]) })).collect()
+}
+
+/// `state` with block unit `si`, now `b`, standing at `to`.
+fn stand(state: &State, si: usize, b: &Block, to: Pose) -> State {
+    let (mut placed, frame) = (state.clone(), Block { centre: to.centre, facing_rad: to.facing_rad, ..*b });
+    for (m, l) in places(state, si, b) {
+        let (p, y) = (frame.to_world(l), state.positions[m.unit][m.model][1]);
+        placed.positions[m.unit][m.model] = [p[0], y, p[2]];
     }
-    let mut land = placed_landing(&placed, si, t, &trails, band_in, true, rules_epoch);
+    let (pose, front) = (placed.regiment[si].as_mut().expect("a block has a pose"), frame.to_world([0.0, b.half_extents[1]]));
+    (pose.facing_rad, pose.anchor) = (to.facing_rad, [front[0], pose.anchor[1], front[2]]);
+    placed
+}
+
+/// Block unit `si` stands on the table and on nobody.
+fn stands_clear(placed: &State, t: &Terrain, si: usize) -> bool {
+    let table = Obb { c: [0.0; 2], he: t.board_in().map(|side| side * 0.5 * IN2M), yaw: 0.0, kind: terrain::NONE, slabs: Vec::new() };
+    let own = |v: usize| v == si || placed.attached[si].contains(&v);
+    regiment::inside_rect(placed, si, &table) == Some(true)
+        && (0..placed.units()).filter(|&v| !own(v) && placed.alive[v] > 0)
+            .all(|v| std::iter::once(si).chain(placed.attached[si].iter().copied()).all(|u| regiment::overlaps(placed, u, v, OVERLAP_EPS_M) != Some(true)))
+}
+
+/// Block unit `si`, now `b`, walks `mv` and ends at `end` (the move's own end, or the flush pose of a charge).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn land(state: &State, t: &Terrain, si: usize, b: &Block, mv: &BlockMove, end: Pose, band_in: f64, rules_epoch: u32) -> Landing {
+    let (from, to, pivot_m) = (mv.path.from, mv.path.to, mv.path.pivot_m);
+    let at = |centre, facing_rad| Block { centre, facing_rad, ..*b };
+    // ahead to the pivot and ahead after it; the turn between the two legs is walked by nobody
+    let legs = [(at(from.centre, from.facing_rad), at(pivot_m, from.facing_rad)), (at(pivot_m, to.facing_rad), at(to.centre, to.facing_rad))];
+    let walked: Vec<Vec<Vec<[f64; 2]>>> = places(state, si, b).iter().map(|&(_, l)| {
+        legs.iter().map(|(a, z)| [a.to_world(l), z.to_world(l)].map(|p| [p[0], p[2]]))
+            .filter(|[a, z]| (a[0] - z[0]).hypot(a[1] - z[1]) > AT_GOAL_M).map(Vec::from).collect()
+    }).collect();
+    let placed = stand(state, si, b, end);
+    let mut land = walked_landing(&placed, si, t, &walked, band_in, true, rules_epoch);
     land.pose = placed.regiment[si].map(|p| (si, p));
-    // `check` names the action in its line; `plain_move` does not know whether it runs an Advance or a Rush, so ours does not
-    land.notes.lines = step.iter().filter(|mv| mv.path.turn_rad != 0.0).map(|mv| format!("Pivot: {name} turns {:.0} degrees (up to {:.0})",
-        mv.path.turn_rad.abs().to_degrees(), MOVE_TURN_RAD.to_degrees())).collect();
-    Some(land)
+    if mv.path.turn_rad != 0.0 {
+        // `check` names the action in its line; `plain_move` does not know whether it runs an Advance or a Rush, so ours does not
+        land.notes.lines.push(format!("Pivot: {} turns {:.0} degrees (up to {:.0})", state.profile(si).name, mv.path.turn_rad.abs().to_degrees(), MOVE_TURN_RAD.to_degrees()));
+    }
+    land
 }

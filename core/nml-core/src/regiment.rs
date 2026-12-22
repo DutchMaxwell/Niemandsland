@@ -36,6 +36,18 @@ pub enum Arc {
     Rear,
 }
 
+impl Arc {
+    /// The facing as the battle log names it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Arc::Front => "FRONT",
+            Arc::FlankLeft => "LEFT FLANK",
+            Arc::FlankRight => "RIGHT FLANK",
+            Arc::Rear => "REAR",
+        }
+    }
+}
+
 /// A regiment block on the table: the frame's centre and the tray's yaw, its models per full rank, the width it started
 /// with in files (`min(frontage, starting models)`), and its half width (along its own left-right axis) and half depth
 /// (along its own front-back axis), all in metres.
