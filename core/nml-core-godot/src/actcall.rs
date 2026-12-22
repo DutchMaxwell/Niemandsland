@@ -553,8 +553,13 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
     let placed = list("positions").iter_shared().map(|p| p.try_to::<Vector3>().ok().map(|p| [p.x as f64, p.y as f64, p.z as f64])).collect::<Option<Vec<_>>>();
     let trail = |t: Variant| plain::any_array(&t).iter_shared().map(|p| p.try_to::<Vector2>().ok().map(|p| [p.x as f64, p.y as f64])).collect::<Option<Vec<_>>>();
     let trails = list("trails").iter_shared().map(trail).collect::<Option<Vec<_>>>();
+    // AoF: Regiments: a block's end pose `{"anchor": Vector3, "facing": float}` (world metres, Godot yaw)
+    let pose = d.get("pose").and_then(|p| p.try_to::<VarDictionary>().ok()).and_then(|p| {
+        let a = p.get("anchor")?.try_to::<Vector3>().ok()?;
+        Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: plain::num(&p.get("facing")?) })
+    });
     match (placed, trails) {
-        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails }),
+        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose }),
         (None, _) => Err("positions are not all Vector3"),
         _ => Err("trails are not all Vector2"),
     }

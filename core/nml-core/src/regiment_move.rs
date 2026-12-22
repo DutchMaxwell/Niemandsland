@@ -171,12 +171,16 @@ pub fn snap(from: Pose, to: Pose, mode: Mode, corner_m: f64) -> Pose {
 
 /// A checked block move: the path, every moved model's end (the host's models, then its joined Heroes'), each one's
 /// straight legs in world XZ metres (the pivot between them is walked by nobody), and the lines the move logs.
+/// `stages`: the same models after the first leg and after the pivot. `rects`: every base swept along a leg and every
+/// base at the end (the table edge reads them; the pivot is not among them).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BlockMove {
     pub path: BlockPath,
     pub placed: Vec<[f64; 3]>,
     pub legs: Vec<Vec<[[f64; 2]; 2]>>,
     pub lines: Vec<String>,
+    pub stages: [Vec<[f64; 3]>; 2],
+    pub rects: Vec<Obb>,
 }
 
 /// The player's reason for a refused path.
@@ -208,7 +212,7 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
     let at = |k: usize| Block { centre: centres[k], facing_rad: frames[k], ..b };
     let members: Vec<usize> = std::iter::once(u).chain(state.attached[u].iter().copied()).collect();
     let (w, d) = crate::regiment::base_m(state, u);
-    let (mut placed, mut legs, mut swept, mut ends) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut placed, mut legs, mut swept, mut ends, mut stages) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), [Vec::new(), Vec::new()]);
     for (m, p) in members.iter().flat_map(|&m| state.positions[m].iter().map(move |p| (m, p))) {
         // our reading for a joined Hero's round base: the square around it, turned with the tray
         let he = if m == u { [w / 2.0, d / 2.0] } else { [state.radii[m].first().copied().unwrap_or(0.0); 2] };
@@ -228,6 +232,7 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
             }
         }
         placed.push([w4[3][0], p[1], w4[3][2]]);
+        (0..2).for_each(|k| stages[k].push([w4[k + 1][0], p[1], w4[k + 1][2]]));
         ends.push(Obb { c: [w4[3][0], w4[3][2]], he, yaw: to.facing_rad, kind: crate::terrain::NONE, slabs: Vec::new() });
         legs.push(own);
     }
@@ -246,7 +251,8 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
     }
     let limit = if mode == Mode::Hold { 180 } else { 90 };
     let lines = (path.turn_rad != 0.0).then(|| format!("Pivot: {name} turns {:.0} degrees ({mode:?}: up to {limit})", path.turn_rad.abs().to_degrees()));
-    Ok(BlockMove { path, placed, legs, lines: lines.into_iter().collect() })
+    swept.extend(ends);
+    Ok(BlockMove { path, placed, legs, lines: lines.into_iter().collect(), stages, rects: swept })
 }
 
 #[cfg(test)]
