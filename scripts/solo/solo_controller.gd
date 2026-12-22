@@ -8754,7 +8754,7 @@ func second_wind_eligible(seat: int) -> Array[GameUnit]:
 	var units := army_manager.get_game_units_for_player(seat)
 	var pool := _live_second_wind_pool(units, -1, seat)
 	if pool.open:
-		out.assign(pool.eligible.map(func(i: int) -> GameUnit: return units[i]))
+		out.assign(Array(pool.eligible).map(func(i: int) -> GameUnit: return units[i]))
 	return out
 
 
