@@ -28,7 +28,7 @@ fn quick_shot_mark_mod() -> LiveMod {
     }
 }
 
-pub(super) fn run_epoch(st: &State, statics: &[UnitStatic], action: &Action, epoch: u32) -> (State, ShootResult, Vec<String>) {
+fn run_epoch(st: &State, statics: &[UnitStatic], action: &Action, epoch: u32) -> (State, ShootResult, Vec<String>) {
     let terrain = Terrain::default();
     let mut tray = Tray::supplied((0..32).map(|_| vec![6u8; 16]).collect());
     let mut rng = crate::rng::GodotRng::new(7);

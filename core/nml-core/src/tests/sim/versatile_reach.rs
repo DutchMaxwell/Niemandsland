@@ -238,7 +238,10 @@ use super::*;
                 range_in: spell_in, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Battle Rune") });
         }
         let fire = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
-        let (_, shot, _) = super::mark_grants_199::run_epoch(&st, &statics, &fire, epoch);
+        let seams = Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, range_by_base_edge: true, ..Seams::default() }; // base to base, as the table
+        let mut tray = Tray::supplied((0..32).map(|_| vec![6u8; 16]).collect());
+        let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &fire, &crate::terrain::Terrain::default(), seams,
+            &mut crate::rng::GodotRng::new(7), &mut tray).unwrap();
         (!shot.rolls.is_empty(), shot.log)
     }
 
