@@ -1,0 +1,138 @@
+extends GdUnitTestSuite
+## A PLAYER gets Second Wind (Inquisitorial Agent / Martial Prowess) too. The second activation was offered to the
+## computer's units only; a human carrier was never asked, so the round closed without it. At the point the round
+## would close, each human seat with an open pool is asked on a prompt card: pick a carrier, or "Not this round".
+## Real: scenes/main.tscn, the SoloController's Second Wind bookkeeping (the rules core's pool), the card's buttons,
+## the battle log, the round end. Constructed: the units (an army import needs the network).
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+
+const P1_LINE := Vector3(-0.30, 0.0, 0.20)
+const P2_LINE := Vector3(0.30, 0.0, -0.20)
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+
+
+func after_test() -> void:
+	CoreActivation.reset_all(_main)
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _unit(pid: int, unit_name: String, at: Vector3) -> GameUnit:
+	var u := E2EBoot.make_unit(_main, pid, unit_name, [at, at + Vector3(0.03, 0.0, 0.0)])
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	return u
+
+
+## A carrier of "Inquisitorial Agent" (GF Human Inquisition), already activated this round.
+func _carrier(pid: int, unit_name: String, at: Vector3) -> GameUnit:
+	var u := _unit(pid, unit_name, at)
+	u.unit_properties["special_rules"] = ["Inquisitorial Agent"]
+	u.unit_properties["faction_folder"] = "human_inquisition"
+	u.is_activated = true
+	return u
+
+
+func _table(ai_slots: Array[int]) -> void:
+	SoloHarness.start(_main, ai_slots, 1)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	if ai_slots.is_empty():
+		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+
+
+func _card() -> PromptCard:
+	for n in _main.find_children("*", "CanvasLayer", true, false):
+		if n is PromptCard and not n.is_queued_for_deletion():
+			return n
+	return null
+
+
+func _log_text() -> String:
+	var text := ""
+	for e in _main.battle_log.entries():
+		text += str((e as Dictionary)["text"]) + "\n"
+	return text
+
+
+func _wait_for_card() -> PromptCard:
+	for _i in 120:
+		if _card() != null:
+			return _card()
+		await get_tree().process_frame
+	return _card()
+
+
+func _press_unit(card: PromptCard, unit_name: String) -> void:
+	for b in card.find_children("*", "Button", true, false):
+		if (b as Button).text.contains(unit_name):
+			(b as Button).pressed.emit()
+			return
+	assert_bool(false).override_failure_message("the card offers no button for %s" % unit_name).is_true()
+
+
+func test_against_the_computer_a_human_carrier_is_asked_and_may_activate_again(timeout := 120000) -> void:
+	_table([2])
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	_unit(2, "Grenzer", P2_LINE).is_activated = true
+
+	_main._solo_after_activation()   # not awaited: it waits on the card
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("no Second Wind prompt for the human carrier:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	_press_unit(card, "Missionary")
+	await _runner.simulate_frames(10)
+
+	assert_bool(carrier.is_activated).override_failure_message("the carrier is still spent").is_false()
+	assert_bool(bool(carrier.unit_properties.get("second_wind_used", false))).is_true()
+	assert_int(_main.opr_army_manager.current_round).override_failure_message("the round closed").is_equal(1)
+	assert_str(_log_text()).contains("Missionary activates a SECOND time this round")
+
+
+func test_a_declined_second_wind_is_logged_and_the_round_goes_on(timeout := 120000) -> void:
+	_table([2])
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	_unit(2, "Grenzer", P2_LINE).is_activated = true
+
+	_main._solo_after_activation()
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("no Second Wind prompt:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	card.cancel_button.pressed.emit()
+	await _runner.simulate_frames(30)
+
+	assert_bool(bool(carrier.unit_properties.get("second_wind_used", false))).is_false()
+	assert_str(_log_text()).contains("P1 keeps Second Wind")
+	assert_int(_main.opr_army_manager.current_round).override_failure_message("the round did not go on").is_equal(2)
+
+
+func test_two_players_at_one_table_are_asked_before_the_round_closes(timeout := 120000) -> void:
+	_table([])
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	_unit(2, "Grenzer", P2_LINE).is_activated = true
+
+	_main.hotseat_record_activation(2)   # the last activation of the round
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("no Second Wind prompt at the two-player table:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	_press_unit(card, "Missionary")
+	await _runner.simulate_frames(10)
+
+	assert_bool(carrier.is_activated).override_failure_message("the carrier is still spent").is_false()
+	assert_int(_main.opr_army_manager.current_round).override_failure_message("the round closed").is_equal(1)
+	assert_int(_main._hotseat_side_on_turn()).override_failure_message("the turn did not go to the carrier's side").is_equal(1)
