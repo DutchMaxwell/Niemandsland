@@ -471,7 +471,7 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d
 }
 
-/// `NmlCore.dash_step`'s answer: end-of-activation Dash step (`sim::dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+/// `NmlCore.dash_step`'s answer: end-of-activation Dash step (`sim::dash_step`, `EPOCH_198_GRANT_SCOPE` 198).
 pub fn dash_step_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, rng_state: i64) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     let mut rng = nml_core::rng::GodotRng { state: rng_state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
@@ -547,14 +547,21 @@ pub fn not_ok(reason: &str) -> VarDictionary {
 }
 
 /// A drop off the table's dictionary: `mode` (int), `positions` (Vector3 per model) and `trails` (per model its path as Vector2,
-/// x = world X, y = world Z, metres; absent or an empty entry = no trail).
+/// x = world X, y = world Z, metres; absent or an empty entry = no trail). `pose` (AoF: Regiments, optional): the block's end
+/// pose `{"anchor": Vector3, "facing": float}`, its front edge's centre in world metres and the tray's yaw in radians.
 fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
     let list = |k: &str| d.get(k).map(|v| plain::any_array(&v)).unwrap_or_default();
     let placed = list("positions").iter_shared().map(|p| p.try_to::<Vector3>().ok().map(|p| [p.x as f64, p.y as f64, p.z as f64])).collect::<Option<Vec<_>>>();
     let trail = |t: Variant| plain::any_array(&t).iter_shared().map(|p| p.try_to::<Vector2>().ok().map(|p| [p.x as f64, p.y as f64])).collect::<Option<Vec<_>>>();
     let trails = list("trails").iter_shared().map(trail).collect::<Option<Vec<_>>>();
+    let block_pose = |p: Variant| {
+        let p = p.try_to::<VarDictionary>().ok()?;
+        let a = p.get("anchor")?.try_to::<Vector3>().ok()?;
+        Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()? })
+    };
+    let pose = d.get("pose").map(|p| block_pose(p).ok_or("pose needs an anchor (Vector3) and a facing (float)")).transpose()?;
     match (placed, trails) {
-        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails }),
+        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose }),
         (None, _) => Err("positions are not all Vector3"),
         _ => Err("trails are not all Vector2"),
     }
@@ -580,13 +587,13 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
 
 /// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool}` (does `check_move` hold this drop to the 6" Difficult cap?)
 /// or `{"ok": false, "reason"}`. `drop` as `check_move` takes it; its mode is not read.
-pub fn difficult_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, epoch: u32) -> VarDictionary {
+pub fn difficult_of(state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     match drop_of(drop) {
         Ok(d) => {
             let mut out = VarDictionary::new();
             out.set("ok", true);
-            out.set("difficult", drop_difficult(statics, state, si, terrain, &d, epoch));
+            out.set("difficult", drop_difficult(state, si, terrain, &d, epoch));
             out
         }
         Err(why) => not_ok(why),

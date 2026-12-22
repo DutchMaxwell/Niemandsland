@@ -12,7 +12,7 @@ use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
-use crate::sim::{band_parts, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
+use crate::sim::{band_parts, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
 use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -365,7 +365,7 @@ pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, decla
     rush_shot_refusal_at(statics, state, si, declared, t, crate::acts::CURRENT_RULES_EPOCH)
 }
 
-/// Epoch-aware `rush_shot_refusal`: from `PENDING_EPOCH_MARK_GRANTS` (199) an open post-Rush shot is also
+/// Epoch-aware `rush_shot_refusal`: from `EPOCH_199_MARK_GRANTS` (199) an open post-Rush shot is also
 /// offered when an enemy carries a Quick Shot Mark (enforced per target when the shot intent names its target).
 pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], rules_epoch: u32) -> Option<String> {
     let placed = t.iter().rev().find_map(|input| match input {
@@ -601,8 +601,13 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
 
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's
 /// walked path this activation (world XZ metres, same order; empty = none). Literals: `..Default::default()`.
+/// `pose`: an AoF: Regiments block's end pose, which the core checks as a block from `PENDING_EPOCH_AOFR_BLOCK_MOVE`.
 #[derive(Debug, Clone, Default)]
-pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>> }
+pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose> }
+
+/// A regiment block's pose on the table: its front edge's centre (world metres) and the tray's Godot yaw.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BlockPose { pub anchor: [f64; 3], pub facing_rad: f64 }
 
 /// `check_move`'s answer: accepted (with the overrun line when not enforced) or refused.
 #[derive(Debug, Clone, PartialEq)]
@@ -772,7 +777,7 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 
 /// GF p.11: Difficult terrain caps the WHOLE unit once any model's path crosses it (or the unit carries the Difficult
 /// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres.
-fn difficult_caps(statics: &[UnitStatic], state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>]) -> bool {
+fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>]) -> bool {
     let rules = &state.profile(si).special_rules;
     if rules.iter().any(|r| r == "Flying" || r == "Strider") {
         return false;
@@ -781,17 +786,18 @@ fn difficult_caps(statics: &[UnitStatic], state: &State, si: usize, terrain: &Te
         let leg: Vec<[f32; 2]> = t.iter().map(|p| terrain.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect();
         leg_crosses(&leg, *r, terrain, is_difficult)
     };
-    paths.iter().zip(&state.radii[si]).any(|(t, r)| crosses(t, r)) || terrain_debuff_folds(statics, state, si).0
+    paths.iter().zip(&state.radii[si]).any(|(t, r)| crosses(t, r))
+        || crate::mods::granted_terrain_debuff(state, si, crate::mods::DIFFICULT_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF)
 }
 
 /// Does `check_move` hold this drop to the 6" Difficult cap? The same paths and the same test, read without the
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
-pub fn drop_difficult(statics: &[UnitStatic], state: &State, si: usize, terrain: &Terrain, drop: &Drop, epoch: u32) -> bool {
+pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, epoch: u32) -> bool {
     if aircraft_passage(state.aircraft[si], epoch) { return false; }
     let paths: Vec<Vec<[f64; 2]>> = state.positions[si].iter().zip(&drop.placed).enumerate()
         .map(|(i, (a, b))| walked_path([a[0], a[2]], [b[0], b[2]], drop.trails.get(i).filter(|t| t.len() >= 2)))
         .collect();
-    difficult_caps(statics, state, si, terrain, &paths)
+    difficult_caps(state, si, terrain, &paths)
 }
 
 /// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
@@ -835,18 +841,28 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
-    let (mode, m) = match drop.mode {
-        ADVANCE => ("Advance", 0),
-        RUSH => ("Rush", 1),
-        CHARGE => ("Charge", 2),
-        _ => return Check::Refused { reason: "movement mode not declared".to_string() },
-    };
-    let start = &state.positions[si];
-    // S1: the placement may carry the joined heroes' models after the host's (`placed_chain_len`); the allowance below
-    // reads the host's models (the zip stops there), as the table measures the unit's own move.
-    if drop.placed.len() != start.len() && drop.placed.len() != placed_chain_len(state, si) {
-        return Check::Refused { reason: "placement does not match the unit's models".to_string() };
+    if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
+        if let Some(b) = crate::regiment::block(state, si) {
+            return check_block_move(statics, state, si, seams, terrain, (&b, pose, drop.mode), enforce, slack_in);
+        }
     }
+    check_models(statics, state, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
+}
+
+/// What the models of one checked drop walked: each one's inches (climbs and drops included), and whether Difficult
+/// terrain caps the move.
+#[derive(Default)]
+pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool }
+
+/// `walk_models`' answer beside `Walk`: the furthest model's inches, the highest drop and flight, the lines it logs.
+pub(crate) struct Walked { x: f64, dropped: f64, flown: f64, pub lines: Vec<LogLine>, flight_error: Option<&'static str> }
+
+/// The per-model walk of a checked move: trails, buildings, cliffs, drops, jumps, climbs and the Difficult crossing, the
+/// same for a player's drop and for each leg of a regiment's block. `hop_in` = the teleport reach a trail may stop short
+/// of its end by; `Err` is the player's reason.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f64>, seams: Seams, terrain: &Terrain, drop: &Drop, walk: &mut Walk) -> Result<Walked, String> {
+    let start = &state.positions[si];
     let inch = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) / INCHES_TO_METERS;
     let aircraft = aircraft_passage(state.aircraft[si], seams.rules_epoch);
     let mut flight_error = (aircraft && drop.mode != ADVANCE).then_some(AIRCRAFT_ADVANCE_ONLY);
@@ -855,11 +871,6 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
     let ledges = crate::mv::step::world_ledges_of(terrain, flying || aircraft, seams.rules_epoch);
     let (mut x, mut dropped, mut flown) = (0.0f64, 0.0f64, 0.0f64);
     let mut jump_lines: Vec<LogLine> = Vec::new();
-    // Teleport / Ethereal (army book): once per activation, before attacking, the unit is PLACED within the rule's reach of
-    // where it stands - a placement, not a walk. The table pays it before the core call (`teleport_used`), so a trail ends
-    // where the walk ended and the hop on to the placed model is held to the reach, never to the move allowance.
-    let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| state.teleport_used[si])
-        .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
     // Each model's path: its trail, else (R3: no chord bypass) the straight segment [start, end] once it moved past the
     // drop floor, so its climbs and its Difficult crossing count all the same; a model that stayed has none.
     let mut paths: Vec<Vec<[f64; 2]>> = Vec::with_capacity(start.len());
@@ -867,7 +878,7 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         let (a, b) = ([a[0], a[2]], [b[0], b[2]]);
         let trail = drop.trails.get(i).filter(|t| t.len() >= 2);
         if trail.is_some_and(|t| inch(t[0], a) > 0.01 || inch(t[t.len() - 1], b) > hop_in.unwrap_or(0.0) + 0.01) {
-            return Check::Refused { reason: "trail does not match the placed model".to_string() };
+            return Err("trail does not match the placed model".to_string());
         }
         let path = walked_path(a, b, trail);
         if aircraft {
@@ -880,23 +891,23 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         // L-RF1: nobody walks through or ends on a building (an intact house); Flying crosses it but may not end on it.
         let ends_inside = terrain.solid_at(b[0] / terrain.in2m(), b[1] / terrain.in2m());
         if ends_inside || (!flying && enters_solid(terrain, &path)) {
-            return Check::Refused { reason: format!("{}: a building is impassable", statics[state.roster.profile[si]].name) };
+            return Err(format!("{name}: a building is impassable"));
         }
         // Heightfield plan steps 13 / 13b (`EPOCH_94_PARITY_BATCH`): the AI planner never walks a cliff, a placed move is stopped
         // the same way unless it is a drop the book allows, which pays its height. A Flying unit ignores the edges.
         let floor_y = ruin_floor_y(seams, &state.positions[si][i]).filter(|_| state.book(si).vertical_moves);
         let drop_in = match (rule_on(seams.rules_epoch, EPOCH_94_PARITY_BATCH) && !flying).then(|| cliff_drop_in(terrain, &path, state.book(si).vertical_moves, jumps_on(state, si, seams), floor_y)) {
-            Some(None) => return Check::Refused { reason: format!("{}: cliff: no ladder here", statics[state.roster.profile[si]].name) },
+            Some(None) => return Err(format!("{name}: cliff: no ladder here")),
             Some(Some((d, jumps))) => {
                 // Jumping (3.6 skirmish p.15): one line per jumping model; the jump's height is not counted toward the move.
                 let dice = jump_dice_for(state, si, &jumps);
                 if dice > 0 && jump_foot(state, si, i, terrain, &drop.placed, &jumps[0]).is_none() {
-                    return Check::Refused { reason: format!("{}: model {} has no room to land at the foot of the drop", statics[state.roster.profile[si]].name, i + 1) };
+                    return Err(format!("{name}: model {} has no room to land at the foot of the drop", i + 1));
                 }
                 if dice > 0 {
                     jump_lines.push(LogLine { rule: "jump", category: Category::Movement, side: state.player[si], detail: None,
                         text: format!("{}: model {} jumps {} - {dice} dice at 2+, the jump does not count toward the move",
-                            statics[state.roster.profile[si]].name, i + 1, jumps.iter().map(|j| match j.gap_in {
+                            name, i + 1, jumps.iter().map(|j| match j.gap_in {
                                 Some(w) => format!("a {w:.0} in gap"),
                                 None => format!("down {:.0} in", j.dy),
                             }).collect::<Vec<_>>().join(" and ")) });
@@ -917,14 +928,43 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
             floor_y.map_or(0.0, |y| terrain.slab_drops(&path, y).into_iter()
                 .filter(|d| d.dy_in > crate::mv::cost::CLIMB_FREE_IN + 1e-6 && d.dy_in <= crate::mv::cost::LEDGE_CLIMB_MAX_IN + 1e-3).map(|d| d.dy_in).sum())
         } else { 0.0 };
-        x = x.max((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, &ledges, seams.rules_epoch).0 });
+        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, &ledges, seams.rules_epoch).0 });
+        x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
+    walk.difficult = !aircraft && difficult_caps(state, si, terrain, &paths);
+    Ok(Walked { x, dropped, flown, lines: jump_lines, flight_error })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
+    let (mode, m) = match drop.mode {
+        ADVANCE => ("Advance", 0),
+        RUSH => ("Rush", 1),
+        CHARGE => ("Charge", 2),
+        _ => return Check::Refused { reason: "movement mode not declared".to_string() },
+    };
+    let start = &state.positions[si];
+    // S1: the placement may carry the joined heroes' models after the host's (`placed_chain_len`); the allowance below
+    // reads the host's models (the zip stops there), as the table measures the unit's own move.
+    if drop.placed.len() != start.len() && drop.placed.len() != placed_chain_len(state, si) {
+        return Check::Refused { reason: "placement does not match the unit's models".to_string() };
+    }
+    let name = &statics[state.roster.profile[si]].name;
+    // Teleport / Ethereal (army book): once per activation, before attacking, the unit is PLACED within the rule's reach of
+    // where it stands - a placement, not a walk. The table pays it before the core call (`teleport_used`), so a trail ends
+    // where the walk ended and the hop on to the placed model is held to the reach, never to the move allowance.
+    let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| state.teleport_used[si])
+        .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
+    let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(state, si, name, hop_in, seams, terrain, drop, walk) {
+        Ok(walked) => walked,
+        Err(reason) => return Check::Refused { reason },
+    };
     if let Some(reason) = flight_error {
         if enforce { return Check::Refused { reason: reason.into() }; }
         jump_lines.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
     }
-    let difficult = !aircraft && difficult_caps(statics, state, si, terrain, &paths);
+    let difficult = walk.difficult;
     let a = allowance(statics, state, si, seams, terrain);
     let full = [a.advance, a.rush, a.charge][m];
     let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
@@ -948,6 +988,54 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
     Check::Ok { lines: drop_line.chain(jump_lines).chain([LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail }]).collect() }
 }
 
+/// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
+/// one block (`regiment_move::check`), then asks the block's terrain (`regiment_terrain::block_terrain`, the mover's
+/// reading too). The host's walk over both legs, climbs included, is held to the
+/// allowance (half of it sideways or back) and to 6" once a leg crosses Difficult terrain. No part of a model leaves the
+/// table on a leg or at the end; the pivot is not checked against the edge (AoF: Regiments Advanced Rules v3.6.1,
+/// General Movement, Pivoting).
+#[allow(clippy::too_many_arguments)]
+fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, (b, pose, kind): (&crate::regiment::Block, BlockPose, i64), enforce: bool, slack_in: f64) -> Check {
+    use crate::regiment_move::{check, Band, Mode, Pose};
+    let us = &statics[state.roster.profile[si]];
+    let al = allowance(statics, state, si, seams, terrain);
+    let (mode, full) = match kind {
+        HOLD => (Mode::Hold, 0.0),
+        ADVANCE => (Mode::Advance, al.advance),
+        RUSH => (Mode::Rush, al.rush),
+        CHARGE => (Mode::Charge, al.charge),
+        _ => return Check::Refused { reason: "movement mode not declared".to_string() },
+    };
+    let ((s, c), a, deep) = (pose.facing_rad.sin_cos(), pose.anchor, b.half_extents[1]);
+    let to = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
+    // not enforced: the path is solved at any length, the overrun below names itself in one line
+    let reach = if enforce { full + slack_in } else { f64::MAX };
+    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else { Band::Normal(reach) };
+    let mv = match check(state, si, &us.name, to, mode, band) {
+        Ok(mv) => mv,
+        Err(reason) => return Check::Refused { reason },
+    };
+    let walk = match crate::regiment_terrain::block_terrain(state, si, &us.name, seams, terrain, &mv) {
+        Ok(walk) => walk,
+        Err(reason) => return Check::Refused { reason },
+    };
+    let (mut lines, walked, difficult) = (walk.lines, walk.walked_in, walk.difficult);
+    let (x, ahead) = (walked.into_iter().fold(0.0, f64::max), mv.path.ahead());
+    let y = if ahead { full } else { full / 2.0 };
+    let capped = difficult && y > DIFFICULT_MOVE_CAP_IN;
+    let y = if capped { DIFFICULT_MOVE_CAP_IN } else { y };
+    if x > y + slack_in {
+        let why = if capped { " in Difficult terrain" } else if ahead { "" } else { " sideways or back" };
+        let text = format!("{}: the block moved {x:.1}\" - the {mode:?} allowance is {y:.1}\"{why}.", us.name);
+        if enforce {
+            return Check::Refused { reason: text };
+        }
+        lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
+    }
+    lines.extend(mv.lines.into_iter().map(|text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None }));
+    Check::Ok { lines }
+}
+
 /// P4.0-5: the one choice the step API offers so far — the Takedown model pick (`sim::takedown_pick`'s
 /// automatic answer). `Some((id, options, owner))` when the activation shoots a Takedown weapon at a
 /// target with 2+ living models: `id` = `takedown_model:<shooter key>:<target key>`, `options` = the
@@ -955,14 +1043,14 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
 /// as on the table). `None` otherwise, so every other transcript sees no choice at all.
 /// From `EPOCH_180_TAKEDOWN_HERO` the target's living joined Heroes follow the host slots as `hero:<key>`
 /// ("pick any model in the target unit"), and a host of one model with a joined Hero opens the choice too.
-/// From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host, `sim::combat_unit`)
+/// From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host, `sim::combat_unit`)
 /// asks the host's pick too; the id keeps the key the table named, which is the key it probes with, and each slot option
 /// names the unit it belongs to (`slot:<n>:<host key>`), so the table maps a click by option, never by the named key.
 fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let epoch = seams.rules_epoch;
     let named = *state.roster.index.get(target)?;
-    let ti = if rule_on(epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) { crate::sim::combat_unit(state, named, seams) } else { named };
+    let ti = if rule_on(epoch, crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK) { crate::sim::combat_unit(state, named, seams) } else { named };
     let living: Vec<usize> = (0..state.wounds[ti].len()).filter(|&i| state.wounds[ti][i] > 0).collect();
     let heroes: Vec<&str> = if rule_on(epoch, crate::acts::EPOCH_180_TAKEDOWN_HERO) {
         state.attached[ti].iter().filter(|&&h| state.alive[h] > 0).map(|&h| state.roster.keys[h].as_str()).collect()
@@ -1307,7 +1395,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     for (i, x) in t.iter().enumerate() {
         let Input::Choice { id, option } = x else { continue };
         if id.starts_with(TAKEDOWN_MODEL) && id.ends_with(":melee") {
-            // From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a joined Hero answers `hero:<key>`, carried as its pick token
+            // From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a joined Hero answers `hero:<key>`, carried as its pick token
             // (`sim::takedown_hero_token`); the melee offers it only from 192, so an older transcript's answer is refused there.
             let hero = option.strip_prefix("hero:").and_then(|k| state.roster.index.get(k)).map(|&h| crate::sim::takedown_hero_token(h));
             let slot = option.strip_prefix("slot:").and_then(|s| s.parse::<usize>().ok()).or(hero);
@@ -2503,7 +2591,7 @@ mod tests {
         assert!(silent(ask(&st)));
     }
 
-    /// From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host from 181) asks the
+    /// From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host from 181) asks the
     /// host's Takedown pick: the table probes with the key it named ("bh"), the core asks with the host's slots and the
     /// Hero, and the answer lands. At 181 (recorded games) the empty probe still asks nothing and the automatic pick
     /// stands. RED on main: the pick read the raw key (the Hero alone, one model) at every epoch.
@@ -2513,7 +2601,7 @@ mod tests {
         statics[1].shoot = std::mem::take(&mut statics[0].shoot);
         statics[1].ctx.quality = 2;
         const ID: &str = "takedown_model:a:bh";
-        let live = Seams { hero_attach: true, rules_epoch: crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK, ..seams() };
+        let live = Seams { hero_attach: true, rules_epoch: crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK, ..seams() };
         let run = |seams: Seams, option: &str| {
             let mut t = vec![Begin, intent(HOLD, Some("bh")), Input::Choice { id: ID.into(), option: option.into() }];
             loop {
@@ -2532,7 +2620,7 @@ mod tests {
         }
         let ActStep::Done { state, .. } = run(live, "slot:0:b") else { panic!("the answered pick must resolve") };
         assert_eq!(state.wounds[2], [2, 3], "the human's pick (slot 0) takes the Takedown wound");
-        for epoch in [crate::acts::EPOCH_181_JOINED_HERO_TARGET_HOST, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK - 1] {
+        for epoch in [crate::acts::EPOCH_181_JOINED_HERO_TARGET_HOST, crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK - 1] {
             let recorded = Seams { rules_epoch: epoch, ..live };
             assert!(!matches!(run(recorded, ""), ActStep::NeedChoice { .. } | ActStep::Refused { .. }), "at {epoch} nothing is asked");
         }
@@ -2889,8 +2977,9 @@ mod tests {
     }
 
     /// The owner places a Deadly(2) volley's wounds too: a wound goes to the next pick and deals X there; a wound
-    /// the auto pick FORCES onto the already-wounded Tough model takes no pick. Two unsaved wounds, pick slot 1: slot 1 takes
-    /// 2 of its 3, then the forced second wound finishes it - slot 0 stands; the automatic landing spares the other model.
+    /// the auto pick FORCES onto the already-wounded Tough model takes no pick. Two unsaved wounds, pick slot 0: slot 0 takes
+    /// 2 of its 3, then the forced second wound finishes it - slot 1 stands; the automatic landing spares the other model
+    /// (from `EPOCH_183_CHAIN_CASUALTY_COUNT` the joined "bh" makes "b" a group of three, so the coherency pick takes slot 1).
     /// With no pool wound the ask still opens. RED: land Deadly by the automatic pick -> both runs equal.
     #[test]
     fn a_deadly_volley_lands_on_the_owners_picks_and_forced_wounds_take_none() {
@@ -2905,9 +2994,9 @@ mod tests {
             other => panic!("expected Done, got {other:?}"),
         };
         let (auto_at, ..) = end(None);
-        let (at, wounds, lines) = end(Some("slot:1,slot:0"));
-        assert_eq!((at.clone(), wounds), (vec![st.positions[2][0]], vec![3]), "slot 1 died, slot 0 stands untouched");
-        assert_eq!(auto_at, vec![st.positions[2][1]], "the automatic landing kills the lead, slot 0");
+        let (at, wounds, lines) = end(Some("slot:0,slot:1"));
+        assert_eq!((at.clone(), wounds), (vec![st.positions[2][1]], vec![3]), "slot 0 died, slot 1 stands untouched");
+        assert_eq!(auto_at, vec![st.positions[2][0]], "the automatic landing (coherency pick, 183) kills slot 1");
         assert!(lines.iter().any(|l| l.text == "b: the owner allocates 1 wound"), "the forced wound took no pick: {lines:?}");
     }
 
@@ -5741,7 +5830,7 @@ mod tests {
         let (mut st, stats) = squad_line();
         st.aircraft[0] = true;
         let go = |mid, rules_epoch, enforce| check_move(&stats, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default(),
-            &Drop { mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
+            &Drop { pose: None, mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
         assert_eq!(go([2.0, 0.0], 154, true), OK);
         let back = Input::Placed { at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
         let steps = [Begin, back, intent(ADVANCE, None)];
@@ -5910,7 +5999,7 @@ mod tests {
     fn the_check_measures_the_walked_path() {
         let (st, statics) = squad_line();
         let go = |placed: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>>| {
-            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { mode: ADVANCE, placed, trails }, true)
+            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { pose: None, mode: ADVANCE, placed, trails }, true)
         };
         let corner = vec![[4.0 * INCHES_TO_METERS, 0.0, 4.0 * INCHES_TO_METERS]];
         assert_eq!(go(corner.clone(), vec![trail(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]])]), refusal("Squad: a model moved 8.0\" - the Advance allowance is 6.0\"."));
@@ -5930,7 +6019,7 @@ mod tests {
     #[test]
     fn a_door_landed_trail_is_inside_the_allowance_and_a_players_drop_is_not() {
         let (st, statics) = squad_line();
-        let drop = |d: f64| Drop { mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] };
+        let drop = |d: f64| Drop { pose: None, mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] };
         let landed = |d: f64, enforce| check_landed_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
         let dragged = |d: f64, enforce| check_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
         let over = |x: &str| refusal(&format!("Squad: a model moved {x}\" - the Advance allowance is 6.0\"."));
@@ -5952,7 +6041,7 @@ mod tests {
         let (mut st, mut statics) = squad_line();
         let go = |st: &State, statics: &[UnitStatic], mode, placed: Vec<[f64; 3]>| {
             let trails = vec![trail(&[[0.0, 0.0], [4.0, 0.0]])];
-            check_move(statics, st, 0, seams(), &Terrain::default(), &Drop { mode, placed, trails }, true)
+            check_move(statics, st, 0, seams(), &Terrain::default(), &Drop { pose: None, mode, placed, trails }, true)
         };
         let mismatch = refusal("trail does not match the placed model");
         statics[0].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
@@ -5990,7 +6079,7 @@ mod tests {
         let (mut st, statics) = squad_line();
         let t = container_board();
         let go = |st: &State, mode, epoch| {
-            let drop = Drop { mode, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0]])] };
+            let drop = Drop { pose: None, mode, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0]])] };
             check_move(&statics, st, 0, Seams { rules_epoch: epoch, ..seams() }, &t, &drop, true)
         };
         assert_eq!(go(&st, ADVANCE, 75), refusal("Squad: a model moved 6.5\" - the Advance allowance is 6.0\"."));
@@ -6022,7 +6111,7 @@ mod tests {
         let go = |st: &State, a: f64, b: f64, enforce| {
             let placed = vec![[a * INCHES_TO_METERS, 0.0, 0.0], [b * INCHES_TO_METERS, 0.0, 6.0 * INCHES_TO_METERS]];
             let trails = vec![trail(&[[0.0, 0.0], [a, 0.0]]), trail(&[[0.0, 6.0], [b, 6.0]])];
-            check_move(&statics, st, 0, seams(), &t, &Drop { mode: RUSH, placed, trails }, enforce)
+            check_move(&statics, st, 0, seams(), &t, &Drop { pose: None, mode: RUSH, placed, trails }, enforce)
         };
         let over = "Squad: a model moved 8.0\" - the Rush allowance is 6.0\" in Difficult terrain.";
         assert_eq!(go(&st, 5.0, 8.0, true), refusal(over));
@@ -6129,7 +6218,7 @@ mod tests {
     #[test]
     fn a_trailless_drop_is_checked_along_its_straight_line() {
         let (st, statics) = squad_line();
-        let go = |t: &Terrain, mode, placed, trails| check_move(&statics, &st, 0, seams(), t, &Drop { mode, placed, trails }, true);
+        let go = |t: &Terrain, mode, placed, trails| check_move(&statics, &st, 0, seams(), t, &Drop { pose: None, mode, placed, trails }, true);
         let climb = refusal("Squad: a model moved 6.5\" - the Advance allowance is 6.0\".");
         assert_eq!(go(&container_board(), ADVANCE, east(4.0), vec![]), climb);
         assert_eq!(go(&container_board(), ADVANCE, east(4.0), vec![trail(&[[0.0, 0.0]])]), climb, "one point is no trail");

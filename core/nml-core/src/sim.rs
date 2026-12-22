@@ -878,7 +878,7 @@ fn takedown_answer(seams: Seams) -> (Option<usize>, Option<usize>, bool) {
     (seams.takedown_pick, seams.takedown_hero.filter(|_| own), own)
 }
 
-/// Pending epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
+/// From epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
 /// melee's numeric pick (`Tray::wound_alloc`) can offer it beside the host's models; the step API names it `hero:<key>`.
 pub(crate) const TAKEDOWN_HERO_TOKEN: usize = 1 << 20;
 
@@ -1690,7 +1690,7 @@ fn blast_spill_morale(
         if let Some(line) = shooting_morale_line(next, statics, seams, un, nj, alive_before, wounds_before) {
             say_rule(tray, "morale", next.player[nj], || line);
         }
-        tray_morale(next, statics, nj, false, seams, tray, shot, over_in, None);
+        land_morale_for(next, statics, nj, false, true, None, seams, tray, shot, over_in, None);
     }
 }
 
@@ -1899,7 +1899,7 @@ pub(crate) fn tray_breath_attack(
     land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, ti, before);
     if shooting_morale_trigger(next, statics, seams, ut, ti, alive_before, wounds_before) {
-        tray_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
+        land_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
     }
 }
 
@@ -2452,7 +2452,7 @@ fn surprise_strike(
     land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
-        tray_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
+        land_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
     }
 }
 
@@ -2916,7 +2916,7 @@ pub(crate) fn tray_strafing(
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
     say_scourge(tray, next.player[target], &shot.log[log_from..]);
     if trigger {
-        tray_morale(next, statics, target, false, seams, tray, shot, Some(d), None);
+        land_morale_for(next, statics, target, false, true, None, seams, tray, shot, Some(d), None);
     }
 }
 
@@ -2989,7 +2989,7 @@ pub(crate) fn tray_storm_attack(
                 land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
                 land_chain_report(statics, next, tray, best, before);
                 if shooting_morale_trigger(next, statics, seams, ut, best, alive_before, wounds_before) {
-                    tray_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
+                    land_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
                 }
             }
         }
@@ -3502,7 +3502,7 @@ fn spend_exchange_wounded(
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
     let def_had = [Some(def), state.attached_to[def]].into_iter().flatten()
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
-    let marks = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK); // a terrain once-mark waits for its move
+    let marks = rule_on(rules_epoch, crate::acts::EPOCH_184_TRAY_TERRAIN_MARK); // a terrain once-mark waits for its move
     mods::spend_once_except(state, att, att_roles, melee, |r| {
         (v36 && (mods::keep_regen(r, att_wounded) || mods::attacked_only_grant(r))) || (marks && mods::terrain_once_mark(r))
     });
@@ -3747,17 +3747,22 @@ fn control_morale_passed(
     let (outcome, rolled) = crate::dice::resolve_morale_with_tray(
         &ctx, roller, roller_unit, false, false, next.shaken[ti], wounds_left(next, ti), tray,
     );
+    let self_wounds = shot.absorb(rolled);
     let shown = &statics[next.roster.profile[morale_root(next, ti, seams)]].name;
-    if source.on_target { tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: next.player[ti], detail: None,
-        text: if outcome == Morale::Passed { format!("{shown} passes morale") } else { format!("{shown} fails morale — Shaken") } }); }
+    if source.on_target {
+        tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: next.player[ti], detail: None,
+            text: if outcome == Morale::Passed { format!("{shown} passes morale") } else { format!("{shown} fails morale — Shaken") } });
+        if self_wounds > 0 { tray.hold_outcome(); }
+    }
     // EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: an auto-failed test (no die) spends no once morale buff (`control_morale_passed`, #2804).
     if !(next.shaken[ti] && rule_on(seams.rules_epoch, crate::acts::EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF)) {
         mods::spend_once_except(next, ti, &[mods::Role::Morale], false, |r| {
             rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && &*r.name == "Great Banner"
         });
     }
-    let self_wounds = shot.absorb(rolled);
+    let before = (self_wounds > 0).then(|| chain_snapshot(next, ti, tray)).flatten();
     land_wounds_with(next, ti, self_wounds, seams.tray_exact, seams.rules_epoch);
+    land_chain_report(statics, next, tray, ti, before);
     if outcome == Morale::Passed { return true; }
     next.shaken[ti] = true;
     if seams.hero_attach {
@@ -3802,7 +3807,7 @@ pub(crate) fn tray_fatigue_debuff(
 
 /// One forced morale test from `bearer` on `ti` under the book name `rule` (`control_morale_passed`, a failed test leaves it
 /// Shaken); a failed test also fatigues the target AND its joined chain. The Fatigue Debuff rule (`tray_fatigue_debuff`) and,
-/// from `PENDING_EPOCH_TRAY_FATIGUE_TEST`, the Terrifying Fury / Searing Heat cast (`tray_cast`) share it.
+/// from `EPOCH_185_TRAY_FATIGUE_TEST`, the Terrifying Fury / Searing Heat cast (`tray_cast`) share it.
 #[allow(clippy::too_many_arguments)]
 fn fatigue_test_on(
     statics: &[UnitStatic], next: &mut State, bearer: usize, ti: usize, rule: &str, seams: Seams, tray: &mut Tray,
@@ -3854,7 +3859,7 @@ pub(crate) fn tray_mind_control(
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
             let targets = utility_targets(statics, next, bearer, &pick, seams, board_of(cover));
-            let limit = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE) {
+            let limit = if rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE) {
                 targets.len()
             } else {
                 targets.len().min(1)
@@ -4947,7 +4952,7 @@ fn has_shoot_target(statics: &[UnitStatic], state: &State, arty: usize, seams: S
             continue;
         }
         let def = sight_def(statics, state, e, seams.rules_epoch);
-        let reach = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) {
+        let reach = if rule_on(seams.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) {
             let granted = shooting_unstoppable_granted(statics, state, arty, Some(e), seams.rules_epoch);
             us.shoot.iter().filter(|p| p.range > 0)
                 .map(|p| sight_reach_for(p.range as f64 + p.reach_bonus_in, state.aircraft[e], &def, p.unstoppable || granted, seams.rules_epoch))
@@ -4956,11 +4961,21 @@ fn has_shoot_target(statics: &[UnitStatic], state: &State, arty: usize, seams: S
         if reach <= 0.0 || geom::dist_in(&state.positions[arty], &state.positions[e]) > reach {
             continue;
         }
-        if indirect || rule_sight(state, board, arty, e, seams) {
+        if indirect || (rule_sight(state, board, arty, e, seams) && crate::regiment::front_arc_open(state, arty, e, seams.rules_epoch)) {
             return true;
         }
     }
     false
+}
+
+/// AoF: Regiments Advanced Rules v3.6.1, Who Can Shoot: the log names how many of member `mi`'s models have the target in
+/// their front arc when not all do, also when none has and the volley is not fired.
+fn say_front_arc(statics: &[UnitStatic], state: &State, mi: usize, ti: usize, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) {
+    let Some((n, m)) = crate::regiment::front_arc_count(state, mi, ti, seams.rules_epoch).filter(|&(n, m)| n < m) else { return };
+    let name = |u: usize| &statics[state.roster.profile[u]].name;
+    let line = format!("Front arc: {n} of {m} {} models have {} in their front arc", name(mi), name(ti));
+    say_rule(tray, "front_arc", state.player[mi], || line.clone());
+    shot.log.push(line);
 }
 
 /// `EPOCH_85_INDIRECT_GATE` (table twin `_solo_pick_overlay_target`, whose per-shot sight count ignores LOS for a weapon's own Indirect;
@@ -5010,7 +5025,7 @@ fn cut_reach_record(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
     let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
     let (mut best, mut cut_air, mut cut_shroud) = (0.0_f64, air, def.ranged_shrouding);
-    let unstop_on = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS);
+    let unstop_on = rule_on(seams.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS);
     for m in chain.filter(|&m| state.alive[m] > 0) {
         let (um, granted) = (&statics[state.roster.profile[m]], shooting_unstoppable_granted(statics, state, m, Some(ti), seams.rules_epoch));
         let gr = granted_reach(um, state, m).0;
@@ -5226,9 +5241,10 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
 }
 
 /// Lead ruling R1: an enemy is a valid SHOT target of `from` when it is in line of sight and within `range_in` (the longest
-/// firing weapon's range) of `from`'s nearest model.
-pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64) -> bool {
+/// firing weapon's range) of `from`'s nearest model, and for a Regiments block in a model's front arc (Who Can Shoot).
+pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64, rules_epoch: u32) -> bool {
     state.sees_idx(from, e)
+        && crate::regiment::front_arc_open(state, from, e, rules_epoch)
         && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M) <= range_in
 }
 
@@ -5353,8 +5369,19 @@ pub(crate) fn tray_retreating_strike(
             spec.name, statics[next.roster.profile[bearer]].name, dice, w, if w == 1 { "" } else { "s" }, def_owner));
     }
 }
+/// The battle-log lines a solved move brings along (`MoveNotes::lines`: a regiment block's pivot), in both logs.
+fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, shot: &mut ShootResult) {
+    for text in lines {
+        shot.log.push(text.clone());
+        tray.say(|| LogLine { rule: "pivot", category: Category::Movement, side, detail: None, text });
+    }
+}
+/// `tray_hit_and_run_said` for a caller that logs no line of the move itself (`hit_and_run_step`, the table's own door).
+fn tray_hit_and_run(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, after_shoot: bool) -> bool {
+    tray_hit_and_run_said(statics, next, si, seams, cover, after_shoot, &mut Vec::new())
+}
 /// Returns whether the unit actually moved — the caller logs the battle-log
-/// line on it (main.gd:1089).
+/// line on it (main.gd:1089) — and adds the move's own lines to `said`.
 ///
 /// BLOCK C1 — `after_shoot` is the table's caller flag (main.gd:1083-1089:
 /// true after a shot, false after melee): the rule pick solo_controller.gd:
@@ -5362,13 +5389,14 @@ pub(crate) fn tray_retreating_strike(
 /// own — `var half := "Hit & Run Shooter" if after_shoot else "Hit & Run
 /// Fighter"`, an EXACT name match (`AiEv.has_exact_rule`). The shared
 /// per-round stamp (:9685) and `move_in` (:9687) are unchanged.
-fn tray_hit_and_run(
+fn tray_hit_and_run_said(
     statics: &[UnitStatic],
     next: &mut State,
     si: usize,
     seams: Seams,
     cover: Cover,
     after_shoot: bool,
+    said: &mut Vec<String>,
 ) -> bool {
     let us = &statics[next.roster.profile[si]];
     if next.alive[si] <= 0
@@ -5434,9 +5462,8 @@ fn tray_hit_and_run(
             });
             if let Some(land) = land {
                 land.spend_sidestep(next);
-                for (i, m) in land.movers.iter().enumerate() {
-                    next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
-                }
+                land.place(next);
+                said.extend(land.notes.lines);
                 next.hit_and_run_round[si] = next.round;
                 next.moved_round[si] = next.round;
                 return true;
@@ -5550,13 +5577,13 @@ fn missing_attack(us: &UnitStatic, after_shoot: bool, attacked: bool, epoch: u32
     Some(if after_shoot { "no weapon fired" } else { "no melee" })
 }
 
-/// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Dash (`timing: "end_of_activation"`, `per_round: true`).
+/// `EPOCH_198_GRANT_SCOPE` (198): end-of-activation Dash (`timing: "end_of_activation"`, `per_round: true`).
 fn tray_dash(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover,
     rng: Option<&mut GodotRng>, mut dice: Option<&mut (&mut Tray, &mut ShootResult)>,
 ) -> Option<(String, f64)> {
     let us = &statics[next.roster.profile[si]];
-    if !rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE)
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE)
         || next.alive[si] <= 0 || next.dash_round[si] == next.round
         || unit_shaken(next, si, seams) || us.unmovable
     { return None; }
@@ -5575,11 +5602,12 @@ fn tray_dash(
         let r = rng?;
         for _ in 0..count { reach_in += r.randi_range(1, 3) as f64; }
     }
-    let before = next.positions[si].clone();
+    let (before, mut said) = (next.positions[si].clone(), Vec::new());
     if let Cover::Board(t) = cover {
         if let Some(land) = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(next, t, si, goal, reach_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD) {
             land.spend_sidestep(next);
-            for (i, m) in land.movers.iter().enumerate() { next.positions[m.unit][m.model] = geom::to_f64(land.end[i]); }
+            land.place(next);
+            said = land.notes.lines;
         }
     } else {
         let d = geom::sub(goal, from);
@@ -5603,14 +5631,15 @@ fn tray_dash(
         }
         tray.say(|| LogLine { rule: "dash", category: Category::Movement, side: next.player[si], detail: None, text: line.clone() });
         shot.log.push(line);
+        say_move_lines(said, next.player[si], tray, shot);
     }
     Some((spec.name.clone(), reach_in))
 }
 
-/// Answer of `dash_step` for the AI end-of-activation Dash door (`PENDING_EPOCH_GRANT_SCOPE`, 198).
+/// Answer of `dash_step` for the AI end-of-activation Dash door (`EPOCH_198_GRANT_SCOPE`, 198).
 pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)> }
 
-/// Pure end-of-activation Dash step on a clone (`PENDING_EPOCH_GRANT_SCOPE`, 198).
+/// Pure end-of-activation Dash step on a clone (`EPOCH_198_GRANT_SCOPE`, 198).
 pub fn dash_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, rng: &mut GodotRng) -> Option<DashAnswer> {
     if si >= state.units() { return None; }
     let mut next = state.clone();
@@ -5663,6 +5692,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Sea
     } else {
         ((if ut.hit_and_run_active { "Hit & Run" } else { "Hit & Run Fighter" }).to_string(), HIT_AND_RUN_MOVE_IN.to_string())
     };
+    let mut said = Vec::new();
     // (line, its rule tag): "hit_and_run" = the step, "hit_and_run_owner" = its player moves it (the normal rule for a
     // player's unit), "hit_and_run_held" = a refusal (the mixed unit, UX-19; no enemy to step from or no room on the board).
     let (text, tag) = if hit_and_run_mixed(statics, next, ti, false, seams.rules_epoch) {
@@ -5671,7 +5701,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Sea
         return;
     } else if tray.no_defender_step() {
         (format!("{rule}: {} may step up to {band}\" out of the melee - its player moves it", ut.name), "hit_and_run_owner")
-    } else if tray_hit_and_run(statics, next, ti, seams, cover, false) {
+    } else if tray_hit_and_run_said(statics, next, ti, seams, cover, false, &mut said) {
         (format!("{rule}: {} steps up to {band}\" out of the melee", ut.name), "hit_and_run")
     } else {
         (format!("{rule}: {} stays put - it finds no step out of the melee", ut.name), "hit_and_run_held")
@@ -5679,6 +5709,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Sea
     let stepped = tag == "hit_and_run";
     shot.log.push(text.clone());
     tray.say(|| LogLine { rule: tag, category: Category::Movement, side: next.player[ti], detail: None, text });
+    say_move_lines(said, next.player[ti], tray, shot);
     if stepped {
         tray_retreating_strike(statics, next, ti, seams, tray, shot);
     }
@@ -6306,7 +6337,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // Exact shortcut: every ledger grant read needs a live record with a `grants_rule` somewhere on i's joined chain;
     // with none, all of them answer false — walk the chain once instead of 33 times (aifix training-speed lane).
     let grants = mods::chain_has_grants(state, i);
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) { c.rules_epoch = c.rules_epoch.max(rules_epoch); }
+    if rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) { c.rules_epoch = c.rules_epoch.max(rules_epoch); }
     // Wave 4 (port-entrenched) — the volley's def build is `ctx_live` (5168).
     c.moved_round = state.moved_round[i];
     c.act_moved_round = state.act_moved_round[i];
@@ -6507,7 +6538,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         let un = &statics[state.roster.profile[i]].name;
         c.ap_mod = mods::sum_logged(state, i, mods::Role::Ap, melee, un, "AP", |r| r.ap_mod);
-        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_AP_ONCE) {
+        if rule_on(rules_epoch, crate::acts::EPOCH_186_TRAY_AP_ONCE) {
             c.spell_ap_name = [Some(i), state.attached_to[i]].into_iter().flatten().flat_map(|u| state.buffs[u].iter())
                 .filter(|r| mods::matches(r, mods::Role::Ap, melee)).map(|r| crate::spell::utility_ap_name(&r.name))
                 .find(|n| !n.is_empty()).unwrap_or("");
@@ -6515,7 +6546,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         c.defense_mod = -mods::sum_logged(state, i, mods::Role::Defense, melee, un, "defense", |r| r.def_mod + r.defense_mod);
         c.defense_mod_parts = defense_mod_parts_of(state, i, melee);
     }
-    let scoped_grants = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
+    let scoped_grants = rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE);
     c.unstoppable_grant = grants && if scoped_grants {
         mods::granted_for_phase(state, i, "Unstoppable", melee)
     } else {
@@ -6530,7 +6561,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // half of the grant (`""`/`"melee"` scopes): the shooting-scoped aura
     // record stops feeding the mark stamp, so it can no longer arm the MELEE
     // clamp (or log the mark's "(once)" line) through the scope-blind union.
-    // PENDING_EPOCH_GRANT_SCOPE (198) — melee-scoped records (e.g. Drain Spirit)
+    // EPOCH_198_GRANT_SCOPE (198) — melee-scoped records (e.g. Drain Spirit)
     // stop arming `unstoppable_mark` on shooting reads while `""` and `"attacking"`
     // stay active in both phases.
     c.unstoppable_mark = if scoped_grants {
@@ -6902,7 +6933,7 @@ pub fn ctx_live_vs(
     rules_epoch: u32,
 ) -> Ctx {
     c = ctx_live(c, statics, state, i, melee, rules_epoch);
-    let scoped_grants = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
+    let scoped_grants = rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE);
     c.rending_grant = c.rending_grant || if scoped_grants {
         mods::granted_vs_for_phase(state, target, "Rending", melee)
     } else {
@@ -6926,7 +6957,7 @@ pub fn ctx_live_vs(
     if melee && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.pierce_melee_grant = c.pierce_melee_grant || mods::granted_vs_exact(state, target, "AP(+1) in melee");
     }
-    // PENDING_EPOCH_GFF_MELEE_MARK: Berserker Frenzy's mark on the target hands the next friendly melee AP(+1) once, one step
+    // EPOCH_182_GFF_MELEE_MARK: Berserker Frenzy's mark on the target hands the next friendly melee AP(+1) once, one step
     // together with the Piercing Fighting Mark, never two; the melee exchange spends it (GrantVs), a volley neither reads nor spends it.
     if melee && rule_on(rules_epoch, crate::spell::mark_since_epoch(crate::spell::MARK_AP_MELEE)) {
         let from = mark_vs_source(state, target, crate::spell::MARK_AP_MELEE);
@@ -6949,8 +6980,8 @@ pub fn ctx_live_vs(
     // `_solo_bridge_granted_flags`) pays like the Surge mark; the exchange spends the record.
     c.surge_mark_grant = c.surge_mark_grant
         || (rule_on(rules_epoch, EPOCH_73_V36) && mods::granted_vs(state, target, "Surge"));
-    // PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS (193): attackers-side Unstoppable marks on the target grant shooting Unstoppable.
-    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+    // EPOCH_193_UNSTOPPABLE_RANGE_CUTS (193): attackers-side Unstoppable marks on the target grant shooting Unstoppable.
+    if !melee && rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)
         && mods::granted_vs_shooting(state, target, "Unstoppable")
     {
         (c.unstoppable_mark, c.unstoppable_grant) = (true, true);
@@ -8571,7 +8602,7 @@ fn live_shroud_majority(state: &State, i: usize, rule: &str, rules_epoch: u32) -
 
 /// Live shooting Unstoppable grant on `si` (own/joined Aura or target-side Unstoppable Mark) from epoch 193.
 fn shooting_unstoppable_granted(statics: &[UnitStatic], state: &State, si: usize, ti: Option<usize>, rules_epoch: u32) -> bool {
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) { return false; }
+    if !rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) { return false; }
     if mods::granted_in_scope(state, si, "Unstoppable", true) || ti.is_some_and(|t| mods::granted_vs_shooting(state, t, "Unstoppable")) {
         return true;
     }
@@ -8593,7 +8624,7 @@ fn sight_reach_in(range_in: f64, def_aircraft: bool, def: &Ctx) -> f64 {
 
 /// `sight_reach_in` with the v3.6.1 Unstoppable exemption (epoch 193): ignores Aircraft -12" and Ranged Shrouding.
 fn sight_reach_for(range_in: f64, def_aircraft: bool, def: &Ctx, unstoppable: bool, rules_epoch: u32) -> f64 {
-    if unstoppable && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) { range_in.trunc() } else { sight_reach_in(range_in, def_aircraft, def) }
+    if unstoppable && rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) { range_in.trunc() } else { sight_reach_in(range_in, def_aircraft, def) }
 }
 
 /// DOOR-R: the core's shooting reach as the AI and the previews ask it (`NmlCore.shoot_reach`).
@@ -8654,7 +8685,7 @@ pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti:
         out.aircraft_cut_in = if state.aircraft[ti] { sight::AIRCRAFT_TARGET_RANGE_PENALTY_IN } else { 0.0 };
         out.shroud = match (def.ranged_shrouding, def.ranged_shroud_name) { (false, _) => "", (true, "") => "Ranged Shrouding", (true, n) => n };
         out.reach_in = sight_reach_in(range_in, state.aircraft[ti], &def);
-        if let Some(si) = si.filter(|_| rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)) {
+        if let Some(si) = si.filter(|_| rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)) {
             if shooting_unstoppable_granted(statics, state, si, Some(ti), rules_epoch) {
                 (out.reach_in, out.aircraft_cut_in, out.shroud) = (range_in.trunc(), 0.0, "");
             } else {
@@ -9027,6 +9058,7 @@ fn sighted_profiles_of(
     }
     let guided_shoot = guided.then(|| us.indirect_stamp.indirect_copies(&us.shoot));
     let granted_unstop = shooting_unstoppable_granted(statics, state, mi, Some(ti), sc.rules_epoch);
+    let arc = crate::regiment::shooting_arc(state, mi, sc.rules_epoch);
     for (i, p) in guided_shoot.as_deref().unwrap_or(&us.shoot).iter().enumerate() {
         let bonus = p.reach_bonus_in.max(granted);
         if (p.range as f64) + bonus + mark_range < d {
@@ -9042,7 +9074,7 @@ fn sighted_profiles_of(
         let lost = p.indirect_los_needs_hold && !held; // Rules 3.6 (SHO-01a): the waiver needs Hold
         let seen = sight::sighted_count(state, zones, &blockers, mi, ti, reach,
             profile_waives_sight(p.indirect, p.indirect_ignores_los.unwrap_or(true) && !lost, own_indirect, mark_indirect),
-            rule_on(sc.rules_epoch, EPOCH_66_DISTANCE_TRUTH), sc.rules_epoch);
+            rule_on(sc.rules_epoch, EPOCH_66_DISTANCE_TRUTH), arc, sc.rules_epoch);
         if let Some(n) = sc.sighted.get_mut(i) {
             *n = seen;
             let after_aircraft = sight_reach_for(printed, state.aircraft[ti], &Ctx { ranged_shrouding: false, ..*def }, unstop, sc.rules_epoch);
@@ -9730,9 +9762,9 @@ fn strike_phase_closest(
         let melee = &statics[next.roster.profile[*mi]].melee;
         sc.keep.iter().any(|&k| melee[k].takedown)
     });
-    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from pending epoch 192 the target's living joined Heroes
+    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from epoch 192 the target's living joined Heroes
     // are offered beside its models, as the volley offers them from 180.
-    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) {
+    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK) {
         next.attached[ti].iter().copied().filter(|&h| next.alive[h] > 0 && !next.wounds[h].is_empty()).collect()
     } else {
         Vec::new()
@@ -9752,7 +9784,7 @@ fn strike_phase_closest(
     } else {
         (None, None)
     };
-    // Pending epoch 192: the picked joined Hero is a unit of [1] with its OWN Defense (the volley's shift since 180: its
+    // From epoch 192: the picked joined Hero is a unit of [1] with its OWN Defense (the volley's shift since 180: its
     // static Defense against the host's, on the defender's current Defense).
     let td_own = td_hero.map(|h| {
         let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);
@@ -10629,6 +10661,20 @@ pub(crate) fn hero_morale_available(statics: &[UnitStatic], state: &State, i: us
     let root = morale_root(state, i, seams);
     state.alive[root] > 0 && (state.attached[root].iter().any(|&h| state.alive[h] > 0)
         || hero_aura_quality(statics, state, root, statics[state.roster.profile[root]].quality, seams).is_some())
+}
+
+/// `tray_morale_for` plus its landing report (`chain_snapshot` + `land_chain_report`):
+/// every activation-side morale test must land any No Retreat self-wounds or Rout
+/// removals onto the tray so the table applies them (`LANDING-INVARIANT`).
+#[allow(clippy::too_many_arguments)]
+fn land_morale_for(
+    state: &mut State, statics: &[UnitStatic], i: usize, melee: bool, charged_by_enemy: bool,
+    cause: Option<&str>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
+    over_in: Option<f64>, charge_from_in: Option<f64>,
+) {
+    let before = chain_snapshot(state, i, tray);
+    tray_morale_for(state, statics, i, melee, charged_by_enemy, cause, seams, tray, shot, over_in, charge_from_in);
+    land_chain_report(statics, state, tray, i, before);
 }
 
 /// `tray_morale` with its cause: `None` = shooting or melee, `Some(rule)` =
@@ -12352,10 +12398,10 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                         mind_control_on(statics, state, ci, t, &spell.name, move_in as f64, "this spell", seams, tray, shot, cover);
                     }
                 }
-                // PENDING_EPOCH_TRAY_FATIGUE_TEST: Terrifying Fury / Searing Heat roll the morale test on each standing target.
+                // EPOCH_185_TRAY_FATIGUE_TEST: Terrifying Fury / Searing Heat roll the morale test on each standing target.
                 if spell.effect_kind == "utility"
                     && crate::spell::utility_archetype_of(&spell.name) == Some(crate::spell::UtilityArchetype::FatigueOnFailedMorale)
-                    && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TRAY_FATIGUE_TEST)
+                    && rule_on(seams.rules_epoch, crate::acts::EPOCH_185_TRAY_FATIGUE_TEST)
                 {
                     for &t in &standing_idx {
                         fatigue_test_on(statics, state, ci, t, &spell.name, seams, tray, shot);
@@ -12384,10 +12430,10 @@ pub(crate) fn spell_effect_less(spell: &Spell) -> bool {
 fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell: &Spell, rules_epoch: u32) {
     let m = spell.modifier;
     let (hit, def, cast, morale, range) = (m.hit_mod as i64, m.def_mod as i64, m.casting_mod as i64, m.morale_mod as i64, m.range_in as i64);
-    // PENDING_EPOCH_TRAY_TERRAIN_MARK: Cursed Stride / Aura of Pestilence & co leave their terrain once-mark.
+    // EPOCH_184_TRAY_TERRAIN_MARK: Cursed Stride / Aura of Pestilence & co leave their terrain once-mark.
     let terrain = if spell.effect_kind == "utility" { crate::spell::terrain_mark_of(&spell.name, rules_epoch) } else { "" };
     let effect_less = spell_effect_less(spell) && terrain.is_empty();
-    // PENDING_EPOCH_TRAY_AP_ONCE: Corrode Weapons / Elemental Form / Psy-Emowerment leave their own-weapon AP once-record.
+    // EPOCH_186_TRAY_AP_ONCE: Corrode Weapons / Elemental Form / Psy-Emowerment leave their own-weapon AP once-record.
     let ap_once = (spell.effect_kind == "utility").then(|| crate::spell::utility_ap_once(&spell.name, rules_epoch)).flatten();
     let rec = crate::io::PlainBuff {
         spell: spell.name.clone(),
@@ -13709,7 +13755,7 @@ fn spend_move_rows(statics: &[UnitStatic], next: &mut State, si: usize) {
     mods::spend_once(next, si, &[mods::Role::Speed], false);
 }
 
-/// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: spend the terrain once-marks (`mods::terrain_once_mark`) on the unit and its host this
+/// `EPOCH_184_TRAY_TERRAIN_MARK`: spend the terrain once-marks (`mods::terrain_once_mark`) on the unit and its host this
 /// activation applied, each with its named line: "Dangerous Terrain" when the Dangerous Terrain test ran, "Difficult Terrain"
 /// when the unit moved.
 fn spend_terrain_marks(statics: &[UnitStatic], next: &mut State, si: usize, dangerous: bool, moved: bool, tray: Option<&mut Tray>) {
@@ -14657,6 +14703,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 call: None,
                 charge_cut: false,
                 notes: Default::default(),
+                pose: None,
             }
         });
         let what = if separated { "moves back 1\" (the charger separates)" } else { "moves back partially (blocked from full 1\" separation)" };
@@ -14700,9 +14747,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             n = dangerous_dice(statics, next, next, winner, seams, Some(&land), cover, shot, true);
         }
         land.spend_sidestep(next);
-        for (i, m) in land.movers.iter().enumerate() {
-            next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
-        }
+        land.place(next);
         if !sep_146 || moved {
             // Wave 4 (port-entrenched) — consolidation counts as moving. Lead ruling R2 (3.6.1): only a move in the unit's
             // OWN activation counts for the not-moved rules, so a winner that is not the active unit keeps its own stamp.
@@ -14713,6 +14758,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             }
         }
         if let Some((tray, shot)) = dice {
+            say_move_lines(land.notes.lines, next.player[winner], tray, shot);
             if n > 0 { roll_consolidate_dangerous(statics, next, winner, name, n, seams, (&mut *tray, &mut *shot)); }
             // From `EPOCH_146_POST_MELEE_SEPARATION` the pullback is the charger's move after melee (GF/AoF 3.6.1 p.1):
             // Retreating Strike ("when this unit ends its move within 3\" of enemy units after being in melee", army book)
@@ -14942,16 +14988,16 @@ pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> 
     profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
 }
 
-/// `PENDING_EPOCH_MARK_GRANTS` (199): whether enemy `ti` carries an attackers-side `Quick Shot` mark usable by `si`.
+/// `EPOCH_199_MARK_GRANTS` (199): whether enemy `ti` carries an attackers-side `Quick Shot` mark usable by `si`.
 pub(crate) fn quick_shot_marked(state: &State, si: usize, ti: usize, rules_epoch: u32) -> bool {
-    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+    rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
         && state.player[ti] != state.player[si]
         && mods::granted_vs(state, ti, "Quick Shot")
 }
 
-/// `PENDING_EPOCH_MARK_GRANTS` (199): whether any living enemy unit carries an attackers-side `Quick Shot` mark.
+/// `EPOCH_199_MARK_GRANTS` (199): whether any living enemy unit carries an attackers-side `Quick Shot` mark.
 pub(crate) fn any_enemy_quick_shot_marked(state: &State, si: usize, rules_epoch: u32) -> bool {
-    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+    rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
         && (0..state.units()).any(|ti| state.alive[ti] > 0 && state.player[ti] != state.player[si] && mods::granted_vs(state, ti, "Quick Shot"))
 }
 
@@ -15269,9 +15315,8 @@ fn resolve_with(
         }
         // Wave 4 (port-entrenched) — every EXECUTED move stamps (main.gd:7786).
         stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
-        for (i, m) in land.movers.iter().enumerate() {
-            next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
-        }
+        land.place(&mut next);
+        if let Some((tray, shot)) = dice.as_mut() { say_move_lines(land.notes.lines.clone(), next.player[si], tray, shot); }
         // Rules-must-log (main.gd:1210-1212): a climb names the Terrain rule and the inches it cost.
         if let (true, Some((_, shot))) = (land.climb_in > 0.0, dice.as_mut()) {
             shot.log.push(format!("Terrain: {} climbs onto terrain (+{:.1}\" of its move)", statics[pi_s].name, land.climb_in));
@@ -15416,7 +15461,7 @@ fn resolve_with(
         // The skirmish Jumping rule: the jumps `check_move` accepted for this placement, read off the START positions.
         let jumps = match (cover, dice.is_some()) {
             (Cover::Board(t), true) => crate::activation::jump_dice_of(&next, si, seams, t,
-                &crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default() }),
+                &crate::activation::Drop { pose: None, mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default() }),
             _ => Vec::new(),
         };
         if seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si) {
@@ -15574,9 +15619,9 @@ fn resolve_with(
             }
         }
     }
-    // PENDING_EPOCH_TRAY_TERRAIN_MARK: the Dangerous once-mark is spent by this activation's Dangerous Terrain test, the
+    // EPOCH_184_TRAY_TERRAIN_MARK: the Dangerous once-mark is spent by this activation's Dangerous Terrain test, the
     // Difficult one by an executed move.
-    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK) {
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_184_TRAY_TERRAIN_MARK) {
         let dangerous_ran = ((moved && !flew) || activated_in_it) && !seams.no_dangerous;
         spend_terrain_marks(statics, &mut next, si, dangerous_ran, moved, dice.as_mut().map(|(t, _)| &mut **t));
     }
@@ -15870,8 +15915,9 @@ fn resolve_with(
                     Cover::Board(t) if t.is_valid() && rule_on(sc.rules_epoch, EPOCH_73_V36) => {
                         let zones = board_zones(t, seams.shelf_sight, seams.rules_epoch);
                         let chain = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach));
-                        let seen_by = chain.filter(|&m| next.alive[m] > 0).find(|&m| sight::unit_sees(&next, &zones, m, ti, sc.rules_epoch));
-                        blind_host_hero = seen_by.filter(|&m| m != si && next.alive[si] > 0);
+                        let seen_by = chain.filter(|&m| next.alive[m] > 0).find(|&m| sight::unit_can_shoot(&next, &zones, m, ti, sc.rules_epoch));
+                        // a host that sees the target outside its front arc is not blind: the volley's "Front arc" line says why
+                        blind_host_hero = seen_by.filter(|&m| m != si && next.alive[si] > 0 && !sight::unit_sees(&next, &zones, si, ti, sc.rules_epoch));
                         seen_by.is_some()
                     }
                     Cover::Board(t) if t.is_valid() => !t.los_blocked_at(
@@ -15896,12 +15942,16 @@ fn resolve_with(
             // The volley_shots record (shoot-target door): no chain member sees the target, so there is no volley; one row
             // without a weapon says so, with the chain's reach (so a target also out of reach reads as such).
             if !(plan.is_some() || sighted) {
-                if let Some((tray, _)) = dice.as_mut() {
+                if let Some((tray, shot)) = dice.as_mut() {
+                    for m in std::iter::once(si).chain(next.attached[si].iter().copied()).filter(|&m| next.alive[m] > 0) {
+                        say_front_arc(statics, &next, m, ti, seams, tray, shot);
+                    }
+                    let why = if crate::regiment::front_arc_open(&next, si, ti, seams.rules_epoch) { "no line of sight" } else { "outside the front arc" };
                     tray.note_shot(|exact| {
                         let (reach, cut) = cut_reach_record(statics, &next, si, ti, seams);
                         let hold_lost = !indirect_held && statics[pi_s].shoot.iter().any(|p| p.indirect && p.indirect_los_needs_hold);
                         crate::dice::VolleyShot { target: shoot_key.clone(), member: next.roster.keys[si].clone(), weapon: String::new(),
-                            index: usize::MAX, attacks: 0, models: 0, why: "no line of sight", exact, reach, cut, hold_lost }
+                            index: usize::MAX, attacks: 0, models: 0, why, exact, reach, cut, hold_lost }
                     });
                 }
             }
@@ -15942,7 +15992,7 @@ fn resolve_with(
                         let profiles = folded_slice(&us.shoot, &sc);
                         let fire_in = sc.keep.iter().map(|&pi| profiles[pi].range as f64).fold(0.0, f64::max);
                         att.target_closest = closest_valid_target(&next, si, ti, seams.rules_epoch,
-                            |e| valid_shot_target(&next, si, e, fire_in));
+                            |e| valid_shot_target(&next, si, e, fire_in, seams.rules_epoch));
                     }
                     let mut def = ctx_of(ut, &next, ti);
                     // FAB-A5 (`EPOCH_79_EV_MOVED_ROUND`, `def.moved_round` against `def.round`): the target's own move stamp.
@@ -16208,7 +16258,7 @@ fn resolve_with(
                                         let granted_unstop = shooting_unstoppable_granted(statics, &next, mi, Some(g.ti), seams.rules_epoch);
                                         for p in msc.keep.iter().map(|&k| &um.shoot[k]) {
                                             let printed = p.range as f64 + p.reach_bonus_in.max(granted_reach(um, &next, mi).0);
-                                            let unstop = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+                                            let unstop = rule_on(seams.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)
                                                 && (p.unstoppable || granted_unstop);
                                             let shrunk = if def.ranged_shrouding && !unstop { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
                                             if (dm..host_gap).contains(&(shrunk + def.range_mark_in)) {
@@ -16233,6 +16283,7 @@ fn resolve_with(
                                         }
                                     }
                                 }) else { continue };
+                                say_front_arc(statics, &next, mi, g.ti, seams, tray, shot);
                                 // The volley_shots record: what this member fires, as selected above (the step path only).
                                 for (k, &pi) in msc.keep.iter().enumerate() {
                                     tray.note_shot(|exact| crate::dice::VolleyShot {
@@ -16311,7 +16362,7 @@ fn resolve_with(
                                 let fire_in = statics[next.roster.profile[*mi]].shoot.iter().enumerate()
                                     .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
                                 att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                                    && closest_valid_target(&next, *mi, g.ti, seams.rules_epoch, |e| valid_shot_target(&next, *mi, e, fire_in));
+                                    && closest_valid_target(&next, *mi, g.ti, seams.rules_epoch, |e| valid_shot_target(&next, *mi, e, fire_in, seams.rules_epoch));
                                 if att.instinctive_hit_bonus > 0
                                     && instinctive_applies(&next, *mi, g.ti, seams.rules_epoch)
                                 {
@@ -16619,7 +16670,7 @@ fn resolve_with(
                                 say_scourge(tray, next.player[g.ti], &shot.log[log_from..]);
                             }
                             if trigger {
-                                tray_morale(&mut next, statics, g.ti, false, seams, tray, shot, Some(g.mod_d), None);
+                                land_morale_for(&mut next, statics, g.ti, false, true, None, seams, tray, shot, Some(g.mod_d), None);
                             }
                             // The skirmish Blast spread: every neighbour that took wounds tests morale like the target, in order.
                             blast_spill_morale(statics, &mut next, &spilled, Some(g.mod_d), seams, tray, shot);
@@ -16983,6 +17034,7 @@ fn resolve_with(
         let hnr_attacked = hnr_attacked && !dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
         let fired = dice.as_ref().is_some_and(|(_, shot)| shot.volley_fired);
         let refusal = missing_attack(&statics[pi_s], shot_leg, fired || fought.is_some(), seams.rules_epoch);
+        let mut said = Vec::new();
         if let Some(why) = refusal.filter(|_| hnr_attacked && next.alive[si] > 0) {
             let us = &statics[pi_s];
             let rule = if us.hit_and_run_rule.is_empty() { "Hit & Run" } else { &us.hit_and_run_rule };
@@ -16994,7 +17046,7 @@ fn resolve_with(
                     tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
                 }
             }
-        } else if hnr_attacked && tray_hit_and_run(statics, &mut next, si, seams, cover, shot_leg) {
+        } else if hnr_attacked && tray_hit_and_run_said(statics, &mut next, si, seams, cover, shot_leg, &mut said) {
             // The table's own battle-log line, main.gd:1089 — the rules-must-
             // log twin of `record_decision`'s "hit-and-run" entry. Wave 4
             // (rules-wave4-boostbases): a Boost carrier names its own spelling
@@ -17014,6 +17066,7 @@ fn resolve_with(
                     let text = format!("{rule}: {} steps up to {band}\" after its attack", us.name);
                     tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
                 }
+                say_move_lines(said, next.player[si], tray, shot);
             }
             // Rules 3.6 (row W1.TRACE) — the melee leg's post-attack step
             // names itself once (arm `hit-and-run`).
@@ -17058,7 +17111,7 @@ fn resolve_with(
             if let Some((tray, shot)) = dice.as_mut() {
                 let us = &statics[pi_s];
                 if shooting_morale_trigger(&next, statics, seams, us, si, alive_before, wounds_before) {
-                    tray_morale_for(&mut next, statics, si, false, true, Some("Dangerous terrain"), seams, tray, shot, None, None);
+                    land_morale_for(&mut next, statics, si, false, true, Some("Dangerous terrain"), seams, tray, shot, None, None);
                 }
             }
         }
@@ -17068,7 +17121,7 @@ fn resolve_with(
     if let (Some((alive_before, wounds_before)), true) = (fall_morale_due, next.alive[si] > 0) {
         if let Some((tray, shot)) = dice.as_mut() {
             if shooting_morale_trigger(&next, statics, seams, &statics[pi_s], si, alive_before, wounds_before) {
-                tray_morale_for(&mut next, statics, si, false, true, Some("Falling"), seams, tray, shot, None, None);
+                land_morale_for(&mut next, statics, si, false, true, Some("Falling"), seams, tray, shot, None, None);
             }
         }
     }

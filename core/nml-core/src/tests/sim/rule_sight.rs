@@ -168,3 +168,64 @@ fn a_breath_attack_needs_sight_on_the_board_from_119() {
     assert!(breathes(&open, EPOCH_119_RULE_SIGHT), "in the open: the breath lands");
     assert!(breathes(&wood, EPOCH_117_DEFENDER_STEP), "below 119 the gate stays open");
 }
+
+/// Unit "a" as an AoF: Regiments block of its models on 25 mm bases facing -x: the enemy "b" stands wholly behind it.
+fn facing_away(mut st: State) -> State {
+    let mut list = st.profiles.list.clone();
+    list[0].game_system = "aofr".into();
+    (list[0].base_w_mm, list[0].base_d_mm) = (25.0, 25.0);
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    let files = st.positions[0].len() as u8;
+    let anchor = [st.positions[0][0][0] - 0.0125, 0.0, 0.0];
+    st.regiment = vec![None; st.units()];
+    st.regiment[0] = Some(crate::state::RegimentPose {
+        facing_rad: -std::f64::consts::FRAC_PI_2, anchor, frontage: files, start_models: files.into(),
+    });
+    assert!(crate::regiment::block(&st, 0).is_some(), "a is a block");
+    st
+}
+
+/// The front arc limits SHOOTING alone (AoF: Regiments Advanced Rules v3.6.1, Who Can Shoot): from its epoch a block
+/// still picks an enemy wholly behind it for every rule that asks line of sight only - a spell, a Utility Buff, a Mark,
+/// Precision Spotter, Breath Attack and Surprise Attack.
+#[test]
+fn a_block_still_picks_a_target_behind_it_for_rules_that_ask_sight_alone() {
+    const ARC: u32 = crate::acts::PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING;
+    let (open, s) = (board(false), seams(ARC));
+    let live = || board_of(Cover::Board(&open));
+    let (st, mut statics) = buff_line();
+    let mut st = facing_away(st);
+    assert_eq!(crate::regiment::front_arc_count(&st, 0, 2, ARC), Some((0, 2)), "b is in no model's front arc");
+    let mut refused: Vec<&str> = Vec::new();
+
+    let debuff = UtilityBuff { needs_los: true, range_in: 18.0, target: "enemy".into(), ..ub("Probe Debuff") };
+    if utility_targets(&statics, &st, 0, &debuff, s, live()) != [2] { refused.push("Utility Buff"); }
+    let spot = UtilityBuff { range_in: 30.0, ..debuff.clone() };
+    if nearest_precision_target(&st, 0, &spot, s, live()) != Some(2) { refused.push("Precision Spotter"); }
+
+    statics[0].utility_buffs = vec![UtilityBuff {
+        vs_target: true, once: true, grants_rule: "Furious".into(), beneficiary: "attackers".into(), ..debuff
+    }];
+    let mut next = st.clone();
+    next.round = 1;
+    tray_vs_marks(&statics, &mut next, 0, 2, 12.0, s, &mut Tray::seeded(1), &mut ShootResult::default(), live());
+    if next.vs_mark_round[0] != 1 { refused.push("Mark"); }
+
+    statics[0].surprise_attack = Some(SurpriseAttackSpec { dice: 2, range_in: 18.0, trigger: 2, ap: 1, needs_los: true });
+    let (mut next, mut shot) = (st.clone(), ShootResult::default());
+    tray_surprise_attack(&statics, &st, &mut next, 0, s, &mut Tray::seeded(1), &mut shot, live());
+    if shot.rolls.is_empty() { refused.push("Surprise Attack"); }
+
+    let (mut breath, breathers) = breath_line();
+    breath.profiles = Rc::new(Profiles { list: vec![breath.profiles.list[0].clone(); 4], index: HashMap::new() });
+    let (mut next, mut tray) = (facing_away(breath), Tray::supplied(vec![vec![6], vec![1, 1, 1]]));
+    tray_breath_attack(&breathers, &mut next, 0, s, &mut tray, &mut ShootResult::default(), live());
+    if !tray.all_lines().iter().any(|l| l.text.starts_with("Breath Attack: a breathes on b")) { refused.push("Breath Attack"); }
+
+    // The spell pick reads the recorded rows, which the sight matrix fills: the matrix is sight alone as well.
+    let sees = crate::sight::sight_matrix_at(&st, &open, ARC)[2];
+    with_row(&mut st, sees);
+    let spell = crate::rules::Spell { name: "Probe Bolt".into(), range_in: 18.0, needs_los: true, ..Default::default() };
+    if best_spell_target(&statics, &st, 0, &spell, &[true; 4], &[(0, 0)], ARC) != Some((2, 0)) { refused.push("spell"); }
+    assert!(refused.is_empty(), "refused behind the block: {refused:?}");
+}

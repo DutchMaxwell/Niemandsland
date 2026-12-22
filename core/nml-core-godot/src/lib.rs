@@ -728,6 +728,7 @@ impl NmlCore {
 
     /// One-core P3: the move check of one drop of `unit` on handle `h`. `drop` = `{"mode": int (1 Advance, 2 Rush, 3 Charge),
     /// "positions": PackedVector3Array, "trails": Array of PackedVector2Array (per model, world XZ metres; absent = none)}`.
+    /// A regiment adds `"pose": {"anchor": Vector3, "facing": float}` and is checked as one block, mode 0 (Hold) included.
     /// Returns `{"ok": true, "lines": [..]}` or `{"ok": false, "reason"}`; an overrun is refused when `enforce`, else accepted
     /// with one line. A dictionary, not more parameters: later steps add keys without changing the signature.
     #[func]
@@ -756,7 +757,7 @@ impl NmlCore {
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
-        actcall::difficult_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, &drop, epoch)
+        actcall::difficult_of(&slot.cap.state, &unit.to_string(), terrain, &drop, epoch)
     }
 
     /// Does the drag leg `from` -> `to` (world XZ metres) touch Difficult terrain, or do `rules` ignore it?
@@ -874,7 +875,7 @@ impl NmlCore {
         actcall::hit_and_run_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, after_shoot, attacked)
     }
 
-    /// End-of-activation Dash step (`sim::dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198) on handle `h`.
+    /// End-of-activation Dash step (`sim::dash_step`, `EPOCH_198_GRANT_SCOPE` 198) on handle `h`.
     #[func]
     fn dash_step(&mut self, h: i64, unit: GString, state: i64) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
@@ -2304,7 +2305,7 @@ impl NmlCore {
     }
 
     /// Quick Shot door (`nml_core::unit::quick_shot_allows`): own Quick Shot rule, own shooting grant,
-    /// or (from `PENDING_EPOCH_MARK_GRANTS`) an attackers-side Quick Shot mark on the target.
+    /// or (from `EPOCH_199_MARK_GRANTS`) an attackers-side Quick Shot mark on the target.
     #[func]
     fn quick_shot_allows(&mut self, profile: VarDictionary, own: Variant, target: Variant, rules_epoch: i64) -> bool {
         let root = self.root();
@@ -3545,7 +3546,7 @@ impl NmlCore {
 
     #[func] fn bounding_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary { self.roll_place_spec(profile, rules_epoch, state, false) }
 
-    /// End-of-activation Dash roll (`unit::dash_place_pick` + `unit::bounding_roll`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+    /// End-of-activation Dash roll (`unit::dash_place_pick` + `unit::bounding_roll`, `EPOCH_198_GRANT_SCOPE` 198).
     /// Returns `{}` when `shaken` or Immobile (`unit::is_unmovable`), matching `sim::tray_dash`.
     #[func] fn dash_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64, shaken: bool) -> VarDictionary {
         if shaken { VarDictionary::new() } else { self.roll_place_spec(profile, rules_epoch, state, true) }
@@ -3961,6 +3962,19 @@ impl NmlCore {
             .collect()
     }
 
+    /// The slots `[x, z]` in metres in the tray's frame of a regiment's `n` models on `host` bases with its joined heroes'
+    /// bases `heroes` (`[width, depth]`, metres) at `frontage` (`deployment::regiment_block_slots`): the models first,
+    /// then one slot per hero; empty before the hero front-row epoch (the tray and `regiment_hero_spots` place them).
+    #[func]
+    fn regiment_block_slots(&self, host: Vector2, n: i64, heroes: PackedVector2Array, frontage: i64, rules_epoch: i64) -> PackedVector2Array {
+        let heroes: Vec<[f64; 2]> = heroes.as_slice().iter().map(|h| [f64::from(h.x), f64::from(h.y)]).collect();
+        let (n, frontage, epoch) = (usize::try_from(n).unwrap_or(0), usize::try_from(frontage).unwrap_or(1), u32::try_from(rules_epoch).unwrap_or(0));
+        nml_core::deployment::regiment_block_slots([f64::from(host.x), f64::from(host.y)], n, &heroes, frontage, epoch)
+            .iter()
+            .map(|s| Vector2::new(s[0] as f32, s[1] as f32))
+            .collect()
+    }
+
     /// Models per row of a Regiments unit of `start_models` in its book formation (`regiment::book_frontage`: AoF:
     /// Regiments Advanced Rules v3.6.1, Unit Formations: 5 for 5 / 10, 3 for 3 / 6, our reading for the rest). The table
     /// forms with it and refuses a re-rank in rules-automated play; it decides nothing.
@@ -4116,7 +4130,7 @@ impl NmlCore {
         let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
         let mut lay = nml_core::objectives::generate_solo_for(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
             size(1, 48.0), &ai, placer, epoch);
-        if nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+        if nml_core::acts::rule_on(epoch, nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
             nml_core::objectives::ground::Ground::new(&cells, &q["board"], &q["style"], size(0, 72.0), size(1, 48.0))
                 .adjust_layout(&mut lay, &ai);
         }
@@ -4279,7 +4293,7 @@ impl NmlCore {
     }
 
     /// The solo opponent's activation pick by deployment-edge sections (`ai_sections::pick`), live from
-    /// `acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS`. `query_json` = `{edge, w_m, d_m, units: [{id, x_m, z_m, prefer}]}`.
+    /// `acts::EPOCH_188_AI_ACTIVATION_SECTIONS`. `query_json` = `{edge, w_m, d_m, units: [{id, x_m, z_m, prefer}]}`.
     /// Below the epoch: `{"live": false}` and no draw. From it: the D3 and the die drawn off the caller's
     /// `RandomNumberGenerator` (state written back), `{"live": true, "sizes": [n1, n2, n3], "rolled", "used", "die",
     /// "picked" (index into units), "drawn_from" (the units the die ran over)}`; `{}` + `last_error()` on a null stream, a bad query or nothing to pick.
@@ -4289,7 +4303,7 @@ impl NmlCore {
     ) -> VarDictionary {
         self.last_error.clear();
         let mut d = VarDictionary::new();
-        if !nml_core::acts::rule_on(u32::try_from(rules_epoch).unwrap_or(0), nml_core::acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS) {
+        if !nml_core::acts::rule_on(u32::try_from(rules_epoch).unwrap_or(0), nml_core::acts::EPOCH_188_AI_ACTIVATION_SECTIONS) {
             d.set("live", false);
             return d;
         }
@@ -4521,7 +4535,7 @@ impl NmlCore {
         let placement = placement.to_string();
         let epoch = data["rules_epoch"].as_f64().unwrap_or_default() as u32;
         let mut log = Vec::new();
-        let points = if nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+        let points = if nml_core::acts::rule_on(epoch, nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
             let raw = objectives::marker_positions(&placement, edge_in, &style, w, d);
             Ground::new(&objective_cells(&data), &data, &style, w, d).adjust(&raw, &placement, &[], false, |_, line| log.push(line))
         } else {

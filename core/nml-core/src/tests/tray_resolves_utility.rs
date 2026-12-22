@@ -1,10 +1,11 @@
 use super::*;
-use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_168_SPELL_TOKEN_DRAIN, EPOCH_169_MORALE_TEST_SPELLS, EPOCH_170_MARKED_TARGET_SPELLS};
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_168_SPELL_TOKEN_DRAIN, EPOCH_169_MORALE_TEST_SPELLS, EPOCH_170_MARKED_TARGET_SPELLS,
+    EPOCH_182_GFF_MELEE_MARK, EPOCH_186_TRAY_AP_ONCE, EPOCH_185_TRAY_FATIGUE_TEST, EPOCH_184_TRAY_TERRAIN_MARK};
 
-/// The tray resolves the drain, the morale-test push and the marked-target grant, each from its own epoch; the table then
-/// writes no manual-application note for them.
+/// The tray resolves every mapped utility spell, each from its own epoch; the table then writes no manual-application note
+/// for it. One below, the note stays, as recorded.
 #[test]
-fn the_tray_resolves_drain_push_and_mark_from_their_epochs() {
+fn the_tray_resolves_every_utility_from_its_epoch() {
     for (name, since) in [
         ("Shifting Form", EPOCH_168_SPELL_TOKEN_DRAIN),
         ("Burn the Heretic", EPOCH_168_SPELL_TOKEN_DRAIN),
@@ -12,20 +13,27 @@ fn the_tray_resolves_drain_push_and_mark_from_their_epochs() {
         ("Seductive Invocation", EPOCH_169_MORALE_TEST_SPELLS),
         ("Coordinated Aggression", EPOCH_170_MARKED_TARGET_SPELLS),
         ("Ancestral Guidance", EPOCH_170_MARKED_TARGET_SPELLS),
+        ("Berserker Frenzy", EPOCH_182_GFF_MELEE_MARK),
+        ("Cursed Stride", EPOCH_184_TRAY_TERRAIN_MARK),
+        ("Aura of Pestilence", EPOCH_184_TRAY_TERRAIN_MARK),
+        ("Terrifying Fury", EPOCH_185_TRAY_FATIGUE_TEST),
+        ("Searing Heat", EPOCH_185_TRAY_FATIGUE_TEST),
+        ("Corrode Weapons", EPOCH_186_TRAY_AP_ONCE),
+        ("Elemental Form", EPOCH_186_TRAY_AP_ONCE),
+        ("Psy-Emowerment", EPOCH_186_TRAY_AP_ONCE),
     ] {
         assert!(tray_resolves_utility(name, "utility", since), "{name} resolved from epoch {since}");
-        assert!(tray_resolves_utility(name, "utility", CURRENT_RULES_EPOCH), "{name} resolved at the live epoch");
+        assert!(tray_resolves_utility(name, "utility", since.max(CURRENT_RULES_EPOCH)), "{name} stays resolved");
         assert!(!tray_resolves_utility(name, "utility", since - 1), "{name} not resolved below epoch {since}");
-        assert!(!tray_resolves_utility(name, "debuff", CURRENT_RULES_EPOCH), "{name} as a debuff entry is not a utility");
+        assert!(!tray_resolves_utility(name, "debuff", since.max(CURRENT_RULES_EPOCH)), "{name} as a debuff entry is not a utility");
     }
 }
 
-/// The archetypes only the expectation path lands, an unmapped utility and a non-utility kind: the table keeps its note.
+/// An unmapped utility and a non-utility kind: the table keeps its note.
 #[test]
-fn the_tray_leaves_the_other_utilities_to_the_player() {
-    for name in ["Cursed Stride", "Aura of Pestilence", "Terrifying Fury", "Corrode Weapons", "Elemental Form", "Unmapped Spell"] {
-        assert!(!tray_resolves_utility(name, "utility", CURRENT_RULES_EPOCH), "{name} is not resolved by the tray");
-    }
-    assert!(!tray_resolves_utility("Deep Hypnosis", "buff", CURRENT_RULES_EPOCH));
-    assert!(!tray_resolves_utility("Deep Hypnosis", "", CURRENT_RULES_EPOCH));
+fn the_tray_leaves_an_unmapped_utility_to_the_player() {
+    let latest = EPOCH_186_TRAY_AP_ONCE.max(CURRENT_RULES_EPOCH);
+    assert!(!tray_resolves_utility("Unmapped Spell", "utility", latest));
+    assert!(!tray_resolves_utility("Deep Hypnosis", "buff", latest));
+    assert!(!tray_resolves_utility("Deep Hypnosis", "", latest));
 }

@@ -22,7 +22,7 @@ and their morale penalties are yours to apply (the `F` key shows the arcs, see
 | `scripts/regiment_facing_visualizer.gd` | Display-only facing aids: arrow + four coloured arc quadrants (Front/Flank-Left/Rear/Flank-Right, each 90°, p.5). `classify_arc` pure helper. |
 | `scripts/opr_army_manager.gd` | Owns `regiments` dict; `form_regiment`/`restore_regiment`, `cycle_selected_regiment_frontage`, `apply_regiment_wounds`/`regiment_take_casualty`/`regiment_revive_casualty`, `toggle_selected_regiment_arcs`. |
 | `scripts/radial_menu_controller.gd` | Regiment radial menu routing + the shared unit-boundary wound token (`update_regiment_wound_token`). |
-| `scripts/network_manager.gd` | Regiment RPCs: `broadcast_regiment_frontage`/`sync_regiment_frontage`, `broadcast_regiment_wounds`/`sync_regiment_wounds`. |
+| `scripts/network_manager.gd` | Regiment RPCs: `broadcast_regiment_frontage`/`sync_regiment_frontage`, `broadcast_regiment_wounds`/`sync_regiment_wounds`, `broadcast_regiment_pose`/`sync_regiment_pose`. |
 | `scripts/undo_manager.gd` | `FrontageAction` (frontage cycle undo), `RegimentWoundAction` (pooled-wound undo). |
 
 ## Player controls
@@ -30,7 +30,7 @@ and their morale penalties are yours to apply (the `F` key shows the arcs, see
 | Control | Key | Rule |
 |---|---|---|
 | Toggle 45° arc quadrants (selected unit only) | `F` | p.5 "Unit Facing" |
-| Cycle frontage (5→4→3→2→1) | `B` | p.6 "Unit Formations" |
+| Cycle frontage (5→4→3→2→1) in sandbox and manual play | `B` | p.6 "Unit Formations" |
 | Axis-locked drag (forward/backward only) | `Shift`+drag | p.8 (Rush/Charge forward-only) |
 | Snap to nearest 90° facing | `Ctrl`+`R` | p.8 "Pivoting" |
 | Mouse-driven rotation (tray turns to cursor) | `R` (hold) | p.8 "Pivoting" |
@@ -84,9 +84,11 @@ block, and the boundary wound token are all restored from the counter.
   re-ranks the peer's block to the same width.
 - `broadcast_regiment_wounds(unit_id, wounds_taken)` → `sync_regiment_wounds`
   recomputes the peer's model states + re-ranks + refreshes the wound token.
+- `broadcast_regiment_pose(unit_id, tray_pos, tray_yaw, members)` → `sync_regiment_pose`
+  sends the tray position and rotation and each model's position relative to the tray
+  after an automatic move and when the host resends the board to correct a mismatch.
 
-Both are `@rpc("any_peer", "call_remote", "reliable")` (discrete state changes,
-not high-frequency).
+All three use `@rpc("any_peer", "call_remote", "reliable")`.
 
 ## What is NOT built (out of scope)
 

@@ -32,7 +32,7 @@ use super::volley_landings::volley_line;
     fn the_over_nine_defense_line_stands_before_the_announce() {
         for name in ["Guarded", "Sturdy", "Versatile Defense"] {
             let lines = volley_lines(|c| { c.guarded = true; c.guarded_name = name_static(name); }, |_| {}, vec![vec![6, 6, 6, 1], vec![1; 3]]);
-            let line = format!("Def ({name}): shot from over 9\" — +1 Defense (saves on 3+)");
+            let line = format!("Def ({name}): has not activated and moved this round — +1 Defense (saves on 3+)");
             assert_eq!(lines.iter().filter(|l| **l == line).count(), 1, "once: {lines:?}");
             assert!(at(&lines, &line) < at(&lines, "Att fires at Def"), "{name}: {lines:?}");
         }

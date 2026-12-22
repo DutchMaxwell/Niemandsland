@@ -1901,10 +1901,10 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 ## in the grant's own scope (`NmlCore.marked_target_scope`: shooting, or melee for the melee mark).
 static func cast_effect_of(spell_name: String, effect: Dictionary, rules_epoch: int) -> Dictionary:
 	var terrain := str(rules_core().terrain_mark(spell_name, rules_epoch))
-	if not terrain.is_empty():   # PENDING_EPOCH_TRAY_TERRAIN_MARK: the terrain once-mark the core's cast placed
+	if not terrain.is_empty():   # EPOCH_184_TRAY_TERRAIN_MARK: the terrain once-mark the core's cast placed
 		return effect.merged({"grants_rule": terrain, "duration": "once", "once": true}, true)
 	var ap: Dictionary = rules_core().utility_ap_once(spell_name, rules_epoch)
-	if not ap.is_empty():   # PENDING_EPOCH_TRAY_AP_ONCE: the own-weapon AP once-record, its number from the core
+	if not ap.is_empty():   # EPOCH_186_TRAY_AP_ONCE: the own-weapon AP once-record, its number from the core
 		return effect.merged({"modifier": {"ap_mod": int(ap["ap_mod"])}, "scope": str(ap["scope"]), "duration": "once", "once": true}, true)
 	var grant := str(rules_core().marked_target_grant(spell_name, rules_epoch))
 	if grant.is_empty():
@@ -3428,6 +3428,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_positions(main, gu, d, start_models, illegal)
 		_land_ledger(main, gu, d, done)
 		_land_versatile_mode(main, gu, d)   # before the stamps: it reads the table's own `versatile_pick_round`
+		_land_own_step(main, gu, d)
 		_land_stamps(main, gu, d)
 		_land_pools(main, gu, d)
 		_land_piercing(main, gu, d)
@@ -3545,19 +3546,20 @@ static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Arr
 	if not why.is_empty() and not _charge_landing:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s stays where it is - the step would not be legal (%s)" % [
 			gu.get_name(), ", ".join(why)], main._solo_is_ai_unit(gu))
-	# The landed step IS the table's Hit & Run step (the table's tail never runs it on this path), so the two stamps that step
-	# writes on the table (`hit_and_run_move`: `hit_and_run_round` and, since #3002, `moved_round`) are written here with
-	# the same writers; `_land_stamps` then finds the table agreeing instead of reporting a split.
+
+
+## A step the core took itself this activation (Hit & Run, the end-of-activation Dash) IS the table's step (the table's tail never runs
+## it on this path), so the stamps the table's own step writes are written here; `_land_stamps` then finds the
+## table agreeing instead of reporting a split. Whether a model still has to move does not matter: `land_step` may have moved them
+## all before (a Dash), or the step found no room.
+static func _land_own_step(main, gu: GameUnit, d: Dictionary) -> void:
 	var stamps: Dictionary = d.get("stamps", {})
-	var round_no := int(main.solo_controller._current_round())
-	if int(stamps.get("hit_and_run_round", -1)) == round_no:
-		gu.unit_properties["hit_and_run_round"] = round_no
-		if int(stamps.get("moved_round", -1)) == round_no:
-			main.solo_controller._sync_unit_latch(gu, "moved_round", round_no)
-	if int(stamps.get("dash_round", -1)) == round_no:
-		gu.unit_properties["dash_round"] = round_no
-		if int(stamps.get("moved_round", -1)) == round_no:
-			main.solo_controller._sync_unit_latch(gu, "moved_round", round_no)
+	var round_no := int(main.opr_army_manager.current_round)   # not the solo controller's: a table without a solo game has none
+	for key in ["hit_and_run_round", "dash_round"]:
+		if int(stamps.get(key, -1)) == round_no:
+			gu.unit_properties[key] = round_no
+			if int(stamps.get("moved_round", -1)) == round_no:
+				main._sync_unit_property(gu, "moved_round", round_no)
 
 
 ## C-11: the rule name of each Precision latch and the table flag that closes it.
@@ -3850,10 +3852,22 @@ const BEAT_STAMPS := ["mind_control_moved_round", "piercing_spot_round", "spot_r
 	"reckless_rolled_round", "reckless_ap_round", "reckless_backfire_round"]
 ## Marker pools whose first writer is the rules core when the beats guard holds pre-attack beats (`_beat_actor != null`).
 const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers"]
-## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision and Piercing Tag beats) and spends
-## them (the table's spends left with #3566; the Piercing spend and its line are the core's too), so a count that differs from the
-## table's lands as the core's own write, never a split.
-const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers"]
+## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision and Piercing Tag beats;
+## Vengeance on a unit's destruction, whose table writer left with #5223) and spends them (the table's spends left with
+## #3566; the Piercing spend and its line are the core's too), so a count that differs from the table's lands as the
+## core's own write, never a split.
+const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers", "vengeance_markers"]
+
+
+## Is this glide (a `last_move_paths` entry) no move? The core reads an Advance or Rush that ends within 0.1" of its start as standing
+## still (`effective_kind`), the floor of a player's own drag (`human_drop_stamps`). With a joined hero it counts any step.
+static func glide_stands(entry: Dictionary) -> bool:
+	var unit := (entry["model"] as ModelInstance).unit as GameUnit
+	var path: Array = entry.get("path", [])
+	if path.is_empty() or unit.get_attached_to() != null or not unit.get_attached_heroes().is_empty():
+		return false
+	var step: Vector3 = entry.get("end", path[-1]) - path[0]
+	return (rules_core().human_drop_stamps(PackedFloat64Array([Vector2(step.x, step.z).length() * METERS_TO_INCHES]), false)["indices"] as Array).is_empty()
 
 
 ## P4.0-4e: the per-unit once-per-round stamps the delta now carries (inventory class (a)). The table's own writer
@@ -3960,9 +3974,12 @@ static func _tokens_the_core_changed(core: Object, h: int, delta: Array) -> Arra
 ## unspent spell tokens. A plain activation changes neither and the table's own writer owns both, so a difference is a
 ## core/table split (reported); the core's value lands either way, as `shaken` does.
 static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {}) -> void:
-	if d.has("fatigued") and bool(d["fatigued"]) != gu.is_fatigued:
+	# Second Wind: at the round's last activation the core hands the next one out by itself, for its own look ahead, and clears that
+	# carrier's Fatigue (`finish_activation`). On the table the round's loop hands it out (`spend_second_wind`) and clears it then.
+	var looked_ahead := gu.is_fatigued and not RulesRegistry.unit_rules_of_primitive(gu, "Second Wind").is_empty()
+	if d.has("fatigued") and bool(d["fatigued"]) != gu.is_fatigued and not looked_ahead:
 		# P4.D-48: the fight's fatigue is the core's outcome, not a split; H-8: so is the fatigue a held beat (Fatigue Debuff) put on
-		# another unit than the actor; PENDING_EPOCH_TRAY_FATIGUE_TEST: and the fatigue a cast's failed morale test put on its target.
+		# another unit than the actor; EPOCH_185_TRAY_FATIGUE_TEST: and the fatigue a cast's failed morale test put on its target.
 		if not _charge_landing and not (_beat_actor != null and gu != _beat_actor and bool(d["fatigued"])) \
 				and not (bool(d["fatigued"]) and _cast_aimed_at(done, gu)):
 			push_error("CoreActivation.land_delta: %s fatigue differs (table %s, core %s)" % [
@@ -4830,7 +4847,7 @@ static func dash_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id) and bool((_sessions[unit_id] as Dictionary).get("dash_open", false))
 
 
-## End-of-activation Dash for a human unit (`PENDING_EPOCH_GRANT_SCOPE` 198): reuses `begin_post_melee_move`
+## End-of-activation Dash for a human unit (`EPOCH_198_GRANT_SCOPE` 198): reuses `begin_post_melee_move`
 ## (existing drag + End button + toast, no new prompt/UI) and keeps End open once per round.
 static func _try_open_dash(main, gu: GameUnit) -> bool:
 	if gu == null or gu.is_destroyed() or not _sessions.has(gu.unit_id) or main.opr_army_manager == null:
@@ -4948,7 +4965,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 	return true
 
 
-## End-of-activation Dash step for an AI unit (`NmlCore.dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+## End-of-activation Dash step for an AI unit (`NmlCore.dash_step`, `EPOCH_198_GRANT_SCOPE` 198).
 static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 	var round_no := int(sc._current_round())
 	var core: Object = sc._core_node_ready()
@@ -5425,8 +5442,8 @@ static func spell_token_drain(spell_name: String, effect_kind: String) -> int:
 	return int(_boardless_core().spell_token_drain(spell_name, effect_kind, AiActRecorder.rules_epoch))
 
 
-## Whether the core's cast resolved this landed spell itself (`NmlCore.tray_resolves_utility`: token drain, morale-test push,
-## marked-target grant at the live epoch); the table's announce then asks for no manual application.
+## Whether the core's cast resolved this landed spell itself (`NmlCore.tray_resolves_utility`: every mapped utility spell, each
+## from its own epoch); the table's announce then asks for no manual application.
 static func core_resolves_cast(spell_name: String, effect_kind: String) -> bool:
 	return bool(_boardless_core().tray_resolves_utility(spell_name, effect_kind, AiActRecorder.rules_epoch))
 
@@ -5563,7 +5580,7 @@ static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionar
 	return d
 
 
-## End-of-activation Dash roll (`NmlCore.dash_roll`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+## End-of-activation Dash roll (`NmlCore.dash_roll`, `EPOCH_198_GRANT_SCOPE` 198).
 static func dash_roll(gu: GameUnit, rng: RandomNumberGenerator, shaken := false) -> Dictionary:
 	var d: Dictionary = rules_core().dash_roll(_rules_profile(gu), AiActRecorder.rules_epoch, rng.state, shaken or gu.is_shaken)
 	if not d.is_empty():

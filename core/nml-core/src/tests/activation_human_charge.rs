@@ -337,7 +337,7 @@ fn a_regiment_loses_its_back_row_to_plain_wounds_and_the_takedown_pick_to_a_take
     assert_eq!(regiment_charge(OLD, vec![td.clone()], charge.clone()), regiment_charge(NEW, vec![td], charge), "the automatic pick too");
 }
 
-/// Pending epoch 192 (GF v3.6.1 p.2, Takedown: "pick any model in the target unit"; Hero: a joined Hero deploys as part
+/// From epoch 192 (GF v3.6.1 p.2, Takedown: "pick any model in the target unit"; Hero: a joined Hero deploys as part
 /// of the unit): a melee Takedown at a host with a joined Hero offers that Hero too. Defender "b" is one host model (1W)
 /// with the joined Hero "h1" (Tough(3)); the charger's one Takedown blade hits and the defense fails. Returns the step
 /// for transcript `t` at `epoch`.
@@ -391,7 +391,7 @@ fn melee_takedown_at_joined_hero_full(epoch: u32, t: Vec<Input>, (host_def, hero
 
 #[test]
 fn a_melee_takedown_at_a_host_with_a_joined_hero_offers_the_hero_from_192() {
-    use crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK as NEW;
+    use crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK as NEW;
     let id = "takedown_model:a:b:melee";
     let probe = vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }];
     match melee_takedown_at_joined_hero(NEW, probe.clone()) {
@@ -404,18 +404,16 @@ fn a_melee_takedown_at_a_host_with_a_joined_hero_offers_the_hero_from_192() {
     let pick = vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "hero:h1".into() }];
     let ActStep::Done { state, .. } = melee_takedown_at_joined_hero(NEW, pick) else { panic!("192: the Hero pick must land") };
     assert_eq!((&state.wounds[1], &state.wounds[2]), (&vec![1], &vec![2]), "the picked Hero takes the wound, the host none");
-    for old in [CURRENT_RULES_EPOCH, NEW - 1] {
-        let step = melee_takedown_at_joined_hero(old, probe.clone());
-        assert!(matches!(step, ActStep::Done { .. }), "{old}: one host model, nothing is asked as recorded, got {step:?}");
-    }
+    let step = melee_takedown_at_joined_hero(NEW - 1, probe);
+    assert!(matches!(step, ActStep::Done { .. }), "191: one host model, nothing is asked as recorded, got {step:?}");
 }
 
-/// Pending epoch 192: a joined Hero picked by a melee Takedown is a unit of [1] with its OWN Defense, as the volley's pick
+/// From epoch 192: a joined Hero picked by a melee Takedown is a unit of [1] with its OWN Defense, as the volley's pick
 /// since `EPOCH_180_TAKEDOWN_HERO` (GF v3.6.1 p.2, Takedown: "resolved as if it was a unit of [1]"). Host Defense 5+, Hero
 /// Defense 3+: the Takedown hits, the save die shows 4, so the Hero saves and the log names its own Defense.
 #[test]
 fn a_melee_takedown_picked_hero_saves_at_its_own_defense_from_192() {
-    use crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK as NEW;
+    use crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK as NEW;
     let pick = vec![Begin, charge_intent("b"), Choice { id: "takedown_model:a:b:melee".into(), option: "hero:h1".into() }];
     let hit_save4 = |kind: &str, n: usize| vec![if kind == "defense" { 4 } else { 6 }; n];
     let ActStep::Done { state, lines, .. } = melee_takedown_at_joined_hero_with(NEW, pick, (5, 3), hit_save4) else {
@@ -426,13 +424,13 @@ fn a_melee_takedown_picked_hero_saves_at_its_own_defense_from_192() {
     assert!(said.iter().any(|l| l.ends_with("saves at its own Defense 3+")), "no line names the Hero's own Defense: {said:?}");
 }
 
-/// Pending epoch 192: only the FIRST Takedown group with a hit lands on the picked joined Hero (`land_takedown_groups`), so
+/// From epoch 192: only the FIRST Takedown group with a hit lands on the picked joined Hero (`land_takedown_groups`), so
 /// only that group saves at the Hero's own Defense; a second Takedown profile's group lands on the host and saves at the
 /// host's Defense (the volley's `takedown_pick_info_after`). Host 5+, Hero 3+: the first save die 1 wounds the Hero, the
 /// second save die 4 fails at the host's 5+ and kills the host's model.
 #[test]
 fn a_second_melee_takedown_group_saves_at_the_hosts_defense_from_192() {
-    use crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK as NEW;
+    use crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK as NEW;
     let pick = vec![Begin, charge_intent("b"), Choice { id: "takedown_model:a:b:melee".into(), option: "hero:h1".into() }];
     let saves = std::cell::Cell::new(0);
     let faces = |kind: &str, n: usize| if kind == "defense" {

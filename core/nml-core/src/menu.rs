@@ -280,7 +280,7 @@ pub fn best_shoot(
                 continue;
             }
         }
-        if !state.sees_idx(i, e) || (tuning.shoot_los && !state.los_clear(i, e)) {
+        if !offers_shot(state, us, i, e, tuning) {
             continue;
         }
         let ut = &statics[state.roster.profile[e]];
@@ -294,7 +294,7 @@ pub fn best_shoot(
             crate::sim::reach_rescale(us, state.alive[i], &state.positions[i], &state.positions[e], 0.0, sc);
         }
         let mut att = ctx_live(ctx_of(us, state, i), statics, state, i, false, rules_epoch);
-        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
+        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         // HOLD+shoot leg: the shot follows a Hold (SHO-06e reads `held` for the Artillery +1).
         att.held = true;
         let def = ctx_live(ctx_of(ut, state, e), statics, state, e, false, rules_epoch);
@@ -305,6 +305,13 @@ pub fn best_shoot(
         }
     }
     best
+}
+
+/// Is enemy `e` a shot the menu may offer unit `i`: the recorded sight row (plus the resolve's own matrix under
+/// `Tuning::shoot_los`) and, for a Regiments block, a model with it in its front arc (AoF: Regiments Advanced Rules v3.6.1,
+/// Who Can Shoot), read like the sight where the unit stands now. The arc follows the unit's own epoch, as `holds_only`.
+fn offers_shot(state: &State, us: &UnitStatic, i: usize, e: usize, tuning: Tuning) -> bool {
+    state.sees_idx(i, e) && (!tuning.shoot_los || state.los_clear(i, e)) && crate::regiment::front_arc_open(state, i, e, us.rules_epoch)
 }
 
 /// Every visible enemy `best_shoot` would accept (same gates, same strict `ev > 0` bar), best EV first, stable on
@@ -320,7 +327,7 @@ pub fn ranked_shoots(
     let us = &statics[state.roster.profile[i]];
     let mut rows: Vec<(usize, f64)> = Vec::new();
     for e in enemy_keys(state, i) {
-        if !state.sees_idx(i, e) || (tuning.shoot_los && !state.los_clear(i, e)) {
+        if !offers_shot(state, us, i, e, tuning) {
             continue;
         }
         let ut = &statics[state.roster.profile[e]];
@@ -334,7 +341,7 @@ pub fn ranked_shoots(
             crate::sim::reach_rescale(us, state.alive[i], &state.positions[i], &state.positions[e], 0.0, sc);
         }
         let mut att = ctx_live(ctx_of(us, state, i), statics, state, i, false, rules_epoch);
-        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
+        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         // HOLD+shoot leg: the shot follows a Hold (SHO-06e reads `held` for the Artillery +1).
         att.held = true;
         let def = ctx_live(ctx_of(ut, state, e), statics, state, e, false, rules_epoch);
@@ -386,7 +393,7 @@ pub(crate) fn best_shoot_from(
     let us = &statics[state.roster.profile[unit]];
     let (mut best, mut best_ev) = (None, 0.0f64);
     for e in enemy_keys(state, unit) {
-        if !state.sees_idx(unit, e) || (tuning.shoot_los && !state.los_clear(unit, e)) {
+        if !offers_shot(state, us, unit, e, tuning) {
             continue;
         }
         let d = if tuning.range_edge {
@@ -491,7 +498,7 @@ pub fn advance_shoots(
     let (advance_in, _) = crate::sim::live_bands_of(statics, state, i);
     let mut out = Vec::new();
     for e in enemy_keys(state, i) {
-        if !state.sees_idx(i, e) || (tuning.shoot_los && !state.los_clear(i, e)) {
+        if !offers_shot(state, us, i, e, tuning) {
             continue;
         }
         let gap = if tuning.range_edge {
@@ -502,7 +509,7 @@ pub fn advance_shoots(
         let d = (gap - advance_in).max(0.0);
         profiles_of(us, state.alive[i], d, sc);
         let mut att = ctx_live(ctx_of(us, state, i), statics, state, i, false, rules_epoch);
-        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
+        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         let def = ctx_live(
             ctx_of(&statics[state.roster.profile[e]], state, e),
             statics, state, e, false, rules_epoch,

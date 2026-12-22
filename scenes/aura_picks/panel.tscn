@@ -1,0 +1,203 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://scenes/aura_picks/panel_theme.tres" id="1"]
+[ext_resource type="Script" path="res://scripts/hud/aura_pick_panel.gd" id="2"]
+
+[node name="AuraPickPanel" type="CanvasLayer"]
+layer = 90
+script = ExtResource("2")
+
+[node name="Shade" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("1")
+color = Color(0, 0, 0, 0.21)
+
+[node name="Panel" type="PanelContainer" parent="Shade"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(642, 0)
+layout_mode = 0
+offset_right = 642.0
+
+[node name="Stack" type="VBoxContainer" parent="Shade/Panel"]
+layout_mode = 2
+mouse_filter = 1
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="Shade/Panel/Stack"]
+layout_mode = 2
+mouse_filter = 1
+
+[node name="Stage" type="Label" parent="Shade/Panel/Stack/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Caption"
+text = "BEFORE DEPLOYMENT"
+
+[node name="Progress" type="Label" parent="Shade/Panel/Stack/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Muted"
+
+[node name="Title" type="Label" parent="Shade/Panel/Stack"]
+custom_minimum_size = Vector2(560, 0)
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 30
+autowrap_mode = 3
+
+[node name="Instructions" type="Label" parent="Shade/Panel/Stack"]
+custom_minimum_size = Vector2(560, 0)
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+autowrap_mode = 3
+
+[node name="Roster" type="VBoxContainer" parent="Shade/Panel/Stack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Slots" type="HBoxContainer" parent="Shade/Panel/Stack/Roster"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Slot1" type="Button" parent="Shade/Panel/Stack/Roster/Slots"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 55)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 17
+toggle_mode = true
+alignment = 0
+text_overrun_behavior = 3
+clip_text = true
+
+[node name="Slot2" type="Button" parent="Shade/Panel/Stack/Roster/Slots"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 55)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 17
+toggle_mode = true
+alignment = 0
+text_overrun_behavior = 3
+clip_text = true
+
+[node name="Spacer" type="Control" parent="Shade/Panel/Stack/Roster"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Caption" type="HBoxContainer" parent="Shade/Panel/Stack/Roster"]
+layout_mode = 2
+
+[node name="Units" type="Label" parent="Shade/Panel/Stack/Roster/Caption"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Caption"
+text = "YOUR UNITS"
+
+[node name="Count" type="Label" parent="Shade/Panel/Stack/Roster/Caption"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Gold"
+
+[node name="Scroll" type="ScrollContainer" parent="Shade/Panel/Stack/Roster"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 295)
+layout_mode = 2
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="Rows" type="VBoxContainer" parent="Shade/Panel/Stack/Roster/Scroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 7
+
+[node name="Hint" type="Label" parent="Shade/Panel/Stack/Roster"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+vertical_alignment = 1
+
+[node name="Line" type="HSeparator" parent="Shade/Panel/Stack/Roster"]
+layout_mode = 2
+
+[node name="Results" type="ScrollContainer" parent="Shade/Panel/Stack"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="Report" type="VBoxContainer" parent="Shade/Panel/Stack/Results"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 7
+
+[node name="Benefit" type="Label" parent="Shade/Panel/Stack"]
+custom_minimum_size = Vector2(560, 0)
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Actions" type="HBoxContainer" parent="Shade/Panel/Stack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="Back" type="Button" parent="Shade/Panel/Stack/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(110, 42)
+layout_mode = 2
+text = "Back"
+
+[node name="Clear" type="Button" parent="Shade/Panel/Stack/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(145, 42)
+layout_mode = 2
+text = "Clear picks"
+
+[node name="Space" type="Control" parent="Shade/Panel/Stack/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Confirm" type="Button" parent="Shade/Panel/Stack/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(244, 42)
+layout_mode = 2
+theme_type_variation = &"Action"
+
+[node name="Handover" type="Button" parent="Shade/Panel/Stack/Actions"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(236, 42)
+layout_mode = 2
+theme_type_variation = &"Action"
+
+[node name="Continue" type="Button" parent="Shade/Panel/Stack/Actions"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(236, 42)
+layout_mode = 2
+theme_type_variation = &"Action"
+text = "Continue to deployment"
+
+[node name="Drag" type="Label" parent="Shade/Panel/Stack"]
+layout_mode = 2
+mouse_default_cursor_shape = 13
+theme_type_variation = &"Muted"
+theme_override_font_sizes/font_size = 13
+text = "· drag to move"
+horizontal_alignment = 1

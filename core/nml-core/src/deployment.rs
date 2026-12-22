@@ -99,7 +99,51 @@ pub struct UnitSpec {
     /// The true per-model shape groups (empty only for callers that never
     /// reach the settle pass — checked at the SettleUnit build).
     pub model_shapes: Vec<ModelShape>,
+    /// A regiment that deploys as one block (`block_spec`), from `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`; `None` = a loose unit.
+    #[serde(skip)]
+    pub block: Option<BlockSpec>,
 }
+
+/// A regiment's block as the placer sees it, in world metres round its centre at the yaw it deploys with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlockSpec {
+    pub yaw: f64,
+    /// Every base of the whole rectangle, a short last rank's empty files among them, and every Hero beside it: all of
+    /// them must stand in the zone and clear of other units.
+    pub cells: Vec<(f64, f64)>,
+    /// Where the models stand: the host's first, then the joined Heroes'.
+    pub models: Vec<(f64, f64)>,
+    /// From the centre of the largest base to its corner.
+    pub corner_m: f64,
+}
+
+/// The block of `hosts` models on `host` bases (`[width, depth]`, metres) with its joined `heroes`' bases, `frontage`
+/// files wide, facing `yaw` (AoF: Regiments Advanced Rules v3.6.1, Unit Formations and Deploying Armies; spec RG-13).
+pub fn block_spec(host: [f64; 2], hosts: usize, heroes: &[[f64; 2]], frontage: usize, yaw: f64) -> BlockSpec {
+    let (s, c) = yaw.sin_cos();
+    let world = |v: &[[f64; 2]]| -> Vec<(f64, f64)> { v.iter().map(|&[x, z]| (x * c + z * s, z * c - x * s)).collect() };
+    let slots = crate::regiment::hero_block_slots(host, hosts, heroes, frontage);
+    let mut cells = crate::regiment::block_cells(host, hosts, heroes, frontage);
+    cells.extend(slots.iter().skip(hosts));
+    let corner_m = heroes.iter().chain([&host]).map(|b| b[0].hypot(b[1]) / 2.0).fold(0.0, f64::max);
+    BlockSpec { yaw, cells: world(&cells), models: world(&slots), corner_m }
+}
+
+/// The yaw (Godot's `rotation.y`, front = local +Z) of a block that deploys in `zone` and faces straight across the table:
+/// away from the table edge the zone's centre is nearest to. AI layer: the book leaves a unit's facing to its player.
+pub fn across_yaw(zone: &Rect) -> f64 {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let c = zone.centre();
+    match (c.1.abs() >= c.0.abs(), if c.1.abs() >= c.0.abs() { c.1 > 0.0 } else { c.0 > 0.0 }) {
+        (true, true) => PI,
+        (true, false) => 0.0,
+        (false, true) => -FRAC_PI_2,
+        (false, false) => FRAC_PI_2,
+    }
+}
+
+/// AoF: Regiments Advanced Rules v3.6.1, General Movement: never within 1" of another unit's models.
+const BLOCK_KEEP_OFF_M: f64 = 0.0254;
 
 /// One unit's deployed result (slice 5/6 fill this; the gate compares it).
 /// Serde = the binding's plain-dict schema (step 7): `spot`/`models` as
@@ -2247,6 +2291,17 @@ pub fn regiment_hero_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
     (0..n).map(|i| ((sx + i as f64 * DEPLOY_SPACING_M) as f32 as f64, (sz + back) as f32 as f64)).collect()
 }
 
+/// `_place_unit_at`'s regiment branch from `PENDING_EPOCH_AOFR_HERO_FRONT_ROW`: the block of `n` host models on `host`
+/// bases (`[width, depth]`, metres) with its joined heroes' bases `heroes`, laid out in the tray's frame at `frontage`
+/// (`regiment::hero_block_slots`: a fitting hero stands first in the front row, the others next to it). Empty before the
+/// epoch: the tray lays out its own models and the heroes stand in `regiment_hero_models`' row behind.
+pub fn regiment_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize, rules_epoch: u32) -> Vec<[f64; 2]> {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_HERO_FRONT_ROW) {
+        return Vec::new();
+    }
+    crate::regiment::hero_block_slots(host, n, heroes, frontage)
+}
+
 /// One side's whole pregame (design §3.2): `deploy_begin`'s draw phases on a
 /// FRESH stream, then the queue drain — normals first, scouts last, ambush
 /// reserved — through the table's placement ladder, occupied growing from the
@@ -2361,16 +2416,24 @@ fn deploy_place_next(
     let base_r = deploy_base_radius_of(s);
     // EPOCH_123_PLACE_NO_STACK: the unit is laid out by its real base extents (an oval cavalry row stays coherent) and
     // its occupancy disc is that layout's own circumradius; below the epoch the caller's footprint and the fixed grid.
-    let shaped = rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) && !s.footprint.is_empty();
-    let footprint: Vec<(f64, f64)> = if shaped {
+    let shaped = s.block.is_none() && rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) && !s.footprint.is_empty();
+    let footprint: Vec<(f64, f64)> = if let Some(b) = &s.block {
+        b.cells.clone()
+    } else if shaped {
         deploy_footprint_offsets_shaped(s.model_count.max(0) as usize, deploy_base_extents_of(s), s.skirmish)
     } else {
         s.footprint.clone()
     };
-    let radius = if shaped {
-        footprint.iter().map(|o| o.0.hypot(o.1)).fold(0.0, f64::max) + base_r + 0.01
+    let radius = if shaped || s.block.is_some() {
+        footprint.iter().map(|o| o.0.hypot(o.1)).fold(0.0, f64::max) + base_r + if s.block.is_some() { BLOCK_KEEP_OFF_M } else { 0.01 }
     } else {
         deploy_footprint_radius(s.model_count.max(0) as usize, base_r)
+    };
+    // a placed base's radius is its half width; a block keeps its inch from that base's corners
+    let placed: Vec<Occupied> = if s.block.is_some() {
+        q.placed_bases.iter().map(|o| Occupied { radius: o.radius * std::f64::consts::SQRT_2 + BLOCK_KEEP_OFF_M, ..*o }).collect()
+    } else {
+        q.placed_bases.clone()
     };
     let s_footprint = &footprint;
     // B9 Scout (:9098-9102): a scout searches its zone EXTENDED forward by the
@@ -2396,7 +2459,7 @@ fn deploy_place_next(
         radius, s_footprint, base_r, s.ignores_terrain, s.vanguard, push_m, rules_epoch,
         if s.scout { None } else { q.zones.as_deref() },
         if s.scout { scout_gate.as_ref() } else { q.gates.as_ref() },
-        enemy, &q.friend_bases, &q.placed_bases,
+        enemy, &q.friend_bases, &placed,
     );
     // No band spot clears the gap: fall back to the non-Scout path in its own zone.
     if scout_gap_m > 0.0 && scout_enemy_gap_in(o.spot, s_footprint, base_r, enemy) <= SCOUT_GAP_IN {
@@ -2419,7 +2482,7 @@ fn deploy_place_next(
         scout: s.scout,
         spot: o.spot,
         vanguard_pushed: o.pushed,
-        models: place_deployed_models(o.spot, s.model_count.max(0) as usize, s_footprint, rules_epoch),
+        models: place_deployed_models(o.spot, s.model_count.max(0) as usize, s.block.as_ref().map_or(s_footprint, |b| &b.models), rules_epoch),
     });
     if rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) {
         if let Some(p) = q.out.placements.last() {
@@ -3506,6 +3569,9 @@ pub fn settle_shape_geoms(spec: &UnitSpec) -> Vec<SettleShapeGeom> {
 /// heroes), floored at `SeparationChecker.DEFAULT_BASE_RADIUS_M` (0.016) —
 /// the scalar the footprint/ladder law consumes.
 pub fn deploy_base_radius_of(spec: &UnitSpec) -> f64 {
+    if let Some(b) = &spec.block {
+        return b.corner_m; // square bases: the circle through the corners
+    }
     let mut r = 0.016f64;
     for g in &spec.model_shapes {
         r = r.max(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, spec.facing_rad).bounding_radius());

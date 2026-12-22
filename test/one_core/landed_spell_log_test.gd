@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 ## A landed spell's battle-log lines: one named effect line per target, and the manual-application note ONLY when nobody
 ## resolved the effect. Real casts on main.tscn through the core door (`SoloHarness.cast` -> `CoreActivation.human_cast` ->
 ## `land_cast_effect`): the core's own cast resolves the token drain, the morale-test push (Deep Hypnosis, from epoch 169)
-## and the marked-target grant (Coordinated Aggression, from epoch 170); the other utility archetypes (Cursed Stride) are
-## not applied by the core's cast, so the note stays for them.
+## and the marked-target grant (Coordinated Aggression, from epoch 170), and from epochs 184 to 186 the terrain marks, the
+## fatigue test and the AP once-record; below its epoch a spell is not applied, so the note stays for it.
 ## RED on main: a successful Deep Hypnosis cast wrote the core's morale-test line AND "apply ... manually" - a player
 ## following the note forced a second test.
 
@@ -15,6 +15,8 @@ const STAFF := {"name": "Staff", "range_in": 0, "attacks": 1, "count": 1, "rules
 const MANUAL := "not auto-applied"
 ## Mirrors core acts.rs EPOCH_169_MORALE_TEST_SPELLS.
 const EPOCH_169_MORALE_TEST_SPELLS := 169
+## Mirrors core acts.rs EPOCH_184_TRAY_TERRAIN_MARK.
+const EPOCH_184_TRAY_TERRAIN_MARK := 184
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -140,12 +142,15 @@ func test_landed_utility_warns_only_if_unresolved(timeout := 240000) -> void:
 		.override_failure_message("the core runs the test itself: %s" % hypnosis).is_equal(1)
 	assert_int(_count(hypnosis, MANUAL)) \
 		.override_failure_message("the core resolved Deep Hypnosis, yet the log asks for it by hand: %s" % hypnosis).is_equal(0)
+	# Below 184 nobody applies Cursed Stride (from 184 the core lands its terrain mark: terrain_mark_spell_record_test).
+	AiActRecorder.rules_epoch = EPOCH_184_TRAY_TERRAIN_MARK - 1
 	var stride := await _cast("havoc_brothers", "Cursed Stride", _seed(5, 6))
 	assert_int(_count(stride, "Cursed Stride takes effect on Probe Target")).is_equal(1)
 	assert_int(_count(stride, MANUAL)) \
 		.override_failure_message("nobody applies Cursed Stride: exactly one note: %s" % stride).is_equal(1)
 	var repeated := _land("havoc_brothers", "Cursed Stride", 2)
 	assert_int(_count(repeated, MANUAL)).override_failure_message("a repeated callback warns once: %s" % repeated).is_equal(1)
+	AiActRecorder.rules_epoch = _epoch_before
 
 
 func test_a_failed_cast_lands_and_warns_nothing(timeout := 240000) -> void:
@@ -164,3 +169,19 @@ func test_old_epoch_keeps_the_note_and_token_drain_stays_silent() -> void:
 	assert_int(_count(_land("soul_snatcher_cults", "Deep Hypnosis", 1), MANUAL)).is_equal(0)
 	AiActRecorder.rules_epoch = _epoch_before
 	assert_str(_land("change_disciples", "Shifting Form", 1)).is_empty()
+
+
+## Terrifying Fury (the core rolls its morale test, EPOCH 185) and Corrode Weapons (the core places its AP once-record, EPOCH
+## 186): from their epoch the log asks for nothing by hand; one below, nobody resolves them and the note stays, as recorded.
+## RED on main: both casts were resolved AND followed by "apply ... manually".
+func test_a_spell_the_core_resolves_from_185_or_186_has_no_manual_note(timeout := 240000) -> void:
+	for row in [["war_disciples", "Terrifying Fury", 185], ["machine_cults", "Corrode Weapons", 186]]:
+		AiActRecorder.rules_epoch = int(row[2])
+		var log := await _cast(str(row[0]), str(row[1]), _seed(5, 6))
+		assert_int(_count(log, "%s takes effect on Probe Target" % row[1])).override_failure_message("the cast lands: %s" % log).is_equal(1)
+		assert_int(_count(log, MANUAL)).override_failure_message("%s is resolved, yet asked for by hand: %s" % [row[1], log]).is_equal(0)
+		if row[1] == "Terrifying Fury":
+			assert_int(_count(log, "morale test")).override_failure_message("the core's own test line stays: %s" % log).is_greater(0)
+		AiActRecorder.rules_epoch = int(row[2]) - 1
+		var old := await _cast(str(row[0]), str(row[1]), _seed(5, 6))
+		assert_int(_count(old, MANUAL)).override_failure_message("%s below %d: exactly one note: %s" % [row[1], row[2], old]).is_equal(1)

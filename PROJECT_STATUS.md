@@ -14,7 +14,8 @@ setup ("Who is at the table?") and let NACHTMAHR bring a list of its own (factio
 selectable). On Linux, Windows and macOS
 builds NACHTMAHR searches its moves with a **trained neural network (value net)** that ships with
 the game, inside the bundled Rust rules core (if the network does not load, the same core search runs
-with a hand-written evaluation). The game needs the core: without it the start menu shows a "Rules core
+with a hand-written evaluation). Age of Fantasy: Regiments plays without the network and uses that
+hand-written evaluation. The game needs the core: without it the start menu shows a "Rules core
 missing" screen and opens no table. No language model, and **every decision is made offline**: the same inputs produce the same decisions, and
 nothing about a turn leaves the machine. One qualification, because "no network call" was too broad:
 if you let NACHTMAHR bring **its own** list, that list is fetched from the asset CDN the first time
@@ -22,7 +23,8 @@ and cached (see below), so the very first Solo table with NACHTMAHR's own list n
 imported armies, and every decision NACHTMAHR makes, need none.
 **Single shipped solo strength** (#4671): the solo picker offers only **NACHTMAHR** at its strongest
 shipped preset — **Erlkönig** where the rules core and its trained model load, else the core search's
-hand leaf — and raises any older saved lower grade to NACHTMAHR on load (`scripts/solo/solo_grade.gd`);
+hand-written evaluation; on an Age of Fantasy: Regiments table it always uses the hand-written
+evaluation — and raises any older saved lower grade to NACHTMAHR on load (`scripts/solo/solo_grade.gd`);
 tutorial lessons keep their in-memory Dämmerung preset. Every match plays by the rules. The match
 runs the rulebook flow end to end: roll-off → the winner picks a table edge and deploys
 first → both sides alternate unit by unit with explicit hand-over clicks → scout phase (rules 3.6:
@@ -353,9 +355,10 @@ model or one modular part (mount, rider, weapon variant).
 This section expands on the [README overview](README.md#features).
 
 - **Solo mode vs NACHTMAHR** — play a whole game against the built-in opponent.
-  NACHTMAHR searches for moves offline using the Rust rules core. When available, a trained
-  neural network bundled with the game helps it evaluate positions. If the rules core fails
-  to load, the start menu explains why the table cannot open. Mark an imported army as AI-controlled,
+  NACHTMAHR searches for moves offline using the Rust rules core. For every game system except
+  Age of Fantasy: Regiments, a trained neural network bundled with the game helps it evaluate
+  positions when available; Age of Fantasy: Regiments uses a hand-written evaluation instead.
+  If the rules core fails to load, the start menu explains why the table cannot open. Mark an imported army as AI-controlled,
   or let NACHTMAHR bring one of its own pre-built lists (fetched at runtime, cached locally).
   Deployment is a click-guided rulebook flow (roll-off, alternating placement, scouts, ambush
   arrivals), and you shoot, fight and cast through the radial menu with real dice in the tray.
@@ -470,8 +473,9 @@ Automatic by necessity**, because an opponent that resolves nothing cannot play:
 AI-controlled the game runs activations, dice, wounds, morale and special rules for both sides. Those
 systems are the same engine an agreed Automatic room uses; today's solo engine (`scripts/solo/`) was
 written from scratch against OPR's official Solo & Co-Op ruleset, deterministic and explainable by
-design, and on Linux, Windows and macOS builds NACHTMAHR's move search scores positions with a trained
-neural network (value net) in the bundled Rust rules core.
+design. On Linux, Windows and macOS builds NACHTMAHR's move search scores positions with a trained
+neural network (value net) in the bundled Rust rules core, except in Age of Fantasy: Regiments,
+which uses a hand-written evaluation.
 
 **Co-op** (two or more people in one multiplayer room against an AI-controlled army) is a
 first version: the AI designation reaches every player, and each player rolls saves for their
@@ -498,7 +502,7 @@ Sharing game records with the developer will only ever be opt-in and is off by d
 
 ## Tests
 
-gdUnit4: **8,477 test functions** across **1,403 suites** in `test/` and its subfolders (incl. `coherency_checker`,
+gdUnit4: **8,679 test functions** across **1,442 suites** in `test/` and its subfolders (incl. `coherency_checker`,
 `save_manager`, `startup_menu`, `internet_lobby`, `relay_multiplayer_peer`, `network_manager` /
 `network_version_handshake`, `dice_rules`, `player_identity`, the movement/spacing
 suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_ledger` /
@@ -506,10 +510,10 @@ suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_l
 suites — `solo_controller`, `ai_decision` /
 `ai_targeting` / `ai_position` / `ai_round_planner` / `ai_spell`,
 `rules_registry`, `spells_registry`, `terrain_rules`, `sight_fan`, `transport_state` / `transport_embark`, `autosave_controller`). The
-**end-to-end layer** (`test/e2e/`, **382 suites**)
+**end-to-end layer** (`test/e2e/`, **396 suites**)
 boots the real `scenes/main.tscn` and drives the real menu / deployment-gate / click-ownership
 / battle-log-export / AI-path-label flows that unit tests skip. Python: the nml-core-py bindings
-suite (**165 pytest files**) and `relay/` (**107 test functions** across 4 pytest files, 83 in
+suite (**170 pytest files**) and `relay/` (**107 test functions** across 4 pytest files, 83 in
 `relay/test_relay_server.py`); the Rust workspace tests
 run in `.github/workflows/rust.yml`. How to run: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). Coverage of the
 solo / movement / MP / tutorial paths is solid; some older gameplay scripts are still

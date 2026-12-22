@@ -68,6 +68,25 @@ func facing_dir() -> Vector3:
 	return global_transform.basis.z.normalized()
 
 
+## The AoF:R regiment pose the core reads (`RegimentPose`): the tray's world yaw, the centre of the
+## full starting block's front edge (start ranks at this frontage times base depth, never from
+## survivors), frontage and starting model count. Empty when no regiment is attached.
+func core_pose() -> Dictionary:
+	if not has_meta("regiment") or not (get_meta("regiment") is Regiment):
+		return {}
+	var reg := get_meta("regiment") as Regiment
+	var gu := reg.game_unit as GameUnit
+	if gu == null or gu.models.is_empty():
+		return {}
+	var files := maxi(frontage, 1)
+	var start_models := gu.models.size()
+	var base_depth_m := float(gu.unit_properties.get("base_depth_mm", 25)) * 0.001
+	var ranks := int(ceil(float(start_models) / float(files)))
+	var anchor := global_position + facing_dir() * (float(ranks) * base_depth_m * 0.5)
+	return {"facing": global_rotation.y, "anchor": anchor, "frontage": files,
+		"start_models": start_models}
+
+
 ## Project a horizontal drag delta onto a regiment's facing axis (XZ-plane), so the
 ## block moves only forward/backward along its facing when the player holds Shift
 ## during a drag. AoF:R v3.5.1 p.8: Rush/Charge are forward-only, Advance allows
@@ -130,6 +149,38 @@ func reform_from_unit(game_unit) -> void:
 	if game_unit != null:
 		start_models = maxi(start_models, game_unit.models.size())
 	reform(members.nodes, members.footprints)
+
+## From the hero front-row epoch the core lays out the block with its joined `heroes`
+## (`NmlCore.regiment_block_slots`): the members move to their slots in the tray's frame, each
+## hero model to its own (a fitting hero first in the front rank, pushing models back; the
+## others next to it). False = no answer (before the epoch, no hero): the caller keeps the
+## heroes' row behind. AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes.
+func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int) -> bool:
+	if core == null or heroes.is_empty():
+		return false
+	var members := collect_members(game_unit)
+	var riders: Array = []
+	var fps := PackedVector2Array()
+	for h in heroes:
+		var own := collect_members(h)
+		riders.append_array(own.nodes)
+		for fp in own.footprints:
+			fps.append(fp)
+	if members.nodes.is_empty() or riders.is_empty():
+		return false
+	var n: int = members.nodes.size()
+	var slots: PackedVector2Array = core.regiment_block_slots(members.footprints[0], n, fps,
+		frontage, rules_epoch)
+	if slots.size() != n + riders.size():
+		return false
+	for i in n:
+		var m := members.nodes[i] as Node3D
+		m.position = Vector3(slots[i].x, m.position.y, slots[i].y)
+	for j in riders.size():
+		var rider := riders[j] as Node3D
+		var at := to_global(Vector3(slots[n + j].x, 0.0, slots[n + j].y))
+		rider.global_position = Vector3(at.x, rider.global_position.y, at.z)
+	return true
 
 ## A landing (the core's move answer) set the members' world positions, but the members are
 ## this tray's children and the tray is the block: a later re-rank (`reform`) lays them out

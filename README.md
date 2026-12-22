@@ -35,8 +35,7 @@ To play on this terrain, choose a **4 × 4 ft** table in **Grimdark Future: Fire
 select **Auto-Generate Layout**, enter `TW-3-74` in **Paste code** and press Enter.
 
 **Rules editions.** Grimdark Future, Age of Fantasy, Firefight and Skirmish use 3.6.1.
-Age of Fantasy: Regiments uses 3.5.1. In online Regiments games an automatic move can leave a unit
-[in its old position on the other player's screen](docs/KNOWN_ISSUES.md).
+Age of Fantasy: Regiments uses 3.5.1.
 
 See [what works today](PROJECT_STATUS.md#works-today) and [what’s next](docs/ROADMAP.md).
 
@@ -117,7 +116,7 @@ invocation and the gdUnit4 test runner), see [`docs/DEVELOPMENT.md`](docs/DEVELO
 | Regiments (AoF:R) | |
 |---|---|
 | Toggle 45° arc quadrants (front/flank/rear) — selected unit | `F` (nothing selected: all regiments) |
-| Cycle frontage (models per rank) on selected regiments | `B` |
+| Cycle frontage (models per rank) on selected regiments in sandbox and manual play | `B` |
 | Axis-locked drag (forward/backward only) | drag a regiment, then hold `Shift` (holding `Shift` before the press measures instead) |
 | Mouse-driven rotation (R held) | `R` (drag mouse) |
 | Take/revive casualties (pooled Tough(1)) | Right-click model → `W` |

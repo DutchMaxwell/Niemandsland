@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## The solo opponent's activation pick by deployment-edge sections (pending rules epoch 188) reaches the real battle
+## The solo opponent's activation pick by deployment-edge sections (from rules epoch 188) reaches the real battle
 ## log through main's wiring: one "Activation Order" line per pick, in table words.
 ## Real: scenes/main.tscn with its real _ready() and the real solo controller wiring; the units are bare e2e units.
 

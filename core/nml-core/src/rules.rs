@@ -298,7 +298,7 @@ pub struct PreDeployPick {
     pub line: String,
 }
 
-/// From `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`: the AI's picks of every picking skirmish aura, taken before the
+/// From `EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT`: the AI's picks of every picking skirmish aura, taken before the
 /// first unit deploys (the units are picked before the start of the game; there are no positions yet, and the auras name
 /// no radius). Each picking aura of `units` (bearers in key order) picks up to its row's `max_picks - 1` friendly units
 /// of the bearer's player that lack the granted rule, the highest cost first, ties by key. Answers one `PreDeployPick`
@@ -306,7 +306,7 @@ pub struct PreDeployPick {
 /// outside the skirmish books.
 pub fn deployment_aura_picks(reg: &mut Registries, system: &str, faction: &str, units: &[PickUnit], rules_epoch: u32)
     -> Vec<PreDeployPick> {
-    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT)
+    if !crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT)
         || !book(system).auras_pick_from.is_some_and(|e| crate::acts::rule_on(rules_epoch, e)) {
         return Vec::new();
     }
@@ -374,11 +374,11 @@ pub struct LostAuraGrant {
 /// withdrawn into reserve stays without it).
 pub type AuraFallen = std::collections::BTreeMap<(String, String), Vec<String>>;
 
-/// Does a pick keep a fallen aura's grant? From `PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP` (GF: Firefight / AoF: Skirmish
+/// Does a pick keep a fallen aura's grant? From `EPOCH_194_AURA_RESERVE_PICKS_KEEP` (GF: Firefight / AoF: Skirmish
 /// 3.6.1 army books: "If this model is killed, picked models that are deployed lose the rule"), a pick that is not on
 /// the table when the bearer's chain falls keeps it; below, every pick loses it. The table asks the same answer.
 pub fn aura_pick_keeps(rules_epoch: u32, on_table: bool) -> bool {
-    crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP) && !on_table
+    crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_194_AURA_RESERVE_PICKS_KEEP) && !on_table
 }
 
 /// The battle-log line of a pick that keeps a fallen aura's grant.

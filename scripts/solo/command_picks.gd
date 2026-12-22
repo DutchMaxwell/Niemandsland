@@ -47,6 +47,10 @@ static func refusal(main, owner_unit: GameUnit, rule := "") -> String:
 		aura = picking_auras(owner_unit).has(rule)
 	var deploying: bool = main != null and main.opr_army_manager != null and main.opr_army_manager.is_deployment_phase()
 	var present := deploying and owner_unit != null
+	if present and aura == true and main.has_method("_online_turn_room") and CoreActivation.applies(main):
+		for pending in AuraPicks.deployment_choices(main.opr_army_manager):
+			if pending.bearer == owner_unit.unit_id and pending.aura == rule:
+				return "Choose %s in the roster before deployment" % rule
 	var why: String = CoreActivation.rules_core().command_pick_refusal(
 			owner_unit != null and rule.is_empty() and BattleSim.carries_command(owner_unit), aura, deploying,
 			present and main._solo_is_ai_unit(owner_unit), present and main._solo_i_own_unit(owner_unit))

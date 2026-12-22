@@ -16,7 +16,7 @@ on:
   #   assets/model_manifest.json                read by list_to_profile.py
   #   data/**                                   encoder_rule_vocab_v1.json
   #   test/fixtures/**                          position/sight/policy parity fixtures, card lists
-  #   farm/patches/preserve-core-identity.patch only with NML_FARM_IDENTITY_PATCH=1 (never set in CI)
+  #   tools/research/patches/preserve-core-identity.patch only with NML_FARM_IDENTITY_PATCH=1 (never set in CI)
   # test/shard_weights.json and the *_test.gd file list are read by tools/shard_assign_test.py;
   # that guard runs on every PR in build.yml ("Shards cover every suite"), so they are NOT listed.
   # workflow_dispatch and workflow_call (release gate in build.yml) ignore paths and always run.
@@ -32,7 +32,7 @@ on:
       - 'assets/model_manifest.json'
       - 'data/**'
       - 'test/fixtures/**'
-      - 'farm/patches/preserve-core-identity.patch'
+      - 'tools/research/patches/preserve-core-identity.patch'
   # No pull_request trigger: build.yml's rust-gate job calls this workflow for a PR (workflow_call
   # below), so that "All required checks" waits for these jobs. Its changes.rust_relevant filter
   # repeats the paths list above; tools/ci_rust_paths_test.py keeps the two equal.

@@ -8,7 +8,12 @@ extends GdUnitTestSuite
 
 const COUNTER_PARAMS := {"strikes_first": true, "melee_only": true}
 const COUNTER_AURA_PARAMS := {"grants": "Counter in Melee"}
+## From EPOCH_196_V361_BUFF_GRANTS the Counter buff is the 3.6.1 melee-scoped grant (not once per activation); below it
+## the row's first edition (COUNTER_BUFF_PARAMS_BELOW_196) stands.
+const EPOCH_196_V361_BUFF_GRANTS := 196
 const COUNTER_BUFF_PARAMS := {"grants_rule": "Counter in Melee", "range_in": 12.0, "target": "friendly",
+	"max_targets": 1.0, "once": false, "scope": "melee"}
+const COUNTER_BUFF_PARAMS_BELOW_196 := {"grants_rule": "Counter in Melee", "range_in": 12.0, "target": "friendly",
 	"max_targets": 1.0, "once": true}
 const BRACE_PARAMS := {"rating": 1.0, "melee_only": true}
 const THRUST_PARAMS := {"hit_bonus": 1.0, "ap_bonus": 1.0, "charge_only": true, "melee_only": true}
@@ -60,6 +65,13 @@ func _assert_entry(system: String, book: String, rule: String, primitive: String
 func test_each_melee_grant_resolves_to_its_primitive() -> void:
 	for c: Array in ENTRIES:
 		_assert_entry(c[0], c[1], c[2], c[3], c[4])
+
+
+func test_the_counter_buff_below_196_is_the_first_edition() -> void:
+	var live := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = EPOCH_196_V361_BUFF_GRANTS - 1
+	_assert_entry("gf", "human_defense_force", "Counter in Melee Buff", "Utility Buff", COUNTER_BUFF_PARAMS_BELOW_196)
+	AiActRecorder.rules_epoch = live
 
 
 func test_every_new_entry_is_a_3_6_0_unrated_entry() -> void:

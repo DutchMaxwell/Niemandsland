@@ -8,8 +8,8 @@ same pull request; do not invent a synonym for a term that already exists.
 | --- | --- | --- |
 | rules core | The Rust crate `core/nml-core`: dice, state and legality of a game, deterministic for a given seed. The single source of truth for rules. | "engine", "backend", "simulator" for the core alone |
 | table | The Godot game (`scripts/`): what the player sees and touches - board, models, dialogs, battle log. It asks the rules core and presents the answer. | "frontend", "client" |
-| NACHTMAHR | The built-in solo opponent shown in the table setup and logs; runs on the rules core and searches with Erlkönig when its packed brain loads, else the core search's hand leaf. | "the AI" for a specific opponent |
-| Erlkönig | The trained neural-network value net that scores positions for NACHTMAHR's search when the rules core and its packed brain load. | "the model" alone |
+| NACHTMAHR | The built-in solo opponent shown in the table setup and logs; runs on the rules core and searches with Erlkönig when its packed brain loads, except in Age of Fantasy: Regiments, where it uses the core search's hand-written evaluation. | "the AI" for a specific opponent |
+| Erlkönig | The trained neural-network value net that scores positions for NACHTMAHR's search when the rules core and its packed brain load, in every game system except Age of Fantasy: Regiments. | "the model" alone |
 | Dämmerung | The gentler in-memory solo preset kept only for tutorial lessons; ordinary solo raises saved lower grades to NACHTMAHR. | "difficulty level" as a selectable grade |
 | Tiefwerk | The generated four-tier undercity board for Grimdark Future: Firefight. | "dungeon", "undercity map" |
 | table resolver | The GDScript code that still resolves a rule itself instead of asking the rules core. Legacy; removed step by step. | "old engine", "GD rules" |

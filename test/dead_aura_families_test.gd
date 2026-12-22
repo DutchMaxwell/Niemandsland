@@ -13,6 +13,8 @@ extends GdUnitTestSuite
 ## ships dead again.
 
 const SYSTEMS := ["gf", "gff", "aof", "aofs", "aofr"]
+## Mirrors core acts.rs EPOCH_189_SKIRMISH_AURA_RECIPIENTS.
+const EPOCH_189_SKIRMISH_AURA_RECIPIENTS := 189
 
 ## The aura families that are still knowingly open — they need a mechanic that does not exist yet, so
 ## they are a separate wave, not a data fix. Anything NOT on this list must resolve.
@@ -140,14 +142,23 @@ func test_family_9_hit_and_run_fighter_passes_the_gate_the_mover_actually_checks
 		"Hit & Run Fighter")).is_false()
 
 
+## Below 189 the row resolves as Lacerate; from EPOCH_189_SKIRMISH_AURA_RECIPIENTS the skirmish books' 3.6.1 edition
+## (gff, aofs) is Unstoppable, the other systems keep Lacerate.
+## Either way it bypasses Regeneration and is shooting-scoped.
 func test_borderline_unstoppable_when_shooting_resolves_and_is_shooting_scoped() -> void:
-	for s in SYSTEMS:
-		var e := RulesRegistry.lookup(str(s), "", "Unstoppable when Shooting")
-		assert_str(str(e.get("primitive", ""))).override_failure_message("%s misses it" % s).is_equal("Lacerate")
-		var p: Dictionary = e.get("params", {})
-		assert_bool(bool(p.get("bypass_regen", false))).is_true()
-		assert_bool(bool(p.get("shooting_only", false))).is_true()
-		assert_bool(bool(p.get("melee_only", false))).is_false()
+	var live := AiActRecorder.rules_epoch
+	for leg in [[EPOCH_189_SKIRMISH_AURA_RECIPIENTS - 1, "Lacerate"], [live, "Unstoppable"]]:
+		AiActRecorder.rules_epoch = int(leg[0])
+		for s in SYSTEMS:
+			var e := RulesRegistry.lookup(str(s), "", "Unstoppable when Shooting")
+			var want := str(leg[1]) if str(s) in ["gff", "aofs"] else "Lacerate"
+			assert_str(str(e.get("primitive", ""))).override_failure_message("%s at %d misses it" % [s, leg[0]]) \
+				.is_equal(want)
+			var p: Dictionary = e.get("params", {})
+			assert_bool(bool(p.get("bypass_regen", false))).is_true()
+			assert_bool(bool(p.get("shooting_only", false))).is_true()
+			assert_bool(bool(p.get("melee_only", false))).is_false()
+	AiActRecorder.rules_epoch = live
 
 
 # --- the effects: the granted rule now changes a number ------------------------------------------

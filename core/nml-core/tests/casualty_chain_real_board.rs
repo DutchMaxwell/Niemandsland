@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_CHAIN_CASUALTY_COUNT` (183) on a REAL board: from 183 the casualty pick counts a host's joined
+//! `EPOCH_183_CHAIN_CASUALTY_COUNT` (183) on a REAL board: from 183 the casualty pick counts a host's joined
 //! Heroes, so a group of more than two bodies runs the coherency pick, which reads every member's base. The boards
 //! are recorded table states with joined Heroes and kits (`tests/fixtures/joined_engaged_*.jsonl`, real army lists,
 //! decoded by the loader the doors use), so every member's profile comes from the capture, never a hand-built table.
 
-use nml_core::acts::{load_acts, PENDING_EPOCH_CHAIN_CASUALTY_COUNT};
+use nml_core::acts::{load_acts, EPOCH_183_CHAIN_CASUALTY_COUNT};
 use nml_core::casualty::{casualty_order, chain_casualty_order};
 use nml_core::state::State;
 
@@ -26,7 +26,7 @@ fn joined_groups(st: &State) -> Vec<usize> {
 /// on their recorded profiles and return a permutation of the unit's models, with no panic.
 #[test]
 fn a_joined_hero_group_on_a_recorded_board_runs_the_coherency_pick_at_183() {
-    let (old, new) = (PENDING_EPOCH_CHAIN_CASUALTY_COUNT - 1, PENDING_EPOCH_CHAIN_CASUALTY_COUNT);
+    let (old, new) = (EPOCH_183_CHAIN_CASUALTY_COUNT - 1, EPOCH_183_CHAIN_CASUALTY_COUNT);
     let mut seen = 0;
     let acts = FIXTURES.iter().flat_map(|f| {
         let path = format!("{}/tests/fixtures/{f}.jsonl", env!("CARGO_MANIFEST_DIR"));

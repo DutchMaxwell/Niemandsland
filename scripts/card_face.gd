@@ -176,6 +176,11 @@ static func build_presented(data: Dictionary, on_action: Callable = Callable(), 
 		for part in _rules_list(data, compact, inner):
 			col.add_child(part)
 
+		for source in data.get("aura_sources", []):
+			var line := _label(source, 12 if compact else 14, HouseStyle.GOLD)
+			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			col.add_child(HouseStyle.card(line))
+
 	# Warn strip (only when out of coherency and not dead).
 	if not bool(data.get("coherent", true)) and not dead:
 		col.add_child(_warning_strip("⚠  Out of coherency", compact))

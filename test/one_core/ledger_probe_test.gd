@@ -300,7 +300,7 @@ func test_out_a_spent_shot_feat_is_carried_and_landed() -> void:
 
 
 ## Carried and landed: a marker pool; the core's count lands. `split`: a pool the table also writes (its own spend did not run
-## here) is reported as a split; a pool only the core writes (the Spotter, Tag and Piercing Tag markers) lands without one.
+## here) is reported as a split; a pool only the core writes (Spotter, Tag, Piercing Tag and Vengeance) lands without one.
 func _lands(units: Array, setup: Callable, who: int, pool: String, table_was: int, core_says: int, split := true) -> void:
 	setup.call(units[0], units[1])
 	var v := await _volley(units[0], units[1])
@@ -321,9 +321,17 @@ func test_out_the_marker_pools_land() -> void:
 	await _lands(_pair({}, {}, 5), func(_a: GameUnit, foe: GameUnit) -> void:
 		foe.unit_properties["piercing_tag_markers"] = 2
 		foe.unit_properties["piercing_tag_source"] = "", 1, "piercing_tag_markers", 2, 1, false)
-	# A Vengeance bearer the volley destroys banks its markers on the destroyer (5 models, one marker each).
+	# A Vengeance bearer the volley destroys banks its markers on the destroyer (5 models, one marker each);
+	# the core is the sole writer since the table writer left in #5223, so it lands without a split error.
 	await _lands(_pair({}, {"faction_folder": "eternal_dynasty", "rules": ["Vengeance"]}, 5), func(_a: GameUnit, _f: GameUnit) -> void: pass,
-		0, "vengeance_markers", 0, 5)
+		0, "vengeance_markers", 0, 5, false)
+	# A pool outside CORE_POOLS still reports a split before landing its count.
+	var u := _pair({}, {}, 5)
+	var split_row := {"unit": u[0].unit_id, "unknown": false, "alive": 5, "shaken": false, "moved": false, "removed": [],
+		"fatigued": false, "casts": 0, "stamps": {}, "pools": {"shared_pool": 2}}
+	await assert_error(func() -> void: CoreActivation.land_delta(_main, [split_row], [], {})).is_push_error(
+		"CoreActivation.land_delta: %s.shared_pool differs (table 0, core 2)" % u[0].get_name())
+	assert_int(int(u[0].unit_properties.get("shared_pool", 0))).override_failure_message("shared_pool landed").is_equal(2)
 
 
 ## C-12: carried and landed: the bearer's once-per-game latch. The core's placement closed its own copy; the table's

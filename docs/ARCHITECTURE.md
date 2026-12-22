@@ -45,7 +45,8 @@ flowchart LR
   the rules and runs the AI's search. It is required: without it the game shows one error screen
   and opens no table (see [Rust rules core](#rust-rules-core-required)).
 - **The AI** is the core's search planner with a trained neural network (`assets/solo/brains/erlkoenig.onnx`)
-  as leaf evaluator. It chooses; the rules core decides what the choice does.
+  as leaf evaluator, except on an Age of Fantasy: Regiments table, which uses a hand-written
+  evaluation. It chooses; the rules core decides what the choice does.
 - **The relay** (`relay/`) carries the game's RPC traffic between two tables for internet play. It
   holds no game state and resolves no rules.
 
@@ -60,7 +61,8 @@ What happens when NACHTMAHR (the solo opponent) activates a unit:
 3. `_core_plan` sends the game header once per game (`AiActRecorder._header_line`: unit profiles,
    terrain, search knobs and the `rules_epoch`) through `NmlCore.set_game_header`, then calls
    `NmlCore.plan_with_rollout`. The search rolls candidate activations forward and scores the
-   leaves with the ONNX evaluator (loaded once through `NmlCore.set_brain_onnx`). A decline names
+   leaves with the ONNX evaluator (loaded once through `NmlCore.set_brain_onnx`). On an Age of
+   Fantasy: Regiments table the leaves use the hand-written evaluator instead. A decline names
    its reason in the log.
 4. `_act` turns the pick into an intent (`ActIntent`); `execute_intent` runs it, the same entry a
    player's own intent uses.
@@ -329,8 +331,8 @@ none of its routes, so no table, save, lesson or online room opens. No environme
 GDScript rules paths that still answer an absent core are dead code, deleted family by family. Until 22.09.2026 the
 extension shipped dormant inside the Linux and Windows exports. Since then the one player-facing opponent runs the
 core's search planner with the packed ONNX leaf evaluator (`assets/solo/brains/erlkoenig.onnx`, handed to
-`NmlCore.set_brain_onnx`); when the model is refused, the log says so once and the search plays on its hand-written
-leaf. Movement planning goes through the core as well. macOS release builds carry a
+`NmlCore.set_brain_onnx`), except on an Age of Fantasy: Regiments table, which uses the hand-written evaluator;
+when the model is refused, the log says so once and the search plays on its hand-written leaf. Movement planning goes through the core as well. macOS release builds carry a
 universal (arm64 + x86_64) core library: it can only be built on a macOS runner, so the `export-macos` job
 of `build.yml` builds it, exports and ad-hoc signs the app and runs the exported app headless
 (`tools/core_ship_probe.tscn`, judged by `tools/assert_ship_probe.py`) before the release ships that zip; if that job
@@ -365,9 +367,11 @@ The newest slot is offered by CONTINUE / the load dialog and announced by toast 
 ## Multiplayer
 
 - `network_manager.gd` — ENet host/join, state sync, RPCs (models, terrain, rotation,
-  table size, wounds/markers/activation) with batched updates. Regiment-specific
-  sync: `broadcast_regiment_frontage` / `sync_regiment_frontage` (frontage cycle)
-  and `broadcast_regiment_wounds` / `sync_regiment_wounds` (pooled-tough counter).
+  table size, wounds/markers/activation) with batched updates. Regiment messages pair
+  `broadcast_regiment_frontage` with `sync_regiment_frontage` for width,
+  `broadcast_regiment_wounds` with `sync_regiment_wounds` for pooled wounds and
+  `broadcast_regiment_pose` with `sync_regiment_pose` for the tray and its members
+  after an automatic move or a board resync.
 - `relay_multiplayer_peer.gd` — custom `MultiplayerPeer` that carries the game's RPC traffic
   over a WebSocket relay for internet play.
 - `relay/` — standalone Python WebSocket relay server (Fly.io deployable); see
@@ -438,5 +442,5 @@ GPU, recent log files) and scrubs room codes, file paths and player names before
 
 ## Tests
 
-gdUnit4 suites in `test/`; Python tests in `relay/` and in `core/nml-core-py/tests/python/` (165 pytest files, run by CI: `PYTHONPATH=core/nml-core-py/python python3 -m pytest core/nml-core-py/tests/python -q -x --timeout 900`); the Rust workspace tests run in `.github/workflows/rust.yml`.
+gdUnit4 suites in `test/`; Python tests in `relay/` and in `core/nml-core-py/tests/python/` (170 pytest files, run by CI: `PYTHONPATH=core/nml-core-py/python python3 -m pytest core/nml-core-py/tests/python -q -x --timeout 900`); the Rust workspace tests run in `.github/workflows/rust.yml`.
 Runner commands in [`DEVELOPMENT.md`](DEVELOPMENT.md).

@@ -21,6 +21,11 @@ static func army_ref() -> OPRArmyManager:
 	return _army.get_ref() as OPRArmyManager if _army != null else null
 
 
+## Use the same disambiguating number as the army tray.
+static func display_name(unit: GameUnit) -> String:
+	return unit.get_name() + str(unit.unit_properties.get("display_suffix", ""))
+
+
 ## A detached choice for one host and aura. The core supplies the default picks and their log
 ## line. Editing a choice changes neither the units nor their synced properties.
 class DeploymentPick:
@@ -255,13 +260,7 @@ static func _fallen_keeps(bearer: GameUnit, aura: String, ids: Array, members: A
 	if stored.has(aura):
 		return stored[aura]
 	var decided := stored.duplicate(true)   # a fresh value, or the sync below sees no change and sends nothing
-	var army := army_ref()
-	var rows := []
-	for k in ids:
-		var t := army.game_units.get(k) as GameUnit
-		if t != null:
-			rows.append([str(k), t.get_name(), SoloController.unit_in_reserve(t)])
-	var plan: Dictionary = CoreActivation.rules_core().fallen_aura_keeps(AiActRecorder.rules_epoch, aura, rows, members)
+	var plan := _keep_plan(aura, ids, members)
 	if plan.is_empty():
 		return []
 	decided[aura] = Array(plan.keep)
@@ -273,6 +272,25 @@ static func _fallen_keeps(bearer: GameUnit, aura: String, ids: Array, members: A
 	for line in plan.lines:
 		_say(str(line))
 	return decided[aura]
+
+
+## Presentation must reflect a death immediately, without settling or logging game state.
+## Null means the bearer is still active, an empty array means no one kept the grant.
+static func retained_picks(bearer: GameUnit, aura: String, ids: Array) -> Variant:
+	var stored: Dictionary = bearer.unit_properties.get("aura_kept", {})
+	if stored.has(aura) or army_ref() == null:
+		return stored.get(aura)
+	return _keep_plan(aura, ids, _members(bearer)).get("keep")
+
+
+static func _keep_plan(aura: String, ids: Array, members: Array) -> Dictionary:
+	var army := army_ref()
+	var rows := []
+	for k in ids:
+		var t := army.game_units.get(k) as GameUnit
+		if t != null:
+			rows.append([str(k), t.get_name(), SoloController.unit_in_reserve(t)])
+	return CoreActivation.rules_core().fallen_aura_keeps(AiActRecorder.rules_epoch, aura, rows, members)
 
 
 static func _members(bearer: GameUnit) -> Array:

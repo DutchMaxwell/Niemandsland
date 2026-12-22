@@ -70,7 +70,7 @@ use super::*;
         let mut rng = crate::rng::GodotRng::new(0);
         resolve_stochastic_tray_on_board(
             statics, st, act, &small_board(),
-            Seams { rules_epoch: crate::acts::PENDING_EPOCH_GRANT_SCOPE - 1, ..Seams::default() }, &mut rng, &mut tray,
+            Seams { rules_epoch: crate::acts::EPOCH_198_GRANT_SCOPE - 1, ..Seams::default() }, &mut rng, &mut tray,
         )
         .unwrap()
     }
@@ -81,7 +81,7 @@ use super::*;
     /// entry's own `place_d3_plus: 1` — under the rule's exact name.
     #[test]
     fn a_dash_activation_hops_the_rolled_d3_plus_one_before_the_move() {
-        let (st, statics) = dash_line(crate::acts::PENDING_EPOCH_GRANT_SCOPE - 1);
+        let (st, statics) = dash_line(crate::acts::EPOCH_198_GRANT_SCOPE - 1);
         let face = {
             let mut probe = crate::rng::GodotRng::new(0);
             probe.randi_range(1, 3)
@@ -105,7 +105,7 @@ use super::*;
     #[test]
     fn a_recorded_dash_trace_widens_the_advance_and_rush_bands_by_faces_plus_one() {
         use crate::io::TracedRoll;
-        let (st, statics) = dash_line(crate::acts::PENDING_EPOCH_GRANT_SCOPE - 1);
+        let (st, statics) = dash_line(crate::acts::EPOCH_198_GRANT_SCOPE - 1);
         let traced = vec![TracedRoll { tag: "bounding_d3".into(), faces: vec![2], plus: 1 }];
         let advance = crate::io::Action { traced: Some(traced.clone()), ..advance_to(20.0) };
         let (next, shot) = run_dash(&st, &statics, &advance);
@@ -159,7 +159,7 @@ use super::*;
 
     #[test]
     fn a_dash_shoot_leg_never_pays_the_dash_move() {
-        let (st, statics) = dash_hold_line(crate::acts::PENDING_EPOCH_GRANT_SCOPE - 1);
+        let (st, statics) = dash_hold_line(crate::acts::EPOCH_198_GRANT_SCOPE - 1);
         let (next, shot) = run_dash(&st, &statics, &buff_action(Some("b")));
         assert_eq!(
             next.positions[0][0], st.positions[0][0],
@@ -187,12 +187,12 @@ use super::*;
         .unwrap()
     }
 
-    /// `PENDING_EPOCH_GRANT_SCOPE` (198): Dash (`timing: "end_of_activation"`, `per_round: true`) leaves
+    /// `EPOCH_198_GRANT_SCOPE` (198): Dash (`timing: "end_of_activation"`, `per_round: true`) leaves
     /// pre-move Bounding and instead moves up to D3+1" at the end of a Hold+Shoot activation, stamps `dash_round`,
     /// and never repeats in the same round; `<= 197` keeps the old pre-move Bounding reading.
     #[test]
     fn dash_runs_at_end_of_hold_and_shoot_from_198_and_stays_inert_at_197() {
-        let e198 = crate::acts::PENDING_EPOCH_GRANT_SCOPE;
+        let e198 = crate::acts::EPOCH_198_GRANT_SCOPE;
         let (st_on, statics_on) = dash_hold_line(e198);
         assert!(statics_on[0].bounding_place.is_none(), "at 198 Dash is no longer a pre-move Bounding bonus");
         assert!(statics_on[0].dash_place.is_some(), "at 198 Dash stamps dash_place");
@@ -271,7 +271,7 @@ use super::*;
     /// and still recovers from Shaken at activation end; `dash_step` also refuses while Shaken.
     #[test]
     fn shaken_dash_unit_stays_idle_and_recovers_without_dashing_at_198() {
-        let e198 = crate::acts::PENDING_EPOCH_GRANT_SCOPE;
+        let e198 = crate::acts::EPOCH_198_GRANT_SCOPE;
         let (mut st, statics) = dash_hold_line(e198);
         st.shaken[0] = true;
         let (next, shot) = run_dash_at(&st, &statics, &buff_action(None), e198, 11);
@@ -291,7 +291,7 @@ use super::*;
     /// on either `resolve_with` or `dash_step`.
     #[test]
     fn immobile_dash_carrier_never_moves_at_198() {
-        let e198 = crate::acts::PENDING_EPOCH_GRANT_SCOPE;
+        let e198 = crate::acts::EPOCH_198_GRANT_SCOPE;
         let (st, mut statics) = dash_hold_line(e198);
         statics[0].unmovable = true;
         let (next, shot) = run_dash_at(&st, &statics, &buff_action(Some("b")), e198, 11);

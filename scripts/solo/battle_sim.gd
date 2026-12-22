@@ -401,6 +401,11 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			"activated": u.is_activated,
 			"casts": u.casts_current,
 		}
+		# AoF: Regiments pose from the tray's layout (`RegimentTray.core_pose`).
+		if not dormant and not positions.is_empty() and str(u.unit_properties.get("game_system", "")) == "aofr":
+			var raw_reg: Variant = army.regiments.get(u.unit_id) if army.regiments is Dictionary else null
+			if raw_reg is Regiment and is_instance_valid((raw_reg as Regiment).tray):
+				(units[uid] as Dictionary).merge((raw_reg as Regiment).tray.core_pose())
 		# Ruling D16 (CMD-ROUNDTRIP): an AoF: Skirmish command group's bearer as the core counts it (io.rs `cmd_bearer`):
 		# its slot among the living models while it lives, -1 once it is killed. KIT-BEARER-NAME: the bearer is the model
 		# the import gave the Banner or Musician (opr_api_client `_apply_selected_upgrade_rules` -> its equipment, the base
@@ -527,6 +532,9 @@ static func state_to_plain(state: Dictionary, with_profile := true, gather: Game
 		for k in _UNIT_DYNAMIC:
 			if su.has(k):
 				pu[k] = su[k]
+		for k in ["facing", "anchor", "frontage", "start_models"]:
+			if su.has(k):
+				pu[k] = _plain_vec3(su[k]) if k == "anchor" else su[k]
 		pu["positions"] = _plain_vec3s(su.get("positions", []))
 		# NML-1073 M2-0c: move bands are dynamic. An attached aura can change the same unit's
 		# Rush from 12 to 8. The presence evaluator reads these bands at every score.
