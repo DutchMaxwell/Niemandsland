@@ -8716,8 +8716,15 @@ static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int, 
 	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch, selected)
 
 
+## This round's Second Wind uses of side `seat` - the book's cap counts per army. A save from before the key named the
+## side holds the computer's count under the plain round.
+static func second_wind_uses(rule_state: Dictionary, round_no: int, seat: int, computer: int) -> int:
+	var uses: Dictionary = rule_state.get("second_wind_round_uses", {})
+	return int(uses.get("%d:%d" % [round_no, seat], uses.get(str(round_no), 0) if seat == computer else 0))
+
+
 func _live_second_wind_pool(units: Array[GameUnit], selected := -1, seat := -1) -> Dictionary:
-	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
+	var uses := second_wind_uses(army_manager.rule_state, _second_wind_round_no(), ai_slot if seat < 0 else seat, ai_slot)
 	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot if seat < 0 else seat), -1))
 	return _second_wind_pool(units, uses, starting, selected)
 
@@ -8747,8 +8754,7 @@ func second_wind_eligible(seat: int) -> Array[GameUnit]:
 	var units := army_manager.get_game_units_for_player(seat)
 	var pool := _live_second_wind_pool(units, -1, seat)
 	if pool.open:
-		for i in pool.eligible:
-			out.append(units[i])
+		out.assign(Array(pool.eligible).map(func(i: int) -> GameUnit: return units[i]))
 	return out
 
 
@@ -8760,7 +8766,7 @@ func spend_second_wind(unit: GameUnit) -> String:
 	var spend: Dictionary = _live_second_wind_pool(units, units.find(unit), seat).get("reopen", {})
 	if spend.is_empty():
 		return ""
-	_second_wind_round_uses[str(_second_wind_round_no())] = spend.uses
+	_second_wind_round_uses["%d:%d" % [_second_wind_round_no(), seat]] = spend.uses
 	_sync_unit_latch(unit, "second_wind_used", spend.used)
 	unit.is_activated = spend.activated
 	unit.is_fatigued = spend.fatigued

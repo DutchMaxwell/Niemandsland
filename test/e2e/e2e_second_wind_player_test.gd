@@ -251,6 +251,66 @@ func test_an_unanswered_card_does_not_block_the_next_question(timeout := 120000)
 	assert_object(await _wait_for_card()).override_failure_message("no second question:\n" + _log_text()).is_not_null()
 
 
+## The book's cap is a third of ONE army's carriers per round: one side's use takes nothing from the other side.
+func _one_use_leaves_the_other_side_its_own(ai_slots: Array[int], first: int) -> void:
+	_table(ai_slots)
+	var carriers := {1: _carrier(1, "Missionary", P1_LINE), 2: _carrier(2, "Retinue", P2_LINE)}
+	var sc: SoloController = SoloHarness.controller(_main)
+	assert_str(sc.spend_second_wind(carriers[first])).is_not_empty()
+	var other := 3 - first
+	assert_array(sc.second_wind_eligible(other)).override_failure_message("P%d's use closed P%d's allowance" % [first, other]) \
+		.contains([carriers[other]])
+	if other in ai_slots:
+		assert_object(sc.second_wind_candidate()).override_failure_message("the computer lost its own use") \
+			.is_same(carriers[other])
+	assert_str(sc.spend_second_wind(carriers[other])).is_not_empty()
+
+
+func test_two_players_count_their_own_uses_p1_first() -> void:
+	_one_use_leaves_the_other_side_its_own([], 1)
+
+
+func test_two_players_count_their_own_uses_p2_first() -> void:
+	_one_use_leaves_the_other_side_its_own([], 2)
+
+
+func test_the_players_use_leaves_the_computer_its_own() -> void:
+	_one_use_leaves_the_other_side_its_own([2], 1)
+
+
+func test_the_computers_use_leaves_the_player_its_own() -> void:
+	_one_use_leaves_the_other_side_its_own([2], 2)
+
+
+func test_after_p1_used_it_p2_is_still_asked_at_the_round_close(timeout := 120000) -> void:
+	_table([])
+	var mine := _carrier(1, "Missionary", P1_LINE)
+	_carrier(2, "Retinue", P2_LINE)
+	_main.hotseat_record_activation(1)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("no first question:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	_press_unit(card, "Missionary")
+	await _runner.simulate_frames(10)
+	mine.is_activated = true   # the second activation is over: the round would close again
+	_main.hotseat_record_activation(1)
+	card = await _wait_for_card()
+	assert_object(card).override_failure_message("P2 is not asked any more:\n" + _log_text()).is_not_null()
+	if card != null:
+		assert_str(card.title).contains("P2")
+
+
+## A save from before the key named the side holds the computer's count under the plain round.
+func test_an_old_saves_plain_count_is_the_computers() -> void:
+	_table([2])
+	var mine := _carrier(1, "Missionary", P1_LINE)
+	_carrier(2, "Retinue", P2_LINE)
+	_main.opr_army_manager.rule_state["second_wind_round_uses"] = {"1": 1}
+	assert_object(_main.solo_controller.second_wind_candidate()).is_null()
+	assert_array(_main.solo_controller.second_wind_eligible(1)).contains([mine])
+
+
 # === online (the host judges and books, the guest asks, answers and mirrors) ===
 
 ## An agreed Automatic room with a REAL NetworkManager and only the transport swapped out: the host on slot 1, the
@@ -384,6 +444,10 @@ func test_the_guest_answers_and_its_card_closes_when_the_table_moves_on(timeout 
 func test_the_guests_ring_closes_on_a_new_round_and_its_own_turn_asks_the_host(timeout := 120000) -> void:
 	_session(false)
 	var mine := _carrier(2, "Retinue", P2_LINE)
+	var theirs := _carrier(1, "Missionary", P1_LINE)
+	assert_array(await _ring(theirs)).override_failure_message("the guest is offered the host's unit") \
+		.not_contains(["solo_second_wind"])
+	assert_array(await _ring(mine)).contains(["solo_second_wind"])
 	_main.radial_menu_controller.open_menu(Vector2(400, 300), mine.models.map(func(m: ModelInstance) -> Node3D: return m.node))
 	await _runner.simulate_frames(2)
 	assert_bool(_main.radial_menu_controller.radial_menu.is_open()).is_true()
