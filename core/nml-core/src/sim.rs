@@ -6297,17 +6297,14 @@ fn scourge_morale_trigger(
 }
 
 /// AoF: Regiments `PENDING_EPOCH_AOFR_IMPACT_ROWS`: a charging block's Impact rolls only for its living host models
-/// in the two front rows (`regiment::front_rows_models`). Other systems, units without a block, and earlier epochs
-/// keep `None` = every living model.
+/// in the two front rows (`regiment::front_rows_count`, from #5510; a Hero beside its block counts as 1). Other
+/// systems, units without a block, and earlier epochs keep `None` = every living model.
 fn stamp_impact_models(mut c: Ctx, state: &State, i: usize, rules_epoch: u32) -> Ctx {
-    c.impact_models = None;
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS)
-        && crate::regiment::block(state, i).is_some()
-    {
-        c.impact_models = Some(
-            crate::regiment::front_rows_models(state, i).into_iter().filter(|&(u, _)| u == i).count() as i64,
-        );
-    }
+    c.impact_models = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS) {
+        crate::regiment::front_rows_count(state, i)
+    } else {
+        None
+    };
     c
 }
 
@@ -10176,18 +10173,15 @@ fn impact_phase(
     }
     // `EPOCH_116_HERO_IMPACT` — Impact is rolled per model carrying it and a joined hero is a model of the unit: each
     // living hero joined to the charger adds its own Impact / Heavy Impact dice. Below the epoch only the host rolls.
-    // From `PENDING_EPOCH_AOFR_IMPACT_ROWS` a block's joined hero must also stand in its two front rows.
-    let front_heroes = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS)
-        && crate::regiment::block(next, si).is_some()
-    {
-        Some(crate::regiment::front_rows_models(next, si).into_iter()
-            .filter(|&(u, _)| u != si).map(|(u, _)| u).collect::<Vec<_>>())
-    } else {
-        None
+    // From `PENDING_EPOCH_AOFR_IMPACT_ROWS` a block's joined hero must stand in its two front rows or beside it
+    // (`regiment::front_rows_count`; a Hero that does not fit counts as 1).
+    let hero_in_front = |h: usize| {
+        !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS)
+            || crate::regiment::front_rows_count(next, h).is_none_or(|n| n > 0)
     };
     let hero_dice = if rule_on(rules_epoch, crate::acts::EPOCH_116_HERO_IMPACT) {
         next.attached[si].iter()
-            .filter(|&&h| next.alive[h] > 0 && front_heroes.as_ref().is_none_or(|heroes| heroes.contains(&h)))
+            .filter(|&&h| next.alive[h] > 0 && hero_in_front(h))
             .fold((0, 0), |(p, hv), &h| {
                 let c = &statics[next.roster.profile[h]].ctx;
                 (p + c.impact.max(0) * next.alive[h], hv + c.heavy_impact.max(0) * next.alive[h])
