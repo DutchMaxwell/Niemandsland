@@ -104,3 +104,32 @@ func test_scout_band_checks_the_last_base_up_to_the_edge(timeout := 120000) -> v
 		assert_bool(why.is_empty()).override_failure_message("Far rim at %s inches: %s" % [far, why]).is_equal(far == 21.0)
 		if far > 21.0:
 			assert_str(why).starts_with("stands %s\" from P1" % readings[far])
+
+
+## AoF: Regiments (spec RG-13): a block placed by hand is judged whole from the block-deployment epoch. A block of ten faces
+## the enemy with its back row over the zone's rear line, turned so that only its corners reach over the front line, and half
+## an inch from a friend: each is warned, and the placement stands. Below the epoch the inch to other units is not judged.
+func test_a_regiment_placed_by_hand_is_judged_as_one_block(timeout := 120000) -> void:
+	const BLOCK_EPOCH := 203
+	var epoch0 := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = BLOCK_EPOCH
+	_t.main.terrain_overlay.set_style_zones({"zones": {
+		"1": [[[-24, -24], [24, -24], [24, -12], [-24, -12]]], "2": [[[-24, 12], [24, 12], [24, 24], [-24, 24]]]}})
+	var block := _t.unit("aofr", 1, "Block", 10, 1, 0.0, -18.0)
+	block.unit_properties.merge({"regiment_mode": true, "base_size_round": 25, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	var tray: RegimentTray = _t.main.opr_army_manager.form_regiment(block).tray
+	var stand := func(z_in: float, deg: float) -> String:
+		tray.global_transform = Transform3D(Basis(Vector3.UP, deg_to_rad(deg)), Vector3(0.0, tray.global_position.y, z_in * INCH))
+		return _t.main.table_deploy_break(block)
+	const OUT := "stands outside its deployment zone — units deploy fully within it"
+	assert_str(stand.call(-18.0, 0.0)).is_empty()
+	assert_str(stand.call(-23.5, 0.0)).is_equal(OUT)
+	assert_str(stand.call(-14.0, 0.0)).is_empty()
+	assert_str(stand.call(-14.0, 45.0)).override_failure_message("a corner reaches over the line").is_equal(OUT)
+	var friend := _t.unit("aofr", 1, "Friends", 1, 1, 0.0, 0.0)
+	var r_in: float = SoloController.model_base_radius_m(friend.models[0] as ModelInstance) / INCH
+	(friend.models[0] as ModelInstance).node.global_position = Vector3((0.0625 / INCH + 0.5 + r_in) * INCH, 0.0, -18.0 * INCH)
+	assert_str(stand.call(-18.0, 0.0)).is_equal("stands 0.5\" from Friends — units keep 1\" from other units")
+	AiActRecorder.rules_epoch = BLOCK_EPOCH - 1
+	assert_str(stand.call(-18.0, 0.0)).override_failure_message("below the epoch").is_empty()
+	AiActRecorder.rules_epoch = epoch0

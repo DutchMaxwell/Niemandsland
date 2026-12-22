@@ -5521,7 +5521,8 @@ pub fn rule_unit_creation(
 }
 
 /// One placed base for `deploy_break`: world metres, its scalar radius (the zone and edge tests) and its true shape
-/// (round, or an oval's semi-axes and yaw: the Scout gap is measured base edge to base edge).
+/// (round, an oval's semi-axes and yaw, or a regiment's `square` base with its half width and depth and its tray's yaw:
+/// the Scout gap is measured base edge to base edge, a square base's zone and edge by its corners).
 #[derive(Debug, Clone, Copy)]
 pub struct JudgedBase {
     pub pos: (f64, f64),
@@ -5530,9 +5531,39 @@ pub struct JudgedBase {
     pub semi_x: f64,
     pub semi_z: f64,
     pub yaw: f32,
+    pub square: bool,
 }
 
 impl JudgedBase {
+    fn rect(&self) -> crate::terrain::Obb {
+        crate::terrain::Obb {
+            c: [self.pos.0, self.pos.1], he: [self.semi_x, self.semi_z], yaw: f64::from(self.yaw), kind: crate::terrain::NONE, slabs: Vec::new(),
+        }
+    }
+
+    /// What must stand in the zone: a round or oval base as it is, a square base's four corners.
+    fn outline(&self) -> Vec<JudgedBase> {
+        if !self.square {
+            return vec![*self];
+        }
+        let o = self.rect();
+        crate::terrain::obb_edges_m(o.c, o.he, o.yaw).iter().map(|(p, _)| JudgedBase { pos: (p[0], p[1]), radius: 0.0, square: false, ..*self }).collect()
+    }
+
+    /// Base edge to base edge, inches.
+    fn gap_in(&self, other: &JudgedBase) -> f64 {
+        use crate::regiment::{obb_disc_gap_m, obb_gap_m, obb_oval_gap_m};
+        match (self.square, other.square) {
+            (true, true) => obb_gap_m(&self.rect(), &other.rect()) / crate::IN2M,
+            (true, false) if other.oval => {
+                obb_oval_gap_m(&self.rect(), [other.pos.0, other.pos.1], [other.semi_x, other.semi_z], f64::from(other.yaw)) / crate::IN2M
+            }
+            (true, false) => obb_disc_gap_m(&self.rect(), [other.pos.0, other.pos.1], other.radius) / crate::IN2M,
+            (false, true) => other.gap_in(self),
+            (false, false) => edge_distance_in(&self.shape(), &other.shape()),
+        }
+    }
+
     fn shape(&self) -> SettleShape {
         SettleShape {
             center: [self.pos.0 as f32, self.pos.1 as f32], y_in: 0.0, oval: self.oval, radius: self.radius,
@@ -5559,6 +5590,18 @@ pub enum DeployBreak {
     OutsideZone,
     /// The farthest base edge stands `far_in` from the own table edge, past 12" (plus the Scout band for a Scout).
     PastEdge { far_in: f64, limit_in: f64 },
+    /// A regiment's block stands `gap_in` from base `other` of another unit, closer than 1" (`block_too_close`).
+    TooClose { gap_in: f64, other: usize },
+}
+
+/// Warn and allow (AoF: Regiments Advanced Rules v3.6.1, General Movement: never within 1" of models from other units;
+/// spec RG-13): the nearest base of `others`, every other unit's on the table, to a block placed by hand, when it stands
+/// closer than 1". A base without a place (not finite) is not on the table. The door asks from
+/// `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`.
+pub fn block_too_close(block: &[JudgedBase], others: &[JudgedBase]) -> Option<DeployBreak> {
+    const KEEP_OFF_IN: f64 = 1.0;
+    let gaps = others.iter().enumerate().flat_map(|(other, o)| block.iter().map(move |m| (m.gap_in(o), other)));
+    gaps.filter(|g| g.0.is_finite()).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|g| g.0 < KEEP_OFF_IN - 1e-6).map(|(gap_in, other)| DeployBreak::TooClose { gap_in, other })
 }
 
 /// Warn and allow (rules 3.6 p.6, "fully within 12 in of the own table edge"; Scouts "fully within" the band past it and
@@ -5570,7 +5613,7 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
         let mut best: Option<(f64, usize)> = None;
         for m in unit {
             for (k, e) in enemies.iter().enumerate() {
-                let gap = edge_distance_in(&m.shape(), &e.shape());
+                let gap = m.gap_in(e);
                 if best.is_none_or(|(g, _)| gap < g) {
                     best = Some((gap, k));
                 }
@@ -5580,6 +5623,7 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
             return Some(DeployBreak::ScoutGap { gap_in, enemy, limit_in });
         }
     }
+    let unit: Vec<JudgedBase> = unit.iter().flat_map(JudgedBase::outline).collect();
     match area {
         DeployArea::Custom => None,
         DeployArea::Style(zones) => {
