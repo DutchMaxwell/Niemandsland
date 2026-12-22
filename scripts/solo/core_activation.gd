@@ -1901,10 +1901,10 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 ## in the grant's own scope (`NmlCore.marked_target_scope`: shooting, or melee for the melee mark).
 static func cast_effect_of(spell_name: String, effect: Dictionary, rules_epoch: int) -> Dictionary:
 	var terrain := str(rules_core().terrain_mark(spell_name, rules_epoch))
-	if not terrain.is_empty():   # PENDING_EPOCH_TRAY_TERRAIN_MARK: the terrain once-mark the core's cast placed
+	if not terrain.is_empty():   # EPOCH_184_TRAY_TERRAIN_MARK: the terrain once-mark the core's cast placed
 		return effect.merged({"grants_rule": terrain, "duration": "once", "once": true}, true)
 	var ap: Dictionary = rules_core().utility_ap_once(spell_name, rules_epoch)
-	if not ap.is_empty():   # PENDING_EPOCH_TRAY_AP_ONCE: the own-weapon AP once-record, its number from the core
+	if not ap.is_empty():   # EPOCH_186_TRAY_AP_ONCE: the own-weapon AP once-record, its number from the core
 		return effect.merged({"modifier": {"ap_mod": int(ap["ap_mod"])}, "scope": str(ap["scope"]), "duration": "once", "once": true}, true)
 	var grant := str(rules_core().marked_target_grant(spell_name, rules_epoch))
 	if grant.is_empty():
@@ -3962,7 +3962,7 @@ static func _tokens_the_core_changed(core: Object, h: int, delta: Array) -> Arra
 static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {}) -> void:
 	if d.has("fatigued") and bool(d["fatigued"]) != gu.is_fatigued:
 		# P4.D-48: the fight's fatigue is the core's outcome, not a split; H-8: so is the fatigue a held beat (Fatigue Debuff) put on
-		# another unit than the actor; PENDING_EPOCH_TRAY_FATIGUE_TEST: and the fatigue a cast's failed morale test put on its target.
+		# another unit than the actor; EPOCH_185_TRAY_FATIGUE_TEST: and the fatigue a cast's failed morale test put on its target.
 		if not _charge_landing and not (_beat_actor != null and gu != _beat_actor and bool(d["fatigued"])) \
 				and not (bool(d["fatigued"]) and _cast_aimed_at(done, gu)):
 			push_error("CoreActivation.land_delta: %s fatigue differs (table %s, core %s)" % [
@@ -4830,7 +4830,7 @@ static func dash_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id) and bool((_sessions[unit_id] as Dictionary).get("dash_open", false))
 
 
-## End-of-activation Dash for a human unit (`PENDING_EPOCH_GRANT_SCOPE` 198): reuses `begin_post_melee_move`
+## End-of-activation Dash for a human unit (`EPOCH_198_GRANT_SCOPE` 198): reuses `begin_post_melee_move`
 ## (existing drag + End button + toast, no new prompt/UI) and keeps End open once per round.
 static func _try_open_dash(main, gu: GameUnit) -> bool:
 	if gu == null or gu.is_destroyed() or not _sessions.has(gu.unit_id) or main.opr_army_manager == null:
@@ -4948,7 +4948,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 	return true
 
 
-## End-of-activation Dash step for an AI unit (`NmlCore.dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+## End-of-activation Dash step for an AI unit (`NmlCore.dash_step`, `EPOCH_198_GRANT_SCOPE` 198).
 static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 	var round_no := int(sc._current_round())
 	var core: Object = sc._core_node_ready()
@@ -5563,7 +5563,7 @@ static func bounding_roll(gu: GameUnit, rng: RandomNumberGenerator) -> Dictionar
 	return d
 
 
-## End-of-activation Dash roll (`NmlCore.dash_roll`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+## End-of-activation Dash roll (`NmlCore.dash_roll`, `EPOCH_198_GRANT_SCOPE` 198).
 static func dash_roll(gu: GameUnit, rng: RandomNumberGenerator, shaken := false) -> Dictionary:
 	var d: Dictionary = rules_core().dash_roll(_rules_profile(gu), AiActRecorder.rules_epoch, rng.state, shaken or gu.is_shaken)
 	if not d.is_empty():

@@ -1,4 +1,4 @@
-//! Step 0 / `PENDING_EPOCH_V361_UNREAD_UNIT_RULES` (195):
+//! Step 0 / `EPOCH_195_V361_UNREAD_UNIT_RULES` (195):
 //! 1. Brute Courage (`gff:brute_coalitions`, `aofs:brute_clans`; Battleborn primitive, recover_target 4):
 //!    a Shaken unit where most models carry it rolls one die at the start of the round and stops being Shaken on 4+.
 //! 2. Thrust in Melee (`gf:common`, `gf:voidspace_stalkers`, `gff:common`; Thrust primitive):
@@ -10,7 +10,7 @@ use crate::rng::GodotRng;
 use crate::rollout::{battleborn_recovery_roll, round_start_refresh};
 use crate::state::ProfileCache;
 
-use crate::acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES as GATE;
+use crate::acts::EPOCH_195_V361_UNREAD_UNIT_RULES as GATE;
 
 fn build_unit(
     system: &str,

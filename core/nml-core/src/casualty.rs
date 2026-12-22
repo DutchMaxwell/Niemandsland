@@ -158,9 +158,9 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
     for &h in state.attached[host].iter() {
         group.extend((0..state.positions[h].len()).map(|m| (h, m)));
     }
-    // `PENDING_EPOCH_CHAIN_CASUALTY_COUNT`: two bodies stay coherent whichever goes, so the short cut counts the whole group
+    // `EPOCH_183_CHAIN_CASUALTY_COUNT`: two bodies stay coherent whichever goes, so the short cut counts the whole group
     // (joined Heroes included); below it the unit's own models, as the table's old `chain_casualty_order` counted.
-    let whole_group = crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CHAIN_CASUALTY_COUNT);
+    let whole_group = crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_183_CHAIN_CASUALTY_COUNT);
     let bodies = if whole_group { group.len() } else { order.len() };
     if bodies <= 2 {
         return Some(order);
@@ -177,7 +177,7 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
         forced[slot(m)] = k.wounds_max > 1 && state.wounds[u][m] < k.wounds_max;
     }
     let slots: Vec<usize> = order.iter().map(|&m| slot(m)).collect();
-    // From `PENDING_EPOCH_CHAIN_CASUALTY_COUNT` the group size was checked above, so the pick runs even for a unit of two
+    // From `EPOCH_183_CHAIN_CASUALTY_COUNT` the group size was checked above, so the pick runs even for a unit of two
     // with a joined Hero; below it (and on the table's door) `chain_order_over` keeps its own short cut.
     let picked = if whole_group { chain_pick_over(&bases, slots, &forced, max_chain, max_picks) } else { chain_order_over(&bases, slots, &forced, max_chain, max_picks) };
     Some(picked.into_iter().map(|s| group[s].1).collect())

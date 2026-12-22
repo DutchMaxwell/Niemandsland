@@ -282,7 +282,7 @@ def _vip_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, An
                layout_seed: int = 0, rules_epoch: int = 0) -> dict[str, Any] | None:
     """D14.4b: a `mobile` marker spec (VIP Escort) is placed by the defender's start rule once the roles
     are known: the objective, `deploy_edge`, the defender as its owner and the runtime zone style
-    "marker_disc_12" (12 in around it). None for every other mission. From the pending rules epoch 190 the
+    "marker_disc_12" (12 in around it). None for every other mission. From rules epoch 190 the
     defender sets it by the Solo & Co-op procedure over the 6 in edge band (`nml_core.objective_band_spot`,
     the table's `_solo_vip_setup`), and the start edge follows the spot."""
     if not attacker or not (mission_def.get("markers") or {}).get("mobile"):
@@ -300,7 +300,7 @@ def _vip_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, An
 
 def _disc_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, Any] | None, layout_seed: int,
                 rules_epoch: int, repo_root: str | Path) -> dict[str, Any] | None:
-    """The Raid / The Rescue / Last Stand (pending rules epoch 190): the defender sets the one marker within
+    """The Raid / The Rescue / Last Stand (from rules epoch 190): the defender sets the one marker within
     `defender_disc_in` of the table centre, so the AI defender places it by the Solo & Co-op procedure
     (`nml_core.objective_disc_spot`, the table's `_solo_defender_disc_marker`). Returns the objective and the
     "marker_disc_12" style around it; None for every other mission and below the epoch (the marker keeps the centre)."""
@@ -318,7 +318,7 @@ def _disc_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, A
 
 def _smash_grab_layout(terrain: dict[str, Any] | None, layout_seed: int, count: Any,
                        rules_epoch: int, defender: int, board: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Pending rules epoch 191: Smash & Grab's defender places every marker; an AI defender places
+    """From rules epoch 191: Smash & Grab's defender places every marker; an AI defender places
     each by the Solo & Co-op procedure through the core's `objective_layout` door."""
     return nml_core.objective_layout(
         terrain, layout_seed, count, FRONT_LINE_ZONES, TABLE_W_IN, TABLE_D_IN,
@@ -625,7 +625,7 @@ AURA_GRANT_MARK = " (aura)"
 
 def _aura_picks_before_deploy(core, sides: list[list[dict[str, Any]]], attached_to: dict[str, str] | None,
                               lines: list[str] | None = None) -> dict[str, dict[str, list[str]]]:
-    """From PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT every picking skirmish aura picks before the first unit deploys
+    """From EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT every picking skirmish aura picks before the first unit deploys
     (`Core.deployment_aura_picks`: the highest-cost friendly units without the grant): `sides` = player 1's and player 2's profiles; a joined hero is part of its host, so only hosts are units here.
     Returns bearer key -> aura -> picks, the `_aura_picks_at_deploy` shape; {} below the epoch. Each aura's battle-log
     line (bearer, rule, picks) goes to `lines`."""
@@ -3313,11 +3313,11 @@ def _play_game(
     if spawn_profiles:
         header["spawn_profiles"] = spawn_profiles
     _set_header(core, header)
-    # From PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT every picking aura picks now, before the first unit deploys: each
+    # From EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT every picking aura picks now, before the first unit deploys: each
     # pick carries the grant into deployment (the deployer's reserve / Scout flags) and into the header the core reads.
     pre_picks: dict[str, dict[str, list[str]]] = {}
     pre_pick_lines: list[str] = []
-    if rules_epoch >= nml_core.PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT:
+    if rules_epoch >= nml_core.EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT:
         pre_picks = _aura_picks_before_deploy(core, [units1, units2], attached_to, pre_pick_lines)
         for key, grants in _aura_grants_of(pre_picks).items():
             profiles[key]["special_rules"] = profiles[key]["special_rules"] + [g for g in grants if g not in profiles[key]["special_rules"]]
@@ -3529,7 +3529,7 @@ def _play_game(
         mk_placement = str(mk_spec.get("placement", "alternate"))
         if mk_placement == "alternate":
             if str(mk_spec.get("placer", "")) == "defender" \
-                    and rules_epoch >= nml_core.PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES:
+                    and rules_epoch >= nml_core.EPOCH_191_SMASH_GRAB_DEFENDER_PLACES:
                 smash_deferred = True
             draw = nml_core.objective_layout(terrain, lay, mk_spec.get("count", "d3+2"), FRONT_LINE_ZONES)
             objective_layout = draw
@@ -3803,7 +3803,7 @@ def _play_game(
         "tool": "core_selfplay_py",
         # Delayed Action (the pass step): present only when a side passed, so a game below the epoch is the same object.
         **({"passes": passes} if passes else {}),
-        # The battle-log lines of the picks the auras took before deployment (PENDING_EPOCH_AURA_PICKS_BEFORE_
+        # The battle-log lines of the picks the auras took before deployment (EPOCH_197_AURA_PICKS_BEFORE_
         # DEPLOYMENT): present only when one picked, so every other game is the same object.
         **({"aura_pick_lines": pre_pick_lines} if pre_pick_lines else {}),
         # The CROSS-SIDE placement order (GF v3.5.1 p.6), `[[slot, unit key], ..]`

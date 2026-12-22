@@ -1,13 +1,13 @@
-//! A picking skirmish aura's recipients (`PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS`): the bearer's unit and up to two
+//! A picking skirmish aura's recipients (`EPOCH_189_SKIRMISH_AURA_RECIPIENTS`): the bearer's unit and up to two
 //! picked friendly units get X. A picked unit carries "<X> (aura)"; for the names whose bare X has no row in the
 //! faction's map, and for Ravage Aura's rated grant, the recipient got nothing. From the epoch it gets the bearer's own
 //! numbers; the bearer's own unit, which also carries the import's bare X, is not counted twice.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as E;
+use crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS as E;
 
 const OLD: u32 = E - 1;
-// The gate is pending: no released record is stamped at it.
-const _: () = assert!(E > crate::acts::CURRENT_RULES_EPOCH);
+// The gate is released: a new record is stamped at or above it.
+const _: () = assert!(E <= crate::acts::CURRENT_RULES_EPOCH);
 
 fn carrier(system: &str, faction: &str, rules: &[&str], epoch: u32) -> UnitStatic {
     let printed = rules.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",");

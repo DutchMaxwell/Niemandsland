@@ -2,9 +2,9 @@
 //! Melee Aura, High Elf Fleets Shred when Shooting Aura, Orc Marauders Enhanced Brutal Aura; aofs Hidden Syndicates
 //! Unpredictable Fighter Aura, Orcs Enhanced Brutal Aura, Saurians Regeneration Aura, Vampiric Undead Fearless Aura. Each
 //! gets the picking row of its same-named aura in the same map (Enhanced Brutal Aura: the Aura Channel form of every other
-//! "Enhanced <X> Aura"), present from 189 (`PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS`): absent below, so every recorded game replays unchanged.
+//! "Enhanced <X> Aura"), present from 189 (`EPOCH_189_SKIRMISH_AURA_RECIPIENTS`): absent below, so every recorded game replays unchanged.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as E;
+use crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS as E;
 use crate::state::Weapon;
 
 const ROWS: [(&str, &str, &str); 7] = [

@@ -2,9 +2,9 @@
 //! Skirmish Advanced Rules v3.6.1 p.24): the defender sets it up within 12" of the table centre. A solo AI defender
 //! places it by the Solo & Co-op procedure (v3.6.0 p.59 / v3.6.1 p.56) over that disc: a rolled one of six equal cells
 //! of the disc's bounding box, its centre, or a move toward a second rolled cell. Gated by
-//! `PENDING_EPOCH_MISSION_MARKER_SPOTS`.
+//! `EPOCH_190_MISSION_MARKER_SPOTS`.
 
-use nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS as SPOTS;
+use nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS as SPOTS;
 use nml_core::objectives::{self, Cells};
 
 const RADIUS_IN: i64 = 12;
