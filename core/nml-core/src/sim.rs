@@ -6498,14 +6498,19 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // Rules 3.6 (row W1.TRACE) — the utility-buff family's live hit grant
     // names itself (arm `utility-grant-live`), one line per firing record.
     let mut hit_mod = 0;
+    let mut own_notes = Vec::new();
+    let mut vs_notes = Vec::new();
     for u in [Some(i), state.attached_to[i]].into_iter().flatten() {
         for r in &state.buffs[u] {
             if mods::matches(r, mods::Role::AttackerOwn, melee) {
                 hit_mod += r.hit_mod;
+                if !melee { own_notes.push(format!("{} {:+}", r.name, r.hit_mod)); }
                 if rule_on(rules_epoch, EPOCH_73_V36) {
                     trace_rule("utility-grant-live", &r.name, &format!(
                         "{:+} to hit on {}", r.hit_mod, statics[state.roster.profile[i]].name));
                 }
+            } else if !melee && mods::matches(r, mods::Role::VsTarget, false) {
+                vs_notes.push(format!("{} {:+}", r.name, r.hit_mod));
             }
         }
     }
@@ -6520,8 +6525,12 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // on the FROZEN `EPOCH_7_TABLE_RULES`: a record below 7 keeps the sum
     // byte-exact.
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-        c.vs_hit_mod += state.vengeance_markers[state.attached_to[i].unwrap_or(i)];
+        let markers = state.vengeance_markers[state.attached_to[i].unwrap_or(i)];
+        c.vs_hit_mod += markers;
+        if !melee && markers > 0 { vs_notes.push(format!("Vengeance {markers:+}")); }
     }
+    c.hit_note = if own_notes.is_empty() { "" } else { crate::rules::intern(&own_notes.join(", ")) };
+    c.vs_hit_note = if vs_notes.is_empty() { "" } else { crate::rules::intern(&vs_notes.join(", ")) };
     // SEAM 4 step 2 (design §4 step 2, the FROZEN `EPOCH_7_TABLE_RULES`) —
     // the ledger's two new knobs, summed the way `hit_mod` is:
     //   ap_mod — "loses AP(+1) when attacking" (Piercing Debuff): the
@@ -14394,11 +14403,24 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     if !t.is_valid() { return None; }
     let chain = post_melee_chain(next, si, seams.hero_attach);
     let fought = post_melee_chain(next, ti, seams.hero_attach);
+    // AoF: Regiments (Advanced Rules v3.6.1 p.11): a block steps straight back with its facing kept, measured from its
+    // square bases; a blocked straight path takes the closest legal translation.
+    let block = crate::regiment::block(next, si).filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION));
+    let gap_of = |st: &State| match block {
+        Some(_) => {
+            let rects = crate::regiment_move::standing_rects(st, si);
+            (0..st.units())
+                .filter(|&v| st.alive[v] > 0 && !st.dormant[v] && st.player[v] != st.player[si] && !st.positions[v].is_empty())
+                .map(|v| crate::regiment::rects_gap_m(&rects, st, v) / IN2M)
+                .fold(f64::INFINITY, f64::min)
+        }
+        None => min_all_enemy_gap_in(st, &chain),
+    };
     let movers: Vec<crate::mv::step::Mover> = chain.iter()
         .flat_map(|&u| (0..next.positions[u].len()).map(move |m| crate::mv::step::Mover { unit: u, model: m }))
         .collect();
     if movers.is_empty() { return None; }
-    let before_gap = min_all_enemy_gap_in(next, &chain);
+    let before_gap = gap_of(next);
     if before_gap >= 1.0 && crate::mv::legal::rest_illegal(next, t, &chain, seams.rules_epoch).is_empty() {
         let end = movers.iter().map(|m| geom::to_f32(next.positions[m.unit][m.model])).collect();
         return Some(PostMeleeSep { movers, end, dist_in: 0.0, separated_1in: true });
@@ -14426,7 +14448,7 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     let before_clear: Vec<bool> = (0..next.units())
         .map(|v| next.alive[v] > 0 && !next.dormant[v] && next.player[v] != side && min_unit_enemy_gap_in(next, &chain, v) >= 1.0 - 0.01)
         .collect();
-    let away = pullback_away_dir(next, &chain, &fought);
+    let away = block.map_or_else(|| pullback_away_dir(next, &chain, &fought), |b| { let (s, c) = b.facing_rad.sin_cos(); [-s, -c] });
 
     // Returns (wall_blocked, Option<(end, gap, full_sep)>). `wall_blocked` stops scanning further along that ray.
     let eval = |dir: [f64; 2], d_in: f64| -> (bool, Option<(Vec<geom::V3>, f64, bool)>) {
@@ -14464,7 +14486,18 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
         {
             return (false, None);
         }
-        let gap = min_all_enemy_gap_in(&cand, &chain);
+        if block.is_some() {
+            // the square corners too: on the table, and on no other unit
+            let rects = crate::regiment_move::standing_rects(&cand, si);
+            let he = t.board_in().map(|v| v * t.in2m() / 2.0 + 1e-6);
+            let table = crate::terrain::Obb { c: [0.0, 0.0], he, yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+            if !rects.iter().all(|r| crate::regiment::obb_inside(r, &table))
+                || (0..cand.units()).any(|v| !chain.contains(&v) && cand.alive[v] > 0 && !cand.dormant[v] && crate::regiment::rects_hit(&rects, &cand, v, 0.0005))
+            {
+                return (false, None);
+            }
+        }
+        let gap = gap_of(&cand);
         let full = ill.is_empty() && gap >= 1.0;
         (false, Some((end, gap, full)))
     };
@@ -14516,6 +14549,10 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
                 };
                 if take { best_part = Some((gap, d, deg.abs(), end)); }
             }
+        }
+        // a block that reaches 1" straight back looks no further; when that is blocked, the shortest translation wins
+        if block.is_some() && deg == 0.0 && best_full.is_some() {
+            break;
         }
     }
     if let Some((dist_in, _, end)) = best_full {
@@ -14681,6 +14718,13 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             let trails: Vec<Vec<[f32; 2]>> = r.movers.iter().zip(&r.end).map(|(m, e)| {
                 vec![t.to_inch(geom::to_f32(next.positions[m.unit][m.model])), t.to_inch(*e)]
             }).collect();
+            // AoF: Regiments: the block's anchor steps back with its models
+            let pose = crate::regiment::block(next, winner).filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION))
+                .and_then(|_| next.regiment.get(winner).copied().flatten()).zip(r.movers.first().zip(r.end.first())).map(|(mut p, (m, e))| {
+                    let a = geom::to_f32(next.positions[m.unit][m.model]);
+                    (p.anchor[0], p.anchor[2]) = (p.anchor[0] + f64::from(e[0] - a[0]), p.anchor[2] + f64::from(e[2] - a[2]));
+                    (winner, p)
+                });
             let flying = next.profile(winner).special_rules.iter().any(|sr| sr == "Flying");
             let dangerous: Vec<bool> = r.movers.iter().zip(&trails).map(|(m, leg)| {
                 !flying && crate::mv::step::leg_crosses(
@@ -14703,7 +14747,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 call: None,
                 charge_cut: false,
                 notes: Default::default(),
-                pose: None, hit: None,
+                pose, hit: None,
             }
         });
         let what = if separated { "moves back 1\" (the charger separates)" } else { "moves back partially (blocked from full 1\" separation)" };

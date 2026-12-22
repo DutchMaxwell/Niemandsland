@@ -1903,10 +1903,10 @@ func _solo_finish_human_activation(gu: GameUnit) -> void:
 func _solo_pass_turn(slot: int, passer: GameUnit, advance_replies := true) -> void:
 	if solo_controller == null:
 		return
-	var ai: bool = slot == solo_controller.ai_slot
+	var ai: bool = not solo_ai_slots.is_empty() and slot == solo_controller.ai_slot
 	var settled: PackedInt64Array = CoreActivation.rules_core().settle_pass(
 		opr_army_manager.current_round, _solo_pending_replies, ai, advance_replies)
-	if ai:
+	if ai or _online_turn_room():
 		# In co-op the next reply may run on the other human's machine, so the AI stamp rides the wire.
 		_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, settled[0])
 	else:
@@ -1950,6 +1950,11 @@ func _solo_ai_delayed_action_pass(advance_replies: bool = true) -> bool:
 ## disappears from the menu reads exactly like a missing rule (#224 transparency doctrine), so an
 ## illegal pass is answered with the measured reason instead.
 func solo_begin_pass(unit: GameUnit) -> void:
+	var two := _solo_engine_automatic()
+	if two:
+		_ensure_solo_controller()
+	elif solo_ai_slots.is_empty():
+		return
 	if unit == null or solo_controller == null or opr_army_manager == null:
 		return
 	var u: GameUnit = _solo_combat_unit(unit)   # a joined hero passes with its host unit
@@ -1968,11 +1973,16 @@ func solo_begin_pass(unit: GameUnit) -> void:
 	if _deployment_gate_refuses_start():
 		return   # the gate writes its own refusal line
 	_solo_ensure_playing_phase()
-	if not _solo_alternation_ready(u):
+	if not two and not _solo_alternation_ready(u):
 		return
 	var round_no: int = opr_army_manager.current_round
-	var own_left: int = solo_controller.units_left_for(solo_controller.human_slot)   # passengers aboard still owe an activation
-	var opponent_left: int = solo_controller.eligible_units_for(solo_controller.ai_slot).size()
+	var slot := unit_owner_slot(u.unit_properties) if two else solo_controller.human_slot
+	if two and not _turn_is_host():
+		network_manager.send_command("request_delayed_action", {"unit": u.unit_id, "round": round_no}, 1)
+		return
+	var opponent := TwoHumanTurn.new().other(slot) if two else solo_controller.ai_slot
+	var own_left: int = solo_controller.units_left_for(slot)   # passengers aboard still owe an activation
+	var opponent_left: int = solo_controller.units_left_for(opponent)
 	var refusal: String = SoloController.delayed_action_refusal(
 		SoloController.delayed_action_member_of(u) != null, u.is_activated,
 		SoloController.delayed_action_used_this_round(u, round_no), opponent_left, own_left)
@@ -1981,11 +1991,26 @@ func solo_begin_pass(unit: GameUnit) -> void:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Delayed Action: %s may not pass — %s" % [u.get_name(), refusal])
 		return
-	_solo_pass_turn(solo_controller.human_slot, u)
+	_solo_pass_turn(slot, u, not two)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			_solo_delayed_action_line(u, opponent_left, own_left))
-	await _solo_pump()
+	if two:
+		_apply_turn_token(opponent)
+		if _online_turn_room():
+			network_manager.broadcast_turn_state(opponent)
+	else:
+		await _solo_pump()
+
+
+func _request_delayed_action(payload: Dictionary, peer: int) -> void:
+	if not _online_turn_room() or not _turn_is_host() or _slot_for_peer(peer) == 0:
+		return
+	if opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or payload.get("round") != opr_army_manager.current_round:
+		return
+	var u := opr_army_manager.get_game_unit_by_id(str(payload.get("unit", "")))
+	if u != null and unit_owner_slot(u.unit_properties) == _slot_for_peer(peer):
+		await solo_begin_pass(u)
 
 
 ## D22 (NML-984): YOUR half of the Speed Feat family (NACHTMAHR's is its endgame spend in
@@ -3749,6 +3774,7 @@ func core_activation_start(gu: GameUnit) -> bool:
 	var host := _solo_combat_unit(gu)
 	var rean_before: Variant = host.unit_properties.get("reanimated_round") if host != null else null
 	var start_acted: bool = await begin_activation(gu)
+	if await TeleportLanding.offer(self, gu): start_acted = true
 	if not CoreActivation.open_session(self, gu, rean_before):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
@@ -3928,6 +3954,7 @@ func core_activation_ended(gu: GameUnit, ended: bool) -> void:
 	var target: GameUnit = CoreActivation.last_target
 	CoreActivation.last_target = null
 	if gu != null and ended:   # step 52c: `ended`, as a round end may have refreshed the flag
+		gu.unit_properties.erase("teleport_activation")
 		CoreActivation.announce(self, gu, target)
 
 
@@ -9062,6 +9089,7 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 		return
 	# one-core-beats DOOR-2b: the Utility Buff family and Precision Tag are the core's (its Fire resolves the pre-attack slot);
 	# no table beat at the attack door.
+	if not melee: await CoreActivation.aim_landing(self, unit)
 	_solo_target_mode = {"unit": unit, "melee": melee}
 	if melee:
 		# The targeting cleanup owns this banner, including a cancelled pick.
@@ -9630,7 +9658,7 @@ func _solo_end_targeting() -> void:
 ## via main._unhandled_input below (object_manager defers the mouse while targeting); ESC arrives via
 ## _unhandled_key_input. Returns true when the event was consumed.
 func _solo_targeting_input(event: InputEvent) -> bool:
-	if _solo_target_mode.is_empty():
+	if _solo_target_mode.is_empty() or has_node("TeleportLanding"):
 		return false
 	# Automodus 1.8f: in the shot pick after a point Advance, Enter shoots the pre-marked suggestion.
 	var key := event as InputEventKey
@@ -9715,6 +9743,7 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 			var melee: bool = bool(_solo_target_mode.get("melee", false))
 			if target == null or not _engine_enemy(attacker, target):
 				return true   # swallow the click; stay in targeting mode (a reserve unit is off-table)
+			if melee: await CoreActivation.aim_landing(self, attacker, target)
 			var verdict := _solo_validate_target(attacker, target, melee)
 			if verdict != "":
 				_solo_log_target_refusal(target, verdict)
@@ -11687,6 +11716,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		AuraPicks.settle()   # a fallen aura's picks are decided while these are still off the table
 		for g in placed:
 			var gu := g as GameUnit
+			var was_mission := bool(gu.unit_properties.get("mission_reserve", false))
 			gu.unit_properties["ambush_reserve"] = false
 			gu.unit_properties.erase("mission_reserve")   # D8a: on the table now, an ordinary unit (as _finish_reserve_arrival)
 			_sync_unit_property(gu, "ambush_arrived_round", opr_army_manager.current_round)   # MP: the table that ends the round reads the seize lock
@@ -11698,7 +11728,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 						gu.get_name(), distance.call(gu), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
 			solo_controller.last_arrival_note = ""   # the human placed by hand — only the checks below speak
 			_solo_log_ambush_variant_lines(gu, round_number, false)
-			_solo_warn_ambush_proximity(gu)
+			_solo_warn_ambush_proximity(gu, was_mission)
 	elif battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL, "Your Ambush reserve keeps waiting this round", false)
 	_solo_unlock_table()
@@ -11818,15 +11848,23 @@ func _solo_reserve_table_presence() -> Dictionary:
 
 ## #190 — the arrival distance stays the player's own measure (honor system,
 ## like the physical table), but a violation is NAMED instead of silent: rules-must-log.
-func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
+func _solo_warn_ambush_proximity(gu: GameUnit, mission: bool = false) -> void:
 	if solo_controller == null or battle_log == null or opr_army_manager == null:
 		return
-	# The ring this arrival must keep, base to base: its own (GF v3.6 p.13 Ambush "over 9\" away from enemy units";
-	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
-	# 12\" away from this model's unit"). The worst shortfall is named.
-	# D7 (M4/M5): the rules core names the enemy units on the table (`arrival_projection_of`), judges the breach and the
-	# Ambush Beacon waiver (`NmlCore.arrival_warning`); the table measures each enemy's gap and words the line.
-	var own_in: float = float(SoloController.arrival_rings_of(gu)["ring_m"]) / SoloController.INCHES_TO_METERS
+	var rings: Dictionary = SoloController.arrival_rings_of(gu)
+	var own_in: float = float(rings["ring_m"]) / SoloController.INCHES_TO_METERS
+	var edge_warned := false
+	if not mission and float(rings.get("edge_band_m", 0.0)) > 0.0:
+		var edge: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_edge_breach", JSON.stringify({
+			"bases": gu.get_alive_models_with_attached().map(func(m: ModelInstance) -> Array: return _judged_base(m)),
+			"board_w_in": _deploy_board_in().x, "board_d_in": _deploy_board_in().y, "band_in": float(rings.get("edge_band_m", 0.0)) / SoloController.INCHES_TO_METERS, "epoch": AiActRecorder.rules_epoch}))
+		if not edge.is_empty():
+			edge_warned = true
+			if _scenario_mode: lesson_placement_result.emit("ambush", gu, edge)
+			_warn_table_rule("⚠ %s's closest base %s — %s arrivals must land within %d\" of a table edge (%s); move it to an edge (or house-rule it)" % [
+				gu.get_name(), ("stands %.1f\" from the nearest table edge" if float(edge["gap_in"]) >= 0.0 else "hangs %.1f\" off the table") % absf(float(edge["gap_in"])),
+				"Infiltrate" if gu.has_special_rule(SoloController.RULE_INFILTRATE) or bool(SoloController.reserve_claim_of(gu)["infiltrate_alias"]) else "Ambush",
+				int(round(float(edge["band_in"]))), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 	var enemies: Array = []
 	for e in solo_controller.arrival_projection_of(solo_controller.ai_slot)["enemy_units"]:
 		var eu := e as GameUnit
@@ -11834,7 +11872,7 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	var reads: Dictionary = _solo_beacon_reads_of(gu)
 	var cover: Dictionary = reads["cover"]
 	var warning: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_warning", own_in, enemies, not cover.is_empty())
-	if _scenario_mode:
+	if _scenario_mode and not edge_warned:
 		lesson_placement_result.emit("ambush", gu, warning)
 	if warning.is_empty():
 		return
@@ -15994,6 +16032,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array:
 		_rpc_sync_ai_slots((payload as Dictionary)["slots"])
+	elif type == "request_delayed_action" and payload is Dictionary:
+		await _request_delayed_action(payload, _from_peer)
 	elif type == "request_roll" and payload is Dictionary:
 		_rpc_request_roll(payload, _from_peer)
 	elif type == "roll_result" and payload is Dictionary:

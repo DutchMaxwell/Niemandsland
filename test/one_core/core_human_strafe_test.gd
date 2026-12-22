@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 ## PLAN_FIRST_DELETION 34 FT-C4: the table arm left before step 31 (the AI table resolver retires); door values are pinned as
 ## literals read on main af5c83610.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const INCH := 0.0254
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -161,9 +162,8 @@ func test_a_human_strafe_bearer_strikes_with_its_end() -> void:
 	await _sweep("end", false, [], WANT_ALIVE_END, WANT_HURT_END)
 
 
-## P4.D-37c: every enemy the drop's legs cross must be a plain target. A crossed unit with a state the deny slice refuses (Vengeance
-## markers, H-30) hands the strike to the table at the drop, and the activation's End is the table's too: ONE strike, at the
+## P4.D-37c: every enemy the drop's legs cross must be a plain target. A crossed unit with a denied test rule hands the strike to the table at the drop, and the activation's End is the table's too: ONE strike, at the
 ## drop. RED (the flag dropped from `drop_refused`): the core strikes the denied unit at the End, after the table's
 ## strike at the drop; or without the table's strike, a strike the table never made.
 func test_a_crossed_enemy_with_an_unsupported_rule_hands_the_strike_to_the_table() -> void:
-	await _sweep("end, crossed denied target", false, [], [], -1, {"vengeance_markers": 1})
+	await _sweep("end, crossed denied target", false, [], [], -1, SlicePin.denied_properties())

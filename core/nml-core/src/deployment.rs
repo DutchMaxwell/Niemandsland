@@ -5582,6 +5582,20 @@ impl JudgedBase {
             semi_x: self.semi_x, semi_z: self.semi_z, yaw: crate::geom::base_turn(self.yaw, rules_epoch),
         }
     }
+
+    /// Axis-aligned half extents of the true base shape, metres.
+    fn edge_extent_m(&self) -> (f64, f64) {
+        if self.square {
+            let (s, c) = f64::from(self.yaw).sin_cos();
+            (c.abs() * self.semi_x + s.abs() * self.semi_z, s.abs() * self.semi_x + c.abs() * self.semi_z)
+        } else if self.oval {
+            let (s, c) = f64::from(self.yaw).sin_cos();
+            (((self.semi_x * c).powi(2) + (self.semi_z * s).powi(2)).sqrt(),
+             ((self.semi_x * s).powi(2) + (self.semi_z * c).powi(2)).sqrt())
+        } else {
+            (self.radius, self.radius)
+        }
+    }
 }
 
 /// Where a hand-placed unit must stand: within 12" of its own table edge (`neg_z`: the edge at -z), a catalogue style's
@@ -6020,8 +6034,8 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
             }
         }
     }
-    let infiltrator =
-        has_special_rule(&own.special_rules, "Infiltrate") || reserve_claim(reg, &own, rules_epoch).infiltrate_alias;
+    let claim = reserve_claim(reg, &own, rules_epoch);
+    let infiltrator = has_special_rule(&own.special_rules, "Infiltrate") || claim.infiltrate_alias;
     let names_of = |q: &crate::state::Profile| {
         let mut names: Vec<String> = Vec::new();
         for raw in q.special_rules.iter().chain(q.item_grants.iter()) {
@@ -6045,11 +6059,18 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         AMBUSH_MIN_ENEMY_DIST_M
     };
     // AoF: Regiments 3.6.1 Infiltrate "within 6\" of any table edge": the widest `edge_band_in` its Infiltrate rows read.
-    let edge_band_m = if infiltrator && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
-        own_names.iter()
-            .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
-            .map(|e| e.param_f("edge_band_in", 0.0))
-            .fold(0.0, f64::max) * crate::IN2M
+    // AoF: Regiments 3.6.1 Ambush "within 1\" of any table edge": the book's band for a non-Infiltrate reserve claim.
+    let edge_band_m = if infiltrator {
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
+            own_names.iter()
+                .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
+                .map(|e| e.param_f("edge_band_in", 0.0))
+                .fold(0.0, f64::max) * crate::IN2M
+        } else {
+            0.0
+        }
+    } else if claim.reserve {
+        crate::rules::book(&p.game_system).ambush_edge_band_at(rules_epoch).unwrap_or(0.0) * crate::IN2M
     } else {
         0.0
     };
@@ -6137,6 +6158,31 @@ pub fn arrival_breach(own_in: f64, enemies: &[(f64, f64)]) -> Option<ArrivalBrea
         }
     }
     worst
+}
+
+/// D7 (M7) — the edge band breach of a human Ambush arrival, inches: `bases` are the judged bases of the unit and its
+/// joined Heroes, `board_w_in` / `board_d_in` the table (centred on the origin), `band_in` the rule's allowed band. The
+/// closest base edge is measured from the true base shape (round, oval or yawed square), not its circumscribing radius.
+/// AoF: Regiments Advanced Rules 3.6.1 Ambush "may be deployed within 1\" of any table edge".
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct ArrivalEdgeBreach {
+    pub gap_in: f64,
+    pub band_in: f64,
+}
+
+/// Whether a human arrival's closest base edge stands outside its edge band; `None` = no band, a non-finite base, or
+/// within the band. Warned and allowed (maintainer ruling 29.11.): this judges, it never refuses.
+pub fn arrival_edge_breach(bases: &[JudgedBase], board_w_in: f64, board_d_in: f64, band_in: f64) -> Option<ArrivalEdgeBreach> {
+    if !band_in.is_finite() || band_in <= 0.0 || !board_w_in.is_finite() || !board_d_in.is_finite()
+        || board_w_in <= 0.0 || board_d_in <= 0.0 {
+        return None;
+    }
+    let (half_w, half_d) = (board_w_in / 2.0 * crate::IN2M, board_d_in / 2.0 * crate::IN2M);
+    let gap_in = bases.iter().filter(|b| b.pos.0.is_finite() && b.pos.1.is_finite()).map(|b| {
+        let (ex, ez) = b.edge_extent_m();
+        (half_w - b.pos.0.abs() - ex).min(half_d - b.pos.1.abs() - ez) / crate::IN2M
+    }).fold(f64::INFINITY, f64::min);
+    (gap_in.is_finite() && (gap_in < -1e-6 || gap_in > band_in + 1e-6)).then_some(ArrivalEdgeBreach { gap_in, band_in })
 }
 
 /// D7 (M5) — one model's nearest friendly beacon (`SoloController.beacon_cover`).

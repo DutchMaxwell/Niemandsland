@@ -168,11 +168,8 @@ static func refusals(gu: GameUnit, as_target := false, shooters_hero := false) -
 			out.append("lone_hero_target")
 		for hero in gu.get_attached_heroes():
 			for r in refusals(hero as GameUnit, true, not as_target):
-				if r != "attached" and r != "spell_hit_mod" and r != "vengeance_markers" and not out.has(r):
+				if r != "attached" and not out.has(r):
 					out.append(r)
-	for r in _ledger_hit_refusals(gu, as_target):
-		if not out.has(r):
-			out.append(r)
 	if not gu.source_data is OPRApiClient.OPRUnit:
 		return out if as_target else out + ["non_opr"]
 	for w in (gu.source_data as OPRApiClient.OPRUnit).weapons:
@@ -215,37 +212,6 @@ static func pair_refusals_in(path: String, shooter: GameUnit, target: GameUnit) 
 ## `gu` or one of its joined heroes carries a rule of one of `primitives` (`carries`).
 static func _chain_carries(gu: GameUnit, primitives: Array) -> bool:
 	return ([gu] + gu.get_attached_heroes()).any(func(u) -> bool: return u is GameUnit and carries(u as GameUnit, primitives))
-
-
-## DLINES train 4 (DS-GHITN part 3): refuse BY STATE (not by rule name) any shooting activation whose ledger carries
-## a spell-token hit modifier (attacker_own on the shooter, vs_target on the target) or Vengeance markers on the target.
-static func _ledger_hit_refusals(gu: GameUnit, as_target: bool) -> Array:
-	var out: Array = []
-	var chain: Array = [gu] + gu.get_attached_heroes()
-	if gu.has_method("get_attached_to") and gu.get_attached_to() != null:
-		chain.append(gu.get_attached_to())
-	for u in chain:
-		var m := u as GameUnit
-		if m == null:
-			continue
-		if not out.has("spell_hit_mod") and _has_shooting_hit_record(m.unit_properties.get("spell_records", []) as Array, as_target):
-			out.append("spell_hit_mod")
-		if as_target and not out.has("vengeance_markers") and int(m.unit_properties.get("vengeance_markers", 0)) > 0:
-			out.append("vengeance_markers")
-	return out
-
-
-## A live spell-token record that moves a SHOOTING to-hit roll: `hit_mod` != 0, not melee- or charge-scoped, and the
-## table's side (`AiSpell.mods_for`, roles "attacker_own" / "vs_target"): the bearer's own roll, or the roll of those who attack it.
-static func _has_shooting_hit_record(records: Array, as_target: bool) -> bool:
-	for r in records:
-		var rd := r as Dictionary
-		var scope := str(rd.get("scope", ""))
-		if scope == "charging" or scope == "melee" or int(rd.get("hit_mod", 0)) == 0:
-			continue
-		if (str(rd.get("beneficiary", "")) == "attackers") == as_target:
-			return true
-	return false
 
 
 ## C-18 (shadow only): `refusals` under the slice file at `path` (e.g. DENY_PATH) without switching the live slice.

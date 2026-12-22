@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## each weapon group at ITS target and completes the activation exactly once. Drives the
 ## real volley resolvers on main.tscn (the dialog itself is player-side; headless bypasses).
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 
@@ -269,7 +270,7 @@ func _split_attempt(manual: bool, second_only: bool) -> void:
 		assert_array(stamps).is_empty()
 		assert_array(commits).is_empty()
 		if manual:
-			b.unit_properties["vengeance_markers"] = 1
+			SlicePin.deny(b)
 		await SoloHarness.confirm_split(_main)
 	await E2EBoot.settle(get_tree())
 	var text := ""

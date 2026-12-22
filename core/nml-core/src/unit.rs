@@ -570,6 +570,9 @@ pub struct Ctx {
     /// `sim::ctx_live` sums `VsTarget` for the target and `melee` — the net every unit
     /// attacking THIS one gets (`beneficiary: "attackers"`).
     pub vs_hit_mod: i64,
+    /// Shooting log labels for the two live hit sums, including the target's Vengeance tokens.
+    pub hit_note: &'static str,
+    pub vs_hit_note: &'static str,
     /// SEAM 4 step 2 (epoch 7) — the ledger's attacker-side AP net: what THIS
     /// unit's own attacks lose or gain, `ap + ap_mod` at the three pierce
     /// sites (dice.rs shooting / melee / the charging melee leg), floored by
@@ -4787,6 +4790,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         tag_hit_note: 0,
         hit_mod: 0,
         vs_hit_mod: 0,
+        hit_note: "",
+        vs_hit_note: "",
         ap_mod: 0,
         defense_mod: 0,
         melee_hit_bonus,
