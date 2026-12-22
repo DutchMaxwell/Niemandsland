@@ -243,7 +243,7 @@ func test_from_its_epoch_a_fitting_hero_stands_in_the_front_rank() -> void:
 	assert_vector(behind).is_equal(Array(_core.call("regiment_hero_spots", at, 1))[0])
 	var local := tray.to_local(node.global_position)
 	assert_vector(Vector2(local.x, local.z)).is_equal_approx(slots[10], Vector2(1e-5, 1e-5))
-	var front := reg.get_alive_models().map(func(m: ModelInstance) -> float: return m.node.position.z).max()
+	var front: float = reg.get_alive_models().map(func(m: ModelInstance) -> float: return m.node.position.z).max()
 	assert_float(local.z).override_failure_message("the hero is not in the front rank").is_equal_approx(front, 1e-5)
 	for i in 10:
 		var m := (reg.get_alive_models()[i] as ModelInstance).node
