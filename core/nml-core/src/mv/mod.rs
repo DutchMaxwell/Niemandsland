@@ -15,6 +15,7 @@
 //! value that leaves a `Vector2` promoted to f64 at the same place the GDScript
 //! promotes it, and all cost accumulation in f64.
 
+pub mod block;
 pub mod cap;
 pub mod charge;
 pub mod close_in;

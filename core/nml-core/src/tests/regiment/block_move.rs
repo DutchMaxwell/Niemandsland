@@ -17,9 +17,10 @@ const BASE: f64 = 0.025;
 const SAME_M: f64 = 1e-6;
 
 /// Unit 0 as a `system` block of `models` on 25 mm bases, five wide, its frame centre at the board's centre facing +z,
-/// each model in its book slot; units 1-3 are 1"-radius discs parked far away.
+/// each model in its book slot; units 1-3 are 1"-radius discs parked far away, nobody joined to anybody.
 fn table(system: &str, models: usize) -> State {
     let mut st = crate::sim::tests::four_unit_line();
+    (st.attached, st.attached_to) = (std::rc::Rc::new(vec![Vec::new(); 4]), std::rc::Rc::new(vec![None; 4]));
     let mut list = st.profiles.list.clone();
     (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = (system.into(), 25.0, 25.0);
     st.profiles = std::rc::Rc::new(Profiles { list, index: Default::default() });
@@ -114,3 +115,17 @@ fn below_the_epoch_and_without_a_block_the_loose_move_stays() {
         assert_eq!(moved(&gf, NEW, dest, band).end, moved(&gf, OLD, dest, band).end, "gf at {NEW} to {dest:?}");
     }
 }
+
+/// The landing carries the end pose, and `Landing::place` writes it with the ends: the block then stands where its
+/// models stand, so a second Advance starts from there (the pose is the block's, never rebuilt from its models).
+#[test]
+fn the_landing_carries_the_pose_and_a_second_move_starts_from_it() {
+    let mut st = table("aofr", 10);
+    moved(&st, NEW, [0.0, 12.0], 6.0).place(&mut st);
+    let b = block(&st, 0).unwrap();
+    assert!(b.facing_rad.abs() < SAME_M && b.centre[0].abs() < SAME_M && (b.centre[2] - 6.0 * IN2M).abs() < 1e-4, "{b:?}");
+    let second = moved(&st, NEW, [0.0, 24.0], 6.0);
+    assert_in_slots(&st, &second, Pose { centre: [0.0, 0.0, 12.0 * IN2M], facing_rad: 0.0 }, "the second Advance");
+    assert_eq!(moved(&st, OLD, [0.0, 12.0], 6.0).pose, None, "a loose move carries no pose");
+}
+
