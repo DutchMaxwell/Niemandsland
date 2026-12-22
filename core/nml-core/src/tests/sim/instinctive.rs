@@ -265,3 +265,46 @@ use super::*;
         assert_eq!(run(crate::acts::EPOCH_199_MARK_GRANTS), 4, "at 199 a strike-back gets plain Quality 4+, no Instinctive +1");
         assert_eq!(run(crate::acts::EPOCH_199_MARK_GRANTS - 1), 3, "at 198 legacy strike-back keeps +1");
     }
+
+    #[test]
+    fn instinctive_advance_toward_farther_enemy_does_not_earn_bonus_from_199() {
+        use crate::activation::{step_activation, ActStep, Input};
+        let (mut st, statics, board) = instinctive_fixture(10.0, 14.0);
+        // Near at (+10", 0), Far at (-14", 0). Advancing 6" toward Far puts unit at (-6", 0):
+        // Far is now 8" and Near is 16", but Near was closer BEFORE the move.
+        st.positions[2] = vec![[-14.0 * IN2M, 0.0, 0.0], [-14.0 * IN2M, 0.0, 1.5 * IN2M]];
+        let s199 = Seams {
+            rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS,
+            tray_exact: true,
+            moved_shoot: true,
+            ..Seams::default()
+        };
+        let s198 = Seams {
+            rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS - 1,
+            tray_exact: true,
+            moved_shoot: true,
+            ..Seams::default()
+        };
+        let adv_far = vec![
+            Input::Begin,
+            Input::Placed {
+                at: vec![[-6.0 * IN2M, 0.0, 0.0], [-6.0 * IN2M, 0.0, 1.5 * IN2M]],
+                trails: vec![],
+                pose: None,
+            },
+            Input::Intent {
+                kind: ADVANCE, shoot: Some("far".into()), split: None, charge: None,
+                no_step: false, no_defender_step: false, teleport: None,
+            },
+        ];
+        let step = step_activation(&statics, &st, "att", &board, s199, &adv_far, false);
+        assert!(
+            matches!(step, ActStep::NeedRoll { target: 4, .. }),
+            "advancing toward Far must not make Far the closest target or grant +1 at 199: got {step:?}"
+        );
+        let step198 = step_activation(&statics, &st, "att", &board, s198, &adv_far, false);
+        assert!(
+            matches!(step198, ActStep::NeedRoll { target: 3, .. }),
+            "at 198 legacy post-move closest keeps +1: got {step198:?}"
+        );
+    }

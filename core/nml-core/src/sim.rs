@@ -5323,7 +5323,7 @@ pub fn instinctive_mandatory_attack(
         && !crate::menu::holds_only(state, statics, si) && !crate::menu::cumbersome_at(state, statics, si);
     let charge = can_ch.then(|| nearest_valid_for(statics, state, board, si, true, seams)).flatten();
     match (shot, charge) {
-        (Some((se, sd)), Some((ce, cd))) if cd + CLOSEST_TIE_BAND_IN < sd => Some((CHARGE, ce)),
+        (Some((_, sd)), Some((ce, cd))) if cd + CLOSEST_TIE_BAND_IN < sd => Some((CHARGE, ce)),
         (Some((se, _)), _) => Some((HOLD, se)),
         (None, Some((ce, _))) => Some((CHARGE, ce)),
         (None, None) => None,
@@ -16512,10 +16512,15 @@ fn resolve_with(
                                     .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
                                 let shot_board = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
                                     .then(|| board_of(cover)).flatten();
+                                let closest_shot = |st_at: &State| {
+                                    closest_valid_target(st_at, *mi, g.ti, seams.rules_epoch, |e| {
+                                        valid_shot_target_on(st_at, shot_board, *mi, e, fire_in, seams)
+                                    })
+                                };
                                 att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                                    && closest_valid_target(&next, *mi, g.ti, seams.rules_epoch, |e| {
-                                        valid_shot_target_on(&next, shot_board, *mi, e, fire_in, seams)
-                                    });
+                                    && closest_shot(&next)
+                                    && (!rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+                                        || closest_shot(state));
                                 let inst_ok = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
                                     att.target_closest
                                 } else {
