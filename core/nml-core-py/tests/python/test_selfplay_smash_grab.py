@@ -22,7 +22,7 @@ BANK_DIR = Path(os.environ.get("NML_SELFPLAY_BANK_DIR", os.path.expanduser("~/se
 LISTS = Path(os.path.expanduser(os.environ.get("NML_AI_LISTS_DIR", "")))
 ARMY1 = LISTS / "robot_legions_1000.json"
 ARMY2 = LISTS / "blessed_sisters_1000.json"
-#: acts.rs `PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES`.
+#: acts.rs `EPOCH_191_SMASH_GRAB_DEFENDER_PLACES`.
 DEFENDER_PLACES_EPOCH = 191
 FAST = {"top_k": 2, "horizon": 1}
 

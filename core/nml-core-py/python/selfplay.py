@@ -3529,7 +3529,7 @@ def _play_game(
         mk_placement = str(mk_spec.get("placement", "alternate"))
         if mk_placement == "alternate":
             if str(mk_spec.get("placer", "")) == "defender" \
-                    and rules_epoch >= nml_core.PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES:
+                    and rules_epoch >= nml_core.EPOCH_191_SMASH_GRAB_DEFENDER_PLACES:
                 smash_deferred = True
             draw = nml_core.objective_layout(terrain, lay, mk_spec.get("count", "d3+2"), FRONT_LINE_ZONES)
             objective_layout = draw

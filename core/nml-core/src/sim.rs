@@ -9732,7 +9732,7 @@ fn strike_phase_closest(
     });
     // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from pending epoch 192 the target's living joined Heroes
     // are offered beside its models, as the volley offers them from 180.
-    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) {
+    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK) {
         next.attached[ti].iter().copied().filter(|&h| next.alive[h] > 0 && !next.wounds[h].is_empty()).collect()
     } else {
         Vec::new()

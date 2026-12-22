@@ -2560,7 +2560,7 @@ fn objective_layout(
         (placer > 0).then_some(placer),
         rules_epoch,
     );
-    if rule_on(rules_epoch, nmlcore::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+    if rule_on(rules_epoch, nmlcore::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
         let board_value = match board {
             Some(b) if !b.is_none() => value_of(b)?,
             _ => Value::Null,
@@ -2580,7 +2580,7 @@ fn objective_layout(
     )?;
     out.set_item("placed_by", lay.placed_by.clone())?;
     out.set_item("swept", lay.swept)?;
-    if rule_on(rules_epoch, nmlcore::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES) {
+    if rule_on(rules_epoch, nmlcore::acts::EPOCH_191_SMASH_GRAB_DEFENDER_PLACES) {
         out.set_item("log", lay.log.clone())?;
     }
     Ok(out.into_any().unbind())
@@ -3325,8 +3325,8 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("EPOCH_114_DELAYED_ACTION", nmlcore::pass_turn::EPOCH_114_DELAYED_ACTION)?;
     m.add("RETIRED_KNOBS", nmlcore::RETIRED_KNOBS.iter().copied().collect::<BTreeMap<&str, &str>>())?;
     m.add("EPOCH_111_SKIRMISH_CATALOGUE", nmlcore::acts::EPOCH_111_SKIRMISH_CATALOGUE)?;
-    m.add("PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT", nmlcore::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT)?;
-    m.add("PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES", nmlcore::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES)?;
+    m.add("EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT", nmlcore::acts::EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT)?;
+    m.add("EPOCH_191_SMASH_GRAB_DEFENDER_PLACES", nmlcore::acts::EPOCH_191_SMASH_GRAB_DEFENDER_PLACES)?;
     m.add("EPOCH_104_TWO_BEARERS", nmlcore::acts::EPOCH_104_TWO_BEARERS)?;
     m.add("EPOCH_66_DISTANCE_TRUTH", nmlcore::acts::EPOCH_66_DISTANCE_TRUTH)?;
     // Rules 3.6 (MOR-19b): the py-side band fold's gate for Ethereal's optional placement.
