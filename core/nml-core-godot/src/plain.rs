@@ -631,7 +631,7 @@ pub fn build_state(
         reinforcement_used: vec![false; n],
         second_wind_start: Default::default(),
         second_wind_round: -1,
-        second_wind_uses: 0,
+        second_wind_uses: Default::default(),
         sidestep_budget: nml_core::state::SidestepBudget {
             round: dint(&sub_dict(plain, "sidestep_budget"), "round", 0),
             used: dint(&sub_dict(plain, "sidestep_budget"), "used", 0),
@@ -642,6 +642,7 @@ pub fn build_state(
         piercing_tag_used: vec![false; n],
         piercing_tag_markers: vec![0; n],
         piercing_tag_persistent: vec![false; n],
+        piercing_spot_markers: vec![0; n],
         piercing_spot_round: vec![-1; n],
         spot_markers: vec![0; n], tag_markers: vec![0; n], spot_round: vec![-1; n], precision_used: Rc::new(vec![Vec::new(); n]),
         spells_tried: Rc::new(vec![Vec::new(); n]),
@@ -806,7 +807,16 @@ pub fn build_state(
     }
     // C-10: Second Wind's army-wide grants of the round (`SoloController._second_wind_round_uses`), the cap the core reads.
     let sw = sub_dict(plain, "second_wind");
-    (st.second_wind_round, st.second_wind_uses) = (dint(&sw, "round", st.second_wind_round), dint(&sw, "uses", st.second_wind_uses));
+    if !sw.is_empty() {
+        if nml_core::acts::rule_on(rules_epoch, nml_core::acts::EPOCH_199_MARK_GRANTS) {
+            for (player, uses) in sub_dict(&sw, "by_player").iter_shared() {
+                st.set_second_wind_uses(rules_epoch, int(&player), int(&uses));
+            }
+        } else {
+            st.set_second_wind_uses(rules_epoch, -1, dint(&sw, "uses", 0));
+        }
+        st.second_wind_round = dint(&sw, "round", st.second_wind_round);
+    }
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear();
     }

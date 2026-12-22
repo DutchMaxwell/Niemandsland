@@ -227,6 +227,36 @@ func test_in_second_winds_round_cap_is_sent() -> void:
 		_main.solo_controller._second_wind_round_uses[str(_main.opr_army_manager.current_round)] = 1, "activated", "false", "true", 0)
 
 
+func test_second_wind_step_reads_the_acting_armys_cap_from_199(epoch: int, before: String, after: String, test_parameters := [
+	[198, "true", "false"], [199, "false", "true"]
+]) -> void:
+	AiActRecorder.rules_epoch = epoch
+	var u := _pair({"player": 1, "faction_folder": "dark_elf_raiders", "rules": ["Martial Prowess"]}, {"player": 2})
+	u[1].is_activated = true
+	var rules: Dictionary = _main.opr_army_manager.rule_state
+	rules["second_wind_round_uses"] = {"1:2": 1}
+	await _flip("second_wind_round/uses (human)", u, func(_a: GameUnit, _f: GameUnit) -> void:
+		rules["second_wind_round_uses"] = {"1:1": 1}, "activated", before, after, 0)
+
+
+func test_second_wind_record_carries_the_uses_of_each_army(epoch: int, uses: Dictionary, computer: int, human: int, test_parameters := [
+	[198, {"1:1": 1}, 0, 0],
+	[199, {"1:1": 1}, 0, 1],
+	[198, {"1": 1}, 1, 1],
+	[199, {"1": 1}, 1, 0]
+]) -> void:
+	AiActRecorder.rules_epoch = epoch
+	var u := _pair()
+	var army: OPRArmyManager = _main.opr_army_manager
+	army.rule_state["second_wind_start"] = {"1": 3, "2": 3}
+	army.rule_state["second_wind_round_uses"] = uses
+	var state := BattleSim.capture(army, Callable(), Callable(), 1, 4, Callable(), Callable(), Callable(), 2)
+	var plain := BattleSim.state_to_plain(state)
+	AiActRecorder._stamp_gate_reads(state, plain)
+	assert_int(plain.units[u[0].unit_id].ledger.second_wind_uses).is_equal(computer)
+	assert_int(plain.units[u[1].unit_id].ledger.second_wind_uses).is_equal(human)
+
+
 ## Two volleys on ONE core state (the second on the handle the first left, at `second`: the same target unless a case needs a live one)
 ## against the same second volley on a fresh capture (what the table sends next). A field that is not carried back keeps the
 ## table's property: the fresh second volley differs from the core's. With `lands` the first volley's delta is landed on the table
