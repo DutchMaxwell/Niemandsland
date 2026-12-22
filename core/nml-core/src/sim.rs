@@ -6739,12 +6739,28 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             c.regen_target_spell = fold_min(c.regen_target_spell, REGENERATION_TARGET);
         }
         if grants && mods::granted(state, i, "Enhanced Angelic Blessing") {
-            c.regen_target_spell = fold_min(c.regen_target_spell, ANGELIC_BLESSING_BOOST_TARGET_SPELL);
-            if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-                c.regen_target = fold_min(c.regen_target, ANGELIC_BLESSING_BOOST_TARGET);
-                c.regen_gate_over_in = 0.0;
-                c.regen_gate_charge_in = 0.0;
-                c.regen_gate_unmoved = false;
+            let gated = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+            let majority = !gated || state.profiles.list.get(state.roster.profile[i]).is_some_and(|host| {
+                let heroes: Vec<_> = state.attached[i].iter().filter(|&&h| state.alive[h] > 0)
+                    .filter_map(|&h| {
+                        let pi = state.roster.profile[h];
+                        Some((state.profiles.list.get(pi)?, state.alive[h]))
+                    }).collect();
+                crate::unit::evasion_rule_live(host, state.alive[i], &heroes, "Angelic Blessing", rules_epoch)
+                    .unwrap_or(false)
+            });
+            if majority {
+                c.regen_target_spell = fold_min(c.regen_target_spell, ANGELIC_BLESSING_BOOST_TARGET_SPELL);
+                if gated {
+                    c.regen_target = fold_min(c.regen_target, ANGELIC_BLESSING_BOOST_TARGET);
+                    c.regen_gate_over_in = 0.0;
+                    c.regen_gate_charge_in = 0.0;
+                    c.regen_gate_unmoved = false;
+                }
+            } else {
+                trace_rule("regen-boost-live", "Enhanced Angelic Blessing", &format!(
+                    "declined on {} — most models do not carry Angelic Blessing",
+                    statics[state.roster.profile[i]].name));
             }
         }
     }

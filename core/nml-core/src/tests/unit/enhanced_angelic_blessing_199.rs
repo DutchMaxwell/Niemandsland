@@ -136,3 +136,84 @@ fn a_live_enhanced_angelic_blessing_grant_ignores_on_6_after_moving_from_199() {
         assert!(said.iter().any(|l| l.contains("Angelic Blessing")), "{system} at 199 names the rule: {said:?}");
     }
 }
+
+fn regen_tuple(c: &Ctx) -> (i64, i64, f64, f64, bool) {
+    (c.regen_target, c.regen_target_spell, c.regen_gate_over_in, c.regen_gate_charge_in, c.regen_gate_unmoved)
+}
+
+#[test]
+fn a_live_enhanced_angelic_blessing_grant_needs_angelic_blessing_majority_from_199() {
+    for system in ["aof", "aofs"] {
+        for (label, host_rules, hero_rule) in [
+            ("no Angelic Blessing", &["Hero"][..], &["Hero"][..]),
+            ("only the joined Hero has it", &["Hero"][..], &["Angelic Blessing"][..]),
+        ] {
+            let base = fixture(system, host_rules, hero_rule, GATE);
+            let before = regen_tuple(&live(&base, GATE));
+            let mut fx = fixture(system, host_rules, hero_rule, GATE);
+            grant_enhanced(&mut fx.state, fx.host);
+            let c = live(&fx, GATE);
+            assert_eq!(regen_tuple(&c), before, "{system} at 199: {label}: the grant changes nothing");
+            assert_eq!((c.regen_target, c.regen_target_spell), (0, 0), "{system} at 199: {label}: no ignore leg");
+            let old = live(&fx, GATE - 1);
+            assert_eq!(
+                (old.regen_target, old.regen_target_spell), (0, 2),
+                "{system} at 198: {label}: the spell leg stays unchanged"
+            );
+        }
+        let mut fx = fixture(system, &["Angelic Blessing"], &["Hero"], GATE);
+        grant_enhanced(&mut fx.state, fx.host);
+        let c = live(&fx, GATE);
+        assert_eq!(
+            (c.regen_target, c.regen_target_spell, c.regen_gate_over_in, c.regen_gate_charge_in),
+            (6, 2, 0.0, 0.0),
+            "{system} at 199: most models carry Angelic Blessing even when the hero does not"
+        );
+        assert!(!c.regen_gate_unmoved, "{system} at 199: the grant drops the unmoved gate for a majority");
+    }
+}
+
+#[test]
+fn trace_child() {
+    let Ok(case) = std::env::var("NML_TRACE_CASE") else { return };
+    let (host_rules, hero_rule) = match case.as_str() {
+        "no-majority" => (&["Hero"][..], &["Hero"][..]),
+        "hero-only" => (&["Hero"][..], &["Angelic Blessing"][..]),
+        "majority" => (&["Angelic Blessing"][..], &["Hero"][..]),
+        other => panic!("unknown trace case {other}"),
+    };
+    let mut fx = fixture("aof", host_rules, hero_rule, GATE);
+    grant_enhanced(&mut fx.state, fx.host);
+    let _ = live(&fx, GATE);
+}
+
+fn run_trace_child(case: &str) -> String {
+    let exe = std::env::current_exe().expect("test binary path");
+    let out = std::process::Command::new(exe)
+        .arg("--exact")
+        .arg("unit::tests::enhanced_angelic_blessing_199::trace_child")
+        .arg("--nocapture")
+        .env("NML_TRACE_RULES", "1")
+        .env("NML_TRACE_CASE", case)
+        .output()
+        .expect("spawn the trace child");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "trace child '{case}' failed: {stderr}");
+    stderr
+}
+
+fn decline_lines(stderr: &str) -> usize {
+    stderr.lines().filter(|l| {
+        l.contains("[regen-boost-live] Enhanced Angelic Blessing") && l.contains("declined")
+    }).count()
+}
+
+#[test]
+fn a_declined_live_grant_writes_one_log_line() {
+    for case in ["no-majority", "hero-only"] {
+        let stderr = run_trace_child(case);
+        assert_eq!(decline_lines(&stderr), 1, "{case}: exactly one decline line:\n{stderr}");
+    }
+    let stderr = run_trace_child("majority");
+    assert_eq!(decline_lines(&stderr), 0, "majority: no decline line:\n{stderr}");
+}
