@@ -13,7 +13,9 @@ kept as written.
 
 ### Rules (OPR 3.6.1)
 
-- **Rules epoch 192 is live: a Takedown shot at a joined Hero asks you which model to pick.** A volley aimed at a Hero joined to a unit hits the unit (epoch 181), but a Takedown weapon in that volley still looked at the Hero alone, so the game picked the model for you without asking. From epoch 192 you pick any model of the unit, the Hero included, as with a shot at the unit itself; recorded games below 192 replay unchanged.
+- **Rules epoch 192 is live: a Takedown attack lets you pick a Hero joined to the unit it hits.** A volley aimed at a Hero joined to a unit hits the unit (epoch 181), but a Takedown weapon in that volley still looked at the Hero alone, so the game picked the model for you without asking; in melee the pick listed only the unit's own models, so a joined Hero could never be picked. Now you pick any model of the unit, the Hero included, when shooting and in melee. Games recorded before epoch 192 replay unchanged.
+
+- **A Takedown in melee now names the model it took in the battle log**, as a Takedown shot already did ("Takedown (<weapon>): the <model> of <unit> is killed"). Only the log changes; no roll or result moves.
 
 - **Rules epoch 199 is live: Quick Shot Mark, Increased Shooting Range Buff and Mega Corps Increased Shooting Range Mark take effect.** A rushing friendly unit without Quick Shot can now shoot a unit marked with Quick Shot Mark (and only a marked unit), spending the mark and naming it in the battle log; Increased Shooting Range Buff gives its picked friendly unit +6" shooting range once; and Grimdark Future: Firefight Mega Corps Increased Shooting Range Mark gives friendly shooters +6" reach against the marked enemy once. Games recorded before epoch 199 replay unchanged.
 

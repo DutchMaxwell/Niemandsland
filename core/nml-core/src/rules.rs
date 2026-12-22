@@ -988,6 +988,20 @@ pub struct SpellModifier {
     pub rush_in: f64,
 }
 
+/// One faction's book-ordered spell list and its optional later edition (`"next"`, gated by `since_epoch`).
+#[derive(Debug, Clone, Default)]
+struct SpellBook { since_epoch: Option<u32>, spells: Vec<Spell>, next: Option<Box<SpellBook>> }
+
+impl SpellBook {
+    fn live(&self, rules_epoch: u32) -> &[Spell] {
+        let on = |b: &SpellBook| b.since_epoch.is_none_or(|e| crate::acts::rule_on(rules_epoch, e));
+        if !on(self) { return &[]; }
+        let mut cur = self;
+        while let Some(n) = cur.next.as_deref().filter(|n| on(n)) { cur = n; }
+        cur.spells.as_slice()
+    }
+}
+
 /// The registries, loaded once per repo root and cached per system slug.
 #[derive(Debug, Default)]
 pub struct Registries {
@@ -995,7 +1009,7 @@ pub struct Registries {
     rules: HashMap<String, RulesMap>,
     /// (system, faction) -> BOOK-ORDERED spell list (spells_registry.gd:13-14:
     /// the committed order IS rule data, never sort it).
-    spells: HashMap<String, HashMap<String, Vec<Spell>>>,
+    spells: HashMap<String, HashMap<String, SpellBook>>,
     /// Mechanics files that could not be READ — absent or unreadable — as
     /// `path.display()`, in first-failure order, once per path (a cached
     /// system never re-reads, so it never re-pushes).
@@ -1082,17 +1096,11 @@ impl Registries {
             if text.is_err() {
                 self.missing.push(path.display().to_string());
             }
-            let mut by_faction: HashMap<String, Vec<Spell>> = HashMap::new();
+            let mut by_faction: HashMap<String, SpellBook> = HashMap::new();
             if let Some(v) = text.ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
                 if let Some(fs) = v.get("factions").and_then(|f| f.as_object()) {
                     for (fk, fv) in fs {
-                        let mut list = Vec::new();
-                        if let Some(arr) = fv.get("spells").and_then(|s| s.as_array()) {
-                            for e in arr {
-                                list.push(spell_of(e));
-                            }
-                        }
-                        by_faction.insert(fk.clone(), list);
+                        by_faction.insert(fk.clone(), spell_book_of(fv));
                     }
                 }
             }
@@ -1102,15 +1110,9 @@ impl Registries {
             return &[];
         }
         let by_faction = &self.spells[&s];
-        if let Some(v) = by_faction.get(faction) {
-            return v.as_slice();
-        }
-        if let Some(alias) = faction_alias(&s, faction) {
-            if let Some(v) = by_faction.get(&alias) {
-                return v.as_slice();
-            }
-        }
-        &[]
+        by_faction.get(faction)
+            .or_else(|| faction_alias(&s, faction).and_then(|a| by_faction.get(&a)))
+            .map_or(&[], |b| b.live(self.rules_epoch))
     }
 
     /// The mechanics files this registry could not READ, in first-failure
@@ -1120,6 +1122,14 @@ impl Registries {
     /// "registry empty" case.
     pub fn missing_files(&self) -> &[String] {
         &self.missing
+    }
+}
+
+fn spell_book_of(fv: &Value) -> SpellBook {
+    SpellBook {
+        since_epoch: fv.get("since_epoch").and_then(|v| v.as_u64()).map(|n| n as u32),
+        spells: fv.get("spells").and_then(|s| s.as_array()).map(|a| a.iter().map(spell_of).collect()).unwrap_or_default(),
+        next: fv.get("next").filter(|v| v.is_object()).map(|n| Box::new(spell_book_of(n))),
     }
 }
 

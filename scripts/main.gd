@@ -2296,15 +2296,17 @@ func _solo_apply_difficulty() -> void:
 	# with the packed net when present else the core's hand leaf. The developer's loopback brain
 	# (NML_BRAIN_URL, debug builds) counts as a brain too. ONE log line says which.
 	if interactive_grade == "nachtmahr":
-		var dev_brain := OS.is_debug_build() and not OS.get_environment("NML_BRAIN_URL").is_empty()
-		var brain_up := dev_brain or solo_controller.shipped_brain_ready()
+		var routed := solo_controller.brain_plays_table()
+		var dev_brain := routed and OS.is_debug_build() and not OS.get_environment("NML_BRAIN_URL").is_empty()
+		var brain_up := dev_brain or solo_controller.brain_in_play()
 		interactive_grade = SoloDifficulty.preset_for_nachtmahr(brain_up)
 		AiPlanner.set_search_budget(SoloDifficulty.SHIP_SEARCH_TOP_K, SoloDifficulty.SHIP_SEARCH_HORIZON)
 		if not solo_ai_slots.is_empty():
-			_solo_opponent_brain = GameRecordCollector.opponent_brain(interactive_grade, dev_brain, solo_controller.shipped_brain_sha)
+			_solo_opponent_brain = solo_controller.opponent_record(interactive_grade, dev_brain)
 		print("opponent: erlkoenig brain=%s top_k=%d horizon=%d move=core" % [
-			"loopback" if dev_brain else ("onnx " + solo_controller.shipped_brain_sha.left(8) if brain_up else "hand"),
-			SoloController.header_top_k(SoloDifficulty.for_grade(interactive_grade, _solo_arena_seed), solo_controller.shipped_brain_ready()),
+			"loopback" if dev_brain else ("onnx " + solo_controller.shipped_brain_sha.left(8) if brain_up
+				else ("hand" if routed else "off for this game system")),
+			SoloController.header_top_k(SoloDifficulty.for_grade(interactive_grade, _solo_arena_seed), solo_controller.brain_in_play()),
 			AiPlanner.horizon()])
 	else:   # a lower ladder grade: the tree, never the planner — and no stale "opponent:" line in a report
 		print("opponent: tree — grade %s" % interactive_grade)
@@ -3890,19 +3892,32 @@ func core_overlay_restore(gu: GameUnit, at_start: Dictionary) -> void:
 			gu.unit_properties[k] = was.duplicate(true) if was is Array or was is Dictionary else was
 
 
+const REGIMENT_FRONTAGE_REFUSAL := "A Regiments unit stands in its book formation: 5 or 3 models per row."
+
 ## One-core P3 step 65b (O14 (1b)): the regiment re-rank doors (the radial's frontage entry, the B key) re-form a block,
 ## so like the formation tools (step 65) they need the unit's open activation: `objs` without the trays of every unit
 ## `core_drag_blocked` holds back; when no tray is left, the first refused unit says why once (toast and log line).
+## F7: in rules-automated play an Age of Fantasy: Regiments block stands in its book formation (3.5.1 and 3.6.1 alike),
+## so the cycle is refused; the sandbox keeps it.
 func core_rerank_gate(objs: Array) -> Array:
 	var out: Array = []
 	var refused: GameUnit = null
+	var fixed: GameUnit = null
+	var automated := CoreActivation.applies(self)
 	for obj in objs:
 		var reg: Regiment = obj.get_meta("regiment") if obj is RegimentTray and obj.has_meta("regiment") else null
-		if reg != null and reg.game_unit != null and core_drag_blocked(reg.game_unit):
-			refused = reg.game_unit if refused == null else refused
-		else:
-			out.append(obj)
-	if refused != null and not out.any(func(o: Variant) -> bool: return o is RegimentTray):
+		if reg != null and reg.game_unit != null:
+			if automated and RulesRegistry.system_of_unit(reg.game_unit) == "aofr":
+				fixed = reg.game_unit if fixed == null else fixed
+				continue
+			if core_drag_blocked(reg.game_unit):
+				refused = reg.game_unit if refused == null else refused
+				continue
+		out.append(obj)
+	if fixed != null:
+		_log_rule_event(BattleLog.Category.MOVEMENT, REGIMENT_FRONTAGE_REFUSAL)
+		_show_toast(REGIMENT_FRONTAGE_REFUSAL)
+	elif refused != null and not out.any(func(o: Variant) -> bool: return o is RegimentTray):
 		core_drag_refused(refused)
 	return out
 
@@ -7610,6 +7625,10 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 			pushed.get_name() if pushed else "The target"), "Try to push", "No") else "no"
 	if id.get_slice(":", 0) == "push_to":
 		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)))
+	if id.get_slice(":", 0) == "mind_control":
+		var band := float(options[0]) if not options.is_empty() else 6.0
+		var label := str(options[1]) if options.size() > 1 else "Mind Control"
+		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), band, label)
 	if id.get_slice(":", 0) == "push_replace":   # step 29e-2a: the defender places the rest
 		return await CoreActivation.pick_push_replace(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "post_melee":
@@ -7621,6 +7640,8 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		if marked == null or options.is_empty():
 			return ""
 		return str(await _solo_ask_spot_markers(unit, marked, options.size() - 1))
+	if id.get_slice(":", 0) == "tag_target":   # one-core-beats 6.1: human owner picks the Precision Tag target
+		return await _solo_ask_tag_target(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) != "takedown_model":
 		return ""
 	var target := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
@@ -7642,8 +7663,11 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return hero_option
 	if options.has(keyed):
 		return keyed
-	if picked == target and slot >= 0 and slot < options.size() and options.has("slot:%d" % slot):
-		return str(options[slot])
+	# The named target's model answers the option at its living position: the core lists one plain `slot:<n>` per living
+	# model in order, and `<n>` is a capture slot that skips models already removed in this activation (an Impact casualty).
+	var positional := str(options[slot]) if picked == target and slot >= 0 and slot < options.size() else ""
+	if positional.begins_with("slot:") and positional.count(":") == 1:
+		return positional
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"Takedown: the core does not offer %s here - the automatic pick stands" % picked.get_name(), true)
@@ -10680,6 +10704,46 @@ func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
 	return {"split": true, "names": picked, "rest": rest}
 
 
+## one-core-beats 6.1: human owner picks Precision Tag target(s) (`tag_target:<bearer>`):
+## 1 checked stacks X tokens; 2..X checked spreads 1 each; Cancel ("Automatic") keeps auto.
+func _solo_ask_tag_target(bearer: GameUnit, options: Array) -> String:
+	var has_max := not options.is_empty() and str(options[0]).begins_with("max:")
+	var max_pick := maxi(1, int(str(options[0]).get_slice(":", 1))) if has_max else 1
+	var targets: Array = options.slice(1) if has_max else options
+	var bname := bearer.get_name() if bearer else "This unit"
+	var text := ("%s's Precision Tag: check 1 enemy to stack %d, or up to %d for 1 each:"
+		% [bname, max_pick, max_pick]) if max_pick > 1 else ("%s's Precision Tag: check 1 enemy:" % bname)
+	var card := PromptCard.new("Precision Tag", text, "Tag", "Automatic")
+	card.cancel_value = ""
+	var checks: Array = []
+	for tid in targets:
+		var u := opr_army_manager.get_game_unit_by_id(str(tid))
+		var cb := CheckBox.new()
+		cb.text = u.get_name() if u != null else str(tid)
+		cb.set_meta("target_id", str(tid))
+		cb.toggled.connect(func(_on: bool) -> void:
+			var n := checks.filter(func(c: CheckBox) -> bool: return c.button_pressed).size()
+			card.ok_button.disabled = n < 1 or n > max_pick)
+		card.rows.add_child(cb)
+		checks.append(cb)
+	GameMenu.section(card.rows)
+	add_child(card)
+	card.ok_button.disabled = true
+	var owner_key := _bind_owner_cancel(func() -> void:
+		if is_instance_valid(card):
+			card.resolve(""))
+	var ans: Variant = await card.answer("")
+	if not owner_key.is_empty():
+		_solo_owner_cancel.erase(owner_key)
+	if not (ans is bool and ans):
+		return ""
+	var picked := PackedStringArray()
+	for cb: CheckBox in checks:
+		if cb.button_pressed:
+			picked.append(str(cb.get_meta("target_id")))
+	return ",".join(picked) if picked.size() >= 1 and picked.size() <= max_pick else ""
+
+
 ## Step 29c (D-29-R1, "defender picks how"): the Blast hits split evenly; the owner picks which of its units take the extra
 ## ones. One button per core option (its units by name); Esc / × keeps the core's own (target first).
 func _solo_ask_blast_split(shooter: GameUnit, options: Array) -> String:
@@ -11462,8 +11526,11 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 func _solo_ambush_arrival_text(unit: GameUnit) -> String:
 	var label := "Infiltrate" if unit.has_special_rule(SoloController.RULE_INFILTRATE) \
 		or bool(SoloController.reserve_claim_of(unit)["infiltrate_alias"]) else "Ambush"
-	var ring_in: int = roundi(float(SoloController.arrival_rings_of(unit)["ring_m"]) / SoloController.INCHES_TO_METERS)
-	return "AI %s: %s arrives — near an objective, >%d\" from your units, clear of all standing bases" % [label, unit.get_name(), ring_in]
+	var rings: Dictionary = SoloController.arrival_rings_of(unit)
+	var ring_in: int = roundi(float(rings["ring_m"]) / SoloController.INCHES_TO_METERS)
+	var band_in: int = roundi(float(rings.get("edge_band_m", 0.0)) / SoloController.INCHES_TO_METERS)
+	var where := "within %d\" of a table edge" % band_in if band_in > 0 else "near an objective"
+	return "AI %s: %s arrives — %s, >%d\" from your units, clear of all standing bases" % [label, unit.get_name(), where, ring_in]
 
 
 ## The variant lines an arrival owes (rules-must-log — a rule that silently does nothing reads exactly

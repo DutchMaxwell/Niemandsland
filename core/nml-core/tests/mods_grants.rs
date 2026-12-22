@@ -87,6 +87,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         kit_names: Vec::new(),
         cmd_bearer: Vec::new(),
         cmd_musician: Vec::new(),
+        regiment: Vec::new(),
         mods: vec![Mods::default(); 2],
         mods_base: (0..2).map(|_| Rc::new(Mods::default())).collect(),
         attached: Rc::new(vec![vec![], vec![]]),

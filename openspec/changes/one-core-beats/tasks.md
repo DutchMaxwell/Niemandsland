@@ -98,7 +98,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 6. spot-choice
 
-- [ ] 6.1 feat(core): the Precision Tag target as the owner's choice. Door-only input, no epoch.
+- [x] 6.1 feat(core): the Precision Tag target as the owner's choice. Door-only input, no epoch.
 - [x] 6.2 feat(core): the Precision Spotter target as the owner's choice; the radial Spot entry answers it.
   (done: #4431, #4435)
 

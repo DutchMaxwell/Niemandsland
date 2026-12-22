@@ -5,9 +5,13 @@
 use super::*;
 use crate::acts::CURRENT_RULES_EPOCH as LIVE;
 use crate::acts::EPOCH_174_SPINOFF_361 as NEW;
+use crate::acts::PENDING_EPOCH_AOFR_BRACE_FRONT as AOFR_BRACE;
+use crate::acts::PENDING_EPOCH_AOFR_EDITION_361 as AOFR_NEW;
+use crate::acts::PENDING_EPOCH_AOFR_PARRY_FRONT as AOFR_PARRY;
 use crate::combat::{conditional_ap_bonus_vs, CondApTarget};
 
 const OLD: u32 = NEW - 1;
+const AOFR_OLD: u32 = AOFR_NEW - 1;
 
 const HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
   "carrier":{"unit_id":"carrier","name":"Carrier","quality":4,
@@ -143,4 +147,126 @@ fn spinoff_361_leaves_the_mass_battle_reads_alone() {
         let same_epoch = Ctx { rules_epoch: OLD, ..new.ctx };   // the stamp itself differs by design
         assert_eq!(format!("{:?}{:?}", same_epoch, new.shoot), format!("{:?}{:?}", old.ctx, old.shoot), "{sys}/{fac} {rule}");
     }
+}
+
+#[test]
+fn aofr_361_immobile_and_aircraft_read_the_sibling_edition() {
+    for epoch in [AOFR_OLD, LIVE] {
+        assert!(!carrier("aofr", "orcs", "Immobile", epoch).unmovable, "Immobile at {epoch}");
+        assert_eq!(carrier("aofr", "orcs", "Aircraft", epoch).ctx.aircraft_hit_penalty, 0, "Aircraft at {epoch}");
+    }
+    assert!(carrier("aofr", "orcs", "Immobile", AOFR_NEW).unmovable);
+    assert_eq!(carrier("aofr", "orcs", "Aircraft", AOFR_NEW).ctx.aircraft_hit_penalty, 1);
+}
+
+#[test]
+fn aofr_361_surge_aliases_need_the_closest_target() {
+    for (fac, rule) in [("halflings", "Lucky"), ("orcs", "Ferocious")] {
+        let new = carrier("aofr", fac, rule, AOFR_NEW).shoot[0].clone();
+        assert!(new.surge && new.surge_closest, "aofr/{fac} {rule} at 216");
+        let old = carrier("aofr", fac, rule, AOFR_OLD).shoot[0].clone();
+        assert!(old.surge && !old.surge_closest, "aofr/{fac} {rule} one below: no closest gate");
+    }
+}
+
+#[test]
+fn aofr_361_shred_aliases_need_the_closest_target() {
+    for (fac, rule) in [("giant_tribes_war_disciples", "Warbound"), ("rift_daemons_of_war", "Warbound"),
+                        ("war_disciples", "Warbound"), ("ogres", "Destroyer")] {
+        let new = carrier("aofr", fac, rule, AOFR_NEW).shoot[0].clone();
+        assert!(new.shred_alias && new.shred_closest, "aofr/{fac} {rule} at 216");
+        let old = carrier("aofr", fac, rule, AOFR_OLD).shoot[0].clone();
+        assert!(old.shred_alias && !old.shred_closest, "aofr/{fac} {rule} one below: no closest gate");
+    }
+}
+
+#[test]
+fn aofr_361_versatile_pays_at_the_closest_target() {
+    let new = carrier("aofr", "duchies_of_vinci", "Vinci Tech", AOFR_NEW).ctx;
+    assert_eq!(versatile_opens(new), (true, false), "Vinci Tech at 216");
+    let old = carrier("aofr", "duchies_of_vinci", "Vinci Tech", AOFR_OLD).ctx;
+    assert_eq!(versatile_opens(old), (false, true), "Vinci Tech one below: the 9\" gap");
+}
+
+#[test]
+fn aofr_361_havocbound_needs_the_closest_target() {
+    for fac in ["havoc_dwarves", "havoc_warriors"] {
+        let new = carrier("aofr", fac, "Havocbound", AOFR_NEW);
+        assert_eq!((shot_ap(&new, true), shot_ap(&new, false)), (1, 0), "aofr/{fac} Havocbound at 216");
+        let old = carrier("aofr", fac, "Havocbound", AOFR_OLD);
+        assert_eq!((shot_ap(&old, true), shot_ap(&old, false)), (1, 1), "aofr/{fac} Havocbound one below: the 9\" gap");
+    }
+}
+
+#[test]
+fn aofr_361_buccaneer_becomes_surge_at_the_closest_target() {
+    let new = carrier("aofr", "sky_city_dwarves", "Buccaneer", AOFR_NEW).shoot[0].clone();
+    assert!(new.surge && new.surge_closest && new.hit_bonus_over9 == 0, "Buccaneer at 216");
+    let old = carrier("aofr", "sky_city_dwarves", "Buccaneer", AOFR_OLD).shoot[0].clone();
+    assert!(!old.surge && old.hit_bonus_over9 == 1, "Buccaneer one below: +1 to hit over 9\"");
+}
+
+#[test]
+fn aofr_361_lustbound_and_highborn_swap_quick_and_royal_legion() {
+    for (fac, rule) in [("giant_tribes_lust_disciples", "Lustbound"), ("lust_disciples", "Lustbound"),
+                        ("rift_daemons_of_lust", "Lustbound")] {
+        let new = carrier("aofr", fac, rule, AOFR_NEW);
+        let bands = new.move_rule_mods.expect("Lustbound move bands");
+        assert_eq!((bands.advance, bands.rush), (1.0, 2.0), "aofr/{fac} {rule} at 216");
+        assert_eq!((new.royal_legion_range_in, new.royal_legion_charge_in), (0.0, 0.0), "aofr/{fac} {rule} at 216");
+        let old = carrier("aofr", fac, rule, AOFR_OLD);
+        let bands = old.move_rule_mods.expect("Lustbound old move bands");
+        assert_eq!((bands.advance, bands.rush), (0.0, 2.0), "aofr/{fac} {rule} one below");
+        assert_eq!((old.royal_legion_range_in, old.royal_legion_charge_in), (4.0, 2.0), "aofr/{fac} {rule} one below");
+    }
+    let new = carrier("aofr", "high_elves", "Highborn", AOFR_NEW);
+    let bands = new.move_rule_mods.expect("Highborn move bands");
+    assert_eq!((bands.advance, bands.rush), (0.0, 2.0), "aofr/high_elves Highborn at 216");
+    assert_eq!((new.royal_legion_range_in, new.royal_legion_charge_in), (4.0, 2.0), "aofr/high_elves Highborn at 216");
+    let old = carrier("aofr", "high_elves", "Highborn", AOFR_OLD);
+    let bands = old.move_rule_mods.expect("Highborn old move bands");
+    assert_eq!((bands.advance, bands.rush), (2.0, 2.0), "aofr/high_elves Highborn one below");
+    assert_eq!((old.royal_legion_range_in, old.royal_legion_charge_in), (0.0, 0.0), "aofr/high_elves Highborn one below");
+}
+
+#[test]
+fn aofr_361_counter_brace_and_parry_rows_gate_on_their_pending_epochs() {
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    for epoch in [LIVE, AOFR_BRACE - 1] {
+        reg.set_rules_epoch(epoch);
+        let m = reg.rules_for("aofr");
+        assert!(m.lookup("", "Brace").is_none(), "Brace must stay unread at {epoch}");
+        assert!(m.lookup("", "Parry").is_none(), "Parry must stay unread at {epoch}");
+    }
+    reg.set_rules_epoch(AOFR_BRACE);
+    let brace = reg.rules_for("aofr").lookup("", "Brace").expect("Brace at 211");
+    assert_eq!((brace.param_i("front_rows", 0), brace.param_b("front_only"), brace.param_b("not_fatigued")), (2, true, true));
+    assert!(reg.rules_for("aofr").lookup("", "Parry").is_none(), "Parry still unread at 211");
+    reg.set_rules_epoch(AOFR_PARRY);
+    let parry = reg.rules_for("aofr").lookup("", "Parry").expect("Parry at 212");
+    assert_eq!((parry.param_s("rating"), parry.param_b("front_only")), ("X", true));
+    reg.set_rules_epoch(AOFR_OLD);
+    assert_eq!(reg.rules_for("aofr").lookup("", "Counter").unwrap().param_i("impact_reduction_per_model", 0), 1);
+    reg.set_rules_epoch(AOFR_NEW);
+    let counter = reg.rules_for("aofr").lookup("", "Counter").expect("Counter at 216");
+    assert!(counter.param_b("strikes_first") && counter.params.get("impact_reduction_per_model").is_none());
+}
+
+#[test]
+fn aofr_361_e24_copy_rows_switch_at_the_pending_epoch() {
+    let old = carrier("aofr", "goblins", "Surprise Attack", AOFR_OLD).surprise_attack.expect("old Surprise Attack");
+    let new = carrier("aofr", "goblins", "Surprise Attack", AOFR_NEW).surprise_attack.expect("new Surprise Attack");
+    assert_eq!((old.range_in, new.range_in), (6.0, 12.0));
+    let old = carrier("aofr", "kingdom_of_angels", "Angelic Blessing", AOFR_OLD).ctx;
+    let new = carrier("aofr", "kingdom_of_angels", "Angelic Blessing", AOFR_NEW).ctx;
+    assert!(!old.regen_gate_unmoved && new.regen_gate_unmoved);
+    assert_eq!((old.regen_target_spell, new.regen_target_spell), (4, 2));
+    let old = carrier("aofr", "shadow_stalkers", "Shadowborn", AOFR_OLD).ctx;
+    let new = carrier("aofr", "shadow_stalkers", "Shadowborn", AOFR_NEW).ctx;
+    assert!(!old.ranged_shroud_unmoved && new.ranged_shroud_unmoved);
+    assert_eq!(new.ranged_shroud_name, "Shadowborn");
+    let old = carrier("aofr", "dwarves", "Enhanced Sturdy", AOFR_OLD).ctx;
+    let new = carrier("aofr", "dwarves", "Enhanced Sturdy", AOFR_NEW).ctx;
+    assert_eq!((old.shielded, new.shielded), (false, true));
+    assert_eq!((old.shielded_bonus(), new.shielded_bonus()), (0, 1));
 }

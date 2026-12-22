@@ -1,0 +1,623 @@
+//! AoF: Regiments block movement on the board's XZ plane (Advanced Rules v3.6.1, pp.7-8).
+//! `decompose` solves for a path between two poses; terrain and landing are separate checks. `charged_arc` and
+//! `charge_pose` give the facing a charge hits and the pose it ends in (Charge Moves).
+
+use crate::regiment::{arc_of, block, Arc, Block};
+use crate::{state::State, terrain::Obb, IN2M};
+
+/// Block centre in world metres and Godot facing in radians (local +Z ahead).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    pub centre: [f64; 3],
+    pub facing_rad: f64,
+}
+
+impl From<&Block> for Pose {
+    fn from(block: &Block) -> Self {
+        Self { centre: block.centre, facing_rad: block.facing_rad }
+    }
+}
+
+/// The declared action, before any Charge alignment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Hold,
+    Advance,
+    Rush,
+    Charge,
+}
+
+/// Effective action band in inches, including Musician, Fast and Slow (Advanced Rules pp.15-17).
+/// Pass a plain number for an unrestricted block. Immobile takes precedence over Cumbersome (p.16).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Band {
+    Normal(f64),
+    Cumbersome(f64),
+    Immobile,
+}
+
+impl From<f64> for Band {
+    fn from(inches: f64) -> Self {
+        Self::Normal(inches)
+    }
+}
+
+/// The centre travels from `from` to `pivot_m` (world metres), turns by `turn_rad` and travels to `to`.
+/// Either leg can be empty. A straight move puts the pivot at the end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlockPath {
+    pub from: Pose,
+    pub pivot_m: [f64; 3],
+    pub to: Pose,
+    pub turn_rad: f64,
+    pub distance_in: f64,
+}
+
+/// Why no legal path reaches the requested pose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    InvalidInput,
+    Immobile,
+    Cumbersome,
+    HoldTranslation,
+    PivotLimit,
+    AheadOnly(Mode),
+    NotStraight,
+    HalfMove,
+    BeyondBand,
+}
+
+// AoF: Regiments Advanced Rules v3.6.1 p.8. The shortest signed turn already bounds Hold to a half-turn.
+pub(crate) const MOVE_TURN_RAD: f64 = std::f64::consts::FRAC_PI_2;
+const SIDE_OR_BACK: f64 = 0.5;
+
+// Two poses can each have rounded through a Godot Vector3 (f32) at the table boundary.
+const EPS_M: f64 = 2.0 * f32::EPSILON as f64;
+const EPS_RAD: f64 = 2.0 * f32::EPSILON as f64;
+
+/// Find a legal pair of straight legs with at most one centre pivot. Each leg uses the same
+/// direction relative to the block. The band and total distance are in inches.
+pub fn decompose(from: Pose, to: Pose, mode: Mode, band_in: impl Into<Band>) -> Result<BlockPath, Refusal> {
+    decompose_within(from, to, mode, band_in.into(), EPS_M, EPS_RAD).map(|(path, _)| path)
+}
+
+/// The two legs `decompose` solved: the first leg's world direction (unit XZ) and both lengths in metres.
+struct Legs {
+    dir: [f64; 2],
+    first_m: f64,
+    second_m: f64,
+}
+
+/// `decompose` with its float slack as parameters: `eps_m` for a leg, `eps_rad` for the turn.
+fn decompose_within(from: Pose, to: Pose, mode: Mode, band_in: Band, eps_m: f64, eps_rad: f64) -> Result<(BlockPath, Legs), Refusal> {
+    use Mode::*;
+    use Refusal::*;
+    let eps_in = eps_m / IN2M;
+    let band = match band_in {
+        Band::Immobile if mode != Hold => return Err(Immobile),
+        Band::Immobile => 0.0,
+        Band::Cumbersome(_) if matches!(mode, Rush | Charge) => return Err(Cumbersome),
+        Band::Normal(n) | Band::Cumbersome(n) => n,
+    };
+    let [x, y, z] = from.centre;
+    let (dx, dz) = (to.centre[0] - x, to.centre[2] - z);
+    let delta = to.facing_rad - from.facing_rad;
+    if ![dx, dz, y, to.centre[1], delta, band].into_iter().all(f64::is_finite) || band < 0.0 {
+        return Err(InvalidInput);
+    }
+    let (sin, cos) = delta.sin_cos();
+    let turn_rad = sin.atan2(cos);
+    let path = |pivot_m, distance_in| BlockPath { from, pivot_m, to, turn_rad, distance_in };
+    if mode == Hold {
+        let still = Legs { dir: [0.0; 2], first_m: 0.0, second_m: 0.0 };
+        return if dx.hypot(dz) <= eps_m { Ok((path(from.centre, 0.0), still)) } else { Err(HoldTranslation) };
+    }
+    if turn_rad.abs() > MOVE_TURN_RAD + eps_rad {
+        return Err(PivotLimit);
+    }
+
+    let solve = |fx: f64, fz: f64| {
+        // Project displacement onto the travel direction and its left normal. The first leg
+        // contributes nothing across, so across = second * sin(turn) fixes the pivot.
+        let across = dx * fz - dz * fx;
+        let along = dx * fx + dz * fz;
+        let second = if across.abs() <= eps_m {
+            0.0
+        } else if sin.abs() <= eps_rad {
+            return None;
+        } else {
+            across / sin
+        };
+        let first = along - second * cos;
+        if first < -eps_m || second < -eps_m {
+            return None;
+        }
+        let (first, second) = (first.max(0.0), second.max(0.0));
+        let pivot = [x + first * fx, y, z + first * fz];
+        Some((path(pivot, (first + second) / IN2M), Legs { dir: [fx, fz], first_m: first, second_m: second }))
+    };
+    let (s, c) = from.facing_rad.sin_cos();
+    if let Some(ahead) = solve(s, c) {
+        return if ahead.0.distance_in <= band + eps_in { Ok(ahead) } else { Err(BeyondBand) };
+    }
+    if mode != Advance {
+        return Err(AheadOnly(mode));
+    }
+    // Back, left or right for the entire Advance. Halve the effective band once for both legs.
+    let other = solve(-s, -c).or_else(|| solve(c, -s)).or_else(|| solve(-c, s)).ok_or(NotStraight)?;
+    if other.0.distance_in > band * SIDE_OR_BACK + eps_in {
+        return Err(HalfMove);
+    }
+    Ok(other)
+}
+
+/// The four arcs in a fixed order, for counting.
+const ARCS: [Arc; 4] = [Arc::Front, Arc::FlankLeft, Arc::FlankRight, Arc::Rear];
+
+/// Slack (metres) for "within one base depth of the front edge".
+const FRONT_ROW_EPS_M: f64 = 1e-9;
+
+/// The base centres of block `b`'s front row: unit `u`'s models and joined Heroes whose centre lies within one rank's
+/// depth of the front edge. Read from the real positions, not the slot order, so a model that stepped out of its slot
+/// is counted where it stands.
+fn front_row(state: &State, u: usize, b: &Block) -> Vec<[f64; 3]> {
+    let ranks = state.positions[u].len().div_ceil(usize::from(b.frontage)).max(1);
+    let rank_depth = 2.0 * b.half_extents[1] / ranks as f64;
+    let heroes = state.attached.get(u).into_iter().flatten().filter_map(|&h| state.positions.get(h));
+    std::iter::once(&state.positions[u])
+        .chain(heroes)
+        .flatten()
+        .copied()
+        .filter(|&p| b.to_local(p)[1] >= b.half_extents[1] - rank_depth - FRONT_ROW_EPS_M)
+        .collect()
+}
+
+/// The facing of `target` that `charger` must charge and align with: the target arc holding most of the charger's
+/// front-row models at declaration; on a tie, the arc holding the centre point of that row (design L4; AoF: Regiments
+/// Advanced Rules v3.6.1, Charge Moves). A centre exactly on a corner ray belongs where `arc_of` puts it (L13). `None`
+/// unless both units are regiment blocks.
+pub fn charged_arc(state: &State, charger: usize, target: usize) -> Option<Arc> {
+    let (cb, tb) = (block(state, charger)?, block(state, target)?);
+    let row = front_row(state, charger, &cb);
+    let mut counts = [0usize; 4];
+    for &p in &row {
+        counts[ARCS.iter().position(|&a| a == arc_of(&tb, p))?] += 1;
+    }
+    let most = counts.iter().copied().max().filter(|&m| m > 0)?;
+    let mut leaders = ARCS.iter().zip(counts).filter(|&(_, c)| c == most).map(|(&a, _)| a);
+    match (leaders.next(), leaders.next()) {
+        (Some(only), None) => Some(only),
+        _ => {
+            let n = row.len() as f64;
+            let mid = row.iter().fold([0.0; 3], |m, p| [m[0] + p[0] / n, m[1] + p[1] / n, m[2] + p[2] / n]);
+            Some(arc_of(&tb, mid))
+        }
+    }
+}
+
+/// Where `charger` ends when it charges `target`'s `arc`: turned to face that side head-on (the closing pivot), its front
+/// edge flush on it, and shuffled sideways only as far as needed for the most frontage in contact (AoF: Regiments
+/// Advanced Rules v3.6.1, Charge Moves). Both frames are the block frames (design L14). Reach, terrain and other units
+/// are not checked here. `None` unless both units are regiment blocks.
+pub fn charge_pose(state: &State, charger: usize, target: usize, arc: Arc) -> Option<Pose> {
+    let (cb, tb) = (block(state, charger)?, block(state, target)?);
+    let (s, c) = tb.facing_rad.sin_cos();
+    let (left, front) = ([c, -s], [s, c]); // the target's own +X (its left) and +Z (its front), world XZ
+    let [hx, hz] = tb.half_extents;
+    // outward normal of the charged side, the side's own axis, the centre-to-side distance and the side's half length
+    let (normal, along, to_side, half_side) = match arc {
+        Arc::Front => (front, left, hz, hx),
+        Arc::Rear => ([-front[0], -front[1]], left, hz, hx),
+        Arc::FlankLeft => (left, front, hx, hz),
+        Arc::FlankRight => ([-left[0], -left[1]], front, hx, hz),
+    };
+    let [cx, cz] = cb.half_extents;
+    let rel = [cb.centre[0] - tb.centre[0], cb.centre[2] - tb.centre[2]];
+    let slack = (half_side - cx).abs();
+    let offset = (rel[0] * along[0] + rel[1] * along[1]).clamp(-slack, slack);
+    let out = to_side + cz;
+    let centre = [
+        tb.centre[0] + normal[0] * out + along[0] * offset,
+        cb.centre[1],
+        tb.centre[2] + normal[1] * out + along[1] * offset,
+    ];
+    Some(Pose { centre, facing_rad: (-normal[0]).atan2(-normal[1]) })
+}
+
+/// Our snap for a dragged end pose: the door's player slack, 0.01" (metres), for a leg and for the arc a corner turns.
+const SNAP_M: f64 = 0.01 * IN2M;
+/// Our overlap slack between two bases (metres), the move gates' own: a base that only touches is no overlap.
+const OVERLAP_M: f64 = 0.0005;
+/// AoF: Regiments Advanced Rules v3.6.1, General Movement: never within 1" of another unit's models unless charging.
+const KEEP_OFF_IN: f64 = 1.0;
+
+/// A dragged end pose snapped onto the nearest pose `decompose` reads exactly: legs and a turn within 0.01" of a legal
+/// path (`corner_m`: the block's centre-to-corner distance, so no corner moves more than that) become exact, a turn
+/// past the limit by that much becomes the limit. A pose with no path that close is returned unchanged.
+pub fn snap(from: Pose, to: Pose, mode: Mode, corner_m: f64) -> Pose {
+    let eps_rad = SNAP_M / corner_m.max(SNAP_M);
+    let Ok((path, legs)) = decompose_within(from, to, mode, Band::Normal(f64::MAX), SNAP_M, eps_rad) else { return to };
+    let limit = if mode == Mode::Hold { std::f64::consts::PI } else { MOVE_TURN_RAD };
+    let turn = if path.turn_rad.abs() <= eps_rad { 0.0 } else { path.turn_rad.clamp(-limit, limit) };
+    let ([ax, az], (s, c)) = (legs.dir, turn.sin_cos());
+    let (after, f, (a, b)) = ([ax * c + az * s, az * c - ax * s], from.centre, (legs.first_m, legs.second_m));
+    Pose { centre: [f[0] + a * ax + b * after[0], f[1], f[2] + a * az + b * after[1]], facing_rad: from.facing_rad + turn }
+}
+
+/// A checked block move: the path, every moved model's end (the host's models, then its joined Heroes'), each one's
+/// straight legs in world XZ metres (the pivot between them is walked by nobody), and the lines the move logs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockMove {
+    pub path: BlockPath,
+    pub placed: Vec<[f64; 3]>,
+    pub legs: Vec<Vec<[[f64; 2]; 2]>>,
+    pub lines: Vec<String>,
+}
+
+/// The player's reason for a refused path.
+fn refusal_text(name: &str, mode: Mode, r: Refusal) -> String {
+    match r {
+        Refusal::InvalidInput => format!("{name}: the end pose is not a valid place"),
+        Refusal::Immobile => format!("{name}: Immobile - may only Hold"),
+        Refusal::Cumbersome => format!("{name}: Cumbersome - may only Hold or Advance"),
+        Refusal::HoldTranslation => format!("{name}: Hold - the block may only turn in place"),
+        Refusal::PivotLimit => format!("{name}: one pivot of up to 90 degrees ({mode:?})"),
+        Refusal::AheadOnly(m) => format!("{name}: {m:?} moves ahead only"),
+        Refusal::NotStraight => format!("{name}: a block moves in straight legs with at most one pivot"),
+        Refusal::HalfMove => format!("{name}: sideways or back - up to half the move"),
+        Refusal::BeyondBand => format!("{name}: beyond the {mode:?} move"),
+    }
+}
+
+/// The block move of regiment unit `u` (named `name`) to the end pose `to`, by `mode` within `band`: the path through
+/// `snap` and `decompose`, every model moved as one rigid frame, no base swept THROUGH another unit's models on a leg
+/// (Charge too; the pivot ignores units and terrain), and the end clear of every other unit, at least 1" away unless
+/// charging (AoF: Regiments Advanced Rules v3.6.1, pp.7-8, General Movement). Terrain is the caller's: `legs`.
+pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: impl Into<Band>) -> Result<BlockMove, String> {
+    let b = crate::regiment::block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
+    let from = Pose::from(&b);
+    let to = snap(from, to, mode, b.half_extents[0].hypot(b.half_extents[1]));
+    let path = decompose(from, to, mode, band).map_err(|r| refusal_text(name, mode, r))?;
+    let frames = [from.facing_rad, from.facing_rad, to.facing_rad, to.facing_rad];
+    let centres = [from.centre, path.pivot_m, path.pivot_m, to.centre];
+    let at = |k: usize| Block { centre: centres[k], facing_rad: frames[k], ..b };
+    let members: Vec<usize> = std::iter::once(u).chain(state.attached[u].iter().copied()).collect();
+    let (w, d) = crate::regiment::base_m(state, u);
+    let (mut placed, mut legs, mut swept, mut ends) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (m, p) in members.iter().flat_map(|&m| state.positions[m].iter().map(move |p| (m, p))) {
+        // our reading for a joined Hero's round base: the square around it, turned with the tray
+        let he = if m == u { [w / 2.0, d / 2.0] } else { [state.radii[m].first().copied().unwrap_or(0.0); 2] };
+        let l = b.to_local(*p);
+        let w4: Vec<[f64; 3]> = (0..4).map(|k| at(k).to_world(l)).collect();
+        let mut own = Vec::new();
+        for (k, (a, z)) in [(0, 1), (2, 3)].into_iter().enumerate() {
+            let (s, e) = ([w4[a][0], w4[a][2]], [w4[z][0], w4[z][2]]);
+            let len = (e[0] - s[0]).hypot(e[1] - s[1]);
+            if len > 0.0 {
+                own.push([s, e]);
+                // each leg runs along one of its own frame's axes: lengthen the base along that one
+                let along = usize::from((at(2 * k).to_local(w4[z])[0] - at(2 * k).to_local(w4[a])[0]).abs() <= len / 2.0);
+                let mut h = he;
+                h[along] += len / 2.0;
+                swept.push(Obb { c: [(s[0] + e[0]) / 2.0, (s[1] + e[1]) / 2.0], he: h, yaw: frames[2 * k], kind: crate::terrain::NONE, slabs: Vec::new() });
+            }
+        }
+        placed.push([w4[3][0], p[1], w4[3][2]]);
+        ends.push(Obb { c: [w4[3][0], w4[3][2]], he, yaw: to.facing_rad, kind: crate::terrain::NONE, slabs: Vec::new() });
+        legs.push(own);
+    }
+    for v in (0..state.units()).filter(|v| !members.contains(v) && state.alive[*v] > 0 && !state.positions[*v].is_empty()) {
+        let other = &state.roster.keys[v];
+        if crate::regiment::rects_hit(&ends, state, v, OVERLAP_M) {
+            return Err(format!("{name}: the block would end on {other}"));
+        }
+        if crate::regiment::rects_hit(&swept, state, v, OVERLAP_M) {
+            return Err(format!("{name}: a block may never move through another unit ({other})"));
+        }
+        let gap_in = crate::regiment::rects_gap_m(&ends, state, v) / IN2M;
+        if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M {
+            return Err(format!("{name}: ends {gap_in:.2}\" from {other} - never within 1\" of another unit unless charging"));
+        }
+    }
+    let limit = if mode == Mode::Hold { 180 } else { 90 };
+    let lines = (path.turn_rad != 0.0).then(|| format!("Pivot: {name} turns {:.0} degrees ({mode:?}: up to {limit})", path.turn_rad.abs().to_degrees()));
+    Ok(BlockMove { path, placed, legs, lines: lines.into_iter().collect() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decompose, Band, Block, BlockPath, Mode::*, Pose, Refusal::*, IN2M};
+    use crate::activation::{registry_move_bands, simulation_bands, PrintedMovement};
+
+    fn pose(x_in: f64, z_in: f64, facing_deg: f64) -> Pose {
+        Pose { centre: [x_in * IN2M, 0.0, z_in * IN2M], facing_rad: facing_deg.to_radians() }
+    }
+
+    fn check_path(path: BlockPath, from: Pose, to: Pose, pivot_in: [f64; 2], turn_deg: f64, distance_in: f64) {
+        let [x, z] = pivot_in;
+        assert_eq!((path.from, path.to), (from, to));
+        for (actual, expected) in path.pivot_m.into_iter().zip([x * IN2M, from.centre[1], z * IN2M]) {
+            assert!((actual - expected).abs() < 1e-9, "pivot {path:?}, expected {pivot_in:?} inches");
+        }
+        assert!((path.turn_rad.to_degrees() - turn_deg).abs() < 1e-9, "{path:?}");
+        assert!((path.distance_in - distance_in).abs() < 1e-9, "{path:?}");
+    }
+
+    // AoF: Regiments Advanced Rules v3.6.1 pp.7-8, 15-17. Use the same effective bands as the table.
+    #[test]
+    fn mode_table() {
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let rules = reg.rules_for("aofr");
+        let entry = |name: &str| rules.lookup("goblins", name).unwrap().clone();
+        let bands = |name: &str| {
+            registry_move_bands(
+                PrintedMovement::default(),
+                [(name.to_string(), entry(name))],
+                0,
+                0,
+                crate::acts::CURRENT_RULES_EPOCH,
+                [0, 0],
+                |_| None,
+            )
+            .bands
+            .map(|v| v as f64)
+        };
+        let [fast, fast_rush, _] = bands("Fast");
+        let [slow, _, slow_charge] = bands("Slow");
+        let bonus = crate::unit::musician_move_bonus_in(&["Musician".into()], false, &entry("Musician"));
+        let [musician, _, _] = simulation_bands(crate::state::Bands::default(), bonus).unwrap();
+
+        let start = pose(0.0, 0.0, 0.0);
+        // Mode, effective inches, end pose, then either (pivot in inches, total inches) or the refusal.
+        let cases = [
+            (Hold, 0.0, pose(0.0, 0.0, 150.0), Ok(([0.0, 0.0], 0.0))),
+            (Hold, 0.0, pose(0.0, 1.0, 0.0), Err(HoldTranslation)),
+            (Advance, 6.0, pose(1.5 * 3f64.sqrt(), 4.5, 60.0), Ok(([0.0, 3.0], 6.0))),
+            (Advance, 6.0, pose(4.0, 0.0, 0.0), Err(HalfMove)),
+            (Advance, musician, pose(-3.5, 0.0, 0.0), Ok(([-3.5, 0.0], 3.5))),
+            (Advance, fast, pose(0.0, -4.0, 0.0), Ok(([0.0, -4.0], 4.0))),
+            (Advance, slow, pose(0.0, -2.01, 0.0), Err(HalfMove)),
+            (Rush, 12.0, pose(2.0, 0.0, 0.0), Err(AheadOnly(Rush))),
+            (Rush, fast_rush, pose(-16.0, 0.0, -90.0), Ok(([0.0, 0.0], 16.0))),
+            (Charge, 12.0, pose(0.0, -1.0, 0.0), Err(AheadOnly(Charge))),
+            (Charge, slow_charge, pose(0.0, 8.0, 90.0), Ok(([0.0, 8.0], 8.0))),
+            (Charge, slow_charge, pose(0.0, 8.01, 0.0), Err(BeyondBand)),
+        ];
+        for (mode, band, to, expected) in cases {
+            let result = decompose(start, to, mode, band);
+            match expected {
+                Ok((pivot, distance)) => {
+                    check_path(result.unwrap(), start, to, pivot, to.facing_rad.to_degrees(), distance)
+                }
+                Err(why) => assert_eq!(result, Err(why), "{mode:?} to {to:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn advance_cannot_pivot_out_and_back() {
+        // A diagonal displacement with the original facing needs at least two pivots.
+        assert_eq!(decompose(pose(0.0, 0.0, 0.0), pose(1.0, 2.0, 0.0), Advance, 6.0), Err(NotStraight));
+    }
+
+    #[test]
+    fn both_legs_count_and_the_moving_pivot_is_limited() {
+        let start = pose(0.0, 0.0, 0.0);
+        // The chord fits 6 inches, the two legs total 7.
+        assert_eq!(decompose(start, pose(4.0, 3.0, 90.0), Advance, 6.0), Err(BeyondBand));
+        for mode in [Advance, Rush, Charge] {
+            assert_eq!(decompose(start, pose(0.0, 1.0, -91.0), mode, 12.0), Err(PivotLimit));
+        }
+    }
+
+    #[test]
+    fn sideways_pivot_keeps_the_same_side_and_shares_the_half_band() {
+        let start = pose(0.0, 0.0, 0.0);
+        let end = pose(1.0, 2.0, -90.0);
+        check_path(decompose(start, end, Advance, 6.0).unwrap(), start, end, [1.0, 0.0], -90.0, 3.0);
+        assert_eq!(decompose(start, end, Advance, 5.0), Err(HalfMove));
+    }
+
+    #[test]
+    fn pivot_uses_the_block_centre_and_crosses_the_yaw_seam() {
+        let block = Block {
+            centre: [8.0 * IN2M, 0.1, -4.0 * IN2M],
+            facing_rad: 135f64.to_radians(),
+            frontage: 5,
+            start_frontage: 5,
+            half_extents: [0.0625, 0.025],
+        };
+        let start = Pose::from(&block);
+        let mut end = pose(7.0, -7.0, -135.0);
+        end.centre[1] = 0.1;
+        let path = decompose(start, end, Charge, 12.0).unwrap();
+        check_path(path, start, end, [9.0, -5.0], 90.0, 3.0 * 2f64.sqrt());
+    }
+
+    // AoF: Regiments Advanced Rules v3.6.1 p.16.
+    #[test]
+    fn immobile_only_holds_and_cumbersome_can_still_advance() {
+        let start = pose(0.0, 0.0, 0.0);
+        let turn = pose(0.0, 0.0, 180.0);
+        let step = pose(0.0, 1.0, 0.0);
+        for band in [Band::Immobile, Band::Cumbersome(6.0)] {
+            check_path(decompose(start, turn, Hold, band).unwrap(), start, turn, [0.0, 0.0], 180.0, 0.0);
+        }
+        assert_eq!(decompose(start, step, Hold, Band::Immobile), Err(HoldTranslation));
+        for mode in [Advance, Rush, Charge] {
+            assert_eq!(decompose(start, start, mode, Band::Immobile), Err(Immobile));
+        }
+        let path = decompose(start, step, Advance, Band::Cumbersome(6.0)).unwrap();
+        check_path(path, start, step, [0.0, 1.0], 0.0, 1.0);
+        for mode in [Rush, Charge] {
+            assert_eq!(decompose(start, step, mode, Band::Cumbersome(12.0)), Err(Cumbersome));
+        }
+    }
+
+    #[test]
+    fn invalid_inputs_cannot_bypass_limits() {
+        let start = pose(0.0, 0.0, 0.0);
+        for band in [-1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(decompose(start, start, Advance, band), Err(InvalidInput));
+        }
+        assert_eq!(decompose(start, pose(f64::NAN, 0.0, 0.0), Hold, 0.0), Err(InvalidInput));
+        assert_eq!(decompose(start, pose(0.0, 0.0, f64::INFINITY), Rush, 12.0), Err(InvalidInput));
+    }
+
+    #[test]
+    fn exact_rush_at_table_precision() {
+        // Godot Vector3 stores the world position and yaw as f32.
+        let mut start = pose(0.0, 0.0, 90.0);
+        let mut end = pose(12.0, 0.0, 180.0);
+        start.facing_rad = start.facing_rad as f32 as f64;
+        end.facing_rad = end.facing_rad as f32 as f64;
+        end.centre[0] = end.centre[0] as f32 as f64;
+        assert!(decompose(start, end, Rush, 12.0).is_ok());
+    }
+
+    // ---- the block check: AoF: Regiments Advanced Rules v3.6.1 pp.7-8 (RG-06 to RG-10) ----
+
+    const BASE: f64 = 0.025;
+
+    /// Unit "a" (0) as a regiment block of `models` on 25 mm bases, five wide, its frame centre at `(x, z)` inches
+    /// facing `deg`, each model in its slot; units 1-3 are 1"-radius discs parked far away (`put` moves one).
+    fn table(models: usize, x_in: f64, z_in: f64, deg: f64) -> crate::state::State {
+        let mut st = crate::sim::tests::four_unit_line();
+        let mut list = st.profiles.list.clone();
+        (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);
+        st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+        let ranks = models.div_ceil(5) as f64;
+        let (s, c) = deg.to_radians().sin_cos();
+        let anchor = [x_in * IN2M + s * ranks * BASE / 2.0, 0.0, z_in * IN2M + c * ranks * BASE / 2.0];
+        st.regiment = vec![Some(crate::state::RegimentPose { facing_rad: deg.to_radians(), anchor, frontage: 5, start_models: models as u16 }), None, None, None];
+        st.positions[0] = vec![[0.0; 3]; models];
+        let b = crate::regiment::block(&st, 0).unwrap();
+        st.positions[0] = (0..models).map(|i| b.to_world([b.half_extents[0] - BASE * ((i % 5) as f64 + 0.5), b.half_extents[1] - BASE * ((i / 5) as f64 + 0.5)])).collect();
+        st.alive[0] = models as i64;
+        for v in 1..4 {
+            put(&mut st, v, 100.0 + 10.0 * v as f64, 100.0);
+        }
+        st
+    }
+
+    fn put(st: &mut crate::state::State, v: usize, x_in: f64, z_in: f64) {
+        st.positions[v] = vec![[x_in * IN2M, 0.0, z_in * IN2M]];
+    }
+
+    fn go(st: &crate::state::State, x_in: f64, z_in: f64, deg: f64, mode: super::Mode, band: f64) -> Result<super::BlockMove, String> {
+        super::check(st, 0, "A", pose(x_in, z_in, deg), mode, band)
+    }
+
+    #[test]
+    fn hold_turns_in_place_and_logs_its_degrees_but_may_not_step() {
+        let st = table(10, 0.0, 0.0, 0.0);
+        let m = go(&st, 0.0, 0.0, 150.0, Hold, 0.0).unwrap();
+        assert_eq!(m.lines, vec!["Pivot: A turns 150 degrees (Hold: up to 180)".to_string()]);
+        assert!(m.legs.iter().all(Vec::is_empty), "a pivot is walked by nobody");
+        assert!(go(&st, 0.0, 1.0, 0.0, Hold, 0.0).unwrap_err().contains("Hold - the block may only turn in place"));
+    }
+
+    /// Ahead 3", pivot 60 degrees, ahead 3": every model ends in its slot of the new pose (one rigid frame), with two
+    /// straight legs and nothing walked for the turn.
+    #[test]
+    fn an_advance_moves_ahead_pivots_and_moves_ahead_as_one_frame() {
+        let st = table(7, 0.0, 0.0, 0.0);
+        let (s, c) = 60f64.to_radians().sin_cos();
+        let m = go(&st, 3.0 * s, 3.0 + 3.0 * c, 60.0, Advance, 6.0).unwrap();
+        assert!((m.path.distance_in - 6.0).abs() < 1e-9);
+        assert_eq!(m.lines, vec!["Pivot: A turns 60 degrees (Advance: up to 90)".to_string()]);
+        let mut end = st.clone();
+        end.regiment[0] = Some(crate::state::RegimentPose { facing_rad: 60f64.to_radians(), ..end.regiment[0].unwrap() });
+        let (from, to) = (crate::regiment::block(&st, 0).unwrap(), Block { centre: m.path.to.centre, facing_rad: m.path.to.facing_rad, ..crate::regiment::block(&st, 0).unwrap() });
+        for (p, q) in st.positions[0].iter().zip(&m.placed) {
+            let want = to.to_world(from.to_local(*p));
+            assert!((want[0] - q[0]).abs() < 1e-12 && (want[2] - q[2]).abs() < 1e-12, "{want:?} {q:?}");
+        }
+        for legs in &m.legs {
+            assert_eq!(legs.len(), 2);
+            for [a, b] in legs {
+                assert!(((b[0] - a[0]).hypot(b[1] - a[1]) - 3.0 * IN2M).abs() < 1e-9, "each leg 3in");
+            }
+        }
+    }
+
+    /// A joined Hero moves with its host as part of the one frame and is placed after the host's models.
+    #[test]
+    fn a_joined_hero_moves_with_the_block() {
+        let mut st = table(5, 0.0, 0.0, 0.0);
+        put(&mut st, 1, -3.5, 0.0);
+        st.attached = std::rc::Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+        let m = go(&st, 0.0, 4.0, 0.0, Advance, 6.0).unwrap();
+        assert_eq!(m.placed.len(), 6);
+        assert!((m.placed[5][0] + 3.5 * IN2M).abs() < 1e-12 && (m.placed[5][2] - 4.0 * IN2M).abs() < 1e-12, "{:?}", m.placed[5]);
+    }
+
+    #[test]
+    fn the_mode_limits_name_themselves() {
+        let st = table(10, 0.0, 0.0, 0.0);
+        assert!(go(&st, 4.0, 0.0, 0.0, Advance, 6.0).unwrap_err().contains("sideways or back - up to half the move"));
+        assert!(go(&st, 3.0, 0.0, 0.0, Advance, 6.0).is_ok(), "3in sideways is half of 6");
+        assert!(go(&st, 2.0, 0.0, 0.0, Rush, 12.0).unwrap_err().contains("Rush moves ahead only"));
+        assert!(go(&st, 0.0, 0.0, 120.0, Advance, 6.0).unwrap_err().contains("one pivot of up to 90 degrees"));
+        assert!(go(&st, 0.0, 7.0, 0.0, Advance, 6.0).unwrap_err().contains("beyond the Advance move"));
+        assert!(super::check(&st, 0, "A", pose(0.0, 1.0, 0.0), Advance, Band::Immobile).unwrap_err().contains("Immobile - may only Hold"));
+    }
+
+    /// A turn ignores units while turning, but ends on a legal place: a model of another unit where the turned block
+    /// stands refuses it; the same unit clear of the turned block lets it.
+    #[test]
+    fn a_pivot_may_not_end_on_a_unit() {
+        let mut st = table(10, 0.0, 0.0, 0.0);
+        // the block is 5 bases (4.9in) wide and 2 deep (1.97in): turned 90, it reaches 2.46in ahead of its centre
+        put(&mut st, 2, 0.0, 2.2);
+        assert!(go(&st, 0.0, 0.0, 90.0, Advance, 6.0).unwrap_err().contains("would end on b"));
+        put(&mut st, 2, 2.0, 4.6);
+        assert!(go(&st, 0.0, 0.0, 90.0, Advance, 6.0).is_ok());
+    }
+
+    /// Never through a unit, Charge too: a model in the way of the legs refuses the move though the end is clear.
+    #[test]
+    fn a_block_never_moves_through_a_unit() {
+        let mut st = table(10, 0.0, 0.0, 0.0);
+        // the block is 2 bases deep (-0.98in to 0.98in): a 1in disc at 3in ahead stands 1in clear of start and end
+        put(&mut st, 2, 0.0, 3.0);
+        for (mode, to) in [(Advance, 6.0), (Charge, 9.0)] {
+            assert!(go(&st, 0.0, to, 0.0, mode, 12.0).unwrap_err().contains("never move through another unit (b)"), "{mode:?}");
+        }
+        // beside the path: the block's side is 2.46in out, the disc's edge 1.04in past it
+        put(&mut st, 2, 4.5, 3.0);
+        assert!(go(&st, 0.0, 6.0, 0.0, Advance, 6.0).is_ok());
+        // a sideways leg sweeps sideways only: a disc 1.2in ahead of the front edge is not in its way
+        put(&mut st, 2, 0.0, BASE / IN2M + 1.0 + 1.2);
+        assert!(go(&st, 3.0, 0.0, 0.0, Advance, 6.0).is_ok());
+    }
+
+    /// The end keeps 1" from other units unless charging; a charge may end flush, never overlapping.
+    #[test]
+    fn the_end_keeps_one_inch_unless_charging() {
+        let mut st = table(5, 0.0, 0.0, 0.0);
+        let front = 6.0 + BASE / 2.0 / IN2M; // the front edge after 6in ahead
+        put(&mut st, 2, 0.0, front + 0.5 + 1.0);
+        let near = go(&st, 0.0, 6.0, 0.0, Advance, 6.0).unwrap_err();
+        assert!(near.contains("ends 0.50\" from b - never within 1\" of another unit unless charging"), "{near}");
+        assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).is_ok());
+        put(&mut st, 2, 0.0, front + 1.0 + 1.0);
+        assert!(go(&st, 0.0, 6.0, 0.0, Advance, 6.0).is_ok(), "exactly 1in");
+        put(&mut st, 2, 0.0, front + 1.0);
+        assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).is_ok(), "a charge ends flush");
+        put(&mut st, 2, 0.0, front + 1.0 - 0.05);
+        assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).unwrap_err().contains("would end on b"));
+    }
+
+    /// A drag 0.005in off the ahead line or 0.1 degree past the limit snaps onto the legal pose; 0.02in off does not.
+    #[test]
+    fn a_dragged_pose_snaps_onto_the_legal_path_within_a_hundredth_inch() {
+        let st = table(10, 0.0, 0.0, 0.0);
+        let m = go(&st, 0.005, 10.0, 0.0, Rush, 12.0).unwrap();
+        assert_eq!(m.path.to.centre[0], 0.0, "snapped onto the ahead line");
+        assert!(go(&st, 0.02, 10.0, 0.0, Rush, 12.0).unwrap_err().contains("Rush moves ahead only"));
+        let turned = go(&st, 0.0, 0.0, 90.1, Advance, 6.0).unwrap();
+        assert_eq!(turned.path.turn_rad, std::f64::consts::FRAC_PI_2);
+        assert!(go(&st, 0.0, 0.0, 90.5, Advance, 6.0).is_err());
+    }
+}

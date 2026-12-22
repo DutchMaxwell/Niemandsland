@@ -58,7 +58,13 @@ func _assert_aura_channel(name: String, preserved: Dictionary = {}) -> void:
 			var entry: Dictionary = section[name]
 			var key := "%s/%s" % [system, name]
 			if entry.get("primitive") != "Aura Channel" and preserved.has(key):
-				assert_dict(entry).is_equal(preserved[key])
+				var live: Dictionary = entry.duplicate()
+				live.erase("next")
+				var expected: Dictionary = preserved[key].duplicate()
+				expected.erase("next")
+				assert_dict(live).is_equal(expected)
+				if system == "aofr" and name == "Increased Shooting Range Aura":
+					assert_int(int(entry.get("next", {}).get("since_epoch", -1))).is_equal(216)
 				continue
 			# #702 also preserves the existing skirmish encodings; only null entries migrate.
 			if system in ["gff", "aofs"] and name in ["Rapid Rush Aura", "Piercing Assault Aura"]:
@@ -976,3 +982,27 @@ func test_split_uses_its_own_book_and_only_falls_back_when_the_map_is_absent() -
 	assert_array(probe.readings).contains_exactly([[false, false, false], [true, false, true],
 		[true, false, false], [true, true, false]])
 	assert_array(answers).contains_exactly([true, false, false, false])
+
+
+func test_aofr_counter_brace_parry_are_gated_at_their_pending_epochs() -> void:
+	var saved := AiActRecorder.rules_epoch
+	RulesRegistry.reset_cache()
+	AiActRecorder.rules_epoch = 210
+	assert_dict(RulesRegistry.lookup("aofr", "", "Brace")).is_empty()
+	assert_dict(RulesRegistry.lookup("aofr", "", "Parry")).is_empty()
+	assert_dict(RulesRegistry.lookup("aofr", "", "Counter").get("params", {})).is_equal(
+		{"strikes_first": true, "impact_reduction_per_model": 1.0})
+	AiActRecorder.rules_epoch = 211
+	assert_dict(RulesRegistry.lookup("aofr", "", "Brace").get("params", {})).is_equal(
+		{"rating": "X", "front_rows": 2.0, "front_only": true, "not_fatigued": true})
+	assert_dict(RulesRegistry.lookup("aofr", "", "Parry")).is_empty()
+	AiActRecorder.rules_epoch = 212
+	assert_dict(RulesRegistry.lookup("aofr", "", "Parry").get("params", {})).is_equal(
+		{"rating": "X", "front_only": true})
+	AiActRecorder.rules_epoch = 215
+	assert_dict(RulesRegistry.lookup("aofr", "", "Counter").get("params", {})).is_equal(
+		{"strikes_first": true, "impact_reduction_per_model": 1.0})
+	AiActRecorder.rules_epoch = 216
+	assert_dict(RulesRegistry.lookup("aofr", "", "Counter").get("params", {})).is_equal(
+		{"strikes_first": true})
+	AiActRecorder.rules_epoch = saved

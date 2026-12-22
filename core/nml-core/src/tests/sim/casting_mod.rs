@@ -106,3 +106,36 @@ use crate::spell::cast_success_chance;
         assert_eq!(hex.modifier.casting_mod, -3.0, "the printed -3 finally parses");
         assert_eq!(hex.beneficiary, "target", "the stamp belongs to the bearer of the debuff");
     }
+
+    /// PENDING_EPOCH_AOFR_SPELLS (217): on a single warm Registries instance, aofr
+    /// change_disciples' Shifting Form switches to the 3.6.1 utility spell at 217 and
+    /// switches back to the 3.5.3 -3 casting_mod debuff below 217 (no warm-cache leak).
+    #[test]
+    fn shifting_form_switches_to_361_at_aofr_spells_epoch_without_cache_leak() {
+        let ep = crate::acts::PENDING_EPOCH_AOFR_SPELLS;
+        let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
+        let mut reg = Registries::new(&root);
+
+        reg.set_rules_epoch(ep);
+        let new_hex = reg.spells_for("aofr", "change_disciples")
+            .iter().find(|s| s.name == "Shifting Form").expect("Shifting Form at 217").clone();
+        assert_eq!(new_hex.effect_kind, "utility", "3.6.1 Shifting Form is a utility spell");
+        assert!(!new_hex.modifier.present, "3.6.1 Shifting Form carries no casting_mod");
+        assert!(new_hex.needs_los, "3.6.1 Shifting Form requires line of sight");
+
+        // Warm-cache check: lowering the epoch on the SAME registry must not leak 3.6.1.
+        reg.set_rules_epoch(ep - 1);
+        let old_hex = reg.spells_for("aofr", "change_disciples")
+            .iter().find(|s| s.name == "Shifting Form").expect("Shifting Form at 216").clone();
+        assert_eq!(old_hex.effect_kind, "debuff", "below 217 keeps 3.5.3 debuff");
+        assert!(old_hex.modifier.present && old_hex.modifier.casting_mod == -3.0);
+
+        let mut p = four_unit_line().profiles.list[0].clone();
+        p.game_system = "aofr".into();
+        p.faction_folder = "change_disciples".into();
+        p.special_rules = vec!["Caster(2)".into()];
+        let us_new = UnitStatic::build_for(&mut reg, &p, ep);
+        let us_old = UnitStatic::build_for(&mut reg, &p, ep - 1);
+        assert_eq!(us_new.spells.iter().find(|s| s.name == "Shifting Form").unwrap().effect_kind, "utility");
+        assert_eq!(us_old.spells.iter().find(|s| s.name == "Shifting Form").unwrap().effect_kind, "debuff");
+    }

@@ -878,6 +878,19 @@ fn takedown_answer(seams: Seams) -> (Option<usize>, Option<usize>, bool) {
     (seams.takedown_pick, seams.takedown_hero.filter(|_| own), own)
 }
 
+/// Pending epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
+/// melee's numeric pick (`Tray::wound_alloc`) can offer it beside the host's models; the step API names it `hero:<key>`.
+pub(crate) const TAKEDOWN_HERO_TOKEN: usize = 1 << 20;
+
+pub(crate) fn takedown_hero_token(h: usize) -> usize {
+    TAKEDOWN_HERO_TOKEN + h
+}
+
+/// The joined Hero a melee Takedown pick token names, `None` for a host slot.
+pub(crate) fn takedown_hero_of(token: usize) -> Option<usize> {
+    token.checked_sub(TAKEDOWN_HERO_TOKEN)
+}
+
 /// The table AI's Takedown pick (`attacker_pick_target`): the host's most valuable living model,
 /// `casualty_order(..).last()`; without kits the core's last slot. Call with a living model.
 fn takedown_pick(state: &State, ti: usize) -> usize {
@@ -1023,6 +1036,14 @@ fn land_takedown_groups(
             Some(h) => (h, 0),
             None => (ti, chosen.unwrap_or_else(|| takedown_pick(state, ti))),
         };
+        // Rules must log: a melee Takedown carries no pick label from its dice (no pick info there), so it names the model
+        // from the state before the landing removes it - a joined Hero by its name, else the table's model label.
+        let own_label = line_info.as_ref().is_some_and(|(_, l)| l.is_empty()).then(|| if u != ti {
+            state.profile(u).name.clone()
+        } else {
+            let names: &[String] = state.kit_names.get(u).map_or(&[], |v| v.as_slice());
+            takedown_model_label(state.kits.get(u).map_or(&[], |k| k.as_slice()), names, state.profile(u).tough, pick)
+        });
         let take = w.min(state.wounds[u][pick]);
         dealt += take;
         state.wounds[u][pick] -= take;
@@ -1040,7 +1061,7 @@ fn land_takedown_groups(
         let what = if killed { "killed" } else { "wounded" };
         shot.log.push(format!("Takedown: {take} of {w} wounds on the picked model of {} - {what}", state.key(u)));
         if let (Some((t, def_name, side)), Some((weapon, label))) = (tray.as_mut(), line_info) {
-            let lbl = if label.is_empty() { "trooper" } else { label.as_str() };
+            let lbl = own_label.as_deref().unwrap_or(if label.is_empty() { "trooper" } else { label.as_str() });
             let text = format!("Takedown ({weapon}): the {lbl} of {def_name} is {what}");
             match inline.as_deref_mut() {
                 None => crate::dice::say_rule(t, "takedown", *side, || text),
@@ -3881,6 +3902,9 @@ fn mind_control_on(
         tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: line });
         return;
     }
+    if mind_control_pick(next, bearer, ti, rule, tname, side, move_in, terrain, seams, tray, shot) {
+        return;
+    }
     let from = geom::centre(&next.positions[ti]);
     let goal = nearest_uncontrolled_objective(next, next.player[bearer], next.player[ti], from)
         .unwrap_or(geom::centre(&next.positions[bearer]));
@@ -3914,6 +3938,58 @@ fn mind_control_on(
         shot.log.push(format!("{}: {} is moved {:.0}\" in a straight line (away from the marker)",
             rule, statics[next.roster.profile[ti]].name, dist_in));
     }
+}
+
+/// Owner-chosen straight-line move for `mind_control:<bearer>:<target>` (`<slot>:<x>,<y>,<z>` or `"skip"`).
+/// Returns true when handled (applied, skipped, or refused); false when unprobed/empty so auto runs.
+#[allow(clippy::too_many_arguments)]
+fn mind_control_pick(
+    next: &mut State, bearer: usize, ti: usize, rule: &str, tname: &str, side: i64,
+    move_in: f64, terrain: Option<&Terrain>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
+) -> bool {
+    let (bkey, tkey) = (next.key(bearer).to_string(), next.key(ti).to_string());
+    let id = format!("mind_control:{bkey}:{tkey}");
+    if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
+    let Some(ans) = tray.reach_free_hinted(&id, &bkey, vec![format!("{move_in:.0}"), rule.to_string()]) else { return false; };
+    let say_mc = |tray: &mut Tray, shot: &mut ShootResult, text: String| {
+        tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: text.clone() });
+        shot.log.push(text);
+    };
+    if ans == "skip" { say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, stays put")); return true; }
+    let p = match push_answer(next, ti, &tkey, &ans) {
+        Ok(p) if p.to.iter().all(|v| v.is_finite()) => p,
+        Ok(_) => { tray.refuse_free(&id, format!("{rule}: {ans} is not a finite spot")); return true; }
+        Err(why) => { tray.refuse_free(&id, format!("{rule}: {why}")); return true; }
+    };
+    let from = next.positions[ti][p.model];
+    let (dx, dz) = (p.to[0] - from[0], p.to[2] - from[2]);
+    let dist_in = dx.hypot(dz) / IN2M;
+    if dist_in > move_in + 1e-3 {
+        tray.refuse_free(&id, format!("{rule}: {dist_in:.1}\" is over the {move_in:.0}\""));
+        return true;
+    }
+    let mut chain = vec![ti];
+    if seams.hero_attach { chain.extend(next.attached[ti].iter().copied()); }
+    if let Some(t) = terrain.filter(|t| t.is_valid()) {
+        let b = t.board_in();
+        let bounded = b[0] > 0.0 && b[1] > 0.0;
+        for q in chain.iter().flat_map(|&cm| &next.positions[cm]) {
+            let (nx, nz) = ((q[0] + dx) / IN2M, (q[2] + dz) / IN2M);
+            if bounded && (nx.abs() > b[0] * 0.5 + 1e-3 || nz.abs() > b[1] * 0.5 + 1e-3) {
+                tray.refuse_free(&id, format!("{rule}: spot moves {tname} off the table")); return true;
+            }
+            if t.solid_at(nx, nz) { tray.refuse_free(&id, format!("{rule}: a building is in the way")); return true; }
+        }
+    }
+    if dist_in < 1e-3 { say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, stays put")); return true; }
+    for cm in chain {
+        for q in next.positions[cm].iter_mut() { *q = [q[0] + dx, q[1], q[2] + dz]; }
+        let moved_to = next.positions[cm].clone();
+        tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to });
+    }
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) { next.mind_control_moved_round[ti] = next.round; }
+    say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, moved {dist_in:.1}\" in a straight line"));
+    true
 }
 
 
@@ -4542,13 +4618,13 @@ fn tray_precision_markers(
                     max_targets: 1,
                     ..UtilityBuff::default()
                 };
-                let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else { continue; };
-                Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
-                let tn = statics[next.roster.profile[ti]].name.clone();
                 if b.bonus == "per_placed_marker" {
                     // TARGET — the +X is a PERSISTENT record: every friendly
                     // attack against the marked unit folds it (both legs,
                     // `vs_hit_mod`), nothing is ever spent.
+                    let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else { continue; };
+                    Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
+                    let tn = statics[next.roster.profile[ti]].name.clone();
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
                     let picks = if v36 { tag_picks(statics, next, bearer, &probe, b.markers, true, seams, board).0 } else { vec![ti] };
                     let hit_mod = if v36 { 1 } else { b.markers };
@@ -4568,7 +4644,9 @@ fn tray_precision_markers(
                     }
                 } else {
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let (hit, per) = tag_picks(statics, next, bearer, &probe, b.markers, v36, seams, board);
+                    let Some((hit, per)) = tag_target_pick(statics, next, bearer, b, &probe, v36, seams, board, tray) else { continue; };
+                    Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
+                    let tn = statics[next.roster.profile[hit[0]]].name.clone();
                     for &u in &hit {
                         next.tag_markers[u] += per;
                     }
@@ -4587,6 +4665,45 @@ fn tray_precision_markers(
             }
         }
     }
+}
+
+/// Precision Tag target(s): `tag_target:<bearer>` (hints: `max:<X>` then enemy keys; 1 key stacks
+/// X tokens, 2..=X distinct keys at 3.6+ spread 1 each), else `tag_picks` (AI / unprobed).
+#[allow(clippy::too_many_arguments)]
+fn tag_target_pick(
+    statics: &[UnitStatic], next: &State, bearer: usize, b: &crate::unit::UtilityBuff,
+    probe: &UtilityBuff, v36: bool, seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
+) -> Option<(Vec<usize>, i64)> {
+    let key = next.roster.keys[bearer].clone();
+    let id = format!("tag_target:{key}");
+    let auto = || {
+        let (hit, per) = tag_picks(statics, next, bearer, probe, b.markers, v36, seams, board);
+        (!hit.is_empty()).then_some((hit, per))
+    };
+    if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return auto(); }
+    let options: Vec<usize> = precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
+    if options.is_empty() { return None; }
+    let max_spread = if v36 { b.markers.max(1) as usize } else { 1 };
+    let hints = std::iter::once(format!("max:{max_spread}"))
+        .chain(options.iter().map(|&u| next.roster.keys[u].clone())).collect();
+    let Some(pick) = tray.reach_free_hinted(&id, &key, hints) else { return auto(); };
+    let mut chosen: Vec<usize> = Vec::new();
+    for part in pick.split(',') {
+        if let Some(u) = options.iter().copied().find(|&u| next.roster.keys[u] == part) {
+            if !chosen.contains(&u) { chosen.push(u); continue; }
+        }
+        let name = |u: usize| statics[next.roster.profile[u]].name.clone();
+        let shown = next.roster.index.get(part).map_or_else(|| part.to_string(), |&u| name(u));
+        tray.refuse_free(&id, format!("Precision Tag: {} cannot tag {shown} - not an enemy within {}\" in line of sight", name(bearer), b.range_in));
+        return None;
+    }
+    if chosen.is_empty() || chosen.len() > max_spread {
+        let name = &statics[next.roster.profile[bearer]].name;
+        tray.refuse_free(&id, format!("Precision Tag: {name} can tag at most {max_spread} enemy unit{}", if max_spread == 1 { "" } else { "s" }));
+        return None;
+    }
+    let per = if chosen.len() >= 2 { 1 } else { b.markers };
+    Some((chosen, per))
 }
 
 /// The Spotter's target: the owner's answer to `spot_target:<bearer key>` (an
@@ -6336,6 +6453,14 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                 ) == Some(false)
             {
                 c.shielded = false;
+            }
+            // Shared 3.6.1 Artillery rule (pending 218): read the living joined unit, epoch lock only.
+            if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS) {
+                if let Some(on) = crate::unit::defence_family_live(
+                    host, alive, &heroes, &["Artillery"], rules_epoch,
+                ) {
+                    c.artillery_target_most_models = on;
+                }
             }
         }
     }
@@ -9042,10 +9167,12 @@ fn expected_melee_morale(
     let (score_su, score_tu) = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
         // 73: the loser TOOK more. Fear(X) rides the ENEMY's tally, and the
         // charger's own charge-move wounds count as taken by it.
+        // AoF: Regiments 3.6.1: each total also adds the ENEMY's full rows (`regiment::melee_rows`, 0 elsewhere).
         let su_taken = taken_by_su + self_wounds.max(0);
+        let rows = |u: usize| crate::regiment::melee_rows(state, u, seams.rules_epoch);
         (
-            taken_by_tu + chain_fear(statics, state, si, seams),
-            su_taken + chain_fear(statics, state, ti, seams),
+            taken_by_tu + chain_fear(statics, state, si, seams) + rows(si),
+            su_taken + chain_fear(statics, state, ti, seams) + rows(ti),
         )
     } else {
         // Below 73: the side that dealt fewer loses; self-wounds never count.
@@ -9603,17 +9730,35 @@ fn strike_phase_closest(
         let melee = &statics[next.roster.profile[*mi]].melee;
         sc.keep.iter().any(|&k| melee[k].takedown)
     });
-    let td_pick = if has_takedown && next.wounds[ti].len() >= 2 && tray.feed().is_some() {
+    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from pending epoch 192 the target's living joined Heroes
+    // are offered beside its models, as the volley offers them from 180.
+    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) {
+        next.attached[ti].iter().copied().filter(|&h| next.alive[h] > 0 && !next.wounds[h].is_empty()).collect()
+    } else {
+        Vec::new()
+    };
+    let (td_pick, td_hero) = if has_takedown && next.wounds[ti].len() + td_heroes.len() >= 2 && tray.feed().is_some() {
         let dead = tray.dead_slots(ti);
         let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(next.wounds[ti].len()).collect();
+        let options = slots.iter().copied().chain(td_heroes.iter().map(|&h| takedown_hero_token(h))).collect();
         let td_id = format!("takedown_model:{}:{}:melee", next.key(si), next.key(ti));
-        tray.wound_alloc(&td_id, slots.clone(), next.key(si))
-            .and_then(|v| v.first().copied())
-            .and_then(|s| slots.iter().position(|&x| x == s))
+        match tray.wound_alloc(&td_id, options, next.key(si)).and_then(|v| v.first().copied()) {
+            Some(s) => match takedown_hero_of(s) {
+                Some(h) => (None, Some(h)),
+                None => (slots.iter().position(|&x| x == s), None),
+            },
+            None => (None, None),
+        }
     } else {
-        None
+        (None, None)
     };
-    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, tray);
+    // Pending epoch 192: the picked joined Hero is a unit of [1] with its OWN Defense (the volley's shift since 180: its
+    // static Defense against the host's, on the defender's current Defense).
+    let td_own = td_hero.map(|h| {
+        let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);
+        (def.defense + hs.ctx.defense - us.ctx.defense, hs.name.clone())
+    });
+    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), tray);
     // WAVE 3, rules-must-log — the melee leg's Boost shape fired (no distance
     // here; the gated aliases never reach a melee save batch, exactly the
     // table's own `dist_in: -1.0` read, main.gd:6119).
@@ -9675,7 +9820,8 @@ fn strike_phase_closest(
     // LANDED, overkill included (`caused += td_dealt`, main.gd:7284), and the
     // table's order holds: Takedown, Deadly, then the pool.
     let mut dealt: i64 = shot.takedown_groups.iter().sum();
-    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), None), None, None);
+    let td_side = next.player[si];
+    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), td_hero), Some((tray, &ut.name, td_side)), None);
     let alloc_id = if set == StrikeSet::CounterOnly {
         format!("wound_alloc:{}:{}:melee:counter", next.key(si), next.key(ti))
     } else if charging {
@@ -10876,6 +11022,10 @@ fn tray_charge_closest(
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         b += charger_self_wounds + pre_melee_su;
         a += defender_self_wounds + pre_melee_tu;
+        // AoF: Regiments 3.6.1, Melee Resolution: each total adds the ENEMY's full rows (0 in every other system).
+        let (rows_si, rows_ti) = (crate::regiment::melee_rows(next, si, seams.rules_epoch), crate::regiment::melee_rows(next, ti, seams.rules_epoch));
+        a += rows_si;
+        b += rows_ti;
         // SHO-15b Scourge: phantom wounds a side's blocks earned count as wounds it TOOK, so they lift the enemy's
         // tally. The verdict without them names whether they decided this melee.
         let (a_base, b_base) = (a, b);
@@ -10886,11 +11036,13 @@ fn tray_charge_closest(
         // GF Core Rules v3.6.1 p. 1, Melee Results, and p. 2, Fear. Report the opposing
         // score as wounds taken. Split out Fear and label the remainder beyond attacks and Fear as self-inflicted.
         // The result line includes the Regeneration note. Scourge notes are separate and follow the result on the tray.
-        let tally = |struck: i64, taken: i64, fear: i64| {
+        let tally = |struck: i64, total: i64, fear: i64, rows: i64| {
+            let taken = total - rows;
             let mut extra = Vec::new();
             if fear > 0 { extra.push(format!("Fear: {fear}")); }
             if taken - struck - fear > 0 { extra.push(format!("self-inflicted: {}", taken - struck - fear)); }
-            if extra.is_empty() { taken.to_string() } else { format!("{taken} ({})", extra.join(", ")) }
+            let said = if extra.is_empty() { taken.to_string() } else { format!("{taken} ({})", extra.join(", ")) };
+            if rows > 0 { format!("{said} + {rows} enemy row{} = {total}", if rows == 1 { "" } else { "s" }) } else { said }
         };
         let verdict = match loser_with {
             Some(l) => format!("{} loses the melee", statics[next.roster.profile[l]].name),
@@ -10902,11 +11054,12 @@ fn tray_charge_closest(
         let cancelled = shot.regen_ignored - regen_ignored_before;
         let regen_note = if cancelled > 0 { format!(" ({cancelled} wound{} cancelled by Regeneration {} not count)", if cancelled == 1 { "" } else { "s" }, if cancelled == 1 { "does" } else { "do" }) } else { String::new() };
         let text = format!("Melee result: {sname} took {}, {tname} took {} — {verdict}{regen_note}",
-            tally(by_tu, b, chain_fear(statics, next, ti, seams)), tally(by_su, a, chain_fear(statics, next, si, seams)));
+            tally(by_tu, b, chain_fear(statics, next, ti, seams), rows_ti), tally(by_su, a, chain_fear(statics, next, si, seams), rows_si));
         say_melee(tray, next.player[si], text);
         shot.log.push(format!(
-            "[Melee result] {} took {b} wounds, {} took {a} (Fear and self-inflicted wounds count)",
-            statics[next.roster.profile[si]].name, statics[next.roster.profile[ti]].name
+            "[Melee result] {} took {b} wounds, {} took {a} (Fear and self-inflicted wounds count{})",
+            statics[next.roster.profile[si]].name, statics[next.roster.profile[ti]].name,
+            if rows_si + rows_ti > 0 { ", and the enemy's full rows" } else { "" }
         ));
         for (n, unit) in [(scourge_on_defender, ti), (scourge_on_charger, si)] {
             if n > 0 {
@@ -16933,6 +17086,7 @@ fn resolve_with(
     // --- Shaken recovery after an idle activation ---
     // The simulation keeps its recorded recovery: no flight counts here (a change would need a rules epoch).
     if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty(), false) {
+        crate::activation::shaken::recover(&mut next, si, &statics[pi_s], seams, dice);
         next.shaken[si] = false;
         // The table's idle recovery mirrors the cleared flag onto the unit's joined heroes (`_solo_mirror_shaken`).
         if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
@@ -17332,7 +17486,7 @@ mod d6a_tests {
 mod pair_dist_memo_tests {
     use super::*;
 
-    fn arr(seed: u64, n: usize) -> Vec<[f64; 3]> {
+    pub(super) fn arr(seed: u64, n: usize) -> Vec<[f64; 3]> {
         let mut s = seed | 1;
         (0..n)
             .map(|_| {

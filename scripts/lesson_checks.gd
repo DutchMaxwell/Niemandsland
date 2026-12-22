@@ -24,6 +24,7 @@ const KNOWN := [
 	"tag_terrain_is",
 	"obj_within",
 	"marker_result",
+	"practice",
 ]
 
 
@@ -112,6 +113,8 @@ static func _passes_one(check_name: String, args: Dictionary, now: Dictionary, b
 			return int(now_tags5[tag5].get("terrain", 0)) == int(args.get("type", 0))
 		"marker_result":
 			return _marker_result(args, now.get("last_score", {}), base.get("last_score", {}))
+		"practice":
+			return _practice(args.stage, args.step, now, base)
 		"obj_within":
 			var tag6 := String(args.get("tag", ""))
 			var now_tags6: Dictionary = now.get("tags", {})
@@ -149,4 +152,84 @@ static func _marker_result(args: Dictionary, score: Dictionary, base: Dictionary
 			return number == arrival
 		"later":
 			return arrival > 0 and number == arrival + 1
+	return false
+
+
+# GF and AoF Core Rules 3.6.1 p.1 Mission. Use the same tagged base and marker as
+# the round-end observation. Deployment and reserve legality come from the core.
+const MARKER_RANGE_IN := 3.0
+
+
+static func _practice(stage: String, step: String, now: Dictionary, base: Dictionary) -> bool:
+	var turn: Dictionary = now.get("placement_turn", {})
+	var placed: Dictionary = now.get("placements", {})
+	var result: Dictionary = placed.get("special", {})
+	var unit: Dictionary = now.get("tags", {}).get("special", {})
+	var score: Dictionary = now.get("last_score", {})
+	var confirmed: bool = result.get("stage") == stage and result.get("slot") == 1
+	match step:
+		"reserve":
+			var eligible: bool = unit.get("scout" if stage == "scout" else "reserve", false)
+			return turn.get("stage") == "main" and unit.get("on_tray", false) and eligible
+		"ordinary":
+			if not placed.get("line", {}).get("accepted", false):
+				return false
+			return result.is_empty() and placed.get("line", {}).get("stage") == "main" \
+				and placed.get("enemy_line", {}).get("stage") == "main"
+		"opening":
+			return score.get("round") == 1
+		"offer":
+			return turn.get("stage") == stage and turn.get("slot") == 1 and unit.get("ready", false)
+		"order":
+			return turn.get("stage") == "scout" and turn.get("slot") == 1
+		"warning":
+			return confirmed
+		"formation":
+			return result.accepted if confirmed else unit.get("scout_clear", false)
+		"enemy":
+			return confirmed and result.accepted
+		"scoring":
+			if not confirmed or not result.accepted:
+				return false
+			for i in score.get("owners", []).size():
+				var args := {"index": i, "tag": "special", "inches": MARKER_RANGE_IN,
+					"from": 0, "to": 1, "when": "opening"}
+				if _marker_result(args, score, base.get("last_score", {})):
+					return true
+		"landing":
+			if not confirmed or not result.accepted or unit.get("arrival_round") != result.round:
+				return false
+			var distances: Array = unit.get("obj_dist_in", [])
+			for i in distances.size():
+				if distances[i] <= MARKER_RANGE_IN and now.get("objective_owner_%d" % i) == 0:
+					return true
+		"arrival", "later", "contest", "enemy_seized":
+			return _ambush_score(step, score, base)
+	return false
+
+
+static func _ambush_score(step: String, score: Dictionary, base: Dictionary) -> bool:
+	var previous: Dictionary = base.get("last_score", {})
+	var landed: Array = base.get("tags", {}).get("special", {}).get("obj_dist_in", [])
+	var later := step in ["later", "contest"]
+	var arrival := previous if later else score
+	for i in arrival.get("owners", []).size():
+		if step == "arrival" and (i >= landed.size() or landed[i] > MARKER_RANGE_IN):
+			continue
+		var owner: int = arrival.owners[i]
+		if owner not in [0, 2]:
+			continue
+		if step == "later" and owner != 0:
+			continue
+		if step in ["enemy_seized", "contest"] and owner != 2:
+			continue
+		var args := {"index": i, "tag": "special", "inches": MARKER_RANGE_IN,
+			"from": 0, "to": owner, "when": "arrival"}
+		if not _marker_result(args, arrival, {} if later else previous):
+			continue
+		if not later:
+			return true
+		args.merge({"from": owner, "to": 1 if owner == 0 else 0, "when": "later"}, true)
+		if _marker_result(args, score, previous):
+			return true
 	return false

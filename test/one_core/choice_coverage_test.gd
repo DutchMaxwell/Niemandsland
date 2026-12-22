@@ -46,11 +46,13 @@ const SHAPES := {
 	"post_melee:*": {"scenario": "post_melee", "seats": ["solo", "hotseat", "online"]},
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
+	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
 	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
 	"push:*:*": {"scenario": "push", "seats": ["solo", "hotseat", "online"]},
 	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
 	"push_replace:*": {"scenario": "push_replace", "seats": ["hotseat", "online"]},
+	"mind_control:*:*": {"scenario": "mind_control", "seats": ["solo", "hotseat", "online"]},
 	"versatile_mode:*": {"scenario": "versatile", "seats": ["solo", "hotseat", "online"]},
 	"reanimation:*": {"scenario": "reanimation", "seats": ["solo", "hotseat"]},
 }
@@ -58,18 +60,22 @@ const SHAPES := {
 ## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why
 ## and where it belongs; the row is deleted when the choice is wired (test (4) goes red until it is).
 const KNOWN_GAPS := {
+	"shaken_pivot:*": {"scenario": "", "why": "the Regiments table prompt for a Shaken pivot is pending. "
+		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
 		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
 const NOT_CHOICE := {
+	"pivot": "the answer to shaken_pivot in signed degrees",
 	"slot": "an option of wound_alloc / takedown_model",
 	"hero": "an option of takedown_model",
 	"dead": "an option of the reanimation choice",
 	"spawn": "a roster key of a spawned unit",
 	"spell": "a rules-row key",
 	"pushed": "a free-answer hint of push_replace",
+	"max": "a free-answer hint of tag_target",
 }
 
 var _runner: GdUnitSceneRunner
@@ -277,6 +283,11 @@ func _probe(scenario: String) -> Dictionary:
 			prey.unit_properties["spot_markers"] = 2
 			return {"ids": CoreActivation.pending_choices(_main, spotter, _shoot(prey)),
 				"want": "spot_markers:%s:%s" % [spotter.unit_id, prey.unit_id]}
+		"tag_target":
+			var tagger := _unit(1, "Tagger", 0.0, {"faction_folder": "jackals", "rules": ["Precision Tag"]})
+			var prey := _unit(2, "Prey", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, tagger, _shoot(prey)),
+				"want": "tag_target:%s" % tagger.unit_id}
 		"strike_back":
 			var charger := _unit(2, "Charger", 0.0)
 			var holder := _unit(1, "Holder", 6.0)
@@ -297,6 +308,11 @@ func _probe(scenario: String) -> Dictionary:
 			var raider := _unit(2, "Raider", 0.0, gff)
 			var foe := _unit(1, "Foe", 12.0, gff)
 			return {"ids": CoreActivation.pending_choices(_main, raider, _shoot(foe)), "want": "push_replace:%s" % foe.unit_id}
+		"mind_control":
+			var psion := _unit(1, "Psion", 0.0, {"faction_folder": "jackals", "rules": ["Mind Control"]})
+			var foe := _unit(2, "Foe", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, psion, _shoot(foe)),
+				"want": "mind_control:%s:%s" % [psion.unit_id, foe.unit_id]}
 		"versatile":
 			var vets := _unit(1, "Vets", 0.0, {"rules": ["Versatile Attack"]})
 			var foe := _unit(2, "Foe", 12.0)

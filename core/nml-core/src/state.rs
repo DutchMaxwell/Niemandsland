@@ -478,6 +478,21 @@ pub struct Kit {
     pub wounds_max: i64,
 }
 
+/// AoF: Regiments Advanced Rules v3.6.1, Unit Facing and Formation (pp.5-6; design L14): a regiment's pose as the table
+/// set it. The anchor is the centre of the block's FRONT edge, kept with the facing and the starting size and never
+/// derived from the surviving models (casualties come off the last rank, so they never move it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RegimentPose {
+    /// The tray's yaw, Godot's `rotation.y` in radians: the front is the tray's local +Z.
+    pub facing_rad: f64,
+    /// The centre of the front edge, world `[x, y, z]` in metres.
+    pub anchor: [f64; 3],
+    /// Models per full rank (files).
+    pub frontage: u8,
+    /// The unit's models at the start of the game.
+    pub start_models: u16,
+}
+
 /// The dynamic layer. `#[derive(Clone)]` reproduces `BattleSim.clone_state`
 /// battle_sim.gd:463-505 exactly: positions/wounds/radii/mods/objectives/
 /// markers_meta/destroy_seq are deep, roster + profiles + mods_base + los + the
@@ -542,6 +557,9 @@ pub struct State {
     /// kept like `cmd_bearer`. EMPTY (or a unit past its end) = the Musician rides with `cmd_bearer` (one model carries
     /// both, every record before it). Read through `musician_bearer`.
     pub cmd_musician: Vec<Option<usize>>,
+    /// AoF: Regiments (RG-01, design L14): per unit, the pose the table set on a regiment's tray, `None` for every other
+    /// unit. EMPTY = no unit carries one (every record before it, every other game system: readers use `regiment::block`).
+    pub regiment: Vec<Option<RegimentPose>>,
     pub mods: Vec<Mods>,
     pub mods_base: Vec<Rc<Mods>>,
     /// `capture()`'s attachment keys resolved to ROSTER indices — battle_sim.gd:

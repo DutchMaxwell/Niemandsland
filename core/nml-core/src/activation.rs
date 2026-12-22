@@ -18,6 +18,8 @@ use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
+pub(crate) mod shaken;
+
 /// One thing the table tells the core during an activation, in order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
@@ -1139,6 +1141,9 @@ const SPOT_MARKERS: &str = "spot_markers:";
 /// The owner's Precision Spotter target (`spot_target:<bearer>`, a free answer: an enemy key in the entry's range and sight, the core
 /// refuses any other); no answer spots the nearest (the AI's rule).
 const SPOT_TARGET: &str = "spot_target:";
+/// The owner's Precision Tag target (`tag_target:<bearer>`, a free answer: one enemy key to stack X tokens, or at 3.6+ 2..=X
+/// comma-separated enemy keys to spread 1 token each); no answer keeps the automatic `tag_picks` rule (AI and recorded games).
+const TAG_TARGET: &str = "tag_target:";
 /// E-24: the ids of the defender's strike-back choice (`strike_back:<charger>:<defender>`, options `strike` / `hold`) start with this.
 const STRIKE_BACK: &str = "strike_back:";
 /// Step 29b: the ids of the defender's Blast split choice (`blast_split:<shooter>:<target>`) start with this.
@@ -1146,6 +1151,8 @@ const BLAST_SPLIT: &str = "blast_split:";
 /// Step 29d: the attacker's push (`push:<attacker>:<target>`, push | no) and its spot (`push_to:<attacker>:<target>`).
 const PUSH: &str = "push:";
 const PUSH_TO: &str = "push_to:";
+/// Owner's straight-line push spot for Mind Control and its spell twins (`mind_control:<bearer>:<target>`).
+const MIND_CONTROL: &str = "mind_control:";
 /// Step 29d-2: the defender's own placement of the pushed unit's other models (`push_replace:<target>`).
 const PUSH_REPLACE: &str = "push_replace:";
 /// Post-melee consolidation or 1" pull-back (`post_melee:<unit>`), answered by the moving unit's owner.
@@ -1266,6 +1273,13 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     });
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
+    let recovering = at.is_some_and(|i| state.shaken[i] && shaken::block_at(state, i, seams.rules_epoch).is_some());
+    if recovering && (declared != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
+        || charge.is_some() || teleport.is_some() || !casts.is_empty()
+        || placed.as_ref().is_some_and(|(p, trails)| p != start || !trails.is_empty()))
+    {
+        return ActStep::Refused { index: at_intent, reason: format!("Shaken: {name} must stay idle.") };
+    }
     if rush_blocks_shooting(kind) && shoot.is_some() {
         let own_qs = rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT)
             && at.is_some_and(|si| crate::sim::has_quick_shot(&statics[state.roster.profile[si]], state, si));
@@ -1293,9 +1307,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     for (i, x) in t.iter().enumerate() {
         let Input::Choice { id, option } = x else { continue };
         if id.starts_with(TAKEDOWN_MODEL) && id.ends_with(":melee") {
-            let slot = option.strip_prefix("slot:").and_then(|s| s.parse::<usize>().ok());
+            // From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a joined Hero answers `hero:<key>`, carried as its pick token
+            // (`sim::takedown_hero_token`); the melee offers it only from 192, so an older transcript's answer is refused there.
+            let hero = option.strip_prefix("hero:").and_then(|k| state.roster.index.get(k)).map(|&h| crate::sim::takedown_hero_token(h));
+            let slot = option.strip_prefix("slot:").and_then(|s| s.parse::<usize>().ok()).or(hero);
             if !option.is_empty() && slot.is_none() {
-                return ActStep::Refused { index: i, reason: format!("{option} is not a slot (slot:<n>) for {id}") };
+                return ActStep::Refused { index: i, reason: format!("{option} is not a slot (slot:<n>) or a joined Hero (hero:<key>) for {id}") };
             }
             wound.retain(|w| w.1 != *id);
             wound.push((i, id.clone(), slot.map(|n| vec![n])));
@@ -1338,7 +1355,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
-        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) {
+        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) || id.starts_with(MIND_CONTROL)
+            || (recovering && *id == shaken::pivot_id(unit)) {
             free.retain(|w| w.1 != *id);
             free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
@@ -1366,7 +1384,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else {
             return ActStep::Refused {
                 index: i,
-                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {SPOT_TARGET}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE} or {VERSATILE_MODE})"),
+                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {SPOT_TARGET}, {TAG_TARGET}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE}, {MIND_CONTROL} or {VERSATILE_MODE})"),
             };
         }
     }
@@ -1542,7 +1560,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else if c.answer.is_none() {
             events.push((*at, c.order, Pending::Ask {
                 id: c.id.clone(),
-                options: options.iter().map(|s| format!("slot:{s}")).collect(),
+                options: options.iter().map(|&s| match crate::sim::takedown_hero_of(s) {
+                    Some(h) => format!("hero:{}", state.roster.keys[h]),
+                    None => format!("slot:{s}"),
+                }).collect(),
                 owner: owner.clone(),
                 lines: c.lines.clone(),
                 landings: c.landings.clone(),
@@ -2166,7 +2187,7 @@ mod tests {
         Input::Placed { at, trails: Vec::new() }
     }
 
-    fn intent(kind: i64, shoot: Option<&str>) -> Input {
+    pub(super) fn intent(kind: i64, shoot: Option<&str>) -> Input {
         Input::Intent { kind, shoot: shoot.map(String::from), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }
     }
 
@@ -6629,6 +6650,10 @@ mod caster_once_tests;
 #[cfg(test)]
 #[path = "tests/activation_token_drain.rs"]
 mod token_drain_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_shaken_pivot.rs"]
+mod shaken_pivot_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {

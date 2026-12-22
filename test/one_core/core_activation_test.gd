@@ -1189,6 +1189,58 @@ func test_the_unit_and_model_order_of_a_table_is_not_in_the_digest() -> void:
 		.is_equal(CoreActivation.digest(_digest_units()))
 
 
+## A one-model AoF:R regiment whose model sits at the tray origin: turning the tray leaves the model's position
+## where it was, so only the row's facing field can tell two differently turned tables apart.
+func _regiment_at_yaw(unit_name: String, yaw_deg: float) -> Regiment:
+	SoloHarness.start(_main, [2])
+	var gu := ParityTable._make_unit(_main, {"player": 1, "name": unit_name, "models": 1, "x_in": 0.0,
+		"z_step_in": 1.0, "quality": 4, "defense": 4, "tough": 1, "game_system": "aofr",
+		"faction_folder": "vampiric_undead", "rules": []}, {})
+	gu.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	var reg: Regiment = _main.opr_army_manager.form_regiment(gu)
+	reg.tray.rotation.y = deg_to_rad(yaw_deg)
+	return reg
+
+
+func test_a_regiment_rows_carry_its_facing_and_frontage_and_loose_rows_stay_unchanged() -> void:
+	var straight := _regiment_at_yaw("Block A", 0.0)
+	var turned := _regiment_at_yaw("Block B", 30.0)
+	assert_str(CoreActivation.digest([turned.game_unit])).override_failure_message("a different tray yaw has the same digest") \
+		.is_not_equal(CoreActivation.digest([straight.game_unit]))
+	var a: Array = CoreActivation.rows([straight.game_unit])[0]
+	var b: Array = CoreActivation.rows([turned.game_unit])[0]
+	assert_int(a.size()).override_failure_message("a regiment row carries yaw and frontage: %s" % [a]).is_equal(6)
+	assert_int(int(a[4])).override_failure_message("yaw in whole milli-degrees: %s" % [a]).is_equal(0)
+	assert_int(int(a[5])).is_equal(1)
+	assert_int(int(b[4])).override_failure_message("yaw in whole milli-degrees: %s" % [b]).is_equal(30000)
+	assert_array(a[3]).override_failure_message("the two tables' model rows agree: %s / %s" % [a, b]).is_equal(b[3])
+	var wider := _regiment_at_yaw("Block C", 0.0)
+	wider.frontage = 3
+	assert_int(int(CoreActivation.rows([wider.game_unit])[0][5])).is_equal(3)
+	assert_str(CoreActivation.digest([wider.game_unit])).override_failure_message("a different frontage has the same digest") \
+		.is_not_equal(CoreActivation.digest([straight.game_unit]))
+	var loose := _unit(1, "Loose")
+	var m: ModelInstance = loose.models[0]
+	var want: Array = [[loose.unit_id, false, false, [[m.model_index, m.wounds_current, true,
+		[roundi(m.node.global_position.x * 1000.0), roundi(m.node.global_position.z * 1000.0)]]]]]
+	assert_array(CoreActivation.rows([loose])).override_failure_message("a loose unit's row changed shape") \
+		.is_equal(want)
+
+
+func test_a_regiment_facing_at_the_wrap_has_one_value() -> void:
+	var reg := _regiment_at_yaw("Block Wrap", 180.0)
+	var at_pi: Array = CoreActivation.rows([reg.game_unit])
+	reg.tray.rotation.y = -PI
+	var at_minus_pi: Array = CoreActivation.rows([reg.game_unit])
+	reg.tray.rotation.y = PI
+	reg.tray.follow_members(RegimentTray.collect_members(reg.game_unit).nodes)
+	var after_write: Array = CoreActivation.rows([reg.game_unit])
+	assert_array(at_minus_pi).override_failure_message("PI and -PI rows differ: %s / %s" % [at_pi, at_minus_pi]) \
+		.is_equal(at_pi)
+	assert_array(after_write).override_failure_message("a global_position write wrapped the yaw: %s / %s" % [at_pi, after_write]) \
+		.is_equal(at_pi)
+
+
 func test_touched_units_are_both_joined_chains_and_a_null_target_is_the_actor_side() -> void:
 	var actor := _unit(1, "Rifles")
 	var hero := _unit(1, "Captain")

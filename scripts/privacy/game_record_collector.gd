@@ -76,11 +76,16 @@ func build_record() -> Dictionary:
 ## The opponent a resolved grade stands for — the same resolution that prints main's "opponent:" line:
 ## "planner_v0" is Erlkönig (the search planner on the packed net, hashed by the net's sha256; the
 ## developer's loopback brain has no packed file to hash), every other grade is the classic tree.
-static func opponent_brain(grade: String, dev_brain: bool, brain_sha: String) -> Dictionary:
+## `off_for_system`: the brain loaded but does not play this game system (SoloController.brain_plays_table); the
+## search runs on its hand leaf and the start line says why. The record keeps only engine, id and hash.
+static func opponent_brain(grade: String, dev_brain: bool, brain_sha: String, off_for_system := false) -> Dictionary:
 	if grade == "planner_v0":
 		if dev_brain:
 			return {"engine": "erlkoenig", "id": "loopback", "hash": ""}
-		return {"engine": "erlkoenig", "id": "hand" if brain_sha.is_empty() else "onnx", "hash": brain_sha}
+		var b := {"engine": "erlkoenig", "id": "hand" if brain_sha.is_empty() else "onnx", "hash": brain_sha}
+		if off_for_system:
+			b["off_for_system"] = true
+		return b
 	return {"engine": "classic", "id": grade, "hash": ""}
 
 
