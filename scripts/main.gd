@@ -3753,6 +3753,7 @@ func core_activation_start(gu: GameUnit) -> bool:
 	var host := _solo_combat_unit(gu)
 	var rean_before: Variant = host.unit_properties.get("reanimated_round") if host != null else null
 	var start_acted: bool = await begin_activation(gu)
+	if await TeleportLanding.offer(self, gu): start_acted = true
 	if not CoreActivation.open_session(self, gu, rean_before):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
@@ -3932,6 +3933,7 @@ func core_activation_ended(gu: GameUnit, ended: bool) -> void:
 	var target: GameUnit = CoreActivation.last_target
 	CoreActivation.last_target = null
 	if gu != null and ended:   # step 52c: `ended`, as a round end may have refreshed the flag
+		gu.unit_properties.erase("teleport_activation")
 		CoreActivation.announce(self, gu, target)
 
 
@@ -9085,6 +9087,7 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 		return
 	# one-core-beats DOOR-2b: the Utility Buff family and Precision Tag are the core's (its Fire resolves the pre-attack slot);
 	# no table beat at the attack door.
+	if not melee: await CoreActivation.aim_landing(self, unit)
 	_solo_target_mode = {"unit": unit, "melee": melee}
 	if melee:
 		# The targeting cleanup owns this banner, including a cancelled pick.
@@ -9653,7 +9656,7 @@ func _solo_end_targeting() -> void:
 ## via main._unhandled_input below (object_manager defers the mouse while targeting); ESC arrives via
 ## _unhandled_key_input. Returns true when the event was consumed.
 func _solo_targeting_input(event: InputEvent) -> bool:
-	if _solo_target_mode.is_empty():
+	if _solo_target_mode.is_empty() or has_node("TeleportLanding"):
 		return false
 	# Automodus 1.8f: in the shot pick after a point Advance, Enter shoots the pre-marked suggestion.
 	var key := event as InputEventKey
@@ -9738,6 +9741,7 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 			var melee: bool = bool(_solo_target_mode.get("melee", false))
 			if target == null or not _engine_enemy(attacker, target):
 				return true   # swallow the click; stay in targeting mode (a reserve unit is off-table)
+			if melee: await CoreActivation.aim_landing(self, attacker, target)
 			var verdict := _solo_validate_target(attacker, target, melee)
 			if verdict != "":
 				_solo_log_target_refusal(target, verdict)
