@@ -1460,11 +1460,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var spot: Dictionary = {} if ai else (_sessions.get(unit.unit_id, {}) as Dictionary).get("spot_pick", {})
 	var declared := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent")
 	var round_no: int = main.opr_army_manager.current_round
-	var stood: bool = main.opr_army_manager.game_units.get(unit.unit_id) == unit
+	var session: Variant = _sessions.get(unit.unit_id)
 	for step in MAX_STEPS:
-		# A question or another table's dice were waited for: the round, or the whole table, may be gone by now.
+		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
 		if not ai and step > 0 and (main.opr_army_manager.current_round != round_no
-				or (stood and main.opr_army_manager.game_units.get(unit.unit_id) != unit)):
+				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))):
 			main._log_rule_event(BattleLog.Category.GENERAL,
 				"%s's action is cut short and has no effect: %s" % [unit.get_name(), "its round is over"
 				if main.opr_army_manager.current_round != round_no else "the table was loaded anew"])
