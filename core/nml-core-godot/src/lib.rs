@@ -523,32 +523,6 @@ impl NmlCore {
         vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
     }
 
-    #[func]
-    fn instinctive_check(&mut self, h: i64, unit: GString, kind: i64, targets: PackedStringArray) -> VarDictionary {
-        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle"); };
-        let seams = self.seams_for_step();
-        let board = self.header.as_ref().map(|hd| &hd.terrain).filter(|t| t.is_valid());
-        let slot = self.slab[i].as_ref().unwrap();
-        let state = &slot.cap.state;
-        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit"); };
-        let mut refused = VarDictionary::new();
-        for t in targets.as_slice() {
-            let tk = t.to_string();
-            if let Some(why) = state.roster.index.get(&tk).copied()
-                .and_then(|ti| nml_core::sim::instinctive_target_refusal(&slot.statics, state, board, si, kind, ti, seams))
-            {
-                refused.set(tk, why);
-            }
-        }
-        let declined = targets.is_empty()
-            .then(|| nml_core::sim::instinctive_declined_line(&slot.statics, state, board, si, seams)).flatten();
-        let (mk, mt) = targets.is_empty()
-            .then(|| nml_core::sim::instinctive_mandatory_attack(&slot.statics, state, board, si, seams)).flatten()
-            .map_or((-1i64, ""), |(k, e)| (k, state.key(e)));
-        vdict! { "ok" => true, "refused" => &refused, "declined" => declined.unwrap_or_default(),
-            "mandatory_kind" => mk, "mandatory_target" => mt }
-    }
-
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
     #[func]
     fn rush_blocks_shooting(&self, kind: i64) -> bool {

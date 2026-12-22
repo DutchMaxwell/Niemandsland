@@ -5296,6 +5296,13 @@ fn nearest_valid_for(
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
 }
 
+pub fn instinctive_has_valid(
+    statics: &[UnitStatic], state: &State, board: Option<&Terrain>, si: usize, charge: bool, seams: Seams,
+) -> bool {
+    instinctive_active(statics, state, si, seams.rules_epoch)
+        && nearest_valid_for(statics, state, board, si, charge, seams).is_some()
+}
+
 /// `EPOCH_199_MARK_GRANTS` (199): refuses a shot/charge outside the 0.5" tie band of the closest valid target.
 pub fn instinctive_target_refusal(
     statics: &[UnitStatic], state: &State, board: Option<&Terrain>,
@@ -16540,7 +16547,11 @@ fn resolve_with(
                                 att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
                                     && closest_shot(&next);
                                 let inst_ok = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-                                    att.target_closest && closest_shot(state)
+                                    if instinctive_has_valid(statics, state, shot_board, *mi, false, seams) {
+                                        closest_shot(state)
+                                    } else {
+                                        att.target_closest
+                                    }
                                 } else {
                                     instinctive_applies(&next, *mi, g.ti, seams.rules_epoch)
                                 };

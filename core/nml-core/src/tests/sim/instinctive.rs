@@ -365,14 +365,35 @@ use super::*;
         assert!(matches!(step_activation(&statics, &st, "att", &board, s199, &charge_far, false), ActStep::Refused { .. }));
         assert!(matches!(step_activation(&statics, &st, "att", &board, s198, &charge_far, false), ActStep::NeedRoll { .. }));
 
-        // Point 5: Advancing 6" toward Far (now 5" vs Near 14") must STILL be refused at 199 (pre-move target pinned).
-        let adv_far = vec![
+        // Point 5 + pre-move target pinning: advancing 6" past the middle toward Far (now 5" vs Near 14")
+        // keeps pre-move Near as the fixed target: Near shoots with +1, Far is refused, and Near without moving shoots with +1.
+        let adv_at = |at_x: f64, who: &str| vec![
             Input::Begin,
-            Input::Placed { at: vec![[-6.0 * IN2M, 0.0, 0.0], [-6.0 * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None },
-            Input::Intent { kind: ADVANCE, shoot: Some("far".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
+            Input::Placed { at: vec![[at_x * IN2M, 0.0, 0.0], [at_x * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None },
+            Input::Intent { kind: ADVANCE, shoot: Some(who.into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
         ];
-        assert!(matches!(step_activation(&statics, &st, "att", &board, s199, &adv_far, false), ActStep::Refused { .. }),
-            "advancing toward Far must still be refused when Near was closer pre-move");
+        let r_near_moved = step_activation(&statics, &st, "att", &board, s199, &adv_at(-6.0, "near"), false);
+        assert!(matches!(r_near_moved, ActStep::NeedRoll { target: 3, .. }),
+            "Near after advancing past middle must still shoot with +1: got {r_near_moved:?}");
+        let r_far_moved = step_activation(&statics, &st, "att", &board, s199, &adv_at(-6.0, "far"), false);
+        assert!(matches!(r_far_moved, ActStep::Refused { ref reason, .. } if reason.contains("Near")),
+            "Far after advancing past middle must be refused naming Near: got {r_far_moved:?}");
+        let r_near_still = step_activation(&statics, &st, "att", &board, s199, &adv_at(0.0, "near"), false);
+        assert!(matches!(r_near_still, ActStep::NeedRoll { target: 3, .. }),
+            "Near without moving must shoot with +1: got {r_near_still:?}");
+
+        // When NO target was valid before moving (both out of 24" range at 26"/29"), advancing 6" into range
+        // falls back to the moved board: nearer enemy (20") shoots with +1, farther (23") is refused.
+        let (st_far, statics_far, _) = instinctive_fixture(26.0, 29.0);
+        let adv_in = |who: &str| vec![
+            Input::Begin,
+            Input::Placed { at: vec![[6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None },
+            Input::Intent { kind: ADVANCE, shoot: Some(who.into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
+        ];
+        assert!(matches!(step_activation(&statics_far, &st_far, "att", &board, s199, &adv_in("near"), false), ActStep::NeedRoll { target: 3, .. }),
+            "post-move Near must shoot with +1 when no target was valid pre-move");
+        assert!(matches!(step_activation(&statics_far, &st_far, "att", &board, s199, &adv_in("far"), false), ActStep::Refused { ref reason, .. } if reason.contains("Near")),
+            "post-move Far must be refused when no target was valid pre-move");
 
         // Ending without attack at 199: Done (never blocked) + 1 instinctive log line; 0 when Shaken or at 198.
         let idle = vec![Input::Begin, Input::Intent {

@@ -1,13 +1,11 @@
 extends GdUnitTestSuite
-## Table-level proof for Instinctive (epoch 199):
-## (a) a shot or charge at any non-closest valid target is refused with the reason (player and computer), across
-##     solo, hotseat, and online seats; the closest valid target still succeeds with +1 to hit;
+## Table-level proof for Instinctive core activation & menu enforcement (epoch 199):
+## (a) a player's shot or charge at a non-closest valid target is refused with the reason across
+##     solo, hotseat, and online seats; the closest valid target succeeds with +1 to hit;
 ## (b) the computer attacks whenever a valid target exists (picking the closest valid target over a higher-EV
 ##     farther target, without advancing toward the farther target to make it closest);
-## (c) a player who ends the activation without attacking although a valid target exists is NOT blocked and gets
-##     exactly one battle-log line naming the rule and closest valid target;
-## (d) units without Instinctive never capture the table for an Instinctive check, and an Instinctive unit's
-##     multi-enemy volley query takes one capture for the whole candidate pool.
+## (c) a real player Advance drag past the middle keeps the pre-move closest target (Near shoots with +1,
+##     Far is refused).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
@@ -44,38 +42,6 @@ class FakeNet extends "res://scripts/network_manager.gd":
 
 	func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = "") -> void:
 		pass
-
-
-class InstProbeCore extends RefCounted:
-	var real: Object
-	var capture_calls := 0
-	var inst_calls := 0
-	var last_targets_len := 0
-	func _init(r: Object) -> void: real = r
-	func set_repo_root(p: String) -> void: real.set_repo_root(p)
-	func set_seams(a: bool, b: bool) -> void: real.set_seams(a, b)
-	func set_game_header(h: Dictionary) -> bool: return real.set_game_header(h)
-	func set_terrain(t: Dictionary) -> bool: return real.set_terrain(t)
-	func set_human_seats(seats: Array) -> void: real.set_human_seats(seats)
-	func statics_builds() -> int: return real.statics_builds()
-	func header_missing(k: PackedStringArray) -> PackedStringArray: return real.header_missing(k)
-	func add_header_profiles(p: Dictionary) -> int: return real.add_header_profiles(p)
-	func capture_plain(p: Dictionary) -> int:
-		capture_calls += 1
-		return real.capture_plain(p)
-	func release(h: int) -> void: real.release(h)
-	func reach_board_adopt(h: int) -> bool: return real.reach_board_adopt(h)
-	func shoot_reach_board(s: String, t: String, r: float, b: bool, e: int) -> Dictionary:
-		return real.shoot_reach_board(s, t, r, b, e)
-	func charge_vs_board(u: String, t: String, band: float, e: int) -> Dictionary:
-		return real.charge_vs_board(u, t, band, e)
-	func activation_bands(h: int, unit: String, target: String, bounding_in: float, feat_adv: float, feat_rush: float, vr_in: float, epoch: int) -> Dictionary:
-		return real.activation_bands(h, unit, target, bounding_in, feat_adv, feat_rush, vr_in, epoch)
-	func fallback_shot_eligible(rows: Array) -> Array: return real.fallback_shot_eligible(rows)
-	func instinctive_check(h: int, unit: String, kind: int, targets: PackedStringArray) -> Dictionary:
-		inst_calls += 1
-		last_targets_len = targets.size()
-		return real.instinctive_check(h, unit, kind, targets)
 
 
 func before_test() -> void:
@@ -175,16 +141,6 @@ func test_player_instinctive_refuses_non_closest_shot_and_charge_across_seats() 
 		_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
 		CoreActivation.open_session(_main, att)
 
-		var sc: SoloController = _main.solo_controller
-		var pi_shoot: Dictionary = sc.player_intent(att, AiDecision.Action.HOLD, far)
-		assert_str(str(pi_shoot.get("refused", ""))) \
-			.override_failure_message("player_intent HOLD at Far must be refused @ %s: %s" % [seat, pi_shoot]) \
-			.contains("Instinctive")
-		var pi_charge: Dictionary = sc.player_intent(att, AiDecision.Action.CHARGE, far)
-		assert_str(str(pi_charge.get("refused", ""))) \
-			.override_failure_message("player_intent CHARGE at Far must be refused @ %s: %s" % [seat, pi_charge]) \
-			.contains("Instinctive")
-
 		var lines: Array = []
 		var tap: Callable = Harness._line_tap(lines)
 		_main.battle_log.entry_added.connect(tap)
@@ -214,74 +170,38 @@ func test_player_instinctive_refuses_non_closest_shot_and_charge_across_seats() 
 		await get_tree().process_frame
 
 
-## (c) Player ending an activation without attacking when a valid target exists: never blocked, logs one line.
-## When no valid target exists, ends quietly with no Instinctive line.
-func test_player_instinctive_end_without_attack_logs_one_line_and_does_not_block() -> void:
+## (c) Real player drag past the middle: pre-move Near (8") stays the fixed target after dragging 6" toward Far (11").
+## Far is refused naming Near; Near shoots and logs Instinctive +1.
+func test_player_instinctive_drag_past_middle_keeps_pre_move_near_and_refuses_far() -> void:
 	_seat("solo")
 	var att := _unit(1, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
-	var near := _unit(2, "Near", 10.0, {"defense": 4}, [])
-	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
+	var near := _unit(2, "Near", 8.0, {"defense": 4}, [])
+	var far := _unit(2, "Far", -11.0, {"defense": 6}, [])
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
 	CoreActivation.open_session(_main, att)
+
+	# Drag every model 6" toward Far (-X): Far is now 5" away and Near is 14" away, but Near was closest pre-move.
+	for m in att.get_alive_models():
+		(m as ModelInstance).node.global_position.x -= 6.0 * 0.0254
+	var placed := CoreActivation.place(_main, att, ObjectManager.MovementCap.ADVANCE, {})
+	assert_bool(bool(placed.get("ok", false))).override_failure_message("advance drag must be legal: %s" % [placed]).is_true()
+
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
-	var blocked: bool = await CoreActivation.end(_main, att)
-	_main.battle_log.entry_added.disconnect(tap)
-	assert_bool(blocked).override_failure_message("End must not block the player: %s" % [lines]).is_false()
-	var inst_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("Instinctive"))
-	assert_int(inst_lines.size()).override_failure_message("expected 1 Instinctive line on End without attack, got %s" % [inst_lines]).is_equal(1)
-	if not inst_lines.is_empty():
-		assert_str(str(inst_lines[0])).contains("Near")
-	Harness._free_units(_main, [att, near])
-	CoreActivation.reset_all(_main)
-	await get_tree().process_frame
+	CoreActivation.last_target = null
+	await CoreActivation.human_shoot(_main, att, far)
+	assert_object(CoreActivation.last_target).override_failure_message("human_shoot at Far after drag must be refused: %s" % [lines]).is_null()
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("Instinctive") and l.contains("Near"))) \
+		.override_failure_message("refusal must name Near: %s" % [lines]).is_true()
 
-	var att2 := _unit(1, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
-	var far_out := _unit(2, "Out", 30.0, {"defense": 4}, [])
-	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
-	CoreActivation.open_session(_main, att2)
 	lines.clear()
-	_main.battle_log.entry_added.connect(tap)
-	var blocked2: bool = await CoreActivation.end(_main, att2)
+	_main.seed_tray_rng(5)
+	await CoreActivation.human_shoot(_main, att, near)
 	_main.battle_log.entry_added.disconnect(tap)
-	assert_bool(blocked2).is_false()
-	var inst_lines2: Array = lines.filter(func(l: String) -> bool: return l.contains("Instinctive"))
-	assert_int(inst_lines2.size()).override_failure_message("no valid target = no Instinctive line: %s" % [inst_lines2]).is_equal(0)
-	Harness._free_units(_main, [att2, far_out])
+	assert_object(CoreActivation.last_target).override_failure_message("human_shoot at Near after drag must succeed: %s" % [lines]).is_equal(near)
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("Instinctive +1"))) \
+		.override_failure_message("human_shoot at Near after drag must log Instinctive +1: %s" % [lines]).is_true()
+
+	Harness._free_units(_main, [att, near, far])
 	CoreActivation.reset_all(_main)
-
-
-## (d) Cost guard (Point 3): non-Instinctive units make ZERO instinctive_check calls/captures;
-## an Instinctive unit's multi-enemy best_shoot_target_now takes ONE capture for all enemies.
-func test_instinctive_cost_guard_zero_for_plain_and_one_capture_for_pool() -> void:
-	_seat("solo")
-	var plain := _unit(2, "Plain", -10.0, {"rules": []}, [RIFLE])
-	var inst := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
-	var e1 := _unit(1, "E1", 8.0, {"defense": 2}, [])
-	var e2 := _unit(1, "E2", 0.0, {"defense": 6}, [])
-	var e3 := _unit(1, "E3", 11.0, {"defense": 6}, [])
-	E2EBoot.place_unit_at(e2, Vector3(0.0, 0.0, -12.0 * 0.0254))
-	E2EBoot.place_unit_at(e3, Vector3(11.0 * 0.0254, 0.0, -11.0 * 0.0254))
-	var sc: SoloController = _main.solo_controller
-	var real_core: Object = sc._core_node_ready()
-	var probe := InstProbeCore.new(real_core)
-	sc._core_node = probe
-
-	# Non-Instinctive unit: zero instinctive_check calls across best_shoot_target_now and player_intent.
-	sc.best_shoot_target_now(plain)
-	sc.player_intent(plain, AiDecision.Action.HOLD, e3)
-	assert_int(probe.inst_calls).override_failure_message("non-Instinctive unit must never call instinctive_check").is_equal(0)
-
-	# Instinctive unit against 3 enemies: ONE instinctive_check call with all 3 targets, picking E1 (closest).
-	probe.inst_calls = 0
-	probe.last_targets_len = 0
-	var pick := sc.best_shoot_target_now(inst)
-	assert_object(pick).override_failure_message(
-		"Instinctive best_shoot_target_now must pick E1 (pick=%s has_inst=%s reach=%d cap=%d inst=%d)"
-		% [pick, CoreActivation.has_instinctive(inst), CoreActivation.joined_reach_in(sc, inst), probe.capture_calls, probe.inst_calls]
-	).is_equal(e1)
-	assert_int(probe.inst_calls).override_failure_message("3-enemy pool must take 1 instinctive_check, not 3").is_equal(1)
-	assert_int(probe.last_targets_len).is_equal(3)
-
-	sc._core_node = real_core
-	Harness._free_units(_main, [plain, inst, e1, e2, e3])

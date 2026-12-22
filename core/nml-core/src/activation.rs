@@ -1603,21 +1603,22 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             tr.positions[si] = p.iter().take(tr.positions[si].len()).copied().collect();
             tr
         });
-        let targets: Vec<&str> = if kind == CHARGE {
-            action.charge.as_deref().into_iter().collect()
+        let check_st = if kind != CHARGE && !crate::sim::instinctive_has_valid(statics, state, board, si, false, seams) {
+            trial.as_ref().unwrap_or(state)
         } else {
-            action.shoot.as_deref().into_iter()
-                .chain(action.split.iter().flatten().map(|s| s.target.as_str())).collect()
+            state
         };
-        for ti in targets.iter().filter_map(|k| state.roster.index.get(*k).copied()) {
-            let post = (kind != CHARGE).then_some(trial.as_ref()).flatten();
-            if let Some(reason) = crate::sim::instinctive_target_refusal(statics, state, board, si, kind, ti, seams)
-                .or_else(|| post.and_then(|tr| crate::sim::instinctive_target_refusal(statics, tr, board, si, kind, ti, seams)))
-            {
-                return ActStep::Refused { index: at_intent, reason };
+        let mut attacked = false;
+        let keys = if kind == CHARGE { action.charge.as_deref() } else { action.shoot.as_deref() };
+        for k in keys.into_iter().chain(action.split.iter().flatten().map(|s| s.target.as_str())) {
+            attacked = true;
+            if let Some(&ti) = check_st.roster.index.get(k) {
+                if let Some(reason) = crate::sim::instinctive_target_refusal(statics, check_st, board, si, kind, ti, seams) {
+                    return ActStep::Refused { index: at_intent, reason };
+                }
             }
         }
-        if targets.is_empty() {
+        if !attacked {
             if let Some(text) = crate::sim::instinctive_declined_line(statics, state, board, si, seams)
                 .or_else(|| trial.as_ref().and_then(|tr| crate::sim::instinctive_declined_line(statics, tr, board, si, seams)))
             {
