@@ -539,12 +539,12 @@ func _setup_fixture() -> bool:
 			rifle.name = "Core Rifle"
 			rifle.range_value = 24
 			rifle.attacks = 1
-			if int(spec[1]) == 2:   # the guest's unit rolls its Bounding inches at its start
-				plain.unit_properties.merge({"faction_folder": "wolf_brothers", "game_system": "gf", "special_rules": ["Wolfborn"]}, true)
 			plain.source_type = "opr"
 			plain.source_data = OPRApiClient.OPRUnit.new()
 			(plain.source_data as OPRApiClient.OPRUnit).weapons.assign([rifle])
 			plain.unit_properties.merge({"game_system": "gf", "faction_folder": "robot_legions"}, true)
+			if int(spec[1]) == 2:   # the guest's unit rolls its Bounding inches at its start
+				plain.unit_properties.merge({"faction_folder": "wolf_brothers", "special_rules": ["Wolfborn"]}, true)
 			_main.opr_army_manager.game_units[plain.unit_id] = plain
 	elif _args.has("mission-reserves"):
 		for spec in [[MR_HOST, 1, "Rescue Host", Vector3(-0.35, 0.0, -0.25)], [MR_GUEST, 2, "Rescue Guest", Vector3(0.30, 0.0, 0.30)],
