@@ -282,7 +282,7 @@ def _vip_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, An
                layout_seed: int = 0, rules_epoch: int = 0) -> dict[str, Any] | None:
     """D14.4b: a `mobile` marker spec (VIP Escort) is placed by the defender's start rule once the roles
     are known: the objective, `deploy_edge`, the defender as its owner and the runtime zone style
-    "marker_disc_12" (12 in around it). None for every other mission. From the pending rules epoch 190 the
+    "marker_disc_12" (12 in around it). None for every other mission. From rules epoch 190 the
     defender sets it by the Solo & Co-op procedure over the 6 in edge band (`nml_core.objective_band_spot`,
     the table's `_solo_vip_setup`), and the start edge follows the spot."""
     if not attacker or not (mission_def.get("markers") or {}).get("mobile"):
@@ -300,7 +300,7 @@ def _vip_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, An
 
 def _disc_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, Any] | None, layout_seed: int,
                 rules_epoch: int, repo_root: str | Path) -> dict[str, Any] | None:
-    """The Raid / The Rescue / Last Stand (pending rules epoch 190): the defender sets the one marker within
+    """The Raid / The Rescue / Last Stand (from rules epoch 190): the defender sets the one marker within
     `defender_disc_in` of the table centre, so the AI defender places it by the Solo & Co-op procedure
     (`nml_core.objective_disc_spot`, the table's `_solo_defender_disc_marker`). Returns the objective and the
     "marker_disc_12" style around it; None for every other mission and below the epoch (the marker keeps the centre)."""
@@ -318,7 +318,7 @@ def _disc_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, A
 
 def _smash_grab_layout(terrain: dict[str, Any] | None, layout_seed: int, count: Any,
                        rules_epoch: int, defender: int, board: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Pending rules epoch 191: Smash & Grab's defender places every marker; an AI defender places
+    """From rules epoch 191: Smash & Grab's defender places every marker; an AI defender places
     each by the Solo & Co-op procedure through the core's `objective_layout` door."""
     return nml_core.objective_layout(
         terrain, layout_seed, count, FRONT_LINE_ZONES, TABLE_W_IN, TABLE_D_IN,

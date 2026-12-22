@@ -1,4 +1,4 @@
-"""The pending rules epoch 190 in the self-play twin: a solo AI defender sets The Raid's (The Rescue's, Last Stand's) one
+"""Rules epoch 190 in the self-play twin: a solo AI defender sets The Raid's (The Rescue's, Last Stand's) one
 marker within 12" of the table centre, and VIP Escort's within 6" of any edge, by the Solo & Co-op procedure, through
 the same core functions the table's doors ask (`objective_disc_spot`, `objective_band_spot`). Below the epoch the
 twin sets up as recorded: the disc marker on the centre, the VIP at the middle of the defender's own edge.

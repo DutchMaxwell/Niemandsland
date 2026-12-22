@@ -2751,7 +2751,7 @@ fn battleborn_recover_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) ->
             best = target as u32;
         }
     }
-    // Pending epoch 195 (`EPOCH_195_V361_UNREAD_UNIT_RULES`): GF: Firefight Brute Coalitions and AoF: Skirmish
+    // From epoch 195 (`EPOCH_195_V361_UNREAD_UNIT_RULES`): GF: Firefight Brute Coalitions and AoF: Skirmish
     // Brute Clans carry Brute Courage ("most models", Battleborn primitive, recover_target 4).
     if rule_on(rules_epoch, crate::acts::EPOCH_195_V361_UNREAD_UNIT_RULES)
         && rule_on_most_models(p, p.model_count.max(1), "Brute Courage", false)
@@ -9243,7 +9243,7 @@ impl UnitStatic {
                 sp.reliable_alias = true;
             }
         }
-        // Pending epoch 195 (`EPOCH_195_V361_UNREAD_UNIT_RULES`): GF / GF: Firefight Thrust in Melee grants
+        // From epoch 195 (`EPOCH_195_V361_UNREAD_UNIT_RULES`): GF / GF: Firefight Thrust in Melee grants
         // Thrust on the model's weapons in melee. Read by name off the Thrust primitive walk (own rules and item
         // grants); ranged profiles and the weapon tag `Thrust` stay untouched.
         if rule_on(rules_epoch, crate::acts::EPOCH_195_V361_UNREAD_UNIT_RULES)

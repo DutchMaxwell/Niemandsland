@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Corrode Weapons, Elemental Form, Psy-Emowerment (core pending epoch 186, `EPOCH_186_TRAY_AP_ONCE`): the table lands a cast
+## Corrode Weapons, Elemental Form, Psy-Emowerment (from core epoch 186, `EPOCH_186_TRAY_AP_ONCE`): the table lands a cast
 ## the core resolved from its own spell entry (`CoreActivation.land_cast_effect`). The entries are kind "utility" with nothing
 ## to record, so from 186 `cast_effect_of` adds the own-weapon AP once-record, its number from the core
 ## (`NmlCore.utility_ap_once`), and the table's record (`spell_record`, what the next capture hands the core) carries `ap_mod`.

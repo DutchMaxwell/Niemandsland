@@ -1,4 +1,4 @@
-"""The pending rules epoch 191 in the self-play twin: Smash & Grab's defender places every D3+2 marker,
+"""Rules epoch 191 in the self-play twin: Smash & Grab's defender places every D3+2 marker,
 and an AI defender places each by the Solo & Co-op procedure through the core's `objective_layout`
 door (`objectives::generate_solo_for`). Below 191 the twin keeps the legacy alternating seeded draw.
 """

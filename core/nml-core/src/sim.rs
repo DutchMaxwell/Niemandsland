@@ -878,7 +878,7 @@ fn takedown_answer(seams: Seams) -> (Option<usize>, Option<usize>, bool) {
     (seams.takedown_pick, seams.takedown_hero.filter(|_| own), own)
 }
 
-/// Pending epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
+/// From epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
 /// melee's numeric pick (`Tray::wound_alloc`) can offer it beside the host's models; the step API names it `hero:<key>`.
 pub(crate) const TAKEDOWN_HERO_TOKEN: usize = 1 << 20;
 
@@ -9730,7 +9730,7 @@ fn strike_phase_closest(
         let melee = &statics[next.roster.profile[*mi]].melee;
         sc.keep.iter().any(|&k| melee[k].takedown)
     });
-    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from pending epoch 192 the target's living joined Heroes
+    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from epoch 192 the target's living joined Heroes
     // are offered beside its models, as the volley offers them from 180.
     let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK) {
         next.attached[ti].iter().copied().filter(|&h| next.alive[h] > 0 && !next.wounds[h].is_empty()).collect()
@@ -9752,7 +9752,7 @@ fn strike_phase_closest(
     } else {
         (None, None)
     };
-    // Pending epoch 192: the picked joined Hero is a unit of [1] with its OWN Defense (the volley's shift since 180: its
+    // From epoch 192: the picked joined Hero is a unit of [1] with its OWN Defense (the volley's shift since 180: its
     // static Defense against the host's, on the defender's current Defense).
     let td_own = td_hero.map(|h| {
         let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);

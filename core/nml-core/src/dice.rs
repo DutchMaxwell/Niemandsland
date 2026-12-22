@@ -3761,7 +3761,7 @@ pub fn resolve_melee_leg_wipe(
     deadly_wipes: Option<&dyn Fn(&ShootResult) -> bool>,
     // The skirmish Blast spread's neighbour models, as the volley's `blast_spread`; empty = the plain multiply.
     blast_spread: &[i64],
-    // Pending epoch 192: the joined Hero a melee Takedown picked, as `(its own Defense, its label)`; its Takedown weapons save
+    // From epoch 192: the joined Hero a melee Takedown picked, as `(its own Defense, its label)`; its Takedown weapons save
     // at that Defense as a unit of [1] (GF v3.6.1 p.2), the volley's pick since `EPOCH_180_TAKEDOWN_HERO`. `None` = the unit's.
     takedown_own: Option<(i64, &str)>,
     tray: &mut Tray,
