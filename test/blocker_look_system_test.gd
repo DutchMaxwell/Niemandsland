@@ -1,11 +1,24 @@
 extends GdUnitTestSuite
-## PLAN_GAME_SYSTEM_SWITCH step 13: a grid blocker (the CONTAINER type) is drawn as a shipping container on a grimdark table and as
-## the plain stone solid a free blocker is on a fantasy one - look only: same 6 x 3 x 2.5 in rule box, same collider. The overlay
-## asks the table's system when it builds its objects, and a fantasy table never asks for the container panels. Red proof: on main
-## a fantasy table asked for them and drew containers.
+## Grid blockers share a rule box. Only their appearance depends on the system and biome.
 
 const OverlayScript := preload("res://scripts/terrain_overlay.gd")
 const IN2M := 0.0254
+const BOX_M := Vector3(6, 2.5, 3) * IN2M
+const THEMES := {
+	"temperate_grassland": ["", "urban/battered-concrete"],
+	"arid_desert": ["desert_", "desert/cracked-earth"],
+	"frozen_tundra": ["tundra_", "tundra/wind-snow"],
+	"volcanic_ash": ["volcanic_", "volcanic/fine-ash"],
+	"alien_jungle": ["jungle_", "jungle/velvet-moss"],
+	"urban_ruins": ["urban_", "urban/battered-concrete"],
+}
+
+
+class LocalRuins extends RuinsLibrary:
+	var panels := {}
+
+	func get_texture(panel: String) -> Texture2D:
+		return panels.get(panel)
 
 
 class RecordingContainers extends ContainersLibrary:
@@ -71,13 +84,63 @@ func test_a_fantasy_table_draws_the_blocker_as_a_stone_solid_without_container_p
 		assert_bool(body is StaticBody3D).is_true()
 		var meshes := _meshes(body)
 		assert_int(meshes.size()).override_failure_message("%s: no stone solid" % system).is_equal(1)
-		assert_vector((meshes[0].mesh as BoxMesh).size).is_equal_approx(Vector3(6.0, 2.5, 3.0) * IN2M, Vector3.ONE * 0.0001)
+		var visual: MeshInstance3D = meshes[0]
+		assert_bool(visual.mesh is ArrayMesh).is_true()
+		var bounds := visual.transform * visual.get_aabb()
+		assert_vector(bounds.size).is_equal_approx(BOX_M, Vector3.ONE * 0.000001)
 		assert_int((overlay._containers_library as RecordingContainers).asked).override_failure_message("%s asked for container panels" % system).is_equal(0)
-		var shape: BoxShape3D = (body.find_children("*", "CollisionShape3D", true, false)[0] as CollisionShape3D).shape
-		assert_vector(shape.size).is_equal_approx(Vector3(6.0, 2.5, 3.0) * IN2M, Vector3.ONE * 0.0001)   # the rule box
+		var collider: CollisionShape3D = body.find_children("*", "CollisionShape3D", true, false)[0]
+		assert_vector(collider.shape.size).is_equal_approx(BOX_M, Vector3.ONE * 0.000001)
+		assert_vector(bounds.get_center()).is_equal_approx(collider.position, Vector3.ONE * 0.000001)
 		_fake.get_parent().remove_child(_fake)
 		_fake.free()
 		_fake = null
+
+
+func test_a_peer_without_wall_panels_gets_the_same_blocker_in_every_biome() -> void:
+	_table("aof")
+	var layout := _blockers()
+	layout[0]["angle_deg"] = 37
+	layout.append({"object_type": "container", "cell": Vector2i(12, 14)})
+	var saved := layout.duplicate(true)
+	var cold := _overlay()
+	var warm := _overlay()
+	var cached := LocalRuins.new()
+	for overlay in [cold, warm]:
+		overlay._ruins_library.queue_free()
+		overlay._ruins_library = cached if overlay == warm else LocalRuins.new()
+		overlay.add_child(overlay._ruins_library)
+	var wall := GradientTexture2D.new()
+	var normal := GradientTexture2D.new()
+	for biome in THEMES:
+		var prefix: String = THEMES[biome][0]
+		cached.panels = {prefix + "solid_a": wall, prefix + "normal": normal}
+		for overlay in [cold, warm]:
+			overlay.set_biome(biome)
+			overlay.update_placed_objects(layout, Vector2(6, 4), 15.0)
+			var body: StaticBody3D = overlay._object_instances[0]
+			var visual: MeshInstance3D = _meshes(body)[0]
+			var mesh := visual.mesh
+			assert_bool(mesh == _meshes(overlay._object_instances[1])[0].mesh).is_true()
+			assert_int(mesh.get_surface_count()).override_failure_message(biome).is_equal(4)
+			if mesh.get_surface_count() != 4:
+				continue
+			var shape: CollisionShape3D = body.find_children("*", "CollisionShape3D", true, false)[0]
+			var bounds := visual.transform * visual.get_aabb()
+			assert_bool(bounds.size.is_equal_approx(BOX_M)).is_true()
+			assert_bool(bounds.get_center().is_equal_approx(shape.position)).is_true()
+			var center := Vector2(body.position.x, body.position.z)
+			assert_bool(is_equal_approx(overlay.surface_y_at(center), BOX_M.y)).is_true()
+			var masonry: StandardMaterial3D = mesh.surface_get_material(0)
+			var roof: StandardMaterial3D = mesh.surface_get_material(2)
+			assert_str(roof.albedo_texture.resource_path).ends_with(THEMES[biome][1] + ".webp")
+			if overlay == warm:
+				assert_bool(masonry.albedo_texture == wall).is_true()
+				assert_bool(masonry.normal_texture == normal).is_true()
+			else:
+				assert_str(masonry.albedo_texture.resource_path).ends_with("ruins_wall.webp")
+		assert_bool(cold.get_blocker_edges_world() == warm.get_blocker_edges_world()).is_true()
+		assert_bool(layout == saved).is_true()
 
 
 func test_a_grimdark_table_still_asks_for_the_container_panels() -> void:

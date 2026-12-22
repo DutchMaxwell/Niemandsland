@@ -38,7 +38,8 @@ pub enum Input {
     Faces(Vec<u8>),
     /// The unit's model positions after a drag (`at`) and each model's walked path this
     /// activation (world XZ metres, in the order of `at`; empty = none).
-    Placed { at: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>> },
+    /// `pose` (AoF: Regiments): the block's end pose, which the core checks as a block from `PENDING_EPOCH_AOFR_BLOCK_MOVE`.
+    Placed { at: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>>, pose: Option<BlockPose> },
     /// "Cancel", allowed until the first die of the activation.
     Cancel,
     /// P4.0-5: one answer to a `NeedChoice`, by the choice's stable `id` and an option id. An EMPTY
@@ -827,6 +828,9 @@ const MOVE_NOISE_IN: f64 = 1e-3;
 /// A player's own drop: the book gives no tolerance, 0.01" is float noise only.
 const PLAYER_DROP_SLACK_IN: f64 = 0.01;
 
+/// How far a placed model may stand from where the block's end pose puts it (our tray-layout slack).
+const PLACED_OFF_POSE_IN: f64 = 0.1;
+
 /// The check of a PLAYER's drop (`NmlCore.check_move`, `CoreActivation.place`): the allowance plus float noise, no more.
 pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
     check_move_within(statics, state, si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
@@ -843,7 +847,7 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
-            return check_block_move(statics, state, si, seams, terrain, (&b, pose, drop.mode), enforce, slack_in);
+            return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
         }
     }
     check_models(statics, state, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
@@ -995,7 +999,7 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
 /// table on a leg or at the end; the pivot is not checked against the edge (AoF: Regiments Advanced Rules v3.6.1,
 /// General Movement, Pivoting).
 #[allow(clippy::too_many_arguments)]
-fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, (b, pose, kind): (&crate::regiment::Block, BlockPose, i64), enforce: bool, slack_in: f64) -> Check {
+fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, (b, pose, kind): (&crate::regiment::Block, BlockPose, i64), enforce: bool, slack_in: f64) -> Check {
     use crate::regiment_move::{check, Band, Mode, Pose};
     let us = &statics[state.roster.profile[si]];
     let al = allowance(statics, state, si, seams, terrain);
@@ -1022,6 +1026,11 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         Ok(walk) => walk,
         Err(reason) => return Check::Refused { reason },
     };
+    // a drop that also names where the models stand must stand them where the pose puts them
+    let off = |(a, z): (&[f64; 3], &[f64; 3])| (a[0] - z[0]).hypot(a[2] - z[2]) > PLACED_OFF_POSE_IN * INCHES_TO_METERS;
+    if !drop.placed.is_empty() && (drop.placed.len() != mv.placed.len() || drop.placed.iter().zip(&mv.placed).any(off)) {
+        return Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
+    }
     let (mut lines, walked, difficult) = (walk.lines, walk.walked_in, walk.difficult);
     let (x, ahead) = (walked.into_iter().fold(0.0, f64::max), mv.path.ahead());
     let y = if ahead { full } else { full / 2.0 };
@@ -1363,7 +1372,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         return ActStep::Refused { index: at_intent, reason: "teleport destination is not finite".to_string() };
     }
     let placed = t.iter().rev().find_map(|x| match x {
-        Input::Placed { at, trails } => Some((at.clone(), trails.clone())),
+        Input::Placed { at, trails, .. } => Some((at.clone(), trails.clone())),
         _ => None,
     });
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
@@ -1525,16 +1534,25 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: at_intent, reason: "Aircraft cannot charge or be charged.".into() };
         }
     }
-    // A placed Advance can end where it began. Check its route even when effective_kind reports Hold.
-    let check_path = kind != HOLD || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
+    // AoF: Regiments: the placed block's end pose, read from `PENDING_EPOCH_AOFR_BLOCK_MOVE` for a unit with a block.
+    let pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten()
+        .filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && at.is_some_and(|i| crate::regiment::block(state, i).is_some()));
+    // The sim moves every model of the block by the placement, so it names all of them.
+    if let (Some(_), Some((p, _)), Some(si)) = (pose, &placed, at) {
+        if p.len() != placed_chain_len(state, si) {
+            return ActStep::Refused { index: at_intent, reason: "placement does not match the unit's models".to_string() };
+        }
+    }
+    // A placed Advance can end where it began. Check its route even when effective_kind reports Hold; a block's turn
+    // on a Hold is checked too.
+    let check_path = kind != HOLD || pose.is_some() || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
     if let Some(si) = at.filter(|&i| aircraft && !casts_alone && !check_path && declared != ADVANCE && !state.shaken[i]) {
         let reason = AIRCRAFT_ADVANCE_ONLY;
         if enforce { return ActStep::Refused { index: at_intent, reason: reason.into() }; }
         moved.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
     }
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
-        #[allow(clippy::needless_update)] // the plan's literal form: step 78 adds `from` to `Drop`
-        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), ..Default::default() };
+        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
@@ -1579,6 +1597,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             tray.indirect_held = crate::unit::indirect_hold(declared, seams.rules_epoch);
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
+                if let Some(pose) = pose {
+                    tray.place_pose(pose);
+                }
             }
             if let Some(Input::TeleportSpace { from, table }) = t.get(at_intent - 1) {
                 tray.teleport_space(*from, table);
@@ -2279,7 +2300,7 @@ mod tests {
 
     /// A `Placed` without walked paths.
     fn placed(at: Vec<[f64; 3]>) -> Input {
-        Input::Placed { at, trails: Vec::new() }
+        Input::Placed { pose: None, at, trails: Vec::new() }
     }
 
     pub(super) fn intent(kind: i64, shoot: Option<&str>) -> Input {
@@ -2506,7 +2527,7 @@ mod tests {
         let seams = Seams { hero_attach: true, moved_shoot: true, ..seams() };
         let x = |v: f64| [v * INCHES_TO_METERS, 0.0, 0.0];
         let hero_rolls = |at: Vec<[f64; 3]>| {
-            let mut t = vec![Begin, Input::Placed { at, trails: Vec::new() }, intent(ADVANCE, Some("b"))];
+            let mut t = vec![Begin, Input::Placed { pose: None, at, trails: Vec::new() }, intent(ADVANCE, Some("b"))];
             let mut n = 0;
             loop {
                 match step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true) {
@@ -5839,7 +5860,7 @@ mod tests {
         let go = |mid, rules_epoch, enforce| check_move(&stats, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default(),
             &Drop { pose: None, mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
         assert_eq!(go([2.0, 0.0], 154, true), OK);
-        let back = Input::Placed { at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
+        let back = Input::Placed { pose: None, at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
         let steps = [Begin, back, intent(ADVANCE, None)];
         let ask = |rules_epoch| step_activation(&stats, &st, "a", &Terrain::default(), Seams { rules_epoch, ..seams() }, &steps, true);
         assert!(matches!(ask(153), ActStep::Done { .. }));
@@ -6141,7 +6162,7 @@ mod tests {
     #[test]
     fn step_activation_checks_the_last_placement_s_trails() {
         let (st, statics) = squad_line();
-        let walk = Input::Placed { at: vec![[4.0 * INCHES_TO_METERS, 0.0, 4.0 * INCHES_TO_METERS]], trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]])] };
+        let walk = Input::Placed { pose: None, at: vec![[4.0 * INCHES_TO_METERS, 0.0, 4.0 * INCHES_TO_METERS]], trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]])] };
         match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &[Begin, walk, intent(ADVANCE, None)], true) {
             ActStep::Refused { index, reason } => assert_eq!((index, reason.as_str()), (1, "Squad: a model moved 8.0\" - the Advance allowance is 6.0\".")),
             other => panic!("expected the walked-path refusal, got {other:?}"),

@@ -212,7 +212,7 @@ pub fn charged_arc(state: &State, charger: usize, target: usize) -> Option<Arc> 
 /// v3.6.1, Charge Moves). Both frames are the block frames (design L14); a joined Hero standing proud of either block
 /// makes the contact. Reach, terrain and other units are not checked here. `None` unless both units are regiment blocks.
 pub fn charge_pose(state: &State, charger: usize, target: usize, arc: Arc) -> Option<Pose> {
-    flush_poses(state, charger, Arc::Front, &side_rect(state, target, arc)?, &[])?.first().copied()
+    flush_poses(state, charger, Arc::Front, &side_rect(state, target, arc)?, &[], None)?.first().copied()
 }
 
 fn rect(c: [f64; 3], he: [f64; 2], yaw: f64) -> Obb {
@@ -242,8 +242,8 @@ fn side_rect(state: &State, u: usize, arc: Arc) -> Option<Obb> {
 
 /// The poses in which block unit `u` stands flush with its `shown` side on `wall` (a `side_rect`), the best first: the most
 /// frontage in contact, then the least shuffle from where it stands. Beside the unhindered pose, the ones that just stand
-/// next to a corner of a unit in `beside`. `None` without a block.
-fn flush_poses(state: &State, u: usize, shown: Arc, wall: &Obb, beside: &[usize]) -> Option<Vec<Pose>> {
+/// next to a corner of a unit in `beside`, or just reach an edge of `table`. `None` without a block.
+fn flush_poses(state: &State, u: usize, shown: Arc, wall: &Obb, beside: &[usize], table: Option<&Obb>) -> Option<Vec<Pose>> {
     const SAME_CONTACT_M: f64 = 1e-6;
     let (b, (seen, [right, left, front])) = (block(state, u)?, seen_from(state, u, shown)?);
     let along = Block { centre: [wall.c[0], b.centre[1], wall.c[1]], facing_rad: wall.yaw, ..b };
@@ -253,10 +253,18 @@ fn flush_poses(state: &State, u: usize, shown: Arc, wall: &Obb, beside: &[usize]
     // the block faces the wall, so its left edge stands on the wall's right
     let next_to = beside.iter().flat_map(|&v| corners(&crate::regiment::shapes(state, v)))
         .flat_map(|(q, r)| { let x = along.to_local([q[0], 0.0, q[1]])[0]; [x + r + left, x - r + right] });
-    let mut at: Vec<f64> = std::iter::once(best).chain(next_to).filter(|&x| contact(x) > 0).collect();
-    at.sort_by(|p, q| contact(*q).cmp(&contact(*p)).then((p - best).abs().total_cmp(&(q - best).abs())));
     let turn = wall.yaw + std::f64::consts::PI - (seen.facing_rad - b.facing_rad);
-    Some(at.into_iter().map(|x| Pose { centre: along.to_world([x, wall.he[1] + front]), facing_rad: turn.sin().atan2(turn.cos()) }).collect())
+    let pose = |x: f64| Pose { centre: along.to_world([x, wall.he[1] + front]), facing_rad: turn.sin().atan2(turn.cos()) };
+    // the shuffle moves every corner along the wall, so each one meets each edge of the table at one place
+    let on_edge = table.into_iter().flat_map(|t| {
+        let (there, way) = (stood(state, u, pose(best)), Block { centre: [0.0; 3], ..along }.to_world([1.0, 0.0]));
+        let bases: Vec<Obb> = there.iter().flat_map(|st| moved_bases(st, u)).map(|(p, he)| rect(p, he, pose(best).facing_rad)).collect();
+        bases.iter().flat_map(|o| crate::terrain::obb_edges_m(o.c, o.he, o.yaw)).flat_map(|(q, _)| [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)].map(|(axis, sign)|
+            best + (t.c[axis] + sign * t.he[axis] - q[axis]) / way[2 * axis])).filter(|x| x.is_finite()).collect::<Vec<_>>()
+    });
+    let mut at: Vec<f64> = std::iter::once(best).chain(next_to).chain(on_edge).filter(|&x| contact(x) > 0).collect();
+    at.sort_by(|p, q| contact(*q).cmp(&contact(*p)).then((p - best).abs().total_cmp(&(q - best).abs())));
+    Some(at.into_iter().map(pose).collect())
 }
 
 /// Every corner of a unit's outline with radius 0; a round base as its centre and radius.
@@ -268,7 +276,7 @@ fn corners(m: &Shapes) -> Vec<([f64; 2], f64)> {
 }
 
 /// `state` with block unit `u` and its joined Heroes carried to `to` as one rigid frame.
-fn stood(state: &State, u: usize, to: Pose) -> Option<State> {
+pub(crate) fn stood(state: &State, u: usize, to: Pose) -> Option<State> {
     let (b, mut st) = (block(state, u)?, state.clone());
     let frame = Block { centre: to.centre, facing_rad: to.facing_rad, ..b };
     for m in std::iter::once(u).chain(state.attached[u].iter().copied()) {
@@ -279,12 +287,13 @@ fn stood(state: &State, u: usize, to: Pose) -> Option<State> {
     Some(st)
 }
 
-/// The best flush pose (`flush_poses`) of block unit `u` in which no base it carries stands on another unit.
-fn flush(state: &State, u: usize, shown: Arc, wall: &Obb) -> Option<Pose> {
+/// The best flush pose (`flush_poses`) of block unit `u` in which every base it carries stands within `table` and none on
+/// another unit.
+fn flush(state: &State, u: usize, shown: Arc, wall: &Obb, table: &Obb) -> Option<Pose> {
     let others: Vec<usize> = (0..state.units()).filter(|v| *v != u && !state.attached[u].contains(v) && state.alive[*v] > 0).collect();
-    flush_poses(state, u, shown, wall, &others)?.into_iter().find(|&to| stood(state, u, to).is_some_and(|st| {
+    flush_poses(state, u, shown, wall, &others, Some(table))?.into_iter().find(|&to| stood(state, u, to).is_some_and(|st| {
         let rects: Vec<Obb> = moved_bases(&st, u).into_iter().map(|(p, he)| rect(p, he, to.facing_rad)).collect();
-        others.iter().all(|&v| !crate::regiment::rects_hit(&rects, &st, v, OVERLAP_M))
+        rects.iter().all(|r| crate::regiment::obb_inside(r, table)) && others.iter().all(|&v| !crate::regiment::rects_hit(&rects, &st, v, OVERLAP_M))
     }))
 }
 
@@ -299,11 +308,11 @@ pub struct ChargeEnd {
 }
 
 /// The whole charge of block unit `charger` on `target` (AoF: Regiments Advanced Rules v3.6.1, Charge Moves; spec RG-15,
-/// RG-16): the approach onto the charged facing, then flush on it. Where another unit stands in every flush pose, the
-/// target realigns onto the charger instead (design L8), unless `target_holds` (Immobile, L9). A facing that allows
-/// neither gives way to the next one; if none allows it, the charger stays as it came into contact. `Err` when no facing
-/// can be reached: such a charge is not offered.
-pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band: impl Into<Band>, target_holds: bool) -> Result<ChargeEnd, String> {
+/// RG-16): the approach onto the charged facing, then flush on it. Where another unit or the edge of `table` is in the way
+/// of every flush pose, the target realigns onto the charger instead (design L8), unless `target_holds` (Immobile, L9). A
+/// facing that allows neither gives way to the next one; if none allows it, the charger stays as it came into contact.
+/// `Err` when no facing can be reached: such a charge is not offered. The approach itself does not read the table's edge.
+pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band: impl Into<Band>, target_holds: bool, table: &Obb) -> Result<ChargeEnd, String> {
     let (band, first) = (band.into(), charged_arc(state, charger, target));
     let (mut touched, mut why) = (None, None);
     for side in std::iter::once(first).chain(ARCS.into_iter().filter(|_| first.is_some()).map(Some).filter(|&a| a != first)) {
@@ -313,8 +322,8 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
         };
         let end = ChargeEnd { side, charger: approach.path.to, target: None, approach };
         let aligned = side.zip(stood(state, charger, end.charger)).and_then(|(arc, there)| {
-            let closed = flush(&there, charger, Arc::Front, &side_rect(&there, target, arc)?).map(|charger| ChargeEnd { charger, ..end.clone() });
-            closed.or_else(|| flush(&there, target, arc, &side_rect(&there, charger, Arc::Front)?).filter(|_| !target_holds).map(|t| ChargeEnd { target: Some(t), ..end.clone() }))
+            let closed = flush(&there, charger, Arc::Front, &side_rect(&there, target, arc)?, table).map(|charger| ChargeEnd { charger, ..end.clone() });
+            closed.or_else(|| flush(&there, target, arc, &side_rect(&there, charger, Arc::Front)?, table).filter(|_| !target_holds).map(|t| ChargeEnd { target: Some(t), ..end.clone() }))
         });
         if let Some(aligned) = aligned { return Ok(aligned); }
         touched.get_or_insert(end);

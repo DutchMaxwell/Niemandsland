@@ -3,7 +3,7 @@
 //! (sin t, cos t) on the table (x, z); below the epoch the base was measured at the opposite turn. Every reader that gets
 //! a live facing: the shared gap, shots in reach, the Scout gap of a deployment, its finish. A 70 x 105 mm base.
 use crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE as NEW;
-use crate::deployment::{deploy_break, settle_shape_geoms, DeployArea, DeployBreak, JudgedBase, ModelShape, UnitSpec};
+use crate::deployment::{block_too_close, deploy_break, settle_shape_geoms, DeployArea, DeployBreak, JudgedBase, ModelShape, UnitSpec};
 use crate::geom::{base_turn, footprint_gap_m, Footprint};
 use crate::sight::{sighted_in_snapshot, SightAsk, SnapModel};
 use crate::IN2M;
@@ -63,11 +63,12 @@ fn a_turned_target_is_in_reach_by_its_near_end() {
     assert_eq!((hits(NEW), hits(OLD)), (1, 0));
 }
 
-/// The Scout gap of a unit placed by hand runs to the enemy oval's real edge.
+/// Placed by hand, a Scout's gap runs to the enemy oval's real edge, and so does the inch of a regiment's joined Hero on a
+/// loose base (`block_too_close`, which asks no epoch of its own: it reads every base as it stands).
 #[test]
-fn the_scout_gap_runs_to_the_turned_edge() {
+fn the_scout_gap_and_a_heros_inch_run_to_the_turned_edge() {
     let dir = long_end(45.0);
-    let base = |x: f64, z: f64| JudgedBase { pos: (x, z), radius: FOOT_M, oval: false, semi_x: 0.0, semi_z: 0.0, yaw: 0.0 };
+    let base = |x: f64, z: f64| JudgedBase { pos: (x, z), radius: FOOT_M, oval: false, semi_x: 0.0, semi_z: 0.0, yaw: 0.0, square: false };
     let enemy = JudgedBase { oval: true, semi_x: SHORT_M, semi_z: LONG_M, yaw: std::f32::consts::FRAC_PI_4, ..base(0.0, 0.0) };
     let gap = |away_in: f64, epoch: u32| {
         let away = away_in * IN2M + FOOT_M + LONG_M;
@@ -78,6 +79,9 @@ fn the_scout_gap_runs_to_the_turned_edge() {
     };
     let extra_in = (LONG_M - SHORT_M) / IN2M;
     assert!((gap(1.0, NEW) - 1.0).abs() < 1e-5 && (gap(1.0, OLD) - 1.0 - extra_in).abs() < 1e-5, "{} {}", gap(1.0, NEW), gap(1.0, OLD));
+    let away = 0.9 * IN2M + FOOT_M + LONG_M;
+    let close = block_too_close(&[base(away * dir[0], away * dir[1])], &[enemy]);
+    assert!(matches!(close, Some(DeployBreak::TooClose { gap_in, other: 0 }) if (gap_in - 0.9).abs() < 1e-5), "{close:?}");
 }
 
 /// The deployment's finish holds every base at the turn the epoch measures it at.

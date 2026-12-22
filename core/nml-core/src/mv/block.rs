@@ -4,17 +4,17 @@
 //! the way, or the 1" gap), the leg shortens in even steps down to a turn in place, and the block holds when no step
 //! passes. The pose choice is ours (a free choice of the core); legality is the check's.
 //!
-//! And the Charge of a block, behind `PENDING_EPOCH_AOFR_CHARGE_ALIGN` (p.10, Charge Moves): the way into base contact
-//! (`charge_reach`), then the closing pivot and the shuffle onto the charged facing (`charge_pose`), which cost nothing.
+//! And the Charge of a block, behind `PENDING_EPOCH_AOFR_CHARGE_ALIGN` (p.10, Charge Moves), as `charge_end` answers it: the
+//! way into base contact, then the closing pivot and the shuffle, which cost nothing, or the target's own.
 //!
 //! Every host model lands in its slot of the end pose (`regiment::slot_offsets`), joined Heroes ride the rigid frame, and
 //! the landing carries the new pose. A model walks the straight legs only, each from where it stands after the pivot: a
 //! pivot costs no distance and ignores terrain, and a turn in place walks nothing. Terrain is read through those legs
 //! (`walked_landing`: Dangerous ground), not yet as a refusal.
-use super::step::{movers_of, placed_landing, walked_landing, Landing, Mover, OVERLAP_EPS_M};
+use super::step::{movers_of, placed_landing, walked_landing, Landing, Mover};
 use crate::geom::V3;
-use crate::regiment::{self, Block};
-use crate::regiment_move::{charge_pose, charge_reach, charged_arc, check, BlockMove, Mode, Pose, MOVE_TURN_RAD};
+use crate::regiment::{self, Arc, Block};
+use crate::regiment_move::{charge_end, check, BlockMove, Mode, Pose, MOVE_TURN_RAD};
 use crate::state::State;
 use crate::terrain::{self, Obb, Terrain};
 use crate::IN2M;
@@ -57,16 +57,24 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     })
 }
 
+/// What a block's charge hit: the side of the target's block it stands on, and the pose the target turns to when the
+/// charger alone could not close up (`charge_end`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChargeHit {
+    pub side: Arc,
+    pub target: Option<Pose>,
+}
+
 /// The Charge of unit `si` at `ci` within `band_in` inches: `None` without a block, `Err` with the player's reason when no
-/// legal way comes into base contact. The block ends flush on the facing that held most of its front row at declaration;
-/// it stays where it came into contact when the target is no block, or when another unit or the table edge is in the way of
-/// the flush pose.
+/// legal way comes into base contact. How it ends is `charge_end`'s answer; an Immobile target (p.16) is never moved.
 pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_epoch: u32) -> Option<Result<Landing, String>> {
     let b = regiment::block(state, si)?;
-    let side = charged_arc(state, si, ci);
-    Some(charge_reach(state, si, ci, side, &state.profile(si).name, band_in).map(|mv| {
-        let flush = side.and_then(|arc| charge_pose(state, si, ci, arc)).filter(|&p| stands_clear(&stand(state, si, &b, p), t, si));
-        land(state, t, si, &b, &mv, flush.unwrap_or(mv.path.to), band_in, rules_epoch)
+    let table = Obb { c: [0.0; 2], he: t.board_in().map(|side| side * 0.5 * IN2M), yaw: 0.0, kind: terrain::NONE, slabs: Vec::new() };
+    let printed = state.profile(ci);
+    let holds = [&printed.special_rules, &printed.item_grants].into_iter().any(|rules| crate::rules::has_special_rule(rules, "Immobile"));
+    Some(charge_end(state, si, ci, &state.profile(si).name, band_in, holds, &table).map(|end| {
+        let hit = end.side.map(|side| ChargeHit { side, target: end.target });
+        Landing { hit, ..land(state, t, si, &b, &end.approach, end.charger, band_in, rules_epoch) }
     }))
 }
 
@@ -103,15 +111,6 @@ fn stand(state: &State, si: usize, b: &Block, to: Pose) -> State {
     let (pose, front) = (placed.regiment[si].as_mut().expect("a block has a pose"), frame.to_world([0.0, b.half_extents[1]]));
     (pose.facing_rad, pose.anchor) = (to.facing_rad, [front[0], pose.anchor[1], front[2]]);
     placed
-}
-
-/// Block unit `si` stands on the table and on nobody.
-fn stands_clear(placed: &State, t: &Terrain, si: usize) -> bool {
-    let table = Obb { c: [0.0; 2], he: t.board_in().map(|side| side * 0.5 * IN2M), yaw: 0.0, kind: terrain::NONE, slabs: Vec::new() };
-    let own = |v: usize| v == si || placed.attached[si].contains(&v);
-    regiment::inside_rect(placed, si, &table) == Some(true)
-        && (0..placed.units()).filter(|&v| !own(v) && placed.alive[v] > 0)
-            .all(|v| std::iter::once(si).chain(placed.attached[si].iter().copied()).all(|u| regiment::overlaps(placed, u, v, OVERLAP_EPS_M) != Some(true)))
 }
 
 /// Block unit `si`, now `b`, walks `mv` and ends at `end` (the move's own end, or the flush pose of a charge).

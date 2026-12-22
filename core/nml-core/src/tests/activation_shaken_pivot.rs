@@ -139,7 +139,7 @@ fn only_the_recovering_block_can_answer_and_it_cannot_move_or_attack() {
     let mut at = st.positions[0].clone();
     at.iter_mut().for_each(|p| p[2] += 0.1);
     for t in [
-        vec![Input::Begin, Input::Placed { at, trails: vec![] }, intent(HOLD, None), choice("a")],
+        vec![Input::Begin, Input::Placed { pose: None, at, trails: vec![] }, intent(HOLD, None), choice("a")],
         vec![Input::Begin, intent(RUSH, None), choice("a")],
         vec![Input::Begin, intent(HOLD, Some("b")), choice("a")],
     ] {
