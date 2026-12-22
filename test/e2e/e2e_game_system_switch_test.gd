@@ -94,6 +94,19 @@ func _container_label() -> String:
 	return (_main.map_layout_editor.find_child("TerrainContainerButton", true, false) as Button).text
 
 
+func _check_stone_blocker() -> void:
+	var objects: Array = _main.terrain_overlay._object_instances
+	assert_int(objects.size()).is_equal(1)
+	if objects.is_empty():
+		return
+	var visual: MeshInstance3D = objects[0].find_children("*", "MeshInstance3D", true, false)[0]
+	assert_bool(visual.is_visible_in_tree()).is_true()
+	assert_int(visual.mesh.get_surface_count()).is_equal(4)
+	var wall := visual.mesh.surface_get_material(0) as StandardMaterial3D
+	assert_bool(wall != null and wall.albedo_texture != null).is_true()
+	assert_int(_main.terrain_overlay.get_blocker_edges_world().size()).is_equal(4)
+
+
 func test_an_aofs_table_follows_its_system_from_setup_to_save_to_a_late_joiner() -> void:
 	# --- the setup screen: Age of Fantasy: Skirmish preselects 4 x 4 ft and drops the grimdark-only biomes
 	var setup := await _setup_of("aofs", func(dialog: TableSizeDialog) -> void:
@@ -124,6 +137,8 @@ func test_an_aofs_table_follows_its_system_from_setup_to_save_to_a_late_joiner()
 	await _main._on_opr_army_imported(_army("aofs", "Skirmish List"), 1, false)
 	await E2EBoot.settle(get_tree())
 	assert_bool(_main.opr_army_manager.armies.has(1)).override_failure_message("the table's own system was refused").is_true()
+	var blockers: Array[Dictionary] = [{"object_type": "container", "cell": Vector2i(16, 16), "offset": Vector2(0.5, 0.5)}]
+	_main.map_layout_editor.placed_objects = blockers
 	# --- save, quit, start the game again, CONTINUE: the same system
 	assert_int(_main.save_manager.save_game(SAVE_PATH)).is_equal(OK)
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
@@ -141,6 +156,7 @@ func test_an_aofs_table_follows_its_system_from_setup_to_save_to_a_late_joiner()
 	assert_int(loaded.size()).override_failure_message("CONTINUE never finished its load").is_equal(1)
 	assert_str(_main.opr_army_manager.table_system).is_equal("aofs")
 	assert_str(_main._table_system()).is_equal("aofs")
+	_check_stone_blocker()
 	var dock_log := DockErrors.new()
 	OS.add_logger(dock_log)
 	# --- a late joiner: a fresh table on the default system is handed the host's key and adopts it
@@ -150,7 +166,10 @@ func test_an_aofs_table_follows_its_system_from_setup_to_save_to_a_late_joiner()
 	OS.remove_logger(dock_log)
 	assert_array(dock_log.errors).is_empty()
 	assert_str(_main._table_system()).is_equal("gf")
-	_main._on_remote_table_settings_changed({"game_system": "aofs"})
+	_main._on_remote_table_settings_changed({"game_system": "aofs", "terrain_layout": {
+		"table_size": [4, 4], "placed_objects": [{"object_type": "container", "cell_x": 16, "cell_y": 16}]
+	}})
+	_check_stone_blocker()
 	assert_str(_main._table_system()).is_equal("aofs")
 	assert_int(_log_has("Game system: Age of Fantasy: Skirmish")).is_equal(1)
 

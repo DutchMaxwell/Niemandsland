@@ -1177,6 +1177,8 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 			push_warning("[SAVE] game_system \"%s\" is not a game system - the table keeps none" % gs)
 			gs = ""
 		army_manager.table_system = gs
+		if terrain_overlay and terrain_overlay.has_method("refresh_blocker_look"):
+			terrain_overlay.refresh_blocker_look()
 	# S1-15: a load REPLACES the Solo mission state whole (before load_completed fires). Optional key, no
 	# SAVE_VERSION bump (the rule_state reasoning above): a save without it carried no mission, and "no
 	# mission" with the default scoring is how such a save has always played.
