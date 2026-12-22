@@ -1593,6 +1593,20 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             }
         }
     }
+    if let Some(si) = at.filter(|_| !casts_alone && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
+        let board_opt = terrain.is_valid().then_some(terrain);
+        let trial = placed.as_ref().map(|(p, _)| { let mut tr = state.clone(); let n = tr.positions[si].len(); tr.positions[si] = p.iter().take(n).copied().collect(); tr });
+        let shot_st = trial.as_ref().unwrap_or(state);
+        if kind == CHARGE {
+            if let Some(reason) = action.charge.as_deref().and_then(|k| state.roster.index.get(k)).and_then(|&ti| crate::sim::instinctive_target_refusal(statics, state, board_opt, si, CHARGE, ti, seams)) { return ActStep::Refused { index: at_intent, reason }; }
+        } else if action.shoot.is_some() || action.split.is_some() {
+            for ti in action.shoot.as_deref().into_iter().chain(action.split.iter().flatten().map(|s| s.target.as_str())).filter_map(|k| shot_st.roster.index.get(k).copied()) {
+                if let Some(reason) = crate::sim::instinctive_target_refusal(statics, shot_st, board_opt, si, kind, ti, seams) { return ActStep::Refused { index: at_intent, reason }; }
+            }
+        } else if let Some(text) = crate::sim::instinctive_declined_line(statics, shot_st, board_opt, si, seams).or_else(|| crate::sim::instinctive_declined_line(statics, state, board_opt, si, seams)) {
+            moved.push(LogLine { rule: "instinctive", category: Category::Combat, side: state.player[si], text, detail: None });
+        }
+    }
     let faces: Vec<Vec<u8>> = t.iter().filter_map(|x| if let Input::Faces(f) = x { Some(f.clone()) } else { None }).collect();
     // The spike's non-tray seed: a plain activation never draws from it.
     let reached_wound = std::cell::RefCell::new(Vec::new());

@@ -5255,6 +5255,43 @@ pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: u
             <= crate::gate::charge_band_in(state, statics, from, e)
 }
 
+pub(crate) fn valid_shot_target_on(state: &State, board: Option<&Terrain>, from: usize, e: usize, range_in: f64, seams: Seams) -> bool {
+    valid_shot_target(state, from, e, range_in, seams.rules_epoch) && board.filter(|t| t.is_valid()).is_none_or(|t| sight::unit_sees(state, &board_zones(t, seams.shelf_sight, seams.rules_epoch), from, e, seams.rules_epoch))
+}
+fn instinctive_shoot_range_in(statics: &[UnitStatic], state: &State, si: usize) -> f64 {
+    statics[state.roster.profile[si]].shoot.iter().filter(|p| p.range > 0 && !(p.limited && state.limited_used[si].contains(&p.name))).map(|p| p.range as f64 + p.reach_bonus_in).fold(0.0, f64::max)
+}
+fn nearest_valid_enemy(state: &State, from: usize, valid: impl Fn(usize) -> bool) -> Option<(usize, f64)> {
+    (0..state.units()).filter(|&e| state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none() && !state.dormant[e] && valid(e))
+        .map(|e| (e, range_gap_in(state, &state.positions[from], from, e))).min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+}
+/// `EPOCH_199_MARK_GRANTS` (199): refuses a shot/charge outside the 0.5" tie band of the closest valid target.
+pub fn instinctive_target_refusal(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, si: usize, kind: i64, ti: usize, seams: Seams) -> Option<String> {
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || state.shaken[si] || state.alive[si] <= 0 || state.dormant[si] || statics[state.roster.profile[si]].ctx.instinctive_hit_bonus <= 0 { return None; }
+    let (verb, rival) = if kind == CHARGE {
+        let v = |e: usize| valid_charge_target(state, statics, si, e);
+        (!closest_valid_target(state, si, ti, seams.rules_epoch, v)).then(|| ("charge", nearest_valid_enemy(state, si, v)))
+    } else {
+        let r = instinctive_shoot_range_in(statics, state, si);
+        let v = |e: usize| r > 0.0 && valid_shot_target_on(state, board, si, e, r, seams);
+        (r > 0.0 && !closest_valid_target(state, si, ti, seams.rules_epoch, v)).then(|| ("shoot", nearest_valid_enemy(state, si, v)))
+    }?;
+    Some(format!("Instinctive: {} must {verb} the closest valid target ({}), not {}", statics[state.roster.profile[si]].name, statics[state.roster.profile[rival?.0]].name, statics[state.roster.profile[ti]].name))
+}
+/// `EPOCH_199_MARK_GRANTS` (199): closest valid attack `(HOLD|CHARGE, target)` owed by an Instinctive unit, if any.
+pub fn instinctive_mandatory_attack(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, si: usize, seams: Seams) -> Option<(i64, usize)> {
+    let us = &statics[state.roster.profile[si]];
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || state.shaken[si] || state.alive[si] <= 0 || state.dormant[si] || us.ctx.instinctive_hit_bonus <= 0 { return None; }
+    let r = instinctive_shoot_range_in(statics, state, si);
+    let shot = (r > 0.0).then(|| nearest_valid_enemy(state, si, |e| valid_shot_target_on(state, board, si, e, r, seams))).flatten();
+    let charge = (!us.melee.is_empty() && !crate::menu::holds_only(state, statics, si) && !crate::menu::cumbersome_at(state, statics, si)).then(|| nearest_valid_enemy(state, si, |e| valid_charge_target(state, statics, si, e))).flatten();
+    match (shot, charge) { (Some((se, sd)), Some((ce, cd))) => Some(if cd + CLOSEST_TIE_BAND_IN < sd { (CHARGE, ce) } else { (HOLD, se) }), (Some((se, _)), None) => Some((HOLD, se)), (None, Some((ce, _))) => Some((CHARGE, ce)), (None, None) => None }
+}
+pub fn instinctive_declined_line(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, si: usize, seams: Seams) -> Option<String> {
+    let (_, e) = instinctive_mandatory_attack(statics, state, board, si, seams)?;
+    Some(format!("Instinctive: {} ended its activation without attacking (closest valid target: {})", statics[state.roster.profile[si]].name, statics[state.roster.profile[e]].name))
+}
+
 /// The half-inch tie band of the closeness tests (inches): a rival must be MORE than this much nearer to take the
 /// "closest" away (main.gd:5792-5793).
 const CLOSEST_TIE_BAND_IN: f64 = 0.5;
@@ -9554,7 +9591,9 @@ fn strike_phase_closest(
     for (mi, _, att) in parts.iter_mut() {
         // Lead ruling R1: the charge was judged on the pre-move board (`charge_closest`, the caller's); a strike-back never is.
         att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && charging && charge_closest;
-        if att.instinctive_hit_bonus > 0 && instinctive_applies(next, *mi, ti, seams.rules_epoch) {
+        if att.instinctive_hit_bonus > 0
+            && if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && charging { att.target_closest } else { instinctive_applies(next, *mi, ti, seams.rules_epoch) }
+        {
             att.hit_mod += att.instinctive_hit_bonus;
         }
         // Rules 3.6 (`EPOCH_73_V36`) — Infiltrating Precision Strike: +1 to hit on the round the carrier arrived
@@ -16414,10 +16453,11 @@ fn resolve_with(
                                 // Lead ruling R1: closest among the targets valid for THIS volley (sight + the longest firing range).
                                 let fire_in = statics[next.roster.profile[*mi]].shoot.iter().enumerate()
                                     .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
+                                let shot_board = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS).then(|| board_of(cover)).flatten();
                                 att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                                    && closest_valid_target(&next, *mi, g.ti, seams.rules_epoch, |e| valid_shot_target(&next, *mi, e, fire_in, seams.rules_epoch));
+                                    && closest_valid_target(&next, *mi, g.ti, seams.rules_epoch, |e| valid_shot_target_on(&next, shot_board, *mi, e, fire_in, seams));
                                 if att.instinctive_hit_bonus > 0
-                                    && instinctive_applies(&next, *mi, g.ti, seams.rules_epoch)
+                                    && if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { att.target_closest } else { instinctive_applies(&next, *mi, g.ti, seams.rules_epoch) }
                                 {
                                     att.hit_mod += att.instinctive_hit_bonus;
                                     att.instinctive_applied = att.instinctive_hit_bonus;

@@ -1238,6 +1238,7 @@ pub fn candidates_tuned(
         // hold-only carriers may still fire at any target
         let extra = all_target_rows(state, statics, unit, sc, tuning, &out);
         out.extend(extra);
+        apply_instinctive_menu(state, terrain, statics, unit, rules_epoch, &mut out);
         return out;
     }
     // Rules 3.6 (SHO-16): a Cumbersome unit may only Hold or Advance, and fires
@@ -1251,6 +1252,7 @@ pub fn candidates_tuned(
             c.dest = Some(o.pos);
             out.push(c);
         }
+        apply_instinctive_menu(state, terrain, statics, unit, rules_epoch, &mut out);
         return out;
     }
     for o in &state.objectives {
@@ -1313,7 +1315,32 @@ pub fn candidates_tuned(
     let extra = all_target_rows(state, statics, unit, sc, tuning, &out);
     out.extend(extra);
     out.extend(advance_objective_shoot(state, statics, unit, sc, tuning));
+    apply_instinctive_menu(state, terrain, statics, unit, rules_epoch, &mut out);
     out
+}
+
+/// `EPOCH_199_MARK_GRANTS` (199): Instinctive computer menu — closest valid attacks only, no idle when an attack exists.
+fn apply_instinctive_menu(state: &State, terrain: &Terrain, statics: &[UnitStatic], unit: usize, rules_epoch: u32, out: &mut Vec<Candidate>) {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || state.shaken[unit] || statics[state.roster.profile[unit]].ctx.instinctive_hit_bonus <= 0 { return; }
+    let (seams, board, cap) = (crate::Seams { rules_epoch, ..crate::Seams::default() }, terrain.is_valid().then_some(terrain), (crate::sim::live_bands_of(statics, state, unit).0 * IN2M) as f32);
+    out.retain(|c| {
+        if let Some(tk) = c.charge.as_deref() { return state.roster.index.get(tk).is_some_and(|&ti| crate::sim::instinctive_target_refusal(statics, state, board, unit, CHARGE, ti, seams).is_none()); }
+        let Some(tk) = c.shoot.as_deref() else { return true };
+        let shifted = (c.kind == ADVANCE).then_some(c.dest).flatten().map(|dest| {
+            let raw = geom::sub(geom::to_f32(dest), geom::centre(&state.positions[unit]));
+            let step = if geom::length(raw) > cap && geom::length(raw) > 0.0 { geom::mul(raw, (cap / geom::length(raw)) as f64) } else { raw };
+            let mut s = state.clone(); s.positions[unit] = state.positions[unit].iter().map(|p| geom::to_f64(geom::add(geom::to_f32(*p), step))).collect(); s
+        });
+        let sr = shifted.as_ref().unwrap_or(state);
+        sr.roster.index.get(tk).is_some_and(|&ti| crate::sim::instinctive_target_refusal(statics, sr, board, unit, c.kind, ti, seams).is_none())
+    });
+    if !out.iter().any(|c| c.shoot.is_some() || c.charge.is_some()) {
+        if let Some((kind, e)) = crate::sim::instinctive_mandatory_attack(statics, state, board, unit, seams) {
+            if kind == CHARGE && charge_executes(state, terrain, statics, unit, e) { out.push(charge_at(state, state.key(unit), e)); }
+            else if kind == HOLD { let mut c = Candidate::new(state.key(unit), HOLD); c.shoot = Some(state.key(e).to_string()); out.push(c); }
+        }
+    }
+    if out.iter().any(|c| c.shoot.is_some() || c.charge.is_some()) { out.retain(|c| c.shoot.is_some() || c.charge.is_some()); }
 }
 
 #[cfg(test)]

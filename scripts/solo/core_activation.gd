@@ -4511,6 +4511,15 @@ static func note_cast(gu: GameUnit) -> void:
 		(_sessions[gu.unit_id] as Dictionary)["cast"] = true
 
 
+static func instinctive_check(sc, unit: GameUnit, kind: int, target: GameUnit = null) -> Dictionary:
+	var core: Object = sc._core_node_ready() if sc != null and unit != null else null
+	var h := capture_sc(sc) if core != null else 0
+	if h == 0: return {}
+	var res: Dictionary = core.instinctive_check(h, unit.unit_id, kind, target.unit_id if target != null else "")
+	core.release(h)
+	return res if bool(res.get("ok", false)) else {}
+
+
 ## Step 38 (O15 (1)): the human attack door. False = not taken, the old path runs: `attacker` is not a core unit, the
 ## target is not plain (`is_plain_target`) or the table already struck. True =
 ## taken. No open activation: "Activate <Unit> first.", nothing rolls. A Charge selector (a melee action) and no
@@ -4846,6 +4855,9 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		return _try_open_dash(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main)
 	if mode == 0 or mode == 3:
+		if mode == 3:
+			var dec := str(instinctive_check(main.solo_controller, gu, AiDecision.Action.HOLD).get("declined", ""))
+			if not dec.is_empty(): main._log_rule_event(BattleLog.Category.COMBAT, dec)
 		return _try_open_dash(main, gu)
 	var t: Array = (_sessions[gu.unit_id]["transcript"] as Array).duplicate()
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
