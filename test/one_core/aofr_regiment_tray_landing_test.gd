@@ -93,3 +93,38 @@ func test_an_ai_advance_of_a_regiment_lands_on_its_tray(timeout := 120000) -> vo
 	assert_float(c2.distance_to(c1) / IN2M).override_failure_message("the re-rank snapped the block back: " + report) \
 		.is_less(1.0)
 
+
+
+## From the block-move epoch the core answers with the block's pose (facing, front-edge anchor): the tray turns and stands
+## there, so the table reads the same pose back and a re-rank leaves every model where it landed.
+func test_from_the_block_epoch_the_tray_stands_and_turns_where_the_core_says(timeout := 120000) -> void:
+	AiActRecorder.rules_epoch = 201   # PENDING_EPOCH_AOFR_BLOCK_MOVE
+	var reg := _regiment()
+	var gu: GameUnit = reg.game_unit
+	var tray: RegimentTray = reg.tray
+	var ahead := tray.facing_dir()
+	var goal := _centroid(gu) + (ahead + ahead.cross(Vector3.UP)).normalized() * ADVANCE_IN * IN2M   # 45 degrees off
+
+	var sc: SoloController = _main.solo_controller
+	var h := CoreActivation.move_board(sc)
+	var r := CoreActivation.ask_move(sc, h, gu, CoreActivation.CAP_ADVANCE, goal, null, 6.0)
+	sc._core_node_ready().release(h)
+	assert_bool(r.has("pose")).override_failure_message("the core's answer carries no block pose: %s" % r.keys()).is_true()
+	if not r.has("pose"):
+		return
+	CoreActivation.land_move(sc, gu, r, 6.0, goal)
+
+	var pose: Dictionary = r["pose"]
+	var table := tray.core_pose()
+	assert_float(absf(angle_difference(float(table["facing"]), float(pose["facing"])))) \
+		.override_failure_message("the tray did not turn: %s vs %s" % [table["facing"], pose["facing"]]).is_less(0.001)
+	assert_float((table["anchor"] as Vector3).distance_to(Vector3(pose["anchor"].x, table["anchor"].y, pose["anchor"].z))) \
+		.override_failure_message("the front edge is not where the core put it: %s vs %s" % [table["anchor"], pose["anchor"]]) \
+		.is_less(0.001)
+	var landed: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	tray.reform_from_unit(gu)
+	for i in landed.size():
+		var at: Vector3 = (gu.get_alive_models()[i] as ModelInstance).node.global_position
+		assert_float(_flat(at).distance_to(_flat(landed[i]))) \
+			.override_failure_message("a re-rank moved model %d by %.2f in" % [i, _flat(at).distance_to(_flat(landed[i])) / IN2M]) \
+			.is_less(0.001)
