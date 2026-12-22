@@ -117,6 +117,13 @@ pub struct BlockSpec {
     pub corner_m: f64,
 }
 
+impl BlockSpec {
+    /// The circle round its centre that keeps the block's inch from every other unit's own circle.
+    fn reach_m(&self) -> f64 {
+        self.cells.iter().map(|o| o.0.hypot(o.1)).fold(0.0, f64::max) + self.corner_m + BLOCK_KEEP_OFF_M
+    }
+}
+
 /// The block of `hosts` models on `host` bases (`[width, depth]`, metres) with its joined `heroes`' bases, `frontage`
 /// files wide, facing `yaw` (AoF: Regiments Advanced Rules v3.6.1, Unit Formations and Deploying Armies; spec RG-13).
 pub fn block_spec(host: [f64; 2], hosts: usize, heroes: &[[f64; 2]], frontage: usize, yaw: f64) -> BlockSpec {
@@ -2424,8 +2431,10 @@ fn deploy_place_next(
     } else {
         s.footprint.clone()
     };
-    let radius = if shaped || s.block.is_some() {
-        footprint.iter().map(|o| o.0.hypot(o.1)).fold(0.0, f64::max) + base_r + if s.block.is_some() { BLOCK_KEEP_OFF_M } else { 0.01 }
+    let radius = if let Some(b) = &s.block {
+        b.reach_m()
+    } else if shaped {
+        footprint.iter().map(|o| o.0.hypot(o.1)).fold(0.0, f64::max) + base_r + 0.01
     } else {
         deploy_footprint_radius(s.model_count.max(0) as usize, base_r)
     };
@@ -3326,7 +3335,8 @@ pub fn redeployment_pass_from(
             if let Some(s) = specs[side].iter().find(|s| s.key == p.key) {
                 let br = deploy_base_radius_of(s);
                 let n = s.model_count.max(0) as usize;
-                occ.push((side, p.key.clone(), Occupied { pos: p.spot, radius: deploy_footprint_radius(n, br) }));
+                let radius = s.block.as_ref().map_or_else(|| deploy_footprint_radius(n, br), BlockSpec::reach_m);
+                occ.push((side, p.key.clone(), Occupied { pos: p.spot, radius }));
             }
         }
     }
@@ -3392,11 +3402,12 @@ fn redeploy_scan(
     let zone_of = if s.scout { scout_extended_zone_at(zone, forward_y, rules_epoch) } else { *zone };
     let base_r = deploy_base_radius_of(s);
     let n = s.model_count.max(0) as usize;
-    let radius = deploy_footprint_radius(n, base_r);
+    // a regiment is re-placed as the block it deployed as (`BlockSpec`), any other unit as its loose grid
+    let (footprint, radius) = s.block.as_ref().map_or_else(|| (&s.footprint, deploy_footprint_radius(n, base_r)), |b| (&b.cells, b.reach_m()));
     // Strider/Flying pick the flying blocked law (:9788-9789); the twin
     // binds the board once — :9790-9791's invalid-Callable fallback has
     // no twin counterpart.
-    let blocked = |p: (f64, f64)| spot_blocked(board, p, s.ignores_terrain, radius, &s.footprint, base_r);
+    let blocked = |p: (f64, f64)| spot_blocked(board, p, s.ignores_terrain, radius, footprint, base_r);
     // Occupied = every OTHER on-table unit, both sides, CURRENT truth
     // (:9792-9799), the unit itself excluded.
     let mut occ_view: Vec<Occupied> = occ.iter().filter(|(os, ok, _)| !(os == &side && ok == &s.key)).map(|(_, _, o)| *o).collect();
@@ -3414,7 +3425,7 @@ fn redeploy_scan(
     // deploy_place_id), no forward bias — #930's `vanguard_free_place`
     // scan law with its own deterministic tie-break (strict `<`, first
     // minimum in scan order).
-    let spot = best_spot(&zone_of, objectives, &occ_view, radius, &blocked, DEPLOY_SPOT_STEP_M, &s.footprint, base_r, f64::INFINITY);
+    let spot = best_spot(&zone_of, objectives, &occ_view, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, f64::INFINITY);
     if spot.0.is_infinite() { return None; }
     // `v2_dist` in `nd`: f32 distance at the
     // Vector2 boundary followed by the AI's 3" gain gate.
@@ -3433,7 +3444,7 @@ fn redeploy_apply(
     let Some(pl) = deploy.placements.iter_mut().find(|p| p.key == s.key) else { return };
     let cur = pl.spot;
     pl.spot = spot;
-    pl.models = place_deployed_models(spot, s.model_count.max(0) as usize, &s.footprint, rules_epoch);
+    pl.models = place_deployed_models(spot, s.model_count.max(0) as usize, s.block.as_ref().map_or(&s.footprint, |b| &b.models), rules_epoch);
     for o in occ.iter_mut() { if o.0 == side && o.1 == s.key { o.2.pos = spot; } }
     // `snappedf(gain_in, 0.1)` (:9812) — Godot's nearest-multiple snap.
     let gain_snapped = (gain_in / 0.1 + 0.5).floor() * 0.1;

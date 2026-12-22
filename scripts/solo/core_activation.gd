@@ -3288,15 +3288,15 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			continue
 		var died: Array[ModelInstance] = []
 		for lm in entry["models"]:
-			var m: ModelInstance = _model_at(start_models, lgu, lm["at"]) if lgu != null else null
-			if _charge_landing and int(lm["slot"]) >= 0 and int(lm["slot"]) < by_slot.size():
-				m = by_slot[int(lm["slot"])]   # P4.D-48: the core moved the model first; its slot names it
-			if m == null:
-				push_error("CoreActivation.land_step: no model of %s at %s" % [entry["unit"], lm["at"]])
-				continue
 			var slot := int(lm["slot"])
 			var landed_key := "%d:%s:%d" % [event, entry["unit"], slot]
 			if done.has(landed_key):
+				continue   # a repeat; the model may stand elsewhere by now (Ethereal, Dash place it at the activation's end)
+			var m: ModelInstance = _model_at(start_models, lgu, lm["at"]) if lgu != null else null
+			if _charge_landing and slot >= 0 and slot < by_slot.size():
+				m = by_slot[slot]   # P4.D-48: the core moved the model first; its slot names it
+			if m == null:
+				push_error("CoreActivation.land_step: no model of %s at %s" % [entry["unit"], lm["at"]])
 				continue
 			if (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
 				push_error("CoreActivation.land_step: slot %d of %s is not the model at %s" % [slot, entry["unit"], lm["at"]])
@@ -5131,11 +5131,16 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	sc.last_flow_order = []
 	sc.last_move_paths = []
 	sc.last_core_snap_in = 0.0
-	if not bool(r["moved"]):   # no placement, broadcast or crossing test
+	var n: Dictionary = r["notes"]
+	if not bool(r["moved"]):   # no placement or crossing test; a block may still have turned on the spot
+		if r.has("pose") and sc._preview_depth == 0:
+			RegimentTray.stand_at_core_pose(models, r["pose"], sc.network_manager)
+			sc.board_clamp_notes.append_array(move_notes(unit.get_name(), n, float(r["budget_in"])))
 		return r
 	var was: Array = sc._positions_of(models)
-	var n: Dictionary = r["notes"]
 	sc._apply_model_positions(models, ends, Array(r["heights"]))
+	if r.has("pose") and sc._preview_depth == 0:   # from the block-move epoch: the tray stands where the core's block does
+		RegimentTray.stand_at_core_pose(models, r["pose"], sc.network_manager)
 	for i in models.size():
 		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
 			"radius_m": SoloController.model_base_radius_m(models[i])})
@@ -5786,6 +5791,7 @@ static func move_notes(who: String, n: Dictionary, band_in: float) -> Array:
 		out.append("%s: %s stay on their own side of a wall (Charge: no moving through walls; Unit Coherency waits)" % [who, count.call("wall_kept")])
 	if int(n["container_cut"]) > 0:
 		out.append("%s: %s stop short of a container or wall (Terrain height: a base may not end its move on a container or its wall; Unit Coherency waits)" % [who, count.call("container_cut")])
+	out.append_array(Array(n.get("lines", [])))   # the core mover's own lines (a regiment's Pivot)
 	return out
 
 

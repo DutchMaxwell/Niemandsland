@@ -646,6 +646,10 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 	for m in u.models:
 		wounds_max.append((m as ModelInstance).wounds_max)
 	var bands := SoloController.sim_move_bands(u)
+	# An AoF: Regiments square or rectangular base carries its own width and depth from the block epochs (the block's
+	# outline reads them); older games keep the longer side for both.
+	var sized: bool = u.unit_properties.get("base_is_oval", false) \
+		or (u.unit_properties.get("base_is_square", false) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	var profile := {
 		"unit_id": u.unit_id, "name": u.get_name(), "quality": u.get_quality(),
 		"defense": u.get_defense(), "tough": maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(u, false), "Tough"), 1),
@@ -672,11 +676,9 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 		# no RECT branch — a `base_is_square` unit gets a ROUND shape off base_size_round
 		# — so writing it would claim a geometry the table does not use.
 		"base_shape": "oval" if u.unit_properties.get("base_is_oval", false) else "round",
-		"base_w_mm": int(u.unit_properties.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) \
-			if u.unit_properties.get("base_is_oval", false) \
+		"base_w_mm": int(u.unit_properties.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized \
 			else int(u.unit_properties.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM)),
-		"base_d_mm": int(u.unit_properties.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) \
-			if u.unit_properties.get("base_is_oval", false) \
+		"base_d_mm": int(u.unit_properties.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized \
 			else int(u.unit_properties.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM)),
 		"game_system": str(u.unit_properties.get("game_system", "")),
 		"faction_folder": str(u.unit_properties.get("faction_folder", "")),

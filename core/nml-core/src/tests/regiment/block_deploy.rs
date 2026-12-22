@@ -99,3 +99,43 @@ fn the_empty_files_and_a_hero_beside_the_block_need_room_too() {
     assert!(all.iter().all(|b| inside(b, &FAR)));
     assert!(all[..7].iter().all(|m| obb_gap_m(m, &all[7]) > -1e-6) && obb_gap_m(&all[4], &all[7]) < 1e-6, "the Hero touches the front rank's end");
 }
+
+/// Re-Deployment moves the block too, toward the marker beside a second block: it ends whole in the zone, an inch from the
+/// other, in its ranks. `(files, models, base)` of the mover, then of the other. RED, one scene each: the other block or
+/// the mover kept off by a loose unit's circle (0.36" and 0.93" apart); the block's circle, deeper than a 12" zone, asked
+/// to fit into it (never moves).
+#[test]
+fn a_block_that_re_deploys_stays_whole() {
+    use crate::deployment::{redeployment_pass_from, SideDeploy};
+    let (foot, knight, giant) = ([BASE_M; 2], [0.050, 0.075], [0.060, 0.100]);
+    let yaw = across_yaw(&FAR);
+    let unit = |key: &str, (files, n, base): (usize, usize, [f64; 2])| {
+        let mut s = UnitSpec { key: key.into(), re_deploy: key == "Block", block: Some(block_spec(base, n, &[], files, yaw)), ..wide(n, files, &[], &FAR) };
+        s.model_shapes = vec![ModelShape { is_oval: false, w_mm: (base[0] * 1000.0) as i64, d_mm: (base[1] * 1000.0) as i64, tough: 1, n }];
+        s.base_r_m = deploy_base_radius_of(&s);
+        s
+    };
+    let put = |s: &UnitSpec, spot: (f64, f64)| Placement {
+        key: s.key.clone(), spot, models: s.block.as_ref().unwrap().models.iter().map(|m| (spot.0 + m.0, spot.1 + m.1)).collect(), ..Placement::default()
+    };
+    let stand = |p: &Placement, base: [f64; 2]| -> Vec<Obb> {
+        p.models.iter().map(|m| Obb { c: [m.0, m.1], he: base.map(|v| v / 2.0), yaw, kind: crate::terrain::NONE, slabs: Vec::new() }).collect()
+    };
+    for (mover, other, start, other_x, marker) in [
+        ((5, 6, foot), (5, 11, giant), -0.75, 0.10, (0.0, 0.15)),
+        ((5, 5, giant), (5, 20, foot), 0.75, -0.25, (-0.25, 0.15)),
+        ((5, 10, knight), (5, 20, foot), -0.75, 0.60, (0.40, 0.15)),
+        ((5, 20, foot), (5, 20, foot), -0.75, 0.70, (0.90, 0.30)),
+    ] {
+        let specs = [unit("Block", mover), unit("Other", other)];
+        let mut side = SideDeploy { placements: vec![put(&specs[0], (start, 0.4572)), put(&specs[1], (other_x, 0.4572))], ..SideDeploy::default() };
+        let out = redeployment_pass_from(&specs, &[], &mut side, &mut SideDeploy::default(), &FAR, &FAR, &[marker], &Terrain::default(), 0, NOW);
+        assert!(out.re_placed.iter().any(|r| r.key == "Block"), "{mover:?}: the block far from the marker moves: {out:?}");
+        let (a, b) = (stand(&side.placements[0], mover.2), stand(&side.placements[1], other.2));
+        assert!(a.iter().chain(&b).all(|m| inside(m, &FAR)), "{mover:?}: {:?}", side.placements[0].spot);
+        let gap = a.iter().flat_map(|x| b.iter().map(move |y| obb_gap_m(x, y))).fold(f64::INFINITY, f64::min);
+        assert!(gap >= INCH_M - 1e-6, "{mover:?}: {:.3} in apart", gap / INCH_M);
+        let touches = |i: usize| (0..a.len()).any(|j| j != i && obb_gap_m(&a[i], &a[j]).abs() < 1e-6);
+        assert!((0..a.len()).all(touches), "{mover:?}: base to base in its ranks");
+    }
+}

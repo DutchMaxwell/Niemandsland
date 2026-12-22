@@ -172,3 +172,29 @@ func test_a_shuffle_within_the_cores_floor_is_no_move() -> void:
 ## With a joined hero the core counts any step (the placement no longer matches the host alone), and the glide's stamp with it.
 func test_a_shuffle_with_a_joined_hero_is_a_move_as_in_the_core() -> void:
 	assert_bool(await _glide_moves(0.057, true)).is_true()
+
+
+## A unit takes a wound, places itself at the end of its activation (Ethereal, Dash), and one more roll follows: that
+## answer repeats the wound's landing, whose place the model has left. The wound has landed, so the repeat is silent and
+## lands nothing twice. RED when the place is looked up first: "no model of ... at ...". A landing that finds no model and
+## has not landed is still reported.
+func test_a_repeated_landing_is_silent_after_its_model_placed_itself() -> void:
+	var unit := _unit(1, "Placed", 12.0, "custodian_brothers", [], RIFLE)
+	(unit.models[0] as ModelInstance).wounds_max = 3
+	(unit.models[0] as ModelInstance).wounds_current = 3
+	var start := CoreActivation._start_models(_main)
+	var m: ModelInstance = unit.models[0]
+	var at := m.node.global_position
+	var to := at + Vector3(0.1, 0.0, 0.0)
+	var list: Array = [{"unit": unit.unit_id, "models": [{"at": at, "slot": 0, "wounds_left": 2, "dead": false}]},
+		{"unit": unit.unit_id, "models": [], "moved_to": [to]}]
+	var done := {}
+	await CoreActivation.land_step(_main, unit, list, start, done)
+	assert_int(m.wounds_current).override_failure_message("the wound did not land").is_equal(2)
+	assert_float(Vector2(m.node.global_position.x - to.x, m.node.global_position.z - to.z).length()) \
+		.override_failure_message("the unit did not place itself").is_less(0.001)
+	m.wounds_current = 3   # a landing landed again would show
+	await assert_error(func() -> void: await CoreActivation.land_step(_main, unit, list, start, done)).is_success()
+	assert_int(m.wounds_current).override_failure_message("the repeat landed again").is_equal(3)
+	await assert_error(func() -> void: await CoreActivation.land_step(_main, unit, list, start, {})) \
+		.is_push_error("CoreActivation.land_step: no model of %s at %s" % [unit.unit_id, at])
