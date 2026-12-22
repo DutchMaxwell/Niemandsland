@@ -15442,7 +15442,7 @@ fn resolve_with(
         // The skirmish Jumping rule: the jumps `check_move` accepted for this placement, read off the START positions.
         let jumps = match (cover, dice.is_some()) {
             (Cover::Board(t), true) => crate::activation::jump_dice_of(&next, si, seams, t,
-                &crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default() }),
+                &crate::activation::Drop { pose: None, mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default() }),
             _ => Vec::new(),
         };
         if seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si) {
