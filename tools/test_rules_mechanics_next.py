@@ -10,6 +10,7 @@ from test_rules_mechanics_hygiene import committed_rows, digest_rows  # noqa: E4
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "solo")
 PENDING_SPINOFF_EPOCH, SKIRMISH_TEXT_EPOCH, SPINOFF_361_EPOCH, AOFR_361_EPOCH = 176, 112, 174, 216
+AOFR_DEFENSE_ALIAS_EPOCH = 219  # acts.rs PENDING_EPOCH_AOFR_DEFENSE_ALIAS
 SPINOFF_361_SIBLINGS = {"gff": "gf", "aofs": "aof"}
 EDITION_361_NAMES = {
     "gf": set("Brutal|Changebound|Darkborn|Devout|Enhanced Darkborn|Enhanced Hive Bond|Enhanced Hold the Line|Enhanced Shadowborn|Enhanced Targeting Visor|Ferocious|Fragment|Havocbound|Immobile|Infected|Knightborn|Machine-Fog|Melee Shrouding|Obliterate|Piercing Warrior|Ranged Shrouding|Reap|Screened|Shadowborn|Shrouded|Targeting Visor|Versatile Warrior|Violent|Warbound|Warding|Watchborn".split("|")),
@@ -138,7 +139,8 @@ def test_aofr_same_text_rows_read_the_sibling_edition_behind_the_pending_epoch()
             assert nxt == _sibling_361_encoding(aof, faction, name), (faction, name)
             checked += 1
     assert checked == 650, checked
-    assert sorted(epochs) == [196, 216], sorted(epochs)
+    assert sorted(epochs) == [196, 216, AOFR_DEFENSE_ALIAS_EPOCH], sorted(epochs)
+    assert epochs[AOFR_DEFENSE_ALIAS_EPOCH] == [("common", "Defense")]
     assert sorted(epochs[196]) == [("deep_sea_elves", "Stealth Buff"), ("ossified_undead", "Regeneration Buff")]
     assert len(epochs[216]) == 681
     rows = [r for r in committed_rows(where=lambda e: False, next_where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
@@ -200,3 +202,19 @@ def test_sibling_361_encoding_prefers_the_own_faction_row_and_refuses_conflicts(
     aof["factions"]["rift_daemons_of_lust"] = {"Clash": {"primitive": "Surge", "params": {"bonus_hits_per_six": 1}}}
     aof["factions"]["daemons_of_lust"] = {"Clash": {"primitive": "Surge", "params": {"bonus_hits_per_six": 1, "closest": True}}}
     assert _sibling_361_encoding(aof, "rift_daemons_of_lust", "Clash")["params"] == {"bonus_hits_per_six": 1, "closest": True}
+
+
+def test_aofr_defense_reads_the_armor_rule_behind_its_pending_epoch():
+    """Regiments 3.6.1 (Z3 E2.1): the aofr `Defense` row reads the common Armor encoding as `next` at
+    PENDING_EPOCH_AOFR_DEFENSE_ALIAS (219), "Counts as having Defense X+"; below it, and in every other system, `Defense`
+    stays the Shielded +X kind."""
+    maps = _assets()
+    aofr = maps["aofr"]
+    armor = aofr["common"]["Armor"]
+    want = {"since_epoch": AOFR_DEFENSE_ALIAS_EPOCH, "primitive": armor["primitive"], "book_version": "3.6.1",
+            "params": armor["params"]}
+    assert aofr["common"]["Defense"]["next"] == want
+    assert aofr["common"]["Defense"]["primitive"] == "Shielded"
+    for system in ("gf", "aof", "gff", "aofs"):
+        for faction, name, entry in _rows(maps[system]):
+            assert (entry.get("next") or {}).get("since_epoch") != AOFR_DEFENSE_ALIAS_EPOCH, (system, faction, name)

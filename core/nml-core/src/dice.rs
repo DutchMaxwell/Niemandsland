@@ -1133,8 +1133,8 @@ pub(crate) fn say_guarded(tray: &mut Tray, def: &Ctx, def_owner: &str, mod_dist_
 /// Say `<U> has Armor(X): counts as Defense X+` once before the volley announcement, ahead of Shielded and growth.
 pub(crate) fn say_armor(tray: &mut Tray, def: &Ctx, name: &str) {
     if def.armor_line > 0 {
-        let x = def.armor_line;
-        say_rule(tray, "armor", def.side, || format!("{name} has Armor({x}): counts as Defense {x}+"));
+        let (x, rule) = (def.armor_line, if def.armor_by_defense { "Defense" } else { "Armor" });
+        say_rule(tray, "armor", def.side, || format!("{name} has {rule}({x}): counts as Defense {x}+"));
     }
 }
 
