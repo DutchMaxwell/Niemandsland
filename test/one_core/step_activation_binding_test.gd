@@ -341,14 +341,13 @@ func _regiment_handle(core: Object, epoch: int) -> int:
 	var b := _unit(2, [Vector3(30.0 * IN2M, 0, 0)], "b")
 	for u: GameUnit in [a, b]:
 		u.unit_properties["game_system"] = "aofr"
+		u.unit_properties["base_size_round"] = 25
 		u.unit_properties["faction_folder"] = "goblins"
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {"a": a, "b": b}
 	var state := BattleSim.capture(army, func() -> Array: return [], func(_i: int) -> int: return 0, 1, 4)
 	var head: Dictionary = AiActRecorder._header_line(state, Callable())
 	(head["knobs"] as Dictionary)["rules_epoch"] = epoch
-	for p: Dictionary in (head["profiles"] as Dictionary).values():
-		p.merge({"base_w_mm": 25.0, "base_d_mm": 25.0}, true)
 	assert_bool(core.set_game_header(head)).override_failure_message("set_game_header: " + str(core.last_error())).is_true()
 	var plain := BattleSim.state_to_plain(state)
 	(plain["units"]["a"] as Dictionary).merge({"facing": 0.0, "anchor": [_FRONT.x, _FRONT.y, _FRONT.z], "frontage": 3, "start_models": 3}, true)
@@ -368,7 +367,7 @@ func test_a_regiment_drop_with_its_pose_is_checked_as_one_block() -> void:
 	# A Hold turns about the block's centre: the front edge swings from +z to +x of it.
 	var turn: Dictionary = to.call(0, Vector3(0.0125, 0, -0.0125), PI / 2.0)
 	assert_bool(turn["ok"]).override_failure_message("a Hold's turn: %s" % turn).is_true()
-	assert_array((turn["lines"] as Array).map(func(l: Dictionary) -> String: return l["text"])) \
+	assert_array((turn.get("lines", []) as Array).map(func(l: Dictionary) -> String: return l["text"])) \
 		.contains_exactly(["Pivot: a turns 90 degrees (Hold: up to 180)"])
 	assert_str(str(core.check_move(h, "a", {"mode": 1, "pose": {"facing": 0.0}}, true).get("reason", ""))) \
 		.is_equal("pose needs an anchor (Vector3) and a facing (float)")
