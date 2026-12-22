@@ -6007,8 +6007,8 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
             }
         }
     }
-    let infiltrator =
-        has_special_rule(&own.special_rules, "Infiltrate") || reserve_claim(reg, &own, rules_epoch).infiltrate_alias;
+    let claim = reserve_claim(reg, &own, rules_epoch);
+    let infiltrator = has_special_rule(&own.special_rules, "Infiltrate") || claim.infiltrate_alias;
     let names_of = |q: &crate::state::Profile| {
         let mut names: Vec<String> = Vec::new();
         for raw in q.special_rules.iter().chain(q.item_grants.iter()) {
@@ -6032,11 +6032,18 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         AMBUSH_MIN_ENEMY_DIST_M
     };
     // AoF: Regiments 3.6.1 Infiltrate "within 6\" of any table edge": the widest `edge_band_in` its Infiltrate rows read.
-    let edge_band_m = if infiltrator && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
-        own_names.iter()
-            .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
-            .map(|e| e.param_f("edge_band_in", 0.0))
-            .fold(0.0, f64::max) * crate::IN2M
+    // AoF: Regiments 3.6.1 Ambush "within 1\" of any table edge": the book's band for a non-Infiltrate reserve claim.
+    let edge_band_m = if infiltrator {
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
+            own_names.iter()
+                .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
+                .map(|e| e.param_f("edge_band_in", 0.0))
+                .fold(0.0, f64::max) * crate::IN2M
+        } else {
+            0.0
+        }
+    } else if claim.reserve {
+        crate::rules::book(&p.game_system).ambush_edge_band_at(rules_epoch).unwrap_or(0.0) * crate::IN2M
     } else {
         0.0
     };
@@ -6124,6 +6131,25 @@ pub fn arrival_breach(own_in: f64, enemies: &[(f64, f64)]) -> Option<ArrivalBrea
         }
     }
     worst
+}
+
+/// D7 (M7) — the edge band breach of a human Ambush arrival: `gap_in` is the closest base's distance to the nearest
+/// table edge (negative when a base hangs off it), `band_in` the rule's allowed band. AoF: Regiments Advanced Rules
+/// 3.6.1 Ambush "may be deployed within 1\" of any table edge"; the band is read from `arrival_rings` (`edge_band_m`).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct ArrivalEdgeBreach {
+    pub gap_in: f64,
+    pub band_in: f64,
+}
+
+/// Whether a human arrival's closest base stands outside its edge band; `None` = no band or within it. Warned and
+/// allowed (maintainer ruling 29.11.): this judges, it never refuses.
+pub fn arrival_edge_breach(gap_in: f64, band_in: f64) -> Option<ArrivalEdgeBreach> {
+    if band_in > 0.0 && gap_in.is_finite() && (gap_in < 0.0 || gap_in > band_in + 1e-6) {
+        Some(ArrivalEdgeBreach { gap_in, band_in })
+    } else {
+        None
+    }
 }
 
 /// D7 (M5) — one model's nearest friendly beacon (`SoloController.beacon_cover`).

@@ -3166,6 +3166,19 @@ impl NmlCore {
         d
     }
 
+    /// D7 (M7) — the edge band breach of a human Ambush or Infiltrate arrival (`deployment::arrival_edge_breach`):
+    /// `gap_in` the closest base's distance to the nearest table edge, `band_in` the allowed edge band. `{}` when no
+    /// band applies or the unit stands within it, else `{"gap_in", "band_in"}`. The rule is the core's; this only converts.
+    #[func]
+    fn arrival_edge_breach(&self, gap_in: f64, band_in: f64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some(b) = nml_core::deployment::arrival_edge_breach(gap_in, band_in) {
+            d.set("gap_in", b.gap_in);
+            d.set("band_in", b.band_in);
+        }
+        d
+    }
+
     /// D7 (M5) — the Ambush Beacon reads of an arriving unit (`deployment::beacon_reads`): `models` its model positions
     /// (world XZ), `beacons` the side's beacon models `[Vector2 pos, radius_m]`. `{"cover": read or {}, "nearest": read or
     /// {}}`, a read being `{"beacon" (index into beacons), "dist_in", "radius_in", "covered"}`.
