@@ -1,0 +1,226 @@
+extends GdUnitTestSuite
+## A player's Vanguard unit is placed again after it was deployed: anywhere fully within 9" of that spot, over 9" from enemy units
+## without the rule (GF / AoF army books v3.6.1, Vanguard; Union Assault, Fanatic and Drakesworn read the same). Every way to
+## play: against the computer in a mission with phases, two humans at one table, an online room.
+## Real: the main scene, NmlCore, the drop door of a released drag, the hand-over's check mark, the Start button.
+## Constructed: a 4 x 4 ft table, one unit a side, base rims at round inches from player 1's edge (z = -24").
+## RED before: the phase refused the spot, the Start named it a unit outside its zone, and no line named the rule.
+
+const INCH := 0.0254
+const RULES := [["gff", "Vanguard"], ["gff", "Union Assault"], ["gff", "Fanatic"], ["aofs", "Drakesworn"]]
+const FACTION := {"Vanguard": "dark_brothers", "Union Assault": "worker_unions", "Fanatic": "soul_snatcher_cults", "Drakesworn": "volcanic_dwarves"}
+
+var _t: SkirmishTable
+
+
+func after_test() -> void:
+	if _t != null:
+		_t.teardown()
+	_t = null
+
+
+func _boot(seat: String) -> void:
+	_t = await SkirmishTable.boot(self, seat)
+	await _t.table_feet(Vector2(4, 4))
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+
+
+## A lone model whose far base rim stands `far_in` from player 1's table edge.
+func _raider(far_in: float, rule := "Vanguard", sys := "gff") -> GameUnit:
+	var u := _t.unit(sys, 1, "Raiders", 1, 3, 0.0, 0.0, {}, [rule] if not rule.is_empty() else [])
+	u.unit_properties["faction_folder"] = FACTION.get(rule, "robot_legions")
+	_put(u, 0.0, far_in)
+	return u
+
+
+func _put(u: GameUnit, x_in: float, far_in: float) -> void:
+	var m := u.models[0] as ModelInstance
+	m.node.global_position = Vector3(x_in * INCH, m.node.global_position.y, (far_in - 24.0) * INCH - SoloController.model_base_radius_m(m))
+
+
+## The player releases a drag that ends there.
+func _drop(u: GameUnit, x_in: float, far_in: float) -> void:
+	_put(u, x_in, far_in)
+	_t.main._on_units_dropped([{"node": (u.models[0] as ModelInstance).node}])
+
+
+func _text() -> String:
+	return "\n".join(_t.lines)
+
+
+func _radius_in(u: GameUnit) -> float:
+	return SoloController.model_base_radius_m(u.models[0] as ModelInstance) / INCH
+
+
+## Two humans, and online: the far rim at 12" is the deployment, 7" further is the placement. The Start says nothing about the zone.
+@warning_ignore('unused_parameter')
+func test_the_placement_stands_at_every_table_without_an_opponent_seat(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	await _boot(seat)
+	for row: Array in RULES:
+		_t.reset()
+		_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+		_t.main._on_game_phase_changed(OPRArmyManager.GamePhase.DEPLOYMENT)
+		var u := _raider(12.0, row[1], row[0])
+		_drop(u, 0.0, 12.0)
+		assert_str(_t.toast_text()).contains("%s: Raiders may now be dragged anywhere fully within 9\"" % row[1])
+		_drop(u, 0.0, 19.0)
+		_t.main._table_warn_deployment([u])
+		assert_str(_text()).override_failure_message(_text()).contains("%s: Raiders takes its free 9\" placement after deploying" % row[1]).not_contains("⚠")
+
+
+## A deployment saved between the two drags goes on where it was: the unit keeps its deployed spot, and the battle drops it.
+func test_the_deployed_spot_survives_a_save(timeout := 120000) -> void:
+	await _boot("H")
+	var u := _raider(12.0)
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 19.0)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(u.to_dict()))
+	u.unit_properties["vanguard_from"] = (saved["unit_properties"] as Dictionary)["vanguard_from"]
+	_t.main._on_game_phase_changed(OPRArmyManager.GamePhase.DEPLOYMENT)
+	_t.lines.clear()
+	_t.main._table_warn_deployment([u])
+	assert_array(_t.lines).is_empty()
+	_drop(u, 0.0, 26.0)
+	_t.main._table_warn_deployment([u])
+	assert_str(_text()).contains("⚠ Raiders reaches %.1f\" from where it was deployed" % (14.0 + _radius_in(u)))
+	_t.main._on_game_phase_changed(OPRArmyManager.GamePhase.PLAYING)
+	assert_bool(u.unit_properties.has("vanguard_from")).is_false()
+
+
+## AoF: Regiments, from the epoch that judges a hand-placed block: the placement does not free the block from its inch.
+func test_a_placed_regiment_still_keeps_an_inch_from_other_units(timeout := 120000) -> void:
+	await _boot("H")
+	var epoch0 := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 203
+	var block := _t.unit("aofr", 1, "Block", 10, 1, 0.0, -18.0, {}, ["Vanguard"])
+	block.unit_properties.merge({"faction_folder": "high_elves", "regiment_mode": true, "base_size_round": 25, "base_width_mm": 25,
+		"base_depth_mm": 25}, true)
+	var tray: RegimentTray = _t.main.opr_army_manager.form_regiment(block).tray
+	var drop := func(z_in: float) -> void:
+		tray.global_position = Vector3(0.0, tray.global_position.y, z_in * INCH)
+		_t.main._on_units_dropped([{"node": tray}])
+	drop.call(-18.0)
+	drop.call(-11.0)
+	_t.main._table_warn_deployment([block])
+	assert_str(_text()).contains("Vanguard: Block takes its free 9\" placement after deploying").not_contains("⚠")
+	var friend := _t.unit("aofr", 1, "Friends", 1, 1, 0.0, 0.0)
+	(friend.models[0] as ModelInstance).node.global_position = Vector3(0.0625 + 0.5 * INCH + SoloController.model_base_radius_m(friend.models[0]), 0.0, -11.0 * INCH)
+	_t.main._table_warn_deployment([block])
+	assert_str(_text()).override_failure_message(_text()).contains("⚠ Block stands 0.5\" from Friends — units keep 1\" from other units")
+	AiActRecorder.rules_epoch = epoch0
+
+
+## A manual table asks nothing, yet it does not call an allowed placement a unit outside its zone.
+func test_a_manual_table_is_quiet_and_warns_of_nothing(timeout := 120000) -> void:
+	await _boot("H")
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	var u := _raider(12.0)
+	_drop(u, 0.0, 12.0)
+	assert_str(_t.toast_text()).is_empty()
+	_t.main._vanguard.settle([u])
+	assert_str(_text()).not_contains("stays where it was deployed")
+	_drop(u, 0.0, 19.0)
+	_t.main._table_warn_deployment([u])
+	assert_str(_text()).override_failure_message(_text()).not_contains("⚠")
+	_drop(u, 0.0, 26.0)
+	assert_str(_t.toast_text()).is_empty()
+	_t.main._table_warn_deployment([u])
+	assert_str(_text()).contains("⚠ Raiders reaches ")
+
+
+## An Automatic table where nobody has attacked yet has no controller: the placement works without one.
+func test_the_placement_needs_no_controller(timeout := 120000) -> void:
+	await _boot("H")
+	_t.main.solo_controller.free()
+	_t.main.solo_controller = null
+	var u := _raider(12.0)
+	_drop(u, 0.0, 12.0)
+	assert_str(_t.toast_text()).contains("Vanguard: Raiders may now be dragged")
+	_drop(u, 0.0, 19.0)
+	_t.main._table_warn_deployment([u])
+	assert_str(_text()).override_failure_message(_text()).contains("Vanguard: Raiders takes its free 9\" placement after deploying").not_contains("⚠")
+	assert_object(_t.main.solo_controller).is_null()
+
+
+## The first spot past the zone was 6" on; another 6" makes 12" from where it was deployed. RED for a judge that measures from the last drop.
+func test_a_second_drag_is_measured_from_the_deployed_spot(timeout := 120000) -> void:
+	await _boot("H")
+	var u := _raider(12.0)
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 18.0)
+	_drop(u, 0.0, 24.0)
+	var why := "reaches %.1f\" from where it was deployed — Vanguard places it fully within 9\"" % (12.0 + _radius_in(u))
+	assert_str(_t.toast_text()).is_equal("Raiders " + why)
+	_t.main._table_warn_deployment([u])
+	assert_str(_text()).override_failure_message(_text()).contains("⚠ Raiders " + why)
+	_drop(u, 0.0, 21.0 - _radius_in(u))   # back to exactly 9" from the deployed spot
+	_t.lines.clear()
+	_t.main._table_warn_deployment([u])
+	assert_str(_text()).is_empty()
+
+
+## Over 9" from an enemy unit without the rule, no gap to one that has it. An enemy set up close afterwards changes nothing.
+func test_the_gap_counts_only_enemies_without_the_rule_and_only_at_the_placement(timeout := 120000) -> void:
+	await _boot("H")
+	var u := _raider(12.0)
+	var foe := _t.unit("gff", 2, "Guards", 1, 3, 0.0, 0.0)
+	foe.unit_properties["faction_folder"] = "dark_brothers"
+	_put(foe, 0.0, 28.0)
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 19.0)
+	assert_str(_t.toast_text()).contains("Raiders stands ").contains("\" from Guards — Vanguard keeps it over 9\" from enemy units without Vanguard")
+	foe.unit_properties["special_rules"] = ["Vanguard"]
+	_drop(u, 0.1, 19.0)
+	_t.main._table_warn_deployment([u])
+	assert_str(_text()).override_failure_message(_text()).not_contains("⚠")
+	foe.unit_properties["special_rules"] = []
+	_drop(u, 0.0, 12.0)
+	_put(foe, 0.0, 40.0)
+	_drop(u, 0.0, 19.0)
+	_put(foe, 0.0, 24.0)
+	_t.main._table_warn_deployment([u])
+	assert_str(_text()).override_failure_message(_text()).not_contains("⚠")
+
+
+## A unit without the rule stays bound to its zone, and one with it that stays put says so once.
+func test_a_plain_unit_is_warned_and_a_declined_placement_is_named(timeout := 120000) -> void:
+	await _boot("H")
+	var plain := _raider(12.0, "")
+	_drop(plain, 0.0, 12.0)
+	_drop(plain, 0.0, 19.0)
+	_t.main._table_warn_deployment([plain])
+	assert_str(_text()).contains("⚠ Raiders stands 19\" from P1's table edge")
+	_t.lines.clear()
+	var u := _raider(12.0)
+	_drop(u, 8.0, 12.0)
+	_t.main._vanguard.settle([u])
+	_t.main._vanguard.settle([u])
+	assert_array(_t.lines).is_equal(["Vanguard: Raiders stays where it was deployed"])
+	# Ready taken back: the placement is still open, and the log follows each change of mind
+	_t.lines.clear()
+	_drop(u, 8.0, 19.0)
+	_drop(u, 8.0, 18.0)
+	assert_int(_t.lines.size()).is_equal(1)
+	assert_str(_text()).contains("Vanguard: Raiders takes its free 9\" placement after deploying")
+	_drop(u, 8.0, 12.0)
+	_t.main._vanguard.settle([u])
+	assert_int(_t.lines.size()).is_equal(2)
+	assert_str(_text()).contains("stays where it was deployed")
+
+
+## Against the computer in a phase with a marked zone: the check mark takes the placement, and refuses one that reaches too far.
+func test_a_phase_takes_the_placement_and_refuses_one_too_far(timeout := 120000) -> void:
+	await _boot("S")
+	var roles0 := SoloController.mission_roles
+	SoloController.mission_roles = {"attacker": 1, "defender": 2}
+	var u := _raider(12.0)
+	_t.main._solo_deploy_fsm = {"phase": "main", "human_turn": true, "human_out": false, "human_placed": {}, "objectives": [], "seed": 5,
+		"phases": [["attacker", "all", "edge_band_12"]], "phase_i": 0, "phase_left": 2, "phase_placed": {}, "phase_done": 0, "phase_gates": {}}
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 26.0)
+	assert_bool(await _t.deploy_done(u)).is_false()
+	assert_str(_text()).override_failure_message(_text()).contains("Deployment: Raiders is refused - it reaches ")
+	_drop(u, 0.0, 19.0)
+	assert_bool(await _t.deploy_done(u)).override_failure_message(_text()).is_true()
+	assert_str(_text()).contains("Vanguard: Raiders takes its free 9\" placement after deploying")
+	SoloController.mission_roles = roles0

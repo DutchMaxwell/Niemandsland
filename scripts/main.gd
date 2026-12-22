@@ -505,6 +505,7 @@ var deployment_flip_check: CheckBox = null
 var _start_game_button: Button = null
 var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
 var _new_board_asked := {}   # New board online: the board this table proposed, until the other table answers
+var _vanguard := VanguardPlacement.new(self)   # a player's free placement after deploying (deployment only)
 var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
@@ -4953,8 +4954,8 @@ func _solo_human_main_units() -> Array:
 		opr_army_manager.get_game_units_for_player(solo_controller.human_slot))
 
 
-## D7a: a human placement outside the phase's zone ("" = fine).
-func _solo_phase_zone_violation(gu: GameUnit) -> String:
+## D7a: a human placement outside the phase's zone ("" = fine); `judged` = its Vanguard placement counts, and a refusal is logged.
+func _solo_phase_zone_violation(gu: GameUnit, judged := true) -> String:
 	# The Scout phase's 9" gap to non-Scout enemies is warned, not refused (maintainer ruling 29.11.): the hand-over's
 	# _table_warn_deployment names it, and the placement stands.
 	if not _solo_deploy_fsm.has("phases"):
@@ -4973,10 +4974,13 @@ func _solo_phase_zone_violation(gu: GameUnit) -> String:
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
 	if str(why.get("kind", "")) != "outside_zone":
 		return ""
-	if battle_log != null:
-		_log_rule_event(BattleLog.Category.GENERAL, "Deployment: %s is refused - a unit deploys with every base fully inside its phase's zone (%s)" % [
-			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], true)
-	return "must be placed fully inside the marked zone"
+	const OUTSIDE := "must be placed fully inside the marked zone"
+	var broken := _vanguard.verdict(gu, OUTSIDE) if judged else OUTSIDE
+	if judged and not broken.is_empty():
+		_log_rule_event(BattleLog.Category.GENERAL, "Deployment: %s is refused - %s (%s)" % [gu.get_name(),
+			"a unit deploys with every base fully inside its phase's zone" if broken == OUTSIDE else "it " + broken,
+			OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], true)
+	return broken
 
 
 ## UX-12: how far ahead of its zone a scout may stand, in the scout-phase texts — the epoch's band from
@@ -5027,7 +5031,7 @@ func _solo_deploy_human_done_one() -> void:
 		var pe2 := partial[0] as Dictionary
 		_hint_partial_squad(pe2["unit"] as GameUnit, int(pe2["on"]), int(pe2["total"]), true)
 	for gu in placed:   # D6a: a roles mission's distance gates
-		var broken := CoreActivation.ground_break(self, gu as GameUnit, _solo_human_gate_violation(gu as GameUnit))
+		var broken := CoreActivation.ground_break(self, gu as GameUnit, _vanguard.verdict(gu, _solo_human_gate_violation(gu as GameUnit)))
 		if not broken.is_empty():
 			_solo_show_toast("%s %s — move it, then ✓" % [(gu as GameUnit).get_name(), broken])
 			_solo_deploy_show_human_turn()
@@ -5044,6 +5048,7 @@ func _solo_deploy_human_done_one() -> void:
 		if placed.size() > 1:
 			_warn_table_rule("⚠ You placed %d units. All stay. NACHTMAHR places only one. Alternate one unit each (%s)." % [
 				placed.size(), OPRApiClient.rules_cite(_solo_rules_system())])
+	_vanguard.settle(placed)
 	for gu in placed:
 		(_solo_deploy_fsm["human_placed"] as Dictionary)[(gu as GameUnit).unit_id] = true
 	var slot: int = solo_controller.human_slot
@@ -18010,8 +18015,9 @@ func _deployment_gate_refuses_start() -> bool:
 						_tray_names(stuck, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
 			return true
 		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
-			_table_warn_deployment(opr_army_manager.get_game_units_for_player(slot) if slot >= 0 \
-					else opr_army_manager.get_all_game_units())
+			var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
+			_table_warn_deployment(own)
+			_vanguard.settle(own)
 		_set_aside_offtable_ambush()
 		return false
 	var message: String
@@ -18153,33 +18159,17 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 	var first := (slot == 1) != flipped
 	var neg_z := first and axis == "z"
 	var scout := SoloController.unit_has_scout(gu)
-	var enemies: Array = []
-	var facts: Array = []   # per base: [scout, reserved, off_table] of its unit; the core keeps the bases the Scout gap counts
-	var foes: Array = []   # the enemy unit of each base in `enemies`
-	for e in opr_army_manager.get_game_units_for_player(3 - slot):
-		var eu := e as GameUnit
-		if eu == null:
-			continue
-		var row := [SoloController.unit_has_scout(eu), SoloController.unit_in_reserve(eu), _unit_is_off_table(eu, _table_rect())]
-		for m in eu.get_alive_models():
-			var base := _judged_base(m as ModelInstance)
-			if not base.is_empty():
-				enemies.append(base)
-				facts.append(row)
-				foes.append(eu)
+	var foes := deploy_foes(gu, SoloController.unit_has_scout)
 	var unit_bases: Array = []
 	for m in gu.get_alive_models_with_attached():
 		var base := _judged_base(m as ModelInstance)
 		if not base.is_empty():
 			unit_bases.append(base)
-	var others: Array = []   # [base, its unit] of every other unit on the table: a regiment's block keeps 1" from them
-	for u: GameUnit in opr_army_manager.get_all_game_units() if opr_army_manager.regiments.has(gu.unit_id) else []:
-		if u != gu and not gu.get_attached_heroes().has(u) and not SoloController.unit_in_reserve(u) and not _unit_is_off_table(u, _table_rect()):
-			others.append_array(u.get_alive_models().map(func(m: ModelInstance) -> Array: return [_judged_base(m), u]))
+	var others := deploy_others(gu)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases, "others": others.map(func(o: Array) -> Array: return o[0]),
-		"scout": scout, "enemies": enemies, "enemy_facts": facts, "epoch": AiActRecorder.rules_epoch,
+		"scout": scout, "enemies": foes["bases"], "enemy_facts": foes["facts"], "epoch": AiActRecorder.rules_epoch,
 		"area": "style" if kind == 3 or not drawn.is_empty() else ("custom" if kind == 2 else ("edge_x" if axis == "x" else "edge")),
 		"board_d_in": _deploy_board_in().y, "neg_z": neg_z, "board_w_in": _deploy_board_in().x, "neg_x": first and axis == "x",
 		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if first else 2), []) if kind == 3 \
@@ -18190,7 +18180,7 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 	match str(why.get("kind", "")):
 		"scout_gap":
 			return "stands %.1f\" from %s — Scouts deploy over %d\" from enemy units that are not Scouts" % [
-				float(why["gap_in"]), (foes[int(why["enemy"])] as GameUnit).get_name(), int(why["limit_in"])]
+				float(why["gap_in"]), (foes["units"][int(why["enemy"])] as GameUnit).get_name(), int(why["limit_in"])]
 		"outside_zone":
 			return "stands outside its deployment zone — units deploy fully within it"
 		"too_close":
@@ -18209,6 +18199,34 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 					distance, slot, int(limit - 12.0)]
 			return "stands %s\" from P%d's table edge — units deploy fully within 12\" of it" % [distance, slot]
 	return ""
+
+
+## The bases of the enemies of `gu` as the core's deployment judges read them: {"bases", "facts" (per base [`spared` of its unit,
+## in reserve, off the table]: the core skips a base with any of them), "units" (the unit of each base)}.
+func deploy_foes(gu: GameUnit, spared: Callable) -> Dictionary:
+	var out := {"bases": [], "facts": [], "units": []}
+	for eu: GameUnit in opr_army_manager.get_game_units_for_player(3 - int(gu.unit_properties.get("player_id", 1))):
+		var row := [spared.call(eu), SoloController.unit_in_reserve(eu), _unit_is_off_table(eu, _table_rect())]
+		for base in eu.get_alive_models().map(_judged_base).filter(func(b: Array) -> bool: return not b.is_empty()):
+			out["bases"].append(base)
+			out["facts"].append(row)
+			out["units"].append(eu)
+	return out
+
+
+## [base, its unit] of every other unit on the table: the block of `gu` keeps 1" from them ([] unless it is a regiment).
+func deploy_others(gu: GameUnit) -> Array:
+	var others: Array = []
+	for u: GameUnit in opr_army_manager.get_all_game_units() if opr_army_manager.regiments.has(gu.unit_id) else []:
+		if u != gu and not gu.get_attached_heroes().has(u) and not SoloController.unit_in_reserve(u) and not _unit_is_off_table(u, _table_rect()):
+			others.append_array(u.get_alive_models().map(func(m: ModelInstance) -> Array: return [_judged_base(m), u]))
+	return others
+
+
+## Why the spot of `gu` is no deployment ("" = it is one): outside its zone, or a mission's distance gates. Nothing is said.
+func deploy_spot_break(gu: GameUnit) -> String:
+	var why := _solo_phase_zone_violation(gu, false) if _solo_deploy_fsm.has("phases") else table_deploy_break(gu)
+	return why if not why.is_empty() or _solo_deploy_fsm.is_empty() else _solo_human_gate_violation(gu)
 
 
 ## One base as the core's deployment judge reads it: [x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw, square], or []
@@ -18276,7 +18294,7 @@ func _table_warn_deployment(units: Array) -> void:
 		if gu == null or gu.get_alive_count() <= 0 or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
 				or SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, _table_rect()):
 			continue
-		var why := table_deploy_break(gu)
+		var why := _vanguard.verdict(gu, table_deploy_break(gu))
 		if not why.is_empty():
 			_warn_table_rule("⚠ %s %s (%s); it stands" % [gu.get_name(), why, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 
@@ -18310,6 +18328,7 @@ func _on_start_game_pressed() -> void:
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
 	_deploy_down.clear()   # a new deployment counts its placements afresh
+	_vanguard = VanguardPlacement.new(self)
 	_deploy_first_slot = 0
 	if _roll_off != null:
 		_roll_off.reset()   # a new deployment rolls off again
@@ -18319,6 +18338,7 @@ func _on_game_phase_changed(phase: int) -> void:
 	sync_scout_phase_overlay()
 	if phase == OPRArmyManager.GamePhase.PLAYING:
 		_drag_refusal_logged.clear()   # a new game logs its first drag refusals again
+		_vanguard.close()
 		_log_aura_grants()   # AIG-G2: the import expansion's silent grants surface at battle start
 		CommandPicks.finish(self)   # PICK-CHOICE: battle start ends an armed pick (its rings go)
 		# Ruling D16 (CR3): an AoF: Skirmish command group without picks gets the core's default two at battle start.
@@ -18673,6 +18693,7 @@ func _on_units_dropped(moves: Array) -> void:
 	if opr_army_manager == null or opr_army_manager.is_deployment_phase():
 		if opr_army_manager != null and opr_army_manager.is_deployment_phase():
 			_warn_partial_squad_drop(moves)   # a partial squad drop names the models left on the tray
+			_vanguard.dropped(moves)
 		if opr_army_manager != null and solo_ai_slots.is_empty():
 			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return

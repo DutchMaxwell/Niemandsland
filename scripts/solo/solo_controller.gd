@@ -7822,7 +7822,7 @@ static func arrival_rings_of(gu: GameUnit) -> Dictionary:
 
 
 ## How the deployment doors treat the unit, asked of the rules core (`NmlCore.deploy_unit_kind`, read off the unit's
-## rules, the registry and its book): {ignores_terrain (Strider / Flying), vanguard, place_in_in, skirmish}.
+## rules, the registry and its book): {ignores_terrain (Strider / Flying), vanguard, place_in_in, place_gap_in, skirmish}.
 static func deploy_unit_kind(gu: GameUnit) -> Dictionary:
 	if _claim_core == null:
 		_claim_core = ClassDB.instantiate("NmlCore")

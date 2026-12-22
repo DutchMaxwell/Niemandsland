@@ -52,6 +52,9 @@ const MR_HOST := "mp2_mr_host"
 const MR_GUEST := "mp2_mr_guest"
 const MR_RESERVES := ["mp2_mr_a", "mp2_mr_b"]
 const MR_SPOT := Vector3(0.80, 0.0, 0.0)   # within 12" of the right table edge, far from the host's unit
+## --vanguard: the room is still deploying; the guest's Vanguard unit is dragged on after it was deployed (army books v3.6.1).
+const VG_HOST := "mp2_vg_h"
+const VG_GUEST := "mp2_vg_g"
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 ## M4b (--include-regiment): the host's 10-model AoF:R regiment, spawned alike on both peers (members 9800.., tray 9799),
 ## formed on its tray at frontage 5; the host moves it through the core move door and the guest must see the same block.
@@ -380,6 +383,15 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 						(m as ModelInstance).node.global_position = MR_SPOT
 						_main.network_manager.broadcast_move(int((m as ModelInstance).node.get_meta("network_id")), MR_SPOT)
 			ReserveFacade.unit_placed(_main)
+	elif action == "vanguard_drag":
+		ok = _require_role("guest", action)
+		if ok:   # the drag's own frame: the drop position goes to the host, the drop signal to the table
+			var node := (_unit(VG_GUEST).models[0] as ModelInstance).node
+			node.global_position = Vector3(node.global_position.x, node.global_position.y, float(payload["z_in"]) * 0.0254)
+			_main.network_manager.broadcast_move(int(node.get_meta("network_id")), node.global_position)
+			_main.object_manager.selection_dropped.emit([{"node": node}])
+	elif action == "press_start":
+		ReserveFacade.press_start(_main)
 	elif action == "set_automatic":
 		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		_main._hotseat_turn = null
@@ -558,6 +570,17 @@ func _setup_fixture() -> bool:
 		ReserveFacade.set_mission(_main, "the_rescue")
 		if _role == "host":
 			_seed_tray_faces([5, 2])   # the host's round-2 reserve dice: Reserve A arrives (4+), Reserve B misses
+	elif _args.has("vanguard"):
+		SoloHarness.instant(_main, false)   # a watched table: the Start button checks the deployment
+		_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+		for spec in [[VG_HOST, 1, "Host Line", Vector3(0.0, 0.0, -0.50)], [VG_GUEST, 2, "Guest Raiders", Vector3(0.0, 0.0, 0.50)]]:
+			var vu := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
+			if vu == null:
+				return false
+			net_id += 1
+			_main.opr_army_manager.game_units[vu.unit_id] = vu
+			vu.unit_properties.merge({"game_system": "gf", "faction_folder": "battle_brothers"}, true)
+		_unit(VG_GUEST).unit_properties["special_rules"] = ["Vanguard"]
 	elif not _args.has("rules-online"):
 		for spec in specs:
 			var unit := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
