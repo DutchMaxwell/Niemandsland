@@ -3810,9 +3810,10 @@ pub fn resolve_melee_leg_wipe(
         } else {
             uf_hit = 1;
         }
-        // Report the phase's single roll and its bonus (GF War Disciples v3.6.1, Unpredictable Fighter).
+        // Report the phase's single roll and its bonus (Unpredictable or Unpredictable Fighter).
         let face = faces[0];
-        say_rule(tray, "unpredictable", strikers[0].att.side, || format!("Unpredictable Fighter: {} rolls {face} → {}",
+        let name = if strikers[0].att.unpredictable_name == "Unpredictable" { "Unpredictable" } else { "Unpredictable Fighter" };
+        say_rule(tray, "unpredictable", strikers[0].att.side, || format!("{name}: {} rolls {face} → {}",
             strikers[0].owner, if face <= 3 { "AP(+1)" } else { "+1 to hit" }));
         out.rolls.push(Roll {
             kind: "attack",
