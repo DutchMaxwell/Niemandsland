@@ -789,8 +789,10 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 					and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
 				ids.append("versatile_mode:%s" % unit.unit_id)
 			if choice_enabled("post_melee"):
-				if _skip_post_melee != unit.unit_id and not main._solo_is_ai_unit(unit):
-					ids.append("post_melee:%s" % unit.unit_id)
+				if not main._solo_is_ai_unit(unit):
+					if _skip_post_melee != unit.unit_id:
+						ids.append("post_melee:%s" % unit.unit_id)
+					ids.append("post_melee:%s:target" % unit.unit_id)
 				if not main._solo_is_ai_unit(cg):
 					ids.append("post_melee:%s" % cg.unit_id)
 					ids.append("post_melee:%s:step" % cg.unit_id)
