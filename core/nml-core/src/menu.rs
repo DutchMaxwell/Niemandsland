@@ -1244,6 +1244,7 @@ pub fn candidates_tuned(
         // hold-only carriers may still fire at any target
         let extra = all_target_rows(state, statics, unit, sc, tuning, &out);
         out.extend(extra);
+        apply_instinctive_menu(state, terrain, statics, unit, rules_epoch, &mut out);
         return out;
     }
     // Rules 3.6 (SHO-16): a Cumbersome unit may only Hold or Advance, and fires
@@ -1257,6 +1258,7 @@ pub fn candidates_tuned(
             c.dest = Some(o.pos);
             out.push(c);
         }
+        apply_instinctive_menu(state, terrain, statics, unit, rules_epoch, &mut out);
         return out;
     }
     for o in &state.objectives {
@@ -1319,7 +1321,38 @@ pub fn candidates_tuned(
     let extra = all_target_rows(state, statics, unit, sc, tuning, &out);
     out.extend(extra);
     out.extend(advance_objective_shoot(state, statics, unit, sc, tuning));
+    apply_instinctive_menu(state, terrain, statics, unit, rules_epoch, &mut out);
     out
+}
+
+/// `EPOCH_199_MARK_GRANTS` (199): Instinctive computer menu — pre-move closest valid attacks only.
+fn apply_instinctive_menu(
+    state: &State, terrain: &Terrain, statics: &[UnitStatic], unit: usize, rules_epoch: u32, out: &mut Vec<Candidate>,
+) {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        || state.shaken[unit] || statics[state.roster.profile[unit]].ctx.instinctive_hit_bonus <= 0
+    {
+        return;
+    }
+    let seams = crate::Seams { rules_epoch, ..crate::Seams::default() };
+    let board = terrain.is_valid().then_some(terrain);
+    out.retain(|c| {
+        let Some(tk) = c.charge.as_deref().or(c.shoot.as_deref()) else { return true };
+        let k = if c.charge.is_some() { CHARGE } else { c.kind };
+        state.roster.index.get(tk)
+            .is_some_and(|&ti| crate::sim::instinctive_target_refusal(statics, state, board, unit, k, ti, seams).is_none())
+    });
+    let is_atk = |c: &Candidate| c.shoot.is_some() || c.charge.is_some();
+    if !out.iter().any(is_atk) {
+        if let Some((kind, e)) = crate::sim::instinctive_mandatory_attack(statics, state, board, unit, seams) {
+            let mut c = if kind == CHARGE { charge_at(state, state.key(unit), e) } else { Candidate::new(state.key(unit), HOLD) };
+            if kind == HOLD { c.shoot = Some(state.key(e).to_string()); }
+            out.push(c);
+        }
+    }
+    if out.iter().any(is_atk) {
+        out.retain(is_atk);
+    }
 }
 
 #[cfg(test)]
