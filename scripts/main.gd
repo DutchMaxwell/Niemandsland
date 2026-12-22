@@ -1831,6 +1831,8 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 			if not core_beats:
 				CoreActivation.hold_beats(self, gu, "activation")
 				await CoreActivation.run_surprise(self, gu)   # DOOR-1b / OD-4: a room without an AI seat gets the burst too
+			# Ambush Re-Deployment: the "may" at the end of the activation, asked of the owner with two humans too.
+			await _solo_try_ambush_redeploy(gu)
 		return
 	# ONE reply per unit per round (round 7, finding 5): the radial activation marker is a TOGGLE, so
 	# un-marking and re-marking a unit (a mis-click fix, or re-marking after an attack) re-emitted
