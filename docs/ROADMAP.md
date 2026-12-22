@@ -18,95 +18,44 @@ planned and where ideas go. For what already works see
 - The **maintainer triages**: accepted items move to **Next**, raw ideas to **Ideas**.
   Nothing is owed an outcome; this is a hobby project (see
   [`CONTRIBUTING.md`](../CONTRIBUTING.md)).
-- Each item stays short: **title · why · size (S/M/L) · status · link**.
+- **Now** and **Next** show the planned release order. **Ideas** collects suggestions without a release target.
 
-## 🔨 Now (in progress)
+## 🔨 Now
 
-- **Sight-fan performance follow-up (NML-986).** Phase A shipped the single volumetric
-  line-of-sight truth in `0.3.12.0-alpha` — every sight question resolves through one 3D eye-to-eye
-  check, now the rules core's sight (`NmlSight`), shared by the ruler, the sight fan, the engine and the AI. This follow-up is a
-  performance pass on the sight fan's own drawn overlay, so it can walk that same volumetric truth
-  on wide tables without a frame-cost regression. _M_
-- **Elevation — Phase B/C/D (NML-972).** Heights are rules, not scenery: Phase B1 (climbing pays its
-  inches, melee reaches only 4" up/down, coherency's 3" allowance is real elevation, the player can
-  pick a ruin floor) shipped; Phase B2 lets the AI movement planner climb pieces up to 3"; Phase C, skirmish jump/fall and ruin ledges (GFF p.14/p.55), shipped in the rules core (rules epochs 100, 106, 107); Phase D lets the AI value elevated
-  firing spots by sight gain only. _L_
-- **Guided tutorial — course expanded in `0.3.10.0-alpha`.** Event-gated guided play on the real table
-  (coach-mark spotlight overlay; steps advance on real signals, never a "Next" button). The course now
-  runs **62 steps across 11 chapters**: camera & table · selecting · moving/rotating/arranging ·
-  measuring & rings · the full dice tray · unit cards & the radial menu · wounds, casualties & revive ·
-  a real army import · table & casual terrain · the competitive map-layout editor · movement & trails —
-  with a bundled offline board (`assets/tutorial/tutorial_board.nml`, no Army Forge dependency), the
-  two-question self-assessment, and per-lesson persistence + resume/replay chapter picker
-  (`user://tutorial.cfg`). The rules/solo track (activation, shooting, melee, morale, objectives, a spell
-  lesson and a finale against NACHTMAHR) shipped in `0.3.14.0-alpha` as new Game School chapters.
-  **Remaining:** context first-time tips and the MP guest toast track are still open. _M_
+### 0.3.17 — Firefight and Skirmish
 
-## 📋 Next (post-Alpha — Beta + alpha-feedback driven)
+We’re checking the new automatic rules for edition 3.6.1 before release. In solo play,
+you can pick the exact target of a Takedown Shot in Firefight or a Takedown Strike in
+Skirmish. See [the current build](#in-the-current-build) for more examples.
 
-Deferred out of Alpha by maintainer decision (2026-06-23): the 2-player game is shipped + soak-
-validated, so the rest waits for **alpha feedback** or the **Beta** cycle.
+## 📋 Next
 
-- **Age of Fantasy — factions + Regiments** — generate the AoF faction 3D models via **Model Forge
-  V2** (→ R2; this also resolves the `saurians` ↔ `saurian_starhost` faction-folder mismatch). The
-  **Ratmen** ship in `0.3.13.0-alpha` ([#1076](../../../pull/1076)).
-  Live Regiments import vs a real `aofr` list is **verified** (2026-06-29). **Regiments handling polish — SHIPPED:** auto-face-on-drop
-  facing fix (P0); frontage cycle (Shift+F), axis-locked drag (Shift+drag), pivot snap (Ctrl+R),
-  mouse-driven rotation (R-hold, AoF:R p.8 "Pivoting"); pooled-wound counter with back-rank casualty
-  removal + standard WoundsDialog (p.9, Tough(1) pooled / Tough(X>1) classic), regiment radial menu,
-  45° arc quadrants on the selected unit (p.5), live rotation-degrees readout, unit-card for trays.
-  **Remaining:** display-only melee aids (two-front-rows highlight, full-rows counter,
-  flank/rear morale modifier hint) — not yet built. Beta. _L_
-- **MP reconnect — 3+ player hardening** — **mostly shipped in `0.3.8.0-alpha`
-  ([#105](../../../pull/105)):** the host peer→slot-table mirror (3+-player avatar/cursor colour agreement
-  after a reconnect), the shared wrapping `slot→palette` helper (army bases match presence colour at
-  slot ≥ 5), and the regiment tray's serialized `network_id` all landed. The last piece — a
-  **guest army-import await timeout** (a stalled import aborts, releases the restore lock, toasts
-  the player, and recovers; host can re-import) — **shipped in `0.3.9.0-alpha`
-  ([#120](../../../pull/120))**; live 2-instance verification of that timeout path is still outstanding.
-  2-player reconnect is shipped + soak-validated. _S_
-- **UX polish (feedback-driven)** — measure-on-pickup origin ghost (ESC snaps back) and the contextual
-  control hints (hover an object → its hotkeys) **shipped in `0.3.10.0-alpha` ([#140](../../../pull/140))**.
-  (The coherency visualizer already rings each model that breaks coherency and draws a labelled line to
-  its nearest neighbour, `coherency_visualizer.gd`.) Deeper post-Alpha resilience / accessibility /
-  onboarding items live in **Ideas**. _S–M_
-- **Solo rules automation — coverage and core parity.** **Spawn** and **Split** now have
-  real-table resolvers on `main`; **Traversal** shipped in `0.3.11.0`. These implementations
-  are no longer pending resolver waves.
-  See [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) for table coverage and its remaining limitations.
-  Rust-core fidelity remains separate work: Spawn's activation timing and per-model carrier
-  handling still differ from the table ([Spawn design](archive/plans/SPAWN_DESIGN_2026-09-08.md)), and
-  movement endpoints are checked by the [position-parity gate](../test/fixtures/position_parity/README.md).
-  A table implementation alone does not establish equivalent core behavior. _M_
+### 0.3.18 — Age of Fantasy: Regiments
 
-### Alpha-feedback batch (accepted 2026-07-01) — sorted Now vs soon
+Bring Regiments to edition 3.6.1. Use a regiment’s facing to decide which models can
+shoot at a target and whether a charge hits the front, flank or rear. Draw the arcs
+from the corners of the formation so players can see where those boundaries lie.
 
-> **✅ Shipped in `0.3.7.2-alpha`:** dice-log live-scroll, deployment-zone colour flip, cursor/avatar
-> label sizes + avatar fade-on-zoom, movement cap (opt-in), and return/revive units & models.
-> **✅ Shipped in `0.3.8.0-alpha`:** the bottom army unit-card dock (D-series + card-UX rounds). The
-> items below remain queued (avatar/cursor full rework, background-world toggle).
+### 0.3.19 — Table setup and miniatures
 
-**📋 Soon (medium — next):**
-- ~~**Avatar transparency on zoom**~~ — **shipped in `0.3.7.2-alpha`**: other players see your avatar
-  fade as you zoom in, down to a faint ghost at max zoom (camera zoom synced). _shipped_
-- ~~**Movement cap (opt-in enforcement)**~~ — **shipped in `0.3.9.0-alpha`** as the "dry brush" cap
-  ([#131](../../../pull/131)): the *Enforce Movement Limit* toggle hard-stops a drag at the selected action
-  band (Advance / Rush-Charge, Fast- and aura-aware) measured along the painted path. _shipped_
-- **Avatar + MP cursor rework** — beyond the label sizes: redesign the two-ring cursor + the avatar
-  presentation (the transparency-on-zoom and label-size items fold in here). _M_
-- **Background world toggle** — switch the table backdrop between the current hobby-den/starfield and
-  a **fantasy world** environment. Needs a fantasy skybox/environment asset. _M_
+- **Terrain placement.** Let players choose between the 3-inch grid and free placement
+  of terrain pieces when creating a table.
+- **Build 3D miniatures locally.** Test a local workflow for making miniatures. Compare
+  the results with the current figures both up close and at playing distance.
 
-**🧊 Larger (coming weeks — design/UI/rules):**
-- ~~**Change Daemons death-cascade**~~ — **on `main` for Solo games** ([#748](../../../pull/748)): when a
-  Split unit's last model dies, the table places the named new unit within the rule's range. Multiplayer
-  stays manual play. _shipped_
+### After that — the solo opponent
 
-> _(The **bottom army unit-card dock** (#84–#103) and **Return / revive units & models** (#87–#91)
-> that used to head this list shipped in `0.3.8.0-alpha` — see **Recently shipped**.)_
+Freeze the rules and verify them before training the solo opponent, NACHTMAHR, again.
 
 ## 🧊 Ideas (icebox — captured, not committed)
 
+- **Table controls and teaching.** Speed up the sight fan on wide tables, add first-use tips
+  and guide guests through their first online game.
+- **Online play.** Revisit avatars and cursors and test recovery from a stalled army import
+  with a host and a guest.
+- **Scenery and armies.** Offer a fantasy backdrop and expand the range of Age of Fantasy miniatures.
+- **Solo play.** Improve how the opponent chooses elevated firing positions and check that
+  [Spawn](archive/plans/SPAWN_DESIGN_2026-09-08.md) works the same way in simulations and on the table.
 - **MP resilience hardening (Beta) — research-backed** — post-Alpha netcode hardening from a deep-
   research pass (the 2-player Alpha path is already validated + soak/fault-tested; these are Beta-grade,
   NOT Alpha blockers). All must be hand-rolled: Godot's `MultiplayerSynchronizer`/`MultiplayerSpawner`
@@ -140,12 +89,6 @@ validated, so the rest waits for **alpha feedback** or the **Beta** cycle.
   that install. The Windows in-place swap has since been tested on a real Windows machine (an in-game
   update from 0.3.12.0, 25.09.2026; [#1073](../../../pull/1073), [#1074](../../../pull/1074)); the macOS
   swap is still untested. _S_
-- ~~**Repo `.git` bloat cleanup (~2.3 GB)**~~ — **DONE 2026-06-29.** Diagnosis (`count-objects -vH`)
-  showed the *packed* history was only 70 MiB; the 2.22 GiB was **loose unreachable objects** (dangling
-  leftovers from the earlier filter-repo rewrites + GLB imports), not large blobs in real history. So no
-  rewrite / force-push was needed — a local `git reflog expire --expire=now --all && git gc --prune=now`
-  brought `.git` to **70 MB** (`fsck` clean, `origin` untouched). Re-bloat recurs after history rewrites
-  or large GLB imports → periodic `gc --prune=now` is the maintenance. _resolved_
 - **Multi-level terrain** — per-cell elevation and ramps. (Walkable multi-storey ruin
   floors already shipped via the sandbox terrain; this is the grid-editor / per-cell
   elevation side.) The surface-aware placement raycast (models rest on terrain tops) is
@@ -193,9 +136,6 @@ validated, so the rest waits for **alpha feedback** or the **Beta** cycle.
   ring buffer). MP-safe: both clients observe the same central events. (Maintainer, 2026-07-06.) _L_
   - **Cinematic replay** (far future) — a camera director on top of the journal: framing the active unit,
     dice moments, charges — instead of the static top view. _XL, after the base replay_
-- ~~**Variant-aware mounting**~~ — **done game-side in `0.3.9.0-alpha`** ([#117](../../../pull/117)): a mounted
-  leader resolves a composed `<hero>#<weapon>+<mountslug>` bake first and falls back to the faction mount
-  GLB only when no such bake exists. _shipped_
 - **Persistent room / async play** — a long-running hosted table (or a turn-based save-file relay flow)
   so players take turns asynchronously; today's answer is save-file exchange + the battle log. We are
   host-authoritative with a dumb relay, so a "persistent room" means either a headless host client or

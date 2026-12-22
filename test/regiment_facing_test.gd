@@ -1,8 +1,7 @@
 extends GdUnitTestSuite
-## RegimentFacingVisualizer.front_arc_contains: the pure facing test behind the
-## regiment facing display aid (arrow/wedge) and the measure tool's front/flank label.
-## Pure/static — no nodes, no scene. Display only; no game rule is enforced.
+## Display-only facing helpers and the measure tool's labels on a rotated tray.
 
+const Arc := RegimentFacingVisualizer.ArcQuadrant
 const HALF := PI / 2.0  # 90° half-angle -> the forward 180° half-plane (the "front")
 
 
@@ -85,7 +84,53 @@ func test_narrow_arc_excludes_wide_angles() -> void:
 		Vector2(0, 1), Vector2.ZERO, q, quarter)).is_true()
 
 
-# ===== classify_arc (four 90° quadrants, AoF:R v3.5.1 p.5) =====
+# ===== classify_arc (AoF:R v3.6.1 p.5, Unit Facing) =====
+
+
+func _block(ranks: int) -> RegimentTray:
+	var tray: RegimentTray = auto_free(RegimentTray.new())
+	add_child(tray)
+	var models := []
+	var bases := []
+	for i in 5 * ranks:
+		var model := Node3D.new()
+		add_child(model)
+		models.append(model)
+		bases.append(Vector2(0.025, 0.025))
+	tray.form(models, bases, 5)
+	tray.position = Vector3(0.3, 0.0, -0.2)
+	tray.rotation.y = deg_to_rad(70.0)
+	return tray
+
+
+func test_front_corner_rays_belong_to_front_on_both_sides() -> void:
+	var tray := _block(2)
+	# 50 mm beyond each corner of a 125 x 50 mm block.
+	for side: float in [-1.0, 1.0]:
+		var flank := Arc.FLANK_LEFT if side > 0 else Arc.FLANK_RIGHT
+		var ray := Vector3(side * 0.1125, 0.0, 0.075)
+		assert_int(tray.classify_arc(tray.to_global(ray))).is_equal(Arc.FRONT)
+		assert_int(tray.classify_arc(tray.to_global(ray + Vector3.FORWARD * 0.0001))).is_equal(flank)
+
+
+func test_rear_corner_rays_belong_to_flanks_until_strictly_behind() -> void:
+	var tray := _block(4)
+	# The deeper block moves each rear corner back another 25 mm.
+	for side: float in [-1.0, 1.0]:
+		var flank := Arc.FLANK_LEFT if side > 0 else Arc.FLANK_RIGHT
+		var ray := Vector3(side * 0.1125, 0.0, -0.100)
+		assert_int(tray.classify_arc(tray.to_global(ray))).is_equal(flank)
+		assert_int(tray.classify_arc(tray.to_global(ray + Vector3.FORWARD * 0.0001))).is_equal(Arc.REAR)
+
+
+func test_last_rank_keeps_the_starting_width_as_depth_shrinks() -> void:
+	var tray := _block(2)
+	var target := tray.to_global(Vector3(0.1125, 0.0, 0.07))
+	assert_int(tray.classify_arc(target)).is_equal(Arc.FLANK_LEFT)
+	var survivors := tray.get_children().filter(func(n): return n.has_meta(RegimentTray.MEMBER_META)).slice(0, 3)
+	var base := Vector2(0.025, 0.025)
+	tray.reform(survivors, [base, base, base])
+	assert_int(tray.classify_arc(target)).is_equal(Arc.FRONT)
 
 
 func test_classify_arc_ahead_is_front() -> void:

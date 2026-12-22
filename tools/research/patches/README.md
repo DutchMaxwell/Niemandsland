@@ -9,8 +9,8 @@ Apply from the directory containing those two files, only while they are not
 running:
 
 ```sh
-git apply --check /path/to/repo/farm/patches/preserve-core-identity.patch
-git apply /path/to/repo/farm/patches/preserve-core-identity.patch
+git apply --check /path/to/repo/tools/research/patches/preserve-core-identity.patch
+git apply /path/to/repo/tools/research/patches/preserve-core-identity.patch
 ```
 
 Run the integration test against those files with the installed core wheel:

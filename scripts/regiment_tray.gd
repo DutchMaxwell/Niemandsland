@@ -14,10 +14,6 @@ extends StaticBody3D
 const GROUP := "regiment_tray"
 const MEMBER_META := "regiment_tray"
 
-## Clearance (metres) added past the front-most model slot so the facing arrow anchors
-## just ahead of the front rank's base edge (~half a 25 mm base).
-const FRONT_EDGE_MARGIN_M := 0.0125
-
 # === Public state ===
 
 var frontage: int = 5
@@ -26,6 +22,8 @@ var frontage: int = 5
 
 ## Display-only facing aids (arrow + toggleable arc quadrants); rebuilt on layout.
 var _facing_viz: RegimentFacingVisualizer = null
+var _half_extents := Vector2.ZERO  # tray-local half width and half depth, metres
+var _start_models := 0
 
 # === Godot ===
 
@@ -48,6 +46,7 @@ func form(models: Array, footprints: Array, new_frontage: int) -> void:
 	centroid /= float(models.size())
 	centroid.y = 0.0
 	global_position = centroid
+	_start_models = models.size()
 	_layout(models, footprints)
 
 ## Re-rank the (possibly reduced) member set in place — used after casualties or a
@@ -133,27 +132,25 @@ static func nearest_quarter_turn(rotation_y: float) -> float:
 	# result back into [0, 2*PI) so the canonical representative is returned.
 	return fmod(snapped, TAU)
 
-## Show or hide the front-arc wedge on this block (display only; the facing arrow
+## Show or hide the four arcs on this block (display only; the facing arrow
 ## stays visible). No-op until the block has been laid out at least once.
 func set_arc_visible(p_visible: bool) -> void:
 	if _facing_viz:
 		_facing_viz.set_arc_visible(p_visible)
 
 
-## Whether the 45° arc quadrants are currently shown on this block.
+## Whether the arcs are currently shown on this block.
 func is_arc_visible() -> bool:
 	return _facing_viz != null and _facing_viz.is_arc_visible()
 
 
-## Which of the four arcs (front/flank-left/rear/flank-right) `world_point` lies in,
-## relative to this block's facing. AoF:R v3.5.1 p.5 "Unit Facing" — four 90° quadrants.
-## Display aid for the measure tool; no rule is enforced.
+## Label a world point using the same tray-local corners as the overlay.
 func classify_arc(world_point: Vector3) -> RegimentFacingVisualizer.ArcQuadrant:
 	var facing := facing_dir()
 	return RegimentFacingVisualizer.classify_arc(
 		Vector2(facing.x, facing.z),
 		Vector2(global_position.x, global_position.z),
-		Vector2(world_point.x, world_point.z))
+		Vector2(world_point.x, world_point.z), _half_extents)
 
 ## Re-rank the regiment from its game unit's currently-alive models (used after a
 ## casualty or revive — the rear rank closes/opens). Keeps the tray transform.
@@ -288,7 +285,7 @@ func place_members(offsets: Array) -> void:
 ## current world transform, the tray just becomes their rigid parent. Used on load to
 ## reproduce the exact saved block (including any casualty gaps); the tray transform
 ## should already be set to the saved value before calling.
-func adopt_existing(models: Array) -> void:
+func adopt_existing(models: Array, props: Dictionary = {}) -> void:
 	for m in models:
 		var n := m as Node3D
 		if n == null or not is_instance_valid(n):
@@ -300,25 +297,30 @@ func adopt_existing(models: Array) -> void:
 			add_child(n)
 			n.set_meta(MEMBER_META, self)
 		n.global_transform = gx
-	_rebuild_facing_visualizer(_front_local_z_from_children())
+	_start_models = models.size()
+	_rebuild_facing_visualizer(_start_models, _base_size(props))
 
 
 ## Collect a unit's live model nodes and per-model base footprints (metres) from its
 ## unit_properties. Shared by initial forming and re-ranking. Returns
 ## {nodes: Array, footprints: Array}.
 static func collect_members(game_unit) -> Dictionary:
-	var props: Dictionary = game_unit.unit_properties
-	var w: float = float(props.get("base_width_mm", 25)) * 0.001
-	var d: float = float(props.get("base_depth_mm", 25)) * 0.001
+	var base := _base_size(game_unit.unit_properties)
 	var nodes: Array = []
 	var footprints: Array = []
 	for m in game_unit.get_alive_models():
 		if m.node and is_instance_valid(m.node):
 			nodes.append(m.node)
-			footprints.append(Vector2(w, d))
+			footprints.append(base)
 	return {"nodes": nodes, "footprints": footprints}
 
 # === Private ===
+
+static func _base_size(props: Dictionary) -> Vector2:
+	var width := float(props.get("base_width_mm", 25))
+	var depth := float(props.get("base_depth_mm", 25))
+	return Vector2(width, depth) * 0.001
+
 
 func _layout(models: Array, footprints: Array) -> void:
 	var offsets := RegimentFormation.local_offsets(footprints, frontage)
@@ -335,35 +337,19 @@ func _layout(models: Array, footprints: Array) -> void:
 		m.position = offsets[i] if i < offsets.size() else Vector3.ZERO
 		m.rotation = Vector3.ZERO
 
-	# Front edge = the front-most slot (max local +Z) plus half its base depth.
-	var front_z := 0.0
-	var max_depth := 0.0
-	for off in offsets:
-		front_z = maxf(front_z, (off as Vector3).z)
-	for fp in footprints:
-		max_depth = maxf(max_depth, (fp as Vector2).y)
-	_rebuild_facing_visualizer(front_z + max_depth * 0.5)
+	# Match the uniform cells used by RegimentFormation.local_offsets.
+	var cell := Vector2.ZERO
+	for fp: Vector2 in footprints:
+		cell = cell.max(fp)
+	_rebuild_facing_visualizer(models.size(), cell)
 
 
-## Front-most local +Z across the member model nodes (used by the load path, which has
-## no footprint data), plus a base-edge margin. Excludes the visualizer child itself.
-func _front_local_z_from_children() -> float:
-	var front_z := 0.0
-	var found := false
-	for c in get_children():
-		if c == _facing_viz:
-			continue
-		var n := c as Node3D
-		if n == null:
-			continue
-		front_z = maxf(front_z, n.position.z) if found else n.position.z
-		found = true
-	return front_z + FRONT_EDGE_MARGIN_M
-
-
-## Create the facing visualizer on first use and (re)build it for the given front edge.
-func _rebuild_facing_visualizer(front_z: float) -> void:
+## As in regiment::block, casualties reduce the rank count but keep the starting files.
+func _rebuild_facing_visualizer(alive: int, cell: Vector2) -> void:
+	var files := mini(frontage, maxi(_start_models, alive))
+	var ranks := RegimentFormation.rank_count(alive, frontage)
+	_half_extents = Vector2(files, ranks) * cell * 0.5
 	if _facing_viz == null:
 		_facing_viz = RegimentFacingVisualizer.new()
 		add_child(_facing_viz)
-	_facing_viz.rebuild(front_z)
+	_facing_viz.rebuild(_half_extents)
