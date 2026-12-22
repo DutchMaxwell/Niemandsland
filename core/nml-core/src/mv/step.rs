@@ -866,6 +866,14 @@ pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<
 }
 
 impl Move<'_> {
+
+/// Wall clearance and unit spacing in planner inches, shared by planning and retracing.
+fn planner_spacing(&self) -> (f64, Vec<Zone>) {
+    let clearance = self.own_r_m / IN2M + super::CLEARANCE_EPS_IN;
+    let zones = spacing_zones(self.state, self.t, self.si, self.ci, self.own_r_m, self.rules_epoch);
+    (clearance, zones)
+}
+
     /// STANDALONE_SWEEP_A_2026-09-14, row `Difficult Terrain Debuff` — the
     /// FROZEN `EPOCH_27_TERRAIN_DEBUFF`: the granted "Difficult Terrain" the
     /// unit CARRIES caps its move the same way the p.11 cell consult does.
@@ -954,6 +962,7 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
     } else {
         super::charge::charge_contact_slots(&mpos, &radii, &tgt_bases)
     };
+    let (clearance, zones) = self.planner_spacing();
     MoveCall {
         unit: state.key(si).to_string(),
         act: 0,
@@ -968,8 +977,8 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
         board_in: board[0],
         opts: CallOpts {
             radii,
-            clearance: own_r_m / IN2M + super::CLEARANCE_EPS_IN,
-            zones: spacing_zones(state, t, si, ci, own_r_m, self.rules_epoch),
+            clearance,
+            zones,
             avoid_cells,
             avoid_fine,
             forbid_cells,
@@ -1667,6 +1676,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     let cap = self.allow_contact && rule_on(self.rules_epoch, EPOCH_77_CHARGE_CAP) && pre_gate.len() == planned.len();
     let mut charge_cut = false;
     let route = (!rule_on(self.rules_epoch, EPOCH_87_WALKED_DANGEROUS)).then(|| trails.clone()); // the count's trails
+    let mut edge_spacing = None;
     for (i, leg) in trails.iter_mut().enumerate() {
         let trail = if i < planned.len() {
             let (mut tr, mut end_p, boxed) = wall_true(leg, i, planned[i]);
@@ -1697,14 +1707,30 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                 let mut bounded = tr.clone();
                 if bounded.last() != Some(&end_p) { bounded.push(end_p); }
                 let last = bounded.len() - 1;
-                for p in &mut bounded[1..last] {
-                    for axis in 0..2 {
-                        p[axis] = p[axis].clamp(edge as f32, high[axis]);
+                let clamp = |p: V2| [p[0].clamp(edge as f32, high[0]), p[1].clamp(edge as f32, high[1])];
+                for (p, &prev) in bounded[1..last].iter_mut().zip(&tr) {
+                    let projected = clamp(*p);
+                    if projected == *p { continue; }
+                    // Meet the margin along the original approach. Moving the entire
+                    // leg inward can cut through a neighbour's spacing zone.
+                    if clamp(prev) == prev {
+                        let mut fraction = 1.0_f64;
+                        for axis in 0..2 {
+                            if projected[axis] != p[axis] {
+                                fraction = fraction.min((projected[axis] - prev[axis]) as f64
+                                    / (p[axis] - prev[axis]) as f64);
+                            }
+                        }
+                        *p = clamp(g2::lerp(prev, *p, fraction));
+                    } else {
+                        *p = projected;
                     }
                 }
                 let r = radii_m.get(i).copied().unwrap_or(0.0);
+                let (clearance, zones) = edge_spacing.get_or_insert_with(|| self.planner_spacing());
+                let step = super::cost::StepOpts::new(*clearance, if self.through_units() { &[] } else { zones });
                 if priced(&bounded) <= budget_in
-                    && !bounded.windows(2).any(|s| walls.iter().any(|w| g2::segments_cross(s[0], s[1], w[0], w[1])))
+                    && !bounded.windows(2).any(|s| super::cost::step_blocked(s[0], s[1], &walls, &step))
                     && (self.ignores_difficult || budget_in <= DIFFICULT_MOVE_CAP_IN
                         || !leg_crosses(&bounded, r, t, terrain::is_difficult)) {
                     tr = bounded;
@@ -2530,10 +2556,13 @@ pub(crate) mod tests {
 
     // The last grid column lies outside the placement margin. Replay an Advance
     // and a bent Rush there, starting from the planner's paid route in inches.
-    fn edge_landing(t: &Terrain, band: f64, route: &[V2], rules_epoch: u32) -> Landing {
+    fn edge_landing(t: &Terrain, band: f64, route: &[V2], rules_epoch: u32, other: Option<V2>) -> Landing {
         let start = route[0];
         let pos = t.from_inch(start, 0.0);
-        let state = units_state(vec![vec![pos]], vec![vec![0.0125]], vec![vec![]]);
+        let mut units = vec![vec![pos]];
+        if let Some(centre) = other { units.push(vec![t.from_inch(centre, 0.0)]); }
+        let count = units.len();
+        let state = units_state(units, vec![vec![0.0125]; count], vec![vec![]; count]);
         let goal = *route.last().unwrap();
         let mv = Move {
             rules_epoch, state: &state, t, si: 0, ci: None, movers: movers_of(&state, 0),
@@ -2548,7 +2577,7 @@ pub(crate) mod tests {
     fn check_board_edge(band: f64, route: &[V2]) {
         let t = board(vec![]);
         let start = route[0];
-        let land = |epoch| edge_landing(&t, band, route, epoch);
+        let land = |epoch| edge_landing(&t, band, route, epoch, None);
         let old = land(crate::acts::EPOCH_198_GRANT_SCOPE);
         assert!(old.arc_in > band + DOOR_BAND_SLACK_IN, "{band}: {}", old.arc_in);
         let now = land(crate::acts::EPOCH_199_MARK_GRANTS);
@@ -2574,14 +2603,49 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn board_edge_return_hop_keeps_the_clear_approach_to_the_margin() {
+        let t = board(vec![]);
+        let route = &[[2.5, 24.0], [0.65, 29.7]];
+        let other = [3.98, 26.35];
+        let land = |epoch| edge_landing(&t, 6.0, route, epoch, Some(other));
+        let old = land(crate::acts::EPOCH_198_GRANT_SCOPE);
+        let now = land(crate::acts::EPOCH_199_MARK_GRANTS);
+        assert!(old.arc_in > 6.0 + DOOR_BAND_SLACK_IN);
+        assert_eq!(now.end, old.end);
+        assert!(now.arc_in <= 6.0, "{}", now.arc_in);
+        let radius = UNIT_SPACING_IN + (DEFAULT_BASE_RADIUS_M + 0.0125) / IN2M;
+        assert!(now.trails[0].windows(2).all(|s| !crate::mv::cost::zone_blocks(s[0], s[1], other, radius)));
+    }
+
+    fn check_edge_obstacle(t: &Terrain, other: Option<V2>) {
+        let route = &[[2.0, 24.0], [0.5, 26.0], [0.5, 35.5]];
+        let land = |epoch| edge_landing(t, 12.0, route, epoch, other);
+        let old = land(crate::acts::EPOCH_198_GRANT_SCOPE);
+        let now = land(crate::acts::EPOCH_199_MARK_GRANTS);
+        assert!(old.arc_in > 12.0 + DOOR_BAND_SLACK_IN);
+        assert_eq!(now.trails, old.trails);
+    }
+
+    #[test]
     fn board_edge_return_hop_cannot_cut_through_a_wall() {
         // The wall crosses the margin at y = 29 in, leaving the original route clear.
         let t = board(vec![[[-35.3 * IN2M, 5.0 * IN2M], [-35.1 * IN2M, 5.0 * IN2M]]]);
-        let route = &[[2.0, 24.0], [0.5, 26.0], [0.5, 35.5]];
-        let land = |epoch| edge_landing(&t, 12.0, route, epoch);
-        let old = land(crate::acts::EPOCH_198_GRANT_SCOPE);
-        let now = land(crate::acts::EPOCH_199_MARK_GRANTS);
-        assert_eq!(now.trails, old.trails);
+        check_edge_obstacle(&t, None);
+    }
+
+    #[test]
+    fn board_edge_return_hop_keeps_a_base_clear_of_a_parallel_wall() {
+        // The wall at x = 1.26 in stays 0.76 in from the outer lane. Moving the
+        // bend to the margin leaves only 0.47 in, less than a 25 mm base radius.
+        let t = board(vec![[[-34.74 * IN2M, 4.0 * IN2M], [-34.74 * IN2M, 8.0 * IN2M]]]);
+        check_edge_obstacle(&t, None);
+    }
+
+    #[test]
+    fn board_edge_return_hop_preserves_another_units_spacing() {
+        // Bases clear each other on both paths. Only the inward shift takes
+        // the edge-to-edge gap below one inch halfway along the long leg.
+        check_edge_obstacle(&board(vec![]), Some([2.7, 30.0]));
     }
 
     /// THE conversion the two wall sources disagree about. The act header writes
