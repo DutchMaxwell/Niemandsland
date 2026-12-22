@@ -1,4 +1,4 @@
-"""AoF: Regiments (task 1.3 / F5): the Python binding carries a regiment's pose through plain states and replayed acts."""
+"""AoF: Regiments (task 1.3): the Python binding carries a regiment's pose through plain states and replayed acts."""
 from pathlib import Path
 
 import nml_core

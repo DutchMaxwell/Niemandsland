@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## AoF: Regiments (F5): a recorded act carries the regiment pose, the core replays it,
+## AoF: Regiments: a recorded act carries the regiment pose, the core replays it,
 ## and legacy / other systems stay byte-identical without those keys.
 
 const KEYS := ["facing", "anchor", "frontage", "start_models"]
