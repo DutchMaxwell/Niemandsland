@@ -448,7 +448,7 @@ static func applies(main) -> bool:
 ## (or "off") is the way back until the switch and the #172 guard are deleted. Tests set the entry per kind. CC-14a / one-core-cast K1:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
-const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "spot_markers", "tag_target",
+const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers", "tag_target",
 	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale"]
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
@@ -750,6 +750,16 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			return ids   # already asked in this transcript: never a second probe
 		if str(e.get("t", "")) != "intent":
 			continue
+		if choice_enabled("versatile_defense"):
+			# One probe per target, including split fire and the charger on a strike back.
+			var targets := [e.charge, unit.unit_id] if e.has("charge") else [e.get("shoot", "")]
+			for shot in e.get("split", []):
+				if shot.target not in targets:
+					targets.append(shot.target)
+			for key in targets:
+				var defender = main.opr_army_manager.game_units.get(key)
+				if defender is GameUnit and not main._solo_is_ai_unit(defender):
+					ids.append("versatile_defense:%s" % defender.unit_id)
 		# Plan E-25: a charge at a human-owned defender probes its strike-back (`strike_back:<charger>:<defender>`): the core asks
 		# where the table's `_solo_confirm_strike_back` would, the owner's answer follows; an AI defender always strikes back.
 		var charged = main.opr_army_manager.game_units.get(str(e.get("charge", "")))
@@ -1301,12 +1311,15 @@ static func skip_push_pick() -> bool:
 ## Step 22b: what the owner's Versatile prompt shows - the weapon and the mode the AI's own EV would pick (the recommended button), as the
 ## table's `_solo_prompt_versatile` did; {} for any other choice.
 static func _versatile_context(main, unit: GameUnit, transcript: Array, id: String) -> Dictionary:
-	if not id.begins_with("versatile_mode:"):
+	if not (id.begins_with("versatile_mode:") or id.begins_with("versatile_defense:")):
 		return {}
 	var src := unit.source_data as OPRApiClient.OPRUnit
 	var w: OPRApiClient.OPRWeapon = src.weapons[0] if src != null and not src.weapons.is_empty() else null
 	var intent: Dictionary = transcript.filter(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent").back()
 	var target = main.opr_army_manager.game_units.get(str(intent.get("shoot", intent.get("charge", ""))))
+	if id.begins_with("versatile_defense:"):
+		var attacker: GameUnit = target if id == "versatile_defense:%s" % unit.unit_id else unit
+		return {"attacker": attacker.get_name()} if attacker != null else {}
 	var defense := int((target as GameUnit).get_defense()) if target is GameUnit else 4
 	return {"weapon": w.name if w != null else "Weapon",
 		"recommended": AiEv.versatile_best_mode(unit.get_quality(), defense, 0, false)}
@@ -1321,6 +1334,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "wound allocation"
 		"strike_back":
 			return "strike-back choice"
+		"versatile_defense":
+			return "Versatile Defense against this attack"
 		"versatile_mode":
 			return "Versatile Attack mode"
 		"spot_markers":

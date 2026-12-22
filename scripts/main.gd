@@ -7214,8 +7214,9 @@ func _solo_log_versatile_pick(member: GameUnit, ap_mode: bool) -> void:
 ## means: the safe refusal for a yes / no question, the RECOMMENDED mode where both buttons are game
 ## options (Versatile, UI audit A-4).
 func _solo_ask(title: String, text: String, ok_text: String, cancel_text: String,
-		unanswered: bool = false) -> bool:
+		unanswered: bool = false, close_accepts := false) -> bool:
 	var card := PromptCard.new(title, text, ok_text, cancel_text)
+	card.close_accepts = close_accepts
 	add_child(card)
 	var owner_key := _bind_owner_cancel(func() -> void:
 		if is_instance_valid(card):
@@ -7753,6 +7754,12 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 			return ""
 		return "hero" if await _solo_ask("Hero morale",
 			"Let a living Hero test morale for %s from now on?" % hu.get_name(), "Use Hero", "Use unit", true) else "unit"
+	if id.get_slice(":", 0) == "versatile_defense" and options.size() == 2:
+		var labels := {"def": "+1 Defense", "hit": "Enemy -1 to hit"}
+		var accept: bool = await _solo_ask("Versatile Defense",
+			"Choose how %s defends against %s." % [unit.get_name(), ctx.get("attacker", "this attack")],
+			"%s — recommended" % labels[options[0]], labels[options[1]], true, true)
+		return options[0] if accept else options[1]
 	if id.get_slice(":", 0) == "versatile_mode":   # step 22b: the table's own Versatile prompt, the answer as the core's option
 		var vm: Dictionary = await _solo_prompt_versatile(str(ctx.get("weapon", "Weapon")), ctx.get("recommended", {"ap": 1, "hit_mod": 0}))
 		return "ap" if int(vm.get("ap", 0)) > 0 else "hit"
