@@ -165,7 +165,7 @@ fn the_cmd_bearer_slot_follows_the_models_out() {
     assert_eq!(st.cmd_bearer[0], None, "no model left, no bearer");
 }
 
-/// `PENDING_EPOCH_CHAIN_CASUALTY_COUNT`, the g9-g11 shape: two models with a joined Hero, in a line end model -
+/// `EPOCH_183_CHAIN_CASUALTY_COUNT`, the g9-g11 shape: two models with a joined Hero, in a line end model -
 /// middle model - Hero at 1 in edge gaps (32 mm bases). The middle model leads the value order (the end one carries the
 /// launcher). The casualty pick must keep the group coherent (GF Core Rules v3.6.1 p.1 Coherency), so the end model goes
 /// and the middle one keeps the Hero linked. Below the gate the short cut counted the unit's two models only and took the
@@ -183,7 +183,7 @@ fn two_models_with_a_joined_hero_keep_their_chain_from_the_chain_count_epoch() {
         st.kits = vec![Rc::new(vec![k(vec![0]), k(vec![1])])]; // slot 1, the end model, carries the launcher
         st
     };
-    let e = crate::acts::PENDING_EPOCH_CHAIN_CASUALTY_COUNT;
+    let e = crate::acts::EPOCH_183_CHAIN_CASUALTY_COUNT;
     let first = |e: u32| crate::casualty::chain_casualty_order(&line(), 0, Some(1), e).and_then(|o| o.first().copied());
     assert_eq!(first(e), Some(1), "the end model goes, the middle one keeps the joined Hero linked");
     assert_eq!(first(e - 1), Some(0), "one epoch below: the recorded short cut takes the middle model");
@@ -197,7 +197,7 @@ fn two_models_with_a_joined_hero_keep_their_chain_from_the_chain_count_epoch() {
 
 /// The table's door (`NmlCore.casualty_chain_order` -> `casualty::chain_order_over`) carries no epoch, so it keeps its own
 /// short cut on the casualty unit's count at every epoch: the same three bodies with an order of two slots come back in value
-/// order. Only `chain_casualty_order` from `PENDING_EPOCH_CHAIN_CASUALTY_COUNT` runs the pick over the whole group.
+/// order. Only `chain_casualty_order` from `EPOCH_183_CHAIN_CASUALTY_COUNT` runs the pick over the whole group.
 #[test]
 fn the_table_door_keeps_its_short_cut_at_every_epoch() {
     use crate::casualty::{chain_order_over, ChainBase};

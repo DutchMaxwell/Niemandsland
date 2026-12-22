@@ -25,7 +25,7 @@
     /// aura, nor ever below 194.
     #[test]
     fn fallen_aura_keeps_holds_the_reserve_pick_from_194_only() {
-        let keep = crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP;
+        let keep = crate::acts::EPOCH_194_AURA_RESERVE_PICKS_KEEP;
         let source = |alive| crate::unit::AuraSource {
             aura: "Relentless Aura".into(), picks: vec!["ah".into(), "b".into()],
             members: vec![(alive, vec!["Relentless Aura".into()])],

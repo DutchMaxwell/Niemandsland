@@ -152,3 +152,53 @@ use crate::logline::Category;
         assert_eq!(said.first().map(String::as_str), Some("Def fails morale at half strength — ROUTS"), "{said:?}");
         assert!(said[1..].iter().all(|t| t.starts_with("Def ")), "{said:?}");
     }
+
+    /// Forced morale tests (`control_morale_passed`, e.g. Mind Control) with No Retreat must emit a Landing for the
+    /// self-wounds and report them ahead of the outcome line, leaving zero `landing_gaps`.
+    /// RED on main: `control_morale_passed` applies `land_wounds_with` without emitting a Landing (`landing_gaps` non-empty).
+    #[test]
+    fn forced_morale_no_retreat_emits_a_landing_and_reports_ahead_of_outcome() {
+        let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
+        let (mut st, mut statics) = att_def(1, 9);
+        (statics[2].model_count, statics[2].ctx.quality, statics[2].ctx.no_retreat) = (1, 4, true);
+        let start = st.clone();
+        let mut tray = Tray::supplied(vec![vec![1], vec![1, 2, 3, 4, 5, 6, 1, 2, 3]]);
+        let passed = control_morale_passed(
+            &statics, &mut st, 2,
+            ControlMoraleSource { owner: "Att", rule: "Mind Control", on_target: true },
+            seams, &mut tray, &mut ShootResult::default(),
+        );
+        assert!(passed, "No Retreat converts the failed test into a pass");
+        assert_eq!(st.wounds[2], vec![3], "fixture: 6 self-wounds on Tough(9) leave 3");
+        let gaps = crate::landing::landing_gaps(&start, &st, &tray.all_landings());
+        assert!(gaps.is_empty(), "No Retreat self-wounds must land with no gap: {gaps:?}");
+        let said: Vec<_> = tray.all_lines().into_iter().map(|l| l.text).collect();
+        assert_eq!(said, [
+            "Def has No Retreat — the test counts as passed; 6 self-wounds (1-3 on 9 dice, can't be ignored)",
+            "Def takes 6 wounds (3/9 wounds)",
+            "Def passes morale",
+        ]);
+    }
+
+    /// Shooting morale tests with No Retreat must emit a Landing for the self-wounds in addition to the volley's
+    /// own landing, leaving zero `landing_gaps`.
+    /// RED on main: `tray_morale` after shooting applies self-wounds without emitting a Landing (`landing_gaps` non-empty).
+    #[test]
+    fn shooting_morale_no_retreat_emits_a_landing_with_no_gap() {
+        let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
+        let (mut st, mut statics) = att_def(1, 9);
+        st.wounds[2] = vec![5];
+        (statics[2].model_count, statics[2].ctx.quality, statics[2].ctx.defense, statics[2].ctx.no_retreat) = (1, 4, 6, true);
+        statics[0].shoot[0].attacks = 1;
+        let action = Action {
+            kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None,
+            patient: false, split: None, traced: None, teleport: None,
+        };
+        // 1 hit (6), 1 failed save (1) -> drops 5 -> 4 (<= half of 9) -> morale fail (1) -> 2 self-wounds on 4 dice (1, 2, 5, 6) -> 4 -> 2
+        let mut tray = Tray::supplied(vec![vec![6], vec![1], vec![1], vec![1, 2, 5, 6]]);
+        let (after, _) = resolve_stochastic_tray_on_board(&statics, &st, &action, &Terrain::default(), seams,
+            &mut GodotRng::new(0), &mut tray).unwrap();
+        assert_eq!(after.wounds[2], vec![2], "fixture: 1 shot wound (5->4) + 2 No Retreat self-wounds (4->2)");
+        let gaps = crate::landing::landing_gaps(&st, &after, &tray.all_landings());
+        assert!(gaps.is_empty(), "shooting morale No Retreat self-wounds must land with no gap: {gaps:?}");
+    }

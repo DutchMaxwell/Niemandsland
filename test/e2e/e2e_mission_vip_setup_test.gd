@@ -5,13 +5,19 @@ extends GdUnitTestSuite
 ## phase names. The catalog entry itself lands last, so a synthetic entry is the fixture here.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+## Mirrors core acts.rs EPOCH_190_MISSION_MARKER_SPOTS. This suite pins the rule below it (the AI defender's VIP starts at
+## the middle of its own edge); from 190 the AI defender picks a band spot (e2e_solo_vip_band_spot_test).
+const EPOCH_190_MISSION_MARKER_SPOTS := 190
 
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _epoch_before: int
 
 
 func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = EPOCH_190_MISSION_MARKER_SPOTS - 1
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -30,6 +36,7 @@ func after_test() -> void:
 	MissionCatalog.reset_cache()
 	DeploymentCatalog.reset_cache()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	AiActRecorder.rules_epoch = _epoch_before
 
 
 func test_the_ai_rule_picks_the_defenders_own_edge() -> void:

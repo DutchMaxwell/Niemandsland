@@ -1,10 +1,10 @@
-//! Skirmish auras on their own primitive, Regeneration family (`PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS`). GF: Firefight
+//! Skirmish auras on their own primitive, Regeneration family (`EPOCH_189_SKIRMISH_AURA_RECIPIENTS`). GF: Firefight
 //! and AoF: Skirmish v3.6.1 army books, every "<X> Aura": the bearer's unit and up to 2 friendly units picked before the
 //! start of the game get X. These Regeneration Aura rows were bearer-only, so no unit was picked and no other unit rolled
 //! Regeneration. From the epoch each row's next edition picks: a picked unit rolls Regeneration (5+), the bearer's unit
 //! is not counted twice, and below the epoch nothing changes.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as E;
+use crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS as E;
 
 const OLD: u32 = E - 1;
 const AURA: &str = "Regeneration Aura";

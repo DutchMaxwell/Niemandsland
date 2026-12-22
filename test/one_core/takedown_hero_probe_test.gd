@@ -12,7 +12,7 @@ const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
 	"faction_folder": "battle_brothers", "rules": []}
 const TAKEDOWN_HERO_EPOCH := 180   # the core's EPOCH_180_TAKEDOWN_HERO
-const JOINED_HERO_PICK_EPOCH := 192   # the core's PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK
+const JOINED_HERO_PICK_EPOCH := 192   # the core's EPOCH_192_TAKEDOWN_JOINED_HERO_PICK
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -95,7 +95,7 @@ func test_a_one_model_host_with_a_joined_hero_asks_the_pick_and_the_hero_click_l
 	RosterSweep.free_units(_main, units)
 
 
-## Pending epoch 192 (GF v3.6.1 p.2, Takedown: "pick any model in the target unit"; a joined Hero is part of the unit): a
+## From epoch 192 (GF v3.6.1 p.2, Takedown: "pick any model in the target unit"; a joined Hero is part of the unit): a
 ## shot NAMED at the joined Hero hits the host's unit, and the core asks the pick over the host's models and its Heroes. The
 ## table answers by the option that names the clicked model, never by the named key's slots. Host of two models + Hero;
 ## the shooter clicks `click`'s model `index`. Returns the units, the drive's step and the battle-log lines.
@@ -149,7 +149,7 @@ func test_a_shot_named_at_the_hero_lands_a_host_click_on_that_host_model_at_192(
 	RosterSweep.free_units(_main, units)
 
 
-## Pending epoch 192, melee: a Takedown charge at a host with a joined Hero offers the Hero beside the host's models
+## From epoch 192, melee: a Takedown charge at a host with a joined Hero offers the Hero beside the host's models
 ## (the core's `hero:<key>` option), and the shooter's Hero click lands on the Hero. RED below 192: the melee pick lists
 ## the host's models only, so the click finds no option and the automatic pick takes a host model.
 @warning_ignore('unused_parameter')
