@@ -157,6 +157,21 @@ func test_the_ai_arrival_line_states_the_units_real_ring() -> void:
 		.contains("AI Ambush:")
 
 
+## Metres from the unit's closest base to its nearest edge of `table`, measured like every distance from the closest
+## point of the base (ADV p.5, openspec aofr-361 L15); -1.0 when a model hangs off the table.
+func _unit_edge_gap_m(unit: GameUnit, table: Rect2) -> float:
+	var gap := INF
+	for m in unit.get_alive_models():
+		var mi := m as ModelInstance
+		var p := mi.node.global_position
+		var r := SoloController.model_base_radius_m(mi)
+		var near := minf(minf(p.x - table.position.x, table.end.x - p.x), minf(p.z - table.position.y, table.end.y - p.z)) - r
+		if near < -1e-6:
+			return -1.0
+		gap = minf(gap, near)
+	return gap
+
+
 ## AoF: Regiments army books 3.6.1, Infiltrate: "may be deployed within 6\" of any table edge, over 9\" away from enemy
 ## units". From PENDING_EPOCH_AOFR_INFILTRATE_EDGE (220) the AI infiltrator lands in the 6" band and its line says so;
 ## at 219 it still lands on the central objective, anywhere over 3".
@@ -176,11 +191,8 @@ func test_a_regiments_infiltrator_lands_in_the_edge_band_and_says_so_from_its_pe
 			entries.append({"pos": Vector2(mi.node.global_position.x, mi.node.global_position.z), "min_dist_m": 0.0,
 				"pad_m": SoloController.model_base_radius_m(mi)})
 		assert_object(solo.arrive_one_ambush_unit(_zone(), entries, [], 2, [])).is_equal(ranger)
-		var in_band := true
-		for m in ranger.get_alive_models():
-			var mi := m as ModelInstance
-			in_band = in_band and ArrivalFacade.spot_in_edge_strip(mi.node.global_position,
-				SoloController.model_base_radius_m(mi), _zone(), 6.0 * INCH)
+		var gap := _unit_edge_gap_m(ranger, _zone())
+		var in_band := gap >= 0.0 and gap <= 6.0 * INCH + 1e-6
 		var text := ArrivalFacade.ambush_arrival_text(_main, ranger)
 		if epoch == 220:
 			assert_bool(in_band).override_failure_message("at 220 the infiltrator must land within 6\" of an edge").is_true()
