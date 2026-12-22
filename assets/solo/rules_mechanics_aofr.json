@@ -1385,6 +1385,53 @@
     "ap_bonus": 1,
     "condition": "ranged"
    }
+  },
+  "Brace in Melee": {
+   "primitive": "Brace",
+   "rated": false,
+   "book_version": "3.6.1",
+   "params": {
+    "rating": 1,
+    "melee_only": true
+   },
+   "since_epoch": 216
+  },
+  "Bravery Buff": {
+   "primitive": "Utility Buff",
+   "rated": false,
+   "book_version": "3.6.1",
+   "params": {
+    "morale_mod": 1,
+    "range_in": 12,
+    "target": "friendly",
+    "once": true
+   },
+   "since_epoch": 216
+  },
+  "Piercing Charge Buff": {
+   "primitive": "Utility Buff",
+   "rated": false,
+   "book_version": "3.6.1",
+   "params": {
+    "grants_rule": "Piercing Charge",
+    "target": "friendly",
+    "max_targets": 1,
+    "range_in": 12,
+    "once": true
+   },
+   "since_epoch": 216
+  },
+  "Versatile Warrior": {
+   "primitive": "Versatile Attack",
+   "rated": false,
+   "book_version": "3.6.1",
+   "params": {
+    "ap_bonus": 1,
+    "hit_bonus": 1,
+    "pick_one": true,
+    "closest": true
+   },
+   "since_epoch": 216
   }
  },
  "factions": {
@@ -3707,6 +3754,26 @@
       "hit_bonus_per_marker": 1
      }
     }
+   },
+   "Enhanced Royal Warrior": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Royal Warrior",
+     "extra_attack": true,
+     "surge_low": 5
+    },
+    "since_epoch": 216
+   },
+   "Quick Throw": {
+    "primitive": "Indirect",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "los_needs_hold": false
+    },
+    "since_epoch": 216
    }
   },
   "duchies_of_vinci": {
@@ -4280,6 +4347,15 @@
     "params": {
      "grants": "Vinci Tech Boost"
     }
+   },
+   "Quick Throw": {
+    "primitive": "Indirect",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "los_needs_hold": false
+    },
+    "since_epoch": 216
    }
   },
   "dwarves": {
@@ -4627,6 +4703,15 @@
     "params": {
      "defense_bonus": 1,
      "over_in": 9.0
+    },
+    "since_epoch": 216
+   },
+   "Quick Throw": {
+    "primitive": "Indirect",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "los_needs_hold": false
     },
     "since_epoch": 216
    }
@@ -5764,6 +5849,17 @@
       "bonus_hits_per_six": 1
      }
     }
+   },
+   "Enhanced Plaguebound": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 5,
+     "all_models": true,
+     "upgrades": "Plaguebound"
+    },
+    "since_epoch": 216
    }
   },
   "giant_tribes_war_disciples": {
@@ -5877,6 +5973,16 @@
      "over_in": 9,
      "upgrades": "Warbound"
     }
+   },
+   "Enhanced Warbound": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "extra_wound_save_low": 2,
+     "upgrades": "Warbound"
+    },
+    "since_epoch": 216
    }
   },
   "goblins": {
@@ -6693,6 +6799,16 @@
       "hit_bonus_per_marker": 1
      }
     }
+   },
+   "Enhanced Lucky": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Lucky",
+     "over_in": 0
+    },
+    "since_epoch": 216
    }
   },
   "havoc_dwarves": {
@@ -7068,6 +7184,17 @@
       "grants": "Versatile Defense"
      }
     }
+   },
+   "Piercing Marksman": {
+    "primitive": "Piercing Hunter",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "condition": "ranged_over",
+     "over_in": 9.0
+    },
+    "since_epoch": 216
    }
   },
   "havoc_warriors": {
@@ -8185,6 +8312,15 @@
      "gate_over_charge_in": 6.0
     },
     "since_epoch": 216
+   },
+   "Versatile Warrior Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Versatile Warrior"
+    },
+    "since_epoch": 216
    }
   },
   "kingdom_of_angels": {
@@ -8555,6 +8691,19 @@
      "ignore_over_in": 9.0,
      "ignore_over_in_charge": 6.0,
      "unmoved": true
+    },
+    "since_epoch": 216
+   },
+   "Versatile Warrior Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Versatile Attack",
+     "target": "friendly",
+     "max_targets": 1,
+     "range_in": 12,
+     "once": true
     },
     "since_epoch": 216
    }
@@ -9297,6 +9446,26 @@
       "place_in": 9.0
      }
     }
+   },
+   "Enhanced Royal Legion": {
+    "primitive": "Royal Legion",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_bonus_in": 4,
+     "charge_mod": 2
+    },
+    "since_epoch": 216
+   },
+   "Enhanced Royal Legion Aura": {
+    "primitive": "Royal Legion",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_bonus_in": 4,
+     "charge_mod": 2
+    },
+    "since_epoch": 216
    }
   },
   "ogres": {
@@ -9717,6 +9886,17 @@
       "needs_los": true
      }
     }
+   },
+   "Enhanced Destroyer": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Destroyer",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 216
    }
   },
   "orcs": {
@@ -10091,6 +10271,25 @@
       "place_in": 9.0
      }
     }
+   },
+   "Enhanced Ferocious": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Ferocious",
+     "over_in": 0
+    },
+    "since_epoch": 216
+   },
+   "Enhanced Ferocious Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Ferocious"
+    },
+    "since_epoch": 216
    }
   },
   "ossified_undead": {
@@ -10863,6 +11062,26 @@
       "grants": "Versatile Defense"
      }
     }
+   },
+   "Enhanced Plaguebound": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 5,
+     "all_models": true,
+     "upgrades": "Plaguebound"
+    },
+    "since_epoch": 216
+   },
+   "Enhanced Plaguebound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Plaguebound"
+    },
+    "since_epoch": 216
    }
   },
   "ratmen": {
@@ -11306,6 +11525,24 @@
       "place_in": 9.0
      }
     }
+   },
+   "Increased Shooting Range": {
+    "primitive": "Royal Legion",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_bonus_in": 6
+    },
+    "since_epoch": 216
+   },
+   "Quick Throw": {
+    "primitive": "Indirect",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "los_needs_hold": false
+    },
+    "since_epoch": 216
    }
   },
   "rift_daemons_of_change": {
@@ -12270,6 +12507,26 @@
       "bonus_hits_per_six": 1
      }
     }
+   },
+   "Enhanced Plaguebound": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 5,
+     "all_models": true,
+     "upgrades": "Plaguebound"
+    },
+    "since_epoch": 216
+   },
+   "Enhanced Plaguebound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Plaguebound"
+    },
+    "since_epoch": 216
    }
   },
   "rift_daemons_of_war": {
@@ -12652,6 +12909,25 @@
     "params": {
      "grants": "Warbound Boost"
     }
+   },
+   "Enhanced Warbound": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "extra_wound_save_low": 2,
+     "upgrades": "Warbound"
+    },
+    "since_epoch": 216
+   },
+   "Enhanced Warbound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Warbound"
+    },
+    "since_epoch": 216
    }
   },
   "saurians": {
@@ -13094,6 +13370,15 @@
     "book_version": "3.6.1",
     "params": {
      "hit_bonus": 1
+    },
+    "since_epoch": 216
+   },
+   "Versatile Warrior Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Versatile Warrior"
     },
     "since_epoch": 216
    }
@@ -15025,6 +15310,25 @@
     "params": {
      "grants": "Warbound Boost"
     }
+   },
+   "Enhanced Warbound": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "extra_wound_save_low": 2,
+     "upgrades": "Warbound"
+    },
+    "since_epoch": 216
+   },
+   "Enhanced Warbound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Warbound"
+    },
+    "since_epoch": 216
    }
   },
   "wood_elves": {
