@@ -123,9 +123,10 @@ func reform_from_unit(game_unit) -> void:
 		return
 	reform(members.nodes, members.footprints)
 
-## From the hero front-row epoch the core lays out the block with its joined `heroes` (`NmlCore.regiment_block_slots`):
-## the members move to their slots in the tray's frame, each hero model to its own (a fitting hero first in the front
-## rank, pushing models back; the others next to it). False = no answer (before the epoch, no hero): the caller keeps the
+## From the hero front-row epoch the core lays out the block with its joined `heroes`
+## (`NmlCore.regiment_block_slots`): the members move to their slots in the tray's frame, each
+## hero model to its own (a fitting hero first in the front rank, pushing models back; the
+## others next to it). False = no answer (before the epoch, no hero): the caller keeps the
 ## heroes' row behind. AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes.
 func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int) -> bool:
 	if core == null or heroes.is_empty():
@@ -140,16 +141,18 @@ func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int) 
 			fps.append(fp)
 	if members.nodes.is_empty() or riders.is_empty():
 		return false
-	var slots: PackedVector2Array = core.regiment_block_slots(members.footprints[0], members.nodes.size(), fps, frontage,
-		rules_epoch)
-	if slots.size() != members.nodes.size() + riders.size():
+	var n: int = members.nodes.size()
+	var slots: PackedVector2Array = core.regiment_block_slots(members.footprints[0], n, fps,
+		frontage, rules_epoch)
+	if slots.size() != n + riders.size():
 		return false
-	for i in members.nodes.size():
+	for i in n:
 		var m := members.nodes[i] as Node3D
 		m.position = Vector3(slots[i].x, m.position.y, slots[i].y)
 	for j in riders.size():
-		var at := to_global(Vector3(slots[members.nodes.size() + j].x, 0.0, slots[members.nodes.size() + j].y))
-		(riders[j] as Node3D).global_position = Vector3(at.x, (riders[j] as Node3D).global_position.y, at.z)
+		var rider := riders[j] as Node3D
+		var at := to_global(Vector3(slots[n + j].x, 0.0, slots[n + j].y))
+		rider.global_position = Vector3(at.x, rider.global_position.y, at.z)
 	return true
 
 ## A landing (the core's move answer) set the members' world positions, but the members are
