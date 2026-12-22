@@ -289,6 +289,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 						for si in range(solo_items.size()):
 							items.insert(si, solo_items[si])
 					_apply_computer_unit_refusal(game_unit, items)   # this branch opens its own wheel
+					_append_second_wind(game_unit, items)
 					radial_menu.open(screen_position, items, context)
 					return
 
@@ -333,6 +334,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 				items.append_array(RadialMenu.reinforcement_items(game_unit))
 			_append_transport_items(game_unit, context, items)
 		_apply_attack_refusal(game_unit, items)
+		_append_second_wind(game_unit, items)
 		_apply_computer_unit_refusal(game_unit, items)
 	elif UnitUtils.is_terrain(first_obj):
 		context["terrain"] = first_obj
@@ -458,6 +460,8 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 			_solo_begin_spot(context)
 		"solo_pass":
 			_solo_begin_pass(context)
+		"solo_second_wind":   # offered by Main only, so Main is there; `restart` judges the unit
+			get_node("/root/Main").solo_begin_second_wind(context.get("game_unit") as GameUnit)
 		"solo_speed_feat":
 			_solo_spend_speed_feat(context)
 		"reinforce":
@@ -770,6 +774,13 @@ func _log_manual_revive(game_unit: GameUnit, scope: String) -> void:
 ## Helper to get GameUnit from context (supports both unit and model selection)
 ## Solo (goal 001 P8): Shoot/Fight appear on a unit's menu when a Solo-AI opponent exists and the unit
 ## is NOT the AI's own — main owns the targeting mode + resolution.
+## A spent Second Wind carrier gets its "Second Wind" entry wherever the table says it may be offered.
+func _append_second_wind(game_unit: GameUnit, items: Array) -> void:
+	var table := get_node_or_null("/root/Main")
+	if table != null and game_unit != null and table.has_method("second_wind_offered") and table.second_wind_offered(game_unit):
+		items.append(RadialMenu.second_wind_item())
+
+
 func _solo_combat_available(game_unit: GameUnit) -> bool:
 	var main_node := get_node_or_null("/root/Main")
 	if main_node == null or game_unit == null:

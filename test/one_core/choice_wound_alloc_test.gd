@@ -101,8 +101,8 @@ func before_test() -> void:
 	SoloHarness.instant(_main, false)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
-	# hero_morale is probed for every human unit (the core decides where a Hero lends): off here, these cases pin wound_alloc
-	CoreActivation._choice_on = {"wound_alloc": true, "hero_morale": false}
+	# Probe only wound allocation. The core also checks Hero and Versatile Defense for human units.
+	CoreActivation._choice_on = {"wound_alloc": true, "hero_morale": false, "versatile_defense": false}
 
 
 func after_test() -> void:

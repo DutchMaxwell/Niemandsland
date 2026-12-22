@@ -53,6 +53,7 @@ const SHAPES := {
 	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
 	"push_replace:*": {"scenario": "push_replace", "seats": ["hotseat", "online"]},
 	"mind_control:*:*": {"scenario": "mind_control", "seats": ["solo", "hotseat", "online"]},
+	"versatile_defense:*": {"scenario": "versatile_defense", "seats": ["solo", "hotseat", "online"]},
 	"versatile_mode:*": {"scenario": "versatile", "seats": ["solo", "hotseat", "online"]},
 	"reanimation:*": {"scenario": "reanimation", "seats": ["solo", "hotseat"]},
 }
@@ -313,6 +314,10 @@ func _probe(scenario: String) -> Dictionary:
 			var foe := _unit(2, "Foe", 12.0)
 			return {"ids": CoreActivation.pending_choices(_main, psion, _shoot(foe)),
 				"want": "mind_control:%s:%s" % [psion.unit_id, foe.unit_id]}
+		"versatile_defense":
+			var vets := _unit(1, "Guard", 0.0, {"rules": ["Versatile Defense"]})
+			var foe := _unit(2, "Foe", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, foe, _shoot(vets)), "want": "versatile_defense:%s" % vets.unit_id}
 		"versatile":
 			var vets := _unit(1, "Vets", 0.0, {"rules": ["Versatile Attack"]})
 			var foe := _unit(2, "Foe", 12.0)

@@ -41,6 +41,11 @@ static func is_alternation_active(main: Node) -> bool:
 	return bool(main._solo_alternation_active())
 
 
+## The solo round-end check, as the alternation runs it after an activation (it may wait on a prompt).
+static func after_activation(main: Node) -> void:
+	await main._solo_after_activation()
+
+
 static func hotseat_side_on_turn(main: Node) -> int:
 	return int(main._hotseat_side_on_turn())
 
