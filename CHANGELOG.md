@@ -80,6 +80,9 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 
 #### Fixed
 
+- A unit with Second Wind keeps its Fatigue until it actually gets a second activation. (#5484)
+- An Advance or Rush that ends within 0.1″ of the starting point counts as standing still. With a joined Hero, any movement counts. (#5484)
+- Dash and Hit & Run no longer trigger a false movement warning, even when there is no room to move. (#5484)
 - When a unit with No Retreat fails a morale test during an activation, its models now take the extra wounds on the table. This includes tests after shooting, Mind Control and dangerous terrain. (#5483)
 - When a unit destroys an enemy with Vengeance, its markers update without a false warning that the two sides disagree. (#5483)
 - A unit on the line between two sections stays in the same section when the game reads its position back. (#5368)

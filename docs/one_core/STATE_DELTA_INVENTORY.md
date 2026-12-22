@@ -54,7 +54,7 @@ same commit as the struct change.
 | `alive` | battle_sim.gd:2110 | guard (`removed`/`alive`) | per model `is_alive` | no |
 | `activated` | battle_sim.gd:2125 | no | yes | no (the table sets it) |
 | `shaken` | battle_sim.gd:2123 | yes (`land_delta`) | yes | no |
-| `fatigued` | battle_sim.gd:2124 | yes (`land_delta`, P4.0-4d) | no | no (delta) |
+| `fatigued` | battle_sim.gd:2124 | yes (`_land_ledger`, except that `spend_second_wind` clears Fatigue when it grants the second activation) | no | no (delta) |
 | `in_cover` | battle_sim.gd:2112 | no | no | no (capture input) |
 | `aircraft` | battle_sim.gd:2106 | no | no | no (structural input) |
 | `dormant` | battle_sim.gd:2130 | no | no | no (round-start state) |
@@ -90,10 +90,10 @@ same commit as the struct change.
 | `beat_teleported` | none (core bookkeeping) | unit index whose Teleport / Ethereal reposition executed in this activation (`UnitDelta::teleport_used`, landed by `CoreActivation._land_teleport`) | no | no (transient per-activation ledger, cleared at the activation start) |
 | `casualty_f32` | none (core bookkeeping) | `EPOCH_94_PARITY_BATCH`: the casualty order measures distance the table's way (f32); set from the seams at the activation's start | no | no (not serialised, false on a board that never ran an activation) |
 | `vs_mark_round` | main.gd:24332 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
-| `hit_and_run_round` | solo_controller.gd:12793 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
-| `dash_round` | `EPOCH_198_GRANT_SCOPE` (198) | yes (`unit_stamps`, end-of-activation Dash) | no | no (delta) |
-| `moved_round` | main.gd:1761 | yes (`land_delta`, P4.0-4e) | X/Z only | no (delta) |
-| `act_moved_round` | act_recorder.gd:1193 | yes (`STEP_STAMPS`, core-owned; pending epoch 110) | no | no (delta) |
+| `hit_and_run_round` | act_recorder.gd:1153 | yes (`_land_own_step`, including a step with no room to move) | no | no (delta) |
+| `dash_round` | act_recorder.gd:1156 | yes (`_land_own_step`, end-of-activation Dash) | no | no (delta) |
+| `moved_round` | act_recorder.gd:1279 | yes (`_land_stamps`, also `_land_own_step` for Dash and Hit & Run) | X/Z only | no (delta) |
+| `act_moved_round` | act_recorder.gd:1193 | yes (`STEP_STAMPS`, core-owned since epoch 110) | no | no (delta) |
 | `delayed_action_round` | solo_controller.gd:9994 | no | no | **YES** |
 | `coordinate_via_round` | game_unit.gd:333 | no | no | **YES** |
 | `reckless_rolled_round` | main.gd:24471 | yes (`land_delta`, P4.0-4e) | no | no (delta) |

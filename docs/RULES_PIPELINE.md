@@ -118,7 +118,7 @@ Each record carries the rules epoch it was played at. New games use epoch 199.
 |---|---|---|
 | Rust unit tests | The rule resolves as the book says; both epoch legs | `core/nml-core/src/tests/`, `cargo test` (4478 `#[test]` functions in `nml-core`) |
 | Goldens | A fixed input resolves to a fixed recorded output | `test/fixtures/one_core/` (19 files), replayed by the door suites |
-| Door and parity suites | The table and the core agree on what the book fixes | `test/one_core/` (247 gdUnit suites), `tools/parity/` |
+| Door and parity suites | The table and the core agree on what the book fixes | `test/one_core/` (248 gdUnit suites), `tools/parity/` |
 | Replay gates | Recorded games replay byte-identically at their epoch | `core/nml-core-py/tests/python/`, `core/nml-core-py/tools/*_gate.py` |
 | Identity games | A change that should not change play does not change play | see below |
 
