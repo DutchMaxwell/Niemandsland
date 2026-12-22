@@ -13,18 +13,7 @@ const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_s
 	"faction_folder": "battle_brothers", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 3, "rules": []}
 const MARKERS := 3
-
-
-## Records what the table sends to the other players.
-class FakeNet extends "res://test/support/presence_stub_net.gd":
-	var sent: Array = []
-	func is_multiplayer_active() -> bool:
-		return true
-	func slot_has_human_peer(_slot: int) -> bool:
-		return false
-	func broadcast_unit_property(gu: GameUnit, key: String, value: Variant) -> void:
-		sent.append([gu.unit_id, key, value])
-
+const RecordingNet := preload("res://test/e2e/recording_net.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -149,14 +138,15 @@ func test_the_other_players_table_hears_how_many_piercing_spotter_tokens_are_lef
 	var units := _pair(1, MARKERS, "piercing_spot_markers")
 	var foe: GameUnit = units[1]
 	var real: Node = _main.network_manager
-	var net: FakeNet = auto_free(FakeNet.new())
+	var net: RecordingNet = auto_free(RecordingNet.new())   # the real sender with only the wire swapped out
+	net.army_manager = _main.opr_army_manager
 	_main.network_manager = net
 	await CoreActivation.drive(_main, CoreActivation.capture(_main), units[0], _intent(units)
 		+ [{"t": "choice", "id": "spot_markers:%s:%s:ap" % [units[0].unit_id, foe.unit_id], "option": "2"}], false)
 	_main.network_manager = real
 	foe.unit_properties["piercing_spot_markers"] = MARKERS   # the other table still shows all of them
-	for e: Array in net.sent:
-		real.sync_unit_property(e[0], e[1], e[2])
+	for frame: Dictionary in net.sent.filter(func(f: Dictionary) -> bool: return f["m"] == "sync_unit_property"):
+		real.callv("sync_unit_property", frame["a"])
 	assert_int(int(foe.unit_properties["piercing_spot_markers"])).is_equal(MARKERS - 2)
 	_free(units)
 
