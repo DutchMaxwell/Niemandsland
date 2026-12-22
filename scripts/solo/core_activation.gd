@@ -793,6 +793,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 					ids.append("post_melee:%s" % unit.unit_id)
 				if not main._solo_is_ai_unit(cg):
 					ids.append("post_melee:%s" % cg.unit_id)
+			ids += _spot_marker_probes(main, unit, cg) + _spot_marker_probes(main, cg, unit)   # the charge and the strike-back
 			return ids + _push_probes(main, unit)
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
 		if not target is GameUnit:
@@ -809,13 +810,18 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
 				and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
 			ids.append("versatile_mode:%s" % unit.unit_id)
-		# A human attacker picks how many Precision and Piercing Spotter markers to remove from the target (the core asks where
-		# the volley spends them; no answer takes them all, as the AI does).
-		if choice_enabled("spot_markers") and not main._solo_is_ai_unit(unit):
-			for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""]]:
-				if int((target as GameUnit).unit_properties.get(pool[0], 0)) > 0:
-					ids.append("spot_markers:%s:%s%s" % [unit.unit_id, (target as GameUnit).unit_id, pool[1]])
-		return ids + _push_probes(main, unit)
+		return ids + _spot_marker_probes(main, unit, target) + _push_probes(main, unit)
+	return ids
+
+
+## A human attacker picks how many Precision and Piercing Spotter markers to remove from its target (the core asks where the
+## volley or the melee attack spends them; no answer takes them all, as the AI does).
+static func _spot_marker_probes(main, attacker: GameUnit, target: GameUnit) -> Array:
+	var ids: Array = []
+	if choice_enabled("spot_markers") and not main._solo_is_ai_unit(attacker):
+		for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""]]:
+			if int(target.unit_properties.get(pool[0], 0)) > 0:
+				ids.append("spot_markers:%s:%s%s" % [attacker.unit_id, target.unit_id, pool[1]])
 	return ids
 
 

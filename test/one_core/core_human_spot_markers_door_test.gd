@@ -12,6 +12,7 @@ const ParityTable := preload("res://test/parity/parity_table.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
 	"faction_folder": "battle_brothers", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 3, "rules": []}
+const BLADE := {"name": "Blade", "range_in": 0, "attacks": 2, "count": 3, "rules": []}
 const MARKERS := 3
 const RecordingNet := preload("res://test/e2e/recording_net.gd")
 
@@ -131,6 +132,32 @@ func test_a_player_picks_how_many_piercing_spotter_tokens_to_remove() -> void:
 	var ai := _pair(2, MARKERS, "piercing_spot_markers")
 	assert_bool(CoreActivation.pending_choices(_main, ai[0], _intent(ai)).any(func(x: String) -> bool: return x.begins_with("spot_markers:"))) \
 		.override_failure_message("an AI attacker removes them all, unasked").is_false()
+
+
+## A melee asks the human owner of each attack: the charger's for its strike, the defender's for the strike-back. The AI's
+## unit is never asked. RED: a melee asks nothing and every token stays.
+func test_a_melee_asks_the_human_owner_of_a_charge_and_of_a_strike_back() -> void:
+	SoloHarness.auto_saves(_main, true)   # the player's saves roll without their dialog
+	for charger: int in [1, 2]:
+		var units: Array = [charger, 3 - charger].map(func(player: int) -> GameUnit: return ParityTable._make_unit(_main,
+			SIDE.merged({"player": player, "name": "P%d" % player, "models": 3, "tough": 3, "x_in": 0.0 if player == charger else 8.0}, true), BLADE))
+		var mine: GameUnit = units[0 if charger == 1 else 1]
+		var theirs: GameUnit = units[1 if charger == 1 else 0]
+		for u: GameUnit in units:
+			u.unit_properties.merge({"spot_markers": MARKERS, "piercing_spot_markers": MARKERS}, true)
+		var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": (units[1] as GameUnit).unit_id}]
+		var id := "spot_markers:%s:%s" % [mine.unit_id, theirs.unit_id]
+		assert_array(CoreActivation.pending_choices(_main, units[0], intent).filter(func(x: String) -> bool: return x.begins_with("spot_markers:"))) \
+			.contains_exactly_in_any_order([id, id + ":ap"])
+		var from: int = _main.battle_log.entries().size()
+		var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), units[0],
+			intent + [{"t": "choice", "id": id, "option": "1"}, {"t": "choice", "id": id + ":ap", "option": "2"}], false)
+		assert_str(str(r["step"])).override_failure_message(str(r)).is_equal("done")
+		assert_array(["spot_markers", "piercing_spot_markers"].map(func(p: String) -> int: return int(theirs.unit_properties.get(p, -1)))).is_equal([2, 1])
+		var lines: Array = _main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"]))
+		assert_array(lines).contains(["Precision Spotter: 1 marker removed — +1 to hit this attack (2 remain)",
+			"Piercing Spotter: 2 markers removed — AP(+2) this attack (1 remains)"])
+		_free(units)
 
 
 ## Online: the volley sends the count that is left, and the other player's table takes it (the receiver's allow-list).
