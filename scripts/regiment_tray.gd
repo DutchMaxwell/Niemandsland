@@ -123,6 +123,35 @@ func reform_from_unit(game_unit) -> void:
 		return
 	reform(members.nodes, members.footprints)
 
+## From the hero front-row epoch the core lays out the block with its joined `heroes` (`NmlCore.regiment_block_slots`):
+## the members move to their slots in the tray's frame, each hero model to its own (a fitting hero first in the front
+## rank, pushing models back; the others next to it). False = no answer (before the epoch, no hero): the caller keeps the
+## heroes' row behind. AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes.
+func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int) -> bool:
+	if core == null or heroes.is_empty():
+		return false
+	var members := collect_members(game_unit)
+	var riders: Array = []
+	var fps := PackedVector2Array()
+	for h in heroes:
+		var own := collect_members(h)
+		riders.append_array(own.nodes)
+		for fp in own.footprints:
+			fps.append(fp)
+	if members.nodes.is_empty() or riders.is_empty():
+		return false
+	var slots: PackedVector2Array = core.regiment_block_slots(members.footprints[0], members.nodes.size(), fps, frontage,
+		rules_epoch)
+	if slots.size() != members.nodes.size() + riders.size():
+		return false
+	for i in members.nodes.size():
+		var m := members.nodes[i] as Node3D
+		m.position = Vector3(slots[i].x, m.position.y, slots[i].y)
+	for j in riders.size():
+		var at := to_global(Vector3(slots[members.nodes.size() + j].x, 0.0, slots[members.nodes.size() + j].y))
+		(riders[j] as Node3D).global_position = Vector3(at.x, (riders[j] as Node3D).global_position.y, at.z)
+	return true
+
 ## A landing (the core's move answer) set the members' world positions, but the members are
 ## this tray's children and the tray is the block: a later re-rank (`reform`) lays them out
 ## around the tray. So the tray goes under the live members' centroid, its height and facing

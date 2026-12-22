@@ -8568,11 +8568,14 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
 		if reg != null and is_instance_valid(reg.tray):
 			reg.tray.global_position = Vector3(spot.x, reg.tray.global_position.y, spot.y)
 			reg.tray.reform_from_unit(unit)
+			var heroes: Array = unit.get_attached_heroes().filter(func(h) -> bool: return h != null) \
+				if unit.has_method("get_attached_heroes") else []
+			if reg.tray.seat_with_heroes(_claim_core, unit, heroes, AiActRecorder.rules_epoch):   # from the hero front-row epoch
+				_broadcast_positions(unit)
+				return
 			var riders: Array = []
-			if unit.has_method("get_attached_heroes"):
-				for h in unit.get_attached_heroes():
-					if h != null:
-						riders.append_array(h.get_alive_models())
+			for h in heroes:
+				riders.append_array(h.get_alive_models())
 			var row: PackedVector2Array = _claim_core.regiment_hero_spots(spot, riders.size())
 			var hi := 0
 			for m in riders:

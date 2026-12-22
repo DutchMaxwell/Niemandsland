@@ -170,12 +170,56 @@ pub fn slot_offsets(footprints: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
 fn hero_cells(state: &State, host: usize, hero: usize) -> Option<(usize, usize)> {
     let b = block(state, host)?;
     let ((w, d), (hw, hd)) = (base_m(state, host), base_m(state, hero));
+    cells_of([w, d], [hw, hd], usize::from(b.start_frontage))
+}
+
+/// `hero_cells` on bare footprints `[width, depth]` in metres: the `(files, ranks)` of `host` cells a `hero` base covers
+/// when both are whole numbers of the host's base and it is no wider than `start_frontage` files, else `None`.
+fn cells_of(host: [f64; 2], hero: [f64; 2], start_frontage: usize) -> Option<(usize, usize)> {
     let whole = |v: f64, cell: f64| {
         let k = (v / cell).round();
         (k >= 1.0 && (v - k * cell).abs() <= FIT_SLACK_M).then_some(k as usize)
     };
-    let (files, ranks) = (whole(hw, w)?, whole(hd, d)?);
-    (files <= usize::from(b.start_frontage)).then_some((files, ranks))
+    let (files, ranks) = (whole(hero[0], host[0])?, whole(hero[1], host[1])?);
+    (files <= start_frontage).then_some((files, ranks))
+}
+
+/// A block's slots with its joined Heroes, `[x, z]` in metres in the block's frame (as `slot_offsets`): the `n` host
+/// models first, then one slot per hero (the centre of its base). A hero that fits (`cells_of` at `frontage`) stands first
+/// in the front row, side by side in join order from the unit's right, on whole cells of full ranks, and pushes the host
+/// models back; they fill the free cells in their own order. A hero that does not fit, or finds no room, stands next to
+/// the front rank on the unit's left, front edges flush (our reading of "next to the unit"). AoF: Regiments Advanced
+/// Rules v3.6.1, Heroes & Units with Mixed Base Sizes.
+pub fn hero_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
+    let fit: Vec<Option<(usize, usize)>> = heroes.iter().map(|&h| cells_of(host, h, frontage.max(1))).collect();
+    let total = n + fit.iter().flatten().map(|(w, d)| w * d).sum::<usize>();
+    let f = frontage.clamp(1, total.max(1));   // as `slot_offsets`: a unit narrower than its frontage is one rank
+    let full = (total / f) * f;
+    let (mut taken, mut used, mut home) = (vec![false; total], 0, vec![None; heroes.len()]);
+    for (i, cells) in fit.iter().enumerate() {
+        let Some((w, d)) = *cells else { continue };
+        let ids: Vec<usize> = (0..d).flat_map(|r| (used..used + w).map(move |c| r * f + c)).collect();
+        if used + w <= f && ids.iter().all(|&k| k < full) {
+            ids.iter().for_each(|&k| taken[k] = true);
+            home[i] = Some(ids);
+            used += w;
+        }
+    }
+    let slots = slot_offsets(&vec![host; total], f);
+    let mut out: Vec<[f64; 2]> = (0..total).filter(|&k| !taken[k]).take(n).map(|k| slots[k]).collect();
+    let mean = |ids: &[usize]| ids.iter().fold([0.0, 0.0], |a, &k| [a[0] + slots[k][0], a[1] + slots[k][1]]).map(|v| v / ids.len() as f64);
+    let front_edge = slots.first().map_or(host[1] / 2.0, |s| s[1] + host[1] / 2.0);
+    let mut flank = slots.iter().map(|s| s[0] + host[0] / 2.0).fold(0.0, f64::max);
+    for (i, h) in heroes.iter().enumerate() {
+        out.push(match &home[i] {
+            Some(ids) => mean(ids),
+            None => {
+                flank += h[0];
+                [flank - h[0] / 2.0, front_edge - h[1] / 2.0]
+            }
+        });
+    }
+    out
 }
 
 /// Does joined Hero `hero`'s base fit into host `host`'s formation (see `hero_cells`)?

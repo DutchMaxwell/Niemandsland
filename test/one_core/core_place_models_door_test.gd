@@ -27,6 +27,9 @@ class FakeTray extends Node3D:
 	func reform_from_unit(_u) -> void:
 		reforms += 1
 
+	func seat_with_heroes(_core: Object, _u, _heroes: Array, _epoch: int) -> bool:
+		return false   # the row-behind leg (before the hero front-row epoch)
+
 
 class FakeRegiment:
 	var tray: Node3D
@@ -205,4 +208,44 @@ func test_the_controller_stands_the_models_where_the_door_says() -> void:
 	assert_float(tray.global_position.x).is_equal(at.x)
 	assert_float(tray.global_position.z).is_equal(at.y)
 	assert_array(_xz(riders)).is_equal(Array(_core.call("regiment_hero_spots", at, 4)))
+	tray.queue_free()
+
+
+## From the hero front-row epoch the drop seats a fitting joined hero first in the block's front rank, where the door's
+## `regiment_block_slots` puts it in the tray's frame, and the block's models in the slots behind it; before the epoch
+## the hero keeps `regiment_hero_spots`' row. RED: the row behind at the epoch (the tray never asks the door).
+func test_from_its_epoch_a_fitting_hero_stands_in_the_front_rank() -> void:
+	assert_bool(_has_door() and _core.has_method("regiment_block_slots")).is_true()
+	if not (_has_door() and _core.has_method("regiment_block_slots")):
+		return
+	_t = await SkirmishTable.boot(self, "H")
+	var sc: SoloController = SoloHarness.start(_t.main)
+	var reg := _t.unit("aofr", 2, "Block", 10, 1, 0.0, 0.0)
+	var tray: RegimentTray = RegimentTray.new()
+	tray.frontage = 5
+	_t.main.add_child(tray)
+	var entry := FakeRegiment.new()
+	entry.tray = tray
+	sc.army_manager.regiments[reg.unit_id] = entry
+	var hero := _t.unit("aofr", 2, "Hero", 1, 3, 0.0, 0.0)
+	EquipmentDistributor.attach_hero_to_unit(hero, reg)
+	var node: Node3D = (hero.models[0] as ModelInstance).node
+	var at := Vector2(-0.2, 0.35)
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 199
+	sc._place_unit_at(reg, at, "deploy")
+	var behind := Vector2(node.global_position.x, node.global_position.z)
+	AiActRecorder.rules_epoch = 200
+	sc._place_unit_at(reg, at, "deploy")
+	AiActRecorder.rules_epoch = was
+	var slots: PackedVector2Array = _core.call("regiment_block_slots", Vector2(0.025, 0.025), 10,
+		PackedVector2Array([Vector2(0.025, 0.025)]), 5, 200)
+	assert_vector(behind).is_equal(Array(_core.call("regiment_hero_spots", at, 1))[0])
+	var local := tray.to_local(node.global_position)
+	assert_vector(Vector2(local.x, local.z)).is_equal_approx(slots[10], Vector2(1e-5, 1e-5))
+	var front := reg.get_alive_models().map(func(m: ModelInstance) -> float: return m.node.position.z).max()
+	assert_float(local.z).override_failure_message("the hero is not in the front rank").is_equal_approx(front, 1e-5)
+	for i in 10:
+		var m := (reg.get_alive_models()[i] as ModelInstance).node
+		assert_vector(Vector2(m.position.x, m.position.z)).is_equal_approx(slots[i], Vector2(1e-5, 1e-5))
 	tray.queue_free()
