@@ -514,7 +514,8 @@ fn a_separating_block_moves_straight_back_and_keeps_its_facing_from_the_epoch() 
     assert!(said.iter().any(|l| l.contains("moves back")), "log: {said:?}");
 }
 
-/// A wall behind the leftmost file blocks the straight path: the closest legal pose slides past it, facing kept.
+/// A wall behind the leftmost file blocks the straight path: the closest legal translation (away from the enemy, under the
+/// wall) is taken, facing kept.
 #[test]
 fn a_blocked_separating_block_takes_the_closest_legal_pose_without_turning() {
     const NEW: u32 = crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION;
@@ -523,7 +524,8 @@ fn a_blocked_separating_block_takes_the_closest_legal_pose_without_turning() {
     let mut new = base.clone();
     run_consolidate(&mut new, &statics, &board, NEW);
     let (dx, dz) = moved_as_a_block(&base, &new);
-    assert!(dx > 0.05 && dz > 0.0, "it passes the wall end to the side, got ({dx:.3}, {dz:.3})");
+    assert!(dx < -0.05 && dz > 0.0, "it slides aside, away from the enemy, got ({dx:.3}, {dz:.3})");
+    assert!(dx.hypot(dz) < 1.1, "the closest legal translation, moved {:.3}\"", dx.hypot(dz));
     assert!(block_gap_in(&new) >= 1.0 - 1e-4, "still 1\" clear, got {:.3}\"", block_gap_in(&new));
 }
 
@@ -575,4 +577,24 @@ fn a_separating_block_leaves_no_corner_off_the_table() {
     let reach = crate::regiment_move::standing_rects(&st, 0).iter()
         .flat_map(|r| crate::terrain::obb_edges_m(r.c, r.he, r.yaw)).map(|(p, _)| p[0]).fold(0.0_f64, f64::max);
     assert!(reach <= 2.0 * 12.0 * IN2M + 1e-6, "a corner stands off the table at x {reach:.4}");
+}
+
+/// Straight back is blocked and both sides reach 1": the shortest translation wins, not the first angle tried. A single-file
+/// block, its front enemy off to the left, a short wall behind: sliding right needs 1.0", sliding left 1.95".
+#[test]
+fn a_blocked_separating_block_takes_the_shorter_side() {
+    let mut st = block_of_five([0.0, 0.0], std::f64::consts::PI, [-0.5, 0.0, -0.5]);
+    st.positions[0] = vec![[0.0, 0.0, 0.0]];
+    (st.alive[0], st.wounds[0]) = (1, vec![1]);
+    Rc::make_mut(&mut st.radii)[0] = vec![0.0125];
+    st.positions[2] = vec![[-0.02, 0.0, -0.0245]];
+    let pose = st.regiment[0].as_mut().expect("a block has a pose");
+    (pose.frontage, pose.start_models) = (1, 1);
+    let before = st.clone();
+    separate(&mut st, &flat_board([4.0, 4.0], vec![[[-0.001, 0.017], [0.001, 0.017]]]));
+    let (dx, dz) = moved_as_a_block(&before, &st);
+    assert!(dx > 0.1, "it slides away from the enemy's side, got ({dx:.3}, {dz:.3})");
+    assert!(dx.hypot(dz) < 1.2, "the shortest legal translation, moved {:.3}\"", dx.hypot(dz));
+    let gap = crate::regiment::rects_gap_m(&crate::regiment_move::standing_rects(&st, 0), &st, 2) / IN2M;
+    assert!(gap >= 1.0 - 1e-4, "1\" clear, got {gap:.3}\"");
 }

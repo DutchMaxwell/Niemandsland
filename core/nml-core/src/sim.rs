@@ -14541,8 +14541,8 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
                 if take { best_part = Some((gap, d, deg.abs(), end)); }
             }
         }
-        // a block that reaches 1" straight back looks no further
-        if block.is_some() && best_full.is_some() {
+        // a block that reaches 1" straight back looks no further; when that is blocked, the shortest translation wins
+        if block.is_some() && deg == 0.0 && best_full.is_some() {
             break;
         }
     }
