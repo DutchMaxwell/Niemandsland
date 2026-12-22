@@ -147,13 +147,14 @@ impl ModelArc {
 }
 
 /// Unit `u`'s per-model shooting arc from `PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING`: `None` before it and for every unit
-/// without a block (any other game system, a joined hero), whose models shoot all round as before. Shooting alone asks
-/// it: a rule that needs line of sight only (a spell, a Mark, a buff) is not limited to the front arc.
+/// without a block (any other game system), whose models shoot all round as before. A Hero joined to a block is one of
+/// its models: the block's facing, its own base's corners (a round base: the square around it, as the block move reads
+/// it). Shooting alone asks this: a rule that needs line of sight only (a spell, a Mark, a buff) has no arc.
 pub fn shooting_arc(state: &State, u: usize, rules_epoch: u32) -> Option<ModelArc> {
     if !rule_on(rules_epoch, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING) {
         return None;
     }
-    let b = block(state, u)?;
+    let b = block(state, state.attached_to.get(u).copied().flatten().unwrap_or(u))?;
     let (w, d) = base_m(state, u);
     Some(ModelArc { facing_rad: b.facing_rad, half: [w / 2.0, d / 2.0] })
 }
@@ -170,9 +171,11 @@ pub fn front_arc_count(state: &State, u: usize, t: usize, rules_epoch: u32) -> O
     Some((own.iter().filter(|&&sp| targets.iter().any(|&(tp, r)| arc.holds(sp, tp, r))).count(), own.len()))
 }
 
-/// Does any model of `u` have target `t` in its front arc (`front_arc_count`)? True where no arc applies.
+/// Does any model of `u`, its joined Heroes included, have target `t` in its front arc (`front_arc_count`)? True where no
+/// arc applies.
 pub fn front_arc_open(state: &State, u: usize, t: usize, rules_epoch: u32) -> bool {
-    front_arc_count(state, u, t, rules_epoch).is_none_or(|(n, _)| n > 0)
+    std::iter::once(u).chain(state.attached.get(u).into_iter().flatten().copied())
+        .any(|m| front_arc_count(state, m, t, rules_epoch).is_none_or(|(n, _)| n > 0))
 }
 
 /// Models per row in a unit of five or ten, and in a unit of three or six (AoF: Regiments Advanced Rules v3.6.1, Unit

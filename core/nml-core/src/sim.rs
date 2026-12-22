@@ -15910,7 +15910,9 @@ fn resolve_with(
             // without a weapon says so, with the chain's reach (so a target also out of reach reads as such).
             if !(plan.is_some() || sighted) {
                 if let Some((tray, shot)) = dice.as_mut() {
-                    say_front_arc(statics, &next, si, ti, seams, tray, shot);
+                    for m in std::iter::once(si).chain(next.attached[si].iter().copied()).filter(|&m| next.alive[m] > 0) {
+                        say_front_arc(statics, &next, m, ti, seams, tray, shot);
+                    }
                     let why = if crate::regiment::front_arc_open(&next, si, ti, seams.rules_epoch) { "no line of sight" } else { "outside the front arc" };
                     tray.note_shot(|exact| {
                         let (reach, cut) = cut_reach_record(statics, &next, si, ti, seams);

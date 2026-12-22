@@ -69,23 +69,29 @@ use super::*;
         assert!(run(ARC - 1).rolls.iter().any(|r| r.kind == "attack"), "before the epoch the volley fires");
     }
 
-    /// A joined hero has no block and shoots all round: it fires the moved volley its host has no arc for. The host is not
-    /// blind, so the log names the front arc and not a missing line of sight.
+    /// A joined hero is a model of the unit: it shoots only at what lies in its own front arc, at the block's facing and
+    /// from its own base corners (Who Can Shoot: all models in a unit). Behind the block nobody fires; ahead both fire; a
+    /// target off to the hero's side is in its arc alone, so it alone fires, and the log does not call the host blind.
     #[test]
-    fn a_joined_hero_fires_at_a_target_outside_its_hosts_front_arc() {
-        let (mut st, mut statics) = rank_volley(ARC, [0.0, 0.0, -0.3]);
-        st.positions[1] = vec![[0.075, 0.0, 0.0]];
-        Rc::make_mut(&mut st.radii)[1] = vec![0.0125];
-        st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
-        st.attached_to = Rc::new(vec![None, Some(0), None, None]);
-        statics[1].shoot = vec![gun("Pistol", 2, 24)];
-        let mut action = advance_shoot("b");
-        action.dest = Some([0.0, 0.0, 1.0 * IN2M]);
-        let shot = moved_volley(&st, &statics, &action, ARC);
-        let fired: Vec<(&str, i64)> = shot.rolls.iter().filter(|r| r.kind == "attack").map(|r| (r.owner.as_str(), r.count)).collect();
-        assert_eq!(fired, [("ah", 2)], "the hero's two shots alone: {:?} {:?}", shot.rolls, shot.log);
-        assert!(shot.log.iter().any(|l| l == "Front arc: 0 of 5 a models have b in their front arc"), "{:?}", shot.log);
-        assert!(!shot.log.iter().any(|l| l.contains("has no model that sees")), "a is not blind: {:?}", shot.log);
+    fn a_joined_hero_shoots_only_into_its_own_front_arc() {
+        let volley = |at: [f64; 3]| {
+            let (mut st, mut statics) = rank_volley(ARC, at);
+            st.positions[1] = vec![[0.075, 0.0, 0.0]];
+            Rc::make_mut(&mut st.radii)[1] = vec![0.0125];
+            st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+            st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+            statics[1].shoot = vec![gun("Pistol", 2, 24)];
+            let mut action = advance_shoot("b");
+            action.dest = Some([0.0, 0.0, 1.0 * IN2M]);
+            let shot = moved_volley(&st, &statics, &action, ARC);
+            let fired: Vec<String> = shot.rolls.iter().filter(|r| r.kind == "attack").map(|r| r.owner.clone()).collect();
+            let arcs: Vec<String> = shot.log.iter().filter(|l| l.starts_with("Front arc: ") || l.contains("has no model that sees")).cloned().collect();
+            (fired, arcs)
+        };
+        let line = |n: usize, m: usize, who: &str| format!("Front arc: {n} of {m} {who} models have b in their front arc");
+        assert_eq!(volley([0.0, 0.0, -0.3]), (vec![], vec![line(0, 5, "a"), line(0, 1, "ah")]), "behind the block");
+        assert_eq!(volley([0.0, 0.0, 0.4]), (vec!["a".to_string(), "ah".to_string()], vec![]), "ahead of the block");
+        assert_eq!(volley([0.17, 0.0, 0.1 + IN2M]), (vec!["ah".to_string()], vec![line(0, 5, "a")]), "in the hero's arc alone");
     }
 
     /// What no model has in its front arc is a target for no shooting question: the menu's four shot legs, the
