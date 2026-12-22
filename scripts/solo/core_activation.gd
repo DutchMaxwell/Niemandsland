@@ -3288,15 +3288,15 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			continue
 		var died: Array[ModelInstance] = []
 		for lm in entry["models"]:
-			var m: ModelInstance = _model_at(start_models, lgu, lm["at"]) if lgu != null else null
-			if _charge_landing and int(lm["slot"]) >= 0 and int(lm["slot"]) < by_slot.size():
-				m = by_slot[int(lm["slot"])]   # P4.D-48: the core moved the model first; its slot names it
-			if m == null:
-				push_error("CoreActivation.land_step: no model of %s at %s" % [entry["unit"], lm["at"]])
-				continue
 			var slot := int(lm["slot"])
 			var landed_key := "%d:%s:%d" % [event, entry["unit"], slot]
 			if done.has(landed_key):
+				continue   # a repeat; the model may stand elsewhere by now (Ethereal, Dash place it at the activation's end)
+			var m: ModelInstance = _model_at(start_models, lgu, lm["at"]) if lgu != null else null
+			if _charge_landing and slot >= 0 and slot < by_slot.size():
+				m = by_slot[slot]   # P4.D-48: the core moved the model first; its slot names it
+			if m == null:
+				push_error("CoreActivation.land_step: no model of %s at %s" % [entry["unit"], lm["at"]])
 				continue
 			if (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
 				push_error("CoreActivation.land_step: slot %d of %s is not the model at %s" % [slot, entry["unit"], lm["at"]])
