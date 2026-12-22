@@ -333,6 +333,7 @@ class Run:
         self.dangerous_alloc = False  # dangerous terrain wound_alloc remote peer pick + peer-drop mid-prompt fallback
         self.game_system = False  # game-system switch step 5: the table's system is host-owned and reaches a late joiner
         self.roll_off = False  # one-core-deploy/roll-off: each player presses for their own die, host draws from the core, both show it
+        self.vanguard = False  # a room still deploying: the guest drags its Vanguard unit on after deploying it
         self.mission_reserves = False  # a roles mission online: the host rolls the mission reserves, the guest places a winner
         self.ambush_redeploy = False  # Ambush Re-Deployment online: the guest's card, the withdrawal and the return
         self.regiment = False  # M4b: a core landing of the host's regiment reaches the guest's tray and members
@@ -440,6 +441,8 @@ class Run:
             cmd += ["--feat-marks"]
         if self.mission_reserves:
             cmd += ["--mission-reserves"]
+        if self.vanguard:
+            cmd += ["--vanguard"]
         if self.ambush_redeploy:
             cmd += ["--ambush-redeploy"]
         if self.one_core or self.dangerous_alloc:
@@ -601,6 +604,9 @@ class Run:
             return
         if self.mission_reserves:
             self.mission_reserves_scenario()
+            return
+        if self.vanguard:
+            self.vanguard_scenario()
             return
         if self.ambush_redeploy:
             self.ambush_redeploy_scenario()
@@ -1328,6 +1334,36 @@ class Run:
         self.checkpoint("mission-reserves-landed", states)
         print(f"[mp2] PASS mission reserves (host rolled {rolls(states, 'host')}, the guest placed Reserve A)")
 
+    def vanguard_scenario(self) -> None:
+        """A player's Vanguard placement online (GF / AoF army books v3.6.1): the guest deploys its unit, drags it 6" on past
+        its zone and presses Start. Both tables show it there and log the placement, neither calls it outside its zone.
+        Dragged 11" from its deployed spot, both tables log the warning."""
+        lines = lambda s, role: [t for t in s[role].get("battle_log_tail", []) if "Guest Raiders" in t]
+        at = lambda s, role: (self._unit(s, role, "mp2_vg_g").get("positions") or [[0, 0, 0]])[0]
+        said = lambda s: repr({r: (at(s, r), lines(s, r)) for r in s})
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        self.command("guest", "vanguard_drag", {"z_in": 14.0})
+        self.command("guest", "vanguard_drag", {"z_in": 8.0})
+        self.command("guest", "press_start")
+        states = self.wait_condition(
+            "the guest's placement stands and is named on both tables",
+            lambda s: at(s, "host") == at(s, "guest") and all(any("takes its free" in t for t in lines(s, r)) for r in s),
+            diagnostic=said)
+        if any("\u26a0" in t for r in states for t in lines(states, r)):
+            raise HarnessFailure(f"an allowed placement was called a break: {said(states)}")
+        self.checkpoint("vanguard-placed", states)
+        self.command("guest", "press_start")  # Ready taken back
+        self.command("guest", "vanguard_drag", {"z_in": 3.0})
+        self.command("guest", "press_start")
+        states = self.wait_condition(
+            "a placement too far from the deployed spot is named on both tables",
+            lambda s: all(any("\u26a0" in t and "from where it was deployed" in t for t in lines(s, r)) for r in s), diagnostic=said)
+        self.checkpoint("vanguard-too-far", states)
+        print(f"[mp2] PASS vanguard placement: {lines(states, 'host')}")
+
     def ambush_redeploy_scenario(self) -> None:
         """Ambush Re-Deployment online: the guest's unit ends its activation, only the guest is asked, the withdrawal
         reaches the host, and the next round asks the guest to place it again; it stands on both tables."""
@@ -1951,6 +1987,11 @@ def parse_args() -> argparse.Namespace:
         help="Run only the roles-mission scenario: the host rolls the mission reserves, the guest places the winner.",
     )
     parser.add_argument(
+        "--vanguard-only",
+        action="store_true",
+        help="Run only the Vanguard scenario: the guest drags its unit on after deploying it, both tables read the answer.",
+    )
+    parser.add_argument(
         "--ambush-redeploy-only",
         action="store_true",
         help="Run only the Ambush Re-Deployment scenario: the guest is asked, withdraws and places the unit again.",
@@ -2004,7 +2045,7 @@ def main() -> int:
                  guest_answers_during_cut: bool = False, feat_marks: bool = False,
                  one_core: bool = False, game_system: bool = False, generated_board: str = "",
                  roll_off: bool = False, dangerous_alloc: bool = False, mission_reserves: bool = False,
-                 regiment: bool = False, ambush_redeploy: bool = False) -> list[dict]:
+                 regiment: bool = False, vanguard: bool = False, ambush_redeploy: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = Run(args, run_dir)
         run.rules_online = rules_online
@@ -2021,6 +2062,7 @@ def main() -> int:
         run.game_system = game_system
         run.roll_off = roll_off
         run.mission_reserves = mission_reserves
+        run.vanguard = vanguard
         run.ambush_redeploy = ambush_redeploy
         run.generated_board = generated_board
         run.regiment = regiment
@@ -2069,6 +2111,10 @@ def main() -> int:
         if args.mission_reserves_only:
             run_once(root / "mission-reserves-01", False, None, mission_reserves=True)
             print("[mp2] RESULT PASS: mission reserves")
+            return 0
+        if args.vanguard_only:
+            run_once(root / "vanguard-01", False, None, vanguard=True)
+            print("[mp2] RESULT PASS: vanguard placement")
             return 0
         if args.ambush_redeploy_only:
             run_once(root / "ambush-redeploy-01", False, None, ambush_redeploy=True)
