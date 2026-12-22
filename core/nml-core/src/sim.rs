@@ -9516,8 +9516,9 @@ fn strike_phase_closest(
     // GF Core Rules v3.6.1 p. 1, Melee. When reach limits participation, report how many
     // of each member's surviving models can strike.
     // G4-C8a names "Who Can Strike" in `shot.log` only when `strikers < alive`. The tray gets the same count without the heading.
+    // A block that strikes with its front rows has its own line above; the reach did not decide its count.
     let who_can_strike: Vec<(i64, String)> = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
-        parts.iter().filter(|(mi, sc, _)| sc.strikers < next.alive[*mi]).map(|(mi, sc, _)| {
+        parts.iter().filter(|(mi, sc, _)| sc.strikers < next.alive[*mi] && front_rows_strikers(next, *mi, seams.rules_epoch).is_none()).map(|(mi, sc, _)| {
             let line = format!("{}: {} of {} models are within {}\" and strike", statics[next.roster.profile[*mi]].name,
                 sc.strikers, next.alive[*mi], crate::combat::melee_reach_in(seams.rules_epoch).0 as i64);
             shot.log.push(format!("Who Can Strike: {line}"));

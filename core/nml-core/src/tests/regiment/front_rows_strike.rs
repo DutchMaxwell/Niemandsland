@@ -101,8 +101,9 @@ fn the_battle_log_names_the_front_rows() {
         let (mut st, statics) = fight("aofr", n);
         let (mut tray, mut shot) = (Tray::seeded(3), ShootResult::default());
         strike_phase_closest(&statics, &mut st, 0, 1, true, 1.0, false, seams(epoch), &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
-        shot.log.into_iter().filter(|l| l.starts_with("Front rows: ")).collect::<Vec<_>>()
+        shot.log.into_iter().filter(|l| l.starts_with("Front rows: ") || l.starts_with("Who Can Strike")).collect::<Vec<_>>()
     };
+    // Only the front-rows line: the reach line would claim a reach count the front rows replaced.
     assert_eq!(lines(15, STRIKE), ["Front rows: 10 of 15 a models strike"]);
     assert!(lines(10, STRIKE).is_empty(), "all ten strike: nothing to say");
     assert!(lines(15, STRIKE - 1).is_empty(), "one epoch below");
