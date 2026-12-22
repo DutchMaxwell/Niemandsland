@@ -91,6 +91,13 @@ func _host_pushes_table(state: Dictionary) -> void:
 	await t.runner.simulate_frames(6)
 
 
+## The guest tells the host nothing about a unit or a rule of the table that was replaced.
+func _assert_silent_since(sent: int) -> void:
+	var after: Array = t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m in ["sync_unit_activation", "sync_unit_visible", "sync_log_event"])
+	assert_array(after).override_failure_message("the old table still speaks to the host: %s" % [after]).is_empty()
+
+
 ## The unit that stands on the table now under the bearer's id.
 func _now() -> GameUnit:
 	return t.main.opr_army_manager.get_game_unit_by_id(bearer.unit_id)
@@ -105,6 +112,7 @@ func test_a_whole_table_arrives_under_an_open_end(rule: String, test_parameters 
 		t.end(bearer)
 		await t.runner.simulate_frames(4)
 	assert_bool(_card() != null or SoloHarness.targeting_unit(t.main) != null or CoreActivation.session_open(bearer.unit_id)).is_true()
+	var sent: int = t.net.wire.size()
 	await _host_pushes_table(host_table)
 	assert_object(_now()).override_failure_message("the pushed table stands").is_not_null().is_not_same(bearer)
 	assert_object(_card()).override_failure_message("the card of the old table still stands").is_null()
@@ -113,8 +121,8 @@ func test_a_whole_table_arrives_under_an_open_end(rule: String, test_parameters 
 	if _card() != null:
 		_card().resolve(true)
 		await t.runner.simulate_frames(6)
-	assert_bool(t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m in ["sync_unit_activation", "sync_unit_visible"])) \
-		.override_failure_message("a unit of the old table reaches the host").is_false()
+	_assert_silent_since(sent)
+	assert_int(t.count("Ambush Re-Deployment: Leader stays on the table")).override_failure_message("nobody declined").is_zero()
 	t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC   # the host sends the agreed level after its table
 	assert_bool(await t.start(_now())).override_failure_message("the unit acts again on the new table").is_true()
 
@@ -126,7 +134,9 @@ func test_the_arrival_lock_goes_with_the_guests_old_table() -> void:
 	Reserve.open_human_ambush_prompt(t.main, ROUND, [bearer])
 	await t.runner.simulate_frames(4)
 	assert_str(Reserve.prompt_text(t.main)).contains("place ONE reserve unit")
+	var sent: int = t.net.wire.size()
 	await _host_pushes_table(_host_table())
+	_assert_silent_since(sent)
 	assert_int(t.main.opr_army_manager.get_all_game_units().size()).is_equal(4)
 	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
 		assert_bool(t.main.object_manager.is_object_locked((unit.models[0] as ModelInstance).node)) \
