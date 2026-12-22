@@ -437,6 +437,9 @@ const EPOCH_161_FATIGUED_IMPACT_EV := 161
 ## Mirror of the core's `EPOCH_175_AOFS_DEPLOY_ANY_EDGE` (175): AoFS Advanced 3.6.1 lets the
 ## roll-off winner choose any one table edge. The table offers the four edges from this epoch on.
 const EPOCH_175_AOFS_DEPLOY_ANY_EDGE := 175
+## Mirror of the core's `PENDING_EPOCH_AOFR_BLOCK_MOVE`: from it an AoF: Regiments square or rectangular base carries
+## its own width and depth to the core (`BattleSim._unit_profile`, `SoloController._deploy_base_rows`).
+const EPOCH_AOFR_BLOCK_MOVE := 201
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000

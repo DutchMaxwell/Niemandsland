@@ -1508,7 +1508,8 @@ pub const PENDING_EPOCH_AOFR_HERO_FRONT_ROW: u32 = 200;
 pub const PENDING_EPOCH_AOFR_BLOCK_MOVE: u32 = 201;
 /// Pending (AoF: Regiments): only models with the target in their front arc shoot (`regiment::shooting_arc`).
 pub const PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING: u32 = 202;
-/// Reserved (AoF: Regiments): a regiment deploys as one block. Nothing reads it yet.
+/// Pending (AoF: Regiments): a regiment deploys as one block (`deployment::BlockSpec`), and one placed by hand is judged as one
+/// (`deployment::block_too_close`).
 pub const PENDING_EPOCH_AOFR_BLOCK_DEPLOY: u32 = 203;
 /// Reserved (AoF: Regiments): a regiment arriving from ambush is placed at the table edge. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_AMBUSH_EDGE: u32 = 204;
