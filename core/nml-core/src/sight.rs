@@ -873,13 +873,14 @@ pub struct SnapModel {
 
 impl SnapModel {
     /// An OVAL base as `SeparationChecker.shape_for_model` reads `base_is_oval` (equal axes included).
-    fn gap_shape(&self) -> Option<BaseShape> {
-        (self.w_mm > 0.0 && self.d_mm > 0.0).then_some(BaseShape::Oval { w_mm: self.w_mm, d_mm: self.d_mm, yaw: self.yaw })
+    fn gap_shape(&self, rules_epoch: u32) -> Option<BaseShape> {
+        let yaw = geom::base_turn(self.yaw, rules_epoch);
+        (self.w_mm > 0.0 && self.d_mm > 0.0).then_some(BaseShape::Oval { w_mm: self.w_mm, d_mm: self.d_mm, yaw })
     }
 
     /// The model's sight height (`SoloController.sight_height_m`): an oval only when its two axes differ.
     fn height_m(&self, rules_epoch: u32) -> f64 {
-        let shape = match self.gap_shape() {
+        let shape = match self.gap_shape(rules_epoch) {
             Some(s) if self.w_mm != self.d_mm => s,
             _ => BaseShape::Round,
         };
@@ -934,8 +935,8 @@ pub fn sighted_in_snapshot(
     pairs: Option<&mut Vec<[[f64; 3]; 2]>>,
 ) -> i64 {
     let epoch = ask.rules_epoch;
-    if rule_on(epoch, EPOCH_73_V36) && shooter.iter().chain(target).any(|m| m.gap_shape().is_some()) {
-        let shape = |m: &SnapModel| m.gap_shape().unwrap_or(BaseShape::Round);
+    if rule_on(epoch, EPOCH_73_V36) && shooter.iter().chain(target).any(|m| m.gap_shape(epoch).is_some()) {
+        let shape = |m: &SnapModel| m.gap_shape(epoch).unwrap_or(BaseShape::Round);
         let mut gap = f64::INFINITY;
         for a in shooter.iter().filter(|m| !ask.own_models_only || m.member == 0) {
             for b in target {
