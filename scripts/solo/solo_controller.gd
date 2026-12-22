@@ -1792,8 +1792,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# until the end of the activation all models with this rule in it either get +4\" range when
 	# shooting, or move +2\" when charging."): the AI picks the CHARGE mode exactly when the +2" turns
 	# its target's charge from out-of-reach into reachable (the one case where the choice flips the
-	# decision — documented heuristic); otherwise the +4" range mode (re-derived through the working-
-	# reach seam so Aircraft/Shrouding penalties apply to the boosted base).
+	# decision — documented heuristic); otherwise the +4" range mode, which every shot of the unit has anyway.
 	if RulesRegistry.unit_rule_active(unit, "Versatile Reach"):
 		var vr_charge_in := float(RulesRegistry.unit_param(unit, "Versatile Reach", "charge_bonus_in", 2.0))
 		var vr_range_in := float(CoreActivation.shoot_flags(unit)["versatile_reach_range_in"])
@@ -1809,14 +1808,11 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 				enemy_dist, advance, vr_charge_in, vr_range_in)
 		if vr_unlocks and vr_charge_better:
 			bands = CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat, vr_charge_in)
-		elif shoot_range > 0:
-			shoot_range = int(CoreActivation.reach_vs(self,
-				float(CoreActivation.joined_reach_in(self, unit)) + vr_range_in, target_unit, unit))
-			if not vr_unlocks:
-				record_decision({"kind": "target", "unit": unit.get_name(),
-					"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
-					"candidates": [], "chosen": "+%.0f\" range" % vr_range_in, "why": "versatile reach: range mode",
-					"data": {"shoot_range_in": shoot_range}})
+		elif shoot_range > 0 and not vr_unlocks:   # shoot_range has the +4": the core's reach carries it from rules epoch 199
+			record_decision({"kind": "target", "unit": unit.get_name(),
+				"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
+				"candidates": [], "chosen": "+%.0f\" range" % vr_range_in, "why": "versatile reach: range mode",
+				"data": {"shoot_range_in": shoot_range}})
 	# The core folds the target's attackers-side Rapid Charge grant (Mark record, #845 option (b): this charge only) and
 	# its Melee Shrouding (-3" to a min. of 6") into the working charge band; the table names both.
 	var rcm_bonus := float(bands.get("rapid_mark_in", 0.0))
@@ -7825,7 +7821,7 @@ static func arrival_rings_of(gu: GameUnit) -> Dictionary:
 
 
 ## How the deployment doors treat the unit, asked of the rules core (`NmlCore.deploy_unit_kind`, read off the unit's
-## rules, the registry and its book): {ignores_terrain (Strider / Flying), vanguard, place_in_in, skirmish}.
+## rules, the registry and its book): {ignores_terrain (Strider / Flying), vanguard, place_in_in, place_gap_in, skirmish}.
 static func deploy_unit_kind(gu: GameUnit) -> Dictionary:
 	if _claim_core == null:
 		_claim_core = ClassDB.instantiate("NmlCore")
@@ -8739,9 +8735,16 @@ static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int, 
 	return CoreActivation.rules_core().second_wind_pool(rows, uses, starting, AiActRecorder.rules_epoch, selected)
 
 
-func _live_second_wind_pool(units: Array[GameUnit], selected := -1) -> Dictionary:
-	var uses := int(army_manager.rule_state.get("second_wind_round_uses", {}).get(str(_second_wind_round_no()), 0))
-	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot), -1))
+## This round's Second Wind uses of side `seat` - the book's cap counts per army. A save from before the key named the
+## side holds the computer's count under the plain round.
+static func second_wind_uses(rule_state: Dictionary, round_no: int, seat: int, computer: int) -> int:
+	var uses: Dictionary = rule_state.get("second_wind_round_uses", {})
+	return int(uses.get("%d:%d" % [round_no, seat], uses.get(str(round_no), 0) if seat == computer else 0))
+
+
+func _live_second_wind_pool(units: Array[GameUnit], selected := -1, seat := -1) -> Dictionary:
+	var uses := second_wind_uses(army_manager.rule_state, _second_wind_round_no(), ai_slot if seat < 0 else seat, ai_slot)
+	var starting := int(army_manager.rule_state.get("second_wind_start", {}).get(str(ai_slot if seat < 0 else seat), -1))
 	return _second_wind_pool(units, uses, starting, selected)
 
 
@@ -8762,14 +8765,27 @@ func second_wind_candidate() -> GameUnit:
 	return best if pool.open else null
 
 
+## The units of side `seat` the rules core lets use Second Wind now (the pool is open and they qualify).
+func second_wind_eligible(seat: int) -> Array[GameUnit]:
+	var out: Array[GameUnit] = []
+	if army_manager == null:
+		return out
+	var units := army_manager.get_game_units_for_player(seat)
+	var pool := _live_second_wind_pool(units, -1, seat)
+	if pool.open:
+		out.assign(Array(pool.eligible).map(func(i: int) -> GameUnit: return units[i]))
+	return out
+
+
 func spend_second_wind(unit: GameUnit) -> String:
 	if army_manager == null or unit == null:
 		return ""
-	var units := army_manager.get_game_units_for_player(ai_slot)
-	var spend: Dictionary = _live_second_wind_pool(units, units.find(unit)).get("reopen", {})
+	var seat := int(unit.unit_properties.get("player_id", ai_slot))
+	var units := army_manager.get_game_units_for_player(seat)
+	var spend: Dictionary = _live_second_wind_pool(units, units.find(unit), seat).get("reopen", {})
 	if spend.is_empty():
 		return ""
-	_second_wind_round_uses[str(_second_wind_round_no())] = spend.uses
+	_second_wind_round_uses["%d:%d" % [_second_wind_round_no(), seat]] = spend.uses
 	_sync_unit_latch(unit, "second_wind_used", spend.used)
 	unit.is_activated = spend.activated
 	unit.is_fatigued = spend.fatigued

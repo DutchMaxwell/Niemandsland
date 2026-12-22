@@ -472,7 +472,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 	}
 	if army.rule_state.has("second_wind_start"):
 		state["second_wind_start"] = army.rule_state["second_wind_start"]
-		state["second_wind_uses"] = int(army.rule_state.get("second_wind_round_uses", {}).get(str(round_no), 0))
+		state["second_wind_uses"] = SoloController.second_wind_uses(army.rule_state, round_no, viewer, viewer)
 	if SoloController.mission_scoring == "round_vp":
 		state["vp"] = [int(SoloController.mission_vp[0]), int(SoloController.mission_vp[1])]
 		state["vp_flavour"] = SoloController.mission_vp_flavour
@@ -550,7 +550,7 @@ static func state_to_plain(state: Dictionary, with_profile := true, gather: Game
 					m[ok] = bool(state["los_at"].call(su["unit"], state["units"][ok]["unit"]))
 			pu["los"] = m
 		if with_profile:
-			pu["profile"] = _unit_profile(su["unit"])
+			pu["profile"] = _unit_profile(su["unit"]).merged({"special_rules": AuraPicks.live_rules(su["unit"], su["unit"].get_special_rules())}, true)
 		units[uid] = pu
 	var out := {"round": state["round"], "rounds_total": state["rounds_total"],
 		# NML-1073 M3-0c: the live Dictionary's key INSERTION order. A live

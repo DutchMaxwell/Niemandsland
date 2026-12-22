@@ -289,6 +289,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 						for si in range(solo_items.size()):
 							items.insert(si, solo_items[si])
 					_apply_computer_unit_refusal(game_unit, items)   # this branch opens its own wheel
+					_append_second_wind(game_unit, items)
 					radial_menu.open(screen_position, items, context)
 					return
 
@@ -333,6 +334,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 				items.append_array(RadialMenu.reinforcement_items(game_unit))
 			_append_transport_items(game_unit, context, items)
 		_apply_attack_refusal(game_unit, items)
+		_append_second_wind(game_unit, items)
 		_apply_computer_unit_refusal(game_unit, items)
 	elif UnitUtils.is_terrain(first_obj):
 		context["terrain"] = first_obj
@@ -458,6 +460,8 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 			_solo_begin_spot(context)
 		"solo_pass":
 			_solo_begin_pass(context)
+		"solo_second_wind":   # offered by Main only, so Main is there; `restart` judges the unit
+			get_node("/root/Main").solo_begin_second_wind(context.get("game_unit") as GameUnit)
 		"solo_speed_feat":
 			_solo_spend_speed_feat(context)
 		"reinforce":
@@ -621,6 +625,7 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 	if not game_unit:
 		return
 
+	var coordinating := false
 	var ended := false   # one-core P3 step 52c: this press ended an activation (a round end below refreshes the flag)
 	if game_unit.is_activated:
 		# Same asymmetry the deployment gate's undo had: activate() also marks every attached hero, so
@@ -666,20 +671,31 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 		game_unit.activate(1)
 		ended = true
 		activation_committed.emit(game_unit)
-		if main_node != null and main_node.has_method("hotseat_record_activation"):
-			# 2.6b: awaiting the door lets a round end (and its round-start recovery roll) finish
-			# before the activation is closed out.
-			await main_node.call("hotseat_record_activation", slot)
+		coordinating = await _finish_table_activation(main_node, game_unit, slot)
 		_update_activated_markers(game_unit)
 		unit_activated.emit(game_unit)
 
 	# Broadcast activation change to remote peers
-	if network_manager:
+	if network_manager and not coordinating:
 		network_manager.broadcast_unit_activation(game_unit)
 	# One-core P3 step 50: the digest check of an ended core activation follows the activation fact (flag on, rooms only).
 	var main_tail := get_node_or_null("/root/Main")
-	if main_tail != null and main_tail.has_method("core_activation_ended"):
+	if not coordinating and main_tail != null and main_tail.has_method("core_activation_ended"):
 		main_tail.call("core_activation_ended", game_unit, ended)
+
+
+## End and transport moves both settle withdrawal before offering a follow-up.
+## A pending Coordinate choice owns the handover and the activation broadcast.
+func _finish_table_activation(main_node: Node, unit: GameUnit, slot: int) -> bool:
+	if main_node == null:
+		return false
+	if main_node.has_method("hotseat_offer_ambush_redeploy"):
+		await main_node.call("hotseat_offer_ambush_redeploy", unit)
+	if main_node.has_method("hotseat_offer_coordinate") and main_node.hotseat_offer_coordinate(unit):
+		return true
+	if main_node.has_method("hotseat_record_activation"):
+		await main_node.call("hotseat_record_activation", slot)
+	return false
 
 
 ## Step 2.T2a-ext: the manual Shaken/Fatigued toggles obey the same off-turn gate as Activate. On a
@@ -758,6 +774,13 @@ func _log_manual_revive(game_unit: GameUnit, scope: String) -> void:
 ## Helper to get GameUnit from context (supports both unit and model selection)
 ## Solo (goal 001 P8): Shoot/Fight appear on a unit's menu when a Solo-AI opponent exists and the unit
 ## is NOT the AI's own — main owns the targeting mode + resolution.
+## A spent Second Wind carrier gets its "Second Wind" entry wherever the table says it may be offered.
+func _append_second_wind(game_unit: GameUnit, items: Array) -> void:
+	var table := get_node_or_null("/root/Main")
+	if table != null and game_unit != null and table.has_method("second_wind_offered") and table.second_wind_offered(game_unit):
+		items.append(RadialMenu.second_wind_item())
+
+
 func _solo_combat_available(game_unit: GameUnit) -> bool:
 	var main_node := get_node_or_null("/root/Main")
 	if main_node == null or game_unit == null:
@@ -2899,13 +2922,14 @@ func _consume_transport_activation(unit: GameUnit, verb: String) -> void:
 	if not _activation_economy_on() or unit.is_activated:
 		return
 	unit.activate(army_manager.current_round if army_manager != null else 1)
-	# The manual toggle broadcasts the marker; so does the auto-consumption, or the peer's
-	# client keeps the unit unactivated (sync_unit_embark never sets is_activated).
-	if network_manager:
-		network_manager.broadcast_unit_activation(unit)
 	_transport_log("%s spends its activation to %s (any move action — %s)" % [
 		str(unit.unit_properties.get("name", "unit")), verb, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 	activation_committed.emit(unit)
+	var main_node := get_node_or_null("/root/Main")
+	var slot := int(unit.unit_properties.get("player_id", 1))
+	var coordinating := await _finish_table_activation(main_node, unit, slot)
+	if network_manager and not coordinating:
+		network_manager.broadcast_unit_activation(unit)
 	unit_activated.emit(unit)
 
 

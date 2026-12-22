@@ -52,6 +52,9 @@ const MR_HOST := "mp2_mr_host"
 const MR_GUEST := "mp2_mr_guest"
 const MR_RESERVES := ["mp2_mr_a", "mp2_mr_b"]
 const MR_SPOT := Vector3(0.80, 0.0, 0.0)   # within 12" of the right table edge, far from the host's unit
+## --vanguard: the room is still deploying; the guest's Vanguard unit is dragged on after it was deployed (army books v3.6.1).
+const VG_HOST := "mp2_vg_h"
+const VG_GUEST := "mp2_vg_g"
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 ## M4b (--include-regiment): the host's 10-model AoF:R regiment, spawned alike on both peers (members 9800.., tray 9799),
 ## formed on its tray at frontage 5; the host moves it through the core move door and the guest must see the same block.
@@ -370,6 +373,22 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			var other: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_layout_themed", int(record["seed"]) + 1, "deepworks")
 			record["layout"] = JSON.stringify(other)
 		ok = _require_role("host", action) and _main.apply_generated_board(record)
+	elif action == "menu_activate":   # the radial menu's Activate, then End, as the player presses them (not awaited: the card waits)
+		_menu_activate(_unit(str(payload.get("unit", ""))))
+		ok = true
+	elif action == "answer_ambush_card":
+		var ambush_card := _find_card("Ambush Re-Deployment")
+		ok = ambush_card != null
+		if ok:
+			ambush_card.resolve(true)
+	elif action == "place_ambush_return":
+		ok = _require_role("guest", action) and ReserveFacade.prompt_open(_main)
+		if ok:
+			var au := _unit("mp2_ar_guest")
+			for m in au.models:
+				(m as ModelInstance).node.global_position = MR_SPOT
+				_main.network_manager.broadcast_move(int((m as ModelInstance).node.get_meta("network_id")), MR_SPOT)
+			ReserveFacade.unit_placed(_main)
 	elif action == "place_mission_reserve":
 		ok = _require_role("guest", action) and ReserveFacade.prompt_open(_main)
 		if ok:
@@ -380,6 +399,15 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 						(m as ModelInstance).node.global_position = MR_SPOT
 						_main.network_manager.broadcast_move(int((m as ModelInstance).node.get_meta("network_id")), MR_SPOT)
 			ReserveFacade.unit_placed(_main)
+	elif action == "vanguard_drag":
+		ok = _require_role("guest", action)
+		if ok:   # the drag's own frame: the drop position goes to the host, the drop signal to the table
+			var node := (_unit(VG_GUEST).models[0] as ModelInstance).node
+			node.global_position = Vector3(node.global_position.x, node.global_position.y, float(payload["z_in"]) * 0.0254)
+			_main.network_manager.broadcast_move(int(node.get_meta("network_id")), node.global_position)
+			_main.object_manager.selection_dropped.emit([{"node": node}])
+	elif action == "press_start":
+		ReserveFacade.press_start(_main)
 	elif action == "set_automatic":
 		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		_main._hotseat_turn = null
@@ -483,6 +511,15 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	_command_busy = false
 
 
+func _menu_activate(unit: GameUnit) -> void:
+	SoloHarness.instant(_main, false)   # the owner's prompt is asked off the headless batch
+	_main.radial_menu_controller.card_toggle_activation(unit)
+	for i in 10:
+		await get_tree().process_frame
+	if not unit.is_activated:
+		_main.radial_menu_controller.card_toggle_activation(unit)
+
+
 func _find_card(card_title: String) -> PromptCard:
 	if not is_instance_valid(_main):
 		return null
@@ -546,6 +583,15 @@ func _setup_fixture() -> bool:
 			if int(spec[1]) == 2:   # the guest's unit rolls its Bounding inches at its start
 				plain.unit_properties.merge({"faction_folder": "wolf_brothers", "special_rules": ["Wolfborn"]}, true)
 			_main.opr_army_manager.game_units[plain.unit_id] = plain
+	elif _args.has("ambush-redeploy"):
+		for spec in [["mp2_ar_host", 1, "Host Unit", Vector3(-0.35, 0.0, -0.25)], ["mp2_ar_guest", 2, "Jesters", Vector3(0.30, 0.0, 0.30)]]:
+			var au := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
+			if au == null:
+				return false
+			net_id += 1
+			if str(spec[0]) == "mp2_ar_guest":
+				au.unit_properties["special_rules"] = ["Ambush Re-Deployment"]
+			_main.opr_army_manager.game_units[au.unit_id] = au
 	elif _args.has("mission-reserves"):
 		for spec in [[MR_HOST, 1, "Rescue Host", Vector3(-0.35, 0.0, -0.25)], [MR_GUEST, 2, "Rescue Guest", Vector3(0.30, 0.0, 0.30)],
 				[MR_RESERVES[0], 2, "Reserve A", Vector3(1.30, 0.0, -0.10)], [MR_RESERVES[1], 2, "Reserve B", Vector3(1.30, 0.0, 0.10)]]:
@@ -560,6 +606,17 @@ func _setup_fixture() -> bool:
 		ReserveFacade.set_mission(_main, "the_rescue")
 		if _role == "host":
 			_seed_tray_faces([5, 2])   # the host's round-2 reserve dice: Reserve A arrives (4+), Reserve B misses
+	elif _args.has("vanguard"):
+		SoloHarness.instant(_main, false)   # a watched table: the Start button checks the deployment
+		_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+		for spec in [[VG_HOST, 1, "Host Line", Vector3(0.0, 0.0, -0.50)], [VG_GUEST, 2, "Guest Raiders", Vector3(0.0, 0.0, 0.50)]]:
+			var vu := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
+			if vu == null:
+				return false
+			net_id += 1
+			_main.opr_army_manager.game_units[vu.unit_id] = vu
+			vu.unit_properties.merge({"game_system": "gf", "faction_folder": "battle_brothers"}, true)
+		_unit(VG_GUEST).unit_properties["special_rules"] = ["Vanguard"]
 	elif not _args.has("rules-online"):
 		for spec in specs:
 			var unit := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
@@ -1289,6 +1346,7 @@ func _snapshot() -> Dictionary:
 		"protect_done": _protect_done.duplicate(),
 		"rolled_lines": [],
 		"reserve_prompt": ReserveFacade.prompt_open(_main) if _main != null else false,
+		"ambush_card": _find_card("Ambush Re-Deployment") != null,
 		"one_core": {"received": _oc_received.duplicate(), "checks_ok": CoreActivation.checks_ok, "wound_prompt": _wa_prompt.duplicate(), "push_replace": _pr.duplicate(), "dangerous": _dang.duplicate()},
 	}
 	if _main != null and _main.get("object_manager") != null:

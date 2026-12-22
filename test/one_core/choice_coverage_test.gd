@@ -53,6 +53,7 @@ const SHAPES := {
 	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
 	"push_replace:*": {"scenario": "push_replace", "seats": ["hotseat", "online"]},
 	"mind_control:*:*": {"scenario": "mind_control", "seats": ["solo", "hotseat", "online"]},
+	"versatile_defense:*": {"scenario": "versatile_defense", "seats": ["solo", "hotseat", "online"]},
 	"versatile_mode:*": {"scenario": "versatile", "seats": ["solo", "hotseat", "online"]},
 	"reanimation:*": {"scenario": "reanimation", "seats": ["solo", "hotseat"]},
 }
@@ -313,6 +314,10 @@ func _probe(scenario: String) -> Dictionary:
 			var foe := _unit(2, "Foe", 12.0)
 			return {"ids": CoreActivation.pending_choices(_main, psion, _shoot(foe)),
 				"want": "mind_control:%s:%s" % [psion.unit_id, foe.unit_id]}
+		"versatile_defense":
+			var vets := _unit(1, "Guard", 0.0, {"rules": ["Versatile Defense"]})
+			var foe := _unit(2, "Foe", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, foe, _shoot(vets)), "want": "versatile_defense:%s" % vets.unit_id}
 		"versatile":
 			var vets := _unit(1, "Vets", 0.0, {"rules": ["Versatile Attack"]})
 			var foe := _unit(2, "Foe", 12.0)
@@ -400,6 +405,67 @@ func test_every_choice_is_probed_for_a_human_owner_at_every_seat() -> void:
 			elif not (p["ids"] as Array).has(p["want"]):
 				missed.append("%s @ %s: %s not probed (probed %s)" % [shape, seat, p["want"], p["ids"]])
 	assert_array(missed).override_failure_message("choices a human owner is never asked:\n%s" % "\n".join(missed)).is_empty()
+
+
+## Versatile Attack on a charge from over 9 in: at every human seat (solo, hotseat, online), the door probes
+## `versatile_mode:<unit>`, shows the Versatile Attack prompt card, latches the player's `"hit"` pick (where the
+## computer would pick AP(+1) for Q3+ vs Def 2+), and emits one Versatile pick log line. RED on main: the melee
+## latch never asks `versatile_mode`, so no prompt card opens and AP(+1) is latched automatically.
+func test_versatile_mode_charge_asks_and_latches_hit_at_every_seat() -> void:
+	var ccw := {"name": "CCW", "range_in": 0, "attacks": 2, "count": 3, "rules": []}
+	for seat in ["solo", "hotseat", "online"]:
+		_seat(str(seat))
+		var vets := _unit(1, "Vets", 0.0, {"quality": 3, "rules": ["Versatile Attack"]}, ccw)
+		var foe := _unit(2, "Foe", 10.5, {"defense": 2}, {})
+		var t: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": foe.unit_id}]
+		assert_array(CoreActivation.pending_choices(_main, vets, t)) \
+			.override_failure_message("versatile_mode charge not probed @ %s" % seat) \
+			.contains(["versatile_mode:%s" % vets.unit_id])
+		_main.seed_tray_rng(5)
+		SoloHarness.fast(_main, true)
+		SoloHarness.auto_saves(_main, true)
+		SoloHarness.instant(_main, false)
+		CoreActivation._charging = vets
+		var done := {}
+		var run := func() -> void:
+			done["r"] = await CoreActivation.drive(_main, CoreActivation.capture(_main), vets, t, false)
+		run.call()
+		var card: PromptCard = null
+		for _i in 120:
+			for c in _main.get_children():
+				if c is PromptCard and not c.is_queued_for_deletion() and (c as PromptCard).title == "Versatile Attack":
+					card = c as PromptCard
+					break
+			if card != null or done.has("r"):
+				break
+			await get_tree().process_frame
+		assert_object(card).override_failure_message("no Versatile Attack prompt on charge @ %s (%s)" % [seat, done]).is_not_null()
+		SoloHarness.instant(_main, true)
+		if card != null:
+			card.animate = false
+			# Q3+ vs Def 2+ recommends AP(+1); rejecting the recommendation picks +1 to hit ("hit").
+			card.resolve(false)
+		var deadline := Time.get_ticks_msec() + 5000
+		while not done.has("r") and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		var r: Dictionary = done.get("r", {})
+		assert_str(str(r.get("step", "still waiting"))).override_failure_message("charge did not finish @ %s: %s" % [seat, r]).is_equal("done")
+		assert_dict(vets.unit_properties.get("versatile_pick", {})) \
+			.override_failure_message("charge did not latch 'hit' @ %s" % seat) \
+			.is_equal({"hit_mod": 1, "ap": 0})
+		var pick_lines: Array = (r.get("lines", []) as Array).filter(func(ln: Dictionary) -> bool:
+			var txt := str(ln.get("text", ""))
+			return txt.contains("picks ") and txt.contains("for this activation"))
+		assert_int(pick_lines.size()).override_failure_message("expected 1 Versatile pick line @ %s, got %s" % [seat, pick_lines]).is_equal(1)
+		if not pick_lines.is_empty():
+			assert_str(str((pick_lines[0] as Dictionary).get("text", ""))).contains("+1 to hit")
+		for u in [vets, foe]:
+			_main.opr_army_manager.game_units.erase((u as GameUnit).unit_id)
+			for m in (u as GameUnit).models:
+				if (m as ModelInstance).node != null and is_instance_valid((m as ModelInstance).node):
+					(m as ModelInstance).node.free()
+		CoreActivation.reset_all(_main)
+		await get_tree().process_frame
 
 
 func test_every_pinned_gap_is_still_a_gap() -> void:

@@ -1330,6 +1330,8 @@ const POST_MELEE: &str = "post_melee:";
 /// Step 22a (OD-2: a player's own pick is asked of the player): the ids of the Versatile mode choice
 /// (`versatile_mode:<activating unit>`, options `ap` / `hit`) start with this. It rides the strike-back list (a two-way choice).
 const VERSATILE_MODE: &str = "versatile_mode:";
+/// The defending unit chooses once before the dice for each incoming attack.
+const VERSATILE_DEFENSE: &str = "versatile_defense:";
 /// Human owner choice of whether a living Hero tests morale for its unit (`hero_morale:<unit>`, options `hero` / `unit`).
 const HERO_MORALE: &str = "hero_morale:";
 
@@ -1527,6 +1529,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
         } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) || id.starts_with(MIND_CONTROL)
+            || id.starts_with(VERSATILE_DEFENSE)
             || (recovering && *id == shaken::pivot_id(unit)) {
             free.retain(|w| w.1 != *id);
             free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
@@ -1689,7 +1692,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             tray.offer_casts(casts.clone());
             tray.offer_cast_payments(cast_payments.clone());
             for (_, id, answer) in &free {
-                tray.offer_free(id.clone(), answer.clone());
+                let defender = id.strip_prefix(VERSATILE_DEFENSE).and_then(|key| state.roster.keys.iter().position(|k| k == key));
+                tray.offer_free_for(id.clone(), answer.clone(), defender);
             }
             tray.offer_consolidation(consolidate.clone());
             let out = resolve_stochastic_tray_on_board(statics, state, &action, terrain, seams, &mut GodotRng::new(0), tray);
