@@ -14703,7 +14703,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 call: None,
                 charge_cut: false,
                 notes: Default::default(),
-                pose: None,
+                pose: None, hit: None,
             }
         });
         let what = if separated { "moves back 1\" (the charger separates)" } else { "moves back partially (blocked from full 1\" separation)" };
@@ -16748,12 +16748,20 @@ fn resolve_with(
                     said_snap = s;
                 }
                 let (sname, tname) = (statics[pi_s].name.clone(), statics[next.roster.profile[ti]].name.clone());
-                // AoF: Regiments p.10: the facing that held most of the charger's front row when the charge was declared
+                // AoF: Regiments p.10: the facing the block hit, and the target's own turn where the charger could not close up
                 let closes = |u| crate::mv::block::closes_as_block(state, u, seams.rules_epoch);
-                if let (true, Some(arc), Some((tray, shot))) = (closes(si), crate::regiment_move::charged_arc(state, si, ti), dice.as_mut()) {
-                    let line = format!("Charge: {sname} hits {tname} in the {}", arc.label());
-                    shot.log.push(line.clone());
-                    say_melee(tray, next.player[si], line);
+                if let Some(hit) = landing.as_ref().and_then(|land| land.hit) {
+                    let turned = hit.target.and_then(|to| crate::regiment_move::stood(&next, ti, to));
+                    let lines = [Some((si, format!("Charge: {sname} hits {tname} in the {}", hit.side.label()))),
+                        turned.is_some().then(|| (ti, format!("Charge: {tname} turns to close up on {sname}")))];
+                    if let Some(turned) = turned { next = turned; }
+                    if let Some((tray, shot)) = dice.as_mut() {
+                        if hit.target.is_some() { land_melee_positions(&next, ti, tray); }
+                        for (u, line) in lines.into_iter().flatten() {
+                            shot.log.push(line.clone());
+                            say_melee(tray, next.player[u], line);
+                        }
+                    }
                 }
                 if seams.movement && !seams.plain_only {
                     if !rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP) || charge_arcs.is_none() {
