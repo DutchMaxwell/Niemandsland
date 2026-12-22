@@ -13870,9 +13870,7 @@ fn versatile_reach_charge_in(
     ci: Option<usize>, bounding_in: f64, versatile_reach: bool, rules_epoch: u32,
 ) -> f64 {
     if kind != CHARGE || !versatile_reach { return 0.0; }
-    let us = &statics[state.roster.profile[si]];
-    let (Some(bonus), Some(ti)) = (us.versatile_reach_charge_in, ci) else { return 0.0 };
-    if us.melee.is_empty() { return 0.0; } // solo_controller.gd:1791
+    let Some(ti) = ci else { return 0.0 };
     // = the table's `charge_reach` (solo_controller.gd:1647). The distinct
     // charge band reads from `EPOCH_10_CHARGE_BAND` on; below it the pre-port
     // reading stays `rush`, so every existing corpus replays byte-exact.
@@ -13881,6 +13879,14 @@ fn versatile_reach_charge_in(
     } else {
         state.bands[si].rush + bounding_in
     } + rapid_charge_mark_bonus_in(statics, state, si, ci, kind, rules_epoch);
+    versatile_ring_in(statics, state, si, ti, band)
+}
+
+/// The Versatile Reach inches a charge of `si` at `ti` takes on top of `band` (inches): its bonus when the enemy stands past
+/// the band but within the bonus, else 0 (the unit then has no need to pick the charge half).
+pub(crate) fn versatile_ring_in(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band: f64) -> f64 {
+    let us = &statics[state.roster.profile[si]];
+    let Some(bonus) = us.versatile_reach_charge_in.filter(|_| !us.melee.is_empty()) else { return 0.0 }; // solo_controller.gd:1791
     let gap = geom::edge_gap_in(
         &state.positions[si], &state.radii[si],
         &state.positions[ti], &state.radii[ti],
@@ -15713,7 +15719,7 @@ fn resolve_with(
         // The skirmish Jumping rule: the jumps `check_move` accepted for this placement, read off the START positions.
         let jumps = match (cover, dice.is_some()) {
             (Cover::Board(t), true) => crate::activation::jump_dice_of(&next, si, seams, t,
-                &crate::activation::Drop { pose: None, bounding_in: 0.0, mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default() }),
+                &crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), ..Default::default() }),
             _ => Vec::new(),
         };
         if seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si) {

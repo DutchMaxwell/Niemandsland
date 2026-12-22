@@ -4102,6 +4102,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 		s["moved_before"][u.unit_id] = u.unit_properties.get("moved_round")
 		s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
 	_sessions[gu.unit_id] = s
+	_roll_start_inches(main, gu, s)
 	if main.save_manager != null:
 		main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)   # P4.0-7 (D5): what a mid-step save stores
 	last_target = null   # step 50: a new activation never inherits the target of a cancelled one
@@ -4115,6 +4116,36 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	main._update_movement_cap_display()
 	_refresh_card(main)
 	return true
+
+
+## Bounding, Wolfborn, Wave-Step, Rapid Blink (army books 3.6.1: "When this unit is activated, you may move all models with this
+## rule in it by up to ..."): a player's activation rolls the inches once at its start, with the roll the AI's activation
+## uses, and says it once. The result is kept on the unit for the round, so a Cancel, an undo or a re-opened activation
+## never rolls again. The session's `paid` entry carries it into every core call of the activation.
+static func _roll_start_inches(main, gu: GameUnit, s: Dictionary) -> void:
+	if gu.is_shaken or not on_move_path(main, gu) or (s["transcript"] as Array).size() < 2:
+		return
+	var round_no: int = main.opr_army_manager.current_round
+	var kept: Dictionary = gu.unit_properties.get("bounding_roll", {})
+	if int(kept.get("round", -1)) != round_no:
+		var d := bounding_roll(gu, (main.solo_controller as SoloController)._rng)
+		if d.is_empty():
+			return
+		kept = {"round": round_no, "in": float(d["inches"])}
+		main._sync_unit_property(gu, "bounding_roll", kept)
+		var dice := ("%dD3" % int(d["dice"]) if int(d["dice"]) > 1 else "D3") + ("+%d" % int(d["plus"]) if int(d["plus"]) > 0 else "")
+		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" of %s\" - every move band +%.0f\" this activation" % [
+			str(d["rule"]), gu.get_name(), kept["in"], dice, kept["in"]])
+	(s["transcript"][1] as Dictionary)["bounding_in"] = float(kept["in"])
+
+
+## The inches `gu`'s open activation rolled at its start (`_roll_start_inches`), 0.0 without a roll or an open activation.
+## `ring`: what the player's range rings show, so before the start the best possible roll.
+static func rolled_inches(gu: GameUnit, ring := false) -> float:
+	if gu == null or not _sessions.has(gu.unit_id):
+		return bounding_worst_reach_in(gu) if ring else 0.0
+	var t: Array = _sessions[gu.unit_id]["transcript"]
+	return float((t[1] as Dictionary).get("bounding_in", 0.0)) if t.size() > 1 else 0.0
 
 
 ## The core's move bands of `gu` ({advance, rush, charge} inches, from its session's capture) when `gu` has a session
@@ -4133,7 +4164,9 @@ static func bands(main, gu: GameUnit) -> Dictionary:
 	var a: Dictionary = core.move_allowance(int(_sessions[gu.unit_id]["handle"]), gu.unit_id) if core != null else {}
 	if a.is_empty():
 		return {}
-	return {"advance": a["advance"], "rush": a["rush"], "charge": a["charge"]}
+	var more := rolled_inches(gu)
+	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
+		"charge": maxf(a["charge"] + more, core.charge_most(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, more))}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): does the core's drop check hold `gu`'s move to the 6" Difficult cap, for the walked
@@ -4401,12 +4434,12 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 	var s: Dictionary = _sessions[gu.unit_id]
 	var at: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
-	var r: Dictionary = core.check_move(int(s["handle"]), gu.unit_id,
-		{"mode": mode, "positions": PackedVector3Array(at), "trails": trails}, main.object_manager._strict_movement_enforced())
+	var r := _check_drop(main, gu, {"mode": mode, "positions": PackedVector3Array(at), "trails": trails})
 	if not bool(r.get("ok", false)):
 		return r
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
 		+ [{"t": "placed", "positions": at, "trails": trails}]
+	s.erase("overrun")
 	# Plan step 27-pre P3: the core listed a jump for this placement, so it rolls it when the activation resolves
 	s["core_jump"] = (r.get("lines", []) as Array).any(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "jump")
 	if CoreSlice.carries(gu, ["Strafing"]) and not table_struck(gu):   # P4.D-37c: sticky for the activation (one strike, one resolver)
@@ -4429,9 +4462,41 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 		s["table_strike"] = not pick.is_empty() and bool(pick.get("unsupported_target", false))
 		if bool(s["table_strike"]):
 			s["strafe_receipt"] = pick
-	for line in r.get("lines", []):
-		main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
+	_say_drop(main, s, r.get("lines", []))
 	return r
+
+
+## The core's check of a drop of `gu` (`mode`, `positions`, `trails`; `target` = the enemy the player names for a Charge that
+## already stands) with the inches the unit rolled. {} without a core.
+static func _check_drop(main, gu: GameUnit, drop: Dictionary) -> Dictionary:
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
+	return {} if core == null else core.check_move(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
+		drop.merged({"bounding_in": rolled_inches(gu)}), main.object_manager._strict_movement_enforced())
+
+
+## The lines of an accepted drop. The Versatile Reach pick waits for the charge, which says it once. `named` (the player names
+## the target of a drop that spoke already): the overrun alone is new, and only when the drop had none (Enforce off).
+static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void:
+	var said: bool = named and s.get("overrun", false)
+	s.erase("pick_line")
+	for line in lines:
+		var rule := str(line["rule"])
+		if rule == "move_overrun": s["overrun"] = true
+		if rule == "versatile_reach": s["pick_line"] = str(line["text"])
+		elif not named or (rule == "move_overrun" and not said):
+			main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
+
+
+## A Charge drop that touches two enemies is held to the longer of its two bands. The one the player then names is the target,
+## so the core holds the same drop to the band against that enemy (Melee Shrouding cuts it). "" or the core's reason.
+static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> String:
+	var s: Dictionary = _sessions.get(gu.unit_id, {})
+	var drops := (s.get("transcript", []) as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
+	if drops.is_empty(): return ""
+	var r := _check_drop(main, gu, {"mode": AiDecision.Action.CHARGE, "positions": PackedVector3Array(drops[-1]["positions"]),
+		"trails": drops[-1].get("trails", []), "target": target.unit_id})
+	if bool(r.get("ok", false)): _say_drop(main, s, r["lines"], true)
+	return str(r.get("reason", ""))
 
 
 ## Step 66 (MOVE_GAPS 5): per alive model of `gu` (get_alive_models() order) the path it walked this activation, as the
@@ -4762,6 +4827,8 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		"no_defender_step": not main._solo_is_ai_unit(target)})
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s, target)
 	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
+	elif s.has("pick_line"): main._log_rule_event(BattleLog.Category.MOVEMENT, str(s["pick_line"]))
+	s.erase("pick_line")
 	main._solo_stage_begin("%s charges %s" % [attacker.get_name(), target.get_name()])
 	_skip_post_melee = attacker.unit_id if auto else ""
 	var show := {"cur": "Charge", "att": attacker, "def": tu}
@@ -5256,10 +5323,11 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 
 ## `unit`'s charge band against `target` (`NmlCore.charge_vs_board`, on the reach board): `band_in` plus the target's
 ## attackers-side Rapid Charge grant as the core's charge reads it (`rapid_mark_in`; a Mark, or a spell debuff such as World
-## of Pain), then the target's Melee Shrouding (`charge_band`; `shroud` = [penalty_in, floor_in] or []). The reach board
-## carries spell records, the moved-this-round stamp and the round. No board: `band_in` unchanged.
+## of Pain), then the target's Melee Shrouding (`charge_band`; `shroud` = [penalty_in, floor_in] or []). `versatile_in`: the
+## Versatile Reach inches that would reach it from there, in none of the bands. The reach board carries spell records, the
+## moved-this-round stamp and the round. No board: `band_in` unchanged.
 static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float) -> Dictionary:
-	var out := {"rapid_mark_in": 0.0, "charge": band_in, "charge_band": band_in, "shroud": []}
+	var out := {"rapid_mark_in": 0.0, "charge": band_in, "charge_band": band_in, "shroud": [], "versatile_in": 0.0}
 	var core := _reach_board(sc) if unit != null and target != null else null
 	if core == null:
 		return out

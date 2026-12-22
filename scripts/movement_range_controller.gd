@@ -154,7 +154,7 @@ func bands_for_unit_board(nodes: Array, radii: Array, log_verdict := true) -> Di
 
 ## The bands the HUMAN sees and is capped to: bands_for_model plus Musician's +1" on every move band
 ## (army data 3.6 _common.json: the model and its unit move +1" on move actions) and the Bounding
-## family's best D3 roll (Wolfborn: the unit may move up to D3" on activation). Kept out of
+## family's inches: the roll of the open activation, before its start the best roll. Kept out of
 ## bands_for_model itself because the AI adds the same inches on top of that call (musician_move_bonus_in,
 ## its own seeded Bounding roll in _act).
 func ui_bands_for_model(model_node: Node3D) -> Dictionary:
@@ -162,7 +162,7 @@ func ui_bands_for_model(model_node: Node3D) -> Dictionary:
 
 
 static func _with_human_move_rules(bands: Dictionary, unit: GameUnit) -> Dictionary:
-	return CoreActivation.rules_core().human_preview_bands(bands, SoloController.musician_move_bonus_in(unit), CoreActivation.bounding_worst_reach_in(unit))
+	return CoreActivation.rules_core().human_preview_bands(bands, SoloController.musician_move_bonus_in(unit), CoreActivation.rolled_inches(unit, true))
 
 
 ## Outer radius (metres) of a band = base edge radius + the band distance.

@@ -9309,11 +9309,10 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		return
 	# one-core-beats DOOR-2b: no table beat at the attack door (the core's Fire resolves the pre-attack slot).
 	_solo_target_mode = {"unit": unit, "auto_verb": verb}
-	# Match player_intent: sample the whole unit, include Musician, and leave the manual
-	# drag's maximum Bounding roll out of these automatic actions.
+	# Match player_intent: sample the whole unit, include Musician and the inches rolled at the activation's start.
 	var bands: Dictionary = CoreActivation.rules_core().human_preview_bands(
 		SoloController.move_bands_for_unit(unit, solo_controller.movement_range, false),
-		SoloController.musician_move_bonus_in(unit), 0.0)
+		SoloController.musician_move_bonus_in(unit), CoreActivation.rolled_inches(unit))
 	var band: float
 	var verb_label: String
 	match verb:
@@ -9423,6 +9422,8 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	solo_controller.last_move_paths = []
 	solo_controller.board_clamp_notes = []
 	solo_controller._move_extra = {}
+	if float(intent.get("versatile_in", 0.0)) > 0.0:
+		_log_rule_event(BattleLog.Category.MOVEMENT, "Versatile Reach: %s picks +%.0f\" when charging" % [unit.get_name(), intent["versatile_in"]])
 	# A Rush without Quick Shot goes straight to End. Give it the same walked placement as a manual drop.
 	var end_rush := verb == AiDecision.Action.RUSH and not CoreActivation.quick_shot(unit, target) \
 			and CoreActivation.session_open(unit.unit_id) and CoreActivation.is_core_unit(self, unit) \
@@ -10486,7 +10487,7 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 		# strike reach). The table keeps the measure and the refusal texts only.
 		var verdict := CoreActivation.melee_verdict(attacker, target)
 		if bool(verdict["ok"]):
-			return ""
+			return CoreActivation.charge_target_refusal(self, attacker, target)   # its own charge band, too
 		if str(verdict["reason"]) == "aircraft":
 			return "Aircraft cannot charge or be charged."
 		if str(verdict["reason"]) == "above":
