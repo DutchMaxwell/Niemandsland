@@ -426,3 +426,54 @@ fn a_supplied_tray_below_92_lands_the_self_destruct_hits_slot_zero_first_too() {
     assert_eq!(run(EPOCH_92_MELEE_CAUSES), vec![3, 3, 3], "from 92 the wounded model takes the wound and dies");
     assert_eq!(run(EPOCH_91_JOINED_HERO_FATIGUE), vec![2, 3, 3, 1], "at 91 a supplied tray keeps slot 0 first");
 }
+
+#[test]
+fn versatile_defense_one_pick_covers_impact_and_the_following_strike() {
+    // At Def6+ only Impact benefits from better saves. Three dice outweigh two AP(4) attacks.
+    for (answer, impact, save, hit) in [(Some("hit"), 1, 6, 4), (Some("def"), 1, 5, 3),
+                                       (None, 1, 6, 4), (None, 3, 5, 3)] {
+        let (mut statics, mut st) = two_unit_melee(1, 3, 1);
+        statics[0].ctx.quality = 3;
+        statics[0].ctx.impact = impact;
+        statics[0].melee[0].ap = 4;
+        statics[1].ctx = Ctx { rules_epoch: CURRENT_RULES_EPOCH, guarded: true, guarded_name: "Versatile Defense",
+            defense: 6, ..statics[1].ctx };
+        statics[1].melee.clear();
+        let mut tray = Tray::supplied(vec![vec![6; impact as usize], vec![6; impact as usize], vec![1, 1]]);
+        if let Some(opt) = answer {
+            tray.offer_free_for("versatile_defense:b".into(), Some(opt.into()), Some(1));
+        }
+        let mut shot = ShootResult::default();
+        tray_charge(&statics, &mut st, 0, 1, exact_seams(), &mut tray, &mut shot, 7.0, Cover::Recorded(None));
+        let targets: Vec<_> = shot.rolls.iter().map(|r| r.target).take(3).collect();
+        assert_eq!(targets, [2, save, hit], "{answer:?}, Impact({impact}): {:?}", shot.log);
+        assert_eq!(shot.log.iter().filter(|l| l.contains("Versatile Defense")).count(), 1, "{:?}", shot.log);
+        let lines: Vec<_> = tray.all_lines().into_iter().map(|l| l.text).collect();
+        let choice = lines.iter().position(|l| l.contains("Versatile Defense")).unwrap();
+        assert!(lines[choice].contains(if hit == 4 { "-1 to hit" } else { "+1 Defense" }));
+        assert!(choice < lines.iter().position(|l| l.contains("Impact(")).unwrap(), "{lines:?}");
+    }
+}
+
+#[test]
+fn versatile_defense_two_impact_pools_share_the_pick_and_the_movement_gate() {
+    for (answer, moved, targets) in [
+        ("def", false, [2, 3, 2, 4, 3]),
+        ("hit", false, [2, 4, 2, 5, 4]),
+        ("def", true,  [2, 4, 2, 5, 3]),
+    ] {
+        let (mut statics, mut st) = two_unit_melee(1, 3, 1);
+        statics[0].ctx = Ctx { quality: 3, impact: 1, heavy_impact: 1, ..statics[0].ctx };
+        statics[1].ctx = Ctx { rules_epoch: CURRENT_RULES_EPOCH, guarded: true, guarded_name: "Versatile Defense",
+            defense: 4, ..statics[1].ctx };
+        statics[1].melee.clear();
+        if moved { st.act_moved_round[1] = st.round; }
+        let mut tray = Tray::supplied(vec![vec![6], vec![6], vec![6], vec![6], vec![1, 1]]);
+        tray.offer_free_for("versatile_defense:b".into(), Some(answer.into()), Some(1));
+        let mut shot = ShootResult::default();
+        tray_charge(&statics, &mut st, 0, 1, exact_seams(), &mut tray, &mut shot, 1.0, Cover::Recorded(None));
+        let actual: Vec<_> = shot.rolls.iter().map(|r| r.target).take(5).collect();
+        assert_eq!(actual, targets, "{answer}, moved={moved}: {:?}", shot.log);
+        assert_eq!(shot.log.iter().filter(|l| l.contains("Versatile Defense")).count(), usize::from(!moved));
+    }
+}
