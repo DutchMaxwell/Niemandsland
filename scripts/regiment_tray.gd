@@ -72,13 +72,34 @@ func core_pose() -> Dictionary:
 	var gu := reg.game_unit as GameUnit
 	if gu == null or gu.models.is_empty():
 		return {}
-	var files := maxi(frontage, 1)
-	var start_models := gu.models.size()
-	var base_depth_m := float(gu.unit_properties.get("base_depth_mm", 25)) * 0.001
-	var ranks := int(ceil(float(start_models) / float(files)))
-	var anchor := global_position + facing_dir() * (float(ranks) * base_depth_m * 0.5)
-	return {"facing": global_rotation.y, "anchor": anchor, "frontage": files,
-		"start_models": start_models}
+	var anchor := global_position + facing_dir() * front_edge_offset(gu)
+	return {"facing": global_rotation.y, "anchor": anchor, "frontage": maxi(frontage, 1),
+		"start_models": gu.models.size()}
+
+
+## How far ahead of the tray's origin the starting block's front edge is (metres): half the depth
+## of `game_unit`'s start ranks at this frontage.
+func front_edge_offset(game_unit) -> float:
+	var ranks := int(ceil(float(game_unit.models.size()) / float(maxi(frontage, 1))))
+	return float(ranks) * float(game_unit.unit_properties.get("base_depth_mm", 25)) * 0.001 * 0.5
+
+
+## The block stands where the core's move answer says (`facing` = world yaw, `anchor` = centre of the
+## front edge: the inverse of `core_pose`). The members keep the positions the core gave them and turn
+## with the tray.
+func stand_at_pose(facing: float, anchor: Vector3) -> void:
+	var reg := get_meta("regiment") as Regiment if has_meta("regiment") else null
+	if reg == null or reg.game_unit == null:
+		return
+	var kept := {}
+	for c in get_children():
+		if c is Node3D and c.has_meta(MEMBER_META):
+			kept[c] = (c as Node3D).global_position
+	global_rotation.y = facing
+	var at := anchor - facing_dir() * front_edge_offset(reg.game_unit)
+	global_position = Vector3(at.x, global_position.y, at.z)
+	for c: Node3D in kept:
+		c.global_position = kept[c]
 
 
 ## Project a horizontal drag delta onto a regiment's facing axis (XZ-plane), so the
@@ -210,6 +231,17 @@ static func follow_landing(models: Array) -> void:
 		var reg: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
 		if reg != null and reg.game_unit != null:
 			tray.follow_members(collect_members(reg.game_unit).nodes)
+
+
+## The tray of the block a core move answer poses (`pose`: unit, facing, anchor) stands there, and the
+## other table hears it (`broadcast_poses`). A move answered without a pose leaves the trays following
+## their members (`follow_landing`).
+static func stand_at_core_pose(models: Array, pose: Dictionary, net: Object) -> void:
+	for tray: RegimentTray in trays_of(models):
+		var reg := tray.get_meta("regiment") as Regiment if tray.has_meta("regiment") else null
+		if reg != null and reg.game_unit != null and reg.game_unit.unit_id == str(pose.get("unit", "")):
+			tray.stand_at_pose(float(pose["facing"]), pose["anchor"])
+	broadcast_poses(net, models)
 
 
 ## Online: one reliable pose per regiment tray among the landed `models`

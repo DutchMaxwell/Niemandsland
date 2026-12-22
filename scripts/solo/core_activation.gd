@@ -5136,6 +5136,8 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	var was: Array = sc._positions_of(models)
 	var n: Dictionary = r["notes"]
 	sc._apply_model_positions(models, ends, Array(r["heights"]))
+	if r.has("pose") and sc._preview_depth == 0:   # from the block-move epoch: the tray stands where the core's block does
+		RegimentTray.stand_at_core_pose(models, r["pose"], sc.network_manager)
 	for i in models.size():
 		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
 			"radius_m": SoloController.model_base_radius_m(models[i])})
