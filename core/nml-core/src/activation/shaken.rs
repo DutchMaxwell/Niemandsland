@@ -19,16 +19,12 @@ pub(super) fn pivot_id(unit: &str) -> String {
     format!("shaken_pivot:{unit}")
 }
 
-/// AI layer. Turn toward the nearest living enemy in the block's local frame.
+/// AI layer. Turn in whole degrees toward the nearest living enemy.
 fn ai_turn_deg(state: &State, u: usize, from: &Block) -> f64 {
     let Some(e) = crate::menu::nearest_enemy(state, u) else { return 0.0 };
     let target = block(state, e).map_or_else(|| crate::geom::centre(&state.positions[e]).map(f64::from), |b| b.centre);
     let [x, z] = from.to_local(target);
-    let turn = x.atan2(z);
-    if turn.abs() <= f64::EPSILON {
-        return 0.0;
-    }
-    turn.clamp(-MOVE_TURN_RAD, MOVE_TURN_RAD).to_degrees()
+    x.atan2(z).clamp(-MOVE_TURN_RAD, MOVE_TURN_RAD).to_degrees().round()
 }
 
 /// Resolve once, immediately before the idle activation clears Shaken.

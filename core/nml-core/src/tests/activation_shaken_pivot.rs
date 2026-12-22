@@ -114,16 +114,21 @@ fn other_systems_keep_the_same_recovery_and_refusal() {
 fn the_default_faces_the_nearest_living_enemy_unless_the_owner_declines() {
     let (mut st, statics) = line("aofr");
     st.positions[2] = vec![[0.5, 0.0, 0.0]; 2];
-    st.positions[3] = vec![[1.25, 0.0, 0.75]];
-    let run = |st: &State| done(idle(st, &statics, PIVOT + 1, None)).0;
-    assert!((block(&run(&st), 0).unwrap().facing_rad.to_degrees() - 45.0).abs() < 1e-9);
+    let run = |st: &State| done(idle(st, &statics, PIVOT + 1, None));
+    for (x, z, deg) in [(1.5, 0.75, 63.0_f64), (0.75, 1.0, -27.0), (1.25, 0.75, 45.0)] {
+        st.positions[3] = vec![[x, 0.0, z]];
+        let (after, lines) = run(&st);
+        let turn = lines.iter().find(|l| l.rule == "shaken").unwrap();
+        assert_eq!(turn.text, format!("Shaken: Guard turns {deg} degrees and stays idle"));
+        assert_eq!(block(&after, 0).unwrap().facing_rad, deg.to_radians());
+    }
     let (declined, lines) = done(idle(&st, &statics, PIVOT, Some("pivot:0")));
     assert_eq!(declined.regiment, st.regiment);
     assert!(!lines.iter().any(|l| l.rule == "shaken"));
     st.alive[3] = 0;
-    assert_eq!(block(&run(&st), 0).unwrap().facing_rad.to_degrees(), -90.0);
+    assert_eq!(block(&run(&st).0, 0).unwrap().facing_rad.to_degrees(), -90.0);
     st.alive[2] = 0;
-    assert_eq!(run(&st).regiment, st.regiment);
+    assert_eq!(run(&st).0.regiment, st.regiment);
 }
 
 #[test]
