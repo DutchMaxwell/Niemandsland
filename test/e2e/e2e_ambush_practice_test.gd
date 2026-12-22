@@ -24,6 +24,14 @@ func test_gf_ambush_contests_on_the_following_round(timeout := 120000) -> void:
 	await _play("P-GF-AMBUSH", true)
 
 
+func test_aof_ambush_seizes_on_the_following_round(timeout := 120000) -> void:
+	await _play("P-AOF-AMBUSH", false)
+
+
+func test_aof_ambush_contests_on_the_following_round(timeout := 120000) -> void:
+	await _play("P-AOF-AMBUSH", true)
+
+
 func _offer(number: int) -> void:
 	var main := p.table.main
 	main.opr_army_manager.current_round = number

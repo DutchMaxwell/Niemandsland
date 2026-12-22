@@ -33,7 +33,7 @@ models it is given, sends them over the network and writes the battle-log lines.
   search; Albtraum without its brain plays the core search instead of the decision tree.
 - Deleted once their last production caller is gone: the GDScript move executor (`_execute_move`, `_plan_positions`,
   `_plan_move` and their helpers), the GDScript search, `ai_mission_eval.gd`, the planner pipeline of
-  `movement_planner.gd`, the research arms only GDScript serves, and (after open question Q1) the decision tree.
+  `movement_planner.gd`, and the research arms only GDScript serves. The decision tree stays (Q1, settled).
 
 Out of scope: the deployment of NACHTMAHR's army (`ai_deployment.gd`, its own work); the AI's shot assembly in
 `main.gd`; the teleport decision (pre-attack beats); a player's own drag moves (the core already checks them).
@@ -48,8 +48,10 @@ itself.
 
 ### Open questions
 
-- Q1, the tree grades (Dämmerung, Zwielicht, Finsternis): re-based on the core search with a handicap knob
-  (recommended) or deleted. Until it is answered three of the five grades decide in GDScript.
+- Q1, the tree grades (Dämmerung, Zwielicht, Finsternis): settled by the maintainer's decision of 2026-12-16. The
+  decision tree stays as the GDScript AI layer until a trained opponent or the core search with grade knobs replaces
+  it; until then three of the five grades decide in GDScript. Tasks 3.3 (MV-15) and 4.6 (MV-16) are deferred to that
+  work.
 - Q2, the research arms only GDScript serves (behaviour cloning, net playouts, the fitted leaf evaluator, the
   GDScript self-play and bench tools): retired with the GDScript search (recommended) or kept.
 - Q3, the hidden Auto verbs of a human unit (off in shipped builds): a `player` flag on the door (no danger sidestep, no
