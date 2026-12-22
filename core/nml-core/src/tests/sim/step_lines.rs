@@ -28,7 +28,7 @@ fn a_moved_cumbersome_unit_names_the_rule_on_the_step_path() {
     let (st, mut statics) = buff_line();
     statics[0].cumbersome = true;
     let at: Vec<[f64; 3]> = st.positions[0].iter().map(|p| [p[0], p[1], p[2] + 2.0 * IN2M]).collect();
-    let lines = surfaced(&statics, &st, vec![Input::Begin, Input::Placed { at, trails: Vec::new() }, shoot(ADVANCE)]);
+    let lines = surfaced(&statics, &st, vec![Input::Begin, Input::Placed { pose: None, at, trails: Vec::new() }, shoot(ADVANCE)]);
     assert!(lines.iter().any(|l| l == "Cumbersome: a moved, so it cannot shoot this activation"), "{lines:?}");
     assert!(lines.iter().all(|l| !l.contains("fires")), "no volley: {lines:?}");
 }

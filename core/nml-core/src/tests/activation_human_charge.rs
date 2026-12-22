@@ -145,7 +145,7 @@ fn r6_placed_charge_lands_where_placed_and_no_placement_is_unchanged() {
     // Place model 0 in base contact with b[0] at (8", 0) (radius 0.5" + 0.5" = 1.0" -> x = 7.0"),
     // and model 1 trailing at (6.0", 1.5") (in coherency, deliberately NOT closed in to x = 7.0").
     let placed_at = vec![[7.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 1.5 * IN2M]];
-    let t = vec![Begin, Placed { at: placed_at.clone(), trails: vec![] }, charge_intent("b")];
+    let t = vec![Begin, Placed { pose: None, at: placed_at.clone(), trails: vec![] }, charge_intent("b")];
     let ActStep::Done { state: end, .. } = drive_charge(&statics, &st, &terrain, t, hit_fail_pass) else {
         panic!("placed charge must resolve Done");
     };
@@ -171,7 +171,7 @@ fn placed_charge_is_the_landing_only_from_epoch_115_placed_charge() {
     }
     let old = Seams { rules_epoch: EPOCH_114_ARRIVAL_LAYOUT, ..melee_seams() };
     let new = Seams { rules_epoch: EPOCH_115_PLACED_CHARGE, ..melee_seams() };
-    let spot = |x: f64, z: f64| vec![Begin, Placed { at: vec![[x * IN2M, 0.0, z * IN2M]], trails: vec![] }, charge_intent("b")];
+    let spot = |x: f64, z: f64| vec![Begin, Placed { pose: None, at: vec![[x * IN2M, 0.0, z * IN2M]], trails: vec![] }, charge_intent("b")];
     let end = |s: ActStep| match s {
         ActStep::Done { state, lines, .. } => (state.positions[0].clone(), lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>()),
         other => panic!("the charge must resolve Done, got {other:?}"),
@@ -193,14 +193,14 @@ fn r6_placed_charge_no_contact_and_over_allowance_are_refused_before_any_roll() 
     let terrain = flat_board();
     let (st, statics) = melee_line(8.0, 1, 1, vec![blade(2, 1)], 1, 1, vec![blade(1, 1)]);
     // 2" away from b (at x = 5.0", b at 8.0", radii 0.5"+0.5" -> edge gap 2.0" > 1.0"): refused before any roll.
-    let short = vec![Begin, Placed { at: vec![[5.0 * IN2M, 0.0, 0.0]], trails: vec![] }, charge_intent("b")];
+    let short = vec![Begin, Placed { pose: None, at: vec![[5.0 * IN2M, 0.0, 0.0]], trails: vec![] }, charge_intent("b")];
     match step_activation(&statics, &st, "a", &terrain, melee_seams(), &short, true) {
         ActStep::Refused { index: 1, reason } => assert!(reason.contains("base contact"), "{reason}"),
         other => panic!("no-contact placed charge must be Refused, got {other:?}"),
     }
     // Over 12" charge allowance (b at 16", placed at 15" -> walked 15" > 12"): refused with allowance reason.
     let (st_far, statics_far) = melee_line(16.0, 1, 1, vec![blade(2, 1)], 1, 1, vec![blade(1, 1)]);
-    let over = vec![Begin, Placed { at: vec![[15.0 * IN2M, 0.0, 0.0]], trails: vec![] }, charge_intent("b")];
+    let over = vec![Begin, Placed { pose: None, at: vec![[15.0 * IN2M, 0.0, 0.0]], trails: vec![] }, charge_intent("b")];
     match step_activation(&statics_far, &st_far, "a", &terrain, melee_seams(), &over, true) {
         ActStep::Refused { index: 1, reason } => assert!(reason.contains("allowance"), "{reason}"),
         other => panic!("over-allowance placed charge must be Refused, got {other:?}"),
@@ -906,7 +906,7 @@ fn aircraft_passage_cannot_charge_or_be_charged() {
         let (mut st, stats) = melee_line(8.0, 1, 1, vec![blade(2, 1)], 1, 1, vec![]);
         st.aircraft[aircraft] = true;
         for inputs in [vec![Begin, charge_intent("b")],
-                vec![Begin, Placed { at: vec![[7.0 * IN2M, 0.0, 0.0]], trails: vec![] }, charge_intent("b")]] {
+                vec![Begin, Placed { pose: None, at: vec![[7.0 * IN2M, 0.0, 0.0]], trails: vec![] }, charge_intent("b")]] {
             let ask = |rules_epoch| step_activation(&stats, &st, "a", &terrain, Seams { rules_epoch, ..melee_seams() }, &inputs, true);
             assert!(!matches!(ask(153), ActStep::Refused { .. }));
             assert!(matches!(ask(154), ActStep::Refused { reason, .. } if reason.contains("Aircraft")));

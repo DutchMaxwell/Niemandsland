@@ -78,15 +78,15 @@ fn quick_shot_mark_lets_a_rushing_unit_shoot_only_a_marked_enemy_and_spends_the_
     let step_at = |target: &str, epoch: u32| {
         let t = vec![
             Input::Begin,
-            Input::Placed { at: moved.clone(), trails: vec![] },
+            Input::Placed { pose: None, at: moved.clone(), trails: vec![] },
             Input::Intent { kind: RUSH, shoot: Some(target.into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
         ];
         step_activation(&statics, &st, "a", &terrain, Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, ..Seams::default() }, &t, true)
     };
     assert!(matches!(step_at("b", GATE), ActStep::NeedRoll { .. } | ActStep::Done { .. }), "at 199 human Rush+shoot at marked b passes Rush gate");
     assert!(matches!(step_at("c", GATE), ActStep::Refused { .. }), "at 199 human Rush+shoot at unmarked c is refused");
-    assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &[Input::Begin, Input::Placed { at: moved.clone(), trails: vec![] }], GATE), None);
-    assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &[Input::Begin, Input::Placed { at: moved.clone(), trails: vec![] }], GATE - 1).is_some());
+    assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &[Input::Begin, Input::Placed { pose: None, at: moved.clone(), trails: vec![] }], GATE), None);
+    assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &[Input::Begin, Input::Placed { pose: None, at: moved.clone(), trails: vec![] }], GATE - 1).is_some());
 
     // <= 198 replays untouched: Rush + shoot at marked b is refused / fires no volley.
     let (next_old, shot_old, _) = run_epoch(&st, &statics, &rush_shoot("b"), GATE - 1);

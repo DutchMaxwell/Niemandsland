@@ -188,7 +188,7 @@ impl Tray {
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
@@ -283,6 +283,17 @@ impl Tray {
     }
 
     /// The supplied placement's walked paths, if any (`None` on every seeded tray).
+    /// AoF: Regiments: the block's end pose of the placement, set next to `place`.
+    pub fn place_pose(&mut self, pose: crate::activation::BlockPose) {
+        if let Some(feed) = self.feed.as_mut() {
+            feed.placed_pose = Some(pose);
+        }
+    }
+
+    pub fn placed_pose(&self) -> Option<crate::activation::BlockPose> {
+        self.feed.as_ref().and_then(|f| f.placed_pose)
+    }
+
     pub fn placed_trails(&self) -> Option<&[Vec<[f64; 2]>]> {
         self.feed.as_ref().and_then(|f| f.placed_trails.as_deref())
     }
@@ -690,6 +701,8 @@ pub struct Feed {
     pub(crate) teleport_space: Option<Box<(crate::geom::V3, crate::sim::TeleportClearance)>>,
     /// One-core P3: the supplied placement's per-model walked paths (`Tray::place`).
     placed_trails: Option<Vec<Vec<[f64; 2]>>>,
+    /// AoF: Regiments: the placed block's end pose.
+    placed_pose: Option<crate::activation::BlockPose>,
     /// One-core P3: (draw, the table's kind) from `Tray::name_next`.
     kinds: Vec<(usize, &'static str)>,
     /// One-core P4 step 4.0-9: (draw, the drawing unit) from `Tray::owner_next`.

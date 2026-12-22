@@ -64,7 +64,7 @@ fn activate(
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
     let mut inputs = vec![Input::Begin];
     if kind == ADVANCE {
-        inputs.push(Input::Placed { at: vec![[2.0 * IN2M, 0.0, 0.0]], trails: vec![] });
+        inputs.push(Input::Placed { pose: None, at: vec![[2.0 * IN2M, 0.0, 0.0]], trails: vec![] });
     }
     inputs.push(Input::Intent {
         kind, shoot: (kind != CHARGE).then(|| "b".into()), charge: (kind == CHARGE).then(|| "b".into()),

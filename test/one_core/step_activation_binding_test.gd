@@ -378,6 +378,23 @@ func test_a_regiment_drop_with_its_pose_is_checked_as_one_block() -> void:
 	assert_bool(old.check_move(_regiment_handle(old, _BLOCK_MOVE - 1), "a", drop, true)["ok"]).is_true()
 
 
+## The activation step reads the placed block's pose too: a Hold's turn resolves; a pose without its anchor is refused.
+func test_a_regiment_step_reads_the_placed_blocks_pose() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var h := _regiment_handle(core, _BLOCK_MOVE)
+	var at := PackedVector3Array()
+	for x in [0.0, 1.0, 2.0]:   # turned 90 degrees about the block's centre (1", 0"), in the tray's files
+		at.append(Vector3(1.0 * IN2M, 0, (1.0 - x) * IN2M))
+	var turn := {"t": "placed", "positions": at, "pose": {"anchor": _FRONT + Vector3(0.0125, 0, -0.0125), "facing": PI / 2.0}}
+	var hold := {"t": "intent", "kind": 0}
+	var r: Dictionary = core.step_activation(h, "a", [{"t": "begin"}, turn, hold], true)
+	assert_str(str(r.get("step", ""))).override_failure_message("a Hold's turn: %s" % r).is_equal("done")
+	assert_array((r.get("lines", []) as Array).map(func(l: Dictionary) -> String: return l["text"])) \
+		.contains(["Pivot: a turns 90 degrees (Hold: up to 180)"])
+	var bad := {"t": "placed", "positions": at, "pose": {"facing": 0.0}}
+	assert_str(str(core.step_activation(h, "a", [{"t": "begin"}, bad, hold], true).get("step", ""))).is_equal("refused")
+
+
 ## `check_move` reads the header's rules epoch: 7" is a legal Advance for the Speed Feat bearer "a" at epoch 76, not at epoch 6.
 func test_check_move_reads_the_headers_rules_epoch() -> void:
 	var core: Object = ClassDB.instantiate("NmlCore")
