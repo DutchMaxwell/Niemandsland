@@ -616,7 +616,7 @@ pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Stri
         let mut spec = UnitSpec { model_count: u.models.len() as i64, facing_rad: u.facing_rad, model_shapes: model_shapes.collect(), ..UnitSpec::default() };
         spec.base_r_m = deploy_base_radius_of(&spec);
         spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
-        let geoms = deployment::settle_shape_geoms(&spec);
+        let geoms = deployment::settle_shape_geoms(&spec, q.rules_epoch);
         if geoms.len() != u.pos.len() {
             return Err(format!("unit {i}: {} base rows for {} positions", geoms.len(), u.pos.len()));
         }

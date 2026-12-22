@@ -11,6 +11,8 @@ kept as written.
 
 ## [Unreleased]
 
+## [0.3.17.0-alpha]
+
 Three models are holding the objective. You have one Takedown Shot. Who do you pick?
 In Firefight, you can now click the exact model you want to target.
 In Firefight and Skirmish, more spells, auras and morale tests now take effect automatically.
@@ -80,6 +82,7 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 
 #### Fixed
 
+- Computer-controlled units can still shoot after moving the extra distance they roll for Bounding, Wolfborn, Wave-Step or Rapid Blink. (#5507)
 - A unit with Second Wind keeps its Fatigue until it actually gets a second activation. (#5484)
 - An Advance or Rush that ends within 0.1″ of the starting point counts as standing still. With a joined Hero, any movement counts. (#5484)
 - Dash and Hit & Run no longer trigger a false movement warning, even when there is no room to move. (#5484)

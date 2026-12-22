@@ -3565,11 +3565,12 @@ fn coherency_linked(a: &SettleShape, b: &SettleShape) -> bool {
 
 /// Per-model settle geometry for one spec, expanded in `_deploy_models` order
 /// (:10239-10245 — host models first, then each attached hero's).
-pub fn settle_shape_geoms(spec: &UnitSpec) -> Vec<SettleShapeGeom> {
+pub fn settle_shape_geoms(spec: &UnitSpec, rules_epoch: u32) -> Vec<SettleShapeGeom> {
     let mut out = Vec::new();
+    let turn = f64::from(crate::geom::base_turn(spec.facing_rad as f32, rules_epoch));
     for g in &spec.model_shapes {
         for _ in 0..g.n {
-            out.push(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, spec.facing_rad));
+            out.push(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, turn));
         }
     }
     out
@@ -3648,14 +3649,14 @@ impl SettleShape {
 
 /// `SeparationChecker._support_extent` (:307-319) — distance (metres) from the
 /// shape's centre to its boundary along unit-direction `dir`: round exact;
-/// oval the ellipse support, `dir.rotated(-yaw)` computed in f32 (Vector2 is
+/// oval the ellipse support, `dir.rotated(yaw)` computed in f32 (Vector2 is
 /// real_t — the angle narrows BEFORE the f32 sin/cos), then the formula in f64
 /// with the table's left-to-right product order.
 fn support_extent(shape: &SettleShape, dir: [f32; 2]) -> f64 {
     if !shape.oval {
         return shape.radius;
     }
-    let ang = -shape.yaw;
+    let ang = shape.yaw;
     let (sn, c) = (ang.sin(), ang.cos());
     let lx = (dir[0] * c - dir[1] * sn) as f64;
     let ly = (dir[0] * sn + dir[1] * c) as f64;
@@ -4185,7 +4186,7 @@ pub fn settle_units_at(specs: &[UnitSpec], sd: &SideDeploy, zone: &Rect, rules_e
         .map(|(si, s)| {
             let pi = place_at[&s.key];
             let p = &sd.placements[pi];
-            let geoms = settle_shape_geoms(&specs[si]);
+            let geoms = settle_shape_geoms(&specs[si], rules_epoch);
             assert_eq!(
                 geoms.len(), p.models.len(),
                 "unit {}: model_shapes sum {} != model_count {}",
@@ -5561,8 +5562,8 @@ impl JudgedBase {
         crate::terrain::obb_edges_m(o.c, o.he, o.yaw).iter().map(|(p, _)| JudgedBase { pos: (p[0], p[1]), radius: 0.0, square: false, ..*self }).collect()
     }
 
-    /// Base edge to base edge, inches.
-    fn gap_in(&self, other: &JudgedBase) -> f64 {
+    /// Base edge to base edge, inches; two loose bases turned as `rules_epoch` reads them, a square one against anything as it stands.
+    fn gap_in(&self, other: &JudgedBase, rules_epoch: u32) -> f64 {
         use crate::regiment::{obb_disc_gap_m, obb_gap_m, obb_oval_gap_m};
         match (self.square, other.square) {
             (true, true) => obb_gap_m(&self.rect(), &other.rect()) / crate::IN2M,
@@ -5570,15 +5571,29 @@ impl JudgedBase {
                 obb_oval_gap_m(&self.rect(), [other.pos.0, other.pos.1], [other.semi_x, other.semi_z], f64::from(other.yaw)) / crate::IN2M
             }
             (true, false) => obb_disc_gap_m(&self.rect(), [other.pos.0, other.pos.1], other.radius) / crate::IN2M,
-            (false, true) => other.gap_in(self),
-            (false, false) => edge_distance_in(&self.shape(), &other.shape()),
+            (false, true) => other.gap_in(self, rules_epoch),
+            (false, false) => edge_distance_in(&self.shape(rules_epoch), &other.shape(rules_epoch)),
         }
     }
 
-    fn shape(&self) -> SettleShape {
+    fn shape(&self, rules_epoch: u32) -> SettleShape {
         SettleShape {
             center: [self.pos.0 as f32, self.pos.1 as f32], y_in: 0.0, oval: self.oval, radius: self.radius,
-            semi_x: self.semi_x, semi_z: self.semi_z, yaw: self.yaw,
+            semi_x: self.semi_x, semi_z: self.semi_z, yaw: crate::geom::base_turn(self.yaw, rules_epoch),
+        }
+    }
+
+    /// Axis-aligned half extents of the true base shape, metres.
+    fn edge_extent_m(&self) -> (f64, f64) {
+        if self.square {
+            let (s, c) = f64::from(self.yaw).sin_cos();
+            (c.abs() * self.semi_x + s.abs() * self.semi_z, s.abs() * self.semi_x + c.abs() * self.semi_z)
+        } else if self.oval {
+            let (s, c) = f64::from(self.yaw).sin_cos();
+            (((self.semi_x * c).powi(2) + (self.semi_z * s).powi(2)).sqrt(),
+             ((self.semi_x * s).powi(2) + (self.semi_z * c).powi(2)).sqrt())
+        } else {
+            (self.radius, self.radius)
         }
     }
 }
@@ -5611,7 +5626,8 @@ pub enum DeployBreak {
 /// `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`.
 pub fn block_too_close(block: &[JudgedBase], others: &[JudgedBase]) -> Option<DeployBreak> {
     const KEEP_OFF_IN: f64 = 1.0;
-    let gaps = others.iter().enumerate().flat_map(|(other, o)| block.iter().map(move |m| (m.gap_in(o), other)));
+    // a joined Hero's loose base is measured as it stands too, like the block's own bases
+    let gaps = others.iter().enumerate().flat_map(|(other, o)| block.iter().map(move |m| (m.gap_in(o, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE), other)));
     gaps.filter(|g| g.0.is_finite()).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|g| g.0 < KEEP_OFF_IN - 1e-6).map(|(gap_in, other)| DeployBreak::TooClose { gap_in, other })
 }
 
@@ -5624,7 +5640,7 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
         let mut best: Option<(f64, usize)> = None;
         for m in unit {
             for (k, e) in enemies.iter().enumerate() {
-                let gap = m.gap_in(e);
+                let gap = m.gap_in(e, rules_epoch);
                 if best.is_none_or(|(g, _)| gap < g) {
                     best = Some((gap, k));
                 }
@@ -6018,8 +6034,8 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
             }
         }
     }
-    let infiltrator =
-        has_special_rule(&own.special_rules, "Infiltrate") || reserve_claim(reg, &own, rules_epoch).infiltrate_alias;
+    let claim = reserve_claim(reg, &own, rules_epoch);
+    let infiltrator = has_special_rule(&own.special_rules, "Infiltrate") || claim.infiltrate_alias;
     let names_of = |q: &crate::state::Profile| {
         let mut names: Vec<String> = Vec::new();
         for raw in q.special_rules.iter().chain(q.item_grants.iter()) {
@@ -6043,11 +6059,18 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         AMBUSH_MIN_ENEMY_DIST_M
     };
     // AoF: Regiments 3.6.1 Infiltrate "within 6\" of any table edge": the widest `edge_band_in` its Infiltrate rows read.
-    let edge_band_m = if infiltrator && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
-        own_names.iter()
-            .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
-            .map(|e| e.param_f("edge_band_in", 0.0))
-            .fold(0.0, f64::max) * crate::IN2M
+    // AoF: Regiments 3.6.1 Ambush "within 1\" of any table edge": the book's band for a non-Infiltrate reserve claim.
+    let edge_band_m = if infiltrator {
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
+            own_names.iter()
+                .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
+                .map(|e| e.param_f("edge_band_in", 0.0))
+                .fold(0.0, f64::max) * crate::IN2M
+        } else {
+            0.0
+        }
+    } else if claim.reserve {
+        crate::rules::book(&p.game_system).ambush_edge_band_at(rules_epoch).unwrap_or(0.0) * crate::IN2M
     } else {
         0.0
     };
@@ -6135,6 +6158,31 @@ pub fn arrival_breach(own_in: f64, enemies: &[(f64, f64)]) -> Option<ArrivalBrea
         }
     }
     worst
+}
+
+/// D7 (M7) — the edge band breach of a human Ambush arrival, inches: `bases` are the judged bases of the unit and its
+/// joined Heroes, `board_w_in` / `board_d_in` the table (centred on the origin), `band_in` the rule's allowed band. The
+/// closest base edge is measured from the true base shape (round, oval or yawed square), not its circumscribing radius.
+/// AoF: Regiments Advanced Rules 3.6.1 Ambush "may be deployed within 1\" of any table edge".
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct ArrivalEdgeBreach {
+    pub gap_in: f64,
+    pub band_in: f64,
+}
+
+/// Whether a human arrival's closest base edge stands outside its edge band; `None` = no band, a non-finite base, or
+/// within the band. Warned and allowed (maintainer ruling 29.11.): this judges, it never refuses.
+pub fn arrival_edge_breach(bases: &[JudgedBase], board_w_in: f64, board_d_in: f64, band_in: f64) -> Option<ArrivalEdgeBreach> {
+    if !band_in.is_finite() || band_in <= 0.0 || !board_w_in.is_finite() || !board_d_in.is_finite()
+        || board_w_in <= 0.0 || board_d_in <= 0.0 {
+        return None;
+    }
+    let (half_w, half_d) = (board_w_in / 2.0 * crate::IN2M, board_d_in / 2.0 * crate::IN2M);
+    let gap_in = bases.iter().filter(|b| b.pos.0.is_finite() && b.pos.1.is_finite()).map(|b| {
+        let (ex, ez) = b.edge_extent_m();
+        (half_w - b.pos.0.abs() - ex).min(half_d - b.pos.1.abs() - ez) / crate::IN2M
+    }).fold(f64::INFINITY, f64::min);
+    (gap_in.is_finite() && (gap_in < -1e-6 || gap_in > band_in + 1e-6)).then_some(ArrivalEdgeBreach { gap_in, band_in })
 }
 
 /// D7 (M5) — one model's nearest friendly beacon (`SoloController.beacon_cover`).
