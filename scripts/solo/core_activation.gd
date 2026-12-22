@@ -1467,7 +1467,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))):
 			main._log_rule_event(BattleLog.Category.GENERAL,
 				"%s's action is cut short and has no effect: %s" % [unit.get_name(), "its round is over"
-				if main.opr_army_manager.current_round != round_no else "the table was loaded anew"])
+				if main.opr_army_manager.current_round > round_no else "the table was loaded anew"])   # an emptied table counts from round 1
 			main._solo_stage_end()
 			return {"step": "cancelled"}
 		var inputs := transcript

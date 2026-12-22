@@ -74,7 +74,8 @@ func _interrupt(event: String, table: Dictionary) -> void:
 func _assert_attack_is_over(event: String) -> void:
 	await t.runner.simulate_frames(20)
 	var why := "its round is over" if event == "round" else "the table was loaded anew"
-	assert_int(t.count("Leader's action is cut short and has no effect: %s" % why)).is_equal(1)
+	assert_int(t.count("Leader's action is cut short and has no effect: %s" % why)) \
+		.override_failure_message("no plain line says why: %s" % [t.lines.slice(-6)]).is_equal(1)
 	assert_bool(t.lines.has("unknown handle")).override_failure_message("the player reads an internal text").is_false()
 	assert_int(t.lines.filter(func(l: String) -> bool: return l.begins_with("Enemy takes")).size()) \
 		.override_failure_message("wounds are named that no table has").is_zero()
