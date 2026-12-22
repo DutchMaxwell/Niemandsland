@@ -1497,7 +1497,12 @@ pub const PENDING_EPOCH_AOFR_SPELLS: u32 = 217;
 /// living joined unit (host plus living attached Heroes) in `sim::ctx_live`; this is a shared 3.6.1 rule, so the gate
 /// is the epoch lock only. Below 218 the static profile-build stamp stays byte-identical.
 pub const PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS: u32 = 218;
-// 219-239: spare in the Regiments block, for gates not named yet and late finds.
+/// Pending (AoF: Regiments, plan task E2.1): the Regiments army books 3.6.1 print `Defense(X)` as the old Armor rule
+/// ("Counts as having Defense X+", Armor's rule id), so from 219 an aofr `Defense` whose map row reads the Armor
+/// primitive sets the save to X+ (`unit::armor_rule`) instead of folding +X as the Shielded kind. Other systems keep
+/// "+X to Defense rolls". Below 219 the old aofr +X read stays byte-identical.
+pub const PENDING_EPOCH_AOFR_DEFENSE_ALIAS: u32 = 219;
+// 220-239: spare in the Regiments block, for gates not named yet and late finds.
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
