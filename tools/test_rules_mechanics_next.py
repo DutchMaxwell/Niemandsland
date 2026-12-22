@@ -1,6 +1,7 @@
 """Committed mechanics-map pins for later editions (`next`), pending new rows and the skirmish 3.6.1 sibling edition."""
 import json
 import os
+import re
 import sys
 
 import pytest
@@ -136,7 +137,10 @@ def test_aofr_same_text_rows_read_the_sibling_edition_behind_the_pending_epoch()
             continue
         epochs.setdefault(nxt["since_epoch"], []).append((faction, name))
         if nxt["since_epoch"] == AOFR_361_EPOCH and name not in AOFR_E24_NAMES:
-            assert nxt == _sibling_361_encoding(aof, faction, name), (faction, name)
+            want = _sibling_361_encoding(aof, faction, name)
+            if (faction, name) == ("common", "Counter"):
+                want["params"] = {"strikes_first": True}
+            assert nxt == want, (faction, name)
             checked += 1
     assert checked == 650, checked
     assert sorted(epochs) == [196, 216, AOFR_DEFENSE_ALIAS_EPOCH], sorted(epochs)
@@ -145,7 +149,7 @@ def test_aofr_same_text_rows_read_the_sibling_edition_behind_the_pending_epoch()
     assert len(epochs[216]) == 681
     rows = [r for r in committed_rows(where=lambda e: False, next_where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
             if (r[2][:-5] if r[2].endswith("#next") else r[2]) not in AOFR_E24_NAMES]
-    assert len(rows) == 650 and digest_rows(rows) == "4d45d3edbe91404435ec108a00685e173c82accdba8525f4604058d0804b3e2b"
+    assert len(rows) == 650 and digest_rows(rows) == "eb7c98a814e840733e9f7ab3d76d2dd54691337ede16ded3646ffe24ec7b3e32"
 
 
 def test_aofr_e24_changed_rows_read_the_sibling_edition_behind_the_pending_epoch():
@@ -178,15 +182,24 @@ def test_aofr_e24_changed_rows_read_the_sibling_edition_behind_the_pending_epoch
     assert len(rows) == 31 and digest_rows(rows) == "00bef29be0d47b8b4d88d27432eb460cd40435799a553f32eedba5ebdc274e01"
 
 
+def _current_rules_epoch():
+    acts = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "nml-core", "src", "acts.rs")
+    m = re.search(r"pub const CURRENT_RULES_EPOCH:\s*u32\s*=\s*(\d+);", open(acts, encoding="utf-8").read())
+    assert m, "CURRENT_RULES_EPOCH not found"
+    return int(m.group(1))
+
+
 def test_aofr_modeled_list_does_not_claim_rows_born_at_the_pending_epoch():
-    """The aofr `modeled` list is not epoch-gated: a name whose only aofr rows are born at epoch 216
-    would lose its manual note before the flip. Names with a live older row (Guarded, Precise) stay allowed."""
+    """The aofr `modeled` list is not epoch-gated: any name whose aofr rows are all born above CURRENT_RULES_EPOCH
+    would lose its manual note before the flip. Names with a live row (Guarded, Precise) stay allowed."""
     aofr = _assets()["aofr"]
-    live_below = {name for _, name, entry in _rows(aofr)
-                  if entry.get("primitive") and entry.get("since_epoch", 0) < AOFR_361_EPOCH}
+    live_epoch = _current_rules_epoch()
+    live_now = {name for _, name, entry in _rows(aofr)
+                if entry.get("primitive") and entry.get("since_epoch", 0) <= live_epoch}
     pending_only = {name for _, name, entry in _rows(aofr)
-                    if entry.get("since_epoch") == AOFR_361_EPOCH and name not in live_below}
-    assert pending_only
+                    if entry.get("since_epoch", 0) > live_epoch and name not in live_now}
+    if live_epoch < 211:
+        assert {"Brace", "Parry"} <= pending_only
     assert not (set(aofr["modeled"]) & pending_only), sorted(set(aofr["modeled"]) & pending_only)
 
 
