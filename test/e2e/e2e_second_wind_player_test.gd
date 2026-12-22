@@ -12,6 +12,7 @@ const P2_LINE := Vector3(0.30, 0.0, -0.20)
 
 var _runner: GdUnitSceneRunner
 var _main: Node
+var _ring_titles := {}   # id -> label of the last ring `_ring` read
 var _root_before: Array
 
 
@@ -144,6 +145,9 @@ func _ring(unit: GameUnit) -> Array:
 	_main.radial_menu_controller.open_menu(Vector2(400, 300), nodes)
 	await _runner.simulate_frames(2)
 	var ids: Array = _main.radial_menu_controller.radial_menu._items.map(func(i) -> String: return i.id)
+	_ring_titles = {}
+	for i in _main.radial_menu_controller.radial_menu._items:
+		_ring_titles[i.id] = i.label
 	_main.radial_menu_controller.radial_menu.close()
 	return ids
 
@@ -158,6 +162,8 @@ func test_on_their_turn_a_player_starts_a_spent_carrier_again(timeout := 120000)
 	var ring: Array = await _ring(carrier)
 	assert_array(ring).override_failure_message("the spent carrier's ring offers no Second Wind: %s" % [ring]) \
 		.contains(["solo_second_wind"])
+	assert_str(_ring_titles.get("toggle_activate", "")).override_failure_message("two entries read alike: %s" % [_ring_titles]) \
+		.is_equal("Undo activation")
 	if not _main.has_method("solo_begin_second_wind"):
 		return
 

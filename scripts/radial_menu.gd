@@ -568,7 +568,8 @@ static func _activation_item(unit: GameUnit, icon: String) -> RadialMenuItem:
 	if not unit.is_activated and CoreActivation.session_open(unit.unit_id):
 		return RadialMenuItem.new("toggle_activate", "End activation", icon, true, "End activation")
 	var tip := "Mark unit as not activated" if unit.is_activated else "Mark unit as activated this round"
-	return RadialMenuItem.new("toggle_activate", "Activate", icon, true, tip)
+	# A spent unit's wedge takes the mark back; beside "Second Wind" it must not read as a second "Activate".
+	return RadialMenuItem.new("toggle_activate", "Undo activation" if unit.is_activated else "Activate", icon, true, tip)
 
 
 ## Creates menu items for a single model selection.
