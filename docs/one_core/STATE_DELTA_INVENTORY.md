@@ -4,25 +4,24 @@ The core resolves an activation on a captured `State`, then hands a result back 
 file lists every field of that `State` and asks, field by field, which of the return surfaces can
 carry a change of it back to the table that ran the activation.
 
-Source of the field list: `core/nml-core/src/state.rs` (`pub struct State`, line 462). The test
+Source of the field list: `core/nml-core/src/state.rs` (`pub struct State`). The test
 `test/one_core/state_delta_inventory_test.gd` re-parses that struct and reddens when a field is
 missing here or listed here but gone from the struct. Add or remove a row in the table below in the
 same commit as the struct change.
 
 ## Return surfaces
 
-- **Delta** — `UnitDelta` (`core/nml-core/src/activation.rs:293`), filled by `delta_of`
-  (`activation.rs:306`) and serialized by `delta_array` (`core/nml-core-godot/src/actcall.rs:73`).
-  Fields: `unit`, `removed` (indices into the before-list), `shaken`, `alive`, `moved`, `unknown`.
-  Landed by `land_delta` (`scripts/solo/core_activation.gd:383`), which writes only the Shaken marker
-  and uses `unknown`/`alive` as a guard.
-- **Landings** — per-step per-model `at`, `wounds_left`, `dead` (`land_step`,
-  `scripts/solo/core_activation.gd:352`). This, not the delta, is what carries model wounds, deaths
-  and positions back.
-- **MP rows** — `rows` (`scripts/solo/core_activation.gd:965`): per unit
-  `[unit_id, is_activated, is_shaken, [[model_index, wounds_current, is_alive, [x_mm, z_mm]], ...]]`.
-  `rows_match` (:1062) compares them, `on_mismatch` (:1101) pushes the differing wounds, moves,
-  rotations, Shaken marker and activation flag back.
+- **Delta** — `delta_of` builds a `UnitDelta` for each changed unit in
+  `core/nml-core/src/activation.rs`. `delta_array` in `core/nml-core-godot/src/actcall.rs` serializes
+  it for `land_delta` in `scripts/solo/core_activation.gd`. The table checks the surviving model
+  count and applies changes including Shaken, surviving model positions, Fatigue, casts, marker
+  pools, round stamps, spent feats and buffs.
+- **Landings** — `land_step` in the same script applies each step's model positions, wounds and
+  deaths (`at`, `wounds_left`, `dead`).
+- **MP rows** — `rows` in the same script records each unit's ID, activation flag, Shaken flag
+  and model list. Each model contributes its index, wounds, alive flag and position in millimetres
+  (null without a live model node). Regiments with a tray also carry its yaw in millidegrees and
+  the formation's frontage. `rows_match` compares the two tables and `on_mismatch` handles resync.
 - **Capture side (IN)** — what the core is told before the activation: the recorder's `ledger` (`AiActRecorder._ledger_of`,
   a recorded corpus format and the AI search's input, so unchanged) and, from the one-core door's capture only (C-10),
   `step_ledger` per unit (the Versatile pick, the reckless / retreating-strike / mind-control / regenerative-strength /
@@ -55,7 +54,7 @@ same commit as the struct change.
 | `alive` | battle_sim.gd:2110 | guard (`removed`/`alive`) | per model `is_alive` | no |
 | `activated` | battle_sim.gd:2125 | no | yes | no (the table sets it) |
 | `shaken` | battle_sim.gd:2123 | yes (`land_delta`) | yes | no |
-| `fatigued` | battle_sim.gd:2124 | yes (`land_delta`, P4.0-4d) | no | no (delta) |
+| `fatigued` | battle_sim.gd:2124 | yes (`_land_ledger`, except that `spend_second_wind` clears Fatigue when it grants the second activation) | no | no (delta) |
 | `in_cover` | battle_sim.gd:2112 | no | no | no (capture input) |
 | `aircraft` | battle_sim.gd:2106 | no | no | no (structural input) |
 | `dormant` | battle_sim.gd:2130 | no | no | no (round-start state) |
@@ -91,10 +90,10 @@ same commit as the struct change.
 | `beat_teleported` | none (core bookkeeping) | unit index whose Teleport / Ethereal reposition executed in this activation (`UnitDelta::teleport_used`, landed by `CoreActivation._land_teleport`) | no | no (transient per-activation ledger, cleared at the activation start) |
 | `casualty_f32` | none (core bookkeeping) | `EPOCH_94_PARITY_BATCH`: the casualty order measures distance the table's way (f32); set from the seams at the activation's start | no | no (not serialised, false on a board that never ran an activation) |
 | `vs_mark_round` | main.gd:24332 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
-| `hit_and_run_round` | solo_controller.gd:12793 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
-| `dash_round` | `EPOCH_198_GRANT_SCOPE` (198) | yes (`unit_stamps`, end-of-activation Dash) | no | no (delta) |
-| `moved_round` | main.gd:1761 | yes (`land_delta`, P4.0-4e) | X/Z only | no (delta) |
-| `act_moved_round` | act_recorder.gd:1193 | yes (`STEP_STAMPS`, core-owned; pending epoch 110) | no | no (delta) |
+| `hit_and_run_round` | act_recorder.gd:1153 | yes (`_land_own_step`, including a step with no room to move) | no | no (delta) |
+| `dash_round` | act_recorder.gd:1156 | yes (`_land_own_step`, end-of-activation Dash) | no | no (delta) |
+| `moved_round` | act_recorder.gd:1279 | yes (`_land_stamps`, also `_land_own_step` for Dash and Hit & Run) | X/Z only | no (delta) |
+| `act_moved_round` | act_recorder.gd:1193 | yes (`STEP_STAMPS`, core-owned since epoch 110) | no | no (delta) |
 | `delayed_action_round` | solo_controller.gd:9994 | no | no | **YES** |
 | `coordinate_via_round` | game_unit.gd:333 | no | no | **YES** |
 | `reckless_rolled_round` | main.gd:24471 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
@@ -108,7 +107,7 @@ same commit as the struct change.
 | `growth_regenerative_strength` | `AiActRecorder._ledger_of` | yes (`growth_by_rule` from epoch 145) | no | no (`CoreActivation._land_growth`) |
 | `growth_round` | main.gd:24968 | no | no | **YES** |
 | `growth_strike_round` | main.gd:9335 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
-| `vengeance_markers` | main.gd:8827 | yes (`land_delta`, P4.0-4f / #2823) | no | no (delta) |
+| `vengeance_markers` | act_recorder.gd:1300 | yes (`_land_pools`) | no | no (delta) |
 | `second_wind_used` | solo_controller.gd:13886 | no | no | **YES** |
 | `surprise_attack_used` | main.gd:25248 | yes (`land_delta`, D19) | no | no (delta) |
 | `reinforcement_used` | main.gd:16256 | no | no | **YES** |
@@ -121,8 +120,8 @@ same commit as the struct change.
 | `piercing_tag_persistent` | main.gd:24677 | yes (`land_delta`, C-12 / #2926) | no | no (delta) |
 | `piercing_spot_round` | main.gd:24612 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `storm_used` | main.gd:25124 | yes (`land_delta`, C-11 / #2915) | no | no (delta) |
-| `feats_used` | solo_controller.gd:2002 | Protection Feat family + the once-per-game shot feats (`land_delta`, P4.D-38a / #2888, shot feats DS-066) | Protection Feat family only (door capture, P4.D-38a) | **YES** (every other feat family: reported, `land_delta` push_error) |
-| `teleport_used` | main.gd:25312 | no | no | **YES** |
+| `feats_used` | solo_controller.gd:2002 | Protection, once-per-game shots, Takedown Shot and Strike, Speed Feat and Speed Feat Aura (`_land_feats`) | Protection Feat family only (door capture, P4.D-38a) | **YES** (every other feat family: reported, `land_delta` push_error) |
+| `teleport_used` | act_recorder.gd:1307 | no (the delta flag of the same name reports `beat_teleported`) | no | **YES** |
 | `spot_markers` | main.gd:15256 | yes (`land_delta`, P4.0-4f / #2823) | no | no (delta) |
 | `tag_markers` | main.gd:15714 | yes (`land_delta`, P4.0-4f / #2823) | no | no (delta) |
 | `spot_round` | main.gd:15222 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
@@ -131,45 +130,47 @@ same commit as the struct change.
 
 ## Summary
 
-- 80 `State` fields; **9 gap rows** (8 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
+- 91 inventory rows with **11 gaps** (10 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
   round stamps; P4.0-4f the four marker pools (#2823); P4.0-4g `versatile_pick_mode` (#2927); C-11 the three
   once-per-game name lists `limited_used`, `storm_used`, `precision_used` (#2915); C-13 `growth_markers` (#2921);
   C-15 the once-buff spend (`buffs`, #2924); C-12 the two Piercing-Tag latches `piercing_tag_used` /
-  `piercing_tag_persistent` (#2926); P4.D-38a the Protection Feat family of `feats_used` (#2888); D19 the
-  Surprise-Attack latch `surprise_attack_used`.
+  `piercing_tag_persistent` (#2926); Protection, once-per-game shots, Takedown Shot and Strike,
+  Speed Feat and Speed Feat Aura in `feats_used` (#2888, #5330) and the Surprise Attack flag
+  `surprise_attack_used`.
+
 - No gap among the board facts an activation moves: model wounds, deaths and positions ride the
   per-step landings, `shaken` rides `delta_of`, `activated` and `shaken` ride the MP rows.
-- Every remaining gap is a once-per-game latch the dice path reads again later, plus one derived round:
-  `second_wind_used`, `second_wind_round` / `second_wind_uses` (sent in since #2927, not carried back),
-  `reinforcement_used`, `teleport_used`, the `feats_used` families beyond Protection
-  Feat (#2888), `delayed_action_round`, `coordinate_via_round` and `growth_round`. The delta stops
-  at `shaken`, the ledger, the round stamps, the pools, the Versatile pick, the spent name lists, the growth count,
-  the once-buff spend, the Piercing-Tag latches and the Surprise-Attack latch, and the MP rows compare
-  only activation, Shaken and per-model wounds/life/XZ — so a table and the core can disagree on any of
-  these without a local or MP signal.
+- The ten open rows cover the command group (`cmd_bearer`, `cmd_musician`), once-per-game uses
+  (`second_wind_used`, `reinforcement_used`, `teleport_used`), `second_wind_round`, `second_wind_uses`,
+  `delayed_action_round`, `coordinate_via_round` and `growth_round`. The table supplies the regiment
+  pose as input. The partial row is `feats_used`. When a spent feat has no matching table flag,
+  `_land_feats` reports an error.
 
 ## Measured ledger round trip (17.11.2026, tree of #2953)
 
 `test/one_core/ledger_probe_test.gd` (24 cases, 0 errors, 0 failures) reads the ledger's IN and OUT for the 22
 fields the ledger round trip names and prints one `LEDGER_PROBE` line per reading. Measured: **12 clean, 1
-partial, 9 open**. Those 22 fields are a subset of the 79 rows above, and the measured split is this table's
-`Gap?` column: the nine open are the `Gap? = YES` rows minus `feats_used`, and `feats_used` is the one partial.
+partial, 9 open**. This measurement covers the 22 fields in the probe at that date.
+The inventory above includes later changes.
 
 - **clean (12)** — `buffs` (#2924); `versatile_pick_mode` (#2927); `growth_markers` (#2921);
   `vengeance_markers`, `piercing_tag_markers`, `spot_markers`, `tag_markers` (#2823); `limited_used`,
   `storm_used`, `precision_used` (#2915); `piercing_tag_used`, `piercing_tag_persistent` (#2926).
-- **partial (1)** — `feats_used`: the delta carries every spent feat name, `land_delta` closes the Protection
-  Feat family only (#2888).
-- **open (8)** — `teleport_used`, `delayed_action_round`, `coordinate_via_round`, `second_wind_used`,
+- **partial (1)** — At the time, the delta carried every spent feat name and `land_delta` closed
+  only the Protection Feat family (#2888).
+- **open (9)** — `surprise_attack_used`, `teleport_used`, `delayed_action_round`, `coordinate_via_round`, `second_wind_used`,
   `second_wind_round`, `second_wind_uses`, `reinforcement_used`, `growth_round`.
 
-All eight open sit in class (a) or (c) on today's plain path, so the table's own writer still runs and
-no live activation loses them yet; the two Second Wind round fields are sent in (#2927) but not carried back.
-D19 (this PR) closes `surprise_attack_used` (13 clean, 1 partial, 8 open); `teleport_used` stays open because its
-only core writer runs in a Reposition activation, which the step path refuses
-(`core/nml-core/src/activation.rs:80`).
+After the probe, Surprise Attack gained a return path for `surprise_attack_used`.
+That leaves 13 clean, 1 partial and 8 open in the original set of 22. The table still writes those
+eight fields on the plain path. The core receives the two Second Wind round fields but does not
+send them back. Its only writer for `teleport_used` runs in a Reposition activation, which the
+step path refuses.
 
-## Classification (One core P4.0-4a)
+## Historical classification (One core P4.0-4a)
+
+The table below records the original investigation. See the inventory above for current coverage.
+For example, the core now assigns Vengeance markers and `_land_pools` applies them (#5483).
 
 Every gap row above is assigned one class by following the core's write and the table's own writer.
 A live activation on the core path is *plain*: `is_plain` (`scripts/solo/core_activation.gd`) demands
@@ -220,7 +221,7 @@ and the `buffs` spend (`sim.rs:10594`).
 | (a) | `piercing_tag_persistent` | `sim.rs:2456,2475`, fold `io.rs:1288`; `main.gd:24677`; table writer runs; C-12 / #2926 lands the core's standing flag onto `piercing_tag_source` |
 | (a) | `piercing_spot_round` | `sim.rs:2436` (Piercing Spot branch); `main.gd:24612`; table writer runs |
 | (a) | `storm_used` | `sim.rs:1449` (Storm branch); `main.gd:25124`; table writer runs; C-11 / #2915 lands the latch |
-| (a) | `feats_used` | `sim.rs:1840,5852,5936,9468` (feat branches); `solo_controller.gd:2002`; table writer runs; P4.D-38a / #2888 lands the Protection Feat family, DS-066 the once-per-game shot feats |
+| (a) | `feats_used` | `sim.rs:1840,5852,5936,9468` (feat branches); `solo_controller.gd:2002`; `_land_feats` in `core_activation.gd` records Protection and once-per-game shots, uses a flag per rule name for Takedown Shot and Strike, and uses separate flags for Speed Feat and Speed Feat Aura |
 | (a) | `teleport_used` | `sim.rs:2221` (Teleport branch); `main.gd:25312`; table writer runs; only a Reposition activation spends it, and the step path refuses that kind (`activation.rs:80`) |
 | (a) | `spot_markers` | `sim.rs:2638,2742` (Spotter branch); `main.gd:15256`; table writer runs |
 | (a) | `tag_markers` | `sim.rs:2675,2753` (Tagger branch); `main.gd:15714`; table writer runs |

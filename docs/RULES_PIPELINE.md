@@ -97,14 +97,17 @@ rule name is matched exactly, never by its prefix (`GameUnit.rule_name_matches`)
 ## 5. Rules epochs
 
 A rules fix changes outcomes, and every recorded game must still replay exactly as it was played.
-So each record carries the rules epoch it was played at. A change to a recorded outcome:
+Each record carries the rules epoch it was played at. New games use epoch 199.
 
-1. raises `CURRENT_RULES_EPOCH` in `core/nml-core/src/acts.rs` (181 on 2026-12-19);
-2. adds a frozen constant `EPOCH_<n>_<NAME>`, for example `EPOCH_181_JOINED_HERO_TARGET_HOST`;
-3. gates the new behaviour with `rule_on(rules_epoch, EPOCH_<n>_<NAME>)`, and never on the live
-   `CURRENT_RULES_EPOCH`;
-4. mirrors the number in the table recorder (`scripts/solo/act_recorder.gd`);
-5. tests both legs: the old epoch keeps the old outcome, the new epoch gets the new one.
+1. Reserve a pending epoch for a change that affects a recorded outcome. Keep the active epoch
+   and the recorder unchanged while the change is pending.
+2. Gate the new behaviour with `rule_on(rules_epoch, ...)` using the feature's constant.
+   Never gate it on the moving `CURRENT_RULES_EPOCH`.
+3. Test both sides of the boundary. The preceding epoch keeps the old outcome and the new epoch
+   gets the new one.
+4. At release, freeze each promoted constant as `EPOCH_<n>_<NAME>` and advance
+   `CURRENT_RULES_EPOCH` in `core/nml-core/src/acts.rs` together with the recorder in
+   `scripts/solo/act_recorder.gd`. Leave later pending rules dormant.
 
 `tools/epoch_gate_check.py` enforces these rules on every pull request. It runs as the
 "Clippy and epoch gate" job of `.github/workflows/rust.yml`.
@@ -113,9 +116,9 @@ So each record carries the rules epoch it was played at. A change to a recorded 
 
 | Proof | What it shows | Where |
 |---|---|---|
-| Rust unit tests | The rule resolves as the book says; both epoch legs | `core/nml-core/src/tests/`, `cargo test` (4412 `#[test]` functions in `nml-core`) |
+| Rust unit tests | The rule resolves as the book says; both epoch legs | `core/nml-core/src/tests/`, `cargo test` (4478 `#[test]` functions in `nml-core`) |
 | Goldens | A fixed input resolves to a fixed recorded output | `test/fixtures/one_core/` (19 files), replayed by the door suites |
-| Door and parity suites | The table and the core agree on what the book fixes | `test/one_core/` (239 gdUnit suites), `tools/parity/` |
+| Door and parity suites | The table and the core agree on what the book fixes | `test/one_core/` (248 gdUnit suites), `tools/parity/` |
 | Replay gates | Recorded games replay byte-identically at their epoch | `core/nml-core-py/tests/python/`, `core/nml-core-py/tools/*_gate.py` |
 | Identity games | A change that should not change play does not change play | see below |
 
