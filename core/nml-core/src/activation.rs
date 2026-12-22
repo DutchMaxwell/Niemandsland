@@ -4692,6 +4692,46 @@ mod tests {
         assert_eq!(rider_tokens(crate::acts::EPOCH_93_DANGER_RULES_RIDER - 1), [2, 3, 3, 2], "[off cast+volley, off plain, on cast+volley, on plain]");
     }
 
+    #[test]
+    fn shooting_hit_records_change_the_die_and_name_the_source() {
+        // 3.6.1 GFF Shadow Leagues, Rebel Guerrillas, AoFS High Elves and Outskirt Raiders.
+        let mut missing = vec![];
+        for (name, bearer, delta, scope, markers, need) in [
+            ("Dark Mist", 0, -1, "", 0, 5),
+            ("Deep Meditation", 0, 1, "shooting", 0, 3),
+            ("Eagle-Eyed Focus", 2, 1, "shooting", 0, 3),
+            ("Vengeance", 2, 0, "", 2, 2),
+        ] {
+            let (mut st, mut statics) = bolt_board(0, &[], 6);
+            statics[0].shoot = vec![ShootProfile { name: "Rifle".into(), attacks: 1, count: 1, range: 24, ..Default::default() }];
+            statics[0].ctx.quality = 4;
+            if markers > 0 {
+                st.vengeance_markers[2] = markers;
+            } else {
+                st.buffs[bearer].push(crate::mods::LiveMod {
+                    hit_mod: delta, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
+                    move_mod: 0, range_in: 0, grants_rule: "".into(), scope: scope.into(),
+                    attackers: bearer == 2, once: true, game: false, name: name.into(),
+                });
+            }
+            let mut t = vec![Begin, intent(HOLD, Some("b"))];
+            let step = |t: &[Input]| step_activation(&statics, &st, "a", &Terrain::default(), seams(), t, true);
+            let ActStep::NeedRoll { kind, target, count, .. } = step(&t) else { panic!("{name}: expected attack") };
+            assert_eq!((kind, target, count), ("attack", need, 1), "{name}");
+            t.push(Faces(vec![need as u8]));
+            assert!(matches!(step(&t), ActStep::NeedRoll { kind: "defense", count: 1, .. }), "{name} on {need}");
+            t.push(Faces(vec![6]));
+            let ActStep::Done { state, lines, .. } = step(&t) else { panic!("{name}: expected done") };
+            assert!(state.buffs[bearer].is_empty(), "{name} spent");
+            assert_eq!(state.vengeance_markers[2], markers);
+            let note = format!("To-hit vs Foe: {name} {:+} → hits on {need}+", delta + markers);
+            if lines.iter().filter(|l| l.text.contains(&note)).count() != 1 {
+                missing.push((need, note, lines));
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
+    }
+
     /// CC-8b: a debuff placed by a cast is read by the SAME activation's volley, and obeys `scope` (a melee-scoped debuff
     /// stays out of the shooting volley and stays unspent; an attackers-beneficiary hit buff improves the volley's to-hit).
     /// Planted fault: dropping `scope` makes the melee-scoped debuff fire on shooting (5+ instead of 4+) and spend -> RED.

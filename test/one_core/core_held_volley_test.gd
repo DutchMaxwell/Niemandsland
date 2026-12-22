@@ -42,6 +42,49 @@ func after_test() -> void:
 
 
 @warning_ignore('unused_parameter')
+func test_hit_modifiers_resolve_in_the_core(human: bool, source: String, delta: int, against: bool, need: int,
+		test_parameters := [
+			[false, "Dark Mist", -1, false, 5], [true, "Dark Mist", -1, false, 5],
+			[false, "Deep Meditation", 1, false, 3], [true, "Deep Meditation", 1, false, 3],
+			[false, "Eagle-Eyed Focus", 1, true, 3], [true, "Eagle-Eyed Focus", 1, true, 3],
+			[false, "Vengeance", 2, true, 2], [true, "Vengeance", 2, true, 2]]) -> void:
+	if human:
+		SoloHarness.start(_main, [2], 1)
+	var side := SIDE.merged({"quality": 4, "game_system": "aofs" if against else "gff"}, true)
+	var att := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Gunners", "models": 1, "x_in": 0.0}), RIFLE.merged({"count": 1}, true))
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Guard", "models": 5, "x_in": 10.0}), {})
+	foe.is_activated = true
+	for m in att.models:
+		m.node.set_meta("network_id", 801)
+		m.node.set_meta("model_instance", m)
+	var bearer := foe if against else att
+	if source == "Vengeance":
+		foe.unit_properties["vengeance_markers"] = delta
+	else:
+		bearer.unit_properties["spell_records"] = [{"spell": source, "hit_mod": delta, "duration": "once",
+			"beneficiary": "attackers" if against else "", "scope": "" if source == "Dark Mist" else "shooting"}]
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	_main.seed_tray_rng(1)
+	var rng0: int = _main._tray_rng.state
+	if human:
+		assert_bool(await _main.core_activation_start(att)).is_true()
+		await _main._run_human_attack(att, foe, false)
+	else:
+		_main._solo_core_ai_h = CoreActivation.capture(_main, true) if CoreActivation.is_plain(att) else 0
+		await _main._run_ai_shooting({"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
+		if int(_main._solo_core_ai_h) != 0:
+			_main.solo_controller._core_node_ready().release(int(_main._solo_core_ai_h))
+		_main._solo_core_ai_h = 0
+	_main.battle_log.entry_added.disconnect(tap)
+	var text := "\n".join(lines)
+	assert_str(text).override_failure_message(text).not_contains("no volley").not_contains("free roll")
+	assert_int(_main._tray_rng.state).override_failure_message(text).is_not_equal(rng0)
+	assert_str(text).override_failure_message(text).contains("To-hit vs Guard: %s %+d → hits on %d+" % [source, delta, need])
+
+
+@warning_ignore('unused_parameter')
 func test_a_volley_the_core_refuses_is_held_with_one_line(timeout := 300000, do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "no NmlCore") -> void:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Gunners", "models": 3, "x_in": 0.0}, true), RIFLE)
