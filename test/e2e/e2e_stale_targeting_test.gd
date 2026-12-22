@@ -16,6 +16,7 @@ extends GdUnitTestSuite
 ## (_solo_pick_unit_at over a spawned miniature) and the SAME handler main._unhandled_input feeds
 ## (_solo_targeting_input). Boot pattern: e2e_auto_preview_test.gd, e2e_auto_charge_test.gd.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 
@@ -455,7 +456,7 @@ func _attack_outcome(melee: bool, refuse: bool, manual: bool) -> void:
 	_main.solo_controller.ai_unit_activated.connect(func(u: GameUnit): replies.append(u.get_name()))
 	assert_bool(CoreActivation.session_open(unit.unit_id)).is_true()
 	if manual:
-		foe.unit_properties["vengeance_markers"] = 1
+		SlicePin.deny(foe)
 	if refuse:
 		_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
 	if melee:

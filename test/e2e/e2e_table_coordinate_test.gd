@@ -55,6 +55,21 @@ func test_handoff_keeps_turn_only_for_the_receiver(sys: String, test_parameters 
 	assert_str(t.main.hotseat_turn_refusal(2)).is_empty()
 
 
+func test_withdrawn_bearer_cannot_offer_coordinate() -> void:
+	await _setup("gff", "")
+	bearer.unit_properties["special_rules"] = ["Coordinate", "Ambush Re-Deployment"]
+	t.main.child_entered_tree.connect(func(node: Node) -> void:
+		if node is PromptCard:
+			node.call_deferred("resolve", true))
+	await t.prepare_pick(friend)
+	await t.start(bearer)
+	await t.end(bearer)
+	assert_bool(SoloController.unit_in_reserve(bearer)).is_true()
+	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
+	assert_int(t.count("Coordinate: Leader may hand")).is_zero()
+	assert_str(t.main.hotseat_turn_refusal(2)).is_empty()
+
+
 func test_decline_hands_over_immediately() -> void:
 	await _setup("aofs", "O")
 	if not await _offer():

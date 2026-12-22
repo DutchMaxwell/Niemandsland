@@ -5,9 +5,25 @@ not there yet and what to watch for. The full done / in-progress / planned break
 [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md); the forward-looking plan is in
 [`ROADMAP.md`](ROADMAP.md).
 
-## Known in the development build
+## Known in 0.3.17.0-alpha
 
-- **Solo play.** How NACHTMAHR’s playing strength compares with 0.3.16 is still unknown.
+- **Oval bases.** When you drag a model, it turns to face the direction it moved.
+  If its oval base ends up at an angle, the game measures its mirror image. Checks for
+  spacing, unit coherency, shooting range, contact on a charge and melee contact can
+  be off by up to about 0.7 inches per base. Round and square bases are unaffected.
+  **Workaround.** For a close call, line up the oval bases with a table edge before measuring.
+  Measurements are correct when the bases face straight ahead or are turned 90°.
+  This issue predates 0.3.17. A fix is planned for 0.3.18.
+
+### 0.3.16 compared with 0.3.15
+
+- In Grimdark Future, **NACHTMAHR** scored about 6 percentage points lower against our test
+  opponent than in 0.3.15 (350 games, 95% range −10.7 to −1.9). The gain of about 6 percentage
+  points in Age of Fantasy is still uncertain (100 games, 95% range −0.3 to +13.3).
+
+### 0.3.17 compared with 0.3.16
+
+- **Solo play.** With our four Grimdark Future and Age of Fantasy test armies, **NACHTMAHR** plays as it did in 0.3.16: all 120 paired games against our test opponent ended with the same result. Armies whose rules changed in this version may play differently. Firefight, Skirmish and Regiments were not part of this test.
 
 ## By design (not bugs)
 

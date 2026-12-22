@@ -246,7 +246,7 @@ static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz:
 static func nearest_pair(charger: GameUnit, target: GameUnit) -> Dictionary:
 	var a := _contact_rows(charger, {})
 	var b := _contact_rows(target, {})
-	var r: PackedFloat64Array = rules_core().nearest_contact_pair(a, b)
+	var r: PackedFloat64Array = rules_core().nearest_contact_pair(a, b, AiActRecorder.rules_epoch)
 	var i := int(r[1]) * 8
 	var j := int(r[2]) * 8
 	if i < 0 or j < 0:
@@ -264,7 +264,8 @@ static func unit_coherent(sc: SoloController, unit: GameUnit) -> bool:
 		bases.append(CoherencyChecker._base_row(model))
 	if bases.size() <= 1:
 		return true
-	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0}
+	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0,
+		"rules_epoch": AiActRecorder.rules_epoch}
 	return bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
 
 
@@ -311,8 +312,9 @@ static func attacker_pick_target(unit: GameUnit) -> Dictionary:
 ## Rules v3.5.1 p.8/p.9). Answers {"ok", "reason": in_range | above | out_of_range | aircraft, "gap_in", "height_in"}: the
 ## pair the reason names. Packs the measuring, decides nothing.
 static func melee_verdict(a: GameUnit, b: GameUnit) -> Dictionary:
-	var reach := melee_gap(a, b)
-	var flat := melee_gap(a, b, false)
+	var spots: Dictionary = _sessions.get(a.unit_id if a else "", {}).get("landing", {}).get("spots", {})
+	var reach := melee_gap(a, b, true, spots)
+	var flat := melee_gap(a, b, false, spots)
 	return rules_core().melee_engage_verdict(reach["gap_in"], reach["height_in"], flat["gap_in"], flat["height_in"],
 		SoloController.is_aircraft(a) or SoloController.is_aircraft(b), AiActRecorder.rules_epoch)
 
@@ -3102,6 +3104,7 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 		h = int(s["handle"])
 		t = (s["transcript"] as Array).duplicate()
 		t.append({"t": "intent", "kind": human_shot_mode(main, unit), "shoot": target.unit_id, "no_step": true})
+		TeleportLanding.attach(s, t)
 	var r: Dictionary = core.volley_shots(h, unit.unit_id, t, main.object_manager._strict_movement_enforced())
 	if not bool(r.get("exact", false)):
 		push_warning("volley_shots: %s at %s answered %s (exact: false) - the shown weapons may differ from the dice" % [
@@ -3149,6 +3152,15 @@ static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 	return str(verdict["reason"])
 
 
+## Pick before range checks. A cancelled attack moves nothing. A new declaration starts fresh.
+static func aim_landing(main, unit: GameUnit, target: GameUnit = null) -> void:
+	var s: Dictionary = _sessions.get(unit.unit_id, {})
+	if s.is_empty() or teleport_rule_name(unit).is_empty(): return
+	s.erase("landing")
+	var mode := AiDecision.Action.CHARGE if target else human_shot_mode(main, unit)
+	await TeleportLanding.offer(main, unit, s.transcript + [{"t": "intent", "kind": mode}], s, target)
+
+
 ## Shoot-target DOOR: whether `unit` may shoot `target` is the core's answer - the volley_shots record of the unit's open
 ## session with a shoot intent at the declared mode; valid when a weapon rolls dice. {"ok": true}, or {"ok": false,
 ## "shots": record} (the refusal text reads the record's reach, cut and hold_lost), or {"ok": false, "refused": why} when no
@@ -3163,6 +3175,7 @@ static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 		return _target_refused(unit, target, "%s has no open activation in the rules core - press Activate first" % unit.get_name())
 	var t: Array = (s["transcript"] as Array).duplicate()
 	t.append({"t": "intent", "kind": human_shot_mode(main, unit), "shoot": target.unit_id, "no_step": true})
+	TeleportLanding.attach(s, t)
 	var r: Dictionary = core.volley_shots(int(s["handle"]), unit.unit_id, t, main.object_manager._strict_movement_enforced())
 	target_door_runs += 1
 	if not bool(r.get("exact", false)):
@@ -4161,6 +4174,7 @@ static func close_session(main, unit_id: String) -> void:
 		core.release(int(_sessions[unit_id]["handle"]))
 	_free_fall_ring(_sessions[unit_id])
 	_sessions.erase(unit_id)
+	_ending.erase(unit_id)
 	if main != null and str(main.get("_movement_cap_picked_for")) == unit_id:
 		main.set("_movement_cap_picked_for", "")   # a mode pressed in this activation is not the next one's declaration
 	if main != null and main.save_manager != null:
@@ -4545,6 +4559,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	var t: Array = (s["transcript"] as Array).duplicate()
 	# An Auto move's Dangerous test is not paid here: `_run_player_intent` leaves it to this shot (one test, end morale).
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
+	await TeleportLanding.offer(main, attacker, t, {} if auto else s)
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
 	var shots := _human_shots(main, attacker, target, int(s["handle"]), t)
 	var st := {"n": 0, "open": false, "result": false}
@@ -4605,6 +4620,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		return false
 	var t: Array = (s["transcript"] as Array).duplicate()
 	t.append({"t": "intent", "kind": human_shot_mode(main, attacker), "shoot": target_a.unit_id, "split": aim, "no_step": true})
+	await TeleportLanding.offer(main, attacker, t, s)
 	var sts: Array = parts.map(func(p: Dictionary) -> Dictionary: return {"n": 0, "open": false, "result": false})
 	var at := [0]
 	var beat := func(ev: String, a: Dictionary, faces: Array) -> void:
@@ -4714,6 +4730,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	# M4a: the core takes the charged unit's Hit & Run step for an AI-owned unit; a player's own unit is the player's drag.
 	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
 		"no_defender_step": not main._solo_is_ai_unit(target)})
+	await TeleportLanding.offer(main, attacker, t, {} if auto else s, target)
 	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
 	main._solo_stage_begin("%s charges %s" % [attacker.get_name(), target.get_name()])
 	_skip_post_melee = attacker.unit_id if auto else ""
@@ -4833,6 +4850,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	var t: Array = (_sessions[gu.unit_id]["transcript"] as Array).duplicate()
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
 	_ending[gu.unit_id] = true
+	await TeleportLanding.offer(main, gu, t)
 	var r: Dictionary = await drive(main, int(_sessions[gu.unit_id]["handle"]), gu, t, false, on_throw)
 	_ending.erase(gu.unit_id)
 	if str(r["step"]) == "done":

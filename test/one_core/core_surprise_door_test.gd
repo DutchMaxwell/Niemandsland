@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 ## RED on main: `takes_ai_activation` refuses the chain, so `table_paid` is true, the volley goes through the recapture
 ## (`core_paid`) and the table rolls the burst; the seam cases fail because `_solo_ai_activation_start` does not exist there.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -265,7 +266,7 @@ func test_a_refused_call_pays_the_burst_on_the_table_once(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)"])
 	var foe := _unit(1, "Def", 2.0, [], 3, 1, 4, "battle_brothers")
-	foe.unit_properties["vengeance_markers"] = 1   # a target state the deny slice refuses
+	SlicePin.deny(foe)
 	var r := await _seamed(0, att, foe, 0.0, AiDecision.Action.HOLD)
 	await _free([att, foe])
 	assert_bool(bool(r["takes"]) and bool(r["core_surprise"])).override_failure_message("the core took no burst: %s" % [r["report"]]).is_true()
@@ -285,7 +286,7 @@ func test_a_refused_call_measures_the_burst_from_the_route_start(timeout := 3000
 	for c in [{"att": -2.0, "foe": 2.0, "move": -5.5, "bursts": 1}, {"att": -5.0, "foe": 5.0, "move": 5.0, "bursts": 0}]:
 		var att := _unit(2, "Att", float(c["att"]), ["Surprise Attack(2)"])
 		var foe := _unit(1, "Def", float(c["foe"]), [], 3, 1, 4, "battle_brothers")
-		foe.unit_properties["vengeance_markers"] = 1   # a target state the deny slice refuses
+		SlicePin.deny(foe)
 		var ends: Array = att.models.map(func(m: ModelInstance) -> float: return m.node.global_position.x + float(c["move"]) * INCH)
 		var r := await _seamed(0, att, foe, float(c["move"]))
 		var at: Array = att.models.map(func(m: ModelInstance) -> float: return m.node.global_position.x)
