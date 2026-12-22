@@ -1615,9 +1615,9 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 		var yes: bool = await _solo_ask(AMBUSH_REDEPLOY_CARD,
 			"%s has ended its activation.\nRemove it from the table now (once per game) and bring it back from Ambush at the start of round %d?" % [
 			gu.get_name(), asked_round + 1], "Withdraw", "Stay on the table")
+		if opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return false   # another table replaced this one: nobody declined
 		if not yes or opr_army_manager.current_round != asked_round:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Ambush Re-Deployment: %s stays on the table — its once-per-game use is still open" % gu.get_name(), false)
+			_log_rule_event(BattleLog.Category.GENERAL, "Ambush Re-Deployment: %s stays on the table — its once-per-game use is still open" % gu.get_name(), false)
 			return false
 	return _solo_ambush_redeploy_execute(gu)
 
