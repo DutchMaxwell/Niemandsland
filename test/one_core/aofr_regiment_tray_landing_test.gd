@@ -83,7 +83,7 @@ func test_an_ai_advance_of_a_regiment_lands_on_its_tray(timeout := 120000) -> vo
 	var c2 := _centroid(gu)
 	var report := "tray %s -> %s -> %s; centroid %s -> %s -> %s (in: moved %.2f, tray off centroid %.2f, wound jump %.2f)" % [
 		tray0, tray1, tray2, c0, c1, c2, c1.distance_to(c0) / IN2M, tray1.distance_to(c1) / IN2M, c2.distance_to(c1) / IN2M]
-	print("M4 ", report)
+	print("tray landing: ", report)
 
 	assert_float(c1.distance_to(c0) / IN2M).override_failure_message("the core did not move the members: " + report) \
 		.is_greater(1.0)
