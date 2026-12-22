@@ -92,3 +92,22 @@ func test_the_ai_activation_hands_its_roll_to_the_core() -> void:
 				line = str((note as Dictionary)["text"])
 		assert_float(float(paid.get("bounding_in", 0.0))).override_failure_message("%s, notes %s" % [paid, report["rule_notes"]]).is_between(1.0, 3.0)
 		assert_str(line).contains("rolled %.0f\"" % float(paid.get("bounding_in", 0.0)))
+
+
+## The computer rolls on every activation, so the one its Second Wind grants rolls again as well. A roll kept for the round
+## would show one number for every seed.
+func test_the_computers_second_wind_activation_rolls_again() -> void:
+	ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "x_in": 18.0, "rules": []}), RIFLE)
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "x_in": -14.0,
+		"game_system": "gff", "faction_folder": "human_inquisition", "rules": ["Bounding", "Inquisitorial Agent"]}, true), RIFLE)
+	var sc: SoloController = _main.solo_controller
+	sc._rng.seed = 3
+	var first := float(sc._act(att)["bounding_in"])
+	assert_float(first).is_greater(0.0)
+	att.is_activated = true
+	assert_str(sc.spend_second_wind(att)).is_equal("Inquisitorial Agent")
+	var again := {}
+	for seed_value in range(1, 13):
+		sc._rng.seed = seed_value
+		again[float(sc._act(att)["bounding_in"])] = true
+	assert_int(again.size()).override_failure_message("first %s, then %s" % [first, again.keys()]).is_greater(1)

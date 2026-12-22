@@ -1,0 +1,207 @@
+extends GdUnitTestSuite
+## Table-level proof for Instinctive core activation & menu enforcement (epoch 199):
+## (a) a player's shot or charge at a non-closest valid target is refused with the reason across
+##     solo, hotseat, and online seats; the closest valid target succeeds with +1 to hit;
+## (b) the computer attacks whenever a valid target exists (picking the closest valid target over a higher-EV
+##     farther target, without advancing toward the farther target to make it closest);
+## (c) a real player Advance drag past the middle keeps the pre-move closest target (Near shoots with +1,
+##     Far is refused).
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Harness := preload("res://test/one_core/golden_witness_harness.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
+const DICE := "user://instinctive_door_dice"
+
+const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5,
+	"game_system": "gf", "faction_folder": "goblin_reclaimers", "rules": []}
+const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 3, "rules": []}
+const CCW := {"name": "CCW", "range_in": 0, "attacks": 2, "count": 3, "rules": []}
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+var _real_net: Variant
+
+
+class FakeNet extends "res://scripts/network_manager.gd":
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func get_my_player_slot() -> int:
+		return 1
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return true
+
+	func slot_has_human_peer(slot: int) -> bool:
+		return slot == 2
+
+	func send_command(_type: String, _payload: Variant = {}, _target_peer: int = 0) -> bool:
+		return true
+
+	func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = "") -> void:
+		pass
+
+
+func before_test() -> void:
+	CoreSlice.path_override = ""
+	CoreSlice.reset_cache()
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	_real_net = _main.network_manager
+	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
+	SoloHarness.auto_saves(_main, true)
+
+
+func after_test() -> void:
+	CoreSlice.path_override = ""
+	CoreSlice.reset_cache()
+	RosterSweep.disarm(_main)
+	if _main != null:
+		CoreActivation.reset_all(_main)
+		_main.network_manager = _real_net
+		_main.solo_ai_slots = {}
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _seat(seat: String) -> void:
+	_main.network_manager = _real_net
+	match seat:
+		"solo":
+			_main.solo_ai_slots = {2: true}
+		"hotseat":
+			_main.solo_ai_slots = {}
+			_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		"online":
+			var net: FakeNet = auto_free(FakeNet.new())
+			net.army_manager = _main.opr_army_manager
+			_main.network_manager = net
+			_main.solo_ai_slots = {}
+			_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+
+
+func _unit(player: int, name: String, x_in: float, extra := {}, weapons: Array = [RIFLE]) -> GameUnit:
+	var w0: Dictionary = weapons[0] if not weapons.is_empty() else {}
+	var g := ParityTable._make_unit(_main, SIDE.merged({"player": player, "name": name, "models": 3, "x_in": x_in}, true)
+		.merged(extra, true), w0)
+	if weapons.size() > 1 and g.source_data is OPRApiClient.OPRUnit:
+		var list: Array[OPRApiClient.OPRWeapon] = []
+		for wd in weapons:
+			var w := OPRApiClient.OPRWeapon.new()
+			w.name = str(wd["name"])
+			w.range_value = int(wd["range_in"])
+			w.attacks = int(wd["attacks"])
+			w.count = int(wd["count"])
+			w.special_rules.assign(wd["rules"])
+			list.append(w)
+		(g.source_data as OPRApiClient.OPRUnit).weapons.assign(list)
+	return g
+
+
+## (b) Computer: an Instinctive AI unit with a low-EV closer target (Near, Def 2+ Tough 3 at 10") and a
+## higher-EV farther target (Far, Def 6+ Tough 1 at 14") must attack Near, never advancing toward Far.
+func test_computer_instinctive_attacks_closest_valid_target() -> void:
+	_seat("solo")
+	var ai := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE, CCW])
+	var near := _unit(1, "Near", 10.0, {"defense": 2, "tough": 3}, [])
+	var far := _unit(1, "Far", 0.0, {"defense": 6, "tough": 1}, [])
+	E2EBoot.place_unit_at(far, Vector3(0.0, 0.0, -14.0 * 0.0254))
+	var sc: SoloController = _main.solo_controller
+	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	_main.seed_tray_rng(3)
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	await SoloHarness.activate_one_ai(_main)
+	_main.battle_log.entry_added.disconnect(tap)
+	var rep: Dictionary = sc.last_report
+	var attacked: bool = int(rep.get("action", -1)) == AiDecision.Action.CHARGE or bool(rep.get("volley_fired", false)) or bool(rep.get("shoot", false))
+	assert_bool(attacked).override_failure_message("Instinctive AI must attack when a valid target exists (report=%s, lines=%s)" % [rep, lines]).is_true()
+	assert_object(rep.get("target")).override_failure_message("Instinctive AI must pick Near, not Far (report=%s, lines=%s)" % [rep, lines]).is_equal(near)
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("Near"))).override_failure_message("battle log should name Near: %s" % [lines]).is_true()
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("fires") and l.contains("Far"))).override_failure_message("AI must not fire at Far: %s" % [lines]).is_false()
+	Harness._free_units(_main, [ai, near, far])
+
+
+## (a) Player across solo, hotseat, and online: shooting or charging a non-closest valid target (Far) is refused
+## with an Instinctive reason naming Near; shooting Near succeeds with +1 to hit.
+func test_player_instinctive_refuses_non_closest_shot_and_charge_across_seats() -> void:
+	for seat in ["solo", "hotseat", "online"]:
+		_seat(str(seat))
+		var att := _unit(1, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE, CCW])
+		var near := _unit(2, "Near", 8.0, {"defense": 4}, [])
+		var far := _unit(2, "Far", 0.0, {"defense": 6}, [])
+		E2EBoot.place_unit_at(far, Vector3(0.0, 0.0, -11.0 * 0.0254))
+		_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
+		CoreActivation.open_session(_main, att)
+
+		var lines: Array = []
+		var tap: Callable = Harness._line_tap(lines)
+		_main.battle_log.entry_added.connect(tap)
+		CoreActivation.last_target = null
+		await CoreActivation.human_shoot(_main, att, far)
+		assert_object(CoreActivation.last_target).override_failure_message("shot at Far must be refused @ %s (lines=%s)" % [seat, lines]).is_null()
+		assert_bool(lines.any(func(l: String) -> bool: return l.contains("Instinctive") and l.contains("Near"))) \
+			.override_failure_message("shot refusal must name Instinctive and Near @ %s: %s" % [seat, lines]).is_true()
+
+		lines.clear()
+		CoreActivation.last_target = null
+		await CoreActivation.human_charge(_main, att, far, true)
+		assert_object(CoreActivation.last_target).override_failure_message("charge at Far must be refused @ %s (lines=%s)" % [seat, lines]).is_null()
+		assert_bool(lines.any(func(l: String) -> bool: return l.contains("Instinctive") and l.contains("Near"))) \
+			.override_failure_message("charge refusal must name Instinctive and Near @ %s: %s" % [seat, lines]).is_true()
+
+		lines.clear()
+		_main.seed_tray_rng(5)
+		await CoreActivation.human_shoot(_main, att, near)
+		_main.battle_log.entry_added.disconnect(tap)
+		assert_object(CoreActivation.last_target).override_failure_message("shot at Near must succeed @ %s (lines=%s)" % [seat, lines]).is_equal(near)
+		assert_bool(lines.any(func(l: String) -> bool: return l.contains("Instinctive +1"))) \
+			.override_failure_message("shot at Near must log Instinctive +1 @ %s: %s" % [seat, lines]).is_true()
+
+		Harness._free_units(_main, [att, near, far])
+		CoreActivation.reset_all(_main)
+		await get_tree().process_frame
+
+
+## (c) Real player drag past the middle: pre-move Near (8") stays the fixed target after dragging 6" toward Far (11").
+## Far is refused naming Near; Near shoots and logs Instinctive +1.
+func test_player_instinctive_drag_past_middle_keeps_pre_move_near_and_refuses_far() -> void:
+	_seat("solo")
+	var att := _unit(1, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
+	var near := _unit(2, "Near", 8.0, {"defense": 4}, [])
+	var far := _unit(2, "Far", -11.0, {"defense": 6}, [])
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	CoreActivation.open_session(_main, att)
+
+	# Drag every model 6" toward Far (-X): Far is now 5" away and Near is 14" away, but Near was closest pre-move.
+	for m in att.get_alive_models():
+		(m as ModelInstance).node.global_position.x -= 6.0 * 0.0254
+	var placed := CoreActivation.place(_main, att, ObjectManager.MovementCap.ADVANCE, {})
+	assert_bool(bool(placed.get("ok", false))).override_failure_message("advance drag must be legal: %s" % [placed]).is_true()
+
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	CoreActivation.last_target = null
+	await CoreActivation.human_shoot(_main, att, far)
+	assert_object(CoreActivation.last_target).override_failure_message("human_shoot at Far after drag must be refused: %s" % [lines]).is_null()
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("Instinctive") and l.contains("Near"))) \
+		.override_failure_message("refusal must name Near: %s" % [lines]).is_true()
+
+	lines.clear()
+	_main.seed_tray_rng(5)
+	await CoreActivation.human_shoot(_main, att, near)
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_object(CoreActivation.last_target).override_failure_message("human_shoot at Near after drag must succeed: %s" % [lines]).is_equal(near)
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("Instinctive +1"))) \
+		.override_failure_message("human_shoot at Near after drag must log Instinctive +1: %s" % [lines]).is_true()
+
+	Harness._free_units(_main, [att, near, far])
+	CoreActivation.reset_all(_main)
