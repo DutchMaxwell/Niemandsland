@@ -33,6 +33,16 @@ func _load_table(system: String, rule: String, roster: Dictionary) -> void:
 	await Boot.settle(get_tree(), 6)
 	assert_int(await main.save_manager.load_game(path)).is_equal(OK)
 	await Boot.settle(get_tree())
+	_check_table(main, system, rule, roster)
+	var copy := "user://practice_%s_%s_%d.nml" % [system, rule, OS.get_process_id()]
+	assert_int(main.save_manager.save_game(copy)).is_equal(OK)
+	assert_int(await main.save_manager.load_game(copy)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(copy))
+	await Boot.settle(get_tree())
+	_check_table(main, system, rule, roster)
+
+
+func _check_table(main: Node, system: String, rule: String, roster: Dictionary) -> void:
 	var manager: OPRArmyManager = main.opr_army_manager
 	assert_str(manager.table_system).is_equal(system)
 	assert_int(manager.game_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
@@ -61,3 +71,10 @@ func _load_table(system: String, rule: String, roster: Dictionary) -> void:
 		assert_bool(unit.has_special_rule(rule)).is_equal(tag.ends_with("special"))
 		assert_dict(unit.unit_properties.item_grants).is_empty()
 	assert_that(remaining).is_empty()
+
+
+func test_fantasy_scout(timeout := 90000) -> void:
+	await _load_table("aof", "Scout", {
+		"line": ["Geckos", 5, 45], "special": ["Chameleons", 5, 110],
+		"enemy_line": ["Geckos", 5, 45], "enemy_special": ["Chameleons", 5, 110],
+	})
