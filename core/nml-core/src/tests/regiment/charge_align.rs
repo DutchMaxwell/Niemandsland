@@ -145,22 +145,30 @@ fn below_the_epoch_and_without_a_block_the_charge_stays() {
     }
 }
 
-/// Unit "a" (0) charges unit "b" (1) through the table's stepper at `epoch`; every die shows a 1, so nobody is hurt and
-/// nothing but the charge itself moves a model. Returns the state after the activation and its log.
-fn fight(mut st: State, epoch: u32) -> (State, Vec<String>) {
+/// Unit "a" (0) charges unit "b" (1) through the table's stepper at `epoch`, unit "c" (2) stands by; every die shows a 1, so
+/// nobody is hurt and nothing but the charge itself moves a model. Returns the state after the activation and its log.
+fn fight(st: State, epoch: u32) -> (State, Vec<String>) {
+    fight_with(st, epoch, &[])
+}
+
+/// `fight` with special rules on unit "b".
+fn fight_with(mut st: State, epoch: u32, rules: &[&str]) -> (State, Vec<String>) {
+    const NAMES: [&str; 3] = ["a", "b", "c"];
     let system = st.profiles.list[0].game_system.clone();
-    let list: Vec<Profile> = ["a", "b"].iter().map(|name| serde_json::from_value(serde_json::json!({
-        "unit_id": name, "name": name, "game_system": system, "quality": 4, "defense": 4, "tough": 1, "model_count": 10,
-        "wounds_max": vec![1; 10], "base_w_mm": 25.0, "base_d_mm": 25.0,
-        "weapons": [{"name": "Blade", "range": 0, "attacks": 1, "count": 10}]
+    let models: Vec<usize> = st.positions[..3].iter().map(Vec::len).collect();
+    let list: Vec<Profile> = NAMES.iter().zip(&models).map(|(name, n)| serde_json::from_value(serde_json::json!({
+        "unit_id": name, "name": name, "game_system": system, "quality": 4, "defense": 4, "tough": 1, "model_count": n,
+        "wounds_max": vec![1; *n], "base_w_mm": 25.0, "base_d_mm": 25.0, "special_rules": if *name == "b" { rules } else { &[] },
+        "weapons": [{"name": "Blade", "range": 0, "attacks": 1, "count": n}]
     })).unwrap()).collect();
     let (donor, _) = vr_charge_line(6.0);
-    let two = |v: &Vec<Vec<[f64; 3]>>| v[..2].to_vec();
-    let (positions, regiment) = (two(&st.positions), st.regiment[..2].to_vec());
+    let (positions, regiment) = (st.positions[..3].to_vec(), st.regiment[..3].to_vec());
     st = donor;
+    st.roster = Rc::new(Roster { keys: NAMES.map(String::from).to_vec(), index: NAMES.iter().enumerate().map(|(i, k)| (k.to_string(), i)).collect(), profile: vec![0, 1, 2] });
     st.profiles = Rc::new(Profiles { list: list.clone(), index: st.roster.index.clone() });
-    (st.positions, st.regiment, st.alive) = (positions, regiment, vec![10, 10]);
-    (st.wounds, st.radii) = (vec![vec![1; 10]; 2], Rc::new(vec![vec![BASE / 2.0; 10]; 2]));
+    (st.player, st.attached, st.attached_to) = (vec![0, 1, 1], Rc::new(vec![vec![]; 3]), Rc::new(vec![None; 3]));
+    (st.positions, st.regiment, st.alive) = (positions, regiment, models.iter().map(|&n| n as _).collect());
+    (st.wounds, st.radii) = (models.iter().map(|&n| vec![1; n]).collect(), Rc::new(models.iter().map(|&n| vec![BASE / 2.0; n]).collect()));
     let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
     let statics: Vec<UnitStatic> = list.iter().map(|p| UnitStatic::build_for(&mut reg, p, epoch)).collect();
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
@@ -223,13 +231,39 @@ fn dangerous_ground_is_read_leg_by_leg() {
     assert!(crossed([2.5 * IN2M, 3.0 * IN2M], 0.5 * IN2M), "on the second leg");
 }
 
-/// Another unit stands where the shuffle would end: the block keeps the place where it came into contact.
+/// Another unit stands where the shuffle would end: the block closes up right beside it, still flush.
 #[test]
 fn a_unit_in_the_way_of_the_shuffle_stops_it() {
     let mut st = duel("aofr", 2.5, 8.0, 180.0);
-    (st.positions[2], st.regiment[2]) = (vec![[-1.5 * IN2M, 0.0, 2.0 * HALF[1]]], None);
+    let lone = -1.5 * IN2M;
+    (st.positions[2], st.regiment[2]) = (vec![[lone, 0.0, 2.0 * HALF[1]]], None);
     st.alive[2] = 1;
-    assert_flush(&st, &frame([2.5 * IN2M, 2.0 * HALF[1]], 180.0), "beside the other unit");
+    assert_flush(&st, &frame([lone + BASE / 2.0 + HALF[0], 2.0 * HALF[1]], 180.0), "beside the other unit");
+}
+
+/// A rank of five stands an inch before the target's front, so no block fits flush between them. The charger comes past it
+/// onto the target's corner and the target turns onto the charger (spec RG-16); an Immobile target never turns (RG-11),
+/// so the charger hits its left flank, and the log names that side, not the front it was declared on.
+#[test]
+fn a_whole_charge_turns_the_target_or_hits_the_next_side() {
+    let mut start = duel("aofr", 5.5, 8.0, 205.0);
+    let rank = Block { half_extents: [HALF[0], BASE / 2.0], ..frame([0.0, 2.5 * BASE], 0.0) };
+    start.regiment[2] = Some(RegimentPose { facing_rad: 0.0, anchor: rank.to_world([0.0, BASE / 2.0]), frontage: 5, start_models: 5 });
+    start.positions[2] = slot_offsets(&[[BASE, BASE]; 5], 5).into_iter().map(|l| rank.to_world(l)).collect();
+    start.alive[2] = 5;
+    let turn = "Charge: b turns to close up on a".to_string();
+
+    let (after, log) = fight(start.clone(), NEW);
+    assert!(log.contains(&"Charge: a hits b in the FRONT".to_string()) && log.contains(&turn), "{log:#?}");
+    let [a, b] = [0, 1].map(|u| crate::regiment::block(&after, u).unwrap());
+    assert!((b.facing_rad - a.facing_rad - std::f64::consts::PI).sin().abs() < 1e-6, "square to the charger: {a:?} {b:?}");
+    let off = |(p, w): (&[f64; 3], [f64; 3])| (p[0] - w[0]).hypot(p[2] - w[2]);
+    assert!(after.positions[1].iter().zip(slots(&b)).map(off).all(|d| d < FLUSH_M), "every model of the target stays in its slot");
+    assert!(after.positions[1] != start.positions[1] && after.positions[2] == start.positions[2]);
+
+    let (after, log) = fight_with(start.clone(), NEW, &["Immobile"]);
+    assert!(log.contains(&"Charge: a hits b in the LEFT FLANK".to_string()) && !log.contains(&turn), "{log:#?}");
+    assert_eq!(after.positions[1], start.positions[1], "an Immobile target is never moved");
 }
 
 /// A target without a block has no facing to align with: the charger stops in base contact, still one block.
