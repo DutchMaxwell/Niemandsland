@@ -414,6 +414,7 @@ var opponent_list_missing := false   # the failure may precede the First Steps c
 var _ai_lists: AiLists = null               # where NACHTMAHR's lists come from (bundle, cache, CDN)
 var _solo_fast: bool = SoloGrade.load_fast_ai()   # local pacing preference across tables
 var _solo_auto_saves: bool = false           # A3 (NML-202): skip _solo_prompt_saves' dialog, roll straight to the tray
+var _redeploy_setup := preload("res://scripts/solo/redeploy_setup.gd").new()   # two humans' Re-Deployment before the start
 var _solo_batch: bool = false                # headless sweeps: instant (non-physics) dice + zero pacing holds (implies fast)
 var _solo_core_ai_h: int = 0                 # one-core P3 step 42: the AI activation's board before its move (0 = none)
 var _solo_core_shadow_h: int = 0             # C-3: NML_CORE_SHADOW=1 only - the same board for EVERY OPR AI unit (0 = none)
@@ -17999,6 +18000,11 @@ func _deployment_gate_refuses_start() -> bool:
 		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
 			_table_warn_deployment(opr_army_manager.get_game_units_for_player(slot) if slot >= 0 \
 					else opr_army_manager.get_all_game_units())
+		# two humans: the books' Re-Deployment is answered before the game starts (the engine's tables; host only online for now)
+		if solo_ai_slots.is_empty() and slot < 0 and _solo_engine_automatic():
+			_ensure_solo_controller()
+			if _redeploy_setup.refuses_start(self):
+				return true
 		_set_aside_offtable_ambush()
 		return false
 	var message: String
@@ -18297,6 +18303,8 @@ func _on_start_game_pressed() -> void:
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
 	_deploy_down.clear()   # a new deployment counts its placements afresh
+	if phase != OPRArmyManager.GamePhase.PLAYING:
+		_redeploy_setup.reset()
 	_deploy_first_slot = 0
 	if _roll_off != null:
 		_roll_off.reset()   # a new deployment rolls off again

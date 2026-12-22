@@ -1,0 +1,107 @@
+extends GdUnitTestSuite
+## E2E — Re-Deployment with two humans at one table, on the REAL main.tscn: after all units are deployed, each side holding
+## the rule may remove up to two units and deploy them again, alternating, player 1 opening. The start stays closed until
+## every side has answered.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Setup := preload("res://test/support/redeploy_facade.gd")
+const INCH := 0.0254
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+var _answer := true
+var _asked: Array = []
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_main.child_entered_tree.connect(_answer_prompt)
+	_asked = []
+	_answer = true
+
+
+func after_test() -> void:
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _answer_prompt(node: Node) -> void:
+	if node is PromptCard and (node as PromptCard).title == "Re-Deployment":
+		_asked.append((node as PromptCard).title)
+		node.call_deferred("resolve", _answer)
+
+
+func _unit(pid: int, unit_name: String, at: Vector3, rules: Array = []) -> GameUnit:
+	var u: GameUnit = E2EBoot.make_unit(_main, pid, unit_name, [at])
+	u.unit_properties.merge({"special_rules": rules, "game_system": "gff", "faction_folder": "battle_brothers"}, true)
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	return u
+
+
+func _press_start() -> void:
+	Setup.press_start(_main)
+	await _runner.simulate_frames(6)
+
+
+func _playing() -> bool:
+	return int(_main.opr_army_manager.game_phase) == int(OPRArmyManager.GamePhase.PLAYING)
+
+
+func _count(needle: String) -> int:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains(needle)).size()
+
+
+func test_the_start_waits_until_the_carrier_side_has_redeployed_and_passed(timeout := 120000) -> void:
+	var carrier := _unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var friend := _unit(1, "Friend", Vector3(-0.3, 0, 0.3))
+	_unit(2, "Enemy", Vector3(0.3, 0, 0))
+	await _press_start()
+	assert_bool(_playing()).override_failure_message("the start waits for Re-Deployment").is_false()
+	assert_int(_asked.size()).is_equal(1)
+	E2EBoot.place_unit_at(friend, Vector3(-0.3, 0, -0.3))
+	_answer = false   # the second unit of the side: it passes
+	await _press_start()
+	assert_int(_count("Re-Deployment: P1 removes Friend and deploys it again")).is_equal(1)
+	assert_int(_asked.size()).is_equal(2)
+	assert_int(_count("Re-Deployment: P1 passes")).is_equal(1)
+	assert_bool(_playing()).is_false()
+	await _press_start()
+	assert_bool(_playing()).override_failure_message("every side answered: the game starts").is_true()
+	assert_bool(carrier.is_activated).is_false()
+
+
+func test_two_moved_units_are_refused_and_sides_alternate(timeout := 120000) -> void:
+	var a := _unit(1, "Alpha", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var b := _unit(1, "Bravo", Vector3(-0.3, 0, 0.3))
+	var c := _unit(2, "Charlie", Vector3(0.3, 0, 0), ["Re-Deployment"])
+	await _press_start()
+	E2EBoot.place_unit_at(a, Vector3(-0.3, 0, -0.3))
+	E2EBoot.place_unit_at(b, Vector3(-0.3, 0, -0.45))
+	await _press_start()
+	assert_int(_count("removes")).override_failure_message("two units at once are no re-deployment").is_equal(0)
+	assert_bool(_playing()).is_false()
+	E2EBoot.place_unit_at(b, Vector3(-0.3, 0, 0.3))
+	await _press_start()
+	assert_int(_count("Re-Deployment: P1 removes Alpha")).is_equal(1)
+	E2EBoot.place_unit_at(c, Vector3(0.3, 0, -0.3))   # the other side answers next
+	await _press_start()
+	assert_int(_count("Re-Deployment: P2 removes Charlie")).is_equal(1)
+	_answer = false
+	await _press_start()
+	await _press_start()
+	assert_bool(_playing()).is_true()
+
+
+func test_a_manual_table_starts_at_once(timeout := 120000) -> void:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	await _press_start()
+	assert_int(_asked.size()).is_equal(0)
+	assert_bool(_playing()).is_true()
