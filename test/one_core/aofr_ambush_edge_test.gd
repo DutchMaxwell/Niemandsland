@@ -42,8 +42,8 @@ func _log_text() -> String:
 	return text
 
 
-func _carrier(pid: int, unit_name: String, rules: Array) -> GameUnit:
-	var u := E2EBoot.make_unit(_main, pid, unit_name, [Vector3.ZERO])
+func _carrier(pid: int, unit_name: String, rules: Array, at: Vector3 = Vector3.ZERO) -> GameUnit:
+	var u := E2EBoot.make_unit(_main, pid, unit_name, [at])
 	u.unit_properties["game_system"] = "aofr"
 	u.unit_properties["faction_folder"] = "dwarves"
 	u.unit_properties["special_rules"] = rules
@@ -107,6 +107,27 @@ func test_a_regiments_ambush_human_arrival_mid_table_warns_the_edge_band_from_th
 			assert_str(text).contains("Ambush arrivals must land within 1\" of a table edge")
 		else:
 			assert_str(text).not_contains("Lurkers 203's closest base")
+
+
+func test_the_edge_warning_measures_a_rectangular_base_by_its_edge() -> void:
+	AiActRecorder.rules_epoch = AMBUSH_EPOCH
+	var table := ArrivalFacade.table_rect(_main)
+	var half_short := 12.5 * 0.001
+	var flush := _carrier(1, "Flush 204", ["Ambush"], Vector3(0.0, 0.0, table.position.y + half_short))
+	flush.unit_properties["base_is_oval"] = true
+	flush.unit_properties["base_width_mm"] = 50
+	flush.unit_properties["base_depth_mm"] = 25
+	ArrivalFacade.warn_ambush_proximity(_main, flush)
+	assert_str(_log_text()).not_contains("Flush 204's closest base")
+	var away := _carrier(1, "Away 204", ["Ambush"], Vector3(0.0, 0.0, table.position.y + half_short + 1.5 * INCH))
+	away.unit_properties["base_is_oval"] = true
+	away.unit_properties["base_width_mm"] = 50
+	away.unit_properties["base_depth_mm"] = 25
+	ArrivalFacade.warn_ambush_proximity(_main, away)
+	var text := _log_text()
+	assert_str(text).contains("Away 204's closest base")
+	assert_str(text).contains("stands 1.5\" from the nearest table edge")
+	assert_str(text).contains("Ambush arrivals must land within 1\" of a table edge")
 
 
 func test_an_infiltrator_human_arrival_names_its_six_inch_edge_band_from_its_epoch() -> void:

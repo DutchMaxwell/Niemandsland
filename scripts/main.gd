@@ -11845,47 +11845,20 @@ func _solo_reserve_table_presence() -> Dictionary:
 func _solo_warn_ambush_proximity(gu: GameUnit, mission: bool = false) -> void:
 	if solo_controller == null or battle_log == null or opr_army_manager == null:
 		return
-	# The ring this arrival must keep, base to base: its own (GF v3.6 p.13 Ambush "over 9\" away from enemy units";
-	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
-	# 12\" away from this model's unit"). The worst shortfall is named.
-	# D7 (M4/M5): the rules core names the enemy units on the table (`arrival_projection_of`), judges the breach and the
-	# Ambush Beacon waiver (`NmlCore.arrival_warning`); the table measures each enemy's gap and words the line.
 	var rings: Dictionary = SoloController.arrival_rings_of(gu)
 	var own_in: float = float(rings["ring_m"]) / SoloController.INCHES_TO_METERS
-	var band_m: float = float(rings.get("edge_band_m", 0.0))
 	var edge_warned := false
-	var edge_gap_m := INF
-	if band_m > 0.0 and not mission:
-		var trect: Rect2 = _table_rect()
-		for c in [gu] + (gu.get_attached_heroes() if gu.has_method("get_attached_heroes") else []):
-			var member := c as GameUnit
-			if member == null:
-				continue
-			for m in member.get_alive_models():
-				var mi := m as ModelInstance
-				if mi != null and mi.node != null and is_instance_valid(mi.node):
-					var p: Vector3 = mi.node.global_position
-					var r: float = SoloController.model_base_radius_m(mi)
-					edge_gap_m = minf(edge_gap_m, minf(minf(p.x - trect.position.x, trect.end.x - p.x),
-						minf(p.z - trect.position.y, trect.end.y - p.z)) - r)
-	if band_m > 0.0 and not mission:
-		# AoF: Regiments Advanced Rules 3.6.1 Ambush / Infiltrate: the closest base must stand within the edge band.
-		# The table measures the closest base to the table edge; the core judges the breach and this only words it.
-		var edge: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_edge_breach",
-			edge_gap_m / SoloController.INCHES_TO_METERS, band_m / SoloController.INCHES_TO_METERS)
+	if not mission and float(rings.get("edge_band_m", 0.0)) > 0.0:
+		var edge: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_edge_breach", JSON.stringify({
+			"bases": gu.get_alive_models_with_attached().map(func(m: ModelInstance) -> Array: return _judged_base(m)),
+			"board_w_in": _deploy_board_in().x, "board_d_in": _deploy_board_in().y, "band_in": float(rings.get("edge_band_m", 0.0)) / SoloController.INCHES_TO_METERS, "epoch": AiActRecorder.rules_epoch}))
 		if not edge.is_empty():
 			edge_warned = true
-			if _scenario_mode:
-				lesson_placement_result.emit("ambush", gu, edge)
-			var label := "Infiltrate" if gu.has_special_rule(SoloController.RULE_INFILTRATE) \
-				or bool(SoloController.reserve_claim_of(gu)["infiltrate_alias"]) else "Ambush"
-			var gap_in := float(edge["gap_in"])
-			var where := ("stands %.1f\" from the nearest table edge" % gap_in) if gap_in >= 0.0 \
-				else ("hangs %.1f\" off the table" % -gap_in)
-			_warn_table_rule(
-				"⚠ %s's closest base %s — %s arrivals must land within %d\" of a table edge (%s); move it to an edge (or house-rule it)" % [
-					gu.get_name(), where, label, int(round(float(edge["band_in"]))),
-					OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
+			if _scenario_mode: lesson_placement_result.emit("ambush", gu, edge)
+			_warn_table_rule("⚠ %s's closest base %s — %s arrivals must land within %d\" of a table edge (%s); move it to an edge (or house-rule it)" % [
+				gu.get_name(), ("stands %.1f\" from the nearest table edge" if float(edge["gap_in"]) >= 0.0 else "hangs %.1f\" off the table") % absf(float(edge["gap_in"])),
+				"Infiltrate" if gu.has_special_rule(SoloController.RULE_INFILTRATE) or bool(SoloController.reserve_claim_of(gu)["infiltrate_alias"]) else "Ambush",
+				int(round(float(edge["band_in"]))), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 	var enemies: Array = []
 	for e in solo_controller.arrival_projection_of(solo_controller.ai_slot)["enemy_units"]:
 		var eu := e as GameUnit

@@ -5570,6 +5570,20 @@ impl JudgedBase {
             semi_x: self.semi_x, semi_z: self.semi_z, yaw: self.yaw,
         }
     }
+
+    /// Axis-aligned half extents of the true base shape, metres.
+    fn edge_extent_m(&self) -> (f64, f64) {
+        if self.square {
+            let (s, c) = f64::from(self.yaw).sin_cos();
+            (c.abs() * self.semi_x + s.abs() * self.semi_z, s.abs() * self.semi_x + c.abs() * self.semi_z)
+        } else if self.oval {
+            let (s, c) = f64::from(self.yaw).sin_cos();
+            (((self.semi_x * c).powi(2) + (self.semi_z * s).powi(2)).sqrt(),
+             ((self.semi_x * s).powi(2) + (self.semi_z * c).powi(2)).sqrt())
+        } else {
+            (self.radius, self.radius)
+        }
+    }
 }
 
 /// Where a hand-placed unit must stand: within 12" of its own table edge (`neg_z`: the edge at -z), a catalogue style's
@@ -6133,23 +6147,29 @@ pub fn arrival_breach(own_in: f64, enemies: &[(f64, f64)]) -> Option<ArrivalBrea
     worst
 }
 
-/// D7 (M7) — the edge band breach of a human Ambush arrival: `gap_in` is the closest base's distance to the nearest
-/// table edge (negative when a base hangs off it), `band_in` the rule's allowed band. AoF: Regiments Advanced Rules
-/// 3.6.1 Ambush "may be deployed within 1\" of any table edge"; the band is read from `arrival_rings` (`edge_band_m`).
+/// D7 (M7) — the edge band breach of a human Ambush arrival, inches: `bases` are the judged bases of the unit and its
+/// joined Heroes, `board_w_in` / `board_d_in` the table (centred on the origin), `band_in` the rule's allowed band. The
+/// closest base edge is measured from the true base shape (round, oval or yawed square), not its circumscribing radius.
+/// AoF: Regiments Advanced Rules 3.6.1 Ambush "may be deployed within 1\" of any table edge".
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct ArrivalEdgeBreach {
     pub gap_in: f64,
     pub band_in: f64,
 }
 
-/// Whether a human arrival's closest base stands outside its edge band; `None` = no band or within it. Warned and
-/// allowed (maintainer ruling 29.11.): this judges, it never refuses.
-pub fn arrival_edge_breach(gap_in: f64, band_in: f64) -> Option<ArrivalEdgeBreach> {
-    if band_in > 0.0 && gap_in.is_finite() && (gap_in < 0.0 || gap_in > band_in + 1e-6) {
-        Some(ArrivalEdgeBreach { gap_in, band_in })
-    } else {
-        None
+/// Whether a human arrival's closest base edge stands outside its edge band; `None` = no band, a non-finite base, or
+/// within the band. Warned and allowed (maintainer ruling 29.11.): this judges, it never refuses.
+pub fn arrival_edge_breach(bases: &[JudgedBase], board_w_in: f64, board_d_in: f64, band_in: f64) -> Option<ArrivalEdgeBreach> {
+    if !band_in.is_finite() || band_in <= 0.0 || !board_w_in.is_finite() || !board_d_in.is_finite()
+        || board_w_in <= 0.0 || board_d_in <= 0.0 {
+        return None;
     }
+    let (half_w, half_d) = (board_w_in / 2.0 * crate::IN2M, board_d_in / 2.0 * crate::IN2M);
+    let gap_in = bases.iter().filter(|b| b.pos.0.is_finite() && b.pos.1.is_finite()).map(|b| {
+        let (ex, ez) = b.edge_extent_m();
+        (half_w - b.pos.0.abs() - ex).min(half_d - b.pos.1.abs() - ez) / crate::IN2M
+    }).fold(f64::INFINITY, f64::min);
+    (gap_in.is_finite() && (gap_in < -1e-6 || gap_in > band_in + 1e-6)).then_some(ArrivalEdgeBreach { gap_in, band_in })
 }
 
 /// D7 (M5) — one model's nearest friendly beacon (`SoloController.beacon_cover`).

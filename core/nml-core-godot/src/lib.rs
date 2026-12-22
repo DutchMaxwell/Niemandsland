@@ -3166,13 +3166,25 @@ impl NmlCore {
         d
     }
 
-    /// D7 (M7) — the edge band breach of a human Ambush or Infiltrate arrival (`deployment::arrival_edge_breach`):
-    /// `gap_in` the closest base's distance to the nearest table edge, `band_in` the allowed edge band. `{}` when no
-    /// band applies or the unit stands within it, else `{"gap_in", "band_in"}`. The rule is the core's; this only converts.
+    /// D7 (M7) — the edge band breach of a human Ambush or Infiltrate arrival (`deployment::arrival_edge_breach`).
+    /// `query_json`: `{"bases": [base...], "board_w_in", "board_d_in", "band_in", "epoch"}`, a base `[x_m, z_m, radius_m,
+    /// oval, semi_x_m, semi_z_m, yaw, square]` as for `deploy_break`. `{}` when no band applies or every base edge is
+    /// within it, else `{"gap_in", "band_in"}`. The rule is the core's; this only converts.
     #[func]
-    fn arrival_edge_breach(&self, gap_in: f64, band_in: f64) -> VarDictionary {
+    fn arrival_edge_breach(&self, query_json: GString) -> VarDictionary {
+        use nml_core::deployment::JudgedBase;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let epoch = u32::try_from(q["epoch"].as_i64().unwrap_or(0)).unwrap_or(0);
+        let block_on = nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
+        let f = |b: &serde_json::Value, i: usize| b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let bases: Vec<JudgedBase> = q["bases"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(|b| JudgedBase {
+            pos: (b.get(0).and_then(serde_json::Value::as_f64).unwrap_or(f64::NAN), f(b, 1)), radius: f(b, 2),
+            oval: b.get(3).and_then(|v| v.as_bool()).unwrap_or(false), semi_x: f(b, 4), semi_z: f(b, 5),
+            yaw: f(b, 6) as f32, square: block_on && b.get(7).and_then(|v| v.as_bool()).unwrap_or(false),
+        }).collect();
         let mut d = VarDictionary::new();
-        if let Some(b) = nml_core::deployment::arrival_edge_breach(gap_in, band_in) {
+        if let Some(b) = nml_core::deployment::arrival_edge_breach(&bases, q["board_w_in"].as_f64().unwrap_or(0.0),
+            q["board_d_in"].as_f64().unwrap_or(0.0), q["band_in"].as_f64().unwrap_or(0.0)) {
             d.set("gap_in", b.gap_in);
             d.set("band_in", b.band_in);
         }

@@ -4,8 +4,8 @@
 //! distance is (ADV p.5); one epoch below, in AoF, in GF and for a mission reserve, the old arrival stays.
 use crate::acts::{PENDING_EPOCH_AOFR_AMBUSH_EDGE as NEW, PENDING_EPOCH_AOFR_INFILTRATE_EDGE as INFILTRATE};
 use crate::deployment::{
-    arrival_edge_breach, arrival_rings, arrive_one_plan_for_facts, edge_band_zone, may_arrive, ArrivalEdgeBreach,
-    ArrivalEnemy, ArrivalFacts, ArrivalZone, HeldReserve, MissionArrival, Rect,
+    arrival_edge_breach, arrival_rings, arrive_one_plan_for_facts, edge_band_zone, may_arrive, ArrivalEnemy,
+    ArrivalFacts, ArrivalZone, HeldReserve, JudgedBase, MissionArrival, Rect,
 };
 use crate::rules::Registries;
 use crate::state::Profile;
@@ -106,16 +106,29 @@ fn an_aofr_regiment_ambusher_searches_the_one_inch_edge_band() {
     assert!(!edge_band_zone(&table, 1.0 * IN2M).admits(spot_old, radius_old, &[], BASE_R), "{spot_old:?}");
 }
 
-/// AoF: Regiments Advanced Rules 3.6.1 Ambush "within 1\" of any table edge": the human warning names the edge breach
-/// when the closest base stands outside the band; exactly on the band, inside it, or without a band stays quiet.
+fn rect_base(x_in: f64, z_in: f64) -> JudgedBase {
+    JudgedBase {
+        pos: (x_in * IN2M, z_in * IN2M), radius: ((0.025f64).powi(2) + (0.0125f64).powi(2)).sqrt(), oval: false,
+        semi_x: 0.025, semi_z: 0.0125, yaw: 0.0, square: true,
+    }
+}
+
+/// AoF: Regiments Advanced Rules 3.6.1 Ambush "within 1\" of any table edge": the closest base is measured by its true
+/// edge, not its circumscribing radius: a 25x50 mm base flush with the edge does not breach, one 1.5" away does.
 #[test]
-fn the_human_edge_band_breach_is_judged_by_the_core() {
-    assert_eq!(arrival_edge_breach(0.5, 1.0), None);
-    assert_eq!(arrival_edge_breach(1.0, 1.0), None);
-    assert_eq!(arrival_edge_breach(1.01, 1.0), Some(ArrivalEdgeBreach { gap_in: 1.01, band_in: 1.0 }));
-    assert_eq!(arrival_edge_breach(2.0, 0.0), None);
-    assert_eq!(arrival_edge_breach(f64::INFINITY, 1.0), None);
-    assert_eq!(arrival_edge_breach(-0.2, 1.0), Some(ArrivalEdgeBreach { gap_in: -0.2, band_in: 1.0 }));
+fn the_human_edge_band_breach_measures_the_base_edge() {
+    let short_in = 0.0125 / IN2M;
+    let flush = rect_base(0.0, -24.0 + short_in);
+    assert_eq!(arrival_edge_breach(&[flush], 72.0, 48.0, 1.0), None);
+    let away = rect_base(0.0, -24.0 + short_in + 1.5);
+    let b = arrival_edge_breach(&[away], 72.0, 48.0, 1.0).expect("1.5 in from the edge breaks the 1 in band");
+    assert!((b.gap_in - 1.5).abs() < 1e-6, "gap {}", b.gap_in);
+    assert_eq!(b.band_in, 1.0);
+    let off = rect_base(0.0, -24.0 + short_in - 0.2);
+    let b = arrival_edge_breach(&[off], 72.0, 48.0, 1.0).expect("a base hanging off the table breaks the band");
+    assert!((b.gap_in + 0.2).abs() < 1e-6, "gap {}", b.gap_in);
+    assert_eq!(arrival_edge_breach(&[away], 72.0, 48.0, 0.0), None);
+    assert_eq!(arrival_edge_breach(&[away], 72.0, 48.0, f64::INFINITY), None);
 }
 
 /// GF/AoF Core Rules 3.6.1 p.2 Ambush: "At the start of any round after the first".
