@@ -346,10 +346,6 @@ var _solo_model_pick: Dictionary = {}        # B5: {unit, chain, recommended, ou
 # every attack in the game shares those functions, and a leaked flag would rewrite an unrelated save.
 var _solo_takedown_solo: Dictionary = {}     # {unit, index, model} or {}
 var _solo_strike_closest := false   # army books 3.6.1: this melee strike is a charge at the closest valid target
-## Sweep F row `Fortified Aura` (epoch 55) — the loss line's once-guard: the
-## demotion is a STATE, logged on the first save batch it bites, cleared
-## while a bearer is alive again (a revived bearer re-projects the aura).
-var _solo_fortified_aura_loss_logged: Dictionary = {}
 var _solo_deploy_fsm: Dictionary = {}        # click-driven deployment machine (side/main/scout/done — maintainer flow 2026-07-23)
 var _solo_deploy_ui: CanvasLayer = null      # the deployment hand-over panel (label + up to two buttons)
 var _solo_deploy_ui_label: Label = null
@@ -7278,25 +7274,6 @@ func _solo_confirm_strike_back(defender: GameUnit, charger: GameUnit, counter_fi
 	return strike
 
 
-## Sweep F row `Fortified Aura` (epoch 55): the save seam's bearer-liveness answer ("" = benefit live, else the dead aura entry's name); the rule is
-## `RulesRegistry.fortified_aura_dead_bearer` (H-14: the one-core slice reads it too).
-static func fortified_aura_dead_bearer(defender: GameUnit, source_rule: String) -> String:
-	return RulesRegistry.fortified_aura_dead_bearer(defender, source_rule)
-
-
-## The loss line's once-guard (rules-must-log): the demotion is a STATE —
-## logged on the first save batch it bites, never per batch. The seam clears
-## the guard while a bearer is alive again.
-func _solo_fortified_aura_loss_log(defender: GameUnit, aura_name: String) -> void:
-	var key := defender.get_instance_id()
-	if bool(_solo_fortified_aura_loss_logged.get(key, false)):
-		return
-	_solo_fortified_aura_loss_logged[key] = true
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"%s: bearer killed -> benefit lost" % aura_name, true)
-
-
 ## The human's Takedown model pick (GF v3.5.1 p.14) — B5 (test game 2, decided): a real CLICK on the
 ## model in the target unit (hero / upgrade bearer), not a two-option dialog. Right-click takes the
 ## EV-recommended model. TC-023: the pool spans the whole JOINED CHAIN — an attached hero is his own
@@ -12857,7 +12834,7 @@ func _on_next_round() -> void:
 	_show_action_confirm(
 		next_round_button_label(rnd, fin),
 		next_round_confirm_body(rnd, fin, left),
-		next_round_button_label(rnd, fin), _do_next_round)
+		next_round_button_label(rnd, fin), _do_next_round.bind(rnd))
 
 
 ## Advances the game round (OPR bookkeeping; clears all activations), refreshes
@@ -12868,7 +12845,10 @@ func _on_next_round() -> void:
 ## The old direct advance_round() skipped all of it, so manually staged states (a
 ## hand-marked Shaken unit) never saw their round-start rolls — which also made the
 ## button useless as a TESTING lever for round-gated rules (maintainer request).
-func _do_next_round() -> void:
+## `asked_in`: the round the press belongs to. Online both players may press for the same round; the late one is dropped.
+func _do_next_round(asked_in := 0) -> void:
+	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
+		return
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.charge_pending(self):
 		return
 	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
@@ -12876,7 +12856,7 @@ func _do_next_round() -> void:
 	# advancing its own state (removes the any_peer double advance).
 	if _online_turn_room() and not _turn_is_host():
 		if network_manager != null:
-			network_manager.send_command("request_next_round", {}, 0)
+			network_manager.send_command("request_next_round", {"round": opr_army_manager.current_round}, 0)
 		return
 	if _solo_alternation_active():
 		_ensure_solo_controller()
@@ -16254,8 +16234,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "request_next_round":
 		# 3.3b: a guest asked the host to advance — only the host runs the end-round path, then
 		# broadcasts sync_round_advance for the guests to apply.
-		if _online_turn_room() and _turn_is_host():
-			_do_next_round()
+		if _online_turn_room() and _turn_is_host() and payload is Dictionary:
+			_do_next_round(int((payload as Dictionary).get("round", 0)))
 	elif type == "request_ambush_turn" and payload is Dictionary:
 		# 3.4b: the host asked THIS machine (the owner) to run its own Ambush prompt; the bare call
 		# starts the coroutine, which answers with ambush_turn_done when done.
