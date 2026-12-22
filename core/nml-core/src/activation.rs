@@ -1551,6 +1551,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if enforce { return ActStep::Refused { index: at_intent, reason: reason.into() }; }
         moved.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
     }
+    let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced: None, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
@@ -1560,7 +1561,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         // From `EPOCH_115_PLACED_CHARGE` the placed CHARGE is the landing (sim.rs), so it must reach base contact; below it
         // the core makes its own charge move and the placement is not checked for contact (recorded replays unchanged).
         if kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
-            if let Some(tid) = charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
+            if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = state.clone();
                 let host_n = trial.positions[si].len();
                 if seams.hero_attach && p.len() == placed_chain_len(&trial, si) {
@@ -1572,6 +1573,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     }
                 }
                 trial.positions[si] = p.iter().take(host_n).copied().collect();
+                // Only live placement brings landing geometry. Check contact after the same validated jump as combat.
+                if let (false, Some(Input::TeleportSpace { from, table })) = (paid_beats, t.get(at_intent - 1)) {
+                    let mut tray = Tray::supplied(Vec::new());
+                    tray.teleport_space(*from, table);
+                    crate::sim::teleport_beat(statics, &mut trial, si, &action, seams, Some(&mut (&mut tray, &mut crate::dice::ShootResult::default())), Cover::Board(terrain));
+                }
                 let target = crate::sim::charge_target_unit(&trial, tid, seams);
                 if crate::sim::engage_gap_in(&trial, si, target, seams) > crate::sim::MELEE_ENGAGE_IN {
                     return ActStep::Refused {
@@ -1582,7 +1589,6 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             }
         }
     }
-    let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced: None, teleport };
     let faces: Vec<Vec<u8>> = t.iter().filter_map(|x| if let Input::Faces(f) = x { Some(f.clone()) } else { None }).collect();
     // The spike's non-tray seed: a plain activation never draws from it.
     let reached_wound = std::cell::RefCell::new(Vec::new());
