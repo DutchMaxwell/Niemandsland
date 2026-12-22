@@ -5,7 +5,9 @@
 use super::*;
 use crate::acts::CURRENT_RULES_EPOCH as LIVE;
 use crate::acts::EPOCH_174_SPINOFF_361 as NEW;
+use crate::acts::PENDING_EPOCH_AOFR_BRACE_FRONT as AOFR_BRACE;
 use crate::acts::PENDING_EPOCH_AOFR_EDITION_361 as AOFR_NEW;
+use crate::acts::PENDING_EPOCH_AOFR_PARRY_FRONT as AOFR_PARRY;
 use crate::combat::{conditional_ap_bonus_vs, CondApTarget};
 
 const OLD: u32 = NEW - 1;
@@ -225,4 +227,46 @@ fn aofr_361_lustbound_and_highborn_swap_quick_and_royal_legion() {
     let bands = old.move_rule_mods.expect("Highborn old move bands");
     assert_eq!((bands.advance, bands.rush), (2.0, 2.0), "aofr/high_elves Highborn one below");
     assert_eq!((old.royal_legion_range_in, old.royal_legion_charge_in), (0.0, 0.0), "aofr/high_elves Highborn one below");
+}
+
+#[test]
+fn aofr_361_counter_brace_and_parry_rows_gate_on_their_pending_epochs() {
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    for epoch in [LIVE, AOFR_BRACE - 1] {
+        reg.set_rules_epoch(epoch);
+        let m = reg.rules_for("aofr");
+        assert!(m.lookup("", "Brace").is_none(), "Brace must stay unread at {epoch}");
+        assert!(m.lookup("", "Parry").is_none(), "Parry must stay unread at {epoch}");
+    }
+    reg.set_rules_epoch(AOFR_BRACE);
+    let brace = reg.rules_for("aofr").lookup("", "Brace").expect("Brace at 211");
+    assert_eq!((brace.param_i("front_rows", 0), brace.param_b("front_only"), brace.param_b("not_fatigued")), (2, true, true));
+    assert!(reg.rules_for("aofr").lookup("", "Parry").is_none(), "Parry still unread at 211");
+    reg.set_rules_epoch(AOFR_PARRY);
+    let parry = reg.rules_for("aofr").lookup("", "Parry").expect("Parry at 212");
+    assert_eq!((parry.param_s("rating"), parry.param_b("front_only")), ("X", true));
+    reg.set_rules_epoch(AOFR_OLD);
+    assert_eq!(reg.rules_for("aofr").lookup("", "Counter").unwrap().param_i("impact_reduction_per_model", 0), 1);
+    reg.set_rules_epoch(AOFR_NEW);
+    let counter = reg.rules_for("aofr").lookup("", "Counter").expect("Counter at 216");
+    assert!(counter.param_b("strikes_first") && counter.params.get("impact_reduction_per_model").is_none());
+}
+
+#[test]
+fn aofr_361_e24_copy_rows_switch_at_the_pending_epoch() {
+    let old = carrier("aofr", "goblins", "Surprise Attack", AOFR_OLD).surprise_attack.expect("old Surprise Attack");
+    let new = carrier("aofr", "goblins", "Surprise Attack", AOFR_NEW).surprise_attack.expect("new Surprise Attack");
+    assert_eq!((old.range_in, new.range_in), (6.0, 12.0));
+    let old = carrier("aofr", "kingdom_of_angels", "Angelic Blessing", AOFR_OLD).ctx;
+    let new = carrier("aofr", "kingdom_of_angels", "Angelic Blessing", AOFR_NEW).ctx;
+    assert!(!old.regen_gate_unmoved && new.regen_gate_unmoved);
+    assert_eq!((old.regen_target_spell, new.regen_target_spell), (4, 2));
+    let old = carrier("aofr", "shadow_stalkers", "Shadowborn", AOFR_OLD).ctx;
+    let new = carrier("aofr", "shadow_stalkers", "Shadowborn", AOFR_NEW).ctx;
+    assert!(!old.ranged_shroud_unmoved && new.ranged_shroud_unmoved);
+    assert_eq!(new.ranged_shroud_name, "Shadowborn");
+    let old = carrier("aofr", "dwarves", "Enhanced Sturdy", AOFR_OLD).ctx;
+    let new = carrier("aofr", "dwarves", "Enhanced Sturdy", AOFR_NEW).ctx;
+    assert_eq!((old.shielded, new.shielded), (false, true));
+    assert_eq!((old.shielded_bonus(), new.shielded_bonus()), (0, 1));
 }
