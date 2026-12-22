@@ -1986,7 +1986,7 @@ func solo_begin_pass(unit: GameUnit) -> void:
 		return
 	var opponent := TwoHumanTurn.new().other(slot) if two else solo_controller.ai_slot
 	var own_left: int = solo_controller.units_left_for(slot)   # passengers aboard still owe an activation
-	var opponent_left: int = solo_controller.eligible_units_for(opponent).size()
+	var opponent_left: int = solo_controller.units_left_for(opponent)
 	var refusal: String = SoloController.delayed_action_refusal(
 		SoloController.delayed_action_member_of(u) != null, u.is_activated,
 		SoloController.delayed_action_used_this_round(u, round_no), opponent_left, own_left)

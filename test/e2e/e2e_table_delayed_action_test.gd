@@ -75,3 +75,23 @@ func test_guest_requests_host_checks_and_returns_stamp_and_turn() -> void:
 	assert_str(t.main.hotseat_turn_refusal(2)).is_empty()
 	assert_bool(SoloController.delayed_action_used_this_round(u, 1)).is_true()
 	assert_bool(u.is_activated).is_false()
+
+
+func test_pass_counts_passengers_on_either_side(side: int, own_cargo: bool, test_parameters := [
+		[1, false], [2, false], [1, true], [2, true]]) -> void:
+	t = await SkirmishTable.boot(self, "H")
+	SoloHarness.turn_token(t.main, side)
+	var u := t.unit("gff", side, "Watch", 2, 1, -6, 0, {}, ["Delayed Action", "Transport(6)"])
+	u.unit_properties["faction_folder"] = "city_runners"
+	var ride := t.unit("gff", 3 - side, "Ride", 1, 1, 6, 0, {}, ["Transport(6)"])
+	var cargo := t.unit("gff", 3 - side, "Riders", 1, 1, 6, 1)
+	if not own_cargo:
+		cargo.unit_properties["embarked_in"] = ride.unit_id
+	if own_cargo:
+		var friends := t.unit("gff", side, "Friends", 1, 1, -6, 1)
+		friends.unit_properties["embarked_in"] = u.unit_id
+	await t.main.solo_begin_pass(u)
+	assert_bool(SoloController.delayed_action_used_this_round(u, 1)).is_equal(not own_cargo)
+	assert_str(t.main.hotseat_turn_refusal(side if own_cargo else 3 - side)).is_empty()
+	if not own_cargo:
+		assert_int(t.count("Delayed Action: Watch passes the turn — the opponent has 2 units left to activate, you have 1")).is_equal(1)
