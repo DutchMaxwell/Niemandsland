@@ -31,11 +31,12 @@ func _army(units: Array) -> OPRArmyManager:
 	return army
 
 
-func _make_regiment(army: OPRArmyManager, uid: String, yaw: float, pos: Vector3) -> Regiment:
+func _make_regiment(army: OPRArmyManager, uid: String, yaw: float, pos: Vector3, pid: int = 1,
+		count: int = 10) -> Regiment:
 	var positions: Array = []
-	for i in 10:
+	for i in count:
 		positions.append(pos)
-	var gu := _unit(1, positions, uid, "aofr")
+	var gu := _unit(pid, positions, uid, "aofr")
 	gu.unit_properties.merge({"regiment_mode": true, "base_is_square": true,
 		"base_width_mm": 25, "base_depth_mm": 25, "base_size_round": 25}, true)
 	army.game_units[gu.unit_id] = gu
@@ -130,3 +131,28 @@ func test_a_deploy_query_uses_the_tray_yaw_and_loose_units_keep_the_model_yaw() 
 	army.game_units[loose.unit_id] = loose
 	loose.models[0].node.rotation.y = 0.4
 	assert_float(sc._deploy_facing_rad(loose, loose.models[0].node)).is_equal_approx(0.4, 0.0001)
+
+
+## The live finish door sends the tray yaw: a pivoted oval regiment overlaps a fixed base at its
+## tray yaw (PI/2) but not at the model's local yaw (0), so a lost facing fails the core's verdict.
+func test_deploy_finish_query_carries_the_tray_yaw() -> void:
+	var army := _army([])
+	var reg := _make_regiment(army, "Block", PI / 2.0, Vector3.ZERO, 2, 1)
+	var gu: GameUnit = reg.game_unit
+	gu.unit_properties.merge({"base_is_oval": true, "base_is_square": false,
+		"base_width_mm": 60, "base_depth_mm": 35}, true)
+	var human := _unit(1, [Vector3(0.0, 0.0, 0.045)], "Human", "gf")
+	human.unit_properties.merge({"base_size_round": 32, "base_is_oval": false}, true)
+	army.game_units[human.unit_id] = human
+	var sc: SoloController = auto_free(SoloController.new())
+	add_child(sc)
+	sc.setup(army, null, null, 1, 2)
+	assert_float((gu.models[0] as ModelInstance).node.rotation.y) \
+		.override_failure_message("fixture: the model's local yaw is the fallback").is_equal_approx(0.0, 0.0001)
+	var offenders: Array = sc.deploy_finish(true)
+	var reasons := PackedStringArray()
+	for entry in offenders:
+		if (entry as Dictionary)["unit"] == gu:
+			reasons = (entry as Dictionary)["reasons"]
+	assert_bool(reasons.has("overlaps another unit")) \
+		.override_failure_message("deploy_finish lost the tray yaw: %s" % [offenders]).is_true()
