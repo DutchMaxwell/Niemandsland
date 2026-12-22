@@ -4173,6 +4173,7 @@ static func close_session(main, unit_id: String) -> void:
 		core.release(int(_sessions[unit_id]["handle"]))
 	_free_fall_ring(_sessions[unit_id])
 	_sessions.erase(unit_id)
+	_ending.erase(unit_id)
 	if main != null and str(main.get("_movement_cap_picked_for")) == unit_id:
 		main.set("_movement_cap_picked_for", "")   # a mode pressed in this activation is not the next one's declaration
 	if main != null and main.save_manager != null:

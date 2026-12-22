@@ -252,3 +252,67 @@ func test_manual_activation_does_not_prompt_or_move() -> void:
 	assert_bool(_asked).is_false()
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
 	assert_vector(u.models[0].node.global_position).is_equal(Vector3.ZERO)
+
+
+func _finish_with_landing(u: GameUnit, resumed: Array) -> void:
+	await _main.radial_menu_controller.card_end_activation(u)
+	resumed.append(true)
+
+
+func test_next_round_discards_the_open_landing_instead_of_answering_it() -> void:
+	_unit(2, "Guard", Vector3.LEFT * 2 * INCH, "gff")
+	var u := _unit(1, "Scout", Vector3.ZERO, "gff")
+	u.unit_properties.merge({"faction_folder": "wormhole_daemons_of_change", "special_rules": ["Teleport"]}, true)
+	await _main.radial_menu_controller.card_start_activation(u)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var resumed := []
+	_finish_with_landing(u, resumed)
+	await _runner.simulate_frames(2)
+	assert_bool(_main.has_node("TeleportLanding")).is_true()
+	(_main.get_node("UI/HUD/TopBar").items()["next"] as Button).pressed.emit()
+	await _runner.simulate_frames(2)
+	var prompt := SoloHarness.action_confirm(_main)
+	assert_object(prompt).is_not_null()
+	prompt.ok_button.pressed.emit()
+	await _runner.simulate_frames(4)
+	assert_int(_main.opr_army_manager.current_round).is_equal(2)
+	assert_bool(_main.has_node("TeleportLanding")).is_false()
+	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
+	assert_bool(_main.find_children("*", "Button", true, false).any(func(b): return b.is_visible_in_tree() and b.text == "Skip")).is_false()
+	_click(Vector3.RIGHT * 2 * INCH)
+	await _runner.simulate_frames(2)
+	assert_array(resumed).is_empty()
+	assert_bool(u.is_activated).is_false()
+	assert_vector(u.models[0].node.global_position).is_equal(Vector3.ZERO)
+	assert_bool(_main.battle_log.entries().any(func(e): return str(e.text).contains("Teleport"))).is_false()
+	# A cancelled End must release its re-entry guard, too.
+	await _main.radial_menu_controller.card_start_activation(u)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	_answer.call_deferred("Teleport", 3, false)
+	await _main.radial_menu_controller.card_end_activation(u)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).is_true()
+	assert_bool(u.is_activated).is_true()
+	assert_float(u.models[0].node.global_position.x).is_equal_approx(2.9 * INCH, 0.00001)
+
+
+func test_interrupt_landing_when_removing_loading_or_disconnecting(interruption: String,
+		test_parameters := [["delete"], ["load"], ["peer"], ["server"]]) -> void:
+	var u := _unit(1, "Scout", Vector3.ZERO, "gff")
+	u.unit_properties.merge({"faction_folder": "wormhole_daemons_of_change", "special_rules": ["Teleport"]}, true)
+	await _main.radial_menu_controller.card_start_activation(u)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var resumed := []
+	_finish_with_landing(u, resumed)
+	await _runner.simulate_frames(2)
+	assert_bool(_main.has_node("TeleportLanding")).is_true()
+	match interruption:
+		"delete": _main.radial_menu_controller._delete_unit({"game_unit": u})
+		"load": _main.save_manager.load_completed.emit(1)
+		"peer": _main.network_manager.player_disconnected.emit(2)
+		"server": _main.network_manager.server_disconnected.emit()
+	await _runner.simulate_frames(2)
+	assert_bool(_main.has_node("TeleportLanding")).is_false()
+	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
+	assert_array(resumed).is_empty()
+	assert_bool(u.unit_properties.has("teleport_to")).is_false()

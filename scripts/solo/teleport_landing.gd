@@ -1,20 +1,20 @@
 class_name TeleportLanding
 extends PlacementGhost
 ## A human chooses a translation. The core owns range, clear ground and the cost of Ethereal.
+signal chosen(positions: Array)
 var _space: Dictionary
 
 
-static func attach(session: Dictionary, tape: Array) -> void:
+static func attach(session: Dictionary, tape: Array) -> bool:
 	var plan: Dictionary = session.get("landing", {})
-	if plan.has("to"):
-		tape[-1]["teleport"] = plan.to
-		tape.insert(tape.size() - 1, plan.space)
+	if not plan.has("to"): return false
+	tape[-1]["teleport"] = plan.to
+	tape.insert(tape.size() - 1, plan.space)
+	return true
 
 
 static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = {}, target: GameUnit = null) -> bool:
-	if session.has("landing"):
-		attach(session, tape)
-		return session.landing.has("to")
+	if session.has("landing"): return attach(session, tape)
 	var early := tape.is_empty()
 	var rule := CoreActivation.teleport_rule_name(unit)
 	if rule.is_empty() or unit.is_shaken or unit.is_destroyed() or (main.solo_ai_slots.is_empty() and not main._solo_engine_automatic()):
@@ -23,14 +23,12 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		unit.unit_properties.erase("teleport_used_this_activation")
 		unit.unit_properties.erase("teleport_activation")
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
-	elif unit.unit_properties.get("teleport_used_this_activation", false):
-		return false
+	elif unit.unit_properties.get("teleport_used_this_activation", false): return false
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
 	var pick := {"spots": {}}
 	session["landing"] = pick
 	if rule == "Teleport" and mode == AiDecision.Action.HOLD: return false
-	if rule == "Ethereal" and tape.any(func(e): return e.t == "placed" and not _fits(main, unit, mode, e)):
-		return false
+	if rule == "Ethereal" and tape.any(func(e): return e.t == "placed" and not _fits(main, unit, mode, e)): return false
 	var ghost := TeleportLanding.new()
 	ghost.name = "TeleportLanding"
 	main.add_child(ghost)
@@ -43,27 +41,30 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		"walls": sc._rest_walls().duplicate(true), "discs": sc._spacing_zones_world(unit, target)}
 	var cap_in := SoloController.teleport_cap_in(rule, mode == AiDecision.Action.RUSH)
 	pick["space"] = ghost._space
-	var land := func(ps: Array) -> void:
-		pick["positions"] = ps
-		pick["to"] = Vector2(ghost._cursor.x, ghost._cursor.z)
-	ghost.begin(shape, circle_zone(centre, cap_in * SoloController.INCHES_TO_METERS), [], Rect2(), land, Callable())
+	# Only a player answer resumes the activation. Losing the table discards the pending action.
+	var abort := ghost._abort.bind(unit.unit_id)
+	for event: Signal in [main.opr_army_manager.round_advanced, main.radial_menu_controller.unit_deleted,
+			main.save_manager.load_completed, main.network_manager.player_disconnected]:
+		event.connect(abort.unbind(1))
+	main.opr_army_manager.loose_model_dead_changed.connect(abort.unbind(2))
+	main.network_manager.server_disconnected.connect(abort)
+	ghost.begin(shape, circle_zone(centre, cap_in * SoloController.INCHES_TO_METERS), [], Rect2(), ghost.chosen.emit, ghost.chosen.emit.bind([]))
 	var cost := " Then -6\" movement this activation." if rule == "Ethereal" else ""
 	main._solo_deploy_ui_show("%s · %s — Click a landing within %.0f\".%s" % [rule, unit.get_name(), cap_in, cost],
 		"Later" if early else "Skip", ghost._finish.bind(false))
-	await ghost.tree_exited
+	var positions: Array = await ghost.chosen
 	main._solo_deploy_ui_hide()
-	if not pick.has("to"):
-		if not early:
-			main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s stays in place." % [rule, unit.get_name()])
+	if positions.is_empty():
+		if not early: main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s stays in place." % [rule, unit.get_name()])
 		return false
+	pick["to"] = Vector2(ghost._cursor.x, ghost._cursor.z)
 	if early:   # Open the movement session at the landing, with the reduced bands.
-		sc._apply_model_positions(models, pick.positions)
+		sc._apply_model_positions(models, positions)
 		main._solo_stamp_teleport(unit, pick.to)
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s lands before moving." % [rule, unit.get_name()])
 	else:
 		for i in models.size():
-			var q: Vector3 = pick.positions[i]
-			pick.spots[int(models[i].node.get_meta("network_id", 0))] = Vector2(q.x, q.z)
+			pick.spots[int(models[i].node.get_meta("network_id", 0))] = pick.to + shape[i].off
 		attach(session, tape)
 	return true
 
@@ -85,15 +86,18 @@ static func _fits(main, unit: GameUnit, mode: int, entry: Dictionary) -> bool:
 	return false
 
 
+func _abort(unit_id: String) -> void:
+	get_parent()._solo_deploy_ui_hide()
+	get_parent()._solo_end_targeting()
+	CoreActivation.close_session(get_parent(), unit_id)
+	set_block_signals(true)
+	queue_free()
+
+
 func is_valid_now() -> bool:
-	var sc: SoloController = get_parent().solo_controller
-	var core := CoreActivation.rules_core()
 	var pt := Vector2(_cursor.x, _cursor.z)
-	if not core.teleport_candidate_in_range(_zone.m / SoloController.INCHES_TO_METERS, _space.from, pt):
-		return false
-	var clear: Array = core.rest_spots_legal(PackedVector2Array([pt]), _zone.c.y, _space.radius,
-		_space.walls, _space.discs, sc._table_half_extents(), sc.terrain_type_at)
-	return not clear.is_empty() and clear[0]
+	return CoreActivation.rules_core().teleport_candidate_in_range(_zone.m / SoloController.INCHES_TO_METERS, _space.from, pt) \
+		and CoreActivation.rest_spot_legal(get_parent().solo_controller, _space, pt, _zone.c.y)
 
 
 func _unhandled_input(event: InputEvent) -> void:
