@@ -1056,14 +1056,17 @@ func test_movement_queries_keep_one_core_fold_without_a_table_loop_or_board_capt
 
 
 ## move1 door: the Bounding family's worst-case activation move is the core's member pick (`NmlCore.bounding_place`, read by
-## `CoreActivation.bounding_worst_reach_in`); the table's walk is gone, and the human's rings and the capture's worst-case
-## advance ask the core. RED: bring `static func bounding_worst_reach_in(` back to solo_controller.gd, or read it there.
+## `CoreActivation.bounding_worst_reach_in`); the table's walk is gone, and the human's rings ask the core through
+## `CoreActivation.rolled_inches` (the open activation's roll, before its start the worst case).
+## RED: bring `static func bounding_worst_reach_in(` back to solo_controller.gd, or read it there.
 func test_the_table_bounding_worst_reach_is_gone() -> void:
 	var src := _source(CONTROLLER)
 	assert_str(_span(src, "static func bounding_worst_reach_in(")).override_failure_message(
 		"bounding_worst_reach_in still in solo_controller.gd").is_empty()
 	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_human_move_rules(")).contains(
-		"CoreActivation.bounding_worst_reach_in(")
+		"CoreActivation.rolled_inches(unit, true)")
+	assert_str(_span(_source("res://scripts/solo/core_activation.gd"), "static func rolled_inches(")).contains(
+		"bounding_worst_reach_in(gu)")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_place")).override_failure_message(
 		"NmlCore.bounding_place is missing").is_true()

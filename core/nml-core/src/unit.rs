@@ -745,6 +745,8 @@ pub struct Ctx {
     /// them ("" = no such facet). Piercing Growth / Frenzy join their names with ", " like the table's `ap_names`; Fortified Growth is the
     /// first `enemy_ap_per_two` rule. Interned (`Ctx` is `Copy`).
     pub growth_ap_name: &'static str,
+    /// The same for the to-hit facet: Precision Growth / Frenzy.
+    pub growth_hit_name: &'static str,
     /// `EPOCH_186_TRAY_AP_ONCE`: the own-weapon AP spell whose once-record this attack reads (`dice::say_spell_ap`), "" = none.
     pub spell_ap_name: &'static str,
     pub growth_fortify_name: &'static str,
@@ -4834,6 +4836,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         growth_def_mod: 0,
         growth_fortify_ap: 0,
         growth_ap_name: "",
+        growth_hit_name: "",
         spell_ap_name: "",
         growth_fortify_name: "",
         growth_def_parts: "",

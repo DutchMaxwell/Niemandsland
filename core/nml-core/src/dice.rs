@@ -2374,8 +2374,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             + att.hit_mod
             + def.vs_hit_mod
             // Block B7 — Precision Frenzy: GF Dwarf Guilds v3.6.1, marker-driven
-            // hit bonus, shooting only (`melee_hit_target`
-            // omits `att.growth_hit_mod`).
+            // hit bonus (a strike reads it from epoch 199, `strike_growth_hit`).
             + att.growth_hit_mod
             // FEAT PR 3 — Precision Feat's once-per-game window (the volley
             // seam stamps it while the #827 latch is open): the entry's own
@@ -3552,6 +3551,8 @@ fn melee_hit_target(
     m += grounded_precision_mod(att);
     // R3-X1b (`EPOCH_73_V36`) — Precision Feat's +1 on every strike of the phase that spent the latch (stamped by sim.rs).
     m += att.feat_hit_bonus;
+    let growth = strike_growth_hit(att);
+    m += growth;
     // EPOCH 34 UNSTOPPABLE MARK — the melee clamp half, the volley fold's
     // twin: the granted mark (`ctx_live`'s `unstoppable_mark`) counts like
     // the weapon's own `p.unstoppable`. The bool return carries "the GRANT
@@ -3559,7 +3560,7 @@ fn melee_hit_target(
     // (this function has no report of its own).
     // EPOCH_73_V36 — the volley's own-rules split, melee twin; 0 below 73 = one clamp on the sum.
     let charge_bonus = if charging { att.melee_hit_bonus_charge } else { 0 };
-    let own = if att.v36_rules { uf_hit + att.melee_hit_bonus + charge_bonus + grounded_precision_mod(att) } else { 0 };
+    let own = if att.v36_rules { uf_hit + att.melee_hit_bonus + charge_bonus + grounded_precision_mod(att) + growth } else { 0 };
     if (p.unstoppable || att.unstoppable_mark) && m - own < 0 {
         return (fold_hit(def.modifier_sum, base, own).0, att.unstoppable_mark);
     }
@@ -4586,7 +4587,13 @@ fn takedown_pick_line(p: &ShootProfile, def_owner: &str) -> String {
     format!("{rule} ({}): targets the most valuable model in {def_owner} — resolved as a unit of [1]", p.name)
 }
 
-/// Name the defender's penalty first, then any Grounded Precision and Precision Feat
+/// Precision Frenzy and Precision Growth (army books v3.6.1) name no kind of attack for their +1 to hit, so from
+/// `EPOCH_199_MARK_GRANTS` the tokens count on strikes too; below it on shots only.
+fn strike_growth_hit(att: &Ctx) -> i64 {
+    if rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { att.growth_hit_mod } else { 0 }
+}
+
+/// Name the defender's penalty first, then any Grounded Precision, Precision Feat and token
 /// bonuses. With no modifiers the note is empty (GF Battle Brothers v3.6.1, Evasive,
 /// and AoF Ossified Undead v3.6.1, Precision Feat).
 /// Use the penalty applied by `combat::melee_hit_modifier`. Evasive or Melee Evasion and their Boosts take priority.
@@ -4610,6 +4617,7 @@ fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) 
     let gp = grounded_precision_mod(att);
     if gp != 0 { notes.push(format!("Grounded Precision {gp:+}")); }
     if att.feat_hit_bonus != 0 { notes.push(format!("Precision Feat {:+}", att.feat_hit_bonus)); }
+    if strike_growth_hit(att) != 0 { notes.push(format!("{} {:+}", att.growth_hit_name, att.growth_hit_mod)); }
     notes.join(", ")
 }
 
