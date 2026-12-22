@@ -550,7 +550,7 @@ static func state_to_plain(state: Dictionary, with_profile := true, gather: Game
 					m[ok] = bool(state["los_at"].call(su["unit"], state["units"][ok]["unit"]))
 			pu["los"] = m
 		if with_profile:
-			pu["profile"] = _unit_profile(su["unit"])
+			pu["profile"] = _unit_profile(su["unit"]).merged({"special_rules": AuraPicks.live_rules(su["unit"], su["unit"].get_special_rules())}, true)
 		units[uid] = pu
 	var out := {"round": state["round"], "rounds_total": state["rounds_total"],
 		# NML-1073 M3-0c: the live Dictionary's key INSERTION order. A live
