@@ -757,7 +757,7 @@ impl NmlCore {
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
-        actcall::difficult_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, &drop, epoch)
+        actcall::difficult_of(&slot.cap.state, &unit.to_string(), terrain, &drop, epoch)
     }
 
     /// Does the drag leg `from` -> `to` (world XZ metres) touch Difficult terrain, or do `rules` ignore it?
