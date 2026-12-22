@@ -246,7 +246,7 @@ static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz:
 static func nearest_pair(charger: GameUnit, target: GameUnit) -> Dictionary:
 	var a := _contact_rows(charger, {})
 	var b := _contact_rows(target, {})
-	var r: PackedFloat64Array = rules_core().nearest_contact_pair(a, b)
+	var r: PackedFloat64Array = rules_core().nearest_contact_pair(a, b, AiActRecorder.rules_epoch)
 	var i := int(r[1]) * 8
 	var j := int(r[2]) * 8
 	if i < 0 or j < 0:
@@ -264,7 +264,8 @@ static func unit_coherent(sc: SoloController, unit: GameUnit) -> bool:
 		bases.append(CoherencyChecker._base_row(model))
 	if bases.size() <= 1:
 		return true
-	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0}
+	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0,
+		"rules_epoch": AiActRecorder.rules_epoch}
 	return bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
 
 
@@ -2535,6 +2536,10 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	var paid_entry := {"t": "paid", "start": true, "dangerous": paid, "beats": paid}
 	if report.has("core_surprise"):
 		paid_entry["surprise"] = false   # the body left the Surprise Attack burst to this call (absent = `start`)
+	# the inches the unit rolled at its start (Bounding, Wolfborn, Wave-Step, Rapid Blink): the move below holds them, so the
+	# core's move check has to know them
+	if float(report.get("bounding_in", 0.0)) > 0.0:
+		paid_entry["bounding_in"] = float(report["bounding_in"])
 	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}]
 	if intent.has("teleport") and report.has("teleport_space"):
 		tape.append(report["teleport_space"])

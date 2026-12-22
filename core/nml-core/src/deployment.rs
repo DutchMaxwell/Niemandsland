@@ -3565,11 +3565,12 @@ fn coherency_linked(a: &SettleShape, b: &SettleShape) -> bool {
 
 /// Per-model settle geometry for one spec, expanded in `_deploy_models` order
 /// (:10239-10245 — host models first, then each attached hero's).
-pub fn settle_shape_geoms(spec: &UnitSpec) -> Vec<SettleShapeGeom> {
+pub fn settle_shape_geoms(spec: &UnitSpec, rules_epoch: u32) -> Vec<SettleShapeGeom> {
     let mut out = Vec::new();
+    let turn = f64::from(crate::geom::base_turn(spec.facing_rad as f32, rules_epoch));
     for g in &spec.model_shapes {
         for _ in 0..g.n {
-            out.push(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, spec.facing_rad));
+            out.push(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, turn));
         }
     }
     out
@@ -3648,14 +3649,14 @@ impl SettleShape {
 
 /// `SeparationChecker._support_extent` (:307-319) — distance (metres) from the
 /// shape's centre to its boundary along unit-direction `dir`: round exact;
-/// oval the ellipse support, `dir.rotated(-yaw)` computed in f32 (Vector2 is
+/// oval the ellipse support, `dir.rotated(yaw)` computed in f32 (Vector2 is
 /// real_t — the angle narrows BEFORE the f32 sin/cos), then the formula in f64
 /// with the table's left-to-right product order.
 fn support_extent(shape: &SettleShape, dir: [f32; 2]) -> f64 {
     if !shape.oval {
         return shape.radius;
     }
-    let ang = -shape.yaw;
+    let ang = shape.yaw;
     let (sn, c) = (ang.sin(), ang.cos());
     let lx = (dir[0] * c - dir[1] * sn) as f64;
     let ly = (dir[0] * sn + dir[1] * c) as f64;
@@ -4185,7 +4186,7 @@ pub fn settle_units_at(specs: &[UnitSpec], sd: &SideDeploy, zone: &Rect, rules_e
         .map(|(si, s)| {
             let pi = place_at[&s.key];
             let p = &sd.placements[pi];
-            let geoms = settle_shape_geoms(&specs[si]);
+            let geoms = settle_shape_geoms(&specs[si], rules_epoch);
             assert_eq!(
                 geoms.len(), p.models.len(),
                 "unit {}: model_shapes sum {} != model_count {}",
@@ -5561,8 +5562,8 @@ impl JudgedBase {
         crate::terrain::obb_edges_m(o.c, o.he, o.yaw).iter().map(|(p, _)| JudgedBase { pos: (p[0], p[1]), radius: 0.0, square: false, ..*self }).collect()
     }
 
-    /// Base edge to base edge, inches.
-    fn gap_in(&self, other: &JudgedBase) -> f64 {
+    /// Base edge to base edge, inches; two loose bases turned as `rules_epoch` reads them, a square one against anything as it stands.
+    fn gap_in(&self, other: &JudgedBase, rules_epoch: u32) -> f64 {
         use crate::regiment::{obb_disc_gap_m, obb_gap_m, obb_oval_gap_m};
         match (self.square, other.square) {
             (true, true) => obb_gap_m(&self.rect(), &other.rect()) / crate::IN2M,
@@ -5570,15 +5571,15 @@ impl JudgedBase {
                 obb_oval_gap_m(&self.rect(), [other.pos.0, other.pos.1], [other.semi_x, other.semi_z], f64::from(other.yaw)) / crate::IN2M
             }
             (true, false) => obb_disc_gap_m(&self.rect(), [other.pos.0, other.pos.1], other.radius) / crate::IN2M,
-            (false, true) => other.gap_in(self),
-            (false, false) => edge_distance_in(&self.shape(), &other.shape()),
+            (false, true) => other.gap_in(self, rules_epoch),
+            (false, false) => edge_distance_in(&self.shape(rules_epoch), &other.shape(rules_epoch)),
         }
     }
 
-    fn shape(&self) -> SettleShape {
+    fn shape(&self, rules_epoch: u32) -> SettleShape {
         SettleShape {
             center: [self.pos.0 as f32, self.pos.1 as f32], y_in: 0.0, oval: self.oval, radius: self.radius,
-            semi_x: self.semi_x, semi_z: self.semi_z, yaw: self.yaw,
+            semi_x: self.semi_x, semi_z: self.semi_z, yaw: crate::geom::base_turn(self.yaw, rules_epoch),
         }
     }
 }
@@ -5611,7 +5612,8 @@ pub enum DeployBreak {
 /// `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`.
 pub fn block_too_close(block: &[JudgedBase], others: &[JudgedBase]) -> Option<DeployBreak> {
     const KEEP_OFF_IN: f64 = 1.0;
-    let gaps = others.iter().enumerate().flat_map(|(other, o)| block.iter().map(move |m| (m.gap_in(o), other)));
+    // a joined Hero's loose base is measured as it stands too, like the block's own bases
+    let gaps = others.iter().enumerate().flat_map(|(other, o)| block.iter().map(move |m| (m.gap_in(o, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE), other)));
     gaps.filter(|g| g.0.is_finite()).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|g| g.0 < KEEP_OFF_IN - 1e-6).map(|(gap_in, other)| DeployBreak::TooClose { gap_in, other })
 }
 
@@ -5624,7 +5626,7 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
         let mut best: Option<(f64, usize)> = None;
         for m in unit {
             for (k, e) in enemies.iter().enumerate() {
-                let gap = m.gap_in(e);
+                let gap = m.gap_in(e, rules_epoch);
                 if best.is_none_or(|(g, _)| gap < g) {
                     best = Some((gap, k));
                 }
