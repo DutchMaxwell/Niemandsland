@@ -13,6 +13,8 @@ use crate::terrain::{Terrain, FOREST};
 
 /// Half the 4 ft board.
 const EDGE_IN: f64 = 24.0;
+/// How far a resting base may reach into a wall's line and still only touch it (`mv::legal::TOUCH_IN`, 2.5 mm).
+const REST_TOUCH_IN: f64 = 0.0025 / IN2M;
 
 fn charge(st: &State, t: &Terrain) -> Result<Landing, String> {
     let mut st = st.clone();
@@ -87,7 +89,7 @@ fn the_closing_shuffle_never_steps_over_a_wall() {
     let land = charge(&st, &t).unwrap();
     assert_eq!(land.hit.map(|h| (h.side, h.target)), Some((Arc::Front, None)));
     let right = land.end.iter().map(|p| f64::from(p[0]) / IN2M + BASE_IN / 2.0).fold(f64::NEG_INFINITY, f64::max);
-    assert!((3.94..=4.2 + TOUCH_IN).contains(&right), "the right end stands at {right}");
+    assert!((3.94..=4.2 + REST_TOUCH_IN).contains(&right), "the right end stands at {right}");
 }
 
 /// RED: turning on the spot, the block's outer corner swings over the edge. It walks ahead first and turns further on.
