@@ -172,7 +172,7 @@ fn a_start_stands_alone() {
     assert_eq!(refused(&[Input::Begin, paid.clone(), Input::Start]).map(|r| r.0), Some(2), "after what the table paid");
     assert_eq!(refused(&[Input::Begin, Input::Start, paid]).map(|r| r.0), Some(2), "paid after the start");
     assert_eq!(refused(&[Input::Begin, Input::Start, Input::Start]).map(|r| r.0), Some(2), "a second start");
-    for later in [hold(), Input::Cancel, Input::Placed { at: vec![], trails: vec![] }, Input::Begin] {
+    for later in [hold(), Input::Cancel, Input::Placed { pose: None, at: vec![], trails: vec![] }, Input::Begin] {
         let (index, reason) = refused(&[Input::Begin, Input::Start, pool_faces(), later.clone()]).unwrap();
         assert_eq!(index, 3, "{later:?}: {reason}");
     }

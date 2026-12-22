@@ -54,7 +54,7 @@ fn play(fx: &Value) -> Value {
     // A move: the table's drop (`placed.at`, inches, one spot per model) with each model's dragged path (`placed.trails`).
     if let Some(p) = fx.get("placed") {
         let inch = |v: &Value| v.as_f64().unwrap() * IN2M;
-        t.push(Input::Placed {
+        t.push(Input::Placed { pose: None,
             at: p["at"].as_array().unwrap().iter().map(|a| [inch(&a[0]), inch(&a[1]), inch(&a[2])]).collect(),
             trails: p["trails"].as_array().unwrap().iter()
                 .map(|tr| tr.as_array().unwrap().iter().map(|q| [inch(&q[0]), inch(&q[1])]).collect()).collect(),
