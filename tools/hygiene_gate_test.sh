@@ -20,6 +20,9 @@ CARD="nml-""6bqq"
 CARD_DOTTED="nml-""yffw.14.2"
 CARD_CORE="nml-""core-godot"
 CARD_KITS="nml-""kits"
+PLAN_TASK="plan ""task C5"
+PLAN_ROW="Plan ""Row E2.1"
+PLAN_SUB="plan ""task M2b"
 
 new_repo() { # new_repo <case>: a small repo with real copies of a nested and the root README
   local d="$TMP/$1"
@@ -75,6 +78,12 @@ new_repo plan_id_ratchet && plant plan_id_ratchet scripts/x.gd "# $PLANID: drop 
 expect fail plan_id_ratchet "plan_ids: 1 matching lines"
 new_repo card_id_comment && plant card_id_comment scripts/x.gd "# $CARD: drop the old path"
 expect fail card_id_comment "private card ids (replace with a PR number or a plain phrase)"
+new_repo plan_task_comment && plant plan_task_comment core/x.rs "// $PLAN_TASK: drop the old path"
+expect fail plan_task_comment "private plan task or row ids"
+new_repo plan_row_comment && plant plan_row_comment scripts/x.gd "# $PLAN_ROW: drop the old path"
+expect fail plan_row_comment "private plan task or row ids"
+new_repo plan_sub_comment && plant plan_sub_comment docs/x.md "$PLAN_SUB"
+expect fail plan_sub_comment "private plan task or row ids"
 new_repo malformed_secret
 expect fail malformed_secret "pattern list is malformed" FORBIDDEN='('
 new_repo ci_without_secret
@@ -97,7 +106,10 @@ meta fail pr_body_trailer "attribution trailer" "fix(ui): x" "Body."$'\n\n'"Co-A
 meta fail pr_body_session_link "attribution trailer or session link" "fix(ui): x" "Body."$'\n\n'"https://example.com/code/session_01ABC"
 meta fail pr_title_secret "private forbidden pattern" "fix(ui): $SECRET" "Body."
 meta fail pr_body_card_id "private card id" "fix(ui): x" "Body mentions $CARD_DOTTED."
+meta fail pr_body_plan_task "private plan task or row id" "fix(core): x" "Implements $PLAN_TASK."
+meta fail pr_title_plan_row "private plan task or row id" "fix(core): $PLAN_ROW" "Body."
 meta pass pr_clean "" "fix(ui): the dice window keeps its size" "Red before, green after: test/x_test.gd."
+meta pass pr_plain_plan_words "" "docs: update plan task notes" "This plan row describes the layout."
 meta pass pr_ci_log "" "fix(ui): x" "CI said: /home/runner/work/x/x/test/x_test.gd:12: assert failed"
 meta pass pr_card_id_allowed "" "chore(core): $CARD_CORE and $CARD_KITS" "Body."
 
