@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## E2E inventory of the Map Layout editor (row 42 of the UI inventory; Map editor plan step A0). Every
+## E2E inventory of the Map Layout editor (row 42 of the UI inventory). Every
 ## control of today's editor is found by its text and does what it does today, so the restyle steps
 ## (A1-A13) can prove they changed the look and not the behaviour. Controls are driven by signal/method,
 ## not by pixel coordinates. test_inventory_check_names_a_removed_control proves the presence check can
