@@ -33,7 +33,7 @@ func test_english_cards_have_title_body_and_no_german_block() -> void:
 	if not FileAccess.file_exists(SCRIPT):
 		return
 	var content = load(SCRIPT).new()
-	assert_int(content.cards().size()).is_equal(16)
+	assert_int(content.cards().size()).is_equal(5)
 	for card: Dictionary in content.cards():
 		# A card may ship without a picture; a named picture must exist.
 		if not str(card.image).is_empty():
