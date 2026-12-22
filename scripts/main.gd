@@ -1622,13 +1622,6 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 	return _solo_ambush_redeploy_execute(gu)
 
 
-## The question belongs to its round and to the units on its table: when either goes, the card closes as declined.
-func _close_withdrawal_card() -> void:
-	for card in get_children():
-		if card is PromptCard and (card as PromptCard).title == AMBUSH_REDEPLOY_CARD:
-			(card as PromptCard).resolve(false)
-
-
 ## Two humans: the Ambush Re-Deployment "may" at the end of `gu`'s activation, on a table the engine runs (there the round
 ## start asks for the return). The activation menu calls it BEFORE the turn moves on: it may be the round's last one.
 func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
@@ -7615,6 +7608,7 @@ const OWNER_ANSWER_HISTORY := 16
 var _solo_owner_answers: Dictionary = {}   # request id -> faces
 var _solo_owner_open: Dictionary = {}      # request id -> true while its card/roll is still running
 var _solo_owner_cancel: Dictionary = {}    # request key -> Callable closing its open card/dialog
+var _own_questions := 0                   # numbers the questions this table asks its own player ("own:<n>" in _solo_owner_cancel)
 var _solo_owner_cancelled: Dictionary = {} # request key -> true once request_cancelled closed it
 var _solo_owner_active_key := ""           # bound synchronously into the prompt awaited by _rpc_request_roll
 
@@ -7942,9 +7936,19 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 func _bind_owner_cancel(cancel_fn: Callable) -> String:
 	var key := _solo_owner_active_key
 	_solo_owner_active_key = ""
-	if not key.is_empty():
-		_solo_owner_cancel[key] = cancel_fn
+	if key.is_empty():   # no other table asked for it
+		_own_questions += 1
+		key = "own:%d" % _own_questions
+	_solo_owner_cancel[key] = cancel_fn
 	return key
+
+
+## A question this table asks its own player belongs to its round and to the units it is about: when either goes, it closes
+## as if nobody had answered. One that another table waits for stays open: its asker cancels it (or gets the answer).
+func _close_own_questions() -> void:
+	for key: String in _solo_owner_cancel.keys():
+		if key.begins_with("own:"):
+			(_solo_owner_cancel[key] as Callable).call()
 
 
 ## #1886: resolver abandoned an owner request — close any open prompt for that id and keep any
@@ -10963,7 +10967,11 @@ func _solo_ask_split_fire(target_a: GameUnit, names: Array) -> Variant:
 		checks.append(cb)
 	GameMenu.section(card.rows)   # the check boxes as house lines, as in the game menu
 	add_child(card)
+	var owner_key := _bind_owner_cancel(func() -> void:
+		if is_instance_valid(card):
+			card.resolve(null))
 	var answer: Variant = await card.answer(null)
+	_solo_owner_cancel.erase(owner_key)
 	if answer == null:
 		return null
 	var picked: Array = []
@@ -11222,7 +11230,7 @@ func _solo_set_fatigued(unit: GameUnit) -> void:
 ## their own markers by hand. Fires with the NEW round number.
 func _on_solo_round_advanced(_round_number: int) -> void:
 	_cancel_table_coordinate()
-	_close_withdrawal_card()
+	_close_own_questions()
 	if not _solo_core_round_begin_pending:
 		_solo_expire_spell_tokens()   # v3.5.1: spell effects end with the round — clear the placed tokens
 	_solo_reset_all_fatigue()
@@ -16398,7 +16406,7 @@ func _end_play_on_replaced_table() -> void:
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
-	_close_withdrawal_card()
+	_close_own_questions()
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
