@@ -2,14 +2,6 @@
 //! task file is a plain child module here.
 use super::*;
 
-mod charge_reach;
-mod shared36_setup;
-mod other_systems_identity;
-mod charge_facing;
-mod shared36_support;
-mod shared36_melee;
-mod block_move;
-mod charge_align;
-mod shared36_shoot;
-mod shared36_cast;
-mod full_rows_melee;
+// Each other `*.rs` file in this folder is a test module: build.rs writes its `mod` line into `regiment_test_mods.rs`,
+// so a new test file needs no line here.
+include!(concat!(env!("OUT_DIR"), "/regiment_test_mods.rs"));
