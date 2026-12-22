@@ -12,7 +12,7 @@ var chapter: String
 var path: String
 
 
-func open(suite: Node, id: String) -> void:
+func open(suite: Node, id: String, ai_first := false) -> void:
 	chapter = id
 	path = "user://practice_runner_%s_%d.cfg" % [id, OS.get_process_id()]
 	table = await SkirmishTable.boot(suite, "S")
@@ -33,10 +33,10 @@ func open(suite: Node, id: String) -> void:
 	lesson.begin()
 	# Fix only the roll-off and side choice. The core assigns both deployment queues and turns.
 	main._on_solo_deploy_pressed()
-	main._solo_deploy_fsm.merge({"seed": 5, "winner_is_ai": false}, true)
+	main._solo_deploy_fsm.merge({"seed": 5, "winner_is_ai": ai_first}, true)
 	main._solo_deploy_begin_side("pos_z")
 	await settle()
-	print("%s first deployment slot %d, reserve %s" % [chapter, facts.snapshot().placement_turn.slot,
+	print("%s deployment prompt for slot %d, unit %s" % [chapter, facts.snapshot().placement_turn.slot,
 		units.special.get_name()])
 
 

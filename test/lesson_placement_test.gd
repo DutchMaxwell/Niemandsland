@@ -175,3 +175,59 @@ func _step(id: String, key: String) -> Dictionary:
 		if step.id == key:
 			return step
 	return {}
+
+
+# GF and AoF Core Rules 3.6.1 p.2 Scout. Distances are measured between base edges.
+func test_scout_band_and_enemy_boundaries(rim_over_in: float, gap_in: float, enemy_scout: bool, kind: String,
+		test_parameters := [
+			[0.0, 9.0001, false, ""], [0.0001, 9.0001, false, "past_edge"],
+			[0.0, 8.9999, false, "scout_gap"], [0.0, 9.0, false, "scout_gap"],
+			[0.0, 8.9999, true, ""], [0.0, 9.0, true, ""], [0.0, 9.0001, true, ""],
+		]) -> void:
+	# Two bases in metres. Only the trailing rim reaches the outer boundary.
+	var rear_z := -3.0 * 0.0254 - 0.0125 + rim_over_in * 0.0254
+	var bases := [[-0.05, -0.14, 0.0125, false, 0, 0, 0], [0, rear_z, 0.0125, false, 0, 0, 0]]
+	# At 17/64 m the centre separation survives conversion to f32 exactly.
+	# Keep both radii fixed in metres for all three probes and the Scout exception.
+	var enemy_x := 0.265625 + (gap_in - 9.0) * 0.0254
+	var q := {"unit": bases, "scout": true, "enemies": [[enemy_x, rear_z, 0.024525, false, 0, 0, 0]],
+		"enemy_facts": [[enemy_scout, false, false]], "epoch": AiActRecorder.rules_epoch,
+		"area": "edge", "board_d_in": 48.0, "neg_z": true, "zones": []}
+	var ruling: Dictionary = core.call("deploy_break", JSON.stringify(q, "", true, true))
+	assert_str(ruling.get("kind", "missing")).is_equal(kind)
+	if gap_in == 9.0 and not enemy_scout:
+		assert_float(ruling.gap_in).is_equal(9.0)
+	table.lesson_placement_turn.emit("scout", 1, 1, [])
+	table.lesson_placement_result.emit("scout", _unit(1, "special"), ruling)
+	var now := facts.snapshot()
+	for step in ["formation", "enemy"]:
+		assert_bool(LessonChecks.passes(_step("P-GF-SCOUT", step), now, {})).is_equal(kind == "")
+
+
+func test_scout_needs_its_own_first_round_seizure() -> void:
+	var scoring := _step("P-GF-SCOUT", "scoring")
+	var unit := {"arrival_round": 0, "obj_dist_in": [3.0], "shaken": false}
+	var score := {"round": 1, "previous": [0], "owners": [1], "tags": {"special": unit}}
+	var placement := {"stage": "scout", "slot": 1, "accepted": false}
+	var now := {"last_score": score, "placements": {"special": placement}}
+	assert_bool(LessonChecks.passes(scoring, now, {})).is_false()
+	placement.accepted = true
+	assert_bool(LessonChecks.passes(scoring, now, {})).is_true()
+	score.round = 2
+	assert_bool(LessonChecks.passes(scoring, now, {})).is_false()
+	score.round = 1
+	unit.obj_dist_in = [3.0001]
+	assert_bool(LessonChecks.passes(scoring, now, {})).is_false()
+
+
+func test_scout_roll_off_winner_places_first_then_alternates() -> void:
+	var turn := {"first": 2, "last": 2, "stage": "main", "main_total": [0, 0], "scouts_total": [2, 2]}
+	var order := _step("P-GF-SCOUT", "order")
+	for slot in [2, 1, 2, 1]:
+		var step: Dictionary = core.call("deploy_turn", JSON.stringify(turn))
+		assert_int(step.slot).is_equal(slot)
+		assert_str(step.stage).is_equal("scout")
+		assert_bool(LessonChecks.passes(order, {"placement_turn": step}, {})).is_equal(slot == 1)
+		turn.scouts_total[slot - 1] -= 1
+		turn.last = slot
+		turn.stage = "scout"
