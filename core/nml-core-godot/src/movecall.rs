@@ -328,6 +328,8 @@ fn notes_of(n: &MoveNotes) -> VarDictionary {
     d.set("debuff", n.debuff);
     d.set("dangerous_dice", n.dangerous_dice);
     d.set("unstable", n.unstable);
+    // the mover's own rule lines (a block's Pivot), for the table's battle log
+    d.set("lines", &n.lines.iter().map(GString::from).collect::<PackedStringArray>());
     d
 }
 

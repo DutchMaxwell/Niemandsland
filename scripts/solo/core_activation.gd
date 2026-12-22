@@ -5131,10 +5131,13 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	sc.last_flow_order = []
 	sc.last_move_paths = []
 	sc.last_core_snap_in = 0.0
-	if not bool(r["moved"]):   # no placement, broadcast or crossing test
+	var n: Dictionary = r["notes"]
+	if not bool(r["moved"]):   # no placement or crossing test; a block may still have turned on the spot
+		if r.has("pose") and sc._preview_depth == 0:
+			RegimentTray.stand_at_core_pose(models, r["pose"], sc.network_manager)
+			sc.board_clamp_notes.append_array(move_notes(unit.get_name(), n, float(r["budget_in"])))
 		return r
 	var was: Array = sc._positions_of(models)
-	var n: Dictionary = r["notes"]
 	sc._apply_model_positions(models, ends, Array(r["heights"]))
 	if r.has("pose") and sc._preview_depth == 0:   # from the block-move epoch: the tray stands where the core's block does
 		RegimentTray.stand_at_core_pose(models, r["pose"], sc.network_manager)
@@ -5788,6 +5791,7 @@ static func move_notes(who: String, n: Dictionary, band_in: float) -> Array:
 		out.append("%s: %s stay on their own side of a wall (Charge: no moving through walls; Unit Coherency waits)" % [who, count.call("wall_kept")])
 	if int(n["container_cut"]) > 0:
 		out.append("%s: %s stop short of a container or wall (Terrain height: a base may not end its move on a container or its wall; Unit Coherency waits)" % [who, count.call("container_cut")])
+	out.append_array(Array(n.get("lines", [])))   # the core mover's own lines (a regiment's Pivot)
 	return out
 
 
