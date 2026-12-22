@@ -49,7 +49,7 @@ func test_cards_use_house_style_and_stay_english_under_a_german_locale() -> void
 	dialog.open()
 	TranslationServer.set_locale(before)
 	assert_object(dialog.theme).is_same(HouseStyle.menu_theme())
-	assert_int(dialog._cards.get_child_count()).is_equal(16)
+	assert_int(dialog._cards.get_child_count()).is_equal(5)
 	for card: PanelContainer in dialog._cards.get_children():
 		assert_str(card.theme_type_variation).is_equal(HouseStyle.CARD)
 		# Title and body only: highlight stills are added separately.
