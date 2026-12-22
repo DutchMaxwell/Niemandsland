@@ -1,4 +1,4 @@
-//! Card nml-yffw.45 (army books 3.6.1): Enhanced Angelic Blessing keeps Angelic Blessing's 6+ non-spell
+//! Army books 3.6.1: Enhanced Angelic Blessing keeps Angelic Blessing's 6+ non-spell
 //! ignore always, dropping the activated-and-moved gate, and keeps the spell 2+ leg. The AoF / AoFS rows
 //! carry the later edition from epoch 199; below 199 the old spell-only row and gate replay unchanged.
 use super::*;
