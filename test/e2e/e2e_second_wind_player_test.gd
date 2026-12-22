@@ -504,7 +504,8 @@ func test_online_the_hosts_question_replaces_the_guests_own_confirmation(timeout
 	if card == null:
 		return
 	assert_str(card.title).contains("P2")
-	await _press_unit(card, "Retinue")
+	_press_unit(card, "Retinue")
+	await _runner.simulate_frames(6)   # the card answers on the next frame
 	assert_array(_sent("second_wind_done")).has_size(1)
 	assert_array(_sent("second_wind_ask")).override_failure_message("the closed confirmation still asked the host").is_empty()
 
