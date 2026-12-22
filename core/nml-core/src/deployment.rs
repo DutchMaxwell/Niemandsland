@@ -4755,6 +4755,11 @@ pub enum ArrivalZone {
     Rect(Rect),
     /// `table` is the table rectangle, `band_m` the band's depth in metres.
     EdgeStrip { table: Rect, band_m: f64 },
+    /// A unit "within `band_m` of any table edge" as the rulebook measures every distance: from the closest point of the
+    /// unit's closest base (AoF: Regiments Advanced Rules v3.6.1 p.5; openspec aofr-361 L15 / RG-14). Every base stands
+    /// on `table`, and ONE base reaches into the band, so a block deeper than the band still arrives with its rear edge
+    /// at the table edge. Built only by `edge_band_zone` (aofr Infiltrate 6"; the Regiments Ambush 1" reads it later).
+    EdgeReach { table: Rect, band_m: f64 },
     /// The table's summon shape (SPAWN_DESIGN_2026-09-08 §3.5): a CIRCLE of
     /// `radius_m` around a centre — `PlacementGhost.circle_zone`
     /// (placement_ghost.gd:31) fed `place_in * 0.0254 + anchor_radius`
@@ -4780,7 +4785,7 @@ impl ArrivalZone {
     pub fn search_rect(&self) -> Rect {
         match self {
             ArrivalZone::Rect(r) => *r,
-            ArrivalZone::EdgeStrip { table, .. } => *table,
+            ArrivalZone::EdgeStrip { table, .. } | ArrivalZone::EdgeReach { table, .. } => *table,
             ArrivalZone::Circle { center, radius_m, table } => {
                 let r = *radius_m;
                 let (x0, z0) = ((center.0 - r).max(table.pos.0), (center.1 - r).max(table.pos.1));
@@ -4824,6 +4829,15 @@ impl ArrivalZone {
                     return base_in_strip(p, radius, table, *band_m);
                 }
                 footprint.iter().all(|off| base_in_strip(v2_add(p, *off), base_r, table, *band_m))
+            }
+            ArrivalZone::EdgeReach { table, band_m } => {
+                let bases: Vec<((f64, f64), f64)> = if footprint.is_empty() {
+                    vec![(p, radius)]
+                } else {
+                    footprint.iter().map(|off| (v2_add(p, *off), base_r)).collect()
+                };
+                bases.iter().all(|&(q, r)| base_edge_gap(q, r, table) >= 0.0)
+                    && bases.iter().any(|&(q, r)| base_edge_gap(q, r, table) <= *band_m as f32)
             }
         }
     }
@@ -4878,6 +4892,15 @@ fn base_in_strip(p: (f64, f64), r: f64, table: &Rect, band_m: f64) -> bool {
     }
     let m = band_m as f32;
     (px + rr) - x0 <= m || x1 - (px - rr) <= m || (pz + rr) - z0 <= m || z1 - (pz - rr) <= m
+}
+
+/// Metres from the CLOSEST point of a base of radius `r` centred at `p` to the nearest edge of `table` (negative when the
+/// base hangs off it), compared at f32 like `base_in_strip`.
+fn base_edge_gap(p: (f64, f64), r: f64, table: &Rect) -> f32 {
+    let (px, pz, rr) = (p.0 as f32, p.1 as f32, r as f32);
+    let end = table.end();
+    let (x0, z0, x1, z1) = (table.pos.0 as f32, table.pos.1 as f32, end.0 as f32, end.1 as f32);
+    (px - x0).min(x1 - px).min(pz - z0).min(z1 - pz) - rr
 }
 
 /// The arrival spot for ONE reserve unit, or `(INF, INF)` when the table has
@@ -5078,13 +5101,14 @@ pub fn resolve_arrival_policy<'a>(
     ArrivalPolicy { beacons: active_beacons, shape: active_shape, own_ring_m, edge_band_m, min_from_marker_m, flying }
 }
 
-/// The arrival zone narrowed to a band of `band_m` metres from any table edge: a table `Rect` becomes the `EdgeStrip`
-/// of that depth (every base fully inside one of the four bands); a band of 0, or a zone that is already shaped, stays.
-/// AoF: Regiments 3.6.1 Infiltrate reads 6" (`PENDING_EPOCH_AOFR_INFILTRATE_EDGE`); its Ambush ("within 1\" of any
-/// table edge") is meant to read the same helper.
+/// The arrival zone narrowed to "within `band_m` metres of any table edge": a table `Rect` becomes the `EdgeReach` of
+/// that depth (every base on the table, the closest point of the closest base within the band, so a deep block still
+/// arrives); a band of 0, or a zone that is already shaped, stays. Not `EdgeStrip`, which demands every base FULLY
+/// inside the band (the reserve strip). AoF: Regiments 3.6.1 Infiltrate reads 6" (`PENDING_EPOCH_AOFR_INFILTRATE_EDGE`);
+/// its Ambush ("within 1\" of any table edge") is meant to read the same helper.
 pub fn edge_band_zone(zone: &ArrivalZone, band_m: f64) -> ArrivalZone {
     match zone {
-        ArrivalZone::Rect(table) if band_m > 0.0 => ArrivalZone::EdgeStrip { table: *table, band_m },
+        ArrivalZone::Rect(table) if band_m > 0.0 => ArrivalZone::EdgeReach { table: *table, band_m },
         other => *other,
     }
 }
