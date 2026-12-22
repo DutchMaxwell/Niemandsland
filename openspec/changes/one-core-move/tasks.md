@@ -123,6 +123,8 @@ file).
   its narrowed guard.
 - [ ] 3.3 MV-15: the tree grades on the core search, by a handicap knob the core reads at its root pick (off by default,
   so an old header replays unchanged). Blocked by Q1 (if Q1 says delete, the grade list shrinks to Albtraum instead).
+  Deferred (Q1 settled: the tree stays): this waits for the work that replaces the decision tree, a trained opponent
+  or the core search with grade knobs.
   Proof: all three crates, the replay gate byte-exact on old headers, knob off = the same pick; a 3 x 20-game ladder
   smoke that keeps the grades in order.
 
@@ -146,7 +148,8 @@ file).
   `NML_CORE_MOVE` switch is retired (`docs/one_core/SWITCHES.md` updated). Census down; header digest unchanged.
 - [ ] 4.6 MV-16: the decision tree (`ai_position.gd`, `ai_round_planner.gd`, the tree's target pick and the tree half
   of `_act`), one file per pull request. Depends on 3.3 and 1.5. Proof: row (d) flips; the census `tree` tag at 0 and
-  the `move_tree` count (`_act`) down by the tree half.
+  the `move_tree` count (`_act`) down by the tree half. Deferred with 3.3: the tree is deleted only once a trained
+  opponent or the core search with grade knobs replaces it.
 - [ ] 4.7 MV-17: `ai_shooting.gd`: the weapon readers the core adapter needs move to `battle_sim.gd`, the rest is
   deleted. Depends on the melee and pre-attack-beats deletions.
 - [ ] 4.8 MV-18: closing: census and blocker rows final, `docs/one_core/SWITCHES.md`, this change archived.

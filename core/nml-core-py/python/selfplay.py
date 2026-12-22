@@ -316,6 +316,16 @@ def _disc_setup(mission_def: dict[str, Any], attacker: int, terrain: dict[str, A
     return {"objectives": [[f32(x * IN2M), 0.0, f32(z * IN2M)]], "styles": {"marker_disc_12": disc_style([x, z], float(disc_in))}}
 
 
+def _smash_grab_layout(terrain: dict[str, Any] | None, layout_seed: int, count: Any,
+                       rules_epoch: int, defender: int, board: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Pending rules epoch 191: Smash & Grab's defender places every marker; an AI defender places
+    each by the Solo & Co-op procedure through the core's `objective_layout` door."""
+    return nml_core.objective_layout(
+        terrain, layout_seed, count, FRONT_LINE_ZONES, TABLE_W_IN, TABLE_D_IN,
+        placer=defender, ai_slots=[1, 2], rules_epoch=rules_epoch, board=board,
+    )
+
+
 def _phase_args(mission_def: dict[str, Any], attacker: int, repo_root: str | Path,
                 extra_styles: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """D7b: the mission's `deploy_phases` (`[[role, share, style_id], ..]`) as `nml_core.deploy_phased`
@@ -3467,6 +3477,7 @@ def _play_game(
     # core_selfplay.gd:176 — three markers on the centre line, 16" apart.
     eff_objectives = resolve_objectives(objectives)
     objective_layout: dict[str, Any] | None = None
+    smash_deferred = False
     if eff_objectives in ("rulebook", "doctrine"):
         # D8a: the same layout the table places for this seed. The board is the very
         # `terrain` object the act header carries, so the legality test sees the same
@@ -3517,6 +3528,9 @@ def _play_game(
         mk_spec = resolve_mission(mission, repo_root).get("markers", {})
         mk_placement = str(mk_spec.get("placement", "alternate"))
         if mk_placement == "alternate":
+            if str(mk_spec.get("placer", "")) == "defender" \
+                    and rules_epoch >= nml_core.PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES:
+                smash_deferred = True
             draw = nml_core.objective_layout(terrain, lay, mk_spec.get("count", "d3+2"), FRONT_LINE_ZONES)
             objective_layout = draw
             positions = draw["positions"]
@@ -3606,6 +3620,17 @@ def _play_game(
         roll_attempts = _arena_roll_off(drng)
         opener = 1 if roll_attempts[-1][0] >= roll_attempts[-1][1] else 2
         mission_def0 = resolve_mission(mission, repo_root)
+        if smash_deferred:
+            attacker0 = _ai_attacker(mission_def0, opener)
+            defender = 3 - attacker0
+            if defender in (1, 2):
+                objective_layout = _smash_grab_layout(
+                    terrain, lay, mission_def0.get("markers", {}).get("count", "d3+2"), rules_epoch, defender,
+                )
+                objectives = [
+                    [f32(float(x) * IN2M), 0.0, f32(float(z) * IN2M)]
+                    for x, z in objective_layout["positions"]
+                ]
         reserve_flags, reserve_cfg = _reserve_args(mission_def0, _ai_attacker(mission_def0, opener))
         vip = _vip_setup(mission_def0, _ai_attacker(mission_def0, opener), terrain, lay, rules_epoch)
         if vip:  # D14.4b: the VIP marker and its disc zone exist before the first unit is placed
@@ -3685,6 +3710,20 @@ def _play_game(
         right = drng.randi_range(1, 6)
         opener = 1 if left >= right else 2
     attacker = _ai_attacker(mission_def, opener)
+    if smash_deferred and not arena and attacker:
+        defender = 3 - attacker
+        objective_layout = _smash_grab_layout(
+            terrain, lay, mission_def.get("markers", {}).get("count", "d3+2"), rules_epoch, defender,
+        )
+        objectives = [
+            [f32(float(x) * IN2M), 0.0, f32(float(z) * IN2M)]
+            for x, z in objective_layout["positions"]
+        ]
+        for obj, pos in zip(plain["objectives"], objectives):
+            obj["pos"] = pos
+        state = core.state_of(plain)
+        if eff_los:
+            state = core.restamp_los(state)
     if attacker:
         # D2b: the roll-off winner (the opener) picks by R7a; the pick rides the state as `attacker`.
         p0 = state.plain()

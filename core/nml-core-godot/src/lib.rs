@@ -728,6 +728,7 @@ impl NmlCore {
 
     /// One-core P3: the move check of one drop of `unit` on handle `h`. `drop` = `{"mode": int (1 Advance, 2 Rush, 3 Charge),
     /// "positions": PackedVector3Array, "trails": Array of PackedVector2Array (per model, world XZ metres; absent = none)}`.
+    /// A regiment adds `"pose": {"anchor": Vector3, "facing": float}` and is checked as one block, mode 0 (Hold) included.
     /// Returns `{"ok": true, "lines": [..]}` or `{"ok": false, "reason"}`; an overrun is refused when `enforce`, else accepted
     /// with one line. A dictionary, not more parameters: later steps add keys without changing the signature.
     #[func]
@@ -3946,6 +3947,19 @@ impl NmlCore {
         nml_core::deployment::regiment_hero_models((f64::from(spot.x), f64::from(spot.y)), usize::try_from(n).unwrap_or(0))
             .iter()
             .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
+            .collect()
+    }
+
+    /// The slots `[x, z]` in metres in the tray's frame of a regiment's `n` models on `host` bases with its joined heroes'
+    /// bases `heroes` (`[width, depth]`, metres) at `frontage` (`deployment::regiment_block_slots`): the models first,
+    /// then one slot per hero; empty before the hero front-row epoch (the tray and `regiment_hero_spots` place them).
+    #[func]
+    fn regiment_block_slots(&self, host: Vector2, n: i64, heroes: PackedVector2Array, frontage: i64, rules_epoch: i64) -> PackedVector2Array {
+        let heroes: Vec<[f64; 2]> = heroes.as_slice().iter().map(|h| [f64::from(h.x), f64::from(h.y)]).collect();
+        let (n, frontage, epoch) = (usize::try_from(n).unwrap_or(0), usize::try_from(frontage).unwrap_or(1), u32::try_from(rules_epoch).unwrap_or(0));
+        nml_core::deployment::regiment_block_slots([f64::from(host.x), f64::from(host.y)], n, &heroes, frontage, epoch)
+            .iter()
+            .map(|s| Vector2::new(s[0] as f32, s[1] as f32))
             .collect()
     }
 

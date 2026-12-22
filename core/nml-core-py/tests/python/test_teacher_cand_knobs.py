@@ -4,8 +4,9 @@ incumbent seat keeps the frozen `--knobs` grade; both seats keep the net. Proofs
 
   * the plumbing: a cand bundle reaches the game call for the ROW'S seat only (seat 1 and seat 2 rows = the mirror), and without
     the flag the game call carries exactly the old keys (nothing new);
-  * `--cand-preset NAME` resolves `selfplay.KNOB_PRESETS` (`afpoints_p1`), `--cand-knobs` takes an inline object or a file, the
-    preset is overridden key by key, an unknown preset and a non-`I` arm are refused (a tree arm's deep core would be replaced);
+  * `--cand-preset NAME` resolves `selfplay.KNOB_PRESETS` (a live named bundle; the shipped table is empty, so the test
+    monkeypatches a synthetic preset), `--cand-knobs` takes an inline object or a file, the preset is overridden key by
+    key, an unknown preset and a non-`I` arm are refused (a tree arm's deep core would be replaced);
   * a grade knob (`top_k`) in the bundle reaches the seat core (the search pool of T1);
   * with the private fixtures: the rows say which seat had what (`cand_seat`, `cand_knobs_sha256`; the per-seat header shas differ);
     without the flag the row's teacher block keeps its old keys.
@@ -86,15 +87,15 @@ def test_mirrored_rows_play_the_same_board_with_the_cand_on_each_seat():
     assert len({(r["block"], r["seeds"]["terrain"]) for r in rows}) == 1
 
 
-def test_resolve_cand_preset_inline_file_and_precedence(tmp_path):
-    assert sp.KNOB_PRESETS["afpoints_p1"] == {"strength_by_points": True}
-    assert tr.resolve_cand("", "afpoints_p1", "I") == {"strength_by_points": True}
+def test_resolve_cand_preset_inline_file_and_precedence(tmp_path, monkeypatch):
+    monkeypatch.setattr(sp, "KNOB_PRESETS", {"test_preset": {"playout_rich": True}})
+    assert tr.resolve_cand("", "test_preset", "I") == {"playout_rich": True}
     assert tr.resolve_cand('{"top_k": 40}', "", "I") == {"top_k": 40}
     f = tmp_path / "c.json"
-    f.write_text(json.dumps({"menu_all_targets": 2}))
-    assert tr.resolve_cand(str(f), "", "I") == {"menu_all_targets": 2}
-    merged = tr.resolve_cand('{"menu_all_targets": 5}', "menu_open", "I")
-    assert merged["menu_all_targets"] == 5 and merged["menu_advance_obj_shoot"] is True
+    f.write_text(json.dumps({"top_k": 12}))
+    assert tr.resolve_cand(str(f), "", "I") == {"top_k": 12}
+    merged = tr.resolve_cand('{"top_k": 40}', "test_preset", "I")
+    assert merged["top_k"] == 40 and merged["playout_rich"] is True
     assert tr.resolve_cand("", "", "L") == {}
     with pytest.raises(SystemExit):
         tr.resolve_cand("", "no_such_preset", "I")
@@ -102,14 +103,15 @@ def test_resolve_cand_preset_inline_file_and_precedence(tmp_path):
         tr.resolve_cand('{"top_k": 40}', "", "L")
 
 
-def test_a_grade_knob_in_the_bundle_reaches_the_seat_core_not_the_base():
+def test_a_grade_knob_in_the_bundle_reaches_the_seat_core_not_the_base(monkeypatch):
     header = {"profiles": {}}
     base = nml_core.load(str(REPO))
-    base.set_header({**header, "knobs": {"top_k": 10, "horizon": 3}})
-    seat = sp.core_with_knob_overrides(REPO, header, {"top_k": 10, "horizon": 3}, {"top_k": 40})
-    assert seat.knobs()["top_k"] == 40 and base.knobs()["top_k"] == 10 and seat.knobs()["horizon"] == 3
-    sbp = sp.core_with_knob_overrides(REPO, header, {}, sp.KNOB_PRESETS["afpoints_p1"])
-    assert sbp.knobs()["strength_by_points"] is True
+    base.set_header({**header, "knobs": {"top_k": 10}})
+    seat = sp.core_with_knob_overrides(REPO, header, {"top_k": 10}, {"top_k": 40})
+    assert seat.knobs()["top_k"] == 40 and base.knobs()["top_k"] == 10
+    monkeypatch.setattr(sp, "KNOB_PRESETS", {"test_preset": {"playout_rich": True}})
+    preset = sp.core_with_knob_overrides(REPO, header, {}, sp.KNOB_PRESETS["test_preset"])
+    assert preset.knobs()["playout_rich"] is True
 
 
 @needs_lists

@@ -1,0 +1,237 @@
+"""Frozen AoF: Regiments 3.6.1 names and their one rule disposition.
+
+Every rule name in the fixture has exactly one disposition: an explicit planned,
+manual or not-applicable entry, a live aofr rules-map row at epoch 216+, or a
+direct core name read that needs no map row. The 20 copied names must sit in
+the exact book folders that carry them in the Regiments books and copy the AoF
+row live at epoch 216.
+"""
+import json
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "test/fixtures/aofr_361_names.json"
+AOFR_RULES = ROOT / "assets/solo/rules_mechanics_aofr.json"
+AOF_RULES = ROOT / "assets/solo/rules_mechanics_aof.json"
+AOFR_SPELLS = ROOT / "assets/solo/spells_mechanics_aofr.json"
+
+AOF_EPOCH = 216
+SPELL_EPOCH = 217
+
+PLANNED = set(
+    "Ambush|Brace|Defense|Impact|Infiltrate|Parry|Quick Shot".split("|")
+)
+MANUAL = {"Transport"}
+NOT_APPLICABLE = set(
+    "Berserker|Blinded|Chemist|Crazed|Crippled|Dead|Duellist|Elite|Explorer|"
+    "Fanatic|Fast Learner|Headstrong|Healer|Herbalist|Idol|Leader|Learned Lesson|"
+    "Lucky Break|Maimed|Mastermind|Motivated|Motivator|Natural Talent|Prowler|"
+    "Resilient|Runner|Sharpshooter|Specialist|Strategist|Suppressor|Tactician|"
+    "Toughened|Vigilant|Weakened|Brutal Gunner|Enhanced Agile|Enhanced Brutal|"
+    "Enhanced Brutal Aura|Enhanced Brutal Gunner|Enhanced Extra Reach|"
+    "Enhanced Fortified|Enhanced Guarded|Enhanced Hit & Run|Enhanced Nimble|"
+    "Enhanced Predator|Enhanced Protected|Enhanced Steadfast|Enhanced Vicious|"
+    "Enhanced Violent|Extra Reach|Predator".split("|")
+)
+DIRECT_CORE_NAMES = set(
+    "Bravery Aura|Brutal|Counter in Melee Aura|Crossing Strike|Decimate|Demolish|"
+    "Dodge|Enhanced Angelic Blessing Buff|Enhanced Bestial|Enhanced Bestial Aura|"
+    "Enhanced Buccaneer|Enhanced Buccaneer Aura|Enhanced Changebound Aura|"
+    "Enhanced Cursed Undead|Enhanced Cursed Undead Buff|Enhanced Destroyer Aura|"
+    "Enhanced Empyrean Spirit Aura|Enhanced Harassing|Enhanced Harassing Aura|"
+    "Enhanced Havocbound|Enhanced Havocbound Aura|Enhanced Highborn|"
+    "Enhanced Highborn Aura|Enhanced Hold the Line Buff|Enhanced Lucky Aura|"
+    "Enhanced Lustbound|Enhanced Lustbound Aura|Enhanced Mischievous|"
+    "Enhanced Mischievous Aura|Enhanced Ossified|Enhanced Ossified Aura|"
+    "Enhanced Piercing Warrior|Enhanced Primal|Enhanced Primal Buff|"
+    "Enhanced Royal Warrior Aura|Enhanced Scurry|Enhanced Scurry Aura|"
+    "Enhanced Shadowborn Aura|Enhanced Sturdy Aura|Enhanced Vale Oath|"
+    "Enhanced Vale Oath Aura|Enhanced Versatile Warrior|Enhanced Vinci Tech|"
+    "Enhanced Vinci Tech Aura|Enhanced Warden|Enhanced Warden Aura|"
+    "Enhanced Wave-Step|Enhanced Wave-Step Aura|Enhanced Wild Veil Aura|Fracture|"
+    "Fragment|Grounded Defense|Grounded Defense Aura|Nimble|Obliterate|Pierce|"
+    "Piercing Charge|Piercing Charge Aura|Piercing Marksman Aura|Piercing Warrior|"
+    "Precision Charge|Puncture|Purge|Reap|Scourge|Smash|Spell Drain|"
+    "Spell Resistance|Spell Resistance Aura|Takedown when Shooting|"
+    "Versatile Expert|Vicious|Violent".split("|")
+)
+
+EXPECTED_COPY_FOLDERS = {
+    "Brace in Melee": ("common",),
+    "Bravery Buff": ("common",),
+    "Enhanced Destroyer": ("ogres",),
+    "Enhanced Ferocious": ("orcs",),
+    "Enhanced Ferocious Aura": ("orcs",),
+    "Enhanced Lucky": ("halflings",),
+    "Enhanced Plaguebound": (
+        "giant_tribes_plague_disciples",
+        "plague_disciples",
+        "rift_daemons_of_plague",
+    ),
+    "Enhanced Plaguebound Aura": (
+        "plague_disciples",
+        "rift_daemons_of_plague",
+    ),
+    "Enhanced Royal Legion": ("mummified_undead",),
+    "Enhanced Royal Legion Aura": ("mummified_undead",),
+    "Enhanced Royal Warrior": ("dragon_empire",),
+    "Enhanced Warbound": (
+        "giant_tribes_war_disciples",
+        "war_disciples",
+        "rift_daemons_of_war",
+    ),
+    "Enhanced Warbound Aura": (
+        "war_disciples",
+        "rift_daemons_of_war",
+    ),
+    "Increased Shooting Range": ("ratmen",),
+    "Piercing Charge Buff": ("common",),
+    "Piercing Marksman": ("havoc_dwarves",),
+    "Quick Throw": (
+        "dragon_empire",
+        "duchies_of_vinci",
+        "dwarves",
+        "ratmen",
+    ),
+    "Versatile Warrior": ("common",),
+    "Versatile Warrior Aura": ("human_empire", "saurians"),
+    "Versatile Warrior Buff": ("kingdom_of_angels",),
+}
+
+
+def _load(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _active_rule_row(entry, epoch):
+    current = entry
+    while isinstance(current.get("next"), dict):
+        nxt = current["next"]
+        since = nxt.get("since_epoch")
+        if since is None or since <= epoch:
+            current = nxt
+            continue
+        break
+    since = current.get("since_epoch")
+    if since is not None and since > epoch:
+        return None
+    return current
+
+
+def _map_sections(system_map):
+    yield "common", system_map.get("common", {})
+    for folder, section in system_map.get("factions", {}).items():
+        yield folder, section
+
+
+def _live_rule_names():
+    system_map = _load(AOFR_RULES)
+    return {
+        name
+        for _, section in _map_sections(system_map)
+        for name, entry in section.items()
+        if isinstance(entry, dict) and _active_rule_row(entry, AOF_EPOCH) is not None
+    }
+
+
+def _disposition(name, live_names):
+    if name in PLANNED:
+        return "planned"
+    if name in MANUAL:
+        return "manual"
+    if name in NOT_APPLICABLE:
+        return "not applicable"
+    if name in live_names:
+        return "live row at epoch 216+"
+    if name in DIRECT_CORE_NAMES:
+        return "direct core name read"
+    return "UNMATCHED"
+
+
+def _aofr_folders_carrying(name):
+    system_map = _load(AOFR_RULES)
+    return {
+        folder
+        for folder, section in _map_sections(system_map)
+        if name in section
+    }
+
+
+def _aofr_row(folder, name):
+    system_map = _load(AOFR_RULES)
+    if folder == "common":
+        return system_map["common"].get(name)
+    return system_map["factions"][folder].get(name)
+
+
+def _aof_source_folder(folder):
+    if folder.startswith("rift_daemons_of_"):
+        return "daemons_of_" + folder[len("rift_daemons_of_"):]
+    return folder
+
+
+def _expected_copy_row(folder, name):
+    aof = _load(AOF_RULES)
+    if folder == "common":
+        section = aof["common"]
+    else:
+        section = aof["factions"][_aof_source_folder(folder)]
+    source = _active_rule_row(section[name], AOF_EPOCH)
+    assert source is not None, (folder, name)
+    row = {
+        "primitive": source["primitive"],
+        "rated": False,
+        "book_version": "3.6.1",
+    }
+    if "params" in source:
+        row["params"] = source["params"]
+    row["since_epoch"] = AOF_EPOCH
+    return row
+
+
+FIXTURE_DATA = _load(FIXTURE)
+
+
+def test_fixture_has_421_rules_and_186_raw_spell_names():
+    assert len(FIXTURE_DATA["rules"]) == 421
+    assert len(set(FIXTURE_DATA["rules"])) == 421
+    assert len(FIXTURE_DATA["spells"]) == 186
+    assert len(set(FIXTURE_DATA["spells"])) == 186
+    assert len({name.strip() for name in FIXTURE_DATA["spells"]}) == 185
+    assert len(EXPECTED_COPY_FOLDERS) == 20
+
+
+def test_explicit_disposition_buckets_are_disjoint_and_in_the_fixture():
+    buckets = [PLANNED, MANUAL, NOT_APPLICABLE, DIRECT_CORE_NAMES]
+    for index, bucket in enumerate(buckets):
+        assert bucket <= set(FIXTURE_DATA["rules"])
+        for other in buckets[index + 1:]:
+            assert not (bucket & other)
+
+
+@pytest.mark.parametrize("name", FIXTURE_DATA["rules"])
+def test_every_aofr_361_rule_name_has_exactly_one_disposition(name):
+    disposition = _disposition(name, _live_rule_names())
+    assert disposition != "UNMATCHED", (
+        "%s: no live aofr map row at epoch 216+, direct core reader, or explicit disposition"
+        % name
+    )
+    expected_folders = EXPECTED_COPY_FOLDERS.get(name)
+    if expected_folders is None:
+        return
+    assert _aofr_folders_carrying(name) == set(expected_folders), name
+    for folder in expected_folders:
+        assert _aofr_row(folder, name) == _expected_copy_row(folder, name), (name, folder)
+
+
+def test_every_aofr_361_spell_name_has_an_epoch_217_row():
+    spells_map = _load(AOFR_SPELLS)
+    next_names = set()
+    for faction in spells_map["factions"].values():
+        nxt = faction.get("next") or {}
+        assert nxt.get("since_epoch") == SPELL_EPOCH
+        next_names.update(spell["name"] for spell in nxt.get("spells", []))
+    fixture_names = {name.strip() for name in FIXTURE_DATA["spells"]}
+    assert fixture_names == next_names

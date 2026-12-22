@@ -1908,8 +1908,8 @@ impl Core {
         let zones = nmlcore::sight::zones_of_at(&self.terrain, self.knobs.rules_epoch);
         let blockers = nmlcore::sight::blockers_of(st, mi, ti, self.knobs.rules_epoch);
         let n = nmlcore::sight::sighted_count(st, &zones, &blockers, mi, ti, reach_in,
-            indirect, nmlcore::acts::rule_on(self.knobs.rules_epoch,
-                nmlcore::acts::EPOCH_66_DISTANCE_TRUTH), self.knobs.rules_epoch);
+            indirect, nmlcore::acts::rule_on(self.knobs.rules_epoch, nmlcore::acts::EPOCH_66_DISTANCE_TRUTH),
+            nmlcore::regiment::shooting_arc(st, mi, self.knobs.rules_epoch), self.knobs.rules_epoch);
         let slack = nmlcore::sight::unit_radius_m(st, mi) + nmlcore::sight::unit_radius_m(st, ti);
         to_py(
             py,
@@ -2522,11 +2522,16 @@ fn los_blocked(
 
 /// D8a — the rulebook objective layout for one game, derived from the layout seed and
 /// the board. `count` is the mission's raw catalog value (a NUMBER draws no die, a
-/// "d3+N" string does), `style` a `DeploymentCatalog` style dict. Returns the same
-/// stamp `ObjectiveLayout.generate` returns, so the trainer can compare it field for
-/// field with the act header's `objectives` block.
+/// "d3+N" string does), `style` a `DeploymentCatalog` style dict. Optional `placer`
+/// (single-placer slot, Smash & Grab), `ai_slots`, `rules_epoch` and `board` (the
+/// generated board's `{"tiers", "solid_cells"}`) reach `objectives::generate_solo_for`
+/// and the same `Ground::adjust_layout` step as the table's door; zero/empty/zero/None
+/// keeps the plain alternating draw. Returns the same stamp `ObjectiveLayout.generate`
+/// returns, so the trainer can compare it field for field with the act header's
+/// `objectives` block.
 #[pyfunction]
-#[pyo3(signature = (terrain, layout_seed, count, style, table_w_in=72.0, table_d_in=48.0))]
+#[pyo3(signature = (terrain, layout_seed, count, style, table_w_in=72.0, table_d_in=48.0, placer=0, ai_slots=None, rules_epoch=0, board=None))]
+#[allow(clippy::too_many_arguments)]
 fn objective_layout(
     py: Python<'_>,
     terrain: Option<&Bound<'_, PyAny>>,
@@ -2535,18 +2540,34 @@ fn objective_layout(
     style: &Bound<'_, PyAny>,
     table_w_in: f64,
     table_d_in: f64,
+    placer: i64,
+    ai_slots: Option<Vec<i64>>,
+    rules_epoch: u32,
+    board: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    let b = board(terrain)?;
+    let b = crate::board(terrain)?;
     let cells = objectives::Cells::from_terrain(&b.inner);
-    let zones = objectives::zones_of_style(&value_of(style)?);
-    let lay = objectives::generate(
+    let style_value = value_of(style)?;
+    let ai_slots = ai_slots.unwrap_or_default();
+    let mut lay = objectives::generate_solo_for(
         layout_seed,
         &value_of(count)?,
-        &zones,
+        &style_value,
         &cells,
         table_w_in,
         table_d_in,
+        &ai_slots,
+        (placer > 0).then_some(placer),
+        rules_epoch,
     );
+    if rule_on(rules_epoch, nmlcore::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+        let board_value = match board {
+            Some(b) if !b.is_none() => value_of(b)?,
+            _ => Value::Null,
+        };
+        objectives::ground::Ground::new(&cells, &board_value, &style_value, table_w_in, table_d_in)
+            .adjust_layout(&mut lay, &ai_slots);
+    }
     let out = PyDict::new(py);
     out.set_item("mode", "rulebook")?;
     out.set_item("count_roll", lay.count_roll)?;
@@ -2559,6 +2580,9 @@ fn objective_layout(
     )?;
     out.set_item("placed_by", lay.placed_by.clone())?;
     out.set_item("swept", lay.swept)?;
+    if rule_on(rules_epoch, nmlcore::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES) {
+        out.set_item("log", lay.log.clone())?;
+    }
     Ok(out.into_any().unbind())
 }
 
@@ -3302,6 +3326,7 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RETIRED_KNOBS", nmlcore::RETIRED_KNOBS.iter().copied().collect::<BTreeMap<&str, &str>>())?;
     m.add("EPOCH_111_SKIRMISH_CATALOGUE", nmlcore::acts::EPOCH_111_SKIRMISH_CATALOGUE)?;
     m.add("PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT", nmlcore::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT)?;
+    m.add("PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES", nmlcore::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES)?;
     m.add("EPOCH_104_TWO_BEARERS", nmlcore::acts::EPOCH_104_TWO_BEARERS)?;
     m.add("EPOCH_66_DISTANCE_TRUTH", nmlcore::acts::EPOCH_66_DISTANCE_TRUTH)?;
     // Rules 3.6 (MOR-19b): the py-side band fold's gate for Ethereal's optional placement.
