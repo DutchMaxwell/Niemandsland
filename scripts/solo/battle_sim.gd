@@ -472,7 +472,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 	}
 	if army.rule_state.has("second_wind_start"):
 		state["second_wind_start"] = army.rule_state["second_wind_start"]
-		state["second_wind_uses"] = SoloController.second_wind_uses(army.rule_state, round_no, viewer, viewer)
+		state["second_wind_uses"] = AiActRecorder.second_wind_counts(army.rule_state, round_no, viewer)
 	if SoloController.mission_scoring == "round_vp":
 		state["vp"] = [int(SoloController.mission_vp[0]), int(SoloController.mission_vp[1])]
 		state["vp_flavour"] = SoloController.mission_vp_flavour
