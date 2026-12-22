@@ -11710,6 +11710,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		AuraPicks.settle()   # a fallen aura's picks are decided while these are still off the table
 		for g in placed:
 			var gu := g as GameUnit
+			var was_mission := bool(gu.unit_properties.get("mission_reserve", false))
 			gu.unit_properties["ambush_reserve"] = false
 			gu.unit_properties.erase("mission_reserve")   # D8a: on the table now, an ordinary unit (as _finish_reserve_arrival)
 			_sync_unit_property(gu, "ambush_arrived_round", opr_army_manager.current_round)   # MP: the table that ends the round reads the seize lock
@@ -11721,7 +11722,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 						gu.get_name(), distance.call(gu), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
 			solo_controller.last_arrival_note = ""   # the human placed by hand — only the checks below speak
 			_solo_log_ambush_variant_lines(gu, round_number, false)
-			_solo_warn_ambush_proximity(gu)
+			_solo_warn_ambush_proximity(gu, was_mission)
 	elif battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL, "Your Ambush reserve keeps waiting this round", false)
 	_solo_unlock_table()
@@ -11841,15 +11842,23 @@ func _solo_reserve_table_presence() -> Dictionary:
 
 ## #190 — the arrival distance stays the player's own measure (honor system,
 ## like the physical table), but a violation is NAMED instead of silent: rules-must-log.
-func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
+func _solo_warn_ambush_proximity(gu: GameUnit, mission: bool = false) -> void:
 	if solo_controller == null or battle_log == null or opr_army_manager == null:
 		return
-	# The ring this arrival must keep, base to base: its own (GF v3.6 p.13 Ambush "over 9\" away from enemy units";
-	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
-	# 12\" away from this model's unit"). The worst shortfall is named.
-	# D7 (M4/M5): the rules core names the enemy units on the table (`arrival_projection_of`), judges the breach and the
-	# Ambush Beacon waiver (`NmlCore.arrival_warning`); the table measures each enemy's gap and words the line.
-	var own_in: float = float(SoloController.arrival_rings_of(gu)["ring_m"]) / SoloController.INCHES_TO_METERS
+	var rings: Dictionary = SoloController.arrival_rings_of(gu)
+	var own_in: float = float(rings["ring_m"]) / SoloController.INCHES_TO_METERS
+	var edge_warned := false
+	if not mission and float(rings.get("edge_band_m", 0.0)) > 0.0:
+		var edge: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_edge_breach", JSON.stringify({
+			"bases": gu.get_alive_models_with_attached().map(func(m: ModelInstance) -> Array: return _judged_base(m)),
+			"board_w_in": _deploy_board_in().x, "board_d_in": _deploy_board_in().y, "band_in": float(rings.get("edge_band_m", 0.0)) / SoloController.INCHES_TO_METERS, "epoch": AiActRecorder.rules_epoch}))
+		if not edge.is_empty():
+			edge_warned = true
+			if _scenario_mode: lesson_placement_result.emit("ambush", gu, edge)
+			_warn_table_rule("⚠ %s's closest base %s — %s arrivals must land within %d\" of a table edge (%s); move it to an edge (or house-rule it)" % [
+				gu.get_name(), ("stands %.1f\" from the nearest table edge" if float(edge["gap_in"]) >= 0.0 else "hangs %.1f\" off the table") % absf(float(edge["gap_in"])),
+				"Infiltrate" if gu.has_special_rule(SoloController.RULE_INFILTRATE) or bool(SoloController.reserve_claim_of(gu)["infiltrate_alias"]) else "Ambush",
+				int(round(float(edge["band_in"]))), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 	var enemies: Array = []
 	for e in solo_controller.arrival_projection_of(solo_controller.ai_slot)["enemy_units"]:
 		var eu := e as GameUnit
@@ -11857,7 +11866,7 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	var reads: Dictionary = _solo_beacon_reads_of(gu)
 	var cover: Dictionary = reads["cover"]
 	var warning: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_warning", own_in, enemies, not cover.is_empty())
-	if _scenario_mode:
+	if _scenario_mode and not edge_warned:
 		lesson_placement_result.emit("ambush", gu, warning)
 	if warning.is_empty():
 		return

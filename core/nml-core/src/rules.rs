@@ -52,6 +52,9 @@ pub struct Book {
     pub one_command_upgrade_each: bool,    /// The epoch from which a carried "<X> Aura" reaches its bearer's unit AND up to two friendly units picked before the
     /// game (the skirmish army books' wording; `picked_auras`); `None` = the bearer's unit only (the mass-battle books).
     pub auras_pick_from: Option<u32>,
+    /// AoF: Regiments Advanced Rules 3.6.1 Ambush: "may be deployed within 1\" of any table edge"; `Some((epoch, band_in))`
+    /// from that epoch on, `None` = no edge band for this book.
+    pub ambush_edge_band: Option<(u32, f64)>,
 }
 
 const DEFAULT_HERO_AURA: HeroAura = HeroAura {
@@ -79,6 +82,7 @@ const BOOK_GF: Book = Book {
     default_board_in: [72.0, 48.0],
     one_command_upgrade_each: false,
     auras_pick_from: None,
+    ambush_edge_band: None,
 };
 
 // The 3.6 Firefight book prints a 9 in chain (p.7); the recorded 6 in stays below `EPOCH_98_FIREFIGHT_CHAIN`,
@@ -97,6 +101,7 @@ const BOOK_GFF: Book = Book {
     default_board_in: [48.0, 48.0],
     one_command_upgrade_each: false,
     auras_pick_from: Some(crate::acts::EPOCH_111_SKIRMISH_CATALOGUE),
+    ambush_edge_band: None,
 };
 
 const BOOK_AOF: Book = Book {
@@ -111,6 +116,7 @@ const BOOK_AOF: Book = Book {
     default_board_in: [72.0, 48.0],
     one_command_upgrade_each: false,
     auras_pick_from: None,
+    ambush_edge_band: None,
 };
 
 // The 3.6 Skirmish book prints 6 in (beginner's guide p.7), the same as today.
@@ -126,6 +132,7 @@ const BOOK_AOFS: Book = Book {
     default_board_in: [48.0, 48.0],
     one_command_upgrade_each: true,
     auras_pick_from: Some(crate::acts::EPOCH_111_SKIRMISH_CATALOGUE),
+    ambush_edge_band: None,
 };
 
 const BOOK_AOFR: Book = Book {
@@ -140,6 +147,7 @@ const BOOK_AOFR: Book = Book {
     default_board_in: [72.0, 48.0],
     one_command_upgrade_each: false,
     auras_pick_from: None,
+    ambush_edge_band: Some((crate::acts::PENDING_EPOCH_AOFR_AMBUSH_EDGE, 1.0)),
 };
 
 impl Book {
@@ -148,6 +156,15 @@ impl Book {
         match self.chain_in_from {
             Some((since, chain)) if crate::acts::rule_on(rules_epoch, since) => chain,
             _ => self.chain_in,
+        }
+    }
+
+    /// The edge band an Ambush arrival must land within at `rules_epoch`, in inches: `None` below the book's epoch or
+    /// when the book keeps the anywhere arrival.
+    pub fn ambush_edge_band_at(&self, rules_epoch: u32) -> Option<f64> {
+        match self.ambush_edge_band {
+            Some((since, band_in)) if crate::acts::rule_on(rules_epoch, since) => Some(band_in),
+            _ => None,
         }
     }
 
