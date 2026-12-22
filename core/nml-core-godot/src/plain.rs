@@ -29,7 +29,7 @@ use nml_core::{
 /// writes, minus the two this port does not model (see `DROPPED`). Bit `i` of a
 /// capture mask says "the plain form carried key `i`", so `plain_of` writes back
 /// exactly the key set that came in — `state_to_plain` is `if su.has(k)` too.
-pub const UNIT_KEYS: [&str; 23] = [
+pub const UNIT_KEYS: [&str; 27] = [
     "alive",
     "wounds",
     "radii",
@@ -62,6 +62,10 @@ pub const UNIT_KEYS: [&str; 23] = [
     "cmd_bearer",
     // KIT-BEARER-NAME: the Musician's own bearer slot when another model than the Banner's carries it (bit 22); -1 = killed.
     "cmd_musician",
+    "facing",
+    "anchor",
+    "frontage",
+    "start_models",
 ];
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
@@ -707,6 +711,17 @@ pub fn build_state(
             Some(b) if b < 0 => None,
             Some(b) => Some(b as usize),
         });
+        st.regiment.push(match (
+            u.get("facing").map(|v| num(&v)),
+            u.get("anchor").map(|v| vec3(&v)),
+            u.get("frontage").map(|v| int(&v)),
+        ) {
+            (Some(facing_rad), Some(anchor), Some(frontage)) if (1..=255).contains(&frontage) => Some(nml_core::state::RegimentPose {
+                facing_rad, anchor, frontage: frontage as u8,
+                start_models: u.get("start_models").map_or(st.positions[st.regiment.len()].len() as u16, |v| int(&v) as u16),
+            }),
+            _ => None,
+        });
         st.mods.push(mods_of(&ddict(&u, "mods")));
         st.mods_base.push(Rc::new(mods_of(&ddict(&u, "mods_base"))));
         attached_keys.push(strings(&darr(&u, "attached")));
@@ -792,6 +807,9 @@ pub fn build_state(
     // C-10: Second Wind's army-wide grants of the round (`SoloController._second_wind_round_uses`), the cap the core reads.
     let sw = sub_dict(plain, "second_wind");
     (st.second_wind_round, st.second_wind_uses) = (dint(&sw, "round", st.second_wind_round), dint(&sw, "uses", st.second_wind_uses));
+    if st.regiment.iter().all(Option::is_none) {
+        st.regiment.clear();
+    }
     st.rebuild_sees();
     Ok(Captured { state: st, extras, mask, has_los, dropped })
 }
@@ -945,6 +963,12 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         }
         if has("cmd_musician") {
             u.set("cmd_musician", st.cmd_musician.get(i).copied().flatten().map_or(-1, |b| b as i64));
+        }
+        if let Some(p) = st.regiment.get(i).copied().flatten() {
+            u.set("facing", p.facing_rad);
+            u.set("anchor", &vec3_out(&p.anchor));
+            u.set("frontage", p.frontage);
+            u.set("start_models", p.start_models);
         }
         if has("kits") {
             let mut a = VarArray::new();

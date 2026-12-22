@@ -269,8 +269,14 @@ func test_a_removed_tick_activation_names_the_player(timeout := 120000) -> void:
 	await _assert_activation_by_name("(b) tick removed")
 
 
+## The tray's dice seed for the morale fixtures: a free stream once let all of the defender's saves come up 6 at
+## Defense 6+, so no wound, no morale roll and no line to check. Seeded, the strike always wounds.
+const MORALE_DICE_SEED := 1
+
+
 ## 11 of 20 models stand, Defense 6+: any wound drops the unit to half, 8 wounds cannot wipe it.
 func _assert_morale_by_name(melee: bool) -> void:
+	_main.seed_tray_rng(MORALE_DICE_SEED)
 	var attacker := _armed("Rifles", 0 if melee else 24)
 	var foe := _reg(2, "Raiders", 0.6 if melee else 8.0, 20)
 	foe.unit_properties["defense"] = 6
