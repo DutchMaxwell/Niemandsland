@@ -8414,8 +8414,9 @@ pub fn member_profiles_of(
         && state.attached[si].iter().any(|&h| state.alive[h] > 0))
     {
         if melee {
-            melee_profiles_of(us, state.alive[si], sc);
-            melee_bearers_rescale(us, state, si, state.alive[si], seams.rules_epoch, sc);
+            let strikers = front_rows_strikers(state, si, seams.rules_epoch).unwrap_or(state.alive[si]);
+            melee_profiles_of(us, strikers, sc);
+            melee_bearers_rescale(us, state, si, strikers, seams.rules_epoch, sc);
             let (profiles, attacks) = ev_melee_set(&us.melee, &sc.attacks, &state.limited_used[si], seams.rules_epoch);
             if let Cow::Owned(profiles) = profiles {
                 sc.fold = profiles;
@@ -8462,8 +8463,9 @@ pub fn member_profiles_of(
             } else if !melee {
                 survivor_attacks(p, state.alive[mi], um.model_count, seams.casualties_bearers_last, shot_bearers(p, um.model_count, state, mi, seams.rules_epoch))
             } else {
-                melee_bearer_attacks(p, um.model_count, state, mi, state.alive[mi], seams.rules_epoch)
-                    .unwrap_or_else(|| effective_attacks(p.attacks, state.alive[mi], um.model_count))
+                let strikers = front_rows_strikers(state, mi, seams.rules_epoch).unwrap_or(state.alive[mi]);
+                melee_bearer_attacks(p, um.model_count, state, mi, strikers, seams.rules_epoch)
+                    .unwrap_or_else(|| effective_attacks(p.attacks, strikers, um.model_count))
             };
             // MELEE has no range gate and `melee_ev` no `keep`, so its `attacks` must
             // stay parallel to the whole list; SHOOTING keeps `profiles_of`'s filter
@@ -9233,6 +9235,12 @@ fn expected_melee_morale(
 
 // --------------------------- D1-B5a: the melee sub-phases on the tray ---
 
+/// AoF: Regiments Advanced Rules v3.6.1, Who Can Strike (`PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE`): a block's member strikes
+/// with its models in the two front rows, not with every model in reach; `None` = count as before.
+pub(crate) fn front_rows_strikers(state: &State, m: usize, rules_epoch: u32) -> Option<i64> {
+    crate::regiment::front_rows_count(state, m).filter(|_| rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE))
+}
+
 /// "Who Can Strike" at `EPOCH_73_V36`, the twin of `SoloController.striking_models_for`
 /// (solo_controller.gd:10484): the member's models whose base EDGE lies within the epoch's reach
 /// (3" across, 3" up) of ANY base edge of the target host or its joined heroes, measured through the
@@ -9281,7 +9289,9 @@ fn melee_parts(statics: &[UnitStatic], state: &State, i: usize, ti: usize, seams
         }
         let um = &statics[state.roster.profile[mi]];
         let mut sc = Scratch::default();
-        let count = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
+        let count = if let Some(front) = front_rows_strikers(state, mi, seams.rules_epoch) {
+            front
+        } else if rule_on(seams.rules_epoch, EPOCH_73_V36) {
             striking_models_edge(state, mi, ti, seams.rules_epoch)
         } else if seams.melee_reach {
             crate::combat::striking_models(&state.positions[mi], &state.positions[ti], seams.rules_epoch)
@@ -9455,6 +9465,16 @@ fn strike_phase_closest(
                 } else {
                     k += 1;
                 }
+            }
+        }
+    }
+    // Rules-must-log: a regiment's member that strikes with its front rows only says how many (once, not for the Counter pre-phase).
+    if set != StrikeSet::CounterOnly {
+        for (mi, sc, _) in parts.iter() {
+            if front_rows_strikers(next, *mi, seams.rules_epoch).is_some_and(|n| n < next.alive[*mi]) {
+                let line = format!("Front rows: {} of {} {} models strike", sc.strikers, next.alive[*mi], statics[next.roster.profile[*mi]].name);
+                say_melee(tray, next.player[*mi], line.clone());
+                shot.log.push(line);
             }
         }
     }

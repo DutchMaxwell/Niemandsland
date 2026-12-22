@@ -622,7 +622,7 @@ pub fn best_charge(
     if us_static.melee.is_empty() {
         return None;
     }
-    melee_profiles_of(us_static, state.alive[i], sc);
+    melee_profiles_of(us_static, crate::sim::front_rows_strikers(state, i, rules_epoch).unwrap_or(state.alive[i]), sc);
     let our_sc_attacks = sc.attacks.clone();
     // MEL-02e: a Limited profile the unit already spent brings no strikes, so the charge
     // estimate skips it from `EPOCH_73_V36` (the table's `filter_limited`). Nothing left to
@@ -682,7 +682,7 @@ pub fn best_charge(
         if raw - danger_loss < FUTILE_CHARGE_EV {
             continue;
         }
-        melee_profiles_of(ut, state.alive[e], sc);
+        melee_profiles_of(ut, crate::sim::front_rows_strikers(state, e, rules_epoch).unwrap_or(state.alive[e]), sc);
         let (their_profiles, their_attacks) =
             crate::sim::ev_melee_set(&ut.melee, &sc.attacks, &state.limited_used[e], rules_epoch);
         let counter_strikes_first = counter_strikes_first(state, e, &their_profiles, rules_epoch);

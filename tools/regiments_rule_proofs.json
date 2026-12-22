@@ -17,7 +17,7 @@
   "RG-14": {"pending": "2.7"},
   "RG-15": {"pending": "3.1"},
   "RG-16": {"pending": "3.1"},
-  "RG-17": {"pending": "3.3"},
+  "RG-17": ["core/nml-core/src/tests/regiment/front_rows_strike.rs::only_the_two_front_rows_strike_from_the_epoch", "core/nml-core/src/tests/regiment/front_rows_strike.rs::a_fitting_hero_takes_one_of_the_front_row_places", "core/nml-core/src/tests/regiment/front_rows_strike.rs::the_expected_value_counts_the_front_rows_too", "core/nml-core/src/tests/regiment/front_rows_strike.rs::the_battle_log_names_the_front_rows"],
   "RG-18": {"pending": "3.4"},
   "RG-19": {"pending": "3.5"},
   "RG-20": {"pending": "3.6"},

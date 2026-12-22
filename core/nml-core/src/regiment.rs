@@ -392,6 +392,14 @@ pub fn front_rows_models(state: &State, u: usize) -> Vec<(usize, usize)> {
     out
 }
 
+/// How many of unit `m`'s models stand in the two front rows of its regiment (`front_rows_models`: its own block, or the
+/// one it joined); `None` for a member of no block.
+pub fn front_rows_count(state: &State, m: usize) -> Option<i64> {
+    let host = state.attached_to.get(m).copied().flatten().unwrap_or(m);
+    block(state, host)?;
+    Some(front_rows_models(state, host).iter().filter(|&&(u, _)| u == m).count() as i64)
+}
+
 /// The block's frame as a rectangle (design L14): the move, pivot and arc frame, never a distance.
 pub fn footprint(b: &Block) -> Obb {
     Obb { c: [b.centre[0], b.centre[2]], he: b.half_extents, yaw: b.facing_rad, kind: crate::terrain::NONE, slabs: Vec::new() }
