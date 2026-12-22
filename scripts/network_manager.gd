@@ -105,6 +105,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"ravage_round",                 # the round Ravage last rolled (int; once per round)
 	"regenerative_strength_round",  # the round its token dice last rolled (int; once per round)
 	"reckless_ap_round",            # Reckless Piercing: the round the bearer's weapons carry AP(+1) (int)
+	"retreating_strike_round",     # The round this unit spent Retreating Strike (int)
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
 	"dash_round",                   # the round Dash last moved this unit (int; once per round)
