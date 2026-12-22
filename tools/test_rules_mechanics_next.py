@@ -15,6 +15,7 @@ EDITION_361_NAMES = {
     "gf": set("Brutal|Changebound|Darkborn|Devout|Enhanced Darkborn|Enhanced Hive Bond|Enhanced Hold the Line|Enhanced Shadowborn|Enhanced Targeting Visor|Ferocious|Fragment|Havocbound|Immobile|Infected|Knightborn|Machine-Fog|Melee Shrouding|Obliterate|Piercing Warrior|Ranged Shrouding|Reap|Screened|Shadowborn|Shrouded|Targeting Visor|Versatile Warrior|Violent|Warbound|Warding|Watchborn".split("|")),
     "aof": set("Angelic Blessing|Brutal|Buccaneer|Changebound|Destroyer|Empyrean Spirit|Enhanced Buccaneer|Enhanced Hold the Line|Enhanced Shadowborn|Enhanced Wild Veil|Ferocious|Fragment|Havocbound|Immobile|Lucky|Melee Shrouding|Obliterate|Piercing Warrior|Ranged Shrouding|Reap|Screened|Shadowborn|Shrouded|Versatile Warrior|Vinci Tech|Violent|Warbound|Warding|Wild Veil".split("|")),
 }
+AOFR_E24_NAMES = set("Angelic Blessing|Changebound|Empyrean Spirit|Enhanced Angelic Blessing|Enhanced Changebound|Enhanced Empyrean Spirit|Enhanced Guarded|Enhanced Hold the Line|Enhanced Screened|Enhanced Shadowborn|Enhanced Shrouded|Enhanced Sturdy|Enhanced Valiant|Enhanced Warding|Enhanced Wild Veil|Guarded|Hold the Line|Imprecise|Melee Shrouding|Precise|Ranged Shrouding|Screened|Shadowborn|Shrouded|Sturdy|Surprise Attack|Valiant|Versatile Defense|Warding|Wild Veil".split("|"))
 
 def test_the_gf_and_aof_rows_read_the_3_6_1_books():
     """Ruling R3 (epoch 110): no gf / aof row is labelled 3.6.0 any more - a 3.6.0 row is 3.6.1, a 3.5.x row keeps its label,
@@ -103,6 +104,23 @@ def _sibling_361_encoding(aof, faction, name):
     return nxt
 
 
+AOFR_E24_SURPRISE_ATTACK = {"primitive": "Infiltrate", "params": {"ap": 1, "arrival_strike": "planned", "counts_as": "Infiltrate", "dice": "X", "first_activation": True, "hits_per_success": 1, "needs_los": True, "range_in": 12, "trigger_target": 2}}
+AOFR_E24_ENHANCED_GUARDED = {"primitive": "Shielded", "params": {"defense_bonus": 1, "upgrades": "Guarded"}}
+
+
+def _e24_361_encoding(aof, faction, name):
+    if name == "Surprise Attack":
+        enc = AOFR_E24_SURPRISE_ATTACK
+    elif name == "Enhanced Guarded":
+        enc = AOFR_E24_ENHANCED_GUARDED
+    else:
+        return _sibling_361_encoding(aof, faction, name)
+    nxt = {"since_epoch": AOFR_361_EPOCH, "primitive": enc["primitive"], "book_version": "3.6.1"}
+    if "params" in enc:
+        nxt["params"] = enc["params"]
+    return nxt
+
+
 def test_aofr_same_text_rows_read_the_sibling_edition_behind_the_pending_epoch():
     """Regiments 3.6.1 (Z3 E1 copy): the 650 aofr rows whose 3.6.1 text equals the aof sibling's carry the sibling's
     3.6.1 encoding as `next` at PENDING_EPOCH_AOFR_EDITION_361 (216); the two epoch-196 rows stay untouched."""
@@ -116,15 +134,58 @@ def test_aofr_same_text_rows_read_the_sibling_edition_behind_the_pending_epoch()
         if not isinstance(nxt, dict):
             continue
         epochs.setdefault(nxt["since_epoch"], []).append((faction, name))
-        if nxt["since_epoch"] == AOFR_361_EPOCH:
+        if nxt["since_epoch"] == AOFR_361_EPOCH and name not in AOFR_E24_NAMES:
             assert nxt == _sibling_361_encoding(aof, faction, name), (faction, name)
             checked += 1
     assert checked == 650, checked
     assert sorted(epochs) == [196, 216], sorted(epochs)
     assert sorted(epochs[196]) == [("deep_sea_elves", "Stealth Buff"), ("ossified_undead", "Regeneration Buff")]
-    assert len(epochs[216]) == 650
-    rows = committed_rows(where=lambda e: False, next_where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
+    assert len(epochs[216]) == 681
+    rows = [r for r in committed_rows(where=lambda e: False, next_where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
+            if (r[2][:-5] if r[2].endswith("#next") else r[2]) not in AOFR_E24_NAMES]
     assert len(rows) == 650 and digest_rows(rows) == "4d45d3edbe91404435ec108a00685e173c82accdba8525f4604058d0804b3e2b"
+
+
+def test_aofr_e24_changed_rows_read_the_sibling_edition_behind_the_pending_epoch():
+    """Regiments 3.6.1 (Z3 E2.4 copy): the 31 changed aofr rows gain a sibling-shaped `next` at epoch 216 and the 29
+    missing rows are born as 3.6.1 at epoch 216."""
+    maps = _assets()
+    aofr, aof = maps["aofr"], maps["aof"]
+    next_rows, new_rows = {}, {}
+    for faction, name, entry in _rows(aofr):
+        if name not in AOFR_E24_NAMES:
+            continue
+        expected = _e24_361_encoding(aof, faction, name)
+        if "next" in entry:
+            assert entry["next"] == expected, (faction, name)
+            next_rows[(faction, name)] = entry
+        elif entry.get("since_epoch") == AOFR_361_EPOCH:
+            expected_new = {"primitive": expected["primitive"], "rated": False, "book_version": "3.6.1"}
+            if "params" in expected:
+                expected_new["params"] = expected["params"]
+            expected_new["since_epoch"] = AOFR_361_EPOCH
+            assert entry == expected_new, (faction, name)
+            new_rows[(faction, name)] = entry
+    assert len(next_rows) == 31, len(next_rows)
+    assert len(new_rows) == 29, len(new_rows)
+    rows = [r for r in committed_rows(where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
+            if r[0] == "aofr" and r[2] in AOFR_E24_NAMES]
+    assert len(rows) == 29 and digest_rows(rows) == "f07c229782f7077a15ba6835ea8866093bfc1196582b38a454c35442034faab6"
+    rows = [r for r in committed_rows(where=lambda e: False, next_where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
+            if (r[2][:-5] if r[2].endswith("#next") else r[2]) in AOFR_E24_NAMES]
+    assert len(rows) == 31 and digest_rows(rows) == "00bef29be0d47b8b4d88d27432eb460cd40435799a553f32eedba5ebdc274e01"
+
+
+def test_aofr_modeled_list_does_not_claim_rows_born_at_the_pending_epoch():
+    """The aofr `modeled` list is not epoch-gated: a name whose only aofr rows are born at epoch 216
+    would lose its manual note before the flip. Names with a live older row (Guarded, Precise) stay allowed."""
+    aofr = _assets()["aofr"]
+    live_below = {name for _, name, entry in _rows(aofr)
+                  if entry.get("primitive") and entry.get("since_epoch", 0) < AOFR_361_EPOCH}
+    pending_only = {name for _, name, entry in _rows(aofr)
+                    if entry.get("since_epoch") == AOFR_361_EPOCH and name not in live_below}
+    assert pending_only
+    assert not (set(aofr["modeled"]) & pending_only), sorted(set(aofr["modeled"]) & pending_only)
 
 
 def test_sibling_361_encoding_prefers_the_own_faction_row_and_refuses_conflicts():
