@@ -1,10 +1,10 @@
-//! Skirmish auras on their own primitive: Stealth, Shielded, Fast and Evasive (`PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS`).
+//! Skirmish auras on their own primitive: Stealth, Shielded, Fast and Evasive (`EPOCH_189_SKIRMISH_AURA_RECIPIENTS`).
 //! GF: Firefight and AoF: Skirmish v3.6.1 army books, every "<X> Aura": the bearer's unit and up to 2 friendly units
 //! picked before the start of the game get X. These rows were bearer-only, so no unit was picked and no other unit got X.
 //! From the epoch each row's next edition picks: a picked unit gets the rule's effect, the bearer's unit is not counted
 //! twice, and below the epoch nothing changes.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as E;
+use crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS as E;
 
 const OLD: u32 = E - 1;
 

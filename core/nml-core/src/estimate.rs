@@ -425,7 +425,7 @@ pub fn stamp_profile_surge(
         let mut shooting_only = e.param_b("shooting_only");
         if (name == "Surge when Shooting" && !rule_on(rules_epoch, EPOCH_17_SURGE_SCOPE))
             || (name == "Surge when Shooting Aura"
-                && !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE))
+                && !rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE))
         {
             melee_only = false;
             shooting_only = false;

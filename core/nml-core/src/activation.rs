@@ -366,7 +366,7 @@ pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, decla
     rush_shot_refusal_at(statics, state, si, declared, t, crate::acts::CURRENT_RULES_EPOCH)
 }
 
-/// Epoch-aware `rush_shot_refusal`: from `PENDING_EPOCH_MARK_GRANTS` (199) an open post-Rush shot is also
+/// Epoch-aware `rush_shot_refusal`: from `EPOCH_199_MARK_GRANTS` (199) an open post-Rush shot is also
 /// offered when an enemy carries a Quick Shot Mark (enforced per target when the shot intent names its target).
 pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], rules_epoch: u32) -> Option<String> {
     let placed = t.iter().rev().find_map(|input| match input {
@@ -1062,14 +1062,14 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
 /// as on the table). `None` otherwise, so every other transcript sees no choice at all.
 /// From `EPOCH_180_TAKEDOWN_HERO` the target's living joined Heroes follow the host slots as `hero:<key>`
 /// ("pick any model in the target unit"), and a host of one model with a joined Hero opens the choice too.
-/// From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host, `sim::combat_unit`)
+/// From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host, `sim::combat_unit`)
 /// asks the host's pick too; the id keeps the key the table named, which is the key it probes with, and each slot option
 /// names the unit it belongs to (`slot:<n>:<host key>`), so the table maps a click by option, never by the named key.
 fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let epoch = seams.rules_epoch;
     let named = *state.roster.index.get(target)?;
-    let ti = if rule_on(epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) { crate::sim::combat_unit(state, named, seams) } else { named };
+    let ti = if rule_on(epoch, crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK) { crate::sim::combat_unit(state, named, seams) } else { named };
     let living: Vec<usize> = (0..state.wounds[ti].len()).filter(|&i| state.wounds[ti][i] > 0).collect();
     let heroes: Vec<&str> = if rule_on(epoch, crate::acts::EPOCH_180_TAKEDOWN_HERO) {
         state.attached[ti].iter().filter(|&&h| state.alive[h] > 0).map(|&h| state.roster.keys[h].as_str()).collect()
@@ -1414,7 +1414,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     for (i, x) in t.iter().enumerate() {
         let Input::Choice { id, option } = x else { continue };
         if id.starts_with(TAKEDOWN_MODEL) && id.ends_with(":melee") {
-            // From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a joined Hero answers `hero:<key>`, carried as its pick token
+            // From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a joined Hero answers `hero:<key>`, carried as its pick token
             // (`sim::takedown_hero_token`); the melee offers it only from 192, so an older transcript's answer is refused there.
             let hero = option.strip_prefix("hero:").and_then(|k| state.roster.index.get(k)).map(|&h| crate::sim::takedown_hero_token(h));
             let slot = option.strip_prefix("slot:").and_then(|s| s.parse::<usize>().ok()).or(hero);
@@ -2622,7 +2622,7 @@ mod tests {
         assert!(silent(ask(&st)));
     }
 
-    /// From `PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host from 181) asks the
+    /// From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host from 181) asks the
     /// host's Takedown pick: the table probes with the key it named ("bh"), the core asks with the host's slots and the
     /// Hero, and the answer lands. At 181 (recorded games) the empty probe still asks nothing and the automatic pick
     /// stands. RED on main: the pick read the raw key (the Hero alone, one model) at every epoch.
@@ -2632,7 +2632,7 @@ mod tests {
         statics[1].shoot = std::mem::take(&mut statics[0].shoot);
         statics[1].ctx.quality = 2;
         const ID: &str = "takedown_model:a:bh";
-        let live = Seams { hero_attach: true, rules_epoch: crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK, ..seams() };
+        let live = Seams { hero_attach: true, rules_epoch: crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK, ..seams() };
         let run = |seams: Seams, option: &str| {
             let mut t = vec![Begin, intent(HOLD, Some("bh")), Input::Choice { id: ID.into(), option: option.into() }];
             loop {
@@ -2651,7 +2651,7 @@ mod tests {
         }
         let ActStep::Done { state, .. } = run(live, "slot:0:b") else { panic!("the answered pick must resolve") };
         assert_eq!(state.wounds[2], [2, 3], "the human's pick (slot 0) takes the Takedown wound");
-        for epoch in [crate::acts::EPOCH_181_JOINED_HERO_TARGET_HOST, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK - 1] {
+        for epoch in [crate::acts::EPOCH_181_JOINED_HERO_TARGET_HOST, crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK - 1] {
             let recorded = Seams { rules_epoch: epoch, ..live };
             assert!(!matches!(run(recorded, ""), ActStep::NeedChoice { .. } | ActStep::Refused { .. }), "at {epoch} nothing is asked");
         }
@@ -3008,8 +3008,9 @@ mod tests {
     }
 
     /// The owner places a Deadly(2) volley's wounds too: a wound goes to the next pick and deals X there; a wound
-    /// the auto pick FORCES onto the already-wounded Tough model takes no pick. Two unsaved wounds, pick slot 1: slot 1 takes
-    /// 2 of its 3, then the forced second wound finishes it - slot 0 stands; the automatic landing spares the other model.
+    /// the auto pick FORCES onto the already-wounded Tough model takes no pick. Two unsaved wounds, pick slot 0: slot 0 takes
+    /// 2 of its 3, then the forced second wound finishes it - slot 1 stands; the automatic landing spares the other model
+    /// (from `EPOCH_183_CHAIN_CASUALTY_COUNT` the joined "bh" makes "b" a group of three, so the coherency pick takes slot 1).
     /// With no pool wound the ask still opens. RED: land Deadly by the automatic pick -> both runs equal.
     #[test]
     fn a_deadly_volley_lands_on_the_owners_picks_and_forced_wounds_take_none() {
@@ -3024,9 +3025,9 @@ mod tests {
             other => panic!("expected Done, got {other:?}"),
         };
         let (auto_at, ..) = end(None);
-        let (at, wounds, lines) = end(Some("slot:1,slot:0"));
-        assert_eq!((at.clone(), wounds), (vec![st.positions[2][0]], vec![3]), "slot 1 died, slot 0 stands untouched");
-        assert_eq!(auto_at, vec![st.positions[2][1]], "the automatic landing kills the lead, slot 0");
+        let (at, wounds, lines) = end(Some("slot:0,slot:1"));
+        assert_eq!((at.clone(), wounds), (vec![st.positions[2][1]], vec![3]), "slot 0 died, slot 1 stands untouched");
+        assert_eq!(auto_at, vec![st.positions[2][0]], "the automatic landing (coherency pick, 183) kills slot 1");
         assert!(lines.iter().any(|l| l.text == "b: the owner allocates 1 wound"), "the forced wound took no pick: {lines:?}");
     }
 

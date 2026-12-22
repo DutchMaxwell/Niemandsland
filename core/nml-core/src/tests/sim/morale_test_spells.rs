@@ -120,12 +120,12 @@ fn the_expectation_cast_lands_the_shaken_only_from_the_morale_test_spells_epoch(
 }
 
 /// Terrifying Fury and Searing Heat (GF, GF: Firefight, AoF, AoF: Skirmish v3.6.1: one enemy unit in sight within 18" takes a
-/// morale test; failed = Fatigued, and Shaken as every failed morale test). From `PENDING_EPOCH_TRAY_FATIGUE_TEST` the table's
+/// morale test; failed = Fatigued, and Shaken as every failed morale test). From `EPOCH_185_TRAY_FATIGUE_TEST` the table's
 /// cast rolls that test on the target's tray: a 1 against Quality 4+ leaves it Shaken and Fatigued with the named lines, a 6
 /// leaves it as it was. One below the gate the same dice land nothing and roll no morale die.
 #[test]
 fn the_fatigue_spells_roll_the_morale_test_on_the_tray_from_their_pending_epoch() {
-    let e = crate::acts::PENDING_EPOCH_TRAY_FATIGUE_TEST;
+    let e = crate::acts::EPOCH_185_TRAY_FATIGUE_TEST;
     for spell in ["Terrifying Fury", "Searing Heat"] {
         let (mut st, statics) = line(spell);
         let (end, lines, _) = cast(&mut st, &statics, spell, vec![vec![6], vec![1]], e);

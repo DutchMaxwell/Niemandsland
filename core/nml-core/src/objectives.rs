@@ -165,7 +165,7 @@ pub const SOLO_CELL_TRIES: usize = 6;
 /// GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56, Objectives Set Up): every marker whose placer is in
 /// `ai_slots` goes to the centre of a rolled one of six equal cells of the allowed area, or, when the legality gate
 /// rejects that centre, toward a second rolled cell just far enough to pass it. Same stream, same count roll and
-/// roll-off; a human's marker keeps the seeded draw. Below `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES`, or with no AI slot,
+/// roll-off; a human's marker keeps the seeded draw. Below `EPOCH_187_SOLO_OBJECTIVE_SQUARES`, or with no AI slot,
 /// this IS `generate`. `style`: the DeploymentCatalog style (per-side zones tell each AI its own edge).
 #[allow(clippy::too_many_arguments)]
 pub fn generate_solo(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64, table_d_in: f64,
@@ -174,7 +174,7 @@ pub fn generate_solo(layout_seed: i64, count: &Value, style: &Value, cells: &Cel
 }
 
 /// `generate_solo` with an optional single placer (`Some(defender)` for Smash & Grab, where the defender sets up
-/// every D3+2 marker instead of alternating). Gated by `PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES`: below 191 a
+/// every D3+2 marker instead of alternating). Gated by `EPOCH_191_SMASH_GRAB_DEFENDER_PLACES`: below 191 a
 /// `Some(_)` call keeps the legacy alternating draw so recorded layouts stay byte-identical; from 191 every
 /// marker belongs to `single_placer`, and when that slot is in `ai_slots` every marker follows the Solo & Co-op
 /// procedure with one battle-log line each.
@@ -183,9 +183,9 @@ pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: 
     table_d_in: f64, ai_slots: &[i64], single_placer: Option<i64>, rules_epoch: u32) -> Layout {
     let zones = zones_of_style(style);
     let (gate, active_placer) = match single_placer {
-        Some(p) if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES) => (true, Some(p)),
+        Some(p) if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_191_SMASH_GRAB_DEFENDER_PLACES) => (true, Some(p)),
         Some(_) => (false, None),
-        None => (crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES), None),
+        None => (crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_187_SOLO_OBJECTIVE_SQUARES), None),
     };
     let mut ai_cells = HashMap::new();
     if gate {
@@ -202,12 +202,12 @@ pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: 
 /// Skirmish Advanced Rules v3.6.1 p.24): the defender sets it up within `radius_in` of the table centre, so an AI
 /// defender places it by the Solo & Co-op procedure over that disc (its bounding box cut into the six cells, a D6 from
 /// a fresh stream on `layout_seed`). Legal: inside the disc and the edge margin, not on impassable terrain; no zones and
-/// no marker gap (one marker). None below `PENDING_EPOCH_MISSION_MARKER_SPOTS`. OURS, NOT THE BOOK'S: when no roll finds
+/// no marker gap (one marker). None below `EPOCH_190_MISSION_MARKER_SPOTS`. OURS, NOT THE BOOK'S: when no roll finds
 /// a legal spot the marker stays on the centre. Returns the spot and its battle-log line.
 #[allow(clippy::too_many_arguments)]
 pub fn solo_disc_spot(layout_seed: i64, radius_in: i64, cells: &Cells, table_w_in: f64, table_d_in: f64, side: i64,
     placer: i64, rules_epoch: u32) -> Option<((i64, i64), String)> {
-    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
         return None;
     }
     let hx = ((table_w_in / 2.0) as i64 - EDGE_MARGIN_IN).min(radius_in);
@@ -228,11 +228,11 @@ pub fn solo_disc_spot(layout_seed: i64, radius_in: i64, cells: &Cells, table_w_i
 /// impassable terrain (the book's band, as the human's pick shades it; no edge margin, one marker). OURS, NOT THE
 /// BOOK'S: a band has no six equal squares, so the cells are six equal lengths of its centre line (`band_centres`); a
 /// centre that is no legal spot moves straight toward another, as the procedure says; when none is found the marker
-/// stays at the middle of its own edge (`side`). None below `PENDING_EPOCH_MISSION_MARKER_SPOTS`. Integer inches.
+/// stays at the middle of its own edge (`side`). None below `EPOCH_190_MISSION_MARKER_SPOTS`. Integer inches.
 #[allow(clippy::too_many_arguments)]
 pub fn solo_band_spot(layout_seed: i64, band_in: i64, cells: &Cells, table_w_in: f64, table_d_in: f64, side: i64,
     placer: i64, rules_epoch: u32) -> Option<((i64, i64), String)> {
-    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
         return None;
     }
     let (wx, wz) = ((table_w_in / 2.0) as i64, (table_d_in / 2.0) as i64);
@@ -354,7 +354,7 @@ fn solo_spot(rng: &mut GodotRng, centres: &[(i64, i64); 6], placer: i64, legal: 
 
 
 /// The players place the markers one at a time at the table (Objectives Set Up, alternating): one AI marker of ply
-/// `ply` (0-based) given the markers `placed` so far. From `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES` it follows the Solo &
+/// `ply` (0-based) given the markers `placed` so far. From `EPOCH_187_SOLO_OBJECTIVE_SQUARES` it follows the Solo &
 /// Co-op procedure (GF / AoF Advanced Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56)
 /// and returns its battle-log line; below it, the seeded legal draw. Each ply draws from its own stream (`layout_seed`
 /// and `ply`), so one ply replays without the others. None: no legal spot is left.
@@ -366,7 +366,7 @@ pub fn ai_ply(layout_seed: i64, ply: i64, placer: i64, placed: &[(i64, i64)], st
     let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let mut rng = GodotRng::new(layout_seed.wrapping_mul(PLY_SEED_STRIDE).wrapping_add(ply));
     let centres = solo_square_centres(&zones, table_w_in, table_d_in, solo_side_of(style, placer))
-        .filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES));
+        .filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_187_SOLO_OBJECTIVE_SQUARES));
     let (spot, said) = match centres {
         Some(c) => solo_spot(&mut rng, &c, placer, &|x, z| is_legal(x, z, placed, &zones, cells)),
         None => (draw(&mut rng, hx, hz, placed, &zones, cells), String::new()),

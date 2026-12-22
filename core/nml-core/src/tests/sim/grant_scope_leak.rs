@@ -1,4 +1,4 @@
-//! `PENDING_EPOCH_GRANT_SCOPE` (198):
+//! `EPOCH_198_GRANT_SCOPE` (198):
 //! 1. Rending when Shooting Aura (`scope: "shooting"`, own grant): stays out of melee.
 //! 2. Head Bang / Magic Fists (`scope: "melee"`, attackers grant on target): stays out of shooting.
 //! 3. Blessed Ammo / Cursed Arrows (`scope: "shooting"`, own Shred grant): stays out of melee, while `""` and `"attacking"` stay both-phase.
@@ -13,7 +13,7 @@ use crate::state::{Profile, Weapon};
 use crate::unit::UnitStatic;
 use serde_json::{json, Value};
 
-use crate::acts::PENDING_EPOCH_GRANT_SCOPE as GATE;
+use crate::acts::EPOCH_198_GRANT_SCOPE as GATE;
 
 fn live_grant(name: &str, rule: &str, scope: &str, attackers: bool, once: bool) -> LiveMod {
     LiveMod {

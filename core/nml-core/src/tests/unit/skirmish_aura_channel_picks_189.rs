@@ -1,9 +1,9 @@
 //! GF: Firefight / AoF: Skirmish 3.6.1 army books: every "<X> Aura" reaches the bearer's unit and up to 2 friendly units
 //! picked before the start of the game. Many Aura Channel rows were stored bearer-only (no picks). Their since-189 edition
-//! (`PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS`) adds the picking knobs. This generic test walks both maps, so a later PR
+//! (`EPOCH_189_SKIRMISH_AURA_RECIPIENTS`) adds the picking knobs. This generic test walks both maps, so a later PR
 //! that only adds more such editions is data only.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as E;
+use crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS as E;
 
 fn reg() -> Registries { Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))) }
 

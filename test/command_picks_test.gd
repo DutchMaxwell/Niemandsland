@@ -2,6 +2,8 @@ extends GdUnitTestSuite
 ## PICK-CHOICE (D-PICK): the owner of an AoF: Skirmish command group picks up to two friendly units during deployment,
 ## each pick (or take-back) is one log line and lands in `command_picks`; battle start locks the picks and fills only
 ## the units the owner left without any (CR3). Real: the main scene, its deployment phase, the unit-property sync door.
+## An aura is picked by these clicks below rules epoch 197 only: from it (`EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT`) the panel
+## asks for it before the first unit deploys, and a click sends the owner there. A command group keeps its clicks.
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 
@@ -9,9 +11,13 @@ var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
 var _lines: Array = []
+var _epoch_before: int
+
+const AURA_PANEL_EPOCH := 197
 
 
 func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -25,6 +31,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CommandPicks.finish(_main)
+	AiActRecorder.rules_epoch = _epoch_before
 	_main.battle_log.entry_added.disconnect(_tap)
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -169,7 +176,8 @@ func test_below_the_skirmish_catalogue_epoch_an_aura_does_not_pick() -> void:
 	AiActRecorder.rules_epoch = was
 
 
-func test_deployment_owner_and_aura_only_click() -> void:
+func test_deployment_owner_and_aura_only_click_below_197() -> void:
+	AiActRecorder.rules_epoch = AURA_PANEL_EPOCH - 1
 	var aura := "Piercing Charge Aura"
 	var bearer := _unit(1, "Leader", 0.0, [aura])
 	var friend := _unit(1, "Scout", 3.0, [])
@@ -209,6 +217,28 @@ func test_deployment_owner_and_aura_only_click() -> void:
 	assert_str(CommandPicks.refusal(_main, ai)).is_equal("command picks are chosen at deployment and stay for the battle")
 
 
+## From 197 the click on an aura names the panel and arms nothing, while the same unit's command group is still picked by
+## click. The panel itself is what a drag of a deploying unit opens.
+func test_from_197_the_panel_picks_the_aura_and_a_click_still_picks_the_command() -> void:
+	AiActRecorder.rules_epoch = AURA_PANEL_EPOCH
+	var aura := "Piercing Charge Aura"
+	var cmd := _unit(1, "Herd", 0.0, ["Banner", aura])
+	var friend := _unit(1, "Scout", 3.0, [])
+	assert_str(CommandPicks.refusal(_main, cmd, aura)).is_equal("Choose Piercing Charge Aura in the roster before deployment")
+	CommandPicks.begin(_main, cmd, aura)
+	assert_object(CommandPicks.picking).is_null()
+	assert_str(CommandPicks.refusal(_main, cmd)).is_empty()
+	CommandPicks.begin(_main, cmd)
+	assert_bool(CommandPicks.take_click(_main, friend)).is_true()
+	assert_array(_picks(cmd)).is_equal([friend.unit_id])
+	assert_dict(cmd.unit_properties.get("aura_picks", {})).is_empty()
+	CommandPicks.finish(_main)
+	assert_object(_main.get_node_or_null("AuraPickPanel")).is_null()
+	assert_bool(_main.core_drag_blocked(friend, true)).is_true()
+	assert_object(_main.get_node_or_null("AuraPickPanel")).is_not_null()
+
+
+## The command group at the live epoch, the aura one below its panel.
 func test_recipient_order_reaches_the_peer_and_survives_reload() -> void:
 	var aura := "Piercing Charge Aura"
 	var cmd := _unit(1, "Herd", 0.0, ["Banner", aura])
@@ -226,6 +256,7 @@ func test_recipient_order_reaches_the_peer_and_survives_reload() -> void:
 	net.army_manager.game_units[peer.unit_id] = peer
 	for rule in ["", aura]:
 		var key := "command_picks" if rule == "" else "aura_picks"
+		AiActRecorder.rules_epoch = _epoch_before if rule == "" else AURA_PANEL_EPOCH - 1
 		for row in [[cmd, null], [dead, null], [a, [a.unit_id]], [b, [a.unit_id, b.unit_id]],
 				[c, null], [a, [b.unit_id]], [a, [b.unit_id, a.unit_id]]]:
 			net.sent.clear()

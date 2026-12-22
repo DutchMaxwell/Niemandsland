@@ -135,7 +135,7 @@ pub struct TableMod {
     pub range_in: i64,
     pub advance_in: i64,
     pub rush_in: i64,
-    /// `ap_mod` — the own-weapon AP once-record (`spell::utility_ap_once`, `PENDING_EPOCH_TRAY_AP_ONCE`); 0 on every other record.
+    /// `ap_mod` — the own-weapon AP once-record (`spell::utility_ap_once`, `EPOCH_186_TRAY_AP_ONCE`); 0 on every other record.
     pub ap_mod: i64,
     pub spell: String,
     pub grants_rule: String,
@@ -674,7 +674,7 @@ pub fn granted_terrain_debuff(state: &State, i: usize, rule: &str, rules_epoch: 
     rule_on(rules_epoch, EPOCH_27_TERRAIN_DEBUFF) && granted(state, i, rule)
 }
 
-/// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: a carried terrain once-mark ("counts as being in Difficult / Dangerous Terrain once"),
+/// `EPOCH_184_TRAY_TERRAIN_MARK`: a carried terrain once-mark ("counts as being in Difficult / Dangerous Terrain once"),
 /// spent by the move that applies it (`sim::spend_terrain_marks`), never by an attack.
 pub fn terrain_once_mark(r: &LiveMod) -> bool {
     r.once && !r.attackers && matches!(&*r.grants_rule, DANGEROUS_TERRAIN_GRANT | DIFFICULT_TERRAIN_GRANT)
@@ -735,25 +735,25 @@ pub fn granted_vs_shooting(state: &State, target: usize, rule: &str) -> bool {
     chain_grant_where(state, target, rule, true, |s| s.is_empty() || s == "shooting" || s == "attacking")
 }
 
-/// `PENDING_EPOCH_GRANT_SCOPE` (198): whether a grant record's `scope` applies in this attack phase.
+/// `EPOCH_198_GRANT_SCOPE` (198): whether a grant record's `scope` applies in this attack phase.
 /// `"shooting"` answers only shooting (`!melee`), `"melee"` answers only melee (`melee`);
 /// `""` and `"attacking"` keep both-phase behaviour.
 fn scope_matches_phase(scope: &str, melee: bool) -> bool {
     !matches!((scope, melee), ("melee", false) | ("shooting", true))
 }
 
-/// `PENDING_EPOCH_GRANT_SCOPE` (198): phase-aware `granted`. `"shooting"` answers only shooting (`!melee`),
+/// `EPOCH_198_GRANT_SCOPE` (198): phase-aware `granted`. `"shooting"` answers only shooting (`!melee`),
 /// `"melee"` answers only melee (`melee`); `""` and `"attacking"` stay active in both phases.
 pub fn granted_for_phase(state: &State, i: usize, rule: &str, melee: bool) -> bool {
     chain_grant_where(state, i, rule, false, |s| scope_matches_phase(s, melee))
 }
 
-/// `PENDING_EPOCH_GRANT_SCOPE` (198): phase-aware `granted_vs`. Same phase-scope rule as `granted_for_phase`.
+/// `EPOCH_198_GRANT_SCOPE` (198): phase-aware `granted_vs`. Same phase-scope rule as `granted_for_phase`.
 pub fn granted_vs_for_phase(state: &State, target: usize, rule: &str, melee: bool) -> bool {
     chain_grant_where(state, target, rule, true, |s| scope_matches_phase(s, melee))
 }
 
-/// `PENDING_EPOCH_GRANT_SCOPE` (198): phase-aware non-shooting grant for `unstoppable_mark` — excludes
+/// `EPOCH_198_GRANT_SCOPE` (198): phase-aware non-shooting grant for `unstoppable_mark` — excludes
 /// `"shooting"` (which rides `unstoppable_aura`), keeps `"melee"` out of shooting, and preserves `""` and
 /// `"attacking"` in both phases.
 pub fn granted_mark_for_phase(state: &State, i: usize, rule: &str, melee: bool) -> bool {

@@ -1,9 +1,9 @@
 //! The VIP Escort marker (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1
 //! p.24): the defender sets it up within 6" of any table edge. A solo AI defender places it by the Solo & Co-op
 //! procedure (v3.6.0 p.59 / v3.6.1 p.56) over that band, its six cells being six equal lengths of the band's centre
-//! line (ours). Gated by `PENDING_EPOCH_MISSION_MARKER_SPOTS`.
+//! line (ours). Gated by `EPOCH_190_MISSION_MARKER_SPOTS`.
 
-use nml_core::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS as SPOTS;
+use nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS as SPOTS;
 use nml_core::objectives::{self, Cells};
 
 const BAND_IN: i64 = 6;

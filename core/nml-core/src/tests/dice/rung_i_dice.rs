@@ -105,7 +105,7 @@ use super::*;
         assert_eq!(pl.rolls[1].target, 4, "the marks ride their grant, not the bearer");
     }
 
-    /// `PENDING_EPOCH_TRAY_AP_ONCE`: an own-weapon AP once-record a spell left folds its step and the battle log names the
+    /// `EPOCH_186_TRAY_AP_ONCE`: an own-weapon AP once-record a spell left folds its step and the battle log names the
     /// spell once per weapon profile, in shooting (Corrode Weapons, AP -1) and melee (Elemental Form, AP +1); an unnamed AP
     /// record (the Piercing Debuff) writes no such line.
     #[test]
@@ -171,7 +171,7 @@ use super::*;
         assert_eq!(shipped.rolls[1].target, 5, "epoch CURRENT_RULES_EPOCH, knob false: now saves at 5+");
     }
 
-    /// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy (`PENDING_EPOCH_GFF_MELEE_MARK`): a striker reading the
+    /// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy (`EPOCH_182_GFF_MELEE_MARK`): a striker reading the
     /// melee mark gets one AP step, the same as the Piercing Fighting Mark (never two), and the battle log names the spell
     /// once, before the dice; the unnamed Piercing Fighting Mark grant writes no such line.
     #[test]

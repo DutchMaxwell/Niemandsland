@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## PENDING_EPOCH_TRAY_FATIGUE_TEST: a cast's failed morale test (Terrifying Fury, Searing Heat) fatigues its target in the core;
+## EPOCH_185_TRAY_FATIGUE_TEST: a cast's failed morale test (Terrifying Fury, Searing Heat) fatigues its target in the core;
 ## the table lands that fatigue from the delta as the core's outcome. `CoreActivation._cast_aimed_at` is the guard's question:
 ## did a cast of this activation aim at the unit?
 

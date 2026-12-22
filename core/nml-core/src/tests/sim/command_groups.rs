@@ -290,7 +290,7 @@ fn a_pick_in_reserve_keeps_a_fallen_auras_grant_from_194() {
     let picks: crate::rules::AuraPicksOf =
         [("a".to_string(), [("Relentless Aura".to_string(), vec!["ah".to_string(), "b".to_string()])].into())].into();
     let grant = |st: &State, i: usize| st.profiles.list[i].special_rules.contains(&"Relentless (aura)".to_string());
-    let keep = crate::acts::PENDING_EPOCH_AURA_RESERVE_PICKS_KEEP;
+    let keep = crate::acts::EPOCH_194_AURA_RESERVE_PICKS_KEEP;
 
     let mut old = line();
     let (lost, kept) = crate::rules::drop_fallen_aura_grants_at(&mut old, &picks, &mut crate::rules::AuraFallen::new(), keep - 1);

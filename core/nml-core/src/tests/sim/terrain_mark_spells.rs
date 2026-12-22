@@ -1,9 +1,9 @@
 //! Cursed Stride / Summoned Vipers (Dangerous Terrain) and Aura of Pestilence / Desert Storm (Difficult Terrain), GF, GF:
 //! Firefight, AoF, AoF: Skirmish v3.6.1: one enemy unit in sight within 18" counts as being in that terrain once (next time the
-//! effect would apply). From `PENDING_EPOCH_TRAY_TERRAIN_MARK` the table's cast leaves that once-mark, the move that applies it
+//! effect would apply). From `EPOCH_184_TRAY_TERRAIN_MARK` the table's cast leaves that once-mark, the move that applies it
 //! spends it (named), and no attack on either side spends it; below the gate the cast lands nothing and the attack spend stays.
 use super::*;
-use crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK as E;
+use crate::acts::EPOCH_184_TRAY_TERRAIN_MARK as E;
 use crate::activation::CastInput;
 use crate::dice::ShootResult;
 use crate::rules::Spell;

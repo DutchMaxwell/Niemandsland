@@ -878,7 +878,7 @@ fn takedown_answer(seams: Seams) -> (Option<usize>, Option<usize>, bool) {
     (seams.takedown_pick, seams.takedown_hero.filter(|_| own), own)
 }
 
-/// Pending epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
+/// From epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
 /// melee's numeric pick (`Tray::wound_alloc`) can offer it beside the host's models; the step API names it `hero:<key>`.
 pub(crate) const TAKEDOWN_HERO_TOKEN: usize = 1 << 20;
 
@@ -1690,7 +1690,7 @@ fn blast_spill_morale(
         if let Some(line) = shooting_morale_line(next, statics, seams, un, nj, alive_before, wounds_before) {
             say_rule(tray, "morale", next.player[nj], || line);
         }
-        tray_morale(next, statics, nj, false, seams, tray, shot, over_in, None);
+        land_morale_for(next, statics, nj, false, true, None, seams, tray, shot, over_in, None);
     }
 }
 
@@ -1899,7 +1899,7 @@ pub(crate) fn tray_breath_attack(
     land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, ti, before);
     if shooting_morale_trigger(next, statics, seams, ut, ti, alive_before, wounds_before) {
-        tray_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
+        land_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
     }
 }
 
@@ -2452,7 +2452,7 @@ fn surprise_strike(
     land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
-        tray_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
+        land_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
     }
 }
 
@@ -2916,7 +2916,7 @@ pub(crate) fn tray_strafing(
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
     say_scourge(tray, next.player[target], &shot.log[log_from..]);
     if trigger {
-        tray_morale(next, statics, target, false, seams, tray, shot, Some(d), None);
+        land_morale_for(next, statics, target, false, true, None, seams, tray, shot, Some(d), None);
     }
 }
 
@@ -2989,7 +2989,7 @@ pub(crate) fn tray_storm_attack(
                 land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
                 land_chain_report(statics, next, tray, best, before);
                 if shooting_morale_trigger(next, statics, seams, ut, best, alive_before, wounds_before) {
-                    tray_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
+                    land_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
                 }
             }
         }
@@ -3502,7 +3502,7 @@ fn spend_exchange_wounded(
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
     let def_had = [Some(def), state.attached_to[def]].into_iter().flatten()
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
-    let marks = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK); // a terrain once-mark waits for its move
+    let marks = rule_on(rules_epoch, crate::acts::EPOCH_184_TRAY_TERRAIN_MARK); // a terrain once-mark waits for its move
     mods::spend_once_except(state, att, att_roles, melee, |r| {
         (v36 && (mods::keep_regen(r, att_wounded) || mods::attacked_only_grant(r))) || (marks && mods::terrain_once_mark(r))
     });
@@ -3747,17 +3747,22 @@ fn control_morale_passed(
     let (outcome, rolled) = crate::dice::resolve_morale_with_tray(
         &ctx, roller, roller_unit, false, false, next.shaken[ti], wounds_left(next, ti), tray,
     );
+    let self_wounds = shot.absorb(rolled);
     let shown = &statics[next.roster.profile[morale_root(next, ti, seams)]].name;
-    if source.on_target { tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: next.player[ti], detail: None,
-        text: if outcome == Morale::Passed { format!("{shown} passes morale") } else { format!("{shown} fails morale — Shaken") } }); }
+    if source.on_target {
+        tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: next.player[ti], detail: None,
+            text: if outcome == Morale::Passed { format!("{shown} passes morale") } else { format!("{shown} fails morale — Shaken") } });
+        if self_wounds > 0 { tray.hold_outcome(); }
+    }
     // EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: an auto-failed test (no die) spends no once morale buff (`control_morale_passed`, #2804).
     if !(next.shaken[ti] && rule_on(seams.rules_epoch, crate::acts::EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF)) {
         mods::spend_once_except(next, ti, &[mods::Role::Morale], false, |r| {
             rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && &*r.name == "Great Banner"
         });
     }
-    let self_wounds = shot.absorb(rolled);
+    let before = (self_wounds > 0).then(|| chain_snapshot(next, ti, tray)).flatten();
     land_wounds_with(next, ti, self_wounds, seams.tray_exact, seams.rules_epoch);
+    land_chain_report(statics, next, tray, ti, before);
     if outcome == Morale::Passed { return true; }
     next.shaken[ti] = true;
     if seams.hero_attach {
@@ -3802,7 +3807,7 @@ pub(crate) fn tray_fatigue_debuff(
 
 /// One forced morale test from `bearer` on `ti` under the book name `rule` (`control_morale_passed`, a failed test leaves it
 /// Shaken); a failed test also fatigues the target AND its joined chain. The Fatigue Debuff rule (`tray_fatigue_debuff`) and,
-/// from `PENDING_EPOCH_TRAY_FATIGUE_TEST`, the Terrifying Fury / Searing Heat cast (`tray_cast`) share it.
+/// from `EPOCH_185_TRAY_FATIGUE_TEST`, the Terrifying Fury / Searing Heat cast (`tray_cast`) share it.
 #[allow(clippy::too_many_arguments)]
 fn fatigue_test_on(
     statics: &[UnitStatic], next: &mut State, bearer: usize, ti: usize, rule: &str, seams: Seams, tray: &mut Tray,
@@ -3854,7 +3859,7 @@ pub(crate) fn tray_mind_control(
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
             let targets = utility_targets(statics, next, bearer, &pick, seams, board_of(cover));
-            let limit = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE) {
+            let limit = if rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE) {
                 targets.len()
             } else {
                 targets.len().min(1)
@@ -4947,7 +4952,7 @@ fn has_shoot_target(statics: &[UnitStatic], state: &State, arty: usize, seams: S
             continue;
         }
         let def = sight_def(statics, state, e, seams.rules_epoch);
-        let reach = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) {
+        let reach = if rule_on(seams.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) {
             let granted = shooting_unstoppable_granted(statics, state, arty, Some(e), seams.rules_epoch);
             us.shoot.iter().filter(|p| p.range > 0)
                 .map(|p| sight_reach_for(p.range as f64 + p.reach_bonus_in, state.aircraft[e], &def, p.unstoppable || granted, seams.rules_epoch))
@@ -5020,7 +5025,7 @@ fn cut_reach_record(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
     let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
     let (mut best, mut cut_air, mut cut_shroud) = (0.0_f64, air, def.ranged_shrouding);
-    let unstop_on = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS);
+    let unstop_on = rule_on(seams.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS);
     for m in chain.filter(|&m| state.alive[m] > 0) {
         let (um, granted) = (&statics[state.roster.profile[m]], shooting_unstoppable_granted(statics, state, m, Some(ti), seams.rules_epoch));
         let gr = granted_reach(um, state, m).0;
@@ -5572,13 +5577,13 @@ fn missing_attack(us: &UnitStatic, after_shoot: bool, attacked: bool, epoch: u32
     Some(if after_shoot { "no weapon fired" } else { "no melee" })
 }
 
-/// `PENDING_EPOCH_GRANT_SCOPE` (198): end-of-activation Dash (`timing: "end_of_activation"`, `per_round: true`).
+/// `EPOCH_198_GRANT_SCOPE` (198): end-of-activation Dash (`timing: "end_of_activation"`, `per_round: true`).
 fn tray_dash(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover,
     rng: Option<&mut GodotRng>, mut dice: Option<&mut (&mut Tray, &mut ShootResult)>,
 ) -> Option<(String, f64)> {
     let us = &statics[next.roster.profile[si]];
-    if !rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE)
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE)
         || next.alive[si] <= 0 || next.dash_round[si] == next.round
         || unit_shaken(next, si, seams) || us.unmovable
     { return None; }
@@ -5631,10 +5636,10 @@ fn tray_dash(
     Some((spec.name.clone(), reach_in))
 }
 
-/// Answer of `dash_step` for the AI end-of-activation Dash door (`PENDING_EPOCH_GRANT_SCOPE`, 198).
+/// Answer of `dash_step` for the AI end-of-activation Dash door (`EPOCH_198_GRANT_SCOPE`, 198).
 pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)> }
 
-/// Pure end-of-activation Dash step on a clone (`PENDING_EPOCH_GRANT_SCOPE`, 198).
+/// Pure end-of-activation Dash step on a clone (`EPOCH_198_GRANT_SCOPE`, 198).
 pub fn dash_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, rng: &mut GodotRng) -> Option<DashAnswer> {
     if si >= state.units() { return None; }
     let mut next = state.clone();
@@ -6332,7 +6337,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // Exact shortcut: every ledger grant read needs a live record with a `grants_rule` somewhere on i's joined chain;
     // with none, all of them answer false — walk the chain once instead of 33 times (aifix training-speed lane).
     let grants = mods::chain_has_grants(state, i);
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) { c.rules_epoch = c.rules_epoch.max(rules_epoch); }
+    if rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) { c.rules_epoch = c.rules_epoch.max(rules_epoch); }
     // Wave 4 (port-entrenched) — the volley's def build is `ctx_live` (5168).
     c.moved_round = state.moved_round[i];
     c.act_moved_round = state.act_moved_round[i];
@@ -6533,7 +6538,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         let un = &statics[state.roster.profile[i]].name;
         c.ap_mod = mods::sum_logged(state, i, mods::Role::Ap, melee, un, "AP", |r| r.ap_mod);
-        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_AP_ONCE) {
+        if rule_on(rules_epoch, crate::acts::EPOCH_186_TRAY_AP_ONCE) {
             c.spell_ap_name = [Some(i), state.attached_to[i]].into_iter().flatten().flat_map(|u| state.buffs[u].iter())
                 .filter(|r| mods::matches(r, mods::Role::Ap, melee)).map(|r| crate::spell::utility_ap_name(&r.name))
                 .find(|n| !n.is_empty()).unwrap_or("");
@@ -6541,7 +6546,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         c.defense_mod = -mods::sum_logged(state, i, mods::Role::Defense, melee, un, "defense", |r| r.def_mod + r.defense_mod);
         c.defense_mod_parts = defense_mod_parts_of(state, i, melee);
     }
-    let scoped_grants = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
+    let scoped_grants = rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE);
     c.unstoppable_grant = grants && if scoped_grants {
         mods::granted_for_phase(state, i, "Unstoppable", melee)
     } else {
@@ -6556,7 +6561,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // half of the grant (`""`/`"melee"` scopes): the shooting-scoped aura
     // record stops feeding the mark stamp, so it can no longer arm the MELEE
     // clamp (or log the mark's "(once)" line) through the scope-blind union.
-    // PENDING_EPOCH_GRANT_SCOPE (198) — melee-scoped records (e.g. Drain Spirit)
+    // EPOCH_198_GRANT_SCOPE (198) — melee-scoped records (e.g. Drain Spirit)
     // stop arming `unstoppable_mark` on shooting reads while `""` and `"attacking"`
     // stay active in both phases.
     c.unstoppable_mark = if scoped_grants {
@@ -6928,7 +6933,7 @@ pub fn ctx_live_vs(
     rules_epoch: u32,
 ) -> Ctx {
     c = ctx_live(c, statics, state, i, melee, rules_epoch);
-    let scoped_grants = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_GRANT_SCOPE);
+    let scoped_grants = rule_on(rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE);
     c.rending_grant = c.rending_grant || if scoped_grants {
         mods::granted_vs_for_phase(state, target, "Rending", melee)
     } else {
@@ -6952,7 +6957,7 @@ pub fn ctx_live_vs(
     if melee && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.pierce_melee_grant = c.pierce_melee_grant || mods::granted_vs_exact(state, target, "AP(+1) in melee");
     }
-    // PENDING_EPOCH_GFF_MELEE_MARK: Berserker Frenzy's mark on the target hands the next friendly melee AP(+1) once, one step
+    // EPOCH_182_GFF_MELEE_MARK: Berserker Frenzy's mark on the target hands the next friendly melee AP(+1) once, one step
     // together with the Piercing Fighting Mark, never two; the melee exchange spends it (GrantVs), a volley neither reads nor spends it.
     if melee && rule_on(rules_epoch, crate::spell::mark_since_epoch(crate::spell::MARK_AP_MELEE)) {
         let from = mark_vs_source(state, target, crate::spell::MARK_AP_MELEE);
@@ -6975,8 +6980,8 @@ pub fn ctx_live_vs(
     // `_solo_bridge_granted_flags`) pays like the Surge mark; the exchange spends the record.
     c.surge_mark_grant = c.surge_mark_grant
         || (rule_on(rules_epoch, EPOCH_73_V36) && mods::granted_vs(state, target, "Surge"));
-    // PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS (193): attackers-side Unstoppable marks on the target grant shooting Unstoppable.
-    if !melee && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+    // EPOCH_193_UNSTOPPABLE_RANGE_CUTS (193): attackers-side Unstoppable marks on the target grant shooting Unstoppable.
+    if !melee && rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)
         && mods::granted_vs_shooting(state, target, "Unstoppable")
     {
         (c.unstoppable_mark, c.unstoppable_grant) = (true, true);
@@ -8597,7 +8602,7 @@ fn live_shroud_majority(state: &State, i: usize, rule: &str, rules_epoch: u32) -
 
 /// Live shooting Unstoppable grant on `si` (own/joined Aura or target-side Unstoppable Mark) from epoch 193.
 fn shooting_unstoppable_granted(statics: &[UnitStatic], state: &State, si: usize, ti: Option<usize>, rules_epoch: u32) -> bool {
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) { return false; }
+    if !rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) { return false; }
     if mods::granted_in_scope(state, si, "Unstoppable", true) || ti.is_some_and(|t| mods::granted_vs_shooting(state, t, "Unstoppable")) {
         return true;
     }
@@ -8619,7 +8624,7 @@ fn sight_reach_in(range_in: f64, def_aircraft: bool, def: &Ctx) -> f64 {
 
 /// `sight_reach_in` with the v3.6.1 Unstoppable exemption (epoch 193): ignores Aircraft -12" and Ranged Shrouding.
 fn sight_reach_for(range_in: f64, def_aircraft: bool, def: &Ctx, unstoppable: bool, rules_epoch: u32) -> f64 {
-    if unstoppable && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) { range_in.trunc() } else { sight_reach_in(range_in, def_aircraft, def) }
+    if unstoppable && rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) { range_in.trunc() } else { sight_reach_in(range_in, def_aircraft, def) }
 }
 
 /// DOOR-R: the core's shooting reach as the AI and the previews ask it (`NmlCore.shoot_reach`).
@@ -8680,7 +8685,7 @@ pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti:
         out.aircraft_cut_in = if state.aircraft[ti] { sight::AIRCRAFT_TARGET_RANGE_PENALTY_IN } else { 0.0 };
         out.shroud = match (def.ranged_shrouding, def.ranged_shroud_name) { (false, _) => "", (true, "") => "Ranged Shrouding", (true, n) => n };
         out.reach_in = sight_reach_in(range_in, state.aircraft[ti], &def);
-        if let Some(si) = si.filter(|_| rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)) {
+        if let Some(si) = si.filter(|_| rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)) {
             if shooting_unstoppable_granted(statics, state, si, Some(ti), rules_epoch) {
                 (out.reach_in, out.aircraft_cut_in, out.shroud) = (range_in.trunc(), 0.0, "");
             } else {
@@ -9757,9 +9762,9 @@ fn strike_phase_closest(
         let melee = &statics[next.roster.profile[*mi]].melee;
         sc.keep.iter().any(|&k| melee[k].takedown)
     });
-    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from pending epoch 192 the target's living joined Heroes
+    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from epoch 192 the target's living joined Heroes
     // are offered beside its models, as the volley offers them from 180.
-    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) {
+    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_192_TAKEDOWN_JOINED_HERO_PICK) {
         next.attached[ti].iter().copied().filter(|&h| next.alive[h] > 0 && !next.wounds[h].is_empty()).collect()
     } else {
         Vec::new()
@@ -9779,7 +9784,7 @@ fn strike_phase_closest(
     } else {
         (None, None)
     };
-    // Pending epoch 192: the picked joined Hero is a unit of [1] with its OWN Defense (the volley's shift since 180: its
+    // From epoch 192: the picked joined Hero is a unit of [1] with its OWN Defense (the volley's shift since 180: its
     // static Defense against the host's, on the defender's current Defense).
     let td_own = td_hero.map(|h| {
         let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);
@@ -10656,6 +10661,20 @@ pub(crate) fn hero_morale_available(statics: &[UnitStatic], state: &State, i: us
     let root = morale_root(state, i, seams);
     state.alive[root] > 0 && (state.attached[root].iter().any(|&h| state.alive[h] > 0)
         || hero_aura_quality(statics, state, root, statics[state.roster.profile[root]].quality, seams).is_some())
+}
+
+/// `tray_morale_for` plus its landing report (`chain_snapshot` + `land_chain_report`):
+/// every activation-side morale test must land any No Retreat self-wounds or Rout
+/// removals onto the tray so the table applies them (`LANDING-INVARIANT`).
+#[allow(clippy::too_many_arguments)]
+fn land_morale_for(
+    state: &mut State, statics: &[UnitStatic], i: usize, melee: bool, charged_by_enemy: bool,
+    cause: Option<&str>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
+    over_in: Option<f64>, charge_from_in: Option<f64>,
+) {
+    let before = chain_snapshot(state, i, tray);
+    tray_morale_for(state, statics, i, melee, charged_by_enemy, cause, seams, tray, shot, over_in, charge_from_in);
+    land_chain_report(statics, state, tray, i, before);
 }
 
 /// `tray_morale` with its cause: `None` = shooting or melee, `Some(rule)` =
@@ -12379,10 +12398,10 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                         mind_control_on(statics, state, ci, t, &spell.name, move_in as f64, "this spell", seams, tray, shot, cover);
                     }
                 }
-                // PENDING_EPOCH_TRAY_FATIGUE_TEST: Terrifying Fury / Searing Heat roll the morale test on each standing target.
+                // EPOCH_185_TRAY_FATIGUE_TEST: Terrifying Fury / Searing Heat roll the morale test on each standing target.
                 if spell.effect_kind == "utility"
                     && crate::spell::utility_archetype_of(&spell.name) == Some(crate::spell::UtilityArchetype::FatigueOnFailedMorale)
-                    && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TRAY_FATIGUE_TEST)
+                    && rule_on(seams.rules_epoch, crate::acts::EPOCH_185_TRAY_FATIGUE_TEST)
                 {
                     for &t in &standing_idx {
                         fatigue_test_on(statics, state, ci, t, &spell.name, seams, tray, shot);
@@ -12411,10 +12430,10 @@ pub(crate) fn spell_effect_less(spell: &Spell) -> bool {
 fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell: &Spell, rules_epoch: u32) {
     let m = spell.modifier;
     let (hit, def, cast, morale, range) = (m.hit_mod as i64, m.def_mod as i64, m.casting_mod as i64, m.morale_mod as i64, m.range_in as i64);
-    // PENDING_EPOCH_TRAY_TERRAIN_MARK: Cursed Stride / Aura of Pestilence & co leave their terrain once-mark.
+    // EPOCH_184_TRAY_TERRAIN_MARK: Cursed Stride / Aura of Pestilence & co leave their terrain once-mark.
     let terrain = if spell.effect_kind == "utility" { crate::spell::terrain_mark_of(&spell.name, rules_epoch) } else { "" };
     let effect_less = spell_effect_less(spell) && terrain.is_empty();
-    // PENDING_EPOCH_TRAY_AP_ONCE: Corrode Weapons / Elemental Form / Psy-Emowerment leave their own-weapon AP once-record.
+    // EPOCH_186_TRAY_AP_ONCE: Corrode Weapons / Elemental Form / Psy-Emowerment leave their own-weapon AP once-record.
     let ap_once = (spell.effect_kind == "utility").then(|| crate::spell::utility_ap_once(&spell.name, rules_epoch)).flatten();
     let rec = crate::io::PlainBuff {
         spell: spell.name.clone(),
@@ -13736,7 +13755,7 @@ fn spend_move_rows(statics: &[UnitStatic], next: &mut State, si: usize) {
     mods::spend_once(next, si, &[mods::Role::Speed], false);
 }
 
-/// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: spend the terrain once-marks (`mods::terrain_once_mark`) on the unit and its host this
+/// `EPOCH_184_TRAY_TERRAIN_MARK`: spend the terrain once-marks (`mods::terrain_once_mark`) on the unit and its host this
 /// activation applied, each with its named line: "Dangerous Terrain" when the Dangerous Terrain test ran, "Difficult Terrain"
 /// when the unit moved.
 fn spend_terrain_marks(statics: &[UnitStatic], next: &mut State, si: usize, dangerous: bool, moved: bool, tray: Option<&mut Tray>) {
@@ -14969,16 +14988,16 @@ pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> 
     profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
 }
 
-/// `PENDING_EPOCH_MARK_GRANTS` (199): whether enemy `ti` carries an attackers-side `Quick Shot` mark usable by `si`.
+/// `EPOCH_199_MARK_GRANTS` (199): whether enemy `ti` carries an attackers-side `Quick Shot` mark usable by `si`.
 pub(crate) fn quick_shot_marked(state: &State, si: usize, ti: usize, rules_epoch: u32) -> bool {
-    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+    rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
         && state.player[ti] != state.player[si]
         && mods::granted_vs(state, ti, "Quick Shot")
 }
 
-/// `PENDING_EPOCH_MARK_GRANTS` (199): whether any living enemy unit carries an attackers-side `Quick Shot` mark.
+/// `EPOCH_199_MARK_GRANTS` (199): whether any living enemy unit carries an attackers-side `Quick Shot` mark.
 pub(crate) fn any_enemy_quick_shot_marked(state: &State, si: usize, rules_epoch: u32) -> bool {
-    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARK_GRANTS)
+    rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
         && (0..state.units()).any(|ti| state.alive[ti] > 0 && state.player[ti] != state.player[si] && mods::granted_vs(state, ti, "Quick Shot"))
 }
 
@@ -15609,9 +15628,9 @@ fn resolve_with(
             }
         }
     }
-    // PENDING_EPOCH_TRAY_TERRAIN_MARK: the Dangerous once-mark is spent by this activation's Dangerous Terrain test, the
+    // EPOCH_184_TRAY_TERRAIN_MARK: the Dangerous once-mark is spent by this activation's Dangerous Terrain test, the
     // Difficult one by an executed move.
-    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK) {
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_184_TRAY_TERRAIN_MARK) {
         let dangerous_ran = ((moved && !flew) || activated_in_it) && !seams.no_dangerous;
         spend_terrain_marks(statics, &mut next, si, dangerous_ran, moved, dice.as_mut().map(|(t, _)| &mut **t));
     }
@@ -16248,7 +16267,7 @@ fn resolve_with(
                                         let granted_unstop = shooting_unstoppable_granted(statics, &next, mi, Some(g.ti), seams.rules_epoch);
                                         for p in msc.keep.iter().map(|&k| &um.shoot[k]) {
                                             let printed = p.range as f64 + p.reach_bonus_in.max(granted_reach(um, &next, mi).0);
-                                            let unstop = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+                                            let unstop = rule_on(seams.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)
                                                 && (p.unstoppable || granted_unstop);
                                             let shrunk = if def.ranged_shrouding && !unstop { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
                                             if (dm..host_gap).contains(&(shrunk + def.range_mark_in)) {
@@ -16660,7 +16679,7 @@ fn resolve_with(
                                 say_scourge(tray, next.player[g.ti], &shot.log[log_from..]);
                             }
                             if trigger {
-                                tray_morale(&mut next, statics, g.ti, false, seams, tray, shot, Some(g.mod_d), None);
+                                land_morale_for(&mut next, statics, g.ti, false, true, None, seams, tray, shot, Some(g.mod_d), None);
                             }
                             // The skirmish Blast spread: every neighbour that took wounds tests morale like the target, in order.
                             blast_spill_morale(statics, &mut next, &spilled, Some(g.mod_d), seams, tray, shot);
@@ -17101,7 +17120,7 @@ fn resolve_with(
             if let Some((tray, shot)) = dice.as_mut() {
                 let us = &statics[pi_s];
                 if shooting_morale_trigger(&next, statics, seams, us, si, alive_before, wounds_before) {
-                    tray_morale_for(&mut next, statics, si, false, true, Some("Dangerous terrain"), seams, tray, shot, None, None);
+                    land_morale_for(&mut next, statics, si, false, true, Some("Dangerous terrain"), seams, tray, shot, None, None);
                 }
             }
         }
@@ -17111,7 +17130,7 @@ fn resolve_with(
     if let (Some((alive_before, wounds_before)), true) = (fall_morale_due, next.alive[si] > 0) {
         if let Some((tray, shot)) = dice.as_mut() {
             if shooting_morale_trigger(&next, statics, seams, &statics[pi_s], si, alive_before, wounds_before) {
-                tray_morale_for(&mut next, statics, si, false, true, Some("Falling"), seams, tray, shot, None, None);
+                land_morale_for(&mut next, statics, si, false, true, Some("Falling"), seams, tray, shot, None, None);
             }
         }
     }
