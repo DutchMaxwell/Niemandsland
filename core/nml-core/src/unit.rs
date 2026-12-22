@@ -2337,8 +2337,8 @@ pub(crate) fn evasion_rule_live(
 /// Row MOR-02 (D-MOST): the Regeneration family names whose 3.6 text counts most models (their
 /// Boosts keep the every-model read). Twin: `AiEv.REGEN_MOST_MODELS`.
 pub(crate) const REGEN_MOST_MODELS: &[&str] = &[
-    "Regeneration", "Self-Repair", "Angelic Blessing", "Cursed Undead", "Grounded Protection",
-    "Knightborn", "Plaguebound", "Protected", "Protection Feat", "Warding",
+    "Regeneration", "Self-Repair", "Angelic Blessing", "Enhanced Angelic Blessing", "Cursed Undead",
+    "Grounded Protection", "Knightborn", "Plaguebound", "Protected", "Protection Feat", "Warding",
     "Resistance", "Spell Resistance",
 ];
 
@@ -3986,7 +3986,8 @@ fn regen_targets(
             // their own key; below 73 the entry's recorded 4+ stands.
             let gated = matches!(
                 n.as_str(),
-                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn" | "Enhanced Warding"
+                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
+                    | "Enhanced Warding" | "Enhanced Angelic Blessing"
             );
             let spell = if gated && rule_on(rules_epoch, EPOCH_73_V36) {
                 e.param_i("ignore_target_spell_v36", e.param_i("ignore_target_spell", normal))
@@ -4762,7 +4763,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         regen_feat: regen_targets.6,
         regen_feat_spent: "",
         regen_gate_over_in: regen_targets.4,
-        regen_gate_unmoved: {
+        regen_gate_unmoved: regen_targets.4 > 0.0 && {
             let map = reg.rules_for(&p.game_system);
             ["Warding", "Knightborn", "Angelic Blessing"].iter().any(|n| {
                 has_special_rule(&p.special_rules, n) && map.lookup(&p.faction_folder, n).is_some_and(|e| e.param_b("unmoved"))
