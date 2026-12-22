@@ -137,6 +137,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"command_picks",        # AoF: Skirmish command group: the unit ids its Banner / Musician reaches (Array of String, #3878)
 	"aura_picks",           # skirmish auras: per aura rule the unit ids it reaches besides its own (Dictionary rule -> Array)
 	"aura_kept",            # skirmish auras, from rules epoch 194: per fallen aura the picks that keep its grant (Dictionary rule -> Array)
+	"vanguard_from",        # deployment: each model's [x, z] (metres) where a Vanguard unit was deployed; the host keeps it for a rejoin
 	"mission_arrival_round",  # a roles mission reserve's winning roll (int; 0 = none): the online host rolls, the owner places
 ]
 
