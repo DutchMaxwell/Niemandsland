@@ -1611,11 +1611,18 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 		var yes: bool = await _solo_ask(AMBUSH_REDEPLOY_CARD,
 			"%s has ended its activation.\nRemove it from the table now (once per game) and bring it back from Ambush at the start of round %d?" % [
 			gu.get_name(), asked_round + 1], "Withdraw", "Stay on the table")
+		if opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return false   # another table replaced this one: nobody declined
 		if not yes or opr_army_manager.current_round != asked_round:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Ambush Re-Deployment: %s stays on the table — its once-per-game use is still open" % gu.get_name(), false)
+			_log_rule_event(BattleLog.Category.GENERAL, "Ambush Re-Deployment: %s stays on the table — its once-per-game use is still open" % gu.get_name(), false)
 			return false
 	return _solo_ambush_redeploy_execute(gu)
+
+
+## The question belongs to its round and to the units on its table: when either goes, the card closes as declined.
+func _close_withdrawal_card() -> void:
+	for card in get_children():
+		if card is PromptCard and (card as PromptCard).title == AMBUSH_REDEPLOY_CARD:
+			(card as PromptCard).resolve(false)
 
 
 ## Two humans: the Ambush Re-Deployment "may" at the end of `gu`'s activation, on a table the engine runs (there the round
@@ -11205,9 +11212,7 @@ func _solo_set_fatigued(unit: GameUnit) -> void:
 ## their own markers by hand. Fires with the NEW round number.
 func _on_solo_round_advanced(_round_number: int) -> void:
 	_cancel_table_coordinate()
-	for card in get_children():   # an open withdrawal question belongs to the round that ended
-		if card is PromptCard and (card as PromptCard).title == AMBUSH_REDEPLOY_CARD:
-			(card as PromptCard).resolve(false)
+	_close_withdrawal_card()
 	if not _solo_core_round_begin_pending:
 		_solo_expire_spell_tokens()   # v3.5.1: spell effects end with the round — clear the placed tokens
 	_solo_reset_all_fatigue()
@@ -16377,6 +16382,18 @@ func _sync_loaded_state_to_clients() -> void:
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 
 
+## The host's whole table replaces a guest's (its load, or the guest's rejoin). As in a load of the host's own, no open
+## question, pick or activation outlives the units it was about; an End that still waits for an answer hands nothing over.
+func _end_play_on_replaced_table() -> void:
+	_on_load_replacing_table()
+	if not _solo_target_mode.is_empty():
+		_solo_end_targeting()
+	CoreActivation.reset_all(self)
+	for unit in opr_army_manager.get_all_game_units():
+		unit.deactivate()
+	_close_withdrawal_card()
+
+
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
 @rpc("authority", "call_remote", "reliable")
 func _rpc_sync_game_state(state: Dictionary) -> void:
@@ -16416,6 +16433,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# owns the table, and this sync stops at its next await instead of spawning into it.
 	var restore_gen: int = await save_manager.begin_restore()
 
+	_end_play_on_replaced_table()
 	# Clear current objects (broadcast=false to avoid clearing host's objects)
 	object_manager.clear_all_objects(false)
 
