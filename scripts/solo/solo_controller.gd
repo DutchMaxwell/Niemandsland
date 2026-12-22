@@ -1328,7 +1328,6 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 		if not bool(ok[i]):
 			continue
 		var hu := pool[i]
-		if not str(CoreActivation.instinctive_check(self, ai_unit, AiDecision.Action.HOLD, hu).get("refused", "")).is_empty(): continue
 		var d: float = rows[i]["gap_in"]
 		var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), CoreActivation.counter_models(hu), _held_now(hu))
 		var ev: float = AiEv.shoot_ev(profiles, us, them, d) if not profiles.is_empty() else (100.0 - d)
@@ -2746,9 +2745,6 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 			band_in = rush
 		_:
 			action = AiDecision.Action.HOLD
-	if target != null and action != AiDecision.Action.RUSH:
-		var why := str(CoreActivation.instinctive_check(self, unit, action, target).get("refused", ""))
-		if not why.is_empty(): return {"refused": why}
 	return ActIntent.make(unit, action, target, unit_centre(target), band_in, do_shoot, extra)
 
 
@@ -4316,10 +4312,6 @@ func _solve_planner(unit: GameUnit, report: Dictionary = {}) -> Dictionary:
 	# No cached rollout intent for this unit: the search declined it (or none was asked), so the decision tree plays the
 	# activation. The GDScript 1-ply AiPlanner.plan that used to answer here said `used:false` in 13 of 13 soak cases.
 	_planner_intent = {}
-	var inst := CoreActivation.instinctive_check(self, unit, AiDecision.Action.HOLD)
-	var mk := int(inst.get("mandatory_kind", -1))
-	var mt: GameUnit = army_manager.get_game_unit_by_id(str(inst.get("mandatory_target", ""))) if mk >= 0 else null
-	if mt != null: return {"used": true, "action": mk, "shoot": mk != AiDecision.Action.CHARGE, "toward": AiDecision.Toward.ENEMY, "target": mt, "why": "Instinctive"}
 	return {}
 
 
