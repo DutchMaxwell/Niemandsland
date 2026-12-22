@@ -793,6 +793,8 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 					ids.append("post_melee:%s" % unit.unit_id)
 				if not main._solo_is_ai_unit(cg):
 					ids.append("post_melee:%s" % cg.unit_id)
+					ids.append("post_melee:%s:step" % cg.unit_id)
+					ids.append("post_melee:%s:target" % cg.unit_id)
 			ids += _spot_marker_probes(main, unit, cg) + _spot_marker_probes(main, cg, unit)   # the charge and the strike-back
 			return ids + _push_probes(main, unit)
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
@@ -1266,7 +1268,7 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 
 
 ## Player drag for a post-melee consolidation (up to 3") or 1" pull-back (`post_melee:<unit>`): reuses `replace_pick`
-## so the unit's drags pass the turn/activation locks; Enter confirms spots, Esc falls back to the core's automatic goal.
+## so the unit's drags pass turn and activation locks. Escape declines a voluntary step or takes the automatic goal.
 static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	if gu == null: return ""
 	var band := float(hints[0]) if not hints.is_empty() else 3.0
@@ -1274,7 +1276,11 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
 	replace_pick = {"unit": gu, "band": band, "out": []}
 	var msg := ("Consolidation: drag %s back 1\" (Enter to confirm, Esc for auto)" % gu.get_name()) if (hints.size() > 1 and str(hints[1]) == "pullback") else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
-	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
+	var step := hints.size() >= 4 and str(hints[1]) == "step"
+	if step:
+		msg = "%s: drag %s up to %.0f\". End within %s\" of an enemy to use Retreating Strike. Enter to confirm, Esc to stay." % [hints[2], gu.get_name(), band, hints[3]]
+	else:
+		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
 	var out: Array = replace_pick["out"]
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
@@ -1282,7 +1288,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	if not is_same(replace_pick.get("out"), out):
 		return ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
-	if not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
+	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
@@ -1294,7 +1300,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 			var p: Vector3 = main.object_manager.resting_position(nd) if main.object_manager != null else nd.global_position
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 		nd.global_position = before[k]
-	return ";".join(spots) if ok else ""
+	return ";".join(spots) if ok else ("stay" if step else "")
 
 
 ## True while `gu`'s owner places the rest after a push, drags a post-melee move, or places after a fall: its drags pass
@@ -1364,7 +1370,7 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 		"push_replace":
 			return "placement after the push"
 		"post_melee":
-			return "post-melee move"
+			return "Retreating Strike target" if id.ends_with(":target") else "post-melee move"
 		"mind_control":
 			return "Mind Control move"
 		"interference":
@@ -1388,6 +1394,8 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 	if option.is_empty():
 		return false
 	var kind := id.get_slice(":", 0)
+	if kind == "post_melee" and id.ends_with(":target"):
+		return option == "auto" or options.has(option)
 	if kind in ["push_to", "push_replace", "post_melee", "mind_control"]:
 		return true   # a free answer (a spot or spots); the core referees it and refuses with the reason
 	if kind == "reanimation":
@@ -4811,6 +4819,15 @@ static func _note_resolved(main, gu: GameUnit) -> void:
 	_resolved_unit[host.unit_id] = host.get_instance_id()
 	if _sessions.has(gu.unit_id):
 		(_sessions[gu.unit_id] as Dictionary)["resolved"] = true
+
+
+## A rule bought `gu` one more whole activation this round (Second Wind): the marks its earlier one left - resolved by the
+## core, shot, answered by the computer - do not count against it. An un-mark by hand keeps them.
+static func forget_activation(main, gu: GameUnit) -> void:
+	_resolved.erase(gu.unit_id)
+	_resolved_unit.erase(gu.unit_id)
+	main._solo_replied_ids.erase(gu.unit_id)
+	gu.unit_properties.erase("shot_round")
 
 
 ## Whether the core resolved `gu`'s activation (see `_resolved`): the table must not run the beats the core ran.

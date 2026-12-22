@@ -44,6 +44,8 @@ const SHAPES := {
 	"takedown_model:*:*": {"scenario": "takedown", "seats": ["solo", "hotseat", "online"]},
 	"takedown_model:*:*:melee": {"scenario": "takedown_melee", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*": {"scenario": "post_melee", "seats": ["solo", "hotseat", "online"]},
+	"post_melee:*:step": {"scenario": "defender_step", "seats": ["solo", "hotseat", "online"]},
+	"post_melee:*:target": {"scenario": "defender_target", "seats": ["solo", "hotseat", "online"]},
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:ap": {"scenario": "spot_markers_ap", "seats": ["solo", "hotseat", "online"]},
@@ -356,12 +358,13 @@ func _probe(scenario: String) -> Dictionary:
 			var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": holder.unit_id}]
 			return {"ids": CoreActivation.pending_choices(_main, charger, t),
 				"want": "wound_alloc:%s:%s:melee:%s" % [holder.unit_id, charger.unit_id, phase]}
-		"post_melee":
-			var charger := _unit(1, "Charger", 0.0)
-			var holder := _unit(2, "Holder", 6.0)
+		"post_melee", "defender_step", "defender_target":
+			var defender := scenario.begins_with("defender_")
+			var charger := _unit(2 if defender else 1, "Charger", 0.0)
+			var holder := _unit(1 if defender else 2, "Holder", 6.0)
 			var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": holder.unit_id}]
 			return {"ids": CoreActivation.pending_choices(_main, charger, t),
-				"want": "post_melee:%s" % charger.unit_id}
+				"want": ("post_melee:%s:%s" % [holder.unit_id, scenario.trim_prefix("defender_")]) if defender else "post_melee:%s" % charger.unit_id}
 		"reanimation":
 			var bots := _unit(1, "Bots", 0.0, {"faction_folder": "robot_legions", "rules": ["Reanimation"]})
 			return {"ids": CoreActivation.pending_choices(_main, bots, [{"t": "begin"}, {"t": "start"}]),
