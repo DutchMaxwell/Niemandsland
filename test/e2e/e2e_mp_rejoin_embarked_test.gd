@@ -29,6 +29,7 @@ const INCH := 0.0254
 ## makes main's _process presence loop fire at ~15 Hz, so the cursor/camera senders have to exist
 ## here too — without them the first frame after the join takes the whole headless run down.
 class FakeNet extends Node:
+	var is_host := false
 	var busy_calls: Array = []
 	func is_multiplayer_active() -> bool:
 		return true

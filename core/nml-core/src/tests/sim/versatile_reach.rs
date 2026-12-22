@@ -225,3 +225,41 @@ use super::*;
             vr_gap(&at73)
         );
     }
+
+    /// The RANGE half (army books 3.6.1: "When this unit is activated, pick one effect: until the end of the activation, all
+    /// models with this rule in it either get +4\" range when shooting, or move +2\" when charging"). A unit never shoots and
+    /// charges in one activation, so every shot has it. A 24\" rifle `gap_in` away: (did it fire, the log).
+    fn vr_shot(system: &str, faction: &str, rule: &str, gap_in: f64, spell_in: i64, epoch: u32) -> (bool, Vec<String>) {
+        let (mut st, statics) = super::mark_grants_199::range_buff_fixture(system, faction, rule, epoch);
+        st.positions[1] = vec![[0.0, 0.0, -20.0 * IN2M]; 3];
+        st.positions[2] = vec![[(gap_in + 2.0) * IN2M, 0.0, 0.0]]; // two bases of 1" radius
+        if spell_in > 0 {
+            st.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
+                range_in: spell_in, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Battle Rune") });
+        }
+        let fire = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
+        let seams = Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, range_by_base_edge: true, ..Seams::default() }; // base to base, as the table
+        let mut tray = Tray::supplied((0..32).map(|_| vec![6u8; 16]).collect());
+        let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &fire, &crate::terrain::Terrain::default(), seams,
+            &mut crate::rng::GodotRng::new(7), &mut tray).unwrap();
+        (!shot.rolls.is_empty(), shot.log)
+    }
+
+    /// RED before: 24\" stayed 24\" for both sides, although the computer planned its moves with 28\".
+    #[test]
+    fn versatile_reach_shoots_four_inches_farther_from_199() {
+        let line = "Versatile Reach: a gains +4\" reach on b";
+        for (system, faction, rule) in [("gff", "battle_brothers", "Versatile Reach"), ("gff", "battle_brothers", "Versatile Reach Aura"),
+            ("gf", "battle_brothers", "Versatile Reach"), ("aofs", "sky_city_dwarves", "Versatile Reach"),
+            ("aof", "sky_city_dwarves", "Versatile Reach"), ("aofr", "sky_city_dwarves", "Versatile Reach")] {
+            let shot = |gap_in, spell_in, epoch| vr_shot(system, faction, rule, gap_in, spell_in, epoch);
+            let (fired, log) = shot(26.0, 0, 199);
+            assert!(fired && log.iter().filter(|l| *l == line).count() == 1, "{system}/{faction} {rule} at 26\": {fired} {log:?}");
+            let (fired, log) = shot(23.0, 0, 199);
+            assert!(fired && !log.iter().any(|l| l.contains("Versatile Reach")), "within the printed range nothing is said: {log:?}");
+            assert!(!shot(28.5, 0, 199).0, "{system}/{faction} {rule}: 28\" is the end");
+            assert!(shot(33.0, 6, 199).0, "{system}/{faction} {rule}: a range spell of another name adds to it, 24 + 4 + 6");
+            assert!(!shot(26.0, 0, 198).0, "{system}/{faction} {rule}: a game recorded at 198 replays unchanged");
+        }
+        assert!(!vr_shot("gff", "battle_brothers", "Fearless", 26.0, 0, 199).0, "a unit without the rule");
+    }

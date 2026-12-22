@@ -370,6 +370,22 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			var other: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_layout_themed", int(record["seed"]) + 1, "deepworks")
 			record["layout"] = JSON.stringify(other)
 		ok = _require_role("host", action) and _main.apply_generated_board(record)
+	elif action == "menu_activate":   # the radial menu's Activate, then End, as the player presses them (not awaited: the card waits)
+		_menu_activate(_unit(str(payload.get("unit", ""))))
+		ok = true
+	elif action == "answer_ambush_card":
+		var ambush_card := _find_card("Ambush Re-Deployment")
+		ok = ambush_card != null
+		if ok:
+			ambush_card.resolve(true)
+	elif action == "place_ambush_return":
+		ok = _require_role("guest", action) and ReserveFacade.prompt_open(_main)
+		if ok:
+			var au := _unit("mp2_ar_guest")
+			for m in au.models:
+				(m as ModelInstance).node.global_position = MR_SPOT
+				_main.network_manager.broadcast_move(int((m as ModelInstance).node.get_meta("network_id")), MR_SPOT)
+			ReserveFacade.unit_placed(_main)
 	elif action == "place_mission_reserve":
 		ok = _require_role("guest", action) and ReserveFacade.prompt_open(_main)
 		if ok:
@@ -483,6 +499,15 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	_command_busy = false
 
 
+func _menu_activate(unit: GameUnit) -> void:
+	SoloHarness.instant(_main, false)   # the owner's prompt is asked off the headless batch
+	_main.radial_menu_controller.card_toggle_activation(unit)
+	for i in 10:
+		await get_tree().process_frame
+	if not unit.is_activated:
+		_main.radial_menu_controller.card_toggle_activation(unit)
+
+
 func _find_card(card_title: String) -> PromptCard:
 	if not is_instance_valid(_main):
 		return null
@@ -544,6 +569,15 @@ func _setup_fixture() -> bool:
 			(plain.source_data as OPRApiClient.OPRUnit).weapons.assign([rifle])
 			plain.unit_properties.merge({"game_system": "gf", "faction_folder": "robot_legions"}, true)
 			_main.opr_army_manager.game_units[plain.unit_id] = plain
+	elif _args.has("ambush-redeploy"):
+		for spec in [["mp2_ar_host", 1, "Host Unit", Vector3(-0.35, 0.0, -0.25)], ["mp2_ar_guest", 2, "Jesters", Vector3(0.30, 0.0, 0.30)]]:
+			var au := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
+			if au == null:
+				return false
+			net_id += 1
+			if str(spec[0]) == "mp2_ar_guest":
+				au.unit_properties["special_rules"] = ["Ambush Re-Deployment"]
+			_main.opr_army_manager.game_units[au.unit_id] = au
 	elif _args.has("mission-reserves"):
 		for spec in [[MR_HOST, 1, "Rescue Host", Vector3(-0.35, 0.0, -0.25)], [MR_GUEST, 2, "Rescue Guest", Vector3(0.30, 0.0, 0.30)],
 				[MR_RESERVES[0], 2, "Reserve A", Vector3(1.30, 0.0, -0.10)], [MR_RESERVES[1], 2, "Reserve B", Vector3(1.30, 0.0, 0.10)]]:
@@ -1286,6 +1320,7 @@ func _snapshot() -> Dictionary:
 		"protect_done": _protect_done.duplicate(),
 		"rolled_lines": [],
 		"reserve_prompt": ReserveFacade.prompt_open(_main) if _main != null else false,
+		"ambush_card": _find_card("Ambush Re-Deployment") != null,
 		"one_core": {"received": _oc_received.duplicate(), "checks_ok": CoreActivation.checks_ok, "wound_prompt": _wa_prompt.duplicate(), "push_replace": _pr.duplicate(), "dangerous": _dang.duplicate()},
 	}
 	if _main != null and _main.get("object_manager") != null:
