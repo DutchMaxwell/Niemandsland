@@ -8,6 +8,8 @@ use crate::regiment_move::{charge_end, charge_pose, ChargeEnd, Pose};
 use crate::terrain::Obb;
 
 const OVERLAP_M: f64 = 0.0005;
+/// A 6 x 4 foot table, wide enough that no charge here ends near its edge.
+const TABLE: Obb = Obb { c: [0.0; 2], he: [36.0 * IN2M, 24.0 * IN2M], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
 
 /// `st` with unit `u` (and its joined Heroes) carried to `to`.
 fn carried(st: &State, u: usize, to: Pose) -> State {
@@ -45,7 +47,7 @@ fn clear(st: &State) -> bool {
 fn a_front_charge_ends_with_five_models_of_each_in_contact() {
     for (x, deg) in [(0.0, 180.0), (3.0, 215.0), (-2.0, 140.0)] {
         let st = facing_off(10, 10, 5, [x, 10.0], deg);
-        let end = charge_end(&st, 0, 1, "A", 12.0, false).unwrap();
+        let end = charge_end(&st, 0, 1, "A", 12.0, false, &TABLE).unwrap();
         let e = after(&st, &end);
         assert_eq!((end.side, end.target), (Some(Arc::Front), None), "{x} {deg}: {end:?}");
         assert_eq!((in_contact(&e, 0, 1), in_contact(&e, 1, 0)), (5, 5), "{x} {deg}: {end:?}");
@@ -59,11 +61,32 @@ fn a_front_charge_ends_with_five_models_of_each_in_contact() {
 fn the_shuffle_stops_beside_another_unit() {
     let mut st = facing_off(10, 10, 5, [-1.0, 10.0], 180.0);
     put(&mut st, 2, 1, 1, [2.2, 2.4], 0.0);
-    let end = charge_end(&st, 0, 1, "A", 12.0, true).unwrap();
+    let end = charge_end(&st, 0, 1, "A", 12.0, true, &TABLE).unwrap();
     let e = after(&st, &end);
     assert_eq!((end.side, end.target), (Some(Arc::Front), None), "{end:?}");
     assert!((end.charger.centre[0] / IN2M - (2.2 - 3.0 * BASE_IN)).abs() < 1e-6, "right beside it: {end:?}");
     assert!(clear(&e) && gap_in(&e, 0, 2).unwrap() < 1e-6 && gap_in(&e, 0, 1).unwrap() < 1e-6);
+}
+
+/// The target's rear stands half an inch from the table's edge, and one rank of five comes along the edge onto its left
+/// flank. The least shuffle would hang the rank over the edge, so it shuffles on until its end just reaches it, still
+/// with the most frontage. RED: the edge not read; no place tried that just reaches it.
+#[test]
+fn the_shuffle_stops_at_the_table_edge() {
+    let (half, deep) = (2.5 * BASE_IN, 0.5 * BASE_IN);
+    let edge_in = TABLE.he[1] / IN2M;
+    let mut st = facing_off(10, 5, 5, [0.0, 0.0], 0.0);
+    put(&mut st, 1, 10, 5, [0.0, -edge_in + 0.5 + BASE_IN], 0.0);
+    // 15 degrees off the edge's own direction, its near front corner 0.2" before the flank
+    let (s, c) = (-15.0_f64).to_radians().sin_cos();
+    let x = half + 0.2 + half * c - deep * s;
+    put(&mut st, 0, 5, 5, [x, -edge_in + 1.3], -15.0);
+    let end = charge_end(&st, 0, 1, "A", 12.0, true, &TABLE).unwrap();
+    assert_eq!((end.side, end.target), (Some(Arc::FlankLeft), None), "{end:?}");
+    assert!(end.approach.rects.iter().all(|r| crate::regiment::obb_inside(r, &TABLE)), "the way itself stays on the table");
+    let [cx, _, cz] = end.charger.centre.map(|m| m / IN2M);
+    assert!((cx - half - deep).abs() < 1e-6 && (cz + edge_in - half).abs() < 1e-6, "its end on the edge: {end:?}");
+    assert_eq!(in_contact(&after(&st, &end), 1, 0), 2, "both ranks of the flank in contact");
 }
 
 /// A rank of five stands an inch before the target's front, so no block fits flush between them. The charger comes past
@@ -73,13 +96,13 @@ fn the_shuffle_stops_beside_another_unit() {
 fn the_target_realigns_when_the_charger_cannot_and_an_immobile_one_is_charged_elsewhere() {
     let mut st = facing_off(10, 10, 5, [5.5, 8.0], 205.0);
     put(&mut st, 2, 5, 5, [0.0, 2.5 * BASE_IN], 0.0);
-    let end = charge_end(&st, 0, 1, "A", 12.0, false).unwrap();
+    let end = charge_end(&st, 0, 1, "A", 12.0, false, &TABLE).unwrap();
     let e = after(&st, &end);
     let turned = end.target.expect("the target realigns");
     assert_eq!((end.side, end.charger), (Some(Arc::Front), end.approach.path.to), "{end:?}");
     assert!(((turned.facing_rad - end.charger.facing_rad - std::f64::consts::PI).sin()).abs() < 1e-9, "square to the charger");
     assert!(clear(&e) && gap_in(&e, 0, 1).unwrap() < 1e-6 && in_contact(&e, 0, 1) > 1, "{end:?}");
-    let held = charge_end(&st, 0, 1, "A", 12.0, true).unwrap();
+    let held = charge_end(&st, 0, 1, "A", 12.0, true, &TABLE).unwrap();
     let e = after(&st, &held);
     assert_eq!((held.side, held.target), (Some(Arc::FlankLeft), None), "{held:?}");
     assert!(clear(&e) && in_contact(&e, 0, 1) > 1, "{held:?}");
@@ -92,7 +115,7 @@ fn where_nothing_fits_the_charger_stays_as_it_came_into_contact() {
     let mut st = facing_off(10, 10, 5, [-3.0, 5.5], 107.0);
     put(&mut st, 2, 3, 3, [1.5, 2.75], 135.0);
     put(&mut st, 3, 3, 3, [-4.25, 1.0], 180.0);
-    let end = charge_end(&st, 0, 1, "A", 12.0, true).unwrap();
+    let end = charge_end(&st, 0, 1, "A", 12.0, true, &TABLE).unwrap();
     let e = after(&st, &end);
     assert_eq!((end.side, end.charger, end.target), (Some(Arc::Front), end.approach.path.to, None), "{end:?}");
     assert!(clear(&e) && gap_in(&e, 0, 1).unwrap() <= TOUCH_IN, "{end:?}");
@@ -121,10 +144,10 @@ fn a_flush_pose_makes_room_for_joined_heroes() {
 fn a_lone_target_keeps_the_contact_pose_and_an_unreachable_one_is_refused() {
     let mut st = facing_off(1, 10, 5, [0.0, 8.0], 180.0);
     st.regiment[1] = None;
-    let end = charge_end(&st, 0, 1, "A", 12.0, false).unwrap();
+    let end = charge_end(&st, 0, 1, "A", 12.0, false, &TABLE).unwrap();
     assert_eq!((end.side, end.charger, end.target), (None, end.approach.path.to, None));
     let mut blocked = facing_off(10, 10, 5, [0.0, 11.0], 180.0);
     put(&mut blocked, 2, 1, 1, [0.0, 6.0], 0.0);
     let why = format!("A: a block may never move through another unit ({})", blocked.roster.keys[2]);
-    assert_eq!(charge_end(&blocked, 0, 1, "A", 12.0, false).unwrap_err(), why);
+    assert_eq!(charge_end(&blocked, 0, 1, "A", 12.0, false, &TABLE).unwrap_err(), why);
 }

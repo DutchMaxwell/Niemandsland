@@ -57,7 +57,7 @@ const UNIT_SPACING_IN: f64 = 1.0;
 /// `SeparationChecker.DEFAULT_BASE_RADIUS_M` separation_checker.gd:81.
 const DEFAULT_BASE_RADIUS_M: f64 = 0.016;
 /// `SoloController.OVERLAP_EPS_M` :154 — also the distance-truth trim's slack.
-pub(super) const OVERLAP_EPS_M: f64 = 0.0005;
+const OVERLAP_EPS_M: f64 = 0.0005;
 /// `SoloController.GATE_SLACK_EPS_IN` :159 — the packed-contact epsilon every
 /// gate displacement budget carries on top of its band slack.
 const GATE_SLACK_EPS_IN: f64 = 0.05;
@@ -137,6 +137,8 @@ pub struct Landing {
     /// AoF: Regiments (`PENDING_EPOCH_AOFR_BLOCK_MOVE`): the unit and the block pose it ends in (`mv::block`), `None` for
     /// every loose move. `place` writes it with the ends.
     pub pose: Option<(usize, crate::state::RegimentPose)>,
+    /// AoF: Regiments (`PENDING_EPOCH_AOFR_CHARGE_ALIGN`): what a block's charge hit (`mv::block`), else `None`.
+    pub hit: Option<super::block::ChargeHit>,
 }
 
 /// The table's log of one move (see `MoveNotes`): clamp-note counts, the Dangerous count and its causes. Outcome-neutral
@@ -447,7 +449,7 @@ pub fn aircraft_landing(state: &State, u: usize, heading: V2, move_in: f64, half
     let end: Vec<V3> = aircraft_trails(&starts, heading, move_in, half_m).into_iter().map(|[_, e]| e).collect();
     let arc_in = starts.iter().zip(&end).map(|(&a, &b)| f64::from(geom::length(geom::sub(b, a))) / IN2M).fold(0.0, f64::max);
     Landing { sidestep_spent: false, shorten_covered: false, dangerous: vec![false; movers.len()], trails: Vec::new(),
-        movers, end, budget_in: move_in, arc_in, climb_in: 0.0, call: None, charge_cut: false, notes: MoveNotes::default(), pose: None }
+        movers, end, budget_in: move_in, arc_in, climb_in: 0.0, call: None, charge_cut: false, notes: MoveNotes::default(), pose: None, hit: None }
 }
 
 /// `MoveIntent.plan_unit_move` move_intent.gd:49 — anchor, clamp, rigid delta.
@@ -859,7 +861,7 @@ pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<
         call: None,
         charge_cut: false,
         notes: MoveNotes::default(),
-        pose: None,
+        pose: None, hit: None,
     }
 }
 
@@ -1570,7 +1572,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
             if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) && !best_coherent && start_coherent {
                 return Landing { sidestep_spent: false, shorten_covered: true, budget_in: 0.0,
                     movers: self.movers.clone(), end: self.pos.clone(), arc_in: 0.0, climb_in: 0.0,
-                    dangerous: vec![false; self.movers.len()], trails: Vec::new(), call: best_call, charge_cut: false, notes, pose: None };
+                    dangerous: vec![false; self.movers.len()], trails: Vec::new(), call: best_call, charge_cut: false, notes, pose: None, hit: None };
             }
             (planned, trails, budget_in, call) = (best_pos, best_trails, best_reach, best_call);
         }
@@ -1741,7 +1743,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         })
         .collect();
     Landing { sidestep_spent, shorten_covered: !self.allow_contact && rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES),
-        movers: self.movers.clone(), end, budget_in, arc_in, climb_in, dangerous, trails, call, charge_cut, notes, pose: None }
+        movers: self.movers.clone(), end, budget_in, arc_in, climb_in, dangerous, trails, call, charge_cut, notes, pose: None, hit: None }
 }
 }
 
@@ -2587,7 +2589,7 @@ pub(crate) mod tests {
             call: None,
             charge_cut: false,
             notes: MoveNotes::default(),
-            pose: None,
+            pose: None, hit: None,
         };
         let tough1 = vec![UnitStatic { wounds_max: vec![1, 1, 1], ..Default::default() }];
         let mut shot = crate::dice::ShootResult::default();

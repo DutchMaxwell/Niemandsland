@@ -100,9 +100,11 @@ fn a_flank_majority_ends_flush_on_that_flank() {
     let st = duel("aofr", 6.0, z / IN2M, -90.0);
     let row: Vec<bool> = st.positions[0][..5].iter().map(|p| p[2] - HALF[1] >= p[0] - HALF[0]).collect();
     assert_eq!(row.iter().filter(|front| !**front).count(), 3, "the setup: three of five in the flank arc");
-    // the shuffle stops as soon as the whole flank is covered: the charger's near end level with the flank's far end
-    let want = frame([HALF[0] + HALF[1], HALF[0] - HALF[1]], -90.0);
-    assert_flush(&st, &want, "left flank");
+    // the shuffle starts where the block came into contact: there it covers the whole flank already, so only the closing
+    // turn is left (p.10: once the target is reached, pivot, then shuffle for the most frontage)
+    let met = crate::regiment_move::charge_reach(&st, 0, 1, Some(crate::regiment::Arc::FlankLeft), "a", BAND).unwrap().path.to;
+    assert!(met.centre[2].abs() < HALF[0] - HALF[1], "the whole flank is covered at contact: {met:?}");
+    assert_flush(&st, &frame([HALF[0] + HALF[1], met.centre[2]], -90.0), "left flank");
 }
 
 #[test]
