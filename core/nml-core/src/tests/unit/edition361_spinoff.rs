@@ -251,3 +251,22 @@ fn aofr_361_counter_brace_and_parry_rows_gate_on_their_pending_epochs() {
     let counter = reg.rules_for("aofr").lookup("", "Counter").expect("Counter at 216");
     assert!(counter.param_b("strikes_first") && counter.params.get("impact_reduction_per_model").is_none());
 }
+
+#[test]
+fn aofr_361_e24_copy_rows_switch_at_the_pending_epoch() {
+    let old = carrier("aofr", "goblins", "Surprise Attack", AOFR_OLD).surprise_attack.expect("old Surprise Attack");
+    let new = carrier("aofr", "goblins", "Surprise Attack", AOFR_NEW).surprise_attack.expect("new Surprise Attack");
+    assert_eq!((old.range_in, new.range_in), (6.0, 12.0));
+    let old = carrier("aofr", "kingdom_of_angels", "Angelic Blessing", AOFR_OLD).ctx;
+    let new = carrier("aofr", "kingdom_of_angels", "Angelic Blessing", AOFR_NEW).ctx;
+    assert!(!old.regen_gate_unmoved && new.regen_gate_unmoved);
+    assert_eq!((old.regen_target_spell, new.regen_target_spell), (4, 2));
+    let old = carrier("aofr", "shadow_stalkers", "Shadowborn", AOFR_OLD).ctx;
+    let new = carrier("aofr", "shadow_stalkers", "Shadowborn", AOFR_NEW).ctx;
+    assert!(!old.ranged_shroud_unmoved && new.ranged_shroud_unmoved);
+    assert_eq!(new.ranged_shroud_name, "Shadowborn");
+    let old = carrier("aofr", "dwarves", "Enhanced Sturdy", AOFR_OLD).ctx;
+    let new = carrier("aofr", "dwarves", "Enhanced Sturdy", AOFR_NEW).ctx;
+    assert_eq!((old.shielded, new.shielded), (false, true));
+    assert_eq!((old.shielded_bonus(), new.shielded_bonus()), (0, 1));
+}

@@ -2794,6 +2794,8 @@ static func tried_spells(main, unit: GameUnit, caster: GameUnit) -> PackedString
 ## post-cast board. The cast's die commits the activation (`note_die`). A refusal before any die: one line + toast with the core's
 ## reason, nothing spent, the activation stays open. True = resolved.
 static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
+	if refuses_re_run(main, unit, "spell"):   # GF 3.6.1 Caster(X): one cast per activation; false = the table refunds the payment
+		return false
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
 	if s.is_empty():
 		push_error("CoreActivation.human_cast: %s has no open activation" % unit.get_name())
@@ -4558,7 +4560,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
 			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
 		return false
-	if main.core_door_refused(attacker):
+	if main.core_door_refused(attacker) or refuses_re_run(main, attacker, "shot"):
 		return true
 	var mode := declared_mode(main)
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
@@ -4655,6 +4657,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		return true   # refused, not a free roll
 	if not applies(main): return false
 	if charge_pending(main): return true
+	if refuses_re_run(main, attacker, "charge"): return true   # a re-opened activation is not a new one: one charge
 	if refuses_statlineless(main, attacker, target) or (not auto and main.core_door_refused(attacker)): return true
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null

@@ -66,7 +66,7 @@ pub enum Refusal {
 }
 
 // AoF: Regiments Advanced Rules v3.6.1 p.8. The shortest signed turn already bounds Hold to a half-turn.
-const MOVE_TURN_RAD: f64 = std::f64::consts::FRAC_PI_2;
+pub(crate) const MOVE_TURN_RAD: f64 = std::f64::consts::FRAC_PI_2;
 const SIDE_OR_BACK: f64 = 0.5;
 
 // Two poses can each have rounded through a Godot Vector3 (f32) at the table boundary.
