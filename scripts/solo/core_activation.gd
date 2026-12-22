@@ -4622,7 +4622,7 @@ static func note_cast(gu: GameUnit) -> void:
 ## its reason in `auto_refused` (the caller's free roll names it). P4.D-13c: a target with no statline is no valid
 ## target: one line, nothing shot, the session stays open (the caller returns).
 static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Callable = Callable(), auto := false, declared := -1) -> bool:
-	if cast_pending(main, attacker):
+	if cast_pending(main, attacker) or attack_pending(main):
 		return true   # refused, not a free roll
 	auto_refused = ""
 	if refuses_statlineless(main, attacker, target):
@@ -4655,6 +4655,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	# An Auto move's Dangerous test is not paid here: `_run_player_intent` leaves it to this shot (one test, end morale).
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s)
+	_shooting = attacker
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
 	var shots := _human_shots(main, attacker, target, int(s["handle"]), t)
 	var st := {"n": 0, "open": false, "result": false}
@@ -4663,6 +4664,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if not shots.is_empty():
 		main._solo_stage_begin("%s fires at %s" % [attacker.get_name(), target.get_name()])
 	var r: Dictionary = await drive(main, int(s["handle"]), attacker, t, false, on_throw, false, Callable() if shots.is_empty() else beat)
+	_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target
 		_note_resolved(main, attacker)
@@ -4686,7 +4688,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 ## the caller returns). The caller does the table's side effects (the declared line, `shot_round`,
 ## `human_attack_resolved`, `_solo_complete_human_attack`) and closes the session.
 static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, target_b: GameUnit, b_names: Array) -> bool:
-	if cast_pending(main, attacker):
+	if cast_pending(main, attacker) or attack_pending(main):
 		return true   # refused, not a free roll
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
 			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
@@ -4716,6 +4718,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	var t: Array = (s["transcript"] as Array).duplicate()
 	t.append({"t": "intent", "kind": human_shot_mode(main, attacker), "shoot": target_a.unit_id, "split": aim, "no_step": true})
 	await TeleportLanding.offer(main, attacker, t, s)
+	_shooting = attacker
 	var sts: Array = parts.map(func(p: Dictionary) -> Dictionary: return {"n": 0, "open": false, "result": false})
 	var at := [0]
 	var beat := func(ev: String, a: Dictionary, faces: Array) -> void:
@@ -4731,6 +4734,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		await _present_human(main, attacker, g["target"], g["shots"], cur, ev, a, faces)
 	main._solo_stage_begin("%s fires at %s" % [attacker.get_name(), target_a.get_name()])
 	var r: Dictionary = await drive(main, int(s["handle"]), attacker, t, false, Callable(), false, beat)
+	_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target_a
 		_note_resolved(main, attacker)
@@ -4745,14 +4749,16 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 static var human_charges := 0
 static var _skip_post_melee := ""
 static var _charging: GameUnit
+static var _shooting: GameUnit
 
 
-## End must wait through the last owner choice and the landing, including both fatigue flags.
-static func charge_pending(main) -> bool:
-	if _charging == null and not replace_pick.has("band"):
+## Nothing may close or repeat an attack before it has landed: a melee through its last owner choice and both fatigue flags,
+## a shot through its saves, which another table may roll.
+static func attack_pending(main) -> bool:
+	if _charging == null and _shooting == null and not replace_pick.has("band"):
 		return false
 	var prompt := "Finish the post-melee move (Enter to confirm, Esc for auto)."
-	main._show_toast(prompt if replace_pick.has("band") else "Finish the melee first.")
+	main._show_toast(prompt if replace_pick.has("band") else "Finish the %s first." % ("shot" if _charging == null else "melee"))
 	return true
 
 
@@ -4788,7 +4794,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	if cast_pending(main, attacker):
 		return true   # refused, not a free roll
 	if not applies(main): return false
-	if charge_pending(main): return true
+	if attack_pending(main): return true
 	if refuses_re_run(main, attacker, "charge"): return true   # a re-opened activation is not a new one: one charge
 	if refuses_statlineless(main, attacker, target) or (not auto and main.core_door_refused(attacker)): return true
 	main._ensure_solo_controller()
@@ -4934,7 +4940,7 @@ static var _ending: Dictionary = {}
 ## (the reason is logged and toasted, the player sees why), or answered otherwise (a defect, reported), or this End is
 ## already running (a second press while the dice roll).
 static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
-	if charge_pending(main):
+	if attack_pending(main):
 		return true
 	if gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace"):
 		return fall_lock(main, gu)
@@ -6070,6 +6076,7 @@ static func reset_all(main) -> void:
 	_announced.clear()
 	_ending.clear()   # step 69
 	_charging = null
+	_shooting = null
 	_skip_post_melee = ""
 	_resolved.clear()   # one-core-beats/human-door
 	_resolved_unit.clear()
