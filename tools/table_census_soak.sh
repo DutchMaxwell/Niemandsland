@@ -6,7 +6,7 @@
 #
 #   tools/table_census_soak.sh [N]       play N games (default 24), then merge
 #   tools/table_census_soak.sh merge DIR sum DIR/game_*.json into DIR/census.json, print the top 15 reasons
-# Env: LISTS_GF, LISTS_AOF (dirs of <faction>_<points>.json lists; required), SIZES (default "1000 2000"),
+# Env: LISTS_GF, LISTS_AOF (or LISTS_<SYS> for SYSTEMS; dirs of <faction>_<points>.json lists; required), SIZES (default "1000 2000"),
 #      SYSTEMS (space-separated, default "gf aof"; any of gf aof gff aofs aofr): game i plays system i mod count, sizes
 #      cycle once per full rotation; each system reads LISTS_<SYS> and SIZES_<SYS> (falls back to SIZES). With SYSTEMS set,
 #      every system's directory and every one of its sizes must hold two lists BEFORE any game starts, DRY_RUN included.

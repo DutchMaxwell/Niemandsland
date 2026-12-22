@@ -587,13 +587,13 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
 
 /// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool}` (does `check_move` hold this drop to the 6" Difficult cap?)
 /// or `{"ok": false, "reason"}`. `drop` as `check_move` takes it; its mode is not read.
-pub fn difficult_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, epoch: u32) -> VarDictionary {
+pub fn difficult_of(state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     match drop_of(drop) {
         Ok(d) => {
             let mut out = VarDictionary::new();
             out.set("ok", true);
-            out.set("difficult", drop_difficult(statics, state, si, terrain, &d, epoch));
+            out.set("difficult", drop_difficult(state, si, terrain, &d, epoch));
             out
         }
         Err(why) => not_ok(why),
