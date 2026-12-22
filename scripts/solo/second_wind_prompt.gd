@@ -111,12 +111,10 @@ static func on_command(main: Node, type: String, p: Dictionary, from_peer: int) 
 static func _answer_host(main: Node, p: Dictionary) -> void:
 	var slot := int(p.get("slot", 0))
 	var units: Array[GameUnit] = []
-	for id in p.get("units", []):
-		var unit: GameUnit = main.opr_army_manager.game_units.get(str(id))
-		if unit != null:
-			units.append(unit)
-	if slot != main._local_slot() or units.is_empty() or _is_asking(main):
+	units.assign(main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.unit_id in p.get("units", [])))
+	if slot != main._local_slot() or units.is_empty():
 		return
+	close(main)   # the guest's own ring confirmation gives way to the host's question
 	var picked := await _card(main, slot, units)
 	if picked != CLOSED:
 		main.network_manager.send_command("second_wind_done", {"round": int(p.get("round", 0)), "unit_id": picked}, 1)
@@ -127,6 +125,7 @@ static func close(main: Node) -> void:
 	var card := main.get_node_or_null(CARD_NAME) as PromptCard
 	if card != null:
 		card.resolve(CLOSED)
+		card.name = CARD_NAME + "Closed"   # it stays in the tree while it fades: free the name for a next card
 	# A host still waiting for the guest gives up without closing the round: its table moved on.
 	main.second_wind_wait = {"unit_id": CLOSED} if main.second_wind_wait.has("slot") else {}
 	if main.radial_menu_controller != null and main.radial_menu_controller.radial_menu != null:

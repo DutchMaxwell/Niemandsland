@@ -33,9 +33,7 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
 	_main.network_manager = _real_net
-	if _net != null:
-		_net.free()
-		_net = null
+	_net = null
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -327,7 +325,7 @@ func _session(host: bool) -> void:
 		+ "\tsent.append({\"cmd\": type, \"p\": payload, \"to\": target_peer})\n\treturn true\n"
 	assert_int(src.reload()).is_equal(OK)
 	_table([])
-	_net = src.new()
+	_net = auto_free(src.new())   # owned by the case: a bare instance outside the tree counts as an orphan (exit 101)
 	_net.is_host = host
 	_net.my_slot = 1 if host else 2
 	_net.army_manager = _main.opr_army_manager
@@ -490,3 +488,23 @@ func test_the_guest_books_once_and_the_host_refuses_a_request_off_turn(timeout :
 	_main.hotseat_record_activation(2)   # not P2's turn any more once P1 is on turn
 	await _command("second_wind_ask", {"unit_id": mine.unit_id}, GUEST_PEER)
 	assert_bool(_used(mine)).override_failure_message("booked off turn").is_false()
+
+
+func test_online_the_hosts_question_replaces_the_guests_own_confirmation(timeout := 120000) -> void:
+	_session(false)
+	var mine := _carrier(2, "Retinue", P2_LINE)
+	RoundHarness.turn_token(_main, 2)
+	_main.solo_begin_second_wind(mine)
+	var own: PromptCard = await _wait_for_card()
+	assert_object(own).override_failure_message("the guest's ring did not ask:\n" + _log_text()).is_not_null()
+	await _command("second_wind_request", {"slot": 2, "round": 2, "units": [mine.unit_id]}, 1)
+	await _runner.simulate_frames(30)
+	var card := _card()
+	assert_object(card).override_failure_message("the host's question never showed:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	assert_str(card.title).contains("P2")
+	await _press_unit(card, "Retinue")
+	assert_array(_sent("second_wind_done")).has_size(1)
+	assert_array(_sent("second_wind_ask")).override_failure_message("the closed confirmation still asked the host").is_empty()
+
