@@ -98,42 +98,51 @@ fn a_placed_flank_charge_counts_as_front_until_its_landing_names_the_side() {
     assert_eq!((asked, shaken, flanking(&log).len()), (vec![4], [false, false], 0), "{log:#?}");
 }
 
+/// Unit "b" (`quality`, `bonus` on its roll, Shaken or not) tests after a charge into `side`, `face` on the die: the number
+/// the die had to show (`None`: no die), whether it passed, and the lines about the flank.
+fn roll(quality: i64, bonus: i64, shaken: bool, side: Option<Arc>, face: u8) -> (Option<i64>, bool, usize) {
+    let mut st = one_rank("aofr", (0.0, 8.0, 180.0), 1);
+    (st.morale_bonus[1], st.shaken[1]) = (bonus, shaken);
+    let us = UnitStatic { name: "b".into(), quality, model_count: 5, ctx: Ctx { quality, ..Ctx::default() }, ..UnitStatic::default() };
+    let mut tray = Tray::supplied(vec![vec![face]]);
+    let mut shot = ShootResult::default();
+    let args = MoraleArgs { melee: true, charged_side: side, ..MoraleArgs::default() };
+    let seams = Seams { rules_epoch: NEW, tray_exact: true, ..Seams::default() };
+    let run = tray_morale_step(&mut st, &vec![us; 4], 1, &args, false, seams, &mut tray, &mut shot);
+    let said = tray.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>();
+    assert_eq!(flanking(&said), flanking(&shot.log), "the table's log and the engine's say the same");
+    (shot.rolls.first().map(|r| r.target), run.outcome == crate::dice::Morale::Passed, flanking(&said).len())
+}
+
 /// The modifier is on the roll, so it meets the unit's bonuses there, and a 6 always passes while a 1 always fails.
 #[test]
 fn it_adds_up_with_the_units_bonus_and_a_six_still_passes() {
-    let roll = |quality: i64, bonus: i64, side: Option<Arc>, face: u8| {
-        let mut st = one_rank("aofr", (0.0, 8.0, 180.0), 1);
-        st.morale_bonus[1] = bonus;
-        let us = UnitStatic { name: "b".into(), quality, ctx: Ctx { quality, ..Ctx::default() }, ..UnitStatic::default() };
-        let mut tray = Tray::supplied(vec![vec![face]]);
-        let mut shot = ShootResult::default();
-        let args = MoraleArgs { melee: true, charged_side: side, ..MoraleArgs::default() };
-        let seams = Seams { rules_epoch: NEW, tray_exact: true, ..Seams::default() };
-        let run = tray_morale_step(&mut st, &vec![us; 4], 1, &args, false, seams, &mut tray, &mut shot);
-        (shot.rolls[0].target, run.outcome == crate::dice::Morale::Passed)
-    };
-    assert_eq!(roll(4, 1, Some(Arc::Rear), 5), (5, true), "-2 and +1");
-    assert_eq!(roll(4, 1, Some(Arc::FlankLeft), 3), (4, false), "-1 and +1");
-    assert_eq!(roll(6, 0, Some(Arc::Rear), 6), (6, true), "a 6 passes");
-    assert_eq!(roll(2, 3, Some(Arc::FlankRight), 1), (2, false), "a 1 fails");
-    assert_eq!(roll(4, 0, None, 4), (4, true), "no side named counts as the front");
+    assert_eq!(roll(4, 1, false, Some(Arc::Rear), 5), (Some(5), true, 1), "-2 and +1");
+    assert_eq!(roll(4, 1, false, Some(Arc::FlankLeft), 3), (Some(4), false, 1), "-1 and +1");
+    assert_eq!(roll(6, 0, false, Some(Arc::Rear), 6), (Some(6), true, 1), "a 6 passes");
+    assert_eq!(roll(2, 3, false, Some(Arc::FlankRight), 1), (Some(2), false, 1), "a 1 fails");
+    assert_eq!(roll(4, 0, false, None, 4), (Some(4), true, 0), "no side named counts as the front");
 }
 
 /// A Shaken unit fails without a die, so nothing is added and nothing is said.
 #[test]
 fn a_shaken_unit_rolls_no_die_and_the_log_adds_nothing() {
-    let mut st = one_rank("aofr", (7.0, 0.0, -90.0), 1);
-    st.shaken = vec![false, true, false, false];
-    let (asked, shaken, log) = charge(st, NEW, None, 6);
-    assert_eq!((asked, shaken, flanking(&log).len()), (vec![], [false, true], 0), "{log:#?}");
+    assert_eq!(roll(4, 0, true, Some(Arc::Rear), 6), (None, false, 0));
 }
 
-/// The other systems know no facing: the same charge into the same side asks for the plain Quality at the epoch.
+/// The other systems know no facing. Five models charge ten and wound with their first roll only, so "b" loses in every
+/// system and tests: an `aof` unit on its plain Quality from every side, the same `aofr` block at the modifier.
 #[test]
 fn aof_units_have_no_flank() {
-    for (x, z, deg, side, _) in CHARGES {
-        let st = one_rank("aof", (x, z, deg), 1);
-        assert_eq!(flanking(&charge(st, NEW, None, 4).2).len(), 0, "{side:?}");
+    for (x, z, deg, side, modifier) in CHARGES {
+        for (system, target) in [("aof", 4), ("aofr", 4 - modifier)] {
+            let (mut asked, mut struck) = (Vec::new(), false);
+            let (_, log) = fight_rolling(one_rank(system, (x, z, deg), 0), NEW, &[], None, |kind, target| {
+                if kind == "morale" { asked.push(target); }
+                if std::mem::replace(&mut struck, true) { 1 } else { 6 }
+            });
+            assert_eq!((asked, flanking(&log).len()), (vec![target], usize::from(target != 4)), "{system} {side:?}: {log:#?}");
+        }
     }
     assert_eq!([Some(Arc::Front), None].map(|side| flanking_morale(side, NEW)), [0, 0]);
 }
@@ -145,7 +154,7 @@ fn the_planners_estimate_counts_the_flank() {
     for (_, _, _, side, modifier) in CHARGES {
         for (epoch, loser) in [(NEW, 1), (OLD, 1), (NEW, 0)] {
             let mut st = one_rank("aofr", (0.0, 8.0, 180.0), loser);
-            let us = UnitStatic { quality: 3, ctx: Ctx { quality: 3, ..Ctx::default() }, ..UnitStatic::default() };
+            let us = UnitStatic { quality: 3, model_count: 5, ctx: Ctx { quality: 3, ..Ctx::default() }, ..UnitStatic::default() };
             let (su, tu) = (wounds_left(&st, 0), wounds_left(&st, 1));
             let seams = Seams { rules_epoch: epoch, ..Seams::default() };
             expected_melee_morale(&mut st, &vec![us; 4], 0, su, 1, tu, 0, 0.0, 0.0, Some(side), seams);
