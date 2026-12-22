@@ -315,7 +315,13 @@ def _check_string(context: str, value: str, limit: int) -> None:
 def hygiene_check(system_map: dict) -> None:
     """Refuse to emit anything that smells like copied spell text."""
     for faction, fmap in system_map["factions"].items():
-        for sp in fmap["spells"]:
+        editions, cur = [], fmap
+        while isinstance(cur, dict):
+            if set(cur) - {"book_uid", "book_version", "spells", "next", "since_epoch"}:
+                raise SystemExit("HYGIENE: faction %s has forbidden keys" % faction)
+            editions.append(cur)
+            cur = cur.get("next")
+        for sp in (s for ed in editions for s in ed["spells"]):
             ctx = "%s/%s" % (faction, sp.get("name", "?"))
             extra = set(sp.keys()) - ALLOWED_SPELL_KEYS
             if extra:
@@ -402,6 +408,38 @@ def build_system_map(registry: str, cache: str, system: str,
     return system_map, stats
 
 
+def merge_books_next_epoch(existing_path: str, books_dir: str, system: str,
+                           since_epoch: int) -> tuple[dict, dict]:
+    """Attach a pending-epoch edition ('next', gated by since_epoch) from local book JSONs."""
+    system_map = load_json(existing_path)
+    factions = system_map["factions"]
+    book_files = sorted(f for f in glob.glob(os.path.join(books_dir, "*.json"))
+                        if not os.path.basename(f).startswith("_"))
+    if not book_files:
+        raise SystemExit("no book JSONs under %s" % books_dir)
+    stats = {"factions": 0, "spells": 0, "modeled": 0, "castable": 0, "unmodeled": 0, "missing_books": 0}
+    for bf in book_files:
+        book = load_json(bf)
+        if not book.get("spells"):
+            continue
+        entries = [spell_entry(sp) for sp in book["spells"]]
+        for e in entries:
+            stats["spells"] += 1
+            stats[e["status"]] += 1
+        s = re.sub(r"[^a-z0-9]+", "_", str(book.get("name", "")).lower()).strip("_")
+        slug = next((c for c in (s, "rift_" + s, "wormhole_" + s) if c in factions), s)
+        nxt = {"since_epoch": int(since_epoch), "book_uid": str(book.get("uid", "")),
+               "book_version": str(book.get("versionString", "")), "spells": entries}
+        if slug in factions:
+            factions[slug]["next"] = nxt
+        else:
+            factions[slug] = nxt
+        stats["factions"] += 1
+    system_map["factions"] = dict(sorted(factions.items()))
+    hygiene_check(system_map)
+    return system_map, stats
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", default=default_registry_path(),
@@ -416,10 +454,18 @@ def main() -> int:
     parser.add_argument("--armyforge", default=None, metavar="DIR",
                         help="read Army Forge book JSONs from DIR/<system>/*.json instead of "
                              "--registry + --cache")
+    parser.add_argument("--books", action="append", default=[], metavar="SYSTEM=DIR",
+                        help="merge local book JSONs for SYSTEM as a pending 'next' edition")
+    parser.add_argument("--next-epoch", type=int, default=0, help="pending epoch for --books")
     args = parser.parse_args()
     cache = args.cache or default_cache_path(args.registry)
 
-    if args.armyforge:
+    if args.books:
+        targets = [tuple(spec.split("=", 1)) for spec in args.books]
+        if args.next_epoch <= 0 or any(len(t) != 2 or t[0] not in SYSTEMS or not os.path.isdir(t[1]) for t in targets):
+            print("invalid --books / --next-epoch")
+            return 2
+    elif args.armyforge:
         if not os.path.isdir(args.armyforge):
             print("army forge directory not found: %s" % args.armyforge)
             return 2
@@ -433,9 +479,10 @@ def main() -> int:
 
     os.makedirs(args.out, exist_ok=True)
     stale = []
-    for system in SYSTEMS:
-        system_map, stats = build_system_map(args.registry, cache, system, args.armyforge)
+    for system, bdir in (targets if args.books else [(s, None) for s in SYSTEMS]):
         out_path = os.path.join(args.out, "spells_mechanics_%s.json" % system)
+        system_map, stats = (merge_books_next_epoch(out_path, bdir, system, args.next_epoch)
+                             if bdir is not None else build_system_map(args.registry, cache, system, args.armyforge))
         payload = json.dumps(system_map, indent=1, ensure_ascii=False, sort_keys=False) + "\n"
         if args.check:
             current = ""

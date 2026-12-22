@@ -2794,6 +2794,8 @@ static func tried_spells(main, unit: GameUnit, caster: GameUnit) -> PackedString
 ## post-cast board. The cast's die commits the activation (`note_die`). A refusal before any die: one line + toast with the core's
 ## reason, nothing spent, the activation stays open. True = resolved.
 static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
+	if refuses_re_run(main, unit, "spell"):   # GF 3.6.1 Caster(X): one cast per activation; false = the table refunds the payment
+		return false
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
 	if s.is_empty():
 		push_error("CoreActivation.human_cast: %s has no open activation" % unit.get_name())
@@ -4558,7 +4560,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
 			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
 		return false
-	if main.core_door_refused(attacker):
+	if main.core_door_refused(attacker) or refuses_re_run(main, attacker, "shot"):
 		return true
 	var mode := declared_mode(main)
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
@@ -4655,6 +4657,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		return true   # refused, not a free roll
 	if not applies(main): return false
 	if charge_pending(main): return true
+	if refuses_re_run(main, attacker, "charge"): return true   # a re-opened activation is not a new one: one charge
 	if refuses_statlineless(main, attacker, target) or (not auto and main.core_door_refused(attacker)): return true
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
@@ -6108,8 +6111,10 @@ static func cast_touched(report: Dictionary) -> Array:
 
 ## Step 49 (N6 b): the RESULT of an activation on `units`, equal on both tables when they agree. Per unit (sorted by
 ## unit_id): id, Activated, Shaken, and per model (sorted by model_index): wounds, alive and - for a LIVING model only -
-## its X and Z in whole millimetres (positions travel as exact floats). Not in it: the height (each table probes its own
-## surface), the facing (it travels apart) and a dead model's parking slot (it travels with the wound frame).
+## its X and Z in whole millimetres (positions travel as exact floats). A regiment unit's row carries two more elements
+## after the models: its tray's yaw wrapped into one turn (0 <= yaw < 360000) in whole milli-degrees and the regiment's
+## frontage; loose units keep the four-element row. Not in it: the height (each table probes its own surface) and a dead
+## model's parking slot (it travels with the wound frame).
 static func rows(units: Array) -> Array:
 	var by_id := units.duplicate()
 	by_id.sort_custom(func(a: GameUnit, b: GameUnit) -> bool: return a.unit_id < b.unit_id)
@@ -6123,8 +6128,29 @@ static func rows(units: Array) -> Array:
 			if m.is_alive and m.node != null and is_instance_valid(m.node):
 				at = [roundi(m.node.global_position.x * 1000.0), roundi(m.node.global_position.z * 1000.0)]
 			ms.append([m.model_index, m.wounds_current, m.is_alive, at])
-		out.append([gu.unit_id, gu.is_activated, gu.is_shaken, ms])
+		var row: Array = [gu.unit_id, gu.is_activated, gu.is_shaken, ms]
+		var reg := _regiment_of(gu)
+		if reg != null and is_instance_valid(reg.tray):
+			row.append(_yaw_mdeg(reg.tray.rotation.y))
+			row.append(reg.frontage)
+		out.append(row)
 	return out
+
+
+## A tray yaw in whole milli-degrees wrapped into one turn, so PI and -PI (or a global_position write that
+## canonicalises the rotation) name the same facing.
+static func _yaw_mdeg(yaw: float) -> int:
+	return posmod(roundi(rad_to_deg(yaw) * 1000.0), 360000)
+
+
+## The regiment a unit stands as, through its members' tray; null for a loose unit.
+static func _regiment_of(gu: GameUnit) -> Regiment:
+	for m: ModelInstance in gu.models:
+		if m.node != null and is_instance_valid(m.node) and m.node.get_parent() is RegimentTray:
+			var tray := m.node.get_parent() as RegimentTray
+			if tray.has_meta("regiment") and tray.get_meta("regiment") is Regiment:
+				return tray.get_meta("regiment") as Regiment
+	return null
 
 
 ## Step 49 (N6 b): one hash of `rows(units)`.
@@ -6213,11 +6239,14 @@ static func rows_match(ours: Array, theirs: Variant) -> bool:
 	for i in ours.size():
 		var a: Array = ours[i]
 		var b: Variant = theirs[i]
-		if not b is Array or (b as Array).size() != 4 or a.slice(0, 3) != (b as Array).slice(0, 3) \
-				or not b[3] is Array or (b[3] as Array).size() != (a[3] as Array).size():
+		if not b is Array or (b as Array).size() != a.size() or a.size() < 4:
+			return false
+		var br: Array = b as Array
+		if a.slice(0, 3) != br.slice(0, 3) or a.slice(4) != br.slice(4) \
+				or not br[3] is Array or (br[3] as Array).size() != (a[3] as Array).size():
 			return false
 		for j in (a[3] as Array).size():
-			if not same_model(a[3][j], b[3][j]):
+			if not same_model(a[3][j], br[3][j]):
 				return false
 	return true
 
@@ -6243,7 +6272,8 @@ static func wins(_main, unit_id: String, round_no: int) -> bool:
 
 ## Step 52 (O10, O13 (b)): another table reported a mismatch on an activation THIS table ran, with its rows. Push exactly
 ## what differs through today's paths - a wound frame per model whose wounds or life differ, one move and one rotation
-## batch of the living models more than 1 mm off, the Shaken marker when it differs, and the activation flag as a
+## batch of the living models more than 1 mm off, a regiment's width when its frontage differs and its tray pose when
+## the yaw or frontage differs (or a member moved), the Shaken marker when it differs, and the activation flag as a
 ## correction (never the activation fact, which the room's turn gate would take for a new activation) - then the
 ## O15 (5) line and ONE re-check (retry 1) to the reporter. A table that does not win does nothing: it waits for the push.
 static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
@@ -6254,12 +6284,13 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	var nm = main.network_manager
 	var theirs := {}
 	for r in (payload.get("rows") if payload.get("rows") is Array else []):
-		if r is Array and (r as Array).size() == 4:
+		if r is Array and (r as Array).size() >= 4:
 			theirs[str(r[0])] = r
 	var units: Array = []
 	var models: Array = []
 	var moves: Array = []
 	var turns: Array = []
+	var poses := false
 	for id in payload.get("units", []):
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(id))
 		if gu == null:
@@ -6267,7 +6298,16 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 		units.append(gu)
 		models.append_array(gu.models)
 		var their: Array = theirs.get(gu.unit_id, [gu.unit_id, null, null, []])
-		for mr: Array in rows([gu])[0][3]:
+		var our: Array = rows([gu])[0]
+		var reg := _regiment_of(gu)
+		if reg != null and is_instance_valid(reg.tray) and our.size() > 5 \
+				and (their.size() <= 5 or int(their[5]) != int(our[5])):
+			nm.broadcast_regiment_frontage(gu.unit_id, reg.frontage)
+			poses = true
+		if reg != null and is_instance_valid(reg.tray) and our.size() > 4 \
+				and (their.size() <= 4 or posmod(int(their[4]), 360000) != posmod(int(our[4]), 360000)):
+			poses = true
+		for mr: Array in our[3]:
 			var m: ModelInstance = gu.get_model(int(mr[0]))
 			var tr := _model_row(their[3], int(mr[0]))
 			if tr.is_empty() or mr.slice(1, 3) != tr.slice(1, 3):
@@ -6284,6 +6324,7 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	if not moves.is_empty():
 		nm.broadcast_move_batch(moves)
 		nm.broadcast_rotation_batch(turns)
+	if poses or not moves.is_empty():
 		RegimentTray.broadcast_poses(nm, models)   # regiment members are tray children: the move batch cannot reach them
 	var slot: int = int(actor.unit_properties.get("player_id", 1))
 	var peer: int = main._solo_peer_for_slot(slot)
