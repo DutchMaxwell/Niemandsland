@@ -34,6 +34,8 @@ pub enum Mode {
 pub enum Band {
     Normal(f64),
     Cumbersome(f64),
+    /// A unit with Quick Shot: its Rush may go sideways or back too (AoF: Regiments army books 3.6.1, Quick Shot).
+    Quick(f64),
     Immobile,
 }
 
@@ -107,7 +109,7 @@ fn decompose_within(from: Pose, to: Pose, mode: Mode, band_in: Band, eps_m: f64,
         Band::Immobile if mode != Hold => return Err(Immobile),
         Band::Immobile => 0.0,
         Band::Cumbersome(_) if matches!(mode, Rush | Charge) => return Err(Cumbersome),
-        Band::Normal(n) | Band::Cumbersome(n) => n,
+        Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) => n,
     };
     let [x, y, z] = from.centre;
     let (dx, dz) = (to.centre[0] - x, to.centre[2] - z);
@@ -150,10 +152,10 @@ fn decompose_within(from: Pose, to: Pose, mode: Mode, band_in: Band, eps_m: f64,
     if let Some(ahead) = solve(s, c) {
         return if ahead.0.distance_in <= band + eps_in { Ok(ahead) } else { Err(BeyondBand) };
     }
-    if mode != Advance {
+    if mode != Advance && !(mode == Rush && matches!(band_in, Band::Quick(_))) {
         return Err(AheadOnly(mode));
     }
-    // Back, left or right for the entire Advance. Halve the effective band once for both legs.
+    // Back, left or right for the entire Advance (or a Quick Shot Rush). Halve the effective band once for both legs.
     let other = solve(-s, -c).or_else(|| solve(c, -s)).or_else(|| solve(-c, s)).ok_or(NotStraight)?;
     if other.0.distance_in > band * SIDE_OR_BACK + eps_in {
         return Err(HalfMove);
@@ -392,7 +394,10 @@ pub(crate) fn standing_rects(state: &State, u: usize) -> Vec<Obb> {
 pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: impl Into<Band>) -> Result<BlockMove, String> {
     let b = crate::regiment::block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let from = Pose::from(&b);
-    let to = snap(from, to, mode, b.half_extents[0].hypot(b.half_extents[1]));
+    let band = band.into();
+    // a Quick Shot Rush moves as an Advance may, so its end snaps to the same directions
+    let snap_mode = if mode == Mode::Rush && matches!(band, Band::Quick(_)) { Mode::Advance } else { mode };
+    let to = snap(from, to, snap_mode, b.half_extents[0].hypot(b.half_extents[1]));
     let path = decompose(from, to, mode, band).map_err(|r| refusal_text(name, mode, r))?;
     let frames = [from.facing_rad, from.facing_rad, to.facing_rad, to.facing_rad];
     let centres = [from.centre, path.pivot_m, path.pivot_m, to.centre];
@@ -461,7 +466,7 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
     let b = block(state, charger).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let from = Pose::from(&b);
     decompose(from, from, Mode::Charge, band).map_err(refuse)?; // a unit that may not Charge at all
-    let reach_m = match band { Band::Normal(n) | Band::Cumbersome(n) => n * IN2M, Band::Immobile => 0.0 };
+    let reach_m = match band { Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) => n * IN2M, Band::Immobile => 0.0 };
 
     // the charger's outline in its tray's frame, and at any pose
     let bases: Vec<Obb> = moved_bases(state, charger).into_iter().map(|(p, he)| { let l = b.to_local(p); rect([l[0], 0.0, l[1]], he, 0.0) }).collect();

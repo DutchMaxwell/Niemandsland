@@ -98,6 +98,26 @@ fn a_sideways_rush_passes_the_old_leg_and_the_block_leg_refuses_it() {
     assert!(refused(go(&st, &t, NEW, RUSH, shifted(&st, 2.0, 0.0), pose(2.0, 0.0, 0.0))).contains("Rush moves ahead only"));
 }
 
+/// Quick Shot in AoF: Regiments (`PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH`): a Rush may move sideways or back, up to half.
+#[test]
+fn a_quick_shot_block_may_rush_sideways_or_back_up_to_half_from_its_epoch() {
+    const QS: u32 = crate::acts::PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH;
+    let quick = || UnitStatic { quick_shot_active: true, ..Default::default() };
+    let (st, t) = (table(0.0, 0.0), board(&[]));
+    let rush = |rules: UnitStatic, epoch: u32, x: f64, z: f64| ruled(rules, &st, &t, epoch, RUSH, shifted(&st, x, z), pose(x, z, 0.0), true);
+    let lines = |c: Check| match c {
+        Check::Ok { lines } => lines,
+        refused => panic!("{refused:?}"),
+    };
+    let side = lines(rush(quick(), QS, 4.0, 0.0));
+    assert!(side.iter().any(|l| l.rule == "quick_shot" && l.text == "Quick Shot: Block rushes sideways or back, up to half its move"), "{side:?}");
+    assert!(matches!(rush(quick(), QS, 0.0, -6.0), Check::Ok { .. }), "straight back at half of 12\"");
+    assert!(refused(rush(quick(), QS, 7.0, 0.0)).contains("half"), "past half the Rush move");
+    assert!(lines(rush(quick(), QS, 0.0, 9.0)).iter().all(|l| l.rule != "quick_shot"), "ahead names nothing");
+    assert!(refused(rush(quick(), QS - 1, 4.0, 0.0)).contains("Rush moves ahead only"), "one epoch below");
+    assert!(refused(rush(UnitStatic::default(), QS, 4.0, 0.0)).contains("Rush moves ahead only"), "without Quick Shot");
+}
+
 /// Ahead, pivot, ahead: legal, and the pivot names itself in the battle log.
 #[test]
 fn an_advance_with_a_pivot_logs_the_pivot() {

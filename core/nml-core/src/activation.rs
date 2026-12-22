@@ -1010,7 +1010,10 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     let to = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
     // not enforced: the path is solved at any length, the overrun below names itself in one line
     let reach = if enforce { full + slack_in } else { f64::MAX };
-    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else { Band::Normal(reach) };
+    // AoF: Regiments army books 3.6.1, Quick Shot: a Rush may move sideways or back too, up to half its move
+    let quick = mode == Mode::Rush && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH)
+        && crate::sim::has_quick_shot(us, state, si);
+    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
     let mv = match check(state, si, &us.name, to, mode, band) {
         Ok(mv) => mv,
         Err(reason) => return Check::Refused { reason },
@@ -1033,6 +1036,10 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
     lines.extend(mv.lines.into_iter().map(|text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None }));
+    if quick && !mv.path.ahead() {
+        let text = format!("Quick Shot: {} rushes sideways or back, up to half its move", us.name);
+        lines.push(LogLine { rule: "quick_shot", category: Category::Movement, side: state.player[si], text, detail: None });
+    }
     Check::Ok { lines }
 }
 
