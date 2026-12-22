@@ -16739,6 +16739,13 @@ fn resolve_with(
                     said_snap = s;
                 }
                 let (sname, tname) = (statics[pi_s].name.clone(), statics[next.roster.profile[ti]].name.clone());
+                // AoF: Regiments p.10: the facing that held most of the charger's front row when the charge was declared
+                let closes = |u| crate::mv::block::closes_as_block(state, u, seams.rules_epoch);
+                if let (true, Some(arc), Some((tray, shot))) = (closes(si), crate::regiment_move::charged_arc(state, si, ti), dice.as_mut()) {
+                    let line = format!("Charge: {sname} hits {tname} in the {}", arc.label());
+                    shot.log.push(line.clone());
+                    say_melee(tray, next.player[si], line);
+                }
                 if seams.movement && !seams.plain_only {
                     if !rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP) || charge_arcs.is_none() {
                         said_snap.0 = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
@@ -16776,7 +16783,7 @@ fn resolve_with(
                         if let Some((tray, _)) = dice.as_mut() {
                             let text = if n > 0 { format!("{tname}: {n} model{} pile in up to 3\" ({CITE})", if n == 1 { "" } else { "s" }) }
                                 else { format!("{tname}: all models already in base contact — no pile-in needed ({CITE})") };
-                            if n > 0 || combined_alive(&next, ti, seams) > 1 {
+                            if n > 0 || (combined_alive(&next, ti, seams) > 1 && !closes(ti)) {
                                 say_melee(tray, next.player[ti], text);
                             }
                         }

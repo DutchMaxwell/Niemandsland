@@ -50,7 +50,7 @@ fn board() -> Terrain {
 }
 
 /// The open board with one Dangerous piece, its centre `c` and half size `he` in metres.
-fn dangerous_board(c: [f64; 2], he: [f64; 2]) -> Terrain {
+pub(super) fn dangerous_board(c: [f64; 2], he: [f64; 2]) -> Terrain {
     let plain: crate::terrain::PlainTerrain = serde_json::from_value(serde_json::json!({
         "cells": [], "walls": [], "sandbox": [{"c": c, "he": he, "yaw": 0.0, "type": crate::terrain::DANGEROUS}],
         "cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0, "inches_to_meters": IN2M},

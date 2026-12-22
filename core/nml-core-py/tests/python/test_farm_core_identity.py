@@ -31,7 +31,7 @@ def test_fleet_recorder_preserves_identity(recorder, tiny_record, tmp_path, monk
     for name in ("gen0_one", "gen1_one"):
         shutil.copyfile(Path(source) / (name + ".py"), drivers / (name + ".py"))
     if os.environ.get("NML_FARM_IDENTITY_PATCH") == "1":
-        subprocess.run(["git", "apply", str(ROOT / "farm/patches/preserve-core-identity.patch")],
+        subprocess.run(["git", "apply", str(ROOT / "tools/research/patches/preserve-core-identity.patch")],
                        cwd=drivers, check=True, capture_output=True, text=True)
 
     # Use a real core-produced game, then exercise the actual recorder main,

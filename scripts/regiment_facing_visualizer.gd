@@ -5,31 +5,16 @@ extends Node3D
 ## rigidly — the tray's local +Z is the unit's facing (RegimentFormation puts the front
 ## rank toward +Z). Renders:
 ##   • a flat facing ARROW just ahead of the front rank (always visible), and
-##   • four flat ARC quadrants fanning out from the block centre (toggleable, KEY_F):
-##     front, flank-left, rear, flank-right — each a 90° quadrant (±45°), per
-##     AoF:R v3.5.1 p.5 "Unit Facing": each arc extends at 45°, forming four 90°
-##     quadrants.
-##
-## No game rule is enforced. The pure helper (classify_arc) returns which quadrant a
-## point lies in, so the measure tool can label a target as Front / Flank / Rear.
-## Mesh/material style matches the coherency visualizer (flat, unshaded, translucent,
-## no depth test) so the aids read as an overlay.
+##   • four arcs bounded by 45° rays from the block corners (toggleable, KEY_F).
+## The measure tool labels targets using the same corners. No game rule is enforced.
 
-# === Constants ===
-
-## Forward half-angle of the front arc. AoF:R v3.5.1 p.5 "Unit Facing": each of the
-## four arcs (front/flank/rear) extends at 45° from its centre, forming four 90°
-## quadrants. Display aid only, no rule enforced.
-const FRONT_ARC_HALF_DEG := 45.0
-
-## Arc quadrant classification (returned by classify_arc). Matches the four 90°
-## quadrants around a unit's facing.
 enum ArcQuadrant { FRONT, FLANK_RIGHT, REAR, FLANK_LEFT }
 
-## How far the wedges fan out from the block centre (display only). 18″ = 3× the
-## previous 6″, so the quadrants read clearly even on a 6×4 ft table.
-const ARC_RADIUS_INCHES := 18.0
-const INCHES_TO_METERS := 0.0254
+const RAY_LENGTH_M := 18.0 * 0.0254
+const DASH_LENGTH_M := 0.012
+const RAY_WIDTH_M := 0.0018
+# Allow for single-precision roundoff when rotating world points into the tray frame.
+const ON_RAY_EPS_M := 0.0000001
 
 ## Flat-on-the-table heights (mirrors the coherency visualizer's flat overlays).
 const ARC_Y := 0.004    # the wide wedges sit lowest
@@ -40,14 +25,12 @@ const ARROW_LENGTH_M := 0.025   # ~1" long chevron
 const ARROW_HALF_WIDTH_M := 0.012
 const ARROW_GAP_M := 0.004      # clearance between the front rank and the arrow base
 
-## Wedge tessellation: one triangle fan per quadrant, this many segments across it.
-const ARC_SEGMENTS := 16
-
 ## Overlay colours (front = cyan to match the facing arrow; flanks = amber; rear = red).
 const COLOR_ARROW := Color(0.20, 0.85, 0.95, 0.85)
-const COLOR_FRONT := Color(0.20, 0.85, 0.95, 0.16)
-const COLOR_FLANK := Color(0.95, 0.70, 0.20, 0.14)
-const COLOR_REAR := Color(0.90, 0.25, 0.25, 0.16)
+const COLOR_FRONT := Color(0.20, 0.85, 0.95, 0.20)
+const COLOR_FLANK := Color(0.95, 0.70, 0.20, 0.16)
+const COLOR_REAR := Color(0.90, 0.25, 0.25, 0.18)
+const COLOR_RAY := Color(0.95, 0.95, 0.90, 0.85)
 
 ## Cosine tolerance so a target dead-on a quadrant boundary counts as the nearer arc
 ## despite float error in cos(half_angle) — ~0.08° at a 45° boundary, negligible.
@@ -60,20 +43,26 @@ var _arcs: Array[MeshInstance3D] = []
 
 # === Public ===
 
-## (Re)build the aids for a block whose front rank sits at local +Z = `front_z`
-## (metres, tray-local). Safe to call repeatedly (re-rank, casualties, load).
-func rebuild(front_z: float) -> void:
+## Local half width and half depth in metres. Adjacent wedges share a corner ray.
+func rebuild(half_extents: Vector2) -> void:
 	_clear()
-	# Four quadrants counter-clockwise from +Z (front): front, flank-left, rear, flank-right.
-	# Each spans 90° (FRONT_ARC_HALF_DEG on either side of its centre).
-	var half := deg_to_rad(FRONT_ARC_HALF_DEG)
-	var centres := [0.0, PI / 2.0, PI, -PI / 2.0]
+	var directions: Array[Vector2] = [Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1)]
 	var colors := [COLOR_FRONT, COLOR_FLANK, COLOR_REAR, COLOR_FLANK]
-	for i in range(4):
-		var wedge := _build_wedge(centres[i] - half, centres[i] + half, colors[i])
-		_arcs.append(wedge)
-		add_child(wedge)
-	_arrow = _build_arrow(front_z)
+	var rays := SurfaceTool.new()
+	rays.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 4:
+		var a := directions[i]
+		var b := directions[(i + 1) % 4]
+		var start := a * half_extents
+		var end := b * half_extents
+		var wedge := SurfaceTool.new()
+		wedge.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_quad(wedge, start, start + a.normalized() * RAY_LENGTH_M,
+				end + b.normalized() * RAY_LENGTH_M, end, ARC_Y)
+		_add_arc_mesh(wedge, colors[i])
+		_dashed_ray(rays, start, a.normalized())
+	_add_arc_mesh(rays, COLOR_RAY)
+	_arrow = _build_arrow(half_extents.y)
 	add_child(_arrow)
 
 
@@ -91,7 +80,7 @@ func is_arc_visible() -> bool:
 
 ## Pure facing test: is `point_xz` within the forward arc of a block at `apex_xz`
 ## facing `facing_xz` (any non-zero vector), with the given half-angle? Points at the
-## apex count as inside. XZ-plane only — the measure tool and tray reuse this.
+## apex count as inside. For a regiment with a footprint use classify_arc.
 static func front_arc_contains(facing_xz: Vector2, apex_xz: Vector2,
 		point_xz: Vector2, half_angle_rad: float) -> bool:
 	var to_point := point_xz - apex_xz
@@ -103,33 +92,22 @@ static func front_arc_contains(facing_xz: Vector2, apex_xz: Vector2,
 	return cos_to >= cos(half_angle_rad) - ARC_COS_EPSILON
 
 
-## Classify which of the four arcs `point_xz` lies in, relative to a block at
-## `apex_xz` facing `facing_xz`. AoF:R v3.5.1 p.5 — front/flank/rear are 90° quadrants
-## (±45°). Points at the apex count as FRONT. Returns ArcQuadrant. XZ-plane only.
-static func classify_arc(facing_xz: Vector2, apex_xz: Vector2, point_xz: Vector2) -> ArcQuadrant:
-	var to_point := point_xz - apex_xz
-	if to_point.length_squared() < 0.0000001:
+## Match regiment::arc_of (AoF:R v3.6.1 p.5). In the block frame +X is its own
+## left and +Z is forward. A front ray belongs to front, a rear ray to the flank.
+static func classify_arc(facing_xz: Vector2, centre_xz: Vector2, point_xz: Vector2,
+		half_extents: Vector2 = Vector2.ZERO) -> ArcQuadrant:
+	if facing_xz.is_zero_approx():
 		return ArcQuadrant.FRONT
-	if facing_xz.length_squared() < 0.0000001:
-		return ArcQuadrant.FRONT
-	# Signed angle from facing to (apex->point), in (-PI, PI].
 	var facing := facing_xz.normalized()
-	var dir := to_point.normalized()
-	var angle := atan2(dir.y * facing.x - dir.x * facing.y, dir.dot(facing))
-	# atan2(cross, dot): cross = dir.y*facing.x - dir.x*facing.y. Positive = towards the
-	# unit's own right hand (facing x up in Godot's +Y-up world: facing +Z -> -X). Map:
-	#   FRONT       : |angle| <= 45°
-	#   FLANK_RIGHT : 45° < angle <= 135°
-	#   REAR        : |angle| > 135°
-	#   FLANK_LEFT  : -135° <= angle < -45°
-	var half := deg_to_rad(FRONT_ARC_HALF_DEG)
-	if angle >= -half - ARC_COS_EPSILON and angle <= half + ARC_COS_EPSILON:
+	var delta := point_xz - centre_xz
+	var lx := delta.cross(facing)
+	var lz := delta.dot(facing)
+	var side := maxf(absf(lx) - half_extents.x, 0.0)
+	if lz - half_extents.y >= side - ON_RAY_EPS_M:
 		return ArcQuadrant.FRONT
-	if angle > half and angle <= PI - half + ARC_COS_EPSILON:
-		return ArcQuadrant.FLANK_RIGHT
-	if angle < -half and angle >= -PI + half - ARC_COS_EPSILON:
-		return ArcQuadrant.FLANK_LEFT
-	return ArcQuadrant.REAR
+	if -lz - half_extents.y > side + ON_RAY_EPS_M:
+		return ArcQuadrant.REAR
+	return ArcQuadrant.FLANK_LEFT if lx > 0.0 else ArcQuadrant.FLANK_RIGHT
 
 
 ## Human-readable label for a quadrant (used by the measure tool).
@@ -173,38 +151,40 @@ func _build_arrow(front_z: float) -> MeshInstance3D:
 
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	mi.material_override = _overlay_material(COLOR_ARROW)
+	mi.material_override = _overlay_material(COLOR_ARROW, true)
 	return mi
 
 
-## Flat triangle fan spanning [from_rad, to_rad] around +Z, apex at the block centre.
-func _build_wedge(from_rad: float, to_rad: float, color: Color) -> MeshInstance3D:
-	var radius := ARC_RADIUS_INCHES * INCHES_TO_METERS
-	var apex := Vector3(0.0, ARC_Y, 0.0)
+func _quad(st: SurfaceTool, a: Vector2, b: Vector2, c: Vector2, d: Vector2, y: float) -> void:
+	for p: Vector2 in [a, b, c, a, c, d]:
+		st.add_vertex(Vector3(p.x, y, p.y))
 
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for seg in range(ARC_SEGMENTS):
-		var a0 := from_rad + (to_rad - from_rad) * (float(seg) / float(ARC_SEGMENTS))
-		var a1 := from_rad + (to_rad - from_rad) * (float(seg + 1) / float(ARC_SEGMENTS))
-		var p0 := Vector3(sin(a0) * radius, ARC_Y, cos(a0) * radius)
-		var p1 := Vector3(sin(a1) * radius, ARC_Y, cos(a1) * radius)
-		st.add_vertex(apex)
-		st.add_vertex(p0)
-		st.add_vertex(p1)
 
+func _dashed_ray(st: SurfaceTool, corner: Vector2, direction: Vector2) -> void:
+	var offset := direction.orthogonal() * RAY_WIDTH_M * 0.5
+	var t := 0.0
+	while t < RAY_LENGTH_M:
+		var a := corner + direction * t
+		var b := corner + direction * minf(t + DASH_LENGTH_M, RAY_LENGTH_M)
+		_quad(st, a + offset, b + offset, b - offset, a - offset, ARC_Y + 0.001)
+		t += 2.0 * DASH_LENGTH_M
+
+
+func _add_arc_mesh(st: SurfaceTool, color: Color) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = _overlay_material(color)
-	mi.visible = false  # toggled on with KEY_F
-	return mi
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = false
+	_arcs.append(mi)
+	add_child(mi)
 
 
-func _overlay_material(color: Color) -> StandardMaterial3D:
+func _overlay_material(color: Color, on_top := false) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.no_depth_test = true
+	material.no_depth_test = on_top
 	return material
