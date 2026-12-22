@@ -253,6 +253,12 @@ func snapshot() -> Dictionary:
 				facts.tags[tag].on_tray = _main._unit_is_off_table(unit, _main._table_rect())
 				facts.tags[tag].reserve = bool(unit.unit_properties.get("ambush_reserve", false))
 				facts.tags[tag].ready = _placement_turn.ready.has(str(unit.get_instance_id()))
+				facts.tags[tag].scout = SoloController.unit_has_scout(unit)
+				# Preview the whole formation after Retry. Only a confirmed result earns credit.
+				if _placement_turn.stage == "scout" and _placement_turn.slot == 1 \
+						and not _placements.has(tag) and not facts.tags[tag].on_tray:
+					_main.table_deploy_break(unit, func(ruling: Dictionary) -> void:
+						facts.tags[tag].scout_clear = ruling.get("kind") == "")
 	return facts
 
 
