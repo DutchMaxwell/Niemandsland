@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## both take the opposite turn, as every older game did. GF/AoF Advanced Rules v3.5.1 p.5, Measuring Distances: distances run
 ## from the closest point of the bases.
 
+const TerrainOverlayScript := preload("res://scripts/terrain_overlay.gd")
 const NEW_EPOCH := 240
 const SHORT_M := 0.035
 const LONG_M := 0.0525
@@ -58,17 +59,18 @@ func test_the_checker_turns_an_oval_as_its_model_stands() -> void:
 		assert_float(SeparationChecker._support_extent(_shape(u), dir)).override_failure_message("%s below" % deg).is_less(LONG_M - 0.004)
 
 
-func test_the_drawn_zone_reaches_the_long_end() -> void:
+## Both drawings follow the long end: the 1" zone, and the Scout and Ambush no-go rim 9" outside the base.
+func test_the_drawn_zone_and_the_no_go_rim_reach_the_long_end() -> void:
+	const RIM_M := 9.0 * 0.0254
 	for epoch: int in [NEW_EPOCH, NEW_EPOCH - 1]:
 		AiActRecorder.rules_epoch = epoch
 		var u := _oval_unit(Vector2.ZERO, 45.0)
 		var far := func(poly: PackedVector2Array) -> float:
 			return Array(poly).map(func(p: Vector2) -> float: return p.dot(_long_end(u))).max()
-		var zone: float = far.call(SeparationZone.polygon_for_shape(_shape(u), 180))
-		if epoch == NEW_EPOCH:
-			assert_float(zone).is_equal_approx(LONG_M, 1e-4)
-		else:
-			assert_float(zone).is_less(LONG_M - 0.004)
+		var reach := LONG_M if epoch == NEW_EPOCH else SHORT_M
+		assert_float(far.call(SeparationZone.polygon_for_shape(_shape(u), 180))).override_failure_message("zone %d" % epoch).is_equal_approx(reach, 1e-4)
+		assert_float(far.call(TerrainOverlayScript.exclusion_contour_for_shape(_shape(u), RIM_M, 360))).override_failure_message(
+			"rim %d" % epoch).is_equal_approx(reach + RIM_M, 1e-4)
 
 
 ## The core's doors and the table's checker give the same gap for two ovals at an angle, on both sides of the epoch, and the
