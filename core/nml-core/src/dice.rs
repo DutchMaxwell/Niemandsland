@@ -4653,6 +4653,8 @@ fn compose_to_hit_note(
             format!("{}: -1 to hit (base Evasive stood down)", def.evasive_stand_down_name)
         } else { "Evasive -1".into() });
     }
+    if !att.hit_note.is_empty() { notes.push(att.hit_note.into()); }
+    if !def.vs_hit_note.is_empty() { notes.push(def.vs_hit_note.into()); }
     if att.growth_hit_mod != 0 { notes.push(format!("Growth {:+}", att.growth_hit_mod)); }
     let (mut ma_done, mut gp_done, mut feat_done) = (false, false, false);
     for e in att.shot_mod_notes {

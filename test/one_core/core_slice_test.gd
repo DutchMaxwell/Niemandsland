@@ -281,10 +281,10 @@ func test_the_deny_switch_reads_the_measured_deny_list() -> void:
 	assert_str(str(CoreSlice.config()["mode"])).is_equal("deny")
 	# C-R1 (epochs 82 + 84) ported the wound-ignore rules by name and left the deny list. DLINES2 refused the families whose roll
 	# line the door did not write; the lines are said since trains 2 and 3, and D-PAR1 lifted the last line-only name (Grounded
-	# Protection) with the Takedown pair group. Tough stays taken. A shooting spell hit modifier is refused by STATE.
+	# Protection) with the Takedown pair group. Tough stays taken. Shooting hit modifiers stay taken too.
 	var marked := _unit([], [["AP(1)"]])
 	marked.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
-	assert_array(CoreSlice.refusals(marked)).override_failure_message("a shooting spell hit modifier is refused by state").is_equal(["spell_hit_mod"])
+	assert_array(CoreSlice.refusals(marked)).is_empty()
 	var grounded := _unit(["Grounded Protection"], [["AP(1)"]])
 	grounded.unit_properties["faction_folder"] = "soul_snatcher_cults"
 	assert_bool(CoreSlice.takes(grounded)).override_failure_message("Grounded Protection left the deny names (the core says its line)").is_true()
@@ -749,11 +749,8 @@ func test_an_own_shred_beside_an_alias_is_refused() -> void:
 	CoreSlice.reset_cache()
 
 
-## DLINES train 4 (DS-GHITN part 3): refuse BY STATE (not by rule name) any activation whose ledger carries a shooting
-## spell-token hit modifier or Vengeance markers. Both ways: a plain unit (or a Vengeance carrier with 0 markers, or a unit
-## with a non-hit / melee-only / opposite-side spell record) stays taken; a live shooting hit spell or Vengeance markers > 0
-## is refused on the affected side (including through a joined hero).
-func test_state_refusals_for_spell_hit_modifiers_and_vengeance_markers() -> void:
+## The core resolves these modifiers, including when a joined hero carries the record.
+func test_shooting_hit_modifiers_and_vengeance_markers_are_taken() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	CoreSlice.reset_cache()
 	var shooter := _unit([], [["AP(1)"]])
@@ -769,31 +766,27 @@ func test_state_refusals_for_spell_hit_modifiers_and_vengeance_markers() -> void
 		{"spell": "Mark", "hit_mod": 1, "beneficiary": "attackers", "scope": "shooting"},
 	]
 	assert_array(CoreSlice.refusals(shooter)).override_failure_message("non-shooting / wrong-role spell must stay taken").is_empty()
-	# Live attacker_own shooting hit spell refuses the shooter, not a target.
 	shooter.unit_properties["spell_records"] = [{"spell": "Aim", "hit_mod": 1, "scope": "shooting"}]
-	assert_array(CoreSlice.refusals(shooter)).is_equal(["spell_hit_mod"])
+	assert_array(CoreSlice.refusals(shooter)).is_empty()
 	assert_array(CoreSlice.refusals(shooter, true)).override_failure_message("attacker_own spell does not apply to a target").is_empty()
-	# Live vs_target shooting hit spell refuses the target, not a shooter.
 	target.unit_properties["spell_records"] = [{"spell": "Eagle-Eyed Focus", "hit_mod": 1, "beneficiary": "attackers", "scope": "all"}]
-	assert_array(CoreSlice.refusals(target, true)).is_equal(["spell_hit_mod"])
+	assert_array(CoreSlice.refusals(target, true)).is_empty()
 	assert_array(CoreSlice.refusals(target)).override_failure_message("vs_target spell does not apply to a shooter").is_empty()
 	target.unit_properties.erase("spell_records")
-	# Vengeance markers refuse the target (> 0), not a shooter, and not when 0.
 	target.unit_properties["vengeance_markers"] = 2
-	assert_array(CoreSlice.refusals(target, true)).is_equal(["vengeance_markers"])
+	assert_array(CoreSlice.refusals(target, true)).is_empty()
 	assert_array(CoreSlice.refusals(target)).override_failure_message("Vengeance markers apply when attacked, not when shooting").is_empty()
 	target.unit_properties["vengeance_markers"] = 0
 	assert_array(CoreSlice.refusals(target, true)).is_empty()
-	# Joined hero: shooter's hero carrying attacker_own hit spell refuses host as shooter; hero's Vengeance refuses host as target.
 	var host := _unit([], [["AP(1)"]])
 	var hero := _unit(["Hero"], [])
 	EquipmentDistributor.attach_hero_to_unit(hero, host)
 	hero.unit_properties["spell_records"] = [{"spell": "Aim", "hit_mod": -1, "scope": "all"}]
-	assert_array(CoreSlice.refusals(host)).is_equal(["spell_hit_mod"])
+	assert_array(CoreSlice.refusals(host)).is_empty()
 	assert_array(CoreSlice.refusals(host, true)).is_empty()
 	hero.unit_properties.erase("spell_records")
 	hero.unit_properties["vengeance_markers"] = 1
-	assert_array(CoreSlice.refusals(host, true)).is_equal(["vengeance_markers"])
+	assert_array(CoreSlice.refusals(host, true)).is_empty()
 	assert_array(CoreSlice.refusals(host)).is_empty()
 	OS.unset_environment("NML_CORE_SLICE")
 	CoreSlice.reset_cache()

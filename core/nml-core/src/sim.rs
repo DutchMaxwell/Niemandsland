@@ -6498,14 +6498,19 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // Rules 3.6 (row W1.TRACE) — the utility-buff family's live hit grant
     // names itself (arm `utility-grant-live`), one line per firing record.
     let mut hit_mod = 0;
+    let mut own_notes = Vec::new();
+    let mut vs_notes = Vec::new();
     for u in [Some(i), state.attached_to[i]].into_iter().flatten() {
         for r in &state.buffs[u] {
             if mods::matches(r, mods::Role::AttackerOwn, melee) {
                 hit_mod += r.hit_mod;
+                if !melee { own_notes.push(format!("{} {:+}", r.name, r.hit_mod)); }
                 if rule_on(rules_epoch, EPOCH_73_V36) {
                     trace_rule("utility-grant-live", &r.name, &format!(
                         "{:+} to hit on {}", r.hit_mod, statics[state.roster.profile[i]].name));
                 }
+            } else if !melee && mods::matches(r, mods::Role::VsTarget, false) {
+                vs_notes.push(format!("{} {:+}", r.name, r.hit_mod));
             }
         }
     }
@@ -6520,8 +6525,12 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // on the FROZEN `EPOCH_7_TABLE_RULES`: a record below 7 keeps the sum
     // byte-exact.
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-        c.vs_hit_mod += state.vengeance_markers[state.attached_to[i].unwrap_or(i)];
+        let markers = state.vengeance_markers[state.attached_to[i].unwrap_or(i)];
+        c.vs_hit_mod += markers;
+        if !melee && markers > 0 { vs_notes.push(format!("Vengeance {markers:+}")); }
     }
+    c.hit_note = if own_notes.is_empty() { "" } else { crate::rules::intern(&own_notes.join(", ")) };
+    c.vs_hit_note = if vs_notes.is_empty() { "" } else { crate::rules::intern(&vs_notes.join(", ")) };
     // SEAM 4 step 2 (design §4 step 2, the FROZEN `EPOCH_7_TABLE_RULES`) —
     // the ledger's two new knobs, summed the way `hit_mod` is:
     //   ap_mod — "loses AP(+1) when attacking" (Piercing Debuff): the
