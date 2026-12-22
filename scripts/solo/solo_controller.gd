@@ -1701,12 +1701,12 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# plan, so the EV solver, the decision tree and the executor all see the longer reach. Which member moves the unit and
 	# its dice are the core's (`NmlCore.bounding_roll`), rolled on the controller's seeded stream; the records stay here.
 	var bounding := CoreActivation.bounding_roll(unit, _rng)
-	var bounding_in := 0.0
+	var bounding_in := float(bounding.get("inches", 0.0))
 	if not bounding.is_empty():
+		report["bounding_in"] = bounding_in   # `CoreActivation.ai_transcript` tells the core
 		var bounding_rule := str(bounding["rule"])
 		var bounding_dice := int(bounding["dice"])
 		var bounding_plus := int(bounding["plus"])
-		bounding_in = float(bounding["inches"])
 		var bounding_faces: Array = Array(bounding["faces"])
 		if _rng_trace_enabled:
 			for face in bounding_faces:
