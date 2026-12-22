@@ -545,7 +545,12 @@ static func seeded_volley(main: Node, att: GameUnit, foe: GameUnit, human: bool)
 		var report := {"unit": att, "moved": false, "action": AiDecision.Action.HOLD}
 		await ai_shoot_through_core(main, report, CoreActivation.is_plain(att))
 	main.battle_log.entry_added.disconnect(tap)
-	return {"started": started, "before": before, "after": tray_rng_state(main), "text": "\n".join(lines)}
+	return {
+		"started": started,
+		"before": before,
+		"after": tray_rng_state(main),
+		"text": "\n".join(lines)
+	}
 
 
 ## Press a movement-cap row button (ObjectManager.MovementCap) as the player's click runs it.
