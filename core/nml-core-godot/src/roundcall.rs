@@ -132,7 +132,7 @@ pub fn morale_args_of(opts: &VarDictionary) -> (MoraleArgs, Option<u32>) {
     (MoraleArgs {
         melee: flag("melee", false), charged_by_enemy: !flag("own_charge", false), cause,
         over_in: opt_f("over_in"), charge_from_in: opt_f("charge_from_in"), use_hero: flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
-        land: flag("land", false), human_owner: flag("human_owner", false), alloc: morale_alloc_of(opts),
+        land: flag("land", false), human_owner: flag("human_owner", false), alloc: morale_alloc_of(opts), charged_side: None,
     }, epoch)
 }
 
