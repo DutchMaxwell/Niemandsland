@@ -2,7 +2,7 @@
 //! AoF: Skirmish Advanced Rules v3.6.1, Solo & Co-op "Activation Order"): the AI's deployment-zone edge is split into
 //! three sections numbered 1-3; on the AI's turn a D3 picks the section, a section without an eligible unit passes to
 //! the next section with one going clockwise, and a die picks the unit within the section. Live from
-//! `acts::PENDING_EPOCH_AI_ACTIVATION_SECTIONS`; the table asks it only at or above that epoch.
+//! `acts::EPOCH_188_AI_ACTIVATION_SECTIONS`; the table asks it only at or above that epoch.
 //!
 //! Conventions where the books are silent:
 //! - The sections are three equal strips across the full table depth. A unit's section comes from its unit centre

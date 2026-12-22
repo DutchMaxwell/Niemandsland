@@ -1,4 +1,4 @@
-//! `PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS` (193):
+//! `EPOCH_193_UNSTOPPABLE_RANGE_CUTS` (193):
 //! GF Core Rules v3.6.1, Unstoppable ("ignores all negative modifiers to this weapon which are
 //! not from this model's special rules"):
 //! 1. Measured case: a 30" Unstoppable Missile Launcher 20.4" from an Aircraft is refused at 192
@@ -14,7 +14,7 @@
 //!    `menu::best_shoot`, and `has_shoot_target` read the same Unstoppable reach from 193.
 use super::*;
 use crate::activation::{volley_shots, Input};
-use crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS as GATE;
+use crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS as GATE;
 use crate::estimate::Fields;
 use crate::mods::LiveMod;
 use crate::profile_ev::estimate_shoot_ev;

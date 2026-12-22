@@ -49,7 +49,7 @@ use super::volley_landings::volley_line;
         let sturdy = |_: &mut State, s: &mut [UnitStatic]| { s[2].ctx.guarded = true; s[2].ctx.guarded_name = "Sturdy"; };
         let lines = rule_lines(sturdy, vec![vec![6, 6, 6, 1], vec![1; 3]]);
         assert_eq!(lines.iter().filter(|l| l.contains("(Sturdy)")).count(), 1, "{lines:?}");
-        assert!(lines.iter().any(|l| l == "Def (Sturdy): shot from over 9\" — +1 Defense (saves on 3+)"), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "Def (Sturdy): has not activated and moved this round — +1 Defense (saves on 3+)"), "{lines:?}");
     }
 
     /// A Bane weapon alias names its re-rolls before the re-roll dice, with the singular and the condition's words.

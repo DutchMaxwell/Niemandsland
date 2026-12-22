@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## `PENDING_EPOCH_GRANT_SCOPE` (198): Custodian Brothers Dash (`timing: "end_of_activation"`, `per_round: true`)
+## `EPOCH_198_GRANT_SCOPE` (198): Custodian Brothers Dash (`timing: "end_of_activation"`, `per_round: true`)
 ## leaves pre-move Bounding and runs once per round at the end of the unit's activation, reusing the existing
 ## drag + End activation controls for the human and `CoreActivation.dash_step` for the AI. Below 198 stays unchanged.
 const INCH := 0.0254

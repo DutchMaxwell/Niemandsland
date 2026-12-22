@@ -1,11 +1,11 @@
-//! Skirmish auras on their own primitive, Bane family (`PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS`). GF: Firefight and AoF:
+//! Skirmish auras on their own primitive, Bane family (`EPOCH_189_SKIRMISH_AURA_RECIPIENTS`). GF: Firefight and AoF:
 //! Skirmish v3.6.1 army books, every "<X> Aura": the bearer's unit and up to 2 friendly units picked before the start of
 //! the game get X. These Bane in Melee Aura and Bane when Shooting Aura rows were bearer-only, so no unit was picked and no
 //! other unit's weapons got Bane. From the epoch each row's next edition picks: a picked unit's melee (Bane in Melee) or
 //! shooting (Bane when Shooting) weapons get Bane, the bearer's unit is not counted twice, and below the epoch nothing
 //! changes.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as E;
+use crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS as E;
 
 const OLD: u32 = E - 1;
 

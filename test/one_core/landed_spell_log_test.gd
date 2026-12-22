@@ -15,6 +15,8 @@ const STAFF := {"name": "Staff", "range_in": 0, "attacks": 1, "count": 1, "rules
 const MANUAL := "not auto-applied"
 ## Mirrors core acts.rs EPOCH_169_MORALE_TEST_SPELLS.
 const EPOCH_169_MORALE_TEST_SPELLS := 169
+## Mirrors core acts.rs EPOCH_184_TRAY_TERRAIN_MARK.
+const EPOCH_184_TRAY_TERRAIN_MARK := 184
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -140,12 +142,15 @@ func test_landed_utility_warns_only_if_unresolved(timeout := 240000) -> void:
 		.override_failure_message("the core runs the test itself: %s" % hypnosis).is_equal(1)
 	assert_int(_count(hypnosis, MANUAL)) \
 		.override_failure_message("the core resolved Deep Hypnosis, yet the log asks for it by hand: %s" % hypnosis).is_equal(0)
+	# Below 184 nobody applies Cursed Stride (from 184 the core lands its terrain mark: terrain_mark_spell_record_test).
+	AiActRecorder.rules_epoch = EPOCH_184_TRAY_TERRAIN_MARK - 1
 	var stride := await _cast("havoc_brothers", "Cursed Stride", _seed(5, 6))
 	assert_int(_count(stride, "Cursed Stride takes effect on Probe Target")).is_equal(1)
 	assert_int(_count(stride, MANUAL)) \
 		.override_failure_message("nobody applies Cursed Stride: exactly one note: %s" % stride).is_equal(1)
 	var repeated := _land("havoc_brothers", "Cursed Stride", 2)
 	assert_int(_count(repeated, MANUAL)).override_failure_message("a repeated callback warns once: %s" % repeated).is_equal(1)
+	AiActRecorder.rules_epoch = _epoch_before
 
 
 func test_a_failed_cast_lands_and_warns_nothing(timeout := 240000) -> void:
