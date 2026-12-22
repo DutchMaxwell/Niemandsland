@@ -5875,6 +5875,15 @@ func _is_regiment(unit: GameUnit) -> bool:
 	return army_manager != null and army_manager.regiments is Dictionary and army_manager.regiments.has(unit.unit_id)
 
 
+## The facing a deploy query sends: an AoF:R regiment's tray yaw, else the fallback model's yaw.
+func _deploy_facing_rad(unit: GameUnit, fallback: Node3D = null) -> float:
+	if _is_regiment(unit):
+		var raw_reg: Variant = army_manager.regiments.get(unit.unit_id)
+		if raw_reg is Regiment and is_instance_valid((raw_reg as Regiment).tray):
+			return (raw_reg as Regiment).tray.global_rotation.y
+	return fallback.rotation.y if fallback != null and is_instance_valid(fallback) else 0.0
+
+
 ## The objective the activating unit should head for — the nearest marker this AI side does NOT control,
 ## with a HOLDABLE marker (no enemy contesting it) preferred over a contested one. NO_OBJECTIVE when none.
 ##
@@ -7468,7 +7477,7 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
 			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"], "place_in_in": kind["place_in_in"],
 			"regiment": _is_regiment(unit), "skirmish": kind["skirmish"],
-			"facing_rad": first.rotation.y if first != null and is_instance_valid(first) else 0.0},
+			"facing_rad": _deploy_facing_rad(unit, first)},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
 		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
 		"occupied": discs.call(_deploy_alt["occupied"]), "friends": discs.call(friends),
@@ -7539,7 +7548,8 @@ func deploy_finish(dry_run: bool = false) -> Array:
 		var kind := deploy_unit_kind(unit)
 		rows.append({"models": _deploy_base_rows(ms), "pos": pos, "zone": [zone.position.x, zone.position.y,
 			zone.size.x, zone.size.y], "side": pid, "fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
-			"flying": kind["ignores_terrain"], "skirmish": kind["skirmish"], "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
+			"flying": kind["ignores_terrain"], "skirmish": kind["skirmish"],
+			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node),
 			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
 		units.append(unit)
 	if dry_run:
@@ -7749,7 +7759,7 @@ func redeployment_pass(first_side: int = 1) -> Array:
 		var row := {"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
 			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
-			"facing_rad": (ms[0] as ModelInstance).node.rotation.y,
+			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node),
 			"re_deploy": int(facts["hero_index"]) >= 0 and ai_slots.has(pid),
 			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2}
 		if _deploy_zone_of.has(unit):
