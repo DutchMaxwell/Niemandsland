@@ -9,7 +9,7 @@ var _dir := ""
 
 func before_test() -> void:
 	AiActRecorder.close()
-	_dir = OS.get_temp_dir().path_join("nml_aofr_f5_%d" % Time.get_ticks_usec())
+	_dir = OS.get_temp_dir().path_join("nml_aofr_record_replay_%d" % Time.get_ticks_usec())
 	DirAccess.make_dir_recursive_absolute(_dir)
 	OS.set_environment("NML_ACT_DUMP", _dir)
 
