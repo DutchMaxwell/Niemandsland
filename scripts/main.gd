@@ -12858,7 +12858,7 @@ func _on_next_round() -> void:
 ## hand-marked Shaken unit) never saw their round-start rolls — which also made the
 ## button useless as a TESTING lever for round-gated rules (maintainer request).
 func _do_next_round() -> void:
-	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.charge_pending(self):
+	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.attack_pending(self):
 		return
 	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
@@ -13554,7 +13554,7 @@ func _build_movement_cap_row() -> void:
 
 
 func _on_movement_cap_pressed(mode: int) -> void:
-	if CoreActivation.charge_pending(self):
+	if CoreActivation.attack_pending(self):
 		_update_movement_cap_display()
 		return
 	var gu := _core_mode_switch_unit(mode)
