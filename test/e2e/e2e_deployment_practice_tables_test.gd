@@ -30,6 +30,13 @@ func test_fantasy_ambush(timeout := 90000) -> void:
 	})
 
 
+func test_grimdark_scout(timeout := 90000) -> void:
+	await _load_table("gf", "Scout", {
+		"line": ["Battle Brothers", 5, 130], "special": ["Pathfinders", 5, 120, "Forward Sentries"],
+		"enemy_line": ["Warriors", 5, 80], "enemy_special": ["Destroyer Snakes", 3, 220, "Elite Vanguard"],
+	})
+
+
 func _load_table(system: String, rule: String, roster: Dictionary) -> void:
 	var path := "res://assets/tutorial/scenarios/p_%s_%s.nml" % [system, rule.to_lower()]
 	assert_bool(FileAccess.file_exists(path)).override_failure_message("Missing " + path).is_true()
