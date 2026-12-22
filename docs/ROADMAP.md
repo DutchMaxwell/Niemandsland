@@ -33,8 +33,7 @@ Skirmish. See [the current build](#in-the-current-build) for more examples.
 ### 0.3.18 — Age of Fantasy: Regiments
 
 Bring Regiments to edition 3.6.1. Use a regiment’s facing to decide which models can
-shoot at a target and whether a charge hits the front, flank or rear. Draw the arcs
-from the corners of the formation so players can see where those boundaries lie.
+shoot at a target and whether a charge hits the front, flank or rear.
 
 ### 0.3.19 — Table setup and miniatures
 
