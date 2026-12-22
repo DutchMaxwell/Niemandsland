@@ -19,6 +19,10 @@ func test_gf_scout_earns_the_first_marker_after_retry(timeout := 120000) -> void
 	await _play("P-GF-SCOUT")
 
 
+func test_aof_scout_earns_the_first_marker_after_retry(timeout := 120000) -> void:
+	await _play("P-AOF-SCOUT")
+
+
 func _play(id: String) -> void:
 	await p.open(self, id, true)
 	var opening := p.facts.snapshot()

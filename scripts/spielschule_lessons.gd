@@ -251,7 +251,7 @@ static func steps_for(chapter_id: String) -> Array:
 		"S-03":
 			return _S03_STEPS
 		"P-AOF-SCOUT":
-			return _scout_steps("Geckos", "Chameleons", "Geckos", "Chameleons")
+			return _practice(_scout_steps("Geckos", "Chameleons", "Geckos", "Chameleons"), "scout")
 		"S-04":
 			return _S04_STEPS
 		"S-05":
