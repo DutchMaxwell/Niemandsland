@@ -15,6 +15,8 @@ signal selection_dropped(moves: Array)
 ## Emitted (throttled) while dragging, so listeners can refresh live feedback
 ## such as unit coherency without waiting for the drag to finish.
 signal drag_updated()
+## The drag anchor on pickup and each motion, or null on release or cancellation.
+signal drag_preview(anchor: Node3D)
 ## Emitted when the hovered selectable changes (null = nothing hovered) — deduplicated, so UI like
 ## the contextual control hints can listen without per-frame churn.
 signal hover_changed(obj: Node3D)
@@ -1536,6 +1538,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 
 	# Create drag visualization line
 	_create_drag_line()
+	drag_preview.emit(_drag_anchor_object)
 
 
 func _stop_dragging() -> void:
@@ -2662,6 +2665,7 @@ func _update_drag_line(from_pos: Vector3, to_pos: Vector3, distance_inches: floa
 
 ## Destroy drag visualization
 func _destroy_drag_line() -> void:
+	drag_preview.emit(null)
 	if _drag_line:
 		_drag_line.queue_free()
 		_drag_line = null
@@ -2948,6 +2952,9 @@ func _update_drag(screen_pos: Vector2) -> void:
 				reason += ("; " if not reason.is_empty() else "") + DIFFICULT_CAP_REASON
 			movement_capped.emit(consumed_inches, cap_in,
 					drag_capped or consumed_inches >= cap_in - 0.05 or not climb_reason.is_empty(), reason)
+
+		# The last pointer event may cross a placement limit, even between coherency updates.
+		drag_preview.emit(_drag_anchor_object)
 
 		# Throttled live update for coherency feedback while dragging
 		_coherency_update_timer += get_process_delta_time()

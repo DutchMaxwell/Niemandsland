@@ -11,12 +11,42 @@ extends RefCounted
 const FROM := "vanguard_from"
 
 var _main: Node
+var _ring: MeshInstance3D
 var _said := {}       # unit id -> what the battle log last said of it: "placed" or "stayed"
 var _placed := {}     # unit id -> the spots the core allowed last: an enemy that comes closer afterwards breaks nothing
 
 
 func _init(main: Node) -> void:
 	_main = main
+
+
+static func _dragged_unit(anchor: Node3D) -> GameUnit:
+	var gu := UnitUtils.get_game_unit(anchor)
+	if gu != null and gu.is_attached():
+		return gu.unit_properties.get("attached_to") as GameUnit
+	return gu
+
+
+## A drag previews the same judgement as a drop, without changing the saved spots.
+## A null anchor ends the preview on either release or cancellation.
+func preview(anchor: Node3D) -> void:
+	var gu := _dragged_unit(anchor)
+	if gu == null or not gu.unit_properties.has(FROM) or not _main.opr_army_manager.is_deployment_phase() \
+			or not _offers() or not _main._solo_i_own_unit(gu) or not _may_place(gu) or _from(gu).is_empty():
+		if _ring != null:
+			_ring.free()
+			_ring = null
+		return
+	if _ring == null:
+		# Trays have no individual model under the cursor. Use their first base.
+		var index := gu.get_alive_models_with_attached().find(UnitUtils.get_model_instance(anchor))
+		var spot: Array = _from(gu)[maxi(index, 0)]
+		var reach_m := float(SoloController.deploy_unit_kind(gu)["place_in_in"]) * SoloController.INCHES_TO_METERS
+		_ring = PlacementGhost.range_ring(Vector3(spot[0], 0, spot[1]), reach_m)
+		_ring.name = "VanguardRing"
+		_main.add_child(_ring)
+	var mat := _ring.material_override as StandardMaterial3D
+	mat.albedo_color = PlacementGhost.placement_color(_place_break(gu, false).is_empty())
 
 
 ## The battle begins: no unit is placed any more.
@@ -29,9 +59,7 @@ func close() -> void:
 func dropped(moves: Array) -> void:
 	var seen := {}
 	for mv in moves:
-		var gu := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
-		if gu != null and gu.is_attached():
-			gu = gu.unit_properties.get("attached_to") as GameUnit
+		var gu := _dragged_unit((mv as Dictionary).get("node") as Node3D)
 		if gu == null or seen.has(gu.unit_id) or not _may_place(gu):
 			continue
 		seen[gu.unit_id] = true
@@ -71,7 +99,7 @@ func _judge(gu: GameUnit) -> void:
 		_main._log_rule_event(BattleLog.Category.GENERAL, SoloController._vanguard_note(gu))
 
 
-func _place_break(gu: GameUnit) -> String:
+func _place_break(gu: GameUnit, remember := true) -> String:
 	var stands: bool = _placed.get(gu.unit_id, []) == _spots(gu)
 	var foes: Dictionary = _main.deploy_foes(gu, func(u: GameUnit) -> bool: return stands or bool(SoloController.deploy_unit_kind(u)["vanguard"]))
 	var others: Array = _main.deploy_others(gu)
@@ -88,7 +116,8 @@ func _place_break(gu: GameUnit) -> String:
 				float(why["gap_in"]), (foes["units"][int(why["enemy"])] as GameUnit).get_name(), _rule(gu), int(why["limit_in"]), _rule(gu)]
 		"too_close":
 			return "stands %.1f\" from %s — units keep 1\" from other units" % [float(why["gap_in"]), (others[int(why["other"])][1] as GameUnit).get_name()]
-	_placed[gu.unit_id] = _spots(gu)
+	if remember:
+		_placed[gu.unit_id] = _spots(gu)
 	return ""
 
 
