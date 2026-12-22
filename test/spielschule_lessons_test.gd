@@ -3,6 +3,26 @@ extends GdUnitTestSuite
 ## (every step has text and a check, every check name is real, an unknown chapter yields no steps).
 
 
+func test_aof_ambush_instructions() -> void:
+	var steps := SpielschuleLessons.steps_for("P-AOF-AMBUSH")
+	var order := steps.map(func(step: Dictionary) -> String: return step.id)
+	assert_array(order).is_equal(["reserve", "ordinary", "opening", "offer", "warning", "landing", "arrival", "later", "contest"])
+	var cues := [
+		["Pterodactyl Riders", "Ambush tray", "Start Deployment", "Roll off"],
+		["Geckos", "enemy Geckos", "Retry"],
+		["round one", "round two", "before the first activation"],
+		["first", "one unit", "enemy Pterodactyl Riders", "keep waiting", "next round"],
+		["exactly 9\"", "warning", "Retry"],
+		["more than 9\"", "every enemy", "Scouts", "Unit placed"],
+		["within 3\"", "cannot seize or contest", "neutral"],
+		["next round", "seize"],
+		["replay", "moves", "seizes", "next round", "neutral"],
+	]
+	for i in steps.size():
+		for cue in cues[i]:
+			assert_str(steps[i].text).contains(cue)
+
+
 func test_s01_has_six_steps() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-01")).has_size(6)
 
