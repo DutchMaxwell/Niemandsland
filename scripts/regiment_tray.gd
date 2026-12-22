@@ -62,9 +62,9 @@ func facing_dir() -> Vector3:
 	return global_transform.basis.z.normalized()
 
 
-## The AoF:R regiment pose the core reads (`RegimentPose`): the tray's world yaw, the centre of the full
-## starting block's front edge (start ranks at this frontage times base depth, never from survivors),
-## frontage and starting model count. Empty when no regiment is attached.
+## The AoF:R regiment pose the core reads (`RegimentPose`): the tray's world yaw, the centre of the
+## full starting block's front edge (start ranks at this frontage times base depth, never from
+## survivors), frontage and starting model count. Empty when no regiment is attached.
 func core_pose() -> Dictionary:
 	if not has_meta("regiment") or not (get_meta("regiment") is Regiment):
 		return {}
@@ -77,7 +77,8 @@ func core_pose() -> Dictionary:
 	var base_depth_m := float(gu.unit_properties.get("base_depth_mm", 25)) * 0.001
 	var ranks := int(ceil(float(start_models) / float(files)))
 	var anchor := global_position + facing_dir() * (float(ranks) * base_depth_m * 0.5)
-	return {"facing": global_rotation.y, "anchor": anchor, "frontage": files, "start_models": start_models}
+	return {"facing": global_rotation.y, "anchor": anchor, "frontage": files,
+		"start_models": start_models}
 
 
 ## Project a horizontal drag delta onto a regiment's facing axis (XZ-plane), so the
