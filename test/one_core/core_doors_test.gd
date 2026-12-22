@@ -347,6 +347,38 @@ func test_a_started_regiment_can_rerank_twice() -> void:
 	assert_int(_lines("Activate Spears first.")).is_equal(0)
 
 
+## F7: in rules-automated play an AoF: Regiments block stands in its book formation (3.5.1 and 3.6.1 alike): neither
+## door re-ranks it, before or after the Start, and each refusal says so once.
+func test_the_rerank_doors_refuse_the_book_formation_in_rules_automated_play() -> void:
+	var tray := _regiment("Spears", 0.0)
+	var gu: GameUnit = (tray.get_meta("regiment") as Regiment).game_unit
+	gu.unit_properties["game_system"] = "aofr"
+	await _act("regiment_frontage", {"regiment_tray": tray})
+	_press_b([tray])
+	assert_int(tray.frontage).override_failure_message("re-ranked without a Start").is_equal(5)
+	assert_bool(CoreActivation.open_session(_main, gu)).override_failure_message("no session").is_true()
+	await _act("regiment_frontage", {"regiment_tray": tray})
+	_press_b([tray])
+	assert_int(tray.frontage).override_failure_message("re-ranked after the Start").is_equal(5)
+	var refusals: Array = _main.battle_log.entries().filter(
+		func(e: Dictionary) -> bool: return str(e["text"]).contains("book formation"))
+	assert_int(refusals.size()).override_failure_message(
+		"refusals: %s" % [_main.battle_log.entries().slice(-5)]).is_equal(4)
+	assert_int(_lines("Activate Spears first.")).is_equal(0)
+
+
+## F7: the sandbox keeps the frontage cycle.
+func test_the_sandbox_keeps_the_frontage_cycle() -> void:
+	var tray := _regiment("Spears", 0.0)
+	var gu: GameUnit = (tray.get_meta("regiment") as Regiment).game_unit
+	gu.unit_properties["game_system"] = "aofr"
+	_main.solo_ai_slots = {}
+	assert_bool(CoreActivation.applies(_main)).override_failure_message("not the sandbox").is_false()
+	_press_b([tray])
+	assert_int(tray.frontage).override_failure_message(
+		"the sandbox refused the frontage cycle").is_equal(4)
+
+
 ## Screen point whose y=0 table-plane ray hit is (wx, wz).
 func _screen(wx: float, wz: float) -> Vector2:
 	return _main.get_viewport().get_camera_3d().unproject_position(Vector3(wx, 0.0, wz))

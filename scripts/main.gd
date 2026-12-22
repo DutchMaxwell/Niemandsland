@@ -3892,19 +3892,32 @@ func core_overlay_restore(gu: GameUnit, at_start: Dictionary) -> void:
 			gu.unit_properties[k] = was.duplicate(true) if was is Array or was is Dictionary else was
 
 
+const REGIMENT_FRONTAGE_REFUSAL := "A Regiments unit stands in its book formation: 5 or 3 models per row."
+
 ## One-core P3 step 65b (O14 (1b)): the regiment re-rank doors (the radial's frontage entry, the B key) re-form a block,
 ## so like the formation tools (step 65) they need the unit's open activation: `objs` without the trays of every unit
 ## `core_drag_blocked` holds back; when no tray is left, the first refused unit says why once (toast and log line).
+## F7: in rules-automated play an Age of Fantasy: Regiments block stands in its book formation (3.5.1 and 3.6.1 alike),
+## so the cycle is refused; the sandbox keeps it.
 func core_rerank_gate(objs: Array) -> Array:
 	var out: Array = []
 	var refused: GameUnit = null
+	var fixed: GameUnit = null
+	var automated := CoreActivation.applies(self)
 	for obj in objs:
 		var reg: Regiment = obj.get_meta("regiment") if obj is RegimentTray and obj.has_meta("regiment") else null
-		if reg != null and reg.game_unit != null and core_drag_blocked(reg.game_unit):
-			refused = reg.game_unit if refused == null else refused
-		else:
-			out.append(obj)
-	if refused != null and not out.any(func(o: Variant) -> bool: return o is RegimentTray):
+		if reg != null and reg.game_unit != null:
+			if automated and RulesRegistry.system_of_unit(reg.game_unit) == "aofr":
+				fixed = reg.game_unit if fixed == null else fixed
+				continue
+			if core_drag_blocked(reg.game_unit):
+				refused = reg.game_unit if refused == null else refused
+				continue
+		out.append(obj)
+	if fixed != null:
+		_log_rule_event(BattleLog.Category.MOVEMENT, REGIMENT_FRONTAGE_REFUSAL)
+		_show_toast(REGIMENT_FRONTAGE_REFUSAL)
+	elif refused != null and not out.any(func(o: Variant) -> bool: return o is RegimentTray):
 		core_drag_refused(refused)
 	return out
 
