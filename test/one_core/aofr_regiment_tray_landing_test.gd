@@ -55,7 +55,9 @@ func _regiment() -> Regiment:
 	var side := {"game_system": "aofr", "faction_folder": "vampiric_undead", "defense": 5, "tough": 1, "z_step_in": 1.0}
 	var gu := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Block", "quality": 5, "models": 10,
 		"x_in": 0.0, "rules": []}, true), {})
-	gu.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	# square 25 mm bases as the importer stores them (`base_size_round` = the longer side)
+	gu.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25,
+		"base_size_round": 25, "base_is_square": true}, true)
 	return _main.opr_army_manager.form_regiment(gu)
 
 
@@ -109,7 +111,7 @@ func test_from_the_block_epoch_the_tray_stands_and_turns_where_the_core_says(tim
 	var h := CoreActivation.move_board(sc)
 	var r := CoreActivation.ask_move(sc, h, gu, CoreActivation.CAP_ADVANCE, goal, null, 6.0)
 	sc._core_node_ready().release(h)
-	assert_bool(r.has("pose")).override_failure_message("the core's answer carries no block pose: %s" % r.keys()).is_true()
+	assert_bool(r.has("pose")).override_failure_message("the core's answer carries no block pose: %s" % [r.keys()]).is_true()
 	if not r.has("pose"):
 		return
 	CoreActivation.land_move(sc, gu, r, 6.0, goal)
