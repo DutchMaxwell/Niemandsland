@@ -3428,6 +3428,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_positions(main, gu, d, start_models, illegal)
 		_land_ledger(main, gu, d, done)
 		_land_versatile_mode(main, gu, d)   # before the stamps: it reads the table's own `versatile_pick_round`
+		_land_own_step(main, gu, d)
 		_land_stamps(main, gu, d)
 		_land_pools(main, gu, d)
 		_land_piercing(main, gu, d)
@@ -3545,19 +3546,20 @@ static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Arr
 	if not why.is_empty() and not _charge_landing:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s stays where it is - the step would not be legal (%s)" % [
 			gu.get_name(), ", ".join(why)], main._solo_is_ai_unit(gu))
-	# The landed step IS the table's Hit & Run step (the table's tail never runs it on this path), so the two stamps that step
-	# writes on the table (`hit_and_run_move`: `hit_and_run_round` and, since #3002, `moved_round`) are written here with
-	# the same writers; `_land_stamps` then finds the table agreeing instead of reporting a split.
+
+
+## A step the core took itself this activation (Hit & Run, the end-of-activation Dash) IS the table's step (the table's tail never runs
+## it on this path), so the stamps the table's own step writes are written here; `_land_stamps` then finds the
+## table agreeing instead of reporting a split. Whether a model still has to move does not matter: `land_step` may have moved them
+## all before (a Dash), or the step found no room.
+static func _land_own_step(main, gu: GameUnit, d: Dictionary) -> void:
 	var stamps: Dictionary = d.get("stamps", {})
-	var round_no := int(main.solo_controller._current_round())
-	if int(stamps.get("hit_and_run_round", -1)) == round_no:
-		gu.unit_properties["hit_and_run_round"] = round_no
-		if int(stamps.get("moved_round", -1)) == round_no:
-			main.solo_controller._sync_unit_latch(gu, "moved_round", round_no)
-	if int(stamps.get("dash_round", -1)) == round_no:
-		gu.unit_properties["dash_round"] = round_no
-		if int(stamps.get("moved_round", -1)) == round_no:
-			main.solo_controller._sync_unit_latch(gu, "moved_round", round_no)
+	var round_no := int(main.opr_army_manager.current_round)   # not the solo controller's: a table without a solo game has none
+	for key in ["hit_and_run_round", "dash_round"]:
+		if int(stamps.get(key, -1)) == round_no:
+			gu.unit_properties[key] = round_no
+			if int(stamps.get("moved_round", -1)) == round_no:
+				main._sync_unit_property(gu, "moved_round", round_no)
 
 
 ## C-11: the rule name of each Precision latch and the table flag that closes it.
@@ -3857,6 +3859,17 @@ const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers"]
 const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers", "vengeance_markers"]
 
 
+## Is this glide (a `last_move_paths` entry) no move? The core reads an Advance or Rush that ends within 0.1" of its start as standing
+## still (`effective_kind`), the floor of a player's own drag (`human_drop_stamps`). With a joined hero it counts any step.
+static func glide_stands(entry: Dictionary) -> bool:
+	var unit := (entry["model"] as ModelInstance).unit as GameUnit
+	var path: Array = entry.get("path", [])
+	if path.is_empty() or unit.get_attached_to() != null or not unit.get_attached_heroes().is_empty():
+		return false
+	var step: Vector3 = entry.get("end", path[-1]) - path[0]
+	return (rules_core().human_drop_stamps(PackedFloat64Array([Vector2(step.x, step.z).length() * METERS_TO_INCHES]), false)["indices"] as Array).is_empty()
+
+
 ## P4.0-4e: the per-unit once-per-round stamps the delta now carries (inventory class (a)). The table's own writer
 ## owns each on this path, so a difference is a core/table split (reported) and the core's value lands, as `shaken` does.
 static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
@@ -3961,7 +3974,10 @@ static func _tokens_the_core_changed(core: Object, h: int, delta: Array) -> Arra
 ## unspent spell tokens. A plain activation changes neither and the table's own writer owns both, so a difference is a
 ## core/table split (reported); the core's value lands either way, as `shaken` does.
 static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {}) -> void:
-	if d.has("fatigued") and bool(d["fatigued"]) != gu.is_fatigued:
+	# Second Wind: at the round's last activation the core hands the next one out by itself, for its own look ahead, and clears that
+	# carrier's Fatigue (`finish_activation`). On the table the round's loop hands it out (`spend_second_wind`) and clears it then.
+	var looked_ahead := gu.is_fatigued and not RulesRegistry.unit_rules_of_primitive(gu, "Second Wind").is_empty()
+	if d.has("fatigued") and bool(d["fatigued"]) != gu.is_fatigued and not looked_ahead:
 		# P4.D-48: the fight's fatigue is the core's outcome, not a split; H-8: so is the fatigue a held beat (Fatigue Debuff) put on
 		# another unit than the actor; EPOCH_185_TRAY_FATIGUE_TEST: and the fatigue a cast's failed morale test put on its target.
 		if not _charge_landing and not (_beat_actor != null and gu != _beat_actor and bool(d["fatigued"])) \
