@@ -45,7 +45,8 @@ fn a_block_is_held_to_its_zone_by_the_corners_of_its_bases() {
 }
 
 /// Closer than 1" to another unit, base edge to base edge: to a second block side by side and corner to corner, and to a
-/// round base. The nearest base is named. RED: the gap from centres and round radii.
+/// round base. The nearest base is named. RED: the gap from centres and round radii; an
+/// oval read as the circle round it, or turned the wrong way.
 #[test]
 fn a_block_keeps_an_inch_from_other_units() {
     let (me, wide_in) = (block([0.0, -18.0], 0.0), 0.125 / IN2M);
@@ -58,6 +59,20 @@ fn a_block_keeps_an_inch_from_other_units() {
     let r = 0.016;
     let beside = |g: f64| round(wide_in / 2.0 + g + r / IN2M, -18.0, r);
     assert_eq!(near(&[round(20.0, 0.0, r), beside(1.01)]), None);
+    // an oval of 70 x 105 mm beside the block: along the row it is 35 mm deep, turned by a quarter 52.5 mm
+    let oval = |x: f64, z: f64, deg: f64| JudgedBase { oval: true, semi_x: 0.035, semi_z: 0.0525, yaw: deg.to_radians() as f32, ..round(x, z, 0.0631) };
+    for (deg, half) in [(0.0, 0.035), (90.0, 0.0525), (180.0, 0.035)] {
+        let at = |g: f64| oval(wide_in / 2.0 + g + half / IN2M, -18.0, deg);
+        assert_eq!(near(&[at(1.01)]), None, "{deg}");
+        assert!(matches!(near(&[at(0.9)]), Some(DeployBreak::TooClose { gap_in, .. }) if (gap_in - 0.9).abs() < 1e-5), "{deg}: {:?}", near(&[at(0.9)]));
+    }
+    // turned by 45 degrees its long axis (own +z) points to +x +z: that end meets the block's corner, the mirrored turn its flank
+    let tip = |g: f64, deg: f64| {
+        let d = (0.0525 / IN2M + g) * std::f64::consts::FRAC_1_SQRT_2;
+        oval(wide_in / 2.0 + d, -18.0 + HALF_DEPTH_IN + d, deg)
+    };
+    assert!(matches!(near(&[tip(0.9, 45.0)]), Some(DeployBreak::TooClose { gap_in, .. }) if (gap_in - 0.9).abs() < 1e-5));
+    assert_eq!(near(&[tip(0.9, -45.0)]), None, "its short side faces the corner: 1.59 in");
     let nowhere = round(f64::NAN, 0.0, r); // a model without a place on the table
     assert!(matches!(near(&[nowhere, beside(0.5)]), Some(DeployBreak::TooClose { gap_in, other: 1 }) if (gap_in - 0.5).abs() < 1e-6));
     assert_eq!(near(&[nowhere]), None);

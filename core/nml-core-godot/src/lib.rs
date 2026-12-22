@@ -4017,8 +4017,10 @@ impl NmlCore {
     /// off_table]...] (one row per enemy base; the core keeps the bases the Scout gap counts; absent = all),
     /// "area": "edge" | "edge_x" | "style" | "custom", "board_d_in", "neg_z" (edge), "board_w_in", "neg_x" (edge_x),
     /// "zones" (style: the side's catalogue polygons),
-    /// "epoch"}`, a base `[x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw]`. Returns `{"kind": "" | "scout_gap" |
-    /// "outside_zone" | "past_edge", "gap_in", "enemy", "far_in", "limit_in"}`.
+    /// "others": [base...] (every other unit's bases on the table, asked for a regiment's block), "epoch"}`, a base `[x_m,
+    /// z_m, radius_m, oval, semi_x_m, semi_z_m, yaw, square]` (`square`: a regiment's base, read from
+    /// `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`; absent = no). Returns `{"kind": "" | "scout_gap" | "outside_zone" | "past_edge" |
+    /// "too_close", "gap_in", "enemy", "other" (the index in "others"), "far_in", "limit_in"}`.
     #[func]
     fn deploy_break(&self, query_json: GString) -> VarDictionary {
         use nml_core::deployment::{DeployArea, DeployBreak, JudgedBase};

@@ -5552,9 +5552,12 @@ impl JudgedBase {
 
     /// Base edge to base edge, inches.
     fn gap_in(&self, other: &JudgedBase) -> f64 {
-        use crate::regiment::{obb_disc_gap_m, obb_gap_m};
+        use crate::regiment::{obb_disc_gap_m, obb_gap_m, obb_oval_gap_m};
         match (self.square, other.square) {
             (true, true) => obb_gap_m(&self.rect(), &other.rect()) / crate::IN2M,
+            (true, false) if other.oval => {
+                obb_oval_gap_m(&self.rect(), [other.pos.0, other.pos.1], [other.semi_x, other.semi_z], f64::from(other.yaw)) / crate::IN2M
+            }
             (true, false) => obb_disc_gap_m(&self.rect(), [other.pos.0, other.pos.1], other.radius) / crate::IN2M,
             (false, true) => other.gap_in(self),
             (false, false) => edge_distance_in(&self.shape(), &other.shape()),

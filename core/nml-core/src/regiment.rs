@@ -553,6 +553,25 @@ pub fn obb_disc_gap_m(a: &Obb, c: [f64; 2], r_m: f64) -> f64 {
     (d - r_m).max(0.0)
 }
 
+/// The closest-point gap (metres) between a rectangle and an oval base centred on `c` with the half-axes `semi` along its
+/// own x and z, turned by `yaw` (Godot's `rotation.y`); 0 when they touch or overlap. It is the widest strip that fits
+/// between the two over all directions: 64 of them, the best one refined.
+pub fn obb_oval_gap_m(a: &Obb, c: [f64; 2], semi: [f64; 2], yaw: f64) -> f64 {
+    let (corners, (s, co)) = (edges(a).map(|e| e.0), yaw.sin_cos());
+    let strip = |k: f64| {
+        let (uz, ux) = (k * std::f64::consts::TAU / 64.0).sin_cos();
+        let oval = (semi[0] * (ux * co - uz * s)).hypot(semi[1] * (ux * s + uz * co));
+        corners.iter().map(|p| (p[0] - c[0]) * ux + (p[1] - c[1]) * uz).fold(f64::INFINITY, f64::min) - oval
+    };
+    let mut k = (0..64).map(f64::from).max_by(|&i, &j| strip(i).total_cmp(&strip(j))).unwrap_or(0.0);
+    let mut step = 0.5;
+    for _ in 0..40 {
+        k = [k - step, k, k + step].into_iter().max_by(|&i, &j| strip(i).total_cmp(&strip(j))).unwrap_or(k);
+        step *= 0.6;
+    }
+    strip(k).max(0.0)
+}
+
 /// Whether two rectangles overlap by more than `tol_m` metres; rectangles that only touch (or overlap by less) do not.
 pub fn obbs_overlap(a: &Obb, b: &Obb, tol_m: f64) -> bool {
     penetration_m(a, b) > tol_m
