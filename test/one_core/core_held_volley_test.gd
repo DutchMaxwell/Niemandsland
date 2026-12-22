@@ -64,24 +64,11 @@ func test_hit_modifiers_resolve_in_the_core(human: bool, source: String, delta: 
 	else:
 		bearer.unit_properties["spell_records"] = [{"spell": source, "hit_mod": delta, "duration": "once",
 			"beneficiary": "attackers" if against else "", "scope": "" if source == "Dark Mist" else "shooting"}]
-	var lines: Array = []
-	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
-	_main.battle_log.entry_added.connect(tap)
-	_main.seed_tray_rng(1)
-	var rng0: int = _main._tray_rng.state
-	if human:
-		assert_bool(await _main.core_activation_start(att)).is_true()
-		await _main._run_human_attack(att, foe, false)
-	else:
-		_main._solo_core_ai_h = CoreActivation.capture(_main, true) if CoreActivation.is_plain(att) else 0
-		await _main._run_ai_shooting({"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
-		if int(_main._solo_core_ai_h) != 0:
-			_main.solo_controller._core_node_ready().release(int(_main._solo_core_ai_h))
-		_main._solo_core_ai_h = 0
-	_main.battle_log.entry_added.disconnect(tap)
-	var text := "\n".join(lines)
+	var shot := await SoloHarness.seeded_volley(_main, att, foe, human)
+	assert_bool(shot.started).is_true()
+	var text: String = shot.text
 	assert_str(text).override_failure_message(text).not_contains("no volley").not_contains("free roll")
-	assert_int(_main._tray_rng.state).override_failure_message(text).is_not_equal(rng0)
+	assert_int(shot.after).override_failure_message(text).is_not_equal(shot.before)
 	assert_str(text).override_failure_message(text).contains("To-hit vs Guard: %s %+d → hits on %d+" % [source, delta, need])
 
 
@@ -91,19 +78,10 @@ func test_a_volley_the_core_refuses_is_held_with_one_line(timeout := 300000, do_
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Gunners", "models": 3, "x_in": 0.0}, true), RIFLE)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Shrine", "models": 5, "x_in": 10.0}, true), {})
 	SlicePin.deny(foe)
-	var lines: Array = []
-	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
-	_main.battle_log.entry_added.connect(tap)
 	var held0 := int((CoreActivation.legacy.get("held", {}) as Dictionary).get("_all", 0))
 	var table0 := int((CoreActivation.legacy.get("ai_volley", {}) as Dictionary).get("_all", 0))
-	_main.seed_tray_rng(1)
-	_main._solo_core_ai_h = CoreActivation.capture(_main, true)
-	await _main._run_ai_shooting({"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
-	if int(_main._solo_core_ai_h) != 0:
-		_main.solo_controller._core_node_ready().release(int(_main._solo_core_ai_h))
-	_main._solo_core_ai_h = 0
-	_main.battle_log.entry_added.disconnect(tap)
-	var text := "\n".join(lines)
+	var shot := await SoloHarness.seeded_volley(_main, att, foe, false)
+	var text: String = shot.text
 	assert_int(int((CoreActivation.legacy.get("held", {}) as Dictionary).get("_all", 0)) - held0) \
 		.override_failure_message("the census counts the held volley:\n%s" % text).is_equal(1)
 	assert_int(int((CoreActivation.legacy.get("ai_volley", {}) as Dictionary).get("_all", 0)) - table0) \
