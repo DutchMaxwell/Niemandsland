@@ -255,11 +255,13 @@ func test_player_instinctive_end_without_attack_logs_one_line_and_does_not_block
 ## an Instinctive unit's multi-enemy best_shoot_target_now takes ONE capture for all enemies.
 func test_instinctive_cost_guard_zero_for_plain_and_one_capture_for_pool() -> void:
 	_seat("solo")
-	var plain := _unit(2, "Plain", 0.0, {"rules": []}, [RIFLE])
+	var plain := _unit(2, "Plain", -10.0, {"rules": []}, [RIFLE])
 	var inst := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
 	var e1 := _unit(1, "E1", 8.0, {"defense": 2}, [])
-	var e2 := _unit(1, "E2", 12.0, {"defense": 6}, [])
-	var e3 := _unit(1, "E3", 16.0, {"defense": 6}, [])
+	var e2 := _unit(1, "E2", 0.0, {"defense": 6}, [])
+	var e3 := _unit(1, "E3", 11.0, {"defense": 6}, [])
+	E2EBoot.place_unit_at(e2, Vector3(0.0, 0.0, -12.0 * 0.0254))
+	E2EBoot.place_unit_at(e3, Vector3(11.0 * 0.0254, 0.0, -11.0 * 0.0254))
 	var sc: SoloController = _main.solo_controller
 	var real_core: Object = sc._core_node_ready()
 	var probe := InstProbeCore.new(real_core)
