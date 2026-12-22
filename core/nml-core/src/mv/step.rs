@@ -57,7 +57,7 @@ const UNIT_SPACING_IN: f64 = 1.0;
 /// `SeparationChecker.DEFAULT_BASE_RADIUS_M` separation_checker.gd:81.
 const DEFAULT_BASE_RADIUS_M: f64 = 0.016;
 /// `SoloController.OVERLAP_EPS_M` :154 — also the distance-truth trim's slack.
-const OVERLAP_EPS_M: f64 = 0.0005;
+pub(super) const OVERLAP_EPS_M: f64 = 0.0005;
 /// `SoloController.GATE_SLACK_EPS_IN` :159 — the packed-contact epsilon every
 /// gate displacement budget carries on top of its band slack.
 const GATE_SLACK_EPS_IN: f64 = 0.05;
@@ -233,6 +233,11 @@ impl Landing {
     /// Post-charge snap result: None when the stage is not entered.
     pub fn snap_charge(&mut self, state: &State, target: usize, rules_epoch: u32) -> Option<f64> {
         if !rule_on(rules_epoch, EPOCH_6_TABLE_RULES) { return None; }
+        if let Some((u, _)) = self.pose {
+            let mut landed = state.clone();
+            self.place(&mut landed);
+            if let Some(snap) = super::block::block_snap(&landed, u, target, rules_epoch) { return Some(snap); }
+        }
         let pose = ChargePose { state, positions: &self.end };
         if rule_on(rules_epoch, EPOCH_77_CHARGE_CAP) { // #183: each model spends its OWN leftover (GF 3.6 p.9)
             let (snap, delta, moving) = pose.snap_per_model(&self.movers, &movers_of(state, target), &self.arcs(), self.budget_in)?;
@@ -817,14 +822,22 @@ pub fn table_range_radii(t: &Terrain, origin: V2, max_len_m: f64, segments: usiz
 /// One-core P3: the landing of a move the player placed, from its walked paths (`trails`: world XZ metres, the
 /// unit's own models in order; `state` already holds the placed ends), so the Dangerous test reads the routes.
 pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Vec<[f64; 2]>], budget_in: f64, hero_attach: bool, rules_epoch: u32) -> Landing {
+    let legs: Vec<Vec<Vec<[f64; 2]>>> = trails.iter().map(|trail| vec![trail.clone()]).collect();
+    walked_landing(state, si, t, &legs, budget_in, hero_attach, rules_epoch)
+}
+
+/// `placed_landing` for models that walk several separate legs (per mover, each leg its own path): the pivot of a regiment
+/// block between two legs is walked by nobody, so every leg is read on its own and their lengths add up.
+pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<Vec<[f64; 2]>>], budget_in: f64, hero_attach: bool, rules_epoch: u32) -> Landing {
     let flying = state.profile(si).special_rules.iter().any(|r| r == "Flying");
     let ledges_w = world_ledges_of(t, flying, rules_epoch);
     let movers: Vec<Mover> = movers_of(state, si).into_iter().filter(|m| hero_attach || m.unit == si).collect();
-    let none = Vec::new();
     // `movers` is host first, then each joined hero (`movers_of`), the order a chain placement sends its trails in.
-    let trail = |i: usize| trails.get(i).unwrap_or(&none);
-    let walks: Vec<(f64, f64)> = (0..movers.len()).map(|i| trail_walk_in_epoch(trail(i), &ledges_w, rules_epoch)).collect();
-    let inch: Vec<Vec<V2>> = (0..movers.len()).map(|i| trail(i).iter().map(|p| t.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect()).collect();
+    let legs_of = |i: usize| legs.get(i).map_or(&[][..], |l| l.as_slice());
+    let walks: Vec<(f64, f64)> = (0..movers.len()).map(|i| legs_of(i).iter().map(|leg| trail_walk_in_epoch(leg, &ledges_w, rules_epoch))
+        .fold((0.0, 0.0), |a, w| (a.0 + w.0, a.1 + w.1))).collect();
+    let inch: Vec<Vec<Vec<V2>>> = (0..movers.len()).map(|i| legs_of(i).iter()
+        .map(|leg| leg.iter().map(|p| t.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect()).collect()).collect();
     Landing {
         sidestep_spent: false,
         shorten_covered: false,
@@ -832,16 +845,16 @@ pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Ve
         budget_in,
         arc_in: walks.iter().map(|w| w.0).fold(0.0, f64::max),
         climb_in: walks.iter().map(|w| w.1).fold(0.0, f64::max),
-        dangerous: inch.iter().enumerate().map(|(i, leg)| {
+        dangerous: inch.iter().enumerate().map(|(i, own)| {
             let r = radius_of(state, movers[i]);
+            let crosses = |class: fn(i32) -> bool| own.iter().any(|leg| leg_crosses(leg, r, t, class));
             // Rules 3.6 (`EPOCH_73_V36`), as the move solver's `crosses_dangerous` and `Landing::dangerous`:
             // a model whose own walked move is over 6" and meets an Unstable ruin takes the same test.
-            let walked_in = trail(i).windows(2).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum::<f64>() / IN2M;
-            !flying && (leg_crosses(leg, r, t, terrain::is_dangerous)
-                || (rule_on(rules_epoch, EPOCH_73_V36) && walked_in > UNSTABLE_MOVE_IN + UNSTABLE_SLACK_IN
-                    && leg_crosses(leg, r, t, terrain::is_unstable)))
+            let walked_in = legs_of(i).iter().flat_map(|leg| leg.windows(2)).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum::<f64>() / IN2M;
+            !flying && (crosses(terrain::is_dangerous)
+                || (rule_on(rules_epoch, EPOCH_73_V36) && walked_in > UNSTABLE_MOVE_IN + UNSTABLE_SLACK_IN && crosses(terrain::is_unstable)))
         }).collect(),
-        trails: inch,
+        trails: inch.into_iter().map(|own| own.concat()).collect(),
         movers,
         call: None,
         charge_cut: false,
@@ -1864,6 +1877,7 @@ impl MoveRules {
 /// Answers the snap and how many models stayed at their band (the table's `last_snap_stayed`).
 pub(crate) fn snap_charge_state_per_model(self, state: &mut State, si: usize, ci: usize, arcs: &[f64], band_in: f64,
     hero_attach: bool) -> Option<(f64, usize)> {
+    if let Some(snap) = super::block::block_snap(state, si, ci, self.rules_epoch) { return Some((snap, 0)); }
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ci));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ci); }
     let (snap, delta, moving) = ChargePose { state, positions: &[] }.snap_per_model(&from, &to, arcs, band_in)?;
@@ -1877,6 +1891,7 @@ pub(crate) fn snap_charge_state_per_model(self, state: &mut State, si: usize, ci
 pub(crate) fn snap_charge_state(self, state: &mut State, si: usize, ci: usize,
     remaining_in: f64, hero_attach: bool) -> Option<f64> {
     if !rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) { return None; }
+    if let Some(snap) = super::block::block_snap(state, si, ci, self.rules_epoch) { return Some(snap); }
     let mut from = movers_of(state, si);
     let mut to = movers_of(state, ci);
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ci); }
@@ -1917,6 +1932,7 @@ pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &
 pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usize, ti: usize, origin: Vec<[f64; 3]>,
     budget: Vec<f64>, band_in: f64, hero_attach: bool) -> usize {
     if !rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
+    if super::block::closes_as_block(state, si, self.rules_epoch) { return 0; }
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ti));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); }
     if origin.len() != from.len() || budget.len() != from.len() { return 0; }
@@ -1938,6 +1954,7 @@ pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usi
 /// base; the longest that also keeps the defender coherent wins. Returns the models moved. Not ported: the regiment
 /// skip, oval bases in the coherency preference (round discs, as the placement ladder's round arm).
 pub(crate) fn pile_in_state(self, state: &mut State, t: &Terrain, si: usize, ti: usize, hero_attach: bool) -> usize {
+    if super::block::closes_as_block(state, ti, self.rules_epoch) { return 0; }
     let (mut dm, mut cm) = (movers_of(state, ti), movers_of(state, si));
     if !hero_attach { dm.retain(|m| m.unit == ti); cm.retain(|m| m.unit == si); }
     // `EPOCH_113_CHARGE_CLOSE_IN`: the book pile-in - each defender model not in contact moves up to 3" by the same
@@ -2076,6 +2093,15 @@ fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
     let board = t.board_in();
     if !t.is_valid() || board[0] <= 0.0 || board[1] <= 0.0 {
         return None;
+    }
+    // AoF: Regiments p.10: a block charges as one block (`mv::block`). Out of reach, it moves toward the target instead.
+    if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN) {
+        if let Some(charge) = super::block::block_charge(state, t, si, ci, band_in, self.rules_epoch) {
+            return match charge {
+                Ok(land) => Some((land, false, 0.0, String::new())),
+                Err(why) => super::block::block_landing(state, t, si, unit_centre(state, ci), band_in, self.rules_epoch).map(|land| (land, true, f64::INFINITY, why)),
+            };
+        }
     }
     let half = [board[0] * 0.5 * IN2M, board[1] * 0.5 * IN2M];
     // The gate's model list is `_moving_models` (:5375) on BOTH sides; without

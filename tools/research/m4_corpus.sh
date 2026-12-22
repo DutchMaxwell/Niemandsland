@@ -7,7 +7,7 @@
 # resumes on re-invocation. Every seed's outcome (OK line count / FAIL reason) goes into
 # $OUT_DIR/m4_corpus.log.
 #
-# Usage:   farm/m4_corpus.sh [FIRST_SEED] [LAST_SEED] [PARALLEL]   (defaults: 27 42 2)
+# Usage:   tools/research/m4_corpus.sh [FIRST_SEED] [LAST_SEED] [PARALLEL]   (defaults: 27 42 2)
 # Env:     GODOT_BIN=$HOME/bin/godot                  engine binary (the GDExtension must sit alongside it)
 #          ARMY1=/path/to/army1.json                  NML_AI_ARMY1 (default: robot_legions_1000.json)
 #          ARMY2=/path/to/army2.json                  NML_AI_ARMY2 (default: blessed_sisters_1000.json)
@@ -15,7 +15,7 @@
 #          SKIP_IMPORT=1                               reuse an existing warm import cache
 set -uo pipefail
 
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GODOT_BIN="${GODOT_BIN:-$HOME/bin/godot}"
 OUT_DIR="${OUT_DIR:-$HOME/selfplay_out/m4_corpus}"
 ARMY1="${ARMY1:-$HOME/ai_lists_gf/robot_legions_1000.json}"
