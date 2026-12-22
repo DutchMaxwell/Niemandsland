@@ -86,7 +86,7 @@ class HoldProbe extends SoloController:
 	func _planner_active() -> bool:
 		return plan
 
-	func _solve_planner(_unit: GameUnit) -> Dictionary:
+	func _solve_planner(_unit: GameUnit, _report: Dictionary = {}) -> Dictionary:
 		return {"used": true, "action": AiDecision.Action.ADVANCE, "shoot": false,
 			"toward": AiDecision.Toward.ENEMY, "why": "replacement"}
 
