@@ -802,8 +802,9 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	return ids
 
 
-## one-core-beats 6.1: probe `tag_target:<bearer>` for a human Precision Tag bearer whose once-per-game tag is unspent
-## in any declared activation (Hold/Advance/Rush/Charge). AI bearers keep the core's automatic pick.
+## one-core-beats 6.1: probe `tag_target:<bearer>` for a human bearer of Precision Tag, Precision Target or
+## Piercing Tag whose once-per-game tag is unspent in any declared activation (Hold/Advance/Rush/Charge).
+## AI bearers keep the core's automatic pick.
 static func tag_target_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	if not choice_enabled("tag_target") or main._solo_is_ai_unit(unit) \
 			or not transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent"):
@@ -812,11 +813,14 @@ static func tag_target_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = []
 	for b in [unit] + unit.get_attached_heroes():
 		var bu := b as GameUnit
-		if bu == null or bu.get_alive_count() <= 0 or bool(bu.unit_properties.get("precision_tag_used", false)):
+		if bu == null or bu.get_alive_count() <= 0:
 			continue
-		if bu.has_special_rule("Precision Tag"):
+		for pair in [["Precision Tag", "precision_tag_used"], ["Precision Target", "precision_target_used"],
+				["Piercing Tag", "piercing_tag_used"]]:
+			if not bu.has_special_rule(str(pair[0])) or bool(bu.unit_properties.get(str(pair[1]), false)):
+				continue
 			var id := "tag_target:%s" % bu.unit_id
-			if not held.has(id):
+			if not held.has(id) and not ids.has(id):
 				ids.append(id)
 	return ids
 

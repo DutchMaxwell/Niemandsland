@@ -100,3 +100,112 @@ fn spent_or_out_of_range_precision_tag_asks_nothing() {
     let ActStep::Done { state, .. } = run_on(&far, &statics, Some("")) else { panic!("no enemy in 24in does not ask") };
     assert!(state.precision_used[0].is_empty(), "not spent when no target is in reach");
 }
+
+/// buff_line's "a" carries Precision Target(markers) (18"); "b" at 12" (Tough 3) and "bh" at
+/// 9" (Tough 1) are both in reach.
+fn precision_target_line(markers: i64) -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = buff_line();
+    statics[0].utility_buffs = vec![UtilityBuff {
+        bonus: "per_placed_marker".into(),
+        markers,
+        place_roll: 0,
+        uses_per_game: 1,
+        range_in: 18.0,
+        target: "enemy".into(),
+        ..ub("Precision Target")
+    }];
+    st.attached = Rc::new(vec![vec![], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    statics[2].ctx.tough = 3;
+    st.positions[3] = vec![[9.0 * IN2M, 0.0, 0.0]];
+    Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+    st.wounds[3] = vec![1];
+    st.alive[3] = 1;
+    statics[3].model_count = 1;
+    statics[3].wounds_max = vec![1];
+    statics[3].ctx.defense = 4;
+    statics[3].ctx.tough = 1;
+    (st, statics)
+}
+
+/// `split_line`'s tagger carries Piercing Tag(markers) (24"); its two enemies stand at 12" and 9".
+fn piercing_tag_line(markers: i64) -> (State, Vec<UnitStatic>) {
+    super::tag_line("Piercing Tag", markers, 24.0)
+}
+
+/// RED before: Precision Target auto-picks through `tag_picks` and never asks the owner.
+#[test]
+fn the_owner_picks_the_precision_target_units() {
+    let (st, statics) = precision_target_line(2);
+    let ActStep::NeedChoice { id, options, owner, .. } = run_on(&st, &statics, Some("")) else { panic!("the probe asks") };
+    assert_eq!((id.as_str(), options, owner.as_str()),
+        ("tag_target:a", vec!["max:2".to_string(), "b".into(), "bh".into()], "a"));
+
+    let ActStep::Done { state, lines, .. } = run_on(&st, &statics, Some("bh")) else { panic!("single pick") };
+    assert_eq!(state.buffs[2].len(), 0, "only the picked unit is tagged");
+    assert_eq!(state.buffs[3].len(), 1, "bh carries one persistent record");
+    assert_eq!(state.buffs[3][0].hit_mod, 1, "Target places one flat +1 token, never the rating as a stack");
+    assert_eq!(state.precision_used[0], vec!["Precision Target".to_string()]);
+    assert!(lines.iter().any(|l| l.text.contains("Precision Target: a places 1 token on each of bh")), "{lines:?}");
+
+    let ActStep::Done { state, lines, .. } = run_on(&st, &statics, Some("b,bh")) else { panic!("two picks") };
+    assert_eq!((state.buffs[2].len(), state.buffs[3].len()), (1, 1), "both picked units tagged");
+    assert_eq!((state.buffs[2][0].hit_mod, state.buffs[3][0].hit_mod), (1, 1), "one flat +1 each");
+    assert!(lines.iter().any(|l| l.text.contains("Precision Target: a places 1 token on each of b, bh")), "{lines:?}");
+
+    let ActStep::Refused { index, reason } = run_on(&st, &statics, Some("ah")) else { panic!("own unit rejected") };
+    assert_eq!((index, reason.as_str()),
+        (2, "Precision Target: a cannot tag ah - not an enemy within 18\" in line of sight"));
+
+    let (one, one_statics) = precision_target_line(1);
+    let ActStep::Refused { index, reason } = run_on(&one, &one_statics, Some("b,bh")) else { panic!("over limit rejected") };
+    assert_eq!(index, 2);
+    assert_eq!(reason, "Precision Target: a can tag at most 1 enemy unit");
+}
+
+/// No answer (AI, recorded game) keeps the automatic Precision Target path: one token each on the top X.
+#[test]
+fn no_answer_keeps_the_automatic_precision_target_pick() {
+    let (st, statics) = precision_target_line(2);
+    let ActStep::Done { state, .. } = run_on(&st, &statics, None) else { panic!("no choice offered: auto pick") };
+    assert_eq!((state.buffs[2].len(), state.buffs[3].len()), (1, 1), "two enemies in reach, both tagged");
+    assert_eq!((state.buffs[2][0].hit_mod, state.buffs[3][0].hit_mod), (1, 1), "one token each");
+    assert_eq!(state.precision_used[0], vec!["Precision Target".to_string()]);
+}
+
+/// RED before: Piercing Tag auto-picks through `tag_picks` and never asks the owner.
+#[test]
+fn the_owner_picks_the_piercing_tag_stack_or_spread() {
+    let (st, statics) = piercing_tag_line(2);
+    let ActStep::NeedChoice { id, options, owner, .. } = run_on(&st, &statics, Some("")) else { panic!("the probe asks") };
+    assert_eq!((id.as_str(), options, owner.as_str()),
+        ("tag_target:a", vec!["max:2".to_string(), "b".into(), "bh".into()], "a"));
+
+    let ActStep::Done { state, lines, .. } = run_on(&st, &statics, Some("bh")) else { panic!("stack pick") };
+    assert_eq!((state.piercing_tag_markers[2], state.piercing_tag_markers[3]), (0, 2), "two tokens stacked on bh");
+    assert!(state.piercing_tag_used[0], "the once-per-game latch closes on a valid pick");
+    assert!(lines.iter().any(|l| l.text.contains("Piercing Tag: tagger places 2 tokens, stacked on bh")), "{lines:?}");
+
+    let ActStep::Done { state, lines, .. } = run_on(&st, &statics, Some("b,bh")) else { panic!("spread pick") };
+    assert_eq!((state.piercing_tag_markers[2], state.piercing_tag_markers[3]), (1, 1), "one token each");
+    assert!(state.piercing_tag_used[0]);
+    assert!(lines.iter().any(|l| l.text.contains("Piercing Tag: tagger places 1 token each, spread over 2 units")), "{lines:?}");
+
+    let ActStep::Refused { index, reason } = run_on(&st, &statics, Some("z")) else { panic!("unknown key rejected") };
+    assert_eq!((index, reason.as_str()),
+        (2, "Piercing Tag: tagger cannot tag z - not an enemy within 24\" in line of sight"));
+
+    let (one, statics) = piercing_tag_line(1);
+    let ActStep::Refused { index, reason } = run_on(&one, &statics, Some("b,bh")) else { panic!("over limit rejected") };
+    assert_eq!(index, 2);
+    assert_eq!(reason, "Piercing Tag: tagger can tag at most 1 enemy unit");
+}
+
+/// No answer (AI, recorded game) keeps the automatic Piercing Tag pick: spread one token each.
+#[test]
+fn no_answer_keeps_the_automatic_piercing_tag_pick() {
+    let (st, statics) = piercing_tag_line(2);
+    let ActStep::Done { state, .. } = run_on(&st, &statics, None) else { panic!("no choice offered: auto pick") };
+    assert_eq!((state.piercing_tag_markers[2], state.piercing_tag_markers[3]), (1, 1), "auto spread over the two enemies");
+    assert!(state.piercing_tag_used[0]);
+}

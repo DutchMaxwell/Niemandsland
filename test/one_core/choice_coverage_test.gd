@@ -463,6 +463,21 @@ func test_versatile_mode_charge_asks_and_latches_hit_at_every_seat() -> void:
 		await get_tree().process_frame
 
 
+func test_tag_target_probes_every_tag_name_at_every_seat() -> void:
+	var missed: Array = []
+	for pair in [["Precision Tag", "jackals"], ["Precision Target", "blessed_sisters"], ["Piercing Tag", "alien_hives"]]:
+		for seat in ["solo", "hotseat", "online"]:
+			_seat(str(seat))
+			var bearer := _unit(1, "Bearer %s %s" % [str(pair[0]).replace(" ", ""), seat], 0.0,
+				{"faction_folder": pair[1], "rules": [pair[0]]})
+			var prey := _unit(2, "Prey %s %s" % [str(pair[0]).replace(" ", ""), seat], 12.0)
+			var want := "tag_target:%s" % bearer.unit_id
+			var ids := CoreActivation.pending_choices(_main, bearer, _shoot(prey))
+			if not ids.has(want):
+				missed.append("%s @ %s: %s not probed (probed %s)" % [pair[0], seat, want, ids])
+	assert_array(missed).override_failure_message("tag names a human owner is never asked:\n%s" % "\n".join(missed)).is_empty()
+
+
 func test_every_pinned_gap_is_still_a_gap() -> void:
 	var fixed: Array = []
 	for shape in KNOWN_GAPS:
