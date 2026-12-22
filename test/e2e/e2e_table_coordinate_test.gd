@@ -1,0 +1,102 @@
+extends GdUnitTestSuite
+## A human chooses the immediate follow-up before the other seat gets its turn.
+
+var t: SkirmishTable
+var bearer: GameUnit
+var friend: GameUnit
+var other: GameUnit
+
+
+func after_test() -> void:
+	if t != null:
+		t.teardown()
+
+
+func _setup(sys: String, seat: String) -> void:
+	t = await SkirmishTable.boot(self, seat)
+	if seat == "":
+		t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		assert_object(t.main.solo_controller).is_null()
+	SoloHarness.instant(t.main, false)
+	bearer = t.unit(sys, 1, "Leader", 1, 1, -6, 0, {}, ["Coordinate"])
+	friend = t.unit(sys, 1, "Scout", 1, 1, -2, 0, {}, ["Coordinate"])
+	for u in [bearer, friend]:
+		u.unit_properties["faction_folder"] = "human_empire" if sys == "aofs" else "human_defense_force"
+	other = t.unit(sys, 1, "Third", 1, 1, 1, 0)
+	t.unit(sys, 2, "Enemy", 1, 1, 12, 0)
+
+
+func _offer() -> bool:
+	await t.start(bearer)
+	t.end(bearer)
+	await t.runner.simulate_frames(3)
+	assert_object(SoloHarness.targeting_unit(t.main)).is_same(bearer)
+	assert_str(t.main.hotseat_turn_refusal(1)).is_empty()
+	return SoloHarness.targeting_unit(t.main) == bearer
+
+
+func test_handoff_keeps_turn_only_for_the_receiver(sys: String, test_parameters := [
+		["gff"], ["aofs"]]) -> void:
+	await _setup(sys, "")
+	if not await _offer():
+		return
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	assert_bool(friend.was_activated_via_coordinate()).is_true()
+	assert_int(t.count("Coordinate: Leader hands off to Scout")).is_equal(1)
+	assert_str(t.main.hotseat_turn_refusal(1)).is_empty()
+	assert_bool(await t.start(other)).is_false()
+	await t.start(friend)
+	await t.end(friend)
+	assert_int(t.count("Coordinate: Scout was itself activated")).is_equal(1)
+	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
+	assert_str(t.main.hotseat_turn_refusal(2)).is_empty()
+
+
+func test_decline_hands_over_immediately() -> void:
+	await _setup("aofs", "O")
+	if not await _offer():
+		return
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	await SoloHarness.targeting_input(t.main, esc)
+	assert_int(t.count("Coordinate: Leader declines")).is_equal(1)
+	assert_str(t.main.hotseat_turn_refusal(2)).is_empty()
+	assert_bool(friend.was_activated_via_coordinate()).is_false()
+	assert_bool(t.net.wire.any(func(f): return f.t == "rpc" and f.p.m == "sync_turn_state" and f.p.a == [2])).is_true()
+
+
+func test_manual_does_not_offer_with_a_controller() -> void:
+	await _setup("gff", "H")
+	t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	await t.end(bearer)
+	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
+	assert_int(t.count("Coordinate:")).is_zero()
+
+
+func test_host_rechecks_guest_choice_before_allowing_the_extra_activation() -> void:
+	await _setup("gff", "O")
+	t.net.is_host = false
+	if not await _offer():
+		return
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	var requests := t.net.wire.filter(func(f): return f.t == "coordinate_activation" and f.to == 1)
+	assert_int(requests.size()).is_equal(1)
+	if requests.is_empty():
+		return
+	var request: Dictionary = requests.front().p
+	# Replay on a fresh host board, before the bearer has been marked spent.
+	t.teardown()
+	await _setup("gff", "O")
+	t.net.peer_to_slot[2] = 2
+	t.net.command_received.emit("coordinate_activation", request, 2)
+	assert_bool(bearer.is_activated).is_false()
+	t.net.peer_to_slot[2] = 1
+	t.net.command_received.emit("coordinate_activation", request.merged({"receiver": bearer.unit_id}, true), 2)
+	assert_bool(bearer.was_activated_via_coordinate()).is_false()
+	t.net.command_received.emit("coordinate_activation", request, 2)
+	assert_bool(bearer.is_activated).is_true()
+	assert_bool(friend.was_activated_via_coordinate()).is_true()
+	assert_str(t.main.hotseat_turn_refusal(1)).is_empty()
+	t.net.sync_unit_activation(friend.unit_id, true, 1)
+	assert_str(t.main.hotseat_turn_refusal(2)).is_empty()
