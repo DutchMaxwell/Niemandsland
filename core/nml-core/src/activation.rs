@@ -1607,9 +1607,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if enforce { return ActStep::Refused { index: at_intent, reason: reason.into() }; }
         moved.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
     }
+    // a player's charge snaps with the inches it rolled, as a recorded act carries them
+    let traced = (kind == CHARGE && paid_bounding_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: paid_bounding_in as i64 }]);
+    let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in,
-            target: charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)) };
+            target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)) };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
@@ -1617,8 +1620,14 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         // From `EPOCH_115_PLACED_CHARGE` the placed CHARGE is the landing (sim.rs), so it must reach base contact; below it
         // the core makes its own charge move and the placement is not checked for contact (recorded replays unchanged).
         if kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
-            if let Some(tid) = charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
-                let trial = placed_state(state, si, p, seams);
+            if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
+                let mut trial = placed_state(state, si, p, seams);
+                // Only live placement brings landing geometry. Check contact after the same validated jump as combat.
+                if let (false, Some(Input::TeleportSpace { from, table })) = (paid_beats, t.get(at_intent - 1)) {
+                    let mut tray = Tray::supplied(Vec::new());
+                    tray.teleport_space(*from, table);
+                    crate::sim::teleport_beat(statics, &mut trial, si, &action, seams, Some(&mut (&mut tray, &mut crate::dice::ShootResult::default())), Cover::Board(terrain));
+                }
                 let target = crate::sim::charge_target_unit(&trial, tid, seams);
                 if crate::sim::engage_gap_in(&trial, si, target, seams) > crate::sim::MELEE_ENGAGE_IN {
                     return ActStep::Refused {
@@ -1629,9 +1638,6 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             }
         }
     }
-    // a player's charge snaps with the inches it rolled, as a recorded act carries them
-    let traced = (kind == CHARGE && paid_bounding_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: paid_bounding_in as i64 }]);
-    let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     let faces: Vec<Vec<u8>> = t.iter().filter_map(|x| if let Input::Faces(f) = x { Some(f.clone()) } else { None }).collect();
     // The spike's non-tray seed: a plain activation never draws from it.
     let reached_wound = std::cell::RefCell::new(Vec::new());
@@ -4739,6 +4745,46 @@ mod tests {
     #[test]
     fn rider_off_93_below_93_the_legacy_rider_still_spends_a_token() {
         assert_eq!(rider_tokens(crate::acts::EPOCH_93_DANGER_RULES_RIDER - 1), [2, 3, 3, 2], "[off cast+volley, off plain, on cast+volley, on plain]");
+    }
+
+    #[test]
+    fn shooting_hit_records_change_the_die_and_name_the_source() {
+        // 3.6.1 GFF Shadow Leagues, Rebel Guerrillas, AoFS High Elves and Outskirt Raiders.
+        let mut missing = vec![];
+        for (name, bearer, delta, scope, markers, need) in [
+            ("Dark Mist", 0, -1, "", 0, 5),
+            ("Deep Meditation", 0, 1, "shooting", 0, 3),
+            ("Eagle-Eyed Focus", 2, 1, "shooting", 0, 3),
+            ("Vengeance", 2, 0, "", 2, 2),
+        ] {
+            let (mut st, mut statics) = bolt_board(0, &[], 6);
+            statics[0].shoot = vec![ShootProfile { name: "Rifle".into(), attacks: 1, count: 1, range: 24, ..Default::default() }];
+            statics[0].ctx.quality = 4;
+            if markers > 0 {
+                st.vengeance_markers[2] = markers;
+            } else {
+                st.buffs[bearer].push(crate::mods::LiveMod {
+                    hit_mod: delta, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
+                    move_mod: 0, range_in: 0, grants_rule: "".into(), scope: scope.into(),
+                    attackers: bearer == 2, once: true, game: false, name: name.into(),
+                });
+            }
+            let mut t = vec![Begin, intent(HOLD, Some("b"))];
+            let step = |t: &[Input]| step_activation(&statics, &st, "a", &Terrain::default(), seams(), t, true);
+            let ActStep::NeedRoll { kind, target, count, .. } = step(&t) else { panic!("{name}: expected attack") };
+            assert_eq!((kind, target, count), ("attack", need, 1), "{name}");
+            t.push(Faces(vec![need as u8]));
+            assert!(matches!(step(&t), ActStep::NeedRoll { kind: "defense", count: 1, .. }), "{name} on {need}");
+            t.push(Faces(vec![6]));
+            let ActStep::Done { state, lines, .. } = step(&t) else { panic!("{name}: expected done") };
+            assert!(state.buffs[bearer].is_empty(), "{name} spent");
+            assert_eq!(state.vengeance_markers[2], markers);
+            let note = format!("To-hit vs Foe: {name} {:+} → hits on {need}+", delta + markers);
+            if lines.iter().filter(|l| l.text.contains(&note)).count() != 1 {
+                missing.push((need, note, lines));
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
     }
 
     /// CC-8b: a debuff placed by a cast is read by the SAME activation's volley, and obeys `scope` (a melee-scoped debuff
