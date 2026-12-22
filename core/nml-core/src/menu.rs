@@ -280,7 +280,7 @@ pub fn best_shoot(
                 continue;
             }
         }
-        if !state.sees_idx(i, e) || (tuning.shoot_los && !state.los_clear(i, e)) {
+        if !offers_shot(state, us, i, e, tuning) {
             continue;
         }
         let ut = &statics[state.roster.profile[e]];
@@ -307,6 +307,13 @@ pub fn best_shoot(
     best
 }
 
+/// Is enemy `e` a shot the menu may offer unit `i`: the recorded sight row (plus the resolve's own matrix under
+/// `Tuning::shoot_los`) and, for a Regiments block, a model with it in its front arc (AoF: Regiments Advanced Rules v3.6.1,
+/// Who Can Shoot), read like the sight where the unit stands now. The arc follows the unit's own epoch, as `holds_only`.
+fn offers_shot(state: &State, us: &UnitStatic, i: usize, e: usize, tuning: Tuning) -> bool {
+    state.sees_idx(i, e) && (!tuning.shoot_los || state.los_clear(i, e)) && crate::regiment::front_arc_open(state, i, e, us.rules_epoch)
+}
+
 /// Every visible enemy `best_shoot` would accept (same gates, same strict `ev > 0` bar), best EV first, stable on
 /// ties by capture order — the all-targets leg's source (`Tuning::all_targets`).
 pub fn ranked_shoots(
@@ -320,7 +327,7 @@ pub fn ranked_shoots(
     let us = &statics[state.roster.profile[i]];
     let mut rows: Vec<(usize, f64)> = Vec::new();
     for e in enemy_keys(state, i) {
-        if !state.sees_idx(i, e) || (tuning.shoot_los && !state.los_clear(i, e)) {
+        if !offers_shot(state, us, i, e, tuning) {
             continue;
         }
         let ut = &statics[state.roster.profile[e]];
@@ -386,7 +393,7 @@ pub(crate) fn best_shoot_from(
     let us = &statics[state.roster.profile[unit]];
     let (mut best, mut best_ev) = (None, 0.0f64);
     for e in enemy_keys(state, unit) {
-        if !state.sees_idx(unit, e) || (tuning.shoot_los && !state.los_clear(unit, e)) {
+        if !offers_shot(state, us, unit, e, tuning) {
             continue;
         }
         let d = if tuning.range_edge {
@@ -491,7 +498,7 @@ pub fn advance_shoots(
     let (advance_in, _) = crate::sim::live_bands_of(statics, state, i);
     let mut out = Vec::new();
     for e in enemy_keys(state, i) {
-        if !state.sees_idx(i, e) || (tuning.shoot_los && !state.los_clear(i, e)) {
+        if !offers_shot(state, us, i, e, tuning) {
             continue;
         }
         let gap = if tuning.range_edge {

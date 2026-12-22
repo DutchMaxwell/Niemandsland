@@ -8,6 +8,7 @@ mod other_systems_identity;
 mod charge_facing;
 mod shared36_support;
 mod shared36_melee;
+mod block_move;
 mod shared36_shoot;
 mod shared36_cast;
 mod full_rows_melee;

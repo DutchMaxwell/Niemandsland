@@ -1848,6 +1848,7 @@ mod mark_beneficiary;
 mod mark_consumers;
 mod mark_pins;
 mod range_grant_core;
+mod front_arc_volley;
 mod fallback_shot;
 mod vs_grant_marks;
 mod melee_gmc3;

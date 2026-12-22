@@ -710,17 +710,17 @@ pub fn token_drain_of(name: &str, effect_kind: &str, rules_epoch: u32) -> i64 {
 }
 
 /// Whether the tray cast (`sim::tray_cast`, the engine-play activation) resolves a landed `effect_kind` spell itself at
-/// `rules_epoch`, so the table must not ask the player to apply it by hand: the token drain, the morale-test push and the
-/// marked-target grant. The other utility archetypes land only on the expectation path; the table keeps its manual note.
+/// `rules_epoch`, so the table must not ask the player to apply it by hand. Every archetype answers from the gate its own
+/// effect lands by; an unmapped utility keeps the table's manual note.
 pub fn tray_resolves_utility(name: &str, effect_kind: &str, rules_epoch: u32) -> bool {
-    if effect_kind != "utility" {
-        return false;
-    }
-    match utility_archetype_of(name) {
+    match (effect_kind == "utility").then(|| utility_archetype_of(name)).flatten() {
         Some(UtilityArchetype::TokenDrain { .. }) => token_drain_of(name, effect_kind, rules_epoch) > 0,
         Some(a @ UtilityArchetype::PushOnFailedMorale { .. }) => a.on_at(rules_epoch),
         Some(UtilityArchetype::MarkVs { .. }) => !marked_target_grant(name, rules_epoch).is_empty(),
-        _ => false,
+        Some(UtilityArchetype::TerrainHazard { .. }) => !terrain_mark_of(name, rules_epoch).is_empty(),
+        Some(UtilityArchetype::FatigueOnFailedMorale) => rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_FATIGUE_TEST),
+        Some(UtilityArchetype::ApOwn { .. }) => utility_ap_once(name, rules_epoch).is_some(),
+        None => false,
     }
 }
 

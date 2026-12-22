@@ -1908,8 +1908,8 @@ impl Core {
         let zones = nmlcore::sight::zones_of_at(&self.terrain, self.knobs.rules_epoch);
         let blockers = nmlcore::sight::blockers_of(st, mi, ti, self.knobs.rules_epoch);
         let n = nmlcore::sight::sighted_count(st, &zones, &blockers, mi, ti, reach_in,
-            indirect, nmlcore::acts::rule_on(self.knobs.rules_epoch,
-                nmlcore::acts::EPOCH_66_DISTANCE_TRUTH), self.knobs.rules_epoch);
+            indirect, nmlcore::acts::rule_on(self.knobs.rules_epoch, nmlcore::acts::EPOCH_66_DISTANCE_TRUTH),
+            nmlcore::regiment::shooting_arc(st, mi, self.knobs.rules_epoch), self.knobs.rules_epoch);
         let slack = nmlcore::sight::unit_radius_m(st, mi) + nmlcore::sight::unit_radius_m(st, ti);
         to_py(
             py,

@@ -15,13 +15,15 @@
 //! The block frame (design L14): full start frontage wide, back to the rear of the last occupied rank, its front edge on the
 //! pose's anchor. The frame is only the move and pivot frame; distances are measured from real bases (later steps).
 //!
-//! Nothing reads this module yet: the callers come with the change's later tasks. Slots, rows and front rows below follow
+//! The shooting arc (`shooting_arc`) is read by the shooting callers alone (the volley's die count and sight, the menu's
+//! shot offers); the rest waits for the change's later tasks. Slots, rows and front rows below follow
 //! AoF: Regiments Advanced Rules v3.6.1, Unit Formations, Heroes & Units with Mixed Base Sizes and Melee Resolution.
 //!
 //! Rectangles (`terrain::Obb`, world XZ metres: centre, half extents along the local x and z axes, yaw as Godot's
 //! `rotation.y`) are measured by their closest points: the book measures between two models from the closest point of
 //! their bases (AoF: Regiments Advanced Rules v3.6.1, Measuring Distances). Touching edges are 0 apart.
 
+use crate::acts::{rule_on, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING};
 use crate::state::State;
 use crate::terrain::{obb_edges_m, obb_holds_m, Obb};
 
@@ -116,6 +118,66 @@ pub fn arc_of(block: &Block, p: [f64; 3]) -> Arc {
     }
 }
 
+/// A shooting model's own front arc (lead reading L3): bounded by its base's front edge and the 45-degree rays out of
+/// its two front corners, the unit's facing (AoF: Regiments Advanced Rules v3.6.1, Line of Sight; Who Can Shoot).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelArc {
+    facing_rad: f64,
+    half: [f64; 2],
+}
+
+/// How far a front-arc corner ray is followed (metres): past any table.
+const ARC_RAY_M: f64 = 1.0e3;
+
+impl ModelArc {
+    /// Does a target base (a disc of `r_m` metres at `tp`) reach into the front arc of the model standing at `sp`? Any
+    /// point of the base counts, the boundary included.
+    pub fn holds(&self, sp: [f64; 3], tp: [f64; 3], r_m: f64) -> bool {
+        let own = Block { centre: sp, facing_rad: self.facing_rad, frontage: 1, start_frontage: 1, half_extents: self.half };
+        let (p, [hx, hz]) = (own.to_local(tp), self.half);
+        if p[1] - hz >= (p[0].abs() - hx).max(0.0) - ON_RAY_EPS_M {
+            return true;
+        }
+        let (fl, fr) = ([hx, hz], [-hx, hz]);
+        let gap = point_seg_m(p, fr, fl)
+            .min(point_seg_m(p, fl, [hx + ARC_RAY_M, hz + ARC_RAY_M]))
+            .min(point_seg_m(p, fr, [-hx - ARC_RAY_M, hz + ARC_RAY_M]));
+        gap <= r_m + ON_RAY_EPS_M
+    }
+}
+
+/// Unit `u`'s per-model shooting arc from `PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING`: `None` before it and for every unit
+/// without a block (any other game system), whose models shoot all round as before. A Hero joined to a block is one of
+/// its models: the block's facing, its own base's corners (a round base: the square around it, as the block move reads
+/// it). Shooting alone asks this: a rule that needs line of sight only (a spell, a Mark, a buff) has no arc.
+pub fn shooting_arc(state: &State, u: usize, rules_epoch: u32) -> Option<ModelArc> {
+    if !rule_on(rules_epoch, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING) {
+        return None;
+    }
+    let b = block(state, state.attached_to.get(u).copied().flatten().unwrap_or(u))?;
+    let (w, d) = base_m(state, u);
+    Some(ModelArc { facing_rad: b.facing_rad, half: [w / 2.0, d / 2.0] })
+}
+
+/// `(n, m)`: how many of unit `u`'s `m` models hold a model of target `t` (or of its joined heroes) in their front arc
+/// (`shooting_arc`), sight and range aside; `None` where no arc applies. The volley's "Front arc" line reads it.
+pub fn front_arc_count(state: &State, u: usize, t: usize, rules_epoch: u32) -> Option<(usize, usize)> {
+    let arc = shooting_arc(state, u, rules_epoch)?;
+    let targets: Vec<([f64; 3], f64)> = std::iter::once(t)
+        .chain(state.attached[t].iter().copied())
+        .flat_map(|v| state.positions[v].iter().enumerate().map(move |(k, &p)| (p, state.radii[v].get(k).copied().unwrap_or(0.0))))
+        .collect();
+    let own = &state.positions[u];
+    Some((own.iter().filter(|&&sp| targets.iter().any(|&(tp, r)| arc.holds(sp, tp, r))).count(), own.len()))
+}
+
+/// Does any model of `u`, its joined Heroes included, have target `t` in its front arc (`front_arc_count`)? True where no
+/// arc applies.
+pub fn front_arc_open(state: &State, u: usize, t: usize, rules_epoch: u32) -> bool {
+    std::iter::once(u).chain(state.attached.get(u).into_iter().flatten().copied())
+        .any(|m| front_arc_count(state, m, t, rules_epoch).is_none_or(|(n, _)| n > 0))
+}
+
 /// Models per row in a unit of five or ten, and in a unit of three or six (AoF: Regiments Advanced Rules v3.6.1, Unit
 /// Formations); the widest row any other unit forms.
 const ROW_OF_FIVE: u8 = 5;
@@ -170,24 +232,92 @@ pub fn slot_offsets(footprints: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
         .collect()
 }
 
-/// The `(files, ranks)` of host cells joined Hero `hero` covers when its base fits into host `host`'s formation, else
-/// `None` (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes: a fitting footprint stands first
-/// in the front row). Our reading of "fits": its width and depth are whole numbers of the host's base and it is no wider
-/// than the host's start frontage.
-fn hero_cells(state: &State, host: usize, hero: usize) -> Option<(usize, usize)> {
-    let b = block(state, host)?;
-    let ((w, d), (hw, hd)) = (base_m(state, host), base_m(state, hero));
+/// `(files, ranks)`: how many host bases (`[width, depth]`, metres) a `hero` base spans when both are whole numbers of
+/// them and it is no wider than `start_frontage` files, else `None`.
+fn cells_of(host: [f64; 2], hero: [f64; 2], start_frontage: usize) -> Option<(usize, usize)> {
     let whole = |v: f64, cell: f64| {
         let k = (v / cell).round();
         (k >= 1.0 && (v - k * cell).abs() <= FIT_SLACK_M).then_some(k as usize)
     };
-    let (files, ranks) = (whole(hw, w)?, whole(hd, d)?);
-    (files <= usize::from(b.start_frontage)).then_some((files, ranks))
+    let (files, ranks) = (whole(hero[0], host[0])?, whole(hero[1], host[1])?);
+    (files <= start_frontage).then_some((files, ranks))
 }
 
-/// Does joined Hero `hero`'s base fit into host `host`'s formation (see `hero_cells`)?
+/// A joined hero's cells in its block (row-major slot indices), `None` = it stands beside.
+type HeroCells = Option<Vec<usize>>;
+
+/// The one fit test for joined heroes (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes:
+/// a footprint that fits into formation stands first in the front row, one that does not stands next to the unit).
+/// For a block of `n` host models on `host` bases at `frontage` files with the `heroes`' bases in join order: the
+/// block's files with its heroes, and per hero its cells (row-major slot indices) or `None` = beside. Our reading of
+/// "fits": `cells_of` at `start_frontage`, its files still free in the front rank (side by side from the unit's right)
+/// and every cell in a full rank of the block it joins; a hero turned away gives its cells back and the rest are asked
+/// again.
+fn hero_room(host: [f64; 2], n: usize, heroes: &[[f64; 2]], start_frontage: usize, frontage: usize) -> (usize, Vec<HeroCells>) {
+    let mut cells: Vec<Option<(usize, usize)>> = heroes.iter().map(|&h| cells_of(host, h, start_frontage)).collect();
+    loop {
+        let total = n + cells.iter().flatten().map(|(w, d)| w * d).sum::<usize>();
+        let f = frontage.clamp(1, total.max(1));
+        let (full, mut used) = ((total / f) * f, 0);
+        let mut room = Vec::with_capacity(cells.len());
+        for c in &cells {
+            let ids: Option<Vec<usize>> = c.map(|(w, d)| (0..d).flat_map(|r| (used..used + w).map(move |k| r * f + k)).collect());
+            match (ids, *c) {
+                (Some(ids), Some((w, _))) if used + w <= f && ids.iter().all(|&k| k < full) => {
+                    used += w;
+                    room.push(Some(ids));
+                }
+                _ => room.push(None),
+            }
+        }
+        if room.iter().zip(&cells).all(|(r, c)| r.is_some() == c.is_some()) {
+            return (f, room);
+        }
+        cells = cells.into_iter().zip(&room).map(|(c, r)| c.filter(|_| r.is_some())).collect();
+    }
+}
+
+/// `hero_room` for block `u`: its files and its living joined heroes in join order with their cells; `None` without a block.
+fn heroes_in_room(state: &State, u: usize) -> Option<(usize, Vec<(usize, HeroCells)>)> {
+    let b = block(state, u)?;
+    let heroes: Vec<usize> = living_heroes(state, u).collect();
+    let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h)).map(|(w, d)| [w, d]).collect();
+    let (w, d) = base_m(state, u);
+    let (f, room) = hero_room([w, d], state.positions[u].len(), &bases, usize::from(b.start_frontage), usize::from(b.frontage));
+    Some((f, heroes.into_iter().zip(room).collect()))
+}
+
+/// A block's slots with its joined Heroes, `[x, z]` in metres in the block's frame (as `slot_offsets`): the `n` host
+/// models first, then one slot per hero (the centre of its base). A hero that fits (`hero_room`) stands first in the
+/// front row on its cells and pushes the host models back; they fill the free cells in their own order. A hero that
+/// does not fit stands next to the front rank on the unit's left, front edges flush (our reading of "next to the
+/// unit"), and leaves the models on `slot_offsets` of the block without it. AoF: Regiments Advanced Rules v3.6.1,
+/// Heroes & Units with Mixed Base Sizes.
+pub fn hero_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
+    let (f, room) = hero_room(host, n, heroes, frontage.max(1), frontage.max(1));
+    let total = n + room.iter().flatten().map(Vec::len).sum::<usize>();
+    let mut taken = vec![false; total];
+    room.iter().flatten().flatten().for_each(|&k| taken[k] = true);
+    let slots = slot_offsets(&vec![host; total], f);
+    let mut out: Vec<[f64; 2]> = (0..total).filter(|&k| !taken[k]).take(n).map(|k| slots[k]).collect();
+    let mean = |ids: &[usize]| ids.iter().fold([0.0, 0.0], |a, &k| [a[0] + slots[k][0], a[1] + slots[k][1]]).map(|v| v / ids.len() as f64);
+    let front_edge = slots.first().map_or(host[1] / 2.0, |s| s[1] + host[1] / 2.0);
+    let mut flank = slots.iter().map(|s| s[0] + host[0] / 2.0).fold(0.0, f64::max);
+    for (h, cells) in heroes.iter().zip(&room) {
+        out.push(match cells {
+            Some(ids) => mean(ids),
+            None => {
+                flank += h[0];
+                [flank - h[0] / 2.0, front_edge - h[1] / 2.0]
+            }
+        });
+    }
+    out
+}
+
+/// Does joined Hero `hero`'s base fit into host `host`'s formation (`hero_room`)?
 pub fn hero_fits(state: &State, host: usize, hero: usize) -> bool {
-    hero_cells(state, host, hero).is_some()
+    heroes_in_room(state, host).is_some_and(|(_, hs)| hs.iter().any(|(h, cells)| *h == hero && cells.is_some()))
 }
 
 /// Unit `u`'s living joined Heroes, in join order.
@@ -197,8 +327,8 @@ fn living_heroes(state: &State, u: usize) -> impl Iterator<Item = usize> + '_ {
 
 /// Unit `u`'s full rows for melee resolution, `None` without a block (AoF: Regiments Advanced Rules v3.6.1, Melee
 /// Resolution; Heroes & Units with Mixed Base Sizes). Rows are whole multiples of the front row at the start, before
-/// Heroes; a fitting joined Hero counts as the models its base covers; one that does not fit counts as one model once
-/// only the last row remains; a unit that started with one model always has one full row.
+/// Heroes; a fitting joined Hero (`hero_room`) counts as the models its base covers; one that does not fit counts as one
+/// model once only the last row remains; a unit that started with one model always has one full row.
 pub fn full_rows(state: &State, u: usize) -> Option<usize> {
     let b = block(state, u)?;
     if state.regiment[u]?.start_models <= 1 {
@@ -206,12 +336,8 @@ pub fn full_rows(state: &State, u: usize) -> Option<usize> {
     }
     let own = state.positions[u].len();
     let last_row_only = own <= usize::from(b.frontage);
-    let heroes: usize = living_heroes(state, u)
-        .map(|h| match hero_cells(state, u, h) {
-            Some((files, ranks)) => files * ranks,
-            None => usize::from(last_row_only),
-        })
-        .sum();
+    let (_, heroes) = heroes_in_room(state, u)?;
+    let heroes: usize = heroes.iter().map(|(_, cells)| cells.as_ref().map_or(usize::from(last_row_only), Vec::len)).sum();
     Some((own + heroes) / usize::from(b.start_frontage))
 }
 
@@ -226,20 +352,19 @@ pub fn melee_rows(state: &State, u: usize, rules_epoch: u32) -> i64 {
 }
 
 /// The members in unit `u`'s two front rows once its ranks are closed, `(unit, model)` pairs; empty without a block
-/// (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes). Fitting joined Heroes stand first in
-/// the front row, side by side in join order, and push the unit's models back; the unit's models fill the free slots of
-/// both rows in their own order.
+/// (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes). Fitting joined Heroes (`hero_room`)
+/// stand first in the front row, side by side in join order, and push the unit's models back; the unit's models fill
+/// the free slots of both rows in their own order.
 pub fn front_rows_models(state: &State, u: usize) -> Vec<(usize, usize)> {
-    let Some(b) = block(state, u) else {
+    let (Some(b), Some((f, heroes))) = (block(state, u), heroes_in_room(state, u)) else {
         return Vec::new();
     };
     let files = usize::from(b.frontage);
-    let (mut out, mut used_files, mut taken) = (Vec::new(), 0, 0);
-    for h in living_heroes(state, u) {
-        if let Some((w, d)) = hero_cells(state, u, h).filter(|&(w, _)| used_files + w <= files) {
-            out.push((h, 0));
-            used_files += w;
-            taken += w * d.min(2);
+    let (mut out, mut taken) = (Vec::new(), 0);
+    for (h, cells) in &heroes {
+        if let Some(ids) = cells {
+            out.push((*h, 0));
+            taken += ids.iter().filter(|&&k| k < 2 * f).count();
         }
     }
     let free = (2 * files).saturating_sub(taken);
@@ -536,6 +661,65 @@ mod tests {
 
     fn pose(facing_rad: f64, frontage: u8, start_models: u16) -> Option<crate::state::RegimentPose> {
         Some(crate::state::RegimentPose { facing_rad, anchor: [1.0, 0.0, 2.0], frontage, start_models })
+    }
+
+    const ARC: u32 = PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING;
+
+    /// Five models of `system` on 25 mm bases in one rank along x, facing +z (yaw 0), and an enemy model of 25 mm at `at`.
+    fn rank_and_target(system: &str, at: [f64; 3]) -> crate::state::State {
+        let mut st = posed(system, 5, pose(0.0, 5, 5));
+        st.positions[0] = (0..5).map(|i| [-0.05 + 0.025 * i as f64, 0.0, 0.0]).collect();
+        std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 5];
+        st.positions[2] = vec![at];
+        std::rc::Rc::make_mut(&mut st.radii)[2] = vec![0.0125];
+        st.positions[3] = Vec::new();
+        st
+    }
+
+    fn sighted(st: &crate::state::State, epoch: u32) -> i64 {
+        crate::sight::sighted_count(st, &[], &[], 0, 2, 24.0, false, true, shooting_arc(st, 0, epoch), epoch)
+    }
+
+    /// L3: a model's front arc runs from its base's front edge along the 45-degree rays out of its front corners; a
+    /// target base counts with any point inside, the ray itself included.
+    #[test]
+    fn a_models_front_arc_holds_a_base_ahead_or_touching_a_corner_ray() {
+        let arc = ModelArc { facing_rad: 0.0, half: [0.0125, 0.0125] };
+        let at = |p: [f64; 3], r: f64| arc.holds([0.0; 3], p, r);
+        assert!(at([0.0, 0.0, 0.5], 0.0) && at([0.3, 0.0, 0.3], 0.0), "ahead, and the point on the left corner ray");
+        assert!(!at([0.0, 0.0, -0.5], 0.0125) && !at([0.4, 0.0, 0.3], 0.0), "behind, and past the ray");
+        let off = 0.1 / std::f64::consts::SQRT_2; // the point (0.4, 0.3) lies this far from the ray
+        assert!(at([0.4, 0.0, 0.3], off + 1e-12) && !at([0.4, 0.0, 0.3], off - 1e-6), "a base reaching the ray counts");
+        let turned = ModelArc { facing_rad: std::f64::consts::PI, half: [0.0125, 0.0125] };
+        assert!(turned.holds([0.0; 3], [0.0, 0.0, -0.5], 0.0) && !turned.holds([0.0; 3], [0.0, 0.0, 0.5], 0.0));
+    }
+
+    /// From the epoch a target fully behind the rank has no shooter, though the unit still sees it; a target
+    /// off to the front-left is in the arc of only the two models nearest it; before the epoch every model sees both.
+    #[test]
+    fn only_models_with_the_target_in_their_front_arc_shoot_from_the_epoch() {
+        let behind = rank_and_target(REGIMENTS, [0.0, 0.0, -0.3]);
+        assert_eq!((sighted(&behind, ARC - 1), sighted(&behind, ARC)), (5, 0));
+        assert!(crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC - 1) && !crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC));
+        assert!(crate::sight::unit_sees(&behind, &[], 0, 2, ARC), "sight itself knows no arc");
+        assert!(front_arc_open(&behind, 0, 2, ARC - 1) && !front_arc_open(&behind, 0, 2, ARC));
+        assert_eq!(front_arc_count(&behind, 0, 2, ARC), Some((0, 5)));
+        let aside = rank_and_target(REGIMENTS, [0.13, 0.0, 0.1]);
+        assert_eq!((sighted(&aside, ARC - 1), sighted(&aside, ARC)), (5, 2));
+        assert_eq!(front_arc_count(&aside, 0, 2, ARC), Some((2, 5)));
+        assert_eq!(front_arc_count(&aside, 0, 2, ARC - 1), None);
+        assert_eq!(sighted(&aside, ARC), crate::sight::sighted_count(&aside, &[], &[], 0, 2, 24.0, true, true, shooting_arc(&aside, 0, ARC), ARC) - 3,
+            "Indirect waives the arc with the sight");
+    }
+
+    /// A Grimdark Future unit with the same geometry and pose has no block: its models see all round at every epoch.
+    #[test]
+    fn a_unit_of_another_system_with_the_same_geometry_keeps_its_all_round_sight() {
+        for at in [[0.0, 0.0, -0.3], [0.13, 0.0, 0.1]] {
+            let gf = rank_and_target("gf", at);
+            assert_eq!((sighted(&gf, ARC - 1), sighted(&gf, ARC)), (5, 5));
+            assert_eq!(front_arc_count(&gf, 0, 2, ARC), None);
+        }
     }
 
     /// Design L14: the frame is the start frontage wide and reaches back to the last occupied rank; the anchor is its front
@@ -883,5 +1067,36 @@ mod tests {
         assert_eq!(ids(front_rows_models(&with_hero(12, 12, [50.0, 50.0]), 0)), [100, 0, 1, 2, 3, 4, 5]);
         assert_eq!(ids(front_rows_models(&with_hero(3, 10, [32.0, 32.0]), 0)), [0, 1, 2]);
         assert!(front_rows_models(&posed("aof", 10, pose(0.0, 5, 10)), 0).is_empty());
+    }
+
+    /// One fit for every reader: a 25 x 50 mm hero is two whole bases deep, but a block of 5 or 7 models five wide has
+    /// one full rank, so it does not fit (RG-04, RG-29): it stands beside, adds nothing to the grid (the models stand on
+    /// `slot_offsets(n)`), `hero_fits` says no, and it counts as a misfit for full rows and front rows. With 10 models it
+    /// fits for all of them alike.
+    #[test]
+    fn a_hero_without_full_ranks_to_stand_in_is_a_misfit_for_every_reader() {
+        let base = [0.025, 0.025];
+        for n in [5, 7] {
+            let got = hero_block_slots(base, n, &[[0.025, 0.05]], 5);
+            assert_eq!(got[..n], slot_offsets(&vec![base; n], 5)[..], "{n} models stand as without the hero");
+            let st = with_hero(n, n as u16, [25.0, 50.0]);
+            assert!(!hero_fits(&st, 0, 1), "{n}: hero_fits agrees with the layout");
+            assert_eq!(full_rows(&st, 0), Some(n / 5), "{n}: the hero adds no rows");
+            assert!(!front_rows_models(&st, 0).contains(&(1, 0)), "{n}: not a front-row model");
+        }
+        let st = with_hero(10, 10, [25.0, 50.0]);
+        assert!(hero_fits(&st, 0, 1) && front_rows_models(&st, 0).contains(&(1, 0)));
+        assert_eq!(full_rows(&st, 0), Some(2), "10 models + 2 cells = 12, two rows of five");
+    }
+
+    /// A second hero that finds no front-rank files left stands beside and gives its cells back: the models fill the
+    /// block of the first hero only.
+    #[test]
+    fn a_hero_without_files_left_gives_its_cells_back() {
+        let (base, wide) = ([0.025, 0.025], [0.075, 0.025]);
+        let got = hero_block_slots(base, 5, &[wide, wide], 5);
+        let with_one = slot_offsets(&[base; 8], 5);
+        assert_eq!(got[..5], with_one[3..], "the models fill the cells the first hero leaves");
+        assert_eq!(got[5], [(with_one[0][0] + with_one[1][0] + with_one[2][0]) / 3.0, with_one[0][1]]);
     }
 }

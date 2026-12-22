@@ -5425,8 +5425,8 @@ static func spell_token_drain(spell_name: String, effect_kind: String) -> int:
 	return int(_boardless_core().spell_token_drain(spell_name, effect_kind, AiActRecorder.rules_epoch))
 
 
-## Whether the core's cast resolved this landed spell itself (`NmlCore.tray_resolves_utility`: token drain, morale-test push,
-## marked-target grant at the live epoch); the table's announce then asks for no manual application.
+## Whether the core's cast resolved this landed spell itself (`NmlCore.tray_resolves_utility`: every mapped utility spell, each
+## from its own epoch); the table's announce then asks for no manual application.
 static func core_resolves_cast(spell_name: String, effect_kind: String) -> bool:
 	return bool(_boardless_core().tray_resolves_utility(spell_name, effect_kind, AiActRecorder.rules_epoch))
 

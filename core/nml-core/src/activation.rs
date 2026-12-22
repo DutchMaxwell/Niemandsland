@@ -601,8 +601,13 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
 
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's
 /// walked path this activation (world XZ metres, same order; empty = none). Literals: `..Default::default()`.
+/// `pose`: an AoF: Regiments block's end pose, which the core checks as a block from `PENDING_EPOCH_AOFR_BLOCK_MOVE`.
 #[derive(Debug, Clone, Default)]
-pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>> }
+pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose> }
+
+/// A regiment block's pose on the table: its front edge's centre (world metres) and the tray's Godot yaw.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BlockPose { pub anchor: [f64; 3], pub facing_rad: f64 }
 
 /// `check_move`'s answer: accepted (with the overrun line when not enforced) or refused.
 #[derive(Debug, Clone, PartialEq)]
@@ -835,6 +840,21 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
+    if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
+        if let Some(b) = crate::regiment::block(state, si) {
+            return check_block_move(statics, state, si, seams, terrain, (&b, pose, drop.mode), enforce, slack_in);
+        }
+    }
+    check_models(statics, state, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
+}
+
+/// What the models of one checked drop walked: each one's inches (climbs and drops included), and whether Difficult
+/// terrain caps the move.
+#[derive(Default)]
+struct Walk { used_in: Vec<f64>, difficult: bool }
+
+#[allow(clippy::too_many_arguments)]
+fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
     let (mode, m) = match drop.mode {
         ADVANCE => ("Advance", 0),
         RUSH => ("Rush", 1),
@@ -917,7 +937,8 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
             floor_y.map_or(0.0, |y| terrain.slab_drops(&path, y).into_iter()
                 .filter(|d| d.dy_in > crate::mv::cost::CLIMB_FREE_IN + 1e-6 && d.dy_in <= crate::mv::cost::LEDGE_CLIMB_MAX_IN + 1e-3).map(|d| d.dy_in).sum())
         } else { 0.0 };
-        x = x.max((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, &ledges, seams.rules_epoch).0 });
+        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, &ledges, seams.rules_epoch).0 });
+        x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
     if let Some(reason) = flight_error {
@@ -925,6 +946,7 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         jump_lines.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
     }
     let difficult = !aircraft && difficult_caps(statics, state, si, terrain, &paths);
+    walk.difficult = difficult;
     let a = allowance(statics, state, si, seams, terrain);
     let full = [a.advance, a.rush, a.charge][m];
     let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
@@ -946,6 +968,82 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
     }
     let detail = if capped { Some("Difficult terrain".to_string()) } else { (!a.widened_by.is_empty()).then(|| a.widened_by.join(", ")) };
     Check::Ok { lines: drop_line.chain(jump_lines).chain([LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail }]).collect() }
+}
+
+/// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
+/// one block (`regiment_move::check`), then runs each straight leg of every model, joined Heroes included, through this
+/// door's per-model gates (buildings, cliffs and drops); the pivot between the legs is walked by nobody, but the pose it
+/// ends in is a legal standing place for every model. The host's walk over both legs, climbs included, is held to the
+/// allowance (half of it sideways or back) and to 6" once a leg crosses Difficult terrain. No part of a model leaves the
+/// table on a leg or at the end; the pivot is not checked against the edge (AoF: Regiments Advanced Rules v3.6.1,
+/// General Movement, Pivoting).
+#[allow(clippy::too_many_arguments)]
+fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, (b, pose, kind): (&crate::regiment::Block, BlockPose, i64), enforce: bool, slack_in: f64) -> Check {
+    use crate::regiment_move::{check, Band, Mode, Pose};
+    let us = &statics[state.roster.profile[si]];
+    let refuse = |why: &str| Check::Refused { reason: format!("{}: {why}", us.name) };
+    let al = allowance(statics, state, si, seams, terrain);
+    let (mode, full) = match kind {
+        HOLD => (Mode::Hold, 0.0),
+        ADVANCE => (Mode::Advance, al.advance),
+        RUSH => (Mode::Rush, al.rush),
+        CHARGE => (Mode::Charge, al.charge),
+        _ => return Check::Refused { reason: "movement mode not declared".to_string() },
+    };
+    let ((s, c), a, deep) = (pose.facing_rad.sin_cos(), pose.anchor, b.half_extents[1]);
+    let to = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
+    // not enforced: the path is solved at any length, the overrun below names itself in one line
+    let reach = if enforce { full + slack_in } else { f64::MAX };
+    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else { Band::Normal(reach) };
+    let mv = match check(state, si, &us.name, to, mode, band) {
+        Ok(mv) => mv,
+        Err(reason) => return Check::Refused { reason },
+    };
+    let members: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied()).collect();
+    let stand = |at: &[[f64; 3]]| {
+        let (mut st, mut it) = (state.clone(), at.iter().copied());
+        members.iter().for_each(|&u| st.positions[u] = it.by_ref().take(state.positions[u].len()).collect());
+        st
+    };
+    let (turned, end) = (stand(&mv.stages[1]), stand(&mv.placed));
+    if terrain.is_valid() {
+        let he = terrain.board_in().map(|v| v * terrain.in2m() / 2.0 + 1e-6);
+        let table = crate::terrain::Obb { c: [0.0, 0.0], he, yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+        if !mv.rects.iter().all(|r| crate::regiment::obb_inside(r, &table)) {
+            return refuse("no part of a model may ever leave the table");
+        }
+        let stuck = |st: &State| crate::mv::legal::rest_illegal(st, terrain, &members, seams.rules_epoch).iter().any(|i| i.kind == "forbidden_rest");
+        if stuck(&end) || (mv.path.turn_rad != 0.0 && stuck(&turned)) {
+            return refuse("a model would stand on impassable terrain or on a wall");
+        }
+    }
+    let (mut lines, mut walked, mut difficult) = (Vec::new(), vec![0.0f64; state.positions[si].len()], false);
+    for (from, to) in [(state, stand(&mv.stages[0])), (&turned, end.clone())] {
+        for &u in members.iter().filter(|&&u| from.positions[u] != to.positions[u]) {
+            let (leg, mut walk) = (Drop { mode: kind, placed: to.positions[u].clone(), ..Default::default() }, Walk::default());
+            match check_models(statics, from, u, seams, terrain, &leg, false, slack_in, &mut walk) {
+                Check::Ok { lines: l } if u == si => lines.extend(l.into_iter().filter(|l| l.rule != "move_overrun")),
+                Check::Ok { .. } => continue, // a joined Hero walks with the block: its host's allowance and lines count
+                refused => return refused,
+            }
+            difficult |= walk.difficult;
+            walked.iter_mut().zip(&walk.used_in).for_each(|(sum, leg)| *sum += leg);
+        }
+    }
+    let (x, ahead) = (walked.into_iter().fold(0.0, f64::max), mv.path.ahead());
+    let y = if ahead { full } else { full / 2.0 };
+    let capped = difficult && y > DIFFICULT_MOVE_CAP_IN;
+    let y = if capped { DIFFICULT_MOVE_CAP_IN } else { y };
+    if x > y + slack_in {
+        let why = if capped { " in Difficult terrain" } else if ahead { "" } else { " sideways or back" };
+        let text = format!("{}: the block moved {x:.1}\" - the {mode:?} allowance is {y:.1}\"{why}.", us.name);
+        if enforce {
+            return Check::Refused { reason: text };
+        }
+        lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
+    }
+    lines.extend(mv.lines.into_iter().map(|text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None }));
+    Check::Ok { lines }
 }
 
 /// P4.0-5: the one choice the step API offers so far — the Takedown model pick (`sim::takedown_pick`'s
@@ -5742,7 +5840,7 @@ mod tests {
         let (mut st, stats) = squad_line();
         st.aircraft[0] = true;
         let go = |mid, rules_epoch, enforce| check_move(&stats, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default(),
-            &Drop { mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
+            &Drop { pose: None, mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
         assert_eq!(go([2.0, 0.0], 154, true), OK);
         let back = Input::Placed { at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
         let steps = [Begin, back, intent(ADVANCE, None)];
@@ -5911,7 +6009,7 @@ mod tests {
     fn the_check_measures_the_walked_path() {
         let (st, statics) = squad_line();
         let go = |placed: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>>| {
-            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { mode: ADVANCE, placed, trails }, true)
+            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { pose: None, mode: ADVANCE, placed, trails }, true)
         };
         let corner = vec![[4.0 * INCHES_TO_METERS, 0.0, 4.0 * INCHES_TO_METERS]];
         assert_eq!(go(corner.clone(), vec![trail(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]])]), refusal("Squad: a model moved 8.0\" - the Advance allowance is 6.0\"."));
@@ -5931,7 +6029,7 @@ mod tests {
     #[test]
     fn a_door_landed_trail_is_inside_the_allowance_and_a_players_drop_is_not() {
         let (st, statics) = squad_line();
-        let drop = |d: f64| Drop { mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] };
+        let drop = |d: f64| Drop { pose: None, mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] };
         let landed = |d: f64, enforce| check_landed_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
         let dragged = |d: f64, enforce| check_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
         let over = |x: &str| refusal(&format!("Squad: a model moved {x}\" - the Advance allowance is 6.0\"."));
@@ -5953,7 +6051,7 @@ mod tests {
         let (mut st, mut statics) = squad_line();
         let go = |st: &State, statics: &[UnitStatic], mode, placed: Vec<[f64; 3]>| {
             let trails = vec![trail(&[[0.0, 0.0], [4.0, 0.0]])];
-            check_move(statics, st, 0, seams(), &Terrain::default(), &Drop { mode, placed, trails }, true)
+            check_move(statics, st, 0, seams(), &Terrain::default(), &Drop { pose: None, mode, placed, trails }, true)
         };
         let mismatch = refusal("trail does not match the placed model");
         statics[0].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
@@ -5991,7 +6089,7 @@ mod tests {
         let (mut st, statics) = squad_line();
         let t = container_board();
         let go = |st: &State, mode, epoch| {
-            let drop = Drop { mode, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0]])] };
+            let drop = Drop { pose: None, mode, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0]])] };
             check_move(&statics, st, 0, Seams { rules_epoch: epoch, ..seams() }, &t, &drop, true)
         };
         assert_eq!(go(&st, ADVANCE, 75), refusal("Squad: a model moved 6.5\" - the Advance allowance is 6.0\"."));
@@ -6023,7 +6121,7 @@ mod tests {
         let go = |st: &State, a: f64, b: f64, enforce| {
             let placed = vec![[a * INCHES_TO_METERS, 0.0, 0.0], [b * INCHES_TO_METERS, 0.0, 6.0 * INCHES_TO_METERS]];
             let trails = vec![trail(&[[0.0, 0.0], [a, 0.0]]), trail(&[[0.0, 6.0], [b, 6.0]])];
-            check_move(&statics, st, 0, seams(), &t, &Drop { mode: RUSH, placed, trails }, enforce)
+            check_move(&statics, st, 0, seams(), &t, &Drop { pose: None, mode: RUSH, placed, trails }, enforce)
         };
         let over = "Squad: a model moved 8.0\" - the Rush allowance is 6.0\" in Difficult terrain.";
         assert_eq!(go(&st, 5.0, 8.0, true), refusal(over));
@@ -6130,7 +6228,7 @@ mod tests {
     #[test]
     fn a_trailless_drop_is_checked_along_its_straight_line() {
         let (st, statics) = squad_line();
-        let go = |t: &Terrain, mode, placed, trails| check_move(&statics, &st, 0, seams(), t, &Drop { mode, placed, trails }, true);
+        let go = |t: &Terrain, mode, placed, trails| check_move(&statics, &st, 0, seams(), t, &Drop { pose: None, mode, placed, trails }, true);
         let climb = refusal("Squad: a model moved 6.5\" - the Advance allowance is 6.0\".");
         assert_eq!(go(&container_board(), ADVANCE, east(4.0), vec![]), climb);
         assert_eq!(go(&container_board(), ADVANCE, east(4.0), vec![trail(&[[0.0, 0.0]])]), climb, "one point is no trail");
