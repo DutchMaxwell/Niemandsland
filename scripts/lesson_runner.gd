@@ -27,6 +27,10 @@ func setup(chapter_id: String, facts: Variant, progress: SpielschuleProgress) ->
 	_facts = facts
 	_progress = progress
 	_steps = SpielschuleLessons.steps_for(chapter_id)
+	# A replay can lead to a different last instruction at the same step number.
+	if not _steps.is_empty() and _steps.back().has("alternate_if"):
+		var alternate: Dictionary = _steps.pop_back()
+		_steps.back().alternate = alternate
 	_active = false
 	set_process(false)
 
@@ -67,6 +71,9 @@ func _advance() -> void:
 	if _index + 1 < _steps.size():
 		_index += 1
 		_base = _facts.snapshot()
+		var alternate: Dictionary = _steps[_index].get("alternate", {})
+		if not alternate.is_empty() and LessonChecks.passes(alternate.alternate_if, _base, {}):
+			_steps[_index] = alternate
 		_elapsed = 0.0
 		step_changed.emit(_index, _steps.size(), _steps[_index])
 		return
