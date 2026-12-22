@@ -6075,9 +6075,9 @@ static func cast_touched(report: Dictionary) -> Array:
 ## Step 49 (N6 b): the RESULT of an activation on `units`, equal on both tables when they agree. Per unit (sorted by
 ## unit_id): id, Activated, Shaken, and per model (sorted by model_index): wounds, alive and - for a LIVING model only -
 ## its X and Z in whole millimetres (positions travel as exact floats). A regiment unit's row carries two more elements
-## after the models: its tray's yaw in whole milli-degrees and the regiment's frontage; loose units keep the four-element
-## row. Not in it: the height (each table probes its own surface) and a dead model's parking slot (it travels with the
-## wound frame).
+## after the models: its tray's yaw wrapped into one turn (0 <= yaw < 360000) in whole milli-degrees and the regiment's
+## frontage; loose units keep the four-element row. Not in it: the height (each table probes its own surface) and a dead
+## model's parking slot (it travels with the wound frame).
 static func rows(units: Array) -> Array:
 	var by_id := units.duplicate()
 	by_id.sort_custom(func(a: GameUnit, b: GameUnit) -> bool: return a.unit_id < b.unit_id)
@@ -6094,10 +6094,16 @@ static func rows(units: Array) -> Array:
 		var row: Array = [gu.unit_id, gu.is_activated, gu.is_shaken, ms]
 		var reg := _regiment_of(gu)
 		if reg != null and is_instance_valid(reg.tray):
-			row.append(roundi(rad_to_deg(reg.tray.rotation.y) * 1000.0))
+			row.append(_yaw_mdeg(reg.tray.rotation.y))
 			row.append(reg.frontage)
 		out.append(row)
 	return out
+
+
+## A tray yaw in whole milli-degrees wrapped into one turn, so PI and -PI (or a global_position write that
+## canonicalises the rotation) name the same facing.
+static func _yaw_mdeg(yaw: float) -> int:
+	return posmod(roundi(rad_to_deg(yaw) * 1000.0), 360000)
 
 
 ## The regiment a unit stands as, through its members' tray; null for a loose unit.
@@ -6262,7 +6268,7 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 			nm.broadcast_regiment_frontage(gu.unit_id, reg.frontage)
 			poses = true
 		if reg != null and is_instance_valid(reg.tray) and our.size() > 4 \
-				and (their.size() <= 4 or int(their[4]) != int(our[4])):
+				and (their.size() <= 4 or posmod(int(their[4]), 360000) != posmod(int(our[4]), 360000)):
 			poses = true
 		for mr: Array in our[3]:
 			var m: ModelInstance = gu.get_model(int(mr[0]))

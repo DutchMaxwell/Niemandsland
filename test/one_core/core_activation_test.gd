@@ -1227,6 +1227,20 @@ func test_a_regiment_rows_carry_its_facing_and_frontage_and_loose_rows_stay_unch
 		.is_equal(want)
 
 
+func test_a_regiment_facing_at_the_wrap_has_one_value() -> void:
+	var reg := _regiment_at_yaw("Block Wrap", 180.0)
+	var at_pi: Array = CoreActivation.rows([reg.game_unit])
+	reg.tray.rotation.y = -PI
+	var at_minus_pi: Array = CoreActivation.rows([reg.game_unit])
+	reg.tray.rotation.y = PI
+	reg.tray.follow_members(RegimentTray.collect_members(reg.game_unit).nodes)
+	var after_write: Array = CoreActivation.rows([reg.game_unit])
+	assert_array(at_minus_pi).override_failure_message("PI and -PI rows differ: %s / %s" % [at_pi, at_minus_pi]) \
+		.is_equal(at_pi)
+	assert_array(after_write).override_failure_message("a global_position write wrapped the yaw: %s / %s" % [at_pi, after_write]) \
+		.is_equal(at_pi)
+
+
 func test_touched_units_are_both_joined_chains_and_a_null_target_is_the_actor_side() -> void:
 	var actor := _unit(1, "Rifles")
 	var hero := _unit(1, "Captain")
