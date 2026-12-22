@@ -1512,7 +1512,9 @@ pub const PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING: u32 = 202;
 pub const PENDING_EPOCH_AOFR_BLOCK_DEPLOY: u32 = 203;
 /// Reserved (AoF: Regiments): a regiment arriving from ambush is placed at the table edge. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_AMBUSH_EDGE: u32 = 204;
-/// Reserved (AoF: Regiments): a charging regiment aligns its front to the target. Nothing reads it yet.
+/// Pending (AoF: Regiments): a block charges as one block: into base contact by a legal way, then flush on the facing that
+/// held most of its front row (`mv::block::block_charge`), and no model of a block snaps, closes in or piles in. Below 205
+/// the loose-model charge stays byte-identical.
 pub const PENDING_EPOCH_AOFR_CHARGE_ALIGN: u32 = 205;
 /// Reserved (AoF: Regiments): only the front rows of a regiment strike in melee. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE: u32 = 206;
