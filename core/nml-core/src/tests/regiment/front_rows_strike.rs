@@ -68,6 +68,32 @@ fn a_fitting_hero_takes_one_of_the_front_row_places() {
     assert_eq!((strikers(&st, &statics, 0, STRIKE), strikers(&st, &statics, 2, STRIKE)), (9, 1));
 }
 
+/// A joined Hero whose base does not fit stands beside the block and strikes like a front-row model: the book takes it
+/// out of the melee result count only (Heroes & Units with Mixed Base Sizes).
+#[test]
+fn a_hero_beside_the_block_strikes_as_one_front_row_model() {
+    let (mut st, statics) = fight("aofr", 10);
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![2], vec![], vec![], vec![]]), Rc::new(vec![None, None, Some(0), None]));
+    let mut list = st.profiles.list.clone();
+    let k = list.len();
+    list.push(list[st.roster.profile[2]].clone());
+    (list[k].base_w_mm, list[k].base_d_mm) = (32.0, 32.0);   // no whole number of 25 mm bases: it cannot stand in the block
+    st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
+    let r = &*st.roster;
+    let mut profile = r.profile.clone();
+    profile[2] = k;
+    st.roster = Rc::new(crate::state::Roster { keys: r.keys.clone(), index: r.index.clone(), profile });
+    let mut statics = statics;
+    let hero = statics[2].clone();
+    statics.resize(k + 1, hero.clone());
+    statics[k] = hero;
+    st.positions[2] = vec![st.positions[0][0]];
+    Rc::make_mut(&mut st.radii)[2] = vec![0.016];
+    (st.alive[2], st.wounds[2]) = (1, vec![1]);
+    assert!(!crate::regiment::hero_fits(&st, 0, 2), "the fixture's Hero does not fit");
+    assert_eq!((strikers(&st, &statics, 0, STRIKE), strikers(&st, &statics, 2, STRIKE)), (10, 1));
+}
+
 /// Rules-must-log: the strike names how many of the unit's models strike when not all do.
 #[test]
 fn the_battle_log_names_the_front_rows() {

@@ -392,12 +392,16 @@ pub fn front_rows_models(state: &State, u: usize) -> Vec<(usize, usize)> {
     out
 }
 
-/// How many of unit `m`'s models stand in the two front rows of its regiment (`front_rows_models`: its own block, or the
-/// one it joined); `None` for a member of no block.
+/// How many of unit `m`'s models strike as front-row models: those in the two front rows of its regiment
+/// (`front_rows_models`: its own block, or the one it joined), and a joined Hero standing beside the block (its base does
+/// not fit) as one, since only the melee result count leaves it out (Heroes & Units with Mixed Base Sizes). `None` for a
+/// member of no block.
 pub fn front_rows_count(state: &State, m: usize) -> Option<i64> {
     let host = state.attached_to.get(m).copied().flatten().unwrap_or(m);
     block(state, host)?;
-    Some(front_rows_models(state, host).iter().filter(|&&(u, _)| u == m).count() as i64)
+    let listed = front_rows_models(state, host).iter().filter(|&&(u, _)| u == m).count() as i64;
+    let beside = m != host && listed == 0 && !state.positions[m].is_empty();
+    Some(if beside { 1 } else { listed })
 }
 
 /// The block's frame as a rectangle (design L14): the move, pivot and arc frame, never a distance.

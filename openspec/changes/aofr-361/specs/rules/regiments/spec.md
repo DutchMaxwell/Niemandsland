@@ -234,7 +234,8 @@ charge SHALL be offered.
 - **THEN** both front edges are flush and 5 models of each are in contact
 
 ### Requirement: (RG-17) Only the two front rows strike
-In a melee only a block's front-row models (RG-05) SHALL strike, a fitting hero included (ADV pp.10-11); the
+In a melee only a block's front-row models (RG-05) SHALL strike, a fitting hero included (ADV pp.10-11); a joined
+hero standing beside the block strikes as one front-row model, only the melee result leaves it out (ADV p.6); the
 battle log SHALL name how many of the unit's models strike.
 
 #### Scenario: Fifteen models strike with ten
