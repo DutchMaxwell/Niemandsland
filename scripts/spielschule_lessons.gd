@@ -215,6 +215,27 @@ const _S10_STEPS := [
 ]
 
 
+# Age of Fantasy and Grimdark Future Core Rules 3.6.1, p.1 Deployment, Playing the Game
+# and Mission, p.2 Scout. Empty checks keep these steps pending until the runner observes play.
+static func _scout_steps(line: String, scouts: String, enemy_line: String, enemy_scouts: String) -> Array:
+	return [
+		{"id": "reserve", "text": "Set your %s aside on the Scout tray. Open the menu, press Start Deployment, then Roll off." % scouts,
+			"pulse": ["special"], "rule": "p.1", "all": []},
+		{"id": "ordinary", "text": "Deploy your %s in your zone. Watch where the enemy %s go. If you also deployed your %s, press Retry to set them aside." % [line, enemy_line, scouts],
+			"pulse": ["line", "enemy_line"], "rule": "p.1", "all": []},
+		{"id": "order", "text": "After ordinary deployment, place Scouts before the first activation. The roll-off winner starts. Take turns placing one unit at a time. Watch for the enemy %s." % enemy_scouts,
+			"pulse": ["enemy_special"], "rule": "p.2", "all": []},
+		{"id": "warning", "text": "On your turn, place your %s with just the rear base beyond 9\" from your zone. Read the warning. Press Retry to try that placement again." % scouts,
+			"pulse": ["special"], "rule": "p.2", "all": []},
+		{"id": "formation", "text": "Move your %s towards a neutral marker. Keep every base entirely within 9\" of your deployment zone. A base edge may touch the boundary." % scouts,
+			"pulse": ["special"], "rule": "p.2", "all": []},
+		{"id": "enemy", "text": "Stay more than 9\" from every non-Scout enemy, including the enemy %s. Measure between the nearest base edges. The enemy %s are Scouts, exempt from this distance check." % [enemy_line, enemy_scouts],
+			"pulse": ["enemy_line", "enemy_special"], "rule": "p.2", "all": []},
+		{"id": "scoring", "text": "Press Unit placed. End round one with only your %s within 3\" of the neutral marker to seize it." % scouts,
+			"pulse": ["special"], "rule": "p.1", "all": []},
+	]
+
+
 ## The ordered steps for a chapter id, or [] when the chapter has no lesson data yet (so it can
 ## never fake completion — see LessonRunner).
 static func steps_for(chapter_id: String) -> Array:
@@ -225,6 +246,8 @@ static func steps_for(chapter_id: String) -> Array:
 			return _S01_STEPS
 		"S-02":
 			return _S02_STEPS
+		"P-GF-SCOUT":
+			return _scout_steps("Battle Brothers", "Pathfinders", "Warriors", "Destroyer Snakes")
 		"S-03":
 			return _S03_STEPS
 		"S-04":
