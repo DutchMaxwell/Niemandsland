@@ -1556,6 +1556,9 @@ pub const PENDING_EPOCH_AOFR_DEFENSE_ALIAS: u32 = 219;
 /// the aofr Infiltrate rows read their `next` (ring 9", `edge_band_in` 6") and the arrival lands in that band
 /// (`deployment::edge_band_zone`). Below 220 the old anywhere-over-3" arrival stays byte-identical.
 pub const PENDING_EPOCH_AOFR_INFILTRATE_EDGE: u32 = 220;
+/// Pending (AoF: Regiments): a block with Quick Shot may Rush sideways or back, up to half its move
+/// (`activation::check_move`).
+pub const PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH: u32 = 221;
 // 221-239: spare in the Regiments block, for gates not named yet and late finds.
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
