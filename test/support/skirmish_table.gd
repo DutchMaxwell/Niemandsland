@@ -51,7 +51,7 @@ var _tree: SceneTree
 
 
 ## Boot main.tscn for `suite` in `seat`: PLAYING, round 1, instant dice, fast pacing, auto saves, the lesson paused, the log tapped.
-static func boot(suite: Node, seat: String) -> SkirmishTable:
+static func boot(suite: Node, seat: String, build_controller := true) -> SkirmishTable:
 	var t := SkirmishTable.new()
 	t._tree = suite.get_tree()
 	t._epoch_before = AiActRecorder.rules_epoch
@@ -67,7 +67,8 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 		"H":
 			t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 			t.main.solo_ai_slots = {}
-			SoloHarness.controller(t.main)
+			if build_controller:
+				SoloHarness.controller(t.main)
 		"S":
 			SoloHarness.start(t.main, [2], 1)
 		"A":
@@ -86,7 +87,8 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 			for pair in RECEIVE_DOORS:   # main wired its receive doors to the real manager in _ready: wire the swapped one
 				if t.net.has_signal(pair[0]) and t.main.has_method(pair[1]):
 					t.net.connect(pair[0], Callable(t.main, pair[1]))
-			SoloHarness.controller(t.main)
+			if build_controller:
+				SoloHarness.controller(t.main)
 			t.main._apply_turn_token(1)
 	SoloHarness.instant(t.main)
 	SoloHarness.fast(t.main)
