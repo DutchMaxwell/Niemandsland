@@ -1653,6 +1653,7 @@ func _solo_ambush_redeploy_execute(gu: GameUnit) -> bool:
 ## The Coordinate receiver whose activation the AI's owed reply is waiting behind (0 = none). Held
 ## as an instance id so a freed unit can never resurrect the hold.
 var _solo_coordinate_hold_id: int = 0
+var _table_coordinate_bearer_id: int = 0
 
 
 ## Whether an open hand-off is still holding the alternation. Self-releasing: the receiver having
@@ -1672,6 +1673,8 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 		present and not recv.is_destroyed(), present and recv.is_activated,
 		present and SoloController.unit_in_reserve(recv), actor)
 	_solo_coordinate_hold_id = result.hold
+	if result.hold == 0:
+		_table_coordinate_bearer_id = 0
 	return recv if result.lapsed else null
 
 
@@ -1757,6 +1760,89 @@ func _solo_try_coordinate_human(bearer: GameUnit) -> bool:
 	return true
 
 
+## The offer owns the turn until the player picks or declines. End still closes the core session.
+func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
+	if not _solo_engine_automatic():
+		return false
+	_ensure_solo_controller()
+	_solo_update_coordinate_hold()
+	if SoloController.unit_in_reserve(bearer) or not _solo_try_coordinate_human(bearer):
+		return false
+	_table_coordinate_bearer_id = bearer.get_instance_id()
+	return true
+
+
+## A pending choice and a reserved activation both belong to this bearer and this round.
+func _cancel_table_coordinate(undone: GameUnit = null) -> void:
+	if _table_coordinate_bearer_id == 0 or (undone != null and undone.get_instance_id() != _table_coordinate_bearer_id):
+		return
+	_table_coordinate_bearer_id = 0
+	var picking := _solo_target_mode.has("coordinate")
+	if picking:
+		_solo_end_targeting()
+	elif _solo_coordinate_hold_id != 0:
+		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
+		_solo_coordinate_hold_id = 0
+		if is_instance_valid(receiver):
+			receiver.unit_properties.erase("activated_via_coordinate")
+	else:
+		return
+	# Only the chooser knows about an open pick. For a confirmed pick the host logs for both.
+	if picking or _turn_is_host():
+		_log_rule_event(BattleLog.Category.GENERAL,
+			"Coordinate: hand-off cancelled — " + ("activation undone" if undone != null else "round ended"))
+
+
+func _coordinate_blocks(unit: GameUnit) -> bool:
+	if not _solo_engine_automatic() or unit == null:
+		return false
+	if _solo_target_mode.has("coordinate"):
+		hotseat_log_refusal("Coordinate: choose a friendly unit or decline first")
+		return true
+	if _solo_coordinate_hold_active() and _solo_coordinate_hold_id != unit.get_instance_id():
+		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
+		hotseat_log_refusal("Coordinate: %s activates next" % receiver.get_name())
+		return true
+	return false
+
+
+## A guest sends one decision instead of a separate activation that would advance the turn.
+func _table_coordinate_done(bearer: GameUnit, receiver: GameUnit) -> void:
+	if receiver == null:
+		_table_coordinate_bearer_id = 0
+		await hotseat_record_activation(unit_owner_slot(bearer.unit_properties))
+	if _online_turn_room():
+		if receiver != null and not _turn_is_host():
+			network_manager.send_command("coordinate_activation", {"unit": bearer.unit_id,
+				"receiver": receiver.unit_id, "round": opr_army_manager.current_round}, 1)
+		else:
+			network_manager.broadcast_unit_activation(bearer)
+	core_activation_ended(bearer, true)
+
+
+func _receive_coordinate(payload: Dictionary, peer: int) -> void:
+	if not _solo_engine_automatic() or not _online_turn_room() or not _turn_is_host() or _slot_for_peer(peer) == 0:
+		return
+	if opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or payload.get("round") != opr_army_manager.current_round:
+		return
+	var bearer := opr_army_manager.get_game_unit_by_id(str(payload.get("unit", "")))
+	var receiver := opr_army_manager.get_game_unit_by_id(str(payload.get("receiver", "")))
+	if bearer == null or receiver == null or bearer.is_activated or unit_owner_slot(bearer.unit_properties) != _slot_for_peer(peer):
+		return
+	_ensure_solo_controller()
+	if _hotseat_verb_refused(bearer) or _solo_coordinate_gate(bearer) != "":
+		return
+	var offer := solo_controller.coordinate_candidates(bearer)
+	var reservation := solo_controller.coordinate_hand_off(offer, receiver, false)
+	if reservation.is_empty():
+		return
+	_table_coordinate_bearer_id = bearer.get_instance_id()
+	_solo_coordinate_hold_id = reservation.hold
+	bearer.activate(1)
+	radial_menu_controller._update_activated_markers(bearer)
+	network_manager.broadcast_unit_activation(bearer)
+
+
 ## Coordinate-mode click: one pick, and the receiver is the next unit the player plays.
 func _solo_coordinate_click(target: GameUnit) -> void:
 	await _solo_coordinate_pick(_solo_target_mode.get("unit"), target)
@@ -1784,6 +1870,9 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit) -> void:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
 				bearer.get_name(), receiver.get_name(), gap, receiver.get_name()])
+	if _solo_engine_automatic():
+		await _table_coordinate_done(bearer, receiver)
+		return
 	await _solo_finish_human_activation(bearer)
 
 
@@ -1792,6 +1881,9 @@ func _solo_coordinate_decline(bearer: GameUnit) -> void:
 	if battle_log != null and bearer != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s declines the hand-off — its activation ends here" % bearer.get_name())
+	if _solo_engine_automatic():
+		await _table_coordinate_done(bearer, null)
+		return
 	await _solo_finish_human_activation(bearer)
 
 
@@ -3667,6 +3759,8 @@ func hotseat_log_refusal(text: String) -> void:
 
 ## Guard for the combat verbs (Shoot/Fight/Cast/Pass): true means the caller must stop.
 func _hotseat_verb_refused(unit: GameUnit) -> bool:
+	if _coordinate_blocks(unit):
+		return true
 	var refusal := hotseat_turn_refusal(unit_owner_slot(unit.unit_properties))
 	if refusal == "":
 		return false
@@ -3764,6 +3858,8 @@ func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 ## The unit stays NOT activated and begin_activation does not run (D23: the first committed door still fires it).
 ## True = handled; false = the old path runs (not a lifecycle unit, already activated, or its session is open).
 func core_activation_start(gu: GameUnit) -> bool:
+	if _coordinate_blocks(gu):
+		return true
 	if _solo_game_finished:
 		return true   # handled: do not fall through to a manual activation
 	if _solo_resuming_reply:
@@ -11080,6 +11176,7 @@ func _solo_set_fatigued(unit: GameUnit) -> void:
 ## Solo auto-game round change (goal 003 P1). Gated on an active Solo AI so manual/MP games keep managing
 ## their own markers by hand. Fires with the NEW round number.
 func _on_solo_round_advanced(_round_number: int) -> void:
+	_cancel_table_coordinate()
 	if not _solo_core_round_begin_pending:
 		_solo_expire_spell_tokens()   # v3.5.1: spell effects end with the round — clear the placed tokens
 	_solo_reset_all_fatigue()
@@ -12773,6 +12870,7 @@ func _do_next_round() -> void:
 
 ## A remote peer advanced the round (the RPC already advanced our state).
 func _on_remote_round_advanced() -> void:
+	_cancel_table_coordinate()
 	_solo_growth_round_start()   # coverage wave: same tick as the local MP branch — both peers land identical counters
 	_refresh_round_visuals()
 	if move_trails:
@@ -13823,6 +13921,7 @@ func _setup_battle_log() -> void:
 		radial_menu_controller.activation_committed.connect(func(gu) -> void: _log_battle_activation(gu, false))
 		# Solo P2 alternating activation: the human's radial activation triggers ONE AI answer (goal 003 P2).
 		radial_menu_controller.unit_activated.connect(_on_solo_human_activated)
+		radial_menu_controller.unit_deactivated.connect(_cancel_table_coordinate)
 		radial_menu_controller.unit_activated.connect(func(gu) -> void: CoreActivation.close_session(self, gu.unit_id))   # one-core P3 step 36
 
 
@@ -16071,6 +16170,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_rpc_roll_result(int(payload.get("req", 0)), payload.get("faces", []))
 	elif type == "request_cancelled" and payload is Dictionary:
 		_rpc_request_cancelled(int(payload.get("req", 0)), str(payload.get("rs", "")))
+	elif type == "coordinate_activation" and payload is Dictionary:
+		_receive_coordinate(payload, _from_peer)
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_mismatch" and payload is Dictionary:
@@ -19527,6 +19628,8 @@ func _stain_is_vehicle(props: Dictionary) -> bool:
 
 ## Called when a remote peer changes unit activation
 func _on_remote_activation_updated(game_unit: GameUnit) -> void:
+	if game_unit != null and not game_unit.is_activated:
+		_cancel_table_coordinate(game_unit)
 	if radial_menu_controller:
 		radial_menu_controller._update_activated_markers(game_unit)
 	# Marked Activated remotely = that unit's activation is done — its trails fade
@@ -19540,7 +19643,12 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 		return
 	var slot := unit_owner_slot(game_unit.unit_properties)
 	var refusal := _seat_refusal(slot)
-	if refusal.is_empty():
+	if refusal.is_empty() and _coordinate_blocks(game_unit):
+		game_unit.deactivate()
+		radial_menu_controller._update_activated_markers(game_unit)
+		network_manager.broadcast_unit_activation(game_unit)
+	elif refusal.is_empty():
+		_solo_update_coordinate_hold()
 		await hotseat_record_activation(slot)
 	else:
 		# 3.3c: the token is authoritative — an OUT-OF-TURN activation fact is refused. The token
