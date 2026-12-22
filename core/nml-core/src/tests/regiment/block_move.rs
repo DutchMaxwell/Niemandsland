@@ -226,3 +226,17 @@ fn a_pivot_is_named_in_the_battle_log() {
     assert_eq!(pivots(NEW, [0.0, 12.0]), Vec::<String>::new(), "straight ahead");
     assert_eq!(pivots(OLD, [12.0, 12.0]), Vec::<String>::new(), "loose models do not pivot");
 }
+
+/// The step after an attack (Hit & Run) is a move of its own: when it turns the block, it hands out the same line.
+#[test]
+fn the_step_after_an_attack_names_its_pivot_too() {
+    let mut st = table("aofr", 10);
+    put(&mut st, 2, -8.0, 0.0); // the enemy stands to the right (-x), so the step away from it goes left (+x)
+    let statics = vec![crate::unit::UnitStatic { rules_epoch: NEW, hit_and_run_active: true, ..Default::default() }; 1];
+    let seams = crate::sim::Seams { rules_epoch: NEW, movement: true, hero_attach: true, ..Default::default() };
+    let (mut said, t) = (Vec::new(), board());
+    assert!(crate::sim::tray_hit_and_run_said(&statics, &mut st, 0, seams, crate::sim::Cover::Board(&t), true, &mut said), "the unit steps");
+    assert_eq!(said, vec![format!("Pivot: {} turns 90 degrees (up to 90)", st.profile(0).name)]);
+    let b = block(&st, 0).unwrap();
+    assert!(b.centre[0] > 1.0 * IN2M && b.centre[2].abs() < 1e-4, "the block stepped to its left: {b:?}");
+}

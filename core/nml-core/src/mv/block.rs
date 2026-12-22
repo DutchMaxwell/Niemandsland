@@ -4,23 +4,21 @@
 //! the way, or the 1" gap), the leg shortens in even steps down to a turn in place, and the block holds when no step
 //! passes. Every host model lands in its slot of the end pose (`regiment::slot_offsets`), joined Heroes ride the rigid
 //! frame, and the landing carries the new pose. The pose choice is ours (a free choice of the core); legality is the
-//! check's. Terrain is read through the trails (`placed_landing`: Dangerous ground), not yet as a refusal.
-use std::f64::consts::FRAC_PI_2;
-
+//! check's. A model's trail is the straight leg from where it stands after the pivot: the pivot costs no distance and
+//! ignores terrain, and a turn in place walks nothing. Terrain is read through the trails (`placed_landing`: Dangerous
+//! ground), not yet as a refusal.
 use super::step::{movers_of, placed_landing, Landing};
 use crate::geom::V3;
 use crate::regiment::{self, Block};
-use crate::regiment_move::{check, Mode, Pose};
+use crate::regiment_move::{check, Mode, Pose, MOVE_TURN_RAD};
 use crate::state::State;
 use crate::terrain::Terrain;
 use crate::IN2M;
 
 /// Our number of even steps between the full leg and a turn in place when the check refuses the end pose.
 const SHORTEN_STEPS: usize = 8;
-/// Our slack (metres) for "the goal is the block's own centre": no turn and no leg.
+/// Our slack (metres) for "the goal is the block's own centre" (no turn) and "level with it after the turn" (no leg).
 const AT_GOAL_M: f64 = 1e-6;
-/// Our slack (metres) for a slot end that differs from the rigid end: the trail gains a last step to the slot.
-const SLOT_STEP_M: f64 = 0.0005;
 
 /// The block move of unit `si` toward `dest` (world metres) within `band_in` inches, or `None` without a block. A Hero
 /// joined to a regiment stands in its block (Heroes & Units with Mixed Base Sizes), so the block always carries its joined
@@ -33,11 +31,12 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     } else {
         // Godot's facing: local +Z ahead is (sin, cos) in world (x, z)
         let d = dx.atan2(dz) - b.facing_rad;
-        d.sin().atan2(d.cos()).clamp(-FRAC_PI_2, FRAC_PI_2)
+        d.sin().atan2(d.cos()).clamp(-MOVE_TURN_RAD, MOVE_TURN_RAD)
     };
     let facing_rad = b.facing_rad + turn;
     let (s, c) = facing_rad.sin_cos();
-    let reach_m = (dx * s + dz * c).clamp(0.0, band_in.max(0.0) * IN2M);
+    let ahead_m = dx * s + dz * c;
+    let reach_m = if ahead_m <= AT_GOAL_M { 0.0 } else { ahead_m.min(band_in.max(0.0) * IN2M) };
     let name = &state.profile(si).name;
     let step = (0..=SHORTEN_STEPS).rev().find_map(|k| {
         let d = reach_m * k as f64 / SHORTEN_STEPS as f64;
@@ -46,22 +45,17 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     });
     let mut placed = state.clone();
     let mut trails = Vec::new();
-    if let Some(mv) = step {
-        let to = Block { centre: mv.path.to.centre, facing_rad: mv.path.to.facing_rad, ..b };
+    if let Some(mv) = &step {
+        // this mover turns first: the leg starts where the turned block stands, and the turn itself is walked by nobody
+        let [turned, to] = [mv.path.from.centre, mv.path.to.centre].map(|centre| Block { centre, facing_rad: mv.path.to.facing_rad, ..b });
         let (w, d) = regiment::base_m(state, si);
         let slots = regiment::slot_offsets(&vec![[w, d]; state.positions[si].len()], usize::from(b.frontage));
-        // `check` moves the host's models, then its joined Heroes': the order `movers_of` lists them in
-        for ((m, rigid), legs) in movers_of(state, si).iter().zip(&mv.placed).zip(&mv.legs) {
-            let end = if m.unit == si { let p = to.to_world(slots[m.model]); [p[0], rigid[1], p[2]] } else { *rigid };
-            // the walked route: the start, the end of each leg, and a last step into the slot when the rigid end is not it
+        for m in movers_of(state, si) {
             let here = state.positions[m.unit][m.model];
-            let mut trail: Vec<[f64; 2]> = std::iter::once([here[0], here[2]]).chain(legs.iter().map(|l| l[1])).collect();
-            let last = trail[trail.len() - 1];
-            if (last[0] - end[0]).hypot(last[1] - end[2]) > SLOT_STEP_M {
-                trail.push([end[0], end[2]]);
-            }
-            placed.positions[m.unit][m.model] = end;
-            trails.push(trail);
+            let l = if m.unit == si { slots[m.model] } else { b.to_local(here) };
+            let (start, end) = (turned.to_world(l), to.to_world(l));
+            placed.positions[m.unit][m.model] = [end[0], here[1], end[2]];
+            trails.push(if mv.path.distance_in > 0.0 { vec![[start[0], start[2]], [end[0], end[2]]] } else { Vec::new() });
         }
         let pose = placed.regiment[si].as_mut().expect("a block has a pose");
         pose.facing_rad = to.facing_rad;
@@ -69,5 +63,8 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     }
     let mut land = placed_landing(&placed, si, t, &trails, band_in, true, rules_epoch);
     land.pose = placed.regiment[si].map(|p| (si, p));
+    // `check` names the action in its line; `plain_move` does not know whether it runs an Advance or a Rush, so ours does not
+    land.notes.lines = step.iter().filter(|mv| mv.path.turn_rad != 0.0).map(|mv| format!("Pivot: {name} turns {:.0} degrees (up to {:.0})",
+        mv.path.turn_rad.abs().to_degrees(), MOVE_TURN_RAD.to_degrees())).collect();
     Some(land)
 }
