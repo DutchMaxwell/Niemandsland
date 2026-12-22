@@ -1813,9 +1813,8 @@ pub struct UnitStatic {
     pub solo_move_grant_mods: Option<SoloMoveGrantMods>,
     /// Versatile Reach (solo_controller.gd:1787-1789) — `Some(charge_bonus_in)`
     /// when the unit carries the rule, i.e. the CHARGE half of the per-activation
-    /// "pick one". The `range_bonus_in` half is NOT stamped: this core models no
-    /// shooting range bonus at all (state.rs:172-176, sim.rs:727-730), so a field
-    /// for it would claim coverage that does not exist.
+    /// "pick one". The `range_bonus_in` half rides `royal_legion_range_in` and every
+    /// ranged weapon's `reach_bonus_in` from `EPOCH_199_MARK_GRANTS`.
     /// "Versatile Reach Aura" is an UNMAPPED-registered name (primitive null, so
     /// `unit_rule_active` is false for it by construction, rules.rs:213-218); the
     /// import expands it to the base rule on the bearer AND its attached heroes
@@ -8702,7 +8701,24 @@ fn royal_legion_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -
             &format!("{}: +{:.0}\" shooting range, +{:.0}\" charge", p.name, range, charge),
         );
     }
+    // The range half of Versatile Reach: a unit never shoots and charges in one activation, so every shot has it. It adds
+    // to a range rule of another name (core rules 3.6.1: only instances of the SAME rule do not stack).
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        if let Some(vr) = versatile_reach_in(reg, p, "range_bonus_in", 4.0) {
+            range += vr;
+            range_rule = if range_rule.is_empty() { "Versatile Reach".into() } else { format!("{range_rule}, Versatile Reach") };
+        }
+    }
     (range, charge, range_rule)
+}
+
+/// One half of Versatile Reach (army books 3.6.1: "either get +4\" range when shooting, or move +2\" when charging"), `key` of
+/// its book entry; `None` without the rule. The Aura is read by its own name too: below epoch 6 nothing hands its bearer the rule.
+fn versatile_reach_in(reg: &mut Registries, p: &Profile, key: &str, default: f64) -> Option<f64> {
+    if !unit_rule_active(reg, p, "Versatile Reach") && !has_special_rule(&p.special_rules, "Versatile Reach Aura") {
+        return None;
+    }
+    Some(reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Versatile Reach").map_or(default, |e| e.param_f(key, default)))
 }
 
 /// DOOR-R: the Royal Legion family's range bonus of the unit `p` (`royal_legion_family_of`'s range half, what every ranged
@@ -9492,17 +9508,7 @@ impl UnitStatic {
             royal_legion_range_in: royal_legion.0,
             reach_grants: granted_reach_rules(reg, p, rules_epoch),
             royal_legion_charge_in: royal_legion.1,
-            versatile_reach_charge_in: if unit_rule_active(reg, p, "Versatile Reach")
-                || has_special_rule(&p.special_rules, "Versatile Reach Aura")
-            {
-                let map = reg.rules_for(&p.game_system);
-                Some(match map.lookup(&p.faction_folder, "Versatile Reach") {
-                    Some(e) => e.param_f("charge_bonus_in", 2.0),
-                    None => 2.0,
-                })
-            } else {
-                None
-            },
+            versatile_reach_charge_in: versatile_reach_in(reg, p, "charge_bonus_in", 2.0),
             rapid_charge_grant_in: if rule_on(rules_epoch, EPOCH_66_DISTANCE_TRUTH) {
                 reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Rapid Charge")
                     .map_or(0.0, |e| e.param_f("rush_mod", 0.0))
