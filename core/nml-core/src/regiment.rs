@@ -552,6 +552,65 @@ mod tests {
         Some(crate::state::RegimentPose { facing_rad, anchor: [1.0, 0.0, 2.0], frontage, start_models })
     }
 
+    const ARC: u32 = PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING;
+
+    /// Five models of `system` on 25 mm bases in one rank along x, facing +z (yaw 0), and an enemy model of 25 mm at `at`.
+    fn rank_and_target(system: &str, at: [f64; 3]) -> crate::state::State {
+        let mut st = posed(system, 5, pose(0.0, 5, 5));
+        st.positions[0] = (0..5).map(|i| [-0.05 + 0.025 * i as f64, 0.0, 0.0]).collect();
+        std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 5];
+        st.positions[2] = vec![at];
+        std::rc::Rc::make_mut(&mut st.radii)[2] = vec![0.0125];
+        st.positions[3] = Vec::new();
+        st
+    }
+
+    fn sighted(st: &crate::state::State, epoch: u32) -> i64 {
+        crate::sight::sighted_count(st, &[], &[], 0, 2, 24.0, false, true, shooting_arc(st, 0, epoch), epoch)
+    }
+
+    /// L3: a model's front arc runs from its base's front edge along the 45-degree rays out of its front corners; a
+    /// target base counts with any point inside, the ray itself included.
+    #[test]
+    fn a_models_front_arc_holds_a_base_ahead_or_touching_a_corner_ray() {
+        let arc = ModelArc { facing_rad: 0.0, half: [0.0125, 0.0125] };
+        let at = |p: [f64; 3], r: f64| arc.holds([0.0; 3], p, r);
+        assert!(at([0.0, 0.0, 0.5], 0.0) && at([0.3, 0.0, 0.3], 0.0), "ahead, and the point on the left corner ray");
+        assert!(!at([0.0, 0.0, -0.5], 0.0125) && !at([0.4, 0.0, 0.3], 0.0), "behind, and past the ray");
+        let off = 0.1 / std::f64::consts::SQRT_2; // the point (0.4, 0.3) lies this far from the ray
+        assert!(at([0.4, 0.0, 0.3], off + 1e-12) && !at([0.4, 0.0, 0.3], off - 1e-6), "a base reaching the ray counts");
+        let turned = ModelArc { facing_rad: std::f64::consts::PI, half: [0.0125, 0.0125] };
+        assert!(turned.holds([0.0; 3], [0.0, 0.0, -0.5], 0.0) && !turned.holds([0.0; 3], [0.0, 0.0, 0.5], 0.0));
+    }
+
+    /// From the epoch a target fully behind the rank has no shooter, though the unit still sees it; a target
+    /// off to the front-left is in the arc of only the two models nearest it; before the epoch every model sees both.
+    #[test]
+    fn only_models_with_the_target_in_their_front_arc_shoot_from_the_epoch() {
+        let behind = rank_and_target(REGIMENTS, [0.0, 0.0, -0.3]);
+        assert_eq!((sighted(&behind, ARC - 1), sighted(&behind, ARC)), (5, 0));
+        assert!(crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC - 1) && !crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC));
+        assert!(crate::sight::unit_sees(&behind, &[], 0, 2, ARC), "sight itself knows no arc");
+        assert!(front_arc_open(&behind, 0, 2, ARC - 1) && !front_arc_open(&behind, 0, 2, ARC));
+        assert_eq!(front_arc_count(&behind, 0, 2, ARC), Some((0, 5)));
+        let aside = rank_and_target(REGIMENTS, [0.13, 0.0, 0.1]);
+        assert_eq!((sighted(&aside, ARC - 1), sighted(&aside, ARC)), (5, 2));
+        assert_eq!(front_arc_count(&aside, 0, 2, ARC), Some((2, 5)));
+        assert_eq!(front_arc_count(&aside, 0, 2, ARC - 1), None);
+        assert_eq!(sighted(&aside, ARC), crate::sight::sighted_count(&aside, &[], &[], 0, 2, 24.0, true, true, shooting_arc(&aside, 0, ARC), ARC) - 3,
+            "Indirect waives the arc with the sight");
+    }
+
+    /// A Grimdark Future unit with the same geometry and pose has no block: its models see all round at every epoch.
+    #[test]
+    fn a_unit_of_another_system_with_the_same_geometry_keeps_its_all_round_sight() {
+        for at in [[0.0, 0.0, -0.3], [0.13, 0.0, 0.1]] {
+            let gf = rank_and_target("gf", at);
+            assert_eq!((sighted(&gf, ARC - 1), sighted(&gf, ARC)), (5, 5));
+            assert_eq!(front_arc_count(&gf, 0, 2, ARC), None);
+        }
+    }
+
     /// Design L14: the frame is the start frontage wide and reaches back to the last occupied rank; the anchor is its front
     /// edge's centre, so the centre lies half the depth behind it, turned with the tray.
     #[test]
@@ -897,64 +956,5 @@ mod tests {
         assert_eq!(ids(front_rows_models(&with_hero(12, 12, [50.0, 50.0]), 0)), [100, 0, 1, 2, 3, 4, 5]);
         assert_eq!(ids(front_rows_models(&with_hero(3, 10, [32.0, 32.0]), 0)), [0, 1, 2]);
         assert!(front_rows_models(&posed("aof", 10, pose(0.0, 5, 10)), 0).is_empty());
-    }
-
-    const ARC: u32 = PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING;
-
-    /// Five models of `system` on 25 mm bases in one rank along x, facing +z (yaw 0), and an enemy model of 25 mm at `at`.
-    fn rank_and_target(system: &str, at: [f64; 3]) -> crate::state::State {
-        let mut st = posed(system, 5, pose(0.0, 5, 5));
-        st.positions[0] = (0..5).map(|i| [-0.05 + 0.025 * i as f64, 0.0, 0.0]).collect();
-        std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 5];
-        st.positions[2] = vec![at];
-        std::rc::Rc::make_mut(&mut st.radii)[2] = vec![0.0125];
-        st.positions[3] = Vec::new();
-        st
-    }
-
-    fn sighted(st: &crate::state::State, epoch: u32) -> i64 {
-        crate::sight::sighted_count(st, &[], &[], 0, 2, 24.0, false, true, shooting_arc(st, 0, epoch), epoch)
-    }
-
-    /// L3: a model's front arc runs from its base's front edge along the 45-degree rays out of its front corners; a
-    /// target base counts with any point inside, the ray itself included.
-    #[test]
-    fn a_models_front_arc_holds_a_base_ahead_or_touching_a_corner_ray() {
-        let arc = ModelArc { facing_rad: 0.0, half: [0.0125, 0.0125] };
-        let at = |p: [f64; 3], r: f64| arc.holds([0.0; 3], p, r);
-        assert!(at([0.0, 0.0, 0.5], 0.0) && at([0.3, 0.0, 0.3], 0.0), "ahead, and the point on the left corner ray");
-        assert!(!at([0.0, 0.0, -0.5], 0.0125) && !at([0.4, 0.0, 0.3], 0.0), "behind, and past the ray");
-        let off = 0.1 / std::f64::consts::SQRT_2; // the point (0.4, 0.3) lies this far from the ray
-        assert!(at([0.4, 0.0, 0.3], off + 1e-12) && !at([0.4, 0.0, 0.3], off - 1e-6), "a base reaching the ray counts");
-        let turned = ModelArc { facing_rad: std::f64::consts::PI, half: [0.0125, 0.0125] };
-        assert!(turned.holds([0.0; 3], [0.0, 0.0, -0.5], 0.0) && !turned.holds([0.0; 3], [0.0, 0.0, 0.5], 0.0));
-    }
-
-    /// From the epoch a target fully behind the rank has no shooter, though the unit still sees it; a target
-    /// off to the front-left is in the arc of only the two models nearest it; before the epoch every model sees both.
-    #[test]
-    fn only_models_with_the_target_in_their_front_arc_shoot_from_the_epoch() {
-        let behind = rank_and_target(REGIMENTS, [0.0, 0.0, -0.3]);
-        assert_eq!((sighted(&behind, ARC - 1), sighted(&behind, ARC)), (5, 0));
-        assert!(crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC - 1) && !crate::sight::unit_can_shoot(&behind, &[], 0, 2, ARC));
-        assert!(crate::sight::unit_sees(&behind, &[], 0, 2, ARC), "sight itself knows no arc");
-        assert!(front_arc_open(&behind, 0, 2, ARC - 1) && !front_arc_open(&behind, 0, 2, ARC));
-        assert_eq!(front_arc_count(&behind, 0, 2, ARC), Some((0, 5)));
-        let aside = rank_and_target(REGIMENTS, [0.13, 0.0, 0.1]);
-        assert_eq!((sighted(&aside, ARC - 1), sighted(&aside, ARC)), (5, 2));
-        assert_eq!(front_arc_count(&aside, 0, 2, ARC), Some((2, 5)));
-        assert_eq!(front_arc_count(&aside, 0, 2, ARC - 1), None);
-        assert_eq!(sighted(&aside, ARC), crate::sight::sighted_count(&aside, &[], &[], 0, 2, 24.0, true, true, shooting_arc(&aside, 0, ARC), ARC) - 3,
-            "Indirect waives the arc with the sight");
-    }
-
-    /// A Grimdark Future unit with the same geometry and pose has no block: its models see all round at every epoch.
-    #[test]
-    fn a_unit_of_another_system_with_the_same_geometry_keeps_its_all_round_sight() {
-        for at in [[0.0, 0.0, -0.3], [0.13, 0.0, 0.1]] {
-            let gf = rank_and_target("gf", at);
-            assert_eq!((sighted(&gf, ARC - 1), sighted(&gf, ARC)), (5, 5));
-            assert_eq!(front_arc_count(&gf, 0, 2, ARC), None);
-        }
     }
 }
