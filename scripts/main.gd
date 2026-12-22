@@ -7786,7 +7786,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		var marked := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
 		if marked == null or options.is_empty():
 			return ""
-		return str(await _solo_ask_spot_markers(unit, marked, options.size() - 1))
+		return str(await _solo_ask_spot_markers(unit, marked, options.size() - 1, "spot_ap" if id.ends_with(":ap") else "spot"))
 	if id.get_slice(":", 0) == "tag_target":   # one-core-beats 6.1: human owner picks the Precision Tag target
 		return await _solo_ask_tag_target(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) != "takedown_model":
@@ -10998,14 +10998,14 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	human_attack_resolved.emit(attacker, melee)
 
 
-## The attacker's marker dialog (+/- stepper): how many of the target's `sm` markers to remove.
-func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int) -> int:
+## The attacker's marker dialog (+/- stepper): how many of the target's `sm` markers to remove (`mode`: what they give).
+func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int, mode: String) -> int:
 	var dlg := InterferenceDialog.new()
 	add_child(dlg)
 	var owner_key := _bind_owner_cancel(func() -> void:
 		if is_instance_valid(dlg):
 			dlg.cancel())
-	var spent: int = await dlg.ask(attacker.get_name(), "", target.get_name(), 0, 0, sm, "spot")
+	var spent: int = await dlg.ask(attacker.get_name(), "", target.get_name(), 0, 0, sm, mode)
 	if not owner_key.is_empty():
 		_solo_owner_cancel.erase(owner_key)
 	return spent

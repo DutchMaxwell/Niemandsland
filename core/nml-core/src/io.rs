@@ -443,6 +443,9 @@ pub struct PlainLedger {
     piercing_tag_markers: i64,
     #[serde(default)]
     piercing_tag_source: String,
+    /// `EPOCH_199_MARK_GRANTS` — `unit_properties["piercing_spot_markers"]`; absent and 0 in every older corpus.
+    #[serde(default)]
+    piercing_spot_markers: i64,
     /// C-12 — `unit_properties["piercing_tag_used"]` (`sim::tray_piercing_tag`): the bearer's
     /// once-per-game placement latch, the `second_wind_used` shape. Absent from every corpus recorded
     /// before this key, and `false` there — an old act replays with the tag unplaced, exactly as it did.
@@ -1227,6 +1230,7 @@ pub(crate) fn state_of(
         piercing_tag_used: vec![false; n],
         piercing_tag_markers: vec![0; n],
         piercing_tag_persistent: vec![false; n],
+        piercing_spot_markers: vec![0; n],
         piercing_spot_round: vec![-1; n],
         storm_used: Rc::new(vec![Vec::new(); n]),
         feats_used: Rc::new(vec![Vec::new(); n]),
@@ -1408,6 +1412,7 @@ pub fn fold_ledger(
     // the gate keeps the old spend-whole reading even if a future recorder
     // ever backfills the source key onto it.
     st.piercing_tag_markers[ui] = ledger.piercing_tag_markers;
+    st.piercing_spot_markers[ui] = ledger.piercing_spot_markers;
     st.piercing_tag_persistent[ui] =
         rule_on(rules_epoch, EPOCH_67_MARKERS_BURSTS) && ledger.piercing_tag_source == "Piercing Target";
     // C-12: the bearer's once-per-game latch folds too, so a replayed activation does not place the
@@ -1910,7 +1915,7 @@ mod tests {
         let mut st = state_of(LEDGER_PLAIN);
         let ledger: super::PlainLedger = serde_json::from_str(
             r#"{"buffs":[{"hit_mod":1,"spell":"X","duration":"once"}],"second_wind_used":true,
-            "spot_markers":2,"tag_markers":1,"spot_round":2,"storm_used":["Storm Attack"],
+            "spot_markers":2,"tag_markers":1,"piercing_spot_markers":3,"spot_round":2,"storm_used":["Storm Attack"],
             "teleport":{"used":true,"to":[0.1,0.2]},"growth":3}"#,
         )
         .expect("ledger");
@@ -1922,6 +1927,7 @@ mod tests {
         assert!(st.second_wind_used[1]);
         assert_eq!(st.spot_markers[1], 2);
         assert_eq!(st.tag_markers[1], 1);
+        assert_eq!(st.piercing_spot_markers[1], 3);
         assert_eq!(st.spot_round[1], 2);
         assert_eq!(st.storm_used[1], vec!["Storm Attack".to_string()]);
         assert!(st.teleport_used[1]);
