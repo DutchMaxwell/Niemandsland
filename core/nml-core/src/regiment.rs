@@ -208,6 +208,16 @@ pub fn full_rows(state: &State, u: usize) -> Option<usize> {
     Some((own + heroes) / usize::from(b.start_frontage))
 }
 
+/// The enemy rows unit `u` adds to its opponent's melee total (AoF: Regiments Advanced Rules v3.6.1, Melee Resolution:
+/// "plus the number of full rows the enemy unit has"): its `full_rows` from `PENDING_EPOCH_AOFR_FULL_ROWS`, 0 below it
+/// and for a unit without a block, so every other system keeps the plain wound count.
+pub fn melee_rows(state: &State, u: usize, rules_epoch: u32) -> i64 {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_FULL_ROWS) {
+        return 0;
+    }
+    full_rows(state, u).map_or(0, |r| r as i64)
+}
+
 /// The members in unit `u`'s two front rows once its ranks are closed, `(unit, model)` pairs; empty without a block
 /// (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes). Fitting joined Heroes stand first in
 /// the front row, side by side in join order, and push the unit's models back; the unit's models fill the free slots of

@@ -68,3 +68,18 @@ fn aof_counts_no_rows_at_the_epoch() {
     assert_eq!(loser, None);
     assert_eq!(line, "Melee result: Att took 0, Def took 0 — a draw — no morale test");
 }
+
+/// The planner's estimate (`expected_melee_morale`) reads the same totals: with no wounds either way, the eight
+/// Skeletons (one row against two) lose and, at Quality 4+, are Shaken from the epoch; one epoch below nobody tests.
+#[test]
+fn the_planners_estimate_counts_the_enemys_full_rows() {
+    for (epoch, shaken) in [(NEW, true), (OLD, false)] {
+        let (mut statics, mut st) = blocks("aofr", 10, 8);
+        statics[1].quality = 4;   // Quality 4+: the estimate fails a test at 0.5
+        let (su, tu) = (wounds_left(&st, 0), wounds_left(&st, 1));
+        let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+        expected_melee_morale(&mut st, &statics, 0, su, 1, tu, 0, 0.0, 0.0, seams);
+        assert_eq!((st.shaken[0], st.shaken[1]), (false, shaken), "at {epoch}");
+    }
+}
+
