@@ -1,4 +1,4 @@
-//! `PENDING_EPOCH_TURNED_OVAL_BASE`: an oval base is measured the way it stands. GF/AoF Advanced Rules v3.5.1 p.5,
+//! `PENDING_EPOCH_TURNED_OVAL_BASE`: an oval base is measured the way it stands. GF/AoF Advanced Rulebook v3.6.0 p.5,
 //! Measuring Distances: distances run "from/to the closest point of their bases". Godot's `rotation.y` = t takes the base's own +z to
 //! (sin t, cos t) on the table (x, z); below the epoch the base was measured at the opposite turn. Every reader that gets
 //! a live facing: the shared gap, shots in reach, the Scout gap of a deployment, its finish. A 70 x 105 mm base.
