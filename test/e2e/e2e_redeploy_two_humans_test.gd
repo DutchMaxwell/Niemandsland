@@ -12,6 +12,7 @@ var _main: Node
 var _root_before: Array
 var _answer := true
 var _asked: Array = []
+var _hold := false   # leave the card open
 
 
 func before_test() -> void:
@@ -24,6 +25,7 @@ func before_test() -> void:
 	_main.child_entered_tree.connect(_answer_prompt)
 	_asked = []
 	_answer = true
+	_hold = false
 
 
 func after_test() -> void:
@@ -35,7 +37,8 @@ func after_test() -> void:
 func _answer_prompt(node: Node) -> void:
 	if node is PromptCard and (node as PromptCard).title == "Re-Deployment":
 		_asked.append((node as PromptCard).title)
-		node.call_deferred("resolve", _answer)
+		if not _hold:
+			node.call_deferred("resolve", _answer)
 
 
 func _unit(pid: int, unit_name: String, at: Vector3, rules: Array = []) -> GameUnit:
@@ -105,3 +108,72 @@ func test_a_manual_table_starts_at_once(timeout := 120000) -> void:
 	await _press_start()
 	assert_int(_asked.size()).is_equal(0)
 	assert_bool(_playing()).is_true()
+
+
+func _open_cards() -> int:
+	return _main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and (c as PromptCard).visible \
+			and (c as PromptCard).title == "Re-Deployment" and not c.is_queued_for_deletion()).size()
+
+
+## A load while the question or the move is pending closes the card, records nothing and asks afresh.
+func test_a_load_clears_an_open_question_and_a_pending_move(timeout := 120000) -> void:
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var friend := _unit(1, "Friend", Vector3(-0.3, 0, 0.3))
+	_hold = true
+	await _press_start()
+	assert_int(_open_cards()).is_equal(1)
+	Setup.load_replaces_table(_main)
+	await _runner.simulate_frames(6)
+	assert_int(_open_cards()).override_failure_message("the load closes the card").is_equal(0)
+	assert_int(_count("passes")).override_failure_message("a closed card is no Pass").is_equal(0)
+	_hold = false
+	await _press_start()
+	Setup.load_replaces_table(_main)
+	E2EBoot.place_unit_at(friend, Vector3(-0.3, 0, -0.3))
+	await _press_start()
+	assert_int(_count("removes")).is_equal(0)
+	assert_int(_asked.size()).override_failure_message("asked afresh after each load").is_equal(3)
+
+
+## Next Round is closed before the battle starts, and a unit put back where it was (what Undo does) is no re-deployment.
+func test_next_round_and_a_move_taken_back_change_nothing(timeout := 120000) -> void:
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var friend := _unit(1, "Friend", Vector3(-0.3, 0, 0.3))
+	await _press_start()
+	var rnd: int = _main.opr_army_manager.current_round
+	Setup.press_next_round(_main)
+	await _runner.simulate_frames(4)
+	assert_int(_main.opr_army_manager.current_round).is_equal(rnd)
+	assert_bool(_playing()).is_false()
+	E2EBoot.place_unit_at(friend, Vector3(-0.3, 0, -0.3))
+	E2EBoot.place_unit_at(friend, Vector3(-0.3, 0, 0.3))
+	await _press_start()
+	assert_int(_count("removes")).is_equal(0)
+	assert_int(_asked.size()).override_failure_message("nothing moved: asked again").is_equal(2)
+
+
+## A joined Hero moves with its unit and is no second unit.
+func test_a_joined_hero_counts_with_its_unit(timeout := 120000) -> void:
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var friend := _unit(1, "Friend", Vector3(-0.3, 0, 0.3))
+	var hero := _unit(1, "Captain", Vector3(-0.27, 0, 0.3), ["Hero"])
+	friend.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = friend
+	await _press_start()
+	E2EBoot.place_unit_at(friend, Vector3(-0.3, 0, -0.3))
+	E2EBoot.place_unit_at(hero, Vector3(-0.27, 0, -0.3))
+	_answer = false
+	await _press_start()
+	assert_int(_count("Re-Deployment: P1 removes Friend and deploys it again")).is_equal(1)
+
+
+## The side that activates next opens, not always player 1.
+func test_the_side_that_activates_next_opens(timeout := 120000) -> void:
+	_unit(1, "Alpha", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	_unit(2, "Charlie", Vector3(0.3, 0, 0), ["Re-Deployment"])
+	Setup.turn_to(_main, 2)
+	_answer = false
+	await _press_start()
+	var passes: Array = _main.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])) \
+			.filter(func(t: String) -> bool: return t.contains("passes"))
+	assert_array(passes).contains_exactly(["Re-Deployment: P2 passes", "Re-Deployment: P1 passes"])

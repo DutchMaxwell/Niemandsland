@@ -15848,6 +15848,7 @@ func _on_save_completed(path: String) -> void:
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table() -> void:
+	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
 	_solo_deploy_ui_hide()
 
@@ -18317,7 +18318,7 @@ func _on_start_game_pressed() -> void:
 func _on_game_phase_changed(phase: int) -> void:
 	_deploy_down.clear()   # a new deployment counts its placements afresh
 	if phase != OPRArmyManager.GamePhase.PLAYING:
-		_redeploy_setup.reset()
+		_redeploy_setup.reset(self)
 	_deploy_first_slot = 0
 	if _roll_off != null:
 		_roll_off.reset()   # a new deployment rolls off again
