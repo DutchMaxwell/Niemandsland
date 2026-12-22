@@ -4419,14 +4419,12 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 	var s: Dictionary = _sessions[gu.unit_id]
 	var at: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
-	var r: Dictionary = core.check_move(int(s["handle"]), gu.unit_id,
-		{"mode": mode, "positions": PackedVector3Array(at), "trails": trails, "bounding_in": rolled_inches(gu)},
-		main.object_manager._strict_movement_enforced())
+	var r := _check_drop(main, gu, {"mode": mode, "positions": PackedVector3Array(at), "trails": trails})
 	if not bool(r.get("ok", false)):
 		return r
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
 		+ [{"t": "placed", "positions": at, "trails": trails}]
-	s["overrun"] = (r.get("lines", []) as Array).any(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "move_overrun")
+	s.erase("overrun")
 	# Plan step 27-pre P3: the core listed a jump for this placement, so it rolls it when the activation resolves
 	s["core_jump"] = (r.get("lines", []) as Array).any(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "jump")
 	if CoreSlice.carries(gu, ["Strafing"]) and not table_struck(gu):   # P4.D-37c: sticky for the activation (one strike, one resolver)
@@ -4449,31 +4447,41 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 		s["table_strike"] = not pick.is_empty() and bool(pick.get("unsupported_target", false))
 		if bool(s["table_strike"]):
 			s["strafe_receipt"] = pick
-	s.erase("pick_line")
-	for line in r.get("lines", []):
-		if str(line["rule"]) == "versatile_reach": s["pick_line"] = str(line["text"])   # the charge itself says it, once
-		else: main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
+	_say_drop(main, s, r.get("lines", []))
 	return r
+
+
+## The core's check of a drop of `gu` (`mode`, `positions`, `trails`; `target` = the enemy the player names for a Charge that
+## already stands) with the inches the unit rolled. {} without a core.
+static func _check_drop(main, gu: GameUnit, drop: Dictionary) -> Dictionary:
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
+	return {} if core == null else core.check_move(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
+		drop.merged({"bounding_in": rolled_inches(gu)}), main.object_manager._strict_movement_enforced())
+
+
+## The lines of an accepted drop. The Versatile Reach pick waits for the charge, which says it once. `named` (the player names
+## the target of a drop that spoke already): the overrun alone is new, and only when the drop had none (Enforce off).
+static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void:
+	var said: bool = named and s.get("overrun", false)
+	s.erase("pick_line")
+	for line in lines:
+		var rule := str(line["rule"])
+		if rule == "move_overrun": s["overrun"] = true
+		if rule == "versatile_reach": s["pick_line"] = str(line["text"])
+		elif not named or (rule == "move_overrun" and not said):
+			main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
 
 
 ## A Charge drop that touches two enemies is held to the longer of its two bands. The one the player then names is the target,
 ## so the core holds the same drop to the band against that enemy (Melee Shrouding cuts it). "" or the core's reason.
 static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> String:
 	var s: Dictionary = _sessions.get(gu.unit_id, {})
-	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	var drops := (s.get("transcript", []) as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
-	if core == null or drops.is_empty():
-		return ""
-	var r: Dictionary = core.check_move(int(s["handle"]), gu.unit_id, {"mode": AiDecision.Action.CHARGE, "positions": PackedVector3Array(drops[-1]["positions"]),
-		"trails": drops[-1].get("trails", []), "bounding_in": rolled_inches(gu), "target": target.unit_id}, main.object_manager._strict_movement_enforced())
-	if not bool(r.get("ok", false)):
-		return str(r.get("reason", ""))
-	s.erase("pick_line")
-	for line in r.get("lines", []):
-		if str(line["rule"]) == "versatile_reach": s["pick_line"] = str(line["text"])   # the pick against this enemy
-		elif str(line["rule"]) == "move_overrun" and not bool(s.get("overrun", false)):   # Enforce off: the drop itself did not say it
-			main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
-	return ""
+	if drops.is_empty(): return ""
+	var r := _check_drop(main, gu, {"mode": AiDecision.Action.CHARGE, "positions": PackedVector3Array(drops[-1]["positions"]),
+		"trails": drops[-1].get("trails", []), "target": target.unit_id})
+	if bool(r.get("ok", false)): _say_drop(main, s, r["lines"], true)
+	return str(r.get("reason", ""))
 
 
 ## Step 66 (MOVE_GAPS 5): per alive model of `gu` (get_alive_models() order) the path it walked this activation, as the
