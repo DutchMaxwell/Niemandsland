@@ -437,6 +437,8 @@ const EPOCH_161_FATIGUED_IMPACT_EV := 161
 ## Mirror of the core's `EPOCH_175_AOFS_DEPLOY_ANY_EDGE` (175): AoFS Advanced 3.6.1 lets the
 ## roll-off winner choose any one table edge. The table offers the four edges from this epoch on.
 const EPOCH_175_AOFS_DEPLOY_ANY_EDGE := 175
+## Second Wind uses are recorded separately for each army from this epoch.
+const EPOCH_199_MARK_GRANTS := 199
 ## Mirror of the core's `PENDING_EPOCH_AOFR_BLOCK_MOVE`: from it an AoF: Regiments square or rectangular base carries
 ## its own width and depth to the core (`BattleSim._unit_profile`, `SoloController._deploy_base_rows`).
 const EPOCH_AOFR_BLOCK_MOVE := 201
@@ -1067,6 +1069,15 @@ static func _charge_illegal_matrix(state: Dictionary) -> Dictionary:
 	return out
 
 
+## Snapshot each army once. Earlier recordings repeated the computer's count on every unit.
+static func second_wind_counts(rule_state: Dictionary, round_no: int, computer: int) -> Dictionary:
+	var counts := {}
+	for slot in rule_state["second_wind_start"]:
+		var seat := int(slot) if rules_epoch >= EPOCH_199_MARK_GRANTS else computer
+		counts[slot] = SoloController.second_wind_uses(rule_state, round_no, seat, computer)
+	return counts
+
+
 ## NML-1073 M2-0d: the per-unit LIVE reads SoloController.charge_candidate_illegal makes
 ## (solo_controller.gd:1434-1447) that state_to_plain does not already carry, written into the
 ## PLAIN unit dicts so BattleSim.charge_illegal_plain can answer the gate for an ARBITRARY
@@ -1106,7 +1117,7 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 		var slot := str(int(u.unit_properties.get("player_id", 0)))
 		if state.get("second_wind_start", {}).has(slot):
 			pu.ledger["second_wind_start"] = int(state.second_wind_start[slot])
-			pu.ledger["second_wind_uses"] = state.second_wind_uses
+			pu.ledger["second_wind_uses"] = state.second_wind_uses[slot]
 
 
 ## NML-1152 step 10: the per-unit LEDGERS the table keeps BETWEEN activations — absent from

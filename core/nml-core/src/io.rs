@@ -1218,7 +1218,7 @@ pub(crate) fn state_of(
         reinforcement_used: vec![false; n],
         second_wind_start: Default::default(),
         second_wind_round: -1,
-        second_wind_uses: 0,
+        second_wind_uses: Default::default(),
         sidestep_budget: plain.sidestep_budget,
         limited_used: Rc::new(vec![Vec::new(); n]),
         // C-12: the `used` flag folds from the ledger below (the bearer's once-per-game placement
@@ -1372,8 +1372,7 @@ pub fn fold_ledger(
     st.second_wind_used[ui] = ledger.second_wind_used;
     if let Some(count) = ledger.second_wind_start.filter(|_| crate::sim::tracks_second_wind_start(rules_epoch)) {
         Rc::make_mut(&mut st.second_wind_start).insert(st.player[ui], count);
-        st.second_wind_round = st.round;
-        st.second_wind_uses = ledger.second_wind_uses;
+        st.set_second_wind_uses(rules_epoch, st.player[ui], ledger.second_wind_uses);
     }
     st.surprise_attack_used[ui] = ledger.surprise_attack_used;
     st.reinforcement_used[ui] = ledger.reinforcement_used;

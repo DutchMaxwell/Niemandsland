@@ -5835,12 +5835,8 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// (a declared simplification, not a silent one: with ≤6 carriers and a cap
 /// of ≤2 per round, the tie-break rarely changes the outcome).
 ///
-/// FIRE GATE — the table's check is scoped to a SINGLE fixed `ai_slot` (the
-/// SoloController's one configured AI opponent, a UI-layer restriction, not a
-/// rule one). This core has no `ai_slot`/`human_slot` split — both players
-/// share the same symmetric `resolve_with` seam — so the port applies the
-/// identical carrier/cap/pick logic to the ACTING side (`next.player[si]`)
-/// once NEITHER side has a unit left that can still activate.
+/// Check the acting army once neither side has a unit left to activate.
+/// Before epoch 199, both armies drew from one round count in the core.
 ///
 /// Historical gap at the time of the rollout port (since closed, see
 /// e2e_arena_second_wind_test.gd for both seats):
@@ -5926,20 +5922,17 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epo
             best = Some((i, state.alive[i]));
         }
     }
-    let uses = if state.second_wind_round == state.round { state.second_wind_uses } else { 0 };
+    let uses = state.second_wind_uses_at(epoch, player);
     if !pool.open(uses, state.second_wind_start.get(&player).copied()) {
         return None;
     }
     best.map(|(i, _)| i)
 }
 
-fn spend_second_wind(next: &mut State, i: usize) {
-    if next.second_wind_round != next.round {
-        next.second_wind_round = next.round;
-        next.second_wind_uses = 0;
-    }
-    let spend = SecondWindSpend::new(next.second_wind_uses);
-    next.second_wind_uses = spend.uses;
+fn spend_second_wind(next: &mut State, i: usize, epoch: u32) {
+    let player = next.player[i];
+    let spend = SecondWindSpend::new(next.second_wind_uses_at(epoch, player));
+    next.set_second_wind_uses(epoch, player, spend.uses);
     next.second_wind_used[i] = spend.used;
     next.activated[i] = spend.activated;
     next.fatigued[i] = spend.fatigued;
@@ -17416,7 +17409,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
     let round_open = (0..next.units()).any(|i| next.can_activate(i, next.player[i], seams.hero_attach, seams.rules_epoch));
     if !round_open {
         if let Some(bi) = second_wind_candidate(statics, &next, next.player[si], seams.rules_epoch) {
-            spend_second_wind(&mut next, bi);
+            spend_second_wind(&mut next, bi, seams.rules_epoch);
         }
     }
     // NML-1073 M3-5: the sight matrix follows the MODELS. `refresh_los_pairs`
