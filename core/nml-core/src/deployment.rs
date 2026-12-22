@@ -5538,11 +5538,12 @@ pub enum DeployBreak {
 
 /// Warn and allow (AoF: Regiments Advanced Rules v3.6.1, General Movement: never within 1" of models from other units;
 /// spec RG-13): the nearest base of `others`, every other unit's on the table, to a block placed by hand, when it stands
-/// closer than 1". The door asks from `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`.
+/// closer than 1". A base without a place (not finite) is not on the table. The door asks from
+/// `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`.
 pub fn block_too_close(block: &[JudgedBase], others: &[JudgedBase]) -> Option<DeployBreak> {
     const KEEP_OFF_IN: f64 = 1.0;
     let gaps = others.iter().enumerate().flat_map(|(other, o)| block.iter().map(move |m| (m.gap_in(o), other)));
-    gaps.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|g| g.0 < KEEP_OFF_IN - 1e-6).map(|(gap_in, other)| DeployBreak::TooClose { gap_in, other })
+    gaps.filter(|g| g.0.is_finite()).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|g| g.0 < KEEP_OFF_IN - 1e-6).map(|(gap_in, other)| DeployBreak::TooClose { gap_in, other })
 }
 
 /// Warn and allow (rules 3.6 p.6, "fully within 12 in of the own table edge"; Scouts "fully within" the band past it and

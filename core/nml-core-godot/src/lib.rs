@@ -4029,7 +4029,8 @@ impl NmlCore {
         let bases = |k: &str| -> Vec<JudgedBase> {
             let f = |b: &serde_json::Value, i: usize| b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0);
             q[k].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(|b| JudgedBase {
-                pos: (f(b, 0), f(b, 1)), radius: f(b, 2), oval: b.get(3).and_then(|v| v.as_bool()).unwrap_or(false),
+                // an empty row (a model without a node) has no place on the table
+                pos: (b.get(0).and_then(serde_json::Value::as_f64).unwrap_or(f64::NAN), f(b, 1)), radius: f(b, 2), oval: b.get(3).and_then(|v| v.as_bool()).unwrap_or(false),
                 semi_x: f(b, 4), semi_z: f(b, 5), yaw: f(b, 6) as f32,
                 square: block_on && b.get(7).and_then(|v| v.as_bool()).unwrap_or(false),
             }).collect()

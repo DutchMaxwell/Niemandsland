@@ -18159,17 +18159,13 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 		var base := _judged_base(m as ModelInstance)
 		if not base.is_empty():
 			unit_bases.append(base)
-	var others: Array = []   # a regiment's block keeps 1" from every other unit: their bases, and whose each one is
-	var whose: Array = []
-	for u in opr_army_manager.get_all_game_units() if opr_army_manager.regiments.has(gu.unit_id) else []:
-		var ou := u as GameUnit
-		if ou != gu and not gu.get_attached_heroes().has(ou) and not SoloController.unit_in_reserve(ou) and not _unit_is_off_table(ou, _table_rect()):
-			for m in ou.get_alive_models():
-				others.append(_judged_base(m as ModelInstance))
-				whose.append(ou)
+	var others: Array = []   # [base, its unit] of every other unit on the table: a regiment's block keeps 1" from them
+	for u: GameUnit in opr_army_manager.get_all_game_units() if opr_army_manager.regiments.has(gu.unit_id) else []:
+		if u != gu and not gu.get_attached_heroes().has(u) and not SoloController.unit_in_reserve(u) and not _unit_is_off_table(u, _table_rect()):
+			others.append_array(u.get_alive_models().map(func(m: ModelInstance) -> Array: return [_judged_base(m), u]))
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
-	var q := {"unit": unit_bases, "others": others,
+	var q := {"unit": unit_bases, "others": others.map(func(o: Array) -> Array: return o[0]),
 		"scout": scout, "enemies": enemies, "enemy_facts": facts, "epoch": AiActRecorder.rules_epoch,
 		"area": "style" if kind == 3 or not drawn.is_empty() else ("custom" if kind == 2 else ("edge_x" if axis == "x" else "edge")),
 		"board_d_in": _deploy_board_in().y, "neg_z": neg_z, "board_w_in": _deploy_board_in().x, "neg_x": first and axis == "x",
@@ -18185,7 +18181,7 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 		"outside_zone":
 			return "stands outside its deployment zone — units deploy fully within it"
 		"too_close":
-			return "stands %.1f\" from %s — units keep 1\" from other units" % [float(why["gap_in"]), (whose[int(why["other"])] as GameUnit).get_name()]
+			return "stands %.1f\" from %s — units keep 1\" from other units" % [float(why["gap_in"]), (others[int(why["other"])][1] as GameUnit).get_name()]
 		"past_edge":
 			# Preserve a visible breach even when the displayed distance rounds to the limit.
 			var far := float(why["far_in"])
@@ -18210,12 +18206,12 @@ func _judged_base(mi: ModelInstance) -> Array:
 	var p: Vector3 = mi.node.global_position
 	var shape := SeparationChecker.shape_for_model(mi)
 	var oval := shape != null and shape.kind == SeparationChecker.BaseShape.Kind.OVAL
-	var r := SoloController.model_base_radius_m(mi)
-	if mi.unit is GameUnit and opr_army_manager.regiments.has((mi.unit as GameUnit).unit_id):
-		var props: Dictionary = (mi.unit as GameUnit).unit_properties
-		return [p.x, p.z, r, false, float(props.get("base_width_mm", 2000.0 * r)) / 2000.0,
-			float(props.get("base_depth_mm", 2000.0 * r)) / 2000.0, mi.node.global_rotation.y, true]
-	return [p.x, p.z, r, oval, shape.semi_x if oval else 0.0, shape.semi_z if oval else 0.0, shape.yaw if oval else 0.0, false]
+	var gu := mi.unit as GameUnit
+	if gu != null and opr_army_manager.regiments.has(gu.unit_id):   # the tray's own base size (RegimentTray.collect_members)
+		return [p.x, p.z, SoloController.model_base_radius_m(mi), false, float(gu.unit_properties.get("base_width_mm", 25)) * 0.0005,
+			float(gu.unit_properties.get("base_depth_mm", 25)) * 0.0005, mi.node.global_rotation.y, true]
+	return [p.x, p.z, SoloController.model_base_radius_m(mi), oval, shape.semi_x if oval else 0.0,
+		shape.semi_z if oval else 0.0, shape.yaw if oval else 0.0]
 
 
 ## Warn and allow (29.11., #3864): a drop that puts a unit on the table for the first time this deployment and breaks the

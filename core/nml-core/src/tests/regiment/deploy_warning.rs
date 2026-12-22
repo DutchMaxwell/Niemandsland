@@ -58,5 +58,7 @@ fn a_block_keeps_an_inch_from_other_units() {
     let r = 0.016;
     let beside = |g: f64| round(wide_in / 2.0 + g + r / IN2M, -18.0, r);
     assert_eq!(near(&[round(20.0, 0.0, r), beside(1.01)]), None);
-    assert!(matches!(near(&[round(20.0, 0.0, r), beside(0.5)]), Some(DeployBreak::TooClose { gap_in, other: 1 }) if (gap_in - 0.5).abs() < 1e-6));
+    let nowhere = round(f64::NAN, 0.0, r); // a model without a place on the table
+    assert!(matches!(near(&[nowhere, beside(0.5)]), Some(DeployBreak::TooClose { gap_in, other: 1 }) if (gap_in - 0.5).abs() < 1e-6));
+    assert_eq!(near(&[nowhere]), None);
 }
