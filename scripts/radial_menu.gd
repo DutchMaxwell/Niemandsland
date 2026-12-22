@@ -200,6 +200,8 @@ func _label_layout(font: Font) -> Array:
 		var label := _items[i].label
 		var head := label.get_slice(" (", 0).get_slice(" — ", 0)
 		var sp := head.find(" ", head.length() / 2 - 1)
+		if sp < 0:
+			sp = head.rfind(" ")   # the only space sits before the middle ("Undo activation")
 		var two := head.substr(0, sp) + "\n" + head.substr(sp + 1) if sp > 0 else head
 		var text := ""
 		var spot: Array = []

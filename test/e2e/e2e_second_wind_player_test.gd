@@ -13,6 +13,7 @@ const P2_LINE := Vector3(0.30, 0.0, -0.20)
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _ring_titles := {}   # id -> label of the last ring `_ring` read
+var _ring_drawn := {}    # id -> the text its wedge shows (lines joined)
 var _root_before: Array
 
 
@@ -148,6 +149,11 @@ func _ring(unit: GameUnit) -> Array:
 	_ring_titles = {}
 	for i in _main.radial_menu_controller.radial_menu._items:
 		_ring_titles[i.id] = i.label
+	var menu: Node = _main.radial_menu_controller.radial_menu
+	var drawn: Array = menu.call("_label_layout", menu.get("_font"))
+	_ring_drawn = {}
+	for k in ids.size():
+		_ring_drawn[ids[k]] = str(drawn[k][0]).replace("\n", " ")
 	_main.radial_menu_controller.radial_menu.close()
 	return ids
 
@@ -163,6 +169,8 @@ func test_on_their_turn_a_player_starts_a_spent_carrier_again(timeout := 120000)
 	assert_array(ring).override_failure_message("the spent carrier's ring offers no Second Wind: %s" % [ring]) \
 		.contains(["solo_second_wind"])
 	assert_str(_ring_titles.get("toggle_activate", "")).override_failure_message("two entries read alike: %s" % [_ring_titles]) \
+		.is_equal("Undo activation")
+	assert_str(_ring_drawn.get("toggle_activate", "")).override_failure_message("the wedge cuts the word: %s" % [_ring_drawn]) \
 		.is_equal("Undo activation")
 	if not _main.has_method("solo_begin_second_wind"):
 		return
