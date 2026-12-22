@@ -33,6 +33,14 @@ func _card() -> PromptCard:
 	return null
 
 
+## The units the round's last question offers a second activation, as its buttons name them.
+func _second_wind_offers() -> Array:
+	for c in t.main.find_children("*", "CanvasLayer", true, false):
+		if c is PromptCard and c.title.begins_with("Second Wind") and not c.is_queued_for_deletion():
+			return c.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text).filter(func(s: String) -> bool: return s.begins_with("Activate"))
+	return []
+
+
 ## Two units of player 1 that may withdraw, and one of the other side that has acted: "H" two players at one table, "S"
 ## against the computer, "O" the host of an online room.
 func _setup(seat: String, sys := "gff") -> void:
@@ -63,17 +71,18 @@ func _nodes(u: GameUnit) -> Array:
 	return u.get_alive_models_with_attached().map(func(m: ModelInstance) -> Node3D: return m.node)
 
 
-## Every model of `u` can be seen, stands on the ground of its army tray and touches no other model there.
+## Every model of `u` can be seen, stands in the Ambush field of its army tray, clear of the field's name, and touches no
+## other model there.
 func _assert_waits_on_tray(u: GameUnit) -> void:
-	var tray: Node3D = t.main.opr_army_manager.army_trays.get(1)
+	var tray: Dictionary = t.main.opr_army_manager._get_tray_position_and_bounds(1)
+	var field := Rect2(tray.position.x - tray.bounds.x / 2.0, tray.position.z + tray.bounds.y / 6.0, tray.bounds.x / 2.0, tray.bounds.y / 3.0 - 0.03)
 	var half := Vector2(t.main.table.table_size.x, t.main.table.table_size.y) * 0.1524
 	for node: Node3D in _nodes(u):
 		assert_bool(node.is_visible_in_tree()).override_failure_message("%s cannot be seen, so it cannot be placed" % u.get_name()).is_true()
 		var at := node.global_position
 		assert_bool(absf(at.x) < half.x and absf(at.z) < half.y).override_failure_message("%s still stands on the table" % u.get_name()).is_false()
 		assert_float(at.y).is_equal_approx(0.0, 0.01)
-		if tray != null:
-			assert_float(at.distance_to(tray.global_position)).override_failure_message("%s is not on its tray" % u.get_name()).is_less(0.58)
+		assert_bool(field.has_point(Vector2(at.x, at.z))).override_failure_message("%s is not in the tray's Ambush field: %s" % [u.get_name(), at]).is_true()
 		for other: GameUnit in t.main.opr_army_manager.get_all_game_units():
 			for o: Node3D in _nodes(other):
 				if o != node:
@@ -120,6 +129,21 @@ func test_a_regiment_goes_as_one_block() -> void:
 	assert_float(tray.global_position.distance_to((first.models[0].node as Node3D).global_position)).is_less(0.15)
 
 
+## Twenty models are wider than the tray's Ambush field: the unit waits elsewhere on the tray, all of it.
+func test_a_unit_wider_than_the_ambush_field_waits_on_the_tray_too() -> void:
+	await _setup("H")
+	var mob: GameUnit = t.unit("gff", 1, "Mob", 20, 1, 4, 0, {}, ELUSIVE)
+	await _ends(first)
+	await _ends(mob)
+	var tray: Dictionary = t.main.opr_army_manager._get_tray_position_and_bounds(1)
+	var whole := Rect2(Vector2(tray.position.x, tray.position.z) - tray.bounds / 2.0, tray.bounds)
+	for node: Node3D in _nodes(mob):
+		var at := Vector2(node.global_position.x, node.global_position.z)
+		assert_bool(whole.has_point(at)).override_failure_message("a model of the wide unit is off its tray: %s" % at).is_true()
+		for other: Node3D in _nodes(first):
+			assert_float(at.distance_to(Vector2(other.global_position.x, other.global_position.z))).override_failure_message("two units stand in each other").is_greater(0.0249)
+
+
 func test_only_the_placed_unit_returns(seat: String, test_parameters := [["H"], ["S"]]) -> void:
 	await _setup(seat)
 	await _ends(first)
@@ -142,6 +166,25 @@ func test_nothing_returns_when_nothing_was_placed() -> void:
 	await t.runner.simulate_frames(20)
 	assert_bool(SoloController.unit_in_reserve(first) and SoloController.unit_in_reserve(second)).is_true()
 	assert_bool(Reserve.prompt_open(t.main)).override_failure_message("asked again").is_true()
+
+
+## The end of a round's last activation: the withdrawal, then Second Wind, then the round closes. The unit that has just left
+## the table is not offered a second activation.
+@warning_ignore("unused_parameter")
+func test_second_wind_does_not_offer_the_withdrawn_unit(seat: String, test_parameters := [["H"], ["S"]]) -> void:
+	await _setup(seat)
+	for u: GameUnit in [first, second]:
+		u.unit_properties["special_rules"] = ELUSIVE + ["Inquisitorial Agent"]
+		u.unit_properties["faction_folder"] = "human_inquisition"
+	await _ends(first, false)
+	assert_array(_second_wind_offers()).override_failure_message("asked before the round's last activation").is_empty()
+	await _ends(second)
+	await _wait_until(func() -> bool: return not _second_wind_offers().is_empty())
+	assert_array(_second_wind_offers()).is_equal(["Activate First again"])
+	assert_int(t.main.opr_army_manager.current_round).override_failure_message("the round closed under the question").is_equal(1)
+	(t.main.get_node(NodePath(SecondWindPrompt.CARD_NAME)) as PromptCard).resolve(-1)
+	await _next_round_asks()
+	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
 
 
 ## The undo and an un-mark by hand reach the move and the mark, not the withdrawal: the unit stays off the table.
