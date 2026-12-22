@@ -1376,7 +1376,7 @@ pub const EPOCH_181_JOINED_HERO_TARGET_HOST: u32 = 181;
 /// that melee only. Below 182 the grant never lands, so every earlier recording replays byte-exact.
 pub const EPOCH_182_GFF_MELEE_MARK: u32 = 182;
 
-/// the casualty pick keeps the group coherent (GF / AoF Core Rules v3.6.1 p.1 Coherency) for
+/// The casualty pick keeps the group coherent (GF / AoF Core Rules v3.6.1 p.1 Coherency) for
 /// every group of three or more bodies. `casualty::chain_casualty_order` skipped the pick for a unit of two models without
 /// counting its joined Heroes, so two models with a joined Hero lost the middle model and split. From 183 the short cut
 /// counts the whole group (host models plus joined Heroes); below 183 every recording replays its order.
@@ -1402,20 +1402,20 @@ pub const EPOCH_185_TRAY_FATIGUE_TEST: u32 = 185;
 /// record carries the same `ap_mod`, and the attack that uses it names the spell; below 186 the cast lands without effect.
 pub const EPOCH_186_TRAY_AP_ONCE: u32 = 186;
 
-/// the solo opponent places its own objective markers by the Solo & Co-op procedure (GF / AoF Advanced
+/// The solo opponent places its own objective markers by the Solo & Co-op procedure (GF / AoF Advanced
 /// Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56, Objectives Set Up): a rolled one of six
 /// equal cells of the allowed area, its centre, or a move toward a second rolled cell just far enough to be legal
 /// (`objectives::generate_solo`). Below 187, and on a human's turn, the seeded legal draw places the marker as recorded.
 pub const EPOCH_187_SOLO_OBJECTIVE_SQUARES: u32 = 187;
 
-/// the solo opponent picks its next activation by three deployment-edge sections (GF / AoF Advanced
+/// The solo opponent picks its next activation by three deployment-edge sections (GF / AoF Advanced
 /// Rulebook v3.6.0, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1, Solo & Co-op "Activation Order"): a D3 picks
 /// one of three equal sections along the AI's deployment-zone edge, an empty section passes clockwise, a die picks the
 /// unit (`ai_sections::pick`). The v3.5.1 overlay that activated Counter units last in their section is in no 3.6 book
 /// and ends here. Below 188 the table's two halves split at the table's centre line, its D6 and that overlay stay.
 pub const EPOCH_188_AI_ACTIVATION_SECTIONS: u32 = 188;
 
-/// a picking skirmish aura's recipients (GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1, the
+/// A picking skirmish aura's recipients (GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1, the
 /// "<X> Aura" text: the bearer's unit and up to two friendly units picked before the game get X). A picked unit carries
 /// "<X> (aura)" (`rules::AURA_GRANT_MARK`); where the faction's map holds no row for the bare X (Bravery, Courage,
 /// Increased Shooting Range, Rapid Charge, Precision Fighter, Shred when Shooting) the grant read nothing, and an Aura
@@ -1437,7 +1437,7 @@ pub const EPOCH_190_MISSION_MARKER_SPOTS: u32 = 190;
 /// Below 191, Smash & Grab keeps the legacy alternating `placed_by` and seeded legal draw.
 pub const EPOCH_191_SMASH_GRAB_DEFENDER_PLACES: u32 = 191;
 
-/// a Takedown volley NAMED at a joined Hero asks its pick over the host's unit (GF v3.6.1 p.2, Hero and
+/// A Takedown volley NAMED at a joined Hero asks its pick over the host's unit (GF v3.6.1 p.2, Hero and
 /// Takedown: pick any model in the target unit; GF / AoF Advanced Rulebook v3.6.0 p.14: shots at a joined Hero hit its
 /// host's unit, `EPOCH_181_JOINED_HERO_TARGET_HOST`). `activation::takedown_choice` resolves the named key through
 /// `sim::combat_unit`, so the host's slots and its joined Heroes are offered to the shooter's owner. Below 192 the pick
@@ -1450,14 +1450,14 @@ pub const EPOCH_192_TAKEDOWN_JOINED_HERO_PICK: u32 = 192;
 /// Aircraft -12" range cut and Ranged Shrouding range cut. Below 193 every ranged weapon keeps both cuts.
 pub const EPOCH_193_UNSTOPPABLE_RANGE_CUTS: u32 = 193;
 
-/// a picking skirmish aura ends with its bearer for the deployed picks only (GF: Firefight / AoF:
+/// A picking skirmish aura ends with its bearer for the deployed picks only (GF: Firefight / AoF:
 /// Skirmish 3.6.1 army books, the picking auras: "If this model is killed, picked models that are deployed lose the
 /// rule"). From 194 a pick that is not on the table when the bearer's chain falls (in reserve, Ambush, not yet arrived)
 /// keeps "<X> (aura)" when it arrives (`rules::drop_fallen_aura_grants_at`, the table's `AuraPicks`); below 194 every
 /// pick loses it, as recorded.
 pub const EPOCH_194_AURA_RESERVE_PICKS_KEEP: u32 = 194;
 
-/// two v3.6.1 static unit rules that the rules map modeled but the core did not read.
+/// Two v3.6.1 static unit rules that the rules map modeled but the core did not read.
 /// (1) Brute Courage (GF: Firefight Brute Coalitions, AoF: Skirmish Brute Clans, Battleborn primitive): a Shaken unit
 /// where most models carry it rolls its 4+ round-start recovery die in `unit::battleborn_recover_target_of` /
 /// `rollout::battleborn_recovery_roll`. (2) Thrust in Melee (GF / GF: Firefight Voidspace Stalkers and common, Thrust
@@ -1465,14 +1465,14 @@ pub const EPOCH_194_AURA_RESERVE_PICKS_KEEP: u32 = 194;
 /// `UnitStatic::build_for`. Below 195 both rules stay unread so earlier recordings replay unchanged.
 pub const EPOCH_195_V361_UNREAD_UNIT_RULES: u32 = 195;
 
-/// the 3.6.1 "<X> Buff" grants the core dropped are read (army books 3.6.1, GF / GFF Voidspace Stalkers
+/// The 3.6.1 "<X> Buff" grants the core dropped are read (army books 3.6.1, GF / GFF Voidspace Stalkers
 /// Counter in Melee Buff and Enhanced Shadowborn Buff, GF / GFF Human Defense Force Bane in Melee Buff; no page): a live
 /// "Counter in Melee" grant makes a charged unit strike first, a live "Bane in Melee" grant gives its melee weapons Bane,
 /// and a live "Enhanced Shadowborn" grant keeps a Shadowborn unit's range cut after it moved (`buff_grants`). Below 196
 /// the records are stamped and spent as recorded, and nothing reads them.
 pub const EPOCH_196_V361_BUFF_GRANTS: u32 = 196;
 
-/// a picking skirmish aura picks its units before the first unit deploys (GF: Firefight / AoF: Skirmish
+/// A picking skirmish aura picks its units before the first unit deploys (GF: Firefight / AoF: Skirmish
 /// army books v3.6.1, the "<X> Aura" text: the units are picked before the start of the game). Below 197 every pick is
 /// the nearest placed friendly unit at deployment end, so a picked unit could never deploy by a deployment rule
 /// (Infiltrate, Ambush). From 197 `rules::deployment_aura_picks` takes the AI's picks of every picking aura before
@@ -1480,7 +1480,7 @@ pub const EPOCH_196_V361_BUFF_GRANTS: u32 = 196;
 /// human choice leaves unused slots empty; gff Infiltrate Aura (older row form) picks from 197.
 pub const EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT: u32 = 197;
 
-/// live rule grants (`Rending`, `Shred`, `Unstoppable`) honour the record's phase scope
+/// Live rule grants (`Rending`, `Shred`, `Unstoppable`) honour the record's phase scope
 /// (`"shooting"` reaches shooting only, `"melee"` reaches melee only, `""` and `"attacking"` stay both-phase) in
 /// `sim::ctx_live` and `sim::ctx_live_vs`, and AoF: Skirmish Outskirt Raiders `Surge when Shooting Aura` honours its
 /// `shooting_only` flag in `unit.rs` and `estimate.rs`. Below 198 the scope-blind grant reads and unscooped Surge walk

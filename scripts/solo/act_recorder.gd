@@ -267,24 +267,24 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## Caster(X) permits at most one try per spell per activation across all five systems from EPOCH_179_CASTER_ONCE_PER_SPELL.
 ## Takedown offers joined Heroes and resolves any pick as a unit of [1] (own Stealth/Defense) from EPOCH_180_TAKEDOWN_HERO.
 ## A charge or volley named at a joined Hero engages its host's unit (Hero takes wounds last) from EPOCH_181_JOINED_HERO_TARGET_HOST.
-## Gff melee mark goes live from EPOCH_182_GFF_MELEE_MARK.
-## Chain casualty count goes live from EPOCH_183_CHAIN_CASUALTY_COUNT.
-## Tray terrain mark goes live from EPOCH_184_TRAY_TERRAIN_MARK.
-## Tray fatigue test goes live from EPOCH_185_TRAY_FATIGUE_TEST.
-## Tray ap once goes live from EPOCH_186_TRAY_AP_ONCE.
-## Solo objective squares goes live from EPOCH_187_SOLO_OBJECTIVE_SQUARES.
-## Ai activation sections goes live from EPOCH_188_AI_ACTIVATION_SECTIONS.
-## Skirmish aura recipients goes live from EPOCH_189_SKIRMISH_AURA_RECIPIENTS.
-## Mission marker spots goes live from EPOCH_190_MISSION_MARKER_SPOTS.
-## Smash grab defender places goes live from EPOCH_191_SMASH_GRAB_DEFENDER_PLACES.
-## Takedown joined hero pick goes live from EPOCH_192_TAKEDOWN_JOINED_HERO_PICK.
-## Unstoppable range cuts goes live from EPOCH_193_UNSTOPPABLE_RANGE_CUTS.
-## Aura reserve picks keep goes live from EPOCH_194_AURA_RESERVE_PICKS_KEEP.
-## V361 unread unit rules goes live from EPOCH_195_V361_UNREAD_UNIT_RULES.
-## V361 buff grants goes live from EPOCH_196_V361_BUFF_GRANTS.
-## Aura picks before deployment goes live from EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT.
-## Grant scope goes live from EPOCH_198_GRANT_SCOPE.
-## Mark grants goes live from EPOCH_199_MARK_GRANTS.
+## Berserker Frenzy (GF: Firefight) marks its picked enemies for the next friendly melee from EPOCH_182_GFF_MELEE_MARK.
+## The casualty pick keeps a unit of two models with a joined Hero coherent from EPOCH_183_CHAIN_CASUALTY_COUNT.
+## Cursed Stride, Summoned Vipers, Aura of Pestilence and Desert Storm put their terrain mark on the target from EPOCH_184_TRAY_TERRAIN_MARK.
+## Terrifying Fury and Searing Heat roll their morale test at the table from EPOCH_185_TRAY_FATIGUE_TEST.
+## Corrode Weapons, Elemental Form and Psy-Emowerment change AP for one attack from EPOCH_186_TRAY_AP_ONCE.
+## The solo opponent places its objective markers by the Solo & Co-op procedure from EPOCH_187_SOLO_OBJECTIVE_SQUARES.
+## The solo opponent picks its next unit by three deployment-edge sections from EPOCH_188_AI_ACTIVATION_SECTIONS.
+## A picking skirmish aura hands its rule to every unit it picked from EPOCH_189_SKIRMISH_AURA_RECIPIENTS.
+## A solo defender sets up the Raid, Rescue, Last Stand and VIP Escort marker by the book from EPOCH_190_MISSION_MARKER_SPOTS.
+## The Smash & Grab defender sets up every objective marker from EPOCH_191_SMASH_GRAB_DEFENDER_PLACES.
+## Takedown offers the Hero joined to the unit it hits, shooting and in melee, from EPOCH_192_TAKEDOWN_JOINED_HERO_PICK.
+## Unstoppable weapons ignore the target's shooting range cuts from EPOCH_193_UNSTOPPABLE_RANGE_CUTS.
+## A picked unit still in reserve keeps a skirmish aura when its bearer falls from EPOCH_194_AURA_RESERVE_PICKS_KEEP.
+## Brute Courage and Thrust in Melee are read by the core from EPOCH_195_V361_UNREAD_UNIT_RULES.
+## The 3.6.1 Counter in Melee, Bane in Melee and Enhanced Shadowborn Buffs take effect from EPOCH_196_V361_BUFF_GRANTS.
+## Skirmish auras pick their units before the first unit deploys from EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT.
+## A grant for shooting or for melee stays in its own phase, and Dash moves at the end of the activation, from EPOCH_198_GRANT_SCOPE.
+## Quick Shot Mark and the Increased Shooting Range Buff and Mark take effect once from EPOCH_199_MARK_GRANTS.
 static var rules_epoch: int = 199
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
