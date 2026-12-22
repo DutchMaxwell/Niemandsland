@@ -20,7 +20,6 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	SoloHarness.start(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	SoloHarness.instant(_main)
 	_main.child_entered_tree.connect(_answer_prompt)
 	_asked = 0
 
@@ -52,7 +51,6 @@ func _human_jesters() -> GameUnit:
 func test_two_humans_are_offered_the_withdrawal_when_the_activation_ends() -> void:
 	var jesters := _human_jesters()
 	_main.solo_ai_slots = {}   # two humans: no seat is played by the computer
-	_main._solo_batch = false
 	await _main._on_solo_human_activated(jesters)
 	assert_int(_asked).override_failure_message("the owner was not asked").is_equal(1)
 	assert_bool(SoloController.unit_in_reserve(jesters)).is_true()
