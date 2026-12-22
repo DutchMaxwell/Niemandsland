@@ -1572,6 +1572,7 @@ fn deploy_side_pipeline_replays_every_fixture_side() {
                         points: 0,
                         embark_spaces: None,
                         re_deploy: false,
+                        re_deployed: false,
                         skirmish: false,
                         re_deploy_max_units: None,
                         transport_capacity: 0,
@@ -2972,7 +2973,7 @@ fn redeploy_side_zone_takes_the_first_recorded_non_scout_row_per_side() {
             let mut empty = deployment::SideDeploy::default();
             let row_pass = deployment::redeployment_pass_from_row_zones(&specs, &[], &mut side_row,
                 &mut deployment::SideDeploy::default(), &row_zones, &[], fallback, fallback, &objs, &board, 0,
-                nml_core::acts::EPOCH_122_REDEPLOY_BOOK);
+                nml_core::acts::EPOCH_122_REDEPLOY_BOOK, usize::MAX);
             let flat_pass = deployment::redeployment_pass_from(&specs, &[], &mut side_flat, &mut empty, &want, &fallback,
                 &objs, &board, 0, nml_core::acts::EPOCH_122_REDEPLOY_BOOK);
             assert_eq!(row_pass, flat_pass, "the row-zone pass agrees with the explicit zone");
@@ -3317,4 +3318,46 @@ fn the_roll_off_favours_neither_side() {
         assert_eq!(deployment::roll_off_winner(a, b), r.winner, "the last pair decides: {:?}", r.attempts);
         assert!(r.attempts[..r.attempts.len() - 1].iter().all(|&(x, y)| x == y), "only ties re-roll: {:?}", r.attempts);
     }
+}
+
+/// A one-at-a-time caller (the table alternating with a player): `limit` 1 re-places one unit, a unit marked
+/// `re_deployed` is not picked again and counts against its side's cap of two; without either the call is as before.
+#[test]
+fn redeployment_one_at_a_time_marks_and_counts_what_already_moved() {
+    let plain: PlainTerrain = serde_json::from_value(serde_json::json!({
+        "cells": [], "sandbox": [], "cell_params": spots_fixture()["cell_params"]
+    }))
+    .unwrap();
+    let board = Terrain::build(&plain);
+    let zone = deployment::Rect::new(-0.6, -0.6, 1.2, 0.3);
+    let objs = vec![(0.0_f64, 0.55_f64)];
+    let keys = ["carrier", "friend", "third"];
+    let spec = |key: &str, moved: bool| UnitSpec {
+        key: key.into(), model_count: 1, base_r_m: 0.016, footprint: vec![(0.0, 0.0)], re_deploy: key == "carrier",
+        re_deploy_max_units: Some(2), re_deployed: moved,
+        model_shapes: vec![deployment::ModelShape { is_oval: false, w_mm: 32, d_mm: 32, tough: 1, n: 1 }],
+        ..Default::default()
+    };
+    let run = |moved: [bool; 3], limit: usize| {
+        let specs: Vec<UnitSpec> = keys.iter().zip(moved).map(|(k, m)| spec(k, m)).collect();
+        let mut side = deployment::SideDeploy::default();
+        for (i, k) in keys.iter().enumerate() {
+            let spot = (-0.4 + 0.4 * i as f64, -0.55);
+            side.placements.push(deployment::Placement { key: k.to_string(), section: 1, scout: false, spot, vanguard_pushed: false,
+                models: deployment::place_unit_models(spot, 1) });
+        }
+        deployment::redeployment_pass_from_row_zones(&specs, &[], &mut side, &mut deployment::SideDeploy::default(),
+            &[None, None, None], &[], zone, zone, &objs, &board, 0, nml_core::acts::EPOCH_122_REDEPLOY_BOOK, limit)
+            .re_placed.iter().map(|r| r.key.clone()).collect::<Vec<_>>()
+    };
+    let all = run([false; 3], usize::MAX);
+    assert_eq!(all.len(), 2, "without a limit the side re-places up to its cap: {all:?}");
+    let first = run([false; 3], 1);
+    assert_eq!(first, all[..1], "a limit of one gives the first of them");
+    let moved = keys.map(|k| first.contains(&k.to_string()));
+    let second = run(moved, 1);
+    assert_eq!(second.len(), 1);
+    assert_ne!(second, first, "a moved unit is not picked again");
+    let both = keys.map(|k| first.contains(&k.to_string()) || second.contains(&k.to_string()));
+    assert!(run(both, 1).is_empty(), "two moved: the cap of two is used up");
 }
