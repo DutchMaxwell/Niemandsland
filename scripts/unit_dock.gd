@@ -58,6 +58,7 @@ var _presented_content: Control
 var _lesson_menu: Control
 var _above_objectives := false
 var _refresh_timer: Timer = null
+var _aura_picks := preload("res://scripts/hud/aura_pick_tokens.gd").new()
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -451,11 +452,17 @@ func _add_card(unit: GameUnit) -> void:
 
 # === Live status ===
 
+func refresh_aura_picks() -> void:
+	if army_manager != null:
+		_aura_picks.refresh(army_manager, radial_menu_controller)
+
+
 func _refresh_status() -> void:
 	# Between model spawns a saved hero link is still an ID. Load completion rebuilds the strip
 	# after those links resolve, and the next tick can read the live units again.
 	if save_manager != null and save_manager.is_restore_in_flight():
 		return
+	refresh_aura_picks()
 	var rebuilt := false
 	for unit: GameUnit in _local_units():
 		var entry = _cards.get(unit.unit_id)
@@ -509,7 +516,8 @@ func _has_tough_rule(unit: GameUnit) -> bool:
 func _card_data(unit: GameUnit) -> Dictionary:
 	var alive: int = unit.get_alive_count()
 	var data: Dictionary = {
-		"name": unit.get_name(),
+		"name": AuraPicks.display_name(unit),
+		"aura_sources": _aura_picks.sources.get(unit, []),
 		"points": unit.get_cost(),
 		"quality": unit.get_quality(),
 		"defense": unit.get_defense(),
@@ -557,6 +565,8 @@ func _card_data(unit: GameUnit) -> Dictionary:
 	var seen_rules := {}
 	for r in unit.get_special_rules():
 		var nm: String = str(r.get("name", "")) if r is Dictionary else str(r)
+		if nm in _aura_picks.grants.get(unit, []):
+			continue
 		if not nm.is_empty() and not granted_by_item.has(nm) and not seen_rules.has(nm):
 			seen_rules[nm] = true
 			data["rules_list"].append(nm)

@@ -202,12 +202,14 @@ func test_scout_band_and_enemy_boundaries(rim_over_in: float, gap_in: float, ene
 	table.lesson_placement_turn.emit("scout", 1, 1, [])
 	table.lesson_placement_result.emit("scout", _unit(1, "special"), ruling)
 	var now := facts.snapshot()
-	for step in ["formation", "enemy"]:
-		assert_bool(LessonChecks.passes(_step("P-GF-SCOUT", step), now, {})).is_equal(kind == "")
+	for id in ["P-GF-SCOUT", "P-AOF-SCOUT"]:
+		for step in ["formation", "enemy"]:
+			assert_bool(LessonChecks.passes(_step(id, step), now, {})).is_equal(kind == "")
 
 
-func test_scout_needs_its_own_first_round_seizure() -> void:
-	var scoring := _step("P-GF-SCOUT", "scoring")
+func test_scout_needs_its_own_first_round_seizure(id: String,
+		test_parameters := [["P-GF-SCOUT"], ["P-AOF-SCOUT"]]) -> void:
+	var scoring := _step(id, "scoring")
 	var unit := {"arrival_round": 0, "obj_dist_in": [3.0], "shaken": false}
 	var score := {"round": 1, "previous": [0], "owners": [1], "tags": {"special": unit}}
 	var placement := {"stage": "scout", "slot": 1, "accepted": false}
@@ -222,9 +224,10 @@ func test_scout_needs_its_own_first_round_seizure() -> void:
 	assert_bool(LessonChecks.passes(scoring, now, {})).is_false()
 
 
-func test_scout_roll_off_winner_places_first_then_alternates() -> void:
+func test_scout_roll_off_winner_places_first_then_alternates(id: String,
+		test_parameters := [["P-GF-SCOUT"], ["P-AOF-SCOUT"]]) -> void:
 	var turn := {"first": 2, "last": 2, "stage": "main", "main_total": [0, 0], "scouts_total": [2, 2]}
-	var order := _step("P-GF-SCOUT", "order")
+	var order := _step(id, "order")
 	for slot in [2, 1, 2, 1]:
 		var step: Dictionary = core.call("deploy_turn", JSON.stringify(turn))
 		assert_int(step.slot).is_equal(slot)

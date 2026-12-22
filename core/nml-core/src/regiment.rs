@@ -262,12 +262,12 @@ fn model_bases(state: &State, u: usize, b: &Block) -> Vec<Obb> {
 }
 
 /// A unit's models as the rules measure them: the real square bases of a block, else round bases.
-enum Shapes {
+pub(crate) enum Shapes {
     Bases(Vec<Obb>),
     Discs(Vec<([f64; 2], f64)>),
 }
 
-fn shapes(state: &State, u: usize) -> Shapes {
+pub(crate) fn shapes(state: &State, u: usize) -> Shapes {
     match block(state, u) {
         Some(b) => Shapes::Bases(model_bases(state, u, &b)),
         None => {
@@ -317,6 +317,54 @@ pub(crate) fn rects_hit(rects: &[Obb], state: &State, v: usize, tol_m: f64) -> b
         Shapes::Bases(b) => rects.iter().any(|x| b.iter().any(|y| obbs_overlap(x, y, tol_m))),
         Shapes::Discs(d) => rects.iter().any(|x| d.iter().any(|&(c, r)| obb_disc_gap_m(x, c, 0.0) < r - tol_m)),
     }
+}
+
+/// Our slack (metres) for two bases that only touch, side by side or in passing: positions round through a Godot
+/// Vector3 (f32).
+const TOUCH_M: f64 = 1e-6;
+
+/// The same outline in fewer pieces: equal bases standing side by side in one rank, in slot order, become one rectangle.
+pub(crate) fn joined(rects: &[Obb]) -> Vec<Obb> {
+    let side_by_side = |a: &Obb, b: &Obb| {
+        let ((s, c), x, z) = (a.yaw.sin_cos(), b.c[0] - a.c[0], b.c[1] - a.c[1]);
+        a.yaw == b.yaw && a.he == b.he && (x * s + z * c).abs() <= TOUCH_M && (x * c - z * s - 2.0 * a.he[0]).abs() <= TOUCH_M
+    };
+    rects.chunk_by(side_by_side).map(|rank| {
+        let (a, z) = (&rank[0], &rank[rank.len() - 1]);
+        Obb { c: [(a.c[0] + z.c[0]) / 2.0, (a.c[1] + z.c[1]) / 2.0], he: [a.he[0] * rank.len() as f64, a.he[1]], ..a.clone() }
+    }).collect()
+}
+
+/// How far (metres) `rects` can travel along their own front (local +Z) before one of them touches one of `models`: 0
+/// when one touches already, infinite when no model lies ahead. Exact for square and round bases.
+pub(crate) fn rects_ahead_m(rects: &[Obb], models: &Shapes) -> f64 {
+    let mut nearest = f64::INFINITY;
+    for a in rects {
+        let (s, c) = a.yaw.sin_cos();
+        let local = |p: [f64; 2]| { let (x, z) = (p[0] - a.c[0], p[1] - a.c[1]); [x * c - z * s, x * s + z * c] };
+        // a model that fills the way from `near` to `far` (local z) is met unless it ends behind the front edge
+        let mut meet = |near: f64, far: f64| if far > a.he[1] { nearest = nearest.min((near - a.he[1]).max(0.0)) };
+        match models {
+            Shapes::Bases(bases) => for o in bases {
+                let (near, far) = edges(o).iter().fold((f64::INFINITY, f64::NEG_INFINITY), |m, &(p, q)| {
+                    let (p, q) = (local(p), local(q));
+                    let (lo, hi) = if p[0] <= q[0] { (p, q) } else { (q, p) };
+                    let (x0, x1) = (lo[0].max(-a.he[0]), hi[0].min(a.he[0]));
+                    if x1 - x0 <= TOUCH_M { return m; } // beside the way, or an edge along it (its neighbours hold its ends)
+                    let z = |x: f64| lo[1] + (hi[1] - lo[1]) * (x - lo[0]) / (hi[0] - lo[0]);
+                    (m.0.min(z(x0)).min(z(x1)), m.1.max(z(x0)).max(z(x1)))
+                });
+                meet(near, far);
+            },
+            Shapes::Discs(discs) => for &(p, r) in discs {
+                let l = local(p);
+                let beside = (l[0].abs() - a.he[0]).max(0.0); // then the rectangle's corner meets it, further on
+                let half = (r * r - beside * beside).max(0.0).sqrt();
+                if r - beside > TOUCH_M { meet(l[1] - half, l[1] + half); }
+            },
+        }
+    }
+    nearest
 }
 
 /// Whether every base of block unit `u` stands within the rectangle `zone`; `None` when `u` is no regiment block.
