@@ -68,21 +68,21 @@ func test_the_round_ends_under_an_open_withdrawal_card(host: bool, clicked: bool
 	assert_bool(await t.start(bearer)).override_failure_message("the unit acts in the new round").is_true()
 
 
-## The units stand on the table as spawned ones do: only such models are saved and sent to a guest.
-func _spawned() -> void:
+## The host's table as it stands now. The units first stand as spawned ones do: only such models are saved and sent.
+func _host_table() -> Dictionary:
 	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
 		for m: ModelInstance in unit.models:
 			m.node.reparent(t.main.object_manager)
 			m.node.add_to_group("selectable")
 			m.node.add_to_group("opr_unit")
-
-
-## The host's push of its whole table (its load, or this guest's rejoin), through the guest's own receive door.
-func _host_pushes_table() -> void:
-	_spawned()
 	var state: Dictionary = t.main.save_manager.serialize_game_state()
 	state["_host_version"] = t.net.get_game_version()
 	state["turn_state"] = 1
+	return state
+
+
+## The host's push of its whole table (its load, or this guest's rejoin), through the guest's own receive door.
+func _host_pushes_table(state: Dictionary) -> void:
 	t.net.command_received.emit("sync_game_state", {"state": JSON.parse_string(JSON.stringify(state))}, 1)
 	for i in 600:   # the guest tells the room when its table is rebuilt
 		if t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_peer_busy" and f.p.a == [false]):
@@ -99,12 +99,13 @@ func _now() -> GameUnit:
 func test_a_whole_table_arrives_under_an_open_end(rule: String, test_parameters := [
 		["Ambush Re-Deployment"], ["Coordinate"], ["none"]]) -> void:
 	await _setup(false, rule)
+	var host_table := _host_table()   # the host has not heard of this activation: the guest sends it when it has ended
 	await t.start(bearer)
 	if rule != "none":   # "none": the activation itself is still open
 		t.end(bearer)
 		await t.runner.simulate_frames(4)
 	assert_bool(_card() != null or SoloHarness.targeting_unit(t.main) != null or CoreActivation.session_open(bearer.unit_id)).is_true()
-	await _host_pushes_table()
+	await _host_pushes_table(host_table)
 	assert_object(_now()).override_failure_message("the pushed table stands").is_not_null().is_not_same(bearer)
 	assert_object(_card()).override_failure_message("the card of the old table still stands").is_null()
 	assert_object(SoloHarness.targeting_unit(t.main)).override_failure_message("the pick of the old table is still open").is_null()
@@ -125,7 +126,7 @@ func test_the_arrival_lock_goes_with_the_guests_old_table() -> void:
 	Reserve.open_human_ambush_prompt(t.main, ROUND, [bearer])
 	await t.runner.simulate_frames(4)
 	assert_str(Reserve.prompt_text(t.main)).contains("place ONE reserve unit")
-	await _host_pushes_table()
+	await _host_pushes_table(_host_table())
 	assert_int(t.main.opr_army_manager.get_all_game_units().size()).is_equal(4)
 	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
 		assert_bool(t.main.object_manager.is_object_locked((unit.models[0] as ModelInstance).node)) \
