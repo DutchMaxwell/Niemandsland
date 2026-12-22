@@ -371,7 +371,7 @@ func test_online_the_host_asks_its_own_seat_first_then_the_guest(timeout := 1200
 	await _runner.simulate_frames(20)
 	assert_bool(theirs.is_activated).override_failure_message("the guest's carrier is still spent").is_false()
 	assert_bool(_used(theirs)).is_true()
-	assert_int(int(_sent("second_wind_spent")[0].p.uses["2"])).is_equal(1)
+	assert_int(int(_sent("second_wind_spent")[0].p.uses["2:2"])).is_equal(1)
 	assert_int(_main.opr_army_manager.current_round).is_equal(2)
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(2)
 
@@ -476,11 +476,11 @@ func test_the_guest_books_once_and_the_host_refuses_a_request_off_turn(timeout :
 	_session(false)
 	var mine := _carrier(2, "Retinue", P2_LINE)
 	mine.unit_properties["second_wind_used"] = true   # the state push arrived first
-	var booked := {"unit_id": mine.unit_id, "uses": {"2": 1}}
+	var booked := {"unit_id": mine.unit_id, "uses": {"2:2": 1}}
 	await _command("second_wind_spent", booked, 1)
 	await _command("second_wind_spent", booked, 1)
 	assert_bool(mine.is_activated).is_false()
-	assert_int(int(_main.opr_army_manager.rule_state["second_wind_round_uses"]["2"])).is_equal(1)
+	assert_int(int(_main.opr_army_manager.rule_state["second_wind_round_uses"]["2:2"])).is_equal(1)
 
 	_net.is_host = true
 	_net.my_slot = 1
