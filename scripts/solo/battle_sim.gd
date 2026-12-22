@@ -672,11 +672,9 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 		# no RECT branch — a `base_is_square` unit gets a ROUND shape off base_size_round
 		# — so writing it would claim a geometry the table does not use.
 		"base_shape": "oval" if u.unit_properties.get("base_is_oval", false) else "round",
-		"base_w_mm": int(u.unit_properties.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) \
-			if u.unit_properties.get("base_is_oval", false) \
+		"base_w_mm": int(u.unit_properties.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized \
 			else int(u.unit_properties.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM)),
-		"base_d_mm": int(u.unit_properties.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) \
-			if u.unit_properties.get("base_is_oval", false) \
+		"base_d_mm": int(u.unit_properties.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized \
 			else int(u.unit_properties.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM)),
 		"game_system": str(u.unit_properties.get("game_system", "")),
 		"faction_folder": str(u.unit_properties.get("faction_folder", "")),
@@ -725,6 +723,10 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 ## AiActRecorder stamps this per ACTIVATION (act line, unit key "prof"); the
 ## port and the stand-in read it there and never off the header.
 static func unit_profile_dyn(u: GameUnit) -> Dictionary:
+	# An AoF: Regiments square or rectangular base carries its own width and depth from the block epochs (201,
+	# PENDING_EPOCH_AOFR_BLOCK_MOVE: the block's outline reads them); older games keep the longer side for both.
+	var sized: bool = u.unit_properties.get("base_is_oval", false) \
+		or (u.unit_properties.get("base_is_square", false) and AiActRecorder.rules_epoch >= 201)
 	return {
 		"special_rules": AuraPicks.live_rules(u, u.get_special_rules()),   # a skirmish aura's grant ends with its bearer
 		"tough": maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(u, false), "Tough"), 1),
