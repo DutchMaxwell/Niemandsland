@@ -774,6 +774,12 @@ fn charge_path_blocked(
 /// board, the pick stands as before.
 fn charge_executes(state: &State, terrain: &Terrain, statics: &[UnitStatic], i: usize, e: usize) -> bool {
     let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    charge_executes_at(state, terrain, statics, i, e, epoch)
+}
+
+pub(crate) fn charge_executes_at(
+    state: &State, terrain: &Terrain, statics: &[UnitStatic], i: usize, e: usize, epoch: u32,
+) -> bool {
     if !rule_on(epoch, EPOCH_73_V36) || !terrain.is_valid() {
         return true;
     }
