@@ -105,6 +105,8 @@ func _end(system: String, book: String, rule: String, inches: int, skip := false
 	if rule == "Ethereal":
 		_answer.call_deferred(rule, inches, true, true)
 	await _main.radial_menu_controller.card_start_activation(u)
+	# End is a second player input, after the Later button has dismissed the first ring.
+	await _runner.simulate_frames(2)
 	_asked = false
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_true()
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH if rush else ObjectManager.MovementCap.ADVANCE)
@@ -146,6 +148,8 @@ func _ethereal(later: bool) -> GameUnit:
 	_unit(2, "Guard", Vector3.LEFT * 2 * INCH, "aofs")
 	_answer.call_deferred("Ethereal", 6, later, true)
 	await _main.radial_menu_controller.card_start_activation(u)
+	# The choice signal resumes inside the click. Let the first ring leave the tree before End.
+	await _runner.simulate_frames(2)
 	assert_object(_main.solo_controller).is_not_null()
 	assert_bool(_asked).override_failure_message("No Ethereal before the move").is_true()
 	_asked = false
