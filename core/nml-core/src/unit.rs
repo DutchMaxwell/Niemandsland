@@ -8695,7 +8695,7 @@ fn royal_legion_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -
 }
 
 /// One half of Versatile Reach (army books 3.6.1: "either get +4\" range when shooting, or move +2\" when charging"), `key` of
-/// its book entry; `None` without the rule. The Aura's name maps to nothing in the registry, so it is read raw.
+/// its book entry; `None` without the rule. The Aura is read by its own name too: below epoch 6 nothing hands its bearer the rule.
 fn versatile_reach_in(reg: &mut Registries, p: &Profile, key: &str, default: f64) -> Option<f64> {
     if !unit_rule_active(reg, p, "Versatile Reach") && !has_special_rule(&p.special_rules, "Versatile Reach Aura") {
         return None;
