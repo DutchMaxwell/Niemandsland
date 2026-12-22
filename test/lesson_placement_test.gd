@@ -144,15 +144,17 @@ func test_ambush_landing_uses_the_unrounded_core_decision(gap_in: float, waiver:
 	table.lesson_placement_result.emit("ambush", unit, ruling)
 	var now := facts.snapshot()
 	now.tags.special = {"arrival_round": 2, "obj_dist_in": [2.0]}
-	now.objective_owner_0 = 0
-	var landing := _step("P-GF-AMBUSH", "landing")
-	assert_bool(LessonChecks.passes(landing, now, {})).is_equal(accepted)
-	now.objective_owner_0 = 2
-	assert_bool(LessonChecks.passes(landing, now, {})).is_false()
+	for id in ["P-GF-AMBUSH", "P-AOF-AMBUSH"]:
+		var landing := _step(id, "landing")
+		now.objective_owner_0 = 0
+		assert_bool(LessonChecks.passes(landing, now, {})).is_equal(accepted)
+		now.objective_owner_0 = 2
+		assert_bool(LessonChecks.passes(landing, now, {})).is_false()
 
 
-func test_ambush_cannot_finish_on_the_wrong_marker_or_round() -> void:
-	var later := _step("P-GF-AMBUSH", "later")
+func test_ambush_cannot_finish_on_the_wrong_marker_or_round(id: String,
+		test_parameters := [["P-GF-AMBUSH"], ["P-AOF-AMBUSH"]]) -> void:
+	var later := _step(id, "later")
 	var arrival := {"round": 2, "previous": [0, 0], "owners": [0, 0],
 		"tags": {"special": {"arrival_round": 2, "obj_dist_in": [2.0, 18.0], "shaken": false}}}
 	var base := {"last_score": arrival}

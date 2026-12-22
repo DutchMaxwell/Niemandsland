@@ -241,7 +241,7 @@ static func _scout_steps(line: String, scouts: String, enemy_line: String, enemy
 static func steps_for(chapter_id: String) -> Array:
 	match chapter_id:
 		"P-AOF-AMBUSH":
-			return _ambush_steps("Geckos", "Pterodactyl Riders", "Geckos", "Pterodactyl Riders")
+			return _practice(_ambush_steps("Geckos", "Pterodactyl Riders", "Geckos", "Pterodactyl Riders"), "ambush")
 		"S-01":
 			return _S01_STEPS
 		"S-02":
