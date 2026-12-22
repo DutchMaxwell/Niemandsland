@@ -1618,6 +1618,13 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 	return _solo_ambush_redeploy_execute(gu)
 
 
+## The question belongs to its round and to the units on its table: when either goes, the card closes as declined.
+func _close_withdrawal_card() -> void:
+	for card in get_children():
+		if card is PromptCard and (card as PromptCard).title == AMBUSH_REDEPLOY_CARD:
+			(card as PromptCard).resolve(false)
+
+
 ## Two humans: the Ambush Re-Deployment "may" at the end of `gu`'s activation, on a table the engine runs (there the round
 ## start asks for the return). The activation menu calls it BEFORE the turn moves on: it may be the round's last one.
 func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
