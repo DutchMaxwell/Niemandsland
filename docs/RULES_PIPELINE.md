@@ -113,7 +113,7 @@ So each record carries the rules epoch it was played at. A change to a recorded 
 
 | Proof | What it shows | Where |
 |---|---|---|
-| Rust unit tests | The rule resolves as the book says; both epoch legs | `core/nml-core/src/tests/`, `cargo test` (4411 `#[test]` functions in `nml-core`) |
+| Rust unit tests | The rule resolves as the book says; both epoch legs | `core/nml-core/src/tests/`, `cargo test` (4412 `#[test]` functions in `nml-core`) |
 | Goldens | A fixed input resolves to a fixed recorded output | `test/fixtures/one_core/` (19 files), replayed by the door suites |
 | Door and parity suites | The table and the core agree on what the book fixes | `test/one_core/` (239 gdUnit suites), `tools/parity/` |
 | Replay gates | Recorded games replay byte-identically at their epoch | `core/nml-core-py/tests/python/`, `core/nml-core-py/tools/*_gate.py` |

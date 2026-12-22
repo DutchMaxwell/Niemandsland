@@ -1696,6 +1696,12 @@ impl NmlCore {
             .collect()
     }
 
+    /// Whether the value brain plays a game of `game_system` (`nml_core::plan::brain_plays`).
+    #[func]
+    fn brain_plays(&self, game_system: GString) -> bool {
+        nml_core::plan::brain_plays(&game_system.to_string())
+    }
+
     /// The SHIPPED leaf evaluator: the game reads the packed model with
     /// FileAccess and hands the bytes over (an export has no file on disk).
     /// Validates now — a bad file returns false with the loader's reason in
@@ -1732,7 +1738,18 @@ impl NmlCore {
     #[func]
     fn set_game_header(&mut self, header: VarDictionary) -> bool {
         self.last_error.clear();
-        self.brain = brain::Client::from_env(godot::classes::Os::singleton().is_debug_build());
+        let Some(pdict) = header.get("profiles").and_then(|v| v.try_to::<VarDictionary>().ok()) else {
+            self.last_error = "game header carries no \"profiles\"".to_string();
+            return false;
+        };
+        let profiles = plain::profiles_of_header(&pdict);
+        // One routing for the whole game: a game the brain does not play loads no brain, shipped or developer.
+        let brain_off = profiles.list.iter().find(|p| !nml_core::plan::brain_plays(&p.game_system));
+        if let Some(p) = brain_off {
+            godot_print!("brain: off for this {} game, the search reads its unarmed leaf", p.game_system);
+        }
+        let brain_off = brain_off.is_some();
+        self.brain = if brain_off { None } else { brain::Client::from_env(godot::classes::Os::singleton().is_debug_build()) };
         if let Some(Ok(client)) = &self.brain {
             godot_print!("brain: {} {} at {}, w={}", client.identity["name"].as_str().unwrap(),
                 client.identity["hash"].as_str().unwrap(), client.url, client.weight);
@@ -1743,8 +1760,8 @@ impl NmlCore {
             // NML_BRAIN_URL (debug builds only; brain.rs refuses it in release builds), else
             // the shipped bytes. A refused or unreachable URL keeps the shipped brain.
             let dev_url = matches!(self.brain, Some(Ok(_)));
-            self.onnx = onnx_brain_from_env().or_else(|| {
-                if dev_url { return None; }
+            self.onnx = if brain_off { None } else { onnx_brain_from_env() }.or_else(|| {
+                if dev_url || brain_off { return None; }
                 self.onnx_shipped.as_ref().map(|(bytes, sha)| {
                     onnx::load(bytes, sha.as_deref()).map_err(|u| format!("{u:?}"))
                         .map(|b| { let s = b.sha256().to_string(); (b, s) })
@@ -1766,11 +1783,6 @@ impl NmlCore {
                 None => {}
             }
         }
-        let Some(pdict) = header.get("profiles").and_then(|v| v.try_to::<VarDictionary>().ok()) else {
-            self.last_error = "game header carries no \"profiles\"".to_string();
-            return false;
-        };
-        let profiles = plain::profiles_of_header(&pdict);
         if !self.validate_rules_files(&profiles) {
             return false;
         }
@@ -1926,6 +1938,13 @@ impl NmlCore {
         };
         d.set("header", true);
         d.set("profiles", h.profiles.list.len() as i64);
+        // Which value brain answers this game's leaves: "onnx", "loopback" (a developer URL) or "none".
+        #[cfg(feature = "onnx-tract")]
+        let onnx = matches!(self.onnx, Some(Ok(_)));
+        #[cfg(not(feature = "onnx-tract"))]
+        let onnx = false;
+        let dev = matches!(self.brain, Some(Ok(_)));
+        d.set("brain", if onnx { "onnx" } else if dev { "loopback" } else { "none" });
         d.set("terrain_valid", h.terrain.is_valid());
         d.set("sandbox_pieces", h.terrain.sandbox_pieces() as i64);
         let mut rules = 0i64;

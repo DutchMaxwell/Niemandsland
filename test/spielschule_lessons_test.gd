@@ -3,6 +3,26 @@ extends GdUnitTestSuite
 ## (every step has text and a check, every check name is real, an unknown chapter yields no steps).
 
 
+func test_aof_ambush_instructions() -> void:
+	var steps := SpielschuleLessons.steps_for("P-AOF-AMBUSH")
+	var order := steps.map(func(step: Dictionary) -> String: return step.id)
+	assert_array(order).is_equal(["reserve", "ordinary", "opening", "offer", "warning", "landing", "arrival", "later", "contest"])
+	var cues := [
+		["Pterodactyl Riders", "Ambush tray", "Start Deployment", "Roll off"],
+		["Geckos", "enemy Geckos", "Retry"],
+		["round one", "round two", "before the first activation"],
+		["first", "one unit", "enemy Pterodactyl Riders", "keep waiting", "next round"],
+		["exactly 9\"", "warning", "Retry"],
+		["more than 9\"", "every enemy", "Scouts", "Unit placed"],
+		["within 3\"", "cannot seize or contest", "neutral"],
+		["next round", "seize"],
+		["replay", "moves", "seizes", "next round", "neutral"],
+	]
+	for i in steps.size():
+		for cue in cues[i]:
+			assert_str(steps[i].text).contains(cue)
+
+
 func test_s01_has_six_steps() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-01")).has_size(6)
 
@@ -66,6 +86,26 @@ func test_every_check_name_is_known_to_lesson_checks() -> void:
 					.is_true()
 
 
+func test_gf_ambush_instructions() -> void:
+	var steps := SpielschuleLessons.steps_for("P-GF-AMBUSH")
+	var order := steps.map(func(step: Dictionary) -> String: return step.id)
+	assert_array(order).is_equal(["reserve", "ordinary", "opening", "offer", "warning", "landing", "arrival", "later", "contest"])
+	var cues := [
+		["Destroyers", "Ambush tray", "Start Deployment", "Roll off"],
+		["Battle Brothers", "enemy Warriors", "Retry"],
+		["round one", "round two", "before the first activation"],
+		["first", "one unit", "enemy Guardians", "keep waiting", "next round"],
+		["exactly 9\"", "warning", "Retry"],
+		["more than 9\"", "every enemy", "Scouts", "Unit placed"],
+		["within 3\"", "cannot seize or contest", "neutral"],
+		["next round", "seize"],
+		["replay", "moves", "seizes", "next round", "neutral"],
+	]
+	for i in steps.size():
+		for cue in cues[i]:
+			assert_str(steps[i].text).contains(cue)
+
+
 func test_unknown_chapter_has_no_steps() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-99")).is_empty()
 
@@ -88,6 +128,24 @@ func test_step_texts_never_leak_lesson_tags() -> void:
 				.override_failure_message("%s step '%s' leaks a bare tag: %s" % [
 					chapter_id, step.get("id", ""), text]) \
 				.is_false()
+
+
+func test_gf_scout_instructions() -> void:
+	var steps := SpielschuleLessons.steps_for("P-GF-SCOUT")
+	var order := steps.map(func(step: Dictionary) -> String: return step.id)
+	assert_array(order).is_equal(["reserve", "ordinary", "order", "warning", "formation", "enemy", "scoring"])
+	var cues := [
+		["Pathfinders", "Scout tray", "Start Deployment", "Roll off"],
+		["Battle Brothers", "enemy Warriors", "Retry"],
+		["ordinary deployment", "before the first activation", "roll-off winner", "one unit", "enemy Destroyer Snakes"],
+		["rear base", "beyond 9\"", "warning", "Retry"],
+		["every base", "within 9\"", "deployment zone", "boundary"],
+		["more than 9\"", "non-Scout", "enemy Warriors", "enemy Destroyer Snakes", "Scouts", "exempt"],
+		["Unit placed", "within 3\"", "round one", "seize"],
+	]
+	for i in steps.size():
+		for cue in cues[i]:
+			assert_str(steps[i].text).contains(cue)
 
 
 func test_s01_ai_mode_is_none() -> void:

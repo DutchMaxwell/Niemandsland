@@ -2296,15 +2296,17 @@ func _solo_apply_difficulty() -> void:
 	# with the packed net when present else the core's hand leaf. The developer's loopback brain
 	# (NML_BRAIN_URL, debug builds) counts as a brain too. ONE log line says which.
 	if interactive_grade == "nachtmahr":
-		var dev_brain := OS.is_debug_build() and not OS.get_environment("NML_BRAIN_URL").is_empty()
-		var brain_up := dev_brain or solo_controller.shipped_brain_ready()
+		var routed := solo_controller.brain_plays_table()
+		var dev_brain := routed and OS.is_debug_build() and not OS.get_environment("NML_BRAIN_URL").is_empty()
+		var brain_up := dev_brain or solo_controller.brain_in_play()
 		interactive_grade = SoloDifficulty.preset_for_nachtmahr(brain_up)
 		AiPlanner.set_search_budget(SoloDifficulty.SHIP_SEARCH_TOP_K, SoloDifficulty.SHIP_SEARCH_HORIZON)
 		if not solo_ai_slots.is_empty():
-			_solo_opponent_brain = GameRecordCollector.opponent_brain(interactive_grade, dev_brain, solo_controller.shipped_brain_sha)
+			_solo_opponent_brain = solo_controller.opponent_record(interactive_grade, dev_brain)
 		print("opponent: erlkoenig brain=%s top_k=%d horizon=%d move=core" % [
-			"loopback" if dev_brain else ("onnx " + solo_controller.shipped_brain_sha.left(8) if brain_up else "hand"),
-			SoloController.header_top_k(SoloDifficulty.for_grade(interactive_grade, _solo_arena_seed), solo_controller.shipped_brain_ready()),
+			"loopback" if dev_brain else ("onnx " + solo_controller.shipped_brain_sha.left(8) if brain_up
+				else ("hand" if routed else "off for this game system")),
+			SoloController.header_top_k(SoloDifficulty.for_grade(interactive_grade, _solo_arena_seed), solo_controller.brain_in_play()),
 			AiPlanner.horizon()])
 	else:   # a lower ladder grade: the tree, never the planner — and no stale "opponent:" line in a report
 		print("opponent: tree — grade %s" % interactive_grade)

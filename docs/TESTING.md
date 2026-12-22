@@ -15,7 +15,7 @@ of that commit: build.yml run 50525216504, rust.yml run 50525216455 and mp-two-i
 
 | Layer | What it proves | Size | Command | CI job (minutes) |
 |---|---|---|---|---|
-| Rust unit tests | Each rule and each epoch leg resolve as the book says; core invariants | 4411 `#[test]` in `core/nml-core`, 51 in `nml-core-godot` | `cargo test --manifest-path core/nml-core/Cargo.toml --release` | rust.yml "Test nml-core" (5) |
+| Rust unit tests | Each rule and each epoch leg resolve as the book says; core invariants | 4412 `#[test]` in `core/nml-core`, 51 in `nml-core-godot` | `cargo test --manifest-path core/nml-core/Cargo.toml --release` | rust.yml "Test nml-core" (5) |
 | Python bindings + replay gates | Recorded games replay byte-identically at their epoch; tool contracts | 165 `test_*.py` files with 905 tests in `core/nml-core-py/tests/python/`, 62 tool test files | see `AGENTS.md`, "Python bindings" | rust.yml "nml-core-py build, pytest and tools pytest" (5) |
 | Clippy + epoch gate | No new lint; a rules-epoch bump follows ADR 0002 | `tools/clippy_gate.sh`, `tools/epoch_gate_check.py` | `bash tools/clippy_gate.sh` | rust.yml "Clippy and epoch gate" (under 1) |
 | gdUnit unit suites | Table scripts behave through their public interface | 1403 suites with 8477 `test_` functions in `test/` (all layers below included) | `godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -c -a res://test` | build.yml "gdUnit4 Tests", 6 shards (9 to 16 each) |
