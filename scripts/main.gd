@@ -3823,6 +3823,9 @@ func _is_arrival_placement(node: Node3D) -> bool:
 func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 	if gu == null:
 		return _solo_game_finished
+	if for_drag and opr_army_manager != null and opr_army_manager.is_deployment_phase() \
+			and RulesRegistry.is_skirmish(gu) and _aura_picks_before_deployment() != null:
+		return true
 	return bool(_drag_admission(gu, for_drag)["blocked"])
 
 
@@ -3831,7 +3834,7 @@ func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 ## other table. `from_drag` (live test 24.11.: every plain click on a unit that was not started is a drag attempt, so the log
 ## filled with the same sentence): the toast shows every time, the log line once per sentence and round.
 func core_drag_refused(gu: GameUnit, from_drag := false) -> void:
-	if _solo_game_finished:
+	if _solo_game_finished or has_node("AuraPickPanel"):
 		return   # selecting a model for inspection must not prompt "Activate first"
 	var text := "%s has already been activated this round." % gu.get_name()   # step 40b: it cannot start again, so no "Activate first"
 	if _reserve_refusal_text(gu) != "":
@@ -4639,7 +4642,9 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	SoloController.ai_deploy_edge = edge if legal else ("neg_z" if ai_neg_z else "pos_z")   # the core's strip edge (side_edge)
 	var z: PackedFloat64Array = setup["zone"]
 	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
-	_aura_picks_before_deployment()   # the AI's reserve partition below already sees the picked units' grants
+	var panel := _aura_picks_before_deployment()
+	if panel != null:
+		await panel.finished   # grants must precede the AI's reserve partition
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
@@ -4650,16 +4655,12 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	# Ambush reserves on BOTH sides (GF/AoF v3.5.1 p.13 "May be set aside before deployment") —
 	# they stay VISIBLE on the trays (finding 1) and arrive via the round-2+ alternation.
 	if not solo_controller.ambush_reserve.is_empty() and battle_log != null:
-		var reserve_names: PackedStringArray = []
-		for u in solo_controller.ambush_reserve:
-			reserve_names.append((u as GameUnit).get_name())
+		var reserve_names := solo_controller.ambush_reserve.map(AuraPicks.display_name)
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"AI Ambush reserve (stays on the tray until it arrives): %s" % ", ".join(reserve_names), true)
 	var set_aside: Array = solo_controller.set_aside_human_ambush()
 	if not set_aside.is_empty() and battle_log != null:
-		var aside_names: PackedStringArray = []
-		for u in set_aside:
-			aside_names.append((u as GameUnit).get_name())
+		var aside_names := set_aside.map(AuraPicks.display_name)
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"You hold %d Ambush unit(s) in reserve on your tray (%s) — placement alternates from round 2 (%s)." % [
 				set_aside.size(), ", ".join(aside_names), OPRApiClient.rules_cite(_solo_rules_system())], false)
@@ -16033,6 +16034,12 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_DIE \
 			or type == DeploymentRollOff.CMD_RESULT:
 		_roll_off_wire().on_command(type, payload, _from_peer)
+	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary and _online_turn_room():
+		var seat := 1 if _from_peer == 1 else _slot_for_peer(_from_peer)
+		if seat == 3 - _roll_off_my_slot() and opr_army_manager.is_deployment_phase():
+			var panel := _aura_picks_before_deployment()
+			if panel != null:
+				panel.receive(seat, type, payload)
 	elif type == "session_ended":
 		_on_peer_session_ended.call_deferred(_from_peer)   # deferred: it closes the socket being polled
 	elif type == "sync_rules_automation" and payload is Dictionary:
@@ -17967,17 +17974,16 @@ func _set_aside_offtable_ambush() -> void:
 ## (the flag is what makes them off-table to the rest of the game).
 ## Only ever fires during DEPLOYMENT — once play runs, off-table units are the rules' business.
 func _deployment_gate_refuses_start() -> bool:
-	if opr_army_manager == null or not opr_army_manager.is_deployment_phase():
-		return false
-	# Unattended runs deploy themselves (nobody is there to place anything), and the tutorial's
-	# start_game lesson comes before any deployment lesson — refusing there would deadlock the track.
-	if _solo_batch or _solo_both_ai or _tutorial_mode:
+	if not _human_deployment():
 		return false
 	var slot := _deployment_gate_slot()
 	if slot == 0:
 		# Guest whose slot is not assigned yet: we cannot tell whose army to inspect, and guessing named
 		# the host's units at him. Refuse truthfully — the window is short (main.gd awaits slot_assigned).
 		_solo_show_toast("Still joining — your player slot is being assigned. Try again in a moment.")
+		return true
+	if _aura_picks_before_deployment() != null:
+		_solo_show_toast("Finish aura picks before starting the game.")
 		return true
 	var left := _units_still_on_tray(slot)
 	if left.is_empty():
@@ -18336,6 +18342,8 @@ func _log_aura_grants() -> void:
 			if to == null: continue
 			for r in gu.get_special_rules():
 				var aura := str(r).strip_edges()
+				if aura in to.unit_properties.get("aura_picks_fixed", []):
+					continue   # the confirmation already logged this aura
 				var view := {
 					"game_system": RulesRegistry.system_of_unit(gu),
 					"faction_folder": RulesRegistry.faction_of_unit(gu),
@@ -18513,15 +18521,33 @@ func _roll_off_my_slot() -> int:
 	return DeploymentRollOffTable.my_slot(network_manager)
 
 
-## From rules epoch 197 the skirmish auras pick before the first unit deploys (`AuraPicks.before_deployment`) on every
-## table the engine resolves (`CoreActivation.applies`: an AI seat, an Automatic online room or hot-seat table); a Manual
-## room keeps the battle-start picks, its players apply the rules. Called when deployment begins (the solo deployment's
-## side setup, the roll-off result) and at battle start for a table that skipped the roll-off; a second call picks nothing.
-func _aura_picks_before_deployment() -> void:
+## Unattended tables deploy themselves. The tutorial starts the game before placement.
+func _human_deployment() -> bool:
+	return opr_army_manager != null and opr_army_manager.is_deployment_phase() \
+		and not (_solo_batch or _solo_both_ai or _tutorial_mode)
+
+
+## Return the modal gate until both sides have seen the result. Unattended tables
+## and direct transitions to battle keep the automatic path.
+func _aura_picks_before_deployment() -> Node:
 	if opr_army_manager == null or battle_log == null or not CoreActivation.applies(self):
-		return
-	for line in AuraPicks.before_deployment(opr_army_manager):
-		battle_log.log_event(BattleLog.Category.GENERAL, line)
+		return null
+	var panel := get_node_or_null("AuraPickPanel")
+	if panel != null:
+		return panel
+	var pending := AuraPicks.deployment_choices(opr_army_manager)
+	if pending.is_empty():
+		return null
+	if not _human_deployment():
+		for line in AuraPicks.apply_deployment(opr_army_manager, pending):
+			battle_log.log_event(BattleLog.Category.GENERAL, line)
+		if unit_dock != null:
+			unit_dock.refresh_aura_picks()
+		return null
+	panel = preload("res://scenes/aura_picks/panel.tscn").instantiate()
+	add_child(panel)
+	panel.begin(self, pending, _roll_off_my_slot())
+	return panel
 
 
 ## The roll-off decided who deploys first (`side`): deployment begins, so the auras pick now.

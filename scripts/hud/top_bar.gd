@@ -178,15 +178,16 @@ func refresh() -> void:
 	var deploying: bool = m == null or m.game_phase == OPRArmyManager.GamePhase.DEPLOYMENT
 	_sync_deploy_handoff(deploying)
 	var source := _main.get(&"next_round_btn") as Button
+	var next_disabled := source.disabled or _main.has_node(^"AuraPickPanel")
 	var link := int(_main.call(&"connection_state"))
-	var key := "%d|%s|%d|%s|%s|%d|%s" % [rnd, deploying, _turn(), source.text, source.disabled, link, _deploy_handoff]
+	var key := "%d|%s|%d|%s|%s|%d|%s" % [rnd, deploying, _turn(), source.text, next_disabled, link, _deploy_handoff]
 	if key == _shown:
 		return
 	_shown = key
 	show_state(rnd, deploying, _turn(), _deploy_handoff)
 	show_link(link)
 	_next.text = source.text
-	_next.disabled = source.disabled
+	_next.disabled = next_disabled
 	_next.tooltip_text = source.tooltip_text
 
 
