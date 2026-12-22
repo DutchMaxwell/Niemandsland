@@ -1,9 +1,9 @@
 //! The picking skirmish aura rows written in the older schema (`aura` / `max_targets` / `picked_pregame` /
 //! `lost_if_bearer_dies`): no reader knew those keys, so their bearers never picked and the picked units got nothing.
-//! From `PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS` each row's next edition says `aura_expand` / `max_picks` 3 /
+//! From `EPOCH_189_SKIRMISH_AURA_RECIPIENTS` each row's next edition says `aura_expand` / `max_picks` 3 /
 //! `lost_if_bearer_killed`, as every other picking aura row: the bearer's unit and up to two picked units get X.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as E;
+use crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS as E;
 
 const OLD: u32 = E - 1;
 

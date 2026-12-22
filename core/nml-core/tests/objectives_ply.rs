@@ -2,7 +2,7 @@
 //! already placed (GF / AoF Advanced Rulebook v3.6.0 p.59, GF: Firefight / AoF: Skirmish Advanced Rules v3.6.1 p.56,
 //! Solo & Co-op), and the reason a spot is refused, checked by the same gate as every marker.
 
-use nml_core::acts::PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES as SQUARES;
+use nml_core::acts::EPOCH_187_SOLO_OBJECTIVE_SQUARES as SQUARES;
 use nml_core::objectives::{self, Cells, SpotRefusal};
 use serde_json::json;
 

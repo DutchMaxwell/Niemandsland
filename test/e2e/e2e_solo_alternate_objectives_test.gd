@@ -8,7 +8,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 const RULE := "Solo & Co-op: Objectives Set Up"
-## The pending epoch of the procedure (acts.rs `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES`).
+## The pending epoch of the procedure (acts.rs `EPOCH_187_SOLO_OBJECTIVE_SQUARES`).
 const SOLO_SQUARES_EPOCH := 187
 const LAYOUT_SEED := 4242
 

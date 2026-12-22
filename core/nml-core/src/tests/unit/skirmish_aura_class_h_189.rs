@@ -1,10 +1,10 @@
 //! GF: Firefight / AoF: Skirmish 3.6.1 army books: "Rending when Shooting Aura", "Unstoppable when Shooting Aura" and
 //! "Thrust in Melee Aura" reach the bearer's unit and up to 2 friendly units picked before the start of the game, each in
 //! its own phase only. They were stored as per-activation Utility Buff rows that pick nobody. Their since-189 edition
-//! (`PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS`) is the picking Aura Channel form; the grant keeps its phase: Rending and
+//! (`EPOCH_189_SKIRMISH_AURA_RECIPIENTS`) is the picking Aura Channel form; the grant keeps its phase: Rending and
 //! the full Unstoppable on the shooting profiles only, Thrust on the melee profiles only.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as E;
+use crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS as E;
 use crate::state::Weapon;
 
 const ALL_ON: u32 = u32::MAX;
@@ -67,9 +67,9 @@ fn a_utility_buff_aura_picks_two_units_and_keeps_its_phase_from_189() {
         assert!(old.utility_buffs.iter().any(|b| b.name == *aura), "{system} {faction} {aura}: 188 keeps the Utility Buff record");
         let picked = unit(system, faction, &[&format!("{base} (aura)")]);
         let want = if base.ends_with("in Melee") { (false, true) } else { (true, false) };
-        // The unit rule "Thrust in Melee" itself is read from 195 (`PENDING_EPOCH_V361_UNREAD_UNIT_RULES`); every pending
+        // The unit rule "Thrust in Melee" itself is read from 195 (`EPOCH_195_V361_UNREAD_UNIT_RULES`); every pending
         // epoch ships at once (one rules-epoch bump), so 189-194 is never a played state.
-        let first = if base == "Thrust in Melee" { crate::acts::PENDING_EPOCH_V361_UNREAD_UNIT_RULES } else { E };
+        let first = if base == "Thrust in Melee" { crate::acts::EPOCH_195_V361_UNREAD_UNIT_RULES } else { E };
         for e in [E, first, ALL_ON] {
             assert_eq!(crate::rules::picked_auras(&mut reg(), &bearer, e), vec![aura.clone()], "{system} {faction} {aura}: picks at {e}");
             if e < first {

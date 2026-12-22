@@ -1074,7 +1074,7 @@ pub fn shoot_ev(
     for (k, &pi) in keep.iter().enumerate() {
         let p = &profiles[pi];
         let printed = p.range as f64 + p.reach_bonus_in; // the table's `range + shooting_range_bonus`
-        let unstop = rule_on(att.rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS)
+        let unstop = rule_on(att.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)
             && (p.unstoppable || p.unstoppable_ev || att.unstoppable_mark || att.unstoppable_aura);
         let reach = if shrouded && !unstop {
             shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in)

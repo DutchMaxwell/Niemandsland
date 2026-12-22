@@ -3,11 +3,11 @@
 //! every such row of every map, the bearer's unit (`<X> Aura`) and, in the skirmish books, a picked recipient
 //! (`<X> (aura)`), each with a rifle and a blade, and compares the OTHER phase's weapon profiles with the same unit
 //! without the aura: a "when Shooting" aura must not change a melee profile, an "in Melee" aura no shooting profile.
-//! `PENDING_EPOCH_GRANT_SCOPE` (198) scoped AoF: Skirmish Outskirt Raiders Surge when Shooting Aura; below 198 its
+//! `EPOCH_198_GRANT_SCOPE` (198) scoped AoF: Skirmish Outskirt Raiders Surge when Shooting Aura; below 198 its
 //! unscoped walk replays unchanged, which the sweep pins as the one row that leaks below 198.
 use super::*;
-use crate::acts::PENDING_EPOCH_GRANT_SCOPE as SCOPE;
-use crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS as PICKS;
+use crate::acts::EPOCH_198_GRANT_SCOPE as SCOPE;
+use crate::acts::EPOCH_189_SKIRMISH_AURA_RECIPIENTS as PICKS;
 
 /// A one-model unit with a rifle and a blade, carrying `rules`, at `epoch`.
 fn build(system: &str, faction: &str, rules: &[&str], epoch: u32) -> UnitStatic {

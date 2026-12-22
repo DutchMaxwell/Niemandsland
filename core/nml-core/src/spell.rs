@@ -566,7 +566,7 @@ pub fn official_pick_order(list_size: usize, d3: i64, caster_x: i64) -> Vec<usiz
 /// Deep Hypnosis, Seductive Invocation) have no read side in this sim. From
 /// `EPOCH_169_MORALE_TEST_SPELLS` Deep Hypnosis and Seductive Invocation
 /// land too (`PushOnFailedMorale`, `on_at`), from `EPOCH_170_MARKED_TARGET_SPELLS`
-/// Coordinated Aggression, and from `PENDING_EPOCH_GFF_MELEE_MARK` Berserker
+/// Coordinated Aggression, and from `EPOCH_182_GFF_MELEE_MARK` Berserker
 /// Frenzy (`MarkVs`); Furious Frenzy still skips.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UtilityArchetype {
@@ -610,10 +610,10 @@ pub const MARK_INDIRECT_WEAPONS: &str = "Indirect weapons";
 /// as well and the melee gets one AP step, not two.
 pub const MARK_AP_MELEE: &str = "AP(+1) in melee against";
 
-/// The epoch a marked-target `grant` lands from: `PENDING_EPOCH_GFF_MELEE_MARK` for the melee mark, else
+/// The epoch a marked-target `grant` lands from: `EPOCH_182_GFF_MELEE_MARK` for the melee mark, else
 /// `EPOCH_170_MARKED_TARGET_SPELLS`. The one gate for the archetype's activation and for `marked_target_grant`.
 pub fn mark_since_epoch(grant: &str) -> u32 {
-    if grant == MARK_AP_MELEE { crate::acts::PENDING_EPOCH_GFF_MELEE_MARK } else { crate::acts::EPOCH_170_MARKED_TARGET_SPELLS }
+    if grant == MARK_AP_MELEE { crate::acts::EPOCH_182_GFF_MELEE_MARK } else { crate::acts::EPOCH_170_MARKED_TARGET_SPELLS }
 }
 
 /// The attack a marked-target `grant` is read and spent by: "melee" for the melee mark, "shooting" for the others.
@@ -631,7 +631,7 @@ impl UtilityArchetype {
 
     /// Does this archetype land at `rules_epoch` on the tray and expectation paths? Every archetype from
     /// `EPOCH_52_UTILITY_SPELLS` (the callers' own gate) except the morale-test push and the melee mark, which wait for
-    /// their own `since_epoch` (`EPOCH_169_MORALE_TEST_SPELLS`, `PENDING_EPOCH_GFF_MELEE_MARK`).
+    /// their own `since_epoch` (`EPOCH_169_MORALE_TEST_SPELLS`, `EPOCH_182_GFF_MELEE_MARK`).
     pub fn on_at(self, rules_epoch: u32) -> bool {
         match self {
             UtilityArchetype::PushOnFailedMorale { .. } => crate::acts::rule_on(rules_epoch, self.since_epoch()),
@@ -718,7 +718,7 @@ pub fn tray_resolves_utility(name: &str, effect_kind: &str, rules_epoch: u32) ->
         Some(a @ UtilityArchetype::PushOnFailedMorale { .. }) => a.on_at(rules_epoch),
         Some(UtilityArchetype::MarkVs { .. }) => !marked_target_grant(name, rules_epoch).is_empty(),
         Some(UtilityArchetype::TerrainHazard { .. }) => !terrain_mark_of(name, rules_epoch).is_empty(),
-        Some(UtilityArchetype::FatigueOnFailedMorale) => rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_FATIGUE_TEST),
+        Some(UtilityArchetype::FatigueOnFailedMorale) => rule_on(rules_epoch, crate::acts::EPOCH_185_TRAY_FATIGUE_TEST),
         Some(UtilityArchetype::ApOwn { .. }) => utility_ap_once(name, rules_epoch).is_some(),
         None => false,
     }
@@ -764,24 +764,24 @@ pub fn cast_base_target(base: i64, net: i64) -> i64 {
     if net != 0 { (base - net).clamp(2, 6) } else { base }
 }
 
-/// `PENDING_EPOCH_TRAY_TERRAIN_MARK`: the terrain a landed Cursed Stride / Summoned Vipers ("Dangerous Terrain") or Aura of
+/// `EPOCH_184_TRAY_TERRAIN_MARK`: the terrain a landed Cursed Stride / Summoned Vipers ("Dangerous Terrain") or Aura of
 /// Pestilence / Desert Storm ("Difficult Terrain") makes the picked unit count as being in once, "" otherwise. The one answer
 /// for the core's tray cast and the table's record (`NmlCore.terrain_mark`).
 pub fn terrain_mark_of(spell: &str, rules_epoch: u32) -> &'static str {
     match utility_archetype_of(spell) {
-        Some(UtilityArchetype::TerrainHazard { dangerous }) if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_TERRAIN_MARK) => {
+        Some(UtilityArchetype::TerrainHazard { dangerous }) if rule_on(rules_epoch, crate::acts::EPOCH_184_TRAY_TERRAIN_MARK) => {
             if dangerous { "Dangerous Terrain" } else { "Difficult Terrain" }
         }
         _ => "",
     }
 }
 
-/// `PENDING_EPOCH_TRAY_AP_ONCE`: the own-weapon AP once-record (AP step, scope) a landed Corrode Weapons, Elemental Form or
+/// `EPOCH_186_TRAY_AP_ONCE`: the own-weapon AP once-record (AP step, scope) a landed Corrode Weapons, Elemental Form or
 /// Psy-Emowerment leaves on each picked unit at `rules_epoch`, `None` otherwise. The one number source for the core's tray cast
 /// and the table's record (`NmlCore.utility_ap_once`).
 pub fn utility_ap_once(spell: &str, rules_epoch: u32) -> Option<(i64, &'static str)> {
     match utility_archetype_of(spell) {
-        Some(UtilityArchetype::ApOwn { ap, scope }) if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_AP_ONCE) => Some((ap, scope)),
+        Some(UtilityArchetype::ApOwn { ap, scope }) if rule_on(rules_epoch, crate::acts::EPOCH_186_TRAY_AP_ONCE) => Some((ap, scope)),
         _ => None,
     }
 }

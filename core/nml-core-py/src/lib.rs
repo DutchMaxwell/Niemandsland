@@ -1292,7 +1292,7 @@ impl Core {
     /// The picks every picking skirmish aura takes before the first unit deploys, at the header's epoch
     /// (`rules::deployment_aura_picks`): `units` = (key, name, player, cost, every rule its models carry) of one side's army in
     /// `system` / `faction`. Answers (bearer key, aura, picked keys, battle-log line); empty below
-    /// `PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT`.
+    /// `EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT`.
     fn deployment_aura_picks(&mut self, system: &str, faction: &str, units: Vec<PickUnitRow>) -> PyResult<Vec<PreDeployPickRow>> {
         let reg = self.reg.as_mut().ok_or_else(Core::no_header)?;
         let units: Vec<nmlcore::rules::PickUnit> = units.into_iter()
@@ -2560,7 +2560,7 @@ fn objective_layout(
         (placer > 0).then_some(placer),
         rules_epoch,
     );
-    if rule_on(rules_epoch, nmlcore::acts::PENDING_EPOCH_MISSION_MARKER_SPOTS) {
+    if rule_on(rules_epoch, nmlcore::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
         let board_value = match board {
             Some(b) if !b.is_none() => value_of(b)?,
             _ => Value::Null,
@@ -2580,7 +2580,7 @@ fn objective_layout(
     )?;
     out.set_item("placed_by", lay.placed_by.clone())?;
     out.set_item("swept", lay.swept)?;
-    if rule_on(rules_epoch, nmlcore::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES) {
+    if rule_on(rules_epoch, nmlcore::acts::EPOCH_191_SMASH_GRAB_DEFENDER_PLACES) {
         out.set_item("log", lay.log.clone())?;
     }
     Ok(out.into_any().unbind())
@@ -2752,7 +2752,7 @@ fn objective_is_legal(
 /// The one marker of The Raid, The Rescue and Last Stand set by a solo AI defender within `radius_in` of the table
 /// centre (`objectives::solo_disc_spot`), the twin of the table door `objectives_disc_spot`: the cell numbering's
 /// `side` comes from the mission's deployment `style`, as there. Returns `((x, z), log)` in integer table inches, or
-/// None below `PENDING_EPOCH_MISSION_MARKER_SPOTS` (the marker keeps the centre).
+/// None below `EPOCH_190_MISSION_MARKER_SPOTS` (the marker keeps the centre).
 #[pyfunction]
 #[pyo3(signature = (terrain, layout_seed, radius_in, style, placer, rules_epoch, table_w_in=72.0, table_d_in=48.0))]
 #[allow(clippy::too_many_arguments)]
@@ -2765,7 +2765,7 @@ fn objective_disc_spot(terrain: Option<&Bound<'_, PyAny>>, layout_seed: i64, rad
 
 /// VIP Escort's marker set by a solo AI defender within `band_in` of any table edge (`objectives::solo_band_spot`),
 /// the twin of the table door `objectives_band_spot`; `side` is the defender's own edge (-1 or 1, as `vip_start`).
-/// Returns `((x, z), log)` in integer table inches, or None below `PENDING_EPOCH_MISSION_MARKER_SPOTS`.
+/// Returns `((x, z), log)` in integer table inches, or None below `EPOCH_190_MISSION_MARKER_SPOTS`.
 #[pyfunction]
 #[pyo3(signature = (terrain, layout_seed, band_in, side, placer, rules_epoch, table_w_in=72.0, table_d_in=48.0))]
 #[allow(clippy::too_many_arguments)]
@@ -3325,8 +3325,8 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("EPOCH_114_DELAYED_ACTION", nmlcore::pass_turn::EPOCH_114_DELAYED_ACTION)?;
     m.add("RETIRED_KNOBS", nmlcore::RETIRED_KNOBS.iter().copied().collect::<BTreeMap<&str, &str>>())?;
     m.add("EPOCH_111_SKIRMISH_CATALOGUE", nmlcore::acts::EPOCH_111_SKIRMISH_CATALOGUE)?;
-    m.add("PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT", nmlcore::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT)?;
-    m.add("PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES", nmlcore::acts::PENDING_EPOCH_SMASH_GRAB_DEFENDER_PLACES)?;
+    m.add("EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT", nmlcore::acts::EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT)?;
+    m.add("EPOCH_191_SMASH_GRAB_DEFENDER_PLACES", nmlcore::acts::EPOCH_191_SMASH_GRAB_DEFENDER_PLACES)?;
     m.add("EPOCH_104_TWO_BEARERS", nmlcore::acts::EPOCH_104_TWO_BEARERS)?;
     m.add("EPOCH_66_DISTANCE_TRUTH", nmlcore::acts::EPOCH_66_DISTANCE_TRUTH)?;
     // Rules 3.6 (MOR-19b): the py-side band fold's gate for Ethereal's optional placement.

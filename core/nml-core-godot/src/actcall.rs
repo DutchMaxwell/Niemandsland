@@ -471,7 +471,7 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d
 }
 
-/// `NmlCore.dash_step`'s answer: end-of-activation Dash step (`sim::dash_step`, `PENDING_EPOCH_GRANT_SCOPE` 198).
+/// `NmlCore.dash_step`'s answer: end-of-activation Dash step (`sim::dash_step`, `EPOCH_198_GRANT_SCOPE` 198).
 pub fn dash_step_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, rng_state: i64) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     let mut rng = nml_core::rng::GodotRng { state: rng_state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };

@@ -108,6 +108,11 @@ use super::*;
     /// bearer's own, so the pick lands on IT), and friend "out" 15" away
     /// (beyond the pick range, Tough 9 — a value that would win the pick if
     /// the range gate leaked). ah/bh field no models. All one player.
+    /// The family table's epoch: the last before `EPOCH_196_V361_BUFF_GRANTS`, where the "Stealth Buff" row grants
+    /// Stealth, and `EPOCH_199_MARK_GRANTS`, where "Increased Shooting Range Buff" (the inert row) grants its range; both
+    /// new legs are pinned by their own tests.
+    const FAMILY_EPOCH: u32 = crate::acts::EPOCH_196_V361_BUFF_GRANTS - 1;
+
     fn buff_line(system: &str, faction: &str, rule: &str) -> (State, Vec<UnitStatic>) {
         let mut st = four_unit_line();
         st.roster = Rc::new(crate::state::Roster {
@@ -132,7 +137,7 @@ use super::*;
         (
             st,
             vec![
-                carrier(system, faction, rule, crate::acts::CURRENT_RULES_EPOCH),
+                carrier(system, faction, rule, FAMILY_EPOCH),
                 UnitStatic { name: "ah".into(), ..Default::default() },
                 inside,
                 outside,
@@ -265,7 +270,7 @@ use super::*;
         let terrain = crate::terrain::Terrain::default();
         let mut tray = Tray::seeded(11);
         let mut rng = crate::rng::GodotRng::new(0);
-        let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
+        let seams = Seams { rules_epoch: FAMILY_EPOCH, ..Seams::default() };
         resolve_stochastic_tray_on_board(statics, st, &action, &terrain, seams, &mut rng, &mut tray)
             .unwrap()
             .0
@@ -286,12 +291,12 @@ use super::*;
     }
 
     /// THE family test: the 13 `none` buffs rows, one table, each pinned by
-    /// its exact name at `CURRENT_RULES_EPOCH` — the record rows through the
+    /// its exact name at `FAMILY_EPOCH` — the record rows through the
     /// real board fold (the in-range pick stamped, the out-of-range friend
     /// never), the Stealth-primitive row through the alias walk and the
     /// volley seam.
     #[test]
-    fn the_thirteen_utility_buff_rows_stamp_their_numbers_at_current_epoch() {
+    fn the_thirteen_utility_buff_rows_stamp_their_numbers_at_the_family_epoch() {
         let table = rows();
         assert_eq!(table.len(), 13, "the buffs family's `none` rows are exactly these 13");
         for row in &table {
@@ -299,7 +304,7 @@ use super::*;
                 // "Stealth Buff" (aof deep_sea_elves): the Stealth-primitive
                 // DATA alias — `stealth_alias_of`'s best `hit_penalty` walk,
                 // never the literal-Stealth stamp and never a ledger record.
-                let on = carrier(row.system, row.faction, row.rule, crate::acts::CURRENT_RULES_EPOCH);
+                let on = carrier(row.system, row.faction, row.rule, FAMILY_EPOCH);
                 assert_eq!(on.ctx.stealth_alias_penalty, pen, "{}: the entry's own hit_penalty", row.rule);
                 assert_eq!(on.ctx.stealth_alias_over_in, over, "{}: the entry's own over-in gate", row.rule);
                 assert!(!on.ctx.stealth_alias_applies_charged, "{}: no charged leg is printed", row.rule);

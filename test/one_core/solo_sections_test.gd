@@ -22,11 +22,11 @@ const LEGACY_SECTION_PICK := 0
 const LEGACY_ID := "MidPos"
 const NEXT_FACE := 2033395789
 
-## The replay boundary: every game stamped below the sections epoch (188, pending) replays this pick. The suite plays
+## The replay boundary: every game stamped below the sections epoch (188) replays this pick. The suite plays
 ## at the last stamp below it, so the pins keep holding once the new branch is gated in.
 const BELOW_SECTIONS_EPOCH := 187
 
-## The pending rules epoch from which the core's three-section pick plays, and the stream's next face after it at SEED.
+## The rules epoch from which the core's three-section pick plays, and the stream's next face after it at SEED.
 const SECTIONS_EPOCH := 188
 const SECTIONS_NEXT_FACE := 683407368
 

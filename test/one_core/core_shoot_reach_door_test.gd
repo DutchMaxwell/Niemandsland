@@ -114,7 +114,7 @@ func test_royal_legion_is_the_shooters_bonus_and_folds_in_before_the_cut() -> vo
 	assert_float(float(r["reach_in"])).is_equal(24.0)   # 24 + 4 = 28, shrouded -4
 
 
-## PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS (193): the shipped AI's reach_vs callers (best_shoot_target_now,
+## EPOCH_193_UNSTOPPABLE_RANGE_CUTS (193): the shipped AI's reach_vs callers (best_shoot_target_now,
 ## _solo_pick_overlay_target, post-move fire) and hover reach waive the Aircraft -12" cut for a 30" Unstoppable
 ## Missile Launcher at 20.4" from epoch 193, while refusing it at 192 and keeping the cut for a plain 24" rifle at 13".
 func test_ai_fires_unstoppable_launcher_at_aircraft_from_epoch_193_and_not_at_192() -> void:

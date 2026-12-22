@@ -9,7 +9,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 const RULE := "Solo & Co-op: Objectives Set Up"
-## The pending epoch (acts.rs `PENDING_EPOCH_MISSION_MARKER_SPOTS`).
+## The pending epoch (acts.rs `EPOCH_190_MISSION_MARKER_SPOTS`).
 const MARKER_SPOTS_EPOCH := 190
 const BAND_IN := 6.0
 const AI := 2

@@ -179,13 +179,13 @@ use super::*;
         assert!(st.buffs[3].is_empty(), "no enemy record — the spell targets the friendly side");
     }
 
-    /// Corrode Weapons, Elemental Form and Psy-Emowerment at the table (`PENDING_EPOCH_TRAY_AP_ONCE`): the tray cast leaves on
+    /// Corrode Weapons, Elemental Form and Psy-Emowerment at the table (`EPOCH_186_TRAY_AP_ONCE`): the tray cast leaves on
     /// each picked unit the own-weapon AP once-record `spell::utility_ap_once` names; the table's record (`mods::spell_record`
     /// over a `TableMod` carrying `ap_mod`) exists and captures back to the same `LiveMod`. Corrode's record is read and spent by
     /// the unit's next shooting only (named), never by its melee; one below the gate nothing lands.
     #[test]
     fn the_ap_once_spells_land_their_record_at_the_table_from_their_pending_epoch() {
-        let e = crate::acts::PENDING_EPOCH_TRAY_AP_ONCE;
+        let e = crate::acts::EPOCH_186_TRAY_AP_ONCE;
         let cast = crate::activation::CastInput::default();
         for (name, ap, scope) in [("Corrode Weapons", -1, "shooting"), ("Elemental Form", 1, "melee"), ("Psy-Emowerment", 1, "")] {
             let spell = utility_spell(name);
@@ -227,10 +227,10 @@ use super::*;
     /// the book's own "Psy-Emowerment").
     #[test]
     fn the_unmapped_names_stay_unmapped() {
-        // Berserker Frenzy maps from `PENDING_EPOCH_GFF_MELEE_MARK`: one below, a landed cast leaves nothing on the board.
+        // Berserker Frenzy maps from `EPOCH_182_GFF_MELEE_MARK`: one below, a landed cast leaves nothing on the board.
         let (mut st, statics) = utility_line("Berserker Frenzy");
         let los = vec![true; st.units()];
-        cast_phase(&statics, &mut st, 0, &los, epoch(crate::acts::PENDING_EPOCH_GFF_MELEE_MARK - 1), None);
+        cast_phase(&statics, &mut st, 0, &los, epoch(crate::acts::EPOCH_182_GFF_MELEE_MARK - 1), None);
         assert!(st.buffs.iter().all(|b| b.is_empty()), "Berserker Frenzy below its gate: {:?}", st.buffs);
         assert!(crate::spell::utility_archetype_of("Furious Frenzy").is_none());
         for name in ["Deep Hypnosis", "Seductive Invocation"] {
@@ -240,6 +240,20 @@ use super::*;
         }
         assert!(crate::spell::utility_archetype_of("Psy-Emowerment").is_some());
         assert!(crate::spell::utility_archetype_of("Psy-Empowerment").is_some());
+    }
+
+    /// The release of the rules epochs 182-199: a game recorded at 181 replays Berserker Frenzy without an effect, a new
+    /// game at 199 marks an enemy unit with it.
+    #[test]
+    fn a_recorded_berserker_frenzy_keeps_no_mark_and_a_new_game_marks_an_enemy() {
+        let marks = |e: u32| {
+            let (mut st, statics) = utility_line("Berserker Frenzy");
+            let los = vec![true; st.units()];
+            cast_phase(&statics, &mut st, 0, &los, epoch(e), None);
+            st.buffs.iter().map(Vec::len).sum::<usize>()
+        };
+        assert_eq!(marks(crate::acts::EPOCH_182_GFF_MELEE_MARK - 1), 0, "a recording at 181");
+        assert!(marks(crate::acts::EPOCH_199_MARK_GRANTS) > 0, "a new game at 199");
     }
 
     /// GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: from `EPOCH_170_MARKED_TARGET_SPELLS`, Coordinated Aggression and
@@ -474,12 +488,12 @@ use super::*;
         assert_eq!(st_other.casts[3], 0, "target loses its 2 reserved tokens to the drain");
     }
 
-    /// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy (`PENDING_EPOCH_GFF_MELEE_MARK`): a constructed melee mark
+    /// GF: Firefight v3.6.1 Berserker Clans, Berserker Frenzy (`EPOCH_182_GFF_MELEE_MARK`): a constructed melee mark
     /// carries its own gate and a melee scope, while the two epoch-170 marks keep their gate and their shooting scope.
     #[test]
     fn a_constructed_melee_mark_is_scoped_to_melee_from_its_own_epoch() {
         let melee = crate::spell::MARK_AP_MELEE;
-        let e = crate::acts::PENDING_EPOCH_GFF_MELEE_MARK;
+        let e = crate::acts::EPOCH_182_GFF_MELEE_MARK;
         let rec = mark_vs_record("Berserker Frenzy", melee);
         assert!(rec.attackers && rec.once && &*rec.grants_rule == melee, "{rec:?}");
         assert_eq!(&*rec.scope, "melee", "the melee mark must not take the shooting default");
@@ -498,12 +512,12 @@ use super::*;
         assert_eq!(crate::spell::marked_target_grant("Ancestral Guidance", old - 1), "");
     }
 
-    /// `PENDING_EPOCH_GFF_MELEE_MARK`: a Berserker Frenzy mark planted on the enemy is read by the next friendly melee
+    /// `EPOCH_182_GFF_MELEE_MARK`: a Berserker Frenzy mark planted on the enemy is read by the next friendly melee
     /// against it (`ctx_live_vs`, named by its spell), never by a volley and never below the gate; a volley's exchange
     /// leaves it waiting, the first melee exchange spends it, and nothing reads it after.
     #[test]
     fn a_planted_melee_mark_serves_the_next_friendly_melee_once() {
-        let e = crate::acts::PENDING_EPOCH_GFF_MELEE_MARK;
+        let e = crate::acts::EPOCH_182_GFF_MELEE_MARK;
         let melee_key = crate::spell::MARK_AP_MELEE;
         let (mut st, statics) = utility_line("Berserker Frenzy");
         st.buffs[3].push(mark_vs_record("Berserker Frenzy", melee_key));
@@ -524,13 +538,13 @@ use super::*;
     }
 
     /// Berserker Frenzy (GF: Firefight v3.6.1, Berserker Clans: up to two enemy units in sight within 18"; the next friendly
-    /// melee against each gets AP+1, once), from `PENDING_EPOCH_GFF_MELEE_MARK`: the sim's cast and the table's cast both leave
+    /// melee against each gets AP+1, once), from `EPOCH_182_GFF_MELEE_MARK`: the sim's cast and the table's cast both leave
     /// one melee-scoped once-record on each picked unit (two separate enemy units here); a recast refreshes instead of stacking;
     /// the table's record is the core's. A volley at a marked unit neither reads nor spends it; the first melee against each
     /// unit reads it (named), spends only that unit's mark, and the next melee reads nothing. One below the gate nothing lands.
     #[test]
     fn berserker_frenzy_marks_only_the_next_melee() {
-        let e = crate::acts::PENDING_EPOCH_GFF_MELEE_MARK;
+        let e = crate::acts::EPOCH_182_GFF_MELEE_MARK;
         let key = crate::spell::MARK_AP_MELEE;
         let spell = crate::rules::Spell { name: "Berserker Frenzy".into(), effect_kind: "utility".into(), threshold: 2, target_count: 2, range_in: 18.0,
             ..Default::default() };

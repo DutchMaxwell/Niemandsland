@@ -294,7 +294,7 @@ pub fn best_shoot(
             crate::sim::reach_rescale(us, state.alive[i], &state.positions[i], &state.positions[e], 0.0, sc);
         }
         let mut att = ctx_live(ctx_of(us, state, i), statics, state, i, false, rules_epoch);
-        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
+        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         // HOLD+shoot leg: the shot follows a Hold (SHO-06e reads `held` for the Artillery +1).
         att.held = true;
         let def = ctx_live(ctx_of(ut, state, e), statics, state, e, false, rules_epoch);
@@ -341,7 +341,7 @@ pub fn ranked_shoots(
             crate::sim::reach_rescale(us, state.alive[i], &state.positions[i], &state.positions[e], 0.0, sc);
         }
         let mut att = ctx_live(ctx_of(us, state, i), statics, state, i, false, rules_epoch);
-        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
+        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         // HOLD+shoot leg: the shot follows a Hold (SHO-06e reads `held` for the Artillery +1).
         att.held = true;
         let def = ctx_live(ctx_of(ut, state, e), statics, state, e, false, rules_epoch);
@@ -509,7 +509,7 @@ pub fn advance_shoots(
         let d = (gap - advance_in).max(0.0);
         profiles_of(us, state.alive[i], d, sc);
         let mut att = ctx_live(ctx_of(us, state, i), statics, state, i, false, rules_epoch);
-        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::PENDING_EPOCH_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
+        att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         let def = ctx_live(
             ctx_of(&statics[state.roster.profile[e]], state, e),
             statics, state, e, false, rules_epoch,

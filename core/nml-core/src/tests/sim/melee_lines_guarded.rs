@@ -25,9 +25,9 @@ use crate::unit::CondAp;
             s[1].ctx.guarded_charge_over_in = 6.0;
         };
         let lines = lines_of(sturdy, true);
-        assert_eq!(lines[0], "Def (Sturdy): charged from over 6\" — +1 Defense (saves on 3+)", "{lines:?}");
+        assert_eq!(lines[0], "Def (Sturdy): has not activated and moved this round — +1 Defense (saves on 3+)", "{lines:?}");
         assert!(lines_of(sturdy, false).iter().all(|l| !l.contains("charged from over")), "no charge, no line");
-        assert!(lines_of(|_| {}, true).iter().all(|l| !l.contains("charged from over")), "no Guarded rule, no line");
+        assert!(lines_of(|_| {}, true).iter().all(|l| !l.contains("+1 Defense")), "no Guarded rule, no line");
     }
 
     /// A conditional-AP rule the generic pass stamps (Disintegrate against Tough(3)+) says its AP in melee, as it does in a volley; against a

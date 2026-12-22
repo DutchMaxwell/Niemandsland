@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## `NmlCore.objectives_spot_check` (why a spot is refused, by the gate every marker passes).
 
 const RULE := "Solo & Co-op: Objectives Set Up"
-## acts.rs `PENDING_EPOCH_SOLO_OBJECTIVE_SQUARES`.
+## acts.rs `EPOCH_187_SOLO_OBJECTIVE_SQUARES`.
 const SQUARES_EPOCH := 187
 const FRONT_LINE := {
 	"zones": {
