@@ -4059,6 +4059,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 		s["moved_before"][u.unit_id] = u.unit_properties.get("moved_round")
 		s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
 	_sessions[gu.unit_id] = s
+	_roll_start_inches(main, gu, s)
 	if main.save_manager != null:
 		main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)   # P4.0-7 (D5): what a mid-step save stores
 	last_target = null   # step 50: a new activation never inherits the target of a cancelled one
@@ -4072,6 +4073,36 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	main._update_movement_cap_display()
 	_refresh_card(main)
 	return true
+
+
+## Bounding, Wolfborn, Wave-Step, Rapid Blink (army books 3.6.1: "When this unit is activated, you may move all models with this
+## rule in it by up to ..."): a player's activation rolls the inches once at its start, with the roll the AI's activation
+## uses, and says it once. The result is kept on the unit for the round, so a Cancel, an undo or a re-opened activation
+## never rolls again. The session's `paid` entry carries it into every core call of the activation.
+static func _roll_start_inches(main, gu: GameUnit, s: Dictionary) -> void:
+	if gu.is_shaken or not on_move_path(main, gu) or (s["transcript"] as Array).size() < 2:
+		return
+	var round_no: int = main.opr_army_manager.current_round
+	var kept: Dictionary = gu.unit_properties.get("bounding_roll", {})
+	if int(kept.get("round", -1)) != round_no:
+		var d := bounding_roll(gu, (main.solo_controller as SoloController)._rng)
+		if d.is_empty():
+			return
+		kept = {"round": round_no, "in": float(d["inches"])}
+		main._sync_unit_property(gu, "bounding_roll", kept)
+		var dice := ("%dD3" % int(d["dice"]) if int(d["dice"]) > 1 else "D3") + ("+%d" % int(d["plus"]) if int(d["plus"]) > 0 else "")
+		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" of %s\" - every move band +%.0f\" this activation" % [
+			str(d["rule"]), gu.get_name(), kept["in"], dice, kept["in"]])
+	(s["transcript"][1] as Dictionary)["bounding_in"] = float(kept["in"])
+
+
+## The inches `gu`'s open activation rolled at its start (`_roll_start_inches`), 0.0 without a roll or an open activation.
+## `ring`: what the player's range rings show, so before the start the best possible roll.
+static func rolled_inches(gu: GameUnit, ring := false) -> float:
+	if gu == null or not _sessions.has(gu.unit_id):
+		return bounding_worst_reach_in(gu) if ring else 0.0
+	var t: Array = _sessions[gu.unit_id]["transcript"]
+	return float((t[1] as Dictionary).get("bounding_in", 0.0)) if t.size() > 1 else 0.0
 
 
 ## The core's move bands of `gu` ({advance, rush, charge} inches, from its session's capture) when `gu` has a session
@@ -4090,7 +4121,9 @@ static func bands(main, gu: GameUnit) -> Dictionary:
 	var a: Dictionary = core.move_allowance(int(_sessions[gu.unit_id]["handle"]), gu.unit_id) if core != null else {}
 	if a.is_empty():
 		return {}
-	return {"advance": a["advance"], "rush": a["rush"], "charge": a["charge"]}
+	var more := rolled_inches(gu)
+	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
+		"charge": a["charge"] + more}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): does the core's drop check hold `gu`'s move to the 6" Difficult cap, for the walked
@@ -4358,7 +4391,8 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 	var at: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
 	var r: Dictionary = core.check_move(int(s["handle"]), gu.unit_id,
-		{"mode": mode, "positions": PackedVector3Array(at), "trails": trails}, main.object_manager._strict_movement_enforced())
+		{"mode": mode, "positions": PackedVector3Array(at), "trails": trails, "bounding_in": rolled_inches(gu)},
+		main.object_manager._strict_movement_enforced())
 	if not bool(r.get("ok", false)):
 		return r
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \

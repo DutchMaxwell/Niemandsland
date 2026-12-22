@@ -1,0 +1,159 @@
+extends GdUnitTestSuite
+## A player's extra inches. Bounding, Wolfborn, Wave-Step, Rapid Blink (army books 3.6.1: "When this unit is activated, you may
+## move all models with this rule in it by up to ..."): rolled once at the start of the player's activation, with the AI's own
+## roll. Versatile Reach (+2" when charging) and Rapid Charge Mark (+4") on a charge the player drags: its target is the enemy
+## the drop touches. RED before: nobody rolled, the drag stopped at the plain band and every longer drop was refused.
+## Real: the main scene, NmlCore, the player's own doors (Start, drop check, Fight, Cancel). Constructed: plain units.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const INCH := 0.0254
+const BLADE := {"name": "Blade", "range_in": 0, "attacks": 2, "count": 1, "rules": []}
+const EDGE_IN := 1.26   # two 32 mm bases: centre distance minus gap
+const MARK := {"spell": "Rapid Charge Mark", "hit_mod": 0, "def_mod": 0, "casting_mod": 0, "morale_mod": 0, "range_in": 0,
+	"advance_in": 0, "rush_in": 0, "grants_rule": "Rapid Charge", "scope": "", "beneficiary": "attackers", "duration": "once",
+	"no_live_grant": true}
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+var _enforce_before: bool
+var _lines: Array = []
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	SoloHarness.instant(_main)
+	SoloHarness.auto_saves(_main, true)
+	SoloHarness.fast(_main)
+	SoloHarness.lesson_paused(_main)
+	CoreActivation.reset_all(_main)
+	_enforce_before = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = true
+	_lines = []
+	_main.battle_log.entry_added.connect(_tap)
+
+
+func after_test() -> void:
+	_main.battle_log.entry_added.disconnect(_tap)
+	CoreActivation.reset_all(_main)
+	GraphicsSettings.enforce_movement_limit = _enforce_before
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _tap(e: Dictionary) -> void:
+	_lines.append(str(e["text"]))
+
+
+func _said(part: String) -> int:
+	return _lines.filter(func(l: String) -> bool: return l.contains(part)).size()
+
+
+func _unit(player: int, unit_name: String, x_in: float, system: String, faction: String, rules: Array) -> GameUnit:
+	return ParityTable._make_unit(_main, {"player": player, "name": unit_name, "models": 1, "x_in": x_in, "z_step_in": 1.3,
+		"quality": 4, "defense": 4, "tough": 1, "game_system": system, "faction_folder": faction, "rules": rules}, BLADE)
+
+
+## Starts `gu`'s activation with a die that shows `d3` (0: whatever the controller's stream gives).
+func _start(gu: GameUnit, d3 := 0) -> void:
+	var rng := RandomNumberGenerator.new()
+	for seed_value in range(1, 200):
+		rng.seed = seed_value
+		if d3 == 0 or int((CoreActivation.bounding_roll(gu, rng).get("faces", [d3]) as Array)[0]) == d3:
+			_main.solo_controller._rng.seed = seed_value
+			break
+	assert_bool(await _main.core_activation_start(gu)).is_true()
+
+
+## The core's verdict on a drop of `gu` `d_in` straight ahead by `mode`; the model stays there when `keep`.
+func _drop(gu: GameUnit, d_in: float, mode: int, keep := false, dir := Vector3.RIGHT) -> Dictionary:
+	var node: Node3D = (gu.models[0] as ModelInstance).node
+	var from := node.global_position
+	node.global_position = from + dir * d_in * INCH
+	var r := CoreActivation.place(_main, gu, mode, {})
+	if not keep:
+		node.global_position = from
+	return r
+
+
+func test_the_start_rolls_once_and_ring_cap_and_drop_agree() -> void:
+	for d3: int in [1, 3]:
+		var gu := _unit(1, "Wolf%d" % d3, 0.0, "gff", "wolf_brothers", ["Wolfborn"])
+		var node: Node3D = (gu.models[0] as ModelInstance).node
+		assert_int(int(_main.movement_range_controller.ui_bands_for_model(node)["advance"])).override_failure_message("before the start: the best roll").is_equal(9)
+		await _start(gu, d3)
+		var band: float = 6.0 + d3
+		assert_float(float(CoreActivation.bands(_main, gu)["advance"])).is_equal(band)
+		assert_float(float(CoreActivation.bands(_main, gu)["rush"])).is_equal(12.0 + d3)
+		assert_int(int(_main.movement_range_controller.ui_bands_for_model(node)["advance"])).is_equal(int(band))
+		assert_bool(bool(_drop(gu, band, CoreActivation.CAP_ADVANCE)["ok"])).override_failure_message("%.0f in" % band).is_true()
+		assert_bool(bool(_drop(gu, band + 0.2, CoreActivation.CAP_ADVANCE)["ok"])).is_false()
+		assert_int(_said("Wolfborn: %s rolled %d\" of D3\"" % [gu.get_name(), d3])).is_equal(1)
+		_main.core_activation_cancel(gu)
+		CoreActivation.reset_all(_main)
+
+
+func test_cancel_and_a_new_start_keep_the_roll_and_the_next_round_rolls_again() -> void:
+	var gu := _unit(1, "Wolf", 0.0, "gff", "wolf_brothers", ["Wolfborn"])
+	await _start(gu, 1)
+	await _main.core_activation_cancel(gu)
+	assert_bool(CoreActivation.session_open(gu.unit_id)).is_false()
+	await _start(gu, 3)   # a second roll would show 3
+	assert_float(CoreActivation.rolled_inches(gu)).is_equal(1.0)
+	assert_int(_said("Wolf rolled")).is_equal(1)
+	await _main.core_activation_cancel(gu)
+	_main.opr_army_manager.current_round = 2
+	await _start(gu, 3)
+	assert_float(CoreActivation.rolled_inches(gu)).is_equal(3.0)
+	assert_int(_said("Wolf rolled")).is_equal(2)
+
+
+func test_a_unit_without_the_rule_draws_no_die_and_keeps_its_bands() -> void:
+	var gu := _unit(1, "Plain", 0.0, "gff", "wolf_brothers", [])
+	_main.solo_controller._rng.seed = 7
+	var before: int = _main.solo_controller._rng.state
+	assert_bool(await _main.core_activation_start(gu)).is_true()
+	assert_int(_main.solo_controller._rng.state).is_equal(before)
+	assert_float(float(CoreActivation.bands(_main, gu)["advance"])).is_equal(6.0)
+	assert_bool(gu.unit_properties.has("bounding_roll")).is_false()
+
+
+## A charge by drag with `rules` at an enemy `gap_in` away: the drag cap, the drop into contact, the fight.
+func _charge(faction: String, rules: Array, gap_in: float, foe_rules: Array = [], marked := false, d3 := 0) -> Dictionary:
+	_lines.clear()
+	var gu := _unit(1, "Charger", 0.0, "aofs", faction, rules)
+	var foe := _unit(2, "Foe", gap_in + EDGE_IN, "aofs", "dark_elves", foe_rules)
+	if marked:
+		foe.unit_properties["spell_records"] = [MARK]
+	await _start(gu, d3)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
+	var out := {"cap": float(CoreActivation.bands(_main, gu)["charge"]), "aside": bool(_drop(gu, gap_in, CoreActivation.CAP_CHARGE, false, Vector3.BACK)["ok"])}
+	var intent: Dictionary = _main.solo_controller.player_intent(gu, AiDecision.Action.CHARGE, foe)
+	out["target"] = str(intent.get("refused", ""))
+	var r := _drop(gu, gap_in, CoreActivation.CAP_CHARGE, true)
+	out["drop"] = bool(r["ok"]) and bool(_drop(gu, 0.0, CoreActivation.CAP_CHARGE, true)["ok"])   # dropped twice, said once
+	if out["drop"]:
+		var fought := CoreActivation.human_charges
+		await CoreActivation.human_charge(_main, gu, foe)
+		out["fought"] = CoreActivation.human_charges - fought
+	CoreActivation.reset_all(_main)
+	for u in [gu, foe]:
+		_main.opr_army_manager.game_units.erase((u as GameUnit).unit_id)
+		if is_instance_valid((u as GameUnit).models[0].node):
+			(u as GameUnit).models[0].node.free()
+	return out
+
+
+func test_the_rolled_inches_count_for_a_charge_and_its_snap() -> void:
+	var r := await _charge("eternal_wardens", ["Bounding"], 15.5, [], false, 3)   # 12" + D3+1" = 16"
+	assert_dict(r).is_equal({"cap": 16.0, "aside": true, "target": "", "drop": true, "fought": 1})

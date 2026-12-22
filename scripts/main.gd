@@ -9154,11 +9154,10 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		return
 	# one-core-beats DOOR-2b: no table beat at the attack door (the core's Fire resolves the pre-attack slot).
 	_solo_target_mode = {"unit": unit, "auto_verb": verb}
-	# Match player_intent: sample the whole unit, include Musician, and leave the manual
-	# drag's maximum Bounding roll out of these automatic actions.
+	# Match player_intent: sample the whole unit, include Musician and the inches rolled at the activation's start.
 	var bands: Dictionary = CoreActivation.rules_core().human_preview_bands(
 		SoloController.move_bands_for_unit(unit, solo_controller.movement_range, false),
-		SoloController.musician_move_bonus_in(unit), 0.0)
+		SoloController.musician_move_bonus_in(unit), CoreActivation.rolled_inches(unit))
 	var band: float
 	var verb_label: String
 	match verb:
