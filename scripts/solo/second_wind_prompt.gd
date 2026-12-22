@@ -49,7 +49,7 @@ static func restart(main: Node, unit: GameUnit) -> void:
 	var host: GameUnit = main._solo_combat_unit(unit)
 	var seat := int(host.unit_properties.get("player_id", 0))
 	var why: String = main.hotseat_turn_refusal(seat)
-	if why.is_empty() and (main._online_turn_room() or main._solo_ai_busy or CoreActivation.open_unit_name(main, null) != ""):
+	if why.is_empty() and (main._solo_ai_busy or CoreActivation.open_unit_name(main, null) != ""):
 		why = "%s cannot use Second Wind right now — finish the running activation first" % host.get_name()
 	if why.is_empty() and not sc.second_wind_eligible(seat).has(host):
 		why = "%s cannot use Second Wind now (once per game, at most a third of the carriers per round)" % host.get_name()

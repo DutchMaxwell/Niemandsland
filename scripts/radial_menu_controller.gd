@@ -460,11 +460,8 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 			_solo_begin_spot(context)
 		"solo_pass":
 			_solo_begin_pass(context)
-		"solo_second_wind":
-			var again := context.get("game_unit") as GameUnit
-			var table := get_node_or_null("/root/Main")
-			if again != null and table != null:
-				table.solo_begin_second_wind(again)
+		"solo_second_wind":   # offered by Main only, so Main is there; `restart` judges the unit
+			get_node("/root/Main").solo_begin_second_wind(context.get("game_unit") as GameUnit)
 		"solo_speed_feat":
 			_solo_spend_speed_feat(context)
 		"reinforce":
