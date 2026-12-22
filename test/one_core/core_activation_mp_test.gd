@@ -369,6 +369,51 @@ func test_a_planted_wound_sends_one_mismatch_to_the_sender() -> void:
 	assert_int(m.wounds_current).override_failure_message("the receiver touched its own state").is_equal(0)
 
 
+## A one-model AoF:R regiment on `am` at `yaw_deg`: its model sits on the tray origin, so a yaw change leaves its
+## position where it was and only the row's facing field separates the two tables.
+func _one_model_regiment(am: OPRArmyManager, uname: String, yaw_deg: float) -> Regiment:
+	var gu := ParityTable._make_unit(_main, {"game_system": "aofr", "faction_folder": "vampiric_undead", "defense": 5,
+		"tough": 1, "z_step_in": 1.0, "player": 1, "name": uname, "quality": 5, "models": 1, "x_in": 0.0, "rules": []}, {})
+	gu.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	for i in gu.models.size():
+		(gu.models[i] as ModelInstance).node.set_meta("network_id", 9100 + i)
+	var reg: Regiment = am.form_regiment(gu)
+	reg.tray.rotation.y = deg_to_rad(yaw_deg)
+	return reg
+
+
+## Two tables, same model position, different tray yaw: the host's mismatch resend carries the tray pose and heals it.
+func test_a_tray_yaw_mismatch_is_reported_and_the_pose_resend_heals_the_other_table() -> void:
+	_room()
+	var host := _one_model_regiment(_main.opr_army_manager, "Host Block", 0.0)
+	var peer: OPRArmyManager = auto_free(OPRArmyManager.new())
+	peer.object_manager = _main.opr_army_manager.object_manager
+	var twin := _one_model_regiment(peer, "Guest Block", 30.0)
+	_main.opr_army_manager.game_units.erase(twin.game_unit.unit_id)
+	peer.regiments.erase(twin.game_unit.unit_id)
+	twin.game_unit.unit_id = host.game_unit.unit_id
+	peer.regiments[host.game_unit.unit_id] = twin
+	var host_digest := CoreActivation.digest([host.game_unit])
+	var guest_rows := CoreActivation.rows([twin.game_unit])
+	assert_str(host_digest).override_failure_message("a different tray yaw has the same digest") \
+		.is_not_equal(CoreActivation.digest([twin.game_unit]))
+	CoreActivation._announced[host.game_unit.unit_id] = 1
+	CoreActivation.on_mismatch(_main, {"unit": host.game_unit.unit_id, "units": [host.game_unit.unit_id],
+		"round": 1, "theirs": host_digest, "ours": CoreActivation.digest([twin.game_unit]), "rows": guest_rows,
+		"retry": 0}, SENDER_PEER)
+	var poses: Array = _net.wire.filter(func(f: Dictionary) -> bool:
+		return str(f["t"]) == "rpc" and str(f["p"]["m"]) == "sync_regiment_pose")
+	assert_array(poses).override_failure_message("the resend sent no tray pose: %s" % [_names()]).has_size(1)
+	if poses.size() != 1:
+		return
+	var peer_net: WireNet = auto_free(WireNet.new())
+	peer_net.army_manager = peer
+	peer_net.callv("sync_regiment_pose", poses[0]["p"]["a"])
+	assert_str(CoreActivation.digest([twin.game_unit])).override_failure_message("the pose resend did not heal the table") \
+		.is_equal(host_digest)
+	assert_array(CoreActivation.rows([twin.game_unit])).is_equal(CoreActivation.rows([host.game_unit]))
+
+
 ## The lead's rounding case: X at 100.4999 mm on one table and 100.5001 mm on the other rounds to 100 and 101, so the
 ## hashes differ; the rows agree within 1 mm and the check stays silent. A 2 mm difference is a mismatch.
 func test_a_rounding_split_is_silent_and_two_millimetres_are_not() -> void:

@@ -185,6 +185,17 @@ pub(crate) struct PlainUnit {
     /// `cmd_bearer`.
     #[serde(default)]
     cmd_musician: Option<i64>,
+    /// AoF: Regiments (RG-01, design L14): the tray's yaw (radians, Godot `rotation.y`), the centre of its front edge
+    /// (metres), its files and its starting size. All four absent = no regiment pose (every other unit, every record
+    /// before them); `start_models` absent = the models on the table.
+    #[serde(default)]
+    facing: Option<f64>,
+    #[serde(default)]
+    anchor: Option<[f64; 3]>,
+    #[serde(default)]
+    frontage: Option<u8>,
+    #[serde(default)]
+    start_models: Option<u16>,
     #[serde(default)]
     mods: Mods,
     #[serde(default)]
@@ -1162,6 +1173,7 @@ pub(crate) fn state_of(
         kit_names: Vec::with_capacity(n),
         cmd_bearer: Vec::with_capacity(n),
         cmd_musician: Vec::with_capacity(n),
+        regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
         attached: Rc::new(Vec::new()),
@@ -1275,6 +1287,13 @@ pub(crate) fn state_of(
             Some(b) if b < 0 => None,
             Some(b) => Some(b as usize),
         });
+        st.regiment.push(match (u.facing, u.anchor, u.frontage) {
+            (Some(facing_rad), Some(anchor), Some(frontage)) if frontage > 0 => Some(crate::state::RegimentPose {
+                facing_rad, anchor, frontage,
+                start_models: u.start_models.unwrap_or(st.positions[ui].len() as u16),
+            }),
+            _ => None,
+        });
         st.mods.push(u.mods);
         st.mods_base.push(Rc::new(u.mods_base));
         st.los.push(u.los.map(Rc::new));
@@ -1304,6 +1323,9 @@ pub(crate) fn state_of(
         if let Some(ledger) = u.ledger {
             fold_ledger(&mut st, ui, &ledger, rules_epoch, u.alive, is_attached, u.ambush_arrived_round);
         }
+    }
+    if st.regiment.iter().all(Option::is_none) {
+        st.regiment.clear(); // no regiment pose: the state every record before them builds
     }
     st.attached = Rc::new(
         attached_keys
@@ -1657,6 +1679,13 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         // KIT-BEARER-NAME: the Musician's own bearer, only where it is not the Banner's (a record without one keeps its bytes)
         if let Some(m) = st.cmd_musician.get(i).copied().filter(|m| Some(*m) != st.cmd_bearer.get(i).copied()) {
             u.insert("cmd_musician".into(), m.map_or(-1, |b| b as i64).into());
+        }
+        // AoF: Regiments: the pose, only where one is carried (a record without one keeps its bytes).
+        if let Some(p) = st.regiment.get(i).copied().flatten() {
+            u.insert("facing".into(), p.facing_rad.into());
+            u.insert("anchor".into(), serde_json::json!(p.anchor));
+            u.insert("frontage".into(), p.frontage.into());
+            u.insert("start_models".into(), p.start_models.into());
         }
         u.insert("mods".into(), serde_json::to_value(st.mods[i]).unwrap_or(Value::Null));
         u.insert("mods_base".into(), serde_json::to_value(*st.mods_base[i]).unwrap_or(Value::Null));
@@ -2083,6 +2112,40 @@ mod tests {
         let st = state_in("gf", None);
         assert_eq!(st.cmd_bearer[ui], None);
         assert!(plain_of(&st)["units"]["p1_0_a"].get("cmd_bearer").is_none(), "no command groups in gf: no key");
+    }
+
+    /// AoF: Regiments (RG-01, design L14): a regiment's pose round-trips through the plain state and gives the unit a
+    /// block; a plain state without the keys builds no pose and writes none back, so every other record keeps its bytes.
+    #[test]
+    fn a_regiment_pose_round_trips_and_a_plain_state_without_one_keeps_its_bytes() {
+        let state_in = |sys: &str, pose: bool| {
+            let header = LEDGER_HEADER.replacen(r#""game_system":"gf","faction_folder":"robot_legions","special_rules":[]"#,
+                &format!(r#""game_system":"{sys}","faction_folder":"robot_legions","special_rules":[]"#), 1);
+            let mut v: serde_json::Value = serde_json::from_str(LEDGER_PLAIN).unwrap();
+            if pose {
+                let u = &mut v["units"]["p1_0_a"];
+                u["facing"] = serde_json::json!(0.5);
+                u["anchor"] = serde_json::json!([1.0, 0.0, 2.0]);
+                u["frontage"] = serde_json::json!(5);
+                u["start_models"] = serde_json::json!(10);
+            }
+            let mut cache = ProfileCache::new(read_act_header(&header).expect("header").profiles);
+            state_from_json(&v.to_string(), &mut cache, &mut None).expect("state")
+        };
+        let st = state_in("aofr", true);
+        let ui = st.roster.index["p1_0_a"];
+        let want = crate::state::RegimentPose { facing_rad: 0.5, anchor: [1.0, 0.0, 2.0], frontage: 5, start_models: 10 };
+        assert_eq!(st.regiment[ui], Some(want));
+        assert!(crate::regiment::block(&st, ui).is_some(), "a posed aofr unit has a block");
+        let back = plain_of(&st);
+        let u = &back["units"]["p1_0_a"];
+        assert_eq!((&u["facing"], &u["anchor"], &u["frontage"], &u["start_models"]),
+            (&serde_json::json!(0.5), &serde_json::json!([1.0, 0.0, 2.0]), &serde_json::json!(5), &serde_json::json!(10)));
+        assert!(crate::regiment::block(&state_in("gf", true), ui).is_none(), "a pose on another system gives no block");
+        let plain = state_in("gf", false);
+        assert!(plain.regiment.is_empty(), "no pose anywhere: the field stays empty");
+        let out = plain_of(&plain).to_string();
+        assert!(!["\"facing\"", "\"anchor\"", "\"frontage\"", "\"start_models\""].iter().any(|k| out.contains(k)), "{out}");
     }
 
     /// KIT-BEARER-NAME: a Musician with its own model round-trips as `cmd_musician` (-1 = killed); absent, it rides with

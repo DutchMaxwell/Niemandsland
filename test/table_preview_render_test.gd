@@ -5,6 +5,23 @@ extends GdUnitTestSuite
 
 const SCRIPT := "res://scripts/table_preview_render.gd"
 const CELLS := {Vector2i(3, 4): 1, Vector2i(5, 6): 2}
+const DISK_DIR := "user://preview_cache"
+
+
+func _clear_disk_cache() -> void:
+	var dir := DirAccess.open(DISK_DIR)
+	if dir == null:
+		return
+	for name in dir.get_files():
+		dir.remove(name)
+
+
+func before_test() -> void:
+	_clear_disk_cache()
+
+
+func after_test() -> void:
+	_clear_disk_cache()
 
 
 func _render() -> Node:
@@ -139,3 +156,110 @@ func test_cancel_drops_the_waiting_request() -> void:
 	render.call("cancel")
 	await get_tree().create_timer(0.3).timeout
 	assert_int(int(render.call("builds_started"))).is_equal(0)
+
+
+func test_render_written_by_one_cache_instance_is_read_by_a_fresh_instance() -> void:
+	var first := _render()
+	if first == null:
+		return
+	var spec := _board(42)
+	var colour := Color(0.2, 0.6, 0.8, 1.0)
+	var key: String = first.get_script().call("key_of", spec)
+	first.set("builder", func(_s: Dictionary, _c: Callable) -> Texture2D: return _picture(colour))
+	var m1 := monitor_signals(first)
+	first.call("picture", spec)
+	await assert_signal(m1).wait_until(2000).is_emitted("rendered", [key])
+	assert_int(int(first.call("builds_started"))).is_equal(1)
+
+	var fresh := _render()
+	var m2 := monitor_signals(fresh)
+	assert_object(fresh.call("picture", spec)).override_failure_message(
+		"disk read must stay off the input path"
+	).is_null()
+	await assert_signal(m2).wait_until(2000).is_emitted("rendered", [key])
+	assert_int(int(fresh.call("builds_started"))).is_equal(0)
+	var got: Texture2D = fresh.call("picture", spec)
+	assert_object(got).override_failure_message("fresh instance did not load disk render").is_not_null()
+	if got != null:
+		var px := got.get_image().get_pixel(0, 0)
+		assert_float(px.r).is_equal_approx(colour.r, 0.02)
+		assert_float(px.g).is_equal_approx(colour.g, 0.02)
+		assert_float(px.b).is_equal_approx(colour.b, 0.02)
+
+
+func test_disk_cache_ignores_files_written_by_another_render_version() -> void:
+	var first := _render()
+	if first == null:
+		return
+	var spec := _board(77)
+	var old_key: String = first.get_script().call("key_of", spec)
+	first.set("builder", func(_s: Dictionary, _c: Callable) -> Texture2D: return _picture(Color.RED))
+	var m1 := monitor_signals(first)
+	first.call("picture", spec)
+	await assert_signal(m1).wait_until(2000).is_emitted("rendered", [old_key])
+
+	var fresh := _render()
+	var next_ver: int = int(first.get_script().get("RENDER_VERSION")) + 1
+	fresh.set("render_version", next_ver)
+	var new_key: String = fresh.get_script().call("key_of", spec, next_ver)
+	assert_str(new_key).is_not_equal(old_key)
+	fresh.set("builder", func(_s: Dictionary, _c: Callable) -> Texture2D: return _picture(Color.BLUE))
+	var m2 := monitor_signals(fresh)
+	fresh.call("picture", spec)
+	await assert_signal(m2).wait_until(2000).is_emitted("rendered", [new_key])
+	assert_int(int(fresh.call("builds_started"))).is_equal(1)
+	var got: Texture2D = fresh.call("picture", spec)
+	assert_object(got).is_not_null()
+	if got != null:
+		assert_float(got.get_image().get_pixel(0, 0).b).is_equal_approx(1.0, 0.02)
+
+
+func test_disk_cache_caps_at_50_files_and_evicts_oldest_first() -> void:
+	var render := _render()
+	if render == null:
+		return
+	var script: GDScript = render.get_script()
+	render.set("builder", func(_s: Dictionary, _c: Callable) -> Texture2D: return _picture(Color.GREEN))
+	var keys: Array[String] = []
+	for i in 53:
+		var spec := _board(1000 + i)
+		var key: String = script.call("key_of", spec)
+		keys.append(key)
+		var m := monitor_signals(render)
+		render.call("picture", spec)
+		await assert_signal(m).wait_until(2000).is_emitted("rendered", [key])
+	var dir := DirAccess.open(DISK_DIR)
+	assert_object(dir).override_failure_message("disk cache directory missing").is_not_null()
+	if dir == null:
+		return
+	var pngs: Array = Array(dir.get_files()).filter(func(f: String) -> bool: return f.ends_with(".png"))
+	assert_int(pngs.size()).is_equal(50)
+	for i in 3:
+		assert_bool(pngs.has("%s.png" % keys[i])).override_failure_message(
+			"oldest file %d should have been evicted" % i
+		).is_false()
+	for i in range(3, 53):
+		assert_bool(pngs.has("%s.png" % keys[i])).override_failure_message(
+			"recent file %d should be kept" % i
+		).is_true()
+
+
+func test_corrupt_disk_cache_file_is_ignored_and_rebuilt() -> void:
+	var render := _render()
+	if render == null:
+		return
+	var spec := _board(99)
+	var key: String = render.get_script().call("key_of", spec)
+	DirAccess.make_dir_recursive_absolute(DISK_DIR)
+	var f := FileAccess.open(DISK_DIR.path_join("%s.png" % key), FileAccess.WRITE)
+	f.store_string("not a png")
+	f.close()
+	render.set("builder", func(_s: Dictionary, _c: Callable) -> Texture2D: return _picture(Color.YELLOW))
+	var m := monitor_signals(render)
+	render.call("picture", spec)
+	await assert_signal(m).wait_until(2000).is_emitted("rendered", [key])
+	assert_int(int(render.call("builds_started"))).is_equal(1)
+	var got: Texture2D = render.call("picture", spec)
+	assert_object(got).is_not_null()
+	if got != null:
+		assert_float(got.get_image().get_pixel(0, 0).r).is_equal_approx(1.0, 0.02)

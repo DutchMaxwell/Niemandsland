@@ -87,6 +87,19 @@ func test_standard_generated_layout_meets_the_cards_coverage_and_piece_checks() 
 		assert_str(guide).contains("✓ 15")
 
 
+func test_regiments_generated_layout_has_at_least_15_pieces() -> void:
+	_ed.set_table_size(Vector2(6, 4))
+	_ed.set_game_system("aofr", "")
+	seed(7)
+	_ed.autogen_button.pressed.emit()
+	assert_int(_ed.placed_pieces.size()) \
+		.override_failure_message("a Regiments layout has fewer than 15 pieces") \
+		.is_greater_equal(15)
+	assert_str(_ed.recommendations_label.text) \
+		.override_failure_message("the Regiments guidance does not ask for 15+ pieces") \
+		.contains("✓ 15+ terrain pieces")
+
+
 func test_coverage_excludes_rotation_padding_and_keeps_the_quarter_threshold() -> void:
 	_ed.set_table_size(Vector2(4, 4))
 	for x in range(8, 16):

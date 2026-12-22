@@ -878,6 +878,19 @@ fn takedown_answer(seams: Seams) -> (Option<usize>, Option<usize>, bool) {
     (seams.takedown_pick, seams.takedown_hero.filter(|_| own), own)
 }
 
+/// Pending epoch 192: a melee Takedown pick carries a joined Hero (roster index `h`) as a slot above every real slot, so the
+/// melee's numeric pick (`Tray::wound_alloc`) can offer it beside the host's models; the step API names it `hero:<key>`.
+pub(crate) const TAKEDOWN_HERO_TOKEN: usize = 1 << 20;
+
+pub(crate) fn takedown_hero_token(h: usize) -> usize {
+    TAKEDOWN_HERO_TOKEN + h
+}
+
+/// The joined Hero a melee Takedown pick token names, `None` for a host slot.
+pub(crate) fn takedown_hero_of(token: usize) -> Option<usize> {
+    token.checked_sub(TAKEDOWN_HERO_TOKEN)
+}
+
 /// The table AI's Takedown pick (`attacker_pick_target`): the host's most valuable living model,
 /// `casualty_order(..).last()`; without kits the core's last slot. Call with a living model.
 fn takedown_pick(state: &State, ti: usize) -> usize {
@@ -1023,6 +1036,14 @@ fn land_takedown_groups(
             Some(h) => (h, 0),
             None => (ti, chosen.unwrap_or_else(|| takedown_pick(state, ti))),
         };
+        // Rules must log: a melee Takedown carries no pick label from its dice (no pick info there), so it names the model
+        // from the state before the landing removes it - a joined Hero by its name, else the table's model label.
+        let own_label = line_info.as_ref().is_some_and(|(_, l)| l.is_empty()).then(|| if u != ti {
+            state.profile(u).name.clone()
+        } else {
+            let names: &[String] = state.kit_names.get(u).map_or(&[], |v| v.as_slice());
+            takedown_model_label(state.kits.get(u).map_or(&[], |k| k.as_slice()), names, state.profile(u).tough, pick)
+        });
         let take = w.min(state.wounds[u][pick]);
         dealt += take;
         state.wounds[u][pick] -= take;
@@ -1040,7 +1061,7 @@ fn land_takedown_groups(
         let what = if killed { "killed" } else { "wounded" };
         shot.log.push(format!("Takedown: {take} of {w} wounds on the picked model of {} - {what}", state.key(u)));
         if let (Some((t, def_name, side)), Some((weapon, label))) = (tray.as_mut(), line_info) {
-            let lbl = if label.is_empty() { "trooper" } else { label.as_str() };
+            let lbl = own_label.as_deref().unwrap_or(if label.is_empty() { "trooper" } else { label.as_str() });
             let text = format!("Takedown ({weapon}): the {lbl} of {def_name} is {what}");
             match inline.as_deref_mut() {
                 None => crate::dice::say_rule(t, "takedown", *side, || text),
@@ -6433,6 +6454,14 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             {
                 c.shielded = false;
             }
+            // Shared 3.6.1 Artillery rule (pending 218): read the living joined unit, epoch lock only.
+            if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS) {
+                if let Some(on) = crate::unit::defence_family_live(
+                    host, alive, &heroes, &["Artillery"], rules_epoch,
+                ) {
+                    c.artillery_target_most_models = on;
+                }
+            }
         }
     }
     // Rules 3.6 (row W1.TRACE) — the utility-buff family's live hit grant
@@ -9138,10 +9167,12 @@ fn expected_melee_morale(
     let (score_su, score_tu) = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
         // 73: the loser TOOK more. Fear(X) rides the ENEMY's tally, and the
         // charger's own charge-move wounds count as taken by it.
+        // AoF: Regiments 3.6.1: each total also adds the ENEMY's full rows (`regiment::melee_rows`, 0 elsewhere).
         let su_taken = taken_by_su + self_wounds.max(0);
+        let rows = |u: usize| crate::regiment::melee_rows(state, u, seams.rules_epoch);
         (
-            taken_by_tu + chain_fear(statics, state, si, seams),
-            su_taken + chain_fear(statics, state, ti, seams),
+            taken_by_tu + chain_fear(statics, state, si, seams) + rows(si),
+            su_taken + chain_fear(statics, state, ti, seams) + rows(ti),
         )
     } else {
         // Below 73: the side that dealt fewer loses; self-wounds never count.
@@ -9699,17 +9730,35 @@ fn strike_phase_closest(
         let melee = &statics[next.roster.profile[*mi]].melee;
         sc.keep.iter().any(|&k| melee[k].takedown)
     });
-    let td_pick = if has_takedown && next.wounds[ti].len() >= 2 && tray.feed().is_some() {
+    // GF v3.6.1 p.2, Takedown "pick any model in the target unit": from pending epoch 192 the target's living joined Heroes
+    // are offered beside its models, as the volley offers them from 180.
+    let td_heroes: Vec<usize> = if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_TAKEDOWN_JOINED_HERO_PICK) {
+        next.attached[ti].iter().copied().filter(|&h| next.alive[h] > 0 && !next.wounds[h].is_empty()).collect()
+    } else {
+        Vec::new()
+    };
+    let (td_pick, td_hero) = if has_takedown && next.wounds[ti].len() + td_heroes.len() >= 2 && tray.feed().is_some() {
         let dead = tray.dead_slots(ti);
         let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(next.wounds[ti].len()).collect();
+        let options = slots.iter().copied().chain(td_heroes.iter().map(|&h| takedown_hero_token(h))).collect();
         let td_id = format!("takedown_model:{}:{}:melee", next.key(si), next.key(ti));
-        tray.wound_alloc(&td_id, slots.clone(), next.key(si))
-            .and_then(|v| v.first().copied())
-            .and_then(|s| slots.iter().position(|&x| x == s))
+        match tray.wound_alloc(&td_id, options, next.key(si)).and_then(|v| v.first().copied()) {
+            Some(s) => match takedown_hero_of(s) {
+                Some(h) => (None, Some(h)),
+                None => (slots.iter().position(|&x| x == s), None),
+            },
+            None => (None, None),
+        }
     } else {
-        None
+        (None, None)
     };
-    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, tray);
+    // Pending epoch 192: the picked joined Hero is a unit of [1] with its OWN Defense (the volley's shift since 180: its
+    // static Defense against the host's, on the defender's current Defense).
+    let td_own = td_hero.map(|h| {
+        let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);
+        (def.defense + hs.ctx.defense - us.ctx.defense, hs.name.clone())
+    });
+    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), tray);
     // WAVE 3, rules-must-log — the melee leg's Boost shape fired (no distance
     // here; the gated aliases never reach a melee save batch, exactly the
     // table's own `dist_in: -1.0` read, main.gd:6119).
@@ -9771,7 +9820,8 @@ fn strike_phase_closest(
     // LANDED, overkill included (`caused += td_dealt`, main.gd:7284), and the
     // table's order holds: Takedown, Deadly, then the pool.
     let mut dealt: i64 = shot.takedown_groups.iter().sum();
-    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), None), None, None);
+    let td_side = next.player[si];
+    let td_dealt = land_takedown_groups(next, ti, shot, (td_pick.or(seams.takedown_pick), td_hero), Some((tray, &ut.name, td_side)), None);
     let alloc_id = if set == StrikeSet::CounterOnly {
         format!("wound_alloc:{}:{}:melee:counter", next.key(si), next.key(ti))
     } else if charging {
@@ -10972,6 +11022,10 @@ fn tray_charge_closest(
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         b += charger_self_wounds + pre_melee_su;
         a += defender_self_wounds + pre_melee_tu;
+        // AoF: Regiments 3.6.1, Melee Resolution: each total adds the ENEMY's full rows (0 in every other system).
+        let (rows_si, rows_ti) = (crate::regiment::melee_rows(next, si, seams.rules_epoch), crate::regiment::melee_rows(next, ti, seams.rules_epoch));
+        a += rows_si;
+        b += rows_ti;
         // SHO-15b Scourge: phantom wounds a side's blocks earned count as wounds it TOOK, so they lift the enemy's
         // tally. The verdict without them names whether they decided this melee.
         let (a_base, b_base) = (a, b);
@@ -10982,11 +11036,13 @@ fn tray_charge_closest(
         // GF Core Rules v3.6.1 p. 1, Melee Results, and p. 2, Fear. Report the opposing
         // score as wounds taken. Split out Fear and label the remainder beyond attacks and Fear as self-inflicted.
         // The result line includes the Regeneration note. Scourge notes are separate and follow the result on the tray.
-        let tally = |struck: i64, taken: i64, fear: i64| {
+        let tally = |struck: i64, total: i64, fear: i64, rows: i64| {
+            let taken = total - rows;
             let mut extra = Vec::new();
             if fear > 0 { extra.push(format!("Fear: {fear}")); }
             if taken - struck - fear > 0 { extra.push(format!("self-inflicted: {}", taken - struck - fear)); }
-            if extra.is_empty() { taken.to_string() } else { format!("{taken} ({})", extra.join(", ")) }
+            let said = if extra.is_empty() { taken.to_string() } else { format!("{taken} ({})", extra.join(", ")) };
+            if rows > 0 { format!("{said} + {rows} enemy row{} = {total}", if rows == 1 { "" } else { "s" }) } else { said }
         };
         let verdict = match loser_with {
             Some(l) => format!("{} loses the melee", statics[next.roster.profile[l]].name),
@@ -10998,11 +11054,12 @@ fn tray_charge_closest(
         let cancelled = shot.regen_ignored - regen_ignored_before;
         let regen_note = if cancelled > 0 { format!(" ({cancelled} wound{} cancelled by Regeneration {} not count)", if cancelled == 1 { "" } else { "s" }, if cancelled == 1 { "does" } else { "do" }) } else { String::new() };
         let text = format!("Melee result: {sname} took {}, {tname} took {} — {verdict}{regen_note}",
-            tally(by_tu, b, chain_fear(statics, next, ti, seams)), tally(by_su, a, chain_fear(statics, next, si, seams)));
+            tally(by_tu, b, chain_fear(statics, next, ti, seams), rows_ti), tally(by_su, a, chain_fear(statics, next, si, seams), rows_si));
         say_melee(tray, next.player[si], text);
         shot.log.push(format!(
-            "[Melee result] {} took {b} wounds, {} took {a} (Fear and self-inflicted wounds count)",
-            statics[next.roster.profile[si]].name, statics[next.roster.profile[ti]].name
+            "[Melee result] {} took {b} wounds, {} took {a} (Fear and self-inflicted wounds count{})",
+            statics[next.roster.profile[si]].name, statics[next.roster.profile[ti]].name,
+            if rows_si + rows_ti > 0 { ", and the enemy's full rows" } else { "" }
         ));
         for (n, unit) in [(scourge_on_defender, ti), (scourge_on_charger, si)] {
             if n > 0 {
@@ -17029,6 +17086,7 @@ fn resolve_with(
     // --- Shaken recovery after an idle activation ---
     // The simulation keeps its recorded recovery: no flight counts here (a change would need a rules epoch).
     if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty(), false) {
+        crate::activation::shaken::recover(&mut next, si, &statics[pi_s], seams, dice);
         next.shaken[si] = false;
         // The table's idle recovery mirrors the cleared flag onto the unit's joined heroes (`_solo_mirror_shaken`).
         if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
@@ -17428,7 +17486,7 @@ mod d6a_tests {
 mod pair_dist_memo_tests {
     use super::*;
 
-    fn arr(seed: u64, n: usize) -> Vec<[f64; 3]> {
+    pub(super) fn arr(seed: u64, n: usize) -> Vec<[f64; 3]> {
         let mut s = seed | 1;
         (0..n)
             .map(|_| {

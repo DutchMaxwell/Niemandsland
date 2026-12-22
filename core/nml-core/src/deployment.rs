@@ -4755,6 +4755,11 @@ pub enum ArrivalZone {
     Rect(Rect),
     /// `table` is the table rectangle, `band_m` the band's depth in metres.
     EdgeStrip { table: Rect, band_m: f64 },
+    /// A unit "within `band_m` of any table edge" as the rulebook measures every distance: from the closest point of the
+    /// unit's closest base (AoF: Regiments Advanced Rules v3.6.1 p.5; openspec aofr-361 L15 / RG-14). Every base stands
+    /// on `table`, and ONE base reaches into the band, so a block deeper than the band still arrives with its rear edge
+    /// at the table edge. Built only by `edge_band_zone` (aofr Infiltrate 6"; the Regiments Ambush 1" reads it later).
+    EdgeReach { table: Rect, band_m: f64 },
     /// The table's summon shape (SPAWN_DESIGN_2026-09-08 §3.5): a CIRCLE of
     /// `radius_m` around a centre — `PlacementGhost.circle_zone`
     /// (placement_ghost.gd:31) fed `place_in * 0.0254 + anchor_radius`
@@ -4780,7 +4785,7 @@ impl ArrivalZone {
     pub fn search_rect(&self) -> Rect {
         match self {
             ArrivalZone::Rect(r) => *r,
-            ArrivalZone::EdgeStrip { table, .. } => *table,
+            ArrivalZone::EdgeStrip { table, .. } | ArrivalZone::EdgeReach { table, .. } => *table,
             ArrivalZone::Circle { center, radius_m, table } => {
                 let r = *radius_m;
                 let (x0, z0) = ((center.0 - r).max(table.pos.0), (center.1 - r).max(table.pos.1));
@@ -4824,6 +4829,15 @@ impl ArrivalZone {
                     return base_in_strip(p, radius, table, *band_m);
                 }
                 footprint.iter().all(|off| base_in_strip(v2_add(p, *off), base_r, table, *band_m))
+            }
+            ArrivalZone::EdgeReach { table, band_m } => {
+                let bases: Vec<((f64, f64), f64)> = if footprint.is_empty() {
+                    vec![(p, radius)]
+                } else {
+                    footprint.iter().map(|off| (v2_add(p, *off), base_r)).collect()
+                };
+                bases.iter().all(|&(q, r)| base_edge_gap(q, r, table) >= 0.0)
+                    && bases.iter().any(|&(q, r)| base_edge_gap(q, r, table) <= *band_m as f32)
             }
         }
     }
@@ -4878,6 +4892,15 @@ fn base_in_strip(p: (f64, f64), r: f64, table: &Rect, band_m: f64) -> bool {
     }
     let m = band_m as f32;
     (px + rr) - x0 <= m || x1 - (px - rr) <= m || (pz + rr) - z0 <= m || z1 - (pz - rr) <= m
+}
+
+/// Metres from the CLOSEST point of a base of radius `r` centred at `p` to the nearest edge of `table` (negative when the
+/// base hangs off it), compared at f32 like `base_in_strip`.
+fn base_edge_gap(p: (f64, f64), r: f64, table: &Rect) -> f32 {
+    let (px, pz, rr) = (p.0 as f32, p.1 as f32, r as f32);
+    let end = table.end();
+    let (x0, z0, x1, z1) = (table.pos.0 as f32, table.pos.1 as f32, end.0 as f32, end.1 as f32);
+    (px - x0).min(x1 - px).min(pz - z0).min(z1 - pz) - rr
 }
 
 /// The arrival spot for ONE reserve unit, or `(INF, INF)` when the table has
@@ -5025,6 +5048,8 @@ pub struct ArrivalFacts<'a> {
     pub mission_arrival: Option<&'a MissionArrival>,
     /// The unit's own arrival ring in metres (`arrival_rings` output, or direct caller value).
     pub own_ring_m: f64,
+    /// The unit's own edge band in metres (`arrival_rings`' `edge_band_m`; 0 = anywhere). A mission reserve ignores it.
+    pub own_edge_band_m: f64,
     /// Caller-supplied objective-marker keep-out in metres when not overridden by `mission_arrival`.
     pub min_from_marker_m: f64,
     /// Raw special-rule names of the arriving unit; `None` falls back to `flying` for legacy callers.
@@ -5039,6 +5064,8 @@ pub struct ArrivalPolicy<'a> {
     pub beacons: &'a [ArrivalBeacon],
     pub shape: Option<&'a [Zone]>,
     pub own_ring_m: f64,
+    /// The band from any table edge the arrival must land within, in metres (0 = the zone as given).
+    pub edge_band_m: f64,
     pub min_from_marker_m: f64,
     pub flying: bool,
 }
@@ -5055,14 +5082,15 @@ pub fn resolve_arrival_policy<'a>(
     beacons: &'a [ArrivalBeacon],
 ) -> ArrivalPolicy<'a> {
     let mission_land = facts.mission_reserve && facts.mission_arrival.is_some();
-    let (active_beacons, active_shape, own_ring_m, min_from_marker_m) = match (mission_land, facts.mission_arrival) {
+    let (active_beacons, active_shape, own_ring_m, edge_band_m, min_from_marker_m) = match (mission_land, facts.mission_arrival) {
         (true, Some(ma)) => (
             &[][..],
             if ma.zones.is_empty() { shape } else { Some(ma.zones.as_slice()) },
             ma.min_from_enemy_in * crate::IN2M,
+            0.0,
             ma.min_from_marker_in * crate::IN2M,
         ),
-        _ => (beacons, shape, facts.own_ring_m, facts.min_from_marker_m),
+        _ => (beacons, shape, facts.own_ring_m, facts.own_edge_band_m, facts.min_from_marker_m),
     };
     let flying = match facts.special_rules {
         Some(rules) => {
@@ -5070,7 +5098,19 @@ pub fn resolve_arrival_policy<'a>(
         }
         None => facts.flying,
     };
-    ArrivalPolicy { beacons: active_beacons, shape: active_shape, own_ring_m, min_from_marker_m, flying }
+    ArrivalPolicy { beacons: active_beacons, shape: active_shape, own_ring_m, edge_band_m, min_from_marker_m, flying }
+}
+
+/// The arrival zone narrowed to "within `band_m` metres of any table edge": a table `Rect` becomes the `EdgeReach` of
+/// that depth (every base on the table, the closest point of the closest base within the band, so a deep block still
+/// arrives); a band of 0, or a zone that is already shaped, stays. Not `EdgeStrip`, which demands every base FULLY
+/// inside the band (the reserve strip). AoF: Regiments 3.6.1 Infiltrate reads 6" (`PENDING_EPOCH_AOFR_INFILTRATE_EDGE`);
+/// its Ambush ("within 1\" of any table edge") is meant to read the same helper.
+pub fn edge_band_zone(zone: &ArrivalZone, band_m: f64) -> ArrivalZone {
+    match zone {
+        ArrivalZone::Rect(table) if band_m > 0.0 => ArrivalZone::EdgeReach { table: *table, band_m },
+        other => *other,
+    }
 }
 
 /// Computes the arrival spot and per-model landing layout after resolving [`ArrivalFacts`] in the rules core.
@@ -5083,7 +5123,7 @@ pub fn arrive_one_plan_for_facts(
 ) -> Option<ArrivalPlan> {
     let policy = resolve_arrival_policy(facts, shape, beacons);
     arrive_one_plan(
-        zone, policy.shape, objectives, occupied, enemies, policy.beacons, policy.own_ring_m,
+        &edge_band_zone(zone, policy.edge_band_m), policy.shape, objectives, occupied, enemies, policy.beacons, policy.own_ring_m,
         policy.min_from_marker_m, board, model_count, base_r, policy.flying, regiment, system, rules_epoch,
     )
 }
@@ -5830,6 +5870,9 @@ pub struct ArrivalRings {
     /// The waiver circle each of this unit's models projects for FRIENDLY arrivals: Ambush Beacon "Friendly units using
     /// Ambush may ignore distance restrictions from enemies if they are deployed within 6" of this model"; 0 without.
     pub beacon_m: f64,
+    /// The band from any table edge the unit must arrive within, in metres; 0 = anywhere. AoF: Regiments 3.6.1
+    /// Infiltrate "within 6" of any table edge" (`PENDING_EPOCH_AOFR_INFILTRATE_EDGE`, the row's `edge_band_in`).
+    pub edge_band_m: f64,
 }
 
 /// D7 (M4) — the arrival rings of the unit `p` at `rules_epoch`, read off the rules registry the way the table reads
@@ -5878,6 +5921,15 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
     } else {
         AMBUSH_MIN_ENEMY_DIST_M
     };
+    // AoF: Regiments 3.6.1 Infiltrate "within 6\" of any table edge": the widest `edge_band_in` its Infiltrate rows read.
+    let edge_band_m = if infiltrator && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
+        own_names.iter()
+            .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
+            .map(|e| e.param_f("edge_band_in", 0.0))
+            .fold(0.0, f64::max) * crate::IN2M
+    } else {
+        0.0
+    };
     let repel = has_special_rule(&p.special_rules, "Repel Ambushers") && (map.empty || map.has_primitive(&p.faction_folder, "Repel Ambushers"));
     let param = |n: &str, key: &str, fallback: f64| entry(n).map_or(fallback, |e| e.param_f(key, fallback));
     ArrivalRings {
@@ -5888,6 +5940,7 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         } else {
             0.0
         },
+        edge_band_m,
     }
 }
 
