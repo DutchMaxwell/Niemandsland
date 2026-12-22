@@ -28,7 +28,7 @@ fn quick_shot_mark_mod() -> LiveMod {
     }
 }
 
-fn run_epoch(st: &State, statics: &[UnitStatic], action: &Action, epoch: u32) -> (State, ShootResult, Vec<String>) {
+pub(super) fn run_epoch(st: &State, statics: &[UnitStatic], action: &Action, epoch: u32) -> (State, ShootResult, Vec<String>) {
     let terrain = Terrain::default();
     let mut tray = Tray::supplied((0..32).map(|_| vec![6u8; 16]).collect());
     let mut rng = crate::rng::GodotRng::new(7);
@@ -120,7 +120,7 @@ fn a_recorded_rush_shot_at_a_marked_enemy_stays_refused_and_a_new_game_allows_it
     assert!(crate::unit::quick_shot_allows(&mut reg, &plain, &[], &mark, crate::acts::EPOCH_199_MARK_GRANTS), "a new game at 199");
 }
 
-fn range_buff_fixture(system: &str, faction: &str, rule: &str, epoch: u32) -> (State, Vec<UnitStatic>) {
+pub(super) fn range_buff_fixture(system: &str, faction: &str, rule: &str, epoch: u32) -> (State, Vec<UnitStatic>) {
     let (mut st, mut statics) = buff_line();
     let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
     let mut p: crate::state::Profile = serde_json::from_str(
