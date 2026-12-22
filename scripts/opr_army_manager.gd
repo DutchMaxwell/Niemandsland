@@ -464,7 +464,7 @@ func form_regiment(game_unit) -> Regiment:
 	var core: Object = CoreActivation.rules_core()
 	if core != null and core.has_method("regiment_frontage"):
 		frontage = int(core.call("regiment_frontage", nodes.size()))
-	tray.form(nodes, footprints, frontage)
+	tray.form(nodes, footprints, frontage, game_unit.models.size())
 
 	var regiment := Regiment.new(game_unit, tray, frontage)
 	tray.set_meta("regiment", regiment)
@@ -497,6 +497,7 @@ func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, woun
 		tray.set_meta("network_id", _next_owned_net_id(int(game_unit.unit_properties.get("player_id", 1))))
 	object_manager.add_child(tray)
 	tray.frontage = maxi(frontage, 1)
+	tray.start_models = maxi(game_unit.models.size(), 1)
 	tray.global_position = pos
 	tray.rotation.y = rot_y
 

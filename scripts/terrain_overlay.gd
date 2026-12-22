@@ -393,6 +393,7 @@ var _ruins_wall_material: Material = null
 ## cache. The last wall layout is kept so the triplanar fallback can upgrade itself to
 ## shell walls in place once the panel download finishes.
 var _ruins_library: RuinsLibrary = null
+var _stone_blocker := preload("res://scripts/visual/stone_blocker.gd").new()
 var _ruin_panel_materials: Dictionary = {}
 var _ruin_panel_profiles: Dictionary = {}    # panel name -> PackedFloat32Array strip heights
 var _ruin_panel_hole_rects: Dictionary = {}  # panel name -> Array[Rect2] interior openings
@@ -407,6 +408,7 @@ var _tree_fetch_started := false
 ## layout. The main menu's diorama sets it; the game table does not (yet).
 var defer_tree_model_parse := false
 var _last_objects: Array = []
+var _last_stone_blockers := false
 var _last_obj_table_size := Vector2.ZERO
 var _last_obj_rotation := 0.0
 
@@ -2200,6 +2202,7 @@ func _fetch_ruin_panels() -> void:
 	if not ok:
 		_ruin_fetch_started = false
 		return
+	_stone_blocker.refresh_wall(_ruins_library)
 	if not _last_wall_segments.is_empty():
 		update_wall_models(_last_wall_segments, _last_wall_table_size, _last_wall_rotation)
 
@@ -2929,6 +2932,7 @@ func update_placed_objects(objects: Array, t_size: Vector2, rot_deg: float) -> v
 	# Remember the layout so a finishing panel download can upgrade fallback trees in
 	# place; start the one-time fetch as soon as a map actually shows trees.
 	_last_objects = objects
+	_last_stone_blockers = _stone_blockers()
 	_last_obj_table_size = t_size
 	_last_obj_rotation = rot_deg
 	var use_tree_panels := _tree_panels_ready() or _tree_models_ready()
@@ -2943,7 +2947,7 @@ func update_placed_objects(objects: Array, t_size: Vector2, rot_deg: float) -> v
 		var obj_type: String = obj.get("object_type", "tree")
 		if obj_type == "tree" and not (_tree_panels_ready() and _tree_models_ready()):
 			_request_tree_panels()
-		elif obj_type == "container" and not use_container_panels and not _stone_blockers():
+		elif obj_type == "container" and not use_container_panels and not _last_stone_blockers:
 			_request_container_panels()
 		elif obj_type == "mine" and hazard_model != "":
 			if not _hazard_model_ready(hazard_model):
@@ -3003,7 +3007,7 @@ func update_placed_objects(objects: Array, t_size: Vector2, rot_deg: float) -> v
 		if object_type == "tree" and use_tree_panels:
 			model = _create_textured_tree(obj)
 			handles_own_facing = true
-		elif object_type == "container" and _stone_blockers():
+		elif object_type == "container" and _last_stone_blockers:
 			model = _create_stone_blocker()
 		elif object_type == "container" and use_container_panels:
 			model = _create_textured_container(obj)
@@ -3342,9 +3346,13 @@ func _fetch_container_panels() -> void:
 		update_placed_objects(_last_objects, _last_obj_table_size, _last_obj_rotation)
 
 
-## A fantasy table has no shipping containers: its grid blocker is drawn as the plain stone solid a free blocker is
-## (assets/terrain_systems.json container_look). Look only: the type, the box and the rules are
-## the container's. Read when the objects are built, so a layout drawn before a system change keeps its look until it is redrawn.
+## A save or full peer sync draws the layout before restoring the system and armies.
+func refresh_blocker_look() -> void:
+	if not _blocker_obbs.is_empty() and _last_stone_blockers != _stone_blockers():
+		update_placed_objects(_last_objects, _last_obj_table_size, _last_obj_rotation)
+
+
+## Fantasy grid blockers use the biome's stonework. The type and rule box stay the container's.
 func _stone_blockers() -> bool:
 	return not GameSystem.offers("container_look", "container_red", _table_system())
 
@@ -3377,7 +3385,7 @@ func _create_fantasy_hazard(obj: Dictionary, model_name: String) -> Node3D:
 	return root
 
 
-## The stone blocker: the free blocker's plain look in the container's 6x3x2.5" rule box, with the container's own collider.
+## Each instance shares the biome mesh. Its foot sits on the same plane as the box.
 func _create_stone_blocker() -> StaticBody3D:
 	var length := CONTAINER_LENGTH_INCHES * INCHES_TO_METERS
 	var depth := CONTAINER_DEPTH_INCHES * INCHES_TO_METERS
@@ -3385,7 +3393,10 @@ func _create_stone_blocker() -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.add_to_group("terrain")
 	body.add_to_group("terrain_piece")
-	SandboxSolidProp.add_look_meshes(body, "plain", {})
+	var visual := MeshInstance3D.new()
+	visual.mesh = _stone_blocker.mesh_for(_prop_theme, _ruins_library)
+	visual.position.y = -Z_FIGHT_OFFSET
+	body.add_child(visual)
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(length, height, depth)

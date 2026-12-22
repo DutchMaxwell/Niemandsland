@@ -146,7 +146,15 @@ fn input_of(v: &Value) -> Option<Input> {
                 None => Vec::new(),
                 Some(t) => t.as_array()?.iter().map(|m| m.as_array()?.iter().map(|p| coords(p, 2).map(|c| [c[0], c[1]])).collect::<Option<Vec<_>>>()).collect::<Option<Vec<_>>>()?,
             };
-            Input::Placed { at, trails }
+            // AoF: Regiments: the block's end pose, `{"anchor": [x, y, z], "facing": f}`; optional.
+            let pose = match o.get("pose") {
+                None => None,
+                Some(p) => {
+                    let a = coords(p.get("anchor")?, 3)?;
+                    Some(nmlcore::activation::BlockPose { anchor: [a[0], a[1], a[2]], facing_rad: p.get("facing")?.as_f64()? })
+                }
+            };
+            Input::Placed { at, trails, pose }
         }
         "cast" => Input::Cast(cast_of(o)?),
         // meleefix: the Godot seam's `consolidate` entry, field for field; `unit` is required.
