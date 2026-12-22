@@ -10335,7 +10335,7 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 		# strike reach). The table keeps the measure and the refusal texts only.
 		var verdict := CoreActivation.melee_verdict(attacker, target)
 		if bool(verdict["ok"]):
-			return ""
+			return CoreActivation.charge_target_refusal(self, attacker, target)   # its own charge band, too
 		if str(verdict["reason"]) == "aircraft":
 			return "Aircraft cannot charge or be charged."
 		if str(verdict["reason"]) == "above":

@@ -614,15 +614,16 @@ pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in
 }
 
 /// The band a placed CHARGE is held to: the best one against an enemy it touches (the declared `target` alone when the step
-/// knows it), and its Versatile Reach inches; `None` when it touches none. Melee Shrouding cuts a player's drop only: the
-/// step judges what a drop accepted, so a recorded charge is never refused by the cut.
+/// knows it), and its Versatile Reach inches; `None` when it touches none. Melee Shrouding cuts a player's drop, and again
+/// when the player names one of the touched enemies (`Drop::named`), never the step: it judges what a drop accepted, so a
+/// recorded charge is not refused by the cut.
 fn charge_touching(statics: &[UnitStatic], state: &State, si: usize, drop: &Drop, seams: Seams, terrain: &Terrain) -> Option<(f64, f64)> {
     let after = placed_state(state, si, &drop.placed, seams);
     (0..state.units()).filter(|&e| drop.target.map_or(state.player[e] != state.player[si], |t| t == e) && state.alive[e] > 0 && !state.positions[e].is_empty())
         .filter(|&e| crate::sim::engage_gap_in(&after, si, e, seams) <= crate::sim::MELEE_ENGAGE_IN)
         .map(|e| {
             let (full, vr) = charge_band_at(statics, state, si, e, drop.bounding_in, seams, terrain);
-            (if drop.target.is_none() { shrouded(statics, state, e, full, seams) } else { full }, vr)
+            (if drop.target.is_none() || drop.named { shrouded(statics, state, e, full, seams) } else { full }, vr)
         }).max_by(|a, b| a.0.total_cmp(&b.0))
 }
 
@@ -654,9 +655,18 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
 /// walked path this activation (world XZ metres, same order; empty = none). Literals: `..Default::default()`.
 /// `pose`: an AoF: Regiments block's end pose, which the core checks as a block from `PENDING_EPOCH_AOFR_BLOCK_MOVE`.
 /// `bounding_in`: the inches rolled at the activation's start (`Input::Paid`), on top of every band. `target`: the unit a
-/// CHARGE was declared at, known to the activation step; a player's drop has none, its target is the enemy it touches.
+/// CHARGE was declared at, known to the activation step; a player's drop has none, its target is the enemy it touches,
+/// until the player names one of them (`named`, `Drop::against`).
 #[derive(Debug, Clone, Default)]
-pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: f64, pub target: Option<usize> }
+pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: f64, pub target: Option<usize>, pub named: bool }
+
+impl Drop {
+    /// This drop as a charge at `target`, the enemy the player names for it (`named`).
+    pub fn against(self, state: &State, target: &str, seams: Seams) -> Drop {
+        let t = state.roster.index.get(target).map(|&i| crate::sim::charge_target_unit(state, i, seams));
+        Drop { target: t, named: t.is_some(), ..self }
+    }
+}
 
 /// A regiment block's pose on the table: its front edge's centre (world metres) and the tray's Godot yaw.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -1031,14 +1041,15 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
         text: format!("{}: Drop {dropped:.0} in - a drop is regular movement and counts its height", statics[state.roster.profile[si]].name), detail: None });
     let flying_line = (flown > 0.01).then(|| LogLine { rule: "flying", category: Category::Movement, side: state.player[si],
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
-    let vr_line = (drop.target.is_none() && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| LogLine { rule: "versatile_reach", category: Category::Movement, side: state.player[si],
+    let vr_line = ((drop.target.is_none() || drop.named) && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| LogLine { rule: "versatile_reach", category: Category::Movement, side: state.player[si],
         text: format!("Versatile Reach: {name} picks +{vr_in:.0}\" when charging"), detail: None });
     let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line);
     if x <= y + slack_in {
         return Check::Ok { lines: drop_line.chain(jump_lines).collect() };
     }
     // The Difficult cap names itself: "the Rush allowance is 6.0"" alone read as a wrong Rush band to the player.
-    let why = if capped { " in Difficult terrain" } else { "" };
+    let against = drop.target.filter(|_| drop.named).map_or(String::new(), |t| format!(" against {}", statics[state.roster.profile[t]].name));
+    let why = if capped { " in Difficult terrain" } else { against.as_str() };
     let text = format!("{}: a model moved {x:.1}\" - the {mode} allowance is {y:.1}\"{why}.", statics[state.roster.profile[si]].name);
     if enforce {
         return Check::Refused { reason: text };
@@ -1612,7 +1623,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in,
-            target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)) };
+            target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
@@ -5830,6 +5841,29 @@ mod tests {
         st.shroud[b] = Some([3.0, 6.0]);
         assert_eq!(at(&mut st, &statics, 11.0, false, 0.0, None), (-1, 9.0), "Melee Shrouding cuts the drop to 9\"");
         assert_eq!(at(&mut st, &statics, 11.0, false, 0.0, Some(b)).0, 0, "the step judges what a drop accepted");
+    }
+
+    /// A drop may touch two enemies and is held to the longer of the two bands. The enemy the player then names holds it to the
+    /// band against that one. RED: without the cut for a `named` target an 11" charge at the shrouded enemy (9") goes through.
+    #[test]
+    fn a_drop_that_touches_two_enemies_is_held_to_the_band_of_the_one_the_player_names() {
+        let (mut st, mut statics) = squad_line();
+        let b = st.roster.index["b"];
+        let (veiled, c) = st.roster.index.iter().map(|(k, &i)| (k.to_string(), i)).find(|(_, i)| ![0, b].contains(i)).unwrap();
+        let (base, d) = (2.0 * crate::menu::DEFAULT_BASE_RADIUS_M, 11.0 * INCHES_TO_METERS);
+        st.player = (0..st.units()).map(|u| i64::from(u == b || u == c)).collect();
+        for u in 0..st.units() { st.positions[u] = vec![[0.0, 0.0, -1.0]]; st.alive[u] = i64::from([0, b, c].contains(&u)); }
+        (st.positions[0], st.positions[b], st.positions[c]) = (vec![[0.0; 3]], vec![[d + base, 0.0, 0.0]], vec![[d, 0.0, base]]);
+        st.radii = Rc::new(vec![vec![base / 2.0]; st.units()]);
+        st.shroud[c] = Some([3.0, 6.0]);
+        statics[0].melee = vec![ShootProfile::default()];
+        let drop = || Drop { mode: CHARGE, placed: vec![[d, 0.0, 0.0]], ..Default::default() };
+        let check = |drop: Drop| check_move(&statics, &st, 0, seams(), &Terrain::default(), &drop, true);
+        assert_eq!(check(drop()), OK, "12\" against the plain enemy");
+        assert_eq!(check(drop().against(&st, "b", seams())), OK, "the plain enemy named");
+        let said = format!("{}: a model moved 11.0\" - the Charge allowance is 9.0\" against {}.", statics[0].name, statics[st.roster.profile[c]].name);
+        assert_eq!(check(drop().against(&st, &veiled, seams())), refusal(&said), "the shrouded enemy named");
+        assert_eq!(check(Drop { target: Some(c), ..drop() }), OK, "a recorded step is not refused by the cut");
     }
 
     /// The AI activation's bands door adds what the activation chose (Bounding inches, the spent Speed Feat, the Versatile

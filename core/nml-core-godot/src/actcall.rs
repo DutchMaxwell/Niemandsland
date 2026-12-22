@@ -576,7 +576,7 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
 pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, drop: &VarDictionary, enforce: bool) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     let drop = match drop_of(drop) {
-        Ok(d) => d,
+        Ok(d) => match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d },
         Err(why) => return not_ok(why),
     };
     match check_move(statics, state, si, seams, terrain, &drop, enforce) {

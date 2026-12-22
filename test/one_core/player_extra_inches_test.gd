@@ -175,6 +175,27 @@ func test_melee_shrouding_cuts_a_charge_by_drag() -> void:
 	assert_bool(bool((await _charge("sky_city_dwarves", [], 9.5, ["Melee Shrouding"]))["drop"])).is_true()
 
 
+## An 11" drop touches a plain enemy (12") and one with Melee Shrouding (10"). The click on the shrouded one is refused and
+## the pick stays open; the plain one is fought. RED before: the click asked for contact only and the shrouded one was fought.
+func test_a_drop_that_touches_two_enemies_fights_only_the_one_its_band_reaches() -> void:
+	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", [])
+	var plain := _unit(2, "Plain", 11.0 + EDGE_IN, "aofs", "dark_elves", [])
+	var veiled := _unit(2, "Veiled", 11.0, "aofs", "dark_elves", ["Melee Shrouding"])
+	(veiled.models[0] as ModelInstance).node.global_position += Vector3.BACK * EDGE_IN * INCH
+	await _start(gu)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
+	assert_bool(bool(_drop(gu, 11.0, CoreActivation.CAP_CHARGE, true)["ok"])).is_true()
+	var fought := CoreActivation.human_charges
+	await _main.solo_begin_targeting(gu, true)
+	assert_bool(await SoloHarness.click_target(_main, veiled)).is_true()
+	assert_int(CoreActivation.human_charges - fought).is_equal(0)
+	assert_int(_said("the Charge allowance is 10.0\" against Veiled")).is_equal(1)
+	assert_object(SoloHarness.targeting_unit(_main)).is_same(gu)
+	assert_bool(await SoloHarness.click_target(_main, plain)).is_true()
+	assert_int(CoreActivation.human_charges - fought).is_equal(1)
+	assert_int(_said("against Plain")).is_equal(0)
+
+
 func test_the_rolled_inches_count_for_a_charge_and_its_snap() -> void:
 	var r := await _charge("eternal_wardens", ["Bounding"], 15.5, [], false, 3)   # 12" + D3+1" = 16"
 	assert_dict(r).is_equal({"cap": 16.0, "aside": true, "target": "", "drop": true, "fought": 1})

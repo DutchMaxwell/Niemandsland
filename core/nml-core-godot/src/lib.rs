@@ -741,6 +741,7 @@ impl NmlCore {
     /// One-core P3: the move check of one drop of `unit` on handle `h`. `drop` = `{"mode": int (1 Advance, 2 Rush, 3 Charge),
     /// "positions": PackedVector3Array, "trails": Array of PackedVector2Array (per model, world XZ metres; absent = none)}`.
     /// A regiment adds `"pose": {"anchor": Vector3, "facing": float}` and is checked as one block, mode 0 (Hold) included.
+    /// `"target"`: the enemy the player names for a Charge that already stands; the drop is held to the band against it.
     /// Returns `{"ok": true, "lines": [..]}` or `{"ok": false, "reason"}`; an overrun is refused when `enforce`, else accepted
     /// with one line. A dictionary, not more parameters: later steps add keys without changing the signature.
     #[func]
