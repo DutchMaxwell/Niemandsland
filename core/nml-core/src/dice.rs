@@ -1707,8 +1707,8 @@ fn save_batch(
                 say_rule(tray, "shred", def.side, || format!("{}: Shred on failed saves of 1-{shred_low}{gate} — {shreds} extra wound{s}", p.shred_boost_name));
             } else {
                 // Without the unit's rule (Warbound off its closest target) the weapon's own Shred pays, under its own name.
-                let unit_pays = p.shred_alias && shred_alias_dice && !p.shred_name.is_empty();
-                let name = if unit_pays { p.shred_name.as_str() } else { "Shred" };
+                let own = p.shred_name.is_empty() || (p.shred_alias && !shred_alias_dice);
+                let name = if own { "Shred" } else { p.shred_name.as_str() };
                 say_rule(tray, "shred", def.side, || format!("{name}: {shreds} Defense roll{s} of 1 → +{shreds} wound{s}"));
             }
         }

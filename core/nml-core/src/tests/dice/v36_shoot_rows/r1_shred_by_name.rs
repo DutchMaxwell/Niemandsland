@@ -88,7 +88,7 @@ fn shred_lines(closest: bool, charging: Option<bool>) -> (i64, Vec<String>) {
     let striker = [striker(&weapon, &[0], &[4], &att)];
     let wounds = match charging {
         None => resolve_volley_with_tray(&striker, &defender(4, 9), "Target", 10.0, 10.0, true, true, true, true, &mut tray).wounds,
-        Some(c) => resolve_melee_with_tray(&striker, &defender(4, 9), "Target", c, true, false, &mut tray).wounds,
+        Some(c) => resolve_melee_with_tray(&striker, &defender(4, 9), "Target", c, true, true, &mut tray).wounds,
     };
     let lines = tray.all_lines().into_iter().map(|l| l.text).filter(|l| l.contains("Defense rolls of 1")).collect();
     (wounds, lines)
