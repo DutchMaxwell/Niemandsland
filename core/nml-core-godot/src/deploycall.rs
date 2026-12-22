@@ -300,6 +300,16 @@ struct PlaceUnit {
     regiment: bool,
     skirmish: bool,
     facing_rad: f64,
+    /// A regiment's tray: how many of `models` are its own (the rest are joined Heroes') and its files.
+    #[serde(default)]
+    block: Option<PlaceBlock>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceBlock {
+    hosts: usize,
+    frontage: usize,
 }
 
 #[derive(Deserialize)]
@@ -337,7 +347,8 @@ fn disc(b: &[f64; 3]) -> Occupied {
 
 /// One AI unit's deployment spot (`deployment::deploy_turn`). Returns `{"spot", "models": [Vector2..], "pushed",
 /// "contain": [x, z, w, h] | [], "contain_shaped", "vanguard_note", "occupied": [[x, z, r]..],
-/// "events": [{rule, chosen, why, x_m, z_m}..], "base_r"}`.
+/// "events": [{rule, chosen, why, x_m, z_m}..], "base_r"}`, and `"yaw"` for a regiment that deploys as one block (from
+/// `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`): the tray stands at `spot` turned to it.
 pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
     let q: PlaceQuery = parse(query_json)?;
     let board = &board_of(terrain, q.table_ft)?;
@@ -359,6 +370,13 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
         model_shapes,
         ..UnitSpec::default()
     };
+    let base_m = |&(_, w_mm, d_mm, _): &(bool, i64, i64, i64)| [w_mm as f64 / 1000.0, d_mm as f64 / 1000.0];
+    let zone_rect = Rect::new(q.zone[0], q.zone[1], q.zone[2], q.zone[3]);
+    let block_on = nml_core::acts::rule_on(q.rules_epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
+    spec.block = u.block.as_ref().filter(|b| block_on && (1..=u.models.len()).contains(&b.hosts)).map(|b| {
+        let heroes: Vec<[f64; 2]> = u.models[b.hosts..].iter().map(base_m).collect();
+        deployment::block_spec(base_m(&u.models[0]), b.hosts, &heroes, b.frontage, deployment::across_yaw(&zone_rect))
+    });
     spec.base_r_m = deploy_base_radius_of(&spec);
     spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
     let gate = |k: &str| q.gates.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0) * nml_core::IN2M;
@@ -384,7 +402,7 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
         })
         .collect();
     let objectives: Vec<(f64, f64)> = q.objectives.iter().map(|o| (o[0], o[1])).collect();
-    let (p, events) = deploy_turn_for_enemies(&spec, q.section, &Rect::new(q.zone[0], q.zone[1], q.zone[2], q.zone[3]),
+    let (p, events) = deploy_turn_for_enemies(&spec, q.section, &zone_rect,
         (!zones.is_empty()).then_some(zones.as_slice()), gates.as_ref(), &mut occupied, &friends, &enemies, &objectives, board,
         q.rules_epoch);
     if !p.spot.0.is_finite() || !p.spot.1.is_finite() {
@@ -394,6 +412,7 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
     d.set("spot", Vector2::new(p.spot.0 as f32, p.spot.1 as f32));
     d.set("models", &p.models.iter().map(|m| Vector2::new(m.0 as f32, m.1 as f32)).collect::<PackedVector2Array>());
     d.set("pushed", p.vanguard_pushed);
+    if let Some(b) = &spec.block { d.set("yaw", b.yaw); }
     // The zone the finish holds the unit to (`deployment::placed_containment`): [] = none, `contain_shaped` = under the
     // catalog shape; a pushed Vanguard unit's note is logged from the free-placement epoch on.
     let zone = [q.zone[0] as f32, q.zone[1] as f32, q.zone[2] as f32, q.zone[3] as f32];
