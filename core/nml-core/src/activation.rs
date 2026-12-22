@@ -590,24 +590,73 @@ fn target_shroud(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: 
 
 /// A charge band of `si` against `ti` (`NmlCore.charge_vs_board`, the table's charge reads outside `_act`): `rapid_mark` the
 /// target's attackers-side Rapid Charge grant as the core's charge reads it (`sim::rapid_charge_mark_bonus_in`), `charge`
-/// = `band_in` + it, `charge_band` that charge cut by the target's Melee Shrouding (`shroud`, `None` when none applied).
+/// = `band_in` + it, `charge_band` that charge cut by the target's Melee Shrouding (`shroud`, `None` when none applied);
+/// `versatile` = the Versatile Reach inches that would reach it from there, in none of the bands (the pick is the caller's).
 #[derive(Debug, Clone, PartialEq)]
-pub struct ChargeVs { pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]> }
+pub struct ChargeVs { pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>, pub versatile: f64 }
+
+/// Unit `si`'s charge band against enemy `e` with `bounding_in` rolled inches, uncut: every rule of a charge at that enemy counts
+/// (its attackers-side Rapid Charge grant, Versatile Reach); and the Versatile Reach inches in it.
+fn charge_band_at(statics: &[UnitStatic], state: &State, si: usize, e: usize, bounding_in: f64, seams: Seams, terrain: &Terrain) -> (f64, f64) {
+    let p = band_parts(statics, state, state, si, CHARGE, Some(e), bounding_in, Cover::Board(terrain), seams, false);
+    (p.total(), p.vr)
+}
+
+/// `full` cut by `e`'s Melee Shrouding.
+fn shrouded(statics: &[UnitStatic], state: &State, e: usize, full: f64, seams: Seams) -> f64 {
+    target_shroud(statics, state, e, seams.rules_epoch).map_or(full, |[pen, floor]| crate::combat::shrouded_reach(full, pen, floor))
+}
+
+/// The longest charge unit `si` has against any living enemy (`NmlCore.charge_most`, the player's drag cap on Charge).
+pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in: f64, seams: Seams, terrain: &Terrain) -> f64 {
+    (0..state.units()).filter(|&e| state.player[e] != state.player[si] && state.alive[e] > 0 && !state.positions[e].is_empty())
+        .map(|e| shrouded(statics, state, e, charge_band_at(statics, state, si, e, bounding_in, seams, terrain).0, seams)).fold(0.0, f64::max)
+}
+
+/// The band a placed CHARGE is held to: the best one against an enemy it touches (the declared `target` alone when the step
+/// knows it), and its Versatile Reach inches; `None` when it touches none. Melee Shrouding cuts a player's drop only: the
+/// step judges what a drop accepted, so a recorded charge is never refused by the cut.
+fn charge_touching(statics: &[UnitStatic], state: &State, si: usize, drop: &Drop, seams: Seams, terrain: &Terrain) -> Option<(f64, f64)> {
+    let after = placed_state(state, si, &drop.placed, seams);
+    (0..state.units()).filter(|&e| drop.target.map_or(state.player[e] != state.player[si], |t| t == e) && state.alive[e] > 0 && !state.positions[e].is_empty())
+        .filter(|&e| crate::sim::engage_gap_in(&after, si, e, seams) <= crate::sim::MELEE_ENGAGE_IN)
+        .map(|e| {
+            let (full, vr) = charge_band_at(statics, state, si, e, drop.bounding_in, seams, terrain);
+            (if drop.target.is_none() { shrouded(statics, state, e, full, seams) } else { full }, vr)
+        }).max_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// `state` with unit `si` (and its joined Heroes, when `placed` names them too) standing at `placed`.
+fn placed_state(state: &State, si: usize, placed: &[[f64; 3]], seams: Seams) -> State {
+    let mut after = state.clone();
+    let mut at = after.positions[si].len();
+    if seams.hero_attach && placed.len() == placed_chain_len(&after, si) {
+        for h in after.attached[si].clone() {
+            let n = after.positions[h].len();
+            after.positions[h] = placed[at..at + n].to_vec();
+            at += n;
+        }
+    }
+    after.positions[si] = placed.iter().take(state.positions[si].len()).copied().collect();
+    after
+}
 
 /// `si`'s `ChargeVs` against `ti` in `state` for the caller's band `band_in` (inches) at `rules_epoch`.
 pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band_in: f64, rules_epoch: u32) -> ChargeVs {
     let rapid_mark = crate::sim::rapid_charge_mark_bonus_in(statics, state, si, Some(ti), CHARGE, rules_epoch);
     let charge = band_in + rapid_mark;
     let shroud = target_shroud(statics, state, ti, rules_epoch);
-    ChargeVs { rapid_mark, charge, charge_band: shroud.map_or(charge, |[pen, floor]| crate::combat::shrouded_reach(charge, pen, floor)), shroud }
+    ChargeVs { rapid_mark, charge, charge_band: shroud.map_or(charge, |[pen, floor]| crate::combat::shrouded_reach(charge, pen, floor)), shroud,
+        versatile: crate::sim::versatile_ring_in(statics, state, si, ti, charge) }
 }
 
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's
 /// walked path this activation (world XZ metres, same order; empty = none). Literals: `..Default::default()`.
 /// `pose`: an AoF: Regiments block's end pose, which the core checks as a block from `PENDING_EPOCH_AOFR_BLOCK_MOVE`.
-/// `bounding_in`: the inches rolled at the activation's start (`Input::Paid`), on top of every band.
+/// `bounding_in`: the inches rolled at the activation's start (`Input::Paid`), on top of every band. `target`: the unit a
+/// CHARGE was declared at, known to the activation step; a player's drop has none, its target is the enemy it touches.
 #[derive(Debug, Clone, Default)]
-pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: f64 }
+pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: f64, pub target: Option<usize> }
 
 /// A regiment block's pose on the table: its front edge's centre (world metres) and the tray's Godot yaw.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -973,7 +1022,8 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
     }
     let difficult = walk.difficult;
     let a = allowance(statics, state, si, seams, terrain);
-    let full = [a.advance, a.rush, a.charge][m] + drop.bounding_in;
+    let plain = [a.advance, a.rush, a.charge][m] + drop.bounding_in;
+    let (full, vr_in) = if drop.mode == CHARGE { charge_touching(statics, state, si, drop, seams, terrain) } else { None }.unwrap_or((plain, 0.0));
     let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
     let y = if capped { DIFFICULT_MOVE_CAP_IN } else { full };
     // Rules-must-log: the drop names itself once (the biggest of the unit's models).
@@ -981,7 +1031,9 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
         text: format!("{}: Drop {dropped:.0} in - a drop is regular movement and counts its height", statics[state.roster.profile[si]].name), detail: None });
     let flying_line = (flown > 0.01).then(|| LogLine { rule: "flying", category: Category::Movement, side: state.player[si],
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
-    let drop_line = drop_line.into_iter().chain(flying_line);
+    let vr_line = (drop.target.is_none() && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| LogLine { rule: "versatile_reach", category: Category::Movement, side: state.player[si],
+        text: format!("Versatile Reach: {name} picks +{vr_in:.0}\" when charging"), detail: None });
+    let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line);
     if x <= y + slack_in {
         return Check::Ok { lines: drop_line.chain(jump_lines).collect() };
     }
@@ -1556,7 +1608,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         moved.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
     }
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
-        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in };
+        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in,
+            target: charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)) };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
@@ -1565,17 +1618,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         // the core makes its own charge move and the placement is not checked for contact (recorded replays unchanged).
         if kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
             if let Some(tid) = charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
-                let mut trial = state.clone();
-                let host_n = trial.positions[si].len();
-                if seams.hero_attach && p.len() == placed_chain_len(&trial, si) {
-                    let mut at_p = host_n;
-                    for h in trial.attached[si].clone() {
-                        let n = trial.positions[h].len();
-                        trial.positions[h] = p[at_p..at_p + n].to_vec();
-                        at_p += n;
-                    }
-                }
-                trial.positions[si] = p.iter().take(host_n).copied().collect();
+                let trial = placed_state(state, si, p, seams);
                 let target = crate::sim::charge_target_unit(&trial, tid, seams);
                 if crate::sim::engage_gap_in(&trial, si, target, seams) > crate::sim::MELEE_ENGAGE_IN {
                     return ActStep::Refused {
@@ -5708,6 +5751,41 @@ mod tests {
         assert_eq!(allowance(&statics, &st, 0, seams(), &Terrain::default()), want);
     }
 
+    /// A placed CHARGE is held to its band against the enemy it touches: Versatile Reach adds its 2" there and nowhere else, the
+    /// rolled inches come on top, Melee Shrouding cuts a player's drop but never the step, and the drag cap is the longest of
+    /// these bands. RED: the plain band for every drop -> 13" into contact refused; the bonus without the contact test ->
+    /// 13" into the open accepted; the cut in the step too -> a recorded 11" charge refused.
+    #[test]
+    fn a_placed_charge_is_held_to_its_band_against_the_enemy_it_touches() {
+        let (mut st, mut statics) = squad_line();
+        let b = st.roster.index["b"];
+        st.player = (0..st.units()).map(|u| i64::from(u == b)).collect();
+        for u in 0..st.units() { st.positions[u] = vec![[0.0, 0.0, if u == b { 0.0 } else { u as f64 }]]; st.alive[u] = i64::from(u == 0 || u == b); }
+        statics[0].melee = vec![ShootProfile::default()];
+        let base = 2.0 * crate::menu::DEFAULT_BASE_RADIUS_M;
+        st.radii = Rc::new(vec![vec![base / 2.0]; st.units()]);
+        // (-1 refused, else the lines of the accepted drop; the drag cap)
+        let at = |st: &mut State, statics: &[UnitStatic], gap_in: f64, side: bool, bounding_in: f64, target: Option<usize>| {
+            st.positions[b] = vec![[gap_in * INCHES_TO_METERS + base, 0.0, 0.0]];
+            let d = gap_in * INCHES_TO_METERS;
+            let drop = Drop { mode: CHARGE, placed: vec![if side { [0.0, 0.0, d] } else { [d, 0.0, 0.0] }], bounding_in, target, ..Default::default() };
+            let said = match check_move(statics, st, 0, seams(), &Terrain::default(), &drop, true) { Check::Ok { lines } => lines.len() as i64, _ => -1 };
+            (said, charge_most(statics, st, 0, bounding_in, seams(), &Terrain::default()))
+        };
+        assert_eq!(at(&mut st, &statics, 13.0, false, 0.0, None), (-1, 12.0), "no rule");
+        assert_eq!((at(&mut st, &statics, 13.0, false, 1.0, None), at(&mut st, &statics, 13.0, true, 1.0, None)), ((0, 13.0), (0, 13.0)), "a rolled inch counts anywhere");
+        statics[0].versatile_reach_charge_in = Some(2.0);
+        assert_eq!(at(&mut st, &statics, 13.0, false, 0.0, None), (1, 14.0), "13\" into contact, one line names the pick");
+        assert_eq!(at(&mut st, &statics, 13.0, false, 0.0, Some(b)), (0, 14.0), "the step does not say it again");
+        assert_eq!(at(&mut st, &statics, 13.0, true, 0.0, None), (-1, 14.0), "13\" into the open");
+        assert_eq!(at(&mut st, &statics, 14.5, false, 0.0, None), (-1, 12.0), "past the bonus");
+        assert_eq!(at(&mut st, &statics, 15.5, false, 2.0, None), (1, 16.0), "12\" + 2\" rolled + 2\"");
+        assert_eq!(at(&mut st, &statics, 11.0, false, 0.0, None), (0, 12.0), "within the band nothing is picked");
+        st.shroud[b] = Some([3.0, 6.0]);
+        assert_eq!(at(&mut st, &statics, 11.0, false, 0.0, None), (-1, 9.0), "Melee Shrouding cuts the drop to 9\"");
+        assert_eq!(at(&mut st, &statics, 11.0, false, 0.0, Some(b)).0, 0, "the step judges what a drop accepted");
+    }
+
     /// The AI activation's bands door adds what the activation chose (Bounding inches, the spent Speed Feat, the Versatile
     /// Reach pick) and what its target carries (the Rapid Charge Mark, Melee Shrouding gone once a 3.6.1 not-moved target
     /// moved), never its own feat or witness pick (RED: drop the `feat`/`vr` override -> the core's endgame feat and VR
@@ -5748,7 +5826,7 @@ mod tests {
         let (mut st, mut statics) = squad_line();
         let b = st.roster.index["b"];
         let epoch = seams().rules_epoch;
-        assert_eq!(charge_vs(&statics, &st, 0, b, 12.0, epoch), ChargeVs { rapid_mark: 0.0, charge: 12.0, charge_band: 12.0, shroud: None });
+        assert_eq!(charge_vs(&statics, &st, 0, b, 12.0, epoch), ChargeVs { rapid_mark: 0.0, charge: 12.0, charge_band: 12.0, shroud: None, versatile: 0.0 });
         statics[0].rapid_charge_grant_in = 4.0;
         for (scope, name) in [("", "World of Pain"), ("melee", "Rapid Charge Mark")] {
             st.buffs[b] = vec![crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
@@ -5864,7 +5942,7 @@ mod tests {
         let (mut st, stats) = squad_line();
         st.aircraft[0] = true;
         let go = |mid, rules_epoch, enforce| check_move(&stats, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default(),
-            &Drop { pose: None, bounding_in: 0.0, mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
+            &Drop { mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])], ..Default::default() }, enforce);
         assert_eq!(go([2.0, 0.0], 154, true), OK);
         let back = Input::Placed { pose: None, at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
         let steps = [Begin, back, intent(ADVANCE, None)];
@@ -6033,7 +6111,7 @@ mod tests {
     fn the_check_measures_the_walked_path() {
         let (st, statics) = squad_line();
         let go = |placed: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>>| {
-            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { pose: None, bounding_in: 0.0, mode: ADVANCE, placed, trails }, true)
+            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { mode: ADVANCE, placed, trails, ..Default::default() }, true)
         };
         let corner = vec![[4.0 * INCHES_TO_METERS, 0.0, 4.0 * INCHES_TO_METERS]];
         assert_eq!(go(corner.clone(), vec![trail(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]])]), refusal("Squad: a model moved 8.0\" - the Advance allowance is 6.0\"."));
@@ -6053,7 +6131,7 @@ mod tests {
     #[test]
     fn a_door_landed_trail_is_inside_the_allowance_and_a_players_drop_is_not() {
         let (st, statics) = squad_line();
-        let drop = |d: f64| Drop { pose: None, bounding_in: 0.0, mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] };
+        let drop = |d: f64| Drop { mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])], ..Default::default() };
         let landed = |d: f64, enforce| check_landed_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
         let dragged = |d: f64, enforce| check_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
         let over = |x: &str| refusal(&format!("Squad: a model moved {x}\" - the Advance allowance is 6.0\"."));
@@ -6075,7 +6153,7 @@ mod tests {
         let (mut st, mut statics) = squad_line();
         let go = |st: &State, statics: &[UnitStatic], mode, placed: Vec<[f64; 3]>| {
             let trails = vec![trail(&[[0.0, 0.0], [4.0, 0.0]])];
-            check_move(statics, st, 0, seams(), &Terrain::default(), &Drop { pose: None, bounding_in: 0.0, mode, placed, trails }, true)
+            check_move(statics, st, 0, seams(), &Terrain::default(), &Drop { mode, placed, trails, ..Default::default() }, true)
         };
         let mismatch = refusal("trail does not match the placed model");
         statics[0].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
@@ -6113,7 +6191,7 @@ mod tests {
         let (mut st, statics) = squad_line();
         let t = container_board();
         let go = |st: &State, mode, epoch| {
-            let drop = Drop { pose: None, bounding_in: 0.0, mode, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0]])] };
+            let drop = Drop { mode, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0]])], ..Default::default() };
             check_move(&statics, st, 0, Seams { rules_epoch: epoch, ..seams() }, &t, &drop, true)
         };
         assert_eq!(go(&st, ADVANCE, 75), refusal("Squad: a model moved 6.5\" - the Advance allowance is 6.0\"."));
@@ -6145,7 +6223,7 @@ mod tests {
         let go = |st: &State, a: f64, b: f64, enforce| {
             let placed = vec![[a * INCHES_TO_METERS, 0.0, 0.0], [b * INCHES_TO_METERS, 0.0, 6.0 * INCHES_TO_METERS]];
             let trails = vec![trail(&[[0.0, 0.0], [a, 0.0]]), trail(&[[0.0, 6.0], [b, 6.0]])];
-            check_move(&statics, st, 0, seams(), &t, &Drop { pose: None, bounding_in: 0.0, mode: RUSH, placed, trails }, enforce)
+            check_move(&statics, st, 0, seams(), &t, &Drop { mode: RUSH, placed, trails, ..Default::default() }, enforce)
         };
         let over = "Squad: a model moved 8.0\" - the Rush allowance is 6.0\" in Difficult terrain.";
         assert_eq!(go(&st, 5.0, 8.0, true), refusal(over));
@@ -6273,7 +6351,7 @@ mod tests {
     #[test]
     fn a_trailless_drop_is_checked_along_its_straight_line() {
         let (st, statics) = squad_line();
-        let go = |t: &Terrain, mode, placed, trails| check_move(&statics, &st, 0, seams(), t, &Drop { pose: None, bounding_in: 0.0, mode, placed, trails }, true);
+        let go = |t: &Terrain, mode, placed, trails| check_move(&statics, &st, 0, seams(), t, &Drop { mode, placed, trails, ..Default::default() }, true);
         let climb = refusal("Squad: a model moved 6.5\" - the Advance allowance is 6.0\".");
         assert_eq!(go(&container_board(), ADVANCE, east(4.0), vec![]), climb);
         assert_eq!(go(&container_board(), ADVANCE, east(4.0), vec![trail(&[[0.0, 0.0]])]), climb, "one point is no trail");

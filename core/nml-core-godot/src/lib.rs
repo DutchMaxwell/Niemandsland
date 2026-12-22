@@ -726,6 +726,18 @@ impl NmlCore {
         out
     }
 
+    /// The longest charge (inches) `unit` has on handle `h` against any living enemy, with `bounding_in` rolled inches: the
+    /// player's drag cap on Charge (`activation::charge_most`). 0.0 = unknown handle or unit, or no enemy.
+    #[func]
+    fn charge_most(&mut self, h: i64, unit: GString, bounding_in: f64) -> f64 {
+        let Some(i) = self.index(h) else { return 0.0 };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        slot.cap.state.roster.index.get(&unit.to_string()).map_or(0.0, |&si| nml_core::activation::charge_most(&slot.statics, &slot.cap.state, si, bounding_in, seams, terrain))
+    }
+
     /// One-core P3: the move check of one drop of `unit` on handle `h`. `drop` = `{"mode": int (1 Advance, 2 Rush, 3 Charge),
     /// "positions": PackedVector3Array, "trails": Array of PackedVector2Array (per model, world XZ metres; absent = none)}`.
     /// A regiment adds `"pose": {"anchor": Vector3, "facing": float}` and is checked as one block, mode 0 (Hold) included.

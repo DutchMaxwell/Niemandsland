@@ -401,7 +401,7 @@ pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &
     let c = nml_core::activation::charge_vs(statics, state, si, ti, band_in, rules_epoch);
     let mut d = VarDictionary::new();
     d.set("ok", true);
-    for (k, v) in [("rapid_mark_in", c.rapid_mark), ("charge", c.charge), ("charge_band", c.charge_band)] {
+    for (k, v) in [("rapid_mark_in", c.rapid_mark), ("charge", c.charge), ("charge_band", c.charge_band), ("versatile_in", c.versatile)] {
         d.set(k, v);
     }
     let shroud: VarArray = c.shroud.into_iter().flatten().map(|v| v.to_variant()).collect();

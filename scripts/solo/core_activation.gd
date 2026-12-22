@@ -4123,7 +4123,7 @@ static func bands(main, gu: GameUnit) -> Dictionary:
 		return {}
 	var more := rolled_inches(gu)
 	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
-		"charge": a["charge"] + more}
+		"charge": maxf(a["charge"] + more, core.charge_most(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, more))}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): does the core's drop check hold `gu`'s move to the 6" Difficult cap, for the walked
@@ -4419,8 +4419,10 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 		s["table_strike"] = not pick.is_empty() and bool(pick.get("unsupported_target", false))
 		if bool(s["table_strike"]):
 			s["strafe_receipt"] = pick
+	s.erase("pick_line")
 	for line in r.get("lines", []):
-		main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
+		if str(line["rule"]) == "versatile_reach": s["pick_line"] = str(line["text"])   # the charge itself says it, once
+		else: main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
 	return r
 
 
@@ -4749,6 +4751,8 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
 		"no_defender_step": not main._solo_is_ai_unit(target)})
 	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
+	elif s.has("pick_line"): main._log_rule_event(BattleLog.Category.MOVEMENT, str(s["pick_line"]))
+	s.erase("pick_line")
 	main._solo_stage_begin("%s charges %s" % [attacker.get_name(), target.get_name()])
 	_skip_post_melee = attacker.unit_id if auto else ""
 	var show := {"cur": "Charge", "att": attacker, "def": tu}
@@ -5233,10 +5237,11 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 
 ## `unit`'s charge band against `target` (`NmlCore.charge_vs_board`, on the reach board): `band_in` plus the target's
 ## attackers-side Rapid Charge grant as the core's charge reads it (`rapid_mark_in`; a Mark, or a spell debuff such as World
-## of Pain), then the target's Melee Shrouding (`charge_band`; `shroud` = [penalty_in, floor_in] or []). The reach board
-## carries spell records, the moved-this-round stamp and the round. No board: `band_in` unchanged.
+## of Pain), then the target's Melee Shrouding (`charge_band`; `shroud` = [penalty_in, floor_in] or []). `versatile_in`: the
+## Versatile Reach inches that would reach it from there, in none of the bands. The reach board carries spell records, the
+## moved-this-round stamp and the round. No board: `band_in` unchanged.
 static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float) -> Dictionary:
-	var out := {"rapid_mark_in": 0.0, "charge": band_in, "charge_band": band_in, "shroud": []}
+	var out := {"rapid_mark_in": 0.0, "charge": band_in, "charge_band": band_in, "shroud": [], "versatile_in": 0.0}
 	var core := _reach_board(sc) if unit != null and target != null else null
 	if core == null:
 		return out

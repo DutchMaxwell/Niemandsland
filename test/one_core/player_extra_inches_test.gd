@@ -154,6 +154,27 @@ func _charge(faction: String, rules: Array, gap_in: float, foe_rules: Array = []
 	return out
 
 
+func test_versatile_reach_charges_two_inches_farther_by_drag_and_by_target() -> void:
+	assert_dict(await _charge("sky_city_dwarves", ["Versatile Reach"], 13.0)).is_equal({"cap": 14.0, "aside": false, "target": "", "drop": true, "fought": 1})
+	assert_int(_said("Versatile Reach: Charger picks +2\" when charging")).is_equal(1)
+	var far := await _charge("sky_city_dwarves", ["Versatile Reach"], 14.5)
+	assert_array([far["cap"], far["drop"], far["target"] != ""]).is_equal([12.0, false, true])
+	var near := await _charge("sky_city_dwarves", ["Versatile Reach"], 11.0)
+	assert_array([near["cap"], near["drop"], near["fought"]]).is_equal([12.0, true, 1])
+	assert_int(_said("Versatile Reach: Charger picks")).override_failure_message("a charge within the band picks nothing").is_equal(0)
+
+
+func test_a_marked_enemy_is_charged_four_inches_farther_by_drag() -> void:
+	assert_dict(await _charge("dark_elves", [], 15.0, [], true)).is_equal({"cap": 16.0, "aside": false, "target": "", "drop": true, "fought": 1})
+	assert_bool(bool((await _charge("dark_elves", [], 15.0))["drop"])).override_failure_message("no mark").is_false()
+
+
+func test_melee_shrouding_cuts_a_charge_by_drag() -> void:
+	var cut := await _charge("sky_city_dwarves", [], 11.0, ["Melee Shrouding"])   # 12" - 2"
+	assert_array([cut["drop"], cut["target"] != ""]).is_equal([false, true])
+	assert_bool(bool((await _charge("sky_city_dwarves", [], 9.5, ["Melee Shrouding"]))["drop"])).is_true()
+
+
 func test_the_rolled_inches_count_for_a_charge_and_its_snap() -> void:
 	var r := await _charge("eternal_wardens", ["Bounding"], 15.5, [], false, 3)   # 12" + D3+1" = 16"
 	assert_dict(r).is_equal({"cap": 16.0, "aside": true, "target": "", "drop": true, "fought": 1})

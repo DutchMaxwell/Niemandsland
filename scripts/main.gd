@@ -9267,6 +9267,8 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	solo_controller.last_move_paths = []
 	solo_controller.board_clamp_notes = []
 	solo_controller._move_extra = {}
+	if float(intent.get("versatile_in", 0.0)) > 0.0:
+		_log_rule_event(BattleLog.Category.MOVEMENT, "Versatile Reach: %s picks +%.0f\" when charging" % [unit.get_name(), intent["versatile_in"]])
 	# A Rush without Quick Shot goes straight to End. Give it the same walked placement as a manual drop.
 	var end_rush := verb == AiDecision.Action.RUSH and not CoreActivation.quick_shot(unit, target) \
 			and CoreActivation.session_open(unit.unit_id) and CoreActivation.is_core_unit(self, unit) \
