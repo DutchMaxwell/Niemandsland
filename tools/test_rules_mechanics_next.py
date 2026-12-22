@@ -3,11 +3,13 @@ import json
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_rules_mechanics_hygiene import committed_rows, digest_rows  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "solo")
-PENDING_SPINOFF_EPOCH, SKIRMISH_TEXT_EPOCH, SPINOFF_361_EPOCH = 176, 112, 174
+PENDING_SPINOFF_EPOCH, SKIRMISH_TEXT_EPOCH, SPINOFF_361_EPOCH, AOFR_361_EPOCH = 176, 112, 174, 216
 SPINOFF_361_SIBLINGS = {"gff": "gf", "aofs": "aof"}
 EDITION_361_NAMES = {
     "gf": set("Brutal|Changebound|Darkborn|Devout|Enhanced Darkborn|Enhanced Hive Bond|Enhanced Hold the Line|Enhanced Shadowborn|Enhanced Targeting Visor|Ferocious|Fragment|Havocbound|Immobile|Infected|Knightborn|Machine-Fog|Melee Shrouding|Obliterate|Piercing Warrior|Ranged Shrouding|Reap|Screened|Shadowborn|Shrouded|Targeting Visor|Versatile Warrior|Violent|Warbound|Warding|Watchborn".split("|")),
@@ -35,7 +37,7 @@ def test_skirmish_text_next_rows_are_pinned():
     assert len(rows) == 3 and digest_rows(rows) == "e1d28c222db52f18e79c140442b325ae472e807ff544826c9756d933df745397"
 
 def _assets():
-    return {s: json.load(open(os.path.join(ROOT, "rules_mechanics_%s.json" % s), encoding="utf-8")) for s in ("gf", "aof", "gff", "aofs")}
+    return {s: json.load(open(os.path.join(ROOT, "rules_mechanics_%s.json" % s), encoding="utf-8")) for s in ("gf", "aof", "gff", "aofs", "aofr")}
 
 def _rows(m):
     yield from (("common", n, e) for n, e in m["common"].items())
@@ -69,3 +71,71 @@ def test_no_mass_battle_row_waits_on_the_spinoff_epoch():
         for faction, name, entry in _rows(maps[system]):
             assert entry.get("since_epoch") != SPINOFF_361_EPOCH, (system, faction, name)
             assert (entry.get("next") or {}).get("since_epoch") != SPINOFF_361_EPOCH, (system, faction, name)
+
+
+def _sibling_361_encoding(aof, faction, name):
+    """The aof sibling's 3.6.1 encoding of `name`: own faction row (with the Regiments daemon-book alias), else the
+    unique sibling encoding across the book and common; two different sibling encodings fail loudly."""
+    alias = "daemons_of_" + faction[len("rift_daemons_of_"):] if faction.startswith("rift_daemons_of_") else faction
+    def raw(entry):
+        src = entry.get("next", entry)
+        out = {"primitive": src["primitive"]}
+        if "params" in src:
+            out["params"] = src["params"]
+        return out
+    if faction != "common" and name in aof["factions"].get(alias, {}):
+        enc = raw(aof["factions"][alias][name])
+    else:
+        distinct = {}
+        for section in aof["factions"].values():
+            if name in section:
+                enc = raw(section[name])
+                distinct[json.dumps(enc, sort_keys=True)] = enc
+        if name in aof["common"]:
+            enc = raw(aof["common"][name])
+            distinct[json.dumps(enc, sort_keys=True)] = enc
+        if len(distinct) != 1:
+            raise ValueError("%s/%s: %d distinct sibling 3.6.1 encodings" % (faction, name, len(distinct)))
+        enc = next(iter(distinct.values()))
+    nxt = {"since_epoch": AOFR_361_EPOCH, "primitive": enc["primitive"], "book_version": "3.6.1"}
+    if "params" in enc:
+        nxt["params"] = enc["params"]
+    return nxt
+
+
+def test_aofr_same_text_rows_read_the_sibling_edition_behind_the_pending_epoch():
+    """Regiments 3.6.1 (Z3 E1 copy): the 650 aofr rows whose 3.6.1 text equals the aof sibling's carry the sibling's
+    3.6.1 encoding as `next` at PENDING_EPOCH_AOFR_EDITION_361 (216); the two epoch-196 rows stay untouched."""
+    maps = _assets()
+    aofr, aof = maps["aofr"], maps["aof"]
+    assert aofr["_meta"]["core_version"] == "3.5.1"
+    epochs = {}
+    checked = 0
+    for faction, name, entry in _rows(aofr):
+        nxt = entry.get("next")
+        if not isinstance(nxt, dict):
+            continue
+        epochs.setdefault(nxt["since_epoch"], []).append((faction, name))
+        if nxt["since_epoch"] == AOFR_361_EPOCH:
+            assert nxt == _sibling_361_encoding(aof, faction, name), (faction, name)
+            checked += 1
+    assert checked == 650, checked
+    assert sorted(epochs) == [196, 216], sorted(epochs)
+    assert sorted(epochs[196]) == [("deep_sea_elves", "Stealth Buff"), ("ossified_undead", "Regeneration Buff")]
+    assert len(epochs[216]) == 650
+    rows = committed_rows(where=lambda e: False, next_where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
+    assert len(rows) == 650 and digest_rows(rows) == "4d45d3edbe91404435ec108a00685e173c82accdba8525f4604058d0804b3e2b"
+
+
+def test_sibling_361_encoding_prefers_the_own_faction_row_and_refuses_conflicts():
+    aof = {"common": {}, "factions": {
+        "one": {"Clash": {"primitive": "Shred", "params": {"extra_wound_per_save_one": 1}}},
+        "two": {"Clash": {"primitive": "Shred", "params": {"extra_wound_per_save_one": 1, "closest": True}}},
+    }}
+    with pytest.raises(ValueError):
+        _sibling_361_encoding(aof, "three", "Clash")
+    aof["factions"]["three"] = {"Clash": {"primitive": "Shred", "params": {"extra_wound_per_save_one": 1, "closest": True}}}
+    assert _sibling_361_encoding(aof, "three", "Clash")["params"] == {"extra_wound_per_save_one": 1, "closest": True}
+    aof["factions"]["rift_daemons_of_lust"] = {"Clash": {"primitive": "Surge", "params": {"bonus_hits_per_six": 1}}}
+    aof["factions"]["daemons_of_lust"] = {"Clash": {"primitive": "Surge", "params": {"bonus_hits_per_six": 1, "closest": True}}}
+    assert _sibling_361_encoding(aof, "rift_daemons_of_lust", "Clash")["params"] == {"bonus_hits_per_six": 1, "closest": True}
