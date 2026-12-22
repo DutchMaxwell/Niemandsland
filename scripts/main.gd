@@ -1958,8 +1958,7 @@ func _solo_ai_delayed_action_pass(advance_replies: bool = true) -> bool:
 ## Automatic, or against the computer). The core's pool judges it on the click.
 func second_wind_offered(unit: GameUnit) -> bool:
 	var u := _solo_combat_unit(unit)
-	return u != null and u.is_activated and not _solo_is_ai_unit(u) and (_solo_engine_automatic() or _solo_alternation_active()) \
-		and (not _online_turn_room() or _solo_i_own_unit(u)) \
+	return u != null and u.is_activated and (not _online_turn_room() or _solo_i_own_unit(u)) and not _solo_is_ai_unit(u) and (_solo_engine_automatic() or _solo_alternation_active()) \
 		and not RulesRegistry.unit_rules_of_primitive(u, "Second Wind").is_empty()
 
 
