@@ -117,14 +117,17 @@ def test_aofr_same_text_rows_read_the_sibling_edition_behind_the_pending_epoch()
             continue
         epochs.setdefault(nxt["since_epoch"], []).append((faction, name))
         if nxt["since_epoch"] == AOFR_361_EPOCH:
-            assert nxt == _sibling_361_encoding(aof, faction, name), (faction, name)
+            want = _sibling_361_encoding(aof, faction, name)
+            if (faction, name) == ("common", "Counter"):
+                want["params"] = {"strikes_first": True}
+            assert nxt == want, (faction, name)
             checked += 1
     assert checked == 650, checked
     assert sorted(epochs) == [196, 216], sorted(epochs)
     assert sorted(epochs[196]) == [("deep_sea_elves", "Stealth Buff"), ("ossified_undead", "Regeneration Buff")]
     assert len(epochs[216]) == 650
     rows = committed_rows(where=lambda e: False, next_where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
-    assert len(rows) == 650 and digest_rows(rows) == "4d45d3edbe91404435ec108a00685e173c82accdba8525f4604058d0804b3e2b"
+    assert len(rows) == 650 and digest_rows(rows) == "eb7c98a814e840733e9f7ab3d76d2dd54691337ede16ded3646ffe24ec7b3e32"
 
 
 def test_sibling_361_encoding_prefers_the_own_faction_row_and_refuses_conflicts():

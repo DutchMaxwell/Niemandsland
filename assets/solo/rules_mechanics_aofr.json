@@ -37,6 +37,7 @@
   "Bloodthirsty Fighter",
   "Bounding",
   "Bounding Aura",
+  "Brace",
   "Breath Attack",
   "Buccaneer",
   "Buccaneer Boost",
@@ -177,6 +178,7 @@
   "Ossified",
   "Ossified Boost",
   "Ossified Boost Aura",
+  "Parry",
   "Pass Turn",
   "Phase Through",
   "Piercing Assault",
@@ -659,6 +661,18 @@
     }
    }
   },
+  "Brace": {
+   "primitive": "Brace",
+   "rated": true,
+   "book_version": "3.6.1",
+   "since_epoch": 211,
+   "params": {
+    "rating": "X",
+    "front_rows": 2,
+    "front_only": true,
+    "not_fatigued": true
+   }
+  },
   "Caster": {
    "primitive": "Caster",
    "rated": false,
@@ -696,8 +710,7 @@
     "primitive": "Counter",
     "book_version": "3.6.1",
     "params": {
-     "strikes_first": true,
-     "impact_reduction_per_model": 1
+     "strikes_first": true
     }
    }
   },
@@ -982,6 +995,16 @@
      "move_bonus_in": 1,
      "scope": "unit"
     }
+   }
+  },
+  "Parry": {
+   "primitive": "Parry",
+   "rated": true,
+   "book_version": "3.6.1",
+   "since_epoch": 212,
+   "params": {
+    "rating": "X",
+    "front_only": true
    }
   },
   "Regeneration": {

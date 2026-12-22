@@ -6,9 +6,9 @@ shared core rows (Assault, Shred, Surge, Spell Amplifier, Cumbersome), the
 gff/aofs/aofr maps are still the 3.5 export, so a 3.6 skirmish game plays 3.6
 engine rules on 3.5 data. This pin holds the ported rows for aofr.
 
-Brace and Parry stay out on purpose: the regiments books give them front-rank
-wording with their own numbers, so they need the core and table twins, not a
-copy of the full-scale encoding.
+Brace (since 211: front rows 2, front only, not fatigued), Parry (since 212:
+front only) and Counter (next since 216, dropping impact_reduction_per_model)
+carry their Regiments 3.6.1 encodings behind their pending epochs.
 
 Reads the committed map only (no private books). One file per system on
 purpose: the rows land as separate DRAFT PRs off origin/main.
@@ -46,7 +46,11 @@ SPEC = {
     "add": {
         "Assault": {"primitive": "Assault", "rated": False, "book_version": "3.6.0",
                     "params": {"melee_copy": True}},
+        "Brace": {"primitive": "Brace", "rated": True, "book_version": "3.6.1", "since_epoch": 211,
+                  "params": {"rating": "X", "front_rows": 2, "front_only": True, "not_fatigued": True}},
         "Cumbersome": {"primitive": "Cumbersome", "rated": False, "book_version": "3.6.0"},
+        "Parry": {"primitive": "Parry", "rated": True, "book_version": "3.6.1", "since_epoch": 212,
+                  "params": {"rating": "X", "front_only": True}},
         "Shred": {"primitive": "Shred", "rated": False, "book_version": "3.6.0",
                   "params": {"extra_wound_per_save_one": 1}},
         "Surge": {"primitive": "Surge", "rated": False, "book_version": "3.6.0",
@@ -54,6 +58,10 @@ SPEC = {
         "Spell Amplifier": {"primitive": "Spell Amplifier", "rated": False, "book_version": "3.6.0",
                             "params": {"casting_mod": 1}},
         "Unique Hero": {"primitive": "Hero", "rated": False, "book_version": "3.6.0"},
+    },
+    "next": {
+        "Counter": {"since_epoch": 216, "primitive": "Counter", "book_version": "3.6.1",
+                    "params": {"strikes_first": True}},
     },
     "params": {
         "Sergeant": {"ap_bonus": 1, "model_level": True},
@@ -79,6 +87,10 @@ def check(system_map: dict, spec: dict) -> list[str]:
             problems.append(f"common/{name} is not the 3.6 row: {row!r}")
         if name not in modeled:
             problems.append(f"modeled list does not carry {name}, so the row would sit unused")
+    for name, nxt in spec.get("next", {}).items():
+        actual = (common.get(name) or {}).get("next")
+        if actual != nxt:
+            problems.append(f"common/{name} next is not the 3.6.1 row: {actual!r}")
     for name, params in spec.get("params", {}).items():
         entry = common.get(name, {})
         if entry.get("params") != params:
@@ -94,6 +106,9 @@ def _clean_map(spec: dict) -> dict:
     for name, params in spec.get("params", {}).items():
         common[name] = {"primitive": name, "rated": False, "book_version": "3.5.1",
                         "params": copy.deepcopy(params)}
+    for name, nxt in spec.get("next", {}).items():
+        common[name] = {"primitive": name, "rated": False, "book_version": "3.5.1",
+                        "next": copy.deepcopy(nxt)}
     return {"common": common, "modeled": list(spec.get("add", {}))}
 
 
@@ -106,11 +121,17 @@ def test_the_check_reports_each_planted_fault() -> None:
     assert not check(_clean_map(SPEC), SPEC), "the clean map must pass, else this control proves nothing"
     broken = _clean_map(SPEC)
     del broken["common"]["Shred"]
+    del broken["common"]["Brace"]
+    del broken["common"]["Parry"]
+    del broken["common"]["Counter"]["next"]
     broken["common"]["Artillery"]["params"]["over_in"] = 12.0
     broken["common"]["Entrenched"] = {"primitive": "Stealth"}
     broken["modeled"] = [n for n in broken["modeled"] if n != "Unique Hero"]
     found = check(broken, SPEC)
     assert any("common/Shred" in f for f in found), found
+    assert any("common/Brace" in f for f in found), found
+    assert any("common/Parry" in f for f in found), found
+    assert any("common/Counter" in f for f in found), found
     assert any("common/Artillery" in f for f in found), found
     assert any("common/Entrenched" in f for f in found), found
     assert any("Unique Hero" in f for f in found), found
