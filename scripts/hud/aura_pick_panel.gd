@@ -8,7 +8,6 @@ const Pick := AuraPicks.DeploymentPick
 const ROW := preload("res://scenes/aura_picks/row.tscn")
 const RESULT := preload("res://scenes/aura_picks/result.tscn")
 
-var _draft := preload("res://scripts/hud/aura_pick_marks.gd").new()
 var _table: Node
 var _choices: Array[Pick]
 var _seats := {}   # human seat -> its pending choices in shared host and aura order
@@ -21,8 +20,6 @@ var _revealed := false
 
 
 func begin(table: Node, choices: Array[Pick], slot: int) -> void:
-	add_child(_draft)
-	move_child(_draft, 0)
 	get_viewport().gui_release_focus()
 	_table = table
 	_choices = choices
@@ -138,6 +135,7 @@ func receive(sender: int, command: String, data: Dictionary) -> void:
 func _reveal() -> void:
 	_revealed = true
 	var lines := AuraPicks.apply_deployment(_table.opr_army_manager, _choices)
+	_table.unit_dock.refresh_aura_picks()
 	for i in lines.size():
 		_table.battle_log.log_event(BattleLog.Category.GENERAL, "%s · %s" % [_label(_choices[i].player), lines[i]])
 	_summary(_choices, false)
@@ -155,7 +153,6 @@ func _drag(event: InputEvent) -> void:
 
 
 func _page(title: String, instructions: String, edit := false) -> void:
-	_draft.show_picks({})
 	%Stage.text = "BEFORE DEPLOYMENT"
 	for container in [%Rows, %Report]:
 		for child in container.get_children():
@@ -233,10 +230,6 @@ func _toggle(id: String) -> void:
 func _refresh() -> void:
 	var pick := _current()
 	var n := pick.picks.size()
-	var markers := {}
-	for id in pick.picks:
-		markers[_table.opr_army_manager.game_units[id]] = [pick.aura + " · " + pick.bearer_name]
-	_draft.show_picks(markers)
 	for i in Pick.LIMIT:
 		var slot: Button = [%Slot1, %Slot2][i]
 		slot.disabled = i >= n

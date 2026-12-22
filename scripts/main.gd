@@ -18541,6 +18541,8 @@ func _aura_picks_before_deployment() -> Node:
 	if not _human_deployment():
 		for line in AuraPicks.apply_deployment(opr_army_manager, pending):
 			battle_log.log_event(BattleLog.Category.GENERAL, line)
+		if unit_dock != null:
+			unit_dock.refresh_aura_picks()
 		return null
 	panel = preload("res://scenes/aura_picks/panel.tscn").instantiate()
 	add_child(panel)

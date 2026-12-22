@@ -12,6 +12,7 @@ const RULE := "Infiltrate Aura"
 
 class WireNet extends "res://scripts/network_manager.gd":
 	var sent := []
+	var tokens := []
 	var slot := 1
 	func is_multiplayer_active() -> bool:
 		return true
@@ -20,6 +21,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 	func send_command(_type: String, _payload: Variant = {}, _target_peer: int = 0) -> bool:
 		if _type.begins_with("aura_"):
 			sent.append([_type, _payload.duplicate(true)])
+		if _type == "rpc" and _payload.m in ["sync_unit_marker", "sync_token_define"]:
+			tokens.append(_payload.duplicate(true))
 		return true
 	func get_my_player_slot() -> int:
 		return slot
@@ -49,6 +52,7 @@ func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
 	if _main != null:
 		_main.network_manager = _real_net
+		_main.radial_menu_controller.network_manager = _real_net
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_units.clear()
 	_lines.clear()
@@ -68,6 +72,8 @@ func _open(seat: String, epoch := 197, second := true, multiple := false) -> voi
 		var net: WireNet = auto_free(WireNet.new())
 		net.army_manager = _main.opr_army_manager
 		_main.network_manager = net
+		_main.radial_menu_controller.network_manager = net
+		net.is_host = seat == "online"
 		net.peer_to_slot = {1: 1, 21: 2}
 		net.slot = 2 if seat == "guest" else 1
 	for row in [["Bearer", 1, [] if seat == "second_only" else [RULE], 50, 0.0], ["Veteran", 1, [], 60, 4.0], ["Warrior", 1, [], 35, 8.0],
@@ -123,10 +129,8 @@ func test_solo_can_pick_one_cheaper_unit_and_ai_keeps_the_core_defaults() -> voi
 	if not _check_draft():
 		return
 	_pick("Warrior")
-	# A timer may create the marker after processing. It must not flash over the menu at (0, 0).
-	var mark := _panel.find_child("AuraMark", true, false) as Label
-	assert_object(mark).is_not_null()
-	assert_bool(mark.visible and mark.global_position == Vector2.ZERO).is_false()
+	assert_object(_main.find_child("AuraMark*", true, false)).is_null()
+	_assert_tokens([])
 	SoloHarness.aura_picks_before_deployment(_main)
 	assert_object(_main.get_node("AuraPickPanel")).is_same(_panel)
 	_check_draft()
@@ -139,6 +143,7 @@ func test_solo_can_pick_one_cheaper_unit_and_ai_keeps_the_core_defaults() -> voi
 	assert_float(bounds.size.y).is_less(roster_height)
 	_assert_fixed("Bearer", ["Warrior"])
 	_assert_fixed("Captain", ["Foe"])
+	_assert_tokens(["Warrior", "Foe"])
 	assert_bool(_units.Veteran.has_special_rule("Infiltrate (aura)")).is_false()
 	assert_array(_lines).has_size(2)
 	_press("Continue")
@@ -146,6 +151,132 @@ func test_solo_can_pick_one_cheaper_unit_and_ai_keeps_the_core_defaults() -> voi
 	assert_array(AuraPicks.at_battle_start(_main.opr_army_manager)).is_empty()
 	_assert_fixed("Bearer", ["Warrior"])
 	assert_array(_lines).has_size(2)
+
+
+func _assert_tokens(picked: Array) -> void:
+	for key in _units:
+		var model := _units[key].models[0] as ModelInstance
+		var expected := ["Infiltrate"] if key in picked else []
+		assert_array(model.markers).append_failure_message(key).is_equal(expected)
+		assert_array(model.node.find_children("DlgMarker_*", "Node3D", true, false)) \
+			.append_failure_message(key).has_size(expected.size())
+
+
+func _confirm_pair() -> void:
+	_pick("Veteran")
+	_pick("Warrior")
+	_press("Confirm")
+	_assert_fixed("Bearer", ["Veteran", "Warrior"])
+	_press("Continue")
+
+
+func test_only_confirmed_picks_get_the_rule_token_and_lost_picks_lose_it() -> void:
+	_open("hotseat", 197, false)
+	_main.opr_army_manager.rule_descriptions["Infiltrate"] = "Example effect"
+	_confirm_pair()
+	_assert_tokens(["Veteran", "Warrior"])
+	var library: TokenLibrary = _main.radial_menu_controller.token_library
+	var color := library.get_color("Infiltrate")
+	assert_float(color.g).is_greater(color.r)
+	assert_str(library.get_effect("Infiltrate")).is_equal("Example effect")
+	AuraPicks.at_battle_start(_main.opr_army_manager)
+	await get_tree().create_timer(0.6).timeout
+	assert_object(_main.find_child("AuraMark*", true, false)).is_null()
+	_units.Warrior.unit_properties["ambush_reserve"] = true
+	_units.Bearer.models[0].is_alive = false
+	await get_tree().create_timer(0.6).timeout
+	_assert_tokens(["Warrior"])
+
+
+func test_a_manually_removed_token_does_not_cancel_the_pick_or_return_on_refresh() -> void:
+	_open("hotseat", 197, false)
+	var radial: RadialMenuController = _main.radial_menu_controller
+	radial.token_library.define("Infiltrate", Color.GREEN, false, "Existing effect")
+	_confirm_pair()
+	_assert_tokens(["Veteran", "Warrior"])
+	assert_str(radial.token_library.get_effect("Infiltrate")).is_equal("Existing effect")
+	AuraPicks.at_battle_start(_main.opr_army_manager)
+	radial.remove_library_token(_units.Warrior, "Infiltrate")
+	await get_tree().create_timer(0.6).timeout
+	_assert_tokens(["Veteran"])
+	_assert_fixed("Bearer", ["Veteran", "Warrior"])
+
+
+func test_save_load_and_rejoin_restore_one_token_per_pick(timeout := 180000) -> void:
+	_open("hotseat", 197, false)
+	_confirm_pair()
+	var wire: WireNet = auto_free(WireNet.new())
+	wire.is_host = true
+	_main.radial_menu_controller.network_manager = wire
+	# SaveManager walks selectable objects. Give the fixture nodes the same identity as spawned models.
+	var id := 8000
+	for unit in _units.values():
+		unit.unit_properties.erase("faction_folder")
+		var node: Node3D = unit.models[0].node
+		node.reparent(_main.object_manager)
+		node.add_to_group("selectable")
+		node.add_to_group("opr_unit")
+		node.set_meta("network_id", id)
+		id += 1
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	assert_int(await _main.save_manager.restore_state(state)).is_equal(OK)
+	await _check_restored_pair()
+	assert_array(wire.tokens).is_empty()
+	wire.is_host = false
+	state = _main.save_manager.serialize_game_state()
+	state["_host_version"] = _real_net.get_game_version()
+	_real_net.command_received.emit("sync_game_state", {"state": state}, 1)
+	await E2EBoot.settle(get_tree())
+	while _main.save_manager.is_restore_in_flight():
+		await get_tree().process_frame
+	await _check_restored_pair()
+	assert_array(wire.tokens).is_empty()
+
+
+func _check_restored_pair() -> void:
+	await get_tree().create_timer(0.6).timeout
+	for key in _units:
+		var restored: GameUnit = _main.opr_army_manager.get_game_unit_by_id(_units[key].unit_id)
+		assert_object(restored).is_not_same(_units[key])
+		_units[key] = restored
+	assert_array(_units.Bearer.unit_properties.get("aura_picks_fixed", [])).is_equal([RULE])
+	_assert_tokens(["Veteran", "Warrior"])
+	assert_bool(_main.radial_menu_controller.token_library.has("Infiltrate")).is_true()
+
+
+func test_only_host_sends_token_changes_and_peer_renders_the_same_pair() -> void:
+	_open("online", 197, false)
+	var host := _main.network_manager as WireNet
+	_confirm_pair()
+	await get_tree().create_timer(0.6).timeout
+	_assert_tokens(["Veteran", "Warrior"])
+	assert_array(host.tokens.map(func(msg): return msg.m)).is_equal([
+		"sync_token_define", "sync_unit_marker", "sync_unit_marker"])
+	var additions := host.tokens.duplicate()
+	host.tokens.clear()
+	AuraPicks.at_battle_start(_main.opr_army_manager)
+	_units.Warrior.unit_properties["ambush_reserve"] = true
+	_units.Bearer.models[0].is_alive = false
+	await get_tree().create_timer(0.6).timeout
+	_assert_tokens(["Warrior"])
+	assert_array(host.tokens.map(func(msg): return msg.m)).is_equal(["sync_unit_marker"])
+	# Fresh peer units with the same network ids. Deliver both the reveal and the library RPCs.
+	_main.radial_menu_controller.token_library.erase("Infiltrate")
+	_open("guest", 197, false)
+	var guest := _main.network_manager as WireNet
+	for command in host.sent:
+		_real_net.command_received.emit(command[0], command[1], 1)
+	_assert_fixed("Bearer", ["Veteran", "Warrior"])
+	for msg in additions:
+		_real_net.callv(msg.m, msg.a)
+	await get_tree().create_timer(0.6).timeout
+	assert_bool(_main.radial_menu_controller.token_library.has("Infiltrate")).is_true()
+	_assert_tokens(["Veteran", "Warrior"])
+	for msg in host.tokens:
+		_real_net.callv(msg.m, msg.a)
+	await get_tree().create_timer(0.6).timeout
+	_assert_tokens(["Warrior"])
+	assert_array(guest.tokens).is_empty()
 
 
 func test_limit_remove_clear_and_skip_leave_both_slots_empty() -> void:
@@ -217,6 +348,7 @@ func test_online_reveals_only_after_both_lock_and_validates_the_other_player() -
 	_press("Confirm")
 	_check_draft()
 	assert_array(net.sent).is_equal([["aura_ready", {}]])
+	assert_array(net.tokens).is_empty()
 	_real_net.command_received.emit("aura_ready", {}, 33)
 	assert_array(net.sent).has_size(1)
 	_real_net.command_received.emit("aura_ready", {}, 21)
@@ -226,6 +358,7 @@ func test_online_reveals_only_after_both_lock_and_validates_the_other_player() -
 	_real_net.command_received.emit("aura_picks", {"picks": [[_units.Foe.unit_id]]}, 21)
 	_assert_fixed("Bearer", ["Veteran"])
 	_assert_fixed("Captain", ["Foe"])
+	_assert_tokens(["Veteran", "Foe"])
 	_real_net.command_received.emit("aura_picks", {"picks": [[]]}, 21)
 	_assert_fixed("Captain", ["Foe"])
 	assert_array(_lines).has_size(2)
@@ -286,9 +419,11 @@ func test_multiple_auras_review_and_independent_source_loss_on_the_card() -> voi
 	_main.unit_dock.present_unit(_units.Warrior)
 	await get_tree().create_timer(0.6).timeout
 	assert_str(_sources()).contains("From Bearer").contains("From Elite").contains("Lost if the bearer is killed")
+	_assert_tokens(["Warrior"])
 	_units.Bearer.models[0].is_alive = false
 	await get_tree().create_timer(0.6).timeout
 	assert_str(_sources()).not_contains("From Bearer").contains("From Elite")
+	_assert_tokens(["Warrior"])
 	_units.Warrior.unit_properties["ambush_reserve"] = true
 	await get_tree().create_timer(0.6).timeout
 	assert_str(_sources()).contains("From Elite").not_contains("Lost if")
