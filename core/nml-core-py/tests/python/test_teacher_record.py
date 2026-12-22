@@ -2,7 +2,8 @@
 probe path (`tools/lab2_tree_probe.play_row`). The proofs:
 
   * KWARGS IDENTITY: at the stage-0 settings (wall allowance, budget 0, pair 10/3) the recorder builds EXACTLY the
-    probe's own arm kwargs for L, L_tray and C — the stage-0 runner's moves are the recorder's moves;
+    probe's own arm kwargs for the one supported arm C — the stage-0 runner's moves are the recorder's moves; the
+    retired tree arms (L, L_tray, T, T_tray) are refused with SystemExit by both the probe and the recorder;
   * PICK IDENTITY: one row played plain (the probe's call) and recorded (`record_cands` + the token capture) gives
     the same action digest — recording moves no pick;
   * ROWS: one token row per landed decision (= the row's timed decisions); the tree seat's rows carry `pi` summing
@@ -72,14 +73,14 @@ def action_digest(res):
 
 def test_stage0_settings_build_the_probes_own_arm_kwargs():
     stage0 = cfg("/nonexistent", budget=0, pair=(10, 3), allowance=900_000)
-    for arm in ("L", "L_tray", "C"):
+    row = lab.game_rows([block()], ("C",))[0]
+    assert tr.arm_kwargs(row, stage0) == lab._PROBE_ARM_KWARGS(row, 900_000)
+    for arm in ("L", "L_tray", "T", "T_tray"):
         row = lab.game_rows([block()], (arm,))[0]
-        assert tr.arm_kwargs(row, stage0) == lab._PROBE_ARM_KWARGS(row, 900_000), arm
-    t = tr.arm_kwargs(lab.game_rows([block()], ("T",))[0], stage0)
-    assert t.pop("deep_tree_leaf") == "terminal" and t == lab._PROBE_ARM_KWARGS(lab.game_rows([block()], ("L",))[0], 900_000)
-    # budget-bound (no clock): the clock rule is dropped and the leaf budget rides
-    kw = tr.arm_kwargs(lab.game_rows([block()], ("L",))[0], cfg("/nonexistent"))
-    assert kw["deep_tree_budget"] == 4 and "deep_deadline_after_preselect" not in kw and kw["deep_deadline_us"] == 0
+        with pytest.raises(SystemExit, match="needs the tree search, which is retired from the core"):
+            tr.arm_kwargs(row, stage0)
+        with pytest.raises(SystemExit, match="needs the tree search, which is retired from the core"):
+            lab._PROBE_ARM_KWARGS(row, 900_000)
 
 
 @needs_lists
