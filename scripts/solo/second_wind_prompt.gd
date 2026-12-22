@@ -8,13 +8,13 @@ extends RefCounted
 
 const USED_LINE := "%s: %s activates a SECOND time this round (once per game — fatigue cleared)"
 
-static var _asking := false
+const CARD_NAME := "SecondWindCard"
 
 
 ## Asks each seat of `seats` that has an open pool, before the round closes. Returns the seat that took a second
 ## activation, 0 when none did, -1 when a question is already open (the round must not close under it).
 static func offer(main: Node, seats: Array) -> int:
-	if _asking:
+	if _is_asking(main):
 		return -1
 	var sc: SoloController = main.solo_controller
 	if sc == null or main._online_turn_room():
@@ -44,7 +44,7 @@ static func offer(main: Node, seats: Array) -> int:
 ## The ring's "Second Wind" on a spent carrier: on its side's own turn, after a confirmation.
 static func restart(main: Node, unit: GameUnit) -> void:
 	var sc: SoloController = main.solo_controller
-	if sc == null or unit == null or _asking or not main.second_wind_offered(unit):
+	if sc == null or unit == null or _is_asking(main) or not main.second_wind_offered(unit):
 		return
 	var host: GameUnit = main._solo_combat_unit(unit)
 	var seat := int(host.unit_properties.get("player_id", 0))
@@ -63,12 +63,17 @@ static func restart(main: Node, unit: GameUnit) -> void:
 		_spend(main, host)
 
 
+## Is a Second Wind question already on this table? Read off the table itself, so a scene that goes away with its
+## card takes the answer with it.
+static func _is_asking(main: Node) -> bool:
+	var card := main.get_node_or_null(CARD_NAME)
+	return card != null and not card.is_queued_for_deletion()
+
+
 static func _answer(main: Node, card: PromptCard, unanswered: Variant) -> Variant:
-	_asking = true
+	card.name = CARD_NAME
 	main.add_child(card)
-	var result: Variant = await card.answer(unanswered)
-	_asking = false
-	return result
+	return await card.answer(unanswered)
 
 
 ## Books the once-per-game use (`SoloController.spend_second_wind`), opens the unit and its joined heroes again, and names

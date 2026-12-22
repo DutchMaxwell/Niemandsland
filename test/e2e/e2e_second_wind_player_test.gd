@@ -209,3 +209,20 @@ func test_a_table_without_a_controller_is_asked_at_the_round_close(timeout := 12
 	_main.hotseat_record_activation(1)
 	var card: PromptCard = await _wait_for_card()
 	assert_object(card).override_failure_message("no prompt without a controller:\n" + _log_text()).is_not_null()
+
+
+## A card left open when its table goes away (a load, a new game) must not stop the next round from closing.
+func test_an_unanswered_card_does_not_block_the_next_question(timeout := 120000) -> void:
+	_table([])
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	_unit(2, "Grenzer", P2_LINE).is_activated = true
+	_main.hotseat_record_activation(1)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	card.get_parent().remove_child(card)   # the table is torn down with the question unanswered
+	card.free()
+	assert_bool(carrier.is_activated).is_true()
+	_main.hotseat_record_activation(1)
+	assert_object(await _wait_for_card()).override_failure_message("no second question:\n" + _log_text()).is_not_null()
