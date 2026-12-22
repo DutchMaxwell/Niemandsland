@@ -16,10 +16,24 @@ func after_test() -> void:
 	_runner = null
 
 
+func test_grimdark_ambush(timeout := 90000) -> void:
+	await _load_table("gf", "Ambush", {
+		"line": ["Battle Brothers", 5, 130], "special": ["Destroyers", 3, 250, "Orbital Drop"],
+		"enemy_line": ["Warriors", 5, 80], "enemy_special": ["Guardians", 5, 135, "Teleport Jetpack"],
+	})
+
+
 func test_fantasy_ambush(timeout := 90000) -> void:
 	await _load_table("aof", "Ambush", {
 		"line": ["Geckos", 5, 45], "special": ["Pterodactyl Riders", 3, 120],
 		"enemy_line": ["Geckos", 5, 45], "enemy_special": ["Pterodactyl Riders", 3, 120],
+	})
+
+
+func test_grimdark_scout(timeout := 90000) -> void:
+	await _load_table("gf", "Scout", {
+		"line": ["Battle Brothers", 5, 130], "special": ["Pathfinders", 5, 120, "Forward Sentries"],
+		"enemy_line": ["Warriors", 5, 80], "enemy_special": ["Destroyer Snakes", 3, 220, "Elite Vanguard"],
 	})
 
 
@@ -33,6 +47,16 @@ func _load_table(system: String, rule: String, roster: Dictionary) -> void:
 	await Boot.settle(get_tree(), 6)
 	assert_int(await main.save_manager.load_game(path)).is_equal(OK)
 	await Boot.settle(get_tree())
+	_check_table(main, system, rule, roster)
+	var copy := "user://practice_%s_%s_%d.nml" % [system, rule, OS.get_process_id()]
+	assert_int(main.save_manager.save_game(copy)).is_equal(OK)
+	assert_int(await main.save_manager.load_game(copy)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(copy))
+	await Boot.settle(get_tree())
+	_check_table(main, system, rule, roster)
+
+
+func _check_table(main: Node, system: String, rule: String, roster: Dictionary) -> void:
 	var manager: OPRArmyManager = main.opr_army_manager
 	assert_str(manager.table_system).is_equal(system)
 	assert_int(manager.game_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
@@ -59,5 +83,15 @@ func _load_table(system: String, rule: String, roster: Dictionary) -> void:
 		assert_str(unit.unit_properties.game_system).is_equal(system)
 		assert_bool(CoherencyChecker.check_unit_coherency(unit).valid).override_failure_message(tag).is_true()
 		assert_bool(unit.has_special_rule(rule)).is_equal(tag.ends_with("special"))
-		assert_dict(unit.unit_properties.item_grants).is_empty()
+		if expected.size() > 3:
+			assert_array(unit.unit_properties.item_grants.get(expected[3], [])).contains([rule])
+		else:
+			assert_dict(unit.unit_properties.item_grants).is_empty()
 	assert_that(remaining).is_empty()
+
+
+func test_fantasy_scout(timeout := 90000) -> void:
+	await _load_table("aof", "Scout", {
+		"line": ["Geckos", 5, 45], "special": ["Chameleons", 5, 110],
+		"enemy_line": ["Geckos", 5, 45], "enemy_special": ["Chameleons", 5, 110],
+	})

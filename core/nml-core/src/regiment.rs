@@ -47,7 +47,7 @@ pub struct Block {
 }
 
 /// The AoF: Regiments game system key (`Profile::game_system`).
-const REGIMENTS: &str = "aofr";
+pub(crate) const REGIMENTS: &str = "aofr";
 
 /// Unit `u`'s block, the only way a rule reaches block logic: `Some` for an AoF: Regiments unit with a pose and a model
 /// on the table, `None` for every other unit (AoF: Regiments Advanced Rules v3.6.1, Unit Facing and Formation, pp.5-6).
@@ -70,7 +70,7 @@ pub fn block(state: &State, u: usize) -> Option<Block> {
 
 /// One model's base of unit `u`, `(width, depth)` in metres: the profile's base in millimetres, else the first model's
 /// disc (its diameter both ways).
-fn base_m(state: &State, u: usize) -> (f64, f64) {
+pub(crate) fn base_m(state: &State, u: usize) -> (f64, f64) {
     let p = state.profile(u);
     let disc = 2.0 * state.radii.get(u).and_then(|r| r.first()).copied().unwrap_or(p.base_radius);
     let w = if p.base_w_mm > 0.0 { p.base_w_mm / 1000.0 } else { disc };
@@ -88,6 +88,13 @@ impl Block {
         let (s, c) = self.facing_rad.sin_cos();
         // Godot's rotation about +Y: local +X = (cos, -sin), local +Z = (sin, cos) in world (x, z).
         [dx * c - dz * s, dx * s + dz * c]
+    }
+
+    /// The point `l` (`[x, z]` metres in the block's own frame, as `to_local` gives it) in world coordinates, at the
+    /// centre's height.
+    pub fn to_world(&self, l: [f64; 2]) -> [f64; 3] {
+        let (s, c) = self.facing_rad.sin_cos();
+        [self.centre[0] + l[0] * c + l[1] * s, self.centre[1], self.centre[2] - l[0] * s + l[1] * c]
     }
 }
 
@@ -282,6 +289,24 @@ pub fn overlaps(state: &State, u: usize, v: usize, tol_m: f64) -> Option<bool> {
             a.iter().any(|x| d.iter().any(|&(c, r)| obb_disc_gap_m(x, c, 0.0) < r - tol_m)),
     };
     Some(hit)
+}
+
+/// The closest-point gap (metres) from the rectangles `rects` to unit `v`'s models: its block bases, else its round
+/// bases. Infinite for a unit with no model on the table.
+pub(crate) fn rects_gap_m(rects: &[Obb], state: &State, v: usize) -> f64 {
+    let min = |it: &mut dyn Iterator<Item = f64>| it.fold(f64::INFINITY, f64::min);
+    match shapes(state, v) {
+        Shapes::Bases(b) => min(&mut rects.iter().flat_map(|x| b.iter().map(move |y| obb_gap_m(x, y)))),
+        Shapes::Discs(d) => min(&mut rects.iter().flat_map(|x| d.iter().map(move |&(c, r)| obb_disc_gap_m(x, c, r)))),
+    }
+}
+
+/// Whether one of `rects` overlaps a model of unit `v` by more than `tol_m` metres (touching is no overlap).
+pub(crate) fn rects_hit(rects: &[Obb], state: &State, v: usize, tol_m: f64) -> bool {
+    match shapes(state, v) {
+        Shapes::Bases(b) => rects.iter().any(|x| b.iter().any(|y| obbs_overlap(x, y, tol_m))),
+        Shapes::Discs(d) => rects.iter().any(|x| d.iter().any(|&(c, r)| obb_disc_gap_m(x, c, 0.0) < r - tol_m)),
+    }
 }
 
 /// Whether every base of block unit `u` stands within the rectangle `zone`; `None` when `u` is no regiment block.

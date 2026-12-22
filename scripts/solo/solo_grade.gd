@@ -62,6 +62,8 @@ static func preset_for(grade: String, brain_up: bool = true) -> String:
 static func start_line(brain: Dictionary, erlkoenig_missing: bool) -> String:
 	var id := str(brain.get("id", ""))
 	if str(brain.get("engine", "")) == "erlkoenig":
+		if not erlkoenig_missing and bool(brain.get("off_for_system", false)):
+			return "NACHTMAHR (core search — Erlkönig is off for this game system)"
 		return "NACHTMAHR (core search — Erlkönig did not load)" if id == "hand" or erlkoenig_missing \
 			else "NACHTMAHR (Erlkönig)"
 	if id == "nachtmahr":
