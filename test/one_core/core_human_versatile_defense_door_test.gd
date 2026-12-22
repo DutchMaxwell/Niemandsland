@@ -30,11 +30,11 @@ func after_test() -> void:
 	_runner = null
 
 
-func _pair(player: int, melee := false, system := "aof", faction := "change_disciples") -> Array:
+func _pair(player: int, melee := false, system := "aof", faction := "change_disciples", impact := false) -> Array:
 	var side := SIDE.merged({"game_system": system, "faction_folder": faction}, true)
 	var weapon := RIFLE.merged({"name": "Blade", "range_in": 0}, true) if melee else RIFLE
 	var att := ParityTable._make_unit(_main, side.merged({"player": 3 - player, "name": "Veterans", "models": 3,
-		"x_in": 0.0, "quality": 3}, true), weapon.merged({"rules": ["AP(4)"]}, true))
+		"x_in": 0.0, "quality": 3, "rules": ["Impact(1)"] if impact else []}, true), weapon.merged({"rules": ["AP(4)"]}, true))
 	var foe := ParityTable._make_unit(_main, side.merged({"player": player, "name": "Guard", "models": 5,
 		"x_in": 6.0, "defense": 6, "rules": ["Versatile Defense"]}, true), {})
 	return [att, foe]
@@ -184,3 +184,27 @@ func test_split_fire_probes_each_defender_once() -> void:
 	var probes := CoreActivation.pending_choices(_main, pair[0], intent)
 	for defender in [first, second]:
 		assert_int(probes.count("versatile_defense:%s" % defender.unit_id)).is_equal(1)
+
+
+func test_one_choice_before_impact_covers_the_charge() -> void:
+	var pair := _pair(1, true, "gf", "war_disciples", true)
+	var att: GameUnit = pair[0]
+	var foe: GameUnit = pair[1]
+	var h := CoreActivation.capture(_main)
+	var core: Object = _main.solo_controller._core_node_ready()
+	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": foe.unit_id}]
+	var id := "versatile_defense:%s" % foe.unit_id
+	var ask: Dictionary = core.step_activation(h, att.unit_id, intent + [{"t": "choice", "id": id, "option": ""}], false)
+	assert_str(ask.step).override_failure_message(str(ask)).is_equal("need_choice")
+	assert_str(str(ask.get("owner", ""))).is_equal(foe.unit_id)
+	assert_array(ask.get("options", [])).is_equal(["hit", "def"])
+	for option in ["hit", "def", "ai"]:
+		var transcript := intent.duplicate()
+		if option != "ai":
+			transcript.append({"t": "choice", "id": id, "option": option})
+		for threshold in [2, 5 if option == "def" else 6, 3 if option == "def" else 4]:
+			var r: Dictionary = core.step_activation(h, att.unit_id, transcript, false)
+			assert_str(r.step).override_failure_message(str(r)).is_equal("need_roll")
+			assert_int(int(r.get("target", 0))).override_failure_message("%s %s" % [option, r]).is_equal(threshold)
+			transcript.append({"t": "faces", "faces": [6, 6, 6]})
+	core.release(h)

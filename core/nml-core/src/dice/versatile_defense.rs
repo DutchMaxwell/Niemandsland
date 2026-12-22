@@ -10,7 +10,7 @@ impl Ctx {
 
 /// Compare expected wounds using the actual groups and remaining attacks, including joined models.
 /// The EV fold takes enemy hit modifiers in the attacker's sum. The dice fold reads vs_hit_mod directly.
-fn wounds(groups: &[Shooter<'_>], def: &Ctx, gap_in: f64, charging: bool) -> f64 {
+fn wounds(groups: &[Shooter<'_>], def: &Ctx, gap_in: f64, charging: bool, impacts: &[(i64, i64)]) -> f64 {
     let mut total = 0.0;
     for group in groups {
         let att = Ctx { hit_mod: group.att.hit_mod + def.vs_hit_mod, ..*group.att };
@@ -20,18 +20,25 @@ fn wounds(groups: &[Shooter<'_>], def: &Ctx, gap_in: f64, charging: bool) -> f64
             total += crate::combat::profile_ev(&p, n, &att, def, gap_in, charging);
         }
     }
-    total
+    let armor = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
+    let defense = guarded_defense(armor, def.guarded, def.def_floor());
+    let keep = if def.regeneration { 1.0 - crate::combat::success_chance(def.regen_target) } else { 1.0 };
+    total + impacts.iter().map(|&(n, ap)| n as f64 * crate::combat::success_chance(IMPACT_HIT_TARGET)
+        * (1.0 - crate::combat::block_chance(defense, ap, false)) * keep).sum::<f64>()
 }
 
 /// One pick before the first die of this attack. Keep the roster context intact for the next attack.
-pub(super) fn pick(groups: &[Shooter<'_>], def: &Ctx, name: &str, gap_in: f64, charging: bool,
-                   tray: &mut Tray, out: &mut ShootResult) -> Option<Ctx> {
-    if !def.picks_defense() || !groups.iter().any(|g| g.attacks.iter().any(|&n| n > 0)) {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn pick(groups: &[Shooter<'_>], def: &Ctx, name: &str, gap_in: f64, charging: bool,
+    impacts: &[(i64, i64)], impact_save: Option<bool>, tray: &mut Tray, out: &mut ShootResult) -> Option<Ctx> {
+    if impact_save.is_none() && (!def.picks_defense() || (impacts.is_empty() && !groups.iter().any(|g| g.attacks.iter().any(|&n| n > 0)))) {
         return None;
     }
     let save = Ctx { guarded_charge_over_in: crate::combat::charge_gate_in(def.rules_epoch), ..*def };
     let evade = Ctx { guarded: false, vs_hit_mod: def.vs_hit_mod - 1, ..*def };
-    let mut hit = wounds(groups, &save, gap_in, charging) - wounds(groups, &evade, gap_in, charging) > 1e-9;
+    if let Some(guarded) = impact_save { return Some(if guarded { save } else { evade }); }
+    let expected = |d: &Ctx| wounds(groups, d, gap_in, charging, impacts);
+    let mut hit = expected(&save) - expected(&evade) > 1e-9;
     let offer = tray.feed().and_then(|f| f.free_choices.iter()
         .find(|c| c.defense_unit.is_some() && c.defense_unit == def.unit && c.reached.is_none()));
     if let Some(id) = offer.map(|c| c.id.clone()) {

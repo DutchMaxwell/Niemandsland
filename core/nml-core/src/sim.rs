@@ -9425,6 +9425,13 @@ fn strike_phase(
     strike_phase_closest(statics, next, si, ti, charging, charge_from_in, false, seams, tray, shot, set, cover)
 }
 
+fn melee_members<'a>(statics: &'a [UnitStatic], next: &State, parts: &'a [(usize, Scratch, Ctx)]) -> Vec<crate::dice::Shooter<'a>> {
+    parts.iter().map(|(mi, sc, att)| {
+        let u = &statics[next.roster.profile[*mi]];
+        crate::dice::Shooter { profiles: &u.melee, keep: &sc.keep, attacks: &sc.attacks, att, owner: &u.name }
+    }).collect()
+}
+
 /// `strike_phase` with the charge's "closest valid target" verdict (ruling R1), judged by the caller on the pre-move board.
 #[allow(clippy::too_many_arguments)]
 fn strike_phase_closest(
@@ -9726,19 +9733,7 @@ fn strike_phase_closest(
             }
         }
     }
-    let members: Vec<crate::dice::Shooter<'_>> = parts
-        .iter()
-        .map(|(mi, sc, att)| {
-            let um = &statics[next.roster.profile[*mi]];
-            crate::dice::Shooter {
-                profiles: &um.melee,
-                keep: &sc.keep,
-                attacks: &sc.attacks,
-                att,
-                owner: &um.name,
-            }
-        })
-        .collect();
+    let members = melee_members(statics, next, &parts);
     // CLASS FIX (external review 03.09. item 3 / F9, `acts::rule_on`): a
     // pre-epoch record with the boolean legacy-OFF (or absent) stays
     // unaffected; `rules_epoch >= 1` (fresh games from this build on) turns
@@ -9790,7 +9785,7 @@ fn strike_phase_closest(
         let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);
         (def.defense + hs.ctx.defense - us.ctx.defense, hs.name.clone())
     });
-    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), tray);
+    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), if charging { shot.impact_save.take() } else { None }, tray);
     // WAVE 3, rules-must-log — the melee leg's Boost shape fired (no distance
     // here; the gated aliases never reach a melee save batch, exactly the
     // table's own `dist_in: -1.0` read, main.gd:6119).
@@ -10183,6 +10178,16 @@ fn impact_phase(
     if parry_dice > 0 {
         return impact_with_parry(statics, next, si, ti, us, ut, pools, parry_dice, Some((charge_from_in, exact)), tray, shot, tally_post_regen, seams);
     }
+    // One defense for every Impact pool and the following strikes, chosen before seeing any dice.
+    let versatile = ut.ctx.guarded_name == "Versatile Defense" && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    shot.impact_save = None;
+    if versatile && pools.iter().any(|&(n, _)| n > 0) {
+        let mut def = ctx_live(ctx_of(ut, next, ti), statics, next, ti, true, rules_epoch);
+        def.side = next.player[ti];
+        let parts = melee_parts(statics, next, si, ti, seams);
+        shot.impact_save = crate::dice::versatile_defense::pick(&melee_members(statics, next, &parts), &def, &ut.name,
+            charge_from_in, true, &pools, None, tray, shot).map(|d| d.guarded);
+    }
     // The line names the host's rating; a host without the rule names its hero's (only reachable from `EPOCH_116_HERO_IMPACT`).
     let rating_of = |host: i64, of: fn(&Ctx) -> i64| if host > 0 || hero_dice == (0, 0) { host } else {
         next.attached[si].iter().filter(|&&h| next.alive[h] > 0).map(|&h| of(&statics[next.roster.profile[h]].ctx)).max().unwrap_or(0)
@@ -10204,6 +10209,9 @@ fn impact_phase(
         }
         let mut def = ctx_of_melee(ut, next, ti, rules_epoch);
         def.side = next.player[ti];
+        if versatile {
+            def = Ctx { guarded: shot.impact_save == Some(true), round: next.round, act_moved_round: next.act_moved_round[ti], rules_epoch, ..def };
+        }
         let r = crate::dice::impact_saves_with_tray(
             hits, ap, &def, &ut.name, Some((charge_from_in, exact)), tray,
         );
