@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## An oval base that stands at an angle is measured and drawn the way it stands, from PENDING_EPOCH_TURNED_OVAL_BASE (240):
 ## the table's checker against Godot's own basis, and the table against the rules core on both sides of the epoch. Below it
-## both take the opposite turn, as every older game did. GF/AoF Advanced Rules v3.6.1, General Principles: distances run
+## both take the opposite turn, as every older game did. GF/AoF Advanced Rules v3.5.1 p.5, Measuring Distances: distances run
 ## from the closest point of the bases.
 
 const NEW_EPOCH := 240
