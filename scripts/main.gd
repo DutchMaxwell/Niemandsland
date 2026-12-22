@@ -1908,10 +1908,10 @@ func _solo_finish_human_activation(gu: GameUnit) -> void:
 func _solo_pass_turn(slot: int, passer: GameUnit, advance_replies := true) -> void:
 	if solo_controller == null:
 		return
-	var ai: bool = slot == solo_controller.ai_slot
+	var ai: bool = not solo_ai_slots.is_empty() and slot == solo_controller.ai_slot
 	var settled: PackedInt64Array = CoreActivation.rules_core().settle_pass(
 		opr_army_manager.current_round, _solo_pending_replies, ai, advance_replies)
-	if ai:
+	if ai or _online_turn_room():
 		# In co-op the next reply may run on the other human's machine, so the AI stamp rides the wire.
 		_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, settled[0])
 	else:
@@ -1955,6 +1955,11 @@ func _solo_ai_delayed_action_pass(advance_replies: bool = true) -> bool:
 ## disappears from the menu reads exactly like a missing rule (#224 transparency doctrine), so an
 ## illegal pass is answered with the measured reason instead.
 func solo_begin_pass(unit: GameUnit) -> void:
+	var two := _solo_engine_automatic()
+	if two:
+		_ensure_solo_controller()
+	elif solo_ai_slots.is_empty():
+		return
 	if unit == null or solo_controller == null or opr_army_manager == null:
 		return
 	var u: GameUnit = _solo_combat_unit(unit)   # a joined hero passes with its host unit
@@ -1973,11 +1978,16 @@ func solo_begin_pass(unit: GameUnit) -> void:
 	if _deployment_gate_refuses_start():
 		return   # the gate writes its own refusal line
 	_solo_ensure_playing_phase()
-	if not _solo_alternation_ready(u):
+	if not two and not _solo_alternation_ready(u):
 		return
 	var round_no: int = opr_army_manager.current_round
-	var own_left: int = solo_controller.units_left_for(solo_controller.human_slot)   # passengers aboard still owe an activation
-	var opponent_left: int = solo_controller.eligible_units_for(solo_controller.ai_slot).size()
+	var slot := unit_owner_slot(u.unit_properties) if two else solo_controller.human_slot
+	if two and not _turn_is_host():
+		network_manager.send_command("request_delayed_action", {"unit": u.unit_id, "round": round_no}, 1)
+		return
+	var opponent := TwoHumanTurn.new().other(slot) if two else solo_controller.ai_slot
+	var own_left: int = solo_controller.units_left_for(slot)   # passengers aboard still owe an activation
+	var opponent_left: int = solo_controller.units_left_for(opponent)
 	var refusal: String = SoloController.delayed_action_refusal(
 		SoloController.delayed_action_member_of(u) != null, u.is_activated,
 		SoloController.delayed_action_used_this_round(u, round_no), opponent_left, own_left)
@@ -1986,11 +1996,26 @@ func solo_begin_pass(unit: GameUnit) -> void:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Delayed Action: %s may not pass — %s" % [u.get_name(), refusal])
 		return
-	_solo_pass_turn(solo_controller.human_slot, u)
+	_solo_pass_turn(slot, u, not two)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			_solo_delayed_action_line(u, opponent_left, own_left))
-	await _solo_pump()
+	if two:
+		_apply_turn_token(opponent)
+		if _online_turn_room():
+			network_manager.broadcast_turn_state(opponent)
+	else:
+		await _solo_pump()
+
+
+func _request_delayed_action(payload: Dictionary, peer: int) -> void:
+	if not _online_turn_room() or not _turn_is_host() or _slot_for_peer(peer) == 0:
+		return
+	if opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or payload.get("round") != opr_army_manager.current_round:
+		return
+	var u := opr_army_manager.get_game_unit_by_id(str(payload.get("unit", "")))
+	if u != null and unit_owner_slot(u.unit_properties) == _slot_for_peer(peer):
+		await solo_begin_pass(u)
 
 
 ## D22 (NML-984): YOUR half of the Speed Feat family (NACHTMAHR's is its endgame spend in
@@ -16032,6 +16057,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array:
 		_rpc_sync_ai_slots((payload as Dictionary)["slots"])
+	elif type == "request_delayed_action" and payload is Dictionary:
+		await _request_delayed_action(payload, _from_peer)
 	elif type == "request_roll" and payload is Dictionary:
 		_rpc_request_roll(payload, _from_peer)
 	elif type == "roll_result" and payload is Dictionary:

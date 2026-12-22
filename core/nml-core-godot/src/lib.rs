@@ -3126,6 +3126,7 @@ impl NmlCore {
 
     /// How the deployment doors treat the unit `profile` (the table's profile dictionary; `deployment::deploy_unit_kind`):
     /// `{"ignores_terrain"` (Strider / Flying), `"vanguard"`, `"place_in_in"` (the Vanguard entry's reach, 9" default),
+    /// `"place_gap_in"` (its placement stays over this from enemy units without the rule),
     /// `"skirmish"` (book chain at or under 6")`}`. The rule is the core's; this only converts.
     #[func]
     fn deploy_unit_kind(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
@@ -3136,6 +3137,7 @@ impl NmlCore {
         d.set("ignores_terrain", k.ignores_terrain);
         d.set("vanguard", k.vanguard);
         d.set("place_in_in", k.place_in_in);
+        d.set("place_gap_in", nml_core::deployment::VANGUARD_GAP_IN);
         d.set("skirmish", k.skirmish);
         d
     }
@@ -4068,20 +4070,12 @@ impl NmlCore {
     /// "too_close", "gap_in", "enemy", "other" (the index in "others"), "far_in", "limit_in"}`.
     #[func]
     fn deploy_break(&self, query_json: GString) -> VarDictionary {
-        use nml_core::deployment::{DeployArea, DeployBreak, JudgedBase};
+        use nml_core::deployment::{DeployArea, DeployBreak};
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
         let epoch = u32::try_from(q["epoch"].as_i64().unwrap_or(0)).unwrap_or(0);
         // a regiment is judged as one block of square bases from its epoch; below it by its bases' round radius
         let block_on = nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
-        let bases = |k: &str| -> Vec<JudgedBase> {
-            let f = |b: &serde_json::Value, i: usize| b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0);
-            q[k].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(|b| JudgedBase {
-                // an empty row (a model without a node) has no place on the table
-                pos: (b.get(0).and_then(serde_json::Value::as_f64).unwrap_or(f64::NAN), f(b, 1)), radius: f(b, 2), oval: b.get(3).and_then(|v| v.as_bool()).unwrap_or(false),
-                semi_x: f(b, 4), semi_z: f(b, 5), yaw: f(b, 6) as f32,
-                square: block_on && b.get(7).and_then(|v| v.as_bool()).unwrap_or(false),
-            }).collect()
-        };
+        let bases = |k: &str| judged_bases(&q[k], block_on);
         let area = match q["area"].as_str().unwrap_or("") {
             "edge" => DeployArea::Edge { board_d_in: q["board_d_in"].as_f64().unwrap_or(0.0), neg_z: q["neg_z"].as_bool().unwrap_or(false) },
             "edge_x" => DeployArea::EdgeX { board_w_in: q["board_w_in"].as_f64().unwrap_or(0.0), neg_x: q["neg_x"].as_bool().unwrap_or(false) },
@@ -4090,19 +4084,10 @@ impl NmlCore {
         };
         // The Scout gap counts placed enemy units that are not Scouts (`deployment::scout_gap_foes`): `enemy_facts`
         // = one `[scout, reserved, off_table]` row per `enemies` base; without it every base counts.
-        let all = bases("enemies");
-        let kept: Vec<usize> = match q["enemy_facts"].as_array() {
-            Some(rows) => {
-                let fact = |r: &serde_json::Value, i: usize| r.get(i).and_then(serde_json::Value::as_bool).unwrap_or(false);
-                let facts: Vec<[bool; 3]> = rows.iter().map(|r| [fact(r, 0), fact(r, 1), fact(r, 2)]).collect();
-                nml_core::deployment::scout_gap_foes(&facts).into_iter().filter(|&k| k < all.len()).collect()
-            }
-            None => (0..all.len()).collect(),
-        };
-        let foes: Vec<JudgedBase> = kept.iter().map(|&k| all[k]).collect();
+        let (kept, foes) = counted_foes(&q, block_on);
         let mut d = VarDictionary::new();
         let unit = bases("unit");
-        let too_close = || unit.iter().any(|b| b.square).then(|| nml_core::deployment::block_too_close(&unit, &bases("others"))).flatten();
+        let too_close = || block_neighbour(&q, &unit, block_on);
         let kind = match nml_core::deployment::deploy_break(&unit, q["scout"].as_bool().unwrap_or(false), &foes, &area, epoch).or_else(too_close) {
             None => "",
             Some(DeployBreak::TooClose { gap_in, other }) => {
@@ -4121,6 +4106,46 @@ impl NmlCore {
                 d.set("far_in", far_in);
                 d.set("limit_in", limit_in);
                 "past_edge"
+            }
+        };
+        d.set("kind", kind);
+        d
+    }
+
+    /// Why a player's Vanguard placement breaks its rule (`deployment::vanguard_place_break`). `query_json`: `{"unit":
+    /// [base...], "from": [[x_m, z_m]...] (where each of them was deployed), "enemies", "enemy_facts": [[vanguard, reserved,
+    /// off_table]...], "others", "reach_in", "epoch"}`, bases as in `deploy_break`. Returns `{"kind": "" | "too_far" |
+    /// "enemy_gap" | "too_close", "far_in", "gap_in", "enemy", "other", "limit_in"}`.
+    #[func]
+    fn vanguard_place_break(&self, query_json: GString) -> VarDictionary {
+        use nml_core::deployment::{DeployBreak, VanguardBreak};
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let epoch = u32::try_from(q["epoch"].as_i64().unwrap_or(0)).unwrap_or(0);
+        let block_on = nml_core::acts::rule_on(epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
+        let from: Vec<(f64, f64)> = q["from"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
+            .map(|p| (p[0].as_f64().unwrap_or(f64::NAN), p[1].as_f64().unwrap_or(f64::NAN))).collect();
+        let (kept, foes) = counted_foes(&q, block_on);
+        let mut d = VarDictionary::new();
+        let unit = judged_bases(&q["unit"], block_on);
+        let kind = match nml_core::deployment::vanguard_place_break(&unit, &from, &foes, q["reach_in"].as_f64().unwrap_or(0.0), epoch) {
+            None => match block_neighbour(&q, &unit, block_on) {
+                Some(DeployBreak::TooClose { gap_in, other }) => {
+                    d.set("gap_in", gap_in);
+                    d.set("other", other as i64);
+                    "too_close"
+                }
+                _ => "",
+            },
+            Some(VanguardBreak::TooFar { far_in, limit_in }) => {
+                d.set("far_in", far_in);
+                d.set("limit_in", limit_in);
+                "too_far"
+            }
+            Some(VanguardBreak::EnemyGap { gap_in, enemy, limit_in }) => {
+                d.set("gap_in", gap_in);
+                d.set("enemy", kept[enemy] as i64);
+                d.set("limit_in", limit_in);
+                "enemy_gap"
             }
         };
         d.set("kind", kind);
@@ -6558,6 +6583,38 @@ fn pick_out(p: &Pick, root: &plain::Captured, sig: i64) -> VarDictionary {
         out.set("deadline", &d);
     }
     out
+}
+
+/// The bases of a deployment query's list `rows` (`NmlCore.deploy_break` has the row's fields); `block_on`: a square base counts as one.
+fn judged_bases(rows: &serde_json::Value, block_on: bool) -> Vec<nml_core::deployment::JudgedBase> {
+    let f = |b: &serde_json::Value, i: usize| b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0);
+    rows.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(|b| nml_core::deployment::JudgedBase {
+        // an empty row (a model without a node) has no place on the table
+        pos: (b.get(0).and_then(serde_json::Value::as_f64).unwrap_or(f64::NAN), f(b, 1)), radius: f(b, 2), oval: b.get(3).and_then(|v| v.as_bool()).unwrap_or(false),
+        semi_x: f(b, 4), semi_z: f(b, 5), yaw: f(b, 6) as f32,
+        square: block_on && b.get(7).and_then(|v| v.as_bool()).unwrap_or(false),
+    }).collect()
+}
+
+/// The other unit a regiment's block stands too close to (`deployment::block_too_close` over the query's `others`).
+fn block_neighbour(q: &serde_json::Value, unit: &[nml_core::deployment::JudgedBase], block_on: bool) -> Option<nml_core::deployment::DeployBreak> {
+    unit.iter().any(|b| b.square).then(|| nml_core::deployment::block_too_close(unit, &judged_bases(&q["others"], block_on))).flatten()
+}
+
+/// The enemy bases of a deployment query that its gap counts (`deployment::scout_gap_foes` over `enemy_facts`; absent = all),
+/// with their places in `enemies`.
+fn counted_foes(q: &serde_json::Value, block_on: bool) -> (Vec<usize>, Vec<nml_core::deployment::JudgedBase>) {
+    let all = judged_bases(&q["enemies"], block_on);
+    let kept: Vec<usize> = match q["enemy_facts"].as_array() {
+        Some(rows) => {
+            let fact = |r: &serde_json::Value, i: usize| r.get(i).and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let facts: Vec<[bool; 3]> = rows.iter().map(|r| [fact(r, 0), fact(r, 1), fact(r, 2)]).collect();
+            nml_core::deployment::scout_gap_foes(&facts).into_iter().filter(|&k| k < all.len()).collect()
+        }
+        None => (0..all.len()).collect(),
+    };
+    let foes = kept.iter().map(|&k| all[k]).collect();
+    (kept, foes)
 }
 
 /// A core conditional-AP spec as the table carries it in a profile's `cond_ap` (the fields the bonus reads, and the name).
