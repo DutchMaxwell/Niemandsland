@@ -204,6 +204,7 @@ static func _mirror(main: Node, unit: GameUnit, p: Dictionary) -> void:
 ## The unit and its joined heroes stand open and rested again.
 static func _reopen(main: Node, unit: GameUnit) -> void:
 	unit.deactivate()
+	CoreActivation.forget_activation(main, unit)
 	for hero in unit.get_attached_heroes():
 		hero.is_fatigued = false
 	if main.radial_menu_controller != null:

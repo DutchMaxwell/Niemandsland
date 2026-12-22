@@ -745,6 +745,8 @@ pub struct Ctx {
     /// them ("" = no such facet). Piercing Growth / Frenzy join their names with ", " like the table's `ap_names`; Fortified Growth is the
     /// first `enemy_ap_per_two` rule. Interned (`Ctx` is `Copy`).
     pub growth_ap_name: &'static str,
+    /// The same for the to-hit facet: Precision Growth / Frenzy.
+    pub growth_hit_name: &'static str,
     /// `EPOCH_186_TRAY_AP_ONCE`: the own-weapon AP spell whose once-record this attack reads (`dice::say_spell_ap`), "" = none.
     pub spell_ap_name: &'static str,
     pub growth_fortify_name: &'static str,
@@ -2337,8 +2339,8 @@ pub(crate) fn evasion_rule_live(
 /// Row MOR-02 (D-MOST): the Regeneration family names whose 3.6 text counts most models (their
 /// Boosts keep the every-model read). Twin: `AiEv.REGEN_MOST_MODELS`.
 pub(crate) const REGEN_MOST_MODELS: &[&str] = &[
-    "Regeneration", "Self-Repair", "Angelic Blessing", "Cursed Undead", "Grounded Protection",
-    "Knightborn", "Plaguebound", "Protected", "Protection Feat", "Warding",
+    "Regeneration", "Self-Repair", "Angelic Blessing", "Enhanced Angelic Blessing", "Cursed Undead",
+    "Grounded Protection", "Knightborn", "Plaguebound", "Protected", "Protection Feat", "Warding",
     "Resistance", "Spell Resistance",
 ];
 
@@ -2851,8 +2853,12 @@ fn fortified_alias_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Fo
 /// (a carrier's own list) or an alive attached hero (`ProfileDyn` keeps
 /// ALIVE heroes only, so a fallen bearer's list is gone exactly when the
 /// table's chain read loses him). Every other shape answers true.
+///
+/// From `EPOCH_199_MARK_GRANTS` the systems whose Heroes never join have no such chain (`fortified_aura_by_pick`), and
+/// every Fortified on the profile is live: a printed one, the carrier's own, or a picked unit's, whose mark leaves the
+/// profile when the carrier falls (`rules::drop_fallen_aura_grants_at`).
 fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> bool {
-    if !rule_on(rules_epoch, EPOCH_55_FORTIFIED_AURA) {
+    if !rule_on(rules_epoch, EPOCH_55_FORTIFIED_AURA) || fortified_aura_by_pick(p, rules_epoch) {
         return true;
     }
     let e = match reg.rules_for(&p.game_system).lookup(&p.faction_folder, FORTIFIED_AURA_RULE) {
@@ -2865,9 +2871,7 @@ fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u3
     {
         return true;
     }
-    if has_exact_rule(&p.special_rules, FORTIFIED_AURA_RULE)
-        || p.item_grants.iter().any(|r| base_rule_name(r) == FORTIFIED_AURA_RULE)
-    {
+    if carries_fortified_aura(p) {
         return true;
     }
     let live = p
@@ -2882,6 +2886,17 @@ fn fortified_aura_bearer_live(reg: &mut Registries, p: &Profile, rules_epoch: u3
         );
     }
     live
+}
+
+/// The unit itself carries the Fortified Aura, printed or by an item.
+fn carries_fortified_aura(p: &Profile) -> bool {
+    has_exact_rule(&p.special_rules, FORTIFIED_AURA_RULE) || p.item_grants.iter().any(|r| base_rule_name(r) == FORTIFIED_AURA_RULE)
+}
+
+/// GF: Firefight / AoF: Skirmish army books v3.6.1, Fortified Aura: the carrier's unit has Fortified, and so have the units
+/// picked for it before the game. Heroes never join there (`HeroAura::joins`), so no unit holds it through a joined carrier.
+fn fortified_aura_by_pick(p: &Profile, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !crate::rules::book(&p.game_system).hero_aura_at(rules_epoch).joins
 }
 
 /// `EPOCH_189_SKIRMISH_AURA_RECIPIENTS` — a picked unit's "<X> (aura)" grant read through the bearer's own row, in
@@ -2942,7 +2957,7 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
         return;
     }
     let max_picks = e.param_i("max_picks", 0).max(0);
-    if max_picks <= 0 {
+    if max_picks <= 0 || (fortified_aura_by_pick(p, rules_epoch) && !carries_fortified_aura(p)) {
         return;
     }
     let mut picks: Vec<String> = Vec::new();
@@ -3973,7 +3988,8 @@ fn regen_targets(
             // their own key; below 73 the entry's recorded 4+ stands.
             let gated = matches!(
                 n.as_str(),
-                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn" | "Enhanced Warding"
+                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
+                    | "Enhanced Warding" | "Enhanced Angelic Blessing"
             );
             let spell = if gated && rule_on(rules_epoch, EPOCH_73_V36) {
                 e.param_i("ignore_target_spell_v36", e.param_i("ignore_target_spell", normal))
@@ -4749,7 +4765,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         regen_feat: regen_targets.6,
         regen_feat_spent: "",
         regen_gate_over_in: regen_targets.4,
-        regen_gate_unmoved: {
+        regen_gate_unmoved: regen_targets.4 > 0.0 && {
             let map = reg.rules_for(&p.game_system);
             ["Warding", "Knightborn", "Angelic Blessing"].iter().any(|n| {
                 has_special_rule(&p.special_rules, n) && map.lookup(&p.faction_folder, n).is_some_and(|e| e.param_b("unmoved"))
@@ -4820,6 +4836,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         growth_def_mod: 0,
         growth_fortify_ap: 0,
         growth_ap_name: "",
+        growth_hit_name: "",
         spell_ap_name: "",
         growth_fortify_name: "",
         growth_def_parts: "",

@@ -29,12 +29,10 @@ use super::*;
         assert_eq!(melee.rolls[1].target, 5, "the SAME AP delta reaches the melee save too");
     }
 
-    /// Precision Frenzy: the volley's marker-driven hit bonus is
-    /// SHOOTING ONLY — the melee branch of the original hit modifier
-    /// returns before that code runs, so `melee_hit_target` never reads
-    /// `growth_hit_mod` even though the SAME live `Ctx` carries it.
+    /// Precision Frenzy (army books v3.6.1): each token is +1 to hit, on shots and strikes alike. Below
+    /// `EPOCH_199_MARK_GRANTS` a recorded game keeps the older reading, shots only.
     #[test]
-    fn precision_frenzy_raises_the_shooting_hit_target_and_never_the_melee_one() {
+    fn precision_frenzy_raises_the_hit_target_of_shots_and_from_199_of_strikes() {
         let grown = Ctx { growth_hit_mod: 1, ..shooter(4) };
         let mut t1 = Tray::seeded(27);
         let shot = resolve_shooting_with_tray(
@@ -43,9 +41,11 @@ use super::*;
         assert_eq!(shot.rolls[0].target, 3, "Precision Frenzy +1 lowers Quality 4+ to 3+");
 
         let ccw = [ShootProfile { name: "CCW".into(), attacks: 1, count: 1, range: 0, ..Default::default() }];
-        let strikers = [Shooter { profiles: &ccw, keep: &[0], attacks: &[1], att: &grown, owner: "" }];
-        let mut t2 = Tray::seeded(27);
-        let melee = resolve_melee_with_tray(&strikers, &defender(4, 5), "", false, true, true, &mut t2);
-        assert_eq!(melee.rolls[0].target, 4,
-            "the hit facet is shooting-only: melee_hit_target never reads growth_hit_mod");
+        for (rules_epoch, target) in [(198, 4), (199, 3)] {
+            let att = Ctx { rules_epoch, ..grown };
+            let strikers = [Shooter { profiles: &ccw, keep: &[0], attacks: &[1], att: &att, owner: "" }];
+            let mut t2 = Tray::seeded(27);
+            let melee = resolve_melee_with_tray(&strikers, &defender(4, 5), "", false, true, true, &mut t2);
+            assert_eq!(melee.rolls[0].target, target, "epoch {rules_epoch}");
+        }
     }

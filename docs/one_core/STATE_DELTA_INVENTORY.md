@@ -118,6 +118,7 @@ same commit as the struct change.
 | `piercing_tag_used` | main.gd:24614 | yes (`land_delta`, C-12 / #2926) | no | no (delta) |
 | `piercing_tag_markers` | main.gd:24674 | yes (`land_delta`, P4.0-4f / #2823) | no | no (delta) |
 | `piercing_tag_persistent` | main.gd:24677 | yes (`land_delta`, C-12 / #2926) | no | no (delta) |
+| `piercing_spot_markers` | core_activation.gd:799 (the number of tokens to remove) | yes (`land_delta`, from `EPOCH_199_MARK_GRANTS`) | no | no (delta) |
 | `piercing_spot_round` | main.gd:24612 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `storm_used` | main.gd:25124 | yes (`land_delta`, C-11 / #2915) | no | no (delta) |
 | `feats_used` | solo_controller.gd:2002 | Protection, once-per-game shots, Takedown Shot and Strike, Speed Feat and Speed Feat Aura (`_land_feats`) | Protection Feat family only (door capture, P4.D-38a) | **YES** (every other feat family: reported, `land_delta` push_error) |
@@ -130,8 +131,8 @@ same commit as the struct change.
 
 ## Summary
 
-- 91 inventory rows with **11 gaps** (10 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
-  round stamps; P4.0-4f the four marker pools (#2823); P4.0-4g `versatile_pick_mode` (#2927); C-11 the three
+- 92 inventory rows with **11 gaps** (10 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
+  round stamps; P4.0-4f the four marker pools (#2823), later joined by `piercing_spot_markers`; P4.0-4g `versatile_pick_mode` (#2927); C-11 the three
   once-per-game name lists `limited_used`, `storm_used`, `precision_used` (#2915); C-13 `growth_markers` (#2921);
   C-15 the once-buff spend (`buffs`, #2924); C-12 the two Piercing-Tag latches `piercing_tag_used` /
   `piercing_tag_persistent` (#2926); Protection, once-per-game shots, Takedown Shot and Strike,
