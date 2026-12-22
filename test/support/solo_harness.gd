@@ -308,7 +308,8 @@ static func activate_one_ai(main: Node) -> GameUnit:
 	return await main._solo_activate_one_ai()
 
 
-## The glide of an executed move (`last_move_paths` entries), which also stamps the round its units moved in.
+## The glide of an executed move (`last_move_paths` entries). It also stamps the round its
+## units moved in.
 static func glide(main: Node, move_paths: Array) -> void:
 	await main._solo_animate_move(move_paths)
 
