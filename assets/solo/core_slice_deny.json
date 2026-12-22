@@ -17,12 +17,6 @@
     "Protection Feat": "The already-used line is the core's tray line, the spend line is said once by the door's `_land_feats` as before; probe core_protection_feat_lift_test.gd, 16 AI volleys door against table, fresh and spent: dice and rule state equal, each line said once by the core"
   },
   "groups": {
-    "door_own_shred_beside_alias": {
-      "primitives": [],
-      "kind": "state_difference",
-      "why": "A weapon's own Shred beside a unit-level Shred rule of another name (Warbound, Destroyer, Infected, ...) is two rules in the table (R-1 A2: each pays its extra wounds, the alias gated by distance); the core pays the unmodified 1s once, so the target's wounds differ (5 of 12 seeds, dlines3 door test). Not a rule name: `CoreSlice` refuses it by predicate (`own_shred_beside_alias`), switched on by this group; a state difference, so the dice-only pin keeps it.",
-      "leaves_with": "the core paying the own part and the alias part apart (R-1 A2 on the step path)"
-    },
     "door_omits_fortified_aura_loss_line": {
       "primitives": [],
       "kind": "state_difference",

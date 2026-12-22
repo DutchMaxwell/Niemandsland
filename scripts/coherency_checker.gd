@@ -77,7 +77,7 @@ static func check_unit_coherency(game_unit: GameUnit) -> CoherencyResult:
 	var max_chain := RulesRegistry.book_chain_in(game_unit)
 	if _core == null:
 		_core = ClassDB.instantiate("NmlCore")
-	var q := {"bases": bases, "max_chain_in": max_chain, "slack_in": 0.0}
+	var q := {"bases": bases, "max_chain_in": max_chain, "slack_in": 0.0, "rules_epoch": AiActRecorder.rules_epoch}
 	var rep: Dictionary = _core.call("unit_coherency", JSON.stringify(q, "", false, true))
 	result.links = rep.get("links", [])
 	for row in rep.get("isolated", []):
