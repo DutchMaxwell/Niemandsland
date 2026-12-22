@@ -320,6 +320,7 @@ class Run:
         self.args = args
         self.run_dir = run_dir
         self.rules_online = False
+        self.second_wind = getattr(args, "second_wind_only", False)
         self.start_question = ""  # "yes" / "no": the host's rules-automation start question
         self.leave = ""  # "menu" = End Battle, "close" = the game window is closed
         self.silence = ""  # bug 4: "host" / "guest" = that peer's connection goes silent (stall proxy)
@@ -561,8 +562,39 @@ class Run:
             time.sleep(0.05)
         raise HarnessFailure("snapshots did not become quiescent within 5s")
 
+    def second_wind_scenario(self) -> None:
+        """Second Wind online: at the round's close the host is asked first, then the guest on its own screen; the guest's
+        choice is booked by the host and mirrored back, and the round goes on."""
+        carriers = ("mp2_sw_host", "mp2_sw_guest")
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        self.command_both("setup_second_wind")
+        self.wait_condition("both carriers on both tables", lambda s: all(self._unit(s, r, u) for r in s for u in carriers))
+        self.command("host", "second_wind_activate", {"unit": "mp2_sw_host", "slot": 1})
+        cards = lambda s: "cards=%r log=%r" % ({r: s[r].get("sw_card") for r in s}, s["host"].get("battle_log_tail", [])[-4:])
+        self.wait_condition("the host's seat is asked first",
+                            lambda s: "P1" in s["host"].get("sw_card", "") and not s["guest"].get("sw_card"), diagnostic=cards)
+        self.command("host", "second_wind_press", {"button": "Not this round"})
+        self.wait_condition("the guest is asked on its own screen",
+                            lambda s: "P2" in s["guest"].get("sw_card", ""), timeout=20, diagnostic=cards)
+        self.command("guest", "second_wind_press", {"button": "Retinue"})
+        states = self.wait_condition(
+            "the guest's carrier stands open and used on both tables, the round goes on",
+            lambda s: self.require_unit_value(s, "mp2_sw_guest", "activated", False)
+            and self.require_unit_value(s, "mp2_sw_guest", "second_wind_used", True)
+            and all(v.get("round") == 1 and v.get("turn") == 2 and not v.get("sw_card") for v in s.values()),
+            diagnostic=cards,
+        )
+        self.checkpoint("second-wind-taken", states)
+        print("[mp2] PASS second wind (host asked first, the guest took its second activation)")
+
     def scenario(self) -> None:
         self.scenario_deadline = time.monotonic() + self.args.timeout
+        if self.second_wind:
+            self.second_wind_scenario()
+            return
         if self.start_question:
             self._start_question_scenario()
             return
@@ -1906,6 +1938,11 @@ def parse_args() -> argparse.Namespace:
         "--roll-off-only",
         action="store_true",
         help="Run only the roll-off scenario: each player presses for their own die, host draws from the core, both agree.",
+    )
+    parser.add_argument(
+        "--second-wind-only",
+        action="store_true",
+        help="Run only the Second Wind scenario: the round-close ask on both screens, the guest's choice mirrored.",
     )
     parser.add_argument(
         "--mission-reserves-only",
