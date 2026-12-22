@@ -18330,11 +18330,26 @@ func _on_game_phase_changed(phase: int) -> void:
 		for pid in slots:
 			_solo_log_rule_inventory(int(pid), true)
 		_solo_show_rule_cards(slots)
-	if phase == OPRArmyManager.GamePhase.PLAYING and solo_ai_slots.is_empty() \
-			and (network_manager == null or not network_manager.is_multiplayer_active()):
-		_hotseat_rapid_ambush_round_one()
-	elif phase == OPRArmyManager.GamePhase.PLAYING and _online_turn_room() and _turn_is_host():
-		_online_rapid_ambush_round_one()
+	if phase != OPRArmyManager.GamePhase.PLAYING or not solo_ai_slots.is_empty() or not _turn_is_host():
+		return
+	if not _solo_engine_automatic():
+		if network_manager == null or not network_manager.is_multiplayer_active():
+			_hotseat_rapid_ambush_round_one()
+		return
+	if opr_army_manager.current_round != 1 or _solo_rapid_round_one_done or _mp_applying_remote_state:
+		return
+	_ensure_solo_controller()
+	# Both armies share the opening beat. The host alone awards markers in the core's order.
+	var after := SoloController.opening_growth_after_arrivals()
+	if not after:
+		_solo_growth_round_one()
+	if _online_turn_room():
+		await _online_rapid_ambush_round_one()
+	else:
+		await _hotseat_rapid_ambush_round_one()
+		_solo_rapid_round_one_done = true   # also close an opening with no reserves
+	if after and opr_army_manager.current_round == 1 and _solo_rapid_round_one_done:
+		_solo_growth_round_one()
 
 ## AIG-G2: one battle-log line per granted aura effect, in deployment order. Several units of the same name with the same
 ## grant (a list with four identical Heroes) share ONE line with their count, so the log never repeats a line word for word.
@@ -19658,7 +19673,10 @@ func _solo_growth_round_start(opening := false) -> void:
 			var line: String
 			match award.reason:
 				"gain":
-					gu.unit_properties[key] = award.after
+					if opening and _online_turn_room():
+						_sync_unit_property(gu, key, award.after)
+					else:
+						gu.unit_properties[key] = award.after
 					line = "%s: %s gains a marker (%d/%d)"
 				"shaken":
 					line = "%s: %s is Shaken — no marker this round (keeps %d/%d)"
