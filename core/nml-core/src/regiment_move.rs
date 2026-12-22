@@ -1,7 +1,9 @@
 //! AoF: Regiments block movement on the board's XZ plane (Advanced Rules v3.6.1, pp.7-8).
-//! This solves for a path between two poses. Terrain, landing and Charge alignment are separate checks.
+//! `decompose` solves for a path between two poses; terrain and landing are separate checks. `charged_arc` and
+//! `charge_pose` give the facing a charge hits and the pose it ends in (Charge Moves).
 
-use crate::{regiment::Block, state::State, terrain::Obb, IN2M};
+use crate::regiment::{arc_of, block, Arc, Block};
+use crate::{state::State, terrain::Obb, IN2M};
 
 /// Block centre in world metres and Godot facing in radians (local +Z ahead).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -147,6 +149,79 @@ fn decompose_within(from: Pose, to: Pose, mode: Mode, band_in: Band, eps_m: f64,
         return Err(HalfMove);
     }
     Ok(other)
+}
+
+/// The four arcs in a fixed order, for counting.
+const ARCS: [Arc; 4] = [Arc::Front, Arc::FlankLeft, Arc::FlankRight, Arc::Rear];
+
+/// Slack (metres) for "within one base depth of the front edge".
+const FRONT_ROW_EPS_M: f64 = 1e-9;
+
+/// The base centres of block `b`'s front row: unit `u`'s models and joined Heroes whose centre lies within one rank's
+/// depth of the front edge. Read from the real positions, not the slot order, so a model that stepped out of its slot
+/// is counted where it stands.
+fn front_row(state: &State, u: usize, b: &Block) -> Vec<[f64; 3]> {
+    let ranks = state.positions[u].len().div_ceil(usize::from(b.frontage)).max(1);
+    let rank_depth = 2.0 * b.half_extents[1] / ranks as f64;
+    let heroes = state.attached.get(u).into_iter().flatten().filter_map(|&h| state.positions.get(h));
+    std::iter::once(&state.positions[u])
+        .chain(heroes)
+        .flatten()
+        .copied()
+        .filter(|&p| b.to_local(p)[1] >= b.half_extents[1] - rank_depth - FRONT_ROW_EPS_M)
+        .collect()
+}
+
+/// The facing of `target` that `charger` must charge and align with: the target arc holding most of the charger's
+/// front-row models at declaration; on a tie, the arc holding the centre point of that row (design L4; AoF: Regiments
+/// Advanced Rules v3.6.1, Charge Moves). A centre exactly on a corner ray belongs where `arc_of` puts it (L13). `None`
+/// unless both units are regiment blocks.
+pub fn charged_arc(state: &State, charger: usize, target: usize) -> Option<Arc> {
+    let (cb, tb) = (block(state, charger)?, block(state, target)?);
+    let row = front_row(state, charger, &cb);
+    let mut counts = [0usize; 4];
+    for &p in &row {
+        counts[ARCS.iter().position(|&a| a == arc_of(&tb, p))?] += 1;
+    }
+    let most = counts.iter().copied().max().filter(|&m| m > 0)?;
+    let mut leaders = ARCS.iter().zip(counts).filter(|&(_, c)| c == most).map(|(&a, _)| a);
+    match (leaders.next(), leaders.next()) {
+        (Some(only), None) => Some(only),
+        _ => {
+            let n = row.len() as f64;
+            let mid = row.iter().fold([0.0; 3], |m, p| [m[0] + p[0] / n, m[1] + p[1] / n, m[2] + p[2] / n]);
+            Some(arc_of(&tb, mid))
+        }
+    }
+}
+
+/// Where `charger` ends when it charges `target`'s `arc`: turned to face that side head-on (the closing pivot), its front
+/// edge flush on it, and shuffled sideways only as far as needed for the most frontage in contact (AoF: Regiments
+/// Advanced Rules v3.6.1, Charge Moves). Both frames are the block frames (design L14). Reach, terrain and other units
+/// are not checked here. `None` unless both units are regiment blocks.
+pub fn charge_pose(state: &State, charger: usize, target: usize, arc: Arc) -> Option<Pose> {
+    let (cb, tb) = (block(state, charger)?, block(state, target)?);
+    let (s, c) = tb.facing_rad.sin_cos();
+    let (left, front) = ([c, -s], [s, c]); // the target's own +X (its left) and +Z (its front), world XZ
+    let [hx, hz] = tb.half_extents;
+    // outward normal of the charged side, the side's own axis, the centre-to-side distance and the side's half length
+    let (normal, along, to_side, half_side) = match arc {
+        Arc::Front => (front, left, hz, hx),
+        Arc::Rear => ([-front[0], -front[1]], left, hz, hx),
+        Arc::FlankLeft => (left, front, hx, hz),
+        Arc::FlankRight => ([-left[0], -left[1]], front, hx, hz),
+    };
+    let [cx, cz] = cb.half_extents;
+    let rel = [cb.centre[0] - tb.centre[0], cb.centre[2] - tb.centre[2]];
+    let slack = (half_side - cx).abs();
+    let offset = (rel[0] * along[0] + rel[1] * along[1]).clamp(-slack, slack);
+    let out = to_side + cz;
+    let centre = [
+        tb.centre[0] + normal[0] * out + along[0] * offset,
+        cb.centre[1],
+        tb.centre[2] + normal[1] * out + along[1] * offset,
+    ];
+    Some(Pose { centre, facing_rad: (-normal[0]).atan2(-normal[1]) })
 }
 
 /// Our snap for a dragged end pose: the door's player slack, 0.01" (metres), for a leg and for the arc a corner turns.

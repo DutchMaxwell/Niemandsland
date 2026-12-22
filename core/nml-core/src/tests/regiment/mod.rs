@@ -5,6 +5,7 @@ use super::*;
 mod charge_reach;
 mod shared36_setup;
 mod other_systems_identity;
+mod c1_charge;
 mod shared36_support;
 mod shared36_melee;
 mod shared36_shoot;
