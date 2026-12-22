@@ -27,7 +27,7 @@ static func format_preview(base_target: int, boost: int, interference: int) -> S
 
 ## PURE: the spot-marker preview (Spotter UX, maintainer 31.07.) — markers removed = +X to hit.
 static func format_preview_spot(count: int, gain: String = "+%d to hit") -> String:
-	return (gain + " on this volley") % count if count > 0 else "no bonus — markers stay on the target"
+	return (gain + " on this attack") % count if count > 0 else "no bonus — markers stay on the target"
 
 
 ## PURE: the boost-side preview (spell wave F2) — the player's own cast improving with tokens.
@@ -64,8 +64,8 @@ func ask(caster_name: String, spell_name: String, target_label: String,
 			head, reach, _pool]
 	elif _mode == "spot":
 		# Spotter UX (maintainer 31.07.): removing the target's spot markers is the ATTACKER's
-		# choice, caster-points style — each removed marker is +1 to hit (or AP(+1)) this volley.
-		info = "%s attacks %s.\nSpot markers on the target: %d — each removed marker gives %s this volley." % [
+		# choice, caster-points style — each removed marker is +1 to hit (or AP(+1)) this attack.
+		info = "%s attacks %s.\nSpot markers on the target: %d — each removed marker gives %s this attack." % [
 			caster_name, target_label, _pool, _gain % 1]
 	else:
 		var head := "%s casts %s at %s." % [caster_name, spell_name, target_label]
@@ -118,6 +118,6 @@ func _set_count(v: int, card: PromptCard) -> void:
 		if _mode == "interfere":
 			ok.text = "Interfere (-%d)" % _count if _count > 0 else "Confirm (no tokens)"
 		elif _mode == "spot":
-			ok.text = "Remove %d (%s)" % [_count, _gain % _count] if _count > 0 else "Attack without markers"
+			ok.text = "Remove %d: %s" % [_count, _gain % _count] if _count > 0 else "Attack without markers"
 		else:
 			ok.text = "Boost (+%d)" % _count if _count > 0 else "Cast without boost"

@@ -108,7 +108,7 @@ func test_the_owner_answers_with_the_tables_marker_dialog() -> void:
 		assert_object(card).override_failure_message("no marker dialog was shown (%s)" % [out]).is_not_null()
 		if card == null:
 			return
-		assert_str(card.ok_button.text).is_equal("Remove 1 (%s)" % ask[1])
+		assert_str(card.ok_button.text).is_equal("Remove 1: %s" % ask[1])
 		card.resolve(2)
 		for _i in 300:
 			if out.has("option"):

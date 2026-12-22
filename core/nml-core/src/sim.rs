@@ -4487,7 +4487,7 @@ fn piercing_spot_spend(next: &mut State, si: usize, ti: usize, log: &mut Vec<Str
 /// What an attack says when it removes `spent` tokens of the Spotter `rule` for `effect`, or none of the `left` ones.
 fn spotter_line(rule: &str, spent: i64, left: i64, effect: &str) -> String {
     if spent == 0 {
-        return format!("{rule}: no marker removed ({left} stay)");
+        return format!("{rule}: no marker removed ({left} stay{})", if left == 1 { "s" } else { "" });
     }
     let rest = if left > 0 { format!(" ({left} remain{})", if left == 1 { "s" } else { "" }) } else { String::new() };
     format!("{rule}: {spent} marker{} removed — {effect} this volley{rest}", if spent == 1 { "" } else { "s" })

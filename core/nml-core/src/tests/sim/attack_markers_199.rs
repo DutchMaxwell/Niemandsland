@@ -110,4 +110,7 @@ fn the_attacker_picks_how_many_piercing_spotter_tokens_to_remove() {
         assert!(lines.iter().any(|l| l.text == format!("Piercing Spotter: {said}")), "{lines:?}");
     }
     assert!(matches!(shoot(&statics, &st, Some("3")), ActStep::Refused { .. }), "3 is not an option");
+    st.piercing_spot_markers[2] = 1;
+    let ActStep::Done { lines, .. } = shoot(&statics, &st, Some("0")) else { panic!("0 tokens") };
+    assert!(lines.iter().any(|l| l.text == "Piercing Spotter: no marker removed (1 stays)"), "{lines:?}");
 }
