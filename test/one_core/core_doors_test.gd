@@ -347,8 +347,8 @@ func test_a_started_regiment_can_rerank_twice() -> void:
 	assert_int(_lines("Activate Spears first.")).is_equal(0)
 
 
-## F7: in rules-automated play an AoF: Regiments block stands in its book formation (rules 3.6.1): neither door
-## re-ranks it, before or after the Start, and each refusal says so once.
+## F7: in rules-automated play an AoF: Regiments block stands in its book formation (3.5.1 and 3.6.1 alike): neither
+## door re-ranks it, before or after the Start, and each refusal says so once.
 func test_the_rerank_doors_refuse_the_book_formation_in_rules_automated_play() -> void:
 	var tray := _regiment("Spears", 0.0)
 	var gu: GameUnit = (tray.get_meta("regiment") as Regiment).game_unit
@@ -361,7 +361,7 @@ func test_the_rerank_doors_refuse_the_book_formation_in_rules_automated_play() -
 	_press_b([tray])
 	assert_int(tray.frontage).override_failure_message("re-ranked after the Start").is_equal(5)
 	var refusals: Array = _main.battle_log.entries().filter(
-		func(e: Dictionary) -> bool: return str(e["text"]).contains("rules 3.6.1"))
+		func(e: Dictionary) -> bool: return str(e["text"]).contains("book formation"))
 	assert_int(refusals.size()).override_failure_message(
 		"refusals: %s" % [_main.battle_log.entries().slice(-5)]).is_equal(4)
 	assert_int(_lines("Activate Spears first.")).is_equal(0)

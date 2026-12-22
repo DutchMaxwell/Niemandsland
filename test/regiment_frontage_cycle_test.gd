@@ -176,7 +176,7 @@ func test_frontage_action_redo_reapplies_width() -> void:
 	assert_int(regiment.frontage).is_equal(2)
 
 
-# ===== book formation (rules 3.6.1) =====
+# ===== book formation (3.5.1 and 3.6.1 alike) =====
 
 
 func test_the_core_door_answers_the_book_frontage() -> void:
