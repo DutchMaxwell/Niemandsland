@@ -5190,16 +5190,17 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
     best
 }
 
-/// `nearest_enemy_of`'s skips and first-wins ties, measured between the closest points of the living bases
-/// (`range_gap_in`, inches): Retreating Strike's pick from `EPOCH_159_CLOSEST_BASE_MEASURING`, with its gap.
+/// Living, independent enemies and their closest base gaps in inches.
+fn enemy_gaps(state: &State, si: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
+    (0..state.units()).filter(move |&e| state.player[e] != state.player[si] && state.alive[e] > 0
+        && state.attached_to[e].is_none() && !state.dormant[e])
+        .map(move |e| (e, range_gap_in(state, &state.positions[si], si, e)))
+}
+
+/// Automatic Retreating Strike target from `EPOCH_159_CLOSEST_BASE_MEASURING`. First wins ties.
 fn nearest_enemy_by_gap(state: &State, si: usize) -> Option<(usize, f64)> {
-    let pid = state.player[si];
     let mut best: Option<(usize, f64)> = None;
-    for e in 0..state.units() {
-        if state.player[e] == pid || state.alive[e] <= 0 || state.attached_to[e].is_some() || state.dormant[e] {
-            continue;
-        }
-        let g = range_gap_in(state, &state.positions[si], si, e);
+    for (e, g) in enemy_gaps(state, si) {
         if best.is_none_or(|(_, b)| g < b) {
             best = Some((e, g));
         }
@@ -5305,11 +5306,7 @@ fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) 
 /// the table's own "ravage" roll kind; wounds land with no save beyond the
 /// Regeneration batch the melee Ravage leg already applies.
 ///
-/// NOT PORTED -- the table's second call site (main.gd:9494, the AI
-/// DEFENDER's post-melee step after the human's melee): this core has no
-/// defender-side Hit & Run seam (its HnR is the acting unit's own, above),
-/// so the defender's strike has nowhere to hang. The human's manual
-/// post-melee drag is untracked on the TABLE too -- the Versatile precedent.
+/// A charged player can supply the landing of the step from epoch 199.
 /// GATED `rule_on(rules_epoch, EPOCH_7_TABLE_RULES)`.
 pub(crate) fn tray_retreating_strike(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
@@ -5333,6 +5330,11 @@ pub(crate) fn tray_retreating_strike(
         (ti, gap)
     };
     if gap > RETREATING_STRIKE_REACH_IN { return; }
+    roll_retreating_strike(statics, next, (si, ti), seams, tray, shot, false);
+}
+
+fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams,
+                           tray: &mut Tray, shot: &mut ShootResult, owner_roll: bool) {
     let def_owner = statics[next.roster.profile[ti]].name.clone();
     let def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(&statics[next.roster.profile[ti]], next, ti), statics, next, ti, true, seams.rules_epoch), statics, next, ti, seams), seams.rules_epoch);
     let mut bearers: Vec<usize> = vec![si];
@@ -5345,6 +5347,7 @@ pub(crate) fn tray_retreating_strike(
         next.retreating_strike_round[bearer] = next.round;
         let dice = spec.rating.max(1) * next.alive[bearer];
         if dice <= 0 { continue; }
+        if owner_roll { tray.owner_next(Some(bearer)); }
         let faces = tray.roll(dice as usize);
         let w = faces.iter().filter(|&&f| f as i64 >= RAVAGE_WOUND_TARGET).count() as i64;
         shot.rolls.push(crate::dice::Roll {
@@ -5676,21 +5679,78 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
     Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units })
 }
 
+/// A charged player's optional step is distinct from a winning defender's consolidation.
+/// The owner supplies positions. Only a legal move can spend the step and trigger the strike.
+fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams,
+                 t: &Terrain, (tray, shot): (&mut Tray, &mut ShootResult), (rule, band): (&str, f32)) -> bool {
+    if !post_melee_chain(next, ti, seams.hero_attach).into_iter().any(|u| {
+        next.retreating_strike_round[u] != next.round && !statics[next.roster.profile[u]].retreating_strikes.is_empty()
+    }) { return false; }
+    let key = next.roster.keys[ti].clone();
+    let id = format!("post_melee:{key}:step");
+    if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
+    // Both sides may already have moved since pile-in. Show those bases before asking.
+    land_melee_positions(next, si, tray);
+    land_melee_positions(next, ti, tray);
+    let hints = vec![band.to_string(), "step".into(), rule.into(), RETREATING_STRIKE_REACH_IN.to_string()];
+    let Some(answer) = tray.reach_free_hinted(&id, &key, hints) else { return true };
+    let name = &statics[next.roster.profile[ti]].name;
+    let moved = if answer == "stay" {
+        false
+    } else {
+        match apply_post_melee(next, t, (ti, si), name, (band.into(), false, rule), &answer, seams) {
+            Ok((cand, moved)) => { if moved { *next = cand; } moved }
+            Err(why) => { tray.refuse_free(&id, why); return true; }
+        }
+    };
+    if moved {
+        next.hit_and_run_round[ti] = next.round;
+        next.moved_round[ti] = next.round;
+        land_melee_positions(next, ti, tray);
+        let text = format!("{rule}: {name} steps up to {band}\" out of the melee");
+        shot.log.push(text.clone());
+        tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[ti], detail: None, text });
+        let mut targets: Vec<_> = enemy_gaps(next, ti).filter(|&(_, gap)| gap <= RETREATING_STRIKE_REACH_IN).collect();
+        targets.sort_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some(&(mut target, _)) = targets.first() {
+            let id = format!("post_melee:{key}:target");
+            if targets.len() > 1 && tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
+                let options = targets.iter().map(|&(u, _)| next.roster.keys[u].clone()).collect();
+                let Some(answer) = tray.reach_free_hinted(&id, &key, options) else { return true };
+                if answer != "auto" {
+                    let Some(&(chosen, _)) = targets.iter().find(|&&(u, _)| next.roster.keys[u] == answer) else {
+                        tray.refuse_free(&id, "Retreating Strike: pick an enemy within reach".into());
+                        return true;
+                    };
+                    target = chosen;
+                }
+            }
+            roll_retreating_strike(statics, next, (ti, target), seams, tray, shot, true);
+            return true;
+        }
+    }
+    let why = if moved { "ends its step out of reach" } else { "stays put" };
+    let text = format!("Retreating Strike: {name} {why} — no strike");
+    shot.log.push(text.clone());
+    say_rule(tray, "retreating_strike", next.player[ti], || text);
+    true
+}
+
 /// `EPOCH_117_DEFENDER_STEP` - the CHARGED unit's once-per-round Hit & Run step after the melee it was charged in (the
 /// table's `_run_human_attack` tail, now for every charge): the same step and the same Retreating Strike the acting unit
-/// takes, with `after_shoot = false` (the full rule or the Fighter half). Every exit that is not "the unit does not carry
-/// the rule / is gone / used it this round" says one line: the step, a refusal (the mixed unit, UX-19; nowhere to step),
-/// or - when the intent says `no_defender_step` - that its player moves it (no core step, the round's use stays open).
-fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
+/// takes, with `after_shoot = false` (the full rule or the Fighter half). With `no_defender_step` the player moves
+/// the unit. From epoch 199, an available Retreating Strike lets the owner supply the step here. Otherwise the
+/// announcement leaves the round's use open.
+fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
     let ut = &statics[next.roster.profile[ti]];
     let carries = ut.hit_and_run_active || ut.hit_and_run_fighter_active;
     if next.alive[ti] <= 0 || next.hit_and_run_round[ti] == next.round {
         return;
     }
     let (rule, band) = if !ut.hit_and_run_rule.is_empty() {
-        (ut.hit_and_run_rule.clone(), ut.hit_and_run_move_in.to_string())
+        (ut.hit_and_run_rule.as_str(), ut.hit_and_run_move_in)
     } else {
-        ((if ut.hit_and_run_active { "Hit & Run" } else { "Hit & Run Fighter" }).to_string(), HIT_AND_RUN_MOVE_IN.to_string())
+        (if ut.hit_and_run_active { "Hit & Run" } else { "Hit & Run Fighter" }, HIT_AND_RUN_MOVE_IN)
     };
     let mut said = Vec::new();
     // (line, its rule tag): "hit_and_run" = the step, "hit_and_run_owner" = its player moves it (the normal rule for a
@@ -5700,6 +5760,11 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Sea
     } else if !carries {
         return;
     } else if tray.no_defender_step() {
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
+            if let Cover::Board(t) = cover {
+                if owner_retreat(statics, next, (si, ti), seams, t, (tray, shot), (rule, band)) { return; }
+            }
+        }
         (format!("{rule}: {} may step up to {band}\" out of the melee - its player moves it", ut.name), "hit_and_run_owner")
     } else if tray_hit_and_run_said(statics, next, ti, seams, cover, false, &mut said) {
         (format!("{rule}: {} steps up to {band}\" out of the melee", ut.name), "hit_and_run")
@@ -14565,7 +14630,7 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
 /// Validates and applies a player's `post_melee:<unit>` free answer (`<idx>:<x>,<y>,<z>;...` in living chain order:
 /// host then living joined heroes) against the allowance from the post-melee spots, `rest_illegal` and explicit >= 1"
 /// enemy separation. Returns `Ok((cand, moved_any))` or `Err(reason)`.
-fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wname: &str, (band_in, sep): (f64, bool), answer: &str, seams: Seams) -> Result<(State, bool), String> {
+fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wname: &str, (band_in, sep, label): (f64, bool, &str), answer: &str, seams: Seams) -> Result<(State, bool), String> {
     let chain = post_melee_chain(next, winner, seams.hero_attach);
     let flat: Vec<(usize, usize)> = chain.iter().flat_map(|&u| (0..next.positions[u].len()).map(move |m| (u, m))).collect();
     let mut cand = next.clone();
@@ -14586,7 +14651,6 @@ fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wna
         None if sep_146 => (band_in, false),
         None => (band_in, true),
     };
-    let label = if sep { "pull-back" } else { "consolidation" };
     let mut moved_any = false;
     for &(u, m) in &flat {
         let (a, b) = (next.positions[u][m], cand.positions[u][m]);
@@ -14685,7 +14749,8 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         tray.reach_free_hinted(&pm_id, &wkey, vec![hint_band, if sep { "pullback" } else { "consolidate" }.into()])
     }) {
         let (band_in, what) = if sep { (1.0, "moves back 1\" (the charger separates)") } else { (CONSOLIDATE_WIN_IN, "consolidates up to 3\" (enemy destroyed)") };
-        let (cand, moved) = match apply_post_melee(next, t, (winner, ti), &wname, (band_in, sep), &ans, seams) {
+        let label = if sep { "pull-back" } else { "consolidation" };
+        let (cand, moved) = match apply_post_melee(next, t, (winner, ti), &wname, (band_in, sep, label), &ans, seams) {
             Ok(v) => v,
             Err(why) => { if let Some((tray, _)) = dice.as_mut() { tray.refuse_free(&pm_id, why); } return; }
         };
@@ -17160,7 +17225,7 @@ fn resolve_with(
         }
         // `EPOCH_117_DEFENDER_STEP`: "being in melee" covers the charged unit too - after the charger's own step.
         if let (Some(ti), Some((tray, shot))) = (fought.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_117_DEFENDER_STEP)), dice.as_mut()) {
-            defender_step(statics, &mut next, ti, seams, cover, tray, shot);
+            defender_step(statics, &mut next, (si, ti), seams, cover, tray, shot);
         }
     }
     if !dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) {
