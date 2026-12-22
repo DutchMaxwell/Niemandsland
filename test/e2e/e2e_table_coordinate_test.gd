@@ -104,3 +104,24 @@ func test_host_rechecks_guest_choice_before_allowing_the_extra_activation() -> v
 	assert_str(t.main.hotseat_turn_refusal(1)).is_empty()
 	t.net.sync_unit_activation(friend.unit_id, true, 1)
 	assert_str(t.main.hotseat_turn_refusal(2)).is_empty()
+
+
+func test_interrupt_coordinate(seat: String, picked: bool, undo: bool, test_parameters := [
+		["H", false, false], ["H", true, false], ["H", false, true], ["H", true, true],
+		["O", false, false], ["O", true, false], ["O", false, true], ["O", true, true]]) -> void:
+	await _setup("gff", seat)
+	if not await _offer():
+		return
+	if picked:
+		assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+		assert_bool(friend.was_activated_via_coordinate()).is_true()
+	if undo:
+		t.main.radial_menu_controller.card_toggle_activation(bearer)
+		assert_bool(bearer.is_activated).is_false()
+	else:
+		t.main.opr_army_manager.advance_round()
+	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_zero()
+	assert_bool(friend.was_activated_via_coordinate()).is_false()
+	assert_int(t.count("Coordinate: hand-off cancelled")).is_equal(1)
+	assert_bool(await t.start(other)).is_true()
