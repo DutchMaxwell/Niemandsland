@@ -76,10 +76,11 @@ pub struct UnitSpec {
     #[serde(default)]
     pub skirmish: bool,
     #[serde(default)]
+    pub re_deploy: bool,
     /// Re-Deployment: this unit was already deployed again (a one-at-a-time caller says so): not picked again, and it
     /// counts against its side's cap.
+    #[serde(default)]
     pub re_deployed: bool,
-    pub re_deploy: bool,
     /// The registry entry's own `max_units` — `RulesRegistry.unit_param(gu,
     /// "Re-Deployment", "max_units", 2)` (solo_controller.gd:9778) via
     /// list_to_profile.py's `_rules_of_primitive`, the same read the

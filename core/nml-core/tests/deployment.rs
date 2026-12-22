@@ -3361,3 +3361,14 @@ fn redeployment_one_at_a_time_marks_and_counts_what_already_moved() {
     let both = keys.map(|k| first.contains(&k.to_string()) || second.contains(&k.to_string()));
     assert!(run(both, 1).is_empty(), "two moved: the cap of two is used up");
 }
+
+/// The Python side builds unit dicts without the Re-Deployment keys: both stay optional.
+#[test]
+fn a_unit_without_the_redeployment_keys_still_reads() {
+    let mut v = serde_json::to_value(UnitSpec::default()).unwrap();
+    let dict = v.as_object_mut().unwrap();
+    dict.remove("re_deploy");
+    dict.remove("re_deployed");
+    let spec: UnitSpec = serde_json::from_value(v).expect("an older dict reads");
+    assert!(!spec.re_deploy && !spec.re_deployed);
+}
