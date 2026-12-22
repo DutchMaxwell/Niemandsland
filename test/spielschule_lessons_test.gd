@@ -60,6 +60,24 @@ func test_prompts_identify_both_squads_by_their_opening_sides() -> void:
 						chapter.id, step.id, squad]).contains("%s (starts on the %s)" % [squad, side])
 
 
+func test_aof_scout_instructions() -> void:
+	var steps := SpielschuleLessons.steps_for("P-AOF-SCOUT")
+	var order := steps.map(func(step: Dictionary) -> String: return step.id)
+	assert_array(order).is_equal(["reserve", "ordinary", "order", "warning", "formation", "enemy", "scoring"])
+	var cues := [
+		["Chameleons", "Scout tray", "Start Deployment", "Roll off"],
+		["Geckos", "enemy Geckos", "Retry"],
+		["ordinary deployment", "before the first activation", "roll-off winner", "one unit", "enemy Chameleons"],
+		["rear base", "beyond 9\"", "warning", "Retry"],
+		["every base", "within 9\"", "deployment zone", "boundary"],
+		["more than 9\"", "non-Scout", "enemy Geckos", "enemy Chameleons", "Scouts", "exempt"],
+		["Unit placed", "within 3\"", "round one", "seize"],
+	]
+	for i in steps.size():
+		for cue in cues[i]:
+			assert_str(steps[i].text).contains(cue)
+
+
 func test_s02_has_three_steps() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-02")).has_size(3)
 

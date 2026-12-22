@@ -3118,6 +3118,7 @@ impl NmlCore {
         let mut d = VarDictionary::new();
         d.set("ring_m", r.ring_m);
         d.set("repel_m", r.repel_m);
+        d.set("edge_band_m", r.edge_band_m);
         d.set("beacon_m", r.beacon_m);
         d
     }
@@ -3946,6 +3947,14 @@ impl NmlCore {
             .iter()
             .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
             .collect()
+    }
+
+    /// Models per row of a Regiments unit of `start_models` in its book formation (`regiment::book_frontage`: AoF:
+    /// Regiments Advanced Rules v3.6.1, Unit Formations: 5 for 5 / 10, 3 for 3 / 6, our reading for the rest). The table
+    /// forms with it and refuses a re-rank in rules-automated play; it decides nothing.
+    #[func]
+    fn regiment_frontage(&self, start_models: i64) -> i64 {
+        i64::from(nml_core::regiment::book_frontage(usize::try_from(start_models).unwrap_or(0)))
     }
 
     /// Ordered passenger positions or an empty result if any model cannot fit.

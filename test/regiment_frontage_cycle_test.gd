@@ -11,6 +11,18 @@ const APPROX := Vector3(0.0001, 0.0001, 0.0001)
 const OPRArmyManagerScript = preload("res://scripts/opr_army_manager.gd")
 
 
+class _ObjectManagerStub:
+	extends Node3D
+	var _object_counter := 0
+
+
+class _FakeFrontageCore:
+	extends RefCounted
+
+	func regiment_frontage(_models: int) -> int:
+		return 4
+
+
 func _fps(n: int) -> Array:
 	var a: Array = []
 	for i in range(n):
@@ -42,7 +54,7 @@ func _tray() -> RegimentTray:
 
 ## Minimal OPRArmyManager wired for single-player (no network, no undo) cycle tests.
 func _army_manager() -> OPRArmyManager:
-	var om: Node3D = auto_free(Node3D.new())
+	var om: Node3D = auto_free(_ObjectManagerStub.new())
 	om.name = "ObjectManager"
 	add_child(om)
 	var am: OPRArmyManager = auto_free(OPRArmyManagerScript.new())
@@ -162,3 +174,61 @@ func test_frontage_action_redo_reapplies_width() -> void:
 	# Regiment companion stayed in sync through redo.
 	var regiment := tray.get_meta("regiment") as Regiment
 	assert_int(regiment.frontage).is_equal(2)
+
+
+# ===== book formation (3.5.1 and 3.6.1 alike) =====
+
+
+func test_the_core_door_answers_the_book_frontage() -> void:
+	var core: Object = CoreActivation.rules_core()
+	(
+		assert_bool(core != null and core.has_method("regiment_frontage"))
+		. override_failure_message("the core has no regiment_frontage door")
+		. is_true()
+	)
+	if core == null or not core.has_method("regiment_frontage"):
+		return
+	for pair in [[10, 5], [6, 3], [15, 5]]:
+		(
+			assert_int(int(core.call("regiment_frontage", pair[0])))
+			. override_failure_message("%d models" % pair[0])
+			. is_equal(pair[1])
+		)
+
+
+func test_form_regiment_takes_its_frontage_from_the_core_door() -> void:
+	var am := _army_manager()
+	var gu := _game_unit(10)
+	var real_core: Object = AiEv.core
+	AiEv.core = _FakeFrontageCore.new()
+	var regiment: Regiment = am.form_regiment(gu)
+	AiEv.core = real_core
+	assert_object(regiment).is_not_null()
+	if regiment == null:
+		return
+	(
+		assert_int((regiment.tray as RegimentTray).frontage)
+		. override_failure_message("form_regiment ignored the core door")
+		. is_equal(4)
+	)
+
+
+func test_form_regiment_stands_in_the_book_formation() -> void:
+	var am := _army_manager()
+	for shape in [[10, 5, 2], [6, 3, 2], [15, 5, 3]]:
+		var gu := _game_unit(shape[0], "book_%d" % shape[0])
+		var regiment: Regiment = am.form_regiment(gu)
+		assert_object(regiment).is_not_null()
+		if regiment == null:
+			continue
+		var tray := regiment.tray as RegimentTray
+		(
+			assert_int(tray.frontage)
+			. override_failure_message("%d models frontage" % shape[0])
+			. is_equal(shape[1])
+		)
+		(
+			assert_int(RegimentFormation.rank_count(shape[0], tray.frontage))
+			. override_failure_message("%d models ranks" % shape[0])
+			. is_equal(shape[2])
+		)
