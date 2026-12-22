@@ -44,6 +44,12 @@ static func spot_in_edge_strip(p: Vector3, r: float, table: Rect2, margin_m: flo
 		or table.end.y - (p.z - r) <= margin_m
 
 
+## The AI Ambush / Infiltrate arrival line (main._solo_ambush_arrival_text): the ring and, where the book sets one, the
+## edge band the rules core read for `unit`.
+static func ambush_arrival_text(main: Node, unit: GameUnit) -> String:
+	return main._solo_ambush_arrival_text(unit)
+
+
 ## The solo round start (Ambush arrivals, then the Reinforcement beat through the rules core).
 static func round_start(main: Node, round_number: int) -> void:
 	await main._solo_round_start(round_number)
