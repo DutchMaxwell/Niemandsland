@@ -668,6 +668,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 		ended = true
 		activation_committed.emit(game_unit)
 		coordinating = await _finish_table_activation(main_node, game_unit, slot)
+		if coordinating and not game_unit.is_activated:
+			return   # the round ended first: nothing of this End reaches the new round
 		_update_activated_markers(game_unit)
 		unit_activated.emit(game_unit)
 
@@ -681,12 +683,14 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 
 
 ## End and transport moves both settle withdrawal before offering a follow-up.
-## A pending Coordinate choice owns the handover and the activation broadcast.
+## A pending Coordinate choice owns the handover and the activation broadcast. True: the caller hands over nothing.
 func _finish_table_activation(main_node: Node, unit: GameUnit, slot: int) -> bool:
 	if main_node == null:
 		return false
 	if main_node.has_method("hotseat_offer_ambush_redeploy"):
 		await main_node.call("hotseat_offer_ambush_redeploy", unit)
+		if not unit.is_activated:   # the round moved on under the question and cleared the activation
+			return true
 	if main_node.has_method("hotseat_offer_coordinate") and main_node.hotseat_offer_coordinate(unit):
 		return true
 	if main_node.has_method("hotseat_record_activation"):
@@ -2917,6 +2921,8 @@ func _consume_transport_activation(unit: GameUnit, verb: String) -> void:
 	var main_node := get_node_or_null("/root/Main")
 	var slot := int(unit.unit_properties.get("player_id", 1))
 	var coordinating := await _finish_table_activation(main_node, unit, slot)
+	if coordinating and not unit.is_activated:
+		return
 	if network_manager and not coordinating:
 		network_manager.broadcast_unit_activation(unit)
 	unit_activated.emit(unit)
