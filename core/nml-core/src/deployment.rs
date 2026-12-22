@@ -3554,11 +3554,12 @@ fn coherency_linked(a: &SettleShape, b: &SettleShape) -> bool {
 
 /// Per-model settle geometry for one spec, expanded in `_deploy_models` order
 /// (:10239-10245 — host models first, then each attached hero's).
-pub fn settle_shape_geoms(spec: &UnitSpec) -> Vec<SettleShapeGeom> {
+pub fn settle_shape_geoms(spec: &UnitSpec, rules_epoch: u32) -> Vec<SettleShapeGeom> {
     let mut out = Vec::new();
+    let turn = f64::from(crate::geom::base_turn(spec.facing_rad as f32, rules_epoch));
     for g in &spec.model_shapes {
         for _ in 0..g.n {
-            out.push(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, spec.facing_rad));
+            out.push(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, turn));
         }
     }
     out
@@ -3637,14 +3638,14 @@ impl SettleShape {
 
 /// `SeparationChecker._support_extent` (:307-319) — distance (metres) from the
 /// shape's centre to its boundary along unit-direction `dir`: round exact;
-/// oval the ellipse support, `dir.rotated(-yaw)` computed in f32 (Vector2 is
+/// oval the ellipse support, `dir.rotated(yaw)` computed in f32 (Vector2 is
 /// real_t — the angle narrows BEFORE the f32 sin/cos), then the formula in f64
 /// with the table's left-to-right product order.
 fn support_extent(shape: &SettleShape, dir: [f32; 2]) -> f64 {
     if !shape.oval {
         return shape.radius;
     }
-    let ang = -shape.yaw;
+    let ang = shape.yaw;
     let (sn, c) = (ang.sin(), ang.cos());
     let lx = (dir[0] * c - dir[1] * sn) as f64;
     let ly = (dir[0] * sn + dir[1] * c) as f64;
@@ -4174,7 +4175,7 @@ pub fn settle_units_at(specs: &[UnitSpec], sd: &SideDeploy, zone: &Rect, rules_e
         .map(|(si, s)| {
             let pi = place_at[&s.key];
             let p = &sd.placements[pi];
-            let geoms = settle_shape_geoms(&specs[si]);
+            let geoms = settle_shape_geoms(&specs[si], rules_epoch);
             assert_eq!(
                 geoms.len(), p.models.len(),
                 "unit {}: model_shapes sum {} != model_count {}",
@@ -5533,10 +5534,10 @@ pub struct JudgedBase {
 }
 
 impl JudgedBase {
-    fn shape(&self) -> SettleShape {
+    fn shape(&self, rules_epoch: u32) -> SettleShape {
         SettleShape {
             center: [self.pos.0 as f32, self.pos.1 as f32], y_in: 0.0, oval: self.oval, radius: self.radius,
-            semi_x: self.semi_x, semi_z: self.semi_z, yaw: self.yaw,
+            semi_x: self.semi_x, semi_z: self.semi_z, yaw: crate::geom::base_turn(self.yaw, rules_epoch),
         }
     }
 }
@@ -5570,7 +5571,7 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
         let mut best: Option<(f64, usize)> = None;
         for m in unit {
             for (k, e) in enemies.iter().enumerate() {
-                let gap = edge_distance_in(&m.shape(), &e.shape());
+                let gap = edge_distance_in(&m.shape(rules_epoch), &e.shape(rules_epoch));
                 if best.is_none_or(|(g, _)| gap < g) {
                     best = Some((gap, k));
                 }

@@ -3635,6 +3635,13 @@ impl NmlCore {
         PackedFloat64Array::from(&[reach_in, if within { 1.0 } else { 0.0 }][..])
     }
 
+    /// The turn a base standing at `rotation.y` = `yaw` is measured at (`geom::base_turn`): the table's own measuring and
+    /// drawing of an oval base (`SeparationChecker.turn_sign`) read it, so both sides turn a base the same way.
+    #[func]
+    fn base_turn(&self, yaw: f64, rules_epoch: i64) -> f64 {
+        f64::from(epoch_turn(yaw, rules_epoch))
+    }
+
     /// The nearest base-edge gap between two units (`nml_core::combat::contact_gap_in`, GF/AoF Advanced Rulebook v3.6.0
     /// p.5 closest model to closest model, base to base; p.9 the vertical strike reach). `a` / `b`: each unit's living
     /// models with its joined heroes' as 8-number rows `[x, y, z, oval (0 / 1), radius, semi_x, semi_z, yaw]` (world
@@ -3644,7 +3651,7 @@ impl NmlCore {
     fn melee_gap(&self, a: PackedFloat64Array, b: PackedFloat64Array, in_reach: bool, rules_epoch: i64) -> PackedFloat64Array {
         use nml_core::combat::{contact_gap_in, melee_reach_in};
         let vertical = in_reach.then(|| melee_reach_in(u32::try_from(rules_epoch).unwrap_or(0)).1);
-        let (gap, height) = contact_gap_in(&contact_bases(&a), &contact_bases(&b), vertical);
+        let (gap, height) = contact_gap_in(&contact_bases(&a, rules_epoch), &contact_bases(&b, rules_epoch), vertical);
         PackedFloat64Array::from(&[gap, height][..])
     }
 
@@ -3652,8 +3659,8 @@ impl NmlCore {
     /// Melee: a charge closes it). Rows as [`Self::melee_gap`]. Answers `[gap_in, i, j]`: the edge-to-edge gap and the row
     /// index of each base of the pair; `[INF, -1, -1]` when either side has no row.
     #[func]
-    fn nearest_contact_pair(&self, a: PackedFloat64Array, b: PackedFloat64Array) -> PackedFloat64Array {
-        let (gap, i, j) = nml_core::combat::nearest_contact_pair(&contact_bases(&a), &contact_bases(&b), None)
+    fn nearest_contact_pair(&self, a: PackedFloat64Array, b: PackedFloat64Array, rules_epoch: i64) -> PackedFloat64Array {
+        let (gap, i, j) = nml_core::combat::nearest_contact_pair(&contact_bases(&a, rules_epoch), &contact_bases(&b, rules_epoch), None)
             .map_or((f64::INFINITY, -1.0, -1.0), |(g, i, j)| (g, i as f64, j as f64));
         PackedFloat64Array::from(&[gap, i, j][..])
     }
@@ -3663,7 +3670,7 @@ impl NmlCore {
     /// no enemy row: every striker row counts. The table's strike count and the AI's "can it strike" read this.
     #[func]
     fn melee_strikers(&self, striker: PackedFloat64Array, enemy: PackedFloat64Array, rules_epoch: i64) -> i64 {
-        nml_core::combat::striking_bases(&contact_bases(&striker), &contact_bases(&enemy),
+        nml_core::combat::striking_bases(&contact_bases(&striker, rules_epoch), &contact_bases(&enemy, rules_epoch),
             u32::try_from(rules_epoch).unwrap_or(0))
     }
 
@@ -3680,7 +3687,7 @@ impl NmlCore {
     /// `EPOCH_73_V36` or when no live base pair exists (`INF`), else the flat nearest base-edge gap across `a` and `b`.
     #[func]
     fn charge_from_in(&self, a: PackedFloat64Array, b: PackedFloat64Array, centre_in: f64, rules_epoch: i64) -> f64 {
-        nml_core::combat::charge_from_distance_in(&contact_bases(&a), &contact_bases(&b), centre_in, u32::try_from(rules_epoch).unwrap_or(0))
+        nml_core::combat::charge_from_distance_in(&contact_bases(&a, rules_epoch), &contact_bases(&b, rules_epoch), centre_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// Roster indices in target order. Sight may re-enter this core, so do not borrow it across the call.
@@ -3696,7 +3703,7 @@ impl NmlCore {
                 reserve: plain::flag(&d.get("reserve").unwrap_or_default()),
                 attached: plain::flag(&d.get("attached").unwrap_or_default()),
                 conduit_in: d.get("conduit_in").map(|v| plain::num(&v)),
-                bases: contact_bases(&bases),
+                bases: contact_bases(&bases, plain::int(&request.get("epoch").unwrap_or_default())),
                 unit: plain::int(&d.get("of").unwrap_or_default()),
                 shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
                 conduit_needs_steady: d.get("steady").map(|v| plain::flag(&v)).unwrap_or(true),
@@ -3760,12 +3767,13 @@ impl NmlCore {
     #[func]
     fn regroup_required(&self, query_json: GString, system: GString, rules_epoch: i64, regiment: bool) -> bool {
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
-        let bases = coherency_bases(&q, true);
+        let bases = coherency_bases(&q, true, rules_epoch);
         nml_core::coherency::regroup_required(&bases, &system.to_string(), u32::try_from(rules_epoch).unwrap_or(0), regiment)
     }
 
     /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
-    /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
+    /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in",
+    /// "rules_epoch"}`, `yaw` = Godot's `rotation.y`, measured as `geom::base_turn` reads it at that epoch;
     /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",
     /// "main_pick": "largest" | "tie_first_model", "isolated": [[i, nearest (-1 = none), gap_in]...], "spread": [] or
     /// [a, b, gap_in, max_in], "links": [[i, j]...] (every linked pair, i < j: the chain the visualiser draws)}`.
@@ -3773,7 +3781,7 @@ impl NmlCore {
     fn unit_coherency(&self, query_json: GString) -> VarDictionary {
         use nml_core::coherency::{linked, unit_report};
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
-        let bases = coherency_bases(&q, true);
+        let bases = coherency_bases(&q, true, q["rules_epoch"].as_i64().unwrap_or(0));
         let slack = q["slack_in"].as_f64().unwrap_or(0.0);
         let rep = unit_report(&bases, q["max_chain_in"].as_f64().unwrap_or(9.0), slack);
         let mut out = VarDictionary::new();
@@ -6643,7 +6651,12 @@ fn step_seams(base: Seams) -> Seams {
     nml_core::plan::table_step_seams(base)
 }
 
-fn coherency_bases(q: &serde_json::Value, standing_height: bool) -> Vec<nml_core::coherency::Base> {
+/// A door row's `yaw` (Godot's `rotation.y`) as the turn its base is measured at (`geom::base_turn`).
+fn epoch_turn(yaw: f64, rules_epoch: i64) -> f32 {
+    nml_core::geom::base_turn(yaw as f32, u32::try_from(rules_epoch).unwrap_or(0))
+}
+
+fn coherency_bases(q: &serde_json::Value, standing_height: bool, rules_epoch: i64) -> Vec<nml_core::coherency::Base> {
     use nml_core::coherency::Base;
     use nml_core::geom::BaseShape;
     let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
@@ -6654,7 +6667,7 @@ fn coherency_bases(q: &serde_json::Value, standing_height: bool) -> Vec<nml_core
             y_in: if standing_height { num(b, 2) / nml_core::IN2M } else { 0.0 },
             r: num(b, 3) / nml_core::IN2M,
             shape: if w > 0.0 && d > 0.0 && w != d {
-                BaseShape::Oval { w_mm: w, d_mm: d, yaw: num(b, 6) as f32 }
+                BaseShape::Oval { w_mm: w, d_mm: d, yaw: epoch_turn(num(b, 6), rules_epoch) }
             } else {
                 BaseShape::Round
             },
@@ -6663,11 +6676,11 @@ fn coherency_bases(q: &serde_json::Value, standing_height: bool) -> Vec<nml_core
 }
 
 /// Unpacks 8-number base rows `[x, y, z, oval, radius, semi_x, semi_z, yaw]` for `melee_gap` and `charge_from_in`.
-fn contact_bases(rows: &PackedFloat64Array) -> Vec<nml_core::combat::ContactBase> {
+fn contact_bases(rows: &PackedFloat64Array, rules_epoch: i64) -> Vec<nml_core::combat::ContactBase> {
     use nml_core::geom::Footprint;
     rows.as_slice().as_chunks::<8>().0.iter().map(|m| nml_core::combat::ContactBase {
         at: [m[0], m[1], m[2]],
-        foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: m[7] as f32 } } else { Footprint::Round(m[4]) },
+        foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: epoch_turn(m[7], rules_epoch) } } else { Footprint::Round(m[4]) },
     }).collect()
 }
 
