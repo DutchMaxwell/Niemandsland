@@ -164,6 +164,8 @@ fn the_last_base_must_be_fully_inside_the_deployment_band() {
     }
 }
 
+const NOW: u32 = crate::acts::CURRENT_RULES_EPOCH;
+
 /// Vanguard (GF / AoF army books v3.6.1): fully within 9" of where it was deployed, so the far rim counts and 9" itself is
 /// inside; each model is measured from its own spot, whatever drags led there.
 #[test]
@@ -171,19 +173,19 @@ fn a_vanguard_placement_keeps_every_base_within_9_in_of_its_deployed_spot() {
     let r_in = R / IN;
     let from = [(0.0, -18.0 * IN), (2.0 * IN, -18.0 * IN)];
     let at = |dz: f64| [base(0.0, -18.0 + dz), base(2.0, -18.0 + dz)];
-    assert_eq!(vanguard_place_break(&at(9.0 - r_in), &from, &[], 9.0), None, "the far rim on 9 in");
-    match vanguard_place_break(&at(9.0 - r_in + 0.01), &from, &[], 9.0) {
+    assert_eq!(vanguard_place_break(&at(9.0 - r_in), &from, &[], 9.0, NOW), None, "the far rim on 9 in");
+    match vanguard_place_break(&at(9.0 - r_in + 0.01), &from, &[], 9.0, NOW) {
         Some(VanguardBreak::TooFar { far_in, limit_in }) => assert!((far_in - 9.01).abs() < 1e-6 && limit_in == 9.0, "{far_in}"),
         other => panic!("{other:?}"),
     }
     // the second model alone walks 9 in away from its own spot: 9.6 in to its far rim, though it stands 7 in from the first one's
     let split = [base(0.0, -18.0), base(-7.0, -18.0)];
-    assert!(matches!(vanguard_place_break(&split, &from, &[], 9.0), Some(VanguardBreak::TooFar { .. })));
+    assert!(matches!(vanguard_place_break(&split, &from, &[], 9.0, NOW), Some(VanguardBreak::TooFar { .. })));
     // a square base of a regiment reaches with its corner
     let square = JudgedBase { square: true, semi_x: 0.5 * IN, semi_z: 0.5 * IN, ..base(0.0, -18.0 + 8.4) };
-    assert_eq!(vanguard_place_break(&[square], &from, &[], 9.0), None);
+    assert_eq!(vanguard_place_break(&[square], &from, &[], 9.0, NOW), None);
     let square = JudgedBase { pos: (0.0, (-18.0 + 8.5) * IN), ..square };
-    assert!(matches!(vanguard_place_break(&[square], &from, &[], 9.0), Some(VanguardBreak::TooFar { .. })), "9 in to the middle of its front, more to the corner");
+    assert!(matches!(vanguard_place_break(&[square], &from, &[], 9.0, NOW), Some(VanguardBreak::TooFar { .. })), "9 in to the middle of its front, more to the corner");
 }
 
 /// Over 9" from the enemy bases that count, base edge to base edge: exactly 9" is too close, and the nearest one is named.
@@ -192,11 +194,29 @@ fn a_vanguard_placement_keeps_over_9_in_from_the_enemies_that_count() {
     let from = [(0.0, -18.0 * IN)];
     let unit = [base(0.0, -12.0)];
     let foe = |gap_in: f64| base(0.0, -12.0 + gap_in + 2.0 * R / IN);
-    assert_eq!(vanguard_place_break(&unit, &from, &[foe(9.01), foe(20.0)], 9.0), None);
+    assert_eq!(vanguard_place_break(&unit, &from, &[foe(9.01), foe(20.0)], 9.0, NOW), None);
     for gap in [8.99, 3.0] {
-        match vanguard_place_break(&unit, &from, &[foe(20.0), foe(gap)], 9.0) {
+        match vanguard_place_break(&unit, &from, &[foe(20.0), foe(gap)], 9.0, NOW) {
             Some(VanguardBreak::EnemyGap { gap_in, enemy: 1, limit_in }) => assert!((gap_in - gap).abs() < 1e-4 && limit_in == 9.0, "{gap_in}"),
             other => panic!("{gap}: {other:?}"),
         }
     }
+}
+
+/// The gap runs to an enemy oval's edge as the game's epoch turns it (`geom::base_turn`), the number the ruler and the Scout gap give.
+#[test]
+fn a_vanguard_gap_reads_a_turned_oval_at_the_games_epoch() {
+    use crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE as TURNED;
+    let (short, long, dir) = (0.035, 0.0525, std::f64::consts::FRAC_1_SQRT_2);
+    let gap = |away_in: f64, epoch: u32| {
+        let away = away_in * IN + R + long;
+        let foe = JudgedBase { pos: (-away * dir, -away * dir), oval: true, semi_x: short, semi_z: long, yaw: std::f32::consts::FRAC_PI_4, ..base(0.0, 0.0) };
+        match vanguard_place_break(&[base(0.0, 0.0)], &[(0.0, 0.0)], &[foe], 9.0, epoch) {
+            Some(VanguardBreak::EnemyGap { gap_in, .. }) => gap_in,
+            _ => f64::INFINITY,
+        }
+    };
+    assert!((gap(8.0, TURNED) - 8.0).abs() < 1e-4, "its long end points at the unit: {}", gap(8.0, TURNED));
+    assert!((gap(8.0, TURNED - 1) - 8.0 - (long - short) / IN).abs() < 1e-4, "below it the opposite turn: {}", gap(8.0, TURNED - 1));
+    assert_eq!(gap(9.01, TURNED), f64::INFINITY);
 }

@@ -5699,14 +5699,14 @@ pub enum VanguardBreak {
 /// anywhere fully within `reach_in` of its position, over 9" from enemy units without the rule. `from` is where each model of
 /// `unit` was deployed, so several drags are one displacement; `enemies` are the bases that count (`scout_gap_foes`). Neither
 /// the zone nor a mission's gates bind it, as in the opponent's own `vanguard_free_place`.
-pub fn vanguard_place_break(unit: &[JudgedBase], from: &[(f64, f64)], enemies: &[JudgedBase], reach_in: f64) -> Option<VanguardBreak> {
+pub fn vanguard_place_break(unit: &[JudgedBase], from: &[(f64, f64)], enemies: &[JudgedBase], reach_in: f64, rules_epoch: u32) -> Option<VanguardBreak> {
     let far_in = unit.iter().zip(from)
         .flat_map(|(m, f)| m.outline().into_iter().map(|b| (v2_dist(b.pos, *f) + b.radius) / crate::IN2M))
         .fold(0.0, f64::max);
     if far_in > reach_in + 1e-6 {
         return Some(VanguardBreak::TooFar { far_in, limit_in: reach_in });
     }
-    let gaps = enemies.iter().enumerate().flat_map(|(enemy, e)| unit.iter().map(move |m| (m.gap_in(e), enemy)));
+    let gaps = enemies.iter().enumerate().flat_map(|(enemy, e)| unit.iter().map(move |m| (m.gap_in(e, rules_epoch), enemy)));
     gaps.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|g| g.0 <= VANGUARD_GAP_IN)
         .map(|(gap_in, enemy)| VanguardBreak::EnemyGap { gap_in, enemy, limit_in: VANGUARD_GAP_IN })
 }

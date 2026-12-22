@@ -4127,7 +4127,7 @@ impl NmlCore {
         let (kept, foes) = counted_foes(&q, block_on);
         let mut d = VarDictionary::new();
         let unit = judged_bases(&q["unit"], block_on);
-        let kind = match nml_core::deployment::vanguard_place_break(&unit, &from, &foes, q["reach_in"].as_f64().unwrap_or(0.0)) {
+        let kind = match nml_core::deployment::vanguard_place_break(&unit, &from, &foes, q["reach_in"].as_f64().unwrap_or(0.0), epoch) {
             None => match block_neighbour(&q, &unit, block_on) {
                 Some(DeployBreak::TooClose { gap_in, other }) => {
                     d.set("gap_in", gap_in);
