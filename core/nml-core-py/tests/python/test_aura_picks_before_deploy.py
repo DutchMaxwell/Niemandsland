@@ -52,5 +52,5 @@ def test_the_pre_deployment_picks_stand_at_deployment_end():
     assert sp._aura_picks_at_deploy(_Plain(), plain, {"a": {"Infiltrate Aura": ["b"]}}) == {"a": {"Infiltrate Aura": ["b"]}}
 
 
-def test_the_epoch_is_pending():
-    assert nml_core.EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT > nml_core.CURRENT_RULES_EPOCH
+def test_a_new_game_plays_the_released_epoch():
+    assert nml_core.EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT <= nml_core.CURRENT_RULES_EPOCH
