@@ -136,3 +136,42 @@ func test_two_players_at_one_table_are_asked_before_the_round_closes(timeout := 
 	assert_bool(carrier.is_activated).override_failure_message("the carrier is still spent").is_false()
 	assert_int(_main.opr_army_manager.current_round).override_failure_message("the round closed").is_equal(1)
 	assert_int(_main._hotseat_side_on_turn()).override_failure_message("the turn did not go to the carrier's side").is_equal(1)
+
+
+## The book lets the unit activate again in place of another one, so a player may also start a spent carrier on their
+## own turn: a "Second Wind" entry on its ring, a confirmation, then it is open (and no longer Fatigued).
+func test_on_their_turn_a_player_starts_a_spent_carrier_again(timeout := 120000) -> void:
+	_table([2])
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	carrier.is_fatigued = true
+	_unit(2, "Grenzer", P2_LINE)
+	var ids: Array = RadialMenu.solo_combat_items(carrier).map(func(i) -> String: return i.id)
+	assert_array(ids).override_failure_message("the spent carrier's ring offers no Second Wind: %s" % [ids]) \
+		.contains(["solo_second_wind"])
+	if not _main.has_method("solo_begin_second_wind"):
+		return
+
+	_main.solo_begin_second_wind(carrier)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("no confirmation:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	card.ok_button.pressed.emit()
+	await _runner.simulate_frames(10)
+
+	assert_bool(carrier.is_activated).is_false()
+	assert_bool(carrier.is_fatigued).override_failure_message("still Fatigued").is_false()
+	assert_str(_log_text()).contains("Missionary activates a SECOND time this round")
+
+
+func test_off_turn_a_second_wind_is_refused(timeout := 120000) -> void:
+	_table([])
+	var carrier := _carrier(2, "Missionary", P2_LINE)   # P1 is on turn at a fresh two-player table
+	_unit(1, "Grenzer", P1_LINE)
+	if not _main.has_method("solo_begin_second_wind"):
+		assert_bool(false).override_failure_message("the table has no Second Wind door").is_true()
+		return
+	_main.solo_begin_second_wind(carrier)
+	await _runner.simulate_frames(10)
+	assert_object(_card()).override_failure_message("asked off turn").is_null()
+	assert_bool(carrier.is_activated).is_true()
