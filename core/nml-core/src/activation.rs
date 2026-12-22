@@ -60,7 +60,9 @@ pub enum Input {
     /// [0, 0] = none. `wounds_start` = the activating unit's combined wounds (its models and joined heroes) at its activation start,
     /// as the table snapshotted them (a fact; `None` = no snapshot): the core counts what the unit took since from its own board
     /// (`taken_before_capture`), and `pre_melee[0]` is then the table's Dangerous wounds alone.
-    Paid { start: bool, dangerous: bool, beats: bool, surprise: bool, pre_melee: [i64; 2], wounds_start: Option<i64> },
+    /// `bounding_in` = the inches the table rolled at the start for the unit's Bounding family rule (`UnitStatic::bounding_place`:
+    /// Bounding, Wolfborn, Wave-Step, Rapid Blink ...); the unit moves by them on top of its band. 0 = none rolled.
+    Paid { start: bool, dangerous: bool, beats: bool, surprise: bool, pre_melee: [i64; 2], wounds_start: Option<i64>, bounding_in: f64 },
     /// The activation start alone, only directly after `Begin` and followed only by `Faces` and `Choice`: the core resolves
     /// Reanimation on the fed faces and stops (`step_activation`). Surprise Attack and the start's latch clears ride the action.
     Start,
@@ -603,8 +605,9 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's
 /// walked path this activation (world XZ metres, same order; empty = none). Literals: `..Default::default()`.
 /// `pose`: an AoF: Regiments block's end pose, which the core checks as a block from `PENDING_EPOCH_AOFR_BLOCK_MOVE`.
+/// `bounding_in`: the inches rolled at the activation's start (`Input::Paid`), on top of every band.
 #[derive(Debug, Clone, Default)]
-pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose> }
+pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: f64 }
 
 /// A regiment block's pose on the table: its front edge's centre (world metres) and the tray's Godot yaw.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -970,7 +973,7 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
     }
     let difficult = walk.difficult;
     let a = allowance(statics, state, si, seams, terrain);
-    let full = [a.advance, a.rush, a.charge][m];
+    let full = [a.advance, a.rush, a.charge][m] + drop.bounding_in;
     let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
     let y = if capped { DIFFICULT_MOVE_CAP_IN } else { full };
     // Rules-must-log: the drop names itself once (the biggest of the unit's models).
@@ -1344,11 +1347,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     // `Input::Casts`: the table paid the start (including Surprise Attack) and the Dangerous test; the tray stops after the cast slot, before the beats.
     let casts_alone = t.get(1) == Some(&Input::Casts);
     let (paid_start, paid_dangerous, paid_beats, paid_surprise, paid_pre_melee) = match t.get(1) {
-        Some(Input::Paid { start, dangerous, beats, surprise, pre_melee, wounds_start }) => (*start, *dangerous, *beats, *surprise,
+        Some(Input::Paid { start, dangerous, beats, surprise, pre_melee, wounds_start, .. }) => (*start, *dangerous, *beats, *surprise,
             [taken_before_capture(state, at, *wounds_start, pre_melee[0]), pre_melee[1]]),
         Some(Input::Casts) => (true, true, false, true, [0, 0]),
         _ => (false, false, false, false, [0, 0]),
     };
+    let paid_bounding_in = if let Some(Input::Paid { bounding_in, .. }) = t.get(1) { bounding_in.max(0.0) } else { 0.0 };
     let casts: Vec<CastInput> = t.iter().filter_map(|x| if let Input::Cast(c) = x { Some(c.clone()) } else { None }).collect();
     if paid_beats && !casts.is_empty() {
         return ActStep::Refused { index: 1, reason: "the table paid the pre-attack phase, so it cast already: no cast input".to_string() };
@@ -1553,7 +1557,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced: None, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
-        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose };
+        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
@@ -2816,7 +2820,7 @@ mod tests {
         let (st, mut statics) = mixed_line();
         statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 4, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
         let burst = |choice: Option<&str>| {
-            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None }, intent(HOLD, None)];
+            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 }, intent(HOLD, None)];
             t.extend(choice.map(|o| Input::Choice { id: ID.into(), option: o.into() }));
             loop {
                 match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
@@ -2849,7 +2853,7 @@ mod tests {
     /// RED: land the beat by `land_wounds_with` alone (no `land_beat_alloc`) -> no ask, the answer changes nothing.
     fn beat_alloc_case(statics: &[UnitStatic], st: &State, id: &str) {
         let run = |choice: Option<&str>| {
-            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None }, intent(HOLD, None)];
+            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 }, intent(HOLD, None)];
             t.extend(choice.map(|o| Input::Choice { id: id.into(), option: o.into() }));
             loop {
                 match step_activation(statics, st, "a", &Terrain::default(), seams(), &t, true) {
@@ -2884,7 +2888,7 @@ mod tests {
         let (st, mut statics) = mixed_line();
         statics[0].utility_buffs = vec![crate::unit::UtilityBuff { name: "Precision Debuff".into(), target: "enemy".into(), range_in: 60.0,
             max_targets: 1, hit_mod: -1, once: true, ..Default::default() }];
-        let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None }, intent(HOLD, None)];
+        let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 }, intent(HOLD, None)];
         let lines = loop {
             match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
                 ActStep::NeedRoll { faces, .. } => t.push(Faces(vec![6; faces])),
@@ -5864,7 +5868,7 @@ mod tests {
         let (mut st, stats) = squad_line();
         st.aircraft[0] = true;
         let go = |mid, rules_epoch, enforce| check_move(&stats, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default(),
-            &Drop { pose: None, mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
+            &Drop { pose: None, bounding_in: 0.0, mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])] }, enforce);
         assert_eq!(go([2.0, 0.0], 154, true), OK);
         let back = Input::Placed { pose: None, at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
         let steps = [Begin, back, intent(ADVANCE, None)];
@@ -6033,7 +6037,7 @@ mod tests {
     fn the_check_measures_the_walked_path() {
         let (st, statics) = squad_line();
         let go = |placed: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>>| {
-            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { pose: None, mode: ADVANCE, placed, trails }, true)
+            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { pose: None, bounding_in: 0.0, mode: ADVANCE, placed, trails }, true)
         };
         let corner = vec![[4.0 * INCHES_TO_METERS, 0.0, 4.0 * INCHES_TO_METERS]];
         assert_eq!(go(corner.clone(), vec![trail(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]])]), refusal("Squad: a model moved 8.0\" - the Advance allowance is 6.0\"."));
@@ -6053,7 +6057,7 @@ mod tests {
     #[test]
     fn a_door_landed_trail_is_inside_the_allowance_and_a_players_drop_is_not() {
         let (st, statics) = squad_line();
-        let drop = |d: f64| Drop { pose: None, mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] };
+        let drop = |d: f64| Drop { pose: None, bounding_in: 0.0, mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] };
         let landed = |d: f64, enforce| check_landed_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
         let dragged = |d: f64, enforce| check_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
         let over = |x: &str| refusal(&format!("Squad: a model moved {x}\" - the Advance allowance is 6.0\"."));
@@ -6075,7 +6079,7 @@ mod tests {
         let (mut st, mut statics) = squad_line();
         let go = |st: &State, statics: &[UnitStatic], mode, placed: Vec<[f64; 3]>| {
             let trails = vec![trail(&[[0.0, 0.0], [4.0, 0.0]])];
-            check_move(statics, st, 0, seams(), &Terrain::default(), &Drop { pose: None, mode, placed, trails }, true)
+            check_move(statics, st, 0, seams(), &Terrain::default(), &Drop { pose: None, bounding_in: 0.0, mode, placed, trails }, true)
         };
         let mismatch = refusal("trail does not match the placed model");
         statics[0].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
@@ -6113,7 +6117,7 @@ mod tests {
         let (mut st, statics) = squad_line();
         let t = container_board();
         let go = |st: &State, mode, epoch| {
-            let drop = Drop { pose: None, mode, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0]])] };
+            let drop = Drop { pose: None, bounding_in: 0.0, mode, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0]])] };
             check_move(&statics, st, 0, Seams { rules_epoch: epoch, ..seams() }, &t, &drop, true)
         };
         assert_eq!(go(&st, ADVANCE, 75), refusal("Squad: a model moved 6.5\" - the Advance allowance is 6.0\"."));
@@ -6145,7 +6149,7 @@ mod tests {
         let go = |st: &State, a: f64, b: f64, enforce| {
             let placed = vec![[a * INCHES_TO_METERS, 0.0, 0.0], [b * INCHES_TO_METERS, 0.0, 6.0 * INCHES_TO_METERS]];
             let trails = vec![trail(&[[0.0, 0.0], [a, 0.0]]), trail(&[[0.0, 6.0], [b, 6.0]])];
-            check_move(&statics, st, 0, seams(), &t, &Drop { pose: None, mode: RUSH, placed, trails }, enforce)
+            check_move(&statics, st, 0, seams(), &t, &Drop { pose: None, bounding_in: 0.0, mode: RUSH, placed, trails }, enforce)
         };
         let over = "Squad: a model moved 8.0\" - the Rush allowance is 6.0\" in Difficult terrain.";
         assert_eq!(go(&st, 5.0, 8.0, true), refusal(over));
@@ -6194,6 +6198,27 @@ mod tests {
         let (ActStep::Done { state: a, lines: la, .. }, ActStep::Done { state: b, lines: lb, .. }) = (ask(5.9, None, true), ask(5.9, None, false)) else { panic!("5.9\" resolves") };
         assert!(la.iter().all(|l| l.rule != "move_overrun"));
         assert_eq!((a, la), (b, lb));
+    }
+
+    /// The inches rolled at the activation's start (`Input::Paid { bounding_in }`: Bounding, Wolfborn, Wave-Step, Rapid Blink)
+    /// come on top of the band, and Difficult ground still caps the whole move at 6". RED: the check without them -> the 8"
+    /// Advance with 2" rolled is refused; the inches added after the cap -> 8" through the forest passes.
+    #[test]
+    fn step_activation_takes_the_inches_rolled_at_the_start() {
+        let (st, statics) = squad_line();
+        let ask = |d: f64, bounding_in: f64, t: &Terrain| step_activation(&statics, &st, "a", t, seams(), &[Begin,
+            Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in },
+            placed(east(d)), intent(ADVANCE, None)], true);
+        let refused = |r: ActStep, reason: &str| match r {
+            ActStep::Refused { index, reason: got } => assert_eq!((index, got.as_str()), (2, reason)),
+            other => panic!("expected {reason:?}, got {other:?}"),
+        };
+        let open = Terrain::default();
+        assert!(matches!(ask(8.0, 2.0, &open), ActStep::Done { .. }), "6\" and the 2\" rolled");
+        refused(ask(8.2, 2.0, &open), "Squad: a model moved 8.2\" - the Advance allowance is 8.0\".");
+        refused(ask(8.0, 0.0, &open), "Squad: a model moved 8.0\" - the Advance allowance is 6.0\".");
+        refused(ask(8.0, -2.0, &open), "Squad: a model moved 8.0\" - the Advance allowance is 6.0\".");
+        refused(ask(8.0, 2.0, &forest_bar_board()), "Squad: a model moved 8.0\" - the Advance allowance is 6.0\" in Difficult terrain.");
     }
 
     /// R2: "a" and "b" both named "Riflemen" (a mirror match). "a" stands in Dangerous terrain (x 3..6") with two
@@ -6252,7 +6277,7 @@ mod tests {
     #[test]
     fn a_trailless_drop_is_checked_along_its_straight_line() {
         let (st, statics) = squad_line();
-        let go = |t: &Terrain, mode, placed, trails| check_move(&statics, &st, 0, seams(), t, &Drop { pose: None, mode, placed, trails }, true);
+        let go = |t: &Terrain, mode, placed, trails| check_move(&statics, &st, 0, seams(), t, &Drop { pose: None, bounding_in: 0.0, mode, placed, trails }, true);
         let climb = refusal("Squad: a model moved 6.5\" - the Advance allowance is 6.0\".");
         assert_eq!(go(&container_board(), ADVANCE, east(4.0), vec![]), climb);
         assert_eq!(go(&container_board(), ADVANCE, east(4.0), vec![trail(&[[0.0, 0.0]])]), climb, "one point is no trail");
@@ -6273,8 +6298,8 @@ mod tests {
         refused(&[Input::Casts], 0, "the activation was not started");
         refused(&[Begin, intent(HOLD, None), Input::Casts], 2, "the activation's casts alone are asked right after the start");
         refused(&[Begin, Input::Casts, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None }], 2, "what the table paid is said right after the start");
+        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
+        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 }], 2, "what the table paid is said right after the start");
         refused(&[Begin, Input::Casts, intent(HOLD, None)], 2, only);
         refused(&[Begin, Input::Casts, placed(vec![])], 2, only);
         refused(&[Begin, Input::Casts, Cancel], 2, only);

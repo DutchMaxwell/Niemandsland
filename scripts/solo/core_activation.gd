@@ -2536,6 +2536,10 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	var paid_entry := {"t": "paid", "start": true, "dangerous": paid, "beats": paid}
 	if report.has("core_surprise"):
 		paid_entry["surprise"] = false   # the body left the Surprise Attack burst to this call (absent = `start`)
+	# the inches the unit rolled at its start (Bounding, Wolfborn, Wave-Step, Rapid Blink): the move below holds them, so the
+	# core's move check has to know them
+	if float(report.get("bounding_in", 0.0)) > 0.0:
+		paid_entry["bounding_in"] = float(report["bounding_in"])
 	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}]
 	if intent.has("teleport") and report.has("teleport_space"):
 		tape.append(report["teleport_space"])
