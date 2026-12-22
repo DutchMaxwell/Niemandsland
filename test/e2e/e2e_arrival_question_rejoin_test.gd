@@ -57,6 +57,21 @@ func test_the_host_asks_the_returning_guest_again() -> void:
 	assert_int(_sent("request_ambush_turn")).override_failure_message("an answered question is asked again").is_equal(2)
 
 
+## The guest was away for most of the host's waiting time: asked again, it has the whole time to place its unit.
+func test_the_returning_guest_has_the_whole_time_again() -> void:
+	await _setup(true)
+	t.net._rejoined_peers[GUEST] = true
+	t.net.peer_version_validated.connect(Callable(t.main, "_on_peer_version_validated"))
+	t.main.set("_ambush_turn_timeout_s", 2.0)
+	Reserve.online_ambush_arrivals(t.main, ROUND, 2)
+	await get_tree().create_timer(1.5).timeout
+	await _guest_returns()
+	await get_tree().create_timer(1.5).timeout
+	assert_int(t.count("P2 Ambush (round 2): no answer")).override_failure_message("the time the guest was away counted against it").is_zero()
+	await get_tree().create_timer(1.5).timeout
+	assert_int(t.count("P2 Ambush (round 2): no answer")).override_failure_message("the host waits for ever").is_equal(1)
+
+
 func test_the_guest_is_asked_on_its_new_table() -> void:
 	await _setup(false)
 	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():   # only models that stand as spawned ones are sent
