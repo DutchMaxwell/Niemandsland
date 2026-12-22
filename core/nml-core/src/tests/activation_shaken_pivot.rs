@@ -1,0 +1,188 @@
+use super::{tests::intent, *};
+use crate::acts::PENDING_EPOCH_AOFR_SHAKEN_PIVOT as PIVOT;
+use crate::sim::tests::volley_landings::volley_line;
+use crate::{regiment::block, state::RegimentPose};
+use std::rc::Rc;
+
+fn line(system: &str) -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = volley_line();
+    let profile = &mut Rc::get_mut(&mut st.profiles).unwrap().list[0];
+    profile.game_system = system.into();
+    (profile.base_w_mm, profile.base_d_mm) = (25.0, 25.0);
+    statics[0].name = "Guard".into();
+    statics[0].model_count = 2;
+    st.shaken[0] = true;
+    (st.wounds[0], st.alive[0]) = (vec![1; 2], 2);
+    Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 2];
+    st.positions[0] = vec![[0.9875, 0.0, 0.5], [1.0125, 0.0, 0.5]];
+    st.positions[1] = vec![[1.0, 0.0, 0.475]];
+    st.regiment = vec![None; 4];
+    st.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [1.0, 0.0, 0.5125], frontage: 2, start_models: 2 });
+    (st, statics)
+}
+
+fn seams(rules_epoch: u32) -> Seams {
+    Seams { rules_epoch, tray_exact: true, hero_attach: true, ..Default::default() }
+}
+
+fn idle(st: &State, statics: &[UnitStatic], epoch: u32, order: Option<&str>) -> ActStep {
+    let mut t = vec![Input::Begin, intent(HOLD, None)];
+    if let Some(option) = order {
+        t.push(Input::Choice { id: "shaken_pivot:a".into(), option: option.into() });
+    }
+    step_activation(statics, st, "a", &Terrain::default(), seams(epoch), &t, true)
+}
+
+#[track_caller]
+fn done(step: ActStep) -> (State, Vec<LogLine>) {
+    let ActStep::Done { state, lines, landings, volley_fired, .. } = step else {
+        panic!("expected idle recovery, got {step:?}")
+    };
+    assert!(state.activated[0] && !state.shaken[0] && !volley_fired && landings.is_empty());
+    (state, lines)
+}
+
+#[track_caller]
+fn close(actual: [f64; 3], expected: [f64; 3]) {
+    assert!(actual.into_iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-12), "{actual:?} vs {expected:?}");
+}
+
+#[test]
+fn the_epoch_opens_one_signed_pivot_about_the_block_centre() {
+    let (st, statics) = line("aofr");
+    assert_eq!(PIVOT, 214);
+    assert!(matches!(idle(&st, &statics, PIVOT - 1, Some("pivot:90")), ActStep::Refused { index: 2, .. }));
+    let (old, _) = done(idle(&st, &statics, PIVOT - 1, None));
+    assert_eq!((&old.positions, &old.regiment), (&st.positions, &st.regiment));
+    for d in [90.0_f64, -90.0, -22.5] {
+        let (after, lines) = done(idle(&st, &statics, PIVOT, Some(&format!("pivot:{d}"))));
+        let b = block(&after, 0).unwrap();
+        close(b.centre, [1.0, 0.0, 0.5]);
+        assert!((b.facing_rad - d.to_radians()).abs() < 1e-12);
+        let (s, c) = d.to_radians().sin_cos();
+        close(after.positions[0][0], [1.0 - c * 0.0125, 0.0, 0.5 + s * 0.0125]);
+        close(after.positions[0][1], [1.0 + c * 0.0125, 0.0, 0.5 - s * 0.0125]);
+        close(after.positions[1][0], [1.0 - s * 0.025, 0.0, 0.5 - c * 0.025]);
+        assert_eq!(after.positions[2..], st.positions[2..]);
+        let turns: Vec<_> = lines.into_iter().filter(|l| l.rule == "shaken").map(|l| l.text).collect();
+        assert_eq!(turns, [format!("Shaken: Guard turns {d} degrees and stays idle")]);
+    }
+}
+
+#[test]
+fn refuses_an_excessive_or_invalid_turn() {
+    let (st, statics) = line("aofr");
+    for answer in ["pivot:91", "pivot:-90.01", "pivot:360", "pivot:NaN", "pivot:inf", "pivot:no", "move:10"] {
+        let step = idle(&st, &statics, PIVOT, Some(answer));
+        assert!(matches!(&step, ActStep::Refused {index: 2, reason} if reason.contains("90")), "{answer} {step:?}");
+    }
+}
+
+#[test]
+fn immobile_refuses_the_order_and_recovers_without_turning() {
+    for source in ["flag", "printed", "grant"] {
+        let (mut st, mut statics) = line("aofr");
+        let profile = &mut Rc::get_mut(&mut st.profiles).unwrap().list[0];
+        match source {
+            "printed" => profile.special_rules.push("Immobile".into()),
+            "grant" => profile.item_grants.push("Immobile".into()),
+            _ => statics[0].unmovable = true,
+        }
+        assert!(matches!(idle(&st, &statics, PIVOT, Some("pivot:45")),
+            ActStep::Refused {index: 2, reason} if reason.contains("Immobile")));
+        let (after, lines) = done(idle(&st, &statics, PIVOT, None));
+        assert_eq!((after.regiment, after.positions), (st.regiment, st.positions));
+        assert!(!lines.iter().any(|l| l.rule == "shaken"));
+    }
+}
+
+#[test]
+fn other_systems_keep_the_same_recovery_and_refusal() {
+    for sys in ["gf", "gff", "aof", "aofs"] {
+        let (st, statics) = line(sys);
+        let run = |epoch, order| idle(&st, &statics, epoch, order);
+        assert_eq!(done(run(PIVOT - 1, None)), done(run(PIVOT, None)));
+        let refused = |epoch| match run(epoch, Some("pivot:60")) {
+            ActStep::Refused { index, reason } => (index, reason),
+            other => panic!("{sys} {other:?}"),
+        };
+        assert_eq!(refused(PIVOT - 1), refused(PIVOT));
+    }
+}
+
+#[test]
+fn the_default_faces_the_nearest_living_enemy_unless_the_owner_declines() {
+    let (mut st, statics) = line("aofr");
+    st.positions[2] = vec![[0.5, 0.0, 0.0]; 2];
+    let run = |st: &State| done(idle(st, &statics, PIVOT + 1, None));
+    for (x, z, deg) in [(1.5, 0.75, 63.0_f64), (0.75, 1.0, -27.0), (1.25, 0.75, 45.0)] {
+        st.positions[3] = vec![[x, 0.0, z]];
+        let (after, lines) = run(&st);
+        let turn = lines.iter().find(|l| l.rule == "shaken").unwrap();
+        assert_eq!(turn.text, format!("Shaken: Guard turns {deg} degrees and stays idle"));
+        assert_eq!(block(&after, 0).unwrap().facing_rad, deg.to_radians());
+    }
+    let (declined, lines) = done(idle(&st, &statics, PIVOT, Some("pivot:0")));
+    assert_eq!(declined.regiment, st.regiment);
+    assert!(!lines.iter().any(|l| l.rule == "shaken"));
+    st.alive[3] = 0;
+    assert_eq!(block(&run(&st).0, 0).unwrap().facing_rad.to_degrees(), -90.0);
+    st.alive[2] = 0;
+    assert_eq!(run(&st).0.regiment, st.regiment);
+}
+
+#[test]
+fn only_the_recovering_block_can_answer_and_it_cannot_move_or_attack() {
+    let (mut st, statics) = line("aofr");
+    let step = |st: &State, t: &[Input]| step_activation(&statics, st, "a", &Terrain::default(), seams(PIVOT), t, true);
+    let choice = |owner: &str| Input::Choice { id: format!("shaken_pivot:{owner}"), option: "pivot:30".into() };
+    let mut at = st.positions[0].clone();
+    at.iter_mut().for_each(|p| p[2] += 0.1);
+    for t in [
+        vec![Input::Begin, Input::Placed { at, trails: vec![] }, intent(HOLD, None), choice("a")],
+        vec![Input::Begin, intent(RUSH, None), choice("a")],
+        vec![Input::Begin, intent(HOLD, Some("b")), choice("a")],
+    ] {
+        assert!(matches!(step(&st, &t), ActStep::Refused {reason, ..} if reason.contains("idle")));
+    }
+    let turn = |st: &State, owner| step(st, &[Input::Begin, intent(HOLD, None), choice(owner)]);
+    assert!(matches!(turn(&st, "b"), ActStep::Refused { index: 2, .. }));
+    assert!(matches!(idle(&st, &statics, PIVOT, Some("")), ActStep::NeedChoice {id, owner, ..}
+        if id == "shaken_pivot:a" && owner == "a"));
+    st.shaken[0] = false;
+    assert!(matches!(turn(&st, "a"), ActStep::Refused { index: 2, .. }));
+    st.shaken[0] = true;
+    st.regiment[0] = None;
+    assert!(matches!(turn(&st, "a"), ActStep::Refused { index: 2, .. }));
+}
+
+#[test]
+fn planning_and_seeded_recovery_turn_relative_to_the_current_facing_without_dice() {
+    let (mut st, statics) = line("aofr");
+    st.regiment[0].as_mut().unwrap().facing_rad = std::f64::consts::FRAC_PI_2;
+    st.regiment[0].as_mut().unwrap().anchor = [1.0125, 0.0, 0.5];
+    st.positions[0] = vec![[1.0, 0.0, 0.5125], [1.0, 0.0, 0.4875]];
+    st.positions[1] = vec![[0.975, 0.0, 0.5]];
+    st.positions[2] = vec![[0.75, 0.0, 0.75]; 2];
+    let action = crate::menu::Candidate::hold("a").action();
+    let terrain = Terrain::default();
+    let (mut rng, mut tray) = (GodotRng::new(0), Tray::seeded(0));
+    let planned = crate::sim::resolve_on_board(&statics, &st, &action, &terrain, seams(PIVOT)).unwrap();
+    let (seeded, shot) =
+        resolve_stochastic_tray_on_board(&statics, &st, &action, &terrain, seams(PIVOT), &mut rng, &mut tray).unwrap();
+    let (stepped, _) = done(idle(&st, &statics, PIVOT, None));
+    for after in [&planned, &seeded, &stepped] {
+        assert_eq!(block(after, 0).unwrap().facing_rad, 0.0);
+        assert_eq!(after.positions, stepped.positions);
+        assert!(after.activated[0] && !after.shaken[0]);
+    }
+    assert!(shot.rolls.is_empty());
+    assert!(shot.log.iter().any(|text| text == "Shaken: Guard turns -90 degrees and stays idle"));
+
+    // Already facing the enemy along +X. Round-off in the local frame must not invent a turn.
+    st.positions[2] = vec![[1.5, 0.0, 0.5]; 2];
+    st.alive[3] = 0;
+    let (unchanged, lines) = done(idle(&st, &statics, PIVOT, None));
+    assert_eq!(unchanged.positions, st.positions);
+    assert!(!lines.iter().any(|l| l.rule == "shaken"));
+}
