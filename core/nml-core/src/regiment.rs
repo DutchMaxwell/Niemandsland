@@ -174,6 +174,9 @@ fn cells_of(host: [f64; 2], hero: [f64; 2], start_frontage: usize) -> Option<(us
     (files <= start_frontage).then_some((files, ranks))
 }
 
+/// A joined hero's cells in its block (row-major slot indices), `None` = it stands beside.
+type HeroCells = Option<Vec<usize>>;
+
 /// The one fit test for joined heroes (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes:
 /// a footprint that fits into formation stands first in the front row, one that does not stands next to the unit).
 /// For a block of `n` host models on `host` bases at `frontage` files with the `heroes`' bases in join order: the
@@ -181,7 +184,7 @@ fn cells_of(host: [f64; 2], hero: [f64; 2], start_frontage: usize) -> Option<(us
 /// "fits": `cells_of` at `start_frontage`, its files still free in the front rank (side by side from the unit's right)
 /// and every cell in a full rank of the block it joins; a hero turned away gives its cells back and the rest are asked
 /// again.
-fn hero_room(host: [f64; 2], n: usize, heroes: &[[f64; 2]], start_frontage: usize, frontage: usize) -> (usize, Vec<Option<Vec<usize>>>) {
+fn hero_room(host: [f64; 2], n: usize, heroes: &[[f64; 2]], start_frontage: usize, frontage: usize) -> (usize, Vec<HeroCells>) {
     let mut cells: Vec<Option<(usize, usize)>> = heroes.iter().map(|&h| cells_of(host, h, start_frontage)).collect();
     loop {
         let total = n + cells.iter().flatten().map(|(w, d)| w * d).sum::<usize>();
@@ -206,7 +209,7 @@ fn hero_room(host: [f64; 2], n: usize, heroes: &[[f64; 2]], start_frontage: usiz
 }
 
 /// `hero_room` for block `u`: its files and its living joined heroes in join order with their cells; `None` without a block.
-fn heroes_in_room(state: &State, u: usize) -> Option<(usize, Vec<(usize, Option<Vec<usize>>)>)> {
+fn heroes_in_room(state: &State, u: usize) -> Option<(usize, Vec<(usize, HeroCells)>)> {
     let b = block(state, u)?;
     let heroes: Vec<usize> = living_heroes(state, u).collect();
     let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h)).map(|(w, d)| [w, d]).collect();
