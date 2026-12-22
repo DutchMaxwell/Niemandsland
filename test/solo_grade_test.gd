@@ -102,4 +102,13 @@ func test_start_line_omits_grade_names_and_keeps_truthful_fallback() -> void:
 	assert_str(SoloGrade.start_line({"engine": "classic", "id": "zwielicht", "hash": ""}, true)).is_empty()
 	assert_str(SoloGrade.start_line({"engine": "classic", "id": "finsternis", "hash": ""}, false)).is_empty()
 	assert_str(SoloGrade.start_line({}, false)).is_empty()
+
+
+## A brain that loaded but does not play this game system (an AoF: Regiments table) is named as off, not as missing; a
+## brain that really did not load still says so.
+func test_start_line_names_a_brain_routed_off_for_the_game_system() -> void:
+	var off := {"engine": "erlkoenig", "id": "hand", "hash": "", "off_for_system": true}
+	assert_str(SoloGrade.start_line(off, false)).is_equal("NACHTMAHR (core search — Erlkönig is off for this game system)")
+	assert_str(SoloGrade.start_line(off, true)).override_failure_message("really missing wins") \
+		.is_equal("NACHTMAHR (core search — Erlkönig did not load)")
 	assert_str(SoloGrade.start_line({"engine": "classic", "id": "veteran", "hash": ""}, false)).is_empty()

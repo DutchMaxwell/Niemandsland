@@ -59,7 +59,9 @@ fn every_skirmish_imprecise_faction_reads_its_minus_one() {
 /// Or the 3.6.1 buff-grant rows (PENDING_EPOCH_V361_BUFF_GRANTS: Bane in Melee / Stealth / Regeneration Buff `next`).
 /// Or the skirmish auras that pick their units (PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS: the picking `next` editions).
 /// Or the phase-scoped skirmish buff / mark / Mind Control rows (PENDING_EPOCH_GRANT_SCOPE).
+/// Or the Regiments front-arc Brace and Parry rows (PENDING_EPOCH_AOFR_BRACE_FRONT / PENDING_EPOCH_AOFR_PARRY_FRONT).
 /// Or the Regiments Defense row read as Armor (PENDING_EPOCH_AOFR_DEFENSE_ALIAS).
+/// Or the Regiments Infiltrate rows that arrive in the edge band (PENDING_EPOCH_AOFR_INFILTRATE_EDGE).
 #[test]
 fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
     let root = format!("{}/../../assets/solo", env!("CARGO_MANIFEST_DIR"));
@@ -68,7 +70,7 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
         for (i, _) in text.match_indices("\"since_epoch\"") {
             let tail = &text[i + 14..];
             let n: u32 = tail.trim_start_matches([':', ' ']).split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
-            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE, crate::acts::EPOCH_112_SKIRMISH_TEXTS, crate::acts::EPOCH_114_SKIRMISH_AURA_GRANTS, crate::acts::EPOCH_138_GENERIC_AURA, crate::acts::EPOCH_167_HUMAN_EMPIRE_GOOD_FIGHTER, crate::acts::EPOCH_174_SPINOFF_361, crate::acts::EPOCH_176_SPINOFF_ROWS, crate::acts::EPOCH_177_RELIABLE_WHEN_SHOOTING, crate::acts::PENDING_EPOCH_AOFR_EDITION_361, crate::acts::PENDING_EPOCH_V361_BUFF_GRANTS, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS, crate::acts::PENDING_EPOCH_GRANT_SCOPE, crate::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT, crate::acts::PENDING_EPOCH_AOFR_DEFENSE_ALIAS].contains(&n), "{s}: since_epoch {n} is no named gate");
+            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE, crate::acts::EPOCH_112_SKIRMISH_TEXTS, crate::acts::EPOCH_114_SKIRMISH_AURA_GRANTS, crate::acts::EPOCH_138_GENERIC_AURA, crate::acts::EPOCH_167_HUMAN_EMPIRE_GOOD_FIGHTER, crate::acts::EPOCH_174_SPINOFF_361, crate::acts::EPOCH_176_SPINOFF_ROWS, crate::acts::EPOCH_177_RELIABLE_WHEN_SHOOTING, crate::acts::PENDING_EPOCH_AOFR_BRACE_FRONT, crate::acts::PENDING_EPOCH_AOFR_PARRY_FRONT, crate::acts::PENDING_EPOCH_AOFR_EDITION_361, crate::acts::PENDING_EPOCH_V361_BUFF_GRANTS, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_RECIPIENTS, crate::acts::PENDING_EPOCH_GRANT_SCOPE, crate::acts::PENDING_EPOCH_AURA_PICKS_BEFORE_DEPLOYMENT, crate::acts::PENDING_EPOCH_AOFR_DEFENSE_ALIAS, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE].contains(&n), "{s}: since_epoch {n} is no named gate");
         }
     }
 }

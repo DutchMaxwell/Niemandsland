@@ -9179,10 +9179,12 @@ fn expected_melee_morale(
     let (score_su, score_tu) = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
         // 73: the loser TOOK more. Fear(X) rides the ENEMY's tally, and the
         // charger's own charge-move wounds count as taken by it.
+        // AoF: Regiments 3.6.1: each total also adds the ENEMY's full rows (`regiment::melee_rows`, 0 elsewhere).
         let su_taken = taken_by_su + self_wounds.max(0);
+        let rows = |u: usize| crate::regiment::melee_rows(state, u, seams.rules_epoch);
         (
-            taken_by_tu + chain_fear(statics, state, si, seams),
-            su_taken + chain_fear(statics, state, ti, seams),
+            taken_by_tu + chain_fear(statics, state, si, seams) + rows(si),
+            su_taken + chain_fear(statics, state, ti, seams) + rows(ti),
         )
     } else {
         // Below 73: the side that dealt fewer loses; self-wounds never count.
@@ -11032,6 +11034,10 @@ fn tray_charge_closest(
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         b += charger_self_wounds + pre_melee_su;
         a += defender_self_wounds + pre_melee_tu;
+        // AoF: Regiments 3.6.1, Melee Resolution: each total adds the ENEMY's full rows (0 in every other system).
+        let (rows_si, rows_ti) = (crate::regiment::melee_rows(next, si, seams.rules_epoch), crate::regiment::melee_rows(next, ti, seams.rules_epoch));
+        a += rows_si;
+        b += rows_ti;
         // SHO-15b Scourge: phantom wounds a side's blocks earned count as wounds it TOOK, so they lift the enemy's
         // tally. The verdict without them names whether they decided this melee.
         let (a_base, b_base) = (a, b);
@@ -11042,11 +11048,13 @@ fn tray_charge_closest(
         // GF Core Rules v3.6.1 p. 1, Melee Results, and p. 2, Fear. Report the opposing
         // score as wounds taken. Split out Fear and label the remainder beyond attacks and Fear as self-inflicted.
         // The result line includes the Regeneration note. Scourge notes are separate and follow the result on the tray.
-        let tally = |struck: i64, taken: i64, fear: i64| {
+        let tally = |struck: i64, total: i64, fear: i64, rows: i64| {
+            let taken = total - rows;
             let mut extra = Vec::new();
             if fear > 0 { extra.push(format!("Fear: {fear}")); }
             if taken - struck - fear > 0 { extra.push(format!("self-inflicted: {}", taken - struck - fear)); }
-            if extra.is_empty() { taken.to_string() } else { format!("{taken} ({})", extra.join(", ")) }
+            let said = if extra.is_empty() { taken.to_string() } else { format!("{taken} ({})", extra.join(", ")) };
+            if rows > 0 { format!("{said} + {rows} enemy row{} = {total}", if rows == 1 { "" } else { "s" }) } else { said }
         };
         let verdict = match loser_with {
             Some(l) => format!("{} loses the melee", statics[next.roster.profile[l]].name),
@@ -11058,11 +11066,12 @@ fn tray_charge_closest(
         let cancelled = shot.regen_ignored - regen_ignored_before;
         let regen_note = if cancelled > 0 { format!(" ({cancelled} wound{} cancelled by Regeneration {} not count)", if cancelled == 1 { "" } else { "s" }, if cancelled == 1 { "does" } else { "do" }) } else { String::new() };
         let text = format!("Melee result: {sname} took {}, {tname} took {} — {verdict}{regen_note}",
-            tally(by_tu, b, chain_fear(statics, next, ti, seams)), tally(by_su, a, chain_fear(statics, next, si, seams)));
+            tally(by_tu, b, chain_fear(statics, next, ti, seams), rows_ti), tally(by_su, a, chain_fear(statics, next, si, seams), rows_si));
         say_melee(tray, next.player[si], text);
         shot.log.push(format!(
-            "[Melee result] {} took {b} wounds, {} took {a} (Fear and self-inflicted wounds count)",
-            statics[next.roster.profile[si]].name, statics[next.roster.profile[ti]].name
+            "[Melee result] {} took {b} wounds, {} took {a} (Fear and self-inflicted wounds count{})",
+            statics[next.roster.profile[si]].name, statics[next.roster.profile[ti]].name,
+            if rows_si + rows_ti > 0 { ", and the enemy's full rows" } else { "" }
         ));
         for (n, unit) in [(scourge_on_defender, ti), (scourge_on_charger, si)] {
             if n > 0 {

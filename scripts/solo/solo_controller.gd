@@ -3787,7 +3787,7 @@ func _brain_knobs_on(diff: SoloDifficulty) -> bool:
 	var forced := OS.get_environment("NML_BRAIN_KNOBS")
 	if forced != "":
 		return forced == "1"
-	return diff != null and diff.brain_knobs and shipped_brain_ready()
+	return diff != null and diff.brain_knobs and brain_in_play()
 
 
 ## Search leaf_opener_only: the preset's `leaf_opener` flag AND the brain wired. env NML_LEAF_OPENER=0/1 forces it (A/B arm switch).
@@ -3795,13 +3795,13 @@ func _leaf_opener_on(diff: SoloDifficulty) -> bool:
 	var forced := OS.get_environment("NML_LEAF_OPENER")
 	if forced != "":
 		return forced == "1"
-	return diff != null and diff.leaf_opener and shipped_brain_ready()
+	return diff != null and diff.leaf_opener and brain_in_play()
 
 
 ## Shipped-brain search breadth: the preset's `brain_breadth` AND the brain wired (the hand planner keeps the core default 10/3,
 ## its breadth was not measured). env NML_BRAIN_BREADTH=<int> forces it (0 = core default).
 func _brain_breadth(diff: SoloDifficulty) -> int:
-	return _breadth_of(diff, shipped_brain_ready())
+	return _breadth_of(diff, brain_in_play())
 
 
 static func _breadth_of(diff: SoloDifficulty, brain_ready: bool) -> int:
@@ -3826,7 +3826,7 @@ func _points_strength_on(diff: SoloDifficulty) -> bool:
 	var forced := OS.get_environment("NML_POINTS")
 	if forced != "":
 		return forced == "1"
-	return diff != null and diff.points_strength and not shipped_brain_ready()
+	return diff != null and diff.points_strength and not brain_in_play()
 
 
 ## Table fidelity (seven rule-fix knobs, not brain-dependent): the preset's `table_fidelity` flag. env NML_TABLE_FIDELITY=0/1 forces it.
@@ -3857,6 +3857,29 @@ func _apply_aifix(diff: SoloDifficulty) -> void:
 ## True when the packed brain was accepted. Builds the node on first call.
 func shipped_brain_ready() -> bool:
 	return _core_node_ready() != null and not shipped_brain_sha.is_empty()
+
+
+## True when the value brain plays this table's game: the core's one routing (`NmlCore.brain_plays`, which the core's
+## `set_game_header` applies to its own leaf from the units' systems) asked for the table's set system and for every unit's.
+## An AoF: Regiments table searches without the brain.
+func brain_plays_table() -> bool:
+	var node := _core_node_ready()
+	if node == null or army_manager == null or not node.has_method("brain_plays"):
+		return node != null
+	var systems := [str(army_manager.table_system)]
+	for unit in army_manager.game_units.values():
+		systems.append(str((unit as GameUnit).unit_properties.get("game_system", "")))
+	return systems.all(func(s: String) -> bool: return bool(node.brain_plays(s)))
+
+
+## True when the accepted packed brain plays this game (the search knobs and the game record read this).
+func brain_in_play() -> bool:
+	return shipped_brain_ready() and brain_plays_table()
+
+
+## The opponent NACHTMAHR runs for this table (`GameRecordCollector.opponent_brain`), from the routing the search reads.
+func opponent_record(grade: String, dev_brain: bool) -> Dictionary:
+	return GameRecordCollector.opponent_brain(grade, dev_brain, shipped_brain_sha if brain_in_play() else "", not brain_plays_table())
 
 
 ## Step 22c: the core reads the board it was handed (the game header, sent once); the table reads its terrain live - a

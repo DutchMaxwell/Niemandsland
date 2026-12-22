@@ -461,6 +461,9 @@ func form_regiment(game_unit) -> Regiment:
 	object_manager.add_child(tray)
 
 	var frontage: int = RegimentFormation.default_frontage(nodes.size())
+	var core: Object = CoreActivation.rules_core()
+	if core != null and core.has_method("regiment_frontage"):
+		frontage = int(core.call("regiment_frontage", nodes.size()))
 	tray.form(nodes, footprints, frontage)
 
 	var regiment := Regiment.new(game_unit, tray, frontage)
