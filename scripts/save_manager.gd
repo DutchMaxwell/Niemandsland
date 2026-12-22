@@ -1075,6 +1075,12 @@ func is_restore_in_flight() -> bool:
 	return _restore_in_flight
 
 
+## Returns once no restore is building the table any more (at once when none is).
+func restore_settled() -> void:
+	while is_restore_in_flight():
+		await get_tree().process_frame
+
+
 ## Deserialize GameUnits from saved data
 func _deserialize_game_units(units_data: Array) -> int:
 	_loaded_game_units.clear()

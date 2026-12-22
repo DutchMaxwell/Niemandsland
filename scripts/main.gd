@@ -15005,6 +15005,9 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	network_manager.sync_rulers_to_peer(peer_id)
 	if keep_agreed:
 		network_manager.send_command("restore_rules_automation", {}, peer_id)
+		for slot: int in _ambush_turn_waiters:   # its open arrival question went with the table this push replaced
+			if not _ambush_turn_waiters[slot] and _solo_peer_for_slot(slot) == peer_id:
+				network_manager.send_command("request_ambush_turn", {"round": opr_army_manager.current_round, "slot": slot}, peer_id)
 	if _rules_start_question_due():
 		_ask_rules_start_question()
 
@@ -16256,6 +16259,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		if _online_turn_room() and _turn_is_host():
 			_do_next_round()
 	elif type == "request_ambush_turn" and payload is Dictionary:
+		await save_manager.restore_settled()   # asked again on a rejoin: the host's table is still being built here
 		# 3.4b: the host asked THIS machine (the owner) to run its own Ambush prompt; the bare call
 		# starts the coroutine, which answers with ambush_turn_done when done.
 		_online_ambush_owner_turn(payload)

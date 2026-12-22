@@ -901,8 +901,9 @@ func _run_remote_interference() -> void:
 	if witch == null:
 		_failure = "no guest caster for the interference ask"
 		return
+	# The cast's facts ride with the ask, as the core's driver sends them: without them the owner is not asked at all.
 	_interference_spent = int(await _main._owner_choice(witch, "interference:0:harness:2", ["0", "1", "2"],
-		INTERFERENCE_SPELL))
+		INTERFERENCE_SPELL, 0, {"caster": "Host Caster", "spell": INTERFERENCE_SPELL, "targets": "Guest Witch", "base": 4, "boost": 0}))
 
 
 func _interference_card() -> PromptCard:
