@@ -3877,6 +3877,11 @@ func brain_in_play() -> bool:
 	return shipped_brain_ready() and brain_plays_table()
 
 
+## The opponent NACHTMAHR runs for this table (`GameRecordCollector.opponent_brain`), from the routing the search reads.
+func opponent_record(grade: String, dev_brain: bool) -> Dictionary:
+	return GameRecordCollector.opponent_brain(grade, dev_brain, shipped_brain_sha if brain_in_play() else "", not brain_plays_table())
+
+
 ## Step 22c: the core reads the board it was handed (the game header, sent once); the table reads its terrain live - a
 ## free piece dragged, rotated, added or deleted, a container placed. Hands the core the board again when it differs from
 ## the one it holds. Called at every capture after the header (the AI's `_core_plan` and `CoreActivation.capture`).

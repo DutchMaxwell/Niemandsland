@@ -2302,8 +2302,7 @@ func _solo_apply_difficulty() -> void:
 		interactive_grade = SoloDifficulty.preset_for_nachtmahr(brain_up)
 		AiPlanner.set_search_budget(SoloDifficulty.SHIP_SEARCH_TOP_K, SoloDifficulty.SHIP_SEARCH_HORIZON)
 		if not solo_ai_slots.is_empty():
-			_solo_opponent_brain = GameRecordCollector.opponent_brain(interactive_grade, dev_brain,
-				solo_controller.shipped_brain_sha if solo_controller.brain_in_play() else "")
+			_solo_opponent_brain = solo_controller.opponent_record(interactive_grade, dev_brain)
 		print("opponent: erlkoenig brain=%s top_k=%d horizon=%d move=core" % [
 			"loopback" if dev_brain else ("onnx " + solo_controller.shipped_brain_sha.left(8) if brain_up
 				else ("hand" if routed else "off for this game system")),

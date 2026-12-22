@@ -64,3 +64,15 @@ func test_the_core_reads_no_brain_for_an_aofr_game(
 		assert_bool(bool(core.set_game_header(head))).override_failure_message(str(core.last_error())).is_true()
 		assert_str(str(core.header_digest().get("brain"))).override_failure_message(system + " game") \
 			.is_equal("none" if system == "aofr" else "onnx")
+
+
+
+## The record names the opponent the game ran, from the same routing: the shipped brain with its hash on a gf table, the
+## hand leaf with no hash on an aofr table, marked as routed off (the start line reads the mark).
+@warning_ignore('unused_parameter')
+func test_an_aofr_record_names_the_hand_leaf_routed_off(
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	var gf := _wired_solo("gf")
+	assert_dict(gf.opponent_record("planner_v0", false)).is_equal({"engine": "erlkoenig", "id": "onnx", "hash": gf.shipped_brain_sha})
+	assert_dict(_wired_solo("aofr").opponent_record("planner_v0", false)) \
+		.is_equal({"engine": "erlkoenig", "id": "hand", "hash": "", "off_for_system": true})
