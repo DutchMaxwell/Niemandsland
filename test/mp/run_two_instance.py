@@ -2157,6 +2157,11 @@ def main() -> int:
             run_once(root / "ambush-redeploy-01", False, None, ambush_redeploy=True)
             print("[mp2] RESULT PASS: ambush re-deployment")
             return 0
+        if args.second_wind_only:
+            for number in range(1, args.repeat + 1):
+                reference = run_once(root / f"second-wind-{number:02d}", False, reference)
+            print(f"[mp2] RESULT PASS: second wind ({args.repeat} run(s))")
+            return 0
         if args.regiment_only:
             for number in range(1, args.repeat + 1):
                 run_once(root / f"regiment-{number:02d}", False, None, regiment=True)
