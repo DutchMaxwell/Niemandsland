@@ -11,75 +11,156 @@ kept as written.
 
 ## [Unreleased]
 
-### Rules (OPR 3.6.1)
+Three models are holding the objective. You have one Takedown Shot. Who do you pick?
+In Firefight, you can now click the exact model you want to target.
+In Firefight and Skirmish, more spells, auras and morale tests now take effect automatically.
 
-- **Rules epoch 192 is live: a Takedown attack lets you pick a Hero joined to the unit it hits.** A volley aimed at a Hero joined to a unit hits the unit (epoch 181), but a Takedown weapon in that volley still looked at the Hero alone, so the game picked the model for you without asking; in melee the pick listed only the unit's own models, so a joined Hero could never be picked. Now you pick any model of the unit, the Hero included, when shooting and in melee. Games recorded before epoch 192 replay unchanged.
+### Download
 
-- **A Takedown in melee now names the model it took in the battle log**, as a Takedown shot already did ("Takedown (<weapon>): the <model> of <unit> is killed"). Only the log changes; no roll or result moves.
+| OS | File | Notes |
+|---|---|---|
+| Windows (x64) | `Niemandsland-windows.zip` | Extract the full archive and run `Niemandsland.exe`. |
+| Linux (x64) | `Niemandsland-linux.zip` | Extract the full archive and run `Niemandsland.x86_64`. Requires glibc 2.35 or later. |
+| macOS (Apple Silicon and Intel) | `Niemandsland-macos.zip` | Extract the archive and open `Niemandsland.app`. |
 
-- **Rules epoch 199 is live: Quick Shot Mark, Increased Shooting Range Buff and Mega Corps Increased Shooting Range Mark take effect.** A rushing friendly unit without Quick Shot can now shoot a unit marked with Quick Shot Mark (and only a marked unit), spending the mark and naming it in the battle log; Increased Shooting Range Buff gives its picked friendly unit +6" shooting range once; and Grimdark Future: Firefight Mega Corps Increased Shooting Range Mark gives friendly shooters +6" reach against the marked enemy once. Games recorded before epoch 199 replay unchanged.
+### What you need
 
-- **Rules epoch 193 is live: Unstoppable weapons ignore target-side shooting range cuts.** A weapon with Unstoppable — its own rule or a live shooting grant such as Unstoppable when Shooting Aura or Unstoppable Mark against the target — now keeps its full reach against an Aircraft (-12") and against a target's Ranged Shrouding, matching the rulebook wording ("ignores all negative modifiers to this weapon which are not from this model's special rules"). Other weapons on the same unit still take the cut, and the hover reach and out-of-range refusal stop naming the cut for the Unstoppable weapon. Games recorded before epoch 193 replay unchanged.
+- A graphics card that supports Vulkan for Godot 4.6's Forward+ renderer.
+- Each download includes the rules engine. You don't need to install Godot separately.
+- You can play offline. Connect to import Army Forge lists, download miniatures on demand or play online through the relay.
 
-- **Rules epoch 189 is live: every skirmish aura reaches its bearer's unit and two picked units.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish an aura reaches its bearer's unit and up to two friendly units picked before the game. Many did not: auras stored for the bearer's unit only (Regeneration, Bane, Stealth, Shielded, Fast, Evasive, Surge when Shooting and 194 more that hand on a rule, such as Furious Aura or Quick Shot Aura), auras in an older form nothing read (Bounding, Indirect when Shooting, Precision Shooter, Precision Charge), seven army-book auras without a rule entry, and the Rending, Unstoppable and Thrust auras, which handed their rule to one unit per activation. For Bravery, Courage, Increased Shooting Range, Rapid Charge, Precision Fighter and Shred when Shooting the picked units got nothing. Now every skirmish aura picks its two units, the picked units get the bearer's own bonus, named in the battle log, and lose it when the bearer is killed; the solo "apply it manually" note no longer names a grant the game plays. Rending when Shooting now rends only when shooting, Unstoppable when Shooting gives the full Unstoppable when shooting, a unit picked by Ravage Aura keeps the aura's Ravage(1), the Wormhole Daemons of Change bearer of Indirect when Shooting Aura shoots Indirect itself, and Age of Fantasy: Skirmish gains the Thrust in Melee rule its aura hands on. Games recorded before epoch 189 replay unchanged.
+### Highlights
 
-- **Rules epoch 198 is live: phase-scoped grants, skirmish buffs and marks stay in their own phase, and skirmish Mind Control picks up to three targets.** Shooting-only grants (Rending when Shooting Aura, Blessed Ammo, Cursed Arrows and Age of Fantasy: Skirmish Outskirt Raiders Surge when Shooting Aura) no longer apply in melee, and melee-only grants (Head Bang, Magic Fists, Dark Assault and Drain Spirit) no longer apply when shooting. In Grimdark Future: Firefight and Age of Fantasy: Skirmish, Precision Shooter Buff now applies only to shooting, Unwieldy Debuff, Precision Fighter Buff and Precision Fighting Mark now apply only to melee (so wrong-phase attacks no longer spend them), and those rules plus Mind Control pick up to three targets as printed in the 3.6.1 books. Both-phase grants keep working in shooting and melee, mass-battle Mind Control stays at one target, and earlier recordings replay unchanged.
+- **Pick your target.** In solo play, you choose the model for a once-per-game Takedown Shot in Firefight or Takedown Strike in Skirmish. The battle log tells you who was wounded or killed. We tested both attacks with imported armies on human and computer turns.
+- **Turn a failed morale test into a move.** Use Mind Control to pull a defender up to 6″ away from an objective, or leave it Shaken where it stands.
+- **Spring the ambush.** Choose Charge straight after placing your unit. Cancel the activation and the unit stays where it arrived.
+- **Share an aura before deployment.** Choose up to two allies in Firefight or Skirmish. A unit that gains Ambush this way can wait off the table and arrive later.
+- **Let the game handle the spell.** Cast Berserker Frenzy on up to two enemy units in Firefight. The next friendly melee attack against each gets an extra point of armour piercing.
+- **Dash into cover.** Custodian Brothers can roll for an extra move after shooting when you end the activation.
+- **Follow the solo opponent’s rolls.** Check the battle log to see where it places objectives and how it chooses its next unit.
+- **Rulebook editions.** Grimdark Future, Age of Fantasy, Firefight and Skirmish use 3.6.1. Regiments stays on 3.5.1.
 
-- **Rules epoch 198 is live: Custodian Brothers Dash moves at the end of the activation.** Dash (including Dash Aura) no longer adds to pre-move bands; instead, once per round at the end of its activation (including after Hold and Shoot), the unit rolls D3+1" and may move up to that distance. Games recorded before epoch 198 replay unchanged.
+### Known issues
 
-- **Rules epoch 195 is live: Brute Courage and Thrust in Melee take effect in the rules core.** A Shaken Brute Coalitions (Grimdark Future: Firefight) or Brute Clans (Age of Fantasy: Skirmish) unit where most models carry Brute Courage now rolls its 4+ round-start recovery die in the core as well as at the table, and a model with Thrust in Melee (Grimdark Future and Grimdark Future: Firefight) now gains Thrust (+1 to hit and AP +1 on the charge) on its melee weapons, with a battle-log line when it applies. Games recorded before epoch 195 replay unchanged.
+See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/blob/main/docs/KNOWN_ISSUES.md).
 
-- **The rule map now lists the Age of Fantasy Human Empire's Versatile Warrior Aura.** The Undead Hunter upgrade prints the same aura as the Saurians, but only the Saurians had a map row for it. The new row is a lookup row that reads from the existing rules epoch 138: from there the unit already received Versatile Warrior from the aura's name, so play does not change at any epoch, and no new rules epoch is needed. The rule is no longer reported as unmapped.
+<details>
+<summary>Full list of changes in 0.3.17</summary>
 
-- **Rules epoch 182 is live: Berserker Frenzy marks enemies for melee.** The Grimdark Future: Firefight Berserker Clans spell picks up to two enemy units, and the next friendly melee against each strikes with AP +1, once per marked unit. It used to be cast without an effect. Games recorded before epoch 182 replay unchanged.
+[Full diff](https://github.com/DutchMaxwell/Niemandsland/compare/v0.3.16.0-alpha...v0.3.17.0-alpha)
 
-- **Rules epoch 185 is live: Terrifying Fury and Searing Heat take effect at the table.** The target now takes the morale test the spell calls for; a failed test leaves it Shaken and Fatigued, with both lines in the battle log. Before, the cast landed without an effect. Games recorded before epoch 185 replay unchanged.
+#### Added
 
-- **Rules epoch 183 is live: a unit of two models with a joined Hero keeps its coherency when it takes a casualty.** The game now removes the model whose loss keeps the unit together, as it already did for bigger groups; before, it could remove the middle model and split the unit. Games recorded before epoch 183 replay unchanged.
+- Before deployment in Firefight or Skirmish with automatic rules, choose up to two other friendly units for each eligible aura. The bearer's unit benefits automatically. You can change your choices or leave slots empty. The computer still picks for its own army. (#5425)
+- When you use Precision Tag once per game, choose a visible enemy within 24″ to take all the markers. Under the 3.6 rules you can also spread them across several enemies, one each. Choose Automatic to let the game decide. (#5415)
+- When an enemy fails its morale test against Mind Control, Deep Hypnosis or Seductive Invocation, drag it up to 6″ in a straight line. Joined Heroes go with it. If the destination is blocked, try again without repeating the test. Press Esc to leave the unit Shaken in place. (#5419)
+- Pitched Battle, Capture & Hold, Relic Hunt and Ambush set up objectives automatically on tables without markers. Existing markers stay put. (#5357)
+- Fantasy tables now have thorn fields, desert sinkholes and tundra stone circles for Dangerous Terrain. (#5344)
+- The battle log names any units the solo opponent had to deploy without enough room. (#5340)
+- The solo opponent rolls for one of six areas for each of its objectives. The log shows the roll and any adjustment needed to find a legal spot. (#5349)
+- In The Raid, The Rescue and Last Stand, the computer defender places the objective within 12″ of the centre. Human defenders keep the centre spot. (#5366)
+- In The Raid, the first half of the defending army deploys within 12″ of the objective, even when it lies off centre. (#5366)
+- In VIP Escort, a defending computer rolls for one of six stretches within 6″ of any table edge. The log shows where the VIP starts. Human defenders still click a spot. (#5384)
+- In VIP Escort, the VIP heads for the opposite edge, even if that means crossing the long way. (#5384)
+- When two computer armies face each other, the defender uses the same placement rules for VIP Escort, The Raid, The Rescue and Last Stand as it does against you. (#5401)
 
-- **Rules epoch 186 is live: Corrode Weapons, Elemental Form and Psy-Emowerment take effect at the table.** Each picked unit now carries the spell's AP change for its next attack of the right kind (Corrode Weapons: -1 AP when shooting; Elemental Form: +1 AP in melee; Psy-Emowerment: +1 AP), the spell record shows it, and the battle log names the spell when that attack uses it. Before, the cast landed without an effect. Games recorded before epoch 186 replay unchanged.
+#### Changed
 
-- **No false "apply it manually" note for a rule an aura grants.** A unit with a modeled aura, such as a Grimdark Future: Firefight Bravery Aura, no longer gets the battle-log note that the granted rule (Bravery) "is not automated in solo". The aura already applies it, and a player who followed the note added the bonus a second time. The same holds for Dangerous or Difficult Terrain that an enemy's debuff hands a unit. A rule that nothing plays still gets the note.
+- New games use the updated rules. Older recordings replay with the rules in effect when you played. (#5479)
+- In Age of Fantasy: Regiments, the solo opponent looks ahead at legal moves and scores the resulting positions with hand-written rules. The other four games keep their usual opponent. (#5441)
+- The game remembers up to 50 table previews between sessions. Reopening a saved layout shows its preview without drawing it again. The oldest previews make room for new ones. (#5427)
+- On ruined town tables, roofs and streets are clearer without the grassland fog. The town keeps its own street mist and smoke. (#5327)
+- Dash and Dash Aura give Custodian Brothers an optional move at the end of an activation, once per round. Even after Hold and Shoot, press End to roll D3+1″, drag up to that distance and press End again. You cannot cancel after the roll. Immobile units and units that began the activation Shaken cannot Dash. (#5394, #5408)
+- When the solo opponent rolls for its next activation, it picks one of three sections along its deployment edge, then a unit there. An empty section passes the choice clockwise. (#5359, #5364)
+- The solo opponent leaves Shaken units until last. Units with Counter no longer have to wait. (#5359, #5364)
+- The battle log shows which section the solo opponent rolled and where it found a unit to activate. (#5364, #5370)
+- The defender places every objective in Smash & Grab. A defending computer rolls separately for each marker. (#5383)
+- The quick start shows the controls and how to open a first table. (#5305)
+- The community guide explains how to report incidents confidentially by email. (#5378)
 
-- **Rules epoch 184 is live: Cursed Stride, Summoned Vipers, Aura of Pestilence and Desert Storm take effect at the table.** The picked unit now counts as being in Dangerous (Cursed Stride, Summoned Vipers) or Difficult (Aura of Pestilence, Desert Storm) terrain once: the Dangerous mark is used up by the unit's next Dangerous Terrain test, the Difficult mark by its next move, each with a battle-log line, and no attack uses it up any more. Before, the cast landed without an effect. Games recorded before epoch 184 replay unchanged.
+#### Fixed
 
-- **Rules epoch 194 is live: a unit picked by a skirmish aura keeps it if it was not on the table when the bearer fell.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish only picked units that are deployed lose the aura when its bearer is killed. A picked unit still in reserve or in Ambush at that moment now keeps the rule when it arrives, with a battle-log line naming the rule; deployed picked units lose it as before. Games recorded before epoch 194 replay unchanged.
+- A unit with Second Wind keeps its Fatigue until it actually gets a second activation. (#5484)
+- An Advance or Rush that ends within 0.1″ of the starting point counts as standing still. With a joined Hero, any movement counts. (#5484)
+- Dash and Hit & Run no longer trigger a false movement warning, even when there is no room to move. (#5484)
+- When a unit with No Retreat fails a morale test during an activation, its models now take the extra wounds on the table. This includes tests after shooting, Mind Control and dangerous terrain. (#5483)
+- When a unit destroys an enemy with Vengeance, its markers update without a false warning that the two sides disagree. (#5483)
+- A unit on the line between two sections stays in the same section when the game reads its position back. (#5368)
+- In solo Firefight you can pick an individual model for Takedown Shot. A replay keeps your choice. We checked the shot on both human and computer turns with imported armies. (#5317, #5342)
+- In solo Skirmish you can pick an individual model for Takedown Strike. In a game with an imported Furious Tribes army we picked the middle of three models. Only that model fell. The computer made its own choice on its turn. (#5317, #5413)
+- Aim a Takedown volley at a joined Hero and you can pick any model in the unit, including that Hero. (#5412)
+- Takedown Strike against a unit in melee lets you single out a Hero who joined it. (#5418)
+- The battle log names the weapon and the model wounded or killed by a Takedown in melee, just as it does for a shot. (#5433)
+- When sharing one screen, clearing and restoring an activation tick leaves the original activation spent, even if you cancel. (#5422)
+- Reopening an activation and pressing End again cannot heal a unit twice with Mend. (#5422)
+- Reopening a spent activation cannot give the unit another shot. (#5422)
+- Splitting fire between two targets cannot give a unit another volley after its activation ends. (#5445)
+- A unit that has finished its activation cannot charge again if you tick it a second time. (#5445)
+- If you reopen a spent activation and try to cast, the game returns your spell tokens and explains the refusal in the log. (#5445)
+- The game checks where a computer-controlled Aircraft would finish its compulsory straight move. If it cannot land there legally, it stays put and cannot shoot from its old position. The log explains why. (#5399)
+- Late cursor and camera updates no longer cause an error as you close an online table. (#5410)
+- In solo play a unit can charge the full 12″ straight after arriving from Ambush. (#5376)
+- Cancelling the first activation after an Ambush leaves the unit where it arrived. (#5376)
+- Spending Speed Feat, including through its aura, marks the ability as used. (#5330)
+- The ring you see when you hover over a spell shows its casting range. (#5352)
+- The spell picker and battle log show how long the effect lasts. (#5354)
+- Extra spaces in army book names no longer hide spell effects or their range rings. (#5358)
+- The log stops asking you to apply spells the game already resolved, including Deep Hypnosis, Seductive Invocation and Terrifying Fury. (#5313, #5481)
+- The log stops asking you to apply aura bonuses the game already counted. (#5348)
+- The log also recognises terrain penalties the game already applied. (#5351)
+- An upgrade that only adds a weapon no longer appears as a rule to apply by hand. (#5350)
+- The game recognises Versatile Warrior Aura for the Human Empire in Age of Fantasy. (#5319)
+- In online Regiments games, the other player sees where a regiment ends an automatic move, even after the tables resynchronise. (#5297, #5301, #5353)
+- Left and right flank labels follow the regiment’s own facing. (#5302)
+- Notices leave the battle log filters, Copy and Export accessible. (#5300)
+- If you close the game during startup, it stops setting up the table. (#5312)
+- Muzzle flashes, smoke and flamer bursts start at the firing model’s weapon. (#5328)
+- A moving volley no longer draws a second line over the shots. (#5333)
+- Saurian Warriors, Guardians, Geckos, the Gecko Champion and Teqi stand centred on their bases. Measurements stay the same. (#5332)
+- In the map editor, clicking a blocked spot moves the objective to open ground. (#5391)
+- Automatic layouts and fixed mission markers also check for open ground. (#5391)
+- A two-model unit with a joined Hero counts the Hero when choosing a casualty, keeping the survivors together. (#5326)
+- Firefight's Berserker Frenzy marks up to two enemy units. The next friendly melee attack against each gets +1 armour piercing (AP). (#5303, #5306, #5318)
+- Cursed Stride and Summoned Vipers stay on the target until its next Dangerous Terrain test. (#5324)
+- Aura of Pestilence and Desert Storm make the next move count as crossing Difficult Terrain. Attacking leaves the effect in place. (#5324)
+- Terrifying Fury and Searing Heat trigger a morale test. Failure leaves the target Shaken and Fatigued. (#5322)
+- Corrode Weapons reduces armour piercing (AP) by 1 for the next shooting attack. (#5325)
+- Elemental Form adds 1 AP in the next melee. (#5325)
+- Psy-Emowerment adds 1 AP to the next attack. (#5325)
+- In Firefight and Skirmish, more auras pass their rule to the bearer’s unit and up to two picked allies. These include Bravery, Courage, Increased Shooting Range and Rapid Charge. Some auras on older lists still affect only the bearer’s unit. (#5362, #5380, #5386, #5411)
+- If an aura has more than two allied picks, the game keeps the first two and logs the extras it drops. (#5402)
+- A unit chosen for Ravage Aura keeps the full Ravage(1) bonus. (#5362)
+- Regeneration Aura now protects the chosen allies too. (#5385)
+- Stealth, Shielded, Fast and Evasive auras now reach the units you pick. (#5388)
+- Bane in Melee, Bane when Shooting and Surge when Shooting apply to chosen allies in the named attack phase. (#5387, #5390)
+- Before the first unit deploys, the computer picks the most expensive eligible allies missing each aura’s rule and names them in the log. (#5392, #5414, #5420)
+- Dwarf Guilds allies can use Infiltrate granted by an aura from their first placement. (#5392, #5414)
+- Ambush and Scout auras take effect in time to set those units aside during deployment. (#5407)
+- Picked units can use Rending when Shooting, Unstoppable when Shooting or Thrust in Melee from an aura. (#5395)
+- In Firefight, Shadow Leagues can share Bane in Melee, High Elf Fleets can share Shred when Shooting and Orc Marauders can share Enhanced Brutal. (#5397)
+- In Skirmish, Hidden Syndicates can share Unpredictable Fighter, Orcs can share Enhanced Brutal, Saurians can share Regeneration and Vampiric Undead can share Fearless. (#5397)
+- In Firefight, up to two allies can now share more army bonuses, including Melee Evasion from Ratmen Clans, Relentless from Havoc Brothers and Piercing Shooter from Wormhole Daemons of War. (#5398, #5400, #5404)
+- In Skirmish, allies can now share Swift from Ossified Undead, Quick Shot from Furious Tribes, Furious from Beastmen and Melee Evasion from Wood Elves. (#5396, #5403, #5411)
+- If the bearer dies, chosen units still in reserve or Ambush keep the aura when they arrive. Chosen units already on the table lose it. (#5375)
+- Unstoppable weapons keep their full range against Aircraft and Ranged Shrouding. Other weapons in the same unit still take the penalty. (#5371)
+- Shaken units with a majority of models carrying Brute Courage roll to recover on 4+ at round start. (#5361)
+- Thrust in Melee gives +1 to hit and +1 AP on the charge. (#5361)
+- Counter in Melee Buff lets a charged unit strike first. (#5365, #5373)
+- Bane in Melee Buff lasts until the next melee. (#5365, #5373)
+- Enhanced Shadowborn Buff keeps its range penalty after moving. (#5365, #5373)
+- More Stealth and Regeneration buffs now protect the chosen unit. (#5365, #5373)
+- Shooting bonuses such as Rending when Shooting and Surge when Shooting stay out of melee. (#5367)
+- Firing leaves melee bonuses such as Magic Fists available for the fight. (#5367)
+- Mind Control can affect up to three targets in Firefight and Skirmish. In the larger battles it keeps one target. (#5393)
+- Precision Shooter Buff helps up to three units when shooting for the Human Defense Force in Firefight or the Human Empire in Skirmish. (#5393)
+- In Firefight, Brute Coalitions can give up to three targets Unwieldy Debuff in melee. (#5393)
+- In Skirmish, Goblins can give up to three units Precision Fighter Buff in melee. (#5393)
+- In Skirmish, the Human Empire and Treasure Hunters can mark up to three targets for melee with Precision Fighting Mark. (#5393)
+- With Quick Shot Mark, a friendly unit without Quick Shot can shoot the marked enemy once after a Rush. The log shows when the mark is spent. (#5372)
+- Increased Shooting Range Buff gives the chosen unit 6″ of extra range for one shooting attack. (#5372)
+- In Firefight, Mega Corps’ Increased Shooting Range Mark gives a friendly unit 6″ of extra range for one shooting attack against the marked enemy. (#5372)
 
-- **Rules epoch 197 is live: skirmish auras pick their units before deployment, and you choose them.** In Grimdark Future: Firefight and Age of Fantasy: Skirmish the units an aura reaches are picked before the start of the game. The game picked them only at the end of deployment, by distance, so a unit picked by Infiltrate Aura or the Vampiric Undead's Ambush Aura could never deploy by that rule. Now the table pauses before deployment and a panel lets you pick up to two other friendly units for each aura; a pick can stay empty, and each picked unit gets a token for the rule. NACHTMAHR picks the friendly units with the highest cost that lack the rule. The battle log names every pick. Two players at one table do not see each other's choices before both are done, and online both sides are revealed together. Infiltrate Aura (Dwarf Guilds) now picks too. Games recorded before epoch 197 replay unchanged.
-
-- **Rules epoch 196 is live: Counter in Melee Buff, Bane in Melee Buff, Enhanced Shadowborn Buff, and the Stealth Buff and Regeneration Buff of some factions take effect at the table.** A unit picked by Counter in Melee Buff strikes first when it is charged, with its melee weapons counting as Counter weapons; the grant lasts until the end of the round, and shooting no longer uses it up. A unit picked by Bane in Melee Buff gets Bane on its melee weapons for its next melee; its own shooting does not use it up. A Shadowborn unit picked by Enhanced Shadowborn Buff keeps its range cut after it moved, for shooting, line of sight reach and charges. Stealth Buff (Grimdark Future Alien Hives and Dark Brothers, Grimdark Future: Firefight Alien Hives, Age of Fantasy and Age of Fantasy: Regiments Deep-Sea Elves) and Regeneration Buff (Age of Fantasy: Regiments Ossified Undead, Grimdark Future: Firefight Wormhole Daemons of Plague) now hand Stealth or Regeneration to the picked unit, instead of giving it to the caster. Before, the first three buffs were cast without an effect. Games recorded before epoch 196 replay unchanged.
-
-### Solo
-
-- **NACHTMAHR says when its deployment zone is full.** When the opponent's zone has no free room left, the battle log names each unit it had to set up overlapping others, and each of its units that still breaks a deployment rule after the final tidy-up (outside its zone, on another unit, off the table). Where the units stand is unchanged.
-
-- **Rules epoch 187 is live: NACHTMAHR places its own objective markers by the Solo & Co-op procedure.** On its turn to place a marker, the opponent rolls one of six equal cells of the allowed area and puts the marker at the cell's centre; a centre the placement rules forbid moves toward a second rolled cell just far enough to be legal, and the battle log names the rule and the cell. The rules core does this from epoch 187; below it every layout is drawn as before. Games recorded before epoch 187 replay unchanged.
-
-- **Every alternating mission sets up its objectives on an empty table.** Pitched Battle, Capture & Hold, Relic Hunt and Ambush now get the rulebook layout automatically, as Duel always did: the count roll, the roll-off for the first placer and alternating markers. Markers already on the table stay, and nothing is drawn over them. The table tells the rules core which slots NACHTMAHR plays, so from epoch 187 its markers follow the Solo & Co-op procedure, with one battle-log line each.
-
-- **Rules epoch 188 is live: NACHTMAHR picks its next unit by three sections along its deployment edge.** Under the 3.6 Solo & Co-op rules the opponent rolls a D3 for one of three equal sections along its own table edge, passes clockwise to the next section when the rolled one has no unit left to activate, then rolls for one unit there; Shaken units still go last. Before, it split the table into two halves at the centre line, which did not follow the edge it actually deployed on. The 3.5 rule that held Counter units back until last in their section is not in the 3.6 books and ends. The battle log names each pick. Games recorded before epoch 188 replay unchanged.
-
-- **Rules epoch 190 is live: in The Raid, The Rescue and Last Stand the defending NACHTMAHR sets the objective within 12" of the table centre.** Before, the one marker of these missions always stood on the exact centre. The book lets the defender place it anywhere within 12" of the centre, so from epoch 190 the opponent as defender does that by the Solo & Co-op procedure (a rolled one of six cells of the 12" disc), with a battle-log line. In The Raid its first deployment phase then sets up within 12" of the marker, as the mission says, not of the table centre. A human defender keeps the centre until the table offers that pick. Games recorded before epoch 190 replay unchanged.
-
-- **Rules epoch 190 is live: in VIP Escort the defending NACHTMAHR picks where the VIP starts.** Before, the opponent as defender always started the VIP at the middle of its own table edge. The book lets the defender set it up anywhere within 6" of any table edge, so from epoch 190 the opponent places it by the Solo & Co-op procedure over that band, with a battle-log line. A band has no six equal squares, so the six cells are six equal lengths of the band's centre line, 3" in from the edges; this reading is ours. The VIP then walks toward the edge opposite the one it starts on, which may be a short edge. A human defender still clicks the spot. Games recorded before epoch 190 replay unchanged.
-
-- **Rules epoch 191 is live: in Smash & Grab the defender sets up every objective marker, and a defending NACHTMAHR places all of them by the Solo & Co-op procedure.** The mission gives all D3+2 markers to the defender rather than alternating between both players. From epoch 191 the rules core assigns every marker to the defender, and when NACHTMAHR defends it places each marker by the Solo & Co-op procedure with one battle-log line per marker; a human defender still places by hand, and earlier recordings replay unchanged.
-
-### Fixed
-
-- **A unit that arrives from Ambush can charge 12" and keeps its place when its activation is cancelled.** The placement from the army tray at the start of the round was booked as a move. So the unit's activation started on the tray: pressing Charge asked to put the unit back, kept Advance and its 6" if the player said no, and cancelling the activation returned the unit to the tray, where it could no longer arrive. The arrival placement is now deployment, not a move: it leaves no move trail and no moved mark, the activation starts where the unit arrived, and Charge switches at once. The rules are unchanged; no rules epoch is needed.
-
-- **A spell whose army-book name carries a stray space finds its spell data again.** Spells whose army-book name carries a stray space (e.g. Dwarf Guilds runes, Spirit Leech) show their effect text in the cast picker and the battle log again and keep their reach ring.
-
-- **A spell's hover ring follows the repo spell list.** The purple reach ring around the caster now takes its radius from the built-in spell data used by the solo game, not from a distance parsed out of the army book's wording. They agree on every current spell, so no ring changes size today; a wording edit can no longer move it.
-
-- **No false "apply it manually" note for an upgrade item that only carries a weapon.** A unit whose selected upgrade is only a weapon profile no longer lists the item's name as a rule or gets the battle-log note to apply it by hand. The weapon itself plays as before.
-
-- **Saurian Warriors, Saurian Guardians, Geckos, the Gecko Champion and Teqi stand centred on their bases** (#1891). The game centred each model's whole outline, tail and weapons included, so the body stood off the base. Each affected model and weapon form now has its own small correction. Only the figure moves; the base and every rules measurement stay where they were. The Grimdark Future Saurian Warriors, Saurian Guardians and Tehaxi are corrected the same way.
-
-- **No chalk line over an animated shot.** While a volley's rounds fly from the weapons, the thin sight line between the models' sight points is no longer drawn on top of them, so a shot is shown once, not twice. On the Performance preset and with Reduce Motion, where the shots do not move, the sight line stays. Which models can see and shoot is unchanged.
-
-- **A shot's muzzle flash, smoke and flamer gout start at the firing model's weapon.** They started at the line-of-sight point above the model's head, so a flamer's first flame floated over the shooter. The chalk line still runs between the sight points the rules measure. With Reduce Motion a shot shows only that thin chalk line, not a second dashed thread beside it.
+</details>
 
 ## [0.3.16.0-alpha] — 2026-12-19
 

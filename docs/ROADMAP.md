@@ -210,6 +210,13 @@ validated, so the rest waits for **alpha feedback** or the **Beta** cycle.
   at load, `scripts/visual/reference_tree_lod.gd`, [#1083](../../../pull/1083); the miniatures do not.) _M_
 - _Community feedback from the alpha lands here first._
 
+## In the current build
+
+**`0.3.17.0-alpha` (unreleased)** brings more automatic spell and aura effects to Firefight and Skirmish.
+Choose allies before deployment, single out a joined Hero with Takedown and follow the solo opponent’s
+objective rolls in the battle log. Online Regiments games show both players where an automatic move ends
+([#5425](../../../pull/5425), [#5412](../../../pull/5412), [#5418](../../../pull/5418), [#5349](../../../pull/5349), [#5301](../../../pull/5301), [#5479](../../../pull/5479)).
+
 ## ✅ Recently shipped
 
 See [`CHANGELOG.md`](../CHANGELOG.md).
