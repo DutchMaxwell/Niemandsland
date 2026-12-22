@@ -3549,20 +3549,17 @@ static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Arr
 
 
 ## A step the core took itself this activation (Hit & Run, the end-of-activation Dash) IS the table's step (the table's tail never runs
-## it on this path), so the stamps the table's own step writes are written here with the same writers; `_land_stamps` then finds the
+## it on this path), so the stamps the table's own step writes are written here; `_land_stamps` then finds the
 ## table agreeing instead of reporting a split. Whether a model still has to move does not matter: `land_step` may have moved them
 ## all before (a Dash), or the step found no room.
 static func _land_own_step(main, gu: GameUnit, d: Dictionary) -> void:
 	var stamps: Dictionary = d.get("stamps", {})
-	var round_no := int(main.solo_controller._current_round())
-	if int(stamps.get("hit_and_run_round", -1)) == round_no:
-		gu.unit_properties["hit_and_run_round"] = round_no
-		if int(stamps.get("moved_round", -1)) == round_no:
-			main.solo_controller._sync_unit_latch(gu, "moved_round", round_no)
-	if int(stamps.get("dash_round", -1)) == round_no:
-		gu.unit_properties["dash_round"] = round_no
-		if int(stamps.get("moved_round", -1)) == round_no:
-			main.solo_controller._sync_unit_latch(gu, "moved_round", round_no)
+	var round_no := int(main.opr_army_manager.current_round)   # not the solo controller's: a table without a solo game has none
+	for key in ["hit_and_run_round", "dash_round"]:
+		if int(stamps.get(key, -1)) == round_no:
+			gu.unit_properties[key] = round_no
+			if int(stamps.get("moved_round", -1)) == round_no:
+				main._sync_unit_property(gu, "moved_round", round_no)
 
 
 ## C-11: the rule name of each Precision latch and the table flag that closes it.

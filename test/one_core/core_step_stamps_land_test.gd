@@ -80,6 +80,22 @@ func test_a_dash_lands_its_stamp_and_its_move() -> void:
 	assert_int(CoreActivation.stamp_splits - splits).override_failure_message("the core is the Dash's only writer").is_equal(0)
 
 
+## A table without a solo game (hot-seat, an online room, a sandbox) has no solo controller: the row lands all the same.
+func test_a_table_without_a_solo_game_lands_the_stamps_too() -> void:
+	var mover := _unit(1, "Mover", 0.0, "custodian_brothers", ["Dash"], RIFLE)
+	var controller: SoloController = _main.solo_controller
+	_main.solo_controller = null
+	var splits := CoreActivation.stamp_splits
+	for key in ["dash_round", "hit_and_run_round"]:
+		mover.unit_properties.erase("moved_round")
+		CoreActivation.land_delta(_main, [{"unit": mover.unit_id, "unknown": false, "shaken": false, "alive": 1,
+			"stamps": {key: 2, "moved_round": 2}}], [], {})
+		assert_int(_stamp(mover, key)).is_equal(2)
+		assert_int(_stamp(mover, "moved_round")).override_failure_message(key).is_equal(2)
+	_main.solo_controller = controller
+	assert_int(CoreActivation.stamp_splits - splits).is_equal(0)
+
+
 ## A step out of the melee that finds no room is still the round's one step: the core stamps it although no model moved.
 ## The charged unit stands in a ring of its own side, so its Hit & Run step ends where it began.
 func test_a_step_out_of_the_melee_without_room_lands_its_stamp() -> void:
