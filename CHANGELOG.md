@@ -11,6 +11,8 @@ kept as written.
 
 ## [Unreleased]
 
+## [0.3.17.0-alpha]
+
 Three models are holding the objective. You have one Takedown Shot. Who do you pick?
 In Firefight, you can now click the exact model you want to target.
 In Firefight and Skirmish, more spells, auras and morale tests now take effect automatically.
@@ -37,7 +39,7 @@ In Firefight and Skirmish, more spells, auras and morale tests now take effect a
 - **Share an aura before deployment.** Choose up to two allies in Firefight or Skirmish. A unit that gains Ambush this way can wait off the table and arrive later.
 - **Let the game handle the spell.** Cast Berserker Frenzy on up to two enemy units in Firefight. The next friendly melee attack against each gets an extra point of armour piercing.
 - **Dash into cover.** Custodian Brothers can roll for an extra move after shooting when you end the activation.
-- **Follow the solo opponent’s rolls.** Check the battle log to see where it places objectives and how it chooses its next unit.
+- **Solo play.** With our four Grimdark Future and Age of Fantasy test armies, **NACHTMAHR** plays as it did in 0.3.16: all 120 paired games against our test opponent ended with the same result. Armies whose rules changed in this version may play differently. Firefight, Skirmish and Regiments were not part of this test.
 - **Rulebook editions.** Grimdark Future, Age of Fantasy, Firefight and Skirmish use 3.6.1. Regiments stays on 3.5.1.
 
 ### Known issues
