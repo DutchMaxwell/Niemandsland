@@ -330,6 +330,55 @@ func test_a_drop_that_is_not_understood_is_refused_with_a_reason() -> void:
 	assert_str(str(_core.check_move(_h, "a", {"mode": 1, "positions": PackedVector3Array([Vector3.ZERO])}, true).get("reason", ""))).is_equal("placement does not match the unit's models")
 
 
+## AoF: Regiments: "a" stands as a three-wide block on 25 mm bases, facing +z, its front edge's centre at `_FRONT`. A drop
+## that names its end pose is checked as one block from PENDING_EPOCH_AOFR_BLOCK_MOVE (acts.rs).
+const _BLOCK_MOVE := 201
+const _FRONT := Vector3(1.0 * IN2M, 0, 0.0125)
+
+
+func _regiment_handle(core: Object, epoch: int) -> int:
+	var a := _unit(1, [Vector3.ZERO, Vector3(1.0 * IN2M, 0, 0), Vector3(2.0 * IN2M, 0, 0)], "a")
+	var b := _unit(2, [Vector3(30.0 * IN2M, 0, 0)], "b")
+	for u: GameUnit in [a, b]:
+		u.unit_properties["game_system"] = "aofr"
+		u.unit_properties["faction_folder"] = "goblins"
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {"a": a, "b": b}
+	var state := BattleSim.capture(army, func() -> Array: return [], func(_i: int) -> int: return 0, 1, 4)
+	var head: Dictionary = AiActRecorder._header_line(state, Callable())
+	(head["knobs"] as Dictionary)["rules_epoch"] = epoch
+	for p: Dictionary in (head["profiles"] as Dictionary).values():
+		p.merge({"base_w_mm": 25.0, "base_d_mm": 25.0}, true)
+	assert_bool(core.set_game_header(head)).override_failure_message("set_game_header: " + str(core.last_error())).is_true()
+	var plain := BattleSim.state_to_plain(state)
+	(plain["units"]["a"] as Dictionary).merge({"facing": 0.0, "anchor": [_FRONT.x, _FRONT.y, _FRONT.z], "frontage": 3, "start_models": 3}, true)
+	var h: int = core.capture_plain(plain)
+	assert_int(h).override_failure_message("capture_plain: " + str(core.last_error())).is_not_equal(0)
+	return h
+
+
+func test_a_regiment_drop_with_its_pose_is_checked_as_one_block() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var h := _regiment_handle(core, _BLOCK_MOVE)
+	var to := func(mode: int, step: Vector3, facing: float) -> Dictionary:
+		return core.check_move(h, "a", {"mode": mode, "pose": {"anchor": _FRONT + step, "facing": facing}}, true)
+	var ahead: Dictionary = to.call(1, Vector3(0, 0, 5.0 * IN2M), 0.0)
+	assert_bool(ahead["ok"]).override_failure_message("5\" ahead: %s" % ahead).is_true()
+	assert_str(str(to.call(2, Vector3(2.0 * IN2M, 0, 0), 0.0).get("reason", ""))).is_equal("a: Rush moves ahead only")
+	# A Hold turns about the block's centre: the front edge swings from +z to +x of it.
+	var turn: Dictionary = to.call(0, Vector3(0.0125, 0, -0.0125), PI / 2.0)
+	assert_bool(turn["ok"]).override_failure_message("a Hold's turn: %s" % turn).is_true()
+	assert_array((turn["lines"] as Array).map(func(l: Dictionary) -> String: return l["text"])) \
+		.contains_exactly(["Pivot: a turns 90 degrees (Hold: up to 180)"])
+	assert_str(str(core.check_move(h, "a", {"mode": 1, "pose": {"facing": 0.0}}, true).get("reason", ""))) \
+		.is_equal("pose needs an anchor (Vector3) and a facing (float)")
+	# One epoch below, the pose is not read: each model's own 2" sideways is a legal Rush, as before.
+	var old: Object = ClassDB.instantiate("NmlCore")
+	var drop := _drop(2, 2.0)
+	drop["pose"] = {"anchor": _FRONT + Vector3(2.0 * IN2M, 0, 0), "facing": 0.0}
+	assert_bool(old.check_move(_regiment_handle(old, _BLOCK_MOVE - 1), "a", drop, true)["ok"]).is_true()
+
+
 ## `check_move` reads the header's rules epoch: 7" is a legal Advance for the Speed Feat bearer "a" at epoch 76, not at epoch 6.
 func test_check_move_reads_the_headers_rules_epoch() -> void:
 	var core: Object = ClassDB.instantiate("NmlCore")

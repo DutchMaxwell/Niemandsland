@@ -51,6 +51,15 @@ pub struct BlockPath {
     pub distance_in: f64,
 }
 
+impl BlockPath {
+    /// Does the block travel ahead (its whole band), not sideways or back (half of it)? Both legs share one direction.
+    pub fn ahead(&self) -> bool {
+        let along = |a: [f64; 3], b: [f64; 3], (s, c): (f64, f64)| (b[0] - a[0]) * s + (b[2] - a[2]) * c;
+        let run = along(self.from.centre, self.pivot_m, self.from.facing_rad.sin_cos()) + along(self.pivot_m, self.to.centre, self.to.facing_rad.sin_cos());
+        run >= self.distance_in * IN2M * 0.5
+    }
+}
+
 /// Why no legal path reaches the requested pose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {

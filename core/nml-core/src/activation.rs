@@ -840,17 +840,27 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
+    if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
+        if let Some(b) = crate::regiment::block(state, si) {
+            return check_block_move(statics, state, si, seams, terrain, (&b, pose, drop.mode), enforce, slack_in);
+        }
+    }
+    check_models(statics, state, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
+}
+
+/// What the models of one checked drop walked: each one's inches (climbs and drops included), and whether Difficult
+/// terrain caps the move.
+#[derive(Default)]
+struct Walk { used_in: Vec<f64>, difficult: bool }
+
+#[allow(clippy::too_many_arguments)]
+fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
     let (mode, m) = match drop.mode {
         ADVANCE => ("Advance", 0),
         RUSH => ("Rush", 1),
         CHARGE => ("Charge", 2),
         _ => return Check::Refused { reason: "movement mode not declared".to_string() },
     };
-    if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
-        if let Some(b) = crate::regiment::block(state, si) {
-            return check_block_move(statics, state, si, seams, terrain, (&b, pose, m), enforce, slack_in);
-        }
-    }
     let start = &state.positions[si];
     // S1: the placement may carry the joined heroes' models after the host's (`placed_chain_len`); the allowance below
     // reads the host's models (the zip stops there), as the table measures the unit's own move.
@@ -927,7 +937,8 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
             floor_y.map_or(0.0, |y| terrain.slab_drops(&path, y).into_iter()
                 .filter(|d| d.dy_in > crate::mv::cost::CLIMB_FREE_IN + 1e-6 && d.dy_in <= crate::mv::cost::LEDGE_CLIMB_MAX_IN + 1e-3).map(|d| d.dy_in).sum())
         } else { 0.0 };
-        x = x.max((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, &ledges, seams.rules_epoch).0 });
+        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, &ledges, seams.rules_epoch).0 });
+        x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
     if let Some(reason) = flight_error {
@@ -935,6 +946,7 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         jump_lines.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
     }
     let difficult = !aircraft && difficult_caps(statics, state, si, terrain, &paths);
+    walk.difficult = difficult;
     let a = allowance(statics, state, si, seams, terrain);
     let full = [a.advance, a.rush, a.charge][m];
     let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
@@ -958,56 +970,77 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
     Check::Ok { lines: drop_line.chain(jump_lines).chain([LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail }]).collect() }
 }
 
-/// AoF: Regiments (task 2.2): block `b` of unit `si` moves to `pose` by mode `m` (0 Advance, 1 Rush, 2 Charge). The core
-/// checks it as one block (`regiment_move::check`), then runs each straight leg through this door's per-model gates
-/// (buildings, cliffs and drops, the allowance); the pivot between them is walked by nobody. The whole move is capped at
-/// 6" once a leg crosses Difficult terrain, and no part of a model leaves the table on a leg or at the end; the pivot is
-/// not checked against the edge (AoF: Regiments Advanced Rules v3.6.1, General Movement, Pivoting).
+/// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
+/// one block (`regiment_move::check`), then runs each straight leg of every model, joined Heroes included, through this
+/// door's per-model gates (buildings, cliffs and drops); the pivot between the legs is walked by nobody, but the pose it
+/// ends in is a legal standing place for every model. The host's walk over both legs, climbs included, is held to the
+/// allowance (half of it sideways or back) and to 6" once a leg crosses Difficult terrain. No part of a model leaves the
+/// table on a leg or at the end; the pivot is not checked against the edge (AoF: Regiments Advanced Rules v3.6.1,
+/// General Movement, Pivoting).
 #[allow(clippy::too_many_arguments)]
-fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, (b, pose, m): (&crate::regiment::Block, BlockPose, usize), enforce: bool, slack_in: f64) -> Check {
+fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, (b, pose, kind): (&crate::regiment::Block, BlockPose, i64), enforce: bool, slack_in: f64) -> Check {
     use crate::regiment_move::{check, Band, Mode, Pose};
     let us = &statics[state.roster.profile[si]];
-    let (s, c) = pose.facing_rad.sin_cos();
-    let a = pose.anchor;
-    let to = Pose { centre: [a[0] - s * b.half_extents[1], a[1], a[2] - c * b.half_extents[1]], facing_rad: pose.facing_rad };
+    let refuse = |why: &str| Check::Refused { reason: format!("{}: {why}", us.name) };
     let al = allowance(statics, state, si, seams, terrain);
-    let full = [al.advance, al.rush, al.charge][m] + slack_in;
-    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(full) } else { Band::Normal(full) };
-    let mv = match check(state, si, &us.name, to, [Mode::Advance, Mode::Rush, Mode::Charge][m], band) {
+    let (mode, full) = match kind {
+        HOLD => (Mode::Hold, 0.0),
+        ADVANCE => (Mode::Advance, al.advance),
+        RUSH => (Mode::Rush, al.rush),
+        CHARGE => (Mode::Charge, al.charge),
+        _ => return Check::Refused { reason: "movement mode not declared".to_string() },
+    };
+    let ((s, c), a, deep) = (pose.facing_rad.sin_cos(), pose.anchor, b.half_extents[1]);
+    let to = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
+    // not enforced: the path is solved at any length, the overrun below names itself in one line
+    let reach = if enforce { full + slack_in } else { f64::MAX };
+    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else { Band::Normal(reach) };
+    let mv = match check(state, si, &us.name, to, mode, band) {
         Ok(mv) => mv,
         Err(reason) => return Check::Refused { reason },
     };
+    let members: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied()).collect();
+    let stand = |at: &[[f64; 3]]| {
+        let (mut st, mut it) = (state.clone(), at.iter().copied());
+        members.iter().for_each(|&u| st.positions[u] = it.by_ref().take(state.positions[u].len()).collect());
+        st
+    };
+    let (turned, end) = (stand(&mv.stages[1]), stand(&mv.placed));
     if terrain.is_valid() {
         let he = terrain.board_in().map(|v| v * terrain.in2m() / 2.0 + 1e-6);
         let table = crate::terrain::Obb { c: [0.0, 0.0], he, yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
         if !mv.rects.iter().all(|r| crate::regiment::obb_inside(r, &table)) {
-            return Check::Refused { reason: format!("{}: no part of a model may ever leave the table", us.name) };
+            return refuse("no part of a model may ever leave the table");
+        }
+        let stuck = |st: &State| crate::mv::legal::rest_illegal(st, terrain, &members, seams.rules_epoch).iter().any(|i| i.kind == "forbidden_rest");
+        if stuck(&end) || (mv.path.turn_rad != 0.0 && stuck(&turned)) {
+            return refuse("a model would stand on impassable terrain or on a wall");
         }
     }
-    let chain: Vec<[f64; 3]> = std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| state.positions[u].clone()).collect();
-    let (mut lines, mut difficult) = (Vec::new(), false);
-    for (from, end) in [(&chain, &mv.stages[0]), (&mv.stages[1], &mv.placed)] {
-        if from == end {
-            continue;
-        }
-        let mut leg_state = state.clone();
-        let mut it = from.iter().copied();
-        for u in std::iter::once(si).chain(state.attached[si].iter().copied()) {
-            leg_state.positions[u] = it.by_ref().take(state.positions[u].len()).collect();
-        }
-        let leg = Drop { mode: [ADVANCE, RUSH, CHARGE][m], placed: end.clone(), ..Default::default() };
-        difficult |= drop_difficult(statics, &leg_state, si, terrain, &leg, seams.rules_epoch);
-        match check_move_within(statics, &leg_state, si, seams, terrain, &leg, enforce, slack_in) {
-            Check::Ok { lines: l } => lines.extend(l),
-            refused => return refused,
+    let (mut lines, mut walked, mut difficult) = (Vec::new(), vec![0.0f64; state.positions[si].len()], false);
+    for (from, to) in [(state, stand(&mv.stages[0])), (&turned, end.clone())] {
+        for &u in members.iter().filter(|&&u| from.positions[u] != to.positions[u]) {
+            let (leg, mut walk) = (Drop { mode: kind, placed: to.positions[u].clone(), ..Default::default() }, Walk::default());
+            match check_models(statics, from, u, seams, terrain, &leg, false, slack_in, &mut walk) {
+                Check::Ok { lines: l } if u == si => lines.extend(l.into_iter().filter(|l| l.rule != "move_overrun")),
+                Check::Ok { .. } => continue, // a joined Hero walks with the block: its host's allowance and lines count
+                refused => return refused,
+            }
+            difficult |= walk.difficult;
+            walked.iter_mut().zip(&walk.used_in).for_each(|(sum, leg)| *sum += leg);
         }
     }
-    if difficult && mv.path.distance_in > DIFFICULT_MOVE_CAP_IN + slack_in {
-        let text = format!("{}: the block moved {:.1}\" - Difficult terrain caps the whole move at 6\".", us.name, mv.path.distance_in);
+    let (x, ahead) = (walked.into_iter().fold(0.0, f64::max), mv.path.ahead());
+    let y = if ahead { full } else { full / 2.0 };
+    let capped = difficult && y > DIFFICULT_MOVE_CAP_IN;
+    let y = if capped { DIFFICULT_MOVE_CAP_IN } else { y };
+    if x > y + slack_in {
+        let why = if capped { " in Difficult terrain" } else if ahead { "" } else { " sideways or back" };
+        let text = format!("{}: the block moved {x:.1}\" - the {mode:?} allowance is {y:.1}\"{why}.", us.name);
         if enforce {
             return Check::Refused { reason: text };
         }
-        lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: Some("Difficult terrain".into()) });
+        lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
     lines.extend(mv.lines.into_iter().map(|text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None }));
     Check::Ok { lines }
