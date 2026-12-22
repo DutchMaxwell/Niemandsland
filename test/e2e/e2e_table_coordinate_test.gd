@@ -27,9 +27,12 @@ func _setup(sys: String, seat: String) -> void:
 
 
 func _offer() -> bool:
+	await t.prepare_pick(friend)
 	await t.start(bearer)
 	t.end(bearer)
 	await t.runner.simulate_frames(3)
+	if t.net != null:
+		assert_bool(t.net.wire.any(func(f): return f.t == "activation_check")).is_false()
 	assert_object(SoloHarness.targeting_unit(t.main)).is_same(bearer)
 	assert_str(t.main.hotseat_turn_refusal(1)).is_empty()
 	return SoloHarness.targeting_unit(t.main) == bearer
@@ -84,6 +87,7 @@ func test_host_rechecks_guest_choice_before_allowing_the_extra_activation() -> v
 	assert_int(requests.size()).is_equal(1)
 	if requests.is_empty():
 		return
+	assert_bool(t.net.wire.any(func(f): return f.t == "activation_check")).is_true()
 	var request: Dictionary = requests.front().p
 	# Replay on a fresh host board, before the bearer has been marked spent.
 	t.teardown()

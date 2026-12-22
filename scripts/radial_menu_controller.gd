@@ -621,6 +621,7 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 	if not game_unit:
 		return
 
+	var coordinating := false
 	var ended := false   # one-core P3 step 52c: this press ended an activation (a round end below refreshes the flag)
 	if game_unit.is_activated:
 		# Same asymmetry the deployment gate's undo had: activate() also marks every attached hero, so
@@ -666,7 +667,9 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 		game_unit.activate(1)
 		ended = true
 		activation_committed.emit(game_unit)
-		if main_node != null and main_node.has_method("hotseat_record_activation"):
+		if main_node != null and main_node.has_method("hotseat_offer_coordinate"):
+			coordinating = main_node.hotseat_offer_coordinate(game_unit)
+		if not coordinating and main_node != null and main_node.has_method("hotseat_record_activation"):
 			# 2.6b: awaiting the door lets a round end (and its round-start recovery roll) finish
 			# before the activation is closed out.
 			await main_node.call("hotseat_record_activation", slot)
@@ -674,11 +677,11 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 		unit_activated.emit(game_unit)
 
 	# Broadcast activation change to remote peers
-	if network_manager:
+	if network_manager and not coordinating:
 		network_manager.broadcast_unit_activation(game_unit)
 	# One-core P3 step 50: the digest check of an ended core activation follows the activation fact (flag on, rooms only).
 	var main_tail := get_node_or_null("/root/Main")
-	if main_tail != null and main_tail.has_method("core_activation_ended"):
+	if not coordinating and main_tail != null and main_tail.has_method("core_activation_ended"):
 		main_tail.call("core_activation_ended", game_unit, ended)
 
 

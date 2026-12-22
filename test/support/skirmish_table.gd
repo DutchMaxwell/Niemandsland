@@ -307,6 +307,17 @@ func shoot(att: GameUnit, target: GameUnit) -> void:
 ## it and logs the refusal or resolves the attack.
 func aim(att: GameUnit, target: GameUnit, melee := false) -> void:
 	await main.solo_begin_targeting(att, melee)
+	await prepare_pick(target)
+	var at: Vector3 = (target.get_alive_models()[0] as ModelInstance).node.global_position + Vector3(0, 0.03, 0)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = main.get_viewport().get_camera_3d().unproject_position(at)
+	await main._solo_targeting_input(click)
+	await E2EBoot.settle(_tree)
+
+
+func prepare_pick(target: GameUnit) -> void:
 	for m in target.get_alive_models():
 		var n: Node3D = (m as ModelInstance).node
 		if n.get_node_or_null("FtPick") == null:
@@ -321,13 +332,6 @@ func aim(att: GameUnit, target: GameUnit, melee := false) -> void:
 			n.add_child(body)
 			body.position = Vector3(0, 0.03, 0)
 	await runner.simulate_frames(3)
-	var at: Vector3 = (target.get_alive_models()[0] as ModelInstance).node.global_position + Vector3(0, 0.03, 0)
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = true
-	click.position = main.get_viewport().get_camera_3d().unproject_position(at)
-	await main._solo_targeting_input(click)
-	await E2EBoot.settle(_tree)
 
 
 ## The guided solo deployment (vs the AI) standing in its SCOUT phase with the human on turn and `placed` (units already
