@@ -718,7 +718,7 @@ pub fn tray_resolves_utility(name: &str, effect_kind: &str, rules_epoch: u32) ->
         Some(a @ UtilityArchetype::PushOnFailedMorale { .. }) => a.on_at(rules_epoch),
         Some(UtilityArchetype::MarkVs { .. }) => !marked_target_grant(name, rules_epoch).is_empty(),
         Some(UtilityArchetype::TerrainHazard { .. }) => !terrain_mark_of(name, rules_epoch).is_empty(),
-        Some(UtilityArchetype::FatigueOnFailedMorale) => rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TRAY_FATIGUE_TEST),
+        Some(UtilityArchetype::FatigueOnFailedMorale) => rule_on(rules_epoch, crate::acts::EPOCH_185_TRAY_FATIGUE_TEST),
         Some(UtilityArchetype::ApOwn { .. }) => utility_ap_once(name, rules_epoch).is_some(),
         None => false,
     }
