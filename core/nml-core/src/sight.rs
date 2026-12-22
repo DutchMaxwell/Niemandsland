@@ -842,15 +842,18 @@ pub fn sighted_count(
     let (from_h, to_h) = (unit_height_m(state, member, rules_epoch), unit_height_m(state, target, rules_epoch));
     let to_air = state.aircraft[target];
     let range_m = reach_in * IN2M + from_r + to_r;
+    // AoF: Regiments (`PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING`): a block's model sees only into its own front arc.
+    let arc = crate::regiment::shooting_arc(state, member, rules_epoch);
     sighted_models(&state.positions[member], &targets, range_m, horizontal_sort, |sp, tp| {
         indirect
-            || has_los(
-                &Cyl { c: [sp[0], sp[2]], r: from_r, y0: sp[1], y1: sp[1] + from_h },
-                &Cyl { c: [tp[0], tp[2]], r: to_r, y0: tp[1], y1: tp[1] + to_h },
-                to_air,
-                zones,
-                blockers,
-            )
+            || (arc.is_none_or(|a| a.holds(sp, tp, to_r))
+                && has_los(
+                    &Cyl { c: [sp[0], sp[2]], r: from_r, y0: sp[1], y1: sp[1] + from_h },
+                    &Cyl { c: [tp[0], tp[2]], r: to_r, y0: tp[1], y1: tp[1] + to_h },
+                    to_air,
+                    zones,
+                    blockers,
+                ))
     })
 }
 

@@ -16224,6 +16224,12 @@ fn resolve_with(
                                         }
                                     }
                                 }) else { continue };
+                                // AoF: Regiments: the log names how many of the member's models have the target in their front arc.
+                                if let Some((n, m)) = crate::regiment::front_arc_count(&next, mi, g.ti, seams.rules_epoch).filter(|&(n, m)| n < m) {
+                                    let line = format!("Front arc: {n} of {m} {} models have {} in their front arc", um.name, ut_g.name);
+                                    say_rule(tray, "front_arc", next.player[si], || line.clone());
+                                    shot.log.push(line);
+                                }
                                 // The volley_shots record: what this member fires, as selected above (the step path only).
                                 for (k, &pi) in msc.keep.iter().enumerate() {
                                     tray.note_shot(|exact| crate::dice::VolleyShot {
