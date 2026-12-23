@@ -238,10 +238,74 @@ func test_last_ai_seat_released_at_round_start(during: bool, test_parameters := 
 	assert_bool(await _t.start(_mine)).is_true()
 
 
+## The host ends round one with reserves waiting. The guest's deadline never expires a local
+## question. Even offline, answering the host's own prompt must hand round two to its opener.
+@warning_ignore("unused_parameter")
+func test_ambush_hands_the_round_to_its_opener(
+		opener: int, owner: int, event: String, test_parameters := [
+		[1, 1, "link lost"], [2, 1, "link lost"], [1, 2, "link lost"], [2, 2, "link lost"],
+		[1, 1, "guest leaves"], [2, 1, "guest leaves"], [1, 2, "guest leaves"], [2, 2, "guest leaves"],
+		[1, 1, "timeout"], [2, 1, "timeout"], [1, 2, "timeout"], [2, 2, "timeout"],
+		[1, 1, "reply"], [2, 1, "reply"], [1, 2, "reply"], [2, 2, "reply"]]) -> void:
+	await _table("O", owner)
+	if opener == 1 and owner == 1 and event == "link lost":
+		# The next offer must pass the absent guest even if its old slot binding survives.
+		var other := _t.unit("gff", 2, "Guest reserve", 1, 3, 64.0, 0.0, {}, ["Ambush"])
+		other.unit_properties["ambush_reserve"] = true
+	_t.main.opr_army_manager.current_round = 1
+	_mine.activate(1)
+	if opener == 1:
+		await _t.main.hotseat_record_activation(1)
+	_theirs.activate(1)
+	_t.net.wire.clear()
+	_t.main.hotseat_record_activation(3 - opener)
+	await _t.runner.simulate_frames(4)
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+	assert_bool(CoreActivation.result_pending(_t.main)).is_true()
+	assert_bool(Reserve.prompt_open(_t.main)).is_equal(owner == 1)
+	assert_bool(_t.net.wire.any(func(f: Dictionary) -> bool:
+		return f.t == "request_ambush_turn" and f.to == GUEST)).is_equal(owner == 2)
+	match event:
+		"link lost":
+			_t.net.active = false
+			_t.net.is_host = false
+			RoundHarness.network_disconnected(_t.main)
+		"guest leaves":
+			_t.guest_leaves()
+		"timeout":
+			RoundHarness.set_online_wait_bound(_t.main, 0.3)
+			await get_tree().create_timer(0.5).timeout
+		"reply":
+			if owner == 2:
+				_t.net.command_received.emit("ambush_turn_done", {"slot": 2}, GUEST)
+	if owner == 1:
+		await _t.runner.simulate_frames(4)
+		assert_bool(Reserve.prompt_open(_t.main)).is_true()
+		assert_bool(Reserve.in_arrival_pool(_t.main, _held)).is_true()
+		assert_bool(CoreActivation.result_pending(_t.main)).is_true()
+		if Reserve.prompt_open(_t.main):
+			Reserve.keep_waiting(_t.main)
+	for _tick in 15:
+		if Reserve.round_opener(_t.main) != TwoHumanTurn.NONE:
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_bool(Reserve.prompt_open(_t.main)).is_false()
+	assert_bool(Reserve.in_arrival_pool(_t.main, _held)).is_false()
+	assert_bool(Reserve.awaiting_answer(_t.main)).is_false()
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+	assert_int(_t.count("P2 Ambush (round 2): no answer")).is_equal(1 if owner == 2 and event != "reply" else 0)
+	assert_int(Reserve.round_opener(_t.main)).is_equal(opener)
+	if event == "link lost":
+		assert_bool(await _t.start(_mine if opener == 1 else _theirs)).is_true()
+	else:
+		assert_bool(_t.net.wire.any(func(f: Dictionary) -> bool:
+			return f.t == "rpc" and f.p.m == "sync_turn_state" and f.p.a == [opener])).is_true()
+
+
 ## P1 acted last. P2 must be able to open even if the host goes offline.
 @warning_ignore("unused_parameter")
 func test_host_loses_the_link_while_waiting_for_the_opener(
-		next_button: bool, answered: bool, test_parameters := [[false, false], [true, false], [false, true]]) -> void:
+		next_button: bool, answered: bool, test_parameters := [[true, false], [false, true]]) -> void:
 	await _table("O", 2)
 	_t.main.opr_army_manager.current_round = 1
 	_mine.activate(1)

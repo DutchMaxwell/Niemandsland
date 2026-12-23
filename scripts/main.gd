@@ -325,6 +325,7 @@ const RULES_AGREEMENT_TIMEOUT := 30.0
 var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat Automatic table (plan 2.T2a)
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
 var _ambush_placing := 0   # Side named by the current arrival step, or zero between questions.
+var _ambush_hosting := false   # The transport clears is_host before it announces a disconnect.
 var _ambush_generation := 0   # Suspended prompts must not resume on a replacement table.
 var second_wind_wait: Dictionary = {}        # the guest seat the host waits on for Second Wind (SecondWindPrompt)
 var _ambush_turn_timeout_s := 120.0         # 3.4b: tests shorten it; play never does
@@ -3626,6 +3627,7 @@ func _set_ambush_placing(slot: int) -> void:
 	if _ambush_placing == slot:
 		return
 	_ambush_placing = slot
+	_ambush_hosting = slot != 0 and _turn_is_host()
 	if _online_turn_room() and _turn_is_host():
 		network_manager.send_command("ambush_placing", {"slot": slot}, 0)
 
@@ -3760,11 +3762,11 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 		last = slot
 		var peer: int = _solo_peer_for_slot(slot)
 		passed[slot] = true
-		if peer == 0:
-			continue
 		var offered := _arrival_ready_units(step, held[slot])
 		if slot == _local_slot():
 			await _place_ambush_for(slot, round_number, offered)
+		elif peer == 0 or not _online_turn_room():
+			continue
 		else:
 			_ambush_turn_waiters[slot] = false
 			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": slot}, peer)
@@ -15058,10 +15060,10 @@ func _on_network_failed() -> void:
 
 
 func _on_network_disconnected() -> void:
-	if _ambush_turn_waiters.is_empty():
+	if _ambush_placing != 0 and not _ambush_hosting:
 		_cancel_ambush()
-	elif not _ambush_turn_waiters.get(_ambush_placing, false):
-		# The host lost the reply. Pass the unanswered question so this round still gets its opener.
+	elif not _ambush_turn_waiters.get(_ambush_placing, true):
+		# Only an unanswered guest passes. A local prompt stays open and a received reply still counts.
 		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
 	_update_network_ui(false, false)

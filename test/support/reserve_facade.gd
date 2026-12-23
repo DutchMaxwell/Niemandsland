@@ -149,3 +149,12 @@ static func solo_round_and_opener(main: Node) -> void:
 
 static func release_seat(main: Node, slot: int) -> void:
 	main._solo_release_slot_to_human(slot)
+
+
+static func awaiting_answer(main: Node) -> bool:
+	return not main._ambush_turn_waiters.is_empty()
+
+
+## Read the actual token. The table displays P1 by default even if start_round never ran.
+static func round_opener(main: Node) -> int:
+	return main._hotseat_turn.side_on_turn
