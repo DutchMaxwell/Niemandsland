@@ -285,6 +285,15 @@ func drop(model: ModelInstance, to: Vector3, inches: float) -> bool:
 	return true
 
 
+## The helper over a main scene a suite has booted itself: for `walk` and the doors that need no seat of `boot`.
+static func over(suite: Node, main_scene: Node, scene_runner: Object) -> SkirmishTable:
+	var t := SkirmishTable.new()
+	t._tree = suite.get_tree()
+	t.main = main_scene
+	t.runner = scene_runner
+	return t
+
+
 ## A player's real drag of every live model of `gu` (or only the models `only`) by (dx_in, dz_in) inches under the
 ## movement selector `cap` (CoreActivation.CAP_ADVANCE / CAP_RUSH / CAP_CHARGE): grab, move, release, the drop door and
 ## its tween landed.
