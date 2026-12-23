@@ -2760,6 +2760,13 @@ pub(crate) fn resolve_volley_with_pick_label(
             say_rule(tray, "surge", att.side, || format!("Surge: +{bonus} hit{} (unmodified {})",
                 if bonus == 1 { "" } else { "s" }, if surge_fives == 0 { "6s" } else { "5-6s" }));
         }
+        // The weapon's own Surge beside the alias: its 6s pay without the alias's condition.
+        if p.own_surge_beside(att.rules_epoch) && sixes(&faces) > 0 {
+            hits += sixes(&faces);
+            let line = ShootProfile::own_surge_line(sixes(&faces));
+            out.log.push(line.clone());
+            say_rule(tray, "surge", att.side, || line);
+        }
         // Roll extra attacks separately after Surge (GF Blood Prime Brothers v3.6.1, Predator).
         // Block B6 gives the extra attack dice their own tray slot immediately after Surge's.
         // Wave 2 — a granted "Primal Boost", the same low-surge form (one group per member: `primal_extras`).
@@ -4112,6 +4119,13 @@ pub fn resolve_melee_leg_wipe(
                 }
                 say_rule(tray, "surge", sh.att.side, || format!("Surge: +{bonus} hit{} (unmodified {})",
                     if bonus == 1 { "" } else { "s" }, if surge_fives == 0 { "6s" } else { "5-6s" }));
+            }
+            // The weapon's own Surge beside the alias: a strike-back keeps it, the alias's condition is not the weapon's.
+            if p.own_surge_beside(sh.att.rules_epoch) && sixes(trig) > 0 {
+                hits += sixes(trig);
+                let line = ShootProfile::own_surge_line(sixes(trig));
+                out.log.push(line.clone());
+                say_rule(tray, "surge", sh.att.side, || line);
             }
             // Block B6 — the extra-ATTACK-DIE Surge siblings (Predator Fighter
             // is melee-only, so this is the branch it actually fires on).

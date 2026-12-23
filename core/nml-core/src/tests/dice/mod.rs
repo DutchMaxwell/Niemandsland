@@ -411,6 +411,7 @@
 mod deadly_wipe_to_hit;
 mod edition361_guarded;
 mod entrenched;
+mod surge_beside_alias;
 mod modifier_sum;
     mod fortified;
     mod g4r4_sergeant_scale;
