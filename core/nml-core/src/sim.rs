@@ -6016,6 +6016,12 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// this port's correctness proof.
 const SECOND_WIND_CAP_FRACTION: i64 = 3;
 
+/// "Once per activation" rules (Spell Drain, the Marks) lock on the round (`State::vs_mark_round`): from
+/// `EPOCH_199_MARK_GRANTS` a second activation in the same round opens that lock again.
+pub fn second_wind_opens_locks(epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+}
+
 pub fn tracks_second_wind_start(epoch: u32) -> bool {
     rule_on(epoch, crate::acts::EPOCH_147_MARTIAL_PROWESS_START)
 }
@@ -6100,6 +6106,11 @@ fn spend_second_wind(next: &mut State, i: usize, epoch: u32) {
     next.activated[i] = spend.activated;
     next.fatigued[i] = spend.fatigued;
     clear_spells_tried(next, i, true);
+    if second_wind_opens_locks(epoch) {
+        for u in std::iter::once(i).chain(next.attached[i].clone()) {
+            next.vs_mark_round[u] = -1;
+        }
+    }
 }
 
 /// Clears per-activation `State::spells_tried` for `si` (and attached heroes when `hero_attach`),

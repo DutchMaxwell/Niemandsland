@@ -1504,7 +1504,8 @@ impl NmlCore {
         }
         let start = (starting >= 0).then_some(starting);
         let reopen = pool.reopen(uses, start, eligible.as_slice(), selected).map(|d| {
-            vdict! { "uses" => d.uses, "used" => d.used, "activated" => d.activated, "fatigued" => d.fatigued }
+            vdict! { "uses" => d.uses, "used" => d.used, "activated" => d.activated, "fatigued" => d.fatigued,
+                "locks_open" => nml_core::sim::second_wind_opens_locks(epoch) }
         }).unwrap_or_default();
         vdict! { "ok" => true, "eligible" => &eligible, "starting" => pool.starting,
             "open" => pool.open(uses, start), "reopen" => &reopen }
