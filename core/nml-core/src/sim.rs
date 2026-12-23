@@ -1885,7 +1885,11 @@ pub(crate) fn tray_breath_attack(
             continue;
         }
         let ut = &statics[next.roster.profile[ti]];
-        let def = ctx_of(ut, next, ti);
+        let def = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            ctx_live(ctx_of(ut, next, ti), statics, next, ti, false, seams.rules_epoch)
+        } else {
+            ctx_of(ut, next, ti)
+        };
         let sdef = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
         let alive_t = combined_alive(next, ti, seams);
         let score = (BREATH_BLAST.min(alive_t) as f64) * (1.0 - block_chance(sdef, BREATH_AP, false));
@@ -1916,10 +1920,11 @@ pub(crate) fn tray_breath_attack(
     tray.say(|| LogLine { rule: "breath_attack", category: Category::Combat, side: pid, detail: None,
         text: format!("Breath Attack: {name} breathes on {} — {hits} hit{} (Blast({BREATH_BLAST}), AP({BREATH_AP}))", ut.name,
             if hits == 1 { "" } else { "s" }) });
-    let def = ctx_of(ut, next, ti);
+    let def = effect_hit_defense(statics, next, ti, "breath", seams, tray);
     let alive_before = morale_alive(next, ti, seams);
     let wounds_before = morale_wounds_left(next, ti, seams);
     let out = crate::dice::resolve_breath_attack_with_tray(hits, BREATH_AP, &def, &ut.name, tray);
+    finish_effect_hit_defense(statics, next, ti, out.caused, false, seams, &def, tray);
     let landed = shot.absorb(out);
     let before = chain_snapshot(next, ti, tray);
     // D-PAR1: a human target's owner places the breath's wounds when the transcript offers `wound_alloc:<bearer>:<target>:breath`.
@@ -2470,9 +2475,13 @@ fn surprise_strike(
     tray.say(|| LogLine { rule: "surprise_attack", category: Category::Combat, side: pid, detail: None,
         text: format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit (AP({}))", spec.dice, spec.ap) });
     let ut = &statics[next.roster.profile[best]];
-    let def = ctx_of(ut, next, best);
+    let def = effect_hit_defense(statics, next, best, "surprise", seams, tray);
     let (ab, wb) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
-    let landed = shot.absorb(crate::dice::resolve_storm_hits_with_tray(successes, spec.ap, false, false, &def, &ut.name, tray));
+    let out = crate::dice::resolve_storm_hits_with_tray(successes, spec.ap, false, false, &def, &ut.name, tray);
+    if successes > 0 {
+        finish_effect_hit_defense(statics, next, best, out.caused, false, seams, &def, tray);
+    }
+    let landed = shot.absorb(out);
     let before = chain_snapshot(next, best, tray);
     // D-PAR1: the target's owner places the burst's wounds when the transcript offers `wound_alloc:<bearer>:<target>:surprise`
     // (the table's #172 prompt via `land_beat_alloc`); without that offer the core's casualty order lands them, as before.
@@ -3005,13 +3014,15 @@ pub(crate) fn tray_storm_attack(
                 }
                 mark_near_terrain(statics, next, cover, seams);
                 let ut = &statics[next.roster.profile[best]];
-                let def = ctx_of(ut, next, best);
+                let def = effect_hit_defense(statics, next, best, "storm", seams, tray);
                 let (alive_before, wounds_before) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
                 let (ap, bane, shred) = match spec.facet {
                     StormFacet::Ap1 => (1, false, false), StormFacet::Bane => (0, true, false),
                     StormFacet::Shred => (0, false, true), StormFacet::Surge => (0, false, false),
                 };
-                let landed = shot.absorb(crate::dice::resolve_storm_hits_with_tray(hits, ap, bane, shred, &def, &ut.name, tray));
+                let out = crate::dice::resolve_storm_hits_with_tray(hits, ap, bane, shred, &def, &ut.name, tray);
+                finish_effect_hit_defense(statics, next, best, out.caused, false, seams, &def, tray);
+                let landed = shot.absorb(out);
                 let before = chain_snapshot(next, best, tray);
                 // D-PAR1: one owner placement per storm success (`wound_alloc:<bearer>:<target>:storm:<k>`, k counts the bearer's hits).
                 let id = format!("wound_alloc:{}:{}:storm:{storm_k}", next.key(b), next.key(best));
@@ -3499,6 +3510,52 @@ fn spend_exchange(state: &mut State, att: usize, def: usize, melee: bool) {
 
 const PROTECTION_FEAT: &str = "Protection Feat";
 
+/// `EPOCH_199_MARK_GRANTS`: live defender context for Breath/Storm/Surprise/Self-Destruct hits,
+/// through `protection_defense` (the volley/melee door; below 199 keeps plain `ctx_of` for replay).
+fn effect_hit_defense(
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, seams: Seams, tray: &Tray,
+) -> Ctx {
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return ctx_of(&statics[state.roster.profile[ti]], state, ti);
+    }
+    let mut def = with_modifier_sum(
+        with_cond_ap_state(
+            protection_defense(statics, state, ti, attack, seams.rules_epoch, tray),
+            statics, state, ti, seams,
+        ),
+        seams.rules_epoch,
+    );
+    def.side = state.player[ti];
+    def
+}
+
+/// `EPOCH_199_MARK_GRANTS`: finish Protection Feat (`finish_protection`) and spend once defensive
+/// or ignore grants consumed by a Breath/Storm/Surprise/Self-Destruct save batch.
+#[allow(clippy::too_many_arguments)]
+fn finish_effect_hit_defense(
+    statics: &[UnitStatic], state: &mut State, ti: usize, caused: i64, melee: bool, seams: Seams,
+    def: &Ctx, tray: &Tray,
+) {
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return;
+    }
+    finish_protection(statics, state, ti, caused > 0, seams.rules_epoch, def, tray);
+    let is_def_grant = |r: &mods::LiveMod| matches!(
+        r.grants_rule.as_ref(),
+        "+1 to Defense" | "Enhanced Sturdy" | "Grounded Defense"
+            | "Enhanced Guardian" | "Enhanced Warden" | "Enhanced Ossified"
+    );
+    let is_ignore_grant = |r: &mods::LiveMod| mods::is_regen_grant(r) || matches!(
+        r.grants_rule.as_ref(),
+        "Enhanced Self-Repair" | "Enhanced Cursed Undead" | "Enhanced Angelic Blessing"
+    );
+    mods::spend_once_except(state, ti, &[mods::Role::Defense, mods::Role::Grant], melee, |r| {
+        !mods::matches(r, mods::Role::Defense, melee)
+            && !is_def_grant(r)
+            && !(caused > 0 && is_ignore_grant(r))
+    });
+}
+
 /// #2613 (EPOCH_75_TABLE_FIXES) — the once-per-game Protection Feat is spent by its first REAL ignore roll: a
 /// wound reached the roll and the Feat's 5+ is the target that binds (a better plain Regeneration rolls alone).
 pub(crate) fn spend_protection_feat(statics: &[UnitStatic], state: &mut State, def: usize, def_incoming: bool, rules_epoch: u32) {
@@ -3519,7 +3576,7 @@ fn protection_defense(
     statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
-    let melee = attack == "melee";
+    let melee = matches!(attack, "melee" | "self_destruct");
     // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
     let host = state.attached_to[ti].filter(|&h| state.alive[h] > 0).unwrap_or(ti);
     let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
@@ -10882,11 +10939,12 @@ fn self_destruct_post_melee(
     land_chain_report(statics, next, tray, ui, before_self);
     if next.alive[enemy] > 0 {
         let eu = &statics[next.roster.profile[enemy]];
-        let mut ectx = ctx_of(eu, next, enemy);
+        let mut ectx = effect_hit_defense(statics, next, enemy, "self_destruct", seams, tray);
         ectx.side = next.player[enemy];
-        let (_, landed) = crate::dice::retaliate_saves_with_tray(
+        let (unsaved, landed) = crate::dice::retaliate_saves_with_tray(
             hits, &ectx, &eu.name, tray, &mut shot.rolls,
         );
+        finish_effect_hit_defense(statics, next, enemy, unsaved, true, seams, &ectx, tray);
         let before_enemy = chain_snapshot(next, enemy, tray);
         // DS-GMC1 (`EPOCH_92_MELEE_CAUSES`): the table's casualty order (a wounded Tough first, kits) on every path from 92.
         let sd_id = format!("wound_alloc:{}:{}:melee:selfdestruct", next.key(ui), next.key(enemy));
