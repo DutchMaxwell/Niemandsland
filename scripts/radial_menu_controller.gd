@@ -362,11 +362,12 @@ func _apply_attack_refusal(unit: GameUnit, items: Array) -> void:
 func _apply_computer_unit_refusal(unit: GameUnit, items: Array) -> void:
 	if unit == null or not _is_ai_unit(unit):
 		return
+	var by_hand := HandWounds.is_open(get_node_or_null("/root/Main"), unit)
 	for item in items:
 		if item.id == "toggle_activate":
 			item.enabled = false
 			item.tooltip = AI_UNIT_ACTIVATE_REFUSAL
-		elif item.id in ["delete_model", "delete_unit"]:
+		elif item.id == "delete_unit" or (item.id == "delete_model" and not by_hand):
 			item.enabled = false
 			item.tooltip = AI_UNIT_REMOVE_REFUSAL
 		elif item.id == "regiment_frontage":
@@ -1006,6 +1007,7 @@ func _delete_model(context: Dictionary) -> void:
 func _kill_loose_to_tray(model: ModelInstance, game_unit: GameUnit) -> void:
 	model.is_alive = false
 	model.wounds_current = 0
+	HandWounds.note_removed(get_node_or_null("/root/Main"), game_unit)
 	var pid: int = int(game_unit.unit_properties.get("player_id", 1))
 	if army_manager != null:
 		army_manager.set_loose_model_dead(model.node, pid, true, game_unit.unit_id)
