@@ -3525,7 +3525,7 @@ fn protection_defense(
             let id = Feat::Protection.id(attack, state.key(host));
             f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
         });
-    if probe.is_none() && (!rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) || (ti == host && state.attached[ti].is_empty())) {
+    if probe.is_none() && !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch);
     }
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
@@ -3557,7 +3557,15 @@ fn protection_defense(
         def.regen_groups[0] = def.regen_target;
         def.regen_names[0] = "regeneration";
     }
-    def.regen_feat = 5;
+    if def.protection_choice.is_some() {
+        def.regen_feat = 5;
+    } else {
+        if def.regen_groups[1] > 0 && def.regen_groups[3] == 0 {
+            def.regen_groups.copy_within(1..3, 2);
+            def.regen_names.copy_within(1..3, 2);
+        }
+        (def.regen_groups[1], def.regen_names[1]) = (5, PROTECTION_FEAT);
+    }
     def.regen_pending_notes[3] = PROTECTION_FEAT;
     def.regeneration = true;
     def.regen_target = fold_min(def.regen_target, 5);
@@ -3574,10 +3582,9 @@ fn finish_protection(
             // Resolve the original owner even if the host fell while these wounds landed.
             if c.answer.as_deref() != Some("use") { None } else { c.reached.as_ref().and_then(|(_, k)| state.roster.index.get(k)).copied() }
         }
-        None if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) => {
-            (incoming && def.regen_feat > 0 && !(def.regen_target > 0 && def.regen_target < def.regen_feat))
-                .then(|| state.attached_to[ti].unwrap_or(ti))
-        }
+        None if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) =>
+            (incoming && (def.regen_feat > 0 || def.regen_names.contains(&PROTECTION_FEAT)))
+                .then(|| state.attached_to[ti].unwrap_or(ti)),
         None => return spend_protection_feat(statics, state, ti, incoming, epoch),
     };
     if let Some(host) = host {
@@ -7139,8 +7146,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                     "live Boost leg on {}", statics[state.roster.profile[i]].name));
             }
             c.regeneration = true;
-            if c.regen_names[1] == PROTECTION_FEAT && c.regen_names[2] == "self-repair" {
-                c.regen_groups[2] = SELF_REPAIR_BOOST_TARGET;
+            if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                if let Some(s) = c.regen_names.iter().position(|&n| n == "self-repair") { c.regen_groups[s] = SELF_REPAIR_BOOST_TARGET; }
             }
             c.regen_target = fold_min(c.regen_target, SELF_REPAIR_BOOST_TARGET);
             c.regen_target_spell = fold_min(c.regen_target_spell, SELF_REPAIR_BOOST_TARGET);
@@ -13264,23 +13271,18 @@ fn say_spell_defense(tray: &mut Tray, state: &State, ti: usize, ut: &UnitStatic,
 }
 
 /// `EPOCH_199_MARK_GRANTS`: "Pick one enemy model ..., resolved as if the target was a unit of [1]".
-fn pick_spell_model(
-    state: &State, ci: usize, ti: usize, seq: i64, seams: Seams, tray: &mut Tray,
-) -> Option<(usize, usize)> {
+fn pick_spell_model(state: &State, ci: usize, ti: usize, seq: i64, seams: Seams, tray: &mut Tray) -> Option<(usize, usize)> {
     let td_heroes: Vec<usize> = state.attached[ti].iter().copied()
         .filter(|&h| seams.hero_attach && state.alive[h] > 0 && !state.wounds[h].is_empty()).collect();
-    let total = state.wounds[ti].len() + td_heroes.len();
-    if total == 0 { return None; }
-    if total >= 2 && tray.feed().is_some() {
+    if state.wounds[ti].is_empty() && td_heroes.is_empty() { return None; }
+    if state.wounds[ti].len() + td_heroes.len() >= 2 && tray.feed().is_some() {
         let dead = tray.dead_slots(ti);
         let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(state.wounds[ti].len()).collect();
         let options = slots.iter().copied().chain(td_heroes.iter().map(|&h| takedown_hero_token(h))).collect();
         let id = format!("takedown_model:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
         if let Some(s) = tray.wound_alloc(&id, options, state.key(ci)).and_then(|v| v.first().copied()) {
             return Some(takedown_hero_of(s).map_or_else(
-                || (ti, slots.iter().position(|&x| x == s).unwrap_or_else(|| takedown_pick(state, ti))),
-                |h| (h, 0),
-            ));
+                || (ti, slots.iter().position(|&x| x == s).unwrap_or_else(|| takedown_pick(state, ti))), |h| (h, 0)));
         }
     }
     Some(if !state.wounds[ti].is_empty() { (ti, takedown_pick(state, ti)) } else { (td_heroes[0], 0) })

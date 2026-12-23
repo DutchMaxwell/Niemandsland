@@ -520,3 +520,98 @@ fn model_spell_picks_joined_hero_three_of_four_carriers_one_question_one_use() {
     else { panic!("spent feat must not ask again") };
     assert_eq!(s_again.wounds[3], vec![2], "second cast deals the wound with no second question");
 }
+
+#[test]
+fn auto_protection_feat_keeps_second_ignore_group_on_picked_hero_and_plain_host() {
+    let seams = step_seams(EPOCH_199_MARK_GRANTS);
+    // (a) Picked joined Hero (automatic, no feat probe) with Protection Feat (5+) AND Self-Repair (6+):
+    // must roll BOTH groups (5+ fails on 1, then 6+ succeeds on 6 -> 0 wounds landed) and spend Protection Feat once.
+    let (st, mut statics) = model_spell_board("gf", 1, &[], &[1, 1], 5, Some((3, 3, 0)));
+    statics[2].ctx.regen_feat = 5;
+    statics[2].ctx.regen_pending_notes[3] = PROTECTION_FEAT;
+    statics[3].ctx.regen_feat = 5;
+    statics[3].ctx.regen_pending_notes[3] = PROTECTION_FEAT;
+    statics[3].ctx.regeneration = true;
+    statics[3].ctx.regen_target = 6;
+    statics[3].ctx.regen_target_spell = 6;
+    statics[3].ctx.regen_groups = [0, 6, 0, 0];
+    statics[3].ctx.regen_names = ["", "self-repair", "", ""];
+    let t_hero = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Faces(vec![4]), // cast succeeds
+        Input::Faces(vec![1]), // picked Hero fails Def 3+ save
+        Input::Faces(vec![1]), // Protection Feat 5+ fails
+        Input::Faces(vec![6]), // Self-Repair 6+ ignores the wound!
+    ];
+    let ActStep::Done { state: s_sr, lines: l_sr, .. } =
+        step_activation(&statics, &st, "a", &Terrain::default(), seams, &t_hero, true)
+    else { panic!("auto Hero Protection Feat + Self-Repair should roll both groups") };
+    assert_eq!(s_sr.wounds[3], vec![3], "Hero Self-Repair 6+ must still roll after Protection Feat 5+ fails");
+    assert_eq!(s_sr.feats_used[2], [PROTECTION_FEAT], "host carrier spent");
+    assert_eq!(s_sr.feats_used[3], [PROTECTION_FEAT], "Hero carrier spent");
+    assert!(l_sr.iter().any(|l| l.text.contains("Protection Feat")), "logs Protection Feat: {l_sr:?}");
+    assert!(l_sr.iter().any(|l| l.text.contains("Self-Repair") || l.text.contains("self-repair")), "logs Self-Repair: {l_sr:?}");
+
+    // (b) Picked joined Hero (automatic) with Regeneration (5+) AND Protection Feat (5+):
+    // must roll BOTH 5+ groups (Regeneration 5+ fails on 1, Protection Feat 5+ succeeds on 5 -> 0 wounds landed).
+    let (st_r, mut statics_r) = model_spell_board("gf", 1, &[], &[1, 1], 5, Some((3, 3, 0)));
+    statics_r[2].ctx.regen_feat = 5;
+    statics_r[2].ctx.regen_pending_notes[3] = PROTECTION_FEAT;
+    statics_r[3].ctx.regen_feat = 5;
+    statics_r[3].ctx.regen_pending_notes[3] = PROTECTION_FEAT;
+    statics_r[3].ctx.regeneration = true;
+    statics_r[3].ctx.regen_named = true;
+    statics_r[3].ctx.regen_target = 5;
+    statics_r[3].ctx.regen_target_spell = 5;
+    statics_r[3].ctx.regen_groups = [5, 0, 0, 0];
+    statics_r[3].ctx.regen_names = ["regeneration", "", "", ""];
+    let t_regen = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Faces(vec![4]), // cast succeeds
+        Input::Faces(vec![1]), // Hero fails Def 3+ save
+        Input::Faces(vec![1]), // Regeneration 5+ fails
+        Input::Faces(vec![5]), // Protection Feat 5+ ignores the wound!
+    ];
+    let ActStep::Done { state: s_rg, lines: l_rg, .. } =
+        step_activation(&statics_r, &st_r, "a", &Terrain::default(), seams, &t_regen, true)
+    else { panic!("auto Hero Regeneration + Protection Feat should roll both groups") };
+    assert_eq!(s_rg.wounds[3], vec![3], "Hero Protection Feat 5+ must still roll after Regeneration 5+ fails");
+    assert_eq!(s_rg.feats_used[3], [PROTECTION_FEAT], "Hero carrier spent");
+    assert!(l_rg.iter().any(|l| l.text.contains("Protection Feat")), "logs Protection Feat: {l_rg:?}");
+
+    // (c) Guard: host WITHOUT a Hero (automatic) with Protection Feat + Self-Repair, AND with Regeneration + Protection Feat.
+    for (regen_named, groups, names, second_face) in [
+        (false, [0, 6, 0, 0], ["", "self-repair", "", ""], 6u8),
+        (true, [5, 0, 0, 0], ["regeneration", "", "", ""], 5u8),
+    ] {
+        let (st_h, mut statics_h) = model_spell_board("gf", 1, &[], &[3], 4, None);
+        statics_h[2].ctx.regen_feat = 5;
+        statics_h[2].ctx.regen_pending_notes[3] = PROTECTION_FEAT;
+        statics_h[2].ctx.regeneration = true;
+        statics_h[2].ctx.regen_named = regen_named;
+        statics_h[2].ctx.regen_target = if regen_named { 5 } else { 6 };
+        statics_h[2].ctx.regen_target_spell = statics_h[2].ctx.regen_target;
+        statics_h[2].ctx.regen_groups = groups;
+        statics_h[2].ctx.regen_names = names;
+        let t_host = vec![
+            Input::Begin,
+            hold_intent(),
+            cast_input(),
+            Input::Faces(vec![4]),          // cast succeeds
+            Input::Faces(vec![1]),          // host fails save
+            Input::Faces(vec![1]),          // first ignore group fails
+            Input::Faces(vec![second_face]), // second ignore group ignores the wound!
+        ];
+        let ActStep::Done { state: sh, .. } =
+            step_activation(&statics_h, &st_h, "a", &Terrain::default(), seams, &t_host, true)
+        else { panic!("auto host without Hero (regen_named={regen_named}) should roll both groups") };
+        assert_eq!(sh.wounds[2], vec![3], "host without Hero (regen_named={regen_named}) must roll both ignore groups");
+        assert_eq!(sh.feats_used[2], [PROTECTION_FEAT], "host without Hero (regen_named={regen_named}) spends Protection Feat");
+    }
+}
