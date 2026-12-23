@@ -802,7 +802,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
 		+ cast_wound_probes(main, transcript) + effect_wound_probes(main, unit, transcript) \
 		+ dangerous_wound_probes(main, unit, transcript) + reanimation_probes(main, unit, transcript) \
-		+ hero_morale_probes(main, unit, transcript) + tag_target_probes(main, unit, transcript) \
+		+ tag_target_probes(main, unit, transcript) \
 		+ mind_control_probes(main, unit, transcript) + feat_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
@@ -1053,25 +1053,26 @@ static func morale_wound_probes(main, unit: GameUnit) -> Array:
 	return ["wound_alloc:morale:%s:0" % unit.unit_id]
 
 
-## Human hero-morale choice (`hero_morale:<unit>`) for involved human units with undecided `hero_tests_morale`, probed unseen:
-## the core opens it only where a living joined Hero or a Hero's morale aura can lend its Quality.
-static func hero_morale_probes(main, unit: GameUnit, transcript: Array) -> Array:
-	if not choice_enabled("hero_morale"): return []
-	var seen := {}
-	var cands: Array = [unit] if unit != null else []
-	for d in transcript:
-		if str(d.get("t", "")) == "choice": seen[str(d.get("id", ""))] = true
-		elif str(d.get("t", "")) == "intent":
-			for k in ["shoot", "charge"]:
-				var u = main.opr_army_manager.game_units.get(str(d.get(k, "")))
-				if u is GameUnit and not cands.has(u): cands.append(u)
-	var ids: Array = []
-	for gu in cands:
-		if gu == null or main._solo_is_ai_unit(gu) or gu.unit_properties.has("hero_tests_morale") or gu.get_alive_count() <= 0: continue
-		var id := "hero_morale:%s" % gu.unit_id
-		if not seen.has(id):   # the core asks only where a Hero can lend (joined or aura, `sim::hero_morale_available`)
-			seen[id] = true; ids.append(id)
-	return ids
+## Human hero-morale choice (`hero_morale:<unit>`) of the standalone morale doors while `hero_tests_morale` is undecided, probed
+## unseen: the core opens it only where a living joined Hero or a Hero's morale aura can lend its Quality. In an activation and a
+## Surprise Attack the core asks by itself (`ask_who_tests` answers).
+static func hero_morale_probes(main, unit: GameUnit) -> Array:
+	if not choice_enabled("hero_morale") or unit == null or main._solo_is_ai_unit(unit) or unit.unit_properties.has("hero_tests_morale") \
+			or unit.get_alive_count() <= 0:
+		return []
+	return ["hero_morale:%s" % unit.unit_id]
+
+
+## The answer to a `hero_morale:` the core asked. The owner decides once per game: a stored choice is given again without a card.
+## `auto` = nobody answered, so the core decides this test and the next one asks again.
+static func ask_who_tests(main, who: GameUnit, id: String, options: Array) -> String:
+	if not who.unit_properties.has("hero_tests_morale"):
+		var table_no := _tables
+		var option: String = await main._owner_choice(who, id, options, choice_purpose(id)) if choice_enabled(id) else ""
+		if _tables != table_no or not options.has(option):
+			return "auto"
+		main._sync_unit_property(who, "hero_tests_morale", option == "hero")
+	return "hero" if who.unit_properties["hero_tests_morale"] else "unit"
 
 
 ## one-core-effects: probe `wound_alloc:effect:<unit>:0` for human-owned effect transcripts (`[{"t": "begin"}, {"t": "effect"}]`).
@@ -1676,21 +1677,20 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var options: Array = r.get("options", [])
 			# The choice's owner is a roster KEY (the Takedown shooter, the wounded target): never the shooter by default.
 			var owner := _roller_of(main, unit, transcript, str(r["owner"]), str(r["owner"]))
-			var wounds := int(unsaved.get(str(r["owner"]), 0)) + int(unsaved.get("", 0))
+			var wounds := int(r["wounds"]) if int(r["wounds"]) > 0 else int(unsaved.get(str(r["owner"]), 0)) + int(unsaved.get("", 0))
 			var id := str(r["id"])
 			var interference := id.begins_with("interference:")
 			if interference and not cx.is_empty():
 				await _cast_throw(main, cx)   # CC-14a: the table shows the cast (markers, seal, "Cast" card) BEFORE the foe is asked
-			var option: String = await main._owner_choice(owner, id, options, choice_purpose(id, transcript), wounds,
-				_interference_context(main, cx) if interference else _versatile_context(main, unit, transcript, id))
+			var option: String = await ask_who_tests(main, owner, id, options) if id.begins_with("hero_morale:") \
+				else await main._owner_choice(owner, id, options, choice_purpose(id, transcript), wounds,
+					_interference_context(main, cx) if interference else _versatile_context(main, unit, transcript, id))
 			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
 			if id.begins_with("wound_alloc:"):
 				unsaved.erase(str(r["owner"]))
 				unsaved.erase("")
-			if id.begins_with("hero_morale:"):
-				main._sync_unit_property(owner, "hero_tests_morale", option != "unit")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if id.begins_with("feat:") and option == "use":
@@ -1701,6 +1701,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 					_land_interference(main, cx, transcript, id, int(option))
 			elif interference:
 				transcript.append({"t": "choice", "id": id, "option": "0"})   # O3: no answer is no interference; the core's static check wants the entry
+			elif id.begins_with("hero_morale:") or id.begins_with("wound_alloc:morale:"):
+				transcript.append({"t": "choice", "id": id, "option": "auto"})   # the core asked by itself: without an entry it asks for ever
 			continue
 		if str(r["step"]) == "done":
 			if not ai and _sessions.has(unit.unit_id) and landed.get("moved_self") != null \
@@ -7071,7 +7073,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		"human_owner": reg == null and not dangerous_wound_probes(main, unit, []).is_empty(),
 		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch, "land": true,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
-		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
+		"ask_hero_morale": not hero_morale_probes(main, unit).is_empty(),
 		"walked": opts.get("walked", {}),
 	}, main._roller_label(unit), opts.get("session", {})))
 	if str(r.get("step", "")) == "done":
@@ -7137,10 +7139,6 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 		hold.call("no_board", "the rules core gave no board"); return {}
 	var offers: Array = surprise_alloc_probes(main, unit, []).filter(func(id: String) -> bool: return id.ends_with(":surprise")) \
 		+ feat_probes(main, unit, [{"t": "intent"}]).filter(func(id: String) -> bool: return id.begins_with("feat:protection:surprise:"))
-	for u in main.opr_army_manager.game_units.values():
-		var gu := u as GameUnit
-		if gu != null and int(gu.unit_properties.get("player_id", 0)) != int(unit.unit_properties.get("player_id", 0)):
-			offers.append_array(hero_morale_probes(main, gu, []))
 	var answers := {}
 	var supplied: Array = []
 	var printed := 0; var table_no := _tables
@@ -7161,10 +7159,9 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			var id := str(r["id"])
 			var options: Array = r.get("options", [])
 			var who: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner", "")), unit)
-			var opt: String = await main._owner_choice(who, id, options, choice_purpose(id), 0)
-			answers[id] = opt if answer_fits(id, options, opt) else ("auto" if id.begins_with("wound_alloc:") else ("keep" if id.begins_with("feat:") else "hero"))
-			if id.begins_with("hero_morale:") and _tables == table_no:
-				main._sync_unit_property(who, "hero_tests_morale", answers[id] != "unit")
+			var opt: String = await ask_who_tests(main, who, id, options) if id.begins_with("hero_morale:") \
+				else await main._owner_choice(who, id, options, choice_purpose(id), 0)
+			answers[id] = opt if answer_fits(id, options, opt) else ("keep" if id.begins_with("feat:") else "auto")
 			continue
 		if st != "need_roll":
 			break
@@ -7196,7 +7193,7 @@ static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_bef
 		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
 		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
-		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
+		"ask_hero_morale": not hero_morale_probes(main, unit).is_empty(),
 		"land": true, "human_owner": not morale_wound_probes(main, unit).is_empty(),
 	}, str(opts.get("owner", main._roller_label(unit)))))
 	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1

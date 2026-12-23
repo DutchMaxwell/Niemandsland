@@ -242,7 +242,8 @@ pub fn step_surprise(
     let mut slots: Vec<(String, Option<Vec<usize>>)> = Vec::new();
     let mut heroes: Vec<(String, Option<bool>)> = Vec::new();
     let mut feats: Vec<(String, Option<String>)> = Vec::new();
-    for id in offers {
+    let opened = answers.iter().map(|(id, _)| id).filter(|id| !offers.contains(id));   // the core asked these by itself
+    for id in offers.iter().chain(opened) {
         if id.starts_with("wound_alloc:") {
             let a = match answer(id) {
                 None => None,
@@ -253,7 +254,7 @@ pub fn step_surprise(
         } else if id.starts_with("hero_morale:") {
             let a = match answer(id) {
                 None => None,
-                Some("hero") => Some(true),
+                Some("hero" | "auto") => Some(true),
                 Some("unit") => Some(false),
                 Some(o) => return SurpriseStep::Refused(format!("{o} is not an option of {id} (hero, unit)")),
             };

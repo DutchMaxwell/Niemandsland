@@ -783,7 +783,7 @@ pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i6
     if !matters || !(deadly > 0 || (w > 0 && w < total_w)) {
         return None;
     }
-    let picks = tray.wound_alloc(id, slots.clone(), state.key(ti))?;
+    let picks = tray.wound_alloc(id, slots.clone(), state.key(ti)).filter(|p| !p.is_empty())?;   // `auto`: no pick at all
     Some(AllocPicks { id: id.to_string(), picks: picks.into_iter(), slots, units, at, used: 0 })
 }
 
@@ -11631,6 +11631,12 @@ pub(crate) fn hero_morale_available(statics: &[UnitStatic], state: &State, i: us
         || hero_aura_quality(statics, state, root, statics[state.roster.profile[root]].quality, seams).is_some())
 }
 
+/// Whether the core asks the owner of unit `i` about its morale test by itself: a person plays the seat (`Seams::human_seats`).
+/// Below 199 only a transcript that names the question asks it.
+fn owner_asked(state: &State, i: usize, seams: Seams) -> bool {
+    rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && seams.human_seat(state.player[i])
+}
+
 /// `tray_morale_for` plus its landing report (`chain_snapshot` + `land_chain_report`):
 /// every activation-side morale test must land any No Retreat self-wounds or Rout
 /// removals onto the tray so the table applies them (`LANDING-INVARIANT`).
@@ -11654,8 +11660,9 @@ pub(crate) fn tray_morale_for(
     over_in: Option<f64>, charge_from_in: Option<f64>,
 ) {
     let root = morale_root(state, i, seams);
-    let use_hero = !hero_morale_available(statics, state, i, seams)
-        || tray.strike_back(&format!("hero_morale:{}", state.key(root)), state.key(root)).unwrap_or(true);
+    let id = format!("hero_morale:{}", state.key(root));
+    if owner_asked(state, i, seams) { tray.ask_two_way(&id); }
+    let use_hero = !hero_morale_available(statics, state, i, seams) || tray.strike_back(&id, state.key(root)).unwrap_or(true);
     let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero, ..Default::default() };
     tray_morale_step(state, statics, i, &args, false, seams, tray, shot);
 }
@@ -11743,7 +11750,13 @@ pub(crate) fn tray_morale_step(
         };
         if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
     } else if unit_wounds && !standalone {
-        land_pool_wounds(state, i, self_wounds, seams.tray_exact, seams, &mut shot.log);
+        // The owner places No Retreat's self-wounds. A regiment's land without a pick, as its other wounds do.
+        let picked = if self_wounds > 0 && owner_asked(state, i, seams) && crate::regiment::block(state, i).is_none() {
+            let id = tray.ask_next_wound_alloc(&format!("wound_alloc:morale:{}:", state.key(i)), self_wounds);
+            open_alloc_id(state, i, &id, (self_wounds, 0), tray)
+        } else { None };
+        let left = picked.map_or(self_wounds, |mut a| land_pool_picked(state, i, self_wounds, &mut a, tray, seams.rules_epoch));
+        if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
     } else {
         land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);
     }

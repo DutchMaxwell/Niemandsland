@@ -308,8 +308,8 @@ func _probe(scenario: String) -> Dictionary:
 			var hero := _unit(1, "Hero", 1.0, {"models": 1, "quality": 3, "rules": ["Hero"]})
 			squad.unit_properties["attached_heroes"] = [hero]
 			hero.unit_properties["attached_to"] = squad
-			return {"ids": CoreActivation.pending_choices(_main, squad, [{"t": "begin"}]),
-				"want": "hero_morale:%s" % squad.unit_id}
+			# The standalone morale doors ask it; inside an activation the core asks by itself (e2e_owner_decides_morale_test).
+			return {"ids": CoreActivation.hero_morale_probes(_main, squad), "want": "hero_morale:%s" % squad.unit_id}
 		"interference":
 			var seer := _unit(2, "Seer", 0.0, {"rules": ["Caster(2)"]})
 			var warden := _unit(1, "Warden", 12.0, {"rules": ["Caster(2)"]})
