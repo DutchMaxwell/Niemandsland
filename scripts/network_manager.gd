@@ -147,6 +147,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"aura_kept",            # skirmish auras, from rules epoch 194: per fallen aura the picks that keep its grant (Dictionary rule -> Array)
 	"vanguard_from",        # deployment: each model's [x, z] (metres) where a Vanguard unit was deployed; the host keeps it for a rejoin
 	"mission_arrival_round",  # a roles mission reserve's winning roll (int; 0 = none): the online host rolls, the owner places
+	"hand_wounds",          # [models, wounds] while a computer unit is open for removal by hand: either human may remove
 ]
 
 ## Latches whose key is BUILT from a rule name (one per rule), so no fixed list can name them all. Only these
