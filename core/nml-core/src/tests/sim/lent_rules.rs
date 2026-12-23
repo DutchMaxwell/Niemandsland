@@ -1,0 +1,204 @@
+//! A rule a spell lends is the unit's own until its record is spent (`Profiles::lend`, `mods::sync_lent`).
+use super::v361_buff_grants::grant;
+use super::*;
+use crate::activation::{step_activation, ActStep, CastInput, Input};
+use crate::mods::{place, spend_once, Role};
+use crate::rules::Registries;
+use crate::state::{Profile, ProfileCache, Profiles, Roster};
+use crate::unit::UnitStatic;
+
+const NEW: u32 = crate::acts::EPOCH_199_MARK_GRANTS;
+
+fn registries() -> Registries {
+    Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")))
+}
+
+fn profile(id: &str, (system, faction): (&str, &str), rules: &[&str], heroes: &[&[&str]]) -> Profile {
+    let gun = |range: i64| serde_json::json!({"name": "Gun", "range": range, "attacks": 30, "count": 5, "ap": 0, "rules": []});
+    serde_json::from_value(serde_json::json!({
+        "unit_id": id, "name": id, "quality": 4, "defense": 4, "tough": 1, "wounds_max": vec![1; 5], "model_count": 5,
+        "weapons": [gun(24), gun(0)], "game_system": system, "faction_folder": faction, "special_rules": rules, "caster_value": 0,
+        "item_grants": [], "attached_hero_rules": heroes,
+    }))
+    .unwrap()
+}
+
+/// Units a (it gets the rules), ah (its joined Hero), b (the enemy) and bh (a Caster of the same army book as `a`).
+fn table(book: (&str, &str), rules: &[&str], hero: &[&str], epoch: u32) -> (Vec<UnitStatic>, State) {
+    let mut reg = registries();
+    let keys = ["a", "ah", "b", "bh"];
+    let list = vec![profile("a", book, rules, &[hero]), profile("ah", book, hero, &[]), profile("b", book, &[], &[]), profile("bh", book, &["Caster(3)"], &[])];
+    let index: HashMap<String, usize> = keys.iter().enumerate().map(|(i, k)| (k.to_string(), i)).collect();
+    let cache = ProfileCache::for_game(Rc::new(Profiles { list, index: index.clone() }), &mut reg, epoch);
+    let statics = cache.base().list.iter().map(|p| UnitStatic::build_for(&mut reg, p, epoch)).collect();
+    let mut st = four_unit_line();
+    st.roster = Rc::new(Roster { keys: keys.map(String::from).to_vec(), index, profile: vec![0, 1, 2, 3] });
+    st.profiles = Rc::clone(cache.base());
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+    (statics, st)
+}
+
+fn rules_of(st: &State, i: usize) -> &[String] {
+    &st.profile(i).special_rules
+}
+
+/// Every rule a spell of the four games lends without a scope: the unit reads exactly like one the table wrote the rule on,
+/// and like before once the record is spent. A unit that has the rule already keeps its entry.
+#[test]
+fn every_lent_rule_is_the_units_own_until_it_is_spent() {
+    let mut seen = 0;
+    for system in ["gf", "gff", "aof", "aofs"] {
+        let path = format!("{}/../../assets/solo/spells_mechanics_{system}.json", env!("CARGO_MANIFEST_DIR"));
+        let spells: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for (faction, _) in spells["factions"].as_object().unwrap() {
+            let (statics, st) = table((system, faction), &["Scout"], &["Hero"], NEW);
+            let books = crate::mods::lent_by_spells(&mut registries(), &st.profiles, NEW);
+            for rule in books.iter().flatten() {
+                let mut lent = st.clone();
+                place(&mut lent, 0, grant(rule));
+                let written = format!("{rule} (spell)");
+                assert_eq!((rules_of(&lent, 0), rules_of(&lent, 1)), (&["Scout".to_string(), written.clone()][..], &["Hero".to_string(), written.clone()][..]));
+                let p = profile("a", (system, faction), &["Scout", &written], &[&["Hero", &written]]);
+                let own = UnitStatic::build_for(&mut registries(), &p, NEW);
+                assert_eq!(format!("{:?}", statics[lent.roster.profile[0]]), format!("{own:?}"), "{system} {faction} {rule}");
+                assert_eq!(st.roster.profile, [0, 1, 2, 3], "the board before the spell");
+                spend_once(&mut lent, 0, &[Role::Grant], false);
+                assert_eq!(lent.roster.profile, [0, 1, 2, 3], "{rule} is spent");
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 200, "the spells of all four games: {seen}");
+}
+
+#[test]
+fn a_rule_the_unit_has_is_not_lent_again() {
+    let (_, mut st) = table(("gf", "blood_brothers"), &["Evasive"], &["Hero"], NEW);
+    place(&mut st, 0, grant("Evasive"));
+    assert_eq!(rules_of(&st, 0), ["Evasive"]);
+    assert_eq!(rules_of(&st, 1), ["Hero", "Evasive (spell)"], "the joined Hero lacks it");
+}
+
+/// Two rules at once, in any order; each goes when its own record goes.
+#[test]
+fn two_lent_rules_come_and_go_one_by_one() {
+    let (_, mut st) = table(("gf", "blood_brothers"), &[], &[], NEW);
+    for rule in ["Evasive", "Enhanced Bloodborn"] {
+        place(&mut st, 0, grant(rule));
+    }
+    assert_eq!(rules_of(&st, 0), ["Enhanced Bloodborn (spell)", "Evasive (spell)"]);
+    st.buffs[0].remove(0);
+    crate::mods::sync_lent(&mut st, 1);
+    assert_eq!(rules_of(&st, 0), ["Enhanced Bloodborn (spell)"]);
+}
+
+/// `a` Holds and shoots `b`, after it cast `spell` on itself when there is one. Each attack die shows `face(k)`, all others 6.
+/// Answers the board after it and the Defense rolls: (dice, target).
+fn shoot(rules: &[&str], target: &[&str], spell: Option<&str>, epoch: u32, face: impl Fn(usize) -> u8, lend: &str) -> (State, Vec<(i64, i64)>) {
+    let book = if target.is_empty() { ("gff", "berserker_clans") } else { ("gff", "dwarf_guilds") };
+    let (mut statics, mut st) = table(book, rules, &[], epoch);
+    (st.attached, st.attached_to, st.casts) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]), vec![3, 0, 0, 0]);
+    st.positions[3] = vec![[30.0 * IN2M, 0.0, 0.0]]; // `b` is the closest enemy, as Berserker asks
+    if !target.is_empty() {
+        let mut list = st.profiles.printed().list;
+        list[2] = profile("b", book, target, &[]);
+        let cache = ProfileCache::for_game(Rc::new(Profiles { list, index: st.profiles.printed().index }), &mut registries(), epoch);
+        statics = cache.base().list.iter().map(|p| UnitStatic::build_for(&mut registries(), p, epoch)).collect();
+        st.profiles = Rc::clone(cache.base());
+    }
+    if !lend.is_empty() {
+        place(&mut st, 2, grant(lend));
+    }
+    let intent = Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
+    let cast = |s: &str| Input::Cast(CastInput { caster: "a".into(), spell: s.into(), targets: vec!["a".into()], base: 4, threshold: 3, once: true, ..Default::default() });
+    let mut t = [Input::Begin, intent].into_iter().chain(spell.map(cast)).collect::<Vec<_>>();
+    let seams = crate::io::Seams { rules_epoch: epoch, tray_exact: true, ..Default::default() };
+    let mut saves = Vec::new();
+    loop {
+        match step_activation(&statics, &st, "a", &crate::terrain::Terrain::default(), seams, &t, true) {
+            ActStep::NeedRoll { faces, kind, target, .. } => {
+                if kind == "defense" { saves.push((faces as i64, target)); }
+                t.push(Input::Faces((0..faces).map(|k| if kind == "attack" { face(k) } else { 6 }).collect()));
+            }
+            ActStep::Done { state, .. } => return (state, saves),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// Clan Power lends Enhanced Berserker to the unit that shoots next in the same activation: as many hits as with the printed
+/// rule. The rule is gone after the volley, also after one that missed.
+#[test]
+fn a_volley_after_the_spell_has_the_lent_rule() {
+    let ladder = |k: usize| k as u8 % 6 + 1;
+    let (plain, enhanced) = (["Berserker", "Caster(3)"], ["Berserker", "Caster(3)", "Enhanced Berserker"]);
+    let hits = |rules: &[&str], spell, epoch| shoot(rules, &[], spell, epoch, ladder, "").1.iter().map(|s| s.0).sum::<i64>();
+    let (without, printed) = (hits(&plain, None, NEW), hits(&enhanced, None, NEW));
+    assert!(printed > without, "{printed} hits with the printed rule, {without} without");
+    assert_eq!([hits(&plain, Some("Clan Power"), NEW - 1), hits(&plain, Some("Clan Power"), NEW)], [without, printed], "below 199, from 199");
+    for (say, face) in [("hits", 6), ("misses", 1)] {
+        let (after, _) = shoot(&plain, &[], Some("Clan Power"), NEW, |_| face, "");
+        assert_eq!((after.roster.profile.as_slice(), after.buffs[0].len()), (&[0, 1, 2, 3][..], 0), "a volley that {say}");
+    }
+}
+
+/// An Enhanced form takes the place of its base rule: Armor Rune on a unit with Sturdy gives +1 to Defense rolls, not +2.
+#[test]
+fn a_lent_enhanced_form_takes_the_place_of_its_base() {
+    let save = |target: &[&str], lend: &str, epoch| shoot(&[], target, None, epoch, |_| 6, lend).1[0].1;
+    let printed = save(&["Sturdy", "Enhanced Sturdy"], "", NEW);
+    assert!(printed < save(&["Scout"], "", NEW), "+1 to Defense rolls");
+    assert_eq!(save(&["Sturdy"], "Enhanced Sturdy", NEW), printed);
+}
+
+/// Below 199, and in a game without a Caster, the table is the one that came in.
+#[test]
+fn older_games_and_games_without_a_caster_keep_their_table() {
+    let (_, mut st) = table(("gf", "blood_brothers"), &[], &[], NEW - 1);
+    assert_eq!(st.profiles.list.len(), 4);
+    place(&mut st, 0, grant("Evasive"));
+    assert_eq!(st.roster.profile, [0, 1, 2, 3]);
+    let printed = Rc::new(Profiles { list: vec![profile("a", ("gf", "blood_brothers"), &[], &[])], index: HashMap::from([("a".to_string(), 0)]) });
+    assert_eq!(ProfileCache::for_game(Rc::clone(&printed), &mut registries(), NEW).base(), &printed);
+}
+
+/// An activation that rewrites a unit's rules gets its lent entries from the rewritten ones.
+#[test]
+fn the_table_of_an_activation_has_lent_entries_of_its_own() {
+    let book = ("gf", "blood_brothers");
+    let index: HashMap<String, usize> = [("a".to_string(), 0), ("c".to_string(), 1)].into();
+    let printed = Rc::new(Profiles { list: vec![profile("a", book, &[], &[]), profile("c", book, &["Caster(3)"], &[])], index: index.clone() });
+    let mut cache = ProfileCache::for_game(printed, &mut registries(), NEW);
+    let now = crate::state::ProfileDyn::of(&profile("a", book, &["Evasive (spell)"], &[]));
+    let table = cache.effective(&Roster { keys: vec!["a".into(), "c".into()], index, profile: vec![0, 1] }, &[Some(now), None]);
+    assert_eq!(table.lent_entry(0, "Evasive"), None, "the table wrote it on the unit already");
+    let e = table.lent_entry(0, "Enhanced Bloodborn").unwrap();
+    assert_eq!(table.list[e].special_rules, ["Evasive (spell)", "Enhanced Bloodborn (spell)"]);
+    assert_eq!(table.printed().list.len(), 2);
+}
+
+/// A unit's rules are read through `Roster::profile`, which names its entry of the moment. This holds the two ways around it:
+/// the key of a unit names its printed entry (the loaders, the Spawn templates and `sync_lent` may ask), and an entry kept in
+/// a variable grows old when a rule is lent or spent. A new line of either kind has to be looked at.
+#[test]
+fn no_code_keeps_or_looks_up_an_old_entry() {
+    let src = format!("{}/src", env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    let mut dirs = vec![std::path::PathBuf::from(&src)];
+    while let Some(dir) = dirs.pop() {
+        for f in std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()) {
+            if f.is_dir() {
+                if !f.ends_with("tests") { dirs.push(f); }
+            } else if f.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&f).unwrap();
+                let path = |s: &str| s.chars().all(|c| c.is_alphanumeric() || "_.&*".contains(c));
+                let kept = |l: &&str| l.split_once(" = ").and_then(|(_, r)| r.split_once("roster.profile[")).is_some_and(|(from, i)| path(from) && i.ends_with("];"));
+                let hits = (text.matches("profiles.index.get(").count(), text.lines().filter(kept).count());
+                if hits != (0, 0) { found.push((f.strip_prefix(&src).unwrap().display().to_string(), hits)); }
+            }
+        }
+    }
+    found.sort();
+    let known = [("dangerous.rs", (0, 5)), ("io.rs", (1, 0)), ("mods.rs", (1, 0)), ("rollout.rs", (1, 1)), ("rules.rs", (0, 2)), ("safe_memo.rs", (0, 1)), ("sim.rs", (0, 11))];
+    assert_eq!(found, known.map(|(f, n)| (f.to_string(), n)), "(file, (looked up by key, kept in a variable))");
+}

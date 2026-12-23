@@ -1964,6 +1964,7 @@ mod v36_g4r2_hero_spill;
 mod v36_g4r4_consolidation;
 mod v36_melee;
 mod v36_melee_rows;
+mod lent_rules;
 mod v361_buff_grants;
 mod v36_g4_c8b;
 mod v36_g4r4_banner_dead_host;

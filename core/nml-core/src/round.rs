@@ -184,6 +184,7 @@ fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
         state.buffs[u] = kept;
         if !gone.is_empty() {
             out.push((state.key(u).to_string(), gone));
+            crate::mods::sync_lent(state, u);
         }
     }
     out

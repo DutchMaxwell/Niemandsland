@@ -1921,7 +1921,8 @@ impl NmlCore {
         if self.reg.is_none() {
             self.reg = Some(Registries::new(&root));
         }
-        let profiles = Rc::new(profiles);
+        let pcache = ProfileCache::for_game(Rc::new(profiles), self.reg.as_mut().unwrap(), knobs.rules_epoch);
+        let profiles = Rc::clone(pcache.base());
         // The closures are built under THIS record's rule set —
         // `Knobs::rules_epoch` gates the epoch-gated rule ports inside
         // `UnitStatic::build_for`; a retune drops entries built for a
@@ -1933,7 +1934,7 @@ impl NmlCore {
         let reg = self.reg.as_mut().unwrap();
         let _ = self.scache.get(reg, &profiles);
         self.header = Some(GameHeader {
-            pcache: ProfileCache::new(Rc::clone(&profiles)),
+            pcache,
             profiles,
             terrain,
             knobs,
@@ -1992,13 +1993,13 @@ impl NmlCore {
             return -1;
         }
         let h = self.header.as_mut().unwrap();
-        let Some(joined) = plain::profiles_joined(&h.profiles, incoming) else {
+        let printed = h.profiles.printed();
+        let Some(joined) = plain::profiles_joined(&printed, incoming) else {
             return 0;
         };
-        let added = (joined.list.len() - h.profiles.list.len()) as i64;
-        let joined = Rc::new(joined);
-        h.pcache = ProfileCache::new(Rc::clone(&joined));
-        h.profiles = joined;
+        let added = (joined.list.len() - printed.list.len()) as i64;
+        h.pcache = ProfileCache::for_game(Rc::new(joined), self.reg.as_mut().unwrap(), h.knobs.rules_epoch);
+        h.profiles = Rc::clone(h.pcache.base());
         h.keys.clear();
         h.roster = None;
         added
@@ -2058,7 +2059,8 @@ impl NmlCore {
             return d;
         };
         d.set("header", true);
-        d.set("profiles", h.profiles.list.len() as i64);
+        let printed = h.profiles.printed();
+        d.set("profiles", printed.list.len() as i64);
         // Which value brain answers this game's leaves: "onnx", "loopback" (a developer URL) or "none".
         #[cfg(feature = "onnx-tract")]
         let onnx = matches!(self.onnx, Some(Ok(_)));
@@ -2075,7 +2077,7 @@ impl NmlCore {
         let mut heroes = 0i64;
         let mut wmax = 0i64;
         let mut bands = 0.0f64;
-        for p in &h.profiles.list {
+        for p in &printed.list {
             rules += p.special_rules.len() as i64;
             weapons += p.weapons.len() as i64;
             for w in &p.weapons {
@@ -6509,10 +6511,10 @@ impl NmlCore {
         // Step 42e: the closure is kept only while the units' profiles (and the header epoch) are the ones it was built
         // from. A unit keeps its key when a spell grant adds or revokes a rule, a joined hero falls or a Caster Group loses
         // models - but its profile changes, and the next capture must read that one.
-        let (profiles, roster) = plain::build_roster(plain)?;
+        let (mut profiles, roster) = plain::build_roster(plain)?;
         let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
         if self.cache.statics.is_some() && self.cache.keys == keys && self.cache.epoch == epoch
-            && self.cache.profiles.as_ref().is_some_and(|p| p.list == profiles.list) {
+            && self.cache.profiles.as_ref().is_some_and(|p| p.list.starts_with(&profiles.list)) {
             return Ok(());
         }
         let root = self.root();
@@ -6520,6 +6522,7 @@ impl NmlCore {
             self.reg = Some(Registries::new(&root));
         }
         let reg = self.reg.as_mut().unwrap();
+        profiles.lend(&nml_core::mods::lent_by_spells(reg, &profiles, epoch));
         let statics: Vec<UnitStatic> = profiles.list.iter().map(|p| UnitStatic::build_for(reg, p, epoch)).collect();
         self.cache.keys = keys.to_vec();
         self.cache.epoch = epoch;

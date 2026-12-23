@@ -174,9 +174,54 @@ pub struct Profiles {
     pub index: HashMap<String, usize>,
 }
 
+/// `Profiles::index` key of the number of printed entries, and the first letter of the keys of the lent ones; no unit key has it.
+const LENT: &str = "\u{1}";
+
 impl Profiles {
     pub fn get(&self, key: &str) -> Option<&Profile> {
         self.index.get(key).map(|&i| &self.list[i])
+    }
+
+    /// The entry of the unit in `entry` once a spell has lent it `rule`; `None` when it has the rule or no caster can lend it.
+    pub fn lent_entry(&self, entry: usize, rule: &str) -> Option<usize> {
+        self.index.get(&format!("{LENT}{entry} {rule}")).copied()
+    }
+
+    pub fn has_lent_entries(&self) -> bool {
+        self.index.contains_key(LENT)
+    }
+
+    /// The table without its lent entries.
+    pub fn printed(&self) -> Profiles {
+        let n = self.index.get(LENT).copied().unwrap_or(self.list.len());
+        Profiles { list: self.list[..n].to_vec(), index: self.index.iter().filter(|e| *e.1 < n).map(|(k, &i)| (k.clone(), i)).collect() }
+    }
+
+    /// Appends the lent entries: each unit as if its casters' rules were printed on it, under the name the table's own grant
+    /// writes ("<rule> (spell)"). `books` holds the rules one army's casters lend (`mods::lent_by_spells`), sorted; every mix
+    /// of one army's rules gets an entry. `mods::sync_lent` moves a unit between its entries.
+    pub fn lend(&mut self, books: &[Vec<String>]) {
+        if books.is_empty() {
+            return;
+        }
+        let printed = self.list.len();
+        self.index.insert(LENT.into(), printed);
+        for (unit, book) in (0..printed).flat_map(|u| books.iter().map(move |b| (u, b))) {
+            let mut mixes = vec![unit];
+            for rule in book {
+                for from in mixes.clone() {
+                    let mut lent = self.list[from].clone();
+                    let lacks = |names: &&mut Vec<String>| !names.iter().any(|n| crate::rules::movement_rule_base_name(n) == rule);
+                    let lists = std::iter::once(&mut lent.special_rules).chain(&mut lent.attached_hero_rules).filter(lacks);
+                    if self.lent_entry(from, rule).is_some() || lists.map(|names| names.push(format!("{rule} (spell)"))).count() == 0 {
+                        continue;
+                    }
+                    self.index.insert(format!("{LENT}{from} {rule}"), self.list.len());
+                    mixes.push(self.list.len());
+                    self.list.push(lent);
+                }
+            }
+        }
     }
 }
 
@@ -272,12 +317,23 @@ pub struct ProfileCache {
     base: Rc<Profiles>,
     base_dyn: Vec<ProfileDyn>,
     last: Option<(Vec<ProfileDyn>, Rc<Profiles>)>,
+    /// What the casters of this game can lend (`Profiles::lend`).
+    books: Vec<Vec<String>>,
 }
 
 impl ProfileCache {
     pub fn new(base: Rc<Profiles>) -> ProfileCache {
         let base_dyn = base.list.iter().map(ProfileDyn::of).collect();
-        ProfileCache { base, base_dyn, last: None }
+        ProfileCache { base, base_dyn, last: None, books: Vec::new() }
+    }
+
+    /// The cache of a game at `rules_epoch`: from 199 its tables (`base` too) carry the entries of the rules its casters can lend.
+    pub fn for_game(base: Rc<Profiles>, reg: &mut crate::Registries, rules_epoch: u32) -> ProfileCache {
+        let mut table = base.printed();
+        let base_dyn = table.list.iter().map(ProfileDyn::of).collect();
+        let books = crate::mods::lent_by_spells(reg, &table, rules_epoch);
+        table.lend(&books);
+        ProfileCache { base: Rc::new(table), base_dyn, last: None, books }
     }
 
     /// The HEADER table this cache overrides — what `roster_of` has to resolve
@@ -307,9 +363,10 @@ impl ProfileCache {
                 return Rc::clone(t);
             }
         }
-        let list: Vec<Profile> =
-            self.base.list.iter().zip(&want).map(|(p, d)| d.apply(p)).collect();
-        let table = Rc::new(Profiles { list, index: self.base.index.clone() });
+        let mut table = self.base.printed();
+        table.list = table.list.iter().zip(&want).map(|(p, d)| d.apply(p)).collect();
+        table.lend(&self.books);
+        let table = Rc::new(table);
         self.last = Some((want, Rc::clone(&table)));
         table
     }
@@ -330,9 +387,9 @@ fn missing_profile(i: usize, pi: Option<usize>, table: usize) -> &'static Profil
     EMPTY.with(|p| *p)
 }
 
-/// Capture order + the profile index per unit. Never written after capture, so
-/// clones share it (`clone_state` battle_sim.gd:463-505 keeps the GameUnit ref).
-#[derive(Debug, PartialEq, Default)]
+/// Capture order + the profile index per unit. Only `mods::sync_lent` writes it after capture (a
+/// rule a spell lends), so clones share it (`clone_state` battle_sim.gd:463-505 keeps the GameUnit ref).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Roster {
     pub keys: Vec<String>,
     pub index: HashMap<String, usize>,

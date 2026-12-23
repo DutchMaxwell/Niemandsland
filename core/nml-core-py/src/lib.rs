@@ -849,8 +849,9 @@ impl Core {
         } else {
             None
         };
-        self.profiles = Some(ProfileCache::new(profiles));
-        self.reg = Some(Registries::new(&self.repo_root));
+        let mut reg = Registries::new(&self.repo_root);
+        self.profiles = Some(ProfileCache::for_game(profiles, &mut reg, knobs.rules_epoch));
+        self.reg = Some(reg);
         // The statics closures are built under THIS record's rule set —
         // `Knobs::rules_epoch` gates the epoch-gated rule ports inside
         // `UnitStatic::build_for` (epoch 0/2 corpora replay byte-exact).
