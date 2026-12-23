@@ -3417,7 +3417,7 @@ func _solo_show_game_summary() -> void:
 func _open_result(words: String, on_closed: Callable) -> void:
 	_match_words = words
 	if is_instance_valid(_result_panel):
-		_result_panel.queue_free()   # a guest who rejoins with the panel still open reads it once
+		_result_panel.free()   # a guest who rejoins with the panel still open reads it once
 	_result_panel = GameOverPanel.open(self, words, on_closed)
 
 

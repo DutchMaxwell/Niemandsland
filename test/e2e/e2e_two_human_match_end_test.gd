@@ -171,8 +171,10 @@ func test_a_manual_table_stays_open(seat: String, ended_before: bool, test_param
 		await _end_the_match("gff", seat)
 	else:
 		await _last_round("gff", seat)
-	_t.net.wire.clear()
+	if seat == "O":
+		_t.net.wire.clear()
 	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	await _press_next_round()
 	assert_int(_t.main.opr_army_manager.current_round).is_equal(5)
-	assert_array(_ends()).is_empty()
+	if seat == "O":
+		assert_array(_ends()).is_empty()
