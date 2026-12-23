@@ -384,3 +384,76 @@ fn model_spell_picked_joined_hero_reads_unit_protection_feat_majority_and_one_us
     assert_eq!(s_min.wounds[3], vec![2], "1/3 Hero minority has no unit Protection Feat: takes 1 wound");
     assert!(s_min.feats_used[3].is_empty(), "Hero feat stays unused");
 }
+
+#[test]
+fn model_spell_deadly_emits_deadly_log_and_tray_twin() {
+    let (st, statics) = model_spell_board("gf", 1, &["Deadly(3)"], &[6, 6], 4, None);
+    let t = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "slot:1".into() },
+        Input::Faces(vec![4]),
+        Input::Faces(vec![1]),
+    ];
+    let step = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t, true);
+    let ActStep::Done { state, lines, .. } = step else { panic!("deadly model spell: {step:?}") };
+    assert_eq!(state.wounds[2], vec![6, 3], "Deadly(3) deals 3 wounds to picked slot:1 alone");
+    assert!(lines.iter().any(|l| l.text.contains("Deadly(3)") && l.text.contains("3 wounds dealt")),
+        "tray must log Deadly(3) line on model-targeted spell: {lines:?}");
+}
+
+#[test]
+fn model_spell_picked_joined_hero_auto_protection_feat_names_and_spends_on_carriers() {
+    // No feat:* probe (automatic play): 1 plain host + 2 Protection-Feat Hero models (majority 2/3), spell picks Hero.
+    let (mut st, mut statics) = model_spell_board("aof", 1, &[], &[1], 5, Some((3, 3, 0)));
+    st.alive[3] = 2;
+    st.wounds[3] = vec![3, 3];
+    st.positions[3] = vec![[8.0 * IN2M, 0.0, 1.2 * IN2M], [8.0 * IN2M, 0.0, 2.4 * IN2M]];
+    Rc::make_mut(&mut st.radii)[3] = vec![0.5 * IN2M, 0.5 * IN2M];
+    st.kits[3] = Rc::new(vec![Kit { weapons: vec![], equipment: 0, wounds_max: 3 }; 2]);
+    statics[3].ctx.regen_feat = 5;
+    statics[3].ctx.regen_pending_notes[3] = PROTECTION_FEAT;
+
+    // Cast 1 (no feat probe): unit majority triggers Protection Feat 5+ automatically, names it, and spends on Hero carrier.
+    let t1 = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Faces(vec![4]), // cast succeeds
+        Input::Faces(vec![1]), // Hero fails Def 3+ save
+        Input::Faces(vec![5]), // Protection Feat 5+ ignores the wound
+    ];
+    let step1 = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t1, true);
+    let ActStep::Done { state: s1, lines: l1, .. } = step1 else { panic!("auto protection feat cast 1: {step1:?}") };
+    assert_eq!(s1.wounds[3], vec![3, 3], "auto Protection Feat 5+ ignored the wound");
+    assert!(s1.feats_used[2].is_empty(), "plain host has no feat to spend");
+    assert_eq!(s1.feats_used[3], [PROTECTION_FEAT], "once-per-game feat must be spent on the Hero carrier");
+    assert!(l1.iter().any(|l| l.text.contains("Protection Feat")), "auto Protection Feat must log its name: {l1:?}");
+
+    // Cast 2 (no feat probe): already spent -> no second 5+ roll, Hero takes the wound.
+    let t2 = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Faces(vec![4]),
+        Input::Faces(vec![1]),
+    ];
+    let step2 = step_activation(&statics, &s1, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t2, true);
+    let ActStep::Done { state: s2, lines: l2, .. } = step2 else { panic!("auto protection feat cast 2: {step2:?}") };
+    assert_eq!(s2.wounds[3], vec![2, 3], "already spent: Hero takes 1 wound with no second roll");
+    assert!(l2.iter().any(|l| l.text.contains("already used it this game")), "spent line logged: {l2:?}");
+
+    // Also test plain Hero picked when 2 host models carry Protection Feat (no feat probe): Hero's ctx has empty
+    // regen_pending_notes[3], yet the log must STILL name Protection Feat and spend on the host carrier!
+    let (st_h, mut statics_h) = model_spell_board("aof", 1, &[], &[1, 1], 5, Some((3, 3, 0)));
+    statics_h[2].ctx.regen_feat = 5;
+    statics_h[2].ctx.regen_pending_notes[3] = PROTECTION_FEAT;
+    let step_h = step_activation(&statics_h, &st_h, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t1, true);
+    let ActStep::Done { state: sh, lines: lh, .. } = step_h else { panic!("auto host feat on plain hero: {step_h:?}") };
+    assert_eq!(sh.wounds[3], vec![3], "host Protection Feat 5+ ignored the wound on plain Hero");
+    assert_eq!(sh.feats_used[2], [PROTECTION_FEAT], "spent on host carrier");
+    assert!(lh.iter().any(|l| l.text.contains("Protection Feat")), "must name Protection Feat even when picked Hero lacks it: {lh:?}");
+}

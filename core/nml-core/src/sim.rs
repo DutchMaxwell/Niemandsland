@@ -3560,6 +3560,7 @@ fn protection_defense_for(
         def.regen_names[0] = "regeneration";
     }
     def.regen_feat = 5;
+    def.regen_pending_notes[3] = PROTECTION_FEAT;
     def.regeneration = true;
     def.regen_target = fold_min(def.regen_target, 5);
     def.regen_target_spell = fold_min(def.regen_target_spell, 5);
@@ -3569,11 +3570,15 @@ fn protection_defense_for(
 fn finish_protection(
     statics: &[UnitStatic], state: &mut State, ti: usize, incoming: bool, epoch: u32, def: &Ctx, tray: &Tray,
 ) {
-    let Some(index) = def.protection_choice else {
-        return spend_protection_feat(statics, state, ti, incoming, epoch);
+    let spend = match def.protection_choice {
+        Some(index) => tray.feed().and_then(|f| f.free_choices.get(index))
+            .is_some_and(|c| c.reached.is_some() && c.answer.as_deref() == Some("use")),
+        None if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) => {
+            incoming && def.regen_feat > 0 && !(def.regen_target > 0 && def.regen_target < def.regen_feat)
+        }
+        None => return spend_protection_feat(statics, state, ti, incoming, epoch),
     };
-    let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { return };
-    if choice.reached.is_some() && choice.answer.as_deref() == Some("use") {
+    if spend {
         for i in std::iter::once(ti).chain(state.attached[ti].iter().copied()) {
             if statics[state.roster.profile[i]].ctx.regen_feat > 0
                 && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
@@ -13369,8 +13374,19 @@ fn tray_spell_damage(
     let before = chain_snapshot(state, ti, tray);
     let mut model_landed = None;
     if let Some((u, pslot)) = model_pick {
-        let d_sum: i64 = std::mem::take(&mut shot.deadly_groups).into_iter().map(|(post, gx)| post * gx).sum();
-        shot.deadly_lines.clear();
+        let mut d_sum = 0;
+        let cap = state.wounds[u].get(pslot).copied().unwrap_or(0);
+        let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
+        for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
+            let raw: i64 = groups.by_ref().take(n).map(|(post, gx)| post * gx).sum();
+            let dealt = raw.min((cap - d_sum).max(0));
+            d_sum += raw;
+            if dealt > 0 {
+                let line = format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", if dealt == 1 { "" } else { "s" });
+                shot.log.push(line.clone());
+                say_rule(tray, "deadly", caster_side, || line);
+            }
+        }
         model_landed = Some(land_spell_model_wounds(state, (u, pslot), w + d_sum, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
     }
     let w = if model_landed.is_some() { 0 } else { w };
