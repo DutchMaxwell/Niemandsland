@@ -1326,6 +1326,51 @@ mod tests {
 
     use super::*;
 
+    /// Each line lists the system, book identifier and unique base rule names
+    /// from 3.6.1 units and upgrade packages, including weapons and items.
+    /// Derive identifiers from the book titles so lookup exercises aliases.
+    #[test]
+    fn every_printed_book_rule_has_a_live_primitive() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let mut books = BTreeSet::new();
+        let mut counts = BTreeMap::new();
+        let mut missing = Vec::new();
+        let epochs = BTreeSet::from([199, crate::acts::CURRENT_RULES_EPOCH]);
+        for line in include_str!("../tests/fixtures/book_rules_361.jsonl").lines() {
+            let (system, book, rules): (&str, &str, Vec<String>) =
+                serde_json::from_str(line).expect("system, book and rule names");
+            assert!(books.insert((system, book)), "duplicate {system}/{book}");
+            assert!(
+                rules.windows(2).all(|w| w[0] < w[1]),
+                "duplicate or unsorted rule in {system}/{book}"
+            );
+            let count = counts.entry(system).or_insert((0, 0));
+            count.0 += 1;
+            count.1 += rules.len();
+            for &epoch in &epochs {
+                reg.set_rules_epoch(epoch);
+                let map = reg.rules_for(system);
+                for rule in &rules {
+                    if !map.has_primitive(book, rule) {
+                        missing.push(format!("{epoch} {system}/{book}: {rule}"));
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            counts,
+            BTreeMap::from([
+                ("gf", (49, 1954)),
+                ("gff", (56, 1773)),
+                ("aof", (41, 1640)),
+                ("aofs", (48, 1626)),
+            ])
+        );
+        assert!(missing.is_empty(), "Missing book rules:\n{}", missing.join("\n"));
+    }
+
     #[test]
     fn movement_keeps_table_edges_and_the_full_aura_name() {
         let movement = movement_rule_base_name;
