@@ -9119,12 +9119,14 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 	if spells.is_empty():
 		spells = SpellsRegistry.spells_for_unit(unit)
 	var tried := CoreActivation.tried_spells(self, unit, member)
+	_ensure_solo_controller()
+	var prices := CoreActivation.cast_payers(solo_controller, member, spells.map(func(s: Dictionary) -> int: return int(s.get("threshold", 99))))
 	var affordable := false
 	for sp in spells:
 		var sd := sp as Dictionary
 		if tried.has(str(sd.get("name", ""))):
 			continue
-		if int(sd.get("threshold", 99)) <= member.casts_current:
+		if not (prices[int(sd.get("threshold", 99))] as Array).is_empty():
 			affordable = true
 			break
 	if not affordable:
@@ -9652,13 +9654,15 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		for sp in opr_army_manager.get_spells_for_unit(member):
 			live_text[str((sp as Dictionary).get("name", ""))] = str((sp as Dictionary).get("effect", ""))
 	var tried := CoreActivation.tried_spells(self, unit, member)
+	var prices := CoreActivation.cast_payers(solo_controller, member, spells.map(func(s: Dictionary) -> int: return int(s.get("threshold", 1))))
 	var entries: Array = []
 	for sp in spells:
 		var e := sp as Dictionary
 		var sp_name := str(e.get("name", ""))
 		var already := tried.has(sp_name)
 		entries.append({"entry": e, "text": str(live_text.get(sp_name, "")), "tried": already,
-			"enabled": (not already) and int(AiEv.core.spell_cast_price(member.casts_current, int(e.get("threshold", 1)))) >= 0})   # the core prices it and reports tried spells
+			"payers": prices[int(e.get("threshold", 1))],
+			"enabled": (not already) and not (prices[int(e.get("threshold", 1))] as Array).is_empty()})   # the core prices it and reports tried spells
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
 	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
@@ -9730,7 +9734,7 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
-	if int(AiEv.core.spell_cast_price(member.casts_current, threshold)) < 0:   # GF v3.6.1 p.2 Caster: the core prices the attempt
+	if (CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold] as Array).is_empty():   # GF v3.6.1 p.2 Caster: the core prices the attempt
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [member.get_name(), spell_name])
 		return
 	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
@@ -9759,8 +9763,10 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	cast["conduit"] = cond.get("unit")
 	cast["conduit_shaken"] = cond.get("shaken", [])
 	_solo_log_shaken_lenders(own_slot)
-	# The caster lends only what the attempt leaves (the core's price); its own count is never touched here.
-	var priced := {member.get_instance_id(): int(AiEv.core.spell_cast_price(member.casts_current, threshold))}
+	# Every payer lends only what the attempt leaves (the core's price); no count is touched here.
+	var price: Array = CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold]
+	cast["lent"] = price.slice(1)
+	var priced := CoreActivation.left_after(price)
 	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null, priced)
 	var own_has_left := _solo_side_has_caster_tokens(own_slot, priced)
 	var pool := 0
@@ -9802,7 +9808,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	# GF 3.6.1 pp. 1-2 Caster(X): the rules core rules on the payment and names the debits; this caller applies them to the
 	# units and broadcasts each payer. The session board was captured before this payment, so the core pays it once there too.
 	var payers: Array[GameUnit] = [member]
-	for src in (cast["boost_sources"] as Array) + (cast["interference_sources"] as Array):
+	for src in (cast["lent"] as Array) + (cast["boost_sources"] as Array) + (cast["interference_sources"] as Array):
 		var su := (src as Dictionary)["unit"] as GameUnit
 		if su != null and not payers.has(su):
 			payers.append(su)
@@ -9810,7 +9816,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	for payer in payers:
 		paid_before[payer.unit_id] = payer.casts_current
 	var refusal := solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
-		int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"])
+		int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
 	if not refusal.is_empty():
 		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
 		CoreActivation.set_cast_pending(unit, false)

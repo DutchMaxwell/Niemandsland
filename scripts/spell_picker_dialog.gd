@@ -7,7 +7,7 @@ extends CanvasLayer
 const EFFECT_W := PromptCard.WIDTH - 2 * HouseStyle.PAD_PANEL - 12   # the list's width left of its scrollbar
 
 
-## entries: [{entry: Dictionary (registry), text: String (live effect), enabled: bool}]
+## entries: [{entry: Dictionary (registry), text: String (live effect), payers: [{unit, tokens}] (the caster first), enabled: bool}]
 func pick(caster_name: String, tokens: int, entries: Array, keep_centre_clear := false) -> Dictionary:
 	var card := PromptCard.new("%s — cast a spell (%d token%s)" % [caster_name, tokens, "" if tokens == 1 else "s"],
 		"", "", "Cancel")
@@ -26,7 +26,10 @@ func pick(caster_name: String, tokens: int, entries: Array, keep_centre_clear :=
 		var ed := e as Dictionary
 		var entry: Dictionary = ed.get("entry", {})
 		var cost := int(entry.get("threshold", 1))
-		var label := "%s  (%d token%s)" % [str(entry.get("name", "?")), cost, "" if cost == 1 else "s"]
+		var label := "%s  (%d token%s" % [str(entry.get("name", "?")), cost, "" if cost == 1 else "s"]
+		for row: Dictionary in (ed.get("payers", []) as Array).slice(1):   # what a Spell Accumulator pays of it
+			label += ", %d from %s" % [int(row["tokens"]), (row["unit"] as GameUnit).get_name()]
+		label += ")"
 		if bool(ed.get("tried", false)):
 			label += " — tried"
 		var b := HouseStyle.action_line(label)
