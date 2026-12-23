@@ -777,7 +777,7 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 					ask.call(key, "cast%d" % int(e.get("seq", 0)), ["protection"])
 			"intent":
 				for key in main.opr_army_manager.game_units:
-					for atk in ["breath", "storm", "surprise", "self_destruct", "hazardous", "dangerous", "shoot", "melee"]:
+					for atk in ["breath", "storm", "surprise", "self_destruct", "hazardous", "dangerous", "shoot", "melee", "retaliate", "deathstrike", "crossing_attack", "crossing_strike", "retreating_strike"]:
 						ask.call(key, atk, ["protection"])
 				if e.has("charge"):
 					for key in [unit.unit_id, e.charge]:

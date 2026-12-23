@@ -805,6 +805,11 @@ func test_protection_reaches_the_neighbour_and_the_walker() -> void:
 			"melee": {"t": "intent", "charge": target.unit_id},
 			"cast0": {"t": "cast", "seq": 0, "targets": [target.unit_id]},
 			"dangerous": {"t": "intent"},
+			"retaliate": {"t": "intent"},
+			"deathstrike": {"t": "intent"},
+			"crossing_attack": {"t": "intent"},
+			"crossing_strike": {"t": "intent"},
+			"retreating_strike": {"t": "intent"},
 		}
 		for attack in actions:
 			var e: Dictionary = actions[attack]

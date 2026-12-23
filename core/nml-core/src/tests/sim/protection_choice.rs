@@ -291,3 +291,128 @@ fn regeneration_can_save_the_effect_wound_before_protection_is_needed() {
     assert!(matches!(step, EffectStep::Done { wounds_landed: 0, .. }));
     assert!(next.unwrap().feats_used[2].is_empty());
 }
+
+const REACTIONS: [&str; 7] = ["ask", "keep", "use", "failed", "auto", "spent", "legacy"];
+
+fn check_reaction(attack: &str, self_destruct: bool) {
+    for answer in REACTIONS {
+        let (mut stats, mut st) = super::melee_landing_gaps::two_unit_melee(3, 3, 1);
+        Rc::make_mut(&mut st.roster).index = [("a".into(), 0), ("b".into(), 1)].into_iter().collect();
+        stats[0].ctx.regen_feat = 5;
+        if attack == "retaliate" {
+            stats[1].ctx.retaliate_hits_per_wound = 1;
+        } else {
+            stats[1].ctx.death_hits_per_kill = 1;
+            stats[1].ctx.self_destruct_rating = i64::from(self_destruct);
+        }
+        let mut tray = protection_tray(&mut st, 0, attack, answer, vec![vec![5, 1, 1, 1, 1, 1], vec![1], vec![1]]);
+        strike_phase(&stats, &mut st, 0, 1, true, 7.0, protection_seams(answer), &mut tray,
+            &mut ShootResult::default(), StrikeSet::All, Cover::Recorded(None));
+        assert_eq!(st.alive[1], 2);
+        check_protection(&st, 0, &tray, answer, 3, 3);
+    }
+}
+
+fn protection_seams(answer: &str) -> Seams {
+    Seams { rules_epoch: if answer == "legacy" { 198 } else { 199 }, tray_exact: true, ..Default::default() }
+}
+
+fn protection_tray(st: &mut State, victim: usize, attack: &str, answer: &str, mut dice: Vec<Vec<u8>>) -> Tray {
+    if answer == "spent" { Rc::make_mut(&mut st.feats_used)[victim].push(PROTECTION_FEAT.into()); }
+    if matches!(answer, "use" | "auto") || (answer == "legacy" && attack != "crossing_attack") {
+        dice.push(vec![5]);
+    }
+    if answer == "failed" { dice.push(vec![1]); }
+    let mut tray = Tray::supplied(dice);
+    if !matches!(answer, "auto" | "legacy") {
+        let choice = match answer {
+            "use" | "failed" => Some("use".into()),
+            "keep" => Some("keep".into()),
+            _ => None,
+        };
+        tray.offer_free(Feat::Protection.id(attack, st.key(victim)), choice);
+    }
+    tray
+}
+
+fn check_protection(st: &State, victim: usize, tray: &Tray, answer: &str, initial: i64, base: usize) {
+    let feed = tray.feed().unwrap();
+    assert_eq!(feed.starved_at, None, "{answer}");
+    assert_eq!(feed.mismatch, None, "{answer}");
+    assert_eq!(feed.draws(), base + usize::from(matches!(answer, "use" | "failed" | "auto" | "legacy")), "{answer}");
+    if let Some(c) = feed.free_choices.first() {
+        let owner = c.reached.as_ref().map(|(_, key)| key.as_str());
+        assert_eq!(owner, (answer != "spent").then(|| st.key(victim)), "{answer}");
+    }
+    assert_eq!(st.feats_used[victim].len(), usize::from(matches!(answer, "use" | "failed" | "auto" | "spent")), "{answer}");
+    assert_eq!(st.alive[victim], initial - i64::from(matches!(answer, "ask" | "keep" | "spent" | "failed")), "{answer}");
+}
+
+#[test]
+fn crossing_attack_ignores_wounds_before_asking_or_spending_protection() {
+    let (mut st, mut stats) = super::kill_credit_199::two_unit_state();
+    stats[0].crossing_attack = Some(crate::unit::CrossingAttackSpec { dice: 1, wound_target: 6 });
+    stats[1].ctx = Ctx {
+        rules_epoch: 199, regeneration: true, regen_named: true, regen_target: 5, regen_feat: 5,
+        ..stats[1].ctx
+    };
+    st.positions[1][0][0] = 5.0 * IN2M;
+    let mut action = advance_to(12.0);
+    action.unit = "killer".into();
+    let mut tray = protection_tray(&mut st, 1, "crossing_attack", "ask", vec![vec![6], vec![5]]);
+    let (next, _) = resolve_stochastic_tray_on_board(&stats, &st, &action, &Default::default(),
+        Seams { rules_epoch: 199, ..Default::default() }, &mut GodotRng::new(0), &mut tray).unwrap();
+    let feed = tray.feed().unwrap();
+    assert_eq!(feed.draws(), 2);
+    assert!(feed.free_choices[0].reached.is_none());
+    assert_eq!(next.alive[1], 1);
+    assert!(next.feats_used[1].is_empty());
+}
+
+fn check_movement(attack: &str) {
+    for answer in REACTIONS {
+        let (mut st, mut stats) = super::kill_credit_199::two_unit_state();
+        let seams = Seams { tray_exact: false, ..protection_seams(answer) };
+        stats[1].ctx.regen_feat = 5;
+        stats[1].ctx.rules_epoch = seams.rules_epoch;
+        let mut dice = vec![vec![6]];
+        if attack == "crossing_strike" { dice.push(vec![1]); }
+        let mut tray = protection_tray(&mut st, 1, attack, answer, dice);
+        if attack == "retreating_strike" {
+            st.positions[1][0][0] = 2.0 * IN2M;
+            stats[0].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec {
+                name: "Retreating Strike".into(), rating: 1, trigger: "post_melee_move".into(),
+            }];
+            tray_retreating_strike(&stats, &mut st, 0, seams, &mut tray, &mut ShootResult::default());
+        } else {
+            if attack == "crossing_attack" {
+                stats[0].crossing_attack = Some(crate::unit::CrossingAttackSpec { dice: 1, wound_target: 6 });
+            } else {
+                stats[0].strafe_shoot = vec![ShootProfile { name: "Payload".into(), attacks: 1, count: 1, range: 24, ..Default::default() }];
+            }
+            st.positions[1][0][0] = 5.0 * IN2M;
+            let mut action = advance_to(12.0);
+            action.unit = "killer".into();
+            (st, _) = resolve_stochastic_tray_on_board(&stats, &st, &action, &Default::default(), seams, &mut GodotRng::new(0), &mut tray).unwrap();
+        }
+        if attack == "crossing_attack" && answer == "legacy" {
+            assert_eq!(st.alive[1], 0);
+            assert!(st.feats_used[1].is_empty());
+        } else {
+            check_protection(&st, 1, &tray, answer, 1, 1 + usize::from(attack == "crossing_strike"));
+        }
+    }
+}
+
+#[test]
+fn retaliate_protection() { check_reaction("retaliate", false); }
+#[test]
+fn deathstrike_protection() { check_reaction("deathstrike", false); }
+#[test]
+fn dying_self_destruct_protection() { check_reaction("deathstrike", true); }
+#[test]
+fn crossing_attack_protection() { check_movement("crossing_attack"); }
+#[test]
+fn crossing_strike_protection() { check_movement("crossing_strike"); }
+#[test]
+fn retreating_strike_protection() { check_movement("retreating_strike"); }
