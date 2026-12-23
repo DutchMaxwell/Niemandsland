@@ -506,6 +506,27 @@ fn r6_wound_alloc_joined_hero_chain_model_set() {
 // ---- Retaliate, Deathstrike, Self-Destruct (both directions), shared pool + Deadly ----
 
 #[test]
+fn protection_kept_on_retaliate_can_be_used_on_the_strike_back() {
+    let (st, mut stats) = melee_line(6.0, 2, 3, vec![blade(2, 1)], 2, 3, vec![blade(2, 1)]);
+    stats[0].ctx.regen_feat = 5;
+    stats[2].ctx.retaliate_hits_per_wound = 1;
+    let feat = crate::dice::Feat::Protection;
+    let play = |first: &str, second: &str| {
+        let answers = vec![Begin, charge_intent("b"),
+            Choice { id: feat.id("retaliate", "a"), option: first.into() },
+            Choice { id: feat.id("melee", "a"), option: second.into() }];
+        drive_charge(&stats, &st, &flat_board(), answers, hit_fail_pass)
+    };
+    let ActStep::NeedChoice { id, owner, .. } = play("keep", "") else { panic!("no second offer") };
+    assert_eq!((id, owner), (feat.id("melee", "a"), "a".into()));
+    for answers in [("keep", "use"), ("use", "")] {
+        let ActStep::Done { state, .. } = play(answers.0, answers.1) else { panic!("expected one spend") };
+        assert_eq!(state.feats_used[0], ["Protection Feat"]);
+        assert_eq!(state.wounds[0].iter().sum::<i64>(), 4);
+    }
+}
+
+#[test]
 fn r8_retaliate_deathstrike_selfdestruct_and_shared_pool_deadly() {
     let terrain = flat_board();
 
