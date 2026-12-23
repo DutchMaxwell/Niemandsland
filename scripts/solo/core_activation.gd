@@ -6463,6 +6463,14 @@ static func note_exit(gu: GameUnit, transport: GameUnit) -> void:
 	(_sessions[gu.unit_id]["transcript"] as Array).append({"t": "exited"})
 
 
+## True when `unit` is not on this table any more: a load replaced it while something waited. Says so.
+static func left_behind(main, unit: GameUnit) -> bool:
+	if main.opr_army_manager.get_game_unit_by_id(unit.unit_id) == unit:
+		return false
+	_say_cut(main, unit)
+	return true
+
+
 ## A load replaced the table while `unit`'s action or rule waited. This table only: the old one says nothing to the host any more.
 static func _say_cut(main, unit: GameUnit) -> void:
 	if main.battle_log != null:

@@ -11463,6 +11463,7 @@ func _reinforcement_round_start(round_number: int) -> void:
 			_reinforcement_lost(original, round_number)
 		else:
 			await _reinforcement_arrive_one(original, round_number, Array((arrive[0] as Dictionary)["positions"]))
+			if opr_army_manager.get_game_unit_by_id(key) != original: return   # the loaded game's promises wait for its own round start
 	for k in withdraw:
 		var gu := opr_army_manager.get_game_unit_by_id(k)
 		if gu != null and _solo_is_ai_unit(gu) and SoloController.reinforcement_refusal(gu).is_empty():
@@ -11510,6 +11511,7 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int, door_spots
 		radii.append(_reinforcement_model_radius(original, i))
 	var zone_text: String = SoloController.reinforcement_zone_text(SoloController.reinforcement_zone_of(original))
 	var spots: Array = await _reinforcement_pick_spots(original, radii, ai, door_spots)
+	if CoreActivation.left_behind(self, original): return
 	# The core judges the placement (`NmlCore.reinforcement_place_outcome`): the WHOLE copy at its one moment, else the
 	# return is lost, out loud (declined, no room or only part placed; never a short copy, never kept).
 	if SoloController.reinforcement_place_outcome(spots.size(), profile_unit.size) == "lost":
@@ -20234,6 +20236,7 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds)
 	elif remote:
 		positions = await _reinforcement_owner_spots(carrier, [rule, unit_name, count, shape, zone, blockers, bounds, positions], positions, "rule_unit")
+	if CoreActivation.left_behind(self, carrier): return false
 	# A lethal regiment hit has already decided the casualty. Its last model still
 	# blocks space above until Split finishes and the pool takes the final wound.
 	var approved: Dictionary = CoreActivation.rules_core().rule_unit_creation({
