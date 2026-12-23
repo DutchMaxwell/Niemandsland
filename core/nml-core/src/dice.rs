@@ -4077,8 +4077,8 @@ pub fn resolve_melee_leg_wipe(
                 say_rule(tray, "unstoppable", sh.att.side, || "Unstoppable: negative to-hit modifiers ignored".into());
             }
             if sh.att.versatile_latched
-                && charging
-                && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch))
+                && (sh.att.versatile_always
+                    || charging && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch)))
                 && (p.versatile_attack || sh.att.versatile_grant)
             {
                 if !sh.att.fatigued {

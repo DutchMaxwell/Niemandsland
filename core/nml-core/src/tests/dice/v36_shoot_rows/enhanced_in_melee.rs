@@ -211,3 +211,36 @@ fn a_shred_aura_beside_warbound_is_named_in_the_battle_log() {
         }
     }
 }
+
+/// "If most models in this unit have Machine-Fog, enemies attacking them always get -1": a plain joined Hero does not
+/// switch it off, and the Enhanced form without its base gives nothing.
+#[test]
+fn an_enhanced_evasive_form_needs_its_base_on_most_models_from_199() {
+    for (sys, fac, base, enhanced) in [("gf", "machine_cults", "Machine-Fog", "Enhanced Machine-Fog"),
+        ("aof", "ghostly_undead", "Empyrean Spirit", "Enhanced Empyrean Spirit")]
+    {
+        let unit = |rules: &str, epoch: u32| {
+            let profile = format!(r#""u":{{"unit_id":"u","name":"u","quality":4,"defense":3,"tough":1,
+              "wounds_max":[1,1,1,1],"model_count":4,"caster_value":0,"base_radius":0.016,"game_system":"{sys}",
+              "faction_folder":"{fac}","special_rules":[{rules}],"item_grants":[],"attached_hero_rules":[["Tough(3)"]],
+              "move_bands":{{"advance":6.0,"rush":12.0}},"weapons":[]}}"#);
+            let header = read_act_header(&format!(r#"{{"kind":"header","knobs":{{}},"profiles":{{{profile}}}}}"#)).expect("header");
+            let mut reg = Registries::new(&repo_root());
+            UnitStatic::build_for(&mut reg, header.profiles.get("u").expect("u"), epoch).ctx
+        };
+        let both = format!(r#""{base}","{enhanced}""#);
+        assert_eq!(unit(&both, NOW).melee_hit_penalty(0.0), 1, "{enhanced}: most models, on a strike-back");
+        assert_eq!(unit(&both, BEFORE).melee_hit_penalty(0.0), 0, "{enhanced}: 198 asks every model");
+        assert_eq!(unit(&format!(r#""{enhanced}""#), NOW).melee_hit_penalty(0.0), 0, "{enhanced}: without its base");
+    }
+}
+
+/// The AoFS spell Wild Hunt lends Melee Slayer to an Outskirt Raiders unit: the rule needs its row there
+/// (army book 3.6.1: AP(+2) on a charge at Tough(9) or higher).
+#[test]
+fn outskirt_raiders_have_the_melee_slayer_row_from_199() {
+    let row = |epoch: u32| stat("aofs", "outskirt_raiders", r#""Melee Slayer""#, epoch).melee[0].cond_ap.clone();
+    let now = row(NOW);
+    assert_eq!((now.len(), now[0].threshold, now[0].ap_bonus, now[0].charge_only), (1, 9, 2, true));
+    assert!(row(BEFORE).is_empty(), "198 replays");
+}
