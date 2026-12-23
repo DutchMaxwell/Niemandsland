@@ -464,15 +464,16 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
 /// Inputs for a standalone morale test (`step_morale`), mirroring the table's morale test. `land` (doors only): the test lands its
 /// No Retreat self-wounds and its rout on the chain and says the outcome line (`Done::landings`); `human_owner` offers the owner
 /// the self-wounds' allocation (`wound_alloc:morale:<unit>:0`), `alloc` its answer ("" = ask, "auto", "slot:<n>,..").
+/// `charged_side` (AoF: Regiments): the side of the unit's block the enemy's charge hit (`regiment::flanking_morale`).
 pub struct MoraleArgs {
     pub melee: bool, pub charged_by_enemy: bool, pub cause: Option<String>,
     pub over_in: Option<f64>, pub charge_from_in: Option<f64>, pub use_hero: bool, pub ask_hero_morale: bool,
-    pub land: bool, pub human_owner: bool, pub alloc: String,
+    pub land: bool, pub human_owner: bool, pub alloc: String, pub charged_side: Option<crate::regiment::Arc>,
 }
 impl Default for MoraleArgs {
     fn default() -> Self {
         Self { melee: false, charged_by_enemy: true, cause: None, over_in: None, charge_from_in: None, use_hero: true, ask_hero_morale: false,
-            land: false, human_owner: false, alloc: String::new() }
+            land: false, human_owner: false, alloc: String::new(), charged_side: None }
     }
 }
 

@@ -371,6 +371,20 @@ pub fn melee_rows(state: &State, u: usize, rules_epoch: u32) -> i64 {
     full_rows(state, u).map_or(0, |r| r as i64)
 }
 
+/// AoF: Regiments Advanced Rules v3.6.1 p. 12, Flanking: the morale roll of a unit charged in its flank, and in its rear.
+const FLANKED_MORALE_MOD: i64 = -1;
+const REAR_MORALE_MOD: i64 = -2;
+
+/// What a charge into its `side` does to a block's morale roll after that melee: `FLANKED_MORALE_MOD` or `REAR_MORALE_MOD`
+/// from `PENDING_EPOCH_AOFR_FLANK_MORALE`; 0 below it, for the front, and for a charge that hit no block's side (`None`).
+pub fn flanking_morale(side: Option<Arc>, rules_epoch: u32) -> i64 {
+    match side.filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_FLANK_MORALE)) {
+        Some(Arc::FlankLeft | Arc::FlankRight) => FLANKED_MORALE_MOD,
+        Some(Arc::Rear) => REAR_MORALE_MOD,
+        Some(Arc::Front) | None => 0,
+    }
+}
+
 /// The members in unit `u`'s two front rows once its ranks are closed, `(unit, model)` pairs; empty without a block
 /// (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes). Fitting joined Heroes (`hero_room`)
 /// stand first in the front row, side by side in join order, and push the unit's models back; the unit's models fill

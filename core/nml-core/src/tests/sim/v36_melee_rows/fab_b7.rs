@@ -33,7 +33,7 @@ fn duel(hero_fear: i64, su_left: i64, tu_left: i64, rules_epoch: u32) -> i64 {
         10,
         0,
         0.0,
-        0.0,
+        0.0, None,
         Seams { rules_epoch, hero_attach: true, ..Default::default() },
     );
     if st.alive[0] == 0 {
