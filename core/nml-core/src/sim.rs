@@ -1624,6 +1624,14 @@ fn blast_spread_units(state: &State, ti: usize, seams: Seams) -> Vec<(usize, i64
     }
 }
 
+/// Names the question who takes the odd hits of a Blast on `ti` (`dice::blast_split_at`). From 199 the core opens it itself for a
+/// person's unit, from the attack's `from`-th remainder on: a table can probe the first one of a shot, and no other.
+fn name_blast_split(next: &State, ti: usize, spread: &[(usize, i64)], (id, from): (String, usize), seams: Seams, tray: &mut Tray) {
+    let asks = seams.tray_exact && seams.human_seat(next.player[ti]) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let keys = std::iter::once(ti).chain(spread.iter().map(|n| n.0)).map(|u| next.key(u).to_string()).collect();
+    tray.blast_units(id, keys, asks.then_some(from));
+}
+
 /// The skirmish Pushing rule (3.6 p.15, ruling D15): a push holds against an enemy unit this activation's attack hit
 /// (`attacked`: the target, a Blast bystander, a damage spell's target) and left Shaken - not Shaken at the activation's
 /// start (`before`), Shaken and standing now. The attacker's own side never, nor a unit Shaken by anything but the attack.
@@ -3050,16 +3058,10 @@ pub(crate) fn tray_strafing(
     let strike_choices = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let spread = if strike_choices { blast_spread_units(next, target, seams) } else { Vec::new() };
     let neighbours: Vec<_> = spread.iter().map(|n| n.0).collect();
-    if strike_choices && seams.tray_exact && seams.human_seat(next.player[target]) {
-        if def.picks_defense() { tray.offer_crossing_defense(target, next.key(target)); }
-        if !spread.is_empty() {
-            let id = format!("blast_split:{}:{}:crossing_strike", next.key(si), next.key(target));
-            if tray.feed().is_some_and(|f| !f.blast_choices.iter().any(|c| c.id == id)) {
-                tray.offer_blast_split(id.clone(), None);
-            }
-            tray.blast_units(id, std::iter::once(target).chain(neighbours.iter().copied()).map(|u| next.key(u).to_string()).collect());
-        }
+    if strike_choices && seams.tray_exact && seams.human_seat(next.player[target]) && def.picks_defense() {
+        tray.offer_crossing_defense(target, next.key(target));
     }
+    name_blast_split(next, target, &spread, (format!("blast_split:{}:{}:crossing_strike", next.key(si), next.key(target)), 0), seams, tray);
     // The SAME gate pack the normal volley's `resolve_volley_leg` call passes
     // (sim.rs's shoot branch) — the strafe is "as if shooting".
     let mut r = crate::dice::resolve_volley_with_pick_label(
@@ -10812,6 +10814,7 @@ fn strike_phase_closest(
     };
     let wipes: Option<&dyn Fn(&ShootResult) -> bool> = rule_on(seams.rules_epoch, EPOCH_73_V36).then_some(&deadly_wipes);
     let spread = blast_spread_units(next, ti, seams);
+    name_blast_split(next, ti, &spread, (format!("blast_split:{}:{}:melee", next.key(si), next.key(ti)), 0), seams, tray);
     let spread_models: Vec<i64> = spread.iter().map(|n| n.1).collect();
     let has_takedown = parts.iter().any(|(mi, sc, _)| {
         let melee = &statics[next.roster.profile[*mi]].melee;
@@ -13945,7 +13948,8 @@ fn tray_spell_damage(
     let mut spill: Vec<(usize, i64)> = Vec::new();
     if !spread.is_empty() {
         let models: Vec<i64> = spread.iter().map(|n| n.1).collect();
-        let split = crate::dice::blast_split_at(total_hits, facets.blast, fanout.max(1), &models, seams.rules_epoch);
+        name_blast_split(state, ti, &spread, (format!("blast_split:{}:{}:cast:{seq}", state.key(ci), state.key(ti)), 0), seams, tray);
+        let split = crate::dice::blast_split_at(total_hits, facets.blast, fanout.max(1), &models, seams.rules_epoch, tray);
         let (kept, out) = (split[0], split[1..].iter().sum::<i64>());
         let line = format!("Blast({}): {total_hits} hit{} -> {kept} on {}, {out} on units within reach, {} lost", facets.blast,
             if total_hits == 1 { "" } else { "s" }, ut.name, total_hits * facets.blast - kept - out);
@@ -17864,10 +17868,7 @@ fn resolve_with(
                                 combined_alive(sc, g.ti, seams)
                             };
                             let spread: Vec<(usize, i64)> = blast_spread_units(&next, g.ti, seams);
-                            if !spread.is_empty() {   // step 29b: the defender's Blast split choice names these units
-                                tray.blast_units(format!("blast_split:{}:{}", next.key(si), next.key(g.ti)),
-                                    std::iter::once(g.ti).chain(spread.iter().map(|n| n.0)).map(|u| next.key(u).to_string()).collect());
-                            }
+                            name_blast_split(&next, g.ti, &spread, (format!("blast_split:{}:{}", next.key(si), next.key(g.ti)), 1), seams, tray);
                             // Resolve the picked model's own defenses and land the hit on that same model.
                             let td = match tray.split_takedown(&g.key) {
                                 Some(crate::dice::TakedownModel::Slot(slot)) => (Some(slot), None, true),
