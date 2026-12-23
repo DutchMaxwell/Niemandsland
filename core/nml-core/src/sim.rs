@@ -8801,6 +8801,34 @@ fn volley_member_shots(
     Some((dm, hero_own_gap))
 }
 
+/// Remove only the optional bonus before attack rolls, target picks and spending.
+fn keep_takedown(
+    statics: &[UnitStatic], st: &State, (si, mi): (usize, usize), sc: &mut Scratch,
+    melee: bool, epoch: u32, tray: &mut Tray,
+) -> bool {
+    if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) || tray.feed().is_none() {
+        return false;
+    }
+    let member = &statics[st.roster.profile[mi]];
+    let (profiles, feat, attack) = if melee {
+        (&member.melee, Feat::TakedownStrike, "melee")
+    } else {
+        (&member.shoot, Feat::TakedownShot, "shoot")
+    };
+    let Some(k) = sc.keep.iter().position(|&i| profiles[i].extra_attack_q > 0 && profiles[i].name == feat.name()) else {
+        return false;
+    };
+    let name = &statics[st.roster.profile[si]].name;
+    if sc.attacks[k] > 0
+        && tray.feat_choice_hinted(feat, attack, st.key(si), name, st.player[si], Some(sc.attacks[k])) == Some(false)
+    {
+        sc.keep.remove(k);
+        sc.attacks.remove(k);
+        return true;
+    }
+    false
+}
+
 /// FEAT PR 2 — the Takedown Shot latch at the volley's parts seam, the
 /// #827 latch's second reader: a bearer whose `feats_used` already names
 /// the rule brings no synthetic shot (the replayed spend — the io fold's
@@ -9899,7 +9927,7 @@ fn spend_attack_feat(
                 let carries = match feat {
                     Feat::Precision => u.precision_feat_hit > 0,
                     Feat::Piercing => u.piercing_feat_ap > 0,
-                    Feat::Protection => unreachable!(),
+                    Feat::Protection | Feat::TakedownShot | Feat::TakedownStrike => unreachable!(),
                 };
                 if carries && !spent(next, i) {
                     Rc::make_mut(&mut next.feats_used)[i].push(name.into());
@@ -10007,6 +10035,9 @@ fn strike_phase_closest(
                 }
             }
         }
+    }
+    for (mi, sc, _) in &mut parts {
+        keep_takedown(statics, next, (si, *mi), sc, true, seams.rules_epoch, tray);
     }
     let marks = melee_markers(statics, next, si, ti, &parts, set, seams.rules_epoch, shot, tray);
     for (_, _, att) in parts.iter_mut() {
@@ -16973,6 +17004,9 @@ fn resolve_with(
                                         }
                                     }
                                 }) else { continue };
+                                if feat_spends.last() == Some(&mi) && keep_takedown(statics, &next, (si, mi), &mut msc, false, seams.rules_epoch, tray) {
+                                    feat_spends.pop();
+                                }
                                 say_front_arc(statics, &next, mi, g.ti, seams, tray, shot);
                                 // The volley_shots record: what this member fires, as selected above (the step path only).
                                 for (k, &pi) in msc.keep.iter().enumerate() {
