@@ -1637,7 +1637,11 @@ func _solo_ambush_redeploy_execute(gu: GameUnit) -> bool:
 	var due: int = solo_controller.ambush_redeploy_withdraw(gu, opr_army_manager.current_round)
 	if due <= 0:
 		return false
-	_solo_set_unit_visible(gu, false)
+	if _solo_is_ai_unit(gu):
+		_solo_set_unit_visible(gu, false)
+	else:
+		ReserveTray.park(solo_controller, gu)   # its player places it again, so it must be seen
+		_solo_set_unit_visible(gu, true)   # the other table: in reserve
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Ambush Re-Deployment: %s leaves the table (once per game) and returns at the start of round %d" % [
