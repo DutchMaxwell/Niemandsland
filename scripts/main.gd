@@ -7729,6 +7729,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
+	if id.begins_with("feat:"):
+		return "keep"
 	if id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
 			else "%s: no answer from %s — no interference") % [purpose, _solo_owner_name(unit)], true)
@@ -7770,6 +7772,23 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if id.get_slice(":", 0) == "reckless_piercing":
 		return "roll" if await _solo_ask("%s — Reckless Piercing" % unit.get_name(),
 			"Roll one die? On 2+ this unit gets AP(+1) this round. On a 1 its enemies get AP(+1) against it.", "Roll", "Do not roll") else "skip"
+	if id.begins_with("feat:"):
+		var key := id.get_slice(":", 1)
+		var rule := key.capitalize()
+		var effect := ""
+		match key:
+			"precision", "piercing", "protection":
+				rule += " Feat"
+				effect = {"precision": "for +1 to hit on this attack", "piercing": "for AP(+1) on this attack",
+					"protection": "to ignore these wounds on 5+"}[key]
+			"takedown_shot", "takedown_strike":
+				if options.size() < 3:
+					return "keep"
+				effect = "for %s extra %s on this target" % [options[2], "attack" if options[2] == "1" else "attacks"]
+			_:
+				return "keep"
+		return "use" if await _solo_ask("%s — %s" % [unit.get_name(), rule],
+			"Use %s once this game %s?" % [rule, effect], "Use now", "Keep for later") else "keep"
 	if id.get_slice(":", 0) == "wound_alloc":
 		return await _solo_pick_wound_slots(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), options, wounds)
 	if id.get_slice(":", 0) == "hero_morale":
@@ -13625,7 +13644,7 @@ func _on_movement_cap_pressed(mode: int) -> void:
 	if gu != null and object_manager._is_dragging:
 		_update_movement_cap_display()   # one-core P3 step 33, O11 (a): a press during a drag is ignored
 		return
-	if gu != null and CoreActivation.has_moved(self, gu):   # step 33: a switch after a model moved resets, after a yes
+	if gu != null and CoreActivation.has_moved(self, gu, CoreActivation.back_rows(gu)):   # step 33: a switch after a model moved resets, after a yes
 		var ok: bool = await _solo_ask("Change movement mode?",
 			"Changing the movement mode puts %s back where it started this activation. Continue?" % gu.get_name(),
 			"Reset and switch", "Keep")

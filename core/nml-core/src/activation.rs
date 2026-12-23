@@ -1399,6 +1399,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
             ActStep::Done { state: mut s, lines, landings, unported, revived, reanimation_skip, volley_fired } => {
+                // GF v3.6.1 p.2 Caster(X): a speed spell cast after the move waits for the next one.
+                let away = |u: usize| moved.positions[u].iter().zip(&state.positions[u]).any(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) > 0.01 * INCHES_TO_METERS);
+                if chain.iter().any(|&u| away(u)) {
+                    s.bands[si] = state.bands[si];
+                }
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
                 }
@@ -5184,6 +5189,48 @@ mod tests {
             crate::io::fold_ledger(&mut captured, 2, &ledger, crate::acts::CURRENT_RULES_EPOCH, 3, false, -1);
             assert_eq!(state.buffs[2], captured.buffs[2], "{name}: core LiveMod must equal captured table record");
         }
+    }
+
+    /// GF v3.6.1 p.2 Caster(X): a speed spell on the caster's own unit counts for the move of the same activation: the board after
+    /// the cast allows +2" Advance and +4" Rush / Charge. Not twice, not after a miss, not once the unit has moved, not for
+    /// another unit's record, not before epoch 199.
+    #[test]
+    fn a_speed_spell_widens_the_move_of_its_own_activation() {
+        use crate::rules::{Spell, SpellModifier};
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        st.casts[0] = 3;
+        statics[0].spells = vec![Spell { name: "Fleet".into(), effect_kind: "buff".into(), threshold: 1, target_count: 1,
+            modifier: SpellModifier { present: true, advance_in: 2.0, rush_in: 4.0, ..Default::default() }, ..Default::default() }];
+        let bands = |st: &State, epoch: u32| {
+            let a = allowance(&statics, st, 0, Seams { rules_epoch: epoch, ..seams() }, &Terrain::default());
+            [a.advance, a.rush, a.charge]
+        };
+        let cast = |st: &State, target: &str, epoch: u32, face: u8, step_in: f64| {
+            let c = CastInput { spell: "Fleet".into(), targets: vec![target.into()], base: 4, threshold: 1, once: true, ..bolt(0) };
+            let mut t = vec![Begin, Input::Casts, Input::Cast(c), Faces(vec![face])];
+            if step_in > 0.0 {
+                t.insert(1, placed(st.positions[0].iter().map(|p| [p[0] - step_in * INCHES_TO_METERS, p[1], p[2]]).collect()));
+            }
+            match step_activation(&statics, st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true) {
+                ActStep::Done { state, .. } => state,
+                other => panic!("expected Done, got {other:?}"),
+            }
+        };
+        let now = crate::acts::EPOCH_199_MARK_GRANTS;
+        let plain = bands(&st, now);
+        let wide = [plain[0] + 2.0, plain[1] + 4.0, plain[2] + 4.0];
+        let after = cast(&st, "a", now, 6, 0.0);
+        assert_eq!(bands(&after, now), wide);
+        assert_eq!(bands(&cast(&st, "a", now, 1, 0.0), now), plain, "a failed cast");
+        assert_eq!(bands(&cast(&st, "a", now, 6, 3.0), now), plain, "cast after the move: the next move");
+        assert_eq!(bands(&cast(&st, "b", now, 6, 0.0), now), plain, "cast on another unit");
+        assert_eq!(bands(&cast(&st, "a", now - 1, 6, 0.0), now - 1), plain, "recorded games");
+        let mut again = after.clone();
+        again.spells_tried = st.spells_tried.clone();
+        assert_eq!(bands(&cast(&again, "a", now, 6, 0.0), now), wide, "the same spell does not add up");
+        let mut reach = st.clone();
+        reach.bands[0].charge = Some(9.0);
+        assert_eq!(bands(&cast(&reach, "a", now, 6, 0.0), now)[2], bands(&reach, now)[2] + 4.0, "a charge reach of its own");
     }
 
     /// CC-8b: an effect-less buff/debuff spell (no modifier and no grant, or an all-zero modifier dict) is RESOLVED (not

@@ -2865,6 +2865,7 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 	if not _transport_activation_open(unit, "disembark"):
 		return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
+		CoreActivation.note_exit(unit)
 		if network_manager:
 			network_manager.broadcast_unit_embark(unit.unit_id, tr.unit_id, false)
 			# #210: a ghost-placed exit uses PLAYER spots — the remote side auto-placed on the
