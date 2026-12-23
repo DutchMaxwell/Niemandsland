@@ -326,6 +326,7 @@ var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
 var _ambush_placing := 0   # Side named by the current arrival step, or zero between questions.
 var _ambush_hosting := false   # The transport clears is_host before it announces a disconnect.
+var _solo_round_generation := -1   # Only the current table can hold a round open.
 var _ambush_generation := 0   # Suspended prompts must not resume on a replacement table.
 var second_wind_wait: Dictionary = {}        # the guest seat the host waits on for Second Wind (SecondWindPrompt)
 var _ambush_turn_timeout_s := 120.0         # 3.4b: tests shorten it; play never does
@@ -3474,6 +3475,7 @@ func _solo_engine_automatic() -> bool:
 ## Step 2.T2a: the side on turn on a hotseat Automatic table (two humans, no AI seat). P1 opens the
 ## first round until TwoHumanTurn records an activation.
 func _hotseat_side_on_turn() -> int:
+	if _solo_round_generation == _ambush_generation: return 0
 	if _hotseat_turn == null or _hotseat_turn.side_on_turn == TwoHumanTurn.NONE:
 		return 1
 	return _hotseat_turn.side_on_turn
@@ -3530,6 +3532,7 @@ func _on_turn_state_received(slot: int) -> void:
 		if not _turn_is_host() and network_manager != null \
 				and network_manager.has_method("take_remote_turn_pending_replies"):
 			var pending := int(network_manager.take_remote_turn_pending_replies())
+			_apply_turn_token(0 if slot == 0 and pending < 0 else 1)   # A final zero has a reply count.
 			if pending >= 0:
 				_solo_pending_replies = pending
 			if network_manager.has_method("take_remote_turn_ai_took_last_activation"):
@@ -3557,7 +3560,8 @@ func hotseat_turn_refusal(slot: int) -> String:
 
 
 func _seat_refusal(slot: int) -> Dictionary:
-	return CoreActivation.rules_core().seat_refusal(_solo_engine_automatic(), _hotseat_side_on_turn(), slot, _ambush_placing)
+	var turn := _hotseat_side_on_turn()
+	return CoreActivation.rules_core().seat_refusal(turn == 0 or _solo_engine_automatic(), turn, slot, _ambush_placing)
 
 
 ## Record an activation by `slot` and hand the turn to the other side (TwoHumanTurn, TAIL-aware).
@@ -3889,6 +3893,7 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 		_sync_unit_property(unit, "hit_and_run_round", int(answer["hit_and_run_round"]))   # the one use, shared with the AI step
 		_log_rule_event(BattleLog.Category.MOVEMENT,
 			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
+		_solo_spend_once_kind(unit, ["offered"])
 		return false
 	var text := "%s has already shot this round — it cannot move now" % unit.get_name()
 	_log_rule_event(BattleLog.Category.MOVEMENT, text)
@@ -6243,7 +6248,7 @@ func _solo_joined_chain(tu: GameUnit) -> Array:
 ## Furious/Counter/Fearless reads and the move-band name fallbacks (Swift, Rapid Rush, ...) — honours
 ## the grant with ZERO per-rule wiring. has_special_rule's begins_with matching sees through the
 ## suffix; base-name scans strip it at the "(". Only units that did NOT already carry the rule are
-## recorded in rec.granted_to, so revoking never strips a printed rule.
+## recorded in rec.granted_to, so revoking never strips a printed rule (re-applying a standing record adds to it).
 const SOLO_SPELL_GRANT_SUFFIX := " (spell)"
 func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 	var members := {}
@@ -6252,7 +6257,7 @@ func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 	var grant: Dictionary = CoreActivation.rules_core().spell_live_grant(rec, members)
 	if grant.is_empty():
 		return
-	rec["granted_to"] = grant.granted_to
+	rec["granted_to"] = rec.get("granted_to", []) + grant.granted_to
 	for id in grant.granted_to:
 		var gu := instance_from_id(id) as GameUnit
 		var rules := gu.get_special_rules()
@@ -6260,16 +6265,25 @@ func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 		gu.unit_properties["special_rules"] = rules
 
 
+## Records whose grant was revoked. Noted here and never on the record, which its caller may still hold.
+var _solo_ended_records: Array = []
+
 ## NML-006 — undo one record's rule grant (consumption/expiry): removes the exact suffix-marked
-## string from exactly the units it was added to.
+## string from exactly the units it was added to. A record still standing that lends the same rule
+## puts it straight back; an ended one is noted (every caller drops it), so it never does.
 func _solo_revoke_grant(rec: Dictionary) -> void:
 	var rule := str(rec.get("grants_rule", ""))
 	if rule.is_empty():
 		return
+	_solo_ended_records.append(rec)
 	for id in rec.get("granted_to", []):
 		var gu := instance_from_id(int(id)) as GameUnit
 		if gu != null and is_instance_valid(gu):
 			(gu.unit_properties.get("special_rules", []) as Array).erase(rule + SOLO_SPELL_GRANT_SUFFIX)
+			for u: GameUnit in _solo_joined_chain(gu):
+				for rd: Dictionary in _solo_spell_mods.get(u.get_instance_id(), []):
+					if str(rd.get("grants_rule", "")) == rule and not _solo_ended_records.any(func(e: Variant) -> bool: return is_same(e, rd)):
+						_solo_apply_grant(u, rd)
 
 
 ## NML-006 — speed/range props stamps: unit_properties carries the NET active spell movement/range
@@ -6349,13 +6363,14 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 	var regen: PackedInt64Array = _solo_defensive_grants(spent).regen
 	for i in spent.size():
 		var rd = spent[i]
-		records.erase(rd)
-		_solo_revoke_grant(rd as Dictionary)
+		var at := records.find(rd)   # of two equal records, the one that leaves is the one revoked
+		_solo_revoke_grant((records.pop_at(at) if at >= 0 else rd) as Dictionary)
 		var spell := str((rd as Dictionary).get("spell", ""))
-		if radial_menu_controller != null:
+		var stands := records.any(func(r: Dictionary) -> bool: return str(r.get("spell", "")) == spell)   # the token carries the name
+		if radial_menu_controller != null and not stands:
 			radial_menu_controller.remove_library_token(uu, spell)
 		for e in _solo_spell_tokens_active.duplicate():
-			if (e as Dictionary).get("unit") == uu and str((e as Dictionary).get("token")) == spell:
+			if not stands and (e as Dictionary).get("unit") == uu and str((e as Dictionary).get("token")) == spell:
 				_solo_spell_tokens_active.erase(e)
 		if battle_log != null and not said.has(spell):
 			said[spell] = true
@@ -7120,6 +7135,7 @@ func _on_remote_spell_mods_updated(gu: GameUnit, records: Array) -> void:
 			"beneficiary": str(src.get("beneficiary", "")),
 			"duration": str(src.get("duration", "round")),
 		}
+		if bool(src.get("offered", false)): rec["offered"] = true
 		adopted.append(rec)
 	if adopted.is_empty():
 		_solo_spell_mods.erase(key)
@@ -11339,6 +11355,7 @@ func _solo_round_start(round_number: int) -> bool:
 	if solo_controller != null:
 		solo_controller.reset_round_claims()   # albtraum v2: the overkill ledger never outlives a round
 	var generation := _ambush_generation
+	_solo_round_generation = generation
 	for beat in SoloController.round_start_beats():
 		match str(beat):
 			"growth":
@@ -11358,6 +11375,8 @@ func _solo_round_start(round_number: int) -> bool:
 				await _reinforcement_round_start(round_number)
 			_:
 				push_error("round start: the rules core named an unknown beat '%s'" % beat)
+		if generation != _ambush_generation: return false
+	_solo_round_generation = -1
 	return generation == _ambush_generation
 
 
@@ -11457,6 +11476,7 @@ func _reinforcement_round_start(round_number: int) -> void:
 			_reinforcement_lost(original, round_number)
 		else:
 			await _reinforcement_arrive_one(original, round_number, Array((arrive[0] as Dictionary)["positions"]))
+			if opr_army_manager.get_game_unit_by_id(key) != original: return   # the loaded game's promises wait for its own round start
 	for k in withdraw:
 		var gu := opr_army_manager.get_game_unit_by_id(k)
 		if gu != null and _solo_is_ai_unit(gu) and SoloController.reinforcement_refusal(gu).is_empty():
@@ -11504,6 +11524,7 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int, door_spots
 		radii.append(_reinforcement_model_radius(original, i))
 	var zone_text: String = SoloController.reinforcement_zone_text(SoloController.reinforcement_zone_of(original))
 	var spots: Array = await _reinforcement_pick_spots(original, radii, ai, door_spots)
+	if CoreActivation.left_behind(self, original): return
 	# The core judges the placement (`NmlCore.reinforcement_place_outcome`): the WHOLE copy at its one moment, else the
 	# return is lost, out loud (declined, no room or only part placed; never a short copy, never kept).
 	if SoloController.reinforcement_place_outcome(spots.size(), profile_unit.size) == "lost":
@@ -13042,6 +13063,7 @@ func _on_remote_round_advanced() -> void:
 	if network_manager != null and network_manager.has_method("take_remote_round_start_state"):
 		start_state = network_manager.take_remote_round_start_state()
 	if start_state.has("ai_took_last_activation"):
+		if _online_ai_room(): _apply_turn_token(0)
 		_solo_ai_took_last_activation = bool(start_state["ai_took_last_activation"])
 
 
@@ -16224,6 +16246,7 @@ func _on_load_completed(object_count: int) -> void:
 		# The file already has the new round and refreshed units. Finish the round-boundary
 		# cleanup (including spell expiry) without advancing or awarding caster points again.
 		_on_solo_round_advanced(pending_round)
+		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
 		await _solo_start_round_and_open()
 	elif reply != null:
 		await _solo_pump(reply)
@@ -20226,6 +20249,7 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds)
 	elif remote:
 		positions = await _reinforcement_owner_spots(carrier, [rule, unit_name, count, shape, zone, blockers, bounds, positions], positions, "rule_unit")
+	if CoreActivation.left_behind(self, carrier): return false
 	# A lethal regiment hit has already decided the casualty. Its last model still
 	# blocks space above until Split finishes and the pool takes the final wound.
 	var approved: Dictionary = CoreActivation.rules_core().rule_unit_creation({
@@ -20417,6 +20441,7 @@ func _solo_remove_dead_models(unit: GameUnit, died_models: Array[ModelInstance],
 				opens_volley = false
 			if loss.check_split:
 				await _solo_split_from_last_model(combined, model)
+				if opr_army_manager.get_game_unit_by_id(combined.unit_id) != combined: return   # a loaded table's unit of this id lost nobody
 		if model.node != null and is_instance_valid(model.node):
 			opr_army_manager.set_loose_model_dead(model.node, pid, true, unit.unit_id)
 		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
@@ -20444,7 +20469,7 @@ func _solo_split_rules(unit: GameUnit) -> Array:
 
 
 func _solo_split_from_last_model(unit: GameUnit, anchor: ModelInstance, pooled_casualty := false) -> void:
-	if unit == null or anchor.node == null or not is_instance_valid(anchor.node):
-		return
-	for entry in _solo_split_rules(unit):
+	for entry in _solo_split_rules(unit) if unit != null else []:
+		if anchor.node == null or not is_instance_valid(anchor.node):   # looked at before each: a load may take it while one waits
+			return
 		await _solo_create_rule_unit(entry.member, anchor, entry.raw, entry.reach, "split", pooled_casualty)

@@ -180,6 +180,7 @@ pub fn morale_step_of(state: &State, step: MoraleStep) -> VarDictionary {
 pub fn dangerous_args_of(opts: &VarDictionary) -> (DangerousArgs, Option<u32>) {
     let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
     (DangerousArgs {
+        protection: opts.get("protection").map(|v| plain::text(&v)),
         dice: opts.get("dice").map_or(0, |v| plain::int(&v)), unstable: flag("unstable", false), wreck: flag("wreck", false),
         cite: opts.get("cite").map_or_else(String::new, |v| plain::text(&v)), human_owner: flag("human_owner", false),
         check_morale: flag("check_morale", false), skip_hero: !flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),

@@ -107,7 +107,7 @@ use super::*;
             charge_no_difficult: vec![false; n],
             charge_probe_r: vec![0.0; n],
             buffs: (0..n).map(|_| Vec::new()).collect(),
-            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
+            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; n],
             hit_and_run_round: vec![-1; n],
             dash_round: vec![-1; n],

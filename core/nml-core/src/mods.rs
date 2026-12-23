@@ -95,6 +95,10 @@ pub enum Role {
     Defense,
     Speed,
     Range,
+    /// The attackers records' reach: the picked unit's, read by whoever shoots it.
+    RangeVs,
+    /// A lent rule for a move the core offered its player after a volley, `TableMod::offered`: the table asks when the offer ends.
+    Offered,
 }
 
 /// `AiSpell.mods_for` ai_spell.gd:364-400, one record.
@@ -120,7 +124,10 @@ pub fn matches(r: &LiveMod, role: Role, melee: bool) -> bool {
         // diverge in practice; match the GDScript anyway.
         Role::Speed => r.move_mod != 0,
         // Mirrors `AiSpell.mods_for`'s "range" arm (ai_spell.gd:496-498): no `attackers` filter, scope-filtered above.
+        // `EPOCH_199_MARK_GRANTS` drops the attackers records at the read and the spend (`RangeVs` carries them).
         Role::Range => r.range_in != 0,
+        Role::RangeVs => r.attackers && r.range_in != 0,
+        Role::Offered => false,
     }
 }
 
@@ -145,6 +152,8 @@ pub struct TableMod {
     pub duration: String,
     /// `used` — from `EPOCH_73_V36` an unused once Regeneration grant is kept by the spend pick.
     pub used: bool,
+    /// `offered` — the core named the record in a delta's `buffs_offered`.
+    pub offered: bool,
 }
 
 /// A mechanical table record keeps the full beneficiary and duration strings
@@ -287,7 +296,7 @@ pub fn table_net(records: &[(TableMod, serde_json::Map<String, serde_json::Value
         hit: read(Role::AttackerOwn, &|m| m.hit_mod),
         def: read(Role::Defense, &|m| m.def_mod),
         morale: read(Role::Morale, &|m| m.morale_mod),
-        range_in: read(Role::Range, &|m| m.range_in),
+        range_in: read(Role::Range, &|m| if m.attackers { 0 } else { m.range_in }),
         advance: read(Role::Speed, &|m| m.advance_in),
         rush: read(Role::Speed, &|m| m.rush_in),
     }
@@ -305,6 +314,7 @@ pub fn table_role(name: &str) -> Option<Role> {
         "speed" => Role::Speed,
         "grant" => Role::Grant,
         "grant_vs" => Role::GrantVs,
+        "offered" => Role::Offered,
         _ => return None,
     })
 }
@@ -329,10 +339,12 @@ pub fn table_matches(r: &TableMod, role: Role, melee: bool, spell: bool) -> bool
         Role::Casting => r.casting_mod != 0,
         Role::Morale => r.morale_mod != 0,
         Role::Range => r.range_in != 0,
+        Role::RangeVs => r.attackers && r.range_in != 0,
         Role::Speed => r.advance_in != 0 || r.rush_in != 0,
         Role::Grant => !r.attackers && !r.grants_rule.is_empty(),
         Role::GrantVs => r.attackers && !r.grants_rule.is_empty(),
         Role::Ap => false,
+        Role::Offered => r.offered,
     }
 }
 
@@ -476,10 +488,15 @@ pub fn spend_once_ids(
     only: &[TableMod], epoch: u32,
 ) -> Vec<usize> {
     let mut spent: Vec<usize> = Vec::new();
-    for name in roles {
-        let Some(role) = table_role(name) else { continue };
+    // `EPOCH_199_MARK_GRANTS`: a range record on a picked unit waits for the volley at it - its own shot ("range") keeps it,
+    // and the attacked side, the one asking for "grant_vs", spends it with the volley.
+    let picked_only = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let attacked_side = picked_only && !melee && roles.iter().any(|n| n == "grant_vs");
+    let extra = attacked_side.then_some(Role::RangeVs);
+    for role in roles.iter().filter_map(|n| table_role(n)).chain(extra) {
         let matching: Vec<usize> = records.iter().enumerate()
-            .filter(|(_, r)| table_matches(r, role, melee, false)).map(|(i, _)| i).collect();
+            .filter(|(_, r)| table_matches(r, role, melee, false) && !(picked_only && role == Role::Range && r.attackers))
+            .map(|(i, _)| i).collect();
         if matching.is_empty() { continue; }
         let rows: Vec<_> = matching.iter()
             .map(|&i| (records[i].grants_rule.clone(), records[i].duration.clone())).collect();
@@ -537,7 +554,8 @@ pub fn spell_stamps(members: &[Vec<TableMod>]) -> SpellStamps {
             advance = advance.wrapping_add(r.advance_in);
             rush = rush.wrapping_add(r.rush_in);
         }
-        if table_matches(r, Role::Range, false, false) {
+        // An attackers record lengthens the shot AT its unit, never the unit's own preview.
+        if table_matches(r, Role::Range, false, false) && !r.attackers {
             range = range.wrapping_add(r.range_in);
         }
     }
@@ -779,6 +797,14 @@ fn chain_grant_where(
                 && scope_ok(&r.scope)
         })
     })
+}
+
+/// `EPOCH_199_MARK_GRANTS`: the reach the spells hand whoever shoots `target` (the attackers records on its joined chain), and
+/// the first such record's name.
+pub fn attackers_range(state: &State, target: usize) -> (f64, &str) {
+    let chain = std::iter::once(target).chain(state.attached_to[target]).chain(state.attached[target].iter().copied());
+    chain.flat_map(|u| &state.buffs[u]).filter(|r| matches(r, Role::RangeVs, false))
+        .fold((0.0, ""), |(sum, name), r| (sum + r.range_in as f64, if name.is_empty() { &r.name } else { name }))
 }
 
 /// `EPOCH_96_PARITY_BATCH`: an attackers-side record on the TARGET's joined chain that a mark of exactly this NAME placed (its
