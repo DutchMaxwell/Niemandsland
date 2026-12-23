@@ -213,6 +213,144 @@ fn the_grounded_rules_hold_in_melee_and_follow_the_losses() {
     assert_eq!(of(&precision, (2, 0), 1), ((4, 4), (4, 4)), "strikes back: 2 of 4 is not most");
 }
 
+/// `b` with these rules, the first three of its five models beside the ruin. They are the first to fall, so one loss ends most.
+fn guarded(rules: &'static [&'static str]) -> Case<'static> {
+    Case { host: rules, xs: &[BESIDE, BESIDE, BESIDE, OPEN, OPEN], shooter_x: -5.0, ..DWARVES }
+}
+
+/// The last save of `b` in each run meets `near` without a loss before it and `lost` after one, and the second kind happens.
+fn assert_last_save(runs: &[Vec<(i64, usize)>], near: i64, lost: i64) {
+    let last: Vec<_> = runs.iter().filter_map(|r| r.last()).collect();
+    assert!(last.iter().any(|r| r.1 > 0), "a loss before the last save: {runs:?}");
+    assert!(last.iter().all(|r| r.0 == if r.1 == 0 { near } else { lost }), "{near}+, after a loss {lost}+: {runs:?}");
+}
+
+/// One activation of `a` from 199 on: `change` gives the units their other rules, `act` is what `a` does.
+fn activation(c: &Case, seed: i64, change: impl Fn(&mut [UnitStatic], &mut State), act: impl Fn(&State) -> Action) -> ShootResult {
+    let (mut statics, mut st, board) = board(c, NEW);
+    st.bands[0] = Bands { advance: 12.0, rush: 24.0, charge: Some(12.0) };
+    change(&mut statics, &mut st);
+    let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() };
+    let action = act(&st);
+    resolve_stochastic_tray_on_board(&statics, &st, &action, &board, seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(seed)).unwrap().1
+}
+
+fn act(kind: i64, dest: Option<[f64; 3]>, shoot: bool, teleport: Option<[f64; 2]>) -> Action {
+    Action { kind, unit: "a".into(), dest, shoot: shoot.then(|| "b".into()), charge: None, patient: false, split: None, traced: None, teleport }
+}
+
+/// The Defense rolls of `b` in order: the target each was rolled against, and the models it had lost before.
+fn saves(shot: &ShootResult) -> Vec<(i64, usize)> {
+    let mut lost = 0;
+    shot.rolls.iter().filter(|r| r.kind == "defense" && r.owner == "b").map(|r| {
+        let row = (r.target, lost);
+        lost += r.faces.iter().filter(|&&f| f == 1 || (f != 6 && i64::from(f) < r.target)).count();
+        row
+    }).collect()
+}
+
+/// Every attack asks for the models near the terrain when it is made: losses to a Breath Attack count in the volley after it.
+#[test]
+fn a_volley_counts_the_losses_of_the_breath_attack_before_it() {
+    let breath = |s: &mut [UnitStatic], _: &mut State| s[0].breath_attack_active = true;
+    let run = |seed| saves(&activation(&guarded(&["Grounded Defense"]), seed, breath, |_| act(HOLD, None, true, None)));
+    assert_last_save(&(1..9).map(run).collect::<Vec<_>>(), 3, 4);
+}
+
+#[test]
+fn a_volley_counts_from_where_a_teleport_put_the_unit() {
+    let hits_on = |from: f64, to: f64| {
+        let c = Case { sys: "gf", fac: "soul_snatcher_cults", shooter: &["Grounded Precision"], shooter_x: from, xs: &[OPEN - 8.0; 5], ..DWARVES };
+        let teleport = |s: &mut [UnitStatic], _: &mut State| s[0].teleport = Some(crate::unit::TeleportSpec { name: "Teleport".into(), standalone_reposition: false });
+        let shot = activation(&c, 1, teleport, |st| act(ADVANCE, None, true, Some([st.positions[0][0][0] + (to - from) * IN2M, st.positions[0][0][2]])));
+        shot.rolls.iter().find(|r| r.kind == "attack" && r.owner == "a").map(|r| r.target)
+    };
+    assert_eq!([hits_on(BESIDE, BESIDE - 4.0), hits_on(BESIDE - 4.0, BESIDE)], [Some(4), Some(3)], "away from the ruin, to the ruin");
+}
+
+/// Each success of a storm is an attack of its own. AP(1) against 4+, Shielded and Grounded Defense.
+#[test]
+fn a_storm_counts_the_losses_of_its_earlier_hits() {
+    let storm = |s: &mut [UnitStatic], _: &mut State| s[0].storm = vec![crate::unit::StormSpec {
+        name: "Storm of War".into(), dice: 3, trigger: 2, range_in: 12.0, hits: 3, facet: crate::unit::StormFacet::Ap1 }];
+    let run = |seed| saves(&activation(&guarded(&["Shielded", "Grounded Defense"]), seed, storm, |_| act(HOLD, None, false, None)));
+    assert_last_save(&(1..9).map(run).collect::<Vec<_>>(), 3, 4);
+}
+
+#[test]
+fn a_strafing_run_counts_the_losses_of_the_breath_attack_before_it() {
+    let breath = |s: &mut [UnitStatic], _: &mut State| s[0].breath_attack_active = true;
+    let c = Case { weapon: &["Strafing"], ..guarded(&["Grounded Defense"]) };
+    let across = |st: &State| act(ADVANCE, Some([st.positions[0][0][0] + 6.5 * IN2M, 0.0, 4.4 * IN2M]), false, None);
+    let runs: Vec<_> = (1..17).map(|seed| saves(&activation(&c, seed, breath, across))).filter(|r| r.len() == 2).collect();
+    assert_last_save(&runs, 3, 4);
+}
+
+/// The hits of a Self-Destruct come after all strikes of the melee.
+#[test]
+fn a_self_destruct_counts_the_losses_of_the_melee() {
+    let run = |seed| {
+        let c = Case { range: 0.0, shooter_x: BESIDE - 1.0, ..guarded(&["Shielded", "Grounded Defense"]) };
+        let (mut statics, mut st, t) = board(&c, NEW);
+        statics[0].ctx.self_destruct_rating = 6;
+        statics[2].melee.clear();
+        let (seams, mut shot) = (Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() }, ShootResult::default());
+        tray_charge(&statics, &mut st, 0, 2, seams, &mut Tray::seeded(seed), &mut shot, 0.0, Cover::Board(&t));
+        saves(&shot)
+    };
+    let runs: Vec<_> = (1..9).map(run).filter(|r| r.len() == 2).collect();
+    assert_last_save(&runs, 2, 3);
+}
+
+/// A Retreating Strike after the melee: Grounded Protection of the unit it meets asks where that unit stands now.
+#[test]
+fn a_retreating_strike_counts_where_its_target_stands() {
+    // `b` strikes at `a` in its own step, or `a` at `b` when it moves away; the count of the last strike says the opposite.
+    let ignores = |near: bool, own_step: bool| {
+        let x = if near { BESIDE } else { OPEN };
+        let c = Case { shooter: &["Grounded Protection"], host: &["Grounded Protection"], range: 0.0, shooter_x: x, xs: &[x; 5], ..DWARVES };
+        let (mut statics, mut st, t) = board(&c, NEW);
+        st.positions[0][0][2] = -IN2M; // in contact, so the winner moves back 1"
+        let striker = if own_step { 2 } else { 0 };
+        statics[striker].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 30, trigger: "post_melee_move".into() }];
+        (statics[2].hit_and_run_active, statics[2].hit_and_run_move_in) = (own_step, 1.0);
+        st.near_terrain = vec![!near; 4];
+        let (seams, mut shot, mut tray) = (Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() }, ShootResult::default(), Tray::seeded(1));
+        if own_step {
+            defender_step(&statics, &mut st, (0, 2), seams, Cover::Board(&t), &mut tray, &mut shot);
+        } else {
+            consolidate_after_melee(&mut st, &statics, Cover::Board(&t), seams, 0, 2, Some((&mut tray, &mut shot)));
+        }
+        assert!(shot.rolls.iter().any(|r| r.kind == "ravage"), "the strike: {:?} {:?}", shot.rolls, shot.log);
+        shot.rolls.iter().any(|r| r.kind == "attack" && r.target == 5)
+    };
+    let got = [(true, false), (false, false), (true, true), (false, true)].map(|(near, own)| ignores(near, own));
+    assert_eq!(got, [true, false, true, false], "beside and in the open: the winner's move, the charged unit's step");
+}
+
+/// A burst the table asks for on its own is measured on the same board.
+#[test]
+fn a_surprise_attack_of_the_table_measures_the_terrain() {
+    let (mut statics, st, t) = board(&guarded(&["Shielded", "Grounded Defense"]), NEW);
+    statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 3, trigger: 2, range_in: 12.0, ap: 0, needs_los: false });
+    let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() };
+    let step = crate::effect::step_surprise(&statics, &st, "a", &t, &[], &[], seams, &[vec![6, 6, 6]]);
+    let crate::effect::SurpriseStep::NeedRoll { target, .. } = step else { panic!("the Defense roll") };
+    assert_eq!(target, 2);
+}
+
+/// The estimate of a spell reads the same answer: beside the ruin without cover, in cover away from terrain.
+#[test]
+fn the_estimate_of_a_spell_reads_the_measured_terrain() {
+    let ev = |near: Option<bool>, in_cover: bool| {
+        let def = Ctx { defense: 4, models: 5, tough: 1, grounded_defense: true, near_measured: near, in_cover, ..Default::default() };
+        crate::spell::spell_damage_ev(6, &def, &Default::default())
+    };
+    let (with, without) = (ev(None, true), ev(None, false));
+    assert!(with < without);
+    assert_eq!([ev(Some(true), false), ev(Some(false), true)], [with, without]);
+}
+
 /// A spell that gives the rule for one attack (Tree-Bark Growth): the unit it is given to stands beside the terrain.
 #[test]
 fn a_granted_grounded_defense_asks_for_the_same_distance() {

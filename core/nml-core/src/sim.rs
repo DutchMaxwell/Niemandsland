@@ -2826,6 +2826,7 @@ pub(crate) fn tray_strafing(
     // `shots`, `true`): the activation's modifier distance, the
     // defender's live context, the members at their own Quality.
     let d = volley_distance_in(next, si, target, seams);
+    mark_near_terrain(statics, next, cover, seams);
     let ut = &statics[next.roster.profile[target]];
     let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut, next, target), statics, next, target, false, seams.rules_epoch), statics, next, target, seams), seams.rules_epoch);
     stamp_blast_models(&mut def, next, target, seams);
@@ -2922,7 +2923,7 @@ pub(crate) fn tray_strafing(
 
 pub(crate) fn tray_storm_attack(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
-    tray: &mut Tray, shot: &mut ShootResult,
+    tray: &mut Tray, shot: &mut ShootResult, cover: Cover,
 ) {
     if !rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) { return; }
     if next.alive[si] <= 0 { return; }
@@ -2973,6 +2974,7 @@ pub(crate) fn tray_storm_attack(
                     });
                     hits += s_faces.iter().filter(|&&f| f == 6).count() as i64;
                 }
+                mark_near_terrain(statics, next, cover, seams);
                 let ut = &statics[next.roster.profile[best]];
                 let def = ctx_of(ut, next, best);
                 let (alive_before, wounds_before) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
@@ -5924,6 +5926,7 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seam
 /// the unit. From epoch 199, an available Retreating Strike lets the owner supply the step here. Otherwise the
 /// announcement leaves the round's use open.
 fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
+    mark_near_terrain(statics, next, cover, seams); // for the Retreating Strike of the step
     let ut = &statics[next.roster.profile[ti]];
     let carries = ut.hit_and_run_active || ut.hit_and_run_fighter_active;
     if next.alive[ti] <= 0 || next.hit_and_run_round[ti] == next.round {
@@ -11451,6 +11454,7 @@ fn tray_charge_closest(
     // Block C4 — the survival half, the table's own order (main.gd:8431-8433):
     // the charger's carriers detonate first, then the defender's — AFTER both
     // sides have finished attacking, BEFORE the melee result / morale test.
+    mark_near_terrain(statics, next, cover, seams);
     self_destruct_post_melee(statics, next, si, ti, seams, tray, shot);
     self_destruct_post_melee(statics, next, ti, si, seams, tray, shot);
     let mut a = by_su + chain_fear(statics, next, si, seams);
@@ -15086,6 +15090,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     // Older records check only separation. Both landings resolve Dangerous terrain first.
     let strike = |next: &mut State, tray: &mut Tray, shot: &mut ShootResult| {
         if !strike_available(statics, next, winner, seams) { return; }
+        mark_near_terrain(statics, next, cover, seams);
         let strike_199 = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
             && next.profile(winner).game_system != crate::regiment::REGIMENTS;
         if !sep_146 && !strike_199 { return; }
@@ -15309,9 +15314,9 @@ fn most_near_terrain(state: &State, i: usize, within_in: f64, t: &Terrain, rules
     t.is_valid() && crate::terrain::majority_in_terrain_within(&at, &radii, DEFAULT_BASE_RADIUS_M, within_in, |p| t.type_at(p))
 }
 
-/// Measure `State::near_terrain` before the attacks that read it (Grounded Defense, Protection, Precision), for the units
+/// Measure `State::near_terrain` right before each attack that reads it (Grounded Defense, Protection, Precision), for the units
 /// that carry such a rule or hold a rule given to them. A board without one is not measured, so other games keep their cost.
-fn mark_near_terrain(statics: &[UnitStatic], state: &mut State, cover: Cover, seams: Seams) {
+pub(crate) fn mark_near_terrain(statics: &[UnitStatic], state: &mut State, cover: Cover, seams: Seams) {
     let Some(t) = board_of(cover).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) else { return };
     let asks = |i: usize| {
         let c = &statics[state.roster.profile[i]].ctx;
@@ -16265,7 +16270,7 @@ fn resolve_with(
     // pre-attack slot order), every action kind, tray path only. See
     // `tray_storm_attack`; no enemy in reach does not spend the burst.
     if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
-        tray_storm_attack(statics, &mut next, si, seams, tray, shot);
+        tray_storm_attack(statics, &mut next, si, seams, tray, shot, cover);
     }
 
     // --- TELEPORT / ETHEREAL (main.gd:1075, right after Surprise; #816 PR 2)
@@ -16300,6 +16305,7 @@ fn resolve_with(
     // Heightfield plan step 12: the pre-attack beats above (Teleport, Mind Control, a revived model) may have moved a
     // model in x/z only; the volley below reads its height (3D sight), so it stands on its surface first.
     settle_on_surface(&mut next, state, cover, seams.rules_epoch);
+    mark_near_terrain(statics, &mut next, cover, seams); // the losses and moves of the pre-attack beats
 
     // --- shoot (battle_sim.gd:608-630); HOLD and ADVANCE only, plus RUSH for
     // a Quick Shot carrier (block B11, solo_controller.gd:1846/:2257/:4033 —
