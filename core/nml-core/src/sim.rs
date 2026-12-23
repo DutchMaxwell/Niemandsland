@@ -16318,9 +16318,20 @@ fn resolve_with(
             };
             // EPOCH_85_INDIRECT_GATE: a weapon's own Indirect opens the pooled gate (the per-weapon sight counts decide what fires).
             let indirect_held = dice.as_ref().and_then(|(tray, _)| tray.indirect_held).unwrap_or(kind == HOLD);
-            let sighted = sighted
-                || (seams.sighting && rule_on(sc.rules_epoch, crate::acts::EPOCH_85_INDIRECT_GATE)
-                    && indirect_waives_gate(statics, &next, si, ti, indirect_held, seams));
+            let sighted_without_indirect = sighted;
+            let indirect_gate = seams.sighting && rule_on(sc.rules_epoch, crate::acts::EPOCH_85_INDIRECT_GATE)
+                && indirect_waives_gate(statics, &next, si, ti, indirect_held, seams);
+            let sighted = sighted_without_indirect || indirect_gate;
+            // Rules 3.6 (SHO-03): with no sight and no Hold, only an Indirect weapon whose entry lifted
+            // the Hold need (Quick Throw) opens the gate; name the rule once per shot.
+            if !sighted_without_indirect && !indirect_held && indirect_gate {
+                if let Some((tray, shot)) = dice.as_mut() {
+                    let line = format!("Quick Throw: {} fires at {} out of sight without holding",
+                        statics[pi_s].name, statics[next.roster.profile[ti]].name);
+                    say_rule(tray, "quick_throw", next.player[si], || line.clone());
+                    shot.log.push(line);
+                }
+            }
             if mark_indirect && !(next.sees(si, &shoot_key) && los_clear(&next, si, ti)) {
                 trace_rule("volley", "Indirect Mark",
                     &format!("{} may target {} without line of sight", statics[pi_s].name, statics[next.roster.profile[ti]].name));
