@@ -6883,6 +6883,14 @@ fn ebr_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<EbrStam
             }))
 }
 
+/// The rules `p`'s printed Buffs lend a friendly unit without a scope (`mods::lent_by_spells`).
+pub(crate) fn buff_lends(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<String> {
+    utility_buffs_of(reg, p, rules_epoch, &mut Vec::new()).into_iter()
+        .filter(|b| !b.vs_target && b.target != "enemy" && b.beneficiary != "attackers" && b.scope.is_empty() && !b.grants_rule.is_empty())
+        .map(|b| b.grants_rule)
+        .collect()
+}
+
 /// Every "Utility Buff" entry the unit carries, in `unit_rules_of_primitive`'s
 /// own order (own rules then item grants, each base name once — rules_registry
 /// .gd:155-176). The two printed defaults that differ between the arms are
