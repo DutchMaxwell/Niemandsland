@@ -268,3 +268,21 @@ fn hold_the_line_majority_keeps_the_banner() {
         joined_morale(sys, "Infantrymen", 5, "Hold the Line", true);
     }
 }
+
+#[test]
+fn captured_battle_hardened_needs_a_majority() {
+    let mut reg = Registries::new(&repo_root());
+    for sys in ["gff", "aofs"] {
+        for e in [198, 199] {
+            let (_, host) = carrier(e, sys, "mercenaries", "Squad", &[]);
+            let (_, hero) = carrier(e, sys, "mercenaries", "Hero", &["Hero", "Battle-Hardened"]);
+            let heroes = [TableMember { p: hero, alive: 1 }];
+            let mut host = TableMember { p: host, alive: 3 };
+            assert_eq!(table_unit_facts(&mut reg, &host, &heroes, false, e).valiant_bonus, 0);
+            let want = if e < 199 { (1, "Battle-Hardened".into()) } else { (0, "Banner".into()) };
+            assert_eq!(captured_morale(&mut reg, &host, &heroes, e), want, "{sys} {e}");
+            host.alive = 0;
+            assert_eq!(captured_morale(&mut reg, &host, &heroes, e), (1, "Battle-Hardened".into()));
+        }
+    }
+}

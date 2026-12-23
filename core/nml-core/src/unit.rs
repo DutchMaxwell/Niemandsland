@@ -3477,7 +3477,7 @@ const VALIANT_FAMILY: [&str; 3] = ["Valiant", "Hold the Line", "Hive Bond"];
 fn valiant_needs_most(name: &str, epoch: u32) -> bool {
     match name {
         "Valiant" => rule_on(epoch, EPOCH_73_V36),
-        "Hive Bond" | "Hold the Line" => rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS),
+        "Hive Bond" | "Hold the Line" | "Battle-Hardened" => rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS),
         _ => false,
     }
 }
