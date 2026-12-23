@@ -1,0 +1,87 @@
+//! `EPOCH_199_MARK_GRANTS`, army books 3.6.1: the Enhanced forms of the Shred and Bane families and the two Shred auras
+//! hold in melee and on a strike-back. "Enhanced Warbound ... always take wounds on unmodified results of 1" (not only on a
+//! charge at the closest target); "Enhanced Bestial ... must re-roll successful unmodified Defense results of 5-6" (no
+//! distance or weapon condition); "Shred in Melee / when Shooting" is plain Shred on that kind of weapon. Below 199 the
+//! older readings replay.
+use super::super::*;
+use crate::acts::EPOCH_199_MARK_GRANTS;
+
+const NOW: u32 = EPOCH_199_MARK_GRANTS;
+const BEFORE: u32 = EPOCH_199_MARK_GRANTS - 1;
+
+fn stat(sys: &str, fac: &str, rules: &str, epoch: u32) -> UnitStatic {
+    let profile = format!(r#""u":{{"unit_id":"u","name":"u","quality":4,"defense":3,"tough":1,
+      "wounds_max":[1],"model_count":1,"caster_value":0,"base_radius":0.016,"game_system":"{sys}",
+      "faction_folder":"{fac}","special_rules":[{rules}],"item_grants":[],"attached_hero_rules":[],
+      "move_bands":{{"advance":6.0,"rush":12.0}},"weapons":[
+      {{"name":"Blade","range":0,"attacks":12,"count":1,"ap":0,"rules":[]}},
+      {{"name":"Rifle","range":24,"attacks":12,"count":1,"ap":0,"rules":[]}}]}}"#);
+    let header = read_act_header(&format!(r#"{{"kind":"header","knobs":{{}},"profiles":{{{profile}}}}}"#)).expect("header");
+    let mut reg = Registries::new(&repo_root());
+    UnitStatic::build_for(&mut reg, header.profiles.get("u").expect("u"), epoch)
+}
+
+fn shot(us: &UnitStatic, seed: i64) -> i64 {
+    let p = [us.shoot[0].clone()];
+    resolve_volley_with_tray(&[striker(&p, &[0], &[12], &us.ctx)], &defender(4, 5), "Target", 6.0, 6.0,
+        true, true, true, true, &mut Tray::seeded(seed)).wounds
+}
+
+/// A strike-back (`charging` false) or a 4" charge.
+fn strike(us: &UnitStatic, charging: bool, seed: i64) -> i64 {
+    let p = [us.melee[0].clone()];
+    resolve_melee_leg(&[striker(&p, &[0], &[12], &us.ctx)], &defender(4, 5), "Target", charging, true, true,
+        false, if charging { 4.0 } else { 0.0 }, false, false, false, false, false, &mut Tray::seeded(seed)).wounds
+}
+
+fn total(f: impl Fn(i64) -> i64) -> i64 {
+    (0..80).map(f).sum()
+}
+
+const SHRED: [(&str, &str, &str, &str); 4] = [
+    ("gf", "war_disciples", "Warbound", "Enhanced Warbound"),
+    ("aof", "ogres", "Destroyer", "Enhanced Destroyer"),
+    ("gf", "infected_colonies", "Infected", "Enhanced Infected"),
+    ("gff", "badland_nomads", "Badlands Hunter", "Enhanced Badlands Hunter"),
+];
+const BANE: [(&str, &str, &str, &str); 4] = [
+    ("aof", "beastmen", "Bestial", "Enhanced Bestial"),
+    ("gf", "goblin_reclaimers", "Mischievous", "Enhanced Mischievous"),
+    ("gf", "jackals", "Scrapper", "Enhanced Scrapper"),
+    ("aofs", "outskirt_raiders", "Raider", "Enhanced Raider"),
+];
+
+#[test]
+fn an_enhanced_shred_form_pays_on_a_strike_back_from_199() {
+    for (sys, fac, base, enhanced) in SHRED {
+        let rules = format!(r#""{base}","{enhanced}""#);
+        let (now, plain) = (stat(sys, fac, &rules, NOW), stat(sys, fac, "", NOW));
+        assert!(total(|s| strike(&now, false, s)) > total(|s| strike(&plain, false, s)), "{enhanced}: strike-back at 199");
+        let (old, old_plain) = (stat(sys, fac, &rules, BEFORE), stat(sys, fac, "", BEFORE));
+        assert!((0..80).all(|s| strike(&old, false, s) == strike(&old_plain, false, s)), "{enhanced}: 198 replays");
+    }
+}
+
+#[test]
+fn an_enhanced_bane_form_rerolls_five_and_six_at_any_distance_and_in_melee_from_199() {
+    for (sys, fac, base, enhanced) in BANE {
+        let both = format!(r#""{base}","{enhanced}""#);
+        let (now, only_base) = (stat(sys, fac, &both, NOW), stat(sys, fac, &format!(r#""{base}""#), NOW));
+        assert!(total(|s| shot(&now, s)) > total(|s| shot(&only_base, s)), "{enhanced}: a 6in shot at 199");
+        assert!(total(|s| strike(&now, false, s)) > total(|s| strike(&only_base, false, s)), "{enhanced}: a strike-back at 199");
+        let (old, old_base) = (stat(sys, fac, &both, BEFORE), stat(sys, fac, &format!(r#""{base}""#), BEFORE));
+        assert!((0..80).all(|s| strike(&old, false, s) == strike(&old_base, false, s)), "{enhanced}: 198 replays in melee");
+    }
+}
+
+#[test]
+fn a_shred_aura_without_warbound_is_plain_shred_on_its_kind_of_weapon_from_199() {
+    for (sys, fac, aura, melee) in [("aof", "high_elves", "Shred in Melee Aura", true), ("aof", "deep_sea_elves", "Shred when Shooting Aura", false)] {
+        let rules = format!(r#""{aura}""#);
+        let (now, plain) = (stat(sys, fac, &rules, NOW), stat(sys, fac, "", NOW));
+        let shot_more = total(|s| shot(&now, s)) > total(|s| shot(&plain, s));
+        let back_more = total(|s| strike(&now, false, s)) > total(|s| strike(&plain, false, s));
+        let charge_more = total(|s| strike(&now, true, s)) > total(|s| strike(&plain, true, s));
+        assert_eq!((shot_more, back_more, charge_more), (!melee, melee, melee), "{aura}: (6in shot, strike-back, 4in charge)");
+    }
+}
