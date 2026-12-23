@@ -1798,10 +1798,17 @@ fn save_batch(
         }
         // EPOCH_124_SHRED_STACKS (R-1): the paid rule above is the unit's (Warbound, ...); the weapon's own Shred is a
         // second, differently named rule and pays its own +1 on every unmodified 1 beside it.
-        let own = if p.shred_stacks && p.shred_alias && shred_alias_dice { shred_faces(&faces, &reroll, 1, target) } else { 0 };
+        let lent_shred = rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && shred_grant && p.shred_alias && shred_alias_dice && !p.shred_stacks
+            && !p.shred_name.is_empty() && !p.shred_name.contains("Shred");
+        let own = if (p.shred_stacks && p.shred_alias && shred_alias_dice) || lent_shred {
+            shred_faces(&faces, &reroll, 1, target)
+        } else { 0 };
         if own > 0 {
             let s = if own == 1 { "" } else { "s" };
-            let line = if aura {
+            let line = if lent_shred {
+                format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the lent Shred, beside {})", p.shred_name)
+            } else if aura {
                 format!("{kind}: {own} Defense roll{s} of 1 → +{own} wound{s}")
             } else {
                 format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name)
@@ -3492,6 +3499,20 @@ pub(crate) fn ignore_batch(
 pub(crate) fn ignore_with_protection(
     pool: i64, bypass: i64, joined: i64, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>,
 ) -> (i64, bool) {
+    ignore_tracking((pool, bypass, joined), def, def_owner, tray, rolls, |_| {})
+}
+
+/// Observe only groups that actually rolled. An earlier save can empty the pool.
+pub(crate) fn ignore_tracking(
+    (pool, bypass, joined): (i64, i64, i64), def: &Ctx, def_owner: &str, tray: &mut Tray,
+    rolls: &mut Vec<Roll>, mut on_roll: impl FnMut(&str),
+) -> (i64, bool) {
+    let mut roll = |w, target, name: &str, tray: &mut Tray| {
+        let before = rolls.len();
+        let left = roll_ignore_group(w, target, name, def, def_owner, tray, rolls);
+        if rolls.len() > before { on_roll(name); }
+        left
+    };
     let bypass = bypass.max(0);
     if pool.max(0) + bypass > 0 && !def.regen_note.is_empty() {
         say_rule(tray, "ignore", def.side, || format!("{def_owner} — {}", def.regen_note));
@@ -3520,7 +3541,7 @@ pub(crate) fn ignore_with_protection(
             // a bypass weapon at a group not named Regeneration: its wounds join the pool and the group still rolls them
             say_rule(tray, "ignore", def.side, || format!("{def_owner}: {joined} wound{} ignore only Regeneration — {} still rolls", if joined == 1 { "" } else { "s" }, display_ignore_name(name)));
         }
-        let left = bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
+        let left = bypass + roll(pool, def.regen_target, name, tray);
         return (left, pool > 0 && def.regeneration && name == Feat::Protection.name());
     }
     let mut rolled = false;
@@ -3562,7 +3583,7 @@ pub(crate) fn ignore_with_protection(
             }
         }
         rolled |= pool > 0 && name == Feat::Protection.name();
-        pool = roll_ignore_group(pool, target, name, def, def_owner, tray, rolls);
+        pool = roll(pool, target, name, tray);
     }
     (if joined { pool } else { pool + bypass }, rolled)
 }
@@ -3586,6 +3607,12 @@ pub fn retaliate_saves_with_tray(
     tray: &mut Tray,
     rolls: &mut Vec<Roll>,
 ) -> (i64, i64, bool) {
+    retaliate_tracking(hits, def, def_owner, tray, rolls, |_| {})
+}
+
+pub(crate) fn retaliate_tracking(
+    hits: i64, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>, on_roll: impl FnMut(&str),
+) -> (i64, i64, bool) {
     if hits <= 0 {
         return (0, 0, false);
     }
@@ -3594,7 +3621,7 @@ pub fn retaliate_saves_with_tray(
     let unsaved =
         save_batch(&ShootProfile::default(), def, def_owner, hits, save_def, 0, false, false, 1, false, tray, &mut sub);
     rolls.extend(sub.rolls);
-    let (landed, rolled) = ignore_with_protection(unsaved, 0, 0, def, def_owner, tray, rolls);
+    let (landed, rolled) = ignore_tracking((unsaved, 0, 0), def, def_owner, tray, rolls, on_roll);
     (unsaved, landed, rolled)
 }
 

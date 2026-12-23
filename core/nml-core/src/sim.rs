@@ -2918,7 +2918,9 @@ pub(crate) fn tray_crossing_attack(
         // No Defense save. Ignore wounds before asking who takes the remainder.
         let wounds = if wounds > 0 && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             let def = effect_hit_defense(statics, next, target, "crossing_attack", seams, tray);
-            let (left, rolled) = crate::dice::ignore_with_protection(wounds, 0, 0, &def, &tname, tray, &mut shot.rolls);
+            let (left, rolled) = crate::dice::ignore_tracking(
+                (wounds, 0, 0), &def, &tname, tray, &mut shot.rolls, spend_lent_ignore(statics, next, target, false, seams.rules_epoch),
+            );
             if rolled { finish_protection(statics, next, target, true, seams.rules_epoch, &def, tray); }
             left
         } else { wounds };
@@ -3849,6 +3851,25 @@ fn finish_protection(
                 && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
                 Rc::make_mut(&mut state.feats_used)[i].push(PROTECTION_FEAT.into());
             }
+        }
+    }
+}
+
+/// Spend the matching spell before the next bearer or reaction reads the unit again.
+fn spend_lent_ignore<'a>(
+    statics: &'a [UnitStatic], state: &'a mut State, ti: usize, melee: bool, epoch: u32,
+) -> impl FnMut(&str) + 'a {
+    move |name| {
+        if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) || name == PROTECTION_FEAT { return; }
+        let blow = Blow { melee, wounded: true, no_roll: true, ..Default::default() };
+        // Read the same joined chain as mods::granted. Spending on a Hero includes its host.
+        for i in std::iter::once(ti).chain(state.attached[ti].clone()) {
+            let kept = lent::kept(statics, state, i, Part::Wounded, blow);
+            mods::spend_once_except(state, i, &[mods::Role::Grant], melee, |r| {
+                if mods::is_regen_grant(r) { return name != "regeneration"; }
+                kept(r) || crate::unit::ignore_group_key(crate::rules::movement_rule_base_name(&r.grants_rule), "")
+                    != crate::unit::ignore_group_key(name, "")
+            });
         }
     }
 }
@@ -5976,7 +5997,12 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
             kind: "ravage", count: dice, target: RAVAGE_WOUND_TARGET,
             faces: faces.clone(), owner: statics[next.roster.profile[bearer]].name.clone(),
         });
-        let (landed, rolled) = crate::dice::ignore_with_protection(w, 0, 0, &def, &def_owner, tray, &mut shot.rolls);
+        if bearer != si && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            def = effect_hit_defense(statics, next, ti, "retreating_strike", seams, tray);
+        }
+        let (landed, rolled) = crate::dice::ignore_tracking(
+            (w, 0, 0), &def, &def_owner, tray, &mut shot.rolls, spend_lent_ignore(statics, next, ti, true, seams.rules_epoch),
+        );
         if rolled && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             finish_protection(statics, next, ti, true, seams.rules_epoch, &def, tray);
         }
@@ -11007,8 +11033,8 @@ fn strike_phase_closest(
             ctx_of(su, next, si)
         };
         sctx.side = next.player[si];
-        let (unsaved, landed, rolled) = crate::dice::retaliate_saves_with_tray(
-            hits, &sctx, &su.name, tray, &mut shot.rolls,
+        let (unsaved, landed, rolled) = crate::dice::retaliate_tracking(
+            hits, &sctx, &su.name, tray, &mut shot.rolls, spend_lent_ignore(statics, next, si, true, seams.rules_epoch),
         );
         if rolled && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             finish_protection(statics, next, si, true, seams.rules_epoch, &sctx, tray);
@@ -11023,6 +11049,7 @@ fn strike_phase_closest(
     }
     // DAT-17a: the striker's grant is spent on wounds COMING IN (pre-Regeneration),
     // the same rule as the defender side — an all-ignored lash-back still spends it.
+    // From 199 each reaction pays for its own ignore rolls. The exchange must leave unrolled groups alone.
     let mut att_incoming = retaliated;
     // Block C4 — Deathstrike / Self-Destruct death-half (`death_hits_per_kill`
     // in `strike_phase_closest`, applied immediately after the Retaliate
@@ -11053,8 +11080,8 @@ fn strike_phase_closest(
             ctx_of(su, next, si)
         };
         sctx.side = next.player[si];
-        let (_, landed, rolled) = crate::dice::retaliate_saves_with_tray(
-            hits, &sctx, &su.name, tray, &mut shot.rolls,
+        let (_, landed, rolled) = crate::dice::retaliate_tracking(
+            hits, &sctx, &su.name, tray, &mut shot.rolls, spend_lent_ignore(statics, next, si, true, seams.rules_epoch),
         );
         if rolled && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             finish_protection(statics, next, si, true, seams.rules_epoch, &sctx, tray);
@@ -11073,7 +11100,11 @@ fn strike_phase_closest(
             shot.melee_spilled.push(hit);
         }
     }
-    let blow = Blow { melee: true, charging, from_in: if charging { charge_from_in } else { 0.0 }, tough: def.tough.max(1), wounded: att_incoming > 0, no_roll: false };
+    let wounded = att_incoming > 0 && !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let blow = Blow {
+        melee: true, charging, from_in: if charging { charge_from_in } else { 0.0 },
+        tough: def.tough.max(1), wounded, no_roll: false,
+    };
     spend_exchange_wounded(statics, next, (si, ti), blow, def_incoming, seams.rules_epoch); // main.gd:6152, per strike phase
     say_marks_consumed(statics, next, tray, shot);
     finish_protection(statics, next, ti, def_incoming, seams.rules_epoch, &def, tray);
