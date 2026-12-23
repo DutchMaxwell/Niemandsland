@@ -154,6 +154,19 @@ func test_the_rest_of_the_accumulator_boosts() -> void:
 	assert_int(_t.count("Spell Accumulator: Throne lends 1 token(s) to Seer")).override_failure_message(log).is_equal(1)
 
 
+## The foe answers a cast with the tokens of its accumulator: the battle log names it, once, on the foe's side.
+func test_a_foes_accumulator_is_named_when_it_interferes() -> void:
+	await _table("gf", "H", 3, 0)
+	_t.unit("gf", 2, "Shaman", 1, 3, 9.0, 3.0, {}, ["Caster(1)"]).casts_current = 0
+	var idol := _t.unit("gf", 2, "Idol", 1, 3, 11.0, 3.0, {}, ["Spell Accumulator(2)"])
+	idol.casts_current = 2
+	assert_bool(await _t.start(_seer)).is_true()
+	await _cast(2)
+	var log := "\n".join(_t.lines)
+	assert_int(idol.casts_current).override_failure_message(log).is_equal(0)
+	assert_int(_t.count("Spell Accumulator: Idol lends 2 token(s) against Seer's Searing Burst")).override_failure_message(log).is_equal(1)
+
+
 ## A caster that is a joined Hero spends the tokens of another unit, never those of its own.
 func test_a_joined_caster_spends_another_units_tokens() -> void:
 	await _table("aof", "H", 1, 3)
