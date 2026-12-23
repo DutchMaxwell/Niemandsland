@@ -21,11 +21,11 @@ func after_test() -> void:
 
 ## `side`'s Gunners fire the Rifle at Near and the `launcher` at Far, both of the other side, 12" away. Quality 2, no die shows a 1.
 ## `seat`: "H" one table, "S" solo, "O" online as the host, "G" as the guest.
-func _ready_shot(sys: String, seat: String, launcher := {}, far_models := 5, far_tough := 1, side := 1) -> void:
+func _ready_shot(sys: String, seat: String, launcher := {}, far_models := 5, far_tough := 1, side := 1, rules := []) -> void:
 	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
 	if seat == "G":
 		_t.net.is_host = false
-	_att = _t.unit(sys, side, "Gunners", 2, 1, 0.0, 0.0, RIFLE)
+	_att = _t.unit(sys, side, "Gunners", 2, 1, 0.0, 0.0, RIFLE, rules)
 	_att.unit_properties["quality"] = 2
 	var gun := OPRApiClient.OPRWeapon.new()
 	gun.name = "Launcher"
@@ -47,7 +47,8 @@ func _any_shot_fired() -> bool:
 	return _t.lines.any(func(l: String) -> bool: return " fires Rifle at " in l or " fires Launcher at " in l)
 
 
-## The declared shot; each marker window is answered with `take[target name]`. Returns [target name, a weapon had fired before] each.
+## The declared shot; each marker window is answered with `take[target name]`. Returns [target name, a weapon had fired before] each,
+## and "mode" for the Versatile choice (answered as recommended).
 ## `swapped`: Far is the target clicked first and Near the second one.
 func _fire(take: Dictionary, split := true, swapped := false) -> Array:
 	SoloHarness.instant(_t.main, false)   # the headless batch asks nothing
@@ -64,6 +65,9 @@ func _fire(take: Dictionary, split := true, swapped := false) -> Array:
 	var until := Time.get_ticks_msec() + 60000
 	while not done[0] and Time.get_ticks_msec() < until:
 		for card in _t.main.find_children("*", "PromptCard", true, false):
+			if (card as PromptCard).title == "Versatile Attack" and not seen.has(card.get_instance_id()):
+				seen[card.get_instance_id()] = ["mode", _any_shot_fired()]
+				(card as PromptCard).resolve(true)
 			if (card as PromptCard).title != "Spotted target!" or seen.has(card.get_instance_id()):
 				continue
 			var said := " ".join(card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
@@ -106,6 +110,17 @@ func test_swapped_targets_keep_their_own_answers(seat: String, test_parameters :
 	assert_array(asked).override_failure_message(_log()).is_equal([["Far", false], ["Near", false]])
 	assert_int(int(_near.unit_properties.get("spot_markers", 0))).override_failure_message(_log()).is_equal(2)
 	assert_int(int(_far.unit_properties.get("spot_markers", 0))).override_failure_message(_log()).is_equal(1)
+
+
+## Army books 3.6.1: Versatile Warrior pays against the closest enemy only. Far, the second target, is the closest one, so the choice
+## is asked before the dice at Near. With a third enemy closer than both (`closer`) there is nothing to choose.
+@warning_ignore("unused_parameter")
+func test_a_mode_against_the_closest_enemy_is_asked_before_any_die(sys: String, seat: String, closer: bool, test_parameters := [
+		["gf", "H", false], ["aof", "S", false], ["gff", "O", false], ["gf", "H", true]]) -> void:
+	await _ready_shot(sys, seat, {}, 5, 1, 1, ["Versatile Warrior"])
+	if closer:
+		_t.unit(sys, 2, "Closer", 1, 1, 6.0, 0.0)
+	assert_array(await _fire({})).override_failure_message(_log()).is_equal([] if closer else [["mode", false]])
 
 
 ## Guard: one target asks once, as before.

@@ -17023,8 +17023,10 @@ fn resolve_with(
                             weapons: None,
                         }];
                         let gs: &[SplitGroup] = plan.as_deref().unwrap_or(&pooled);
-                        let aim = split_ask::Aim { zones: &zones, held: indirect_held, base_edge: seams.range_by_base_edge || plan.is_some() };
+                        let aim = split_ask::Aim { zones: &zones, held: indirect_held, base_edge: seams.range_by_base_edge || plan.is_some(),
+                            table: rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS).then(|| board_of(cover)).flatten() };
                         split_ask::ask_attacker(statics, &next, si, gs, &aim, seams, tray);
+                        let before = split_ask::before_first_die(&next, gs, seams);
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                         let (mut any_att_wounded, mut any_fired) = (false, false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
@@ -17239,19 +17241,10 @@ fn resolve_with(
                             // member carrying it.
                             for (mi, msc, att) in parts.iter_mut() {
                                 // Lead ruling R1: closest among the targets valid for THIS volley (sight + the longest firing range).
-                                let fire_in = statics[next.roster.profile[*mi]].shoot.iter().enumerate()
-                                    .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
-                                let shot_board = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-                                    .then(|| board_of(cover)).flatten();
-                                let closest_shot = |st_at: &State| {
-                                    closest_valid_target(st_at, *mi, g.ti, seams.rules_epoch, |e| {
-                                        valid_shot_target_on(st_at, shot_board, *mi, e, fire_in, seams)
-                                    })
-                                };
-                                att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                                    && closest_shot(&next);
+                                let closest_shot = |st_at: &State| split_ask::closest_shot(statics, st_at, &aim, (*mi, g.ti), msc, seams);
+                                att.target_closest = closest_shot(before.as_ref().unwrap_or(&next));
                                 let inst_ok = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-                                    if instinctive_has_valid(statics, state, shot_board, *mi, false, seams) {
+                                    if instinctive_has_valid(statics, state, aim.table, *mi, false, seams) {
                                         closest_shot(state)
                                     } else {
                                         att.target_closest

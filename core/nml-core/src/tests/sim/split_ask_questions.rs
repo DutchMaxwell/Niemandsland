@@ -15,6 +15,11 @@ fn two_targets() -> (State, Vec<UnitStatic>) {
 
 /// The shot with sixes on every die until the core asks or is done, and how many throws came before that.
 fn ask(st: &State, statics: &[UnitStatic], epoch: u32, split: bool, choices: &[(&str, &str)]) -> (ActStep, usize) {
+    ask_with(st, statics, epoch, split, choices, 6)
+}
+
+/// `ask` with `save` on every die after the first throw (1: whatever the first volley hits falls).
+fn ask_with(st: &State, statics: &[UnitStatic], epoch: u32, split: bool, choices: &[(&str, &str)], save: u8) -> (ActStep, usize) {
     let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Default::default() };
     let aim = split.then(|| vec![split_shot("a", "Rifle", "b"), split_shot("ah", "Pistol", "bh")]);
     let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: aim, charge: None,
@@ -22,7 +27,7 @@ fn ask(st: &State, statics: &[UnitStatic], epoch: u32, split: bool, choices: &[(
     t.extend(choices.iter().map(|&(id, option)| Input::Choice { id: id.into(), option: option.into() }));
     for throws in 0..40 {
         match step_activation(statics, st, "a", &Default::default(), seams, &t, false) {
-            ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
+            ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![if throws == 0 { 6 } else { save }; faces])),
             other => return (other, throws),
         }
     }
@@ -89,6 +94,36 @@ fn a_rule_only_the_second_targets_shooter_carries_is_asked_before_the_first_die(
         assert_eq!(state.feats_used[1].len(), usize::from(i < 2), "{id}");
         assert_eq!(lines.iter().filter(|l| l.text.contains(" uses P") || l.text.contains(" picks ")).count(), 1, "{id}: {lines:?}");
     }
+}
+
+/// Army books 3.6.1: this Versatile pays against the closest enemy only. "bh" stands `gap_in` away, "b" 12".
+fn closest_only(gap_in: f64) -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = two_targets();
+    st.positions[3] = vec![[gap_in * IN2M, 0.0, 0.0]];
+    statics[1].shoot[0].versatile_attack = true;
+    statics[1].ctx.versatile_closest = true;
+    (st, statics)
+}
+
+#[test]
+fn a_mode_that_needs_the_closest_enemy_is_asked_before_the_first_die() {
+    let id = "versatile_mode:a";
+    let (st, statics) = closest_only(9.0);
+    assert_eq!(asked(&ask(&st, &statics, 199, true, &[(id, "")])), (id, 0));
+    let (ActStep::Done { lines, .. }, _) = ask(&st, &statics, 199, true, &[(id, "ap")]) else { panic!("answered") };
+    assert_eq!(lines.iter().filter(|l| l.text.contains(" picks ")).count(), 1, "{lines:?}");
+    // The second enemy is not the closest one: nothing to choose.
+    let (st, statics) = closest_only(15.0);
+    assert!(matches!(ask(&st, &statics, 199, true, &[(id, "")]).0, ActStep::Done { .. }));
+}
+
+#[test]
+fn a_first_target_that_falls_does_not_make_the_second_one_the_closest() {
+    let id = "versatile_mode:a";
+    let (st, statics) = closest_only(15.0);
+    let (step, throws) = ask_with(&st, &statics, 199, true, &[(id, "")], 1);
+    let ActStep::Done { state, .. } = step else { panic!("after {throws} throws: {step:?}") };
+    assert_eq!(state.alive[2], 0, "the first target fell");
 }
 
 #[test]
