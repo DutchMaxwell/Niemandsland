@@ -1965,7 +1965,7 @@ static func _land_interference(main, cx: Dictionary, transcript: Array, id: Stri
 		if int((p as Array)[0]) != int(id.get_slice(":", 3)):
 			continue
 		for pay in (p as Array)[1]:
-			var gu = main.opr_army_manager.game_units.get(str((pay as Array)[0]))
+			var gu = main.opr_army_manager.get_game_unit_by_id(str((pay as Array)[0]))
 			var take := mini(int((pay as Array)[1]), left)
 			if gu is GameUnit and take > 0:
 				(gu as GameUnit).spend_caster_points(take)
@@ -3031,7 +3031,7 @@ static var human_casts := 0
 ## Adds `sign` times each unit's tokens in `spent` (unit key -> tokens) to its count, without a broadcast (`run_casts`' capture).
 static func _shift_tokens(main, spent: Dictionary, sign: int) -> void:
 	for key in spent:
-		var gu = main.opr_army_manager.game_units.get(key)
+		var gu = main.opr_army_manager.get_game_unit_by_id(key)
 		if gu is GameUnit:
 			(gu as GameUnit).casts_current += sign * int(spent[key])
 
@@ -4220,6 +4220,8 @@ static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {
 			main.network_manager.broadcast_unit_casts(gu)
 		if main.has_method("_solo_refresh_caster_markers"):
 			main._solo_refresh_caster_markers()
+	if d.has("lends") and gu.pool != null:
+		_land_ledger(main, gu.pool, {"casts": d["lends"]}, done)
 
 
 ## Step 28: the open activations, unit_id -> {handle, transcript, start_models, start_pos, start_rot, moved_round_before
