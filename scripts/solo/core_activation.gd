@@ -2893,8 +2893,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	if str(r["step"]) == "cancelled":
 		return true
 	if t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces"):
-		push_error("CoreActivation.human_cast: %s - the core answered %s after a die: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
-		return true
+		_say_core_stopped(main, unit, "spell", r)
+		return true   # its tokens stay spent: the players finish the spell they saw rolled
 	var why := "%s cannot cast %s: %s" % [unit.get_name(), str(cast.get("name", "?")), str(r.get("reason", r["step"]))]
 	main._log_rule_event(BattleLog.Category.COMBAT, why)
 	main._show_toast(why)
@@ -4737,7 +4737,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		push_error("human_shoot: the core answered %s for %s's shot" % [r, attacker.get_name()])
+		_say_core_stopped(main, attacker, "shot", r)
 	return true
 
 
@@ -4805,7 +4805,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		push_error("human_shoot_split: the core answered %s for %s's split" % [r, attacker.get_name()])
+		_say_core_stopped(main, attacker, "split shot", r)
 	return true
 
 
@@ -4818,6 +4818,8 @@ static var _shooting: GameUnit
 ## Nothing may close or repeat an attack before it has landed: a melee through its last owner choice and both fatigue flags,
 ## a shot through its saves, which another table may roll.
 static func attack_pending(main) -> bool:
+	# A spell waits for its dice on the same tray: an End under it took them, or closed the activation and lost the spell.
+	if _sessions.keys().any(func(id: String) -> bool: return cast_pending(main, main.opr_army_manager.get_game_unit_by_id(id))): return true
 	if _charging == null and _shooting == null and not replace_pick.has("band"):
 		return false
 	var prompt := "Finish the post-melee move (Enter to confirm, Esc for auto)."
@@ -4923,7 +4925,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	else:
-		push_error("human_charge: the core answered %s for %s's charge" % [r, attacker.get_name()])
+		_say_core_stopped(main, attacker, "charge", r)
 	return true
 
 
@@ -5059,8 +5061,16 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		push_error("end: the core answered %s for the End of %s" % [r, gu.get_name()])
+		_say_core_stopped(main, gu, "End", r)
 	return true
+
+
+## The core stopped inside an action it had taken (a defect, its dice may lie on the table): the player reads it, not only the error log.
+static func _say_core_stopped(main, unit: GameUnit, what: String, r: Dictionary) -> void:
+	push_error("%s of %s: the core answered %s" % [what, unit.get_name(), r])
+	var line := "%s: resolve this %s by hand (the rules core stopped: %s)" % [unit.get_name(), what, str(r.get("reason", r["step"]))]
+	main._log_rule_event(BattleLog.Category.COMBAT, line)
+	main._show_toast(line)
 
 
 ## True while `unit_id` has its end-of-activation Dash drag window open (`_try_open_dash`).
