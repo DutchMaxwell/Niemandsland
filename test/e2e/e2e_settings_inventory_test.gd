@@ -936,8 +936,8 @@ func test_the_ui_scale_ghost_follows_the_slider_and_leaves_the_live_scale() -> v
 	_assert_scale(before, "slider moved")
 	await get_tree().create_timer(0.3).timeout
 	root.size_changed.disconnect(tap)
-	assert_array(seen).override_failure_message("the ghost never laid the UI out at %.2f: %s" % [other, seen]) \
-		.contains([other])
+	assert_bool(seen.any(func(v: float) -> bool: return is_equal_approx(v, other))) \
+		.override_failure_message("the ghost never laid the UI out at %.2f: %s" % [other, seen]).is_true()
 	_assert_scale(before, "ghost made")
 	assert_bool(ghost.call("showing")).override_failure_message("the ghost does not show").is_true()
 	_button("Cancel").pressed.emit()
