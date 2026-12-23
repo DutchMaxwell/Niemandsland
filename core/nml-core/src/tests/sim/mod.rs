@@ -1755,6 +1755,7 @@
 // fixtures every family shares stay here, in the module root.
 mod aircraft;
 mod shroud_sight_live;
+mod skirmish_books;
 mod skirmish_buff_targets;
 mod closest_base_utility;
 mod move_space;

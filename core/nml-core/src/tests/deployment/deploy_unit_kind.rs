@@ -29,6 +29,15 @@ fn kind(system: &str, faction: &str, rules: &[&str], grants: &[&str]) -> DeployU
 }
 
 #[test]
+fn book_199_hired_guards_offer_vanguard_placement() {
+    let at = |epoch| kind_at("aofs", "hired_guards", &["Vanguard"], &[], epoch);
+    assert!(!at(198).vanguard);
+    let kind = at(199);
+    assert!(kind.vanguard);
+    assert_eq!(kind.place_in_in, 9.0);
+}
+
+#[test]
 fn a_plain_unit_is_nothing_special() {
     let want = DeployUnitKind { ignores_terrain: false, vanguard: false, place_in_in: 9.0, skirmish: false };
     assert_eq!(kind("gf", "dark_brothers", &["Fearless"], &[]), want);
