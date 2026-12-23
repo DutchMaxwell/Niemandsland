@@ -1244,7 +1244,7 @@ fn live_regen_family(statics: &[UnitStatic], state: &State, i: usize, host: &cra
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum WoundSource { Terrain, Weapon, Spell }
+enum WoundSource { Terrain, Weapon, Spell(i64) }
 
 /// Wounds with no armour save still meet the unit's live ignore rules, before any bearer cap.
 #[allow(clippy::too_many_arguments)]
@@ -1267,7 +1267,7 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
         if !crate::unit::most_models_of(with, total) { base.regen_pending = 0; }
     }
     let mut def = ctx_live(ctx_snapshot(base, state, host), statics, state, host, false, epoch);
-    if source == WoundSource::Spell && def.regen_target_spell > 0 {
+    if matches!(source, WoundSource::Spell(_)) && def.regen_target_spell > 0 {
         def.regen_target = def.regen_target_spell;
         for (target, name) in def.regen_groups.iter_mut().zip(def.regen_names) {
             if matches!(name, "Spell Resistance" | "resistance") || crate::unit::warding_rule(name) {
@@ -1277,10 +1277,23 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     } else if def.regen_gate_unmoved && !def.unmoved_this_round() {
         def = def.gate_shut();
     }
-    if source == WoundSource::Terrain && def.regen_named && !def.groups_valid() {
-        return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot);
+    let backlash;
+    let (attack, cast) = match source {
+        WoundSource::Terrain if def.regen_named && !def.groups_valid() =>
+            return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot),
+        WoundSource::Terrain => return crate::dice::regen_batch(wounds, 0, &def, &us.name, tray, &mut shot.rolls),
+        WoundSource::Weapon => ("hazardous", None),
+        WoundSource::Spell(seq) => { backlash = format!("backlash{seq}"); (backlash.as_str(), Some(seq)) },
+    };
+    // Automatic play has no choice record. Later groups still share the first use.
+    let covered = shot.hazardous_protected.contains(&(host, cast));
+    def = with_protection(statics, state, host, attack, tray, def, covered);
+    let (left, rolled) = crate::dice::ignore_with_protection(wounds, 0, 0, &def, &us.name, tray, &mut shot.rolls);
+    if rolled && !covered {
+        finish_protection(statics, state, host, true, epoch, &def, tray);
+        shot.hazardous_protected.push((host, cast));
     }
-    crate::dice::regen_batch(wounds, 0, &def, &us.name, tray, &mut shot.rolls)
+    left
 }
 
 /// Keep the terrain-specific log for a single Regeneration roll.
@@ -3664,16 +3677,21 @@ fn protection_defense_for(
     statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray,
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
+    if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
+    let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
+    let def = ctx_live(base, statics, state, ti, melee, epoch);
+    with_protection(statics, state, ti, attack, tray, def, false)
+}
+
+fn with_protection(
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, tray: &Tray, mut def: Ctx, covered: bool,
+) -> Ctx {
     // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
     let host = protection_host(state, ti);
-    let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
-        .and_then(|f| {
-            let id = Feat::Protection.id(attack, state.key(host));
-            f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
-        });
-    if probe.is_none() && !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
-    let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
-    let mut def = ctx_live(base, statics, state, ti, melee, epoch);
+    let probe = tray.feed().filter(|f| !f.free_choices.is_empty()).and_then(|f| {
+        let id = Feat::Protection.id(attack, state.key(host));
+        f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
+    });
     def.protection_choice = probe.map(|(index, _)| index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
@@ -3686,7 +3704,7 @@ fn protection_defense_for(
         }
     }
     // A previous group of this attack already paid for the whole unit.
-    let covered = probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    let covered = covered || probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
     if !covered && !crate::unit::most_models_of(with, total) { return def; }
     if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
@@ -13737,7 +13755,7 @@ fn tray_spell_damage(
             crate::combat::hazardous_wounds_per_one(facets.blast, facets.deadly)
         } else { 1 };
         let self_wounds = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-            ignore_self_wounds(statics, state, host, trigger_ones * per_one, WoundSource::Spell, cover, seams, tray, shot)
+            ignore_self_wounds(statics, state, host, trigger_ones * per_one, WoundSource::Spell(seq), cover, seams, tray, shot)
         } else { trigger_ones * per_one };
         let before_h = chain_snapshot(state, host, tray);
         land_pool_wounds(state, host, self_wounds, seams.tray_exact, seams, &mut shot.log);

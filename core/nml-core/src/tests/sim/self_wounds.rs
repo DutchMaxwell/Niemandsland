@@ -210,3 +210,98 @@ fn old_games_keep_the_original_rolls_and_fallback() {
     assert_eq!((tally, st.alive[2]), (2, 1));
     assert!(shot.rolls.is_empty());
 }
+
+const HAZARD: &str = "feat:protection:hazardous:b";
+
+#[test]
+fn hazardous_asks_only_the_bearer_and_keep_preserves_the_feat() {
+    for (epoch, answer, reached) in [(199, None, true), (199, Some("keep"), true), (198, Some("use"), false)] {
+        let (mut st, stats) = carrier("aof", "saurians", PROTECTION_FEAT);
+        let mut tray = Tray::supplied(vec![]);
+        tray.offer_free(HAZARD.into(), answer.map(String::from));
+        let mut shot = ShootResult::default();
+        let tally = hazardous_self_wounds(&stats, &mut st, 2, "Gun", 1, 1, Cover::Recorded(None),
+            Seams { rules_epoch: epoch, ..seams() }, &mut tray, &mut shot, &mut None);
+        let offered = &tray.feed().unwrap().free_choices[0].reached;
+        assert_eq!(offered.as_ref().map(|(_, owner)| owner.as_str()), reached.then_some("b"));
+        assert_eq!((tally, st.alive[2]), (1, 2));
+        assert!(st.feats_used[2].is_empty() && shot.rolls.is_empty());
+    }
+}
+
+#[test]
+fn hazardous_uses_one_feat_for_every_one_in_this_attack_only() {
+    for human in [true, false] {
+        let (mut st, stats) = carrier("aof", "saurians", PROTECTION_FEAT);
+        let mut tray = Tray::supplied(vec![vec![5], vec![5]]);
+        if human { tray.offer_free(HAZARD.into(), Some("use".into())); }
+        let mut shot = ShootResult::default();
+        let tally = hazardous_self_wounds(&stats, &mut st, 2, "Gun", 2, 1, Cover::Recorded(None),
+            seams(), &mut tray, &mut shot, &mut None);
+        assert_eq!((tally, st.alive[2], shot.rolls.len()), (0, 3, 2), "human={human}");
+        assert_eq!(st.feats_used[2], [PROTECTION_FEAT]);
+        if human {
+            assert_eq!(tray.all_lines().iter().filter(|l| l.text == "Guard uses Protection Feat").count(), 1);
+        }
+        let (next, shot, _) = fire(&mut st, &stats, 199, 1, 1, vec![5]);
+        assert_eq!((next, st.alive[2], shot.rolls.len()), (1, 2, 0));
+    }
+}
+
+#[test]
+fn hazardous_spell_asks_the_caster_separately_for_each_backlash() {
+    let (mut st, stats) = carrier("aof", "saurians", PROTECTION_FEAT);
+    let spell = Spell { name: "Bolt".into(), effect_hits: 1, weapon_rules: vec!["Hazardous".into()], ..Default::default() };
+    let mut tray = Tray::supplied(vec![vec![1], vec![6], vec![1], vec![6], vec![5]]);
+    for (seq, option) in [(0, "keep"), (1, "use")] {
+        tray.offer_free(Feat::Protection.id(&format!("backlash{seq}"), "b"), Some(option.into()));
+        let mut shot = ShootResult::default();
+        tray_spell_damage(&stats, &mut st, 2, 2, 2, 0, seq, &spell, None, Cover::Recorded(None), seams(), &mut tray, &mut shot);
+        assert!(tray.feed().unwrap().free_choices[seq as usize].reached.is_some());
+        assert_eq!(st.alive[2], 2);
+        assert_eq!(shot.rolls.len(), 2 + seq as usize);
+        assert_eq!(st.feats_used[2].len(), seq as usize);
+    }
+}
+
+#[test]
+fn automatic_hazardous_protection_waits_for_regeneration_to_fail() {
+    let (mut st, mut stats) = carrier("aof", "saurians", PROTECTION_FEAT);
+    add_regeneration(&mut st, &mut stats, 2);
+    let (tally, shot, _) = fire(&mut st, &stats, 199, 1, 1, vec![5]);
+    assert_eq!((tally, shot.rolls.len()), (0, 1));
+    assert!(st.feats_used[2].is_empty());
+    let mut shot = ShootResult::default();
+    let mut tray = Tray::supplied(vec![vec![1], vec![4]]);
+    let tally = hazardous_self_wounds(&stats, &mut st, 2, "Gun", 1, 1, Cover::Recorded(None),
+        seams(), &mut tray, &mut shot, &mut None);
+    assert_eq!((tally, shot.rolls.len()), (1, 2));
+    assert_eq!(st.feats_used[2], [PROTECTION_FEAT]);
+}
+
+#[test]
+fn seeded_hazardous_protection_also_covers_the_second_weapon_group() {
+    let (mut st, stats) = carrier("aof", "saurians", PROTECTION_FEAT);
+    st.kits[2] = Rc::default();
+    let mut shot = ShootResult::default();
+    let mut tray = Tray::seeded(10);
+    for _ in 0..2 {
+        hazardous_self_wounds(&stats, &mut st, 2, "Gun", 1, 1, Cover::Recorded(None),
+            seams(), &mut tray, &mut shot, &mut None);
+    }
+    assert_eq!(shot.rolls.len(), 2);
+    assert_eq!(st.feats_used[2], [PROTECTION_FEAT]);
+}
+
+#[test]
+fn automatic_backlash_covers_every_target_of_one_spell_only() {
+    let (mut st, stats) = carrier("aof", "saurians", PROTECTION_FEAT);
+    let spell = Spell { name: "Bolt".into(), effect_hits: 1, weapon_rules: vec!["Hazardous".into()], ..Default::default() };
+    let mut shot = ShootResult::default();
+    let mut tray = Tray::supplied(vec![vec![1], vec![6], vec![5], vec![1], vec![6], vec![5], vec![1], vec![6]]);
+    for (seq, alive) in [(0, 3), (0, 3), (1, 2)] {
+        tray_spell_damage(&stats, &mut st, 2, 2, 2, 0, seq, &spell, None, Cover::Recorded(None), seams(), &mut tray, &mut shot);
+        assert_eq!(st.alive[2], alive);
+    }
+    assert_eq!(st.feats_used[2], [PROTECTION_FEAT]);
+}

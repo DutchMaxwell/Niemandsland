@@ -610,11 +610,13 @@ func test_feat_probes_follow_the_human_for_each_attack_and_cast() -> void:
 		var a := _unit(1, "Guard", 0.0, {"rules": ["Precision Feat", "Piercing Feat", "Protection Feat"]})
 		var b := _unit(2, "Foe", 12.0, {"rules": ["Protection Feat"]})
 		var ids := CoreActivation.pending_choices(_main, a, _shoot(b))
+		assert_array(ids).contains(["feat:protection:hazardous:" + a.unit_id])
 		for kind in ["precision", "piercing", "takedown_shot"]:
 			assert_array(ids).contains(["feat:%s:shoot:%s" % [kind, a.unit_id]])
 		assert_bool(ids.has("feat:protection:shoot:%s" % b.unit_id)).is_equal(seat != "solo")
 		var t := [{"t": "intent", "charge": a.unit_id, "kind": AiDecision.Action.CHARGE}]
 		var melee := CoreActivation.pending_choices(_main, b, t)
+		assert_array(melee).contains(["feat:protection:hazardous:" + a.unit_id])
 		for kind in ["precision", "piercing", "takedown_strike", "protection"]:
 			var id := "feat:%s:melee:%s" % [kind, a.unit_id]
 			assert_array(melee).contains([id])
@@ -625,6 +627,7 @@ func test_feat_probes_follow_the_human_for_each_attack_and_cast() -> void:
 			{"t": "choice", "id": "feat:protection:cast0:%s" % a.unit_id, "option": "keep"},
 			{"t": "cast", "seq": 1, "caster": b.unit_id, "targets": [a.unit_id]}]
 		var asks := CoreActivation.pending_choices(_main, b, casts)
+		assert_bool(asks.has("feat:protection:backlash1:" + b.unit_id)).is_equal(seat != "solo")
 		assert_array(asks).contains(["feat:protection:cast1:%s" % a.unit_id])
 		assert_array(asks).not_contains(["feat:protection:cast0:%s" % a.unit_id])
 

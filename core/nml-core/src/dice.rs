@@ -1023,6 +1023,8 @@ pub struct ShootResult {
     /// own shot only): the table wounds the firer there, ahead of the "fires" line. The sim lands them on the
     /// bearer (`sim::land_hazardous_self`, GF Goblin Reclaimers v3.6.1, Hazardous); below the gate they are ignored.
     pub hazardous_self: Vec<HazardousSelf>,
+    /// Hosts covered for a Hazardous attack. None groups split fire, Some(seq) groups one spell's targets.
+    pub hazardous_protected: Vec<(usize, Option<i64>)>,
     /// What the Counter half of a defender's attack spent on marker tokens, for the half that follows it (`sim::melee_markers`).
     pub counter_markers: Option<AttackMarkers>,
 }
@@ -3453,6 +3455,13 @@ pub(crate) fn ignore_batch(
     tray: &mut Tray,
     rolls: &mut Vec<Roll>,
 ) -> i64 {
+    ignore_with_protection(pool, bypass, joined, def, def_owner, tray, rolls).0
+}
+
+/// Return whether Protection Feat actually rolled. An earlier save may leave it unused.
+pub(crate) fn ignore_with_protection(
+    pool: i64, bypass: i64, joined: i64, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>,
+) -> (i64, bool) {
     let bypass = bypass.max(0);
     if pool.max(0) + bypass > 0 && !def.regen_note.is_empty() {
         say_rule(tray, "ignore", def.side, || format!("{def_owner} — {}", def.regen_note));
@@ -3481,8 +3490,10 @@ pub(crate) fn ignore_batch(
             // a bypass weapon at a group not named Regeneration: its wounds join the pool and the group still rolls them
             say_rule(tray, "ignore", def.side, || format!("{def_owner}: {joined} wound{} ignore only Regeneration — {} still rolls", if joined == 1 { "" } else { "s" }, display_ignore_name(name)));
         }
-        return bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
+        let left = bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
+        return (left, pool > 0 && def.regeneration && name == Feat::Protection.name());
     }
+    let mut rolled = false;
     // Keep every ordinary slot. The optional group joins after Regeneration,
     // when bypass wounds return and only wounds still needing a roll remain.
     let groups = || def.regen_groups.iter().copied().zip(def.regen_names).take(1)
@@ -3520,9 +3531,10 @@ pub(crate) fn ignore_batch(
                 continue;
             }
         }
+        rolled |= pool > 0 && name == Feat::Protection.name();
         pool = roll_ignore_group(pool, target, name, def, def_owner, tray, rolls);
     }
-    if joined { pool } else { pool + bypass }
+    (if joined { pool } else { pool + bypass }, rolled)
 }
 
 /// Block B13 — Retaliate(X)'s saves on the tray, `retaliate_saves_with_tray`
