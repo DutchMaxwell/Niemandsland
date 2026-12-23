@@ -3900,6 +3900,7 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 		_sync_unit_property(unit, "hit_and_run_round", int(answer["hit_and_run_round"]))   # the one use, shared with the AI step
 		_log_rule_event(BattleLog.Category.MOVEMENT,
 			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
+		_solo_spend_once_kind(unit, ["offered"])
 		return false
 	var text := "%s has already shot this round — it cannot move now" % unit.get_name()
 	_log_rule_event(BattleLog.Category.MOVEMENT, text)
@@ -7127,6 +7128,7 @@ func _on_remote_spell_mods_updated(gu: GameUnit, records: Array) -> void:
 			"beneficiary": str(src.get("beneficiary", "")),
 			"duration": str(src.get("duration", "round")),
 		}
+		if bool(src.get("offered", false)): rec["offered"] = true
 		adopted.append(rec)
 	if adopted.is_empty():
 		_solo_spell_mods.erase(key)
