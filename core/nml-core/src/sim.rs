@@ -17976,6 +17976,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
     // carried a matrix at all: a `Cover::Recorded` replay reads each node's own
     // recorded rows, and a state with no matrix had no `los_blocked` seam.
     settle_on_surface(&mut next, state, cover, seams.rules_epoch);
+    mark_near_terrain(statics, &mut next, cover, seams); // the estimates of the reply ask where the models stand now
     if let Cover::Board(terrain) = cover {
         refresh_los_pairs(&mut next, state, terrain, seams);
     }
