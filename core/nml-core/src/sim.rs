@@ -3518,18 +3518,20 @@ fn protection_defense(
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
     let melee = attack == "melee";
+    // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
+    let host = state.attached_to[ti].filter(|&h| state.alive[h] > 0).unwrap_or(ti);
     let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
         .and_then(|f| {
-            let id = Feat::Protection.id(attack, state.key(ti));
-            f.free_choices.iter().position(|c| c.id == id)
+            let id = Feat::Protection.id(attack, state.key(host));
+            f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
         });
-    let Some(index) = probe else { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch) };
+    let Some((index, choice)) = probe else { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch) };
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let mut def = ctx_live(base, statics, state, ti, melee, epoch);
     def.protection_choice = Some(index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
-    for i in std::iter::once(ti).chain(state.attached[ti].iter().copied()) {
+    for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
         let alive = state.alive[i].max(0);
         total += alive;
         if statics[state.roster.profile[i]].ctx.regen_feat > 0 {
@@ -3537,8 +3539,10 @@ fn protection_defense(
             spent |= state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT);
         }
     }
-    if !crate::unit::most_models_of(with, total) { return def; }
-    if spent {
+    // A previous group of this attack already paid for the whole unit.
+    let covered = choice.reached.is_some() && choice.answer.as_deref() == Some("use");
+    if !covered && !crate::unit::most_models_of(with, total) { return def; }
+    if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
         return def;
     }
@@ -3565,8 +3569,10 @@ fn finish_protection(
         return spend_protection_feat(statics, state, ti, incoming, epoch);
     };
     let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { return };
-    if choice.reached.is_some() && choice.answer.as_deref() == Some("use") {
-        for i in std::iter::once(ti).chain(state.attached[ti].iter().copied()) {
+    // Resolve the original owner even if the host fell while these wounds landed.
+    let Some(&host) = choice.reached.as_ref().and_then(|(_, key)| state.roster.index.get(key)) else { return };
+    if choice.answer.as_deref() == Some("use") {
+        for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
             if statics[state.roster.profile[i]].ctx.regen_feat > 0
                 && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
                 Rc::make_mut(&mut state.feats_used)[i].push(PROTECTION_FEAT.into());
@@ -8812,6 +8818,34 @@ fn volley_member_shots(
     Some((dm, hero_own_gap))
 }
 
+/// Remove only the optional bonus before attack rolls, target picks and spending.
+fn keep_takedown(
+    statics: &[UnitStatic], st: &State, (si, mi): (usize, usize), sc: &mut Scratch,
+    melee: bool, epoch: u32, tray: &mut Tray,
+) -> bool {
+    if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) || tray.feed().is_none() {
+        return false;
+    }
+    let member = &statics[st.roster.profile[mi]];
+    let (profiles, feat, attack) = if melee {
+        (&member.melee, Feat::TakedownStrike, "melee")
+    } else {
+        (&member.shoot, Feat::TakedownShot, "shoot")
+    };
+    let Some(k) = sc.keep.iter().position(|&i| profiles[i].extra_attack_q > 0 && profiles[i].name == feat.name()) else {
+        return false;
+    };
+    let name = &statics[st.roster.profile[si]].name;
+    if sc.attacks[k] > 0
+        && tray.feat_choice_hinted(feat, attack, st.key(si), name, st.player[si], Some(sc.attacks[k])) == Some(false)
+    {
+        sc.keep.remove(k);
+        sc.attacks.remove(k);
+        return true;
+    }
+    false
+}
+
 /// FEAT PR 2 — the Takedown Shot latch at the volley's parts seam, the
 /// #827 latch's second reader: a bearer whose `feats_used` already names
 /// the rule brings no synthetic shot (the replayed spend — the io fold's
@@ -9910,7 +9944,7 @@ fn spend_attack_feat(
                 let carries = match feat {
                     Feat::Precision => u.precision_feat_hit > 0,
                     Feat::Piercing => u.piercing_feat_ap > 0,
-                    Feat::Protection => unreachable!(),
+                    Feat::Protection | Feat::TakedownShot | Feat::TakedownStrike => unreachable!(),
                 };
                 if carries && !spent(next, i) {
                     Rc::make_mut(&mut next.feats_used)[i].push(name.into());
@@ -10018,6 +10052,9 @@ fn strike_phase_closest(
                 }
             }
         }
+    }
+    for (mi, sc, _) in &mut parts {
+        keep_takedown(statics, next, (si, *mi), sc, true, seams.rules_epoch, tray);
     }
     let marks = melee_markers(statics, next, si, ti, &parts, set, seams.rules_epoch, shot, tray);
     for (_, _, att) in parts.iter_mut() {
@@ -12805,6 +12842,15 @@ fn cast_say(tray: &mut Tray, side: i64, text: String) {
     tray.say(|| LogLine { rule: "cast", category: Category::Combat, side, text, detail: None });
 }
 
+/// GF v3.6.1 Spell Accumulator: the line of one that pays `n` tokens of a boost or an interference; `lent`: from a caster's second pool.
+/// A caster's own tokens need none.
+fn say_lends(statics: &[UnitStatic], state: &State, (u, lent): (usize, bool), n: i64, what: &str, epoch: u32, tray: &mut Tray) {
+    let s = &statics[state.roster.profile[u]];
+    if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && (lent || !s.is_caster) {
+        cast_say(tray, state.player[u], format!("Spell Accumulator: {} lends {n} token(s) {what}", s.name));
+    }
+}
+
 fn spell_say(tray: &mut Tray, side: i64, text: String) {
     tray.say(|| LogLine { rule: "spell", category: Category::Combat, side, text, detail: None });
 }
@@ -12873,6 +12919,14 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         let own = c.threshold - c.lent.iter().map(|p| p.1).sum::<i64>();
         let from: Vec<String> = c.lent.iter().filter_map(|(k, n)| payer_of(state, k).map(|(u, _)| format!("{n} from {}", statics[state.roster.profile[u]].name))).collect();
         cast_say(tray, side, format!("Spell Accumulator: {caster} pays {} with {own} own token(s) and {}", c.spell, from.join(", ")));
+    }
+    let against = format!("against {caster}'s {}", c.spell);
+    if end != Some(CastEnd::Skipped) {
+        for (payers, what) in [(&c.boost_sources, format!("to {caster}")), (&c.interference_sources, against.clone())] {
+            for (k, n) in payers {
+                if let Some(payer) = payer_of(state, k) { say_lends(statics, state, payer, *n, &what, seams.rules_epoch, tray); }
+            }
+        }
     }
     if end == Some(CastEnd::Fizzled) {
         cast_say(tray, side, format!("{caster}'s {} fizzles — no target remains", c.spell));
@@ -12954,6 +13008,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                     *held -= take;
                     rem -= take;
                     parts.push(format!("{} \u{00d7}{take}", name(u)));
+                    say_lends(statics, state, (u, lent), take, &against, seams.rules_epoch, tray);
                 }
             }
             interference += spent;
@@ -16986,6 +17041,9 @@ fn resolve_with(
                                         }
                                     }
                                 }) else { continue };
+                                if feat_spends.last() == Some(&mi) && keep_takedown(statics, &next, (si, mi), &mut msc, false, seams.rules_epoch, tray) {
+                                    feat_spends.pop();
+                                }
                                 say_front_arc(statics, &next, mi, g.ti, seams, tray, shot);
                                 // The volley_shots record: what this member fires, as selected above (the step path only).
                                 for (k, &pi) in msc.keep.iter().enumerate() {

@@ -9,6 +9,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
+const TG := preload("res://test/support/takedown_game_table.gd")
 const GFF := {"quality": 4, "defense": 6, "tough": 3, "z_step_in": 1.5, "game_system": "gff",
 	"faction_folder": "human_inquisition", "rules": []}
 
@@ -60,23 +61,12 @@ func _table(feat: String, system: String, faction: String, weapon: Dictionary, g
 	return [carrier, target]
 
 
-## Drives `intent` for `carrier`, clicks the target's third model when the pick prompt opens. Returns whether it opened.
-func _drive_and_click(carrier: GameUnit, target: GameUnit, intent: Array) -> bool:
-	var h := CoreActivation.capture(_main)
-	var done := [null]
-	var on_throw := func(_kind: String, _index: int) -> void:
-		SoloHarness.instant(_main, true)   # after the pick: the dice ride the seeded batch
-	var go := func() -> void:
-		done[0] = await CoreActivation.drive(_main, h, carrier, intent, false, on_throw)
-	go.call()
-	var clicked := false
-	var until := Time.get_ticks_msec() + 20000   # a time budget: the prompt waits on real-time pacing, not on frames
-	while Time.get_ticks_msec() < until and done[0] == null:
-		if not clicked:
-			clicked = SoloHarness.click_model_pick(_main, target, 2)
-		await get_tree().process_frame
-	assert_bool(done[0] != null).override_failure_message("the activation never finished: %s" % [_lines]).is_true()
-	return clicked
+## Use opens the pick on the third model. Keeping the bonus leaves only a plain weapon.
+func _drive_and_click(carrier: GameUnit, target: GameUnit, intent: Array, use_now := true) -> bool:
+	var r := await TG.drive(get_tree(), _main, carrier, target, intent, false, 2, _lines, "", use_now)
+	assert_bool(r["finished"]).override_failure_message("the activation never finished: %s" % [_lines]).is_true()
+	assert_array(r["steps"]).contains_exactly(["card", "pick"] if use_now else ["card"])
+	return r["prompted"]
 
 
 func _wounds(u: GameUnit) -> Array:
@@ -117,6 +107,17 @@ func test_an_unused_takedown_strike_asks_the_melee_pick(timeout := 300000,
 		_wounds(target), _lines]).is_equal(0)
 	assert_int(_wounds(target)[1]).override_failure_message("a bystander took the Takedown wound: %s" % [_wounds(target)]).is_equal(3)
 	assert_array(_lines.filter(func(l: String) -> bool: return l.begins_with("Takedown Strike:"))).is_not_empty()
+	RosterSweep.free_units(_main, units)
+
+
+@warning_ignore('unused_parameter')
+func test_keeping_takedown_shot_with_a_plain_rifle_asks_no_pick(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	var rifle := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
+	var units := _table("Takedown Shot", "gff", "human_inquisition", rifle, 12.0)
+	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": units[1].unit_id}]
+	assert_bool(await _drive_and_click(units[0], units[1], intent, false)).is_false()
+	assert_bool(bool(units[0].unit_properties.get("takedown_bonus_used_Takedown Shot", false))).is_false()
 	RosterSweep.free_units(_main, units)
 
 

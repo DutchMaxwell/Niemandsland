@@ -1816,6 +1816,7 @@ mod feat_precision_piercing;
 mod feat_speed;
 mod takedown_rating;
 mod feat_takedown_shot;
+mod takedown_choice;
 mod fall_regroup;
 mod fatigue_debuff;
 mod fatigued_impact_ev;
