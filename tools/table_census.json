@@ -581,13 +581,12 @@
         "scripts/solo/solo_controller.gd:sim_move_bands": "Forwards raw bands and the bearer bonus to NmlCore.simulation_bands while recording the board.",
         "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
         "scripts/movement_range_controller.gd:_band_terrain": "Packs the activation sampler, positions, radii and fallback radius for NmlCore.registry_move_bands. The core decides when to sample and returns the verdict.",
-        "scripts/solo/solo_controller.gd:move_bands_for_unit": "Packs all valid living model nodes and radii for bands_for_unit_board, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing.",
-        "scripts/movement_range_controller.gd:bands_for_model": "Resolves model properties, warns by node name if missing and forwards the selected model to _activation_bands.",
-        "scripts/movement_range_controller.gd:bands_for_unit_board": "Takes properties from the first valid node and packs all supplied positions and radii in order when terrain sampling is available. Forwards to move_bands_for_props and flushes once.",
-        "scripts/movement_range_controller.gd:_activation_bands": "Packs only the selected model position with a valid terrain sampler. Forwards to move_bands_for_props and flushes once.",
+        "scripts/solo/solo_controller.gd:move_bands_for_unit": "Hands the first valid living model to bands_for_model, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing.",
+        "scripts/movement_range_controller.gd:bands_for_model": "Resolves model properties, warns by node name if missing and forwards the model to bands_for_unit_board.",
+        "scripts/movement_range_controller.gd:bands_for_unit_board": "Packs the positions and base radii of all valid living models of the unit and its joined Heroes with a valid terrain sampler. Forwards to move_bands_for_props and flushes once.",
         "scripts/movement_range_controller.gd:move_bands_for_props": "Pairs core-normalized names and printed movement with registry rows, stamps, spells and terrain. Reports rejection and copies the bands, ordered names and trace from NmlCore.registry_move_bands.",
         "scripts/movement_range_controller.gd:move_band_rule_names_for_props": "Returns the ordered names from the same raw movement query for the human and solo logs.",
-        "scripts/movement_range_controller.gd:ui_bands_for_model": "Passes the selected model bands and unit to the human preview for the drag cap.",
+        "scripts/movement_range_controller.gd:ui_bands_for_model": "Passes the model's bands and unit to the human preview for the drag cap.",
         "scripts/movement_range_controller.gd:_with_human_move_rules": "Forwards raw bands, the Musician bonus and maximum Bounding reach to NmlCore.human_preview_bands for the rings and drag cap.",
         "scripts/object_manager.gd:_drag_touches_difficult": "Packs the dragged bases' shifted legs, the unit's rules and the terrain sampler for NmlCore.drag_difficult, and applies the core's answer.",
         "scripts/main.gd:core_drag_difficult": "Forwards the open-session drag Difficult question to CoreActivation.drag_difficult; decides nothing.",
@@ -1525,15 +1524,13 @@
     "scripts/solo/solo_controller.gd:_regroup_pick": [
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
-    "scripts/movement_range_controller.gd:_activation_bands": [
+    "scripts/movement_range_controller.gd:bands_for_unit_board": [
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:bands_for_model"
     ],
     "scripts/movement_range_controller.gd:bands_for_model": [
       "scripts/movement_range_controller.gd:ui_bands_for_model",
-      "scripts/object_manager.gd:_human_bands"
-    ],
-    "scripts/movement_range_controller.gd:bands_for_unit_board": [
+      "scripts/object_manager.gd:_human_bands",
       "scripts/solo/solo_controller.gd:move_bands_for_unit"
     ]
   },
