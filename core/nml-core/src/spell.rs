@@ -310,13 +310,14 @@ pub struct Facets {
     /// Rules 3.6 (`EPOCH_73_V36`): the widened Bane window against a
     /// defender at Defense 5-6 (Fragment).
     pub bane_def56_low: i64,
+    pub bane_tough9_low: i64,
+    pub bane_def46_low: i64,
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`) spell-token ratings from
 /// `assets/solo/rules_mechanics_{gf,aof}.json` (both systems identical):
 /// Purge's `ap_bonus`, and the widened save window the three Bane tokens name.
 const PURGE_AP_BONUS: i64 = 2;
-const WIDENED_SAVE_FROM: i64 = 5;
 
 /// `AiSpell._rating` ai_spell.gd:170-175 — "AP(2)" -> 2, never negative.
 fn rating(rule: &str) -> i64 {
@@ -331,8 +332,14 @@ fn rating(rule: &str) -> i64 {
 }
 
 pub fn spell_facets(weapon_rules: &[String], rules_epoch: u32) -> Facets {
+    spell_facets_for(weapon_rules, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_facets_for(weapon_rules: &[String], book: &crate::rules::Book, rules_epoch: u32) -> Facets {
     let mut f = Facets::default();
     let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
+    let v361 = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let (widened, tough_thr) = (crate::combat::widened_save_from(rules_epoch), book.tough_threshold_at(rules_epoch));
     for r in weapon_rules {
         let s = r.trim();
         let base = s.split('(').next().unwrap_or("").trim();
@@ -376,7 +383,8 @@ pub fn spell_facets(weapon_rules: &[String], rules_epoch: u32) -> Facets {
             "Disintegrate" => {
                 f.ignores_regen = true;
                 if v36 {
-                    f.ap_vs_tough3 = f.ap_vs_tough3.max(2);
+                    if tough_thr >= 9 { f.ap_vs_tough9 = f.ap_vs_tough9.max(2); }
+                    else { f.ap_vs_tough3 = f.ap_vs_tough3.max(2); }
                 } else {
                     f.ap_vs_def3 = 2;
                 }
@@ -405,36 +413,30 @@ pub fn spell_facets(weapon_rules: &[String], rules_epoch: u32) -> Facets {
             "Purge" if v36 => f.ap_vs_shaken = PURGE_AP_BONUS,
             "Decimate" if v36 => f.bane_above_half = true,
             "Obliterate" if v36 => {
-                f.bane_tough3_low = WIDENED_SAVE_FROM;
+                if tough_thr >= 9 { f.bane_tough9_low = widened; } else { f.bane_tough3_low = widened; }
                 f.ignores_regen = true;
             }
-            "Reap" if v36 => f.bane_shaken_low = WIDENED_SAVE_FROM,
-            "Fragment" if v36 => f.bane_def56_low = WIDENED_SAVE_FROM,
+            "Reap" if v36 => f.bane_shaken_low = widened,
+            "Fragment" if v36 => if v361 { f.bane_def46_low = widened; } else { f.bane_def56_low = widened; },
             _ => {}
         }
     }
     f
 }
 
+fn spell_cond(def: &Ctx, condition: &str, threshold: i64) -> bool {
+    let spec = crate::unit::CondAp { condition: condition.into(), threshold, ..Default::default() };
+    crate::combat::cond_met(&spec, &crate::combat::CondApTarget::of(def, 0.0), false, 0.0, false)
+}
+
 /// `AiSpell.effective_ap` ai_spell.gd:181-190.
 pub fn effective_ap(f: &Facets, def: &Ctx) -> i64 {
     let mut ap = f.ap;
-    let tough = def.tough.max(1);
-    if f.ap_vs_tough3 > 0 && tough >= 3 {
-        ap += f.ap_vs_tough3;
-    }
-    if f.ap_vs_tough9 > 0 && tough >= 9 {
-        ap += f.ap_vs_tough9;
-    }
-    if f.ap_vs_def3 > 0 && def.defense <= 3 {
-        ap += f.ap_vs_def3;
-    }
-    if def.above_half_strength {
-        ap += f.ap_vs_above_half;
-    }
-    if def.shaken_or_fatigued {
-        ap += f.ap_vs_shaken;
-    }
+    if f.ap_vs_tough3 > 0 && spell_cond(def, "vs_tough_ge", 3) { ap += f.ap_vs_tough3; }
+    if f.ap_vs_tough9 > 0 && spell_cond(def, "vs_tough_ge", 9) { ap += f.ap_vs_tough9; }
+    if f.ap_vs_def3 > 0 && spell_cond(def, "vs_armor", 3) { ap += f.ap_vs_def3; }
+    if def.above_half_strength { ap += f.ap_vs_above_half; }
+    if def.shaken_or_fatigued { ap += f.ap_vs_shaken; }
     ap
 }
 
@@ -443,20 +445,13 @@ pub fn effective_ap(f: &Facets, def: &Ctx) -> i64 {
 pub fn bane_window(f: &Facets, def: &Ctx) -> (bool, i64) {
     let mut bane = f.bane;
     let mut from = 6i64;
-    if f.bane_above_half && def.above_half_strength {
-        bane = true;
-    }
-    if f.bane_tough3_low > 1 && def.tough.max(1) >= 3 {
-        bane = true;
-        from = from.min(f.bane_tough3_low);
-    }
-    if f.bane_shaken_low > 1 && def.shaken_or_fatigued {
-        bane = true;
-        from = from.min(f.bane_shaken_low);
-    }
-    if f.bane_def56_low > 1 && def.defense >= 5 {
-        bane = true;
-        from = from.min(f.bane_def56_low);
+    if f.bane_above_half && def.above_half_strength { bane = true; }
+    for (low, cond, thr) in [
+        (f.bane_tough3_low, "vs_tough_ge", 3), (f.bane_tough9_low, "vs_tough_ge", 9),
+        (f.bane_shaken_low, "shaken_or_fatigued", 0), (f.bane_def56_low, "def_5_6", 0),
+        (f.bane_def46_low, "def_4_6", 0),
+    ] {
+        if low > 1 && spell_cond(def, cond, thr) { bane = true; from = from.min(low); }
     }
     (bane, from)
 }
@@ -507,30 +502,31 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
 
 /// `spell_damage_ev_of` prices damage spells using hits, target count and weapon facets.
 pub fn spell_damage_ev_of(sp: &Spell, def: &Ctx, rules_epoch: u32) -> f64 {
-    if sp.effect_kind != "damage" {
-        return 0.0;
-    }
-    let hits = sp.effect_hits * sp.target_count.max(1);
-    spell_damage_ev(hits, def, &spell_facets(&sp.weapon_rules, rules_epoch))
+    spell_damage_ev_for(sp, def, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_damage_ev_for(sp: &Spell, def: &Ctx, book: &crate::rules::Book, rules_epoch: u32) -> f64 {
+    if sp.effect_kind != "damage" { return 0.0; }
+    spell_damage_ev(sp.effect_hits * sp.target_count.max(1), def, &spell_facets_for(&sp.weapon_rules, book, rules_epoch))
 }
 
 /// `spell_ev_from` — the best affordable
 /// DAMAGE spell in range; returns (ev, cost). Ties keep the FIRST spell
 /// (strict `>`), which is why the book order of the list is rule data.
 pub fn spell_ev_from(spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epoch: u32) -> (f64, i64) {
+    spell_ev_from_for(spells, tokens, def, d, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_ev_from_for(
+    spells: &[Spell], tokens: i64, def: &Ctx, d: f64, book: &crate::rules::Book, rules_epoch: u32,
+) -> (f64, i64) {
     let mut best_ev = 0.0f64;
     let mut best_cost = 0i64;
     for e in spells {
-        if e.status == "unmodeled" {
+        if e.status == "unmodeled" || e.effect_kind != "damage" || e.threshold > tokens || d > e.range_in + 0.001 {
             continue;
         }
-        if e.effect_kind != "damage" {
-            continue;
-        }
-        if e.threshold > tokens || d > e.range_in + 0.001 {
-            continue;
-        }
-        let ev = cast_success_chance_base() * spell_damage_ev_of(e, def, rules_epoch);
+        let ev = cast_success_chance_base() * spell_damage_ev_for(e, def, book, rules_epoch);
         if ev > best_ev {
             best_ev = ev;
             best_cost = e.threshold;
@@ -542,10 +538,14 @@ pub fn spell_ev_from(spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epo
 /// `BattleSim.spell_ev_of` battle_sim.gd:766-773 — zeros unless the caster has
 /// tokens left AND `GameUnit.is_caster()` (game_unit.gd:374-377).
 pub fn spell_ev_of(is_caster: bool, spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epoch: u32) -> (f64, i64) {
-    if tokens <= 0 || !is_caster {
-        return (0.0, 0);
-    }
-    spell_ev_from(spells, tokens, def, d, rules_epoch)
+    spell_ev_of_for(is_caster, spells, tokens, def, d, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_ev_of_for(
+    is_caster: bool, spells: &[Spell], tokens: i64, def: &Ctx, d: f64, book: &crate::rules::Book, rules_epoch: u32,
+) -> (f64, i64) {
+    if tokens <= 0 || !is_caster { return (0.0, 0); }
+    spell_ev_from_for(spells, tokens, def, d, book, rules_epoch)
 }
 
 /// `AiSpell.official_pick_order` ai_spell.gd:305-312 — the book list rotated by
