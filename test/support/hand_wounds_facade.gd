@@ -11,7 +11,8 @@ static func hand_roll(main: Node, attacker: GameUnit, target: GameUnit) -> void:
 static func wheel(main: Node, node: Node3D) -> Dictionary:
 	main.radial_menu_controller.open_menu(Vector2.ZERO, [node])
 	var out := {}
-	for item in main.radial_menu_controller.radial_menu._items:
+	var menu: RadialMenu = main.radial_menu_controller.radial_menu
+	for item in menu._items + menu._tier:   # a crowded wheel keeps the rest under "More"
 		out[item.id] = item
 	return out
 
