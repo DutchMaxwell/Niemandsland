@@ -1,0 +1,154 @@
+extends GdUnitTestSuite
+## A file is loaded while a rule that resolves on its own waits for a player: effect hits, Dangerous Terrain, a wound's morale test,
+## Surprise Attack, Reanimation. The rule ends with its table: one line, no further throw or question, and the loaded unit is as saved.
+## Real: the main scene, the rule's own door, the file through the Load dialog's hand-over. Online the unit belongs to the guest, who
+## answers every throw with fixed faces.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const SAVE := "user://waiting_rule.nml"
+const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
+
+var _t: SkirmishTable
+var _answered := {}
+
+
+func after_test() -> void:
+	if _t != null:
+		_t.teardown()
+	_t = null
+	_answered = {}
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+func _save() -> void:
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():   # only models that stand as spawned ones do are saved
+		for model: ModelInstance in unit.models:
+			model.node.reparent(_t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+
+
+func _unit(called: String) -> GameUnit:
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		if unit.get_name() == called:
+			return unit
+	return null
+
+
+func _state(unit: GameUnit) -> Dictionary:
+	return {"wounds": unit.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0),
+		"shaken": unit.is_shaken, "fatigued": unit.is_fatigued, "hero": unit.unit_properties.get("hero_tests_morale", true),
+		"reanimated": unit.unit_properties.get("reanimated_round", -1)}
+
+
+## The requests on the wire that are not answered yet; a throw is answered with ones, the question `id` begins with (or the first
+## "throw") is returned and stays open.
+func _pump(id: String) -> Dictionary:
+	for frame: Dictionary in _t.net.wire.duplicate():
+		var p: Dictionary = frame["p"] if frame["p"] is Dictionary else {}
+		if str(frame["t"]) != "request_roll" or _answered.has(int(p["req"])):
+			continue
+		_answered[int(p["req"])] = true
+		var choice: Dictionary = p.get("ask", {}).get("choice", {})
+		if not choice.is_empty():
+			if str(choice.get("id", "")).begins_with(id):
+				return p
+			_t.answer_owner(int(p["req"]), [str((choice["options"] as Array)[0])])
+			continue
+		if id == "throw":
+			return p
+		var ones: Array = []
+		ones.resize(int(p["count"]))
+		ones.fill(1)
+		_t.answer_owner(int(p["req"]), ones)
+	return {}
+
+
+@warning_ignore("unused_parameter")
+func test_a_rule_that_waits_for_the_guest_ends_with_its_table(rule: String, asks: String, test_parameters := [
+		["effect hits", "wound_alloc:"], ["Dangerous Terrain", "wound_alloc:"], ["morale", "hero_morale:"], ["Surprise Attack", "wound_alloc:"],
+		["Surprise Attack", "throw"], ["Surprise Attack", "hero_morale:"]]) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var foe := _t.unit("gf", 1, "Foe", 1, 12, 4.0, 0.0, RIFLE, ["Surprise Attack(6)"] if rule == "Surprise Attack" else [])
+	foe.unit_properties["quality"] = 2
+	foe.unit_properties["faction_folder"] = "alien_hives"   # an army that fields the rule
+	var mine := _t.unit("gf", 2, "Mine", 3, 3, 0.0, 0.0)
+	mine.unit_properties["defense"] = 6
+	if asks == "hero_morale:":
+		var captain := _t.unit("gf", 2, "Captain", 1, 3, 1.5, 0.0, {}, ["Hero"])
+		EquipmentDistributor.attach_hero_to_unit(captain, mine)
+		for i in [1, 2] if rule == "morale" else []:   # the burst brings its own wounds
+			(mine.models[i] as ModelInstance).apply_damage(3)
+	_save()
+	var saved := _state(mine)
+	_t.seat_guest(20.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 0, 0, 0])).is_true()
+	var done := [false]
+	(func() -> void:
+		match rule:
+			"effect hits": await CoreActivation.run_effect_hits(_t.main, mine, {"name": "Breath", "hits_dice": "", "hits": 5, "ap": 6})
+			"Dangerous Terrain": await CoreActivation.run_dangerous(_t.main, mine, 4)
+			"morale": await CoreActivation.run_wound_morale(_t.main, mine, 4, 12)
+			"Surprise Attack": await CoreActivation.run_surprise(_t.main, foe)
+		done[0] = true).call()
+	var open := {}
+	var until := Time.get_ticks_msec() + 15000
+	while open.is_empty() and not done[0] and Time.get_ticks_msec() < until:
+		open = _pump(asks)
+		await get_tree().process_frame
+	assert_bool(open.is_empty()).override_failure_message("the guest is asked: %s" % [_t.lines]).is_false()
+	var before_load: int = _t.lines.size()
+	var sent: int = _t.net.wire.size()
+	await SoloHarness.load_file(_t.main, SAVE)
+	var late: Array = []
+	until = Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < until:
+		for frame: Dictionary in _t.net.wire:
+			if str(frame["t"]) == "request_roll" and not _answered.has(int(frame["p"]["req"])):
+				late.append(str(frame["p"].get("purpose", "")))
+		_pump("-")
+		await get_tree().process_frame
+	var said := "\n".join(_t.lines.slice(before_load))
+	assert_array(_t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_unit_property")) \
+		.override_failure_message("the old rule changes the loaded unit at the other table").is_empty()
+	assert_array(late).override_failure_message("the loaded game is asked for the old rule: %s\n%s" % [late, said]).is_empty()
+	assert_bool(done[0]).override_failure_message("the old rule still runs\n" + said).is_true()
+	assert_dict(_state(_unit("Mine"))).override_failure_message("the loaded unit is not as saved: %s\n%s" % [_state(_unit("Mine")), said]).is_equal(saved)
+	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was loaded anew")).size()) \
+		.override_failure_message(said).is_equal(1)
+
+
+## The player's own Reanimation waits for the models to restore.
+func test_a_reanimation_that_waits_for_its_player_ends_with_its_table() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.main.opr_army_manager.current_round = 2
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0, {}, ["Reanimation"])
+	_t.unit("gf", 2, "Foe", 1, 12, 20.0, 0.0, RIFLE)
+	(mine.models[2] as ModelInstance).apply_damage(3)
+	(mine.models[1] as ModelInstance).wounds_current = 1
+	_save()
+	var saved := _state(mine)
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1, 1, 1, 1])).is_true()   # one success: the wounded model or the fallen one
+	var ask := func(e: Dictionary) -> void:   # the dice roll at once, the question needs the table off the headless batch
+		if str(e["text"]).begins_with("P1: "):
+			SoloHarness.instant(_t.main, false)
+	_t.main.battle_log.entry_added.connect(ask)
+	var done := [false]
+	(func() -> void:
+		await _t.start(mine)
+		done[0] = true).call()
+	var until := Time.get_ticks_msec() + 15000
+	while not SoloHarness.model_pick_open(_t.main) and not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	_t.main.battle_log.entry_added.disconnect(ask)
+	assert_bool(SoloHarness.model_pick_open(_t.main)).override_failure_message("the player is asked: %s" % [_t.lines]).is_true()
+	var before_load: int = _t.lines.size()
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(60)
+	var said := "\n".join(_t.lines.slice(before_load))
+	assert_bool(done[0]).override_failure_message("the old rule still runs\n" + said).is_true()
+	assert_dict(_state(_unit("Mine"))).override_failure_message("the loaded unit is not as saved: %s\n%s" % [_state(_unit("Mine")), said]).is_equal(saved)
+	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was loaded anew")).size()) \
+		.override_failure_message(said).is_equal(1)
