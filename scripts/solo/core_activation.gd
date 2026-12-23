@@ -4856,6 +4856,31 @@ static func attack_pending(main) -> bool:
 	return true
 
 
+## A standalone result can outlive the activation that caused it. Track the whole
+## resolution, including guest rolls and their fallback on disconnect.
+static var _pending_results: Dictionary[RefCounted, String] = {}
+
+
+static func _await_result(label: String, resolve: Callable) -> Dictionary:
+	var key := RefCounted.new()
+	_pending_results[key] = label
+	var result: Dictionary = await resolve.call()
+	_pending_results.erase(key)
+	return result
+
+
+## A move requested by the current rule must still reach its own drag checks.
+static func result_pending(main, drag: GameUnit = null) -> bool:
+	if drag != null and (replacing(drag) or main._arrival_pool_ids.has(main._solo_combat_unit(drag).unit_id)):
+		return false
+	if attack_pending(main):
+		return true
+	if _pending_results.is_empty():
+		return false
+	main._show_toast("Finish the %s first." % _pending_results.values()[0])
+	return true
+
+
 ## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
 ## the table snapshots at begin_activation, as the `paid` entry's `wounds_start`; the core counts the wounds the unit took since
 ## from its own board. {} = no snapshot.
@@ -6187,7 +6212,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 	var nodes: Array[Node3D] = []
 	var at: Array[Vector3] = []
 	var rot: Array[float] = []
-	for row in start_rows(gu):
+	for row in back_rows(gu):
 		nodes.append(row[0])
 		at.append(row[1])
 		rot.append(row[2])
@@ -6229,12 +6254,12 @@ static func moved_while_shaken(main, gu: GameUnit) -> bool:
 
 ## Step 33: whether a model of `gu` moved this activation: more than the table's drop floor (0.1") from its start, or an
 ## entry of this round in the unit's ledger.
-static func has_moved(main, gu: GameUnit) -> bool:
+static func has_moved(main, gu: GameUnit, rows: Array = []) -> bool:
 	var round_no: int = main.opr_army_manager.current_round
 	for e in main.move_trails.ledger.entries_for_unit(gu.unit_id):
 		if int(e.get("round", -1)) == round_no:
 			return true
-	for row in start_rows(gu):
+	for row in (start_rows(gu) if rows.is_empty() else rows):
 		var p: Vector3 = (row[0] as Node3D).global_position
 		if Vector2(p.x, p.z).distance_to(Vector2((row[1] as Vector3).x, (row[1] as Vector3).z)) * 39.3701 > 0.1:
 			return true
@@ -6253,6 +6278,24 @@ static func start_rows(gu: GameUnit) -> Array:
 	return out
 
 
+## Where "Reset and switch" puts the models: their start, or - once the unit left its transport inside this activation -
+## the spots it left it on. The start itself stays: a shot and a charge still count the exit as this activation's move.
+static func back_rows(gu: GameUnit) -> Array:
+	var exit: Dictionary = (_sessions[gu.unit_id] as Dictionary).get("exit_spots", {})
+	return start_rows(gu).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], [row[1], row[2]]))
+
+
+## The unit just left its transport: remember where (the way back never ends on the army tray).
+static func note_exit(gu: GameUnit) -> void:
+	if not _sessions.has(gu.unit_id):
+		return
+	var spots := {}
+	for row in start_rows(gu):
+		var n: Node3D = row[0]
+		spots[n] = [n.global_position, n.rotation.y]
+	_sessions[gu.unit_id]["exit_spots"] = spots
+
+
 ## Closes every open session, and the next capture sends the game header again (a loaded game's units are not the
 ## header's). The store is static, so the game's lifecycle calls this: main's `_exit_tree` (quit to menu, which a new game
 ## follows) and its save load.
@@ -6263,6 +6306,7 @@ static func reset_all(main) -> void:
 	if main != null and main.save_manager != null:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): a reset (a load) ends the activation on the save side too
 	_announced.clear()
+	_pending_results.clear()
 	_ending.clear()   # step 69
 	_charging = null
 	_shooting = null
@@ -6807,7 +6851,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		_hold_effect(main, unit, true, "no_tray", "no dice tray"); return {}
 	var reg = main.opr_army_manager.regiments.get(unit.unit_id) if main.opr_army_manager != null else null
 	var ai: bool = main._solo_is_ai_unit(unit)
-	var r: Dictionary = await _step_effect(main, unit, true, {
+	var r: Dictionary = await _await_result("Dangerous terrain test", _step_effect.bind(main, unit, true, {
 		"dice": dice, "wreck": bool(opts.get("wreck", false)),
 		"unstable": bool(opts["unstable"]) if opts.has("unstable") else (main.solo_controller != null and main.solo_controller.take_unstable_cause(unit)),
 		"cite": OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
@@ -6816,7 +6860,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
 		"walked": opts.get("walked", {}),
-	}, main._roller_label(unit), opts.get("session", {}))
+	}, main._roller_label(unit), opts.get("session", {})))
 	if str(r.get("step", "")) == "done":
 		dangerous_core_runs += 1
 		var w := int(r.get("wounds_landed", 0))
@@ -6863,6 +6907,10 @@ static func run_surprise(main, unit: GameUnit) -> Dictionary:
 			pending[member] = delta
 	if pending.is_empty():
 		return {}
+	return await _await_result("Surprise Attack", _run_surprise.bind(main, unit, pending))
+
+
+static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictionary:
 	var hold := func(reason: String, text: String) -> void:
 		for bearer in pending:
 			_land_surprise(main, bearer, pending[bearer])
@@ -6929,12 +6977,12 @@ static func run_surprise(main, unit: GameUnit) -> Dictionary:
 static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
 	if unit == null: return {}
 	var ai: bool = main._solo_is_ai_unit(unit)
-	var r: Dictionary = await _step_effect(main, unit, false, {
+	var r: Dictionary = await _await_result("morale test", _step_effect.bind(main, unit, false, {
 		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
 		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
 		"land": true, "human_owner": not morale_wound_probes(main, unit).is_empty(),
-	}, str(opts.get("owner", main._roller_label(unit))))
+	}, str(opts.get("owner", main._roller_label(unit)))))
 	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
 	return r

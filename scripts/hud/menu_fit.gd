@@ -126,9 +126,10 @@ static func _page_moved_signal(owner: Node) -> Signal:
 
 
 ## Queues fit whenever the signal source(owner) gives fires, while owner is in the tree: connected on entering it,
-## disconnected on leaving it, so no signal outlives owner.
+## disconnected on leaving it, so no signal outlives owner. A lambda per owner, not _queue.bind: Godot counts every
+## bind of one function as the same connection, so only the first page would follow a shared signal.
 static func _follow(owner: Node, source: Callable, fit: Callable) -> void:
-	var follow := _queue.bind(owner, fit)
+	var follow := func() -> void: _queue(owner, fit)
 	var hook := func() -> void:
 		var fired: Signal = source.call(owner)
 		if not fired.is_null() and not fired.is_connected(follow):

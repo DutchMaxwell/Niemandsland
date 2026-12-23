@@ -167,6 +167,13 @@ impl Book {
         }
     }
 
+    /// Tough(X)+ threshold for Disintegrate and Obliterate: 9 in skirmish from 199, 3 otherwise.
+    pub fn tough_threshold_at(&self, rules_epoch: u32) -> i64 {
+        if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && matches!(self.system, "gff" | "aofs")
+        { 9 } else { 3 }
+    }
+
     /// The edge band an Ambush arrival must land within at `rules_epoch`, in inches: `None` below the book's epoch or
     /// when the book keeps the anywhere arrival.
     pub fn ambush_edge_band_at(&self, rules_epoch: u32) -> Option<f64> {
