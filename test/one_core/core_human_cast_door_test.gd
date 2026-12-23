@@ -747,7 +747,7 @@ func test_moved_host_with_joined_caster_hero_measures_pierce_from_moved_spot(
 
 
 ## Rules-must-log: a Spell Accumulator battery boosting a core-resolved player cast emits its lend line.
-## PLANT: remove `_solo_log_accumulator_lends` from `_run_human_cast_core` -> red.
+## The core writes it (`say_lends`). PLANT: remove its call for the boost payers in `tray_cast` -> red.
 func test_spell_accumulator_boost_logs_lend_line(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
 	var seer := _unit(
@@ -792,6 +792,7 @@ func test_spell_accumulator_boost_logs_lend_line(timeout := 120000) -> void:
 		. override_failure_message("missing Spell Accumulator lend line: %s" % log)
 		. contains("Spell Accumulator: Battery lends 1 token(s) to Seer")
 	)
+	assert_int(log.count("Spell Accumulator: ")).override_failure_message("said twice: %s" % log).is_equal(1)
 
 
 ## Rules-must-log: a hotseat human foe with tokens out of 18" reach keeps `open = true` so the core emits the no-interference line.

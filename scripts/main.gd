@@ -6132,26 +6132,6 @@ func _solo_log_shaken_lenders(slot: int) -> void:
 				str(ed["rule"]), lender.get_name()], slot == solo_controller.ai_slot)
 
 
-## Rules-must-log (DAT-16a): a Spell Accumulator battery that paid into this cast names itself,
-## who lent and how many tokens — wording close to the core's cast event (sim.rs). Plain casters
-## lending their own tokens are not this rule's business and stay unlogged here.
-func _solo_log_accumulator_lends(draws: Array, caster_name: String) -> void:
-	if battle_log == null:
-		return
-	for d in draws:
-		var dd := d as Dictionary
-		var lender := dd["unit"] as GameUnit
-		if lender == null:
-			continue
-		var is_battery: bool = lender.has_special_rule("Spell Accumulator") \
-				or not RulesRegistry.unit_rules_of_primitive(lender, "Spell Accumulator").is_empty()
-		if not is_battery:
-			continue
-		_log_rule_event(BattleLog.Category.COMBAT,
-			"Spell Accumulator: %s lends %d token(s) to %s" % [
-				lender.get_name(), int(dd["tokens"]), caster_name])
-
-
 ## MECHANICAL token effect (maintainer 2026-07-22: buff/debuff tokens were decoration — the real
 ## dice never read them). A placed token with modifier data now registers hit_mod/def_mod on the
 ## unit; the hit path (_solo_hit_mod_info) and the defense seam (_solo_defense_parts) read it,
@@ -9811,7 +9791,6 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
 				("s" if payers.size() == 1 else ""), int(cast["boost"]), ("" if int(cast["boost"]) == 1 else "s"),
 				AiSpell.cast_target(int(cast["boost"]), 0, base_target), _solo_aura_pool_note()])
-			_solo_log_accumulator_lends(cast["boost_sources"], member.get_name())
 	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
 	var effect_kind := str((entry.get("effect", {}) as Dictionary).get("kind", ""))
