@@ -3525,9 +3525,7 @@ fn protection_defense(
             let id = Feat::Protection.id(attack, state.key(host));
             f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
         });
-    if probe.is_none() && !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch);
-    }
+    if probe.is_none() && !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let mut def = ctx_live(base, statics, state, ti, melee, epoch);
     def.protection_choice = probe.map(|(index, _)| index);
@@ -3557,9 +3555,7 @@ fn protection_defense(
         def.regen_groups[0] = def.regen_target;
         def.regen_names[0] = "regeneration";
     }
-    if def.protection_choice.is_some() {
-        def.regen_feat = 5;
-    } else {
+    if def.protection_choice.is_some() { def.regen_feat = 5; } else {
         if def.regen_groups[1] > 0 && def.regen_groups[3] == 0 {
             def.regen_groups.copy_within(1..3, 2);
             def.regen_names.copy_within(1..3, 2);
