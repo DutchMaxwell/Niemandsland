@@ -35,9 +35,10 @@ static func stage_dir() -> String:
 	return "user://nml_core/%s/" % ver
 
 
-## Copies every FILES entry from res:// into `dir` unless a byte-identical copy is
-## there (a size compare kept the old file when a re-export changed one digit). Returns the number of files written; a missing source is skipped with one
-## warning (the core then declines that game loudly — never silently).
+## Copies every FILES entry from res:// into `dir` unless a byte-identical copy is there (a size
+## compare kept the old file when a re-export changed one digit). Returns the number of files
+## written; a missing source is skipped with one warning (the core then declines that game loudly,
+## never silently).
 static func stage(dir: String) -> int:
 	var written := 0
 	for rel in FILES:
