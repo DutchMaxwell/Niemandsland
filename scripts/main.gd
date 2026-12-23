@@ -2860,7 +2860,8 @@ func _solo_end_round() -> void:
 func _solo_start_round_and_open() -> void:
 	# Live and resumed rounds both await recovery and placement (GF 3.6.1 p.2, Ambush).
 	# Asking earlier would miss new arrivals and let the AI act while the player is still choosing.
-	await _solo_round_start(opr_army_manager.current_round)
+	if not await _solo_round_start(opr_army_manager.current_round):
+		return
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
 	# Only the new opener can owe an AI activation here. Discard any replies from the previous round.
@@ -3612,7 +3613,10 @@ func _hotseat_end_round() -> void:
 		opener = core_opener
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
+	var generation := _ambush_generation
 	await _hotseat_start_round(opener)
+	if generation != _ambush_generation:
+		return
 	# 3.6 gate fix: the new round's opener holds the token, and online the guest must know it — the
 	# round-advance push carries the number, not the token. Without this the guest kept the previous
 	# side's token and would refuse the opener its own first activation.
@@ -11315,9 +11319,9 @@ func _on_solo_round_advanced(_round_number: int) -> void:
 ## any activation and AWAITED by its caller (finding 4: reserves are on the table and the prompt resolved before the
 ## opener activates). The rules core names the beat order (`round_start_beats`); the table runs each beat. The callers
 ## run it after advance_round, so the round is >= 2 (Ambush: "at the start of any round after the first").
-func _solo_round_start(round_number: int) -> void:
+func _solo_round_start(round_number: int) -> bool:
 	if solo_ai_slots.is_empty() and not _solo_both_ai:
-		return
+		return false
 	if solo_controller != null:
 		solo_controller.reset_round_claims()   # albtraum v2: the overkill ledger never outlives a round
 	var generation := _ambush_generation
@@ -11335,11 +11339,12 @@ func _solo_round_start(round_number: int) -> void:
 						_solo_set_active_side(slot)
 					await _solo_alternate_ambush_arrivals(round_number)
 					if generation != _ambush_generation:
-						return
+						return false
 			"reinforcement":   # the core's arrivals, losses and AI withdrawals
 				await _reinforcement_round_start(round_number)
 			_:
 				push_error("round start: the rules core named an unknown beat '%s'" % beat)
+	return generation == _ambush_generation
 
 
 # === Reinforcement (army-book v3.5.3) ==========================================================
@@ -11914,9 +11919,7 @@ func _solo_await_resolution_idle(what: String) -> void:
 ## click; "Keine mehr" keeps the rest waiting this round. The ✓ click detects which reserve units
 ## newly stand on the table and clears their flags. Returns the placed units ([] = waiting).
 func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
-	# NML-1089: never open on top of an unresolved volley. In the maintainer's round-2 log this
-	# question — and its ANSWER — landed between "Custodian Brothers saves on 6+" and the defender's
-	# dice, so the reserve step interleaved with a shot that had not been resolved yet.
+	# Finish the volley, including its answer, before offering placement.
 	var generation := _ambush_generation
 	await _solo_await_resolution_idle("Ambush arrival")
 	if generation != _ambush_generation:

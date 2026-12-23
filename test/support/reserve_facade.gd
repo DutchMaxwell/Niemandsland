@@ -140,3 +140,8 @@ static func start_round(main: Node, opener: int) -> void:
 
 static func solo_round_start(main: Node, round_number: int) -> void:
 	main._solo_round_start(round_number)
+
+
+## Begin the solo round through the caller that also chooses who activates first.
+static func solo_round_and_opener(main: Node) -> void:
+	main._solo_start_round_and_open()

@@ -200,6 +200,21 @@ func test_save_during_placement_restores_without_the_old_question() -> void:
 		assert_bool(await _t.start(restored)).is_true()
 
 
+func test_solo_replacement_does_not_open_the_old_round() -> void:
+	await _table("S", 1)
+	Reserve.solo_round_and_opener(_t.main)
+	await _t.runner.simulate_frames(4)
+	assert_bool(Reserve.prompt_open(_t.main)).is_true()
+	# Replace the round between the prompt and the next frame, as on a load.
+	_t.main.save_manager.table_replacing.emit()
+	_t.main.opr_army_manager.rule_state["replied_ids"] = {_mine.unit_id: 2}
+	await _t.runner.simulate_frames(4)
+	assert_bool(Reserve.prompt_open(_t.main)).is_false()
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+	assert_bool(_t.main.opr_army_manager.rule_state["replied_ids"].has(_mine.unit_id)) \
+		.override_failure_message("The old opener cleared the new table's reply history.").is_true()
+
+
 func test_guest_waits_for_host_then_uses_the_turn() -> void:
 	await _table("G", 2)
 	_t.net.command_received.emit("ambush_placing", {"slot": 2}, 1)
