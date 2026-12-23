@@ -12855,6 +12855,18 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
     }
 }
 
+/// GF v3.6.1 p.2 Caster(X), the speed spells' "next time the effect would apply": what `c` just put on the activating unit `si`
+/// (`cast_buffs` from `landed` on) counts for the move of this activation. The record carries no inches (a captured one rides
+/// `bands`), so the board after the cast has the wider bands.
+fn own_speed_spell(statics: &[UnitStatic], next: &mut State, si: usize, c: &CastInput, landed: usize) {
+    let spells = next.roster.index.get(c.caster.as_str()).map_or(&[][..], |&u| &statics[next.roster.profile[u]].spells);
+    let speed = spells.iter().find(|s| s.name == c.spell).map(|s| (s.modifier.advance_in, s.modifier.rush_in));
+    if let Some((advance, rush)) = speed.filter(|_| next.cast_buffs[landed..].iter().any(|b| b.0 == si)) {
+        let b = &mut next.bands[si];
+        (b.advance, b.rush, b.charge) = (b.advance + advance, b.rush + rush, b.charge.map(|r| r + rush));
+    }
+}
+
 /// CC-7b: the rules-3.6 "applied facets" clauses the table's old spell-damage resolver applied (deleted with one-core-cast D5), in table order.
 fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx, state: &State, ti: usize) -> Vec<String> {
     let has = |name: &str| crate::rules::has_special_rule(&spell.weapon_rules, name);
@@ -16170,9 +16182,13 @@ fn resolve_with(
             }
             for (k, c) in casts.into_iter().enumerate() {
                 let debits = cast_payments.get(k).map_or(&[][..], |p| p.as_slice());
+                let landed = next.cast_buffs.len();
                 if tray_cast(statics, &mut next, si, &c, debits, cover, seams, tray, shot) == CastEnd::Hit {
                     tray.note_cast_refused(c.seq, "casts are not resolved by the core yet".into());
                     break;
+                }
+                if casts_only && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                    own_speed_spell(statics, &mut next, si, &c, landed);
                 }
             }
             if !side_up(&next, si, seams) {
