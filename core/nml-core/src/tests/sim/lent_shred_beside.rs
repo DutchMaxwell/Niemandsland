@@ -47,7 +47,6 @@ fn attack(case: Case, epoch: u32, cast: bool, own: bool, printed: bool) -> (i64,
     }
     let spells = registries().spells_for(book.0, caster).to_vec();
     let cost = spells.iter().find(|s| s.name == spell).unwrap_or_else(|| panic!("{caster} has no {spell}"));
-    let spent = cost.beneficiary != "attackers";
     let target = if cost.beneficiary == "attackers" { "b" } else { "a" };
     let c = CastInput { caster: "ah".into(), spell: spell.into(), targets: vec![target.into()], base: 4, threshold: cost.threshold, once: true, ..Default::default() };
     statics[1].spells = spells;
@@ -75,7 +74,7 @@ fn attack(case: Case, epoch: u32, cast: bool, own: bool, printed: bool) -> (i64,
     let go = Input::Intent { kind: if charge { CHARGE } else { HOLD }, shoot: on(!charge), split: None, charge: on(charge),
         no_step: true, no_defender_step: true, teleport: None };
     let (after, lines) = play(&st, "a", vec![Input::Begin, go]);
-    assert!(!cast || !spent || after.buffs.iter().all(Vec::is_empty), "{case:?}: the attack used the spell up: buffs={:?}", after.buffs.iter().map(Vec::len).collect::<Vec<_>>());
+    assert!(!cast || after.buffs.iter().all(Vec::is_empty), "{case:?}: the attack used the spell up: buffs={:?}", after.buffs.iter().map(Vec::len).collect::<Vec<_>>());
     let left = after.wounds[2].first().copied().unwrap_or(0);
     assert!(after.alive[2] > 0, "{case:?}: target died (left={left}), lines={:?}", lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>());
     (99 - left, lines.into_iter().map(|l| l.text).filter(|l| l.contains("Shred")).collect())
