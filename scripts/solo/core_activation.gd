@@ -1647,6 +1647,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		_charge_landing = prev_cl or is_charge
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
 		_charge_landing = prev_cl
+		if _tables != table_no: main._solo_stage_end(); return {"step": "cancelled"}   # a Split unit waited for its place, and said so
 		if not cx.is_empty() and bool(cx["pre_due"]):
 			_cast_leg_end(main, cx)
 		# R5: a Spot pick the core refuses (the unit moved since) is said and dropped; the core then spots the nearest.
@@ -3864,6 +3865,11 @@ static func _land_buffs(main, gu: GameUnit, d: Dictionary) -> void:
 			spend.append(hit[0])
 			pool.erase(hit[0])   # equal records are interchangeable: the next entry takes the next one
 	main._solo_spend_records(gu, spend)
+	# A lent rule for the move after a volley stays until its player has taken that move (role "offered"), the unit starts again or the round ends (both the core's).
+	for rd in pool.filter(func(r: Dictionary) -> bool: return d.get("buffs_offered", []).has([str(r.get("spell", "")), str(r.get("scope", ""))])):
+		rd["offered"] = true
+		main._broadcast_spell_mods(gu)
+		main._solo_mirror_spell_state()
 
 
 ## Landing lane (PLAN H): the once-records the TABLE placed between the capture and the core's call are not on the board the core
@@ -6475,6 +6481,14 @@ static func note_exit(gu: GameUnit, transport: GameUnit) -> void:
 		spots[n] = [n.global_position, n.rotation.y]
 	_sessions[gu.unit_id].merge({"exit_spots": spots, "exit_from": transport}, true)
 	(_sessions[gu.unit_id]["transcript"] as Array).append({"t": "exited"})
+
+
+## True when `unit` is not on this table any more: a load replaced it while something waited. Says so.
+static func left_behind(main, unit: GameUnit) -> bool:
+	if main.opr_army_manager.get_game_unit_by_id(unit.unit_id) == unit:
+		return false
+	_say_cut(main, unit)
+	return true
 
 
 ## A load replaced the table while `unit`'s action or rule waited. This table only: the old one says nothing to the host any more.

@@ -15,7 +15,7 @@ const INCH := 0.0254
 const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_updated"],
 	["turn_state_received", "_on_turn_state_received"], ["command_received", "_on_network_command"],
 	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
-	["player_disconnected", "_on_player_left"]]
+	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
 static var pins: Array[int] = []

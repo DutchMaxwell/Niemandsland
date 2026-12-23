@@ -95,6 +95,8 @@ pub enum Role {
     Defense,
     Speed,
     Range,
+    /// A lent rule for a move the core offered its player after a volley, `TableMod::offered`: the table asks when the offer ends.
+    Offered,
 }
 
 /// `AiSpell.mods_for` ai_spell.gd:364-400, one record.
@@ -121,6 +123,7 @@ pub fn matches(r: &LiveMod, role: Role, melee: bool) -> bool {
         Role::Speed => r.move_mod != 0,
         // Mirrors `AiSpell.mods_for`'s "range" arm (ai_spell.gd:496-498): no `attackers` filter, scope-filtered above.
         Role::Range => r.range_in != 0,
+        Role::Offered => false,
     }
 }
 
@@ -145,6 +148,8 @@ pub struct TableMod {
     pub duration: String,
     /// `used` — from `EPOCH_73_V36` an unused once Regeneration grant is kept by the spend pick.
     pub used: bool,
+    /// `offered` — the core named the record in a delta's `buffs_offered`.
+    pub offered: bool,
 }
 
 /// A mechanical table record keeps the full beneficiary and duration strings
@@ -305,6 +310,7 @@ pub fn table_role(name: &str) -> Option<Role> {
         "speed" => Role::Speed,
         "grant" => Role::Grant,
         "grant_vs" => Role::GrantVs,
+        "offered" => Role::Offered,
         _ => return None,
     })
 }
@@ -333,6 +339,7 @@ pub fn table_matches(r: &TableMod, role: Role, melee: bool, spell: bool) -> bool
         Role::Grant => !r.attackers && !r.grants_rule.is_empty(),
         Role::GrantVs => r.attackers && !r.grants_rule.is_empty(),
         Role::Ap => false,
+        Role::Offered => r.offered,
     }
 }
 
