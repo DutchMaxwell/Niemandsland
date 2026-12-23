@@ -1408,6 +1408,8 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 	if option.is_empty():
 		return false
 	var kind := id.get_slice(":", 0)
+	if kind == "feat":
+		return option in ["use", "keep"] and options.has(option)
 	if kind == "post_melee" and id.ends_with(":target"):
 		return option == "auto" or options.has(option)
 	if kind in ["push_to", "push_replace", "post_melee", "mind_control"]:
@@ -1499,7 +1501,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var table_no := _tables
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
-		if not ai and step > 0 and (_tables != table_no or main.opr_army_manager.current_round != round_no
+		if step > 0 and (not ai or str(r.get("id", "")).begins_with("feat:")) and (
+				_tables != table_no or main.opr_army_manager.current_round != round_no
 				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))):
 			var line := "%s's action is cut short and has no effect: " % unit.get_name()
 			if _tables != table_no or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
