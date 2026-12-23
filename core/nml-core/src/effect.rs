@@ -21,6 +21,8 @@ pub struct EffectHitsArgs {
     pub ap: i64,
     pub melee_defense: bool,
     pub human_owner: bool,
+    /// Separate from wound allocation. None plays automatically, an empty string asks.
+    pub protection: Option<String>,
 }
 
 impl Default for EffectHitsArgs {
@@ -40,6 +42,7 @@ impl EffectHitsArgs {
             ap: 0,
             melee_defense: true,
             human_owner,
+            protection: human_owner.then(String::new),
         }
     }
 }
@@ -124,7 +127,9 @@ pub fn step_effect_hits(
     };
     let choice_id = format!("wound_alloc:effect:{key}:0");
     let reached: RefCell<Vec<WoundChoice>> = RefCell::new(Vec::new());
+    let mut protection = None;
     let resolve = |tray: &mut Tray| {
+        crate::sim::offer_protection(state, ti, "effect", seams.rules_epoch, args.protection.as_deref(), tray);
         if args.human_owner {
             tray.offer_wound_alloc(choice_id.clone(), parsed_choice.clone());
         }
@@ -138,10 +143,25 @@ pub fn step_effect_hits(
             seams,
             tray,
         );
+        protection = tray.feed().and_then(|f| f.free_choices.first().cloned());
         *reached.borrow_mut() = tray.feed().map(|f| f.wound_choices.clone()).unwrap_or_default();
         (next, shot, wounds, spent)
     };
-    match step_with(supplied, resolve, |(_, s, _, _)| &s.rolls) {
+    let step = step_with(supplied, resolve, |(_, s, _, _)| &s.rolls);
+    // Speculative dice beyond the supplied prefix cannot open a question.
+    if let Some(c) = protection.filter(|_| !matches!(step, Step::Refused { .. })) {
+        if let Some((_, owner)) = c.reached.filter(|(at, _)| *at <= supplied.len()) {
+            if let Some(bad) = c.bad {
+                return (EffectStep::Refused(bad), None);
+            }
+            if c.answer.is_none() {
+                return (EffectStep::NeedChoice {
+                    id: c.id, options: c.hints, owner, wounds: 0, lines: c.lines, landings: c.landings,
+                }, None);
+            }
+        }
+    }
+    match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } => (
             EffectStep::NeedRoll { index, faces, kind, count, target, owner, lines, landings },
             None,

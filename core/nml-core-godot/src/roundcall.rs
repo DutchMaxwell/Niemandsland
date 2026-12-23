@@ -245,8 +245,9 @@ pub fn effect_args_of(opts: &VarDictionary) -> (EffectHitsArgs, Option<u32>) {
     let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
     let epoch = opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok());
     let human_owner = flag("human_owner", false);
+    let protection = opts.get("protection").map(|v| plain::text(&v));
     if text("source", "") == "trap" {
-        return (EffectHitsArgs::mission_trap(human_owner), epoch);
+        return (EffectHitsArgs { protection, ..EffectHitsArgs::mission_trap(human_owner) }, epoch);
     }
     (
         EffectHitsArgs {
@@ -256,6 +257,7 @@ pub fn effect_args_of(opts: &VarDictionary) -> (EffectHitsArgs, Option<u32>) {
             hits: int("hits", 0),
             ap: int("ap", 0),
             melee_defense: flag("melee_defense", true),
+            protection,
             human_owner,
         },
         epoch,

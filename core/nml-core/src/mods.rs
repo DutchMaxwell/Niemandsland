@@ -872,6 +872,62 @@ pub fn spend_once_except(
             }
         }
     }
+    sync_lent(state, i);
+}
+
+/// The rules a game can lend a unit, one sorted list per army book (`Profiles::lend`): what the casters among `profiles` can
+/// cast and what the printed Buffs of its units give. A rule lent for shooting or for melee only stays with its readers, and so
+/// do one lent to whoever attacks the unit and one that changes the inches of a move: the board's bands and
+/// `sim::solo_move_grant_mods` read those. `sync_lent` finds no entry for a rule that is not in here. Empty below 199.
+pub fn lent_by_spells(reg: &mut crate::Registries, profiles: &crate::state::Profiles, rules_epoch: u32) -> Vec<Vec<String>> {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return Vec::new();
+    }
+    reg.set_rules_epoch(rules_epoch); // `RulesMap::lookup` answers with the row of the game's epoch
+    let caster = |p: &crate::state::Profile| ["Caster", "Caster Group"].iter().any(|r| crate::rules::has_special_rule(&p.special_rules, r));
+    let mut books: std::collections::BTreeMap<(&String, &String), std::collections::BTreeSet<String>> = Default::default();
+    for p in &profiles.list {
+        let mut lent = crate::unit::buff_lends(reg, p, rules_epoch);
+        if caster(p) {
+            lent.extend(reg.spells_for(&p.game_system, &p.faction_folder).iter()
+                .filter(|s| s.beneficiary != "attackers" && s.scope.is_empty() && !s.grants_rule.is_empty())
+                .map(|s| s.grants_rule.clone()));
+        }
+        books.entry((&p.game_system, &p.faction_folder)).or_default()
+            .extend(lent.iter().map(|g| crate::rules::movement_rule_base_name(g).to_string()));
+    }
+    for ((system, faction), lent) in &mut books {
+        let book = reg.rules_for(system);
+        lent.retain(|rule| rule != "Swift" && book.lookup(faction, rule).is_none_or(|e| e.move_band_mods() == (0.0, 0.0)));
+    }
+    books.into_values().filter(|r| !r.is_empty()).map(|r| r.into_iter().collect()).collect()
+}
+
+/// Puts a record on unit `i` in play. A rule it lends is the unit's own from here on.
+pub fn place(state: &mut State, i: usize, record: LiveMod) {
+    state.buffs[i].push(record);
+    sync_lent(state, i);
+}
+
+/// Moves `i`, its host and the joined heroes to the entries that carry exactly the rules their records lend now
+/// (`Profiles::lend`). Called where such a record comes or goes; a table without lent entries is left alone.
+pub fn sync_lent(state: &mut State, i: usize) {
+    if !state.profiles.has_lent_entries() {
+        return;
+    }
+    let host = state.attached_to[i].unwrap_or(i);
+    let chain: Vec<usize> = std::iter::once(host).chain(state.attached[host].iter().copied()).collect();
+    let rules: std::collections::BTreeSet<&str> = chain.iter().flat_map(|&u| &state.buffs[u])
+        .filter(|r| !r.attackers && r.scope.is_empty() && !r.grants_rule.is_empty())
+        .map(|r| crate::rules::movement_rule_base_name(&r.grants_rule)).collect();
+    let entry = |u: usize| {
+        let printed = *state.profiles.index.get(state.key(u))?;
+        Some((u, rules.iter().fold(printed, |e, rule| state.profiles.lent_entry(e, rule).unwrap_or(e))))
+    };
+    let entries: Vec<(usize, usize)> = chain.iter().filter_map(|&u| entry(u)).filter(|&(u, e)| state.roster.profile[u] != e).collect();
+    for (u, e) in entries {
+        Rc::make_mut(&mut state.roster).profile[u] = e;
+    }
 }
 
 #[cfg(test)]

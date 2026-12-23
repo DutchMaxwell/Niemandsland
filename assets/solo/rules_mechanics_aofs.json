@@ -7833,7 +7833,19 @@
      "range_in": 12,
      "once": true
     },
-    "since_epoch": 112
+    "since_epoch": 112,
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Versatile Warrior",
+      "target": "friendly",
+      "max_targets": 3,
+      "range_in": 12,
+      "once": true
+     }
+    }
    },
    "Warding": {
     "primitive": "Regeneration",
@@ -9985,6 +9997,18 @@
      "grants": "Enhanced Raider"
     },
     "since_epoch": 176
+   },
+   "Melee Slayer": {
+    "primitive": "Melee Slayer",
+    "rated": false,
+    "book_version": "3.6.1",
+    "since_epoch": 199,
+    "params": {
+     "ap_bonus": 2,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "charge_only": true
+    }
    },
    "Precision Fighter Aura": {
     "primitive": "Shot Modifier",

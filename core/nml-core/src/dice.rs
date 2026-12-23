@@ -402,6 +402,9 @@ impl Tray {
     pub fn interference(&mut self, id: &str, pool: i64, owner: &str) -> Option<i64> {
         let feed = self.feed.as_mut()?;
         let c = feed.interference_choices.iter_mut().find(|c| c.id == id)?;
+        if c.reached.is_some() && c.answer.is_none() {
+            return None; // asked where it was first reached (split fire asks for every target before the first die)
+        }
         c.reached = Some((feed.next, pool, owner.to_string()));
         c.order = feed.choice_seq;
         feed.choice_seq += 1;
@@ -965,6 +968,8 @@ pub struct ShootResult {
     /// The skirmish Blast spread in melee: each neighbour a strike's spill wounded, once, with its living models and wounds
     /// left before (`sim::land_blast_spill`), kept until the melee's own morale test is done. Never absorbed.
     pub melee_spilled: Vec<(usize, i64, i64)>,
+    /// Wounding Blast spill landings per `(attacker, neighbour)` in this activation, numbering `wound_alloc:<attacker>:<target>:blast:<k>`. Never absorbed.
+    pub blast_alloc_n: Vec<(usize, usize)>,
     /// WAVE 3 — the family's alias/boost arm ACTUALLY lowered a save target
     /// this activation (main.gd's `ap < ap_before` guard), as read by
     /// `save_batch`; the orchestrators turn it into the rules-must-log line.
@@ -1021,6 +1026,8 @@ pub struct ShootResult {
     /// own shot only): the table wounds the firer there, ahead of the "fires" line. The sim lands them on the
     /// bearer (`sim::land_hazardous_self`, GF Goblin Reclaimers v3.6.1, Hazardous); below the gate they are ignored.
     pub hazardous_self: Vec<HazardousSelf>,
+    /// Hosts covered for a Hazardous attack. None groups split fire, Some(seq) groups one spell's targets.
+    pub hazardous_protected: Vec<(usize, Option<i64>)>,
     /// What the Counter half of a defender's attack spent on marker tokens, for the half that follows it (`sim::melee_markers`).
     pub counter_markers: Option<AttackMarkers>,
 }
@@ -3451,6 +3458,13 @@ pub(crate) fn ignore_batch(
     tray: &mut Tray,
     rolls: &mut Vec<Roll>,
 ) -> i64 {
+    ignore_with_protection(pool, bypass, joined, def, def_owner, tray, rolls).0
+}
+
+/// Return whether Protection Feat actually rolled. An earlier save may leave it unused.
+pub(crate) fn ignore_with_protection(
+    pool: i64, bypass: i64, joined: i64, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>,
+) -> (i64, bool) {
     let bypass = bypass.max(0);
     if pool.max(0) + bypass > 0 && !def.regen_note.is_empty() {
         say_rule(tray, "ignore", def.side, || format!("{def_owner} — {}", def.regen_note));
@@ -3479,8 +3493,10 @@ pub(crate) fn ignore_batch(
             // a bypass weapon at a group not named Regeneration: its wounds join the pool and the group still rolls them
             say_rule(tray, "ignore", def.side, || format!("{def_owner}: {joined} wound{} ignore only Regeneration — {} still rolls", if joined == 1 { "" } else { "s" }, display_ignore_name(name)));
         }
-        return bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
+        let left = bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
+        return (left, pool > 0 && def.regeneration && name == Feat::Protection.name());
     }
+    let mut rolled = false;
     // Keep every ordinary slot. The optional group joins after Regeneration,
     // when bypass wounds return and only wounds still needing a roll remain.
     let groups = || def.regen_groups.iter().copied().zip(def.regen_names).take(1)
@@ -3518,9 +3534,10 @@ pub(crate) fn ignore_batch(
                 continue;
             }
         }
+        rolled |= pool > 0 && name == Feat::Protection.name();
         pool = roll_ignore_group(pool, target, name, def, def_owner, tray, rolls);
     }
-    if joined { pool } else { pool + bypass }
+    (if joined { pool } else { pool + bypass }, rolled)
 }
 
 /// Block B13 — Retaliate(X)'s saves on the tray, `retaliate_saves_with_tray`
@@ -4077,8 +4094,8 @@ pub fn resolve_melee_leg_wipe(
                 say_rule(tray, "unstoppable", sh.att.side, || "Unstoppable: negative to-hit modifiers ignored".into());
             }
             if sh.att.versatile_latched
-                && charging
-                && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch))
+                && (sh.att.versatile_always
+                    || charging && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch)))
                 && (p.versatile_attack || sh.att.versatile_grant)
             {
                 if !sh.att.fatigued {

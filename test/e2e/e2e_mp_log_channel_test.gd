@@ -144,6 +144,7 @@ func _logged_containing(needle: String) -> int:
 ## broadcasts nothing. The line IS the whole event, so a guest whose log does not get it watches
 ## NACHTMAHR answer an activation that never appears in their record.
 func test_the_pass_line_reaches_the_guest(timeout := 120000) -> void:
+	_fake.is_host = true
 	var carrier := _register(1, "Wachtturm", HUMAN_LINE)
 	carrier.unit_properties["special_rules"] = ["Delayed Action"]
 	_row(1, "Grenzer", 1, HUMAN_LINE)
@@ -160,6 +161,7 @@ func test_the_pass_line_reaches_the_guest(timeout := 120000) -> void:
 
 
 func test_a_refused_pass_says_so_on_both_screens(timeout := 120000) -> void:
+	_fake.is_host = true
 	# Rules-must-log covers non-application: an opponent who only sees "nothing happened" cannot tell
 	# a refused rule from a missing one. Here the carrier's side is NOT outnumbered, so the rule is
 	# refused — with its reason.

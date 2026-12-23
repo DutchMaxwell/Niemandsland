@@ -50,6 +50,7 @@ const SHAPES := {
 	"post_melee:*:step": {"scenario": "defender_step", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*:target": {"scenario": "defender_target", "seats": ["solo", "hotseat", "online"]},
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
+	"reckless_piercing:*": {"scenario": "reckless_piercing", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:ap": {"scenario": "spot_markers_ap", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:tag": {"scenario": "tag_marker", "seats": ["solo", "hotseat", "online"]},
@@ -73,6 +74,7 @@ const KNOWN_GAPS := {
 		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
 		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
+	"wound_alloc:*:*:blast:*": {"scenario": "blast_spill_alloc", "why": "the table offers it in the follow-up change"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
@@ -257,6 +259,12 @@ func _probe(scenario: String) -> Dictionary:
 			var wall := _unit(1, "Wall", 12.0)
 			return {"ids": CoreActivation.pending_choices(_main, gun, _shoot(wall)),
 				"want": "wound_alloc:%s:%s:0" % [gun.unit_id, wall.unit_id]}
+		"blast_spill_alloc":
+			var gun := _unit(2, "Mortar", 0.0, {"game_system": "gff"}, RIFLE.merged({"rules": ["Blast(3)"]}, true))
+			var wall := _unit(1, "Wall", 12.0, {"game_system": "gff"})
+			var near := _unit(1, "Near", 13.5, {"game_system": "gff"})
+			return {"ids": CoreActivation.pending_choices(_main, gun, _shoot(wall)),
+				"want": "wound_alloc:%s:%s:blast:0" % [gun.unit_id, near.unit_id]}
 		"surprise_alloc":
 			var lurker := _unit(2, "Lurker", 0.0, {"rules": ["Surprise Attack"]})
 			var camp := _unit(1, "Camp", 6.0)
@@ -308,6 +316,15 @@ func _probe(scenario: String) -> Dictionary:
 			var t := [{"t": "begin"}, {"t": "cast", "seq": 0, "caster": seer.unit_id, "open": true,
 				"pools": [[1, [[warden.unit_id, 2]]]], "targets": []}]
 			return {"ids": CoreActivation.pending_choices(_main, seer, t), "want": "interference:0:%s:1" % seer.unit_id}
+		"reckless_piercing":
+			var rash := _unit(1, "Rash", 0.0, {"game_system": "aof", "faction_folder": "daemons_of_war", "rules": ["Reckless Piercing"]})
+			assert_bool(CoreActivation.open_session(_main, rash)).is_true()
+			SoloHarness.instant(_main)   # the answer is the automatic one: no card, so the ask ends at once
+			CoreActivation.ask_reckless(_main, rash)   # asked at "Activate", not at a declared action
+			var asked: Array = (CoreActivation._sessions[rash.unit_id]["transcript"] as Array).map(
+				func(e: Dictionary) -> String: return str(e.get("id", "")))
+			CoreActivation.close_session(_main, rash.unit_id)
+			return {"ids": asked, "want": "reckless_piercing:%s" % rash.unit_id}
 		"spot_markers":
 			var spotter := _unit(1, "Spotter", 0.0)
 			var prey := _unit(2, "Prey", 12.0)
@@ -423,7 +440,9 @@ func test_every_choice_shape_the_core_builds_is_classified() -> void:
 
 
 func test_every_choice_kind_is_on_by_default_and_named() -> void:
-	var gap_kinds: Array = KNOWN_GAPS.keys().map(func(s: String) -> String: return s.get_slice(":", 0))
+	var shape_kinds: Array = SHAPES.keys().map(func(s: String) -> String: return s.get_slice(":", 0))
+	var gap_kinds: Array = KNOWN_GAPS.keys().map(func(s: String) -> String: return s.get_slice(":", 0)) \
+		.filter(func(k: String) -> bool: return not shape_kinds.has(k))
 	var off: Array = []
 	var unnamed: Array = []
 	for kind in _core_kinds():
@@ -529,10 +548,11 @@ func test_tag_target_probes_every_tag_name_at_every_seat() -> void:
 
 func test_every_pinned_gap_is_still_a_gap() -> void:
 	var fixed: Array = []
+	var shape_kinds: Array = SHAPES.keys().map(func(s: String) -> String: return s.get_slice(":", 0))
 	for shape in KNOWN_GAPS:
 		var row: Dictionary = KNOWN_GAPS[shape]
 		var kind := str(shape).get_slice(":", 0)
-		if CoreActivation.CHOICE_DEFAULT_ON.has(kind) or CoreActivation.choice_enabled(kind):
+		if not shape_kinds.has(kind) and (CoreActivation.CHOICE_DEFAULT_ON.has(kind) or CoreActivation.choice_enabled(kind)):
 			fixed.append("%s is ON by default now" % shape)
 		if not str(row["scenario"]).is_empty():
 			for seat in ["solo", "hotseat", "online"]:
@@ -600,11 +620,13 @@ func test_feat_probes_follow_the_human_for_each_attack_and_cast() -> void:
 		var a := _unit(1, "Guard", 0.0, {"rules": ["Precision Feat", "Piercing Feat", "Protection Feat"]})
 		var b := _unit(2, "Foe", 12.0, {"rules": ["Protection Feat"]})
 		var ids := CoreActivation.pending_choices(_main, a, _shoot(b))
+		assert_array(ids).contains(["feat:protection:hazardous:" + a.unit_id])
 		for kind in ["precision", "piercing", "takedown_shot"]:
 			assert_array(ids).contains(["feat:%s:shoot:%s" % [kind, a.unit_id]])
 		assert_bool(ids.has("feat:protection:shoot:%s" % b.unit_id)).is_equal(seat != "solo")
 		var t := [{"t": "intent", "charge": a.unit_id, "kind": AiDecision.Action.CHARGE}]
 		var melee := CoreActivation.pending_choices(_main, b, t)
+		assert_array(melee).contains(["feat:protection:hazardous:" + a.unit_id])
 		for kind in ["precision", "piercing", "takedown_strike", "protection"]:
 			var id := "feat:%s:melee:%s" % [kind, a.unit_id]
 			assert_array(melee).contains([id])
@@ -615,6 +637,7 @@ func test_feat_probes_follow_the_human_for_each_attack_and_cast() -> void:
 			{"t": "choice", "id": "feat:protection:cast0:%s" % a.unit_id, "option": "keep"},
 			{"t": "cast", "seq": 1, "caster": b.unit_id, "targets": [a.unit_id]}]
 		var asks := CoreActivation.pending_choices(_main, b, casts)
+		assert_bool(asks.has("feat:protection:backlash1:" + b.unit_id)).is_equal(seat != "solo")
 		assert_array(asks).contains(["feat:protection:cast1:%s" % a.unit_id])
 		assert_array(asks).not_contains(["feat:protection:cast0:%s" % a.unit_id])
 
@@ -701,6 +724,59 @@ func test_hero_alone_uses_precision_once_and_the_next_shot_stays_quiet() -> void
 	var second: Dictionary = core.step_activation(h, host.unit_id, probe, false)
 	core.release(h)
 	assert_str(str(second.get("step"))).override_failure_message(str(second)).is_equal("need_roll")
+
+
+func test_effect_hits_log_one_use_across_two_attacks(seat: String, test_parameters := [["computer"], ["player"], ["batch"]]) -> void:
+	_seat("solo")
+	var guard := _unit(2 if seat == "computer" else 1, "Guard", 12.0, {"game_system": "aof", "faction_folder": "saurians",
+		"models": 12, "rules": ["Protection Feat"]})
+	_main.seed_tray_rng(5)
+	SoloHarness.fast(_main, true)
+	SoloHarness.auto_saves(_main, true)
+	SoloHarness.instant(_main, seat != "player")
+	var hit := {"name": "Breath", "hits_dice": "", "hits": 4, "ap": 6}
+	var done := {}
+	var run := func() -> void:
+		done["r"] = await CoreActivation.run_effect_hits(_main, guard, hit)
+	run.call()
+	var asked := 0
+	var deadline := Time.get_ticks_msec() + 5000
+	while not done.has("r") and Time.get_ticks_msec() < deadline:
+		for card in _main.get_children():
+			if card is PromptCard and not card.is_queued_for_deletion() and card.title.ends_with("Protection Feat"):
+				asked += 1
+				card.animate = false
+				SoloHarness.instant(_main, true)
+				card.resolve(true)
+		await get_tree().process_frame
+	assert_bool(done.has("r")).is_true()
+	assert_int(asked).is_equal(1 if seat == "player" else 0)
+	assert_bool(bool(guard.unit_properties.get("ignore_feat_used_protection_feat", false))).is_true()
+	await CoreActivation.run_effect_hits(_main, guard, hit)
+	await _runner.simulate_frames(2)  # Let the dice log finish scrolling before the table closes.
+	var lines: Array = _main.battle_log.entries()
+	assert_int(lines.filter(func(line): return str(line.text).contains("uses Protection Feat")).size()).is_equal(1)
+	assert_int(lines.filter(func(line): return str(line.text).contains("spends its once-per-game ignore roll")).size()).is_zero()
+
+
+func test_effect_asks_the_owner_even_without_a_wound_allocation_choice() -> void:
+	_seat("hotseat")
+	var guard := _unit(1, "Guard", 12.0, {"game_system": "aof", "faction_folder": "saurians",
+		"models": 3, "rules": ["Protection Feat"]})
+	var core := DangerousHarness.core_node(_main)
+	var h := CoreActivation.capture(_main)
+	var hit := {"name": "Breath", "hits_dice": "", "hits": 1, "protection": "", "rules_epoch": 199}
+	var ask: Dictionary = core.step_effect_hits(h, guard.unit_id, hit, [[1]], "")
+	assert_str(ask.step).is_equal("need_choice")
+	assert_str(ask.get("owner", "")).is_equal(guard.unit_id)
+	assert_str(ask.get("id", "")).is_equal("feat:protection:effect:" + guard.unit_id)
+	hit.protection = "keep"
+	var kept: Dictionary = core.step_effect_hits(h, guard.unit_id, hit, [[1]], "")
+	assert_str(kept.step).is_equal("done")
+	assert_int(kept.get("wounds_landed", 0)).is_equal(1)
+	if kept.has("handle"):
+		core.release(kept.handle)
+	core.release(h)
 
 
 func test_feat_probes_cover_effect_hit_attacks_for_human_owners() -> void:

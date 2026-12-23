@@ -184,6 +184,7 @@ fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
         state.buffs[u] = kept;
         if !gone.is_empty() {
             out.push((state.key(u).to_string(), gone));
+            crate::mods::sync_lent(state, u);
         }
     }
     out
@@ -329,6 +330,14 @@ pub struct GrowthCarrier {
     pub attached: bool,
     pub shaken: bool,
     pub host_shaken: bool,
+    /// The rule asks for most models (`growth_needs_most`) and most living models of the unit do not have it.
+    pub minority: bool,
+}
+
+/// The Growth Markers rules that open with "If most models in this unit have this rule" (GF / AoF army books 3.6.1), from
+/// `EPOCH_199_MARK_GRANTS`. Precision and Piercing Growth and Frenzy have no such words: one carrier is enough.
+pub fn growth_needs_most(rule: &str, epoch: u32) -> bool {
+    crate::acts::rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(rule, "Defensive Frenzy" | "Fortified Growth")
 }
 
 /// GF Alien Hives 3.6.1, Piercing Growth. One ordered rule entry on one carrier.
@@ -344,6 +353,8 @@ pub fn growth_round_award(
     }
     Some(if carrier.shaken || (carrier.attached && carrier.host_shaken) {
         ("shaken", before)
+    } else if carrier.minority {
+        ("minority", before)
     } else if before >= cap {
         ("cap", before)
     } else {
