@@ -8,7 +8,7 @@ use super::*;
 /// Defense 4, whose own EV-best is AP(+1)). One act per unit per round makes
 /// the round stamp the activation latch, so the two split volleys are two
 /// volleys of ONE activation.
-fn watchborn_volley_line() -> (State, Vec<UnitStatic>) {
+pub(super) fn watchborn_volley_line() -> (State, Vec<UnitStatic>) {
     let rifle = |name: &str| ShootProfile {
         name: name.into(),
         attacks: 8,
@@ -71,7 +71,7 @@ fn watchborn_volley_line() -> (State, Vec<UnitStatic>) {
 
 /// One activation, two volleys: split fire aims Rifle A at "b" and Rifle B
 /// at "c" (the split list's order makes b the FIRST eligible attack).
-fn watchborn_split_action() -> Action {
+pub(super) fn watchborn_split_action() -> Action {
     Action {
         kind: HOLD,
         unit: "a".into(),
