@@ -2108,4 +2108,5 @@ mod unstoppable_range_cuts_193;
 mod mind_control_choice;
 mod spell_weapon_rules_361;
 mod spell_model_target;
+mod split_fire_once_rules;
 mod effect_hits_live_defense;
