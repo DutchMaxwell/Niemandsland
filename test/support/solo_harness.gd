@@ -974,3 +974,21 @@ static func set_new_board_asked(main: Node, record: Dictionary) -> void:
 ## This table proposed Automatic and waits for the other one.
 static func rules_proposal_pending(main: Node) -> bool:
 	return main._rules_proposal_pending
+
+
+## The round-1 Rapid Ambush beat, as the battle's start runs it.
+static func rapid_ambush_round_one(main: Node) -> void:
+	await main._solo_rapid_ambush_round_one()
+
+
+static func set_growth_owed(main: Node) -> void:
+	main._solo_growth_one_owed = true
+
+
+static func growth_owed(main: Node) -> bool:
+	return main._solo_growth_one_owed
+
+
+## The player's free placement after deploying (Vanguard): its ring and what it remembers.
+static func vanguard(main: Node) -> RefCounted:
+	return main._vanguard
