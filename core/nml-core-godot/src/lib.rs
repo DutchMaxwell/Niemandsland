@@ -2941,16 +2941,19 @@ impl NmlCore {
 
     /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
     /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
-    /// `view` is `AiEv.rules_view` (its `special_rules` and `alive`).
+    /// `view` is `AiEv.rules_view` (its `special_rules`, `alive` and `game_system`), read as its system's book at `rules_epoch`.
     #[func]
-    fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64) -> VarDictionary {
-        let rules = &crate::plain::table_member(&view).p.special_rules;
+    fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64, rules_epoch: i64) -> VarDictionary {
+        let member = crate::plain::table_member(&view);
+        let rules = &member.p.special_rules;
+        let system = member.p.game_system.as_str();
+        let epoch = u32::try_from(rules_epoch.max(0)).unwrap_or(0);
         let alive = view.get("alive").map_or(0, |v| plain::int(&v));
         let group = nml_core::caster_tokens::is_group(rules);
         vdict! {
-            "value" => nml_core::caster_tokens::value(rules, alive),
+            "value" => nml_core::caster_tokens::value(rules, alive, system, epoch),
             "group" => group,
-            "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive),
+            "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive, system, epoch),
             "lends" => nml_core::caster_tokens::lends_value(rules),
         }
     }
