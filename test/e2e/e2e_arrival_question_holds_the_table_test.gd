@@ -70,6 +70,8 @@ func test_one_table_waits_for_the_side_that_places(
 	await _t.runner.simulate_frames(4)
 	await _refused(_mine, owner)
 	await _refused(_theirs, owner)
+	assert_int(_t.count("P%d is still placing from Ambush." % owner)).is_equal(2)
+	assert_int(_t.count("Wait for the round to start.")).is_zero()
 	Reserve.keep_waiting(_t.main)
 	await _t.runner.simulate_frames(6)
 	assert_bool(await _t.start(_theirs if opener == 1 else _mine)).is_false()
@@ -286,7 +288,7 @@ func test_ambush_hands_the_round_to_its_opener(
 		if Reserve.prompt_open(_t.main):
 			Reserve.keep_waiting(_t.main)
 	for _tick in 15:
-		if Reserve.round_opener(_t.main) != TwoHumanTurn.NONE:
+		if Reserve.round_opener(_t.main) in [1, 2]:
 			break
 		await get_tree().create_timer(0.1).timeout
 	assert_bool(Reserve.prompt_open(_t.main)).is_false()
