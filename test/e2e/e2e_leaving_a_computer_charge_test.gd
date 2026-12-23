@@ -1,9 +1,11 @@
 extends GdUnitTestSuite
-## A file loaded in the middle of a computer's charge ends that charge for the loaded game: a core step that is not legal is not
-## landed and says so, and a difference between core and table is reported again. A push spot that was still asked ends with its
-## table too: its rings go and the first Esc is free.
+## A loaded file ends the action the old table was in, and that action never reaches the loaded game.
+## In the middle of a computer's charge: a core step that is not legal is not landed and says so, and a difference between core and
+## table is reported again. With a question still open (a push spot, the wounds of the computer's shot or charge, a defence card):
+## the question goes with its table and the old action ends with one line.
 ## Real: the main scene, the computer's own charge, the file through the Load dialog's hand-over.
-## RED before: the reset of an old table left the open charge and the open push spot standing.
+## RED before: the reset left the open charge, the open push spot and the other questions standing, and the old shot or charge
+## took the loaded unit's models.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const SAVE := "user://left_in_a_charge.nml"
@@ -26,6 +28,10 @@ func _table(seat: String) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.unit("gf", 2, "Foe", 1, 12, 8.0, 0.0, BLADE)
 	_t.unit("gf", 1, "Mine", 1, 12, 0.0, 0.0, BLADE)
+	_save()
+
+
+func _save() -> void:
 	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():   # only models that stand as spawned ones do are saved
 		for model: ModelInstance in unit.models:
 			model.node.reparent(_t.main.object_manager)
@@ -78,3 +84,97 @@ func test_a_push_spot_ends_with_its_table() -> void:
 	assert_array(answer).is_equal(["skip"])
 	assert_bool(is_instance_valid(rings[0])).override_failure_message("the old ring stands on the new table").is_false()
 	assert_bool(CoreActivation.skip_push_pick()).override_failure_message("the old question takes the first Esc").is_false()
+
+
+## The same in a real shot (dice as in e2e_ft_15: two of three fall, the last one is Shaken, the push die shows a 4). The old shot
+## ends with one line, and the loaded game keeps what was saved: no push, no losses, nobody Shaken, the shooter may act.
+func test_a_shot_that_waits_for_its_push_spot_leaves_the_loaded_game_alone() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var shooter := _t.unit("gff", 1, "Gunners", 1, 1, -12.0, 0.0, {"name": "Rifle", "range_in": 24, "attacks": 4, "count": 1, "rules": []})
+	shooter.unit_properties["quality"] = 2
+	var target := _t.unit("gff", 2, "Target", 3, 1, 0.0, 0.0)
+	target.unit_properties["quality"] = 6
+	target.unit_properties["defense"] = 6
+	_save()
+	assert_bool(await _t.start(shooter)).is_true()
+	_t.main.seed_tray_rng(7)
+	var asked := [false]
+	var batch := func(e: Dictionary) -> void:   # dice roll at once, questions need the table off the headless batch
+		if str(e["text"]).begins_with("P1: " if asked[0] else "P2: "):
+			SoloHarness.instant(_t.main, false)
+	_t.main.battle_log.entry_added.connect(batch)
+	var done := [false]
+	(func() -> void:
+		await _t.aim(shooter, target)
+		done[0] = true).call()
+	var until := Time.get_ticks_msec() + 30000
+	while CoreActivation.push_pick.is_empty() and Time.get_ticks_msec() < until:
+		for card in _t.main.find_children("*", "PromptCard", false, false):
+			if str((card as PromptCard).title) == "Push?" and not asked[0]:
+				asked[0] = true
+				SoloHarness.instant(_t.main, true)
+				(card as PromptCard).resolve(true)
+		await get_tree().process_frame
+	_t.main.battle_log.entry_added.disconnect(batch)
+	assert_bool(CoreActivation.push_pick.is_empty()).override_failure_message("the spot is asked: %s" % [_t.lines]).is_false()
+	await SoloHarness.load_file(_t.main, SAVE)
+	await E2EBoot.settle(get_tree())
+	assert_bool(done[0]).override_failure_message("the old shot still waits").is_true()
+	assert_int(_t.count("Gunners's action is cut short and has no effect: the table was loaded anew")).is_equal(1)
+	assert_int(_t.count("Push: Gunners")).override_failure_message("\n".join(_t.lines)).is_zero()
+	var now := _unit("Target")
+	assert_int(now.get_alive_models().size()).is_equal(3)
+	assert_bool(now.is_shaken).is_false()
+	assert_bool(_unit("Gunners").is_activated).is_false()
+	assert_bool(await _t.start(_unit("Gunners"))).override_failure_message("the shooter acts in the loaded game").is_true()
+
+
+func _card(title: String) -> PromptCard:
+	for card in _t.main.find_children("*", "PromptCard", false, false):
+		if (card as PromptCard).title == title and not card.is_queued_for_deletion():
+			return card
+	return null
+
+
+## The computer's action waits for its player's answer (the wounds of a shot or of a charge, or how the unit defends) when a file is
+## loaded. The question goes with its table, the old action ends with one line, and it never touches the loaded game: not even
+## when a unit has started to act there, which takes over the number of the old board.
+@warning_ignore("unused_parameter")
+func test_a_computer_action_that_waits_for_its_player_leaves_the_loaded_game_alone(action: String, test_parameters := [
+		["shot"], ["charge"], ["card"]]) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 6.0 if action == "charge" else 14.0, 0.0,
+		{"name": "Weapon", "range_in": 0 if action == "charge" else 24, "attacks": 6, "count": 1, "rules": []})
+	foe.unit_properties["quality"] = 2
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0, {}, ["Versatile Defense"] if action == "card" else [])
+	mine.unit_properties["defense"] = 6
+	_save()
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.fast(_t.main)
+	SoloHarness.auto_saves(_t.main)
+	var refused := CoreActivation.ai_refusals
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	var open := func() -> bool: return _card("Versatile Defense") != null if action == "card" else SoloHarness.model_pick_open(_t.main)
+	var until := Time.get_ticks_msec() + 30000
+	while not open.call() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(open.call()).override_failure_message("the player is asked: %s" % [_t.lines]).is_true()
+	await SoloHarness.load_file(_t.main, SAVE)
+	await E2EBoot.settle(get_tree())
+	assert_bool(open.call()).override_failure_message("the old question stands in the loaded game").is_false()
+	var now := _unit("Mine")
+	assert_bool(await _t.start(now)).is_true()
+	if open.call():   # what the player would do next
+		if action == "card":
+			_card("Versatile Defense").resolve(true)
+		else:
+			SoloHarness.wound_pick(_t.main, now, -1)
+	until = Time.get_ticks_msec() + 2000
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_int(_t.count("Foe's action is cut short and has no effect: the table was loaded anew")).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_int(CoreActivation.ai_refusals - refused).override_failure_message("the old action asked the core again").is_zero()
+	assert_array(now.models.map(func(m: ModelInstance) -> int: return m.wounds_current)).override_failure_message("\n".join(_t.lines)).is_equal([3, 3, 3])
+	assert_bool(_unit("Foe").is_activated).is_false()
+	assert_bool(CoreActivation.session_open(now.unit_id)).override_failure_message("the loaded unit's activation is gone").is_true()
