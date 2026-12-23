@@ -1243,10 +1243,62 @@ fn live_regen_family(statics: &[UnitStatic], state: &State, i: usize, host: &cra
         (c.regen_target, c.regen_target_spell), &heroes, rules_epoch)
 }
 
-/// Only the named rule (or a grant of it) protects against terrain. Return the remaining pool
-/// and the original grant records to spend on the table. None preserves the earlier table protocol.
+#[derive(Clone, Copy, PartialEq)]
+enum WoundSource { Terrain, Weapon, Spell }
+
+/// Wounds with no armour save still meet the unit's live ignore rules, before any bearer cap.
+#[allow(clippy::too_many_arguments)]
+fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wounds: i64,
+    source: WoundSource, cover: Cover, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) -> i64 {
+    // Movement and each lost bearer can change the majority before the next wound pool.
+    mark_near_terrain(statics, state, cover, seams);
+    let epoch = seams.rules_epoch;
+    let host = state.attached_to[i].filter(|&h| state.alive[h] > 0).unwrap_or(i);
+    let us = &statics[state.roster.profile[host]];
+    // A once-per-game rule needs its owner's decision, never an automatic free roll.
+    let mut base = Ctx { regen_feat: 0, ..us.ctx };
+    // Count before ctx_snapshot can turn Grounded Protection into a second Regeneration group.
+    if base.regen_pending > 0 {
+        let (mut with, mut total) = (0, 0);
+        for m in std::iter::once(host).chain(state.attached[host].iter().copied()) {
+            total += state.alive[m];
+            if statics[state.roster.profile[m]].ctx.regen_pending > 0 { with += state.alive[m]; }
+        }
+        if !crate::unit::most_models_of(with, total) { base.regen_pending = 0; }
+    }
+    let mut def = ctx_live(ctx_snapshot(base, state, host), statics, state, host, false, epoch);
+    if source == WoundSource::Spell && def.regen_target_spell > 0 {
+        def.regen_target = def.regen_target_spell;
+        for (target, name) in def.regen_groups.iter_mut().zip(def.regen_names) {
+            if matches!(name, "Spell Resistance" | "resistance") || crate::unit::warding_rule(name) {
+                *target = def.regen_target_spell;
+            }
+        }
+    } else if def.regen_gate_unmoved && !def.unmoved_this_round() {
+        def = def.gate_shut();
+    }
+    if source == WoundSource::Terrain && def.regen_named && !def.groups_valid() {
+        return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot);
+    }
+    crate::dice::regen_batch(wounds, 0, &def, &us.name, tray, &mut shot.rolls)
+}
+
+/// Keep the terrain-specific log for a single Regeneration roll.
+fn terrain_regeneration(caused: i64, def: &Ctx, name: &str, side: i64, tray: &mut Tray, shot: &mut ShootResult) -> i64 {
+    let left = crate::dice::roll_ignore_group(caused, REGENERATION_TARGET, "", def, name, tray, &mut shot.rolls);
+    for _ in left..caused {
+        let text = format!("Regeneration: {name} ignores 1 wound from dangerous terrain");
+        tray.say(|| LogLine { rule: "regeneration", category: Category::Combat, side, text: text.clone(), detail: None });
+        shot.log.push(text);
+    }
+    left
+}
+
+/// Return the remaining pool and the original grant records to spend on the table.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dangerous_regeneration(statics: &[UnitStatic], next: &mut State, i: usize, caused: i64,
-    epoch: u32, tray: &mut Tray, shot: &mut ShootResult) -> (i64, Option<Vec<(usize, usize)>>) {
+    cover: Cover, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) -> (i64, Option<Vec<(usize, usize)>>) {
+    let epoch = seams.rules_epoch;
     if !rule_on(epoch, crate::acts::EPOCH_156_DANGEROUS_REGENERATION) {
         return (caused, None);
     }
@@ -1254,19 +1306,18 @@ pub(crate) fn dangerous_regeneration(statics: &[UnitStatic], next: &mut State, i
     if caused == 0 { return (0, Some(spent)); }
     let pi = next.roster.profile[i];
     let us = &statics[pi];
-    let mut def = ctx_of(us, next, i);
     let granted = mods::granted(next, i, "Regeneration");
-    let named = next.profiles.list.get(pi)
-        .and_then(|host| live_regen_family(statics, next, i, host, &def, epoch))
-        .is_some_and(|(_, _, named)| named);
-    if !named && !granted { return (caused, Some(spent)); }
-    def.regeneration = true;
-    let left = crate::dice::roll_ignore_group(caused, REGENERATION_TARGET, "", &def, &us.name, tray, &mut shot.rolls);
-    for _ in left..caused {
-        let text = format!("Regeneration: {} ignores 1 wound from dangerous terrain", us.name);
-        tray.say(|| LogLine { rule: "regeneration", category: Category::Combat, side: next.player[i], text: text.clone(), detail: None });
-        shot.log.push(text);
-    }
+    let left = if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        ignore_self_wounds(statics, next, i, caused, WoundSource::Terrain, cover, seams, tray, shot)
+    } else {
+        let mut def = ctx_of(us, next, i);
+        let named = next.profiles.list.get(pi)
+            .and_then(|host| live_regen_family(statics, next, i, host, &def, epoch))
+            .is_some_and(|(_, _, named)| named);
+        if !named && !granted { return (caused, Some(spent)); }
+        def.regeneration = true;
+        terrain_regeneration(caused, &def, &us.name, next.player[i], tray, shot)
+    };
     if granted {
         // Walk the same chain as granted(). Equal grants on one bearer spend once per test.
         for member in std::iter::once(i).chain(next.attached_to[i]).chain(next.attached[i].iter().copied()) {
@@ -2935,7 +2986,7 @@ pub(crate) fn tray_strafing(
     let phantom = r.scourge_wounds;
     let w = shot.absorb(r);
     let members: Vec<usize> = parts.iter().map(|(b, _, _, _)| *b).collect();
-    land_hazardous_self(statics, next, &members, seams, tray, shot);
+    land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
     let before = chain_snapshot(next, target, tray);   // the landing the step API hands the table
     if !seams.tray_exact {
         land_pool_wounds(next, target, w, false, seams, &mut shot.log);
@@ -8629,17 +8680,34 @@ fn hazardous_bearer(state: &State, unit: usize, weapon: &str) -> Option<usize> {
 /// Rules 3.6 (`EPOCH_73_V36`) — Hazardous self-wounds land on the BEARER model, X
 /// (`max(Blast, Deadly, 1)`) per unmodified 1, capped at the model (no carry-over); the next
 /// 1 goes to the next living bearer. Without kits the unit takes them, as the table's fallback
-/// does. Returns the tally the table keeps (`ones * X`) for the melee-loser comparison, and
+/// does. Returns the unignored tally (before epoch 199, `ones * X`) for the melee-loser comparison, and
 /// writes the rule's own battle-log line (`hazardous_self_wounds`).
 #[allow(clippy::too_many_arguments)]
 fn hazardous_self_wounds(
     statics: &[UnitStatic], state: &mut State, unit: usize,
-    weapon: &str, ones: i64, x: i64, seams: Seams, tray: &mut Tray, shot: &mut ShootResult, mark: &mut Option<(usize, usize)>,
+    weapon: &str, ones: i64, x: i64, cover: Cover, seams: Seams, tray: &mut Tray, shot: &mut ShootResult, mark: &mut Option<(usize, usize)>,
 ) -> i64 {
     if ones <= 0 { return 0; }
     let name = statics[state.roster.profile[unit]].name.clone();
+    let live = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let recorded = state.kits.get(unit).is_some_and(|k| !k.is_empty());
+    let mut tally = 0;
     for _ in 0..ones {
-        match hazardous_bearer(state, unit, weapon) {
+        let bearer = hazardous_bearer(state, unit, weapon);
+        if live && recorded && bearer.is_none() {
+            let text = format!("Hazardous: {name} has no living bearer of {weapon} — no wounds land");
+            shot.log.push(text.clone());
+            say_hazard(tray, mark, shot, LogLine {
+                rule: "hazardous", category: Category::Combat, side: state.player[unit], text, detail: None,
+            });
+            continue;
+        }
+        let left = if live {
+            ignore_self_wounds(statics, state, unit, x, WoundSource::Weapon, cover, seams, tray, shot)
+        } else { x };
+        tally += left;
+        if left == 0 { continue; }
+        match bearer {
             Some(i) => {
                 let slot = if tray.feed().is_some() {
                     let dead = tray.dead_slots(unit);
@@ -8648,7 +8716,7 @@ fn hazardous_self_wounds(
                     i
                 };
                 let at = state.positions[unit][i];
-                let take = x.min(state.wounds[unit][i]);
+                let take = left.min(state.wounds[unit][i]);
                 state.wounds[unit][i] -= take;
                 let killed = state.wounds[unit][i] <= 0;
                 let wounds_left = state.wounds[unit][i].max(0);
@@ -8687,18 +8755,18 @@ fn hazardous_self_wounds(
             None => {
                 let line = format!(
                     "Hazardous: {} has no bearer on record — the unit takes {} wound{} ({})",
-                    name, x, if x == 1 { "" } else { "s" }, weapon);
+                    name, left, if left == 1 { "" } else { "s" }, weapon);
                 shot.log.push(line.clone());
                 tray.say(|| LogLine {
                     rule: "hazardous", category: Category::Combat, side: state.player[unit], text: line, detail: None,
                 });
                 let before = chain_snapshot(state, unit, tray);
-                land_wounds_with(state, unit, x, seams.tray_exact, seams.rules_epoch);
+                land_wounds_with(state, unit, left, seams.tray_exact, seams.rules_epoch);
                 land_chain_report(statics, state, tray, unit, before);
             }
         }
     }
-    ones * x
+    tally
 }
 
 /// One Hazardous line at the weapon's mark (the table wounds the firer right after the hit roll, ahead of the "fires" line), else at the end.
@@ -8715,7 +8783,7 @@ fn say_hazard(tray: &mut Tray, at: &mut Option<(usize, usize)>, shot: &mut Shoot
 /// dice `Roll::owner`) and drop the `hazardous` divergence flag: from `EPOCH_73_V36` the branch
 /// IS ported, so the tray tree must no longer decline the activation for it.
 fn land_hazardous_self(
-    statics: &[UnitStatic], state: &mut State, members: &[usize],
+    statics: &[UnitStatic], state: &mut State, members: &[usize], cover: Cover,
     seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
 ) -> i64 {
     if !rule_on(seams.rules_epoch, EPOCH_73_V36) { return 0; }
@@ -8723,7 +8791,7 @@ fn land_hazardous_self(
     for i in 0..shot.hazardous_self.len() {
         let (owner, weapon, ones, x, mut at) = shot.hazardous_self[i].clone();
         if let Some(&unit) = members.iter().find(|&&m| statics[state.roster.profile[m]].name == owner) {
-            tally += hazardous_self_wounds(statics, state, unit, &weapon, ones, x, seams, tray, shot, &mut at);
+            tally += hazardous_self_wounds(statics, state, unit, &weapon, ones, x, cover, seams, tray, shot, &mut at);
         }
     }
     shot.hazardous_self.clear();
@@ -10490,7 +10558,7 @@ fn strike_phase_closest(
     let spill = std::mem::take(&mut r.blast_spill);
     let w = shot.absorb(r);
     let members: Vec<usize> = parts.iter().map(|(mi, _, _)| *mi).collect();
-    let hazard_self = land_hazardous_self(statics, next, &members, seams, tray, shot);
+    let hazard_self = land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
     // B13: the table measures the lash-back on wounds actually TAKEN — the
     // wound-POOL difference (`wounds_left`, NML-937), snapshotted
     // BEFORE the landing like the table's `pools_before` (:6146) — overkill
@@ -13580,7 +13648,9 @@ fn tray_spell_damage(
         let per_one = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             crate::combat::hazardous_wounds_per_one(facets.blast, facets.deadly)
         } else { 1 };
-        let self_wounds = trigger_ones * per_one;
+        let self_wounds = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            ignore_self_wounds(statics, state, host, trigger_ones * per_one, WoundSource::Spell, cover, seams, tray, shot)
+        } else { trigger_ones * per_one };
         let before_h = chain_snapshot(state, host, tray);
         land_pool_wounds(state, host, self_wounds, seams.tray_exact, seams, &mut shot.log);
         land_chain_report_inline(statics, state, tray, host, before_h, 0);
@@ -15489,14 +15559,15 @@ fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wna
     Ok((cand, moved_any))
 }
 
-fn roll_consolidate_dangerous(statics: &[UnitStatic], next: &mut State, winner: usize, name: String, n: i64, seams: Seams, (tray, shot): (&mut Tray, &mut ShootResult)) {
+#[allow(clippy::too_many_arguments)]
+fn roll_consolidate_dangerous(statics: &[UnitStatic], next: &mut State, winner: usize, name: String, n: i64, cover: Cover, seams: Seams, (tray, shot): (&mut Tray, &mut ShootResult)) {
     shot.log.push(format!("Dangerous terrain: {name} takes one test for the whole unit ({n} dice)"));
     tray.owner_next(Some(winner));
     tray.name_next("dangerous"); // the table's kind (`roll_consolidate_dangerous`): its dice line counts the 1s
     let faces = tray.roll(n as usize);
     let w = dangerous_wounds(&faces);
     shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
-    let (w, _) = dangerous_regeneration(statics, next, winner, w, seams.rules_epoch, tray, shot);
+    let (w, _) = dangerous_regeneration(statics, next, winner, w, cover, seams, tray, shot);
     if w > 0 { let b = chain_snapshot(next, winner, tray); land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch); land_chain_report(statics, next, tray, winner, b); }
 }
 
@@ -15585,7 +15656,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             if winner != si && !next.attached[si].contains(&winner) { next.act_moved_round = own; }
         }
         if let Some((tray, shot)) = dice {
-            if n > 0 { roll_consolidate_dangerous(statics, next, winner, wname, n, seams, (&mut *tray, &mut *shot)); }
+            if n > 0 { roll_consolidate_dangerous(statics, next, winner, wname, n, cover, seams, (&mut *tray, &mut *shot)); }
             if moved { strike(next, tray, shot); }
         }
         return;
@@ -15682,7 +15753,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         }
         if let Some((tray, shot)) = dice {
             say_move_lines(land.notes.lines, next.player[winner], tray, shot);
-            if n > 0 { roll_consolidate_dangerous(statics, next, winner, name, n, seams, (&mut *tray, &mut *shot)); }
+            if n > 0 { roll_consolidate_dangerous(statics, next, winner, name, n, cover, seams, (&mut *tray, &mut *shot)); }
             if moved { strike(next, tray, shot); }
         }
     }
@@ -16534,7 +16605,7 @@ fn resolve_with(
                     faces,
                     owner: statics[pi_s].name.clone(),
                 });
-                let (w, _) = dangerous_regeneration(statics, &mut next, si, w, seams.rules_epoch, tray, shot);
+                let (w, _) = dangerous_regeneration(statics, &mut next, si, w, cover, seams, tray, shot);
                 if w > 0 {
                     // main.gd:1042-1043 — the snapshot for that later test, taken
                     // BEFORE these wounds land.
@@ -17503,7 +17574,7 @@ fn resolve_with(
                             let spill = std::mem::take(&mut r.blast_spill);
                             let w = shot.absorb(r);
                             let members: Vec<usize> = parts.iter().map(|(mi, _, _)| *mi).collect();
-                            let att_incoming = land_hazardous_self(statics, &mut next, &members, seams, tray, shot);
+                            let att_incoming = land_hazardous_self(statics, &mut next, &members, cover, seams, tray, shot);
                             // One-core P3 step 7: the target chain (host, then its joined heroes) before
                             // the landing. Only a supplied tray takes it: a seeded one clones nothing.
                             // A lone hero's wounds are reported on its host's chain as one unit ("Cultists takes 18 wounds (1/2)").

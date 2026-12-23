@@ -1935,6 +1935,7 @@ mod closest_base_reach;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;
+mod self_wounds;
 mod surge_mark;
 mod mark_lines;
 mod mark_grants_199;

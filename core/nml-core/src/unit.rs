@@ -3961,6 +3961,12 @@ pub fn capture_reads_for_epoch(
     }
 }
 
+/// Enhanced forms share the spell target even when their movement restriction is lifted.
+pub(crate) fn warding_rule(name: &str) -> bool {
+    matches!(name, "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
+        | "Enhanced Warding" | "Enhanced Angelic Blessing")
+}
+
 /// `regen_targets` folds the wound-ignore thresholds, including block B10's
 /// Resistance leg (also read by `table_regen_target`): the Regeneration family's
 /// whole-unit rule ignores normal wounds on 6+, SPELL wounds on 2+. The
@@ -4143,11 +4149,7 @@ fn regen_targets(
             };
             // MOR-17a: the shared names read their 3.6 spell target (2+) from
             // their own key; below 73 the entry's recorded 4+ stands.
-            let gated = matches!(
-                n.as_str(),
-                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
-                    | "Enhanced Warding" | "Enhanced Angelic Blessing"
-            );
+            let gated = warding_rule(&n);
             let spell = if gated && rule_on(rules_epoch, EPOCH_73_V36) {
                 e.param_i("ignore_target_spell_v36", e.param_i("ignore_target_spell", normal))
             } else {
