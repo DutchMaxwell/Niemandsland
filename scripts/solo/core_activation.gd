@@ -809,12 +809,13 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			return ids   # already asked in this transcript: never a second probe
 		if str(e.get("t", "")) != "intent":
 			continue
+		# Split fire: every target is asked what a single one is, under the core's group number (the targets' order in the split).
+		var aims: Array = e.get("split", []).reduce(func(seen: Array, shot: Dictionary) -> Array: return seen if shot.target in seen else seen + [shot.target], [])
+		for g in aims.size():
+			ids += pending_choices(main, unit, transcript + [{"t": "intent", "shoot": aims[g], "group": g}]).filter(func(id: String) -> bool: return id not in ids)
 		if choice_enabled("versatile_defense"):
-			# One probe per target, including split fire and the charger on a strike back.
+			# One probe per target, including the charger on a strike back.
 			var targets := [e.charge, unit.unit_id] if e.has("charge") else [e.get("shoot", "")]
-			for shot in e.get("split", []):
-				if shot.target not in targets:
-					targets.append(shot.target)
 			for key in targets:
 				var defender = main.opr_army_manager.game_units.get(key)
 				if defender is GameUnit and not main._solo_is_ai_unit(defender):
@@ -855,10 +856,10 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
 		if not target is GameUnit:
 			return ids
-		if choice_enabled("takedown_model") and _takedown_weapon(unit, true):
+		if choice_enabled("takedown_model") and _takedown_weapon(unit, true) and not e.has("group"):   # one pick for the whole shot so far
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
-			ids.append("wound_alloc:%s:%s:0" % [unit.unit_id, (target as GameUnit).unit_id])
+			ids.append("wound_alloc:%s:%s:%d" % [unit.unit_id, (target as GameUnit).unit_id, int(e.get("group", 0))])
 		# Step 29c (D-29-R1): a human-owned skirmish target's owner places the even Blast split's remainder; the core asks
 		# only where a remainder has a choice, so the probe is unseen like the wound allocation's.
 		if choice_enabled("blast_split") and RulesRegistry.is_skirmish(target) and not main._solo_is_ai_unit(target):
