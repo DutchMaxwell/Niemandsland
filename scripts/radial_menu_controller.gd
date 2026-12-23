@@ -2867,7 +2867,7 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 	if not _transport_activation_open(unit, "disembark"):
 		return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
-		CoreActivation.note_exit(unit)
+		CoreActivation.note_exit(unit, tr)
 		if network_manager:
 			network_manager.broadcast_unit_embark(unit.unit_id, tr.unit_id, false)
 			# #210: a ghost-placed exit uses PLAYER spots — the remote side auto-placed on the
@@ -2889,9 +2889,16 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 		# activation ends the normal way (the shot, or the player's hand-over); what the round
 		# forbids is embarking again (gate above). Only the exit round is stamped here.
 		if _activation_economy_on():
-			unit.unit_properties["disembarked_round"] = army_manager.current_round
-			if network_manager != null and network_manager.has_method("broadcast_unit_property") and network_manager.is_multiplayer_active():
-				network_manager.broadcast_unit_property(unit, "disembarked_round", army_manager.current_round)
+			# The exit is a move of this unit: `exit_move_round` holds until its activation ends (GameUnit.activate).
+			var exit_round: int = army_manager.current_round
+			for member: GameUnit in [unit] + unit.get_attached_heroes():   # a joined hero got out and moved with it
+				for key in ["disembarked_round", "exit_move_round", "moved_round", "act_moved_round"]:
+					member.unit_properties[key] = exit_round
+				if network_manager != null and network_manager.has_method("broadcast_unit_property") and network_manager.is_multiplayer_active():
+					network_manager.broadcast_unit_property(member, "disembarked_round", exit_round)
+					network_manager.broadcast_unit_property(member, "exit_move_round", exit_round)
+					network_manager.broadcast_unit_property(member, "moved_round", exit_round)
+					network_manager.broadcast_unit_property(member, "act_moved_round", exit_round)
 			_travel_transport_log("%s disembarks from %s (Advance exit, fully within 6\") — it may still shoot this activation (%s)" % [
 				str(unit.unit_properties.get("name", "unit")), str(tr.unit_properties.get("name", "transport")), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 		else:

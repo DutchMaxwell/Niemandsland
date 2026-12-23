@@ -1741,6 +1741,8 @@ pub struct UnitStatic {
     /// `get_caster_value()` (game_unit.gd:420) — the profile's `caster_value`
     /// IS that number.
     pub casts_per_round: i64,
+    /// `caster_tokens::lends_value`, from `EPOCH_199_MARK_GRANTS`.
+    pub lends_per_round: i64,
     /// Wave 4 follow-up (port-spell-accumulator) — the unit carries the
     /// battery rule ("Casters from other friendly units within 12\" may spend
     /// this model's accumulator tokens as if they were their own"), read BY
@@ -3964,6 +3966,12 @@ pub fn capture_reads_for_epoch(
     }
 }
 
+/// Enhanced forms share the spell target even when their movement restriction is lifted.
+pub(crate) fn warding_rule(name: &str) -> bool {
+    matches!(name, "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
+        | "Enhanced Warding" | "Enhanced Angelic Blessing")
+}
+
 /// `regen_targets` folds the wound-ignore thresholds, including block B10's
 /// Resistance leg (also read by `table_regen_target`): the Regeneration family's
 /// whole-unit rule ignores normal wounds on 6+, SPELL wounds on 2+. The
@@ -4146,11 +4154,7 @@ fn regen_targets(
             };
             // MOR-17a: the shared names read their 3.6 spell target (2+) from
             // their own key; below 73 the entry's recorded 4+ stands.
-            let gated = matches!(
-                n.as_str(),
-                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
-                    | "Enhanced Warding" | "Enhanced Angelic Blessing"
-            );
+            let gated = warding_rule(&n);
             let spell = if gated && rule_on(rules_epoch, EPOCH_73_V36) {
                 e.param_i("ignore_target_spell_v36", e.param_i("ignore_target_spell", normal))
             } else {
@@ -9690,6 +9694,7 @@ impl UnitStatic {
             spells,
             caster_group: crate::caster_tokens::is_group(&p.special_rules),
             casts_per_round: p.caster_value,
+            lends_per_round: if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { crate::caster_tokens::lends_value(&p.special_rules) } else { 0 },
             // Wave 4 follow-up (port-spell-accumulator), gated on the FROZEN
             // `EPOCH_7_TABLE_RULES`: a record below 7 keeps the flag off and
             // replays byte-exact.

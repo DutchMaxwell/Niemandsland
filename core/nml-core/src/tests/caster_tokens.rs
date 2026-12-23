@@ -49,3 +49,16 @@ fn a_plain_unit_has_no_tokens() {
     assert_eq!(value(&r, 5), 0);
     assert_eq!(refill(1, 0, false, 5), 1);
 }
+
+/// A model that is Caster(X) and Spell Accumulator(X) has two incomes; one with a single rule has one.
+#[test]
+fn a_caster_that_accumulates_has_two_incomes() {
+    for (names, own, lends) in [
+        (&["Caster(3)", "Spell Accumulator(1)"][..], 3, 1),
+        (&["Caster Group", "Spell Accumulator(2)"], 4, 2),
+        (&["Spell Accumulator(2)"], 2, 0),
+        (&["Caster(3)"], 3, 0),
+    ] {
+        assert_eq!((value(&rules(names), 4), lends_value(&rules(names))), (own, lends), "{names:?}");
+    }
+}

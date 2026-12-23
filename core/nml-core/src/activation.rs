@@ -42,6 +42,8 @@ pub enum Input {
     Placed { at: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>>, pose: Option<BlockPose> },
     /// "Cancel", allowed until the first die of the activation.
     Cancel,
+    /// The unit left its transport by its own exit in this activation: that was its Advance (`EPOCH_199_MARK_GRANTS`).
+    Exited,
     /// P4.0-5: one answer to a `NeedChoice`, by the choice's stable `id` and an option id. An EMPTY
     /// `option` asks the core what it is waiting for: the next answer is `ActStep::NeedChoice`.
     /// A transcript without a `Choice` keeps the core's automatic pick (the default policy).
@@ -660,7 +662,7 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
 /// CHARGE was declared at, known to the activation step; a player's drop has none, its target is the enemy it touches,
 /// until the player names one of them (`named`, `Drop::against`).
 #[derive(Debug, Clone, Default)]
-pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: f64, pub target: Option<usize>, pub named: bool }
+pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: f64, pub target: Option<usize>, pub named: bool, pub exited: bool }
 
 impl Drop {
     /// This drop as a charge at `target`, the enemy the player names for it (`named`).
@@ -897,7 +899,15 @@ const PLACED_OFF_POSE_IN: f64 = 0.1;
 
 /// The check of a PLAYER's drop (`NmlCore.check_move`, `CoreActivation.place`): the allowance plus float noise, no more.
 pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
+    if drop.exited && enforce && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) };
+    }
     check_move_within(statics, state, si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
+}
+
+/// "Units may enter/exit by using any move action": the exit was the move, so neither a second one nor a charge is left.
+fn exited_refusal(name: &str) -> String {
+    format!("{name} left its transport - the exit was its Advance, it cannot move or charge.")
 }
 
 /// The check of the placement an activation STEP carries: a move the move door landed may run `DOOR_BAND_SLACK_IN` past
@@ -1196,7 +1206,7 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
     if c.open {
         for (_, payers) in &c.pools {
             for (key, n) in payers {
-                let Some(&i) = state.roster.index.get(key.as_str()) else {
+                let Some((i, _)) = crate::sim::payer_of(state, key) else {
                     return Err(format!("cast {}: {key} is no unit of this game (an interference pool for {})", c.seq, c.spell));
                 };
                 if *n < 0 {
@@ -1239,18 +1249,20 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
         }
     }
     // GF v3.6.1 Spell Accumulator: only one that may lend to this caster pays a part of the price (the reach is `cast_payers`').
-    if let Some((k, _)) = c.lent.iter().find(|(k, _)| state.roster.index.get(k.as_str()).is_none_or(|&u| !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
+    if let Some((k, _)) = c.lent.iter().find(|(k, _)| crate::sim::payer_of(state, k).is_none_or(|(u, lent)|
+        lent != statics[state.roster.profile[u]].is_caster || !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
         return Err(format!("cast {}: {k} may not lend {} spell tokens for {}", c.seq, caster.name, c.spell));
     }
+    let purse = |key: &str| crate::sim::payer_of(state, key).map(|(i, lent)| if lent { state.units() + i } else { i });
     // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
     let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, &c.lent, c.boost,
-        &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| state.roster.index.get(key).map(|&i| left[i])) {
+        &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| purse(key).map(|i| left[i])) {
         Ok(debits) => debits,
         Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
-            state.roster.index.get(key).map_or_else(|| key.to_string(), |&i| statics[state.roster.profile[i]].name.clone())))),
+            crate::sim::payer_of(state, key).map_or_else(|| key.to_string(), |(i, _)| statics[state.roster.profile[i]].name.clone())))),
     };
     for (key, n) in &debits {
-        if let Some(&i) = state.roster.index.get(key.as_str()) { left[i] -= n; }
+        if let Some(i) = purse(key) { left[i] -= n; }
     }
     if spell.effect_kind == "damage" {
         if let Some(why) = damage_break(c, spell) {
@@ -1291,7 +1303,7 @@ pub fn tried_spells<'a>(state: &'a State, caster: &str, rules_epoch: u32) -> &'a
 /// CC-5a: the first planned cast in the transcript that `cast_break` refuses, as (its input index, the sentence), or the
 /// ordered `cast_payment` debits of every planned cast in plan order (U50: the tray applies these, not a re-derivation).
 fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], rules_epoch: u32) -> Result<CastPayments, (usize, String)> {
-    let mut left = state.casts.clone();
+    let mut left = [&state.casts[..], &state.lends[..]].concat();
     let mut tried = if rule_on(rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
         (*state.spells_tried).clone()
     } else {
@@ -1470,6 +1482,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     });
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
+    // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
+    let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    if exited && declared == CHARGE && enforce {
+        return ActStep::Refused { index: at_intent, reason: exited_refusal(name) };
+    }
+    let kind = if exited && declared != CHARGE { ADVANCE } else { kind };
     let recovering = at.is_some_and(|i| state.shaken[i] && shaken::block_at(state, i, seams.rules_epoch).is_some());
     if recovering && (declared != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
         || charge.is_some() || teleport.is_some() || !casts.is_empty()
@@ -1679,7 +1697,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let traced = (kind == CHARGE && paid_bounding_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: paid_bounding_in as i64 }]);
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
-        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in,
+        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
             target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
@@ -2099,6 +2117,7 @@ pub struct UnitDelta {
     /// tokens. A plain activation changes neither; carrying them makes a table/core split visible.
     pub fatigued: bool,
     pub casts: i64,
+    pub lends: i64,
     /// P4.0-4e: the per-unit once-per-round stamps AFTER (inventory class (a)), keyed by the `State`
     /// field name; `land_delta` maps the two names the table spells differently.
     /// A placed cast omits unchanged movement stamps on the activating unit and its joined heroes.
@@ -2351,7 +2370,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
         let beat_buffs_left = beat_buffs_left_of(after, u);
         let teleport_used = after.beat_teleported == Some(u);
         if b != a || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
-            || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u]
+            || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u] || before.lends[u] != after.lends[u]
             || stamps_changed || pools_changed
             || before.versatile_pick_mode[u] != after.versatile_pick_mode[u]
             || before.feats_used[u] != after.feats_used[u]
@@ -2387,6 +2406,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
                 positions: if moved { a.clone() } else { Vec::new() },
                 fatigued: after.fatigued[u],
                 casts: after.casts[u],
+                lends: after.lends[u],
                 stamps,
                 pools: pools_of(after, u),
                 versatile_pick_mode: after.versatile_pick_mode[u],
@@ -3615,8 +3635,54 @@ mod tests {
         assert_eq!(reason, "cast 0: a holds 1 token(s) but Bolt asks -1 of it");
     }
 
+    /// GF v3.6.1: a lender that is Caster(X) and Spell Accumulator(X) at once has two pools. `<key>+` pays from its accumulator
+    /// tokens, for the price, for a boost and against an open foe's Spell; its own tokens pay no price. RED: one pool.
+    #[test]
+    fn a_lender_with_two_pools_pays_each_part_from_the_named_one() {
+        let (mut st, mut statics) = caster_line();
+        for u in [0, 1] { statics[u].spells[0].threshold = 3; }
+        (statics[1].spell_accumulator, statics[1].lends_per_round) = (true, 1);
+        st.attached = Rc::new(vec![vec![]; st.units()]);
+        st.attached_to = Rc::new(vec![None; st.units()]);
+        (st.casts, st.lends) = (vec![1, 3, 0, 1], vec![0, 3, 0, 0]);
+        let (own, pool) = (st.key(1).to_string(), format!("{}+", st.key(1)));
+        let ask = |lent: &str, boost: &str| {
+            let c = CastInput { base: 4, threshold: 3, lent: vec![(lent.into(), 2)], boost: 1, boost_sources: vec![(boost.into(), 1)], ..bolt(0) };
+            let t = [Begin, intent(HOLD, None), Input::Cast(c), Faces(vec![1])];
+            step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: 199, ..seams() }, &t, true)
+        };
+        for (boost, casts, lends) in [(&own, 2, 1), (&pool, 3, 0)] {
+            let ActStep::Done { state, lines, .. } = ask(&pool, boost) else { panic!("{:?}", ask(&pool, boost)) };
+            assert_eq!((state.casts[0], state.casts[1], state.lends[1]), (0, casts, lends), "boost from {boost}");
+            let delta = delta_of(&st, &state).into_iter().find(|d| d.key == own).expect("the lender is in the delta");
+            assert_eq!((delta.casts, delta.lends), (casts, lends));
+            let said = format!("Spell Accumulator: {} pays Bolt with 1 own token(s) and 2 from {}", statics[0].name, statics[1].name);
+            assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
+        }
+        let ActStep::Refused { index: 2, reason } = ask(&own, &own) else { panic!("a caster's own tokens pay no other unit's price") };
+        assert_eq!(reason, format!("cast 0: {own} may not lend {} spell tokens for Bolt", statics[0].name));
+        st.lends[1] = 1;
+        let c = CastInput { base: 4, threshold: 3, lent: vec![(pool.clone(), 2)], ..bolt(0) };
+        let t = [Begin, intent(HOLD, None), Input::Cast(c)];
+        let ActStep::Refused { reason, .. } = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: 199, ..seams() }, &t, true) else { panic!("its own 3 tokens do not fill the pool") };
+        assert_eq!(reason, format!("cast 0: {} holds 1 token(s) but Bolt asks 2 of it", statics[1].name));
+    }
+
+    /// The same foe answers an open cast from both of its pools, each up to what the pool row names. RED: the `<key>+` row unread.
+    #[test]
+    fn an_open_interference_takes_from_both_pools_of_one_foe() {
+        let (mut st, mut statics) = die_line();
+        (statics[2].is_caster, statics[2].spell_accumulator) = (true, true);
+        (st.casts, st.lends) = (vec![4, 0, 1, 0], vec![0, 0, 3, 0]);
+        let c = CastInput { base: 4, threshold: 1, open: true, pools: vec![(1, vec![("b".into(), 1), ("b+".into(), 2)])], ..bolt(0) };
+        let t = [Begin, intent(HOLD, None), Input::Cast(c), Input::Choice { id: "interference:0:a:1".into(), option: "3".into() }, Faces(vec![1])];
+        let step = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
+        let ActStep::Done { state, .. } = step else { panic!("{step:?}") };
+        assert_eq!((state.casts[2], state.lends[2]), (0, 1), "one own token, two of the pool");
+    }
+
     /// GF v3.6.1 Spell Accumulator: one that pays a boost, a planned or an answered interference is named in a line of its own,
-    /// on its owner's side. No line for a caster's own tokens or below 199.
+    /// on its owner's side. No line for a caster's own tokens or below 199; the accumulator pool of a caster is named.
     #[test]
     fn an_accumulator_that_boosts_or_interferes_is_named() {
         let (mut st, mut statics) = caster_line();
@@ -3626,10 +3692,10 @@ mod tests {
         st.attached_to = Rc::new(vec![None; st.units()]);
         st.casts = vec![3, 3, 0, 3];
         let key = |u: usize| st.key(u).to_string();
-        let ask = |c: CastInput, epoch: u32| {
+        let ask = |statics: &[UnitStatic], st: &State, c: CastInput, epoch: u32| {
             let answer = if c.open { vec![Input::Choice { id: "interference:0:a:1".into(), option: "2".into() }] } else { vec![] };
             let t = [vec![Begin, intent(HOLD, None), Input::Cast(c)], answer, vec![Faces(vec![1])]].concat();
-            let step = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
+            let step = step_activation(statics, st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
             let ActStep::Done { lines, .. } = step else { panic!("{step:?}") };
             lines.iter().filter(|l| l.text.starts_with("Spell Accumulator: ")).map(|l| (l.side, l.text.clone())).collect::<Vec<_>>()
         };
@@ -3644,8 +3710,22 @@ mod tests {
             ("a planned interference", planned, line(1, "Idol lends 1 token(s) against Seer's Bolt")),
             ("an answered interference", open, line(1, "Idol lends 2 token(s) against Seer's Bolt")),
         ] {
-            assert_eq!(ask(c.clone(), 199), want, "{what}");
-            assert_eq!(ask(c, 198), vec![], "{what} below 199");
+            assert_eq!(ask(&statics, &st, c.clone(), 199), want, "{what}");
+            assert_eq!(ask(&statics, &st, c, 198), vec![], "{what} below 199");
+        }
+        let (mut both, mut two) = (statics.clone(), st.clone());
+        for u in [1, 3] { both[u].is_caster = true; }
+        two.lends = vec![0, 2, 0, 2];
+        let pool = |u: usize| format!("{}+", key(u));
+        let planned = CastInput { interference: 1, interference_sources: vec![(pool(3), 1)], ..one.clone() };
+        let open = |k: String| CastInput { open: true, pools: vec![(1, vec![(k, 2)])], ..one.clone() };
+        for (what, c, want) in [
+            ("a boost", boost(vec![(key(1), 1), (pool(1), 2)]), line(0, "Throne lends 2 token(s) to Seer")),
+            ("a planned interference", planned, line(1, "Idol lends 1 token(s) against Seer's Bolt")),
+            ("an answered interference", open(pool(3)), line(1, "Idol lends 2 token(s) against Seer's Bolt")),
+            ("a foe's own tokens", open(key(3)), vec![]),
+        ] {
+            assert_eq!(ask(&both, &two, c, 199), want, "{what} of a caster with both rules");
         }
     }
 
@@ -3920,6 +4000,7 @@ mod tests {
         st.dormant_models = vec![0; n];
         st.dormant_wounds = vec![Vec::new(); n];
         st.casts = vec![0, 2, 2, 2, 4, 0];
+        st.lends = vec![0; n];
         st.morale_bonus = vec![0; n];
         st.ambush_arrived_round = vec![-1; n];
         st.earliest_arrival_round = vec![-1; n];
@@ -4939,6 +5020,25 @@ mod tests {
     #[test]
     fn rider_off_93_below_93_the_legacy_rider_still_spends_a_token() {
         assert_eq!(rider_tokens(crate::acts::EPOCH_93_DANGER_RULES_RIDER - 1), [2, 3, 3, 2], "[off cast+volley, off plain, on cast+volley, on plain]");
+    }
+
+    #[test]
+    fn a_shot_after_the_exit_is_an_advance_and_no_hold_from_199() {
+        let (st, mut statics) = bolt_board(0, &[], 6);
+        let hold_ap = crate::unit::CondAp { ap_bonus: 1, condition: "always".into(), gate: "hold_or_charge".into(), ..Default::default() };
+        statics[0].shoot = vec![ShootProfile { name: "Rifle".into(), attacks: 1, count: 1, range: 24, cond_ap: vec![hold_ap], ..Default::default() }];
+        statics[0].ctx.quality = 4;
+        // The Defense target of one hit: a Hold-only AP(+1) raises it by one.
+        let save = |exited: bool, seams: Seams| {
+            let mut t = vec![Begin];
+            if exited { t.push(Input::Exited); }
+            t.extend([intent(HOLD, Some("b")), Faces(vec![6])]);
+            let ActStep::NeedRoll { kind: "defense", target, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true)
+                else { panic!("expected the save") };
+            target
+        };
+        assert_eq!(save(true, seams()), save(false, seams()) - 1, "no Hold bonus after the exit");
+        assert_eq!(save(true, Seams { rules_epoch: 198, ..seams() }), save(false, Seams { rules_epoch: 198, ..seams() }), "198 replays");
     }
 
     #[test]
@@ -6084,6 +6184,31 @@ mod tests {
     }
 
     const OK: Check = Check::Ok { lines: Vec::new() };
+
+    #[test]
+    fn a_drop_after_the_exit_from_a_transport_is_refused_from_199() {
+        let (st, statics) = squad_line();
+        let drop = Drop { mode: ADVANCE, placed: east(1.0), exited: true, ..Default::default() };
+        let at = |seams: Seams, enforce: bool| check_move(&statics, &st, 0, seams, &Terrain::default(), &drop, enforce);
+        assert_eq!(at(seams(), true), refusal(&exited_refusal("Squad")), "one inch is already a second move");
+        assert_eq!(at(seams(), false), OK, "Enforce Movement Limit off stays the escape hatch");
+        assert_eq!(at(Seams { rules_epoch: 198, ..seams() }, true), OK, "198 replays");
+    }
+
+    #[test]
+    fn a_unit_that_exited_cannot_charge_and_never_holds_from_199() {
+        let (st, statics) = squad_line();
+        let step = |seams: Seams, kind: i64, exited: bool| {
+            let mut t = vec![Input::Begin];
+            if exited { t.push(Input::Exited); }
+            t.push(Input::Intent { kind, shoot: None, split: None, charge: (kind == CHARGE).then(|| "b".into()), no_step: false, no_defender_step: false, teleport: None });
+            step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true)
+        };
+        let said = |s: ActStep| matches!(s, ActStep::Refused { reason, .. } if reason == exited_refusal("Squad"));
+        assert!(said(step(seams(), CHARGE, true)), "the exit was the move");
+        assert!(!said(step(seams(), CHARGE, false)), "a unit that only rode along may charge");
+        assert!(!said(step(Seams { rules_epoch: 198, ..seams() }, CHARGE, true)), "198 replays");
+    }
 
     #[test]
     fn a_plain_unit_s_allowance_is_its_printed_band() {
