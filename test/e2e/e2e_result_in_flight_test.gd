@@ -103,6 +103,9 @@ func test_a_roll_holds_movement_and_a_shot_holds_cast(seat: String, kind: String
 	elif not spell:
 		assert_bool(_pick_cast(seer)).is_true()
 		await _t.runner.simulate_frames(3)
+	if seat == "S" and not spell:
+		# The last AI reply can end the round and clear the activation we check below.
+		SoloHarness.hold_ai_reply(_t.main)
 	_watch()
 	(func() -> void:
 		if spell:
