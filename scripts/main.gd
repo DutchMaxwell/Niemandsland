@@ -16136,6 +16136,7 @@ func _on_load_completed(object_count: int) -> void:
 		_solo_end_targeting()   # Every open pick refers to units on the previous table.
 	_solo_rebind_carried_after_load()
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
+	_close_own_questions()   # a card about the old table closes unanswered
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.
 	var restart := str(save_manager.core_restart)
 	var restart_id := str(save_manager.core_restart_id)

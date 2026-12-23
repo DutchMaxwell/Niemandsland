@@ -4406,15 +4406,19 @@ pub(crate) fn tray_reckless_piercing(
         if buff { next.reckless_ap_round[cm] = next.round; }
         else { next.reckless_backfire_round[cm] = next.round; }
     }
-    if buff {
-        shot.log.push(format!(
+    let line = if buff {
+        format!(
             "{}: {} rolls {} — weapons get AP(+1) until the end of the round",
-            spec.name, statics[next.roster.profile[si]].name, face));
+            spec.name, statics[next.roster.profile[si]].name, face)
     } else {
-        shot.log.push(format!(
+        format!(
             "{}: {} rolls a {} — enemies get AP(+1) against it until the end of the round",
-            spec.name, statics[next.roster.profile[si]].name, face));
+            spec.name, statics[next.roster.profile[si]].name, face)
+    };
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        say_rule(tray, "reckless_piercing", next.player[si], || line.clone());
     }
+    shot.log.push(line);
 }
 
 /// Wave 3 — `tray_piercing_tag`, the marker

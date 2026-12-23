@@ -10,13 +10,16 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
-const Cast := preload("res://test/one_core/core_human_cast_door_test.gd")
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 const FakeNet := preload("res://test/one_core/choice_wound_alloc_test.gd").FakeNet
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "aof",
 	"faction_folder": "daemons_of_war", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 3, "rules": []}
 const CARD := "Gunners — Reckless Piercing"
 const SKIPPED := "Reckless Piercing: Gunners does not roll"
+const ROLLED := "Reckless Piercing: Gunners rolls "
+const MASSACRE := {"name": "Brutal Massacre", "threshold": 1, "range_in": 6, "target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 3, "weapon_rules": ["AP(1)", "Purge"]}}
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -46,9 +49,11 @@ func after_test() -> void:
 func _pair(player: int, rules: Array = ["Reckless Piercing", "Caster"]) -> Array:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": player, "name": "Gunners", "models": 3, "x_in": 0.0,
 		"rules": rules}, true), RIFLE)
-	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 3 - player, "name": "Foe", "models": 5, "x_in": 12.0}, true), {})
-	att.casts_current = 3
-	return [att, foe]
+	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 3 - player, "name": "Foe", "models": 5, "x_in": 6.0}, true), {})
+	var reserve := ParityTable._make_unit(_main, SIDE.merged({"player": player, "name": "Reserve", "models": 3, "x_in": -12.0}, true), {})
+	foe.is_activated = true   # the computer has no activation left to move these models while the test tears them down
+	att.casts_current = 1   # exactly the cost of the threshold-1 spell: no boost dialog
+	return [att, foe, reserve]   # the reserve keeps the round open behind the gunners' activation
 
 
 func _free(units: Array) -> void:
@@ -110,6 +115,7 @@ func _stored(att: GameUnit) -> Array:
 
 func test_activate_asks_and_the_answer_waits_through_a_cast_and_a_move() -> void:
 	for roll: bool in [false, true]:
+		_main.opr_army_manager.current_round = 1
 		var units := _pair(1)
 		var att: GameUnit = units[0]
 		var from: int = _main.battle_log.entries().size()
@@ -122,15 +128,18 @@ func test_activate_asks_and_the_answer_waits_through_a_cast_and_a_move() -> void
 		await _answer(out, roll)
 		assert_array(_stored(att)).is_equal(["roll" if roll else "skip"])
 		SoloHarness.auto_saves(_main)
-		await SoloHarness.cast(_main, att, Cast.PSYCHIC_BLAST, [units[1]])
+		await SoloHarness.cast(_main, att, MASSACRE, [units[1]])
+		assert_bool(att.casts_current < 1).override_failure_message("the spell was not cast").is_true()
 		assert_object(_card()).override_failure_message("asked again at the spell").is_null()
 		var at: Vector3 = att.models[0].node.global_position
 		await SoloHarness.auto_verb(_main, att, AiDecision.Action.ADVANCE, units[1])
 		assert_object(_card()).override_failure_message("asked again at the move and the shot").is_null()
-		assert_bool(att.is_activated).override_failure_message("the activation did not end").is_true()
+		assert_int(_lines(from, "Gunners activated (you)")).override_failure_message("the activation did not end").is_equal(1)
 		assert_vector(att.models[0].node.global_position).override_failure_message("the unit did not move").is_not_equal(at)
 		assert_bool(_die_stamped(att)).override_failure_message("%s: the die follows the answer" % roll).is_equal(roll)
 		assert_int(_lines(from, SKIPPED)).is_equal(0 if roll else 1)
+		assert_int(_main.battle_log.entries().slice(from).filter(func(e: Dictionary) -> bool: return str(e["text"]).begins_with(ROLLED)).size()) \
+			.override_failure_message("%s: a rolled die is named in the log" % roll).is_equal(1 if roll else 0)
 		SoloHarness.auto_saves(_main, false)
 		_free(units)
 		await get_tree().process_frame
@@ -179,7 +188,7 @@ func test_a_disconnect_with_the_card_open_leaves_the_question_answerable() -> vo
 	assert_object(out["card"]).is_not_null()
 	if out["card"] == null:
 		return
-	_main._on_network_disconnected()
+	RoundHarness.network_disconnected(_main)
 	await get_tree().process_frame
 	assert_object(_card()).is_not_null()
 	await _answer(out, false)
@@ -194,7 +203,7 @@ func test_next_round_with_the_card_open_closes_it_and_the_new_round_asks_again()
 	assert_object(out["card"]).is_not_null()
 	if out["card"] == null:
 		return
-	await _main._do_next_round()
+	await ArrivalFacade.next_round(_main)
 	await _until(func() -> bool: return out.has("done"))
 	SoloHarness.instant(_main)
 	assert_int(_main.opr_army_manager.current_round).is_equal(2)

@@ -304,7 +304,7 @@ func _probe(scenario: String) -> Dictionary:
 		"reckless_piercing":
 			var rash := _unit(1, "Rash", 0.0, {"game_system": "aof", "faction_folder": "daemons_of_war", "rules": ["Reckless Piercing"]})
 			assert_bool(CoreActivation.open_session(_main, rash)).is_true()
-			_main._solo_batch = true   # the answer is the automatic one: no card, so the ask ends at once
+			SoloHarness.instant(_main)   # the answer is the automatic one: no card, so the ask ends at once
 			CoreActivation.ask_reckless(_main, rash)   # asked at "Activate", not at a declared action
 			var asked: Array = (CoreActivation._sessions[rash.unit_id]["transcript"] as Array).map(
 				func(e: Dictionary) -> String: return str(e.get("id", "")))
