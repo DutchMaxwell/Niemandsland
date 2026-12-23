@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 ## needs a window; headless the owner's machine answers with the core's spots after the card.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Wire := preload("res://test/support/owner_resend_harness.gd")
 const Room := preload("res://test/e2e/e2e_mp_reinforcement_owner_places_test.gd")
 const HOST_PEER := 1
 const GUEST_PEER := 42
@@ -146,7 +147,7 @@ func _resolver_asks(done: Array) -> Dictionary:
 ## The owner's machine gets `rq`, its player answers the card with `accept`; returns the answer it sends back.
 func _owner_answers(rq: Dictionary, accept: bool) -> Array:
 	_net.my_slot = 1
-	(func() -> void: await _main._rpc_request_roll(rq, GUEST_PEER)).call()
+	(func() -> void: await Wire.new(_main).owner_receives(rq, GUEST_PEER)).call()
 	await _wait(func() -> bool: return not _cards().is_empty() or not _sent("roll_result").is_empty())
 	assert_array(_cards()).override_failure_message("the owner's machine showed no card").has_size(1)
 	if _cards().is_empty():
@@ -168,7 +169,7 @@ func test_online_the_owner_accepts_and_the_unit_stands_on_the_owners_spots(timeo
 	assert_int(faces.size()).override_failure_message("the answer is not three spots (x, y, z each): %s" % str(faces)).is_equal(9)
 	# The owner drags the ghost elsewhere inside 6": the resolver must use exactly these spots.
 	var own_spots := [0.07, 0.0, 0.07, 0.10, 0.0, 0.07, 0.07, 0.0, 0.10]
-	_main._rpc_roll_result(int(rq["req"]), own_spots)
+	Wire.new(_main).host_receives(int(rq["req"]), own_spots)
 	await _wait(func() -> bool: return done[0])
 	var units := _spawned()
 	assert_array(units).has_size(1)
@@ -188,7 +189,7 @@ func test_online_the_owner_may_decline(timeout := 120000) -> void:
 		return
 	var faces := await _owner_answers(rq, false)
 	assert_array(faces).is_equal(["decline"])
-	_main._rpc_roll_result(int(rq["req"]), faces)
+	Wire.new(_main).host_receives(int(rq["req"]), faces)
 	await _wait(func() -> bool: return done[0])
 	assert_bool(done[0]).is_true()
 	assert_array(_spawned()).override_failure_message("a declined unit was placed anyway").is_empty()
@@ -197,7 +198,7 @@ func test_online_the_owner_may_decline(timeout := 120000) -> void:
 
 func test_online_no_answer_places_the_unit(timeout := 120000) -> void:
 	_session(2)
-	_main._owner_roll_timeout_s = 0.3
+	Wire.new(_main).set_timeout(0.3)
 	var done := [false]
 	_destroy(_carrier(1), done)
 	await _wait(func() -> bool: return done[0])
@@ -226,7 +227,7 @@ func test_online_the_host_asks_the_guest(timeout := 120000) -> void:
 	assert_array(asks).override_failure_message("the guest was not asked").has_size(1)
 	if asks.size() == 1:
 		assert_int(int(asks[0][2])).is_equal(GUEST_PEER)
-		_main._rpc_roll_result(int((asks[0][1] as Dictionary)["req"]), ["decline"])
+		Wire.new(_main).host_receives(int((asks[0][1] as Dictionary)["req"]), ["decline"])
 	await _wait(func() -> bool: return done[0])
 	assert_array(_spawned()).is_empty()
 	await _finish()
