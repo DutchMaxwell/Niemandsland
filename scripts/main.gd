@@ -15050,7 +15050,11 @@ func _on_network_failed() -> void:
 
 
 func _on_network_disconnected() -> void:
-	_cancel_ambush()
+	if _ambush_turn_waiters.is_empty():
+		_cancel_ambush()
+	elif not _ambush_turn_waiters.get(_ambush_placing, false):
+		# The host lost the reply. Pass the unanswered question so this round still gets its opener.
+		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
@@ -15156,6 +15160,7 @@ func _solo_release_slot_to_human(slot: int) -> void:
 	# hosting): its ai_slot would still point at the released slot and the alternation pump
 	# drives by that slot, not by the designation — tear it down with the designation.
 	if solo_controller != null and solo_controller.ai_slot == slot:
+		_cancel_ambush()   # Retire the solo prompt before its controller goes away.
 		solo_controller.queue_free()
 		solo_controller = null
 	_solo_sync_difficulty()

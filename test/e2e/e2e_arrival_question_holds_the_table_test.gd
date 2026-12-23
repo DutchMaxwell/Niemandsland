@@ -126,16 +126,20 @@ func test_rapid_ambush_holds_round_one() -> void:
 	assert_bool(await _t.start(_mine)).is_true()
 
 
-func test_next_round_waits_for_the_open_question() -> void:
-	await _table("H", 1)
-	Reserve.start_round(_t.main, 1)
-	await _t.runner.simulate_frames(4)
+func _press_next_round() -> void:
 	var bar := _t.main.get_node("UI/HUD/TopBar") as TopBar
 	var button: Button = bar.items()["next"]
 	button.pressed.emit()
 	await _t.runner.simulate_frames(2)
 	SoloHarness.action_confirm(_t.main).resolve(true)
 	await _t.runner.simulate_frames(4)
+
+
+func test_next_round_waits_for_the_open_question() -> void:
+	await _table("H", 1)
+	Reserve.start_round(_t.main, 1)
+	await _t.runner.simulate_frames(4)
+	await _press_next_round()
 	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
 	assert_bool(Reserve.prompt_open(_t.main)).is_true()
 	Reserve.keep_waiting(_t.main)
@@ -213,6 +217,55 @@ func test_solo_replacement_does_not_open_the_old_round() -> void:
 	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
 	assert_bool(_t.main.opr_army_manager.rule_state["replied_ids"].has(_mine.unit_id)) \
 		.override_failure_message("The old opener cleared the new table's reply history.").is_true()
+
+
+## The joining human takes P2's seat before the round starts or while P1 is placing.
+@warning_ignore("unused_parameter")
+func test_last_ai_seat_released_at_round_start(during: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("S", 1)
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	if during:
+		Reserve.solo_round_and_opener(_t.main)
+		await _t.runner.simulate_frames(4)
+		assert_bool(Reserve.prompt_open(_t.main)).is_true()
+	Reserve.release_seat(_t.main, 2)
+	if not during:
+		Reserve.solo_round_and_opener(_t.main)
+	await _t.runner.simulate_frames(4)
+	assert_bool(Reserve.prompt_open(_t.main)).is_false()
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+	assert_int(RoundHarness.hotseat_side_on_turn(_t.main)).is_equal(1)
+	assert_bool(await _t.start(_mine)).is_true()
+
+
+## P1 acted last. P2 must be able to open even if the host goes offline.
+@warning_ignore("unused_parameter")
+func test_host_loses_the_link_while_waiting_for_the_opener(
+		next_button: bool, answered: bool, test_parameters := [[false, false], [true, false], [false, true]]) -> void:
+	await _table("O", 2)
+	_t.main.opr_army_manager.current_round = 1
+	_mine.activate(1)
+	if next_button:
+		await _t.main.hotseat_record_activation(1)
+		await _press_next_round()
+	else:
+		_theirs.activate(1)
+		_t.main.hotseat_record_activation(1)
+	await _t.runner.simulate_frames(4)
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+	assert_bool(_t.net.wire.any(func(frame: Dictionary) -> bool:
+		return frame.t == "request_ambush_turn" and frame.to == GUEST)).is_true()
+	assert_bool(CoreActivation.result_pending(_t.main)).is_true()
+	if answered:   # A reply just before the disconnect must still count.
+		_t.net.command_received.emit("ambush_turn_done", {"slot": 2}, GUEST)
+	_t.net.active = false
+	_t.net.is_host = false
+	RoundHarness.network_disconnected(_t.main)
+	await get_tree().create_timer(0.35).timeout
+	assert_int(_t.count("P2 Ambush (round 2): no answer")).is_equal(0 if answered else 1)
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+	assert_int(RoundHarness.hotseat_side_on_turn(_t.main)).is_equal(2)
+	assert_bool(await _t.start(_theirs)).is_true()
 
 
 func test_guest_waits_for_host_then_uses_the_turn() -> void:

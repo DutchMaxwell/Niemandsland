@@ -145,3 +145,7 @@ static func solo_round_start(main: Node, round_number: int) -> void:
 ## Begin the solo round through the caller that also chooses who activates first.
 static func solo_round_and_opener(main: Node) -> void:
 	main._solo_start_round_and_open()
+
+
+static func release_seat(main: Node, slot: int) -> void:
+	main._solo_release_slot_to_human(slot)
