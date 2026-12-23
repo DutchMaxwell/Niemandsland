@@ -1948,6 +1948,7 @@ mod self_wounds;
 mod surge_mark;
 mod mark_lines;
 mod mark_grants_199;
+mod shaken_active_199;
 mod spell_accumulator;
 mod spell_conduit;
 mod spell_grants_batch1;
