@@ -1337,6 +1337,7 @@ pub(crate) fn dangerous_regeneration(statics: &[UnitStatic], next: &mut State, i
                 entry.2 = true;
             }
         }
+        mods::sync_lent(next, i);
     }
     (left, Some(spent))
 }
@@ -3287,7 +3288,7 @@ fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) 
         game: false,
         name: Rc::from(b.name.as_str()),
     };
-    state.buffs[ti].push(live.clone());
+    mods::place(state, ti, live.clone());
     state.beat_buffs.push((ti, live, false));
     if widened {
         trace_rule("utility-buff", &b.name, "ap/def row recorded (epoch 7)");
@@ -3924,7 +3925,7 @@ fn tray_vs_marks(
                     "{} marks {} — friendly units attacking it gain {} (once)",
                     statics[pb].name, statics[next.roster.profile[ti]].name, grant));
                 shot.marks_open.push((b.name.clone(), ti, ti));
-                next.buffs[ti].push(mods::LiveMod {
+                mods::place(next, ti, mods::LiveMod {
                     hit_mod: 0,
                     casting_mod: 0,
                     morale_mod: 0,
@@ -3942,7 +3943,7 @@ fn tray_vs_marks(
                 });
             } else {
                 shot.marks_open.push((b.name.clone(), si, ti));
-                next.buffs[si].push(mods::LiveMod {
+                mods::place(next, si, mods::LiveMod {
                     hit_mod: 0,
                     casting_mod: 0,
                     morale_mod: 0,
@@ -4867,7 +4868,7 @@ fn push_precision_target(next: &mut State, u: usize, hit_mod: i64, name: &str) {
         game: true,
         name: Rc::from(name),
     };
-    next.buffs[u].push(live.clone());
+    mods::place(next, u, live.clone());
     next.beat_buffs.push((u, live, false));
 }
 
@@ -12476,7 +12477,7 @@ fn apply_cast_effect(
     // into THIS round's dice, `spend_once` clears it at the first exchange
     // that could have used it, so it never survives into the next round.
     if !entry.grants_rule.is_empty() {
-        state.buffs[ti].push(mods::LiveMod {
+        mods::place(state, ti, mods::LiveMod {
             hit_mod: 0,
             casting_mod: 0,
             morale_mod: 0,
@@ -12550,7 +12551,7 @@ fn apply_utility_effect(
         crate::spell::UtilityArchetype::TerrainHazard { dangerous } => {
             let rule: &'static str =
                 if dangerous { "Dangerous Terrain" } else { "Difficult Terrain" };
-            state.buffs[ti].push(mods::LiveMod {
+            mods::place(state, ti, mods::LiveMod {
                 hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
                 def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
                 grants_rule: Rc::from(rule),
@@ -12569,7 +12570,7 @@ fn apply_utility_effect(
             // landing refreshes it instead of stacking (the tray's no-stack rule). The epoch-170 marks keep their recorded shape.
             let rec = mark_vs_record(&entry.name, grant);
             if grant != crate::spell::MARK_AP_MELEE || !state.buffs[ti].contains(&rec) {
-                state.buffs[ti].push(rec);
+                mods::place(state, ti, rec);
             }
         }
         // The land-whole shape of the fatigue arm above: the failed test's Shaken (with the joined chain, as
@@ -12583,7 +12584,7 @@ fn apply_utility_effect(
             }
         }
         crate::spell::UtilityArchetype::ApOwn { ap, scope } => {
-            state.buffs[ti].push(mods::LiveMod {
+            mods::place(state, ti, mods::LiveMod {
                 hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: ap,
                 def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
                 grants_rule: Rc::from(""),
@@ -13352,7 +13353,7 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
             continue;
         }
         if !effect_less {
-            state.buffs[t].push(live.clone());
+            mods::place(state, t, live.clone());
         }
         state.cast_buffs.push((t, live.clone(), false)); // CAST-O7 / CC-8c: the delta names it (gained, or spent by this activation)
     }
@@ -14786,6 +14787,7 @@ pub(crate) fn spend_terrain_marks(statics: &[UnitStatic], next: &mut State, si: 
     for u in [Some(si), next.attached_to[si]].into_iter().flatten() {
         next.buffs[u].retain(|r| if applies(r) { spent.push((r.name.clone(), r.grants_rule.clone())); false } else { true });
     }
+    mods::sync_lent(next, si);
     if let Some(tray) = tray {
         for (name, rule) in spent {
             say_rule(tray, "terrain_mark", side, || format!("{name}: {unit} counted as being in {rule} (once, spent)"));
@@ -16818,6 +16820,8 @@ fn resolve_with(
     if casts_only {
         return Ok(next);
     }
+    // The unit with the rules its spells lent it.
+    let pi_s = next.roster.profile[si];
     mark_near_terrain(statics, &mut next, cover, seams); // where the unit stands after its move, and the rules its spells gave
     // `Input::Paid { pre_melee }`: what the table's own pre-attack part (Dangerous, casts, beats) dealt before its capture counts too.
     let paid_pre = dice.as_ref().map_or([0, 0], |(tray, _)| tray.paid_pre_melee());
@@ -18280,7 +18284,7 @@ fn resolve_with(
     // --- FALLING END MORALE (3.6 skirmish p.15: the fall's wounds count at the end of the activation, like Dangerous's) ---
     if let (Some((alive_before, wounds_before)), true) = (fall_morale_due, next.alive[si] > 0) {
         if let Some((tray, shot)) = dice.as_mut() {
-            if shooting_morale_trigger(&next, statics, seams, &statics[pi_s], si, alive_before, wounds_before) {
+            if shooting_morale_trigger(&next, statics, seams, &statics[next.roster.profile[si]], si, alive_before, wounds_before) {
                 land_morale_for(&mut next, statics, si, false, true, Some("Falling"), seams, tray, shot, None, None);
             }
         }
