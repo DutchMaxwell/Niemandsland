@@ -121,8 +121,8 @@ func test_a_joined_hero_speeds_its_squad() -> void:
 	assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
 
 
-## A squad and its joined Hero, both casters with the tokens for one speed spell, and an enemy `foe_x` inches along the row.
-func _two_casters(sys: String, foe_x := 28.0) -> void:
+## A squad and its joined Hero, both casters with `tokens` (0: enough for one speed spell), and an enemy `foe_x` inches along the row.
+func _two_casters(sys: String, foe_x := 28.0, tokens := 0) -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_seer = _t.unit(sys, 1, "Seer", 1, 3, -20.0, 0.0, {}, ["Caster(2)"])
 	_mover = _t.unit(sys, 1, "Guard", 2, 1, -20.0, 2.5, {}, ["Caster(2)"])
@@ -130,7 +130,7 @@ func _two_casters(sys: String, foe_x := 28.0) -> void:
 	EquipmentDistributor.attach_hero_to_unit(_seer, _mover)
 	for u: GameUnit in [_seer, _mover]:
 		u.unit_properties["faction_folder"] = SPELLS[sys][0]
-		u.casts_current = int(SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1])["threshold"])
+		u.casts_current = tokens if tokens > 0 else int(SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1])["threshold"])
 	assert_bool(await _t.start(_mover)).is_true()
 
 
@@ -202,9 +202,7 @@ func test_a_second_of_the_same_speed_spell_does_not_stack(after_move: bool, test
 
 ## A mark on an enemy, cast twice around the move, is no speed spell: it keeps its sentence and its one record.
 func test_a_mark_cast_twice_keeps_its_sentence() -> void:
-	await _two_casters("gf", -6.0)
-	for u: GameUnit in [_seer, _mover]:
-		u.casts_current = 2
+	await _two_casters("gf", -6.0, 2)
 	await _cast_by(_seer, 6, "Calculated Foresight", _foe)
 	assert_float(await _moved(2.0, CoreActivation.CAP_ADVANCE)).is_equal_approx(2.0, 0.2)
 	await _cast_by(_mover, 6, "Calculated Foresight", _foe)
