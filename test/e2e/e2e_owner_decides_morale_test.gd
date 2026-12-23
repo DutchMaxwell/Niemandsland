@@ -128,7 +128,7 @@ func _boot(seat: String) -> void:
 
 func _attack(path: String, sys: String, mates_ready := Callable()) -> GameUnit:
 	var spell := path == "spell"
-	var mates := _mates(sys, 6 if spell else 3, 5 if spell else 2, 8.0 if spell else 12.0 if path != "strafe" else 3.0, 3.0 if path == "spill" else 0.0)
+	var mates := _mates(sys, 6 if spell else 3, 5 if spell else 2, {"spell": 8.0, "strafe": 3.0, "surprise": 4.0}.get(path, 12.0), 3.0 if path == "spill" else 0.0)
 	var at: Vector3 = (mates.models[0] as ModelInstance).node.global_position / INCH
 	_captain(sys, 2, mates, at.x, at.z + 5.0)
 	var squad := _t.unit(sys, 2, "Squad", 2, 1, 12.0, 0.0) if path == "spill" else null
@@ -138,6 +138,10 @@ func _attack(path: String, sys: String, mates_ready := Callable()) -> GameUnit:
 	match path:
 		"spell":
 			await _play(func() -> void: await _t.main._run_human_cast_core(shooter, shooter, TEMPEST, [mates]))
+		"surprise":
+			shooter.unit_properties["faction_folder"] = "alien_hives"   # an army that fields the rule
+			shooter.unit_properties["special_rules"] = ["Surprise Attack(1)"]
+			await _play(func() -> void: await CoreActivation.run_surprise(_t.main, shooter))
 		"strafe":
 			var node: Node3D = (shooter.models[0] as ModelInstance).node
 			var from := node.global_position
@@ -179,10 +183,11 @@ func test_the_earlier_choice_is_kept(path: String, stored: bool, test_parameters
 
 
 ## No answer: the core takes the Hero for this test, asks once and keeps nothing.
-func test_without_an_answer_the_core_decides_this_test() -> void:
+@warning_ignore("unused_parameter")
+func test_without_an_answer_the_core_decides_this_test(path: String, sys: String, test_parameters := [["spill", "gff"], ["surprise", "gf"]]) -> void:
 	await _boot("O")
 	_says = ""
-	var mates := await _attack("spill", "gff")
+	var mates := await _attack(path, sys)
 	var why := "%s\n%s" % [_asked, "\n".join(_t.lines)]
 	assert_int(_asked.count("hero_morale:%s" % mates.unit_id)).override_failure_message(why).is_equal(1)
 	assert_int(_hero_lines().size()).override_failure_message(why).is_equal(1)
