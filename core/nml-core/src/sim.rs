@@ -1908,9 +1908,9 @@ fn land_blast_spill(
                 hit.push((nj, before.0, before.1));
             }
         }
-        // All weapons that spill onto this unit share one use of its shooting defence.
-        if grants && !melee && received {
-            let blow = Blow { from_in: mod_d, wounded, ..Default::default() };
+        // All weapons that spill onto this unit share one use of its defence for this attack.
+        if grants && received {
+            let blow = Blow { melee, from_in: mod_d, wounded, ..Default::default() };
             spend_def_wounded(statics, next, nj, blow, seams.rules_epoch);
         }
     }

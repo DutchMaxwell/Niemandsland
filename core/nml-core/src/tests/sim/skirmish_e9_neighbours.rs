@@ -189,7 +189,30 @@ fn a_skirmish_blast_spell_reaches_the_unit_behind_its_target_from_the_epoch() {
 /// End to end in `sys` at `epoch`: "a" charges "b" (3 in east, saves on 2+) with a Blast(3) hammer (3 attacks); "b" has
 /// no weapon and strikes nothing back; "bh" (two models) stands 1.5 in behind "b".
 fn melee_game(sys: &str, epoch: u32, seed: i64) -> (State, ShootResult) {
+    melee_with_buffs(sys, epoch, seed, vec![])
+}
+
+#[test]
+fn melee_spill_spends_only_the_neighbours_melee_defence_from_199() {
+    let epoch = crate::acts::EPOCH_199_MARK_GRANTS;
+    for sys in ["gff", "aofs"] {
+        let run = |epoch| {
+            let buffs = ["melee", "shooting"].map(|scope| crate::mods::LiveMod {
+                defense_mod: 1, def_mod: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, move_mod: 0, range_in: 0,
+                grants_rule: "".into(), scope: scope.into(), attackers: false, once: true, game: false, name: "Shield".into(),
+            });
+            let (st, shot) = melee_with_buffs(sys, epoch, 0, buffs.into());
+            assert!(shot.rolls.iter().any(|r| r.owner == "Neighbours" && r.kind == "defense"), "{sys}: expected a spill");
+            st.buffs[3].iter().map(|r| r.scope.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(run(epoch - 1), ["melee", "shooting"], "{sys} replay");
+        assert_eq!(run(epoch), ["shooting"], "{sys} melee spill");
+    }
+}
+
+fn melee_with_buffs(sys: &str, epoch: u32, seed: i64, buffs: Vec<crate::mods::LiveMod>) -> (State, ShootResult) {
     let (mut st, mut statics) = blast_board(sys);
+    st.buffs[3] = buffs;
     let at = |x: f64, z: f64| [x * IN2M, 0.0, z * IN2M];
     st.positions[2] = vec![at(3.0, 0.0)];
     st.positions[3] = vec![at(5.5, 0.0), at(5.5, 1.2)];
