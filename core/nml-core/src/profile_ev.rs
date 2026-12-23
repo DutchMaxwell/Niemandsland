@@ -192,7 +192,8 @@ fn weapon(profile: &Fields, def: &Ctx, dist_in: f64, rules_epoch: u32, cond_ap: 
         bypass_regen,
         surge: flag(profile, "surge"),
         // The table marks an alias-family Surge with `surge_alias`; the engine names the alias rule.
-        surge_alias_rule: if flag(profile, "surge_alias") { "Surge".to_string() } else { String::new() },
+        surge_alias_rule: if flag(profile, "surge_alias") { "alias".to_string() } else { String::new() },
+        surge_own: flag(profile, "surge_own"),
         surge_over_in: num(profile, "surge_over_in", 0.0),
         alias_gate: rule_on(rules_epoch, EPOCH_73_V36),
         // The table marks an alias-family Shred on top of `shred`; the engine keeps the two apart.

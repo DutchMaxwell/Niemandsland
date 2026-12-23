@@ -1,4 +1,4 @@
-use crate::acts::{EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
+use crate::acts::{EPOCH_198_GRANT_SCOPE, EPOCH_199_MARK_GRANTS, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 use crate::estimate::{
     alias_gate_fires, bane_applies, lacerate_only, over_in_gate, parry_cancels,
     stamp_map_cover_regen, stamp_profile_basics, stamp_profile_surge, stamp_profile_tail,
@@ -284,4 +284,20 @@ fn stamp_profile_tail_matches_the_frozen_script_vectors() {
         let got: Vec<Value> = profiles.into_iter().map(|p| Value::Object(p.0.into_iter().collect())).collect();
         assert_eq!(Value::Array(got), v["result"], "{}", r["name"]);
     }
+}
+
+/// Epoch 199: the table's estimate remembers a weapon's own Surge before Ferocious stamps `surge_alias` over it.
+#[test]
+fn the_weapons_own_surge_is_remembered_before_an_alias_stamps_over_it() {
+    let stamp = |surge: bool, epoch: u32| {
+        let mut profiles = vec![fields(&[("range", json!(24)), ("surge", json!(surge))])];
+        let mut read = lookup_from(&[]);
+        let ferocious = unit(&["Ferocious"], 1);
+        stamp_profile_basics(&ferocious, &mut profiles, epoch, true, &mut read);
+        stamp_profile_surge(&ferocious, &mut profiles, epoch, &mut read);
+        profiles[0].0.iter().any(|(k, v)| k == "surge_own" && v == &json!(true))
+    };
+    assert!(stamp(true, EPOCH_199_MARK_GRANTS), "the weapon's own Surge under Ferocious");
+    assert!(!stamp(false, EPOCH_199_MARK_GRANTS), "no Surge on the weapon, nothing to remember");
+    assert!(!stamp(true, EPOCH_198_GRANT_SCOPE), "recorded games stay");
 }
