@@ -2890,10 +2890,14 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 		# forbids is embarking again (gate above). Only the exit round is stamped here.
 		if _activation_economy_on():
 			# The exit is a move of this unit: `exit_move_round` holds until its activation ends (GameUnit.activate).
+			var exit_round: int = army_manager.current_round
 			for key in ["disembarked_round", "exit_move_round", "moved_round", "act_moved_round"]:
-				unit.unit_properties[key] = army_manager.current_round
-				if network_manager != null and network_manager.has_method("broadcast_unit_property") and network_manager.is_multiplayer_active():
-					network_manager.broadcast_unit_property(unit, key, army_manager.current_round)
+				unit.unit_properties[key] = exit_round
+			if network_manager != null and network_manager.has_method("broadcast_unit_property") and network_manager.is_multiplayer_active():
+				network_manager.broadcast_unit_property(unit, "disembarked_round", exit_round)
+				network_manager.broadcast_unit_property(unit, "exit_move_round", exit_round)
+				network_manager.broadcast_unit_property(unit, "moved_round", exit_round)
+				network_manager.broadcast_unit_property(unit, "act_moved_round", exit_round)
 			_travel_transport_log("%s disembarks from %s (Advance exit, fully within 6\") — it may still shoot this activation (%s)" % [
 				str(unit.unit_properties.get("name", "unit")), str(tr.unit_properties.get("name", "transport")), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 		else:

@@ -6011,6 +6011,16 @@ mod tests {
         assert!(said(step(seams(), CHARGE, true)), "the exit was the move");
         assert!(!said(step(seams(), CHARGE, false)), "a unit that only rode along may charge");
         assert!(!said(step(Seams { rules_epoch: 198, ..seams() }, CHARGE, true)), "198 replays");
+        // Exit, then shoot: it counts as Advance, so a selector left on Rush does not take the shot away.
+        let shot = |exited: bool| {
+            let mut t = vec![Input::Begin];
+            if exited { t.push(Input::Exited); }
+            t.push(Input::Intent { kind: RUSH, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None });
+            step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true)
+        };
+        let rushed = |s: ActStep| matches!(s, ActStep::Refused { reason, .. } if reason.contains("rushed"));
+        assert!(rushed(shot(false)), "a rushing unit does not shoot");
+        assert!(!rushed(shot(true)), "after the exit it advanced");
     }
 
     #[test]
