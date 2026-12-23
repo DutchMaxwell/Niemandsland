@@ -34,6 +34,7 @@ use crate::acts::{
     EPOCH_56_GROUNDED_PROTECTION, EPOCH_58_PRECISION_DEBUFF, EPOCH_60_GROUNDED_STEALTH,
     EPOCH_61_PRECISION_MARKERS, EPOCH_65_MELEE_TRUTH, EPOCH_66_DISTANCE_TRUTH,
     EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, EPOCH_166_BRACE_STACKS,
+    EPOCH_199_MARK_GRANTS,
 };
 use crate::combat::{
     armored_defense, BANNER_MORALE_BONUS, LONG_RANGE_IN, REGENERATION_TARGET, RESISTANCE_TARGET,
@@ -8457,6 +8458,7 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     // 6"/12" OPR fallback, not zero.
     let (mut acc, mut hit) = (Bands { advance: 0.0, rush: 0.0, ..Default::default() }, false);
     let mut charge_delta = 0.0;
+    let charge_from_199 = rule_on(rules_epoch, EPOCH_199_MARK_GRANTS);
     for name in [
         "Agile",
         "Highborn",
@@ -8492,21 +8494,32 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         let map = reg.rules_for(&p.game_system);
         if let Some(e) = map.lookup(&p.faction_folder, name) {
             let adv = e.param_f("advance_mod", 0.0);
-            let rsh = e.param_f("rush_mod", 0.0);
+            let rsh = if charge_from_199 {
+                e.param_f("rush_mod", 0.0)
+            } else {
+                e.param_f("rush_mod", e.param_f("charge_mod", 0.0))
+            };
             acc.advance += adv;
             acc.rush += rsh;
-            if let Some(c) = e.params.get("charge_mod").and_then(|v| v.as_f64()) {
-                charge_delta += c - rsh;
+            if charge_from_199 {
+                if let Some(c) = e.params.get("charge_mod").and_then(|v| v.as_f64()) {
+                    charge_delta += c - rsh;
+                }
             }
             hit = true;
             if wave3_alias(name) {
+                let charge = if charge_from_199 {
+                    e.param_f("charge_mod", e.param_f("rush_mod", 0.0))
+                } else {
+                    e.param_f("rush_mod", e.param_f("charge_mod", 0.0))
+                };
                 trace_rule(
                     "move_bands",
                     name,
                     &format!(
                         "move-band alias on {} — charge actions +{:.0}\"",
                         p.name,
-                        e.param_f("charge_mod", e.param_f("rush_mod", 0.0))
+                        charge
                     ),
                 );
             }
@@ -8536,12 +8549,16 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
                 let Some(e) = map.lookup(&p.faction_folder, name) else {
                     continue;
                 };
-                (
-                    e.param_s("upgrades").to_string(),
-                    e.param_f("advance_mod", 0.0),
-                    e.param_f("rush_mod", 0.0),
-                    e.params.get("charge_mod").and_then(|v| v.as_f64()),
-                )
+                let adv = e.param_f("advance_mod", 0.0);
+                let (rsh, chg) = if charge_from_199 {
+                    (
+                        e.param_f("rush_mod", 0.0),
+                        e.params.get("charge_mod").and_then(|v| v.as_f64()),
+                    )
+                } else {
+                    (e.param_f("rush_mod", e.param_f("charge_mod", 0.0)), None)
+                };
+                (e.param_s("upgrades").to_string(), adv, rsh, chg)
             };
             if base.is_empty() || !unit_rule_active(reg, p, &base) {
                 continue;

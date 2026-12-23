@@ -1709,13 +1709,18 @@ use super::*;
     fn enhanced_highborn_stamps_its_own_entry_over_the_epoch6_gate() {
         assert_eq!(
             quickfast_bands("highborn_boost_unit", 6),
-            Some(Bands { advance: 4.0, rush: 4.0, charge: Some(6.0), ..Default::default() }),
-            "Highborn 0/+2 Charge + Enhanced Highborn 4/4, the loaders' per-name stack"
+            Some(Bands { advance: 4.0, rush: 6.0, ..Default::default() }),
+            "Highborn 0/2 + Enhanced Highborn 4/4, the loaders' per-name stack"
         );
         assert_eq!(
             quickfast_bands("highborn_boost_unit", 5),
-            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(2.0), ..Default::default() }),
+            Some(Bands { advance: 0.0, rush: 2.0, ..Default::default() }),
             "epoch 5 (the recorder): the boost arm is off"
+        );
+        assert_eq!(
+            quickfast_bands("highborn_boost_unit", CURRENT_RULES_EPOCH),
+            Some(Bands { advance: 4.0, rush: 4.0, charge: Some(6.0), ..Default::default() }),
+            "at 199 Highborn's +2 is Charge, never Rush"
         );
         assert_eq!(
             quickfast_bands("highborn_boost_bare_unit", 6),
@@ -1827,7 +1832,7 @@ use super::*;
     fn reach_hunt_charges_two_inches_further_at_epoch_6_not_5() {
         assert_eq!(
             wave3_static_of("Reach Hunt", "aof", "lust_disciples", 6).move_rule_mods,
-            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(2.0) }),
+            Some(Bands { advance: 0.0, rush: 2.0, ..Default::default() }),
             "the entry's own charge_mod"
         );
         assert_eq!(
