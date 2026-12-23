@@ -55,6 +55,13 @@ func _save() -> void:
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
 
 
+func _until(cond: Callable) -> bool:
+	var end := Time.get_ticks_msec() + 15000
+	while not cond.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return cond.call()
+
+
 @warning_ignore("unused_parameter")
 func test_a_unit_that_waits_for_its_place_stays_with_its_table(rule: String, carriers: int, then: String, test_parameters := [
 		["Split(Hatchlings [3])", 1, "load"], ["Reinforcement", 1, "load"], ["Reinforcement", 2, "load"],
@@ -64,12 +71,13 @@ func test_a_unit_that_waits_for_its_place_stays_with_its_table(rule: String, car
 	_t.unit("gf", 1, "Foe", 1, 12, 14.0, 0.0)
 	var carrier := _carrier(rule)
 	var due: Array[GameUnit] = [carrier]
-	if carriers == 2:   # the round start brings one after the other: the second one of the loaded game waits for its own round start
+	if carriers == 2:
 		due.append(_carrier(rule))
 	if rule == "Reinforcement":
-		for unit in due:
-			unit.unit_properties["reinforcement_due_round"] = 2   # due in the file too: a load is no round start
+		due.back().unit_properties["reinforcement_due_round"] = 2   # due in the file too: a load is no round start
 	_save()
+	if carriers == 2:   # the round start brings one after the other; in the file only the second one is due, and waits for its own round start
+		carrier.unit_properties["reinforcement_due_round"] = 2
 	var saved := _units()
 	_t.seat_guest(20.0)
 	var done := [false]
@@ -106,4 +114,48 @@ func test_a_unit_that_waits_for_its_place_stays_with_its_table(rule: String, car
 			.override_failure_message(said).is_equal(1)
 	else:
 		assert_int(_units().size()).override_failure_message("no unit came: %s\n%s" % [_units(), said]).is_equal(saved.size() + 1)
+	_t.net.human_slots = []
+
+
+## The host's volley destroys the guest's unit, whose Split units (`rules` of them) wait for their place. After the load the old volley
+## neither goes on nor tells the guest's table anything about a unit: there the ids name the loaded units.
+@warning_ignore("unused_parameter")
+func test_a_volley_that_waits_for_a_split_unit_ends_with_its_table(rules: int, test_parameters := [[1], [2]]) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.main.opr_army_manager.current_round = 2
+	var shooter := _t.unit("gf", 1, "Shooter", 1, 12, 14.0, 0.0, {"name": "Cannon", "range_in": 24, "attacks": 40, "count": 1, "rules": ["AP(4)"]})
+	var carrier := _carrier("Split(Hatchlings [3])")
+	if rules == 2:
+		carrier.unit_properties["special_rules"] = ["Split(Hatchlings [3])", "Split(Hatchlings [2])"]   # as a joined hero brings a second one
+	_save()
+	var saved := _units()
+	_t.seat_guest(20.0)
+	assert_bool(await _t.start(shooter)).is_true()
+	var done := [false]
+	(func() -> void:
+		await _t.shoot(shooter, carrier)
+		done[0] = true).call()
+	var requests := func(kind: String) -> Array: return _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return str(f["t"]) == "request_roll" and str(f["p"]["kind"]) == kind)
+	assert_bool(await _until(func() -> bool: return not (requests.call("defense") as Array).is_empty())).override_failure_message("no save: %s" % [_t.lines]).is_true()
+	var save: Dictionary = requests.call("defense")[0]["p"]
+	var ones: Array = []
+	ones.resize(int(save["count"]))
+	ones.fill(1)
+	_t.answer_owner(int(save["req"]), ones)
+	assert_bool(await _until(func() -> bool: return not (requests.call("place") as Array).is_empty())).override_failure_message("no place asked: %s" % [_t.lines]).is_true()
+	var before: int = _t.lines.size()
+	await SoloHarness.load_file(_t.main, SAVE)
+	var sent: int = _t.net.wire.size()
+	await get_tree().create_timer(2.0).timeout
+	var said := "\n".join(_t.lines.slice(before))
+	assert_bool(done[0]).override_failure_message("the old volley still runs\n" + said).is_true()
+	assert_array(_units()).override_failure_message(said).is_equal(saved)
+	assert_int((requests.call("place") as Array).size()).override_failure_message("the guest is asked again\n" + said).is_equal(1)
+	assert_int(_t.lines.slice(before).filter(func(l: String) -> bool: return l.contains("the table was loaded anew")).size()) \
+		.override_failure_message(said).is_equal(1)
+	var ids: Array = _t.main.opr_army_manager.game_units.keys()
+	assert_array(_t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" and ids.has(f["p"].get("a", [null])[0]))) \
+		.override_failure_message("the old volley tells the guest's table: %s" % [_t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool:
+			return str(f["t"]) == "rpc" and not str(f["p"]["m"]).begins_with("sync_c"))]).is_empty()
 	_t.net.human_slots = []

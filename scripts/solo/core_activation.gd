@@ -1633,6 +1633,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		_charge_landing = prev_cl or is_charge
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
 		_charge_landing = prev_cl
+		if _tables != table_no: main._solo_stage_end(); return {"step": "cancelled"}   # a Split unit waited for its place, and said so
 		if not cx.is_empty() and bool(cx["pre_due"]):
 			_cast_leg_end(main, cx)
 		# R5: a Spot pick the core refuses (the unit moved since) is said and dropped; the core then spots the nearest.

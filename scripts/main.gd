@@ -20428,6 +20428,7 @@ func _solo_remove_dead_models(unit: GameUnit, died_models: Array[ModelInstance],
 				opens_volley = false
 			if loss.check_split:
 				await _solo_split_from_last_model(combined, model)
+				if opr_army_manager.get_game_unit_by_id(combined.unit_id) != combined: return   # a loaded table's unit of this id lost nobody
 		if model.node != null and is_instance_valid(model.node):
 			opr_army_manager.set_loose_model_dead(model.node, pid, true, unit.unit_id)
 		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
@@ -20455,7 +20456,7 @@ func _solo_split_rules(unit: GameUnit) -> Array:
 
 
 func _solo_split_from_last_model(unit: GameUnit, anchor: ModelInstance, pooled_casualty := false) -> void:
-	if unit == null or anchor.node == null or not is_instance_valid(anchor.node):
-		return
-	for entry in _solo_split_rules(unit):
+	for entry in _solo_split_rules(unit) if unit != null else []:
+		if anchor.node == null or not is_instance_valid(anchor.node):   # looked at before each: a load may take it while one waits
+			return
 		await _solo_create_rule_unit(entry.member, anchor, entry.raw, entry.reach, "split", pooled_casualty)
