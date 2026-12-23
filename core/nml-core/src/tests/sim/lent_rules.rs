@@ -274,6 +274,6 @@ fn no_code_keeps_or_looks_up_an_old_entry() {
         }
     }
     found.sort();
-    let known = [("dangerous.rs", (0, 5)), ("io.rs", (1, 0)), ("mods.rs", (1, 0)), ("rollout.rs", (1, 1)), ("rules.rs", (0, 2)), ("safe_memo.rs", (0, 1)), ("sim.rs", (0, 11))];
+    let known = [("dangerous.rs", (0, 5)), ("io.rs", (1, 0)), ("mods.rs", (1, 0)), ("rollout.rs", (1, 1)), ("rules.rs", (0, 1)), ("safe_memo.rs", (0, 1)), ("sim.rs", (0, 11))];
     assert_eq!(found, known.map(|(f, n)| (f.to_string(), n)), "(file, (looked up by key, kept in a variable))");
 }
