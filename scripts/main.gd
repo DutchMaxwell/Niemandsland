@@ -1691,7 +1691,7 @@ func _solo_coordinate_release_if_bypassed(activating: GameUnit) -> void:
 					recv.get_name(), activating.get_name() if activating != null else "another unit"])
 
 
-## One battle-log line per refused hand-off — the three reasons SoloController.coordinate_refusal
+## One battle-log line per refused hand-off — the reasons SoloController.coordinate_refusal
 ## names. A rule that quietly does nothing reads exactly like a broken one.
 func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 	if battle_log == null or bearer == null:
@@ -1704,6 +1704,9 @@ func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 		"chain":
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Coordinate: %s was itself activated via Coordinate — the chain stops here" % bearer.get_name(), ai_side)
+		"shaken":
+			_log_rule_event(BattleLog.Category.GENERAL,
+				"Coordinate: %s started its activation Shaken — no hand-off" % bearer.get_name(), ai_side)
 		"none":
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Coordinate: %s finds no un-activated friendly unit within %.0f\" — the hand-off lapses" % [
@@ -1714,8 +1717,7 @@ func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 func _solo_coordinate_gate(bearer: GameUnit) -> String:
 	if solo_controller == null or bearer == null or not SoloController.carries_coordinate(bearer):
 		return "no-rule"
-	var refusal := SoloController.coordinate_refusal(not bearer.is_destroyed(),
-		bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size())
+	var refusal := SoloController.coordinate_refusal(not bearer.is_destroyed(), bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size(), not CoreActivation.shaken_refusal(bearer).is_empty() or CoreActivation.started_shaken(bearer))
 	if refusal != "":
 		_solo_log_coordinate_refusal(bearer, refusal)
 	return refusal
@@ -9679,6 +9681,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		return
 	_ensure_solo_controller()
 	if _hotseat_verb_refused(unit):
+		return
+	if _shaken_attack_refused(unit):
 		return
 	# No activation door here (D23): the spell picker commits nothing — _run_human_cast begins it.
 	var member := RadialMenu._caster_member_of(unit)
