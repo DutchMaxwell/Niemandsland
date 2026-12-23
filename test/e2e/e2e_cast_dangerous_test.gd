@@ -40,15 +40,7 @@ func _table(seat: String, tough: int, foe_x := 3.0, x := -11.0, with_hero := fal
 
 ## The tray's next dice are `faces` (0 = any face but a 1).
 func _next_dice(faces: Array) -> void:
-	for s in range(1, 100000):
-		var rng := RandomNumberGenerator.new()
-		rng.seed = s
-		if faces.all(func(f: int) -> bool:
-			var d := rng.randi_range(1, 6)
-			return d == f if f > 0 else d > 1):
-			_t.main.seed_tray_rng(s)
-			return
-	fail("no seed rolls %s" % [faces])
+	assert_bool(SkirmishTable.next_dice(_t.main, faces)).override_failure_message("no seed rolls %s" % [faces]).is_true()
 
 
 func _at(needle: String) -> Array:

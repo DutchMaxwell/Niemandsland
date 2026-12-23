@@ -46,6 +46,23 @@ class WireNet extends "res://scripts/network_manager.gd":
 	func push_busy_state_to_peer(_peer_id: int) -> void:
 		pass
 
+	## Replay only the requested guest writes on a host without those local properties.
+	func replay_on_host(u: GameUnit, keys: Array, keep_previous := false) -> Array:
+		var frames := wire.duplicate(true)
+		wire.clear()
+		for key in keys:
+			if not keep_previous:
+				u.unit_properties.erase(key)
+		is_host = true
+		var received := []
+		for frame in frames:
+			if frame.p is Dictionary and frame.p.get("m") == "sync_unit_property":
+				var args: Array = frame.p.a
+				if args[0] == u.unit_id and args[1] in keys:
+					sync_unit_property(args[0], args[1], args[2])
+					received.append(args[1])
+		return received
+
 
 var main: Node
 var runner: Object
@@ -217,6 +234,19 @@ func press_button(text: String) -> bool:
 func table_feet(feet: Vector2) -> void:
 	set_table_feet(main, feet)
 	await runner.simulate_frames(2)
+
+
+## Seeds the tray so its next dice are `faces` (0 = any face but a 1). False = no seed found.
+static func next_dice(main_node: Node, faces: Array) -> bool:
+	for s in range(1, 100000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		if faces.all(func(f: int) -> bool:
+			var d := rng.randi_range(1, 6)
+			return d == f if f > 0 else d > 1):
+			main_node.seed_tray_rng(s)
+			return true
+	return false
 
 
 ## The table size the setup screen hands `main` (feet), for suites that boot the main scene without a SkirmishTable.
@@ -477,3 +507,14 @@ func offer_last_scout(placed: Array) -> void:
 func offer_main_turn(placed: Array) -> void:
 	main_phase(placed)
 	main._solo_deploy_phase_advance()
+
+
+func disembark(unit: GameUnit) -> void:
+	main.radial_menu_controller.network_manager = net
+	main.radial_menu_controller._disembark_unit(unit)
+
+
+func land_beats(actor: GameUnit, row: Dictionary) -> void:
+	CoreActivation._beat_actor = actor
+	CoreActivation.land_delta(main, [row], [], {})
+	CoreActivation._beat_actor = null

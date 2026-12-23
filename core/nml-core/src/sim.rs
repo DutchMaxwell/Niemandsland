@@ -3518,18 +3518,20 @@ fn protection_defense(
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
     let melee = attack == "melee";
+    // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
+    let host = state.attached_to[ti].filter(|&h| state.alive[h] > 0).unwrap_or(ti);
     let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
         .and_then(|f| {
-            let id = Feat::Protection.id(attack, state.key(ti));
-            f.free_choices.iter().position(|c| c.id == id)
+            let id = Feat::Protection.id(attack, state.key(host));
+            f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
         });
-    let Some(index) = probe else { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch) };
+    let Some((index, choice)) = probe else { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch) };
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let mut def = ctx_live(base, statics, state, ti, melee, epoch);
     def.protection_choice = Some(index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
-    for i in std::iter::once(ti).chain(state.attached[ti].iter().copied()) {
+    for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
         let alive = state.alive[i].max(0);
         total += alive;
         if statics[state.roster.profile[i]].ctx.regen_feat > 0 {
@@ -3537,8 +3539,10 @@ fn protection_defense(
             spent |= state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT);
         }
     }
-    if !crate::unit::most_models_of(with, total) { return def; }
-    if spent {
+    // A previous group of this attack already paid for the whole unit.
+    let covered = choice.reached.is_some() && choice.answer.as_deref() == Some("use");
+    if !covered && !crate::unit::most_models_of(with, total) { return def; }
+    if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
         return def;
     }
@@ -3565,8 +3569,10 @@ fn finish_protection(
         return spend_protection_feat(statics, state, ti, incoming, epoch);
     };
     let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { return };
-    if choice.reached.is_some() && choice.answer.as_deref() == Some("use") {
-        for i in std::iter::once(ti).chain(state.attached[ti].iter().copied()) {
+    // Resolve the original owner even if the host fell while these wounds landed.
+    let Some(&host) = choice.reached.as_ref().and_then(|(_, key)| state.roster.index.get(key)) else { return };
+    if choice.answer.as_deref() == Some("use") {
+        for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
             if statics[state.roster.profile[i]].ctx.regen_feat > 0
                 && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
                 Rc::make_mut(&mut state.feats_used)[i].push(PROTECTION_FEAT.into());
