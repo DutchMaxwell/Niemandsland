@@ -483,6 +483,48 @@ func test_a_hosts_next_round_pressed_with_the_guests_last_activation_advances_on
 	_close_tables()
 
 
+func test_a_guests_last_activation_ending_the_final_round_tells_the_guest(timeout := 120000) -> void:
+	var a := await _boot_table(1, true)
+	var b := await _boot_table(2, false)
+	_add_units(a)
+	_add_units(b)
+	for t in [a, b]:
+		var main: Node = t["main"]
+		main._ensure_solo_controller()
+		main.solo_controller.game_rounds = 1
+		main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+		main.opr_army_manager.current_round = 1
+		main._solo_ai_busy = false
+		main._solo_batch = true
+		main._solo_pending_replies = 0
+		main._solo_ai_took_last_activation = false
+		for name in ["Bearer", "Veteran", "Warrior", "Elite", "Foe", "Captain", "AI Bearer", "Drone", "Brute"]:
+			t["units"][name].is_activated = true
+		t["units"]["Raider"].is_activated = false
+	a["fake"].sent.clear()
+	b["fake"].sent.clear()
+	var last: GameUnit = b["units"]["Raider"]
+	last.is_activated = true
+	await b["main"]._solo_finish_human_activation(last)
+	await E2EBoot.settle(get_tree())
+	var requests: Array = b["fake"].sent.filter(func(f: Dictionary) -> bool:
+		return str(f.get("t", "")) == "request_next_round")
+	assert_int(requests.size()).override_failure_message("the guest sent no request for its final activation").is_equal(1)
+	if requests.is_empty():
+		return
+	_deliver_frames(b, a, 42)
+	await _wait(func() -> bool: return a["main"]._solo_game_finished)
+	await E2EBoot.settle(get_tree())
+	_deliver_frames(a, b, 1)
+	await E2EBoot.settle(get_tree())
+	assert_bool(a["main"]._solo_game_finished).override_failure_message("the host did not finish the match on the final round").is_true()
+	assert_bool(b["main"]._solo_game_finished).override_failure_message(
+		"the guest never learned the final round ended the match").is_true()
+	assert_str(str(b["main"]._match_words)).override_failure_message("the guest shows no result text").is_not_empty()
+	assert_str(str(b["main"]._match_words)).is_equal(str(a["main"]._match_words))
+	_close_tables()
+
+
 func test_a_refused_pass_asked_by_a_guest_shows_its_reason_on_both_screens(timeout := 120000) -> void:
 	var a := await _boot_table(1, true)
 	var b := await _boot_table(2, false)

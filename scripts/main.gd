@@ -3407,7 +3407,7 @@ func _solo_show_game_summary() -> void:
 		obj_block = survivors + "\n\n"
 	_open_result("%d rounds played.\n\n%s%s%s" % [_solo_total_rounds(), obj_block, vp_block, verdict],
 		_maybe_prompt_for_evaluation_sharing)
-	if _online_turn_room():
+	if _online_turn_room() or _online_ai_room():
 		network_manager.send_command("match_over", {"text": _match_words}, 0)
 
 
@@ -16349,7 +16349,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array:
 		_rpc_sync_ai_slots((payload as Dictionary)["slots"])
-	elif type == "match_over" and payload is Dictionary and _from_peer == 1 and _online_turn_room() and not _turn_is_host():
+	elif type == "match_over" and payload is Dictionary and _from_peer == 1 \
+			and (_online_turn_room() or _online_ai_room()) and not _turn_is_host():
 		_finish_match_once(str(payload.get("text", "")))
 	elif type == "request_delayed_action" and payload is Dictionary:
 		await _request_delayed_action(payload, _from_peer)
