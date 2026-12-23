@@ -487,6 +487,8 @@ pub struct Ctx {
     /// `EPOCH_75_TABLE_FIXES` (#2613) — a once-per-game Regeneration entry (`uses_per_game > 0`, Protection Feat)
     /// held ASIDE: `sim::ctx_live` folds it only while the bearer's `feats_used` latch is open. 0 = none.
     pub regen_feat: i64,
+    /// Supplied choice index for this defense only, never persisted.
+    pub protection_choice: Option<usize>,
     /// 29a: the once-per-game ignore rule whose latch is already closed (`sim::ctx_live`): the save says "already used it this game"
     /// where it would have rolled ("" = none, or still open).
     pub regen_feat_spent: &'static str,
@@ -1114,7 +1116,7 @@ impl Ctx {
             fortified_alias_over_in: d.fortified_alias_over_in, fortified_boost_name: d.fortified_boost_name,
             fortified_alias_name: d.fortified_alias_name, fortified_alias_over9: d.fortified_alias_over9, fortified_notes: d.fortified_notes,
             regeneration: d.regeneration, regen_target: d.regen_target, regen_target_spell: d.regen_target_spell, regen_pending: d.regen_pending,
-            regen_pending_spell: d.regen_pending_spell, regen_pending_notes: d.regen_pending_notes, regen_note: d.regen_note, regen_feat: d.regen_feat, regen_named: d.regen_named, regen_groups: d.regen_groups,
+            regen_pending_spell: d.regen_pending_spell, regen_pending_notes: d.regen_pending_notes, regen_note: d.regen_note, regen_feat: d.regen_feat, protection_choice: d.protection_choice, regen_named: d.regen_named, regen_groups: d.regen_groups,
             regen_names: d.regen_names, regen_gated: d.regen_gated, regen_gate_shut: d.regen_gate_shut, regen_most_name: d.regen_most_name,
             regen_open_name: d.regen_open_name,
             // EPOCH_96_PARITY_BATCH: the strength gate (Decimate) is read as declared, like the Defense above.
@@ -4905,6 +4907,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         regen_pending_notes: regen_targets.9,
         regen_note: "",
         regen_feat: regen_targets.6,
+        protection_choice: None,
         regen_feat_spent: "",
         regen_gate_over_in: regen_targets.4,
         regen_gate_unmoved: (regen_targets.4 > 0.0 || !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) && {

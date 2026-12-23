@@ -49,6 +49,8 @@ const SHAPES := {
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:ap": {"scenario": "spot_markers_ap", "seats": ["solo", "hotseat", "online"]},
+	"spot_markers:*:*:tag": {"scenario": "tag_marker", "seats": ["solo", "hotseat", "online"]},
+	"spot_markers:*:*:tag:ap": {"scenario": "tag_marker_ap", "seats": ["solo", "hotseat", "online"]},
 	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
 	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
@@ -295,6 +297,13 @@ func _probe(scenario: String) -> Dictionary:
 			prey.unit_properties["piercing_spot_markers"] = 2
 			return {"ids": CoreActivation.pending_choices(_main, spotter, _shoot(prey)),
 				"want": "spot_markers:%s:%s:ap" % [spotter.unit_id, prey.unit_id]}
+		"tag_marker", "tag_marker_ap":
+			var spotter := _unit(1, "Spotter", 0.0)
+			var prey := _unit(2, "Prey", 12.0)
+			var ap := ":ap" if scenario.ends_with("_ap") else ""
+			prey.unit_properties["piercing_tag_markers" if ap else "tag_markers"] = 2
+			return {"ids": CoreActivation.pending_choices(_main, spotter, _shoot(prey)),
+				"want": "spot_markers:%s:%s:tag%s" % [spotter.unit_id, prey.unit_id, ap]}
 		"tag_target":
 			var tagger := _unit(1, "Tagger", 0.0, {"faction_folder": "jackals", "rules": ["Precision Tag"]})
 			var prey := _unit(2, "Prey", 12.0)
@@ -510,3 +519,41 @@ func test_every_pinned_gap_is_still_a_gap() -> void:
 					fixed.append("%s @ %s is probed now" % [shape, seat])
 	assert_array(fixed).override_failure_message("a pinned gap is closed - move its row from KNOWN_GAPS to SHAPES: %s" % [fixed]) \
 		.is_empty()
+
+
+## Only the joined Hero carries the feat. The host owns the question, not the use.
+func test_hero_alone_uses_precision_once_and_the_next_shot_stays_quiet() -> void:
+	_seat("solo")
+	var undead := {"game_system": "aof", "faction_folder": "ghostly_undead"}
+	var host := _unit(1, "Guard", 0.0, undead, {})
+	var hero := _unit(1, "Hero", 2.0, undead.merged({"models": 1, "rules": ["Hero", "Precision Feat"]}),
+		RIFLE.merged({"count": 1}, true))
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	var foe := _unit(2, "Foe", 12.0, undead.merged({"models": 10}))
+	_main.seed_tray_rng(5)
+	SoloHarness.fast(_main, true)
+	SoloHarness.auto_saves(_main, true)
+	SoloHarness.instant(_main, true)
+	var core := DangerousHarness.core_node(_main)
+	var key := "feat:precision:shoot:%s" % host.unit_id
+	var probe := _shoot(foe) + [{"t": "choice", "id": key, "option": ""}]
+	var h := CoreActivation.capture(_main)
+	var ask: Dictionary = core.step_activation(h, host.unit_id, probe, false)
+	core.release(h)
+	assert_str(ask.step).is_equal("need_choice")
+	assert_str(ask.get("owner", "")).is_equal(host.unit_id)
+	var chosen := _shoot(foe) + [{"t": "choice", "id": key, "option": "use"}]
+	var r := await CoreActivation.drive(_main, CoreActivation.capture(_main), host, chosen, false)
+	assert_str(str(r.get("step", ""))).override_failure_message(str(r)).is_equal("done")
+	for d in r.get("delta", []):
+		if str(d.unit) == host.unit_id:
+			assert_bool(d.feats_used.has("Precision Feat")).is_false()
+	var flag := SoloController.shot_feat_flag("Precision Feat")
+	assert_bool(bool(hero.unit_properties.get(flag, false))).is_true()
+	assert_bool(bool(host.unit_properties.get(flag, false))).is_false()
+	host.is_activated = false
+	hero.is_activated = false
+	h = CoreActivation.capture(_main)
+	var second: Dictionary = core.step_activation(h, host.unit_id, probe, false)
+	core.release(h)
+	assert_str(str(second.get("step"))).override_failure_message(str(second)).is_equal("need_roll")
