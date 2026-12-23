@@ -570,7 +570,11 @@ pub(crate) fn wound_kept(def: &Ctx, target: i64, bypass: bool) -> f64 {
         return def.regen_groups.iter().skip(usize::from(bypass)).filter(|&&t| t > 0)
             .map(|&t| 1.0 - success_chance(t)).product();
     }
-    if bypass { 1.0 } else { 1.0 - success_chance(target) }
+    // After the Feat, a weapon that ignores Regeneration still leaves Self-Repair.
+    let repair = rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && def.regen_names[1] == "self-repair" && def.regen_pending_notes[3] == "Protection Feat"
+        && !def.bypass_skips_ignore();
+    if bypass && !repair { 1.0 } else { 1.0 - success_chance(target) }
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`) — expected wounds of ONE already-rolled hit: the save fails

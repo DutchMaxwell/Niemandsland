@@ -6989,6 +6989,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                     "live Boost leg on {}", statics[state.roster.profile[i]].name));
             }
             c.regeneration = true;
+            if c.regen_names[1] == PROTECTION_FEAT && c.regen_names[2] == "self-repair" {
+                c.regen_groups[2] = SELF_REPAIR_BOOST_TARGET;
+            }
             c.regen_target = fold_min(c.regen_target, SELF_REPAIR_BOOST_TARGET);
             c.regen_target_spell = fold_min(c.regen_target_spell, SELF_REPAIR_BOOST_TARGET);
         }

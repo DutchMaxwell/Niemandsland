@@ -147,7 +147,7 @@ fn the_next_attack_estimate_gives_no_save_for_a_spent_feat() {
     assert!((wounds - 4.0 / 3.0).abs() < 1e-9, "eight shots at Defense 3+ after the Feat: {wounds}");
 }
 
-fn paired_wounds(epoch: u32, sys: &str, robot: bool, active: bool) -> Ctx {
+fn paired_wounds(epoch: u32, sys: &str, robot: bool, active: bool, boost: bool) -> Ctx {
     let (_, mut p) = pf_unit(epoch);
     let (book, name, rules) = if robot {
         ("robot_legions", "Oath-U7X1", ["Self-Repair", "Protection Feat"])
@@ -163,13 +163,20 @@ fn paired_wounds(epoch: u32, sys: &str, robot: bool, active: bool) -> Ctx {
     let statics = std::slice::from_ref(&us);
     if robot && !active { crate::sim::spend_protection_feat(statics, &mut st, 0, true, epoch); }
     st.in_cover[0] = !robot && active;
+    if boost {
+        st.buffs[0].push(crate::mods::LiveMod {
+            grants_rule: "Enhanced Self-Repair".into(), name: "Enhanced Self-Repair".into(), scope: "".into(),
+            attackers: false, once: true, game: false, hit_mod: 0, casting_mod: 0, morale_mod: 0,
+            ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+        });
+    }
     crate::sim::ctx_live(crate::sim::ctx_of(&us, &st, 0), statics, &st, 0, false, epoch)
 }
 
 fn check_pair(sys: &str, robot: bool) {
     for e in [198, 199] {
         for active in [false, true] {
-            let def = paired_wounds(e, sys, robot, active);
+            let def = paired_wounds(e, sys, robot, active, false);
             let mut tray = crate::dice::Tray::supplied(vec![vec![1], vec![6]]);
             let mut rolls = vec![];
             let wounds = crate::dice::ignore_batch(1, 0, 0, &def, "Unit", &mut tray, &mut rolls);
@@ -179,6 +186,13 @@ fn check_pair(sys: &str, robot: bool) {
             assert_eq!(rolls.iter().map(|r| r.target).collect::<Vec<_>>(), targets,
                 "{sys} {e} {active} {:?} {:?} {:?}", def.regen_groups, def.regen_names, tray.all_lines());
             assert_eq!(wounds, i64::from(!both));
+            if e == 199 && robot && !active {
+                assert!(!def.bypass_skips_ignore());
+                let p = ShootProfile { bypass_regen: true, ..Default::default() };
+                let plain = Ctx { regeneration: false, ..def };
+                let expected = crate::combat::hit_ev(&p, false, &plain) * (5.0 / 6.0);
+                assert!((crate::combat::hit_ev(&p, false, &def) - expected).abs() < 1e-9);
+            }
             if both {
                 let mut partial = crate::dice::Tray::supplied(vec![vec![6, 1], vec![6]]);
                 rolls.clear();
@@ -206,7 +220,14 @@ fn check_pair(sys: &str, robot: bool) {
 
 #[test]
 fn distinct_rolls_protection_feat_and_self_repair() {
-    for sys in ["gf", "gff"] { check_pair(sys, true); }
+    for sys in ["gf", "gff"] {
+        check_pair(sys, true);
+        let boosted = paired_wounds(199, sys, true, true, true);
+        let mut tray = crate::dice::Tray::supplied(vec![vec![1], vec![5]]);
+        let mut rolls = vec![];
+        assert_eq!(crate::dice::ignore_batch(1, 0, 0, &boosted, "Unit", &mut tray, &mut rolls), 0);
+        assert_eq!(rolls.iter().map(|r| r.target).collect::<Vec<_>>(), [5, 5]);
+    }
 }
 
 #[test]
