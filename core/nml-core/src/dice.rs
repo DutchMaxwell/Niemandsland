@@ -392,6 +392,9 @@ impl Tray {
     pub fn interference(&mut self, id: &str, pool: i64, owner: &str) -> Option<i64> {
         let feed = self.feed.as_mut()?;
         let c = feed.interference_choices.iter_mut().find(|c| c.id == id)?;
+        if c.reached.is_some() && c.answer.is_none() {
+            return None; // asked where it was first reached (split fire asks for every target before the first die)
+        }
         c.reached = Some((feed.next, pool, owner.to_string()));
         c.order = feed.choice_seq;
         feed.choice_seq += 1;
