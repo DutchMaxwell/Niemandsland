@@ -13640,7 +13640,7 @@ func _on_movement_cap_pressed(mode: int) -> void:
 	if gu != null and object_manager._is_dragging:
 		_update_movement_cap_display()   # one-core P3 step 33, O11 (a): a press during a drag is ignored
 		return
-	if gu != null and CoreActivation.has_moved(self, gu):   # step 33: a switch after a model moved resets, after a yes
+	if gu != null and CoreActivation.has_moved(self, gu, CoreActivation.back_rows(gu)):   # step 33: a switch after a model moved resets, after a yes
 		var ok: bool = await _solo_ask("Change movement mode?",
 			"Changing the movement mode puts %s back where it started this activation. Continue?" % gu.get_name(),
 			"Reset and switch", "Keep")
@@ -16313,7 +16313,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_DIE \
 			or type == DeploymentRollOff.CMD_RESULT:
 		_roll_off_wire().on_command(type, payload, _from_peer)
-	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary and _online_turn_room():
+	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary:
 		var seat := 1 if _from_peer == 1 else _slot_for_peer(_from_peer)
 		if seat == 3 - _roll_off_my_slot() and opr_army_manager.is_deployment_phase():
 			var panel := _aura_picks_before_deployment()

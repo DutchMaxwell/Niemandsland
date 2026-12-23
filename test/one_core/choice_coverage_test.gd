@@ -51,6 +51,8 @@ const SHAPES := {
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:ap": {"scenario": "spot_markers_ap", "seats": ["solo", "hotseat", "online"]},
+	"spot_markers:*:*:tag": {"scenario": "tag_marker", "seats": ["solo", "hotseat", "online"]},
+	"spot_markers:*:*:tag:ap": {"scenario": "tag_marker_ap", "seats": ["solo", "hotseat", "online"]},
 	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
 	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
@@ -310,6 +312,13 @@ func _probe(scenario: String) -> Dictionary:
 			prey.unit_properties["piercing_spot_markers"] = 2
 			return {"ids": CoreActivation.pending_choices(_main, spotter, _shoot(prey)),
 				"want": "spot_markers:%s:%s:ap" % [spotter.unit_id, prey.unit_id]}
+		"tag_marker", "tag_marker_ap":
+			var spotter := _unit(1, "Spotter", 0.0)
+			var prey := _unit(2, "Prey", 12.0)
+			var ap := ":ap" if scenario.ends_with("_ap") else ""
+			prey.unit_properties["piercing_tag_markers" if ap else "tag_markers"] = 2
+			return {"ids": CoreActivation.pending_choices(_main, spotter, _shoot(prey)),
+				"want": "spot_markers:%s:%s:tag%s" % [spotter.unit_id, prey.unit_id, ap]}
 		"tag_target":
 			var tagger := _unit(1, "Tagger", 0.0, {"faction_folder": "jackals", "rules": ["Precision Tag"]})
 			var prey := _unit(2, "Prey", 12.0)
