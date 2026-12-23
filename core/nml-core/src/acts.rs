@@ -1492,7 +1492,8 @@ pub const EPOCH_198_GRANT_SCOPE: u32 = 198;
 /// Range Mark (GF: Firefight Mega Corps) grant +6" shooting range once. The range half of Versatile Reach (+4" when
 /// shooting) reaches every shot of its carrier. A Fortified in the ten GF: Firefight / AoF: Skirmish books with a picking
 /// Fortified Aura counts wherever it stands, printed or picked (`fortified_aura_by_pick`); before, only the carrier's own
-/// unit had it. Below 199 all of it stays unchanged.
+/// unit had it. Two different rules of a defender that each give enemies -1 to hit both count (Core Rules v3.6.1: only
+/// instances of the SAME rule do not stack; `Ctx::hit_rules`); before, the best one alone. Below 199 all of it stays unchanged.
 pub const EPOCH_199_MARK_GRANTS: u32 = 199;
 
 pub const CURRENT_RULES_EPOCH: u32 = 199;

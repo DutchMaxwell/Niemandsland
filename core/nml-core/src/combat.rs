@@ -831,6 +831,7 @@ pub(crate) fn profile_ev_with_regen(
                 def.stealth_alias_applies_charged,
                 if v36 { dist_in } else { 0.0 },
             );
+            let enemy_mod = if def.hit_rules_add { -def.melee_hit_penalty(dist_in) } else { enemy_mod };
             let mut melee_mod = enemy_mod + att.hit_mod;
             // EV/tray split (found by #489, caveat 4): `p.unstoppable_ev` folds
             // in the unit-level prefix scan the EV imagination itself does
@@ -891,7 +892,8 @@ pub(crate) fn profile_ev_with_regen(
             target_pen,
         )
             // EPOCH_73_V36 — the volley's Aircraft -N, inside the same clamp.
-            - def.aircraft_hit_penalty;
+            - def.aircraft_hit_penalty
+            - def.open_hit_rules(false, dist_in).map(|h| h.penalty).sum::<i64>();
         let enemy_mod = if v36_target_art && target_art && dist_in > def.artillery_target_over_in {
             enemy_mod - target_pen
         } else {

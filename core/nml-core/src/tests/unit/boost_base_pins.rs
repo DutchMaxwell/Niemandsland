@@ -98,7 +98,8 @@ fn enhanced_changebound_keeps_the_base_over_nine_inch_window_at_95() {
     let at12 = incoming(&on, 12.0, 8);
     assert_eq!(at12.rolls[0].target, 5, "past 9\": Quality 4+ reads 5+ (the -1)");
 
-    let base = boost_unit("change_disciples", &["Changebound"], 8);
+    let base = UnitStatic::build_for(&mut Registries::new(&repo_root()),
+        &boost_carrier("change_disciples", &["Changebound"], 8), crate::acts::EPOCH_95_PARITY_BATCH);
     assert_eq!(base.ctx.stealth_alias_over_in, 9.0, "the base alone: the same window");
     assert_eq!(base.ctx.stealth_alias_penalty, 1);
     assert_eq!(incoming(&base, 6.0, 8).rolls[0].target, 4, "without the Boost the 6\" read is identical");
