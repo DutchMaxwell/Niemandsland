@@ -4787,7 +4787,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		_say_core_stopped(main, attacker, "shot", r)
+		_say_core_stopped(main, attacker, "shot", r, [target])
 	return true
 
 
@@ -4856,7 +4856,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		_say_core_stopped(main, attacker, "split shot", r)
+		_say_core_stopped(main, attacker, "split shot", r, [target_a, target_b])
 	return true
 
 
@@ -5005,7 +5005,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	else:
-		_say_core_stopped(main, attacker, "charge", r)
+		_say_core_stopped(main, attacker, "charge", r, [target])
 	return true
 
 
@@ -5014,6 +5014,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 static func hold_human_charge(main, unit: GameUnit, target: GameUnit) -> void:
 	var reason := "the rules core is switched off" if not applies(main) else "the rules core gave no board"
 	note_legacy(main, "human_charge_held", unit, [target], reason)
+	HandWounds.ask(main, target)
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve this melee by hand (%s)" % [unit.get_name(), reason])
 
 
@@ -5192,7 +5193,9 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 
 
 ## The core stopped inside an action it had taken (a defect, its dice may lie on the table): the player reads it, not only the error log.
-static func _say_core_stopped(main, unit: GameUnit, what: String, r: Dictionary) -> void:
+static func _say_core_stopped(main, unit: GameUnit, what: String, r: Dictionary, targets: Array = []) -> void:
+	for t in targets:
+		HandWounds.ask(main, t)
 	push_error("%s of %s: the core answered %s" % [what, unit.get_name(), r])
 	var line := "%s: resolve this %s by hand (the rules core stopped: %s)" % [unit.get_name(), what, str(r.get("reason", r["step"]))]
 	main._log_rule_event(BattleLog.Category.COMBAT, line)
@@ -6800,6 +6803,8 @@ static func note_round_end(army) -> void:
 ## `legacy["held_wound_morale"]`) under `reason`: no_tray, no_board, refused, empty_roll.
 static func _hold_effect(main, unit: GameUnit, is_dangerous: bool, reason: String, text: String) -> void:
 	var what := "Dangerous test" if is_dangerous else "morale test"
+	if is_dangerous:
+		HandWounds.ask(main, unit)
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve this %s by hand (%s)" % [unit.get_name(), what, text], true)
 	note_legacy(main, "held_dangerous" if is_dangerous else "held_wound_morale", unit, [], reason)
 

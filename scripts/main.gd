@@ -2830,6 +2830,7 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 
 
 func _solo_end_round() -> void:
+	await HandWounds.close(self)   # the round's last activation may still owe a morale test: resolve it before the objectives are counted
 	var core_h := _solo_core_round_end()
 	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
@@ -3906,6 +3907,7 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if core == null:
 		push_error("core_activation_start: no core for %s" % gu.get_name())
 		return false
+	await HandWounds.close(self)
 	var verdict: Dictionary = core.check_begin(CoreActivation.open_unit_name(self, gu))
 	if not bool(verdict.get("ok", false)):
 		_log_rule_event(BattleLog.Category.MOVEMENT, str(verdict.get("reason", "")))
@@ -10278,6 +10280,7 @@ func _solo_human_free_roll(attacker: GameUnit, target: GameUnit, why: String) ->
 
 
 func _solo_hand_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
+	HandWounds.ask(self, target)
 	_log_rule_event(BattleLog.Category.COMBAT, "%s fires at %s: the rules core cannot resolve this shot (%s) - free roll: roll it in the dice tray and apply the wounds by hand" % [
 		attacker.get_name(), target.get_name(), why], true)
 	_set_roll_purpose("Free roll: %s fires at %s - apply the wounds by hand" % [attacker.get_name(), target.get_name()])
