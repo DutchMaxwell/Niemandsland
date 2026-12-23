@@ -1581,7 +1581,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var core_us := 0
 	var max_us := 0
 	var r: Dictionary = {}
-	var requested := pending_choices(main, unit, transcript)
+	var requested := pending_choices(main, unit, transcript, h)
 	var probes := requested.duplicate()
 	var is_charge := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent" and int(e.get("kind", -1)) == AiDecision.Action.CHARGE)
 	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
