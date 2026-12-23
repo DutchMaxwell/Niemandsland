@@ -1122,6 +1122,8 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 	var args := opts.duplicate()
 	args["rules_epoch"] = AiActRecorder.rules_epoch
 	args["human_owner"] = not effect_wound_probes(main, victim, [{"t": "begin"}, {"t": "effect"}]).is_empty()
+	if not ai and not main._solo_batch and choice_enabled("feat") and (not main.solo_ai_slots.is_empty() or main._solo_engine_automatic()):
+		args["protection"] = ""
 	var supplied: Array = []
 	var choice := ""
 	var printed := 0
@@ -1159,10 +1161,17 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 		if step == "need_choice":
 			var id := str(r.get("id", ""))
 			var options: Array = r.get("options", [])
-			var opt: String = await main._owner_choice(victim, id, options, choice_purpose(id), int(r.get("wounds", 0)))
+			var owner: GameUnit = main.opr_army_manager.game_units.get(r.get("owner", ""), victim)
+			var opt: String = await main._owner_choice(owner, id, options, choice_purpose(id), int(r.get("wounds", 0)))
+			if id.begins_with("feat:"):
+				args["protection"] = opt if answer_fits(id, options, opt) else "keep"
+				continue
 			choice = opt if answer_fits(id, options, opt) else "auto"
 			continue
 		if step == "done":
+			for d in r.get("delta", []):
+				if main.opr_army_manager.game_units.has(d.unit):
+					_land_feats(main, main.opr_army_manager.game_units[d.unit], d, {"Protection Feat": true})
 			if bool(r.get("spent_regen_grant", false)):
 				main._solo_mark_regen_grant_used(victim)
 				main._solo_mirror_spell_state()

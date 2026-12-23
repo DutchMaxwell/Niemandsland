@@ -713,6 +713,59 @@ func test_hero_alone_uses_precision_once_and_the_next_shot_stays_quiet() -> void
 	assert_str(str(second.get("step"))).override_failure_message(str(second)).is_equal("need_roll")
 
 
+func test_effect_hits_log_one_use_across_two_attacks(seat: String, test_parameters := [["computer"], ["player"], ["batch"]]) -> void:
+	_seat("solo")
+	var guard := _unit(2 if seat == "computer" else 1, "Guard", 12.0, {"game_system": "aof", "faction_folder": "saurians",
+		"models": 12, "rules": ["Protection Feat"]})
+	_main.seed_tray_rng(5)
+	SoloHarness.fast(_main, true)
+	SoloHarness.auto_saves(_main, true)
+	SoloHarness.instant(_main, seat != "player")
+	var hit := {"name": "Breath", "hits_dice": "", "hits": 4, "ap": 6}
+	var done := {}
+	var run := func() -> void:
+		done["r"] = await CoreActivation.run_effect_hits(_main, guard, hit)
+	run.call()
+	var asked := 0
+	var deadline := Time.get_ticks_msec() + 5000
+	while not done.has("r") and Time.get_ticks_msec() < deadline:
+		for card in _main.get_children():
+			if card is PromptCard and not card.is_queued_for_deletion() and card.title.ends_with("Protection Feat"):
+				asked += 1
+				card.animate = false
+				SoloHarness.instant(_main, true)
+				card.resolve(true)
+		await get_tree().process_frame
+	assert_bool(done.has("r")).is_true()
+	assert_int(asked).is_equal(1 if seat == "player" else 0)
+	assert_bool(bool(guard.unit_properties.get("ignore_feat_used_protection_feat", false))).is_true()
+	await CoreActivation.run_effect_hits(_main, guard, hit)
+	await _runner.simulate_frames(2)  # Let the dice log finish scrolling before the table closes.
+	var lines: Array = _main.battle_log.entries()
+	assert_int(lines.filter(func(line): return str(line.text).contains("uses Protection Feat")).size()).is_equal(1)
+	assert_int(lines.filter(func(line): return str(line.text).contains("spends its once-per-game ignore roll")).size()).is_zero()
+
+
+func test_effect_asks_the_owner_even_without_a_wound_allocation_choice() -> void:
+	_seat("hotseat")
+	var guard := _unit(1, "Guard", 12.0, {"game_system": "aof", "faction_folder": "saurians",
+		"models": 3, "rules": ["Protection Feat"]})
+	var core := DangerousHarness.core_node(_main)
+	var h := CoreActivation.capture(_main)
+	var hit := {"name": "Breath", "hits_dice": "", "hits": 1, "protection": "", "rules_epoch": 199}
+	var ask: Dictionary = core.step_effect_hits(h, guard.unit_id, hit, [[1]], "")
+	assert_str(ask.step).is_equal("need_choice")
+	assert_str(ask.get("owner", "")).is_equal(guard.unit_id)
+	assert_str(ask.get("id", "")).is_equal("feat:protection:effect:" + guard.unit_id)
+	hit.protection = "keep"
+	var kept: Dictionary = core.step_effect_hits(h, guard.unit_id, hit, [[1]], "")
+	assert_str(kept.step).is_equal("done")
+	assert_int(kept.get("wounds_landed", 0)).is_equal(1)
+	if kept.has("handle"):
+		core.release(kept.handle)
+	core.release(h)
+
+
 func test_feat_probes_cover_effect_hit_attacks_for_human_owners() -> void:
 	for seat in ["solo", "hotseat", "online"]:
 		_seat(seat)
