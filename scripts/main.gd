@@ -6252,7 +6252,7 @@ func _solo_joined_chain(tu: GameUnit) -> Array:
 ## Furious/Counter/Fearless reads and the move-band name fallbacks (Swift, Rapid Rush, ...) — honours
 ## the grant with ZERO per-rule wiring. has_special_rule's begins_with matching sees through the
 ## suffix; base-name scans strip it at the "(". Only units that did NOT already carry the rule are
-## recorded in rec.granted_to, so revoking never strips a printed rule.
+## recorded in rec.granted_to, so revoking never strips a printed rule (re-applying a standing record adds to it).
 const SOLO_SPELL_GRANT_SUFFIX := " (spell)"
 func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 	var members := {}
@@ -6261,7 +6261,7 @@ func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 	var grant: Dictionary = CoreActivation.rules_core().spell_live_grant(rec, members)
 	if grant.is_empty():
 		return
-	rec["granted_to"] = grant.granted_to
+	rec["granted_to"] = rec.get("granted_to", []) + grant.granted_to
 	for id in grant.granted_to:
 		var gu := instance_from_id(id) as GameUnit
 		var rules := gu.get_special_rules()
@@ -6270,15 +6270,21 @@ func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 
 
 ## NML-006 — undo one record's rule grant (consumption/expiry): removes the exact suffix-marked
-## string from exactly the units it was added to.
+## string from exactly the units it was added to. A record still standing that lends the same rule
+## puts it straight back; the ended one is marked "gone" (every caller drops it), so it never does.
 func _solo_revoke_grant(rec: Dictionary) -> void:
 	var rule := str(rec.get("grants_rule", ""))
 	if rule.is_empty():
 		return
+	rec["gone"] = true
 	for id in rec.get("granted_to", []):
 		var gu := instance_from_id(int(id)) as GameUnit
 		if gu != null and is_instance_valid(gu):
 			(gu.unit_properties.get("special_rules", []) as Array).erase(rule + SOLO_SPELL_GRANT_SUFFIX)
+			for u: GameUnit in _solo_joined_chain(gu):
+				for rd: Dictionary in _solo_spell_mods.get(u.get_instance_id(), []):
+					if not rd.has("gone") and str(rd.get("grants_rule", "")) == rule:
+						_solo_apply_grant(u, rd)
 
 
 ## NML-006 — speed/range props stamps: unit_properties carries the NET active spell movement/range
@@ -6361,10 +6367,11 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 		records.erase(rd)
 		_solo_revoke_grant(rd as Dictionary)
 		var spell := str((rd as Dictionary).get("spell", ""))
-		if radial_menu_controller != null:
+		var stands := records.any(func(r: Dictionary) -> bool: return str(r.get("spell", "")) == spell)   # the token carries the name
+		if radial_menu_controller != null and not stands:
 			radial_menu_controller.remove_library_token(uu, spell)
 		for e in _solo_spell_tokens_active.duplicate():
-			if (e as Dictionary).get("unit") == uu and str((e as Dictionary).get("token")) == spell:
+			if not stands and (e as Dictionary).get("unit") == uu and str((e as Dictionary).get("token")) == spell:
 				_solo_spell_tokens_active.erase(e)
 		if battle_log != null and not said.has(spell):
 			said[spell] = true
