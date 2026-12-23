@@ -4415,10 +4415,10 @@ pub(crate) fn tray_reckless_piercing(
             "{}: {} rolls a {} — enemies get AP(+1) against it until the end of the round",
             spec.name, statics[next.roster.profile[si]].name, face)
     };
+    shot.log.push(line.clone());
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         say_rule(tray, "reckless_piercing", next.player[si], || line.clone());
     }
-    shot.log.push(line);
 }
 
 /// Wave 3 — `tray_piercing_tag`, the marker
