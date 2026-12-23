@@ -2832,6 +2832,7 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 
 
 func _solo_end_round() -> void:
+	await HandWounds.close(self)   # the round's last activation may still owe a morale test: resolve it before the objectives are counted
 	var core_h := _solo_core_round_end()
 	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
@@ -3933,6 +3934,7 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if core == null:
 		push_error("core_activation_start: no core for %s" % gu.get_name())
 		return false
+	await HandWounds.close(self)
 	var verdict: Dictionary = core.check_begin(CoreActivation.open_unit_name(self, gu))
 	if not bool(verdict.get("ok", false)):
 		_log_rule_event(BattleLog.Category.MOVEMENT, str(verdict.get("reason", "")))
@@ -10305,6 +10307,7 @@ func _solo_human_free_roll(attacker: GameUnit, target: GameUnit, why: String) ->
 
 
 func _solo_hand_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
+	HandWounds.ask(self, target)
 	_log_rule_event(BattleLog.Category.COMBAT, "%s fires at %s: the rules core cannot resolve this shot (%s) - free roll: roll it in the dice tray and apply the wounds by hand" % [
 		attacker.get_name(), target.get_name(), why], true)
 	_set_roll_purpose("Free roll: %s fires at %s - apply the wounds by hand" % [attacker.get_name(), target.get_name()])
@@ -10856,6 +10859,8 @@ func _solo_split_or_attack(attacker: GameUnit, target: GameUnit, melee: bool) ->
 ## The attack after the split-fire answer: cancelled = no shot at all (nothing rolled, the activation stays open),
 ## a split = the second-target pick, else the one attack.
 func _solo_attack_after_split_choice(attacker: GameUnit, target: GameUnit, melee: bool, choice: Dictionary) -> void:
+	if bool(choice.get("gone", false)):
+		return   # nobody is left to shoot: the Dangerous test said so
 	if bool(choice.get("cancel", false)):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Shot cancelled — %s has not acted" % attacker.get_name())
@@ -10898,6 +10903,9 @@ func _solo_split_fire_offer_names(attacker: GameUnit, target_a: GameUnit) -> Arr
 
 
 func _solo_offer_split_fire(attacker: GameUnit, target_a: GameUnit) -> Dictionary:
+	# v3.6.1 Dangerous Terrain: an owed test is rolled before the shot is declared, so the weapon list read below is exact.
+	if not await CoreActivation.ground_test(self, attacker):
+		return {"gone": true}
 	if _solo_batch or DisplayServer.get_name() == "headless":
 		return {"split": false}
 	# Release-pass find: the split ask must not open when NO second legal target exists —
