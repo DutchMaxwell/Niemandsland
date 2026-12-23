@@ -4574,6 +4574,26 @@ fn piercing_tag_spend(next: &mut State, ti: usize, rules_epoch: u32) -> i64 {
     spent
 }
 
+/// How many of the `spent` Tag tokens (of `held` on the target) this attack really removes. Army books v3.6.1, Precision
+/// Tag / Piercing Tag: friendly units "may" remove one token. From `EPOCH_199_MARK_GRANTS` the attacker's owner answers
+/// `spot_markers:<attacker>:<target>:tag[:ap]` with 0 or 1, the Spotter's question; no answer removes it (the AI, and
+/// every recorded game). A kept token is named.
+#[allow(clippy::too_many_arguments)]
+fn tag_taken(next: &State, si: usize, ti: usize, (rule, kind): (&str, &str), (spent, held): (i64, i64), rules_epoch: u32,
+    log: &mut Vec<String>, tray: &mut Tray) -> i64 {
+    if spent == 0 || !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return spent;
+    }
+    let (a, b) = (next.key(si), next.key(ti));
+    let id = if kind.is_empty() { format!("spot_markers:{a}:{b}:tag") } else { format!("spot_markers:{a}:{b}:tag:ap") };
+    let taken = tray.interference(&id, spent, next.key(si)).unwrap_or(spent);
+    if taken == 0 {
+        log.push(spotter_line(rule, 0, held, ""));
+        say_rule(tray, "marker_spend", next.player[si], || log.last().cloned().unwrap_or_default());
+    }
+    taken
+}
+
 /// The marker tokens on `ti` for ONE attack of `si`, a volley or a melee attack (`attack` is the word the lines use): the
 /// Piercing Tag's token or the standing Piercing Target, the Piercing Spotter's, then the Precision Spotter's and Tag's.
 /// `hits` false = the attacker hits on an unmodified 6 only, so the tokens that help to hit stay where they are.
@@ -4584,7 +4604,12 @@ fn attack_markers_spend(
 ) -> AttackMarkers {
     let side = next.player[si];
     let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
-    let tag_ap = piercing_tag_spend(next, ti, rules_epoch);
+    let held = next.piercing_tag_markers[ti];
+    let mut tag_ap = piercing_tag_spend(next, ti, rules_epoch);
+    let spent = held - next.piercing_tag_markers[ti]; // 0 for the standing Piercing Target: nothing to keep there
+    if tag_taken(next, si, ti, ("Piercing Tag", ":ap"), (spent, held), rules_epoch, log, tray) < spent {
+        (next.piercing_tag_markers[ti], tag_ap) = (held, 0);
+    }
     if tag_ap > 0 {
         let tn = &statics[next.roster.profile[ti]].name;
         log.push(if next.piercing_tag_persistent[ti] { // tray twin: piercing_tag_spend
@@ -5027,16 +5052,18 @@ fn precision_markers_spend(
     if tag > 0 {
         // Rules 3.6 (`EPOCH_73_V36`): a friendly attack spends ONE token for +1.
         let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
-        tag_spent = if v36 { 1 } else { tag };
+        tag_spent = tag_taken(next, si, ti, ("Precision Tag", ""), (if v36 { 1 } else { tag }, tag), rules_epoch, log, tray);
         next.tag_markers[ti] = tag - tag_spent;
-        log.push(if v36 {
-            format!("Precision Tag: one token spent — +1 to hit this {attack} ({} left)", tag - 1)
-        } else {
-            format!(
-                "Precision Tag: {tag} marker{} removed — +{tag} to hit this {attack}",
-                if tag == 1 { "" } else { "s" })
-        });
-        say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
+        if tag_spent > 0 {
+            log.push(if v36 {
+                format!("Precision Tag: one token spent — +1 to hit this {attack} ({} left)", tag - 1)
+            } else {
+                format!(
+                    "Precision Tag: {tag} marker{} removed — +{tag} to hit this {attack}",
+                    if tag == 1 { "" } else { "s" })
+            });
+            say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
+        }
     }
     (spot, tag_spent)
 }
@@ -13042,6 +13069,18 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
     }
 }
 
+/// GF v3.6.1 p.2 Caster(X), the speed spells' "next time the effect would apply": what `c` just put on the activating unit `si`
+/// (`cast_buffs` from `landed` on) counts for the move of this activation. The record carries no inches (a captured one rides
+/// `bands`), so the board after the cast has the wider bands.
+fn own_speed_spell(statics: &[UnitStatic], next: &mut State, si: usize, c: &CastInput, landed: usize) {
+    let spells = next.roster.index.get(c.caster.as_str()).map_or(&[][..], |&u| &statics[next.roster.profile[u]].spells);
+    let speed = spells.iter().find(|s| s.name == c.spell).map(|s| (s.modifier.advance_in, s.modifier.rush_in));
+    if let Some((advance, rush)) = speed.filter(|_| next.cast_buffs[landed..].iter().any(|b| b.0 == si)) {
+        let b = &mut next.bands[si];
+        (b.advance, b.rush, b.charge) = (b.advance + advance, b.rush + rush, b.charge.map(|r| r + rush));
+    }
+}
+
 /// CC-7b: the rules-3.6 "applied facets" clauses the table's old spell-damage resolver applied (deleted with one-core-cast D5), in table order.
 fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx, state: &State, ti: usize) -> Vec<String> {
     let has = |name: &str| crate::rules::has_special_rule(&spell.weapon_rules, name);
@@ -16367,9 +16406,13 @@ fn resolve_with(
             }
             for (k, c) in casts.into_iter().enumerate() {
                 let debits = cast_payments.get(k).map_or(&[][..], |p| p.as_slice());
+                let landed = next.cast_buffs.len();
                 if tray_cast(statics, &mut next, si, &c, debits, cover, seams, tray, shot) == CastEnd::Hit {
                     tray.note_cast_refused(c.seq, "casts are not resolved by the core yet".into());
                     break;
+                }
+                if casts_only && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                    own_speed_spell(statics, &mut next, si, &c, landed);
                 }
             }
             if !side_up(&next, si, seams) {
