@@ -131,7 +131,7 @@ fn blast_kill(epoch: u32) -> (State, Vec<UnitStatic>, Tray, ShootResult) {
     let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
     let mut tray = Tray::supplied(vec![vec![1]]);
     let mut shot = ShootResult::default();
-    land_blast_spill(&statics, &mut st, &parts, &spill, &[1], (12.0, 12.0), false, 0, seams, &mut tray, &mut shot);
+    land_blast_spill(&statics, &mut st, 0, &parts, &spill, &[1], (12.0, 12.0), false, 0, seams, &mut tray, &mut shot);
     (st, statics, tray, shot)
 }
 

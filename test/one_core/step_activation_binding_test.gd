@@ -876,3 +876,55 @@ func test_the_step_path_measures_range_by_the_base_edge_whatever_the_headers_kno
 	assert_str("%s %s" % [r.get("step"), r.get("kind")]).override_failure_message(
 		"the 12\" pistol must reach the 11.7\" base-edge gap: %s" % [r]).is_equal("need_roll attack")
 	assert_int(int(r.get("faces", 0))).is_equal(1)
+
+
+## A spell lends "a" the Enhanced form of its rule, and "a" shoots in the same activation: as many Defense dice as when the
+## rule is printed on it, more than without (the base rule asks for the closest enemy, and that is "c"). GF, GFF, AoF and AoFS army books 3.6.1; each attack die shows 1 to 6 in turn.
+@warning_ignore("unused_parameter")
+func test_a_rule_a_spell_lends_counts_in_the_volley_of_the_same_activation(sys: String, book: String, rule: String, spell: String,
+		test_parameters := [
+			["gf", "orc_marauders", "Ferocious", "Path of War"], ["gff", "orc_marauders", "Ferocious", "Path of War"],
+			["aof", "orcs", "Ferocious", "Way-Clan Chant"], ["aofs", "orcs", "Ferocious", "Way-Clan Chant"],
+			["gff", "berserker_clans", "Berserker", "Clan Power"]]) -> void:
+	var saves := func(rules: Array, cast: bool) -> int:
+		var core: Object = ClassDB.instantiate("NmlCore")
+		var h := _lent_handle(core, sys, book, rules)
+		var t: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": "b"}]
+		if cast:
+			t.append({"t": "cast", "seq": 0, "caster": "a", "spell": spell, "targets": ["a"], "base": 4, "threshold": 3, "once": true})
+		var defense := 0
+		var r: Dictionary = core.step_activation(h, "a", t, true)
+		while r["step"] == "need_roll" and t.size() < 20:
+			defense += int(r["faces"]) if r["kind"] == "defense" else 0
+			t.append({"t": "faces", "faces": range(int(r["faces"])).map(func(i: int) -> int:
+				return i % 6 + 1 if r["kind"] == "attack" else 6)})
+			r = core.step_activation(h, "a", t, true)
+		assert_str(r["step"]).override_failure_message(str(r)).is_equal("done")
+		return defense
+	var printed: int = saves.call([rule, "Enhanced " + rule, "Caster(3)"], false)
+	assert_int(printed).is_greater(saves.call([rule, "Caster(3)"], false))
+	assert_int(saves.call([rule, "Caster(3)"], true)).is_equal(printed)
+
+
+## "a" (12 shots, `rules`, three spell tokens), "b" 12" and "c" 6" away, all of the army `book` of the game `sys`, under the game's header.
+func _lent_handle(core: Object, sys: String, book: String, rules: Array) -> int:
+	var a := _unit(1, [Vector3.ZERO], "a")
+	var b := _unit(2, [Vector3(12.0 * IN2M, 0, 0)], "b")
+	var c := _unit(2, [Vector3(0, 0, 6.0 * IN2M)], "c")
+	for u: GameUnit in [a, b, c]:
+		u.unit_properties.merge({"game_system": sys, "faction_folder": book}, true)
+	a.unit_properties["special_rules"] = rules
+	a.casts_current = 3
+	var w := OPRApiClient.OPRWeapon.new()
+	w.name = "Rifle"
+	w.range_value = 24
+	w.attacks = 12
+	w.count = 1
+	a.source_type = "opr"
+	a.source_data = OPRApiClient.OPRUnit.new()
+	(a.source_data as OPRApiClient.OPRUnit).weapons.append(w)
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {"a": a, "b": b, "c": c}
+	var state := BattleSim.capture(army, func() -> Array: return [], func(_i: int) -> int: return 0, 1, 4)
+	assert_bool(core.set_game_header(AiActRecorder._header_line(state, Callable()))).override_failure_message(str(core.last_error())).is_true()
+	return core.capture_plain(BattleSim.state_to_plain(state))

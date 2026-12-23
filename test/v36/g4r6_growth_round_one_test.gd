@@ -213,7 +213,8 @@ func test_each_growth_beat_uses_the_core_balance_and_reason() -> void:
 	hero.unit_properties.ambush_reserve = false
 	Growth.sweep_round(_main)
 	AiEv.core = probe.real
-	var flags := {"alive": true, "reserve": true, "attached": true, "shaken": false, "host_shaken": true}
+	var flags := {"alive": true, "reserve": true, "attached": true, "shaken": false, "host_shaken": true,
+		"rule": "Piercing Growth", "unit": AiEv.rules_view(pair[0])}
 	var arrived := flags.duplicate()
 	arrived.reserve = false
 	assert_array(probe.calls).is_equal([[72, true, flags, true, 0], [72, false, arrived, true, 3]])
