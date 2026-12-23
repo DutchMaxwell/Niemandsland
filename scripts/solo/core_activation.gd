@@ -1588,9 +1588,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var table_no := _tables
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
-		if step > 0 and (not ai or str(r.get("id", "")).begins_with("feat:")) and (
-				_tables != table_no or main.opr_army_manager.current_round != round_no
-				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))):
+		if step > 0 and (_tables != table_no or ((not ai or str(r.get("id", "")).begins_with("feat:")) and (
+				main.opr_army_manager.current_round != round_no
+				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))))):
 			var line := "%s's action is cut short and has no effect: " % unit.get_name()
 			if _tables != table_no or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
 				if main.battle_log != null:   # this table only: the old one says nothing to the host any more
@@ -2563,6 +2563,8 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 				(cx.get("casts", []) as Array).map(func(c: Dictionary) -> String: return str(c.get("name", ""))))
 		announce(main, unit, target, cast_touched(report) if cast_taken else [])   # step 50/51 (+ CC-13c: the casts' targets and payers): the table that ran the AI activation announces its digest check
 		return true
+	if str(r["step"]) == "cancelled":   # its table is gone, and nothing is owed
+		return true
 	ai_refusals += 1
 	push_error("CoreActivation.run_ai: %s - the core answered %s: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
 	return t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces")
@@ -2640,6 +2642,8 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 		announce(main, unit, target)
 		return true
 	main._solo_stage_end()
+	if str(r["step"]) == "cancelled":
+		return true
 	ai_refusals += 1
 	push_error("CoreActivation.run_ai_charge: %s - the core answered %s: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
 	if t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces"):
@@ -6460,16 +6464,20 @@ static func reset_all(main) -> void:
 		close_session(main, id)
 	if main != null and main.save_manager != null:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): a reset (a load) ends the activation on the save side too
+		main._solo_model_pick = {}   # an open pick is about the old table's models, whoever asked for it
 	_announced.clear()
 	_pending_results.clear()
 	_ending.clear()   # step 69
 	_charging = null
+	_charge_landing = false   # a computer charge the old table was left in, and its actor
+	_beat_actor = null
 	_shooting = null
 	_skip_post_melee = ""
 	_resolved.clear()   # one-core-beats/human-door
 	_committed.clear()
 	_resolved_unit.clear()
 	replace_pick.clear()
+	skip_push_pick()   # answered, not cleared: its own end takes the rings off the table
 	last_target = null
 	_fixes_due.clear()
 	_ended_round = -1   # step 52c
