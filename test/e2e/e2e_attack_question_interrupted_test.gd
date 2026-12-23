@@ -140,6 +140,18 @@ func test_the_wait_for_saves_ends(event: String, test_parameters := [["round"], 
 	await _assert_attack_is_over(event, sent)
 
 
+## The host asks for the wounds of a unit, then its whole table arrives: the models to click are gone, so the pick closes.
+func test_a_wound_pick_for_the_other_table_goes_with_its_models() -> void:
+	await _setup([])
+	var table := _host_table()
+	SoloHarness.owner_request_roll(t.main, {"req": 7, "rs": "host", "unit": shooter.unit_id, "kind": "choice", "count": 0, "target": 0,
+		"purpose": "wounds", "ask": {"choice": {"id": "wound_alloc:%s:%s:0" % [foe.unit_id, shooter.unit_id], "options": ["slot:0"], "wounds": 2, "ctx": {}}}}, 1)
+	await _wait_until(func() -> bool: return SoloHarness.model_pick_open(t.main))
+	assert_bool(SoloHarness.model_pick_open(t.main)).override_failure_message("the wounds are asked").is_true()
+	await _interrupt("table", table)
+	assert_bool(SoloHarness.model_pick_open(t.main)).override_failure_message("the pick of the old models still stands").is_false()
+
+
 ## A question another table waits for is not this table's own: the host's push on a rejoin leaves it open, so it is answered.
 func test_a_question_from_the_other_table_survives_the_push() -> void:
 	await _setup([])
