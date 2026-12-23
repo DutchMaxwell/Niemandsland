@@ -7850,7 +7850,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	var target := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
 	if target == null:
 		return ""
-	var pick: Dictionary = await _solo_prompt_takedown_model(target, "Takedown",
+	var pick: Dictionary = await _solo_prompt_takedown_model(target, "Spell" if ":cast:" in id else "Takedown",
 		CoreActivation.attacker_pick_target(target))
 	var picked := pick.get("unit") as GameUnit
 	var idx := int(pick.get("index", -1))
