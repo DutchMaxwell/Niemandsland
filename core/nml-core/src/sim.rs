@@ -3527,10 +3527,10 @@ fn protection_defense(
             let id = Feat::Protection.id(attack, state.key(host));
             f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
         });
-    let Some((index, choice)) = probe else { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch) };
+    if probe.is_none() && !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let mut def = ctx_live(base, statics, state, ti, melee, epoch);
-    def.protection_choice = Some(index);
+    def.protection_choice = probe.map(|(index, _)| index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
     for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
@@ -3542,7 +3542,7 @@ fn protection_defense(
         }
     }
     // A previous group of this attack already paid for the whole unit.
-    let covered = choice.reached.is_some() && choice.answer.as_deref() == Some("use");
+    let covered = probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
     if !covered && !crate::unit::most_models_of(with, total) { return def; }
     if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
@@ -3557,7 +3557,14 @@ fn protection_defense(
         def.regen_groups[0] = def.regen_target;
         def.regen_names[0] = "regeneration";
     }
-    def.regen_feat = 5;
+    if def.protection_choice.is_some() { def.regen_feat = 5; } else {
+        if def.regen_groups[1] > 0 && def.regen_groups[3] == 0 {
+            def.regen_groups.copy_within(1..3, 2);
+            def.regen_names.copy_within(1..3, 2);
+        }
+        (def.regen_groups[1], def.regen_names[1]) = (5, PROTECTION_FEAT);
+    }
+    def.regen_pending_notes[3] = PROTECTION_FEAT;
     def.regeneration = true;
     def.regen_target = fold_min(def.regen_target, 5);
     def.regen_target_spell = fold_min(def.regen_target_spell, 5);
@@ -3567,13 +3574,18 @@ fn protection_defense(
 fn finish_protection(
     statics: &[UnitStatic], state: &mut State, ti: usize, incoming: bool, epoch: u32, def: &Ctx, tray: &Tray,
 ) {
-    let Some(index) = def.protection_choice else {
-        return spend_protection_feat(statics, state, ti, incoming, epoch);
+    let host = match def.protection_choice {
+        Some(index) => {
+            let Some(c) = tray.feed().and_then(|f| f.free_choices.get(index)) else { return };
+            // Resolve the original owner even if the host fell while these wounds landed.
+            if c.answer.as_deref() != Some("use") { None } else { c.reached.as_ref().and_then(|(_, k)| state.roster.index.get(k)).copied() }
+        }
+        None if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) =>
+            (incoming && (def.regen_feat > 0 || def.regen_names.contains(&PROTECTION_FEAT)))
+                .then(|| state.attached_to[ti].unwrap_or(ti)),
+        None => return spend_protection_feat(statics, state, ti, incoming, epoch),
     };
-    let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { return };
-    // Resolve the original owner even if the host fell while these wounds landed.
-    let Some(&host) = choice.reached.as_ref().and_then(|(_, key)| state.roster.index.get(key)) else { return };
-    if choice.answer.as_deref() == Some("use") {
+    if let Some(host) = host {
         for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
             if statics[state.roster.profile[i]].ctx.regen_feat > 0
                 && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
@@ -7139,8 +7151,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                     "live Boost leg on {}", statics[state.roster.profile[i]].name));
             }
             c.regeneration = true;
-            if c.regen_names[1] == PROTECTION_FEAT && c.regen_names[2] == "self-repair" {
-                c.regen_groups[2] = SELF_REPAIR_BOOST_TARGET;
+            if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                if let Some(s) = c.regen_names.iter().position(|&n| n == "self-repair") { c.regen_groups[s] = SELF_REPAIR_BOOST_TARGET; }
             }
             c.regen_target = fold_min(c.regen_target, SELF_REPAIR_BOOST_TARGET);
             c.regen_target_spell = fold_min(c.regen_target_spell, SELF_REPAIR_BOOST_TARGET);
@@ -13291,6 +13303,60 @@ fn say_spell_defense(tray: &mut Tray, state: &State, ti: usize, ut: &UnitStatic,
     }
 }
 
+/// `EPOCH_199_MARK_GRANTS`: "Pick one enemy model ..., resolved as if the target was a unit of [1]".
+fn pick_spell_model(state: &State, ci: usize, ti: usize, seq: i64, seams: Seams, tray: &mut Tray) -> Option<(usize, usize)> {
+    let td_heroes: Vec<usize> = state.attached[ti].iter().copied()
+        .filter(|&h| seams.hero_attach && state.alive[h] > 0 && !state.wounds[h].is_empty()).collect();
+    if state.wounds[ti].is_empty() && td_heroes.is_empty() { return None; }
+    if state.wounds[ti].len() + td_heroes.len() >= 2 && tray.feed().is_some() {
+        let dead = tray.dead_slots(ti);
+        let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(state.wounds[ti].len()).collect();
+        let options = slots.iter().copied().chain(td_heroes.iter().map(|&h| takedown_hero_token(h))).collect();
+        let id = format!("takedown_model:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
+        if let Some(s) = tray.wound_alloc(&id, options, state.key(ci)).and_then(|v| v.first().copied()) {
+            return Some(takedown_hero_of(s).map_or_else(
+                || (ti, slots.iter().position(|&x| x == s).unwrap_or_else(|| takedown_pick(state, ti))), |h| (h, 0)));
+        }
+    }
+    Some(if !state.wounds[ti].is_empty() { (ti, takedown_pick(state, ti)) } else { (td_heroes[0], 0) })
+}
+
+fn land_spell_model_wounds(
+    state: &mut State, (u, pick): (usize, usize), w: i64, names: (&str, &str, &str),
+    caster_side: i64, tray: &mut Tray, shot: &mut ShootResult,
+) -> i64 {
+    let cap = state.wounds[u].get(pick).copied().unwrap_or(0);
+    let mut d_sum = 0;
+    let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
+    for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
+        let raw: i64 = groups.by_ref().take(n).map(|(post, gx)| post * gx).sum();
+        let dealt = raw.min((cap - d_sum).max(0));
+        d_sum += raw;
+        if dealt > 0 {
+            let line = format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", if dealt == 1 { "" } else { "s" });
+            shot.log.push(line.clone());
+            say_rule(tray, "deadly", caster_side, || line);
+        }
+    }
+    let w = w + d_sum;
+    if w <= 0 || cap <= 0 { return 0; }
+    let take = w.min(cap);
+    state.wounds[u][pick] -= take;
+    let killed = state.wounds[u][pick] <= 0;
+    if killed {
+        if state.positions[u].len() == 1 { drop_carried(state, u); }
+        state.wounds[u].remove(pick);
+        remove_position_or_log(state, u, pick, "tray_spell_damage");
+        state.kit_remove(u, pick);
+        if pick < state.radii[u].len() { Rc::make_mut(&mut state.radii)[u].remove(pick); }
+    }
+    state.alive[u] = state.positions[u].len() as i64;
+    let what = if killed { "killed" } else { "wounded" };
+    shot.log.push(format!("Spell model pick: {take} of {w} wounds on {} - {what}", state.key(u)));
+    say_rule(tray, "cast", caster_side, || format!("{}: {} of {} takes {take} wound{} ({what})", names.0, names.1, names.2, if take == 1 { "" } else { "s" }));
+    take
+}
+
 /// CC-6a/6b/7a/7b/8a + one-core-cast K2 (W1/W2/W3): a damage spell's hits on one target (the table's old
 /// spell-damage resolver, deleted with one-core-cast D5).
 /// The printed hits are fixed (no to-hit die); rules-3.6 applied facets (incl. Pierce / Smash over half range from caster
@@ -13311,23 +13377,40 @@ fn tray_spell_damage(
     let ut = &statics[state.roster.profile[ti]];
     let alive_before = morale_alive(state, ti, seams);
     let wounds_before = morale_wounds_left(state, ti, seams);
-    let mut def = with_modifier_sum(with_cond_ap_state(protection_defense(statics, state, ti, &format!("cast{seq}"), seams.rules_epoch, tray), statics, state, ti, seams), seams.rules_epoch);
-    def.side = state.player[ti];
+    let model_pick = (rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && spell.target_kind == "model")
+        .then(|| pick_spell_model(state, ci, ti, seq, seams, tray)).flatten();
+    let (pu, up) = model_pick.map_or((ti, ut), |(u, _)| (u, &statics[state.roster.profile[u]]));
+    let mut def = with_modifier_sum(with_cond_ap_state(protection_defense(statics, state, pu, &format!("cast{seq}"), seams.rules_epoch, tray), statics, state, pu, seams), seams.rules_epoch);
+    def.side = state.player[pu];
     def.playtest_rules = rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES);
     def.rules_epoch = seams.rules_epoch;
+    let pick_label = if let Some((u, pslot)) = model_pick {
+        let w_max = state.kits.get(u).and_then(|k| k.get(pslot)).map(|k| k.wounds_max)
+            .or_else(|| up.wounds_max.get(pslot).copied()).unwrap_or(up.ctx.tough).max(1);
+        let w_cur = state.wounds[u].get(pslot).copied().unwrap_or(w_max);
+        (def.tough, def.majority_tough, def.models) = (w_max, w_max, 1);
+        def.above_half_strength = !at_or_below_half(w_cur, w_max);
+        def.shaken_or_fatigued = state.shaken[u] || state.fatigued[u] || state.shaken[ti] || state.fatigued[ti];
+        let lbl = if u != ti { up.name.clone() } else {
+            let names: &[String] = state.kit_names.get(u).map_or(&[], |v| v.as_slice());
+            takedown_model_label(state.kits.get(u).map_or(&[], |k| k.as_slice()), names, up.ctx.tough, pslot)
+        };
+        spell_say(tray, state.player[ci], format!("{}: targets {lbl} of {}", spell.name, ut.name));
+        lbl
+    } else { String::new() };
     let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
     let has = |name: &str| crate::rules::has_special_rule(&spell.weapon_rules, name);
     let pierce = v36 && has("Pierce");
     let smash = v36 && has("Smash");
     let demolish = v36 && has("Demolish");
     if demolish {
-        stealth_alias_terrain_gate(statics, state, ti, cover, &mut def);
+        stealth_alias_terrain_gate(statics, state, pu, cover, &mut def);
     }
     let over_half = (pierce || smash) && spell.range_in > 0.0 && {
         let d = volley_distance_in(state, origin, ti, seams);
         d.is_finite() && d > spell.range_in / 2.0
     };
-    let sd = spell_defense_of(statics, state, ti, &mut def, pierce, seams.rules_epoch);
+    let sd = spell_defense_of(statics, state, pu, &mut def, pierce, seams.rules_epoch);
     let facet_def = Ctx { defense: sd.save_def, ..def };
     let facets = crate::spell::spell_facets_for(&spell.weapon_rules, state.book(ci), seams.rules_epoch);
     let caster_side = state.player[ci];
@@ -13376,7 +13459,7 @@ fn tray_spell_damage(
     } else if fixed.is_none() && facets.blast > 1 {
         total_hits *= facets.blast.clamp(1, fanout.max(1));
     }
-    say_spell_defense(tray, state, ti, ut, &def, &sd, &spell.name, caster_side);
+    say_spell_defense(tray, state, pu, up, &def, &sd, &spell.name, caster_side);
     let ap = crate::spell::effective_ap(&facets, &facet_def)
         + if pierce && over_half { 1 } else { 0 }
         + if demolish && def.near_terrain { 1 } else { 0 };
@@ -13390,7 +13473,7 @@ fn tray_spell_damage(
     }
     let draw0 = tray.feed().map_or(0, |f| f.draws());
     let mut out = crate::dice::resolve_spell_hits_with_tray(
-        total_hits, upgraded, ap, facets.on6_ap, facets.deadly, facets.ignores_regen, bane, facets.shred, &spell.weapon_rules, &spell.name, &def, &ut.name, tray,
+        total_hits, upgraded, ap, facets.on6_ap, facets.deadly, facets.ignores_regen, bane, facets.shred, &spell.weapon_rules, &spell.name, &def, &up.name, tray,
     );
     for r in &mut out.rolls {
         r.kind = if r.kind == "defense" { "spell_defense" } else { "spell_attack" };
@@ -13400,9 +13483,11 @@ fn tray_spell_damage(
     let phantom = out.scourge_wounds;
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
+    let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
+    let w = if model_landed.is_some() { 0 } else { w };
     let deadly: i64 = shot.deadly_groups.iter().map(|d| d.0).sum();
     let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
-    let mut alloc = if seams.tray_exact { open_alloc_id(state, ti, &alloc_id, (w, deadly), tray) } else { None };
+    let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, deadly), tray) } else { None };
     let mut deadly_dealt = 0;
     let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
     for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
@@ -13422,7 +13507,7 @@ fn tray_spell_damage(
         }
     }
     let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
-    land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
+    if model_landed.is_none() { land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log); }
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
     finish_protection(statics, state, ti, def_incoming, seams.rules_epoch, &def, tray);
     if trigger_ones > 0 && hazardous {
@@ -13437,7 +13522,7 @@ fn tray_spell_damage(
         spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{rs} of 1 — {} takes {self_wounds} wound{ws}",
             spell.name, statics[state.roster.profile[host]].name));
     }
-    let landed = w + deadly_dealt;
+    let landed = model_landed.unwrap_or(w + deadly_dealt);
     // CC-8a (O2) + K2 W1 (Scourge): morale runs right after that target's spell damage, carrying the spell's name as its
     // cause (Banner does not apply) and tagging the morale dice onto the spell leg (`spell_morale`); Scourge phantom wounds
     // feed the trigger via `scourge_morale_trigger`.

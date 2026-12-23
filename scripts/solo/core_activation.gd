@@ -974,7 +974,8 @@ static func interference_probes(transcript: Array) -> Array:
 ## unit of the target's side in skirmish systems, where Blast spreads hits). [] with the switch OFF or no casts.
 static func cast_wound_probes(main, transcript: Array) -> Array:
 	var ids: Array = []
-	if not choice_enabled("wound_alloc"):
+	var want_alloc := choice_enabled("wound_alloc")
+	if not want_alloc and not choice_enabled("takedown_model"):
 		return ids
 	var seen := {}
 	for e in transcript:
@@ -984,13 +985,20 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 		var c: Dictionary = e
 		if str(c.get("t", "")) != "cast":
 			continue
-		var stem := "wound_alloc:%s:" % str(c.get("caster", ""))
+		var ck := str(c.get("caster", ""))
+		var caster = main.opr_army_manager.game_units.get(ck)
 		var tail := ":cast:%d" % int(c.get("seq", 0))
 		for tid in c.get("targets", []):
 			var target = main.opr_army_manager.game_units.get(str(tid))
-			if not target is GameUnit or main._solo_is_ai_unit(target):
+			if not target is GameUnit:
 				continue
-			var id := stem + (target as GameUnit).unit_id + tail
+			var td_id := "takedown_model:%s:%s%s" % [ck, (target as GameUnit).unit_id, tail]
+			if choice_enabled("takedown_model") and caster is GameUnit and not main._solo_is_ai_unit(caster) and not seen.has(td_id):
+				seen[td_id] = true
+				ids.append(td_id)
+			if not want_alloc or main._solo_is_ai_unit(target):
+				continue
+			var id := "wound_alloc:%s:%s%s" % [ck, (target as GameUnit).unit_id, tail]
 			if not seen.has(id):
 				seen[id] = true
 				ids.append(id)
@@ -1000,7 +1008,7 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 					var gu := u as GameUnit
 					if gu != null and gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) == side \
 							and not main._solo_is_ai_unit(gu):
-						var sid := stem + gu.unit_id + tail
+						var sid := "wound_alloc:%s:%s%s" % [ck, gu.unit_id, tail]
 						if not seen.has(sid):
 							seen[sid] = true
 							ids.append(sid)
