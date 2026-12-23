@@ -278,7 +278,7 @@ fn storm_kill(epoch: u32) -> (State, Vec<UnitStatic>, Tray, ShootResult) {
     let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
     let mut tray = Tray::supplied(vec![vec![2], vec![1]]);
     let mut shot = ShootResult::default();
-    tray_storm_attack(&statics, &mut st, 0, seams, &mut tray, &mut shot);
+    tray_storm_attack(&statics, &mut st, 0, seams, &mut tray, &mut shot, Cover::Recorded(None));
     (st, statics, tray, shot)
 }
 

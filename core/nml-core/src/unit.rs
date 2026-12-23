@@ -138,7 +138,7 @@ pub struct HitRule {
     pub name: &'static str,
     /// To-hit penalty for the enemy; 0 = an empty slot of `Ctx::hit_rules`.
     pub penalty: i64,
-    /// Inches the shot must exceed (0.0 = any); a charge reads `CHARGE_LONG_RANGE_IN` instead.
+    /// Inches the shot must exceed (0.0 = any); a charge reads `CHARGE_LONG_RANGE_IN` instead. Below 0 = always, a strike-back too.
     pub over_in: f64,
     /// Holds against a charge too.
     pub charged: bool,
@@ -423,6 +423,11 @@ pub struct Ctx {
     /// and its dice must keep the old stacked reading byte-exact.
     pub sturdy_boost_gates_guarded: bool,
     pub in_cover: bool,
+    /// `State::near_terrain` of the unit, `None` where it is not measured. Read through `Ctx::beside_terrain`.
+    pub near_measured: Option<bool>,
+    /// The unit's models moved or fell after that measurement (`state::Near`).
+    #[cfg(any(test, debug_assertions))]
+    pub near_stale: bool,
     /// (`EPOCH_95_PARITY_BATCH`): the unit is mostly behind a sight blocker from this volley's shooters
     /// (`sight::screen_of`), stamped by the played volley from 95 only. Cover against shooting, NOT "standing in terrain":
     /// the Grounded family and the Shielded terrain alias keep reading `in_cover`.
@@ -966,7 +971,7 @@ impl Ctx {
             let reach = h.unmoved || over <= 0.0 || gap_in > over;
             h.penalty > 0 && (!h.near || h.near_ok) && (!h.unmoved || self.unmoved_this_round())
                 && (!h.still || self.moved_round != self.round)
-                && if melee { h.near || (h.charged && gap_in > 0.0 && reach) } else { reach }
+                && if melee { h.near || (h.charged && (gap_in > 0.0 || h.over_in < 0.0) && reach) } else { reach }
                 && !(h.name.starts_with("Stealth ") && (self.stealth || self.stealth_grant))   // Stealth Aura / Buff: the same rule
         })
     }
@@ -1085,6 +1090,14 @@ impl Ctx {
         c
     }
 
+    /// "Most of them within 1\" of terrain" (Grounded Defense, Protection and Precision, GF / AoF 3.6.1). Without a measured
+    /// answer (below `EPOCH_199_MARK_GRANTS`, or no board) the unit's cover stands in for it.
+    pub fn beside_terrain(&self) -> bool {
+        #[cfg(any(test, debug_assertions))]
+        assert!(!self.near_stale, "STALE TERRAIN COUNT: unit {:?} moved, fell or got the rule after it, call sim::mark_near_terrain before this read", self.unit);
+        self.near_measured.unwrap_or(self.in_cover)
+    }
+
     /// Plan H (`EPOCH_94_PARITY_BATCH`): the target as the table reads it once every model of its chain is dead: the rules that
     /// need a living carrier (the unit-trigger "all / most models" forms: the Stealth, Evasive, Artillery and Aircraft to-hit penalties,
     /// Fortified, Guarded, Shielded, the Regeneration family) answer false, and the state reads of a dead unit (above half strength,
@@ -1175,7 +1188,7 @@ impl Ctx {
         }
         match self.shielded_alias {
             ShieldedAlias::DefenseRating => self.shielded_rating,
-            ShieldedAlias::None if self.grounded_defense && self.in_cover => SHIELDED_DEFENSE_BONUS + 1,
+            ShieldedAlias::None if self.grounded_defense && self.beside_terrain() => SHIELDED_DEFENSE_BONUS + 1,
             _ => SHIELDED_DEFENSE_BONUS,
         }
     }
@@ -1332,6 +1345,8 @@ pub struct ShootProfile {
     /// without its own Shred, and for the unit rule "Shred" itself (the same rule).
     pub shred_stacks: bool,
     pub shred_aura: bool,
+    /// `sp.shred` comes from the plain aura grant, not from the weapon: the Shred lines name the grant.
+    pub shred_granted: bool,
     /// The Shred Boost's widened save-fail window top face (unit.rs::stamp's
     /// arm 6b: `save_fail_max` / `extra_wound_save_low` off the carried Boost
     /// entry, stamped only when the model also carries its `upgrades` base
@@ -1349,6 +1364,8 @@ pub struct ShootProfile {
     /// pays the alias on unmodified 1s at any distance on a shot and on a charge (never a
     /// strike-back) and never widens the window. Set by arm 6b; read by dice.rs.
     pub shred_any_distance: bool,
+    /// `EPOCH_199_MARK_GRANTS`: the Enhanced form pays on a strike-back too ("always", army books 3.6.1).
+    pub shred_strike_back: bool,
     /// The rule the table's Shred line names (`<rule>: N Defense rolls of 1 -> +N wounds`): the Enhanced form carried with its base, else
     /// the first unit-level Shred entry whose facet fits this profile (Warbound, Destroyer, ...); "" = the plain name "Shred".
     pub shred_name: String,
@@ -1591,6 +1608,8 @@ impl ShootProfile {
             && self.shred == o.shred
             && self.shred_alias == o.shred_alias
             && self.shred_aura == o.shred_aura
+            && self.shred_granted == o.shred_granted
+            && self.shred_strike_back == o.shred_strike_back
             && self.indirect == o.indirect
             && self.indirect_alias == o.indirect_alias
             && self.ignores_cover_alias == o.ignores_cover_alias
@@ -2780,10 +2799,14 @@ fn stamp_hit_rules(c: &mut Ctx, reg: &mut Registries, p: &Profile, skip: &str, r
     let own: Vec<_> = p.special_rules.iter().map(|r| base_rule_name(r))
         .filter(|n| !n.is_empty() && n != "Stealth" && n != skip && stealth_family_on(p, n, rules_epoch))
         .filter_map(|n| map.lookup(&p.faction_folder, &n).filter(|e| e.primitive.as_deref() == Some("Stealth")).map(|e| (n, e)))
+        // "If most models in this unit have <base>": an Enhanced form without it gives nothing.
+        .filter(|(n, e)| !n.starts_with("Enhanced ") || rule_on_most_models(p, p.model_count, e.param_s("upgrades"), false))
         .collect();
     for (name, e) in own.iter().filter(|(n, _)| own.iter().all(|(_, o)| o.param_s("upgrades") != n.as_str())) {
+        // An Enhanced form is "always" (army books 3.6.1): -1" marks it, so that it holds on a strike-back too.
+        let always = if name.starts_with("Enhanced ") { -1.0 } else { 0.0 };
         c.add_hit_rule(HitRule {
-            name: crate::rules::intern(name), penalty: e.param_i("hit_penalty", 0), over_in: e.param_f("over_in", 0.0),
+            name: crate::rules::intern(name), penalty: e.param_i("hit_penalty", 0), over_in: e.param_f("over_in", always),
             charged: e.param_b_or("applies_charged", false), near: e.param_f("terrain_within_in", 0.0) > 0.0, near_ok: false,
             unmoved: e.param_b("unmoved"), still: e.param_b_or("requires_stationary", false),
         });
@@ -4866,6 +4889,9 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         sturdy_boost_gates_guarded: rule_on(rules_epoch, EPOCH_13_WHO_WINS)
             && shielded_alias.as_ref().is_some_and(|(a, _)| a.is_sturdy_kind()),
         in_cover: false,
+        near_measured: None,
+        #[cfg(any(test, debug_assertions))]
+        near_stale: false,
         screened: false,
         // Epoch 13 records count Counter melee-weapon bearers, capped at model
         // count; epoch 65 also recognizes a unit-wide Counter primitive alias.
@@ -5246,6 +5272,22 @@ fn stamp(
                 sp.shred = true;
                 sp.shred_name = shred_enhanced.clone().unwrap_or_else(|| "Warbound".into());
             }
+            // `EPOCH_199_MARK_GRANTS`, army books 3.6.1: "Shred when Shooting" / "Shred in Melee" (the auras' grant) is plain
+            // Shred on that kind of weapon - no distance, no charge. Alone it is the weapon's Shred; beside another Shred
+            // rule both pay (EPOCH_124_SHRED_STACKS).
+            let kind = if sp.range > 0 { "Shred when Shooting" } else { "Shred in Melee" };
+            let fits = |h: &&PrimitiveHit| facet_applies(h.melee_only, h.shooting_only, sp.range);
+            let plain = |h: &PrimitiveHit| h.name.strip_suffix(" Aura").unwrap_or(&h.name) == kind;
+            if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !sp.shred_aura
+                && shred_hits.iter().filter(fits).any(plain)
+            {
+                sp.shred_granted = !sp.shred;
+                sp.shred = true;
+                if !plain_shred && shred_hits.iter().filter(fits).all(plain) {
+                    sp.shred_alias = false;
+                    sp.shred_name = kind.into();
+                }
+            }
             sp.shred_stacks = rule_on(rules_epoch, crate::acts::EPOCH_124_SHRED_STACKS) && sp.shred
                 && !sp.shred_name.is_empty() && !sp.shred_name.contains("Shred");
             trace_stamp(trace73, "shred", "Shred",
@@ -5269,6 +5311,7 @@ fn stamp(
         if rule_on(rules_epoch, crate::acts::EPOCH_75_TABLE_FIXES) && hit.name.starts_with("Enhanced ") {
             for sp in shoot.iter_mut().filter(|sp| sp.shred_alias) {
                 sp.shred_any_distance = true;
+                sp.shred_strike_back = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
             }
             continue;
         }
@@ -7445,6 +7488,10 @@ fn stamp_conditional_ap(
         if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && c.gate == "ranged_over_or_charge" {
             c.gate = "hold_or_charge".to_string();
         }
+        // The gff / aofs aura rows carry the spec themselves: the same Hold shot as the named arm below.
+        if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && c.say_name.starts_with("Ranged Slayer") {
+            c.gate = "hold_shot".to_string();
+        }
         c
     };
     let mut unit_specs: Vec<(String, CondAp)> = Vec::new();
@@ -7587,7 +7634,8 @@ fn stamp_conditional_ap_named(
                     sp.cond_ap.push(CondAp {
                         ap_bonus: ap,
                         condition: "vs_tough_ge".into(),
-                        gate: e.param_s("gate").to_string(),
+                        // Army books 3.6.1: "When using Hold actions and shooting", no distance (`EPOCH_199_MARK_GRANTS`).
+                        gate: if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { "hold_shot".into() } else { e.param_s("gate").to_string() },
                         over_in: e.param_f("over_in", LONG_RANGE_IN),
                         threshold: e.param_i("threshold", 0),
                         name: n.clone(),
@@ -8054,7 +8102,12 @@ fn stamp_bane_boost(
     {
         return;
     }
-    let over = v36_over_in(e.param_f("over_in", 9.0), rules_epoch);
+    // `EPOCH_199_MARK_GRANTS`: an Enhanced form has no distance or charge condition (army books 3.6.1).
+    let over = if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && name.starts_with("Enhanced ") {
+        -1.0
+    } else {
+        v36_over_in(e.param_f("over_in", 9.0), rules_epoch)
+    };
     // SHO-10: the optional target condition that opens the window. Gated at
     // EPOCH_73_V36 so an epoch-72 record that already spells the key replays
     // the unconditional window; no shipped entry spells it either way.
@@ -9302,6 +9355,14 @@ impl UnitStatic {
         // `acts::EPOCH_176_SPINOFF_ROWS`: Enhanced Raider (aofs Outskirt Raiders), Enhanced Bestial's word-for-word twin.
         if rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS) {
             stamp_bane_boost(reg, p, &mut shoot, "Enhanced Raider", "reroll_save_low", rules_epoch, trace73);
+        }
+        // `EPOCH_199_MARK_GRANTS`: the Enhanced forms hold in melee and on a strike-back.
+        if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            for (name, widening) in [("Enhanced Mischievous", "reroll_save_low"), ("Enhanced Bestial", "reroll_save_low"),
+                ("Enhanced Scrapper", "reroll_save_from"), ("Enhanced Raider", "reroll_save_low")]
+            {
+                stamp_bane_boost(reg, p, &mut melee, name, widening, rules_epoch, trace73);
+            }
         }
         // Shred wave 3 (rules-wave3-shred3): the family's per-face wound
         // amount is now READ off the carried Shred-primitive entry

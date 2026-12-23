@@ -67,6 +67,7 @@
             shaken: vec![false; 4],
             fatigued: vec![false; 4],
             in_cover: vec![false; 4],
+            near_terrain: Vec::new(),
             aircraft: vec![false; 4],
             dormant: vec![false; 4],
             dormant_models: vec![0; 4],
@@ -310,7 +311,7 @@
         let mut next = st.clone();
         let mut tray = Tray::supplied(vec![vec![1, 1, 2], vec![1, 1, 1]]);
         let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
-        tray_storm_attack(&statics, &mut next, 0, seams, &mut tray, &mut ShootResult::default());
+        tray_storm_attack(&statics, &mut next, 0, seams, &mut tray, &mut ShootResult::default(), Cover::Recorded(None));
         let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
         assert_eq!(lines.first().map(String::as_str), Some("Storm of War: a unleashes the storm — 1 of 3 dice hit (once per game)"), "{lines:?}");
         assert!(lines.iter().any(|l| l == "b destroyed"), "{lines:?}");
@@ -1815,6 +1816,7 @@ mod feat_precision_piercing;
 mod feat_speed;
 mod takedown_rating;
 mod feat_takedown_shot;
+mod takedown_choice;
 mod fall_regroup;
 mod fatigue_debuff;
 mod fatigued_impact_ev;
@@ -1838,6 +1840,7 @@ mod hit_and_run_boost_band;
 mod hit_and_run_plain_96;
 mod grounded_reinforcement;
 mod grounded_speed;
+mod most_models_terrain;
 mod teleport;
 mod revive_spot;
 mod attack_markers_199;

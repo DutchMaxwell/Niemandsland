@@ -102,7 +102,7 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	# Probe only wound allocation. The core also checks Hero and Versatile Defense for human units.
-	CoreActivation._choice_on = {"wound_alloc": true, "hero_morale": false, "versatile_defense": false}
+	CoreActivation._choice_on = {"feat": false, "wound_alloc": true, "hero_morale": false, "versatile_defense": false}
 
 
 func after_test() -> void:
@@ -215,7 +215,7 @@ func test_the_switch_is_on_by_default_and_the_environment_turns_it_off() -> void
 ## model takes the three wounds and dies).
 func test_with_the_switch_off_the_landing_is_the_automatic_one(timeout := 120000) -> void:
 	# every switch OFF (strike_back is default ON since E-25, interference since one-core-cast K1, reanimation since one-core-reanimation)
-	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "interference": false, "strike_back": false, "reanimation": false, "hero_morale": false}
+	CoreActivation._choice_on = {"feat": false, "takedown_model": false, "wound_alloc": false, "interference": false, "strike_back": false, "reanimation": false, "hero_morale": false}
 	assert_bool(CoreActivation.any_choice_enabled()).is_false()
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(2)
@@ -680,7 +680,7 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_takes_the_cast(ti
 	assert_int(squad.get_alive_count()).override_failure_message(
 		"3 failed saves should remove 3 of 8 models").is_equal(5)
 	# Switch OFF: no probe, and the dry probe takes the damage cast at the human defender as it takes a buff (no guard).
-	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "interference": true, "strike_back": true}
+	CoreActivation._choice_on = {"feat": false, "takedown_model": false, "wound_alloc": false, "interference": true, "strike_back": true}
 	assert_array(CoreActivation.pending_choices(_main, caster, multi_t)).is_empty()
 	var dmg_report := _cast_report(caster, PSYCHIC_BLAST, [mate])
 	var buff_report := _cast_report(caster, TERROR_SEEKER, [caster])

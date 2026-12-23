@@ -24,6 +24,8 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 2, "rule
 ## Every choice id shape the core builds, and the scenario that must probe it for a human owner. `seats`: where the owner is human
 ## (a push is the human attacker's choice; the pushed unit's placement belongs to a human defender, so it needs two human sides).
 const SHAPES := {
+	"feat:*:*:*": {"scenario": "feat", "seats": ["solo", "hotseat", "online"]},
+	"feat:*:melee:unit:1": {"scenario": "feat_key", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:*": {"scenario": "volley_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:surprise": {"scenario": "surprise_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:cast:*": {"scenario": "cast_alloc", "seats": ["solo", "hotseat", "online"]},
@@ -66,8 +68,6 @@ const SHAPES := {
 ## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why
 ## and where it belongs; the row is deleted when the choice is wired (test (4) goes red until it is).
 const KNOWN_GAPS := {
-	"feat:*:*:*": {"scenario": "", "why": "the owner's once-per-game card follows. Until then the core chooses automatically"},
-	"feat:*:melee:unit:1": {"scenario": "", "why": "the same pending owner card with a colon in the test unit's key"},
 	"shaken_pivot:*": {"scenario": "", "why": "the Regiments table prompt for a Shaken pivot is pending. "
 		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
@@ -210,6 +210,7 @@ static func _shape_matches(shape: String, id: String) -> bool:
 # ---- seats and scenarios ----
 
 func _seat(seat: String) -> void:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.network_manager = _real_net
 	match seat:
 		"solo":
@@ -236,6 +237,20 @@ static func _shoot(target: GameUnit) -> Array:
 func _probe(scenario: String) -> Dictionary:
 	var gff := {"game_system": "gff", "faction_folder": "robot_legions"}
 	match scenario:
+		"feat":
+			var guard := _unit(1, "Guard", 0.0)
+			var foe := _unit(2, "Foe", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, guard, _shoot(foe)),
+				"want": "feat:precision:shoot:%s" % guard.unit_id}
+		"feat_key":
+			var guard := _unit(1, "Guard", 0.0)
+			var foe := _unit(2, "Foe", 6.0)
+			var units: Dictionary = _main.opr_army_manager.game_units
+			units["unit:1"] = guard
+			var t := [{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": "unit:1"}]
+			var ids := CoreActivation.pending_choices(_main, foe, t)
+			units.erase("unit:1")
+			return {"ids": ids, "want": "feat:protection:melee:unit:1"}
 		"volley_alloc":
 			var gun := _unit(2, "Gun", 0.0)
 			var wall := _unit(1, "Wall", 12.0)
@@ -519,6 +534,127 @@ func test_every_pinned_gap_is_still_a_gap() -> void:
 					fixed.append("%s @ %s is probed now" % [shape, seat])
 	assert_array(fixed).override_failure_message("a pinned gap is closed - move its row from KNOWN_GAPS to SHAPES: %s" % [fixed]) \
 		.is_empty()
+
+
+func test_second_melee_after_takedown_strike_no_longer_probes_a_model_pick() -> void:
+	_seat("solo")
+	var side := {"game_system": "aof", "faction_folder": "ogres"}
+	var fighter := _unit(1, "Duelist", 0.0, side.merged({"rules": ["Takedown Strike"]}))
+	var foe := _unit(2, "Foe", 6.0, side)
+	var charge := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": foe.unit_id}]
+	var pick := "takedown_model:%s:%s:melee" % [fighter.unit_id, foe.unit_id]
+	assert_array(CoreActivation.pending_choices(_main, fighter, charge)).contains([pick])
+	CoreActivation._land_once_latches(_main, fighter, {"limited_used": ["Takedown Strike"]})
+	assert_array(fighter.unit_properties.get("limited_used", [])).contains(["Takedown Strike"])
+	assert_array(CoreActivation.pending_choices(_main, fighter, charge)).not_contains([pick])
+
+
+func test_shot_asks_once_and_only_spends_piercing_on_use(use_now: bool, test_parameters := [[true], [false]]) -> void:
+	_seat("solo")
+	var ogres := {"game_system": "aof", "faction_folder": "ogres"}
+	var vets := _unit(1, "Vets", 0.0, ogres.merged({"rules": ["Piercing Feat"]}))
+	var foe := _unit(2, "Foe", 12.0, ogres)
+	_main.seed_tray_rng(5)
+	SoloHarness.fast(_main, true)
+	SoloHarness.auto_saves(_main, true)
+	SoloHarness.instant(_main, false)
+	var done := {}
+	var run := func() -> void:
+		done["r"] = await CoreActivation.drive(_main, CoreActivation.capture(_main), vets, _shoot(foe), false)
+	run.call()
+	var asked := 0
+	var deadline := Time.get_ticks_msec() + 5000
+	while not done.has("r") and Time.get_ticks_msec() < deadline:
+		for card in _main.get_children():
+			if card is PromptCard and not card.is_queued_for_deletion() and card.title.ends_with("Piercing Feat"):
+				asked += 1
+				card.animate = false
+				SoloHarness.instant(_main, true)
+				card.resolve(use_now)
+		await get_tree().process_frame
+	var r: Dictionary = done.get("r", {})
+	assert_str(str(r.get("step", ""))).override_failure_message(str(r)).is_equal("done")
+	assert_int(asked).is_equal(1)
+	var flag := SoloController.shot_feat_flag("Piercing Feat")
+	assert_bool(bool(vets.unit_properties.get(flag, false))).is_equal(use_now)
+	var decision := "uses Piercing Feat" if use_now else "keeps Piercing Feat"
+	var lines: Array = r.get("lines", [])
+	assert_int(lines.filter(func(line): return str(line.get("text", "")).contains(decision)).size()).is_equal(1)
+	var log_lines: Array = _main.battle_log.entries()
+	var mentions := log_lines.filter(func(line): return str(line["text"]).contains("Piercing Feat"))
+	assert_int(mentions.size()).is_equal(2 if use_now else 1)
+	assert_int(mentions.filter(func(line): return str(line["text"]).contains("AP(+1)")).size()).is_equal(1 if use_now else 0)
+
+
+func test_feat_probes_follow_the_human_for_each_attack_and_cast() -> void:
+	for seat in ["solo", "hotseat", "online"]:
+		_seat(seat)
+		var a := _unit(1, "Guard", 0.0, {"rules": ["Precision Feat", "Piercing Feat", "Protection Feat"]})
+		var b := _unit(2, "Foe", 12.0, {"rules": ["Protection Feat"]})
+		var ids := CoreActivation.pending_choices(_main, a, _shoot(b))
+		for kind in ["precision", "piercing", "takedown_shot"]:
+			assert_array(ids).contains(["feat:%s:shoot:%s" % [kind, a.unit_id]])
+		assert_bool(ids.has("feat:protection:shoot:%s" % b.unit_id)).is_equal(seat != "solo")
+		var t := [{"t": "intent", "charge": a.unit_id, "kind": AiDecision.Action.CHARGE}]
+		var melee := CoreActivation.pending_choices(_main, b, t)
+		for kind in ["precision", "piercing", "takedown_strike", "protection"]:
+			var id := "feat:%s:melee:%s" % [kind, a.unit_id]
+			assert_array(melee).contains([id])
+			assert_bool(melee.has("feat:%s:melee:%s" % [kind, b.unit_id])).is_equal(seat != "solo")
+			t.append({"t": "choice", "id": id, "option": "keep"})
+		assert_array(CoreActivation.pending_choices(_main, b, t)).not_contains(["feat:precision:melee:%s" % a.unit_id])
+		var casts := [{"t": "cast", "seq": 0, "caster": b.unit_id, "targets": [a.unit_id]},
+			{"t": "choice", "id": "feat:protection:cast0:%s" % a.unit_id, "option": "keep"},
+			{"t": "cast", "seq": 1, "caster": b.unit_id, "targets": [a.unit_id]}]
+		var asks := CoreActivation.pending_choices(_main, b, casts)
+		assert_array(asks).contains(["feat:protection:cast1:%s" % a.unit_id])
+		assert_array(asks).not_contains(["feat:protection:cast0:%s" % a.unit_id])
+
+
+func test_named_hero_offers_the_host_choice_without_losing_the_named_target() -> void:
+	_seat("hotseat")
+	var host := _unit(1, "Guard", 0.0)
+	var hero := _unit(1, "Hero", 2.0, {"models": 1, "rules": ["Hero"]})
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	var foe := _unit(2, "Foe", 12.0)
+	var charge := [{"t": "intent", "charge": hero.unit_id, "kind": AiDecision.Action.CHARGE}]
+	var cast := [{"t": "cast", "seq": 0, "caster": foe.unit_id, "targets": [hero.unit_id]}]
+	var shot := CoreActivation.pending_choices(_main, foe, _shoot(hero))
+	var melee := CoreActivation.pending_choices(_main, foe, charge)
+	for id in [hero.unit_id, host.unit_id]:
+		assert_array(shot).contains(["feat:protection:shoot:" + id])
+		assert_array(melee).contains(["feat:takedown_strike:melee:" + id])
+		assert_array(CoreActivation.pending_choices(_main, hero, _shoot(foe))).contains(["feat:takedown_shot:shoot:" + id])
+		assert_array(melee).contains(["feat:protection:melee:" + id, "feat:precision:melee:" + id])
+		assert_array(CoreActivation.pending_choices(_main, hero, _shoot(foe))).contains(["feat:precision:shoot:" + id])
+		assert_array(CoreActivation.pending_choices(_main, foe, cast)).contains(["feat:protection:cast0:" + id])
+
+
+func test_answering_precision_does_not_hide_an_automatic_protection_use() -> void:
+	_seat("hotseat")
+	var unit := _unit(1, "Guard", 0.0, {"game_system": "gf", "faction_folder": "robot_legions", "rules": ["Protection Feat"]})
+	var row := {"unit": unit.unit_id, "unknown": false, "alive": 3, "shaken": false, "moved": false, "removed": [],
+		"fatigued": false, "casts": 0, "feats_used": ["Protection Feat"]}
+	var done := {"feat:" + unit.unit_id: {"Precision Feat": true}}
+	await CoreActivation.land_delta(_main, [row], [], done)
+	var lines: Array = _main.battle_log.entries()
+	assert_int(lines.filter(func(line): return str(line.text).contains("Protection Feat: Guard spends")).size()).is_equal(1)
+
+
+func test_feat_probes_skip_manual_tables_and_old_replays() -> void:
+	_seat("hotseat")
+	var gun := _unit(1, "Guard", 0.0)
+	var foe := _unit(2, "Foe", 12.0)
+	var id := "feat:precision:shoot:%s" % gun.unit_id
+	var epoch := AiActRecorder.rules_epoch
+	var am = _main.opr_army_manager
+	am.rules_automation = RulesAutomation.Level.MANUAL
+	assert_array(CoreActivation.pending_choices(_main, gun, _shoot(foe))).not_contains([id])
+	am.rules_automation = RulesAutomation.Level.AUTOMATIC
+	AiActRecorder.rules_epoch = 198
+	assert_array(CoreActivation.pending_choices(_main, gun, _shoot(foe))).not_contains([id])
+	AiActRecorder.rules_epoch = epoch
+	assert_array(CoreActivation.pending_choices(_main, gun, _shoot(foe))).contains([id])
 
 
 ## Only the joined Hero carries the feat. The host owns the question, not the use.

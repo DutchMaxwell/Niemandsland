@@ -247,6 +247,7 @@ pub fn step_surprise(
         for (id, a) in &heroes { tray.offer_strike_back(id.clone(), *a); }
         let mut next = state.clone();
         let mut shot = crate::dice::ShootResult::default();
+        crate::sim::mark_near_terrain(statics, &mut next, crate::sim::Cover::Board(terrain), seams);
         crate::sim::tray_surprise_attack(statics, state, &mut next, si, seams, tray, &mut shot, Some(terrain).filter(|t| t.is_valid()));
         *reached.borrow_mut() = tray.feed().map_or((Vec::new(), Vec::new()), |f| (f.wound_choices.clone(), f.strike_back_choices.clone()));
         (next, shot)

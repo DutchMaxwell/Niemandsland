@@ -33,7 +33,7 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("dice.rs", r#"{rule}: {def_owner} {} — +1 Defense"#, "twin"),
     ("dice.rs", r#"{}: Takedown on {}'s volley"#, "silent"),
     ("dice.rs", r#"{}: bonus hits on unmodified 6s"#, "twin"),
-    ("dice.rs", r#"{}: charge — unmodified 1s take +1 wound at any "#, "silent"),
+    ("dice.rs", r#"{}: {how} — unmodified 1s take +1 wound at any d"#, "silent"),
     ("dice.rs", r#"{}: charged from over {:.0}in — unmodified 1s ta"#, "silent"),
     ("dice.rs", r#"{}: charged the closest enemy — unmodified 1s ta"#, "silent"),
     ("dice.rs", r#"{}: shot from over {:.0}in — bonus hits on unmod"#, "twin"),
