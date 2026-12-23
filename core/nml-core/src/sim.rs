@@ -3523,9 +3523,9 @@ fn protection_defense(
     let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
         .and_then(|f| {
             let id = Feat::Protection.id(attack, state.key(host));
-            f.free_choices.iter().position(|c| c.id == id)
+            f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
         });
-    let Some(index) = probe else { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch) };
+    let Some((index, choice)) = probe else { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch) };
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let mut def = ctx_live(base, statics, state, ti, melee, epoch);
     def.protection_choice = Some(index);
@@ -3539,8 +3539,10 @@ fn protection_defense(
             spent |= state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT);
         }
     }
-    if !crate::unit::most_models_of(with, total) { return def; }
-    if spent {
+    // A previous group of this attack already paid for the whole unit.
+    let covered = choice.reached.is_some() && choice.answer.as_deref() == Some("use");
+    if !covered && !crate::unit::most_models_of(with, total) { return def; }
+    if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
         return def;
     }

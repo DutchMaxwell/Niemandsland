@@ -137,6 +137,9 @@ fn protection_remembers_the_carriers_when_the_host_has_no_feat() {
     finish_protection(&stats, &mut st, 2, true, 199, &def, &tray);
     assert!(st.feats_used[2].is_empty());
     assert_eq!(st.feats_used[3], [PROTECTION_FEAT]);
+    // A new volley has a fresh tray even when the shooter names the same unit.
+    let mut tray = Tray::supplied(vec![]);
+    tray.offer_free(ASK.into(), Some("use".into()));
     assert_eq!(protection_defense(&stats, &st, 2, "shoot", 199, &tray).regen_feat, 0);
 }
 
@@ -163,7 +166,7 @@ fn cast_at_joined_hero(host: bool, hero: bool) {
     if !host { stats[2].ctx.regen_feat = 0; }
     if !hero { stats[3].ctx.regen_feat = 0; }
     let spell = Spell { name: "Bolt".into(), effect_hits: 1, ..Default::default() };
-    let mut tray = Tray::supplied(vec![vec![1], vec![5]]);
+    let mut tray = Tray::supplied(vec![vec![1], vec![5], vec![1], vec![5]]);
     for key in ["b", "bh"] {
         tray.offer_free(Feat::Protection.id("cast0", key), Some("use".into()));
     }
@@ -179,6 +182,13 @@ fn cast_at_joined_hero(host: bool, hero: bool) {
     assert_eq!(choices[0].reached.is_some(), host, "three host models decide the majority");
     assert_eq!(tray.all_lines().iter().filter(|l| l.text.contains("uses Protection Feat")).count(), usize::from(host));
     if host {
+        // A second group of this same spell hits the host. One use covers both groups.
+        tray_spell_damage(&stats, &mut st, 0, 0, 0, 2, 0, &spell, Some(1), Cover::Recorded(None),
+            Seams { rules_epoch: 199, hero_attach: true, ..Default::default() }, &mut tray, &mut shot);
+        assert_eq!(shot.rolls.iter().filter(|r| r.target == 5).count(), 2);
+        assert_eq!(st.alive[2], 3);
+        assert_eq!(st.feats_used[2], [PROTECTION_FEAT]);
+        assert_eq!(tray.all_lines().iter().filter(|l| l.text.contains("uses Protection Feat")).count(), 1);
         tray.offer_free(Feat::Protection.id("cast1", "b"), Some("use".into()));
         for ti in [2, 3] {
             assert_eq!(protection_defense(&stats, &st, ti, "cast1", 199, &tray).regen_feat, 0);
