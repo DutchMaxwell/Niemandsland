@@ -1687,7 +1687,12 @@ impl NmlCore {
         let terrain = self.header.as_ref().map_or(&absent, |hd| &hd.terrain);
         let (mut out, next, meta, statics) = {
             let s = self.slab[i].as_ref().unwrap();
-            let (out, next) = roundcall::dangerous_step_of(&s.cap.state, nml_core::dangerous::step_dangerous(&s.statics, &s.cap.state, &unit.to_string(), terrain, &args, seams, &faces, &choice.to_string()));
+            let (mut out, next) = roundcall::dangerous_step_of(&s.cap.state, nml_core::dangerous::step_dangerous(&s.statics, &s.cap.state, &unit.to_string(), terrain, &args, seams, &faces, &choice.to_string()));
+            if let Some(st) = &next {
+                if st.feats_used != s.cap.state.feats_used {
+                    out.set("delta", &actcall::delta_array(&s.cap.state, st, &s.statics, seams.rules_epoch));
+                }
+            }
             (out, next, (s.cap.extras.clone(), s.cap.mask.clone(), s.cap.has_los), Rc::clone(&s.statics))
         };
         if let Some(state) = next { out.set("handle", self.push(Slot { cap: Captured { state, extras: meta.0, mask: meta.1, has_los: meta.2, dropped: Vec::new() }, statics })); }

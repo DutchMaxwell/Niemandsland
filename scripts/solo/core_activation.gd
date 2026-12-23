@@ -773,19 +773,17 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 		match str(e.get("t", "")):
 			"cast":
 				ask.call(e.get("caster", unit.unit_id), "backlash%d" % int(e.get("seq", 0)), ["protection"])
-				for key in e.get("targets", []):
+				for key in main.opr_army_manager.game_units:
 					ask.call(key, "cast%d" % int(e.get("seq", 0)), ["protection"])
 			"intent":
-				for u in main.opr_army_manager.game_units.values():
-					for atk in (["breath", "storm", "surprise", "self_destruct", "hazardous"] if u is GameUnit else []): ask.call((u as GameUnit).unit_id, atk, ["protection"])
+				for key in main.opr_army_manager.game_units:
+					for atk in ["breath", "storm", "surprise", "self_destruct", "hazardous", "dangerous", "shoot", "melee"]:
+						ask.call(key, atk, ["protection"])
 				if e.has("charge"):
 					for key in [unit.unit_id, e.charge]:
-						ask.call(key, "melee", ["precision", "piercing", "takedown_strike", "protection"])
+						ask.call(key, "melee", ["precision", "piercing", "takedown_strike"])
 				elif e.has("shoot"):
 					ask.call(unit.unit_id, "shoot", ["precision", "piercing", "takedown_shot"])
-					ask.call(e.shoot, "shoot", ["protection"])
-					for shot in e.get("split", []):
-						ask.call(shot.target, "shoot", ["protection"])
 	for e in transcript:
 		if e.get("t") == "choice":
 			ids.erase(e.get("id"))
@@ -7009,6 +7007,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			var opt: String = await main._owner_choice(unit, id, options, choice_purpose(id), int(r.get("wounds", 0)))
 			if id.begins_with("wound_alloc:morale:"): core_opts["morale_alloc"] = opt if answer_fits(id, options, opt) else "auto"
 			elif id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
+			elif id.begins_with("feat:"): core_opts["protection"] = opt if answer_fits(id, options, opt) else "keep"
 			else:
 				if _tables == table_no: main._sync_unit_property(unit, "hero_tests_morale", opt != "unit")
 				core_opts["use_hero"] = (opt != "unit")
@@ -7055,6 +7054,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		"unstable": bool(opts["unstable"]) if opts.has("unstable") else (main.solo_controller != null and main.solo_controller.take_unstable_cause(unit)),
 		"cite": OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"human_owner": reg == null and not dangerous_wound_probes(main, unit, []).is_empty(),
+		"protection": "" if not ai and not main._solo_batch and choice_enabled("feat") and (not main.solo_ai_slots.is_empty() or main._solo_engine_automatic()) else "use",
 		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch, "land": true,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
@@ -7062,6 +7062,9 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 	}, main._roller_label(unit), opts.get("session", {})))
 	if str(r.get("step", "")) == "done":
 		dangerous_core_runs += 1
+		for d in r.get("delta", []):
+			if main.opr_army_manager.game_units.has(d.unit):
+				_land_feats(main, main.opr_army_manager.game_units[d.unit], d, {"Protection Feat": true})
 		var w := int(r.get("wounds_landed", 0))
 		if r.has("regen_spent"):
 			for member in [unit, unit.get_attached_to()] + unit.get_attached_heroes():
