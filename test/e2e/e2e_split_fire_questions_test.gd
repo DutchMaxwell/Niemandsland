@@ -201,9 +201,9 @@ func test_the_player_answers_for_the_second_target_of_a_computer_unit() -> void:
 
 
 ## Split fire offers what two single shots offer, each under its own target, the second as the core's group 1. The number is the
-## target's place in the split, whichever target the intent names. The Takedown pick is still one for the whole shot.
+## target's place in the split, whichever target the intent names. No id twice. The Takedown pick is one, at the target the intent names.
 func test_a_split_offers_what_two_single_shots_offer() -> void:
-	await _ready_shot("gff", "H")
+	await _ready_shot("gff", "H", {"rules": ["Takedown"]})
 	for u: GameUnit in [_near, _far]:
 		for pool: String in POOLS:
 			u.unit_properties[pool] = 1
@@ -212,14 +212,17 @@ func test_a_split_offers_what_two_single_shots_offer() -> void:
 		var found := CoreActivation.pending_choices(_t.main, _att, [{"t": "begin"}, {"t": "intent", "kind": 0, "shoot": shoot.unit_id, "split": aim}])
 		found.sort()
 		return found
+	var pick := "takedown_model:%s:" % _att.unit_id
 	var want: Array = ids.call(_near, [])
+	assert_array(want).contains([pick + _near.unit_id])
 	for id: String in ids.call(_far, []):
 		var own := id.replace("%s:0" % _far.unit_id, "%s:1" % _far.unit_id) if id.begins_with("wound_alloc:%s:%s" % [_att.unit_id, _far.unit_id]) else id
-		if not want.has(own):
+		if not want.has(own) and not own.begins_with(pick):
 			want.append(own)
 	want.sort()
 	assert_array(ids.call(_near, [_near, _far, _far])).is_equal(want)
 	for pool: String in POOLS:
 		assert_array(want).contains(["spot_markers:%s:%s%s" % [_att.unit_id, _far.unit_id, POOLS[pool]]])
-	assert_array(ids.call(_far, [_near, _far])).contains(["wound_alloc:%s:%s:0" % [_att.unit_id, _near.unit_id],
-		"wound_alloc:%s:%s:1" % [_att.unit_id, _far.unit_id]])
+	var named_second: Array = want.map(func(id: String) -> String: return pick + _far.unit_id if id.begins_with(pick) else id)
+	named_second.sort()
+	assert_array(ids.call(_far, [_near, _far])).is_equal(named_second)

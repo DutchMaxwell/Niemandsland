@@ -812,7 +812,9 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		# Split fire: every target is asked what a single one is, under the core's group number (the targets' order in the split).
 		var aims: Array = e.get("split", []).reduce(func(seen: Array, shot: Dictionary) -> Array: return seen if shot.target in seen else seen + [shot.target], [])
 		for g in aims.size():
-			ids += pending_choices(main, unit, transcript + [{"t": "intent", "shoot": aims[g], "group": g}]).filter(func(id: String) -> bool: return id not in ids)
+			ids += pending_choices(main, unit, transcript + [{"t": "intent", "shoot": aims[g], "group": g, "named": aims[g] == e.get("shoot")}]).filter(func(id: String) -> bool: return id not in ids)
+		if not aims.is_empty():
+			return ids
 		if choice_enabled("versatile_defense"):
 			# One probe per target, including the charger on a strike back.
 			var targets := [e.charge, unit.unit_id] if e.has("charge") else [e.get("shoot", "")]
@@ -856,7 +858,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
 		if not target is GameUnit:
 			return ids
-		if choice_enabled("takedown_model") and _takedown_weapon(unit, true) and not e.has("group"):   # one pick for the whole shot so far
+		if choice_enabled("takedown_model") and _takedown_weapon(unit, true) and e.get("named", true):   # split fire: the core takes one pick, at the named target
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
 			ids.append("wound_alloc:%s:%s:%d" % [unit.unit_id, (target as GameUnit).unit_id, int(e.get("group", 0))])
