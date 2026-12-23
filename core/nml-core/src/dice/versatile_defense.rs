@@ -17,7 +17,7 @@ fn wounds(groups: &[Shooter<'_>], def: &Ctx, gap_in: f64, charging: bool, impact
         for (&i, &n) in group.keep.iter().zip(group.attacks) {
             let mut p = group.profiles[i].clone();
             p.unstoppable_ev = p.unstoppable || att.unstoppable_mark || (p.range > 0 && att.unstoppable_aura);
-            total += crate::combat::profile_ev(&p, n, &att, def, gap_in, charging);
+            total += crate::combat::profile_ev_with_regen(&p, n, &att, def, gap_in, charging, def.regeneration);
         }
     }
     let armor = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
