@@ -1605,7 +1605,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				unsaved.erase(str(r["owner"]))
 				unsaved.erase("")
 			if id.begins_with("hero_morale:"):
-				owner.unit_properties["hero_tests_morale"] = (option != "unit")
+				main._sync_unit_property(owner, "hero_tests_morale", option != "unit")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if interference:
@@ -2092,7 +2092,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		var r: Dictionary = core.step_activation(h, unit.unit_id, inputs, enforce)
 		var kind_step := str(r.get("step", ""))
 		if kind_step == "need_roll":
-			unit.unit_properties["reanimated_round"] = cur_round
+			main._sync_unit_property(unit, "reanimated_round", cur_round)
 			rolled = true
 			acted = true
 			var target := int(r.get("target", 5))
@@ -2125,7 +2125,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 			if int(r.get("handle", 0)) != 0:
 				core.release(int(r["handle"]))
 			if r["shaken_skip"]:
-				unit.unit_properties["reanimated_round"] = cur_round
+				main._sync_unit_property(unit, "reanimated_round", cur_round)
 			# A fallen aura is the start's only line. Report it once across retries.
 			var repeated := bool(r["aura_ended"]) and bool(unit.unit_properties.get("reanimation_aura_ended", false))
 			if r["aura_ended"]:
@@ -3687,7 +3687,7 @@ static func _land_own_step(main, gu: GameUnit, d: Dictionary) -> void:
 	var round_no := int(main.opr_army_manager.current_round)   # not the solo controller's: a table without a solo game has none
 	for key in ["hit_and_run_round", "dash_round"]:
 		if int(stamps.get(key, -1)) == round_no:
-			gu.unit_properties[key] = round_no
+			main._sync_unit_property(gu, key, round_no)
 			if int(stamps.get("moved_round", -1)) == round_no:
 				main._sync_unit_property(gu, "moved_round", round_no)
 
@@ -4403,11 +4403,7 @@ static func cancel(main, gu: GameUnit) -> void:
 	var host: GameUnit = main._solo_combat_unit(gu)
 	if host != null:
 		main._solo_activation_wounds_start.erase(host.get_instance_id())
-		var rb: Variant = s.get("reanimated_round_before")
-		if rb == null:
-			host.unit_properties.erase("reanimated_round")
-		else:
-			host.unit_properties["reanimated_round"] = rb
+		main._sync_unit_property(host, "reanimated_round", s.get("reanimated_round_before"))
 		# one-core-beats 2.3: the cancelled activation is undone, an earlier one of the round (un-mark, re-mark) keeps its mark
 		var was: Variant = s.get("resolved_before")
 		if was == null:
@@ -4763,8 +4759,10 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 			return false   # the core cannot take the Auto move: the caller's free roll says why
 	else:
 		mode = human_shot_mode(main, attacker)
+	# An owed Dangerous test comes first (an Auto move's too): the volley list below would read it as all 1s.
+	if not await ground_test(main, attacker):
+		return true   # nobody is left: nothing is shot, the test said so and ended the activation
 	var t := _tape(main, attacker, s)
-	# An Auto move's Dangerous test is not paid here: `_run_player_intent` leaves it to this shot (one test, end morale).
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s)
 	_shooting = attacker
@@ -4789,7 +4787,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		_say_core_stopped(main, attacker, "shot", r)
+		_say_core_stopped(main, attacker, "shot", r, [target])
 	return true
 
 
@@ -4858,7 +4856,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		_say_core_stopped(main, attacker, "split shot", r)
+		_say_core_stopped(main, attacker, "split shot", r, [target_a, target_b])
 	return true
 
 
@@ -5007,7 +5005,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	else:
-		_say_core_stopped(main, attacker, "charge", r)
+		_say_core_stopped(main, attacker, "charge", r, [target])
 	return true
 
 
@@ -5016,6 +5014,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 static func hold_human_charge(main, unit: GameUnit, target: GameUnit) -> void:
 	var reason := "the rules core is switched off" if not applies(main) else "the rules core gave no board"
 	note_legacy(main, "human_charge_held", unit, [target], reason)
+	HandWounds.ask(main, target)
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve this melee by hand (%s)" % [unit.get_name(), reason])
 
 
@@ -5194,7 +5193,9 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 
 
 ## The core stopped inside an action it had taken (a defect, its dice may lie on the table): the player reads it, not only the error log.
-static func _say_core_stopped(main, unit: GameUnit, what: String, r: Dictionary) -> void:
+static func _say_core_stopped(main, unit: GameUnit, what: String, r: Dictionary, targets: Array = []) -> void:
+	for t in targets:
+		HandWounds.ask(main, t)
 	push_error("%s of %s: the core answered %s" % [what, unit.get_name(), r])
 	var line := "%s: resolve this %s by hand (the rules core stopped: %s)" % [unit.get_name(), what, str(r.get("reason", r["step"]))]
 	main._log_rule_event(BattleLog.Category.COMBAT, line)
@@ -5229,7 +5230,7 @@ static func _try_open_dash(main, gu: GameUnit) -> bool:
 	if d.is_empty():
 		return false
 	var inches := float(d["inches"])
-	gu.unit_properties["dash_round"] = round_no
+	main._sync_unit_property(gu, "dash_round", round_no)
 	s["dash_open"] = true
 	s["dice"] = true
 	begin_post_melee_move(main, gu, inches, str(d["rule"]))
@@ -5330,7 +5331,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 		if not models.is_empty():
 			sc._apply_model_positions(models, to)
 	var round_no := int(sc._current_round())
-	gu.unit_properties["hit_and_run_round"] = round_no
+	sc._sync_unit_latch(gu, "hit_and_run_round", round_no)
 	sc._sync_unit_latch(gu, "moved_round", round_no)
 	return true
 
@@ -5359,7 +5360,7 @@ static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 			var ps: Array = (r["units"][key] as Array).slice(0, alive.size())
 			if not ps.is_empty():
 				sc._apply_model_positions(alive.slice(0, ps.size()), ps)
-	gu.unit_properties["dash_round"] = round_no
+	sc._sync_unit_latch(gu, "dash_round", round_no)
 	sc._sync_unit_latch(gu, "moved_round", round_no)
 	return r
 
@@ -6030,7 +6031,7 @@ static func human_strafing(main, moves: Array) -> void:
 		var target := pick.get("target") as GameUnit
 		if target == null or not pick.get("strafe_round") is int or int(gu.unit_properties.get("strafe_round", -1)) == int(pick["strafe_round"]):
 			continue
-		gu.unit_properties["strafe_round"] = pick["strafe_round"]
+		main._sync_unit_property(gu, "strafe_round", pick["strafe_round"])
 		if main.battle_log != null:
 			main.battle_log.log_event(BattleLog.Category.COMBAT,
 				"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
@@ -6802,6 +6803,8 @@ static func note_round_end(army) -> void:
 ## `legacy["held_wound_morale"]`) under `reason`: no_tray, no_board, refused, empty_roll.
 static func _hold_effect(main, unit: GameUnit, is_dangerous: bool, reason: String, text: String) -> void:
 	var what := "Dangerous test" if is_dangerous else "morale test"
+	if is_dangerous:
+		HandWounds.ask(main, unit)
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve this %s by hand (%s)" % [unit.get_name(), what, text], true)
 	note_legacy(main, "held_dangerous" if is_dangerous else "held_wound_morale", unit, [], reason)
 
@@ -6834,7 +6837,9 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			if id.begins_with("wound_alloc:morale:"): core_opts["morale_alloc"] = opt if answer_fits(id, options, opt) else "auto"
 			elif id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
 			else:
-				unit.unit_properties["hero_tests_morale"] = (opt != "unit"); core_opts["use_hero"] = (opt != "unit"); core_opts["ask_hero_morale"] = false
+				main._sync_unit_property(unit, "hero_tests_morale", opt != "unit")
+				core_opts["use_hero"] = (opt != "unit")
+				core_opts["ask_hero_morale"] = false
 			continue
 		if st != "need_roll": break
 		var kind := str(r["kind"]); var tgt := int(r["target"])
@@ -6970,7 +6975,7 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			var opt: String = await main._owner_choice(who, id, options, choice_purpose(id), 0)
 			answers[id] = opt if answer_fits(id, options, opt) else ("auto" if id.begins_with("wound_alloc:") else "hero")
 			if id.begins_with("hero_morale:"):
-				who.unit_properties["hero_tests_morale"] = answers[id] != "unit"
+				main._sync_unit_property(who, "hero_tests_morale", answers[id] != "unit")
 			continue
 		if st != "need_roll":
 			break

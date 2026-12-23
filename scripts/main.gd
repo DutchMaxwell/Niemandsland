@@ -1680,7 +1680,7 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 func _solo_coordinate_release_if_bypassed(activating: GameUnit) -> void:
 	var recv := _solo_update_coordinate_hold(activating.get_instance_id() if activating != null else 0)
 	if recv != null:
-		recv.unit_properties.erase("activated_via_coordinate")
+		_sync_unit_property(recv, "activated_via_coordinate", null)
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Coordinate: the hand-off to %s lapses — %s activated instead" % [
@@ -2008,11 +2008,7 @@ func _solo_pass_turn(slot: int, passer: GameUnit, advance_replies := true) -> vo
 	var ai: bool = not solo_ai_slots.is_empty() and slot == solo_controller.ai_slot
 	var settled: PackedInt64Array = CoreActivation.rules_core().settle_pass(
 		opr_army_manager.current_round, _solo_pending_replies, ai, advance_replies)
-	if ai or _online_turn_room():
-		# In co-op the next reply may run on the other human's machine, so the AI stamp rides the wire.
-		_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, settled[0])
-	else:
-		SoloController.delayed_action_stamp(passer, settled[0])
+	_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, settled[0])
 	_solo_pending_replies = settled[1]
 
 
@@ -2834,6 +2830,7 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 
 
 func _solo_end_round() -> void:
+	await HandWounds.close(self)   # the round's last activation may still owe a morale test: resolve it before the objectives are counted
 	var core_h := _solo_core_round_end()
 	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
@@ -3849,7 +3846,7 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 	if not str(answer.get("note", "")).is_empty():
 		solo_controller.last_hit_and_run_note = str(answer["note"])   # UX-19: only some models carry the rule
 	if bool(answer.get("ok", false)) and not bool(answer["refused"]):
-		unit.unit_properties["hit_and_run_round"] = int(answer["hit_and_run_round"])   # the one use, shared with the AI step
+		_sync_unit_property(unit, "hit_and_run_round", int(answer["hit_and_run_round"]))   # the one use, shared with the AI step
 		_log_rule_event(BattleLog.Category.MOVEMENT,
 			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
 		return false
@@ -3910,6 +3907,7 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if core == null:
 		push_error("core_activation_start: no core for %s" % gu.get_name())
 		return false
+	await HandWounds.close(self)
 	var verdict: Dictionary = core.check_begin(CoreActivation.open_unit_name(self, gu))
 	if not bool(verdict.get("ok", false)):
 		_log_rule_event(BattleLog.Category.MOVEMENT, str(verdict.get("reason", "")))
@@ -10247,7 +10245,7 @@ func _solo_split_commit() -> void:
 		CoreActivation.note_legacy(self, "human_split", attacker, [a, b])
 		_solo_human_free_roll(attacker, a, _solo_free_roll_why(attacker, [a, b]))
 	if outcome.shot:
-		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
+		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	human_attack_resolved.emit(attacker, false)
 	await _solo_complete_human_attack(attacker)
 	CoreActivation.close_session(self, attacker.unit_id)
@@ -10261,6 +10259,7 @@ func _solo_human_free_roll(attacker: GameUnit, target: GameUnit, why: String) ->
 
 
 func _solo_hand_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
+	HandWounds.ask(self, target)
 	_log_rule_event(BattleLog.Category.COMBAT, "%s fires at %s: the rules core cannot resolve this shot (%s) - free roll: roll it in the dice tray and apply the wounds by hand" % [
 		attacker.get_name(), target.get_name(), why], true)
 	_set_roll_purpose("Free roll: %s fires at %s - apply the wounds by hand" % [attacker.get_name(), target.get_name()])
@@ -10812,6 +10811,8 @@ func _solo_split_or_attack(attacker: GameUnit, target: GameUnit, melee: bool) ->
 ## The attack after the split-fire answer: cancelled = no shot at all (nothing rolled, the activation stays open),
 ## a split = the second-target pick, else the one attack.
 func _solo_attack_after_split_choice(attacker: GameUnit, target: GameUnit, melee: bool, choice: Dictionary) -> void:
+	if bool(choice.get("gone", false)):
+		return   # nobody is left to shoot: the Dangerous test said so
 	if bool(choice.get("cancel", false)):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Shot cancelled — %s has not acted" % attacker.get_name())
@@ -10854,6 +10855,9 @@ func _solo_split_fire_offer_names(attacker: GameUnit, target_a: GameUnit) -> Arr
 
 
 func _solo_offer_split_fire(attacker: GameUnit, target_a: GameUnit) -> Dictionary:
+	# v3.6.1 Dangerous Terrain: an owed test is rolled before the shot is declared, so the weapon list read below is exact.
+	if not await CoreActivation.ground_test(self, attacker):
+		return {"gone": true}
 	if _solo_batch or DisplayServer.get_name() == "headless":
 		return {"split": false}
 	# Release-pass find: the split ask must not open when NO second legal target exists —
@@ -11054,7 +11058,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if outcome.shot and attacker != null:
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
-		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
+		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	await _solo_complete_human_attack(attacker)
 	CoreActivation.close_session(self, attacker.unit_id)
 	human_attack_resolved.emit(attacker, melee)
@@ -11177,8 +11181,8 @@ func _solo_versatile_latch_read(unit: GameUnit) -> Dictionary:
 func _solo_versatile_latch_write(unit: GameUnit, vm: Dictionary) -> void:
 	if unit == null or opr_army_manager == null:
 		return
-	unit.unit_properties["versatile_pick_round"] = opr_army_manager.current_round
-	unit.unit_properties["versatile_pick"] = vm
+	_sync_unit_property(unit, "versatile_pick_round", opr_army_manager.current_round)
+	_sync_unit_property(unit, "versatile_pick", vm)
 
 
 ## Automodus step 2.3b (OD 7): the enemy units a manual drag of `unit` may draw a shooting line to (no sight
@@ -20065,9 +20069,12 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 				if not plan.eligible:
 					continue
 				var key: String = plan.key
-				offered[key] = opr_army_manager.current_round
+				# Replace the maps so the previous value is still available for the sync comparison.
+				offered = offered.merged({key: opr_army_manager.current_round}, true)
+				_sync_unit_property(member, "spawn_offered_round", offered)
 				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
-				spent.merge(core.spawn_commit(key, inserted), true)
+				spent = spent.merged(core.spawn_commit(key, inserted), true)
+				_sync_unit_property(member, "spawn_spent", spent)
 				placed = placed or inserted
 	return placed
 
