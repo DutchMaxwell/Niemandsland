@@ -6701,11 +6701,11 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			_hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
 	r["rolled"] = supplied.size()
-	if not session.is_empty() and int(r.get("handle", 0)) != 0:
-		session["handle"] = int(r["handle"]); core.release(h)
-	elif session.is_empty():
+	if session.is_empty() or supplied.is_empty():   # nothing rolled: an open activation keeps its board
 		if int(r.get("handle", 0)) != 0: core.release(int(r["handle"]))
-		core.release(h)
+		if session.is_empty(): core.release(h)
+	elif int(r.get("handle", 0)) != 0:
+		session["handle"] = int(r["handle"]); core.release(h)
 	r.erase("handle")
 	if str(r.get("step", "")) != "done":
 		_hold_effect(main, unit, is_dangerous, "refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
