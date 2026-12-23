@@ -1777,10 +1777,17 @@ fn save_batch(
         }
         // EPOCH_124_SHRED_STACKS (R-1): the paid rule above is the unit's (Warbound, ...); the weapon's own Shred is a
         // second, differently named rule and pays its own +1 on every unmodified 1 beside it.
-        let own = if p.shred_stacks && p.shred_alias && shred_alias_dice { shred_faces(&faces, &reroll, 1, target) } else { 0 };
+        let lent_shred = rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && shred_grant && p.shred_alias && shred_alias_dice && !p.shred_stacks
+            && !p.shred_name.is_empty() && !p.shred_name.contains("Shred");
+        let own = if (p.shred_stacks && p.shred_alias && shred_alias_dice) || lent_shred {
+            shred_faces(&faces, &reroll, 1, target)
+        } else { 0 };
         if own > 0 {
             let s = if own == 1 { "" } else { "s" };
-            let line = if aura {
+            let line = if lent_shred {
+                format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the lent Shred, beside {})", p.shred_name)
+            } else if aura {
                 format!("{kind}: {own} Defense roll{s} of 1 → +{own} wound{s}")
             } else {
                 format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name)
@@ -3555,7 +3562,7 @@ pub(crate) fn ignore_with_protection(
 /// them with `rw` wounds on the striker (`ignore_batch(unsaved, 0, …)`) — its `0` is the REGEN_PROOF
 /// bucket, so every failed save stays regenerable and the STRIKER's own
 /// Regeneration draws here, AFTER the save batch, exactly the table's draw
-/// order (`retaliate_saves_with_tray`). Returns `(unsaved, landed)`: the tally credit is the
+/// order (`retaliate_saves_with_tray`). Returns `(unsaved, landed, protection_rolled)`: the tally credit is the
 /// PRE-Regeneration unsaved count (`_solo_retaliate_credit += rw`,
 /// `unsaved` here), the landing is the post-Regeneration one.
 pub fn retaliate_saves_with_tray(
@@ -3564,17 +3571,17 @@ pub fn retaliate_saves_with_tray(
     def_owner: &str,
     tray: &mut Tray,
     rolls: &mut Vec<Roll>,
-) -> (i64, i64) {
+) -> (i64, i64, bool) {
     if hits <= 0 {
-        return (0, 0);
+        return (0, 0, false);
     }
     let save_def = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
     let mut sub = ShootResult::default();
     let unsaved =
         save_batch(&ShootProfile::default(), def, def_owner, hits, save_def, 0, false, false, 1, false, tray, &mut sub);
     rolls.extend(sub.rolls);
-    let landed = regen_batch(unsaved, 0, def, def_owner, tray, rolls);
-    (unsaved, landed)
+    let (landed, rolled) = ignore_with_protection(unsaved, 0, 0, def, def_owner, tray, rolls);
+    (unsaved, landed, rolled)
 }
 
 // ------------------------------- D1-B5a: MELEE and IMPACT on the same tray ---

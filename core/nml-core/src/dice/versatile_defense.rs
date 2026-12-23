@@ -1,5 +1,17 @@
 use super::*;
 
+impl Tray {
+    /// An Advance may include a normal shot at this same defender. Keep its pick separate.
+    pub(crate) fn offer_crossing_defense(&mut self, unit: usize, key: &str) {
+        let id = format!("versatile_defense:{key}:crossing_strike");
+        if let Some(c) = self.feed.as_mut().and_then(|f| f.free_choices.iter_mut().find(|c| c.id == id)) {
+            c.defense_unit = Some(unit);
+        } else {
+            self.offer_free_for(id, None, Some(unit));
+        }
+    }
+}
+
 impl Ctx {
     /// GF and AoF army books 3.6.1, Versatile Defense. The Guarded family already checks the majority.
     pub(crate) fn picks_defense(&self) -> bool {
@@ -39,10 +51,13 @@ pub(crate) fn pick(groups: &[Shooter<'_>], def: &Ctx, name: &str, gap_in: f64, c
     if let Some(guarded) = impact_save { return Some(if guarded { save } else { evade }); }
     let expected = |d: &Ctx| wounds(groups, d, gap_in, charging, impacts);
     let mut hit = expected(&save) - expected(&evade) > 1e-9;
+    let crossing = groups.iter().any(|g| g.att.strafe_volley);
     let offer = tray.feed().and_then(|f| f.free_choices.iter()
-        .find(|c| c.defense_unit.is_some() && c.defense_unit == def.unit && c.reached.is_none()));
+        .find(|c| c.defense_unit.is_some() && c.defense_unit == def.unit && c.reached.is_none()
+            && c.id.ends_with(":crossing_strike") == crossing));
     if let Some(id) = offer.map(|c| c.id.clone()) {
-        let owner = id.split_once(':')?.1;
+        let key = id.split_once(':')?.1;
+        let owner = if crossing { key.strip_suffix(":crossing_strike")? } else { key };
         let options = if hit { ["hit", "def"] } else { ["def", "hit"] };
         if let Some(answer) = tray.reach_free_hinted(&id, owner, options.map(String::from).to_vec()) {
             if !options.contains(&answer.as_str()) {

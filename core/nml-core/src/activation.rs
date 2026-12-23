@@ -1520,10 +1520,18 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let mut wound: Vec<(usize, String, Option<Vec<usize>>)> = Vec::new();
     let mut interference: Vec<(usize, String, Option<i64>)> = Vec::new();
     let mut strike_back: Vec<(usize, String, Option<bool>)> = Vec::new();
+    let mut automatic = Vec::new();
     let mut blast: Vec<(usize, String, Option<Vec<String>>)> = Vec::new();
     let mut free: Vec<(usize, String, Option<String>)> = Vec::new();
     for (i, x) in t.iter().enumerate() {
         let Input::Choice { id, option } = x else { continue };
+        // A core-opened choice reappears on each step. An explicit decline keeps the automatic result.
+        if option == "auto" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && [WOUND_ALLOC, BLAST_SPLIT, VERSATILE_DEFENSE].iter().any(|prefix| id.starts_with(prefix))
+        {
+            automatic.push(id);
+            continue;
+        }
         if id.starts_with(TAKEDOWN_MODEL) && (id.ends_with(":melee") || id.contains(":cast:")) {
             // From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a joined Hero answers `hero:<key>`, carried as its pick token
             // (`sim::takedown_hero_token`); the melee offers it only from 192, so an older transcript's answer is refused there.
@@ -1906,6 +1914,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     events.sort_by_key(|(at, order, _)| (*at, *order));
     for (at, _, ev) in events {
+        if matches!(&ev, Pending::Ask { id, .. } if automatic.contains(&id)) { continue; }
         if matches!(first, Step::NeedRoll { index, .. } if index < at) {
             continue;
         }

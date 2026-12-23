@@ -777,7 +777,7 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 					ask.call(key, "cast%d" % int(e.get("seq", 0)), ["protection"])
 			"intent":
 				for key in main.opr_army_manager.game_units:
-					for atk in ["breath", "storm", "surprise", "self_destruct", "hazardous", "dangerous", "shoot", "melee"]:
+					for atk in ["breath", "storm", "surprise", "self_destruct", "hazardous", "dangerous", "shoot", "melee", "retaliate", "deathstrike", "crossing_attack", "crossing_strike", "retreating_strike"]:
 						ask.call(key, atk, ["protection"])
 				if e.has("charge"):
 					for key in [unit.unit_id, e.charge]:
@@ -1593,7 +1593,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var core_us := 0
 	var max_us := 0
 	var r: Dictionary = {}
-	var probes := pending_choices(main, unit, transcript)
+	var requested := pending_choices(main, unit, transcript)
+	var probes := requested.duplicate()
 	var is_charge := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent" and int(e.get("kind", -1)) == AiDecision.Action.CHARGE)
 	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
 	var spot: Dictionary = {} if ai else (_sessions.get(unit.unit_id, {}) as Dictionary).get("spot_pick", {})
@@ -1697,6 +1698,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 						(landed.get_or_add("feat:" + member.unit_id, {}) as Dictionary)[rule] = true
 				if interference:
 					_land_interference(main, cx, transcript, id, int(option))
+			elif id not in requested and AiActRecorder.rules_epoch >= 199 and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense"]:
+				# The core reopens its own questions on every replay, including the shot after a move.
+				transcript.append({"t": "choice", "id": id, "option": "auto"})
 			elif interference:
 				transcript.append({"t": "choice", "id": id, "option": "0"})   # O3: no answer is no interference; the core's static check wants the entry
 			continue
