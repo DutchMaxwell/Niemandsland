@@ -2,11 +2,12 @@
 use super::*;
 use crate::activation::{step_activation, ActStep, Input};
 
-/// "a" fires its Rifle at "b", its joined Hero "ah" its Pistol at "bh": two enemy units, 24" guns.
+/// "a" fires its Rifle at "b", its joined Hero "ah" its Pistol at "bh": two enemy units, 12" and 15" away, 24" guns.
 fn two_targets() -> (State, Vec<UnitStatic>) {
     let (mut st, mut statics) = split_line();
     st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
     st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    st.positions[3] = vec![[15.0 * IN2M, 0.0, 0.0]];
     statics[0] = UnitStatic { name: "a".into(), model_count: 1, shoot: vec![gun("Rifle", 2, 24)], ..Default::default() };
     statics[1] = UnitStatic { name: "ah".into(), model_count: 1, shoot: vec![gun("Pistol", 2, 24)], ..Default::default() };
     (st, statics)
