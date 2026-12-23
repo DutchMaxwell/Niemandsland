@@ -457,3 +457,66 @@ fn model_spell_picked_joined_hero_auto_protection_feat_names_and_spends_on_carri
     assert_eq!(sh.feats_used[2], [PROTECTION_FEAT], "spent on host carrier");
     assert!(lh.iter().any(|l| l.text.contains("Protection Feat")), "must name Protection Feat even when picked Hero lacks it: {lh:?}");
 }
+
+#[test]
+fn model_spell_picks_joined_hero_three_of_four_carriers_one_question_one_use() {
+    // 3 of 4 carriers across host + joined Heroes: host b (2 models, Protection Feat) + Hero bh (1 model, Protection Feat)
+    // + plain Hero ah/unit 1 (1 model, no feat, joined to b) = 3/4 carriers. Spell picks bh -> asks host once, spends once on carriers.
+    let (mut st, mut statics) = model_spell_board("aof", 1, &[], &[1, 1], 5, Some((3, 3, 0)));
+    statics[2].ctx.regen_feat = 5;
+    statics[2].ctx.regen_pending_notes[3] = PROTECTION_FEAT;
+    statics[3].ctx.regen_feat = 5;
+    statics[3].ctx.regen_pending_notes[3] = PROTECTION_FEAT;
+    // Repurpose unused unit 1 as a second joined Hero (plain, no Protection Feat) on b's chain -> 3 of 4 models carry it.
+    st.player[1] = 2;
+    st.alive[1] = 1;
+    st.wounds[1] = vec![3];
+    st.positions[1] = vec![[8.0 * IN2M, 0.0, 2.4 * IN2M]];
+    Rc::make_mut(&mut st.radii)[1] = vec![0.5 * IN2M];
+    st.kits[1] = Rc::new(vec![Kit { weapons: vec![], equipment: 0, wounds_max: 3 }]);
+    Rc::make_mut(&mut st.attached)[0].clear();
+    Rc::make_mut(&mut st.attached)[2].push(1);
+    Rc::make_mut(&mut st.attached_to)[1] = Some(2);
+
+    let base_t = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Choice { id: "feat:protection:cast0:b".into(), option: String::new() },
+        Input::Faces(vec![4]), // cast succeeds
+        Input::Faces(vec![1]), // picked Hero bh fails Def 3+ save
+    ];
+    // 1. Unanswered probe -> asks the whole unit once via host key "b".
+    let ask = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &base_t, true);
+    let ActStep::NeedChoice { id, owner, options, .. } = ask else { panic!("expected one Protection Feat question: {ask:?}") };
+    assert_eq!((id.as_str(), owner.as_str()), ("feat:protection:cast0:b", "b"));
+    assert_eq!(options, ["use", "keep"]);
+
+    // 2. Answering "keep" spends nothing.
+    let mut keep_t = base_t.clone();
+    keep_t[4] = Input::Choice { id: "feat:protection:cast0:b".into(), option: "keep".into() };
+    let ActStep::Done { state: s_keep, .. } =
+        step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &keep_t, true)
+    else { panic!("keep should finish") };
+    assert_eq!(s_keep.wounds[3], vec![2], "keep takes the wound on picked Hero bh");
+    assert!(s_keep.feats_used[2].is_empty() && s_keep.feats_used[3].is_empty(), "keep spends nothing");
+
+    // 3. Answering "use" rolls 5+ once, ignores the wound, and spends once across both carriers (host b and Hero bh).
+    let mut use_t = base_t.clone();
+    use_t[4] = Input::Choice { id: "feat:protection:cast0:b".into(), option: "use".into() };
+    use_t.push(Input::Faces(vec![5]));
+    let ActStep::Done { state: s_use, .. } =
+        step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &use_t, true)
+    else { panic!("use should finish") };
+    assert_eq!(s_use.wounds[3], vec![3], "use ignores the wound on picked Hero bh");
+    assert_eq!(s_use.feats_used[2], [PROTECTION_FEAT], "spent on host carrier");
+    assert_eq!(s_use.feats_used[3], [PROTECTION_FEAT], "spent on joined Hero carrier");
+    assert!(s_use.feats_used[1].is_empty(), "plain Hero has no feat to spend");
+
+    // 4. Second cast after spend: neither asks nor rolls.
+    let ActStep::Done { state: s_again, .. } =
+        step_activation(&statics, &s_use, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &base_t, true)
+    else { panic!("spent feat must not ask again") };
+    assert_eq!(s_again.wounds[3], vec![2], "second cast deals the wound with no second question");
+}

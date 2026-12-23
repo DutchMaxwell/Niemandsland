@@ -3516,28 +3516,24 @@ pub(crate) fn spend_protection_feat(statics: &[UnitStatic], state: &mut State, d
 fn protection_defense(
     statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
 ) -> Ctx {
-    protection_defense_for(statics, state, ti, ti, attack, epoch, tray)
-}
-
-/// Same as `protection_defense`, with base stats from `pu` (e.g. a picked joined Hero on a model-targeted spell)
-/// while Protection Feat majority, choice id, and once-per-game spend stay on the target unit chain `ti`.
-fn protection_defense_for(
-    statics: &[UnitStatic], state: &State, ti: usize, pu: usize, attack: &str, epoch: u32, tray: &Tray,
-) -> Ctx {
-    let us = &statics[state.roster.profile[pu]];
+    let us = &statics[state.roster.profile[ti]];
     let melee = attack == "melee";
+    // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
+    let host = state.attached_to[ti].filter(|&h| state.alive[h] > 0).unwrap_or(ti);
     let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
         .and_then(|f| {
-            let id = Feat::Protection.id(attack, state.key(ti));
-            f.free_choices.iter().position(|c| c.id == id)
+            let id = Feat::Protection.id(attack, state.key(host));
+            f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
         });
-    if probe.is_none() && pu == ti { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
-    let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, pu);
-    let mut def = ctx_live(base, statics, state, pu, melee, epoch);
-    def.protection_choice = probe;
+    if probe.is_none() && (!rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) || (ti == host && state.attached[ti].is_empty())) {
+        return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch);
+    }
+    let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
+    let mut def = ctx_live(base, statics, state, ti, melee, epoch);
+    def.protection_choice = probe.map(|(index, _)| index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
-    for i in std::iter::once(ti).chain(state.attached[ti].iter().copied()) {
+    for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
         let alive = state.alive[i].max(0);
         total += alive;
         if statics[state.roster.profile[i]].ctx.regen_feat > 0 {
@@ -3545,8 +3541,10 @@ fn protection_defense_for(
             spent |= state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT);
         }
     }
-    if !crate::unit::most_models_of(with, total) { return def; }
-    if spent {
+    // A previous group of this attack already paid for the whole unit.
+    let covered = probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    if !covered && !crate::unit::most_models_of(with, total) { return def; }
+    if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
         return def;
     }
@@ -3570,20 +3568,26 @@ fn protection_defense_for(
 fn finish_protection(
     statics: &[UnitStatic], state: &mut State, ti: usize, incoming: bool, epoch: u32, def: &Ctx, tray: &Tray,
 ) {
-    let spend = match def.protection_choice {
-        Some(index) => tray.feed().and_then(|f| f.free_choices.get(index))
-            .is_some_and(|c| c.reached.is_some() && c.answer.as_deref() == Some("use")),
+    let host = match def.protection_choice {
+        Some(index) => {
+            let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { return };
+            if choice.answer.as_deref() != Some("use") { return; }
+            // Resolve the original owner even if the host fell while these wounds landed.
+            let Some(&h) = choice.reached.as_ref().and_then(|(_, key)| state.roster.index.get(key)) else { return };
+            h
+        }
         None if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) => {
-            incoming && def.regen_feat > 0 && !(def.regen_target > 0 && def.regen_target < def.regen_feat)
+            if !incoming || def.regen_feat <= 0 || (def.regen_target > 0 && def.regen_target < def.regen_feat) {
+                return;
+            }
+            state.attached_to[ti].unwrap_or(ti)
         }
         None => return spend_protection_feat(statics, state, ti, incoming, epoch),
     };
-    if spend {
-        for i in std::iter::once(ti).chain(state.attached[ti].iter().copied()) {
-            if statics[state.roster.profile[i]].ctx.regen_feat > 0
-                && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
-                Rc::make_mut(&mut state.feats_used)[i].push(PROTECTION_FEAT.into());
-            }
+    for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
+        if statics[state.roster.profile[i]].ctx.regen_feat > 0
+            && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
+            Rc::make_mut(&mut state.feats_used)[i].push(PROTECTION_FEAT.into());
         }
     }
 }
@@ -4587,6 +4591,26 @@ fn piercing_tag_spend(next: &mut State, ti: usize, rules_epoch: u32) -> i64 {
     spent
 }
 
+/// How many of the `spent` Tag tokens (of `held` on the target) this attack really removes. Army books v3.6.1, Precision
+/// Tag / Piercing Tag: friendly units "may" remove one token. From `EPOCH_199_MARK_GRANTS` the attacker's owner answers
+/// `spot_markers:<attacker>:<target>:tag[:ap]` with 0 or 1, the Spotter's question; no answer removes it (the AI, and
+/// every recorded game). A kept token is named.
+#[allow(clippy::too_many_arguments)]
+fn tag_taken(next: &State, si: usize, ti: usize, (rule, kind): (&str, &str), (spent, held): (i64, i64), rules_epoch: u32,
+    log: &mut Vec<String>, tray: &mut Tray) -> i64 {
+    if spent == 0 || !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return spent;
+    }
+    let (a, b) = (next.key(si), next.key(ti));
+    let id = if kind.is_empty() { format!("spot_markers:{a}:{b}:tag") } else { format!("spot_markers:{a}:{b}:tag:ap") };
+    let taken = tray.interference(&id, spent, next.key(si)).unwrap_or(spent);
+    if taken == 0 {
+        log.push(spotter_line(rule, 0, held, ""));
+        say_rule(tray, "marker_spend", next.player[si], || log.last().cloned().unwrap_or_default());
+    }
+    taken
+}
+
 /// The marker tokens on `ti` for ONE attack of `si`, a volley or a melee attack (`attack` is the word the lines use): the
 /// Piercing Tag's token or the standing Piercing Target, the Piercing Spotter's, then the Precision Spotter's and Tag's.
 /// `hits` false = the attacker hits on an unmodified 6 only, so the tokens that help to hit stay where they are.
@@ -4597,7 +4621,12 @@ fn attack_markers_spend(
 ) -> AttackMarkers {
     let side = next.player[si];
     let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
-    let tag_ap = piercing_tag_spend(next, ti, rules_epoch);
+    let held = next.piercing_tag_markers[ti];
+    let mut tag_ap = piercing_tag_spend(next, ti, rules_epoch);
+    let spent = held - next.piercing_tag_markers[ti]; // 0 for the standing Piercing Target: nothing to keep there
+    if tag_taken(next, si, ti, ("Piercing Tag", ":ap"), (spent, held), rules_epoch, log, tray) < spent {
+        (next.piercing_tag_markers[ti], tag_ap) = (held, 0);
+    }
     if tag_ap > 0 {
         let tn = &statics[next.roster.profile[ti]].name;
         log.push(if next.piercing_tag_persistent[ti] { // tray twin: piercing_tag_spend
@@ -5040,16 +5069,18 @@ fn precision_markers_spend(
     if tag > 0 {
         // Rules 3.6 (`EPOCH_73_V36`): a friendly attack spends ONE token for +1.
         let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
-        tag_spent = if v36 { 1 } else { tag };
+        tag_spent = tag_taken(next, si, ti, ("Precision Tag", ""), (if v36 { 1 } else { tag }, tag), rules_epoch, log, tray);
         next.tag_markers[ti] = tag - tag_spent;
-        log.push(if v36 {
-            format!("Precision Tag: one token spent — +1 to hit this {attack} ({} left)", tag - 1)
-        } else {
-            format!(
-                "Precision Tag: {tag} marker{} removed — +{tag} to hit this {attack}",
-                if tag == 1 { "" } else { "s" })
-        });
-        say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
+        if tag_spent > 0 {
+            log.push(if v36 {
+                format!("Precision Tag: one token spent — +1 to hit this {attack} ({} left)", tag - 1)
+            } else {
+                format!(
+                    "Precision Tag: {tag} marker{} removed — +{tag} to hit this {attack}",
+                    if tag == 1 { "" } else { "s" })
+            });
+            say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
+        }
     }
     (spot, tag_spent)
 }
@@ -13036,6 +13067,18 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
     }
 }
 
+/// GF v3.6.1 p.2 Caster(X), the speed spells' "next time the effect would apply": what `c` just put on the activating unit `si`
+/// (`cast_buffs` from `landed` on) counts for the move of this activation. The record carries no inches (a captured one rides
+/// `bands`), so the board after the cast has the wider bands.
+fn own_speed_spell(statics: &[UnitStatic], next: &mut State, si: usize, c: &CastInput, landed: usize) {
+    let spells = next.roster.index.get(c.caster.as_str()).map_or(&[][..], |&u| &statics[next.roster.profile[u]].spells);
+    let speed = spells.iter().find(|s| s.name == c.spell).map(|s| (s.modifier.advance_in, s.modifier.rush_in));
+    if let Some((advance, rush)) = speed.filter(|_| next.cast_buffs[landed..].iter().any(|b| b.0 == si)) {
+        let b = &mut next.bands[si];
+        (b.advance, b.rush, b.charge) = (b.advance + advance, b.rush + rush, b.charge.map(|r| r + rush));
+    }
+}
+
 /// CC-7b: the rules-3.6 "applied facets" clauses the table's old spell-damage resolver applied (deleted with one-core-cast D5), in table order.
 fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx, state: &State, ti: usize) -> Vec<String> {
     let has = |name: &str| crate::rules::has_special_rule(&spell.weapon_rules, name);
@@ -13268,7 +13311,7 @@ fn tray_spell_damage(
         Some((u, _)) => (u, &statics[state.roster.profile[u]]),
         None => (ti, ut),
     };
-    let prot = protection_defense_for(statics, state, ti, pu, &format!("cast{seq}"), seams.rules_epoch, tray);
+    let prot = protection_defense(statics, state, pu, &format!("cast{seq}"), seams.rules_epoch, tray);
     let mut def = with_modifier_sum(with_cond_ap_state(prot, statics, state, pu, seams), seams.rules_epoch);
     def.side = state.player[pu];
     def.playtest_rules = rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES);
@@ -16451,9 +16494,13 @@ fn resolve_with(
             }
             for (k, c) in casts.into_iter().enumerate() {
                 let debits = cast_payments.get(k).map_or(&[][..], |p| p.as_slice());
+                let landed = next.cast_buffs.len();
                 if tray_cast(statics, &mut next, si, &c, debits, cover, seams, tray, shot) == CastEnd::Hit {
                     tray.note_cast_refused(c.seq, "casts are not resolved by the core yet".into());
                     break;
+                }
+                if casts_only && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                    own_speed_spell(statics, &mut next, si, &c, landed);
                 }
             }
             if !side_up(&next, si, seams) {
