@@ -344,3 +344,16 @@ func test_second_activation_frees_both_spell_drain_marks(coop: bool, test_parame
 		t.net.wire.assign(frames)
 		assert_array(t.net.replay_on_host(u, ["vs_mark_round"], true)).is_equal(["vs_mark_round"])
 		assert_bool(u.unit_properties.has("vs_mark_round")).is_false()
+
+
+func test_guest_full_strength_start_survives_host_save_and_rejoin() -> void:
+	await _online(false)
+	var u := t.unit("gf", 1, "Bots", 1, 3, 0, 0, {}, ["Reanimation"])
+	await t.main.begin_activation(u)
+	var marks := ["activation_started_round"]
+	assert_array(_replay(u, marks)).is_equal(marks)
+	u.models[0].wounds_current = 2
+	_rejoin(u)
+	assert_bool(await t.main.begin_activation(u)).is_false()
+	t.main.opr_army_manager.current_round += 1
+	assert_bool(await t.main.begin_activation(u)).is_true()

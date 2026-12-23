@@ -509,3 +509,18 @@ func test_online_the_hosts_question_replaces_the_guests_own_confirmation(timeout
 	assert_array(_sent("second_wind_done")).has_size(1)
 	assert_array(_sent("second_wind_ask")).override_failure_message("the closed confirmation still asked the host").is_empty()
 
+
+func test_second_wind_reopens_start_even_after_a_reanimation_roll() -> void:
+	_table([])
+	var u := _carrier(1, "Agent", Vector3.ZERO)
+	u.unit_properties["activation_started_round"] = 1
+	u.unit_properties["reanimated_round"] = 1
+	assert_str(SoloHarness.controller(_main).spend_second_wind(u)).is_not_empty()
+	assert_bool(u.unit_properties.has("activation_started_round")).is_false()
+	assert_bool(u.unit_properties.has("reanimated_round")).is_false()
+	SoloHarness.instant(_main)
+	u.unit_properties["special_rules"] = ["Reanimation"]
+	u.unit_properties["faction_folder"] = "robot_legions"
+	u.models[0].wounds_max = 3
+	u.models[0].wounds_current = 2
+	assert_bool(await _main.begin_activation(u)).is_true()

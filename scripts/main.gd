@@ -6871,6 +6871,8 @@ func begin_activation(unit: GameUnit) -> bool:
 	var host := _solo_combat_unit(unit)
 	if host == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
 		return false
+	if host.unit_properties.get("activation_started_round") == opr_army_manager.current_round: return false
+	_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
 	var spawned: bool = await _solo_try_spawn(host)
 	var started: Dictionary = await CoreActivation.run_start(self, host)
 	return spawned or bool(started.get("acted", false))
@@ -11210,7 +11212,7 @@ func _solo_complete_human_attack(attacker: GameUnit, cancelled_pick: Dictionary 
 			attacker.is_activated = true
 			await _on_solo_human_activated(attacker)
 			return
-		radial_menu_controller.card_toggle_activation(attacker)   # state + heroes + marker + MP + reply
+		await radial_menu_controller.card_toggle_activation(attacker)   # state + heroes + marker + MP + reply
 	if completion.pump:
 		await _solo_pump()
 
