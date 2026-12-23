@@ -195,6 +195,16 @@ pub fn step_dangerous(
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
         let (mut wounds_landed, mut spent_regen_grant, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, false, None, None, None, None);
         let (wounds, mut regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, Cover::Board(terrain), seams, tray, &mut shot);
+        // Only the saves see the end of the move. Land casualties at the start so the
+        // following attack can replay the full move, preserving any grants just spent.
+        if owed && args.walked.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            for u in std::iter::once(i).chain(state.attached[i].iter().copied()) {
+                next.positions[u].clone_from(&state.positions[u]);
+                next.moved_round[u] = state.moved_round[u];
+                next.act_moved_round[u] = state.act_moved_round[u];
+            }
+            next.near_terrain.clone_from(&state.near_terrain);
+        }
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
             let picked = open_alloc_id(&next, i, &alloc_id, (wounds, 0), tray);

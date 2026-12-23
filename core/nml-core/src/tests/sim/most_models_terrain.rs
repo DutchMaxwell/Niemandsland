@@ -138,7 +138,10 @@ fn standalone_danger(case: Case, moved: bool) -> (i64, Vec<crate::logline::LogLi
     });
     let args = DangerousArgs { walked, ..Default::default() };
     let step = step_dangerous(&stats, &st, "b", &t, &args, seams, &[vec![1], vec![6]], "auto");
-    let DangerousStep::Done { wounds_landed, lines, .. } = step else { panic!("unfinished terrain test") };
+    let DangerousStep::Done { state, wounds_landed, lines, .. } = step else { panic!("unfinished terrain test") };
+    assert_eq!(state.moved_round, st.moved_round);
+    assert_eq!(state.act_moved_round, st.act_moved_round);
+    if wounds_landed == 0 { assert_eq!(state.positions, st.positions); }
     (wounds_landed, lines)
 }
 
