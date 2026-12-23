@@ -222,6 +222,7 @@ func test_the_computer_keeps_rolling_and_a_unit_without_the_rule_is_not_asked() 
 	var none: Dictionary = await _activate(plain[0])
 	assert_object(none["card"]).is_null()
 	_free(plain)
+	assert_int(DangerousHarness.core_live_handles(_main)).override_failure_message("the question leaks a core state").is_equal(0)
 	await get_tree().process_frame
 	SoloHarness.instant(_main)
 	var units := _pair(2)

@@ -2892,6 +2892,7 @@ static func ask_reckless(main, gu: GameUnit) -> void:
 	var id := "reckless_piercing:%s" % gu.unit_id
 	var ask: Array = [{"t": "begin"}, {"t": "start"}, {"t": "choice", "id": id, "option": ""}]
 	var r: Dictionary = main.solo_controller._core_node_ready().step_activation(int(s["handle"]), gu.unit_id, ask, false)
+	if r.has("handle"): main.solo_controller._core_node_ready().release(int(r["handle"]))   # no die: a state comes back
 	if choice_enabled(id) and r.get("step") == "need_choice" and not main._solo_is_ai_unit(gu):
 		(s["transcript"] as Array).append({"t": "choice", "id": id,
 			"option": await main._owner_choice(gu, id, r["options"], choice_purpose(id))})
