@@ -106,6 +106,8 @@ pub struct CastInput {
     pub targets: Vec<String>,
     pub base: i64,
     pub threshold: i64,
+    /// The part of `threshold` Spell Accumulators of other friendly units pay (`sim::cast_payers`); the caster pays the rest.
+    pub lent: Vec<(String, i64)>,
     pub boost: i64,
     pub boost_sources: Vec<(String, i64)>,
     pub interference: i64,
@@ -1232,8 +1234,12 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
             }
         }
     }
+    // GF v3.6.1 Spell Accumulator: only one that may lend to this caster pays a part of the price (the reach is `cast_payers`').
+    if let Some((k, _)) = c.lent.iter().find(|(k, _)| state.roster.index.get(k.as_str()).is_none_or(|&u| !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
+        return Err(format!("cast {}: {k} may not lend {} spell tokens for {}", c.seq, caster.name, c.spell));
+    }
     // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
-    let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, c.boost,
+    let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, &c.lent, c.boost,
         &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| state.roster.index.get(key).map(|&i| left[i])) {
         Ok(debits) => debits,
         Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
@@ -3506,6 +3512,36 @@ mod tests {
         assert_eq!(state.casts, vec![2, 1, 0, 0], "a paid 1, ah 1 (boost) + 1 (its own threshold), bh 1");
         let said: Vec<_> = lines.iter().map(|l| (l.rule, l.side, l.text.as_str())).collect();
         assert_eq!(said, [("cast", 0, "a's Bolt fizzles — no target remains")], "the skip says nothing");
+    }
+
+    /// GF v3.6.1 Spell Accumulator: `lent` pays its part of the price before the die, the caster the rest, and one line names
+    /// both. One that may not lend is refused at the cast's index, nothing spent; below 199 every one is.
+    #[test]
+    fn an_accumulator_pays_its_part_of_the_price_and_the_line_names_both_payers() {
+        let (mut st, mut statics) = caster_line();
+        for u in [0, 1] { statics[u].spells[0].threshold = 3; }
+        (statics[1].is_caster, statics[1].spell_accumulator) = (false, true);
+        st.attached = Rc::new(vec![vec![]; st.units()]);
+        st.attached_to = Rc::new(vec![None; st.units()]);
+        st.casts = vec![1, 3, 0, 1];
+        let ask = |st: &State, own: i64, lent: &[(&str, i64)], epoch: u32, die: &[u8]| {
+            let c = CastInput { base: 4, threshold: own + lent.iter().map(|p| p.1).sum::<i64>(), lent: lent.iter().map(|p| (p.0.to_string(), p.1)).collect(), ..bolt(0) };
+            let t = [vec![Begin, intent(HOLD, None), Input::Cast(c)], die.iter().map(|&d| Faces(vec![d])).collect()].concat();
+            step_activation(&statics, st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true)
+        };
+        let key = |u: usize| st.key(u).to_string();
+        let ActStep::Done { state, lines, .. } = ask(&st, 1, &[(&key(1), 2)], 199, &[1]) else { panic!("{:?}", ask(&st, 1, &[(&key(1), 2)], 199, &[1])) };
+        assert_eq!(state.casts, vec![0, 1, 0, 1], "a failed cast stays paid: 1 own, 2 lent");
+        let said = format!("Spell Accumulator: {} pays Bolt with 1 own token(s) and 2 from {}", statics[0].name, statics[1].name);
+        assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
+        let mut shaken = st.clone();
+        shaken.shaken[1] = true;
+        for (what, st, lent, epoch) in [("Shaken", &shaken, key(1), 199), ("no accumulator", &st, key(3), 199), ("unknown", &st, "zz".into(), 199), ("below 199", &st, key(1), 198)] {
+            let ActStep::Refused { index: 2, reason } = ask(st, 1, &[(&lent, 2)], epoch, &[]) else { panic!("{what}") };
+            assert_eq!(reason, format!("cast 0: {lent} may not lend {} spell tokens for Bolt", statics[0].name), "{what}");
+        }
+        let ActStep::Refused { reason, .. } = ask(&st, -1, &[(&key(1), 4)], 199, &[]) else { panic!("more lent than the price") };
+        assert_eq!(reason, "cast 0: a holds 1 token(s) but Bolt asks -1 of it");
     }
 
     /// CC-5b: a cast the core cannot pay is refused at its input's index before any die, with the payer named: the caster short of its

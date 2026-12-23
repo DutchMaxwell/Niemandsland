@@ -1786,6 +1786,20 @@ impl NmlCore {
             .collect()
     }
 
+    /// Who pays `threshold` for a cast of `caster` on this board (`nml_core::sim::cast_payers`): `[[unit key, tokens]..]` in
+    /// spend order, the caster first; empty when they hold fewer, or for an unknown handle or unit.
+    #[func]
+    fn cast_payers(&mut self, h: i64, caster: GString, threshold: i64) -> VarArray {
+        self.last_error.clear();
+        let Some(i) = self.index(h) else { return VarArray::new() };
+        let seams = self.seams_for_step();
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&ci) = state.roster.index.get(&caster.to_string()) else { return VarArray::new() };
+        let rows = nml_core::sim::cast_payers(&slot.statics, state, ci, threshold, seams).unwrap_or_default();
+        rows.iter().map(|&(u, n)| varray![&GString::from(state.key(u)), n].to_variant()).collect()
+    }
+
     /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to
     /// (`nml_core::sim::ebr_relayed`), table order; empty for an unknown handle or unit.
     #[func]
@@ -5654,7 +5668,7 @@ impl NmlCore {
     }
 
     /// GF 3.6.1 pp. 1–2 Caster(X): the ordered cast payment (`spell::cast_payment`) from the spell's actual
-    /// `cost`, `threshold` and boost/interference payers at the requested or header epoch; answers `{"ok", "debits", "why"}`.
+    /// `cost`, `threshold` (`lent` = its part paid by Spell Accumulators) and boost/interference payers at the requested or header epoch; answers `{"ok", "debits", "why"}`.
     #[func]
     fn cast_payment(&self, request: VarDictionary) -> VarDictionary {
         let reply = |ok: bool, debits: Vec<(String, i64)>, why: String| {
@@ -5670,8 +5684,9 @@ impl NmlCore {
             out
         };
         let num = |k: &str| request.get(k).map_or(0, |v| plain::int(&v));
-        let (Some(tokens), Some(bs), Some(ins)) = (
+        let (Some(tokens), Some(lent), Some(bs), Some(ins)) = (
             actcall::payers_of(request.get("tokens")),
+            actcall::payers_of(request.get("lent")),
             actcall::payers_of(request.get("boost_sources")),
             actcall::payers_of(request.get("interference_sources")),
         ) else { return reply(false, Vec::new(), "tokens/sources is not a payer list".into()) };
@@ -5679,7 +5694,7 @@ impl NmlCore {
         let rules_epoch = request.get("rules_epoch").map_or_else(
             || self.header.as_ref().map_or(nml_core::acts::CURRENT_RULES_EPOCH, |h| h.knobs.rules_epoch),
             |v| u32::try_from(plain::int(&v)).unwrap_or(0));
-        match nml_core::spell::cast_payment(num("cost"), &caster, num("threshold"), num("boost"), &bs,
+        match nml_core::spell::cast_payment(num("cost"), &caster, num("threshold"), &lent, num("boost"), &bs,
             num("interference"), &ins, rules_epoch, |key| tokens.iter().find(|(k, _)| k == key).map(|(_, n)| *n)) {
             Ok(debits) => reply(true, debits, String::new()),
             Err(err) => reply(false, Vec::new(), err.message(&plain::text(&request.get("spell").unwrap_or_default()), str::to_string)),
