@@ -278,6 +278,7 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
         d.set("positions", &positions);
         d.set("fatigued", u.fatigued);
         d.set("casts", u.casts);
+        d.set("lends", u.lends);
         let mut stamps = VarDictionary::new();
         for (key, value) in &u.stamps {
             stamps.set(*key, *value);

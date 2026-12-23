@@ -296,6 +296,7 @@ pub(crate) fn round_start_refresh(statics: &[UnitStatic], state: &mut State, i: 
     }
     let us = &statics[state.roster.profile[i]];
     state.casts[i] = crate::caster_tokens::refill(state.casts[i], us.casts_per_round, us.caster_group, state.alive[i]);
+    state.lends[i] = crate::caster_tokens::refill(state.lends[i], us.lends_per_round, false, state.alive[i]);
     if state.shaken[i]
         && ((!us.battleborn_recovery_rolls && us.battleborn_active)
             || (!us.steadfast_recovery_rolls
@@ -641,6 +642,7 @@ pub fn mint_template_slot(
     st.dormant_models.push(p.model_count.max(1));
     st.dormant_wounds.push(wounds);
     st.casts.push(0);
+    st.lends.push(0);
     st.morale_bonus.push(0);
     st.ambush_arrived_round.push(-1);
     st.earliest_arrival_round.push(-1);

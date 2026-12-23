@@ -76,6 +76,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         dormant_models: vec![0; 2],
         dormant_wounds: vec![Vec::new(); 2],
         casts: vec![0; 2],
+        lends: vec![0; 2],
         morale_bonus: vec![0; 2],
         ambush_arrived_round: vec![-1; 2],
         earliest_arrival_round: vec![-1; 2],

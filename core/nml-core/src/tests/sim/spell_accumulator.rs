@@ -262,3 +262,58 @@ use super::*;
         st.player[2] = 0;
         assert_eq!(payers(&st, &statics, 0, 199), Some(vec![(0, 0), (1, 3)]), "another friendly unit");
     }
+
+    // --- A model that is Caster(X) and Spell Accumulator(X) at once: two pools ---
+
+    /// Unit 1 is the accumulator AND a caster: 3 tokens of its own, 1 accumulator token.
+    fn caster_and_both() -> (State, Vec<UnitStatic>) {
+        let (mut st, mut statics) = caster_and_battery();
+        (statics[1].is_caster, statics[1].casts_per_round, statics[1].lends_per_round) = (true, 3, 1);
+        (st.casts, st.lends) = (vec![2, 3, 0, 0], vec![0, 1, 0, 0]);
+        (st, statics)
+    }
+
+    /// Another unit's caster takes the accumulator token and never the model's own spell tokens. RED: a caster never lends.
+    #[test]
+    fn a_caster_lends_only_its_accumulator_tokens() {
+        let (mut st, statics) = caster_and_both();
+        assert_eq!(payers(&st, &statics, 0, 199), Some(vec![(0, 2), (1, 1)]));
+        assert_eq!(crate::sim::lender_key(&statics, &st, 1), format!("{}+", st.key(1)));
+        assert_eq!(payers(&st, &statics, 0, 198), None, "older records: a caster lends nothing");
+        st.casts[0] = 1;
+        assert_eq!(payers(&st, &statics, 0, 199), None, "1 + 1: its three own tokens stay its own");
+        (st.casts[0], st.shaken[1]) = (2, true);
+        assert_eq!(payers(&st, &statics, 0, 199), None, "Shaken");
+    }
+
+    /// Its own cast spends its spell tokens alone: "Casters from OTHER friendly units".
+    #[test]
+    fn its_own_cast_takes_no_accumulator_token() {
+        let (mut st, statics) = caster_and_both();
+        st.casts[0] = 0;
+        assert_eq!(payers(&st, &statics, 1, 199), Some(vec![(1, 3)]));
+        st.casts[1] = 2;
+        assert_eq!(payers(&st, &statics, 1, 199), None);
+    }
+
+    /// The round start fills both pools, each up to 6. RED: one pool, the accumulator's X is lost.
+    #[test]
+    fn the_round_start_fills_both_pools() {
+        let (mut st, statics) = caster_and_both();
+        for want in [(6, 2), (6, 3), (6, 4), (6, 5), (6, 6), (6, 6)] {
+            crate::rollout::round_start_refresh(&statics, &mut st, 1);
+            assert_eq!((st.casts[1], st.lends[1]), want);
+        }
+    }
+
+    /// The search's cast at a price of 2: one own token, then the accumulator token; the lender's own tokens only boost.
+    #[test]
+    fn the_searchs_cast_pays_from_the_accumulator_pool() {
+        let (mut st, statics) = caster_and_both();
+        st.casts[0] = 1;
+        let los = vec![true; st.units()];
+        cast_phase(&statics, &mut st, 0, &los, epoch(199), None);
+        let boost: i64 = st.cast_events.iter().filter_map(|e| e["boost"].as_i64()).sum();
+        assert_eq!((st.casts[0], st.casts[1], st.lends[1]), (0, 3 - boost, 0), "its own tokens boost, they do not pay the price");
+        assert!(logged_events(&st, "Spell Accumulator"), "rules-must-log: {:?}", st.cast_events);
+    }

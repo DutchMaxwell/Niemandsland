@@ -38,6 +38,7 @@ pub const UNIT_KEYS: [&str; 27] = [
     "fatigued",
     "activated",
     "casts",
+    "lends",
     "mods",
     "mods_base",
     "aircraft",
@@ -583,6 +584,7 @@ pub fn build_state(
         dormant_models: Vec::with_capacity(n),
         dormant_wounds: Vec::with_capacity(n),
         casts: Vec::with_capacity(n),
+        lends: Vec::with_capacity(n),
         morale_bonus: Vec::with_capacity(n),
         ambush_arrived_round: Vec::with_capacity(n),
         earliest_arrival_round: Vec::with_capacity(n),
@@ -688,6 +690,7 @@ pub fn build_state(
         st.dormant_models.push(0);
         st.dormant_wounds.push(Vec::new());
         st.casts.push(dint(&u, "casts", 0));
+        st.lends.push(dint(&u, "lends", 0));
         st.morale_bonus.push(dint(&u, "morale_bonus", 0));
         st.ambush_arrived_round.push(dint(&u, "ambush_arrived_round", -1));
         st.earliest_arrival_round.push(dint(&u, "earliest_arrival_round", -1));
@@ -944,6 +947,9 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         }
         if has("casts") {
             u.set("casts", st.casts[i]);
+        }
+        if has("lends") {
+            u.set("lends", st.lends[i]);
         }
         if has("mods") {
             u.set("mods", &mods_out(&st.mods[i]));

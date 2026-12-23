@@ -534,6 +534,9 @@ pub struct State {
     pub dormant_models: Vec<i64>,
     pub dormant_wounds: Vec<Vec<i64>>,
     pub casts: Vec<i64>,
+    /// The accumulator tokens of a model that is Caster(X) and Spell Accumulator(X) at once (`caster_tokens::lends_value`);
+    /// a Spell Accumulator that is no caster keeps its tokens in `casts`.
+    pub lends: Vec<i64>,
     pub morale_bonus: Vec<i64>,
     pub ambush_arrived_round: Vec<i64>,
     pub earliest_arrival_round: Vec<i64>,

@@ -7673,6 +7673,22 @@ fn battery_reaches(statics: &[UnitStatic], state: &State, b: usize, ci: usize, d
     })
 }
 
+/// The tokens `u` lends as a Spell Accumulator: a model that is a caster too lends from the pool beside its own tokens.
+fn lent_pool<'a>(statics: &[UnitStatic], state: &'a mut State, u: usize) -> &'a mut i64 {
+    if statics[state.roster.profile[u]].is_caster { &mut state.lends[u] } else { &mut state.casts[u] }
+}
+
+/// The key a cast names lender `u` by: `<unit key>+` for the accumulator pool of a model that is a caster too.
+pub fn lender_key(statics: &[UnitStatic], state: &State, u: usize) -> String {
+    format!("{}{}", state.key(u), if statics[state.roster.profile[u]].is_caster { "+" } else { "" })
+}
+
+/// The unit a payer key names, and whether it names the accumulator pool (`lender_key`).
+pub(crate) fn payer_of(state: &State, key: &str) -> Option<(usize, bool)> {
+    let at = |k: &str| state.roster.index.get(k).copied();
+    at(key).map(|u| (u, false)).or_else(|| key.strip_suffix('+').and_then(at).map(|u| (u, true)))
+}
+
 /// Wave 4 follow-up (port-spell-accumulator) — the battery pool, gated on
 /// the frozen `EPOCH_7_TABLE_RULES` (see the call site's note).
 fn battery_pool(
@@ -7689,18 +7705,19 @@ fn battery_pool(
     let mut found: Vec<(usize, f64, i64)> = Vec::new();
     for u in 0..state.units() {
         let s = &statics[state.roster.profile[u]];
-        if !s.spell_accumulator || s.is_caster {
+        let held = if s.is_caster { state.lends[u] } else { state.casts[u] };
+        if !s.spell_accumulator {
             continue;
         }
         if u == ci || state.attached[si].contains(&u) {
             continue; // the caster's own chain is `caster_of`'s business
         }
-        if state.player[u] != pid || state.alive[u] <= 0 || shaken_battery_blocked(s, state.shaken[u]) || state.casts[u] <= 0 {
+        if state.player[u] != pid || state.alive[u] <= 0 || (state.shaken[u] && (s.is_caster || shaken_battery_blocked(s, true))) || held <= 0 {
             continue;
         }
         let d = spell_reach_in(state, ci, u, seams.rules_epoch);
         if battery_reaches(statics, state, u, ci, d, false, seams.rules_epoch) {
-            found.push((u, d, state.casts[u]));
+            found.push((u, d, held));
         }
     }
     found.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
@@ -7708,11 +7725,11 @@ fn battery_pool(
 }
 
 /// GF v3.6.1 Spell Accumulator ("Casters from other friendly units"): `u` is one that may pay a part of caster `ci`'s price:
-/// alive on the table, not Shaken, of `ci`'s side but not of its unit, no caster itself. From `EPOCH_199_MARK_GRANTS`.
+/// alive on the table, not Shaken, of `ci`'s side but not of its unit. A caster lends only its accumulator pool. From `EPOCH_199_MARK_GRANTS`.
 pub(crate) fn lends_price(statics: &[UnitStatic], state: &State, u: usize, ci: usize, epoch: u32) -> bool {
     let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
     let s = &statics[state.roster.profile[u]];
-    rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && !s.is_caster && !state.shaken[u]
+    rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && (!s.is_caster || s.lends_per_round > 0) && !state.shaken[u]
         && state.player[u] == state.player[ci] && state.alive[u] > 0 && !state.dormant[u] && root(u) != root(ci)
 }
 
@@ -12581,7 +12598,8 @@ pub(crate) fn cast_phase(
             if take <= 0 {
                 continue;
             }
-            state.casts[*u] = (state.casts[*u] - take).max(0);
+            let pool = lent_pool(statics, state, *u);
+            *pool = (*pool - take).max(0);
             let line = format!(
                 "Spell Accumulator: {} lends {} token(s) to {}",
                 statics[state.roster.profile[*u]].name, take, statics[state.roster.profile[ci]].name
@@ -12671,8 +12689,9 @@ fn spell_say(tray: &mut Tray, side: i64, text: String) {
 /// U50: apply the ordered debits `cast_payment` ruled for one accepted cast; the tray no longer re-derives the cost.
 fn pay_cast(state: &mut State, debits: &[(String, i64)]) {
     for (key, n) in debits {
-        if let Some(&i) = state.roster.index.get(key.as_str()) {
-            state.casts[i] = (state.casts[i] - *n).max(0);
+        if let Some((i, lent)) = payer_of(state, key) {
+            let pool = if lent { &mut state.lends[i] } else { &mut state.casts[i] };
+            *pool = (*pool - *n).max(0);
         }
     }
 }
@@ -12729,7 +12748,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     }
     if end != Some(CastEnd::Skipped) && !c.lent.is_empty() {
         let own = c.threshold - c.lent.iter().map(|p| p.1).sum::<i64>();
-        let from: Vec<String> = c.lent.iter().filter_map(|(k, n)| state.roster.index.get(k.as_str()).map(|&u| format!("{n} from {}", statics[state.roster.profile[u]].name))).collect();
+        let from: Vec<String> = c.lent.iter().filter_map(|(k, n)| payer_of(state, k).map(|(u, _)| format!("{n} from {}", statics[state.roster.profile[u]].name))).collect();
         cast_say(tray, side, format!("Spell Accumulator: {caster} pays {} with {own} own token(s) and {}", c.spell, from.join(", ")));
     }
     if end == Some(CastEnd::Fizzled) {
@@ -12777,17 +12796,16 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         let reserved = token_drain_reserved(statics, state, &standing_idx, drain, true);
         for (slot, payers) in &c.pools {
             say_shaken_batteries(statics, state, *slot, tray);
-            let eligible: Vec<(usize, i64)> = payers
+            let eligible: Vec<(usize, bool, i64)> = payers
                 .iter()
                 .filter_map(|(k, n)| {
-                    let &u = state.roster.index.get(k.as_str())?;
-                    let avail = if state.alive[u] > 0 && !state.dormant[u] {
-                        (state.casts[u] - reserved.get(&u).copied().unwrap_or(0)).max(0).min(*n).max(0)
-                    } else { 0 };
-                    (avail > 0).then_some((u, avail))
+                    let (u, lent) = payer_of(state, k)?;
+                    let held = if lent { state.lends[u] } else { state.casts[u] - reserved.get(&u).copied().unwrap_or(0) };
+                    let avail = if state.alive[u] > 0 && !state.dormant[u] { held.max(0).min(*n).max(0) } else { 0 };
+                    (avail > 0).then_some((u, lent, avail))
                 })
                 .collect();
-            let pool: i64 = eligible.iter().map(|&(_, a)| a).sum();
+            let pool: i64 = eligible.iter().map(|&(_, _, a)| a).sum();
             if pool == 0 {
                 if drain > 0 && reserved.iter().any(|(&u, &r)| r > 0 && state.player[u] == *slot && state.alive[u] > 0 && !state.dormant[u] && state.casts[u] > 0) {
                     cast_say(tray, *slot, format!("{}: target may not spend the spell tokens at risk \u{2014} no interference", c.spell));
@@ -12803,13 +12821,14 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                 continue;
             }
             let (mut rem, mut parts) = (spent, Vec::new());
-            for &(u, avail) in &eligible {
+            for &(u, lent, avail) in &eligible {
                 if rem <= 0 {
                     break;
                 }
-                let take = rem.min(avail).min(state.casts[u]);
+                let held = if lent { &mut state.lends[u] } else { &mut state.casts[u] };
+                let take = rem.min(avail).min(*held);
                 if take > 0 {
-                    state.casts[u] -= take;
+                    *held -= take;
                     rem -= take;
                     parts.push(format!("{} \u{00d7}{take}", name(u)));
                 }

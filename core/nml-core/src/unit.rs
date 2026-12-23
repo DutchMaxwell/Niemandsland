@@ -1714,6 +1714,8 @@ pub struct UnitStatic {
     /// `get_caster_value()` (game_unit.gd:420) — the profile's `caster_value`
     /// IS that number.
     pub casts_per_round: i64,
+    /// `caster_tokens::lends_value`, from `EPOCH_199_MARK_GRANTS`.
+    pub lends_per_round: i64,
     /// Wave 4 follow-up (port-spell-accumulator) — the unit carries the
     /// battery rule ("Casters from other friendly units within 12\" may spend
     /// this model's accumulator tokens as if they were their own"), read BY
@@ -9586,6 +9588,7 @@ impl UnitStatic {
             spells,
             caster_group: crate::caster_tokens::is_group(&p.special_rules),
             casts_per_round: p.caster_value,
+            lends_per_round: if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { crate::caster_tokens::lends_value(&p.special_rules) } else { 0 },
             // Wave 4 follow-up (port-spell-accumulator), gated on the FROZEN
             // `EPOCH_7_TABLE_RULES`: a record below 7 keeps the flag off and
             // replays byte-exact.
