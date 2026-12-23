@@ -6664,12 +6664,10 @@
     },
     "next": {
      "since_epoch": 199,
-     "primitive": "Royal Legion",
+     "primitive": "Aura Channel",
      "book_version": "3.6.1",
      "params": {
-      "range_bonus_in": 8,
-      "charge_mod": 2,
-      "upgrades": "Royal Legion"
+      "grants": "Enhanced Royal Legion"
      }
     }
    },

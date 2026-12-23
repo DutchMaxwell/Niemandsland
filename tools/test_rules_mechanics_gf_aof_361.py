@@ -72,8 +72,8 @@ CHANGED = [
      {"range_bonus_in": 4, "charge_mod": 2}, "Royal Legion",
      {"range_bonus_in": 8, "charge_mod": 2, "upgrades": "Royal Legion"}),
     ("aof", "mummified_undead", "Enhanced Royal Legion Aura",
-     {"range_bonus_in": 4, "charge_mod": 2}, "Royal Legion",
-     {"range_bonus_in": 8, "charge_mod": 2, "upgrades": "Royal Legion"}),
+     {"range_bonus_in": 4, "charge_mod": 2}, "Aura Channel",
+     {"grants": "Enhanced Royal Legion"}),
 ]
 
 UNTOUCHED = [

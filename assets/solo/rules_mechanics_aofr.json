@@ -9511,13 +9511,11 @@
     "since_epoch": 216
    },
    "Enhanced Royal Legion Aura": {
-    "primitive": "Royal Legion",
+    "primitive": "Aura Channel",
     "rated": false,
     "book_version": "3.6.1",
     "params": {
-     "range_bonus_in": 8,
-     "charge_mod": 2,
-     "upgrades": "Royal Legion"
+     "grants": "Enhanced Royal Legion"
     },
     "since_epoch": 216
    }

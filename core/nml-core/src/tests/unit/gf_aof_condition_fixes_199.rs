@@ -100,18 +100,29 @@ fn enhanced_royal_legion_is_a_royal_legion_delta_at_199() {
 }
 
 #[test]
-fn enhanced_royal_legion_aura_is_royal_legion_delta_at_199() {
+fn enhanced_royal_legion_aura_is_an_aura_channel_at_199() {
     let old = row("aof", "mummified_undead", "Enhanced Royal Legion Aura", OLD);
     assert_eq!(old.primitive.as_deref(), Some("Royal Legion"));
     assert_eq!(old.param_f("range_bonus_in", 0.0), 4.0);
     assert_eq!(old.param_f("charge_mod", 0.0), 2.0);
     let new = row("aof", "mummified_undead", "Enhanced Royal Legion Aura", NEW);
-    assert_eq!(new.primitive.as_deref(), Some("Royal Legion"));
-    assert_eq!(new.param_f("range_bonus_in", 0.0), 8.0);
-    assert_eq!(new.param_f("charge_mod", 0.0), 2.0);
-    assert_eq!(new.param_s("upgrades"), "Royal Legion");
+    assert_eq!(new.primitive.as_deref(), Some("Aura Channel"));
+    assert_eq!(new.param_s("grants"), "Enhanced Royal Legion");
+    assert!(!new.param_b("aura_expand"), "mass battle aura carries no aura_expand");
     let base_old = carrier("aof", "mummified_undead", &["Enhanced Royal Legion Aura"], OLD);
     assert_eq!((base_old.royal_legion_range_in, base_old.royal_legion_charge_in), (4.0, 2.0));
     let base_new = carrier("aof", "mummified_undead", &["Enhanced Royal Legion Aura"], NEW);
     assert_eq!((base_new.royal_legion_range_in, base_new.royal_legion_charge_in), (8.0, 2.0));
+    let three_old = carrier("aof", "mummified_undead",
+        &["Royal Legion", "Enhanced Royal Legion Aura", "Enhanced Royal Legion"], OLD);
+    assert_eq!((three_old.royal_legion_range_in, three_old.royal_legion_charge_in), (4.0, 6.0));
+    let three_new = carrier("aof", "mummified_undead",
+        &["Royal Legion", "Enhanced Royal Legion Aura", "Enhanced Royal Legion"], NEW);
+    assert_eq!((three_new.royal_legion_range_in, three_new.royal_legion_charge_in), (8.0, 4.0));
+    let base_aura_old = carrier("aof", "mummified_undead",
+        &["Royal Legion", "Enhanced Royal Legion Aura"], OLD);
+    assert_eq!((base_aura_old.royal_legion_range_in, base_aura_old.royal_legion_charge_in), (4.0, 4.0));
+    let base_aura_new = carrier("aof", "mummified_undead",
+        &["Royal Legion", "Enhanced Royal Legion Aura"], NEW);
+    assert_eq!((base_aura_new.royal_legion_range_in, base_aura_new.royal_legion_charge_in), (8.0, 4.0));
 }
