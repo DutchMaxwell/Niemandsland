@@ -469,9 +469,8 @@ static func applies(main) -> bool:
 ## (or "off") is the way back until the switch and the #172 guard are deleted. Tests set the entry per kind. CC-14a / one-core-cast K1:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
-const CHOICE_DEFAULT_ON := ["feat", "takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers",
-	"tag_target", "blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale",
-	"reckless_piercing"]
+const CHOICE_DEFAULT_ON := ["feat", "takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers", "tag_target",
+	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale", "reckless_piercing"]
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
 static var wound_morale_core_runs := 0
