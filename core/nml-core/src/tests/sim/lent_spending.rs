@@ -459,7 +459,7 @@ fn a_lent_rule_goes_for_the_unit_and_its_joined_hero_alike() {
 /// What a spell gives to whoever attacks the unit goes from its joined Hero as well: a rule for the attackers, and more range.
 #[test]
 fn what_the_attackers_get_goes_from_the_joined_hero_too() {
-    for (what, record) in [("a rule", LiveMod { attackers: true, ..grant("Shred") }), ("range", LiveMod { attackers: true, range_in: 6, ..grant("") })] {
+    for (what, record) in [("a rule", crate::mods::LiveMod { attackers: true, ..grant("Shred") }), ("range", crate::mods::LiveMod { attackers: true, range_in: 6, ..grant("") })] {
         let left = |on: usize, epoch: u32| {
             let turn = Turn { epoch, ..TURNS[2] };
             let (st, _) = run(&table(("gf", "robot_legions"), &[], &["Hero"], epoch), "", turn, |st| {
