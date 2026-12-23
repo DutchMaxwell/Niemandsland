@@ -110,7 +110,7 @@ fn the_ranged_slayer_of_361_pays_on_a_hold_shot_and_not_for_distance_from_199() 
     let big = Ctx { tough: 3, ..defender(4, 5) };
     let fire = |us: &UnitStatic, held: bool, dist: f64, seed: i64| {
         let p = [us.shoot[0].clone()];
-        let att = Ctx { held, ..us.ctx.clone() };
+        let att = Ctx { held, ..us.ctx };
         resolve_volley_with_tray(&[striker(&p, &[0], &[12], &att)], &big, "Target", dist, dist,
             true, true, true, true, &mut Tray::seeded(seed)).wounds
     };
@@ -152,7 +152,7 @@ fn the_ranged_slayer_names_itself_in_the_battle_log() {
     let us = stat("aof", "chivalrous_kingdoms", r#""Ranged Slayer Aura""#, NOW);
     let big = Ctx { tough: 3, ..defender(4, 5) };
     let p = [us.shoot[0].clone()];
-    let att = Ctx { held: true, ..us.ctx.clone() };
+    let att = Ctx { held: true, ..us.ctx };
     let log = resolve_volley_with_tray(&[striker(&p, &[0], &[12], &att)], &big, "Target", 6.0, 6.0,
         true, true, true, true, &mut Tray::seeded(7)).log;
     assert!(log.iter().any(|l| l.contains("Ranged Slayer")), "{log:?}");
@@ -164,7 +164,7 @@ fn the_slayer_aura_of_gff_and_aofs_pays_on_a_hold_shot_from_199() {
         let big = Ctx { tough: 3, ..defender(4, 5) };
         let fire = |us: &UnitStatic, held: bool, dist: f64, seed: i64| {
             let p = [us.shoot[0].clone()];
-            let att = Ctx { held, ..us.ctx.clone() };
+            let att = Ctx { held, ..us.ctx };
             resolve_volley_with_tray(&[striker(&p, &[0], &[12], &att)], &big, "Target", dist, dist,
                 true, true, true, true, &mut Tray::seeded(seed)).wounds
         };
