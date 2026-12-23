@@ -448,7 +448,7 @@ static func applies(main) -> bool:
 ## (or "off") is the way back until the switch and the #172 guard are deleted. Tests set the entry per kind. CC-14a / one-core-cast K1:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
-const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers", "tag_target",
+const CHOICE_DEFAULT_ON := ["feat", "takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers", "tag_target",
 	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale"]
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
@@ -736,6 +736,37 @@ const CAP_CHARGE := 3
 const METERS_TO_INCHES := 39.3701
 
 
+## Offer the core a way to ask each human owner. Only the core knows which rules apply.
+static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if AiActRecorder.rules_epoch < 199 or not choice_enabled("feat") \
+			or (main.solo_ai_slots.is_empty() and not main._solo_engine_automatic()):
+		return []
+	var ids := {}
+	var ask := func(key, attack: String, rules: Array) -> void:
+		var owner = main.opr_army_manager.game_units.get(key)
+		if owner is GameUnit and not main._solo_is_ai_unit(owner):
+			for kind in rules:
+				ids["feat:%s:%s:%s" % [kind, attack, key]] = true
+	for e in transcript:
+		match str(e.get("t", "")):
+			"cast":
+				for key in e.get("targets", []):
+					ask.call(key, "cast%d" % int(e.get("seq", 0)), ["protection"])
+			"intent":
+				if e.has("charge"):
+					for key in [unit.unit_id, e.charge]:
+						ask.call(key, "melee", ["precision", "piercing", "protection"])
+				elif e.has("shoot"):
+					ask.call(unit.unit_id, "shoot", ["precision", "piercing"])
+					ask.call(e.shoot, "shoot", ["protection"])
+					for shot in e.get("split", []):
+						ask.call(shot.target, "shoot", ["protection"])
+	for e in transcript:
+		if e.get("t") == "choice":
+			ids.erase(e.get("id"))
+	return ids.keys()
+
+
 ## P4.0-6: the choices the step API may open for this activation, as their stable ids ([] = none). Only a choice whose
 ## switch is ON is built. The shot's Takedown pick is probed for every Takedown shooter: the core's `takedown_choice`
 ## decides whether 2+ options exist (host models, joined Heroes, the rules epoch) and an empty probe asks nothing where
@@ -747,7 +778,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		+ cast_wound_probes(main, transcript) + effect_wound_probes(main, unit, transcript) \
 		+ dangerous_wound_probes(main, unit, transcript) + reanimation_probes(main, unit, transcript) \
 		+ hero_morale_probes(main, unit, transcript) + tag_target_probes(main, unit, transcript) \
-		+ mind_control_probes(main, unit, transcript)
+		+ mind_control_probes(main, unit, transcript) + feat_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -1361,6 +1392,8 @@ static func _alloc_refusal(main, id: String) -> String:
 ## The sentence the fallback line and the owner's request use for a choice id.
 static func choice_purpose(id: String, transcript: Array = []) -> String:
 	match id.get_slice(":", 0):
+		"feat":
+			return "Use a once-per-game rule now or keep it for later"
 		"takedown_model":
 			return "Takedown model pick"
 		"wound_alloc":
@@ -1587,6 +1620,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				owner.unit_properties["hero_tests_morale"] = (option != "unit")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
+				if id.begins_with("feat:") and option == "use":
+					for member in [owner] + owner.get_attached_heroes():
+						landed["feat:" + member.unit_id] = true
 				if interference:
 					_land_interference(main, cx, transcript, id, int(option))
 			elif interference:
@@ -3540,7 +3576,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_pools(main, gu, d)
 		_land_piercing(main, gu, d)
 		_land_surprise(main, gu, d)
-		_land_feats(main, gu, d)
+		_land_feats(main, gu, d, done.has("feat:" + gu.unit_id))
 		_land_once_latches(main, gu, d)
 		_land_growth(main, gu, d)
 		_land_buffs(main, gu, d)
@@ -3888,20 +3924,22 @@ static func _cast_aimed_at(done: Dictionary, gu: GameUnit) -> bool:
 ## the ignore feats (the Protection Feat family) and, the same follow-up, the once-per-game shot feats the table's own
 ## `_solo_spend_shot_feats` spends (main.gd), each with that writer's flag and sentence; any other name is a core/table split
 ## nobody mapped yet (reported).
-static func _land_feats(main, gu: GameUnit, d: Dictionary) -> void:
+static func _land_feats(main, gu: GameUnit, d: Dictionary, announced := false) -> void:
 	for name in d.get("feats_used", []):
 		if ignore_feats_of(gu).has(str(name)):
 			if bool(gu.unit_properties.get(_ignore_flag(str(name)), false)):
 				continue
 			main._sync_unit_property(gu, _ignore_flag(str(name)), true)
-			main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s spends its once-per-game ignore roll" % [name, gu.get_name()], true)
+			if not announced:
+				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s spends its once-per-game ignore roll" % [name, gu.get_name()], true)
 			continue
 		if shot_feats_of(gu).has(str(name)):
 			var flag := SoloController.shot_feat_flag(str(name))
 			if bool(gu.unit_properties.get(flag, false)):
 				continue
 			main._sync_unit_property(gu, flag, true)
-			main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s spends its once-per-game feat on this attack" % [name, gu.get_name()], true)
+			if not announced:
+				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s spends its once-per-game feat on this attack" % [name, gu.get_name()], true)
 			continue
 		# Coverage ledger m2 (gf_811): the once-per-game Takedown bonus attack (Takedown Shot / Strike) closes the table's own latch
 		# (the raw rule name); the core's volley already named the extra attack, so no second line.
