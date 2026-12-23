@@ -1406,7 +1406,8 @@ class Run:
 
     def ambush_redeploy_scenario(self) -> None:
         """Ambush Re-Deployment online: the guest's unit ends its activation, only the guest is asked, the withdrawal
-        reaches the host, and the next round asks the guest to place it again; it stands on both tables."""
+        reaches the host, the unit waits on its tray on both tables, and the next round asks the guest to place it again; it
+        stands on both tables."""
         unit = "mp2_ar_guest"
         self.command_both("setup")
         self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
@@ -1423,6 +1424,8 @@ class Run:
         self.wait_condition(
             "the unit off both tables, round 2 and the guest asked to place it",
             lambda s: self.require_unit_value(s, unit, "in_reserve", True)
+            and self._unit(s, "host", unit).get("positions") == self._unit(s, "guest", unit).get("positions")
+            and all(abs(p[0]) > 0.7 or abs(p[2]) > 0.7 for p in self._unit(s, "host", unit).get("positions") or [[0, 0, 0]])
             and all(v.get("round") == 2 for v in s.values()) and s["guest"].get("reserve_prompt") is True,
             diagnostic=lambda s: "round=%r prompt=%r unit=%r" % (
                 {r: s[r].get("round") for r in s}, s["guest"].get("reserve_prompt"), {r: self._unit(s, r, unit) for r in s}))

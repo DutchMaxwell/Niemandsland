@@ -414,6 +414,7 @@ var opponent_list_missing := false   # the failure may precede the First Steps c
 var _ai_lists: AiLists = null               # where NACHTMAHR's lists come from (bundle, cache, CDN)
 var _solo_fast: bool = SoloGrade.load_fast_ai()   # local pacing preference across tables
 var _solo_auto_saves: bool = false           # A3 (NML-202): skip _solo_prompt_saves' dialog, roll straight to the tray
+var _redeploy_setup := preload("res://scripts/solo/redeploy_setup.gd").new()   # two humans' Re-Deployment before the start
 var _solo_batch: bool = false                # headless sweeps: instant (non-physics) dice + zero pacing holds (implies fast)
 var _solo_core_ai_h: int = 0                 # one-core P3 step 42: the AI activation's board before its move (0 = none)
 var _solo_core_shadow_h: int = 0             # C-3: NML_CORE_SHADOW=1 only - the same board for EVERY OPR AI unit (0 = none)
@@ -1640,7 +1641,11 @@ func _solo_ambush_redeploy_execute(gu: GameUnit) -> bool:
 	var due: int = solo_controller.ambush_redeploy_withdraw(gu, opr_army_manager.current_round)
 	if due <= 0:
 		return false
-	_solo_set_unit_visible(gu, false)
+	if _solo_is_ai_unit(gu):
+		_solo_set_unit_visible(gu, false)
+	else:
+		ReserveTray.park(solo_controller, gu)   # its player places it again, so it must be seen
+		_solo_set_unit_visible(gu, true)   # the other table: in reserve
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Ambush Re-Deployment: %s leaves the table (once per game) and returns at the start of round %d" % [
@@ -16065,6 +16070,7 @@ func _on_save_completed(path: String) -> void:
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table() -> void:
+	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
 	_solo_deploy_ui_hide()
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
@@ -18259,7 +18265,12 @@ func _deployment_gate_refuses_start() -> bool:
 			var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
 			_table_warn_deployment(own)
 			_vanguard.settle(own)
-		_set_aside_offtable_ambush()
+		_set_aside_offtable_ambush()   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
+		# two humans: the books' Re-Deployment is answered before the game starts (the engine's tables; host only online for now)
+		if solo_ai_slots.is_empty() and slot < 0 and _solo_engine_automatic():
+			_ensure_solo_controller()
+			if _redeploy_setup.refuses_start(self):
+				return true
 		return false
 	var message: String
 	var detail: String
@@ -18569,6 +18580,8 @@ func _on_start_game_pressed() -> void:
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
 	_deploy_down.clear()   # a new deployment counts its placements afresh
+	if phase != OPRArmyManager.GamePhase.PLAYING:
+		_redeploy_setup.reset(self)
 	_vanguard.preview(null)
 	_vanguard = VanguardPlacement.new(self)
 	_deploy_first_slot = 0
