@@ -36,3 +36,13 @@ static func note_ended_record(main: Node, record: Dictionary) -> void:
 
 static func ended_records(main: Node) -> Array:
 	return main._solo_ended_records
+
+
+## The other table asks to turn Rules automation on.
+static func receive_rules_proposal(main: Node, from_peer: int) -> void:
+	main._on_rules_proposal(from_peer)
+
+
+## The round-start recovery rolls of every Shaken unit that has such a rule.
+static func battleborn_recovery(main: Node) -> void:
+	await main._solo_battleborn_recovery()

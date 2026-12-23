@@ -1172,7 +1172,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
-			if faces.is_empty():
+			if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
 				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s roll cancelled — no wounds landed" % [name, victim.get_name()], ai)
 				break
 			supplied.append(faces)
