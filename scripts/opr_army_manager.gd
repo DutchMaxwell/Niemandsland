@@ -2275,6 +2275,8 @@ func get_game_unit(opr_unit: OPRApiClient.OPRUnit) -> GameUnit:
 
 ## Get GameUnit by unit_id
 func get_game_unit_by_id(unit_id: String) -> GameUnit:
+	if unit_id.ends_with("+") and game_units.has(unit_id.trim_suffix("+")):
+		return (game_units[unit_id.trim_suffix("+")] as GameUnit).pool   # a caster's accumulator tokens
 	return game_units.get(unit_id, null)
 
 

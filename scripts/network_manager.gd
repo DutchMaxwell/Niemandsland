@@ -2538,6 +2538,7 @@ func _build_via_runtime_factory(unit_dict: Dictionary, objects: Array, origin: S
 	if minted_id != wire_id:
 		army_manager.game_units.erase(minted_id)
 		unit.unit_id = wire_id
+		unit.initialize_caster_points()   # its second pool is named after the unit
 	army_manager.game_units[wire_id] = unit
 	# Each model takes the network_id its counterpart carries, matched by model_index.
 	var id_by_index: Dictionary = {}
