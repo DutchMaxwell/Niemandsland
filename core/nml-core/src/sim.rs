@@ -1282,19 +1282,20 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     }
     let backlash;
     let (attack, cast) = match source {
-        WoundSource::Terrain if def.regen_named && !def.groups_valid() =>
-            return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot),
-        WoundSource::Terrain => return crate::dice::regen_batch(wounds, 0, &def, &us.name, tray, &mut shot.rolls),
+        WoundSource::Terrain => ("dangerous", None),
         WoundSource::Weapon => ("hazardous", None),
         WoundSource::Spell(seq) => { backlash = format!("backlash{seq}"); (backlash.as_str(), Some(seq)) },
     };
     // Automatic play has no choice record. Later groups still share the first use.
-    let covered = shot.hazardous_protected.contains(&(host, cast));
+    let covered = source != WoundSource::Terrain && shot.hazardous_protected.contains(&(host, cast));
     def = with_protection(statics, state, host, attack, tray, def, covered);
+    if source == WoundSource::Terrain && def.regen_named && def.regen_feat == 0 && !def.groups_valid() {
+        return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot);
+    }
     let (left, rolled) = crate::dice::ignore_with_protection(wounds, 0, 0, &def, &us.name, tray, &mut shot.rolls);
     if rolled && !covered {
         finish_protection(statics, state, host, true, epoch, &def, tray);
-        shot.hazardous_protected.push((host, cast));
+        if source != WoundSource::Terrain { shot.hazardous_protected.push((host, cast)); }
     }
     left
 }
@@ -1802,7 +1803,9 @@ fn land_blast_spill(
     neighbours: &[usize], (d, mod_d): (f64, f64), melee: bool, wiper: usize, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
 ) -> Vec<(usize, i64, i64)> {
     let mut hit: Vec<(usize, i64, i64)> = Vec::new();
+    let protection = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     for (j, &nj) in neighbours.iter().enumerate() {
+        let mut covered = false;
         for s in spill {
             let h = s.hits.get(j).copied().unwrap_or(0);
             let Some((mi, _, att)) = parts.get(s.shooter) else { continue };
@@ -1821,7 +1824,13 @@ fn land_blast_spill(
             // Blast ignores cover, and so does every hit it spills; the skip says itself once, naming Blast.
             (p.ignores_cover, p.cover_rule) = (true, "Blast".into());
             let un = &statics[next.roster.profile[nj]];
-            let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(un, next, nj), statics, next, nj, false, seams.rules_epoch), statics, next, nj, seams), seams.rules_epoch);
+            let defense = if protection {
+                let attack = if melee { "melee" } else { "shoot" };
+                protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered)
+            } else {
+                ctx_live(ctx_of(un, next, nj), statics, next, nj, false, seams.rules_epoch)
+            };
+            let mut def = with_modifier_sum(with_cond_ap_state(defense, statics, next, nj, seams), seams.rules_epoch);
             stamp_blast_models(&mut def, next, nj, seams);
             def.side = next.player[nj];
             let owner = statics[next.roster.profile[*mi]].name.as_str();
@@ -1836,6 +1845,10 @@ fn land_blast_spill(
                 seams.tray_exact,
                 &|_| (false, false, "trooper".into(), 0, None), &|_, _| None, None, None, &[], tray,
             );
+            if protection && r.protection_rolled && !covered {
+                finish_protection(statics, next, nj, true, seams.rules_epoch, &def, tray);
+                covered = true;
+            }
             let before = (morale_alive(next, nj, seams), morale_wounds_left(next, nj, seams));
             let target_alive_before = combined_alive(next, nj, seams);
             let deadly: i64 = r.deadly_groups.iter().map(|d| d.0).sum();
@@ -3708,18 +3721,19 @@ pub(crate) fn offer_protection(state: &State, ti: usize, attack: &str, epoch: u3
 fn protection_defense(
     statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
 ) -> Ctx {
-    protection_defense_for(statics, state, ti, attack, matches!(attack, "melee" | "self_destruct"), epoch, tray)
+    protection_defense_for(statics, state, ti, attack, matches!(attack, "melee" | "self_destruct"), epoch, tray, false)
 }
 
 /// Roll Protection Feat after Regeneration and before Self-Repair. Its owner can decline it.
+#[allow(clippy::too_many_arguments)]
 fn protection_defense_for(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray, covered: bool,
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let def = ctx_live(base, statics, state, ti, melee, epoch);
-    with_protection(statics, state, ti, attack, tray, def, false)
+    with_protection(statics, state, ti, attack, tray, def, covered)
 }
 
 fn with_protection(
@@ -18642,7 +18656,7 @@ pub(crate) fn tray_effect_hits(
     if hits <= 0 {
         return (shot, 0, false);
     }
-    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray);
+    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray, false);
     let res = crate::dice::resolve_breath_attack_with_tray(hits, ap, &def, &ut.name, tray);
     if def.protection_choice.is_some() {
         finish_protection(statics, next, ti, res.caused > 0, seams.rules_epoch, &def, tray);

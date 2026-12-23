@@ -970,6 +970,8 @@ pub struct ShootResult {
     pub melee_spilled: Vec<(usize, i64, i64)>,
     /// Wounding Blast spill landings per `(attacker, neighbour)` in this activation, numbering `wound_alloc:<attacker>:<target>:blast:<k>`. Never absorbed.
     pub blast_alloc_n: Vec<(usize, usize)>,
+    /// An automatic spill only spends Protection if wounds actually reached its dice.
+    pub protection_rolled: bool,
     /// WAVE 3 — the family's alias/boost arm ACTUALLY lowered a save target
     /// this activation (main.gd's `ap < ap_before` guard), as read by
     /// `save_batch`; the orchestrators turn it into the rules-must-log line.
@@ -3355,7 +3357,9 @@ pub(crate) fn resolve_volley_with_pick_label(
         // the table's landing at the volley's end says the held-aside verdict even when no wound is left to ignore
         say_rule(tray, "ignore", def.side, || format!("{def_owner} — {}", def.regen_note));
     }
-    out.wounds = ignore_batch(regenable, regen_proof, regen_joined, def, def_owner, tray, &mut out.rolls);
+    let (left, rolled) = ignore_with_protection(regenable, regen_proof, regen_joined, def, def_owner, tray, &mut out.rolls);
+    out.wounds = left;
+    out.protection_rolled |= rolled;
     out
 }
 
@@ -3376,7 +3380,8 @@ fn push_deadly_groups(out: &mut ShootResult, w: i64, x: i64, ignores_regen: bool
             if wiped.is_some_and(|f| f(out)) {
                 break;
             }
-            let post = regen_batch(x, if bypass_flag { x } else { 0 }, def, def_owner, tray, &mut out.rolls);
+            let (post, rolled) = ignore_with_protection(x, 0, if bypass_flag { x } else { 0 }, def, def_owner, tray, &mut out.rolls);
+            out.protection_rolled |= rolled;
             // A wound whose X are all ignored still takes its pick (the table's `deadly_pick` runs before the ignore roll, so the "finish the
             // already-wounded Tough model first" count includes it): an x = 0 group lands nothing and only counts the forced pick.
             out.deadly_groups.push((1, post));
