@@ -792,3 +792,53 @@ func test_feat_probes_cover_effect_hit_attacks_for_human_owners() -> void:
 			{"t": "choice", "id": "feat:protection:breath:%s" % a.unit_id, "option": "keep"}]
 		assert_array(CoreActivation.pending_choices(_main, a, answered)).not_contains(["feat:protection:breath:%s" % a.unit_id])
 		assert_array(CoreActivation.pending_choices(_main, a, answered)).contains(["feat:protection:storm:%s" % a.unit_id])
+
+
+func test_protection_reaches_the_neighbour_and_the_walker() -> void:
+	for seat in ["solo", "hotseat", "online"]:
+		_seat(seat)
+		var guard := _unit(1, "Neighbour", 0.0, {"game_system": "gff"})
+		var target := _unit(1, "Target", 1.0, {"game_system": "gff"})
+		var gun := _unit(2, "Gunner", 12.0, {"game_system": "gff"})
+		var actions := {
+			"shoot": {"t": "intent", "shoot": target.unit_id},
+			"melee": {"t": "intent", "charge": target.unit_id},
+			"cast0": {"t": "cast", "seq": 0, "targets": [target.unit_id]},
+			"dangerous": {"t": "intent"},
+		}
+		for attack in actions:
+			var e: Dictionary = actions[attack]
+			var id := "feat:protection:%s:%s" % [attack, guard.unit_id]
+			assert_array(CoreActivation.feat_probes(_main, gun, [e])).contains([id])
+			assert_array(CoreActivation.feat_probes(_main, gun, [e, {"t": "choice", "id": id, "option": "keep"}])).not_contains([id])
+
+
+func test_dangerous_protection_asks_once_and_lands_the_spend(accept: bool, test_parameters := [[true], [false]]) -> void:
+	_seat("hotseat")
+	var guard := _unit(1, "Guard", 12.0, {"game_system": "aof", "faction_folder": "saurians",
+		"models": 3, "rules": ["Protection Feat"]})
+	SoloHarness.fast(_main, true)
+	SoloHarness.auto_saves(_main, true)
+	SoloHarness.instant(_main, false)
+	# The human terrain die is physical. Only the save after answering uses the seeded tray.
+	var tray = _main.dice_roller_control
+	tray.roll_started.connect(func(): tray.show_faces.call_deferred([1]), CONNECT_ONE_SHOT)
+	assert_bool(SkirmishTable.next_dice(_main, [5])).is_true()
+	var done := {}
+	var run := func() -> void:
+		done["r"] = await CoreActivation.run_dangerous(_main, guard, 1)
+	run.call()
+	var asked := 0
+	var deadline := Time.get_ticks_msec() + 5000
+	while not done.has("r") and Time.get_ticks_msec() < deadline:
+		for card in _main.get_children():
+			if card is PromptCard and not card.is_queued_for_deletion() and card.title.ends_with("Protection Feat"):
+				asked += 1
+				card.animate = false
+				SoloHarness.instant(_main, true)
+				card.resolve(accept)
+		await get_tree().process_frame
+	assert_int(asked).is_equal(1)
+	assert_int(done.get("r", {}).get("wounds_landed", -1)).is_equal(0 if accept else 1)
+	assert_bool(bool(guard.unit_properties.get("ignore_feat_used_protection_feat", false))).is_equal(accept)
+	await _runner.simulate_frames(2)
