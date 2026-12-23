@@ -397,8 +397,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			"shaken": u.is_shaken,
 			"fatigued": u.is_fatigued,
 			"activated": u.is_activated,
-			"casts": u.casts_current, "lends": u.pool.casts_current if u.pool != null else 0,
-		}
+			"casts": u.casts_current,
+		}.merged({"lends": u.pool.casts_current} if u.pool != null else {})   # as the core writes it: only with a second pool
 		# AoF: Regiments pose from the tray's layout (`RegimentTray.core_pose`).
 		if not dormant and not positions.is_empty() and str(u.unit_properties.get("game_system", "")) == "aofr":
 			var raw_reg: Variant = army.regiments.get(u.unit_id) if army.regiments is Dictionary else null
