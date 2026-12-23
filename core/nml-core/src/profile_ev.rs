@@ -52,7 +52,6 @@ fn attacker(att: &Fields, profile: &Fields, rules_epoch: u32) -> Ctx {
     Ctx {
         quality: int(att, "quality", 4),
         models: int(att, "models", 1),
-        target_closest: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && flag(att, "target_closest"),
         fatigued: flag(att, "fatigued"),
         // `AiEv.profile_ev` reads Furious off the weapon or the unit; the engine stamps only the unit.
         furious: flag(att, "furious") || flag(profile, "furious"),
@@ -215,10 +214,11 @@ fn weapon(profile: &Fields, def: &Ctx, dist_in: f64, rules_epoch: u32, cond_ap: 
 fn attack_of(profile: &Fields, att: &Fields, def: &Fields, dist_in: f64, charging: bool, rules_epoch: u32)
         -> (ShootProfile, i64, Ctx, Ctx) {
     let melee = int(profile, "range", 0) <= 0;
-    let a = attacker(att, profile, rules_epoch);
+    let mut a = attacker(att, profile, rules_epoch);
     let d = defender(def, dist_in, melee, charging, rules_epoch);
     let cond_ap = cond_ap_resolved(profile, def, &d, dist_in, charging);
     let p = weapon(profile, &d, dist_in, rules_epoch, cond_ap);
+    if p.shred_aura { a.target_closest = flag(def, "attacker_closest"); }
     (p, int(profile, "attacks", 0).max(0), a, d)
 }
 

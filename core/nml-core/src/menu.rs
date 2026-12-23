@@ -297,6 +297,7 @@ pub fn best_shoot(
         att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         // HOLD+shoot leg: the shot follows a Hold (SHO-06e reads `held` for the Artillery +1).
         att.held = true;
+        att.target_closest = warbound_target(state, us, i, e, sc);
         let def = ctx_live(ctx_of(ut, state, e), statics, state, e, false, rules_epoch);
         let ev = shoot_ev(&us.shoot, &sc.keep, &sc.attacks, &att, &def, d);
         if ev > best_ev {
@@ -312,6 +313,13 @@ pub fn best_shoot(
 /// Who Can Shoot), read like the sight where the unit stands now. The arc follows the unit's own epoch, as `holds_only`.
 fn offers_shot(state: &State, us: &UnitStatic, i: usize, e: usize, tuning: Tuning) -> bool {
     state.sees_idx(i, e) && (!tuning.shoot_los || state.los_clear(i, e)) && crate::regiment::front_arc_open(state, i, e, us.rules_epoch)
+}
+
+fn warbound_target(s: &State, us: &UnitStatic, i: usize, e: usize, sc: &Scratch) -> bool {
+    if !sc.keep.iter().any(|&k| us.shoot[k].shred_aura) { return false; }
+    let range = sc.keep.iter().map(|&k| us.shoot[k].range as f64).fold(0.0, f64::max);
+    crate::sim::closest_valid_target(s, i, e, us.rules_epoch,
+        |t| crate::sim::valid_shot_target(s, i, t, range, us.rules_epoch))
 }
 
 /// Every visible enemy `best_shoot` would accept (same gates, same strict `ev > 0` bar), best EV first, stable on
@@ -344,6 +352,7 @@ pub fn ranked_shoots(
         att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         // HOLD+shoot leg: the shot follows a Hold (SHO-06e reads `held` for the Artillery +1).
         att.held = true;
+        att.target_closest = warbound_target(state, us, i, e, sc);
         let def = ctx_live(ctx_of(ut, state, e), statics, state, e, false, rules_epoch);
         let ev = shoot_ev(&us.shoot, &sc.keep, &sc.attacks, &att, &def, d);
         if ev > 0.0 {
@@ -392,6 +401,11 @@ pub(crate) fn best_shoot_from(
 ) -> Option<usize> {
     let us = &statics[state.roster.profile[unit]];
     let (mut best, mut best_ev) = (None, 0.0f64);
+    let after = us.shoot.iter().any(|p| p.shred_aura).then(|| {
+        let mut next = state.clone();
+        next.positions[unit] = moved.to_vec();
+        next
+    });
     for e in enemy_keys(state, unit) {
         if !offers_shot(state, us, unit, e, tuning) {
             continue;
@@ -405,7 +419,8 @@ pub(crate) fn best_shoot_from(
         if tuning.reach_only {
             crate::sim::reach_rescale(us, state.alive[unit], moved, &state.positions[e], 0.0, sc);
         }
-        let att = ctx_live(ctx_of(us, state, unit), statics, state, unit, false, CURRENT_RULES_EPOCH);
+        let mut att = ctx_live(ctx_of(us, state, unit), statics, state, unit, false, CURRENT_RULES_EPOCH);
+        if let Some(s) = &after { att.target_closest = warbound_target(s, us, unit, e, sc); }
         let def = ctx_live(
             ctx_of(&statics[state.roster.profile[e]], state, e), statics, state, e, false, CURRENT_RULES_EPOCH,
         );
