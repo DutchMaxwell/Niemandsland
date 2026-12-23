@@ -5253,10 +5253,10 @@ fn stamp(
             let fits = |h: &&PrimitiveHit| facet_applies(h.melee_only, h.shooting_only, sp.range);
             let plain = |h: &PrimitiveHit| h.name.strip_suffix(" Aura").unwrap_or(&h.name) == kind;
             if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !sp.shred_aura
-                && shred_hits.iter().filter(fits).any(|h| plain(h))
+                && shred_hits.iter().filter(fits).any(plain)
             {
                 sp.shred = true;
-                if !plain_shred && shred_hits.iter().filter(fits).all(|h| plain(h)) {
+                if !plain_shred && shred_hits.iter().filter(fits).all(plain) {
                     sp.shred_alias = false;
                     sp.shred_name = kind.into();
                 }
