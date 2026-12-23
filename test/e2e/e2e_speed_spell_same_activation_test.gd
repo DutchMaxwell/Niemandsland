@@ -77,6 +77,37 @@ func test_the_move_after_the_speed_spell(sys: String, seat: String, cap: int, in
 	assert_float((_seer.models[0] as ModelInstance).node.global_position.x / INCH).is_equal_approx(-20.0 + inches, 0.2)
 
 
+func _speed_records() -> int:
+	return (_t.main._solo_spell_mods.get(_mover.get_instance_id(), []) as Array).filter(
+		func(r: Dictionary) -> bool: return str(r["spell"]) == SPELLS[str(_mover.unit_properties["game_system"])][1]).size()
+
+
+## Cast after the move, before attacking: this move is over, so the spell waits. The End keeps it, one line says so, and the
+## unit's activation of the next round moves with it and spends it.
+@warning_ignore("unused_parameter")
+func test_a_speed_spell_after_the_move_waits_for_the_next_one(sys: String, seat: String, test_parameters := [
+		["gf", "H"], ["gff", "H"], ["aof", "H"], ["aofs", "H"], ["gff", "S"], ["gff", "O"], ["gff", "G"]]) -> void:
+	await _ready_seer(sys, seat, false)
+	assert_float(await _moved(5.0, CoreActivation.CAP_ADVANCE)).is_equal_approx(5.0, 0.2)
+	_six()
+	await SoloHarness.cast(_t.main, _seer, SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1]), [_seer])
+	assert_int(_speed_records()).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	await _t.end(_seer)
+	var log := "\n".join(_t.lines)
+	assert_int(_t.count("%s on Seer: cast after the move, it counts for the next one" % SPELLS[sys][1])).override_failure_message(log).is_equal(1)
+	var consumed := "\"%s\" on Seer is consumed (applies once)" % SPELLS[sys][1]
+	assert_int(_t.count(consumed)).override_failure_message(log).is_equal(0)
+	assert_int(_speed_records()).override_failure_message(log).is_equal(1)
+	if seat != "H":
+		return
+	await _t.main._do_next_round(1)
+	assert_bool(await _t.start(_seer)).is_true()
+	assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
+	await _t.end(_seer)
+	assert_int(_t.count(consumed)).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_int(_speed_records()).is_equal(0)
+
+
 ## A Hero casts on the squad it has joined: the squad moves with the bonus.
 func test_a_joined_hero_speeds_its_squad() -> void:
 	await _ready_seer("aof", "H", true, true)
