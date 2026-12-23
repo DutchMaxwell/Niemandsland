@@ -301,9 +301,28 @@ pub fn step_surprise(
         }
         None
     };
+    // The wounds and who tests morale: asked before the roll they come before.
+    let asked_before = |limit: usize| -> Option<SurpriseStep> {
+        for c in &wound_choices {
+            let Some((at, options, owner)) = &c.reached else { continue };
+            if *at > limit { continue; }
+            if let Some(bad) = &c.bad { return Some(SurpriseStep::Refused(bad.clone())); }
+            if c.answer.is_none() && !automatic(&c.id) {
+                return Some(SurpriseStep::NeedChoice { id: c.id.clone(), options: options.iter().map(|s| format!("slot:{s}")).collect(),
+                    owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone() });
+            }
+        }
+        for c in back_choices.iter().filter(|c| c.answer.is_none() && !automatic(&c.id)) {
+            let Some((at, owner)) = &c.reached else { continue };
+            if *at > limit { continue; }
+            return Some(SurpriseStep::NeedChoice { id: c.id.clone(), options: vec!["hero".into(), "unit".into()], owner: owner.clone(),
+                lines: c.lines.clone(), landings: c.landings.clone() });
+        }
+        None
+    };
     match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, owner_unit, lines, landings } => {
-            if let Some(ask) = free_before(index) { return ask; }
+            if let Some(ask) = free_before(index).or_else(|| asked_before(index)) { return ask; }
             // The burst die names no roller unit (`tray.name_next` only): it is the bearer's side - the chain member named
             // `owner`, else the activating unit.
             let owner_key = owner_unit.map(|u| state.key(u).to_string()).unwrap_or_else(|| {
@@ -314,18 +333,7 @@ pub fn step_surprise(
         }
         Step::Refused { reason, .. } => SurpriseStep::Refused(reason),
         Step::Done((next, _), lines, landings) => {
-            if let Some(ask) = free_before(usize::MAX) { return ask; }
-            for c in wound_choices {
-                let Some((_, options, owner)) = c.reached else { continue };
-                if let Some(bad) = c.bad { return SurpriseStep::Refused(bad); }
-                if c.answer.is_none() && !automatic(&c.id) {
-                    return SurpriseStep::NeedChoice { id: c.id, options: options.iter().map(|s| format!("slot:{s}")).collect(), owner, lines: c.lines, landings: c.landings };
-                }
-            }
-            for c in back_choices.into_iter().filter(|c| c.answer.is_none() && !automatic(&c.id)) {
-                let Some((_, owner)) = c.reached else { continue };
-                return SurpriseStep::NeedChoice { id: c.id, options: vec!["hero".into(), "unit".into()], owner, lines: c.lines, landings: c.landings };
-            }
+            if let Some(ask) = free_before(usize::MAX).or_else(|| asked_before(usize::MAX)) { return ask; }
             let latched = (0..next.units()).filter(|&u| next.surprise_attack_used[u] && !state.surprise_attack_used[u]).map(|u| next.key(u).to_string()).collect();
             SurpriseStep::Done { state: Box::new(next), landings, lines, latched }
         }
@@ -632,7 +640,9 @@ mod tests {
         let faces = [vec![6, 6], vec![1, 1], vec![3]];
         let run = |rules_epoch: u32, answers: &[(String, String)]| step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], answers,
             Seams { rules_epoch, human_seats: 1 << 1, ..v36() }, &faces);
-        let first = run(crate::acts::EPOCH_199_MARK_GRANTS, &[]);
+        // Asked before the morale die: only the hits and the saves are thrown.
+        let first = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[],
+            Seams { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, human_seats: 1 << 1, ..v36() }, &faces[..2]);
         let SurpriseStep::NeedChoice { id, owner, .. } = first else { panic!("expected the Hero question, got {first:?}") };
         assert_eq!((id.as_str(), owner.as_str()), ("hero_morale:b", "b"));
         for (option, shaken) in [("hero", false), ("auto", false), ("unit", true)] {
