@@ -16248,7 +16248,7 @@ func _on_load_completed(object_count: int) -> void:
 		_on_solo_round_advanced(pending_round)
 		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
 		await _solo_start_round_and_open()
-	elif reply != null:
+	elif reply != null or _solo_alternation_active():   # no restart: the computer may owe its turn all the same
 		await _solo_pump(reply)
 
 
