@@ -109,7 +109,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
 	"hit_and_run_round", "strafe_round", "shot_round",
-	"activated_via_coordinate", "disembarked_round", "reanimated_round",
+	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round",
 	"spawn_offered_round", "spawn_spent",   # per model and rule
 	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
 	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
