@@ -1178,7 +1178,7 @@ pub(crate) fn say_armor(tray: &mut Tray, def: &Ctx, name: &str) {
 /// `Tray::say` never builds this text on a seeded tray.
 pub(crate) fn say_shielded(tray: &mut Tray, def: &Ctx, name: &str) {
     let Some((rule, mut bonus)) = shielded_label(def) else { return };
-    if def.grounded_defense && def.in_cover && def.shielded_alias == ShieldedAlias::None {
+    if def.grounded_defense && def.beside_terrain() && def.shielded_alias == ShieldedAlias::None {
         say_rule(tray, "shielded", def.side, || format!("{name} has Grounded Defense: +1 Defense near terrain"));
         bonus -= 1;
     }
@@ -1729,6 +1729,8 @@ fn save_batch(
         let bonus = p.shred_ones_wound_bonus.max(1);
         let shreds = shred_faces(&faces, &reroll, shred_low.max(1), target);
         let wound = shreds * bonus;
+        // The auras' grant pays under its own name, not as the weapon's Shred.
+        let (aura, kind) = (p.shred_aura || p.shred_granted, if p.range > 0 { "Shred when Shooting" } else { "Shred in Melee" });
         if shreds > 0 {
             // The table's line (`save_batch`): the widened window names its Boost, the plain one the rule that pays the 1s.
             let s = if shreds == 1 { "" } else { "s" };
@@ -1738,7 +1740,7 @@ fn save_batch(
             } else {
                 // Without the unit's rule (Warbound off its closest target) the weapon's own Shred pays, under its own name.
                 let own = p.shred_name.is_empty() || (p.shred_alias && !shred_alias_dice);
-                let name = if own && p.shred_aura { "Shred when Shooting" } else if own { "Shred" } else { p.shred_name.as_str() };
+                let name = if own && aura { kind } else if own { "Shred" } else { p.shred_name.as_str() };
                 say_rule(tray, "shred", def.side, || format!("{name}: {shreds} Defense roll{s} of 1 → +{shreds} wound{s}"));
             }
         }
@@ -1752,8 +1754,8 @@ fn save_batch(
         let own = if p.shred_stacks && p.shred_alias && shred_alias_dice { shred_faces(&faces, &reroll, 1, target) } else { 0 };
         if own > 0 {
             let s = if own == 1 { "" } else { "s" };
-            let line = if p.shred_aura {
-                format!("Shred when Shooting: {own} Defense roll{s} of 1 → +{own} wound{s}")
+            let line = if aura {
+                format!("{kind}: {own} Defense roll{s} of 1 → +{own} wound{s}")
             } else {
                 format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name)
             };
@@ -3666,7 +3668,7 @@ fn mobile_artillery_mod(att: &Ctx, mod_dist_in: f64) -> i64 {
 /// read, the centre-probe stand-in for the table's majority-of-models gate,
 /// the earlier test for terrain coverage). 0 = silent.
 fn grounded_precision_mod(att: &Ctx) -> i64 {
-    if att.grounded_precision_hit != 0 && att.in_cover {
+    if att.grounded_precision_hit != 0 && att.beside_terrain() {
         att.grounded_precision_hit
     } else {
         0
@@ -4332,12 +4334,13 @@ pub fn resolve_melee_leg_wipe(
             // volley leg's twin (main.gd:8372-8387).
             // SHO-18 (rules 3.6): a Shred ALIAS pays only on a charge over 6"; a strike-back pays nothing.
             let shred_alias_fires = shred_alias_dice
-                && (!p.alias_gate || (p.shred_any_distance && charging)
+                && (!p.alias_gate || (p.shred_any_distance && (charging || p.shred_strike_back))
                     || if p.shred_closest { charging && sh.att.target_closest } else { charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN });
             if p.shred_alias && p.alias_gate && shred_alias_fires && p.shred_ones_wound_bonus > 0 {
                 let name: &str = if p.shred_ones_rule.is_empty() { "Shred" } else { p.shred_ones_rule.as_str() };
                 if p.shred_any_distance {
-                    out.log.push(format!("{}: charge — unmodified 1s take +1 wound at any distance", name));
+                    let how = if charging { "charge" } else { "strike-back" };
+                    out.log.push(format!("{}: {how} — unmodified 1s take +1 wound at any distance", name));
                 } else if p.shred_closest {
                     out.log.push(format!("{}: charged the closest enemy — unmodified 1s take +1 wound", name));
                 } else {

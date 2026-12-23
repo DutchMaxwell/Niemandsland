@@ -71,6 +71,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         shaken: vec![false; 2],
         fatigued: vec![false; 2],
         in_cover: vec![false; 2],
+        near_terrain: Vec::new(),
         aircraft: vec![false; 2],
         dormant: vec![false; 2],
         dormant_models: vec![0; 2],
