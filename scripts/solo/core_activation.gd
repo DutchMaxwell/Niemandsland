@@ -813,7 +813,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 		# Split fire: every target is asked what a single one is, under the core's group number (the targets' order in the split).
 		var aims: Array = e.get("split", []).reduce(func(seen: Array, shot: Dictionary) -> Array: return seen if shot.target in seen else seen + [shot.target], [])
 		for g in aims.size():
-			ids += pending_choices(main, unit, transcript + [{"t": "intent", "shoot": aims[g], "group": g}]).filter(func(id: String) -> bool: return id not in ids)
+			ids += pending_choices(main, unit, transcript + [{"t": "intent", "shoot": aims[g], "group": g}], h).filter(func(id: String) -> bool: return id not in ids)
 		if not aims.is_empty():
 			return ids
 		if choice_enabled("versatile_defense"):

@@ -252,9 +252,10 @@ func test_a_split_offers_what_two_single_shots_offer() -> void:
 	for u: GameUnit in [_near, _far]:
 		for pool: String in POOLS:
 			u.unit_properties[pool] = 1
+	var h := CoreActivation.capture(_t.main, true)   # the live board: every target of a split is asked about it
 	var ids := func(shoot: GameUnit, order: Array) -> Array:
 		var aim := order.map(func(u: GameUnit) -> Dictionary: return {"member": "Gunners", "weapon": "Rifle", "target": u.unit_id})
-		var found := CoreActivation.pending_choices(_t.main, _att, [{"t": "begin"}, {"t": "intent", "kind": 0, "shoot": shoot.unit_id, "split": aim}])
+		var found := CoreActivation.pending_choices(_t.main, _att, [{"t": "begin"}, {"t": "intent", "kind": 0, "shoot": shoot.unit_id, "split": aim}], h)
 		found.sort()
 		return found
 	var pick := "takedown_model:%s:" % _att.unit_id
@@ -269,3 +270,6 @@ func test_a_split_offers_what_two_single_shots_offer() -> void:
 	for pool: String in POOLS:
 		assert_array(want).contains(["spot_markers:%s:%s%s" % [_att.unit_id, _far.unit_id, POOLS[pool]]])
 	assert_array(ids.call(_far, [_near, _far])).is_equal(want)
+	var core: Object = (_t.main.solo_controller as SoloController)._core_node_ready()
+	assert_str(str(core.last_error())).override_failure_message("a probe asked about a board that is not there").not_contains("is not live")
+	core.release(h)
