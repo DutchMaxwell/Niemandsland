@@ -78,6 +78,14 @@ fn a_range_spell_on_the_enemy_lengthens_the_shot_at_it_not_its_own() {
     fires(&st, "a", "b");
     let log = said.borrow().join("\n");
     assert!(log.contains("spell: ") && log.contains("+6\" reach on"), "the applied spell names itself: {log}");
+    assert!(!log.contains("Increased Shooting Range Mark"), "no line of a rule nobody has: {log}");
+    // With the mark on the same unit, 34" needs both, and each line carries its own inches.
+    st.buffs[2].push(on_the_enemy(crate::mods::RANGE_MARK_GRANT, "shooting", 0));
+    st.positions[2] = (0..3).map(|i| [(34.0 + f64::from(i) * 0.02) * IN2M, 0.0, 0.0]).collect();
+    assert!(fires(&st, "a", "b"), "24 + 6 + 6 reaches 34\"");
+    let log = said.borrow().join("\n");
+    assert!(log.contains("Increased Shooting Range Mark: ") && log.contains("spell: "), "both name themselves: {log}");
+    assert!(!log.contains("+12\""), "neither line carries the other's inches: {log}");
 }
 
 /// Crack Spirits and the like: the picked enemy itself is Unwieldy, so it strikes last when it charges.

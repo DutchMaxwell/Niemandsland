@@ -2133,7 +2133,7 @@ pub(crate) fn resolve_volley_with_pick_label(
                 let p = &sh.profiles[pi];
                 let printed = p.range as f64 + p.reach_bonus_in.max(sh.att.granted_reach_in);
                 let reach = if def.ranged_shrouding && !unstop_reach(sh.att, p) { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
-                sh.att.strafe_volley || (p.range > 0 && reach + def.range_mark_in >= sh.att.member_gap_in.unwrap_or(dist_in).ceil())
+                sh.att.strafe_volley || (p.range > 0 && reach + def.range_mark_in + def.range_spell_in >= sh.att.member_gap_in.unwrap_or(dist_in).ceil())
             })
     };
     if shooters.first().is_some_and(|sh| sh.att.unpredictable_shooting && shooters.iter().any(&fires)) {
@@ -2299,7 +2299,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // WAVE 3 MARK (`acts::rule_on` inside `ctx_live`, EPOCH_6_TABLE_RULES):
         // the target's live "+6\" shooting range" record extends the reach the
         // range gate tests — `ctx_of` (the EV imagination) leaves it 0.
-        reach += def.range_mark_in;
+        reach += def.range_mark_in + def.range_spell_in;
         if !att.strafe_volley && (p.range <= 0 || reach < reach_gate) {
             continue;
         }

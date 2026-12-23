@@ -7436,7 +7436,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             INCREASED_SHOOTING_RANGE_MARK_IN
         } else {
             0.0
-        } + spell_reach_vs(state, i, rules_epoch).0;
+        };
+        c.range_spell_in = spell_reach_vs(state, i, rules_epoch).0;
     }
     // Wave 3 — the Shielded-family coverage legs (main.gd:5506-5525's
     // save-time read, granted half), gated on `EPOCH_6_TABLE_RULES` (frozen
@@ -17412,7 +17413,7 @@ fn resolve_with(
                                             let unstop = rule_on(seams.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)
                                                 && (p.unstoppable || granted_unstop);
                                             let shrunk = if def.ranged_shrouding && !unstop { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
-                                            if (dm..host_gap).contains(&(shrunk + def.range_mark_in)) {
+                                            if (dm..host_gap).contains(&(shrunk + def.range_mark_in + def.range_spell_in)) {
                                                 let line = format!("Shooting Range: {} fires {} - range is measured to the nearest model of {} ({dm:.1}\" away)", um.name, p.name, ut_g.name);
                                                 say_rule(tray, "shooting_range", next.player[si], || line.clone());
                                                 shot.log.push(line);
