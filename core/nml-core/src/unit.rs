@@ -1202,6 +1202,8 @@ pub struct ShootProfile {
     /// AIG-G2 (rules 3.6, read from `EPOCH_73_V36`): the weapon carries Imprecise — -1 to hit.
     pub imprecise: bool,
     pub surge: bool,
+    /// The weapon's own printed Surge, kept apart from an alias that stamps `surge` on the same profile.
+    pub surge_own: bool,
     /// SHO-18: the alias name that stamped `surge` ("" = the weapon's own Surge).
     pub surge_alias_rule: String,
     /// Army books 3.6.1 (`"closest": true` on the alias's `next` row): the alias pays only when the attack goes at the
@@ -1493,6 +1495,18 @@ pub struct ShootProfile {
 }
 
 impl ShootProfile {
+    /// `EPOCH_199_MARK_GRANTS` — the weapon's own Surge beside a differently named extra-hit rule: two rules, each pays its 6s
+    /// (GF Advanced Rules v3.6.1: only the same rule does not stack). A "Surge when ..." grant IS Surge and adds nothing.
+    pub fn own_surge_beside(&self, rules_epoch: u32) -> bool {
+        self.surge_own && !self.surge_alias_rule.is_empty() && !self.surge_alias_rule.starts_with("Surge")
+            && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+    }
+
+    /// The battle-log line of that second rule: `n` extra hits from the weapon's own Surge.
+    pub(crate) fn own_surge_line(n: i64) -> String {
+        format!("Surge: +{n} hit{} (unmodified 6s, the weapon's own Surge)", if n == 1 { "" } else { "s" })
+    }
+
     /// `AiShooting._merge_signature` ai_shooting.gd:81-89 — every key except the
     /// two summable ones. Compared field by field instead of stringified; the
     /// stamped facets are still at their defaults when this runs.
@@ -1511,6 +1525,7 @@ impl ShootProfile {
             && self.precise == o.precise
             && self.imprecise == o.imprecise
             && self.surge == o.surge
+            && self.surge_own == o.surge_own
             && self.rending == o.rending
             && self.bane == o.bane
             && self.thrust == o.thrust
@@ -2125,6 +2140,7 @@ fn base_profile(w: &Weapon, attacks: i64, range_in: i64) -> ShootProfile {
         precise: weapon_has(w, "Precise"),
         imprecise: weapon_has(w, "Imprecise"),
         surge: weapon_has(w, "Surge"),
+        surge_own: weapon_has(w, "Surge"),
         rending: weapon_has(w, "Rending"),
         // Lacerate is a straight data-alias of Bane — ai_shooting.gd:126-129.
         bane: weapon_has(w, "Bane") || weapon_has(w, "Lacerate"),

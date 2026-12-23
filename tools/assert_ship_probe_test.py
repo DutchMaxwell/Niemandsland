@@ -21,7 +21,7 @@ _SPEC.loader.exec_module(asp)
 SHA = "bb5568f646d97295b9f460254305ef6d18a9e830924a984b237651116b1e5e36"
 REPORT = {"arch": "arm64", "brain_sha": SHA, "class_present": True, "core_calls": 1,
           "core_enabled": True, "declines": "{  }", "ok": True, "os": "macOS",
-          "picked": True, "planner": True}
+          "picked": True, "planner": True, "rule_questions": 22, "rule_red": []}
 
 
 def _log(report=None, opponent="opponent: erlkoenig brain=onnx bb5568f6 top_k=10 horizon=3 move=core",
@@ -53,6 +53,13 @@ def test_a_false_leg_fails():
 def test_zero_core_calls_or_empty_sha_fails():
     assert any("core_calls" in p for p in _check(_log({**REPORT, "core_calls": 0})))
     assert any("brain_sha" in p for p in _check(_log({**REPORT, "brain_sha": ""})))
+
+
+def test_a_rule_question_lost_by_a_bare_instance_fails():
+    assert any("reserve_claim" in p for p in _check(_log({**REPORT, "rule_red": ["reserve_claim"]})))
+    # a probe that never asked must not read as clean
+    assert any("rule files" in p for p in _check(_log({**REPORT, "rule_questions": 0})))
+    assert any("rule files" in p for p in _check(_log({k: v for k, v in REPORT.items() if k != "rule_red"})))
 
 
 def test_wrong_architecture_or_os_fails():

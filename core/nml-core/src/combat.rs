@@ -950,6 +950,9 @@ pub(crate) fn profile_ev_with_regen(
     if p.surge && alias_fires && !fatigue_mutes {
         hits += attacks_f * SIX_P;
     }
+    if p.own_surge_beside(att.rules_epoch) && !fatigue_mutes {
+        hits += attacks_f * SIX_P;
+    }
     // Block B6's extra-ATTACK-DIE Surge siblings (`p.surge_attack` /
     // `surge_attack_low`) are deliberately NOT read here — `ai_ev.gd:352`'s
     // `profile_ev` never reads `surge_attack` either, so the EV imagination

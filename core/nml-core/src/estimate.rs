@@ -395,9 +395,17 @@ pub fn stamp_profile_basics(
     }
     if unit.printed.iter().any(|r| r.trim() == "Ferocious") {
         for p in profiles.iter_mut() {
+            remember_own_surge(p, rules_epoch);
             p.set("surge", Value::Bool(true));
             p.set("surge_alias", Value::Bool(true));
         }
+    }
+}
+
+/// `EPOCH_199_MARK_GRANTS`: a weapon's own Surge is remembered before an alias stamps `surge_alias` over it, so both pay.
+fn remember_own_surge(p: &mut Fields, rules_epoch: u32) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && p.bool("surge", false) && !p.bool("surge_alias", false) {
+        p.set("surge_own", Value::Bool(true));
     }
 }
 
@@ -438,8 +446,12 @@ pub fn stamp_profile_surge(
                 p.set("surge_attack", Value::Bool(true));
                 p.set("surge_attack_rule", Value::String(name.clone()));
             } else {
+                remember_own_surge(p, rules_epoch);
                 p.set("surge", Value::Bool(true));
                 p.set("surge_alias", Value::Bool(true));
+                if name.starts_with("Surge") && p.bool("surge_own", false) {
+                    p.set("surge_own", Value::Bool(false));
+                }
                 p.set(
                     "bonus_hits_per_six",
                     Value::from(e.param_i("bonus_hits_per_six", 1)),
