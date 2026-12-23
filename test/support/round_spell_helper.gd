@@ -12,6 +12,11 @@ static func place_mixed_records(main: Node, unit: GameUnit) -> void:
 		{"modifier": {"hit_mod": 1}, "beneficiary": "attackers", "duration": "game"})
 
 
+## `unit` holds a rule that `spell` lent it once.
+static func place_once_grant(main: Node, unit: GameUnit, spell: String, rule: String) -> void:
+	main._solo_place_spell_tokens(spell, [unit], {"grants_rule": rule, "once": true, "duration": "once"})
+
+
 static func run_core_round_begin(main: Node, finished_first: int = -1) -> int:
 	return main._solo_core_round_begin(main._solo_core_round_end(), finished_first)
 

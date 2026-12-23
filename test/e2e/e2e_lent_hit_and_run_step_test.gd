@@ -254,7 +254,8 @@ func test_the_guest_takes_its_own_lent_step() -> void:
 
 
 ## The Seer leads a squad and casts on itself. Its record lends the rule to the whole unit, so the squad's step uses it up there.
-func test_the_squads_step_uses_the_heros_spell_up(seat: String, sys: String, test_parameters := SEATS) -> void:
+@warning_ignore("unused_parameter")
+func test_the_squads_step_uses_the_heros_spell_up(seat: String, sys: String, test_parameters := [["H", "gf"], ["S", "gf"], ["O", "gf"]]) -> void:
 	await _table(seat, sys, [])
 	var squad := _t.unit(sys, 1, "Squad", 1, 3, 0.0, -1.5, _rifle())
 	squad.unit_properties["faction_folder"] = "machine_cults"
@@ -272,3 +273,17 @@ func test_the_squads_step_uses_the_heros_spell_up(seat: String, sys: String, tes
 	assert_str(_said()).override_failure_message("the step uses the spell up:\n" + _said()).contains(CONSUMED)
 	assert_array(_saved()).override_failure_message(_said()).is_empty()
 	assert_bool(_lent()).is_false()
+
+
+## The other side: a shot at the squad meets the rule that a spell lends its Hero (Chivalrous Kingdoms, AoF 3.6.1), and uses it up.
+func test_a_shot_at_the_squad_uses_the_heros_spell_up(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "aof", [])
+	var hero := _t.unit("aof", 2, "Prior", 1, 6, 12.0, 6.5, _rifle())
+	EquipmentDistributor.attach_hero_to_unit(hero, _foe)
+	RoundSpellHelper.place_once_grant(_t.main, hero, "Protection of the Huntress", "Fortified")
+	var held := func() -> Array: return hero.unit_properties.get(_t.main.SOLO_SPELL_RECORDS_KEY, [])
+	assert_array(held.call()).has_size(1)
+	await _start_caster(_seer)
+	await _t.shoot(_seer, _foe)
+	assert_int(_t.count("\"Protection of the Huntress\" on Prior is consumed (applies once)")).override_failure_message(_said()).is_equal(1)
+	assert_array(held.call()).override_failure_message(_said()).is_empty()
