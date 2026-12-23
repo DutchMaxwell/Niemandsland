@@ -190,6 +190,8 @@ pub struct Ctx {
     /// shooting/melee qualifier, so a test any other rule forced keeps it (main.gd's cause branch).
     pub bravery_bonus: i64,
     pub tough: i64,
+    /// `EPOCH_199_MARK_GRANTS`: living-model majority Tough; 0 falls back to `tough`.
+    pub majority_tough: i64,
     pub models: i64,
     /// Rules 3.6 (SHO-09s): the target still has MORE THAN half its models left (a single-model
     /// unit: more than half its Tough). Stamped at the volley/melee seams from the morale lane's
@@ -4719,6 +4721,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
             }),
         bravery_bonus,
         tough: unit_rating(&p.special_rules, "Tough").max(1),
+        majority_tough: 0,
         models: 1, // placeholder; `_ctx_of` always writes the snapshot's alive
         above_half_strength: false,
         shaken_or_fatigued: false,

@@ -3830,6 +3830,8 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 	if unit == null or opr_army_manager == null \
 			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or CoreActivation.replacing(unit):
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in
+	if CoreActivation.result_pending(self, unit):
+		return true
 	# One-core P3 step 34 (N2 b): a move-path unit's drop inside its open activation is re-checked by the core at the
 	# declared mode. A unit that already shot this round keeps the shot lock below.
 	if (int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
@@ -3901,6 +3903,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
 		return false
+	if CoreActivation.result_pending(self):
+		return true
 	_ensure_solo_controller()   # an agreed online room (no AI seat) has none until its first attack or round end
 	var core: Object = solo_controller._core_node_ready() if solo_controller != null else null
 	if core == null:
@@ -9612,6 +9616,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	unit = _solo_combat_unit(unit)   # X1: a joined caster hero casts as part of its host unit
 	if unit == null or _solo_is_ai_unit(unit):
 		return
+	if CoreActivation.result_pending(self):
+		return
 	# Rules 3.6.1 p. 1: one activation per unit per round — the core's activation-order answer (same as solo_begin_targeting).
 	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
 	var activation_refusal: String = CoreActivation.rules_core().targeting_refusal(
@@ -9730,7 +9736,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
 		CoreActivation.hold_human_cast(self, unit, {"targets": targets})
 		return
-	if CoreActivation.cast_pending(self, unit):
+	if CoreActivation.result_pending(self):
 		return
 	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
@@ -12927,7 +12933,7 @@ func _on_next_round() -> void:
 func _do_next_round(asked_in := 0) -> void:
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
-	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.attack_pending(self):
+	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self):
 		return
 	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of

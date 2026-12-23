@@ -2679,7 +2679,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         if p.hazardous {
             let ones = faces.iter().filter(|&&f| f == 1).count() as i64;
             if ones > 0 {
-                out.hazardous_self.push((sh.owner.to_string(), p.name.clone(), ones, p.blast.max(p.deadly).max(1), roll_mark));
+                out.hazardous_self.push((sh.owner.to_string(), p.name.clone(), ones, crate::combat::hazardous_wounds_per_one(p.blast, p.deadly), roll_mark));
             }
             out.mark("hazardous");
         }
