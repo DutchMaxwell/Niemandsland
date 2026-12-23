@@ -142,6 +142,31 @@ fn a_volley_after_the_spell_has_the_lent_rule() {
     }
 }
 
+/// A charge that falls short names the rule that would have moved the unit after the melee, also when the spell of the same
+/// activation lent it (Terror Seeker lends Hit & Run Fighter).
+#[test]
+fn the_activation_goes_on_with_the_rule_its_spell_lent() {
+    let lines = |rules: &[&str], spell: Option<&str>| {
+        let (statics, mut st) = table(("gf", "alien_hives"), rules, &[], NEW);
+        (st.attached, st.attached_to, st.casts) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]), vec![3, 0, 0, 0]);
+        st.positions[2] = vec![[40.0 * IN2M, 0.0, 0.0]];
+        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, no_defender_step: false, teleport: None };
+        let cast = |s: &str| Input::Cast(CastInput { caster: "a".into(), spell: s.into(), targets: vec!["a".into()], base: 4, threshold: 3, once: true, ..Default::default() });
+        let mut t = [Input::Begin, charge].into_iter().chain(spell.map(cast)).collect::<Vec<_>>();
+        let seams = crate::io::Seams { rules_epoch: NEW, tray_exact: true, movement: true, ..Default::default() };
+        loop {
+            match step_activation(&statics, &st, "a", &crate::terrain::Terrain::default(), seams, &t, true) {
+                ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
+                ActStep::Done { lines, .. } => return lines.into_iter().map(|l| l.text).filter(|l| l.contains("Hit & Run")).collect::<Vec<_>>(),
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    let printed = lines(&["Caster(3)", "Hit & Run Fighter"], None);
+    assert_eq!((printed.len(), lines(&["Caster(3)"], None).len()), (1, 0), "{printed:?}");
+    assert_eq!(lines(&["Caster(3)"], Some("Terror Seeker")), printed);
+}
+
 /// An Enhanced form takes the place of its base rule: Armor Rune on a unit with Sturdy gives +1 to Defense rolls, not +2.
 #[test]
 fn a_lent_enhanced_form_takes_the_place_of_its_base() {
