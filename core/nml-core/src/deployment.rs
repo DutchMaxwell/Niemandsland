@@ -3191,6 +3191,25 @@ pub fn redeployment_pass(
 /// The book's rule text, the trace line's `rule` from `EPOCH_122_REDEPLOY_BOOK`.
 pub const REDEPLOY_BOOK_RULE_TEXT: &str = "Re-Deployment: after all other units are deployed, remove up to two friendly units and deploy them again; players alternate, starting with the player that activates next";
 
+/// Re-Deployment with players (3.6.1 army books, "Players alternate in placing Re-Deployment units, starting with the
+/// player that activates next"): the sides still to answer, one entry per unit they may move. `carriers` are
+/// `(side, max_units)` rows; a side's cap is its first carrier's (a second carrier adds nothing); side `first` opens.
+pub fn redeploy_turns(carriers: &[(i64, i64)], first: i64) -> Vec<i64> {
+    let cap = |side| carriers.iter().find(|c| c.0 == side).map_or(0, |c| c.1.max(0));
+    let order = if first == 2 { [2, 1] } else { [1, 2] };
+    (0..cap(1).max(cap(2))).flat_map(|i| order.into_iter().filter(move |&s| cap(s) > i)).collect()
+}
+
+/// What the side on turn moved before it asked to start again: one unit not yet deployed again is its placement
+/// (`Ok(Some)`), nothing is no answer (`Ok(None)`); two units, or one already deployed again, are refused.
+pub fn redeploy_move<'a>(moved: &'a [String], done: &[String]) -> Result<Option<&'a str>, &'static str> {
+    match moved {
+        [] => Ok(None),
+        [one] if !done.contains(one) => Ok(Some(one)),
+        _ => Err("move ONE unit that has not been deployed again"),
+    }
+}
+
 /// Which units of a side may be removed and deployed again (3.6.1 army books, Re-Deployment: "you may remove up to two
 /// friendly units from the table"): every living unit of the side standing on the table (placed, not set aside), in
 /// list order, when the side holds the rule; empty otherwise. A unit holds the rule when it or a hero joined to it

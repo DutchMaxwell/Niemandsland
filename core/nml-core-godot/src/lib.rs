@@ -4484,6 +4484,28 @@ impl NmlCore {
         nml_core::deployment::redeploy_first_side(roll_off_winner)
     }
 
+    /// Re-Deployment with players (`deployment::redeploy_turns`): the sides still to answer, one entry per unit they may
+    /// move. `sides[i]` / `caps[i]` = a carrier's side and its `max_units`.
+    #[func]
+    fn redeploy_turns(&self, sides: PackedInt64Array, caps: PackedInt64Array, first: i64) -> PackedInt64Array {
+        let rows: Vec<(i64, i64)> = sides.as_slice().iter().zip(caps.as_slice()).map(|(&s, &c)| (s, c)).collect();
+        nml_core::deployment::redeploy_turns(&rows, first).into_iter().collect()
+    }
+
+    /// The verdict on what the side on turn moved (`deployment::redeploy_move`): `{"ok": true, "unit": id | ""}` or
+    /// `{"ok": false, "reason"}`.
+    #[func]
+    fn redeploy_move(&self, moved: PackedStringArray, done: PackedStringArray) -> VarDictionary {
+        let list = |a: &PackedStringArray| a.as_slice().iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let (moved, done) = (list(&moved), list(&done));
+        let mut d = VarDictionary::new();
+        match nml_core::deployment::redeploy_move(&moved, &done) {
+            Ok(unit) => { d.set("ok", true); d.set("unit", unit.unwrap_or("")); }
+            Err(why) => { d.set("ok", false); d.set("reason", why); }
+        }
+        d
+    }
+
     /// The seeded 48 x 48 in heightfield board for `seed` (`nml_core::boardgen`, point-symmetric): `cells` (`level` 0-3,
     /// inches in `level_in`), `lots`, `arteries`, `connectors` (all `Ladder`, with `edge_in`), `landmarks` (kind, footprint, core
     /// `terrain` class, `solid`), `problems` (empty = accepted).

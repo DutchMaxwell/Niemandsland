@@ -424,7 +424,12 @@
         "scripts/main.gd:_solo_deploy_done_tail": "the deployment's DONE tail: the start gate is the core door deploy_start_refusal's answer (asked in _units_still_on_tray through _deployment_gate_refuses_start); it hides the panel, flips the engine to the playing phase, logs and routes the first turn the roll-off winner holds (p.7; the winner is the core door roll_off's answer, recorded as winner_is_ai); decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing",
         "scripts/main.gd:_hotseat_ambush_arrivals": "Refreshes held units for NmlCore.arrival_turn and runs the named hotseat owner's placement prompt, decides nothing",
-        "scripts/main.gd:_online_ambush_arrivals": "Refreshes the room for NmlCore.arrival_turn and routes each offer to its local or remote owner with a bounded wait, decides nothing"
+        "scripts/main.gd:_online_ambush_arrivals": "Refreshes the room for NmlCore.arrival_turn and routes each offer to its local or remote owner with a bounded wait, decides nothing",
+        "scripts/solo/redeploy_setup.gd:reset": "closes the open card and forgets the pending answer for a new deployment or a loaded table; decides nothing",
+        "scripts/solo/redeploy_setup.gd:refuses_start": "packs each unit's carrier facts for the core door redeploy_turns and keeps the gate closed while its list is not empty",
+        "scripts/solo/redeploy_setup.gd:_units": "lists a side's units on the table with their centres; decides nothing",
+        "scripts/solo/redeploy_setup.gd:_ask": "asks the side on turn (redeploy or pass) and records the positions; a pass drops that side's remaining turns",
+        "scripts/solo/redeploy_setup.gd:_settle": "hands the moved units to the core door redeploy_move and applies its verdict; writes the line"
       }
     },
     "planner_spell": {
