@@ -9509,7 +9509,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 			unit.get_name(), str(placed.get("reason", "no core"))]
 		push_warning(why)
 		_log_rule_event(BattleLog.Category.MOVEMENT, why, false)
-	if dangerous_dice > 0 and not core_tests:
+	if dangerous_dice > 0 and not core_tests and not CoreActivation.ground_tested(unit):
 		if core_move:
 			CoreActivation.table_paid_dangerous(unit)
 		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
@@ -9715,6 +9715,13 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
+	var stands: bool = await CoreActivation.ground_test(self, unit)
+	if stands and member.get_alive_count() == 0:
+		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
+	if not stands or member.get_alive_count() == 0:
+		CoreActivation.set_cast_pending(unit, false)
+		human_cast_resolved.emit(unit)
+		return
 	if targets.size() > 1:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
 	var sides: Dictionary = _solo_cast_sides(unit)

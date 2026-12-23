@@ -2,6 +2,7 @@
 //! words go in as a plain dictionary, the answer comes out as one. Neither call hands Seams to the core.
 use crate::{actcall, plain};
 use godot::prelude::*;
+use nml_core::activation::Input;
 use nml_core::dangerous::{DangerousArgs, DangerousStep, WoundMoraleArgs};
 use nml_core::dice::Morale;
 use nml_core::effect::{EffectHitsArgs, EffectStep, SurpriseStep};
@@ -183,6 +184,8 @@ pub fn dangerous_args_of(opts: &VarDictionary) -> (DangerousArgs, Option<u32>) {
         cite: opts.get("cite").map_or_else(String::new, |v| plain::text(&v)), human_owner: flag("human_owner", false),
         check_morale: flag("check_morale", false), skip_hero: !flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
         land: flag("land", false), morale_alloc: morale_alloc_of(opts),
+        // `walked` = the session's `placed` input: the move this test is owed for.
+        walked: opts.get("walked").and_then(|v| actcall::input_of(&v)).and_then(|p| match p { Input::Placed { at, trails, .. } => Some((at, trails)), _ => None }),
     }, opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok()))
 }
 

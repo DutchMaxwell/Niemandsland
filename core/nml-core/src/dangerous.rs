@@ -2,7 +2,7 @@
 //! Reuses existing `sim` and `round` primitives with no second rules copy and no replay epoch bump.
 
 use crate::{
-    acts::{rule_on, EPOCH_73_V36}, dice::{Roll, ShootResult}, io::Seams, landing::Landing,
+    acts::{rule_on, EPOCH_184_TRAY_TERRAIN_MARK, EPOCH_73_V36}, dice::{Roll, ShootResult}, io::Seams, landing::Landing,
     logline::{Category, LogLine}, mods, round::{morale_face_spend, step_morale, MoraleArgs, MoraleStep},
     sim::{
         self, chain_snapshot, dangerous_dice, dangerous_wounds, hero_morale_available, land_chain_report,
@@ -61,6 +61,31 @@ pub struct DangerousArgs {
     pub human_owner: bool, pub check_morale: bool, pub skip_hero: bool, pub ask_hero_morale: bool,
     /// `MoraleArgs::land` / `MoraleArgs::alloc` for the test the wounds trigger.
     pub land: bool, pub morale_alloc: String,
+    /// The move this test is owed for (world metres): where each mover stands now (the host's models, or the whole chain host
+    /// first) and the paths walked; the state still holds the start. `None` = a unit that stands. Read only with `dice` 0.
+    pub walked: Option<Walked>,
+}
+
+/// A placement: the movers' spots and their walked paths.
+pub type Walked = (Vec<[f64; 3]>, Vec<Vec<[f64; 2]>>);
+
+/// The dice the activation's own test rolls, counted as the resolver counts them after a move (`dangerous_dice`): GF / AoF /
+/// GFF / AoFS Core Rules v3.6.1, Dangerous Terrain (models that move across it, or that activate in it).
+fn owed_dice(statics: &[UnitStatic], state: &State, i: usize, args: &DangerousArgs, terrain: &Terrain, seams: Seams) -> Result<i64, String> {
+    let count = |after: &State, land: Option<&crate::mv::step::Landing>|
+        dangerous_dice(statics, state, after, i, seams, land, Cover::Board(terrain), &mut ShootResult::default(), false);
+    let Some((at, trails)) = &args.walked else { return Ok(count(state, None)) };
+    let chain = at.len() == crate::activation::placed_chain_len(state, i);
+    if !chain && at.len() != state.positions[i].len() {
+        return Err(format!("the placement has {} models, {} has {}", at.len(), statics[state.roster.profile[i]].name, state.positions[i].len()));
+    }
+    let (mut moved, mut spots) = (state.clone(), at.iter().copied());
+    for u in std::iter::once(i).chain(state.attached[i].iter().copied().filter(|_| chain)) {
+        let n = moved.positions[u].len();
+        moved.positions[u] = spots.by_ref().take(n).collect();
+    }
+    let land = (!trails.is_empty()).then(|| crate::mv::step::placed_landing(&moved, i, terrain, trails, 0.0, seams.hero_attach, seams.rules_epoch));
+    Ok(count(&moved, land.as_ref()))
 }
 
 #[derive(Debug)]
@@ -126,8 +151,10 @@ pub fn step_dangerous(
         Ok(a) => a,
         Err(r) => return DangerousStep::Refused(r),
     };
-    let dice = if args.dice > 0 { args.dice } else {
-        dangerous_dice(statics, state, state, i, seams, None, Cover::Board(terrain), &mut ShootResult::default(), false)
+    let owed = args.dice <= 0;
+    let dice = match if owed { owed_dice(statics, state, i, args, terrain, seams) } else { Ok(args.dice) } {
+        Ok(n) => n,
+        Err(why) => return DangerousStep::Refused(why),
     };
     if dice <= 0 {
         return DangerousStep::Done { state: Box::new(state.clone()), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, spent_regen_grant: false, regen_spent: None, morale: None, skip_great_banner: false };
@@ -159,7 +186,7 @@ pub fn step_dangerous(
         shot.rolls.push(Roll { kind: "attack", count: dice, target: DANGEROUS_TARGET, faces, owner: name.clone() });
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
         let (mut wounds_landed, mut spent_regen_grant, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, false, None, None, None, None);
-        let (wounds, regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, seams.rules_epoch, tray, &mut shot);
+        let (wounds, mut regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, seams.rules_epoch, tray, &mut shot);
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
             let picked = open_alloc_id(&next, i, &alloc_id, (wounds, 0), tray);
@@ -193,6 +220,14 @@ pub fn step_dangerous(
                     }
                 }
             }
+        }
+        // The activation's own test spends the Dangerous once-mark, as the resolver's does; the table drops it with the grants.
+        if owed && rule_on(seams.rules_epoch, EPOCH_184_TRAY_TERRAIN_MARK) {
+            for u in [Some(i), state.attached_to[i]].into_iter().flatten() {
+                regen_spent.get_or_insert_default().extend(state.buffs[u].iter().enumerate()
+                    .filter(|(_, r)| mods::terrain_once_mark(r) && &*r.grants_rule == mods::DANGEROUS_TERRAIN_GRANT).map(|(k, _)| (u, k)));
+            }
+            sim::spend_terrain_marks(statics, &mut next, i, true, false, Some(tray));
         }
         (next, shot, wounds, wounds_landed, spent_regen_grant, regen_spent, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
