@@ -498,6 +498,21 @@ pub struct RegimentPose {
 /// markers_meta/destroy_seq are deep, roster + profiles + mods_base + los + the
 /// vp blobs are shared `Rc`s, and `reserves` simply does not exist here — the
 /// GDScript clone drops it, so every rollout node reads it as absent.
+/// The answer of one unit in `State::near_terrain`. Test builds keep the models it was measured for, `None` when the unit had no
+/// rule that asks: a rule that reads the answer after they moved or fell stops the test (`Ctx::beside_terrain`).
+#[derive(Debug, Clone)]
+pub struct Near {
+    pub beside: bool,
+    #[cfg(any(test, debug_assertions))]
+    pub seen: Option<(Vec<[f32; 3]>, Vec<f64>)>,
+}
+
+impl PartialEq for Near {
+    fn eq(&self, other: &Near) -> bool {
+        self.beside == other.beside
+    }
+}
+
 #[derive(Debug, PartialEq, Clone)]
 pub struct State {
     pub sidestep_budget: SidestepBudget,
@@ -522,6 +537,9 @@ pub struct State {
     pub shaken: Vec<bool>,
     pub fatigued: Vec<bool>,
     pub in_cover: Vec<bool>,
+    /// Most living models of the unit stand within 1" of any terrain, measured by `sim::mark_near_terrain` from
+    /// `EPOCH_199_MARK_GRANTS`. EMPTY = not measured (`get`): the Grounded rules then read `in_cover`.
+    pub near_terrain: Vec<Near>,
     pub aircraft: Vec<bool>,
     pub dormant: Vec<bool>,
     /// The strength a DORMANT unit keeps on the tray (`battle_sim.gd:1539-1544`
@@ -534,6 +552,9 @@ pub struct State {
     pub dormant_models: Vec<i64>,
     pub dormant_wounds: Vec<Vec<i64>>,
     pub casts: Vec<i64>,
+    /// The accumulator tokens of a model that is Caster(X) and Spell Accumulator(X) at once (`caster_tokens::lends_value`);
+    /// a Spell Accumulator that is no caster keeps its tokens in `casts`.
+    pub lends: Vec<i64>,
     pub morale_bonus: Vec<i64>,
     pub ambush_arrived_round: Vec<i64>,
     pub earliest_arrival_round: Vec<i64>,

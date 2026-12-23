@@ -161,6 +161,8 @@ pub(crate) struct PlainUnit {
     #[serde(default)]
     casts: i64,
     #[serde(default)]
+    lends: i64,
+    #[serde(default)]
     morale_bonus: i64,
     #[serde(default = "neg_one")]
     ambush_arrived_round: i64,
@@ -1160,11 +1162,13 @@ pub(crate) fn state_of(
         shaken: Vec::with_capacity(n),
         fatigued: Vec::with_capacity(n),
         in_cover: Vec::with_capacity(n),
+        near_terrain: Vec::new(),
         aircraft: Vec::with_capacity(n),
         dormant: Vec::with_capacity(n),
         dormant_models: Vec::with_capacity(n),
         dormant_wounds: Vec::with_capacity(n),
         casts: Vec::with_capacity(n),
+        lends: Vec::with_capacity(n),
         morale_bonus: Vec::with_capacity(n),
         ambush_arrived_round: Vec::with_capacity(n),
         earliest_arrival_round: Vec::with_capacity(n),
@@ -1272,6 +1276,7 @@ pub(crate) fn state_of(
         st.dormant_models.push(u.dormant_models);
         st.dormant_wounds.push(u.dormant_wounds);
         st.casts.push(u.casts);
+        st.lends.push(u.lends);
         st.morale_bonus.push(u.morale_bonus);
         st.ambush_arrived_round.push(u.ambush_arrived_round);
         st.earliest_arrival_round.push(u.earliest_arrival_round);
@@ -1627,6 +1632,7 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         u.insert("in_cover".into(), st.in_cover[i].into());
         u.insert("aircraft".into(), st.aircraft[i].into());
         u.insert("casts".into(), st.casts[i].into());
+        if st.lends[i] != 0 { u.insert("lends".into(), st.lends[i].into()); }
         u.insert("morale_bonus".into(), st.morale_bonus[i].into());
         u.insert("ambush_arrived_round".into(), st.ambush_arrived_round[i].into());
         if st.dormant[i] {

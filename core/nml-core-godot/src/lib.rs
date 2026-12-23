@@ -1539,18 +1539,23 @@ impl NmlCore {
         nml_core::round::round_start_beats(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32).iter().map(|b| GString::from(*b)).collect()
     }
 
-    /// One Growth Markers registry entry at the round sweep, without mutating its carrier.
+    /// One Growth Markers registry entry at the round sweep, without mutating its carrier. `flags` also names the `rule` and
+    /// gives the whole `unit` it is on (`AiEv.rules_view` of the host), for the rules that ask for most models.
     #[func]
     fn growth_round_award(&self, epoch: i64, opening: bool, flags: VarDictionary, params: VarDictionary, before: i64) -> VarDictionary {
-        use nml_core::round::{growth_round_award, GrowthCarrier};
+        use nml_core::round::{growth_needs_most, growth_round_award, GrowthCarrier};
         let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let rule = flags.get("rule").map_or(String::new(), |v| plain::text(&v));
+        let (host, heroes) = plain::rules_unit(&plain::sub_dict(&flags, "unit"));
+        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
         let carrier = GrowthCarrier {
+            minority: growth_needs_most(&rule, epoch)
+                && !nml_core::unit::table_rule_on(&host, &heroes, &rule, nml_core::unit::TableQuantifier::Most, epoch),
             alive: flag("alive"), reserve: flag("reserve"), attached: flag("attached"),
             shaken: flag("shaken"), host_shaken: flag("host_shaken"),
         };
         let per_round = plain::flag(&params.get("per_round").unwrap_or_default());
         let cap = params.get("max_markers").map_or(4, |v| plain::int(&v));
-        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
         let mut out = VarDictionary::new();
         if let Some((reason, after)) = growth_round_award(epoch, opening, carrier, per_round, before, cap) {
             out.set("reason", reason);
@@ -1798,7 +1803,10 @@ impl NmlCore {
         let state = &slot.cap.state;
         let Some(&ci) = state.roster.index.get(&caster.to_string()) else { return VarArray::new() };
         let rows = nml_core::sim::cast_payers(&slot.statics, state, ci, threshold, seams).unwrap_or_default();
-        rows.iter().map(|&(u, n)| varray![&GString::from(state.key(u)), n].to_variant()).collect()
+        rows.iter().enumerate().map(|(i, &(u, n))| {
+            let key = if i == 0 { state.key(u).to_string() } else { nml_core::sim::lender_key(&slot.statics, state, u) };
+            varray![&GString::from(&key), n].to_variant()
+        }).collect()
     }
 
     /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to
@@ -2935,6 +2943,7 @@ impl NmlCore {
             "value" => nml_core::caster_tokens::value(rules, alive),
             "group" => group,
             "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive),
+            "lends" => nml_core::caster_tokens::lends_value(rules),
         }
     }
 

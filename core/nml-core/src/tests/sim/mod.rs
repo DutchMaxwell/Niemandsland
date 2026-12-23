@@ -67,11 +67,13 @@
             shaken: vec![false; 4],
             fatigued: vec![false; 4],
             in_cover: vec![false; 4],
+            near_terrain: Vec::new(),
             aircraft: vec![false; 4],
             dormant: vec![false; 4],
             dormant_models: vec![0; 4],
             dormant_wounds: vec![Vec::new(); 4],
             casts: vec![0; 4],
+            lends: vec![0; 4],
             morale_bonus: vec![0; 4],
             ambush_arrived_round: vec![-1; 4],
             earliest_arrival_round: vec![-1; 4],
@@ -310,7 +312,7 @@
         let mut next = st.clone();
         let mut tray = Tray::supplied(vec![vec![1, 1, 2], vec![1, 1, 1]]);
         let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
-        tray_storm_attack(&statics, &mut next, 0, seams, &mut tray, &mut ShootResult::default());
+        tray_storm_attack(&statics, &mut next, 0, seams, &mut tray, &mut ShootResult::default(), Cover::Recorded(None));
         let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
         assert_eq!(lines.first().map(String::as_str), Some("Storm of War: a unleashes the storm — 1 of 3 dice hit (once per game)"), "{lines:?}");
         assert!(lines.iter().any(|l| l == "b destroyed"), "{lines:?}");
@@ -1823,6 +1825,7 @@ mod fold_gate_fixture;
 mod great_banner;
 mod growth_bonus_score;
 mod growth_markers;
+mod half_is_not_most;
 mod growth_markers_epoch6;
 mod growth_place_pins;
 mod half_primitives;
@@ -1838,6 +1841,7 @@ mod hit_and_run_boost_band;
 mod hit_and_run_plain_96;
 mod grounded_reinforcement;
 mod grounded_speed;
+mod most_models_terrain;
 mod teleport;
 mod revive_spot;
 mod attack_markers_199;
@@ -1933,6 +1937,7 @@ mod closest_base_reach;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;
+mod self_wounds;
 mod surge_mark;
 mod mark_lines;
 mod mark_grants_199;
@@ -2107,3 +2112,6 @@ mod joined_hero_target_host;
 mod unstoppable_range_cuts_193;
 mod mind_control_choice;
 mod spell_weapon_rules_361;
+mod spell_model_target;
+mod split_fire_once_rules;
+mod effect_hits_live_defense;

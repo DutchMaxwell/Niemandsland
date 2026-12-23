@@ -29,7 +29,7 @@ use nml_core::{
 /// writes, minus the two this port does not model (see `DROPPED`). Bit `i` of a
 /// capture mask says "the plain form carried key `i`", so `plain_of` writes back
 /// exactly the key set that came in — `state_to_plain` is `if su.has(k)` too.
-pub const UNIT_KEYS: [&str; 27] = [
+pub const UNIT_KEYS: [&str; 28] = [
     "alive",
     "wounds",
     "radii",
@@ -66,6 +66,8 @@ pub const UNIT_KEYS: [&str; 27] = [
     "anchor",
     "frontage",
     "start_models",
+    // The accumulator pool of a caster that is a Spell Accumulator too: appended, no bit moves.
+    "lends",
 ];
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
@@ -578,11 +580,13 @@ pub fn build_state(
         shaken: Vec::with_capacity(n),
         fatigued: Vec::with_capacity(n),
         in_cover: Vec::with_capacity(n),
+        near_terrain: Vec::new(),
         aircraft: Vec::with_capacity(n),
         dormant: Vec::with_capacity(n),
         dormant_models: Vec::with_capacity(n),
         dormant_wounds: Vec::with_capacity(n),
         casts: Vec::with_capacity(n),
+        lends: Vec::with_capacity(n),
         morale_bonus: Vec::with_capacity(n),
         ambush_arrived_round: Vec::with_capacity(n),
         earliest_arrival_round: Vec::with_capacity(n),
@@ -688,6 +692,7 @@ pub fn build_state(
         st.dormant_models.push(0);
         st.dormant_wounds.push(Vec::new());
         st.casts.push(dint(&u, "casts", 0));
+        st.lends.push(dint(&u, "lends", 0));
         st.morale_bonus.push(dint(&u, "morale_bonus", 0));
         st.ambush_arrived_round.push(dint(&u, "ambush_arrived_round", -1));
         st.earliest_arrival_round.push(dint(&u, "earliest_arrival_round", -1));
@@ -944,6 +949,9 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         }
         if has("casts") {
             u.set("casts", st.casts[i]);
+        }
+        if has("lends") {
+            u.set("lends", st.lends[i]);
         }
         if has("mods") {
             u.set("mods", &mods_out(&st.mods[i]));
@@ -1561,6 +1569,7 @@ mod cmd_bearer_tests {
         assert_eq!(unit_mask(|k| k == "cmd_bearer", 0), 1u32 << 21);
         assert_eq!(unit_mask(|k| k != "cmd_bearer", 0) & (1u32 << 21), 0, "absent key, absent bit");
         assert_eq!(UNIT_KEYS[22], "cmd_musician", "KIT-BEARER-NAME: appended after cmd_bearer, no bit moves");
+        assert_eq!((UNIT_KEYS[7], UNIT_KEYS[26], UNIT_KEYS[27]), ("casts", "start_models", "lends"), "the second pool is appended");
         assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u32 << 22);
     }
 }

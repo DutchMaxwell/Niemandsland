@@ -236,7 +236,9 @@ use super::*;
     /// the melee array stays empty (the charge leg is deleted).
     #[test]
     fn a_ranged_slayer_aura_stamps_ap_two_on_far_shots_only_at_the_current_epoch() {
-        let epoch = crate::acts::CURRENT_RULES_EPOCH;
+        let now = pin_unit("aof", "duchies_of_vinci", &["Ranged Slayer Aura"], crate::acts::CURRENT_RULES_EPOCH);
+        assert_eq!(now.shoot[0].cond_ap.first().expect("spec").gate, "hold_shot", "army books 3.6.1: a Hold shot");
+        let epoch = crate::acts::EPOCH_199_MARK_GRANTS - 1;   // below 199 the over-9 gate replays
         let us = pin_unit("aof", "duchies_of_vinci", &["Ranged Slayer Aura"], epoch);
         let c = us.shoot[0].cond_ap.first().expect("the granted base stamps the spec");
         assert_eq!(c.ap_bonus, 2, "AP(+2)");

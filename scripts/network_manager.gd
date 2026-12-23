@@ -49,6 +49,9 @@ signal remote_spell_mods_updated(game_unit: GameUnit, records: Array)
 signal remote_sort_table_received
 signal remote_unit_deleted(game_unit: GameUnit)
 signal remote_round_advanced()
+var remote_round_start_state: Dictionary = {}
+var remote_turn_pending_replies: int = -1
+var remote_turn_ai_took_last_activation: Variant = null
 
 ## Emitted when a player's display name becomes known/changes (peer_id -> name).
 signal remote_player_name_updated(peer_id: int, player_name: String)
@@ -109,7 +112,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
 	"hit_and_run_round", "strafe_round", "shot_round",
-	"activated_via_coordinate", "disembarked_round", "reanimated_round",
+	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round",
 	"spawn_offered_round", "spawn_spent",   # per model and rule
 	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
 	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
@@ -1157,18 +1160,44 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 		remote_activation_updated.emit(game_unit)
 
 
-## Plan 3.3a — the host's turn token reached this machine. Emitted only; main mirrors it.
+## Plan 3.3a — the host's turn token reached this machine. Emitted only; main mirrors it. The host
+## may also send the owed-reply count and the opener's last-activation flag on the same frame;
+## older peers call this with one argument.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_turn_state(slot: int) -> void:
+func sync_turn_state(slot: int, pending_replies: int = -1, ai_took_last_activation: Variant = null) -> void:
+	remote_turn_pending_replies = pending_replies
+	remote_turn_ai_took_last_activation = ai_took_last_activation
 	turn_state_received.emit(int(slot))
 
 
-## RPC: Sync round advancement (resets activations + adds caster points on this peer)
+func take_remote_turn_pending_replies() -> int:
+	var value := remote_turn_pending_replies
+	remote_turn_pending_replies = -1
+	return value
+
+
+func take_remote_turn_ai_took_last_activation() -> Variant:
+	var value: Variant = remote_turn_ai_took_last_activation
+	remote_turn_ai_took_last_activation = null
+	return value
+
+
+## RPC: Sync round advancement (resets activations + adds caster points on this peer). The host
+## may add the last-activation opener state; older peers call this with no arguments.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_round_advance() -> void:
+func sync_round_advance(ai_took_last_activation: Variant = null) -> void:
+	remote_round_start_state = {}
+	if ai_took_last_activation != null:
+		remote_round_start_state["ai_took_last_activation"] = bool(ai_took_last_activation)
 	if army_manager:
 		army_manager.advance_round()
 		remote_round_advanced.emit()
+
+
+func take_remote_round_start_state() -> Dictionary:
+	var state := remote_round_start_state
+	remote_round_start_state = {}
+	return state
 
 
 ## RPC: Sync "Sort Table" (reset every unit to its import state + positions). The receiver re-runs
@@ -1455,20 +1484,32 @@ func rotate_objects_batch_networked(batch: Array) -> void:
 # ===== Broadcast Helpers for GameUnit State =====
 
 ## Broadcast unit activation change
-## Broadcast a round advancement so every peer shares the same round.
-func broadcast_round_advance() -> void:
+## Broadcast a round advancement so every peer shares the same round. The host's last-activation
+## opener state rides the same frame; without it the frame stays the old zero-argument call.
+func broadcast_round_advance(ai_took_last_activation: Variant = null) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_round_advance", [], 0)
+		var args: Array = []
+		if ai_took_last_activation != null:
+			args = [ai_took_last_activation]
+		_remote_call("sync_round_advance", args, 0)
 
 
 ## Plan 3.3a — the host's turn token. Broadcast after a completed activation; the receiver mirrors it
-## (main._on_turn_state_received) and never advances its own.
-func broadcast_turn_state(slot: int) -> void:
+## (main._on_turn_state_received) and never advances its own. The owed-reply count and the opener's
+## last-activation flag may ride the same frame; without them the frame stays the old one-argument call.
+func broadcast_turn_state(slot: int, pending_replies: int = -1, ai_took_last_activation: Variant = null) -> void:
 	if not is_multiplayer_active():
 		return
 	if not _validate_rpc_ready("broadcast_turn_state"):
 		return
-	_remote_call("sync_turn_state", [int(slot)], 0)
+	var args: Array = [int(slot)]
+	if pending_replies >= 0:
+		args.append(pending_replies)
+	if ai_took_last_activation != null:
+		if args.size() == 1:
+			args.append(-1)
+		args.append(ai_took_last_activation)
+	_remote_call("sync_turn_state", args, 0)
 
 
 func broadcast_unit_activation(game_unit: GameUnit) -> void:
