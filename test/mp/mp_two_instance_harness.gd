@@ -56,6 +56,7 @@ const MR_SPOT := Vector3(0.80, 0.0, 0.0)   # within 12" of the right table edge,
 const VG_HOST := "mp2_vg_h"
 const VG_GUEST := "mp2_vg_g"
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
+const RedeployFacade := preload("res://test/support/redeploy_facade.gd")
 ## M4b (--include-regiment): the host's 10-model AoF:R regiment, spawned alike on both peers (members 9800.., tray 9799),
 ## formed on its tray at frontage 5; the host moves it through the core move door and the guest must see the same block.
 const REG_UNIT := "mp2_reg_h1"
@@ -249,7 +250,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	if action not in ["quit", "snapshot", "leave_to_menu"] and not _session_ready():
 		ok = false
 		error = "session is not ready"
-	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "set_game_system", "lay_board", "roll_off"] and not _fixture_ready:
+	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "set_game_system", "lay_board", "roll_off"] and not _fixture_ready \
+			and not _args.has("redeploy-setup"):   # its rejoined guest never runs setup, the table comes from the host
 		ok = false
 		error = "fixture is not ready"
 	elif action == "setup":
@@ -376,6 +378,23 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "menu_activate":   # the radial menu's Activate, then End, as the player presses them (not awaited: the card waits)
 		_menu_activate(_unit(str(payload.get("unit", ""))))
 		ok = true
+	elif action == "press_start":
+		SoloHarness.instant(_main, false)   # the gate and its card run as at a player's table
+		RedeployFacade.press_start(_main)
+		ok = true
+	elif action == "answer_redeploy":
+		var rd_card := _find_card("Re-Deployment")
+		ok = rd_card != null
+		if ok:
+			rd_card.resolve(bool(payload.get("yes", false)))
+	elif action == "drag_unit":
+		var du := _unit(str(payload.get("unit", "")))
+		ok = du != null
+		if ok:
+			var to := Vector3(float(payload.get("x", 0.0)), 0.0, float(payload.get("z", 0.0)))
+			for m in du.models:
+				(m as ModelInstance).node.global_position = to
+				_main.network_manager.broadcast_move(int((m as ModelInstance).node.get_meta("network_id")), to)
 	elif action == "answer_ambush_card":
 		var ambush_card := _find_card("Ambush Re-Deployment")
 		ok = ambush_card != null
@@ -595,6 +614,23 @@ func _setup_fixture() -> bool:
 			if int(spec[1]) == 2:   # the guest's unit rolls its Bounding inches at its start
 				plain.unit_properties.merge({"faction_folder": "wolf_brothers", "special_rules": ["Wolfborn"]}, true)
 			_main.opr_army_manager.game_units[plain.unit_id] = plain
+	elif _args.has("redeploy-setup"):
+		_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+		for spec in [["mp2_rd_hc", 1, "Host Carrier", Vector3(-0.35, 0.0, -0.25)], ["mp2_rd_hf", 1, "Host Friend", Vector3(-0.35, 0.0, 0.0)],
+				["mp2_rd_gc", 2, "Guest Carrier", Vector3(0.35, 0.0, -0.25)], ["mp2_rd_gf", 2, "Guest Friend", Vector3(0.35, 0.0, 0.0)],
+				["mp2_rd_ga", 2, "Guest Lurker", Vector3(1.30, 0.0, 0.1)]]:   # an Ambush unit still on the tray
+			var ru := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
+			if ru == null:
+				return false
+			net_id += 1
+			if str(spec[0]).ends_with("c") and not (str(spec[0]) == "mp2_rd_hc" and _args.has("redeploy-guest-only")):
+				ru.unit_properties["special_rules"] = ["Re-Deployment"]
+			if str(spec[0]) == "mp2_rd_ga":
+				ru.unit_properties["special_rules"] = ["Ambush"]
+			ru.unit_properties.merge({"game_system": "gff", "faction_folder": "battle_brothers"}, true)
+			for m in ru.models:   # the rejoin rebuild keys on the production group
+				(m as ModelInstance).node.add_to_group("opr_unit")
+			_main.opr_army_manager.game_units[ru.unit_id] = ru
 	elif _args.has("ambush-redeploy"):
 		for spec in [["mp2_ar_host", 1, "Host Unit", Vector3(-0.35, 0.0, -0.25)], ["mp2_ar_guest", 2, "Jesters", Vector3(0.30, 0.0, 0.30)]]:
 			var au := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
@@ -1389,6 +1425,9 @@ func _snapshot() -> Dictionary:
 		"reserve_prompt": ReserveFacade.prompt_open(_main) if _main != null else false,
 		"ambush_card": _find_card("Ambush Re-Deployment") != null,
 		"sw_card": (_main.get_node("SecondWindCard") as PromptCard).title if _main != null and _main.has_node("SecondWindCard") else "",
+		"redeploy_card": _find_card("Re-Deployment") != null,
+		"toast": RedeployFacade.last_toast(_main) if _main != null else "",
+		"phase": int(_main.opr_army_manager.game_phase) if _main != null else -1,
 		"one_core": {"received": _oc_received.duplicate(), "checks_ok": CoreActivation.checks_ok, "wound_prompt": _wa_prompt.duplicate(), "push_replace": _pr.duplicate(), "dangerous": _dang.duplicate()},
 	}
 	if _main != null and _main.get("object_manager") != null:
@@ -1412,8 +1451,8 @@ func _snapshot() -> Dictionary:
 		state.occupied_slots = slots
 		for peer_id in nm.peer_to_slot:
 			state.peers[str(peer_id)] = int(nm.peer_to_slot[peer_id])
-	# MP1: a rejoined feat-marks guest never runs setup; its units come from the host's full state.
-	if _fixture_ready or _args.has("feat-marks"):
+	# MP1: a rejoined feat-marks / redeploy-setup guest never runs setup; its units come from the host's full state.
+	if _fixture_ready or _args.has("feat-marks") or _args.has("redeploy-setup"):
 		var ai_slots: Array = []
 		for slot in _main.solo_ai_slots:
 			ai_slots.append(int(slot))

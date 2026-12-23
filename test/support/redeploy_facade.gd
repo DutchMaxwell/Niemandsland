@@ -35,3 +35,19 @@ static func begin_with_the_computer_queued(main: Node) -> int:
 	var queued: int = main.solo_controller.deploy_begin(Rect2(-0.6, -0.6, 1.2, 0.5), [], Callable(), Callable(), 7)
 	main._solo_ensure_playing_phase()
 	return queued
+
+
+## A Re-Deployment answer arriving from `peer`, with player 2 sitting at peer 7.
+static func answer_from(main: Node, peer: int, pid: int, unit_id: String) -> void:
+	main.network_manager.peer_to_slot[7] = 2
+	main._redeploy_setup.apply_remote(main, {"pid": pid, "unit": unit_id}, peer)
+
+
+## The newest toast text, shown or already faded.
+static func last_toast(main: Node) -> String:
+	return main._solo_toast.text if main._solo_toast != null else ""
+
+
+## A Re-Deployment answer as the other machine's `redeploy_step` delivers it.
+static func remote_answer(main: Node, step: Dictionary, from_peer: int) -> void:
+	main._redeploy_setup.apply_remote(main, step, from_peer)
