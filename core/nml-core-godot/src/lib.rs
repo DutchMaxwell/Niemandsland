@@ -1798,7 +1798,10 @@ impl NmlCore {
         let state = &slot.cap.state;
         let Some(&ci) = state.roster.index.get(&caster.to_string()) else { return VarArray::new() };
         let rows = nml_core::sim::cast_payers(&slot.statics, state, ci, threshold, seams).unwrap_or_default();
-        rows.iter().map(|&(u, n)| varray![&GString::from(state.key(u)), n].to_variant()).collect()
+        rows.iter().enumerate().map(|(i, &(u, n))| {
+            let key = if i == 0 { state.key(u).to_string() } else { nml_core::sim::lender_key(&slot.statics, state, u) };
+            varray![&GString::from(&key), n].to_variant()
+        }).collect()
     }
 
     /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to
@@ -2935,6 +2938,7 @@ impl NmlCore {
             "value" => nml_core::caster_tokens::value(rules, alive),
             "group" => group,
             "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive),
+            "lends" => nml_core::caster_tokens::lends_value(rules),
         }
     }
 

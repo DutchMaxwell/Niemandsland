@@ -701,3 +701,18 @@ func test_hero_alone_uses_precision_once_and_the_next_shot_stays_quiet() -> void
 	var second: Dictionary = core.step_activation(h, host.unit_id, probe, false)
 	core.release(h)
 	assert_str(str(second.get("step"))).override_failure_message(str(second)).is_equal("need_roll")
+
+
+func test_feat_probes_cover_effect_hit_attacks_for_human_owners() -> void:
+	for seat in ["solo", "hotseat", "online"]:
+		_seat(seat)
+		var a := _unit(1, "Guard", 0.0, {"rules": ["Protection Feat"]})
+		var b := _unit(2, "Foe", 12.0, {"rules": ["Protection Feat"]})
+		var ids := CoreActivation.pending_choices(_main, a, [{"t": "intent", "kind": AiDecision.Action.HOLD}])
+		for atk in ["breath", "storm", "surprise", "self_destruct"]:
+			assert_array(ids).contains(["feat:protection:%s:%s" % [atk, a.unit_id]])
+			assert_bool(ids.has("feat:protection:%s:%s" % [atk, b.unit_id])).is_equal(seat != "solo")
+		var answered := [{"t": "intent", "kind": AiDecision.Action.HOLD},
+			{"t": "choice", "id": "feat:protection:breath:%s" % a.unit_id, "option": "keep"}]
+		assert_array(CoreActivation.pending_choices(_main, a, answered)).not_contains(["feat:protection:breath:%s" % a.unit_id])
+		assert_array(CoreActivation.pending_choices(_main, a, answered)).contains(["feat:protection:storm:%s" % a.unit_id])

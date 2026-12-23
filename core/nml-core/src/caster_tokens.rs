@@ -27,6 +27,12 @@ pub fn value(rules: &[String], alive: i64) -> i64 {
     }
 }
 
+/// The Spell Accumulator(X) income of a model that has caster tokens too: those tokens are a pool of their own beside
+/// `value`. 0 for a model with one of the two rules only.
+pub fn lends_value(rules: &[String]) -> i64 {
+    if unit_rating(rules, "Caster") > 0 || is_group(rules) { unit_rating(rules, "Spell Accumulator") } else { 0 }
+}
+
 /// The tokens after the round-start refill: a Caster Group resets to its living models, any other unit with an income
 /// adds it up to the cap, a unit without one keeps what it holds.
 pub fn refill(current: i64, per_round: i64, group: bool, alive: i64) -> i64 {

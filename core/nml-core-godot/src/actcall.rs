@@ -159,6 +159,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
         // `{"t": "casts"}`: the activation's casts alone, right after `begin` (only casts, faces and choices may follow).
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
+        "exited" => Input::Exited,
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
@@ -278,6 +279,7 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
         d.set("positions", &positions);
         d.set("fatigued", u.fatigued);
         d.set("casts", u.casts);
+        d.set("lends", u.lends);
         let mut stamps = VarDictionary::new();
         for (key, value) in &u.stamps {
             stamps.set(*key, *value);
@@ -567,7 +569,7 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
     let trails = list("trails").iter_shared().map(trail).collect::<Option<Vec<_>>>();
     let pose = d.get("pose").map(|p| block_pose(p).ok_or("pose needs an anchor (Vector3) and a facing (float)")).transpose()?;
     match (placed, trails) {
-        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or(0.0, |v| plain::num(&v)), ..Default::default() }),
+        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or(0.0, |v| plain::num(&v)), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
         (None, _) => Err("positions are not all Vector3"),
         _ => Err("trails are not all Vector2"),
     }

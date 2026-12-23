@@ -69,10 +69,9 @@ fn an_unpaid_burst_fires_first_and_a_destroyed_target_gets_no_volley() {
     assert_eq!(burst, ["Surprise Attack: a strikes unawares — 6 of 6 dice hit (AP(1))"]);
 }
 
-/// one-core-cast DOOR (Q2): a player's cast resolves before the core runs its activation start (the start rides the later intent on
-/// the post-cast board), so no activation-start rule may read a spell record that cast placed. Probe: the Surprise Attack burst and
-/// the Reanimation pool ask the same dice and land the same casualties with a live record (every field set) on the bearer and on
-/// the burst's target as without one. PLANT: let the burst's save read the target's `def_mod` -> the second roll's target differs.
+/// one-core-cast DOOR (Q2): below `EPOCH_199_MARK_GRANTS`, Surprise Attack built the defender with plain `ctx_of` and
+/// read no spell record on either side. From `EPOCH_199_MARK_GRANTS` on, the target's live Defense rules apply to
+/// Surprise Attack saves (the bearer's own spell records still do not alter the fixed 2+ / AP(1) burst).
 #[test]
 fn door_q2_no_activation_start_rule_reads_a_spell_record_of_the_same_activation() {
     let rec = |name: &str| crate::mods::LiveMod {
@@ -82,9 +81,9 @@ fn door_q2_no_activation_start_rule_reads_a_spell_record_of_the_same_activation(
     let (st, mut statics) = buff_line();
     statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 6, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
     let board = crate::terrain::Terrain::default();
-    let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
     let hold = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
-    let burst = |st: &State| {
+    let burst = |epoch: u32, st: &State| {
+        let seams = Seams { rules_epoch: epoch, ..Seams::default() };
         let t = [Input::Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 }, hold.clone()];
         let mut t = t.to_vec();
         let mut asked = Vec::new();
@@ -104,10 +103,18 @@ fn door_q2_no_activation_start_rule_reads_a_spell_record_of_the_same_activation(
             other => panic!("{other:?}"),
         }
     };
-    let plain = burst(&st);
-    assert!(plain.0.first().is_some_and(|r| r.starts_with("surprise|6x")), "the burst opens the activation: {plain:?}");
+    let old = crate::acts::EPOCH_199_MARK_GRANTS - 1;
+    let plain_old = burst(old, &st);
+    assert!(plain_old.0.first().is_some_and(|r| r.starts_with("surprise|6x")), "the burst opens the activation: {plain_old:?}");
     let mut hexed = st.clone();
     hexed.buffs[0] = vec![rec("Focus")];
     hexed.buffs[2] = vec![rec("Hex")];
-    assert_eq!(burst(&hexed), plain, "a record of the same activation changes the activation start");
+    assert_eq!(burst(old, &hexed), plain_old, "below 199 a spell record does not change the activation start");
+
+    let new = crate::acts::EPOCH_199_MARK_GRANTS;
+    let plain_new = burst(new, &st);
+    let mut bearer_only = st.clone();
+    bearer_only.buffs[0] = vec![rec("Focus")];
+    assert_eq!(burst(new, &bearer_only), plain_new, "at 199 the bearer's spell record does not alter Surprise Attack");
+    assert_eq!(burst(new, &hexed).0, ["surprise|6x2+|a", "defense|5x6+|b"], "at 199 the target's Defense record applies to Surprise Attack saves");
 }
