@@ -329,3 +329,58 @@ fn model_spell_single_model_target_does_not_open_choice() {
     let ActStep::Done { state, .. } = step else { panic!("1-model target must not open NeedChoice: {step:?}") };
     assert_eq!(state.wounds[2], vec![2], "1 unsaved wound landed on the sole model");
 }
+
+#[test]
+fn model_spell_picked_joined_hero_reads_unit_protection_feat_majority_and_one_use() {
+    // (1) Unit HAS Protection Feat majority (2 host with Protection Feat, 1 plain Hero):
+    // picking the joined Hero uses the UNIT's Protection Feat (5+ ignores the wound) and spends the unit's one use.
+    let (st, mut statics) = model_spell_board("aof", 1, &[], &[1, 1], 5, Some((3, 3, 0)));
+    statics[2].ctx.regen_feat = 5;
+    let t = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Choice { id: "feat:protection:cast0:b".into(), option: "use".into() },
+        Input::Faces(vec![4]), // cast succeeds
+        Input::Faces(vec![1]), // Hero fails Def 3+ save
+        Input::Faces(vec![5]), // Unit's Protection Feat 5+ ignores the wound
+    ];
+    let step = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t, true);
+    let ActStep::Done { state, .. } = step else { panic!("unit protection feat on hero: {step:?}") };
+    assert_eq!(state.wounds[3], vec![3], "unit Protection Feat 5+ ignored the wound on the picked Hero");
+    assert_eq!(state.feats_used[2], [PROTECTION_FEAT], "spent on the unit carrier");
+    assert!(state.feats_used[3].is_empty(), "plain Hero carries no separate feat");
+
+    // Second cast after the unit already spent its one use: no Protection Feat roll, Hero takes the wound.
+    let t2 = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Choice { id: "feat:protection:cast0:b".into(), option: String::new() },
+        Input::Faces(vec![4]),
+        Input::Faces(vec![1]),
+    ];
+    let step2 = step_activation(&statics, &state, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t2, true);
+    let ActStep::Done { state: s2, .. } = step2 else { panic!("spent protection feat on hero: {step2:?}") };
+    assert_eq!(s2.wounds[3], vec![2], "already spent: Hero takes the wound with no second Protection Feat roll");
+
+    // (2) Unit does NOT have Protection Feat majority (2 plain host, 1 Hero WITH Protection Feat = 1/3):
+    // picking the Hero must NOT get Protection Feat because Protection Feat checks unit majority.
+    let (st_min, mut statics_min) = model_spell_board("aof", 1, &[], &[1, 1], 5, Some((3, 3, 0)));
+    statics_min[3].ctx.regen_feat = 5;
+    let t_min = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Choice { id: "feat:protection:cast0:b".into(), option: String::new() },
+        Input::Faces(vec![4]),
+        Input::Faces(vec![1]),
+    ];
+    let step_min = step_activation(&statics_min, &st_min, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t_min, true);
+    let ActStep::Done { state: s_min, .. } = step_min else { panic!("minority protection feat must not ask: {step_min:?}") };
+    assert_eq!(s_min.wounds[3], vec![2], "1/3 Hero minority has no unit Protection Feat: takes 1 wound");
+    assert!(s_min.feats_used[3].is_empty(), "Hero feat stays unused");
+}

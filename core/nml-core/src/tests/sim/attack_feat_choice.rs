@@ -52,7 +52,7 @@ fn hero_alone_or_two_carriers_share_one_answer_but_only_bearers_get_the_bonus() 
             let (host, hero) = (i64::from(use_now && both), i64::from(use_now));
             assert_eq!(targets(&shot, "attack"), [4 - host, 4 - hero]);
             assert_eq!(targets(&shot, "defense"), [4 + host, 4 + hero]);
-            assert_eq!(next.feats_used[0], next.feats_used[1]);
+            assert_eq!(next.feats_used[0].len(), if use_now && both { 2 } else { 0 });
             assert_eq!(next.feats_used[1].len(), if use_now { 2 } else { 0 });
             for name in ["Precision Feat", "Piercing Feat"] {
                 let line = format!("a {} {name}", if use_now { "uses" } else { "keeps" });
