@@ -2518,6 +2518,7 @@ pub(crate) mod tests {
             radii: Rc::new(radii_m),
             kits: Vec::new(),
             kit_names: Vec::new(),
+            command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
             regiment: Vec::new(),

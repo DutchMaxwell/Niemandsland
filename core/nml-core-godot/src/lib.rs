@@ -2331,14 +2331,19 @@ impl NmlCore {
         out
     }
 
+    #[func]
+    fn carries_command(&self, system: GString, rules: PackedStringArray, rules_epoch: i64) -> bool {
+        let rules: Vec<String> = rules.as_slice().iter().map(|r| r.to_string()).collect();
+        nml_core::rules::carries_command(&system.to_string(), &rules, rules_epoch as u32)
+    }
+
     /// Ruling D16 (CMD-ROUNDTRIP CR3): the default command-group picks the table writes into a unit at game start - empty
     /// unless a unit of `system` with `rules` carries a command group; else the two nearest living friendly units of
     /// `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres), ties by key. `at` = the unit's model centre.
     /// The rule itself is `rules::default_command_picks_of`; this only converts.
     #[func]
-    fn default_command_picks(&self, system: GString, rules: PackedStringArray, player: i64, at: Vector2, others: VarArray) -> PackedStringArray {
-        let rules: Vec<String> = rules.as_slice().iter().map(|r| r.to_string()).collect();
-        if !nml_core::rules::carries_command(&system.to_string(), &rules) {
+    fn default_command_picks(&self, system: GString, rules: PackedStringArray, player: i64, at: Vector2, others: VarArray, rules_epoch: i64) -> PackedStringArray {
+        if !self.carries_command(system, rules, rules_epoch) {
             return PackedStringArray::new();
         }
         let others: Vec<(String, i64, bool, [f64; 2])> = others.iter_shared().filter_map(|v| {

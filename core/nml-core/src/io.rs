@@ -1174,6 +1174,7 @@ pub(crate) fn state_of(
         radii: Rc::new(Vec::with_capacity(n)),
         kits: Vec::with_capacity(n),
         kit_names: Vec::with_capacity(n),
+        command_epoch: rules_epoch,
         cmd_bearer: Vec::with_capacity(n),
         cmd_musician: Vec::with_capacity(n),
         regiment: Vec::new(),
@@ -2097,7 +2098,7 @@ mod tests {
     /// back; -1 reads as killed and is written as -1; the same Banner in gf (no command-group limit) gets no bearer and no key.
     #[test]
     fn a_command_group_starts_with_its_last_slot_and_a_killed_bearer_stays_killed() {
-        let state_in = |sys: &str, bearer: Option<i64>| {
+        let state_in = |sys: &str, bearer: Option<i64>, epoch| {
             let header = LEDGER_HEADER.replacen(r#""game_system":"gf","faction_folder":"robot_legions","special_rules":[]"#,
                 &format!(r#""game_system":"{sys}","faction_folder":"robot_legions","special_rules":["Banner"]"#), 1);
             let mut v: serde_json::Value = serde_json::from_str(LEDGER_PLAIN).unwrap();
@@ -2105,18 +2106,25 @@ mod tests {
                 v["units"]["p1_0_a"]["cmd_bearer"] = serde_json::json!(b);
             }
             let mut cache = ProfileCache::new(read_act_header(&header).expect("header").profiles);
-            state_from_json(&v.to_string(), &mut cache, &mut None).expect("state")
+            super::state_from_json_with_epoch(&v.to_string(), &mut cache, &mut None, epoch).expect("state")
         };
-        let st = state_in("aofs", None);
+        let st = state_in("aofs", None, 0);
         let ui = st.roster.index["p1_0_a"];
         assert_eq!(st.cmd_bearer[ui], Some(st.positions[ui].len() - 1), "the last slot");
         assert_eq!(plain_of(&st)["units"]["p1_0_a"]["cmd_bearer"], serde_json::json!(st.positions[ui].len() - 1));
-        let st = state_in("aofs", Some(-1));
+        let st = state_in("aofs", Some(-1), 0);
         assert_eq!(st.cmd_bearer[ui], None, "killed stays killed");
         assert_eq!(plain_of(&st)["units"]["p1_0_a"]["cmd_bearer"], serde_json::json!(-1));
-        let st = state_in("gf", None);
+        let st = state_in("gf", None, 0);
         assert_eq!(st.cmd_bearer[ui], None);
         assert!(plain_of(&st)["units"]["p1_0_a"].get("cmd_bearer").is_none(), "no command groups in gf: no key");
+        let old = state_in("gff", None, 198);
+        assert_eq!(old.cmd_bearer[ui], None);
+        assert!(plain_of(&old)["units"]["p1_0_a"].get("cmd_bearer").is_none());
+        let live = state_in("gff", None, 199);
+        assert_eq!(live.cmd_bearer[ui], Some(live.positions[ui].len() - 1));
+        let killed = state_in("gff", Some(-1), 199);
+        assert_eq!(plain_of(&killed)["units"]["p1_0_a"]["cmd_bearer"], -1);
     }
 
     /// AoF: Regiments (RG-01, design L14): a regiment's pose round-trips through the plain state and gives the unit a
