@@ -381,3 +381,99 @@ fn self_destruct_post_melee_uses_live_defense_and_spends_protection_feat_once_at
     assert_eq!(first_save_and_ignore(&pf, "b"), (4, 1), "Self-Destruct rolls Protection Feat at 199");
     assert!(st_pf.feats_used[2].iter().any(|n| n == PROTECTION_FEAT), "Self-Destruct spends Protection Feat");
 }
+
+#[test]
+fn player_is_asked_for_protection_feat_on_all_four_hits_and_two_breaths_use_once() {
+    let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() };
+    let hold = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
+
+    // 1. Breath Attack: unanswered asks once, keep spends nothing, use spends once, second Breath neither asks nor rolls.
+    let (mut statics, st0, board) = setup(NEW, &["Protection Feat"], OPEN, None, OPEN, false);
+    statics[0].breath_attack_active = true;
+    let ask_id = "feat:protection:breath:b";
+    let mut tray_ask = Tray::supplied(vec![vec![6], vec![1, 6, 6]]);
+    tray_ask.offer_free(ask_id.into(), None);
+    let (st_ask, shot_ask) = resolve_stochastic_tray_on_board(&statics, &st0, &hold, &board, seams, &mut crate::rng::GodotRng::new(0), &mut tray_ask).unwrap();
+    assert!(tray_ask.feed().unwrap().free_choices[0].reached.is_some(), "Breath asks human owner");
+    assert_eq!(first_save_and_ignore(&shot_ask, "b"), (5, 0));
+    assert!(st_ask.feats_used[2].is_empty(), "unanswered Breath does not spend");
+
+    let mut tray_keep = Tray::supplied(vec![vec![6], vec![1, 6, 6]]);
+    tray_keep.offer_free(ask_id.into(), Some("keep".into()));
+    let (st_keep, shot_keep) = resolve_stochastic_tray_on_board(&statics, &st0, &hold, &board, seams, &mut crate::rng::GodotRng::new(0), &mut tray_keep).unwrap();
+    assert_eq!(first_save_and_ignore(&shot_keep, "b"), (5, 0), "Breath keep rolls no ignore");
+    assert!(st_keep.feats_used[2].is_empty(), "Breath keep spends nothing");
+
+    let mut tray_use = Tray::supplied(vec![vec![6], vec![1, 6, 6], vec![5]]);
+    tray_use.offer_free(ask_id.into(), Some("use".into()));
+    let (st_use, shot_use) = resolve_stochastic_tray_on_board(&statics, &st0, &hold, &board, seams, &mut crate::rng::GodotRng::new(0), &mut tray_use).unwrap();
+    assert_eq!(first_save_and_ignore(&shot_use, "b"), (5, 1), "Breath use rolls Protection Feat");
+    assert_eq!(st_use.feats_used[2], [PROTECTION_FEAT], "Breath use spends once");
+
+    let mut tray_second = Tray::supplied(vec![vec![6], vec![1, 6, 6]]);
+    tray_second.offer_free(ask_id.into(), None);
+    let (_, shot_second) = resolve_stochastic_tray_on_board(&statics, &st_use, &hold, &board, seams, &mut crate::rng::GodotRng::new(0), &mut tray_second).unwrap();
+    assert!(tray_second.feed().unwrap().free_choices[0].reached.is_none(), "second Breath does not ask once spent");
+    assert_eq!(first_save_and_ignore(&shot_second, "b"), (5, 0), "second Breath rolls no ignore once spent");
+
+    // 2. Storm Attack: ask, keep spends nothing, use spends once.
+    let (mut statics, st0, board) = setup(NEW, &["Protection Feat"], OPEN, None, OPEN, false);
+    statics[0].storm = vec![StormSpec { name: "Storm of War".into(), dice: 3, trigger: 2, range_in: 12.0, hits: 3, facet: StormFacet::Ap1 }];
+    let mut tray_k = Tray::supplied(vec![vec![6, 1, 1], vec![1, 6, 6]]);
+    tray_k.offer_free("feat:protection:storm:b".into(), Some("keep".into()));
+    let (st_k, shot_k) = resolve_stochastic_tray_on_board(&statics, &st0, &hold, &board, seams, &mut crate::rng::GodotRng::new(0), &mut tray_k).unwrap();
+    assert!(tray_k.feed().unwrap().free_choices[0].reached.is_some());
+    assert_eq!(first_save_and_ignore(&shot_k, "b"), (5, 0));
+    assert!(st_k.feats_used[2].is_empty(), "Storm keep spends nothing");
+
+    let mut tray_u = Tray::supplied(vec![vec![6, 1, 1], vec![1, 6, 6], vec![5]]);
+    tray_u.offer_free("feat:protection:storm:b".into(), Some("use".into()));
+    let (st_u, shot_u) = resolve_stochastic_tray_on_board(&statics, &st0, &hold, &board, seams, &mut crate::rng::GodotRng::new(0), &mut tray_u).unwrap();
+    assert_eq!(first_save_and_ignore(&shot_u, "b"), (5, 1));
+    assert_eq!(st_u.feats_used[2], [PROTECTION_FEAT], "Storm use spends once");
+
+    // 3. Surprise Attack (standalone step_surprise): asks before morale, keep spends nothing, use rolls and spends once.
+    let (mut statics, st0, board) = setup(NEW, &["Protection Feat"], OPEN, None, OPEN, false);
+    statics[0].surprise_attack = Some(SurpriseAttackSpec { dice: 3, trigger: 2, range_in: 12.0, ap: 1, needs_los: false });
+    let offers = vec!["feat:protection:surprise:b".to_string()];
+    let faces = vec![vec![6, 6, 6], vec![1, 1, 1]]; // 3 wounds -> triggers morale if not ignored
+    let crate::effect::SurpriseStep::NeedChoice { id, options, .. } =
+        crate::effect::step_surprise(&statics, &st0, "a", &board, &offers, &[], seams, &faces)
+    else { panic!("standalone Surprise must ask Protection Feat before morale") };
+    assert_eq!(id, "feat:protection:surprise:b");
+    assert_eq!(options, ["use", "keep"]);
+
+    let keep_ans = vec![("feat:protection:surprise:b".into(), "keep".into())];
+    let crate::effect::SurpriseStep::Done { state: st_sk, .. } =
+        crate::effect::step_surprise(&statics, &st0, "a", &board, &offers, &keep_ans, seams, &[vec![6, 6, 6], vec![1, 6, 6]])
+    else { panic!("Surprise keep completes") };
+    assert!(st_sk.feats_used[2].is_empty(), "Surprise keep spends nothing");
+
+    let use_ans = vec![("feat:protection:surprise:b".into(), "use".into())];
+    let crate::effect::SurpriseStep::Done { state: st_su, .. } =
+        crate::effect::step_surprise(&statics, &st0, "a", &board, &offers, &use_ans, seams, &[vec![6, 6, 6], vec![1, 6, 6], vec![5]])
+    else { panic!("Surprise use completes") };
+    assert_eq!(st_su.alive[2], 5, "Surprise use ignores the wound on 5+");
+    assert_eq!(st_su.feats_used[2], [PROTECTION_FEAT], "Surprise use spends once");
+
+    // 4. Self-Destruct post melee: ask, keep spends nothing, use rolls and spends once.
+    let (mut statics, mut st0, board) = setup(NEW, &["Protection Feat"], OPEN, None, OPEN, true);
+    statics[0].ctx.self_destruct_rating = 3;
+    mark_near_terrain(&statics, &mut st0, Cover::Board(&board), seams);
+    let mut st_dk = st0.clone();
+    let mut shot_dk = ShootResult::default();
+    let mut tray_dk = Tray::supplied(vec![vec![1, 6, 6]]);
+    tray_dk.offer_free("feat:protection:self_destruct:b".into(), Some("keep".into()));
+    self_destruct_post_melee(&statics, &mut st_dk, 0, 2, seams, &mut tray_dk, &mut shot_dk);
+    assert!(tray_dk.feed().unwrap().free_choices[0].reached.is_some());
+    assert_eq!(first_save_and_ignore(&shot_dk, "b"), (4, 0));
+    assert!(st_dk.feats_used[2].is_empty(), "Self-Destruct keep spends nothing");
+
+    let mut st_du = st0;
+    let mut shot_du = ShootResult::default();
+    let mut tray_du = Tray::supplied(vec![vec![1, 6, 6], vec![5]]);
+    tray_du.offer_free("feat:protection:self_destruct:b".into(), Some("use".into()));
+    self_destruct_post_melee(&statics, &mut st_du, 0, 2, seams, &mut tray_du, &mut shot_du);
+    assert_eq!(first_save_and_ignore(&shot_du, "b"), (4, 1));
+    assert_eq!(st_du.feats_used[2], [PROTECTION_FEAT], "Self-Destruct use spends once");
+}
