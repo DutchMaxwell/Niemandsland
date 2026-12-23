@@ -273,6 +273,7 @@ func is_attached() -> bool:
 func activate(round_number: int, via_coordinate: bool = false) -> void:
 	is_activated = true
 	activation_round = round_number
+	unit_properties.erase("exit_move_round")   # the exit counted for this activation only (Second Wind moves again)
 	if via_coordinate:
 		mark_activated_via_coordinate()
 

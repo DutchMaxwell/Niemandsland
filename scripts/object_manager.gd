@@ -924,7 +924,8 @@ func _resolve_drag_caps() -> void:
 	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
 	if _free_play and full > 0.0:
 		full = _free_play_budget()
-	_path_cap = _walked_before_drag >= 0.0 and full > 0.0
+	# A unit that left its transport gets no "used up" band (it would hold still, silently): the drop is refused, with the sentence.
+	_path_cap = _walked_before_drag >= 0.0 and full > 0.0 and not CoreActivation.exit_spent(_drag_unit_of(_cap_anchor_model_node()))
 	if not _path_cap:
 		return
 	_movement_cap_meters = maxf(0.0, full - _walked_before_drag)
