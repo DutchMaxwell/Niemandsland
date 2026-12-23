@@ -23,6 +23,7 @@ mod sho_18b;
 mod sho_18e;
 mod r1_shred_by_name;
 mod enh_shred;
+mod enhanced_in_melee;
 mod sho_19;
 mod sho_19b;
 mod sho_20;
