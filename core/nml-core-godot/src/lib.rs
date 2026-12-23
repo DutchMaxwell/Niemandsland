@@ -1941,9 +1941,10 @@ impl NmlCore {
         // the first activation, so a broken registry path is a `set_game_header`
         // failure and not a mid-game decline.
         let reg = self.reg.as_mut().unwrap();
-        let _ = self.scache.get(reg, &profiles);
+        let pcache = ProfileCache::for_game(Rc::clone(&profiles), reg, knobs.rules_epoch);
+        let _ = self.scache.get(reg, pcache.game());
         self.header = Some(GameHeader {
-            pcache: ProfileCache::new(Rc::clone(&profiles)),
+            pcache,
             profiles,
             terrain,
             knobs,
@@ -2007,7 +2008,7 @@ impl NmlCore {
         };
         let added = (joined.list.len() - h.profiles.list.len()) as i64;
         let joined = Rc::new(joined);
-        h.pcache = ProfileCache::new(Rc::clone(&joined));
+        h.pcache = ProfileCache::for_game(Rc::clone(&joined), self.reg.as_mut().unwrap(), h.knobs.rules_epoch);
         h.profiles = joined;
         h.keys.clear();
         h.roster = None;
@@ -6520,10 +6521,10 @@ impl NmlCore {
         // Step 42e: the closure is kept only while the units' profiles (and the header epoch) are the ones it was built
         // from. A unit keeps its key when a spell grant adds or revokes a rule, a joined hero falls or a Caster Group loses
         // models - but its profile changes, and the next capture must read that one.
-        let (profiles, roster) = plain::build_roster(plain)?;
+        let (mut profiles, roster) = plain::build_roster(plain)?;
         let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
         if self.cache.statics.is_some() && self.cache.keys == keys && self.cache.epoch == epoch
-            && self.cache.profiles.as_ref().is_some_and(|p| p.list == profiles.list) {
+            && self.cache.profiles.as_ref().is_some_and(|p| p.list.starts_with(&profiles.list)) {
             return Ok(());
         }
         let root = self.root();
@@ -6531,6 +6532,7 @@ impl NmlCore {
             self.reg = Some(Registries::new(&root));
         }
         let reg = self.reg.as_mut().unwrap();
+        profiles.lend(&nml_core::mods::lent_by_spells(reg, &profiles, epoch));
         let statics: Vec<UnitStatic> = profiles.list.iter().map(|p| UnitStatic::build_for(reg, p, epoch)).collect();
         self.cache.keys = keys.to_vec();
         self.cache.epoch = epoch;

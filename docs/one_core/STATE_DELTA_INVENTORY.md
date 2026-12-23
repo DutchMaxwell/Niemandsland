@@ -62,7 +62,7 @@ same commit as the struct change.
 | `dormant_models` | battle_sim.gd:2131 | no | no | no (arrival input) |
 | `dormant_wounds` | battle_sim.gd:2132 | no | no | no (arrival input) |
 | `casts` | battle_sim.gd:2126 | yes (`land_delta`, P4.0-4d) | no | no (delta) |
-| `lends` | none (the table keeps one token pool, the core reads 0) | yes (`UnitDelta::lends`), not landed | no | **YES** (the Spell Accumulator pool: the table sends and lands it in a follow-up change) |
+| `lends` | battle_sim.gd `capture` (`GameUnit.pool`) | yes (`_land_ledger`) | no | no (delta) |
 | `morale_bonus` | battle_sim.gd:2115 | no | no | no (capture input) |
 | `ambush_arrived_round` | battle_sim.gd:2107 | no | no | no (round state) |
 | `earliest_arrival_round` | battle_sim.gd:2133 | no | no | no (capture input) |
@@ -134,7 +134,7 @@ same commit as the struct change.
 
 ## Summary
 
-- 94 inventory rows with **12 gaps** (11 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
+- 95 inventory rows with **11 gaps** (10 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
   round stamps; P4.0-4f the four marker pools (#2823), later joined by `piercing_spot_markers`; P4.0-4g `versatile_pick_mode` (#2927); C-11 the three
   once-per-game name lists `limited_used`, `storm_used`, `precision_used` (#2915); C-13 `growth_markers` (#2921);
   C-15 the once-buff spend (`buffs`, #2924); C-12 the two Piercing-Tag latches `piercing_tag_used` /

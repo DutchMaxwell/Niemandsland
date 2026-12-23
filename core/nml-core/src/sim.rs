@@ -1246,7 +1246,7 @@ fn live_regen_family(statics: &[UnitStatic], state: &State, i: usize, host: &cra
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum WoundSource { Terrain, Weapon, Spell }
+enum WoundSource { Terrain, Weapon, Spell(i64) }
 
 /// Wounds with no armour save still meet the unit's live ignore rules, before any bearer cap.
 #[allow(clippy::too_many_arguments)]
@@ -1269,7 +1269,7 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
         if !crate::unit::most_models_of(with, total) { base.regen_pending = 0; }
     }
     let mut def = ctx_live(ctx_snapshot(base, state, host), statics, state, host, false, epoch);
-    if source == WoundSource::Spell && def.regen_target_spell > 0 {
+    if matches!(source, WoundSource::Spell(_)) && def.regen_target_spell > 0 {
         def.regen_target = def.regen_target_spell;
         for (target, name) in def.regen_groups.iter_mut().zip(def.regen_names) {
             if matches!(name, "Spell Resistance" | "resistance") || crate::unit::warding_rule(name) {
@@ -1279,10 +1279,23 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     } else if def.regen_gate_unmoved && !def.unmoved_this_round() {
         def = def.gate_shut();
     }
-    if source == WoundSource::Terrain && def.regen_named && !def.groups_valid() {
-        return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot);
+    let backlash;
+    let (attack, cast) = match source {
+        WoundSource::Terrain if def.regen_named && !def.groups_valid() =>
+            return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot),
+        WoundSource::Terrain => return crate::dice::regen_batch(wounds, 0, &def, &us.name, tray, &mut shot.rolls),
+        WoundSource::Weapon => ("hazardous", None),
+        WoundSource::Spell(seq) => { backlash = format!("backlash{seq}"); (backlash.as_str(), Some(seq)) },
+    };
+    // Automatic play has no choice record. Later groups still share the first use.
+    let covered = shot.hazardous_protected.contains(&(host, cast));
+    def = with_protection(statics, state, host, attack, tray, def, covered);
+    let (left, rolled) = crate::dice::ignore_with_protection(wounds, 0, 0, &def, &us.name, tray, &mut shot.rolls);
+    if rolled && !covered {
+        finish_protection(statics, state, host, true, epoch, &def, tray);
+        shot.hazardous_protected.push((host, cast));
     }
-    crate::dice::regen_batch(wounds, 0, &def, &us.name, tray, &mut shot.rolls)
+    left
 }
 
 /// Keep the terrain-specific log for a single Regeneration roll.
@@ -1339,6 +1352,7 @@ pub(crate) fn dangerous_regeneration(statics: &[UnitStatic], next: &mut State, i
                 entry.2 = true;
             }
         }
+        mods::sync_lent(next, i);
     }
     (left, Some(spent))
 }
@@ -3294,7 +3308,7 @@ fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) 
         game: false,
         name: Rc::from(b.name.as_str()),
     };
-    state.buffs[ti].push(live.clone());
+    mods::place(state, ti, live.clone());
     state.beat_buffs.push((ti, live, false));
     if widened {
         trace_rule("utility-buff", &b.name, "ap/def row recorded (epoch 7)");
@@ -3671,16 +3685,21 @@ fn protection_defense_for(
     statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray,
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
+    if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
+    let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
+    let def = ctx_live(base, statics, state, ti, melee, epoch);
+    with_protection(statics, state, ti, attack, tray, def, false)
+}
+
+fn with_protection(
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, tray: &Tray, mut def: Ctx, covered: bool,
+) -> Ctx {
     // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
     let host = protection_host(state, ti);
-    let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
-        .and_then(|f| {
-            let id = Feat::Protection.id(attack, state.key(host));
-            f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
-        });
-    if probe.is_none() && !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
-    let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
-    let mut def = ctx_live(base, statics, state, ti, melee, epoch);
+    let probe = tray.feed().filter(|f| !f.free_choices.is_empty()).and_then(|f| {
+        let id = Feat::Protection.id(attack, state.key(host));
+        f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
+    });
     def.protection_choice = probe.map(|(index, _)| index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
@@ -3693,7 +3712,7 @@ fn protection_defense_for(
         }
     }
     // A previous group of this attack already paid for the whole unit.
-    let covered = probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    let covered = covered || probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
     if !covered && !crate::unit::most_models_of(with, total) { return def; }
     if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
@@ -3936,7 +3955,7 @@ fn tray_vs_marks(
                     "{} marks {} — friendly units attacking it gain {} (once)",
                     statics[pb].name, statics[next.roster.profile[ti]].name, grant));
                 shot.marks_open.push((b.name.clone(), ti, ti));
-                next.buffs[ti].push(mods::LiveMod {
+                mods::place(next, ti, mods::LiveMod {
                     hit_mod: 0,
                     casting_mod: 0,
                     morale_mod: 0,
@@ -3954,7 +3973,7 @@ fn tray_vs_marks(
                 });
             } else {
                 shot.marks_open.push((b.name.clone(), si, ti));
-                next.buffs[si].push(mods::LiveMod {
+                mods::place(next, si, mods::LiveMod {
                     hit_mod: 0,
                     casting_mod: 0,
                     morale_mod: 0,
@@ -4532,24 +4551,44 @@ fn units_controlling(next: &State, side: i64, obj: V3) -> i64 {
         .count() as i64
 }
 
+/// The unit's one Reckless Piercing die of this round is still to be rolled.
+fn reckless_die_open(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
+    rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) && state.alive[si] > 0 && state.reckless_rolled_round[si] != state.round
+        && !statics[state.roster.profile[si]].reckless_piercing.is_empty()
+}
+
+/// Whether "Activate" asks the owner about that die (from `EPOCH_199_MARK_GRANTS`).
+pub(crate) fn reckless_die_asked(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
+    rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && reckless_die_open(statics, state, si, seams)
+}
+
 /// `main._solo_apply_reckless_piercing` main.gd:16937-16971, called at
 /// main.gd:1072 in the table's pre-attack order (between the Piercing Tag
 /// and the Storm Attack). ONE tray die per unit per ROUND (the
 /// `reckless_rolled_round` gate): at or over `roll_target` the bearer's
 /// chain gets `reckless_ap_round` (its weapons +AP until round end), on a
 /// 1 the chain gets `reckless_backfire_round` (enemies +AP against it).
-/// The table's `_solo_is_ai_unit` opt-in is not ported — the AI always
-/// rolls and so does this twin (selfplay stamps both slots AI, the
-/// `tray_piercing_tag` precedent). GATED `rule_on(rules_epoch,
+/// Army books v3.6.1: the unit "may roll one die". From
+/// `EPOCH_199_MARK_GRANTS` its owner answers `reckless_piercing:<unit>`
+/// before the die, "skip" rolls nothing and says so; no answer rolls (the
+/// AI, and every recorded game). GATED `rule_on(rules_epoch,
 /// EPOCH_7_TABLE_RULES)`. The stamps are read by the attack seams below
 /// (`strike_phase` and the volley loop) through `Ctx::reckless_ap`.
 pub(crate) fn tray_reckless_piercing(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult,
 ) {
-    if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) { return; }
-    if next.alive[si] <= 0 || next.reckless_rolled_round[si] == next.round { return; }
-    let Some(spec) = statics[next.roster.profile[si]].reckless_piercing.first() else { return; };
+    if !reckless_die_open(statics, next, si, seams) { return; }
+    let spec = &statics[next.roster.profile[si]].reckless_piercing[0];
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && tray.strike_back(&format!("reckless_piercing:{}", next.key(si)), next.key(si)) == Some(false)
+    {
+        let line = format!("{}: {} does not roll", spec.name, statics[next.roster.profile[si]].name);
+        say_rule(tray, "reckless_piercing", next.player[si], || line.clone());
+        shot.log.push(line);
+        next.reckless_rolled_round[si] = next.round;   // one die a round: "no" is that round's answer
+        return;
+    }
     next.reckless_rolled_round[si] = next.round;
     let owner = statics[next.roster.profile[si]].name.clone();
     let faces = tray.roll(1);
@@ -4565,14 +4604,18 @@ pub(crate) fn tray_reckless_piercing(
         if buff { next.reckless_ap_round[cm] = next.round; }
         else { next.reckless_backfire_round[cm] = next.round; }
     }
-    if buff {
-        shot.log.push(format!(
+    let line = if buff {
+        format!(
             "{}: {} rolls {} — weapons get AP(+1) until the end of the round",
-            spec.name, statics[next.roster.profile[si]].name, face));
+            spec.name, statics[next.roster.profile[si]].name, face)
     } else {
-        shot.log.push(format!(
+        format!(
             "{}: {} rolls a {} — enemies get AP(+1) against it until the end of the round",
-            spec.name, statics[next.roster.profile[si]].name, face));
+            spec.name, statics[next.roster.profile[si]].name, face)
+    };
+    shot.log.push(line.clone());
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        say_rule(tray, "reckless_piercing", next.player[si], || line.clone());
     }
 }
 
@@ -4879,7 +4922,7 @@ fn push_precision_target(next: &mut State, u: usize, hit_mod: i64, name: &str) {
         game: true,
         name: Rc::from(name),
     };
-    next.buffs[u].push(live.clone());
+    mods::place(next, u, live.clone());
     next.beat_buffs.push((u, live, false));
 }
 
@@ -7013,6 +7056,14 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                 c.ranged_shrouding = false;
             }
         }
+        // `EPOCH_199_MARK_GRANTS`: an Enhanced form ("if most models in this unit have ...") ends once its base or
+        // itself is no longer on most living models.
+        let form = c.evasive_alias_name;
+        if c.evasive_alias && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && [form, form.trim_start_matches("Enhanced ")].iter().any(|r| lost_majority(state, i, r))
+        {
+            (c.evasive, c.evasive_alias) = (false, false);
+        }
     }
     // Rules 3.6 (row W1.4b) — the Stealth family's most-models read follows the
     // LIVE living models: the stamp was built from the profile's full model
@@ -7303,6 +7354,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         // The live grant only ADDS to the static Expert flag (`unit::ctx_for`); assigning would drop it.
         c.versatile_no_gate = c.versatile_no_gate
             || (rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Enhanced Watchborn"));
+        c.versatile_always = c.versatile_always || (rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && grants && mods::granted(state, i, "Enhanced Watchborn"));
         c.pierce_shooting_grant = grants && mods::granted(state, i, "AP(+1) when shooting");
         c.pierce_melee_grant = grants && mods::granted(state, i, "AP(+1) in melee");
         // EPOCH 23 INERT MARKS (MARK_FAMILY_SWEEP_2026-09-14 finding 1): the
@@ -10524,6 +10577,12 @@ fn strike_phase_closest(
             att.versatile_latched = vl;
         }
     }
+    // `EPOCH_199_MARK_GRANTS` — an Enhanced "it always gets" pick also holds on a strike-back.
+    if !charging {
+        for (mi, _, att) in parts.iter_mut().filter(|(_, sc, _)| !sc.keep.is_empty()) {
+            crate::strike_back_pick::pick(next, statics, *mi, att, &def, &mut shot.log, tray);
+        }
+    }
     // Snapshot defender alive before pre-strike direct wounds (Regenerative Strength) so
     // Deathstrike/Self-Destruct counts every model killed during this phase (main.gd:9395).
     let alive_before = next.alive[ti];
@@ -12513,7 +12572,7 @@ fn apply_cast_effect(
     // into THIS round's dice, `spend_once` clears it at the first exchange
     // that could have used it, so it never survives into the next round.
     if !entry.grants_rule.is_empty() {
-        state.buffs[ti].push(mods::LiveMod {
+        mods::place(state, ti, mods::LiveMod {
             hit_mod: 0,
             casting_mod: 0,
             morale_mod: 0,
@@ -12587,7 +12646,7 @@ fn apply_utility_effect(
         crate::spell::UtilityArchetype::TerrainHazard { dangerous } => {
             let rule: &'static str =
                 if dangerous { "Dangerous Terrain" } else { "Difficult Terrain" };
-            state.buffs[ti].push(mods::LiveMod {
+            mods::place(state, ti, mods::LiveMod {
                 hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
                 def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
                 grants_rule: Rc::from(rule),
@@ -12606,7 +12665,7 @@ fn apply_utility_effect(
             // landing refreshes it instead of stacking (the tray's no-stack rule). The epoch-170 marks keep their recorded shape.
             let rec = mark_vs_record(&entry.name, grant);
             if grant != crate::spell::MARK_AP_MELEE || !state.buffs[ti].contains(&rec) {
-                state.buffs[ti].push(rec);
+                mods::place(state, ti, rec);
             }
         }
         // The land-whole shape of the fatigue arm above: the failed test's Shaken (with the joined chain, as
@@ -12620,7 +12679,7 @@ fn apply_utility_effect(
             }
         }
         crate::spell::UtilityArchetype::ApOwn { ap, scope } => {
-            state.buffs[ti].push(mods::LiveMod {
+            mods::place(state, ti, mods::LiveMod {
                 hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: ap,
                 def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
                 grants_rule: Rc::from(""),
@@ -13389,7 +13448,7 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
             continue;
         }
         if !effect_less {
-            state.buffs[t].push(live.clone());
+            mods::place(state, t, live.clone());
         }
         state.cast_buffs.push((t, live.clone(), false)); // CAST-O7 / CC-8c: the delta names it (gained, or spent by this activation)
     }
@@ -13774,7 +13833,7 @@ fn tray_spell_damage(
             crate::combat::hazardous_wounds_per_one(facets.blast, facets.deadly)
         } else { 1 };
         let self_wounds = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-            ignore_self_wounds(statics, state, host, trigger_ones * per_one, WoundSource::Spell, cover, seams, tray, shot)
+            ignore_self_wounds(statics, state, host, trigger_ones * per_one, WoundSource::Spell(seq), cover, seams, tray, shot)
         } else { trigger_ones * per_one };
         let before_h = chain_snapshot(state, host, tray);
         land_pool_wounds(state, host, self_wounds, seams.tray_exact, seams, &mut shot.log);
@@ -14823,6 +14882,7 @@ pub(crate) fn spend_terrain_marks(statics: &[UnitStatic], next: &mut State, si: 
     for u in [Some(si), next.attached_to[si]].into_iter().flatten() {
         next.buffs[u].retain(|r| if applies(r) { spent.push((r.name.clone(), r.grants_rule.clone())); false } else { true });
     }
+    mods::sync_lent(next, si);
     if let Some(tray) = tray {
         for (name, rule) in spent {
             say_rule(tray, "terrain_mark", side, || format!("{name}: {unit} counted as being in {rule} (once, spent)"));
@@ -16855,6 +16915,8 @@ fn resolve_with(
     if casts_only {
         return Ok(next);
     }
+    // The unit with the rules its spells lent it.
+    let pi_s = next.roster.profile[si];
     mark_near_terrain(statics, &mut next, cover, seams); // where the unit stands after its move, and the rules its spells gave
     // `Input::Paid { pre_melee }`: what the table's own pre-attack part (Dangerous, casts, beats) dealt before its capture counts too.
     let paid_pre = dice.as_ref().map_or([0, 0], |(tray, _)| tray.paid_pre_melee());
@@ -18324,7 +18386,7 @@ fn resolve_with(
     // --- FALLING END MORALE (3.6 skirmish p.15: the fall's wounds count at the end of the activation, like Dangerous's) ---
     if let (Some((alive_before, wounds_before)), true) = (fall_morale_due, next.alive[si] > 0) {
         if let Some((tray, shot)) = dice.as_mut() {
-            if shooting_morale_trigger(&next, statics, seams, &statics[pi_s], si, alive_before, wounds_before) {
+            if shooting_morale_trigger(&next, statics, seams, &statics[next.roster.profile[si]], si, alive_before, wounds_before) {
                 land_morale_for(&mut next, statics, si, false, true, Some("Falling"), seams, tray, shot, None, None);
             }
         }

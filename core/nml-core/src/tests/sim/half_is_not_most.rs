@@ -127,3 +127,22 @@ fn the_last_living_hero_is_most_of_the_unit() {
     let alone = |rule, book| tokens(&Joined { book, left: 0, host: &[], hero: &[rule] }, NEW, |s, st, _| growth_on_kill(s, st, 3, &mut Tray::seeded(1)));
     assert_eq!(alone("Defensive Frenzy", WAR), (0, 1));
 }
+
+/// Enhanced Machine-Fog and Enhanced Empyrean Spirit: the -1 ends once the carriers are no longer most of the living models.
+#[test]
+fn an_enhanced_evasive_form_ends_at_half_of_the_living_models() {
+    for (book, base, form) in [(("gf", "machine_cults"), "Machine-Fog", "Enhanced Machine-Fog"),
+        (("aof", "ghostly_undead"), "Empyrean Spirit", "Enhanced Empyrean Spirit")]
+    {
+        let evasive = |left: usize, hero: &[&str], hero_alive: bool| {
+            let (statics, mut st) = board(&Joined { book, left, host: &[base, form], hero }, NEW);
+            st.alive[3] = i64::from(hero_alive);
+            let c = ctx_live(ctx_of(&statics[2], &st, 2), &statics, &st, 2, true, NEW);
+            (c.evasive, c.evasive_alias)
+        };
+        assert_eq!(evasive(2, &[], true), (true, true), "{form}: 2 of 3");
+        assert_eq!(evasive(1, &[], true), (false, false), "{form}: 1 of 2");
+        assert_eq!(evasive(1, &[], false), (true, true), "{form}: the Hero fell, 1 of 1");
+        assert_eq!(evasive(1, &[base, form], true), (true, true), "{form}: the Hero carries both");
+    }
+}

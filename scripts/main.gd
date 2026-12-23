@@ -3971,6 +3971,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if not CoreActivation.open_session(self, gu, rean_before):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
+	await CoreActivation.ask_reckless(self, gu)
+	if not CoreActivation.session_open(gu.unit_id): return false   # a load closed it
 	if _drag_advice_unit == gu:
 		if _scenario_mode:
 			_solo_hide_toast()
@@ -7768,6 +7770,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
+	elif id.begins_with("reckless_piercing:"):
+		return "skip"   # nobody answers: the unit does not gamble, and the core says so
 	elif id.begins_with("post_melee:") and id.ends_with(":step"):
 		return "stay"   # No volunteer for the optional step. The core logs the decline.
 	elif id.begins_with("post_melee:") and id.ends_with(":target"):
@@ -7798,6 +7802,9 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return "strike" if await _solo_confirm_strike_back(defender, charger, first, false) else "hold"
 	if _solo_batch:
 		return ""
+	if id.get_slice(":", 0) == "reckless_piercing":
+		return "roll" if await _solo_ask("%s — Reckless Piercing" % unit.get_name(),
+			"Roll one die? On 2+ this unit gets AP(+1) this round. On a 1 its enemies get AP(+1) against it.", "Roll", "Do not roll") else "skip"
 	if id.begins_with("feat:"):
 		var key := id.get_slice(":", 1)
 		var rule := CoreActivation.feat_rule_name(id)
@@ -16180,6 +16187,7 @@ func _on_load_completed(object_count: int) -> void:
 		_solo_end_targeting()   # Every open pick refers to units on the previous table.
 	_solo_rebind_carried_after_load()
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
+	_close_own_questions()   # a card about the old table closes unanswered
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.
 	var restart := str(save_manager.core_restart)
 	var restart_id := str(save_manager.core_restart_id)
