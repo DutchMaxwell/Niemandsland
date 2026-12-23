@@ -983,3 +983,73 @@ fn player_retreat_after_being_charged_needs_a_legal_move_and_an_enemy_in_reach()
     Rc::get_mut(&mut st.profiles).unwrap().list[2].game_system = "aofr".into();
     unchanged(199, &st);
 }
+
+fn charger_with_strike(tough: i64, other: [f64; 2]) -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = melee_line(6.0, 1, 9, vec![blade(1, 1)], 1, tough, vec![]);
+    statics[0].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec {
+        name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into(),
+    }];
+    st.positions[3][0] = [other[0] * IN2M, 0.0, other[1] * IN2M];
+    st.objectives.clear();
+    (st, statics)
+}
+
+#[test]
+fn player_retreat_charge_chooses_after_separating_even_with_an_automatic_move() {
+    let (mut st, statics) = charger_with_strike(30, [4.0, 3.5]);
+    let run = |epoch, state: &State, answer: &str| {
+        drive_charge_at(Seams { rules_epoch: epoch, ..melee_seams() }, &statics, state, &flat_board(),
+            vec![Begin, charge_intent("b"), Choice { id: "post_melee:a".into(), option: "auto".into() },
+                Choice { id: "post_melee:a:target".into(), option: answer.into() }], hit_fail_pass)
+    };
+    let ActStep::NeedChoice { id, owner, options, landings, .. } = run(199, &st, "") else { panic!("no charger pick") };
+    assert_eq!((id.as_str(), owner.as_str()), ("post_melee:a:target", "a"));
+    assert_eq!(options, ["b", "b2"]);
+    let at = landings.iter().rev().find(|l| l.unit == 0 && !l.moved_to.is_empty()).unwrap().moved_to[0];
+    assert!((at[0] / IN2M - 4.0).abs() < 0.05);
+    assert!(matches!(run(199, &st, "a2"), ActStep::Refused { .. }));
+    for (epoch, answer, expected) in [(198, "", (27, 1)), (199, "auto", (27, 1)), (199, "b2", (29, 0))] {
+        let ActStep::Done { state, lines, .. } = run(epoch, &st, answer) else { panic!("pick {answer}") };
+        assert_eq!((state.wounds[2][0], state.alive[3]), expected, "{epoch} {answer}");
+        assert_eq!(lines.iter().filter(|l| l.text.starts_with("Retreating Strike:")).count(), 1);
+    }
+    st.retreating_strike_round[0] = st.round;
+    assert!(matches!(run(199, &st, ""), ActStep::Done { state, .. } if state.wounds[2][0] == 29 && state.alive[3] == 1));
+}
+
+#[test]
+fn player_retreat_charge_automatic_consolidation_checks_the_landing_from_199() {
+    let (mut st, statics) = charger_with_strike(1, [5.0, 5.5]);
+    let run = |epoch, state: &State, hits: bool| {
+        let ActStep::Done { state, lines, .. } = drive_charge_at(Seams { rules_epoch: epoch, ..melee_seams() },
+            &statics, state, &flat_board(), vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!("no result") };
+        assert_eq!(state.alive[2], 0);
+        assert!(lines.iter().any(|l| l.text.contains("consolidates up to")));
+        assert_eq!(state.alive[3] == 0, hits, "epoch {epoch}");
+        assert_eq!(lines.iter().filter(|l| l.text.starts_with("Retreating Strike:")).count(), usize::from(hits));
+    };
+    run(198, &st, false);
+    run(199, &st, true);
+    st.retreating_strike_round[0] = st.round;
+    run(199, &st, false);
+    st.retreating_strike_round[0] = -1;
+    st.positions[3][0][2] = 8.0 * IN2M;
+    run(199, &st, false);
+}
+
+#[test]
+fn player_retreat_charge_holding_after_a_win_does_not_spend_a_strike() {
+    // The second enemy is in reach already. Resubmitting the same base is not a move.
+    let (st, statics) = charger_with_strike(1, [5.0, 3.0]);
+    let run = |option: String| drive_charge_at(Seams { rules_epoch: 199, ..melee_seams() },
+        &statics, &st, &flat_board(), vec![Begin, charge_intent("b"),
+            Choice { id: "post_melee:a".into(), option },
+            Choice { id: "post_melee:a:target".into(), option: String::new() }], hit_fail_pass);
+    let ActStep::NeedChoice { landings, .. } = run(String::new()) else { panic!("no consolidation") };
+    let p = landings.iter().rev().find(|l| l.unit == 0 && !l.moved_to.is_empty()).unwrap().moved_to[0];
+    let ActStep::Done { state, lines, .. } = run(format!("0:{},0,{}", p[0], p[2])) else { panic!("did not hold") };
+    assert!(lines.iter().any(|l| l.text.contains("holds its ground")));
+    assert_eq!((state.alive[2], state.alive[3]), (0, 1));
+    assert_ne!(state.retreating_strike_round[0], state.round);
+    assert!(!lines.iter().any(|l| l.text.starts_with("Retreating Strike:")));
+}

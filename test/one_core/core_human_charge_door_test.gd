@@ -1411,6 +1411,29 @@ func _answer_retreat(req: int, ask: Dictionary, def: GameUnit) -> void:
 	SoloHarness.owner_roll_result(_main, req, [reply])
 
 
+func _answer_retreat_requests(seen: int, owner: GameUnit, remote: Array) -> int:
+	while _net != null and seen < _net.sent.size():
+		var pkt: Dictionary = _net.sent[seen]
+		seen += 1
+		if pkt.t != "request_roll":
+			continue
+		var p: Dictionary = pkt.p
+		var choice: Dictionary = p.get("ask", {}).get("choice", {})
+		if str(choice.get("id", "")).begins_with("post_melee:"):
+			remote.append(str(choice.id).get_slice(":", 2) if str(choice.id).count(":") > 1 else "move")
+			_answer_retreat(int(p.req), choice, owner)
+		elif not choice.is_empty():
+			SoloHarness.owner_roll_result(_main, int(p.req), ["hold"])
+		else:
+			if str(p.get("kind", "")) == "ravage":
+				remote.append("dice")
+			var faces: Array = []
+			faces.resize(int(p.count))
+			faces.fill(6)
+			SoloHarness.owner_roll_result(_main, int(p.req), faces)
+	return seen
+
+
 func _player_retreat(mode: String, pick_other := false, decline := false) -> void:
 	SoloHarness.instant(_main, false)
 	_main.solo_ai_slots = {1: true} if mode == "solo" else {}
@@ -1445,25 +1468,7 @@ func _player_retreat(mode: String, pick_other := false, decline := false) -> voi
 	while Time.get_ticks_msec() < deadline:
 		if not done.is_empty():
 			break
-		while _net != null and seen < _net.sent.size():
-			var pkt: Dictionary = _net.sent[seen]
-			seen += 1
-			if pkt.t != "request_roll":
-				continue
-			var p: Dictionary = pkt.p
-			var choice: Dictionary = p.get("ask", {}).get("choice", {})
-			if str(choice.get("id", "")).begins_with("post_melee:"):
-				remote.append(str(choice.id).get_slice(":", 2))
-				_answer_retreat(int(p.req), choice, def)
-			elif not choice.is_empty():
-				SoloHarness.owner_roll_result(_main, int(p.req), ["hold"])
-			else:
-				if str(p.get("kind", "")) == "ravage":
-					remote.append("dice")
-				var faces: Array = []
-				faces.resize(int(p.count))
-				faces.fill(6)
-				SoloHarness.owner_roll_result(_main, int(p.req), faces)
+		seen = _answer_retreat_requests(seen, def, remote)
 		for card in _prompt_cards():
 			var take := false
 			if pick_other:
@@ -1507,3 +1512,100 @@ func _player_retreat(mode: String, pick_other := false, decline := false) -> voi
 	if pick_other:
 		assert_int(charger.wounds_current).is_equal(charger.wounds_max)
 	assert_int(int(def.unit_properties.get("retreating_strike_round", -1))).is_equal(1)
+
+
+func _own_retreating_strike(destroyed: bool, mode: String) -> void:
+	_main.solo_ai_slots = {2: true} if mode in ["solo", "auto"] else {}
+	var side := {"game_system": "aofs", "faction_folder": "dark_elves"}
+	var att := _unit(1, "Att", 1, 0.0, 12 if destroyed else 1, 9,
+		side.merged({"rules": ["Retreating Strike(6)"], "quality": 2}), {"rules": ["AP(4)"]})
+	var foe := _unit(2, "Def", 1, 6.0, 0, 1 if destroyed else 30, side.merged({"defense": 6}))
+	var other := _unit(2, "Other", 1, 4.0, 0, 30, side)
+	var mark := other.models[0] as ModelInstance
+	mark.node.global_position.z += (5.0 if destroyed else 3.8) * IN2M
+	_unit(1, "Anchor", 1, -18.0, 0, 9, side)
+	if mode == "online":
+		var near := _unit(2, "Near", 1, 7.0, 0, 30, side)
+		(near.models[0] as ModelInstance).node.global_position.z += 3.4 * IN2M
+		near.is_activated = true
+	foe.is_activated = true
+	other.is_activated = true
+	if mode == "online":
+		# The host receives the guest's placement without a local movement session.
+		_session({GUEST_PEER: 1}, 2)
+		var unit := att.models[0] as ModelInstance
+		var target := foe.models[0] as ModelInstance
+		unit.node.global_position.x = target.node.global_position.x - SoloController.model_base_radius_m(unit) - SoloController.model_base_radius_m(target)
+	else:
+		_start_charge(att)
+		if mode != "auto":
+			assert_bool(bool(_place_charge(att, foe).get("ok", false))).is_true()
+	# Seed the blade roll, then let the owner handle movement and targeting.
+	_main.seed_tray_rng(7)
+	_main.battle_log.entry_added.connect(func(entry) -> void:
+		if entry.text.begins_with("Melee result:"):
+			SoloHarness.instant(_main, false))
+	var n: int = _main.battle_log.entries().size()
+	var done: Array = []
+	(func() -> void:
+		if mode == "auto":
+			await SoloHarness.auto_verb(_main, att, AiDecision.Action.CHARGE, foe)
+		else:
+			await SoloHarness.human_charge(_main, att, foe, false)
+		done.append(true)).call()
+	var seen := 0
+	var remote: Array = []
+	var moves := 0
+	var picks := 0
+	var deadline := Time.get_ticks_msec() + 30000
+	while done.is_empty() and Time.get_ticks_msec() < deadline:
+		seen = _answer_retreat_requests(seen, att, remote)
+		if CoreActivation.replacing(att):
+			moves += 1
+			if moves == 1:
+				(att.models[0] as ModelInstance).node.global_position += (Vector3.BACK * 2.0 if destroyed else Vector3.LEFT) * IN2M
+			CoreActivation.finish_replace_pick(moves == 1)
+		for card in _prompt_cards():
+			var take := false
+			for row in (card as PromptCard).rows.get_children():
+				if row is CheckBox and row.get_meta("target_id", "") == other.unit_id:
+					row.button_pressed = true
+					take = true
+					picks += 1
+			(card as PromptCard).resolve(take)
+		await get_tree().process_frame
+	await _runner.simulate_frames(3)
+	var text := _log_from(n)
+	assert_array(done).is_equal([true])
+	assert_int(moves).is_equal(0 if mode == "auto" else 1)
+	assert_bool(text.contains("Def destroyed")).is_equal(destroyed)
+	var pullback := "pulls back 1.0\"" if mode == "auto" else "moves back 1\""
+	assert_str(text).contains("consolidates up to" if destroyed else pullback).not_contains("free roll")
+	assert_int(picks).override_failure_message(text).is_equal(0 if mode == "hotseat" else 1)
+	var wounds := _strike_wounds(text, "Other")
+	# A miss still has to name the chosen enemy. Other rolls demonstrate actual damage.
+	assert_int(wounds).override_failure_message(text).is_greater_equal(0)
+	if not destroyed:
+		assert_int((foe.models[0] as ModelInstance).wounds_current).override_failure_message(text).is_equal(29)
+	if mode == "online":
+		assert_array(remote).is_equal(["move", "target", "dice"])
+		assert_int(wounds).is_equal(6)
+	assert_int(mark.wounds_max - mark.wounds_current).is_equal(wounds)
+	assert_int(text.count("strikes while retreating")).is_equal(1)
+	assert_int(int(att.unit_properties.get("retreating_strike_round", -1))).is_equal(1)
+
+
+func test_player_retreating_strike_picks_the_farther_enemy_after_pullback() -> void:
+	await _own_retreating_strike(false, "solo")
+
+
+func test_player_retreating_strike_auto_charge_still_picks_a_target() -> void:
+	await _own_retreating_strike(false, "auto")
+
+
+func test_player_retreating_strike_reaches_another_enemy_after_consolidation() -> void:
+	await _own_retreating_strike(true, "hotseat")
+
+
+func test_player_retreating_strike_online_charger_picks_after_consolidation() -> void:
+	await _own_retreating_strike(true, "online")

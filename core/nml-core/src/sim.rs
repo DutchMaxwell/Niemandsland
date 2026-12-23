@@ -5451,7 +5451,7 @@ fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) 
 /// the table's own "ravage" roll kind; wounds land with no save beyond the
 /// Regeneration batch the melee Ravage leg already applies.
 ///
-/// A charged player can supply the landing of the step from epoch 199.
+/// From epoch 199 a player can choose the target after a step, pull-back or consolidation.
 /// GATED `rule_on(rules_epoch, EPOCH_7_TABLE_RULES)`.
 pub(crate) fn tray_retreating_strike(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
@@ -5824,13 +5824,17 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
     Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units })
 }
 
+fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Seams) -> bool {
+    let ready = |u: usize| next.alive[u] > 0 && next.retreating_strike_round[u] != next.round
+        && !statics[next.roster.profile[u]].retreating_strikes.is_empty();
+    next.alive[unit] > 0 && (ready(unit) || (seams.hero_attach && next.attached[unit].iter().copied().any(ready)))
+}
+
 /// A charged player's optional step is distinct from a winning defender's consolidation.
 /// The owner supplies positions. Only a legal move can spend the step and trigger the strike.
 fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams,
                  t: &Terrain, (tray, shot): (&mut Tray, &mut ShootResult), (rule, band): (&str, f32)) -> bool {
-    if !post_melee_chain(next, ti, seams.hero_attach).into_iter().any(|u| {
-        next.retreating_strike_round[u] != next.round && !statics[next.roster.profile[u]].retreating_strikes.is_empty()
-    }) { return false; }
+    if !strike_available(statics, next, ti, seams) { return false; }
     let key = next.roster.keys[ti].clone();
     let id = format!("post_melee:{key}:step");
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
@@ -5851,34 +5855,44 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
     if moved {
         next.hit_and_run_round[ti] = next.round;
         next.moved_round[ti] = next.round;
-        land_melee_positions(next, ti, tray);
         let text = format!("{rule}: {name} steps up to {band}\" out of the melee");
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[ti], detail: None, text });
+    }
+    owner_strike(statics, next, ti, seams, tray, shot, moved);
+    true
+}
+
+/// Show the final bases before asking the moving player to choose an enemy in reach.
+fn owner_strike(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seams,
+                tray: &mut Tray, shot: &mut ShootResult, moved: bool) {
+    if moved {
+        land_melee_positions(next, ti, tray);
+        let key = &next.roster.keys[ti];
         let mut targets: Vec<_> = enemy_gaps(next, ti).filter(|&(_, gap)| gap <= RETREATING_STRIKE_REACH_IN).collect();
         targets.sort_by(|a, b| a.1.total_cmp(&b.1));
         if let Some(&(mut target, _)) = targets.first() {
             let id = format!("post_melee:{key}:target");
             if targets.len() > 1 && tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
                 let options = targets.iter().map(|&(u, _)| next.roster.keys[u].clone()).collect();
-                let Some(answer) = tray.reach_free_hinted(&id, &key, options) else { return true };
+                let Some(answer) = tray.reach_free_hinted(&id, key, options) else { return };
                 if answer != "auto" {
                     let Some(&(chosen, _)) = targets.iter().find(|&&(u, _)| next.roster.keys[u] == answer) else {
                         tray.refuse_free(&id, "Retreating Strike: pick an enemy within reach".into());
-                        return true;
+                        return;
                     };
                     target = chosen;
                 }
             }
             roll_retreating_strike(statics, next, (ti, target), seams, tray, shot, true);
-            return true;
+            return;
         }
     }
+    let name = &statics[next.roster.profile[ti]].name;
     let why = if moved { "ends its step out of reach" } else { "stays put" };
     let text = format!("Retreating Strike: {name} {why} — no strike");
     shot.log.push(text.clone());
     say_rule(tray, "retreating_strike", next.player[ti], || text);
-    true
 }
 
 /// `EPOCH_117_DEFENDER_STEP` - the CHARGED unit's once-per-round Hit & Run step after the melee it was charged in (the
@@ -14964,6 +14978,20 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     let wkey = next.roster.keys[winner].clone();
     let pm_id = format!("post_melee:{wkey}");
     let sep_146 = sep && rule_on(seams.rules_epoch, crate::acts::EPOCH_146_POST_MELEE_SEPARATION);
+    // Retreating Strike (army book 3.6.1) checks a move after melee, including a winner's consolidation.
+    // Older records check only separation. Both landings resolve Dangerous terrain first.
+    let strike = |next: &mut State, tray: &mut Tray, shot: &mut ShootResult| {
+        if !strike_available(statics, next, winner, seams) { return; }
+        let strike_199 = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && next.profile(winner).game_system != crate::regiment::REGIMENTS;
+        if !sep_146 && !strike_199 { return; }
+        let id = format!("post_melee:{wkey}:target");
+        if strike_199 && tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
+            owner_strike(statics, next, winner, seams, tray, shot, true);
+        } else {
+            tray_retreating_strike(statics, next, winner, seams, tray, shot);
+        }
+    };
     let mut auto_pm = false;
     if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
@@ -15005,7 +15033,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         }
         if let Some((tray, shot)) = dice {
             if n > 0 { roll_consolidate_dangerous(statics, next, winner, wname, n, seams, (&mut *tray, &mut *shot)); }
-            if sep_146 && moved { tray_retreating_strike(statics, next, winner, seams, tray, shot); }
+            if moved { strike(next, tray, shot); }
         }
         return;
     }
@@ -15102,10 +15130,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         if let Some((tray, shot)) = dice {
             say_move_lines(land.notes.lines, next.player[winner], tray, shot);
             if n > 0 { roll_consolidate_dangerous(statics, next, winner, name, n, seams, (&mut *tray, &mut *shot)); }
-            // From `EPOCH_146_POST_MELEE_SEPARATION` the pullback is the charger's move after melee (GF/AoF 3.6.1 p.1):
-            // Retreating Strike ("when this unit ends its move within 3\" of enemy units after being in melee", army book)
-            // checks its reach at the pullback's end, once per round, so a later Hit & Run step strikes no second time.
-            if sep_146 && moved { tray_retreating_strike(statics, next, winner, seams, tray, shot); }
+            if moved { strike(next, tray, shot); }
         }
     }
 }
