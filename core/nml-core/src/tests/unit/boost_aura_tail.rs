@@ -1521,13 +1521,13 @@ use super::*;
     }
 
     /// Highborn (rules 3.6) = a Royal Legion-primitive alias: no Advance
-    /// half, its `charge_mod` (+2") on the rush/charge band, the Reach Hunt
-    /// shape. RED: drop the loop's "Highborn" literal (or the entry): `None`.
+    /// half, its `charge_mod` (+2") on the Charge band only, never Rush.
+    /// RED: drop the loop's "Highborn" literal (or the entry): `None`.
     #[test]
     fn highborn_stamps_its_own_charge_mod() {
         assert_eq!(
             quickfast_bands("highborn_unit", CURRENT_RULES_EPOCH),
-            Some(Bands { advance: 0.0, rush: 2.0, ..Default::default() })
+            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(2.0) })
         );
         assert_eq!(
             quickfast_bands("plain_high_elf_fleets", CURRENT_RULES_EPOCH),
@@ -1716,6 +1716,11 @@ use super::*;
             quickfast_bands("highborn_boost_unit", 5),
             Some(Bands { advance: 0.0, rush: 2.0, ..Default::default() }),
             "epoch 5 (the recorder): the boost arm is off"
+        );
+        assert_eq!(
+            quickfast_bands("highborn_boost_unit", CURRENT_RULES_EPOCH),
+            Some(Bands { advance: 4.0, rush: 4.0, charge: Some(6.0) }),
+            "at 199 Highborn's +2 is Charge, never Rush"
         );
         assert_eq!(
             quickfast_bands("highborn_boost_bare_unit", 6),
