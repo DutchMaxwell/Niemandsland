@@ -19761,8 +19761,7 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 		# line shows on both screens. Effects the acting machine already resolved and mirrored (e.g.
 		# wounds) are NOT rolled back — that is plan 3.7 (owner-allocated wounds).
 		_log_rule_event(BattleLog.Category.GENERAL, HOTSEAT_TURN_MESSAGE % refusal.side, true)
-		game_unit.is_activated = refusal.activated
-		game_unit.activation_round = refusal.round
+		game_unit.take_activation(refusal.activated, refusal.round)
 		if network_manager != null and network_manager.has_method("broadcast_unit_activation"):
 			network_manager.broadcast_unit_activation(game_unit)
 
