@@ -3862,7 +3862,7 @@ static func land_late_once_records(main, h: int, attacker: GameUnit, targets: Ar
 		return
 	var sides: Array = [[attacker, ["attacker_own", "grant", "range"]]]
 	for t in targets:
-		sides.append([t, ["vs_target", "defense", "grant", "grant_vs"]])
+		sides.append([t, ["vs_target", "defense", "grant", "grant_vs", "range_vs"]])
 	for side in sides:
 		var unit := side[0] as GameUnit
 		if unit == null:

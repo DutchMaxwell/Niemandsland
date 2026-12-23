@@ -690,6 +690,8 @@ pub struct Ctx {
     pub bane_grant: bool,
     /// `EPOCH_96_PARITY_BATCH`: a live Bane Mark on the TARGET's chain (`mods::marked_vs`) — this attack's weapons get Bane, once.
     pub bane_mark_grant: bool,
+    /// `EPOCH_199_MARK_GRANTS`: a spell's Bane lying on the TARGET's chain - this attack's weapons get Bane, once.
+    pub bane_spell_grant: bool,
     /// `EPOCH_196_V361_BUFF_GRANTS`: a live "Bane in Melee" grant (Bane in Melee Buff) - this melee attack's weapons
     /// get Bane (dice.rs). Zero on every `ctx_of`.
     pub bane_melee_grant: bool,
@@ -4990,6 +4992,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         shred_grant: false,
         bane_grant: false,
         bane_mark_grant: false,
+        bane_spell_grant: false,
         bane_melee_grant: false,
         slayer_grant: false,
         surge_grant: false,

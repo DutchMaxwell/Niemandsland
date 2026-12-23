@@ -95,6 +95,8 @@ pub enum Role {
     Defense,
     Speed,
     Range,
+    /// The attackers records' reach: the picked unit's, read by whoever shoots it.
+    RangeVs,
 }
 
 /// `AiSpell.mods_for` ai_spell.gd:364-400, one record.
@@ -120,7 +122,9 @@ pub fn matches(r: &LiveMod, role: Role, melee: bool) -> bool {
         // diverge in practice; match the GDScript anyway.
         Role::Speed => r.move_mod != 0,
         // Mirrors `AiSpell.mods_for`'s "range" arm (ai_spell.gd:496-498): no `attackers` filter, scope-filtered above.
+        // `EPOCH_199_MARK_GRANTS` drops the attackers records at the read and the spend (`RangeVs` carries them).
         Role::Range => r.range_in != 0,
+        Role::RangeVs => r.attackers && r.range_in != 0,
     }
 }
 
@@ -302,6 +306,7 @@ pub fn table_role(name: &str) -> Option<Role> {
         "casting" => Role::Casting,
         "morale" => Role::Morale,
         "range" => Role::Range,
+        "range_vs" => Role::RangeVs,
         "speed" => Role::Speed,
         "grant" => Role::Grant,
         "grant_vs" => Role::GrantVs,
@@ -328,7 +333,8 @@ pub fn table_matches(r: &TableMod, role: Role, melee: bool, spell: bool) -> bool
         Role::Defense => !r.attackers && r.def_mod != 0,
         Role::Casting => r.casting_mod != 0,
         Role::Morale => r.morale_mod != 0,
-        Role::Range => r.range_in != 0,
+        Role::Range => !r.attackers && r.range_in != 0,
+        Role::RangeVs => r.attackers && r.range_in != 0,
         Role::Speed => r.advance_in != 0 || r.rush_in != 0,
         Role::Grant => !r.attackers && !r.grants_rule.is_empty(),
         Role::GrantVs => r.attackers && !r.grants_rule.is_empty(),
@@ -779,6 +785,14 @@ fn chain_grant_where(
                 && scope_ok(&r.scope)
         })
     })
+}
+
+/// `EPOCH_199_MARK_GRANTS`: the reach the spells hand whoever shoots `target` (the attackers records on its joined chain), and
+/// the first such record's name.
+pub fn attackers_range(state: &State, target: usize) -> (f64, &str) {
+    let chain = std::iter::once(target).chain(state.attached_to[target]).chain(state.attached[target].iter().copied());
+    chain.flat_map(|u| &state.buffs[u]).filter(|r| matches(r, Role::RangeVs, false))
+        .fold((0.0, ""), |(sum, name), r| (sum + r.range_in as f64, if name.is_empty() { &r.name } else { name }))
 }
 
 /// `EPOCH_96_PARITY_BATCH`: an attackers-side record on the TARGET's joined chain that a mark of exactly this NAME placed (its

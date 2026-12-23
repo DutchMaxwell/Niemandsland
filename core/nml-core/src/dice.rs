@@ -2334,8 +2334,9 @@ pub(crate) fn resolve_volley_with_pick_label(
         // weapon for the volley (GF Change Disciples v3.6.1, Bane when Shooting); the re-roll's log line names the book rule.
         let granted_bane;
         // EPOCH_96_PARITY_BATCH: the Mark also lifts a Bane-family weapon that does not ignore Regeneration (Lacerate) to full Bane.
-        let p = if (att.bane_grant && !p.bane) || (att.bane_mark_grant && !(p.bane && p.bypass_regen)) {
-            let alias = if p.bane { p.bane_alias.clone() } else if att.bane_grant { "Bane when Shooting".into() } else { "Bane Mark".into() };
+        let p = if (att.bane_grant && !p.bane) || ((att.bane_mark_grant || att.bane_spell_grant) && !(p.bane && p.bypass_regen)) {
+            let alias = if p.bane { p.bane_alias.clone() } else if att.bane_grant { "Bane when Shooting".into() }
+                else if att.bane_mark_grant { "Bane Mark".into() } else { "Bane".into() };
             granted_bane = ShootProfile { bane: true, bypass_regen: true, bane_alias: alias, ..p.clone() };
             &granted_bane
         } else {
@@ -3987,8 +3988,9 @@ pub fn resolve_melee_leg_wipe(
         && crate::mv::plain_memo::trace_rules_on();
     // EPOCH_96_PARITY_BATCH: a striker attacking a Bane-Marked unit strikes with Bane (the volley's granted-Bane twin).
     // EPOCH_196_V361_BUFF_GRANTS: a live "Bane in Melee" grant (Bane in Melee Buff) lifts the striker's weapons the same way.
-    let marked: Vec<Vec<ShootProfile>> = strikers.iter().map(|sh| if sh.att.bane_mark_grant || sh.att.bane_melee_grant {
-        let alias = if sh.att.bane_mark_grant { "Bane Mark" } else { crate::buff_grants::BANE_IN_MELEE };
+    let baned = |att: &Ctx| att.bane_mark_grant || att.bane_melee_grant || att.bane_spell_grant;
+    let marked: Vec<Vec<ShootProfile>> = strikers.iter().map(|sh| if baned(&sh.att) {
+        let alias = if sh.att.bane_mark_grant { "Bane Mark" } else if sh.att.bane_melee_grant { crate::buff_grants::BANE_IN_MELEE } else { "Bane" };
         sh.profiles.iter().map(|p| if p.bane && p.bypass_regen { p.clone() } else {
             ShootProfile { bane: true, bypass_regen: true, bane_alias: if p.bane { p.bane_alias.clone() } else { alias.into() }, ..p.clone() }
         }).collect()
@@ -4002,7 +4004,7 @@ pub fn resolve_melee_leg_wipe(
         let mut pending = Vec::new();
         for &(sh, k, pi) in part {
             let si = strikers.iter().position(|s| std::ptr::eq(s, sh)).unwrap_or(0);
-            let p = if sh.att.bane_mark_grant || sh.att.bane_melee_grant { &marked[si][pi] } else { &sh.profiles[pi] };
+            let p = if baned(&sh.att) { &marked[si][pi] } else { &sh.profiles[pi] };
             let n = sh.attacks[k];
             if n <= 0 {
                 continue;

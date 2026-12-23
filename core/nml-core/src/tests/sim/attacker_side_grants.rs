@@ -77,9 +77,18 @@ fn a_range_spell_on_the_enemy_lengthens_the_shot_at_it_not_its_own() {
 /// Crack Spirits and the like: the picked enemy itself is Unwieldy, so it strikes last when it charges.
 #[test]
 fn an_unwieldy_spell_sits_on_the_picked_unit_itself() {
-    let (mut st, statics) = buff_line();
-    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, ..Seams::default() };
-    st.buffs[2].push(on_the_enemy("Unwieldy", "melee", 0));
-    assert!(charger_strikes_last(&statics, &st, 2, seams), "the picked unit strikes last");
-    assert!(!charger_strikes_last(&statics, &st, 0, seams), "its attacker does not");
+    let (st, statics) = buff_line();
+    let row: crate::io::PlainBuff = serde_json::from_str(
+        r#"{"spell": "Crack Spirits", "grants_rule": "Unwieldy", "scope": "melee", "beneficiary": "attackers", "duration": "once"}"#,
+    ).expect("a table record");
+    for (epoch, last) in [(CURRENT_RULES_EPOCH, true), (CURRENT_RULES_EPOCH - 1, false)] {
+        let mut marked = st.clone();
+        marked.buffs[2].push(row.to_live_mod(epoch));
+        let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+        assert_eq!(charger_strikes_last(&statics, &marked, 2, seams), last, "the picked unit strikes last from 199");
+        assert!(!charger_strikes_last(&statics, &marked, 0, seams), "its attacker does not");
+        // Being charged leaves it waiting: it applies when its bearer charges.
+        spend_def_wounded(&mut marked, 2, true, false, epoch);
+        assert_eq!(charger_strikes_last(&statics, &marked, 2, seams), last);
+    }
 }
