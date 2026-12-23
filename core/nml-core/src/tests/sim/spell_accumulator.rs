@@ -183,3 +183,82 @@ use super::*;
         cast_phase(&statics, &mut st, 0, &los, epoch(CLOSEST - 1), None);
         assert_eq!((st.casts[0], st.casts[1]), (1, 1), "older records keep the 12.5\" centre: no cast");
     }
+
+    // --- nml_core::sim::cast_payers: who pays a cast's price on the table (a player's or the computer's) ---
+
+    /// Unit 0 casts at a price of 3, unit 1 is the accumulator with 3 tokens, 2" away; `EPOCH_199_MARK_GRANTS` on.
+    fn payers(st: &State, statics: &[UnitStatic], ci: usize, epoch_no: u32) -> Option<Vec<(usize, i64)>> {
+        crate::sim::cast_payers(statics, st, ci, 3, epoch(epoch_no))
+    }
+
+    /// GF / AoF / GFF / AoFS v3.6.1 Spell Accumulator: "Casters from other friendly units within 12\" may spend this model's
+    /// accumulator tokens as if they were their own spell tokens." Own tokens first; below 199 the caster pays alone.
+    #[test]
+    fn the_price_takes_the_own_tokens_first_then_the_accumulator_from_199() {
+        let (mut st, statics) = caster_and_battery();
+        for (own, on, off) in [
+            (0, Some(vec![(0, 0), (1, 3)]), None),
+            (1, Some(vec![(0, 1), (1, 2)]), None),
+            (3, Some(vec![(0, 3)]), Some(vec![(0, 3)])),
+            (5, Some(vec![(0, 3)]), Some(vec![(0, 3)])),
+        ] {
+            st.casts[0] = own;
+            assert_eq!(payers(&st, &statics, 0, 199), on, "own {own} at 199");
+            assert_eq!(payers(&st, &statics, 0, 198), off, "own {own} at 198");
+        }
+        (st.casts[0], st.casts[1]) = (1, 1);
+        assert_eq!(payers(&st, &statics, 0, 199), None, "1 + 1 tokens do not pay 3");
+    }
+
+    /// Two accumulators: the nearer one lends first, whatever the roster order. RED: the pool in roster order.
+    #[test]
+    fn the_nearest_accumulator_lends_first() {
+        let (mut st, mut statics) = caster_and_battery();
+        statics[1].name = "Far".into();
+        (st.player[2], st.casts[2]) = (0, 2);
+        st.roster = Rc::new(crate::state::Roster { keys: st.roster.keys.clone(), index: st.roster.index.clone(), profile: vec![0, 1, 1, 0] });
+        st.positions[0] = vec![[0.0, 0.0, 0.0]];
+        st.positions[1] = vec![[8.0 * IN2M, 0.0, 0.0]];
+        st.positions[2] = vec![[-4.0 * IN2M, 0.0, 0.0]];
+        assert_eq!(payers(&st, &statics, 0, 199), Some(vec![(0, 0), (2, 2), (1, 1)]));
+    }
+
+    /// Who does not lend: a Shaken one ("Friendly casters may only use this rule if this unit isn't Shaken"), a dead one, one
+    /// in reserve, one of the other side, one past 12", one joined to the caster's own unit ("other friendly units").
+    #[test]
+    fn who_does_not_lend_for_the_price() {
+        type Break = fn(&mut State);
+        let cases: [(&str, Break); 6] = [
+            ("Shaken", |st| st.shaken[1] = true),
+            ("dead", |st| st.alive[1] = 0),
+            ("in reserve", |st| st.dormant[1] = true),
+            ("of the other side", |st| st.player[1] = 1),
+            ("12.5 inches away by base", |st| st.positions[1] = vec![[-13.5 * IN2M, 0.0, 0.0]]),
+            ("of the caster's unit", |st| {
+                st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+                st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+            }),
+        ];
+        for (what, spoil) in cases {
+            let (mut st, statics) = caster_and_battery();
+            st.radii = Rc::new(vec![vec![0.5 * IN2M]; st.units()]);
+            st.positions[0] = vec![[0.0, 0.0, 0.0]];
+            st.positions[1] = vec![[-12.5 * IN2M, 0.0, 0.0]];
+            assert!(payers(&st, &statics, 0, 199).is_some(), "11.5 inches away by base: it lends");
+            spoil(&mut st);
+            assert_eq!(payers(&st, &statics, 0, 199), None, "{what}");
+        }
+    }
+
+    /// A caster that is a joined Hero: the accumulator is its host's own unit, so it does not lend; another unit's does.
+    #[test]
+    fn a_joined_caster_takes_no_token_of_its_own_unit() {
+        let (mut st, statics) = caster_and_battery();
+        st.attached = Rc::new(vec![vec![], vec![0], vec![], vec![]]);
+        st.attached_to = Rc::new(vec![Some(1), None, None, None]);
+        assert_eq!(payers(&st, &statics, 0, 199), None, "its own unit");
+        st.attached = Rc::new(vec![vec![], vec![], vec![0], vec![]]);
+        st.attached_to = Rc::new(vec![Some(2), None, None, None]);
+        st.player[2] = 0;
+        assert_eq!(payers(&st, &statics, 0, 199), Some(vec![(0, 0), (1, 3)]), "another friendly unit");
+    }

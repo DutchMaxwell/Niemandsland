@@ -2,6 +2,10 @@ use super::*;
 use crate::activation::{step_activation, ActStep, Input};
 
 pub(super) fn volley(st: &State, statics: &[UnitStatic], epoch: u32, choices: &[(&str, &str)]) -> ActStep {
+    wounded(st, statics, epoch, choices, 6)
+}
+
+pub(super) fn wounded(st: &State, statics: &[UnitStatic], epoch: u32, choices: &[(&str, &str)], save: u8) -> ActStep {
     let seams = Seams { rules_epoch: epoch, ..Default::default() };
     let mut t = vec![Input::Begin, Input::Intent {
         kind: HOLD, shoot: Some("b".into()), split: None, charge: None,
@@ -10,7 +14,7 @@ pub(super) fn volley(st: &State, statics: &[UnitStatic], epoch: u32, choices: &[
     t.extend(choices.iter().map(|&(id, option)| Input::Choice { id: id.into(), option: option.into() }));
     for _ in 0..40 {
         match step_activation(statics, st, "a", &Default::default(), seams, &t, false) {
-            ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
+            ActStep::NeedRoll { faces, kind, .. } => t.push(Input::Faces(vec![if kind == "defense" { save } else { 6 }; faces])),
             other => return other,
         }
     }

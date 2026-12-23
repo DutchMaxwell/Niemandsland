@@ -314,6 +314,18 @@ func walk(gu: GameUnit, dx_in: float, dz_in: float, cap: int, only: Array = []) 
 	await _tree.create_timer(0.3).timeout   # a new drop id (a millisecond stamp) for the next drag
 
 
+## The inches a drag of `m` alone may go under the movement selector `cap`.
+func cap_inches(m: ModelInstance, cap: int) -> float:
+	var om: Node3D = main.object_manager
+	om.set_movement_cap(cap)
+	m.node.add_to_group("miniature")   # as a spawned model is: the cap reads the selection from the group
+	om._deselect_all()
+	om._add_to_selection(m.node)
+	var inches: float = om._compute_movement_cap_meters() / INCH
+	om._deselect_all()
+	return snappedf(inches, 0.01)
+
+
 ## A player's shot of `att` at `target` through the table's human attack door.
 func shoot(att: GameUnit, target: GameUnit) -> void:
 	await main._run_human_attack(att, target, false)

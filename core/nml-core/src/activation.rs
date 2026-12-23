@@ -106,6 +106,8 @@ pub struct CastInput {
     pub targets: Vec<String>,
     pub base: i64,
     pub threshold: i64,
+    /// The part of `threshold` Spell Accumulators of other friendly units pay (`sim::cast_payers`); the caster pays the rest.
+    pub lent: Vec<(String, i64)>,
     pub boost: i64,
     pub boost_sources: Vec<(String, i64)>,
     pub interference: i64,
@@ -1232,8 +1234,12 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
             }
         }
     }
+    // GF v3.6.1 Spell Accumulator: only one that may lend to this caster pays a part of the price (the reach is `cast_payers`').
+    if let Some((k, _)) = c.lent.iter().find(|(k, _)| state.roster.index.get(k.as_str()).is_none_or(|&u| !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
+        return Err(format!("cast {}: {k} may not lend {} spell tokens for {}", c.seq, caster.name, c.spell));
+    }
     // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
-    let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, c.boost,
+    let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, &c.lent, c.boost,
         &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| state.roster.index.get(key).map(|&i| left[i])) {
         Ok(debits) => debits,
         Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
@@ -1391,6 +1397,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
             ActStep::Done { state: mut s, lines, landings, unported, revived, reanimation_skip, volley_fired } => {
+                // GF v3.6.1 p.2 Caster(X): a speed spell cast after the move waits for the next one.
+                let away = |u: usize| moved.positions[u].iter().zip(&state.positions[u]).any(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) > 0.01 * INCHES_TO_METERS);
+                if chain.iter().any(|&u| away(u)) {
+                    s.bands[si] = state.bands[si];
+                }
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
                 }
@@ -3508,6 +3519,36 @@ mod tests {
         assert_eq!(said, [("cast", 0, "a's Bolt fizzles — no target remains")], "the skip says nothing");
     }
 
+    /// GF v3.6.1 Spell Accumulator: `lent` pays its part of the price before the die, the caster the rest, and one line names
+    /// both. One that may not lend is refused at the cast's index, nothing spent; below 199 every one is.
+    #[test]
+    fn an_accumulator_pays_its_part_of_the_price_and_the_line_names_both_payers() {
+        let (mut st, mut statics) = caster_line();
+        for u in [0, 1] { statics[u].spells[0].threshold = 3; }
+        (statics[1].is_caster, statics[1].spell_accumulator) = (false, true);
+        st.attached = Rc::new(vec![vec![]; st.units()]);
+        st.attached_to = Rc::new(vec![None; st.units()]);
+        st.casts = vec![1, 3, 0, 1];
+        let ask = |st: &State, own: i64, lent: &[(&str, i64)], epoch: u32, die: &[u8]| {
+            let c = CastInput { base: 4, threshold: own + lent.iter().map(|p| p.1).sum::<i64>(), lent: lent.iter().map(|p| (p.0.to_string(), p.1)).collect(), ..bolt(0) };
+            let t = [vec![Begin, intent(HOLD, None), Input::Cast(c)], die.iter().map(|&d| Faces(vec![d])).collect()].concat();
+            step_activation(&statics, st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true)
+        };
+        let key = |u: usize| st.key(u).to_string();
+        let ActStep::Done { state, lines, .. } = ask(&st, 1, &[(&key(1), 2)], 199, &[1]) else { panic!("{:?}", ask(&st, 1, &[(&key(1), 2)], 199, &[1])) };
+        assert_eq!(state.casts, vec![0, 1, 0, 1], "a failed cast stays paid: 1 own, 2 lent");
+        let said = format!("Spell Accumulator: {} pays Bolt with 1 own token(s) and 2 from {}", statics[0].name, statics[1].name);
+        assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
+        let mut shaken = st.clone();
+        shaken.shaken[1] = true;
+        for (what, st, lent, epoch) in [("Shaken", &shaken, key(1), 199), ("no accumulator", &st, key(3), 199), ("unknown", &st, "zz".into(), 199), ("below 199", &st, key(1), 198)] {
+            let ActStep::Refused { index: 2, reason } = ask(st, 1, &[(&lent, 2)], epoch, &[]) else { panic!("{what}") };
+            assert_eq!(reason, format!("cast 0: {lent} may not lend {} spell tokens for Bolt", statics[0].name), "{what}");
+        }
+        let ActStep::Refused { reason, .. } = ask(&st, -1, &[(&key(1), 4)], 199, &[]) else { panic!("more lent than the price") };
+        assert_eq!(reason, "cast 0: a holds 1 token(s) but Bolt asks -1 of it");
+    }
+
     /// CC-5b: a cast the core cannot pay is refused at its input's index before any die, with the payer named: the caster short of its
     /// threshold, a payer short of its share, the SECOND cast short because the first took the tokens, an unknown payer, a payer
     /// list that does not add up to the boost / interference named, a negative spend.
@@ -4571,7 +4612,7 @@ mod tests {
         assert_eq!(state.alive[2], 6, "Regeneration ignores the 1 wound on a 5");
         assert!(lines.iter().any(|l| l.text == "Lacerate: Foe re-rolls 1 unmodified Defense 6"), "{lines:?}");
 
-        // (3) Obliterate vs Tough(3)+ (named Regeneration): 5+ window re-rolls both 6 and 5, bypasses Regeneration, says applied-facets line.
+        // (3) Obliterate vs Tough(3)+ (named Regeneration): 4+ window at 199 re-rolls 6, 5 and 4, bypasses Regeneration, says applied-facets line.
         let (mut st, mut statics) = bolt_board(4, &["Obliterate"], 3);
         (statics[2].wounds_max, statics[2].ctx.tough) = (vec![3; 3], 3);
         (statics[2].ctx.regeneration, statics[2].ctx.regen_target, statics[2].ctx.regen_target_spell, statics[2].ctx.regen_named) = (true, 5, 5, true);
@@ -4580,12 +4621,12 @@ mod tests {
         st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
         st.wounds[2] = vec![3; 3];
         st.kits[2] = Rc::new(vec![Kit { weapons: vec![], equipment: 0, wounds_max: 3 }; 3]);
-        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![6, 5, 4, 2], vec![1, 1]]);
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![6, 5, 4, 2], vec![1, 1, 5]]);
         let ActStep::Done { state, lines, .. } = done else { panic!("obliterate tough3: {done:?}") };
-        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|4x4+|Foe", "spell_defense|2x4+|Foe"]);
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|4x4+|Foe", "spell_defense|3x4+|Foe"]);
         assert_eq!(state.alive[2], 2, "3 unsaved wounds kill 1 Tough(3) model; Regeneration bypassed");
-        assert!(lines.iter().any(|l| l.text == "Test Bolt: Obliterate \u{2014} save window 5+ vs Tough(3)+, Regeneration bypassed"), "{lines:?}");
-        assert!(lines.iter().any(|l| l.text == "Bane: Foe re-rolls 2 unmodified Defense rolls of 5+"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Test Bolt: Obliterate \u{2014} save window 4+ vs Tough(3)+, Regeneration bypassed"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Bane: Foe re-rolls 3 unmodified Defense rolls of 4+"), "{lines:?}");
 
         // Obliterate vs Tough(1): condition fails -> no Obliterate line and no Bane re-roll.
         let (st1, statics1) = bolt_board(2, &["Obliterate"], 6);
@@ -4602,15 +4643,15 @@ mod tests {
         let ActStep::Done { state, lines, .. } = done else { panic!("purge+reap: {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|3x5+|Foe", "spell_defense|2x5+|Foe"]);
         assert_eq!(state.alive[2], 3, "all 3 unsaved (4 failed 5+, 6 and 5 re-rolled to 1s); already shaken draws no morale die");
-        assert!(lines.iter().any(|l| l.text == "Test Bolt: Purge +2 AP vs Shaken + Fatigued, Reap \u{2014} save window 5+ vs Shaken + Fatigued"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Test Bolt: Purge +2 AP vs Shaken + Fatigued, Reap \u{2014} save window 4+ vs Shaken + Fatigued"), "{lines:?}");
 
-        // (5) Fragment vs Defense 5+ (re-rolls 6 and 5); vs Defense 4+ (no Fragment).
+        // (5) Fragment vs Defense 5+ (re-rolls successful 6 and 5 at 4+ window); Def 4+ triggers too at 199.
         let (st, mut statics) = bolt_board(3, &["Fragment"], 6);
         statics[2].ctx.defense = 5;
         let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![6, 5, 4], vec![1, 6]]);
         let ActStep::Done { lines, .. } = done else { panic!("fragment def5: {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|3x5+|Foe", "spell_defense|2x5+|Foe"]);
-        assert!(lines.iter().any(|l| l.text == "Test Bolt: Fragment \u{2014} save window 5+ vs Defense 5+"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Test Bolt: Fragment \u{2014} save window 4+ vs Defense 4+"), "{lines:?}");
 
         // (6) Decimate: above half -> re-rolls 6s + line; at half (3/6) -> silent, no re-roll.
         let (st, statics) = bolt_board(2, &["Decimate"], 6);
@@ -4688,7 +4729,7 @@ mod tests {
         let f_ob = crate::spell::spell_facets(&["Obliterate".into(), "Purge".into()], crate::acts::CURRENT_RULES_EPOCH);
         let d_ctx = crate::unit::Ctx { defense: 4, tough: 3, shaken_or_fatigued: true, ..Default::default() };
         assert_eq!(crate::spell::effective_ap(&f_ob, &d_ctx), 2);
-        assert_eq!(crate::spell::bane_window(&f_ob, &d_ctx), (true, 5));
+        assert_eq!(crate::spell::bane_window(&f_ob, &d_ctx), (true, 4));
     }
 
     // ---- CC-8b: modifier / grant effects through PlainBuff, granted reach, effect-less spells, CC-6a hazard 2 ----
@@ -5139,6 +5180,48 @@ mod tests {
             crate::io::fold_ledger(&mut captured, 2, &ledger, crate::acts::CURRENT_RULES_EPOCH, 3, false, -1);
             assert_eq!(state.buffs[2], captured.buffs[2], "{name}: core LiveMod must equal captured table record");
         }
+    }
+
+    /// GF v3.6.1 p.2 Caster(X): a speed spell on the caster's own unit counts for the move of the same activation: the board after
+    /// the cast allows +2" Advance and +4" Rush / Charge. Not twice, not after a miss, not once the unit has moved, not for
+    /// another unit's record, not before epoch 199.
+    #[test]
+    fn a_speed_spell_widens_the_move_of_its_own_activation() {
+        use crate::rules::{Spell, SpellModifier};
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        st.casts[0] = 3;
+        statics[0].spells = vec![Spell { name: "Fleet".into(), effect_kind: "buff".into(), threshold: 1, target_count: 1,
+            modifier: SpellModifier { present: true, advance_in: 2.0, rush_in: 4.0, ..Default::default() }, ..Default::default() }];
+        let bands = |st: &State, epoch: u32| {
+            let a = allowance(&statics, st, 0, Seams { rules_epoch: epoch, ..seams() }, &Terrain::default());
+            [a.advance, a.rush, a.charge]
+        };
+        let cast = |st: &State, target: &str, epoch: u32, face: u8, step_in: f64| {
+            let c = CastInput { spell: "Fleet".into(), targets: vec![target.into()], base: 4, threshold: 1, once: true, ..bolt(0) };
+            let mut t = vec![Begin, Input::Casts, Input::Cast(c), Faces(vec![face])];
+            if step_in > 0.0 {
+                t.insert(1, placed(st.positions[0].iter().map(|p| [p[0] - step_in * INCHES_TO_METERS, p[1], p[2]]).collect()));
+            }
+            match step_activation(&statics, st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true) {
+                ActStep::Done { state, .. } => state,
+                other => panic!("expected Done, got {other:?}"),
+            }
+        };
+        let now = crate::acts::EPOCH_199_MARK_GRANTS;
+        let plain = bands(&st, now);
+        let wide = [plain[0] + 2.0, plain[1] + 4.0, plain[2] + 4.0];
+        let after = cast(&st, "a", now, 6, 0.0);
+        assert_eq!(bands(&after, now), wide);
+        assert_eq!(bands(&cast(&st, "a", now, 1, 0.0), now), plain, "a failed cast");
+        assert_eq!(bands(&cast(&st, "a", now, 6, 3.0), now), plain, "cast after the move: the next move");
+        assert_eq!(bands(&cast(&st, "b", now, 6, 0.0), now), plain, "cast on another unit");
+        assert_eq!(bands(&cast(&st, "a", now - 1, 6, 0.0), now - 1), plain, "recorded games");
+        let mut again = after.clone();
+        again.spells_tried = st.spells_tried.clone();
+        assert_eq!(bands(&cast(&again, "a", now, 6, 0.0), now), wide, "the same spell does not add up");
+        let mut reach = st.clone();
+        reach.bands[0].charge = Some(9.0);
+        assert_eq!(bands(&cast(&reach, "a", now, 6, 0.0), now)[2], bands(&reach, now)[2] + 4.0, "a charge reach of its own");
     }
 
     /// CC-8b: an effect-less buff/debuff spell (no modifier and no grant, or an all-zero modifier dict) is RESOLVED (not
