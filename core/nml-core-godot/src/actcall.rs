@@ -315,11 +315,9 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
         d.set("piercing_tag_used", u.piercing_tag_used);
         d.set("piercing_tag_persistent", u.piercing_tag_persistent);
         d.set("surprise_attack_used", u.surprise_attack_used);
-        let mut spent = VarArray::new();
-        for (spell, scope) in &u.buffs_spent {
-            spent.push(&varray![spell.as_str(), scope.as_str()].to_variant());
+        for (key, records) in [("buffs_spent", &u.buffs_spent), ("buffs_offered", &u.buffs_offered)] {
+            d.set(key, &records.iter().map(|(spell, scope)| varray![spell.as_str(), scope.as_str()].to_variant()).collect::<VarArray>());
         }
-        d.set("buffs_spent", &spent);
         let mut gained = VarArray::new();
         for name in &u.buffs_gained {
             gained.push(&name.as_str().to_variant());

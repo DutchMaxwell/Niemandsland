@@ -76,3 +76,31 @@ fn hit_and_run_proposal_checks_the_living_hero_from_73() {
     assert!(!ask(&st, 73).refused);
     assert_eq!(st.hit_and_run_round[0], -1);
 }
+
+/// The move by hand after a volley: a rule lent once counts for the whole joined unit while the core offers that move, whatever the
+/// table's rule list says. Lent after the shot, it waits for the next one. A rule lent for longer and a printed one need no offer.
+#[test]
+fn a_rule_lent_once_opens_the_step_by_hand_only_while_it_is_offered() {
+    let rule = "Hit & Run Shooter";
+    let (old, new) = (crate::acts::EPOCH_198_GRANT_SCOPE, crate::acts::EPOCH_199_MARK_GRANTS);
+    let refused = |listed: &str, lent: Option<bool>, offered: bool, epoch: u32| {
+        let (mut st, _) = buff_line();
+        if !listed.is_empty() {
+            for u in [0, 1] { Rc::get_mut(&mut st.profiles).unwrap().list[u].special_rules.push(listed.into()); }
+        }
+        if let Some(once) = lent {
+            st.buffs[0].push(crate::mods::LiveMod { once, ..super::v361_buff_grants::grant(rule) });
+        }
+        if offered { st.step_offered.push((0, st.buffs[0][0].clone(), false)); }
+        hit_and_run_proposal(&mut crate::rules::Registries::new(""), &st, 0, epoch, 2.5, st.round, false).refused
+    };
+    let spell = format!("{rule} (spell)");
+    assert!(!refused(&spell, Some(true), true, new), "offered");
+    assert!(!refused("", Some(true), true, new), "offered, and the table's list has lost the entry to an earlier spell");
+    assert!(refused(&spell, Some(true), false, new), "lent after the shot");
+    assert!(refused("", None, false, new), "no rule at all");
+    assert!(!refused("", Some(false), false, new), "lent for the round");
+    assert!(!refused(rule, None, false, new), "printed");
+    assert!(!refused(rule, Some(true), false, new), "printed, and lent after the shot");
+    assert!(!refused(&spell, Some(true), false, old), "below 199 the table's list decides");
+}

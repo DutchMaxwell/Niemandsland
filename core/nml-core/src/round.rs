@@ -168,14 +168,16 @@ pub fn fatigue_resets<K>(members: impl Iterator<Item = (K, bool)>) -> impl Itera
 }
 
 /// Expire every round-scoped spell record on `state` (`!r.once && !r.game`), keeping `"once"` and
-/// `"game"` records. Returns `(unit_key, expired_records)` for each unit that lost at least one.
+/// `"game"` records. A lent rule whose move after a volley nobody made ends too (`State::step_offered`): that move is once per round. Returns `(unit_key, expired_records)` for each unit that lost at least one.
 fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
     let mut out = Vec::new();
+    let mut offers = std::mem::take(&mut state.step_offered);
     for u in 0..state.units() {
         let mut gone = Vec::new();
         let mut kept = Vec::with_capacity(state.buffs[u].len());
         for (index, r) in state.buffs[u].drain(..).enumerate() {
-            if r.once || r.game {
+            let offer = offers.iter().position(|o| o.0 == u && o.1 == r).map(|at| offers.swap_remove(at));
+            if offer.is_none() && (r.once || r.game) {
                 kept.push(r);
             } else {
                 gone.push(ExpiredBuff { index, spell: r.name.to_string(), scope: r.scope.to_string() });
