@@ -2354,17 +2354,24 @@ pub(crate) fn evasion_rule_live(
 }
 
 /// Row MOR-02 (D-MOST): the Regeneration family names whose 3.6 text counts most models (their
-/// Boosts keep the every-model read). Twin: `AiEv.REGEN_MOST_MODELS`.
-pub(crate) const REGEN_MOST_MODELS: &[&str] = &[
-    "Regeneration", "Self-Repair", "Angelic Blessing", "Enhanced Angelic Blessing", "Cursed Undead",
-    "Grounded Protection", "Knightborn", "Plaguebound", "Protected", "Protection Feat", "Warding",
-    "Resistance", "Spell Resistance",
+/// Boosts keep the every-model read). Twin: `AiEv.REGEN_MOST_MODELS`. Read it through `regen_most_models`.
+const REGEN_MOST_MODELS: &[&str] = &[
+    "Regeneration", "Self-Repair", "Angelic Blessing", "Cursed Undead", "Grounded Protection",
+    "Knightborn", "Plaguebound", "Protected", "Protection Feat", "Warding",
+    "Resistance", "Spell Resistance", "Enhanced Angelic Blessing",
 ];
+
+/// The names of `REGEN_MOST_MODELS` in force: the last one, Enhanced Angelic Blessing, joined them at
+/// `EPOCH_199_MARK_GRANTS`; a game recorded before keeps the every-model read of it.
+pub(crate) fn regen_most_models(rules_epoch: u32) -> &'static [&'static str] {
+    let later = usize::from(!rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS));
+    &REGEN_MOST_MODELS[..REGEN_MOST_MODELS.len() - later]
+}
 
 /// `AiEv.regen_family_on`: most models for the names above from `EPOCH_73_V36`, else every model.
 /// Read once at profile build, so the host's living models are its `model_count` (at least one).
 pub(crate) fn regen_family_on(p: &Profile, rule: &str, rules_epoch: u32) -> bool {
-    if !rule_on(rules_epoch, crate::acts::EPOCH_73_V36) || !REGEN_MOST_MODELS.contains(&rule) {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_73_V36) || !regen_most_models(rules_epoch).contains(&rule) {
         return rule_on_all_models(p, rule);
     }
     let on = rule_on_most_models(p, p.model_count.max(1), rule, false);
@@ -2396,7 +2403,7 @@ pub(crate) fn regen_family_live(
     let mut best = (0i64, 0i64);
     let mut on = false;
     let mut regen_named = false;
-    for name in REGEN_MOST_MODELS {
+    for name in regen_most_models(rules_epoch) {
         let host_with = if has_special_rule(&host.special_rules, name) { host_alive } else { 0 };
         let hero_with = heroes
             .iter()
@@ -4133,7 +4140,7 @@ fn regen_most_name(p: &Profile, groups: &RegenGroups, rules_epoch: u32) -> &'sta
     let Some(i) = best else { return "" };
     let raw = groups.1[i];
     let shown = match raw { "regeneration" => "Regeneration", "self-repair" => "Self-Repair", "resistance" => "Resistance", o => o };
-    if REGEN_MOST_MODELS.contains(&shown) && regen_family_on(p, shown, rules_epoch) && !rule_on_all_models(p, shown) {
+    if regen_most_models(rules_epoch).contains(&shown) && regen_family_on(p, shown, rules_epoch) && !rule_on_all_models(p, shown) {
         crate::rules::intern(shown)
     } else {
         ""
@@ -4782,7 +4789,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         regen_feat: regen_targets.6,
         regen_feat_spent: "",
         regen_gate_over_in: regen_targets.4,
-        regen_gate_unmoved: regen_targets.4 > 0.0 && {
+        regen_gate_unmoved: (regen_targets.4 > 0.0 || !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) && {
             let map = reg.rules_for(&p.game_system);
             ["Warding", "Knightborn", "Angelic Blessing"].iter().any(|n| {
                 has_special_rule(&p.special_rules, n) && map.lookup(&p.faction_folder, n).is_some_and(|e| e.param_b("unmoved"))
@@ -9871,7 +9878,7 @@ fn table_regen_target(reg: &mut Registries, host: &TableMember, heroes: &[TableM
     let p = &host.p;
     let v36 = rule_on(rules_epoch, EPOCH_73_V36);
     let regen = if v36 {
-        table_family_on(host, heroes, REGEN_MOST_MODELS, "Regeneration", rules_epoch)
+        table_family_on(host, heroes, regen_most_models(rules_epoch), "Regeneration", rules_epoch)
     } else {
         has_special_rule(&p.special_rules, "Regeneration")
     };
@@ -9880,12 +9887,12 @@ fn table_regen_target(reg: &mut Registries, host: &TableMember, heroes: &[TableM
     if regen || has_special_rule(&p.special_rules, "Medical Training") {
         best = unit_param_i(reg, p, "Regeneration", "ignore_target", REGENERATION_TARGET);
     }
-    if table_family_on(host, heroes, REGEN_MOST_MODELS, "Self-Repair", rules_epoch) {
+    if table_family_on(host, heroes, regen_most_models(rules_epoch), "Self-Repair", rules_epoch) {
         best = fold(best, unit_param_i(reg, p, "Self-Repair", "ignore_target", SELF_REPAIR_TARGET));
     }
     let key = if from_spell { "ignore_target_spell" } else { "ignore_target" };
     for res in ["Resistance", "Spell Resistance"] {
-        if (res == "Resistance" || v36) && table_family_on(host, heroes, REGEN_MOST_MODELS, res, rules_epoch) {
+        if (res == "Resistance" || v36) && table_family_on(host, heroes, regen_most_models(rules_epoch), res, rules_epoch) {
             best = fold(best, unit_param_i(reg, p, res, key, if from_spell { 2 } else { 6 }));
         }
     }
@@ -9894,7 +9901,7 @@ fn table_regen_target(reg: &mut Registries, host: &TableMember, heroes: &[TableM
             continue;
         }
         if params.get("all_models").and_then(|v| v.as_bool()) == Some(true)
-            && !table_family_on(host, heroes, REGEN_MOST_MODELS, &name, rules_epoch) {
+            && !table_family_on(host, heroes, regen_most_models(rules_epoch), &name, rules_epoch) {
             continue;
         }
         let v36_key = from_spell && v36 && ["Warding", "Knightborn", "Angelic Blessing"].contains(&name.as_str());

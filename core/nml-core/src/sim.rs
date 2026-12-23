@@ -7005,7 +7005,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                         crate::rules::has_special_rule(&host.special_rules, r)
                             || host.item_grants.iter().any(|g| crate::rules::base_rule_name(g) == *r)
                     });
-                    if !own && crate::unit::REGEN_MOST_MODELS.iter()
+                    if !own && crate::unit::regen_most_models(rules_epoch).iter()
                         .any(|n| crate::unit::regen_family_on(host, n, rules_epoch)) {
                         c.regeneration = false;
                         c.regen_named = false;
