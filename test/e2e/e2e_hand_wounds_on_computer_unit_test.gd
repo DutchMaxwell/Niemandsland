@@ -86,8 +86,8 @@ func test_the_morale_owed_in_the_last_activation_is_tested_before_the_round_is_s
 	_main.opr_army_manager.current_round = 4
 
 	var runs := CoreActivation.wound_morale_core_runs
-	await _main._solo_end_round()
-	assert_bool(_main._solo_game_finished).is_true()
+	await Hand.end_round(_main)
+	assert_bool(Hand.game_over(_main)).is_true()
 	var texts: Array = _main.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"]))
 	var tested := texts.find_custom(func(t: String) -> bool: return t.begins_with("AI (Grunts):"))
 	var over := texts.find_custom(func(t: String) -> bool: return t.contains("GAME OVER"))

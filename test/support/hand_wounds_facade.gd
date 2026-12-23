@@ -20,3 +20,11 @@ static func wheel(main: Node, node: Node3D) -> Dictionary:
 ## The wheel's Remove on the model it was opened on.
 static func remove(main: Node, model: ModelInstance) -> void:
 	main.radial_menu_controller._delete_model({"model_instance": model})
+
+
+static func end_round(main) -> void:
+	await main._solo_end_round()
+
+
+static func game_over(main) -> bool:
+	return main._solo_game_finished
