@@ -3548,6 +3548,46 @@ mod tests {
         assert_eq!(reason, "cast 0: a holds 1 token(s) but Bolt asks -1 of it");
     }
 
+    /// GF v3.6.1: a lender that is Caster(X) and Spell Accumulator(X) at once has two pools. `<key>+` pays from its accumulator
+    /// tokens, for the price, for a boost and against an open foe's Spell; its own tokens pay no price. RED: one pool.
+    #[test]
+    fn a_lender_with_two_pools_pays_each_part_from_the_named_one() {
+        let (mut st, mut statics) = caster_line();
+        for u in [0, 1] { statics[u].spells[0].threshold = 3; }
+        (statics[1].spell_accumulator, statics[1].lends_per_round) = (true, 1);
+        st.attached = Rc::new(vec![vec![]; st.units()]);
+        st.attached_to = Rc::new(vec![None; st.units()]);
+        (st.casts, st.lends) = (vec![1, 3, 0, 1], vec![0, 3, 0, 0]);
+        let (own, pool) = (st.key(1).to_string(), format!("{}+", st.key(1)));
+        let ask = |lent: &str, boost: &str| {
+            let c = CastInput { base: 4, threshold: 3, lent: vec![(lent.into(), 2)], boost: 1, boost_sources: vec![(boost.into(), 1)], ..bolt(0) };
+            let t = [Begin, intent(HOLD, None), Input::Cast(c), Faces(vec![1])];
+            step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: 199, ..seams() }, &t, true)
+        };
+        for (boost, casts, lends) in [(&own, 2, 1), (&pool, 3, 0)] {
+            let ActStep::Done { state, lines, .. } = ask(&pool, boost) else { panic!("{:?}", ask(&pool, boost)) };
+            assert_eq!((state.casts[0], state.casts[1], state.lends[1]), (0, casts, lends), "boost from {boost}");
+            let delta = delta_of(&st, &state).into_iter().find(|d| d.key == own).expect("the lender is in the delta");
+            assert_eq!((delta.casts, delta.lends), (casts, lends));
+            let said = format!("Spell Accumulator: {} pays Bolt with 1 own token(s) and 2 from {}", statics[0].name, statics[1].name);
+            assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
+        }
+        let ActStep::Refused { index: 2, reason } = ask(&own, &own) else { panic!("a caster's own tokens pay no other unit's price") };
+        assert_eq!(reason, format!("cast 0: {own} may not lend {} spell tokens for Bolt", statics[0].name));
+    }
+
+    /// The same foe answers an open cast from both of its pools, each up to what the pool row names. RED: the `<key>+` row unread.
+    #[test]
+    fn an_open_interference_takes_from_both_pools_of_one_foe() {
+        let (mut st, mut statics) = die_line();
+        (statics[2].is_caster, statics[2].spell_accumulator) = (true, true);
+        (st.casts, st.lends) = (vec![4, 0, 2, 0], vec![0, 0, 2, 0]);
+        let c = CastInput { base: 4, threshold: 1, open: true, pools: vec![(1, vec![("b".into(), 1), ("b+".into(), 2)])], ..bolt(0) };
+        let t = [Begin, intent(HOLD, None), Input::Cast(c), Input::Choice { id: "interference:0:a:1".into(), option: "2".into() }, Faces(vec![1])];
+        let ActStep::Done { state, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) else { panic!("a failed cast") };
+        assert_eq!((state.casts[2], state.lends[2]), (1, 1), "one token of each");
+    }
+
     /// CC-5b: a cast the core cannot pay is refused at its input's index before any die, with the payer named: the caster short of its
     /// threshold, a payer short of its share, the SECOND cast short because the first took the tokens, an unknown payer, a payer
     /// list that does not add up to the boost / interference named, a negative spend.
