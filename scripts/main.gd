@@ -10882,19 +10882,33 @@ func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
 	return {"split": true, "names": picked, "rest": rest}
 
 
-## one-core-beats 6.1: human owner picks Precision Tag target(s) (`tag_target:<bearer>`):
-## 1 checked stacks X tokens; 2..X checked spreads 1 each; Cancel ("Automatic") keeps auto.
+## one-core-beats 6.1: human owner picks Precision Tag / Precision Target / Piercing Tag target(s)
+## (`tag_target:<bearer>`): Precision Tag and Piercing Tag stack X on one checked enemy or spread
+## 1 each over 2..X; Precision Target puts one flat token on each checked enemy; Cancel ("Automatic") keeps auto.
 ## Retreating Strike also uses this card for one enemy. Its automatic pick is the nearest.
 func _solo_ask_tag_target(bearer: GameUnit, options: Array, retreat := false) -> String:
 	var has_max := not options.is_empty() and str(options[0]).begins_with("max:")
 	var max_pick := maxi(1, int(str(options[0]).get_slice(":", 1))) if has_max else 1
 	var targets: Array = options.slice(1) if has_max else options
 	var bname := bearer.get_name() if bearer else "This unit"
-	var text := ("%s's Precision Tag: check 1 enemy to stack %d, or up to %d for 1 each:"
-		% [bname, max_pick, max_pick]) if max_pick > 1 else ("%s's Precision Tag: check 1 enemy:" % bname)
+	var rule := "Precision Tag"
+	if bearer != null:
+		for pair in [["Piercing Tag", "piercing_tag_used"], ["Precision Target", "precision_target_used"],
+				["Precision Tag", "precision_tag_used"]]:
+			if bearer.has_special_rule(str(pair[0])) and not bool(bearer.unit_properties.get(str(pair[1]), false)):
+				rule = str(pair[0])
+				break
+	var text := ""
 	if retreat:
 		text = "%s's Retreating Strike: check 1 enemy:" % bname
-	var card := PromptCard.new("Retreating Strike" if retreat else "Precision Tag", text,
+	elif rule == "Precision Target":
+		text = ("%s's Precision Target: check up to %d enemies (1 token each):" % [bname, max_pick]) \
+			if max_pick > 1 else ("%s's Precision Target: check 1 enemy (1 token):" % bname)
+	elif max_pick > 1:
+		text = "%s's %s: check 1 enemy to stack %d, or up to %d for 1 each:" % [bname, rule, max_pick, max_pick]
+	else:
+		text = "%s's %s: check 1 enemy:" % [bname, rule]
+	var card := PromptCard.new("Retreating Strike" if retreat else rule, text,
 		"Strike" if retreat else "Tag", "Nearest" if retreat else "Automatic")
 	card.cancel_value = ""
 	var checks: Array = []

@@ -4390,11 +4390,12 @@ fn tray_piercing_tag(
                     say_rule(tray, "marker_place", next.player[bearer], || line);
                     continue;
                 }
-            } else {
-                next.piercing_tag_used[bearer] = true;
             }
             let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
             if v36 && t.name == "Piercing Target" {
+                if !spotter {
+                    next.piercing_tag_used[bearer] = true;
+                }
                 let (hit, _per) = tag_picks(statics, next, bearer, &probe, t.markers, true, seams, board);
                 for &u in &hit {
                     next.piercing_tag_markers[u] += 1;
@@ -4406,7 +4407,17 @@ fn tray_piercing_tag(
                 continue;
             }
             let v36_tag = v36 && t.name == "Piercing Tag";
-            let (hit, per) = tag_picks(statics, next, bearer, &probe, t.markers, v36_tag, seams, board);
+            let (hit, per) = if v36_tag {
+                let Some((hit, per)) = tag_target_pick(
+                    statics, next, bearer, &probe, t.markers, "Piercing Tag", true, true, seams, board, tray,
+                ) else { continue; };
+                (hit, per)
+            } else {
+                tag_picks(statics, next, bearer, &probe, t.markers, v36_tag, seams, board)
+            };
+            if !spotter {
+                next.piercing_tag_used[bearer] = true;
+            }
             // Piercing Spotter's tokens are spent by their own rule (`piercing_spot_spend`), so from 199 they have their own pool
             let own_pool = spotter && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
             for &u in &hit {
@@ -4685,15 +4696,22 @@ fn tray_precision_markers(
                     // TARGET — the +X is a PERSISTENT record: every friendly
                     // attack against the marked unit folds it (both legs,
                     // `vs_hit_mod`), nothing is ever spent.
-                    let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else { continue; };
-                    Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
-                    let tn = statics[next.roster.profile[ti]].name.clone();
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let picks = if v36 { tag_picks(statics, next, bearer, &probe, b.markers, true, seams, board).0 } else { vec![ti] };
+                    let picks = if v36 {
+                        let Some((picks, _per)) = tag_target_pick(
+                            statics, next, bearer, &probe, b.markers, "Precision Target", false, true, seams, board, tray,
+                        ) else { continue; };
+                        picks
+                    } else {
+                        let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else { continue; };
+                        vec![ti]
+                    };
+                    Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
                     let hit_mod = if v36 { 1 } else { b.markers };
                     for &u in &picks {
                         push_precision_target(next, u, hit_mod, &b.name);
                     }
+                    let tn = statics[next.roster.profile[picks[0]]].name.clone();
                     let line = if v36 {
                         target_place_line("Precision Target", &owner, statics, next, &picks, "+1 to hit")
                     } else {
@@ -4701,13 +4719,14 @@ fn tray_precision_markers(
                             owner, b.markers, if b.markers == 1 { "" } else { "s" }, tn, b.bonus)
                     };
                     shot.log.push(line.clone());
-                    // The table says the Target's placement from 73 only (the `v36` branch in `tray_precision_markers`).
                     if v36 {
                         say_rule(tray, "marker_place", next.player[bearer], || line);
                     }
                 } else {
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let Some((hit, per)) = tag_target_pick(statics, next, bearer, b, &probe, v36, seams, board, tray) else { continue; };
+                    let Some((hit, per)) = tag_target_pick(
+                        statics, next, bearer, &probe, b.markers, "Precision Tag", true, v36, seams, board, tray,
+                    ) else { continue; };
                     Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
                     let tn = statics[next.roster.profile[hit[0]]].name.clone();
                     for &u in &hit {
@@ -4730,23 +4749,24 @@ fn tray_precision_markers(
     }
 }
 
-/// Precision Tag target(s): `tag_target:<bearer>` (hints: `max:<X>` then enemy keys; 1 key stacks
-/// X tokens, 2..=X distinct keys at 3.6+ spread 1 each), else `tag_picks` (AI / unprobed).
+/// Tag target(s): `tag_target:<bearer>` (hints: `max:<X>` then enemy keys; a stack rule puts
+/// X tokens on 1 key or 1 each on 2..=X distinct keys at 3.6+, a flat rule puts 1 token on
+/// each checked key), else `tag_picks` (AI / unprobed).
 #[allow(clippy::too_many_arguments)]
 fn tag_target_pick(
-    statics: &[UnitStatic], next: &State, bearer: usize, b: &crate::unit::UtilityBuff,
-    probe: &UtilityBuff, v36: bool, seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
+    statics: &[UnitStatic], next: &State, bearer: usize, probe: &UtilityBuff,
+    markers: i64, rule: &str, stack: bool, v36: bool, seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
 ) -> Option<(Vec<usize>, i64)> {
     let key = next.roster.keys[bearer].clone();
     let id = format!("tag_target:{key}");
     let auto = || {
-        let (hit, per) = tag_picks(statics, next, bearer, probe, b.markers, v36, seams, board);
+        let (hit, per) = tag_picks(statics, next, bearer, probe, markers, v36, seams, board);
         (!hit.is_empty()).then_some((hit, per))
     };
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return auto(); }
-    let options: Vec<usize> = precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
+    let options: Vec<usize> = precision_candidates(next, bearer, probe, seams, board).into_iter().map(|(_, u)| u).collect();
     if options.is_empty() { return None; }
-    let max_spread = if v36 { b.markers.max(1) as usize } else { 1 };
+    let max_spread = if v36 { markers.max(1) as usize } else { 1 };
     let hints = std::iter::once(format!("max:{max_spread}"))
         .chain(options.iter().map(|&u| next.roster.keys[u].clone())).collect();
     let Some(pick) = tray.reach_free_hinted(&id, &key, hints) else { return auto(); };
@@ -4757,15 +4777,15 @@ fn tag_target_pick(
         }
         let name = |u: usize| statics[next.roster.profile[u]].name.clone();
         let shown = next.roster.index.get(part).map_or_else(|| part.to_string(), |&u| name(u));
-        tray.refuse_free(&id, format!("Precision Tag: {} cannot tag {shown} - not an enemy within {}\" in line of sight", name(bearer), b.range_in));
+        tray.refuse_free(&id, format!("{rule}: {} cannot tag {shown} - not an enemy within {}\" in line of sight", name(bearer), probe.range_in));
         return None;
     }
     if chosen.is_empty() || chosen.len() > max_spread {
         let name = &statics[next.roster.profile[bearer]].name;
-        tray.refuse_free(&id, format!("Precision Tag: {name} can tag at most {max_spread} enemy unit{}", if max_spread == 1 { "" } else { "s" }));
+        tray.refuse_free(&id, format!("{rule}: {name} can tag at most {max_spread} enemy unit{}", if max_spread == 1 { "" } else { "s" }));
         return None;
     }
-    let per = if chosen.len() >= 2 { 1 } else { b.markers };
+    let per = if stack && chosen.len() < 2 { markers } else { 1 };
     Some((chosen, per))
 }
 
@@ -10806,11 +10826,11 @@ fn drop_banner_for_cause(
     vt
 }
 
-/// Ruling D16: unit `u` carries an AoF: Skirmish command group with `rule` (Banner or Musician).
-fn command_rule(state: &State, u: usize, rule: &str) -> bool {
+/// Ruling D16: unit `u` carries a command group with `rule` (Banner or Musician).
+fn command_rule(state: &State, u: usize, rule: &str, epoch: u32) -> bool {
     // read the way `State::book` does: a synthetic state without its profile list carries no command group
     let Some(p) = state.roster.profile.get(u).and_then(|&pi| state.profiles.list.get(pi)) else { return false };
-    crate::rules::carries_command(&p.game_system, &p.special_rules) && p.special_rules.iter().any(|r| r == rule)
+    crate::rules::carries_command(&p.game_system, &p.special_rules, epoch) && p.special_rules.iter().any(|r| r == rule)
 }
 
 /// Ruling D16: unit `u`'s command-group bearer is killed. A State built without the bearer list (an empty vector) knows
@@ -10826,10 +10846,18 @@ fn musician_dead(state: &State, u: usize, rules_epoch: u32) -> bool {
 }
 
 /// Ruling D16: the friendly command-group unit with `rule` whose profile picked unit `i` (`Profile::command_picks`).
-fn command_lender(state: &State, i: usize, rule: &str) -> Option<usize> {
+fn command_lender(state: &State, i: usize, rule: &str, epoch: u32) -> Option<usize> {
     let key = &state.roster.keys[i];
-    (0..state.units()).find(|&k| k != i && state.player[k] == state.player[i] && command_rule(state, k, rule)
-        && state.profile(k).command_picks.iter().any(|p| p == key))
+    let mut lenders = (0..state.units()).filter(|&k| k != i && state.player[k] == state.player[i]
+        && command_rule(state, k, rule, epoch) && state.profile(k).command_picks.iter().any(|p| p == key));
+    // Multiple Firefight bearers may pick the same friend. Keep the first for the loss line if all have fallen.
+    let first = lenders.next()?;
+    let fallen = |k: usize| state.alive[k] == 0 || match rule {
+        "Musician" => musician_dead(state, k, epoch),
+        _ => bearer_dead(state, k),
+    };
+    if state.book(first).one_command_upgrade_each || !fallen(first) { return Some(first); }
+    Some(lenders.find(|&k| !fallen(k)).unwrap_or(first))
 }
 
 /// Ruling D17 for the Musician (AoF: Skirmish p.13, `EPOCH_103_COMMAND_BANNER`): the +1 in on move actions lives with
@@ -10840,13 +10868,23 @@ pub(crate) fn command_musician_in(statics: &[UnitStatic], state: &State, i: usiz
         return (0.0, None);
     }
     let name = |u: usize| statics.get(state.roster.profile[u]).map_or("", |us| us.name.as_str());
-    if command_rule(state, i, "Musician") && musician_dead(state, i, rules_epoch) {
+    let own = command_rule(state, i, "Musician", rules_epoch);
+    let lender = command_lender(state, i, "Musician", rules_epoch);
+    let fallen = |k: usize| musician_dead(state, k, rules_epoch) || state.alive[k] == 0;
+    // In Firefight a second Musician can replace the inch already in the bands, never add another.
+    let overlap = own && lender.is_some() && !state.book(i).one_command_upgrade_each;
+    if overlap && !fallen(i) {
+        return (0.0, Some(format!("Musician: {} moves +1\"", name(i))));
+    }
+    let replacement = overlap && lender.is_some_and(|k| !fallen(k));
+    if own && musician_dead(state, i, rules_epoch) && !replacement {
         return (-MUSICIAN_MOVE_IN, Some(format!("Musician: {}'s bearer (the last model carries it - no per-model data) is dead - no +1\" move", name(i))));
     }
-    match command_lender(state, i, "Musician") {
-        Some(k) if musician_dead(state, k, rules_epoch) || state.alive[k] == 0 =>
+    match lender {
+        Some(k) if fallen(k) =>
             (0.0, Some(format!("Musician (from {}): its bearer is dead - {} gets no +1\" move", name(k), name(i)))),
-        Some(k) => (MUSICIAN_MOVE_IN, Some(format!("Musician (from {}, the last model carries it - no per-model data): {} moves +1\"", name(k), name(i)))),
+        Some(k) => (if replacement { 0.0 } else { MUSICIAN_MOVE_IN },
+            Some(format!("Musician (from {}, the last model carries it - no per-model data): {} moves +1\"", name(k), name(i)))),
         None => (0.0, None),
     }
 }
@@ -10867,24 +10905,32 @@ fn command_banner(
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_103_COMMAND_BANNER) || shaken {
         return 0;
     }
-    let banner = |u: usize| command_rule(state, u, "Banner");
+    let banner = |u: usize| command_rule(state, u, "Banner", seams.rules_epoch);
     let bearer_dead = |u: usize| bearer_dead(state, u);
     let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
     if cause.is_some() {
         return 0; // a test no shooting or melee caused gets no Banner at all (`drop_banner_for_cause` took it out)
     }
+    let mut lender = command_lender(state, i, "Banner", seams.rules_epoch);
+    let own = banner(i);
+    let overlap = own && lender.is_some() && !state.book(i).one_command_upgrade_each;
+    if overlap {
+        if !bearer_dead(i) { return 0; } // say_morale_bonus names the own Banner
+        lender = lender.filter(|&k| !bearer_dead(k) && state.alive[k] > 0);
+    }
     let mut lost = 0;
-    if banner(i) && bearer_dead(i) {
+    if own && bearer_dead(i) {
         let us = &statics[state.roster.profile[i]];
         lost = (state.morale_bonus[i] - us.ctx.morale_rating).clamp(0, BANNER_MORALE_BONUS);
-        if lost > 0 {
-            ctx.morale_bonus -= lost;
+        ctx.morale_bonus -= lost;
+        let replacement = overlap && lender.is_some();
+        if lost > 0 && !replacement {
             let line = format!("Banner: {shown}'s bearer (the last model carries it - no per-model data) is dead - no +{lost}");
             shot.log.push(line.clone());
             say_rule(tray, "banner", state.player[i], || line);
         }
     }
-    if let Some(k) = command_lender(state, i, "Banner") {
+    if let Some(k) = lender {
         let name = &statics[state.roster.profile[k]].name;
         if bearer_dead(k) || state.alive[k] == 0 {
             let line = format!("Banner (from {name}): its bearer is dead - {shown}'s morale test gets no +{BANNER_MORALE_BONUS}");

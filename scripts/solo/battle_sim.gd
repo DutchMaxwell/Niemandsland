@@ -169,21 +169,18 @@ static func _stamp_hero_aura(units: Dictionary) -> void:
 
 
 
-## Ruling D16: the twin of the core's `rules::carries_command` - the AoF: Skirmish book limits command groups
-## (`Book::one_command_upgrade_each`) and the unit has a Banner or a Musician.
 ## Public for the owner's pick door (CommandPicks): the same test the capture and CR3 read.
 static func carries_command(u: GameUnit) -> bool:
 	return _carries_command(u)
 
 
 static func _carries_command(u: GameUnit) -> bool:
-	if str(u.unit_properties.get("game_system", "")) != "aofs" or u.models.is_empty():
-		return false
-	var rules: Array = u.get_special_rules()
-	return rules.has("Banner") or rules.has("Musician")
+	return not u.models.is_empty() and CoreActivation.rules_core().carries_command(
+		str(u.unit_properties.get("game_system", "")),
+		PackedStringArray(u.get_special_rules()), AiActRecorder.rules_epoch)
 
 
-## Ruling D16, CMD-ROUNDTRIP step CR3: at game start each AoF: Skirmish command-group unit without picks gets the core's
+## At game start each command-group unit without picks gets the core's
 ## default (`NmlCore.default_command_picks`, the two nearest living friendly units) in `unit_properties["command_picks"]`.
 ## Returns one battle-log line per such unit. `core` is for the tests; null builds one when a unit needs it.
 static func default_command_picks(army: OPRArmyManager, core: Object = null) -> Array[String]:
@@ -203,8 +200,9 @@ static func default_command_picks(army: OPRArmyManager, core: Object = null) -> 
 		if core == null:
 			core = ClassDB.instantiate("NmlCore")
 		var rest := others.filter(func(o: Array) -> bool: return o[0] != str(uid) and not chosen.has(o[0]))
-		var picks := chosen + Array(core.default_command_picks("aofs", PackedStringArray(u.get_special_rules()),
-			int(u.unit_properties.get("player_id", 0)), at, rest)).slice(0, 2 - chosen.size())
+		var picks := chosen + Array(core.default_command_picks(
+			str(u.unit_properties.get("game_system", "")), PackedStringArray(u.get_special_rules()),
+			int(u.unit_properties.get("player_id", 0)), at, rest, AiActRecorder.rules_epoch)).slice(0, 2 - chosen.size())
 		u.unit_properties["command_picks"] = picks
 		var names := PackedStringArray()
 		for k in picks:
@@ -406,7 +404,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			var raw_reg: Variant = army.regiments.get(u.unit_id) if army.regiments is Dictionary else null
 			if raw_reg is Regiment and is_instance_valid((raw_reg as Regiment).tray):
 				(units[uid] as Dictionary).merge((raw_reg as Regiment).tray.core_pose())
-		# Ruling D16 (CMD-ROUNDTRIP): an AoF: Skirmish command group's bearer as the core counts it (io.rs `cmd_bearer`):
+		# Ruling D16 (CMD-ROUNDTRIP): the command-group bearer as the core counts it (io.rs `cmd_bearer`):
 		# its slot among the living models while it lives, -1 once it is killed. KIT-BEARER-NAME: the bearer is the model
 		# the import gave the Banner or Musician (opr_api_client `_apply_selected_upgrade_rules` -> its equipment, the base
 		# ring); a list that names none falls back to the LAST model. No key for every other unit or one off the table.

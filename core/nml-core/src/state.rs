@@ -549,7 +549,9 @@ pub struct State {
     /// unit-local weapon ids back to names for `plain_of`.
     pub kits: Vec<Rc<Vec<Kit>>>,
     pub kit_names: Vec<Rc<Vec<String>>>,
-    /// The AoF: Skirmish command groups (ruling D16): per unit, the CURRENT slot of the model that carries its Banner or
+    /// The input epoch keeps the bearer key absent when writing older Firefight games back out.
+    pub command_epoch: u32,
+    /// Command groups (ruling D16): per unit, the CURRENT slot of the model that carries its Banner or
     /// Musician, `None` once it is killed (or none carried). Kept by `kit_remove` / `kits_drop` as models leave; EMPTY =
     /// no unit carries one (every record before it: readers use `get`).
     pub cmd_bearer: Vec<Option<usize>>,
@@ -922,12 +924,8 @@ impl State {
         self.cmd_musician.get(u).or(self.cmd_bearer.get(u)).copied()
     }
 
-    /// Tray-exact S1b: the unit's slots changed in a way no kit can follow (all models gone,
-    /// or a body came back whose kit is unknown) — it carries none from here (slot order).
-    /// Ruling D16: whether unit `u` carries an AoF: Skirmish command group (its book limits them, `one_command_upgrade_each`,
-    /// and its profile has Banner or Musician).
     pub fn carries_command(&self, u: usize) -> bool {
-        crate::rules::carries_command(&self.profile(u).game_system, &self.profile(u).special_rules)
+        crate::rules::carries_command(&self.profile(u).game_system, &self.profile(u).special_rules, self.command_epoch)
     }
 
     /// Ruling D16: the bearer a command group starts with when nothing names one - the LAST slot (no per-model data
@@ -949,6 +947,8 @@ impl State {
         crate::rules::default_command_picks_of(self.player[u], xz(u), &others)
     }
 
+    /// Tray-exact S1b: the unit's slots changed in a way no kit can follow (all models gone,
+    /// or a body came back whose kit is unknown) — it carries none from here (slot order).
     pub fn kits_drop(&mut self, u: usize) {
         if let Some(k) = self.kits.get_mut(u).filter(|k| !k.is_empty()) {
             *k = Rc::new(Vec::new());
