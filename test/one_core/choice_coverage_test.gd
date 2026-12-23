@@ -73,6 +73,7 @@ const KNOWN_GAPS := {
 		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
 		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
+	"wound_alloc:*:*:blast:*": {"scenario": "blast_spill_alloc", "why": "the table offers it in the follow-up change"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
@@ -257,6 +258,12 @@ func _probe(scenario: String) -> Dictionary:
 			var wall := _unit(1, "Wall", 12.0)
 			return {"ids": CoreActivation.pending_choices(_main, gun, _shoot(wall)),
 				"want": "wound_alloc:%s:%s:0" % [gun.unit_id, wall.unit_id]}
+		"blast_spill_alloc":
+			var gun := _unit(2, "Mortar", 0.0, {"game_system": "gff"}, RIFLE.merged({"rules": ["Blast(3)"]}, true))
+			var wall := _unit(1, "Wall", 12.0, {"game_system": "gff"})
+			var near := _unit(1, "Near", 13.5, {"game_system": "gff"})
+			return {"ids": CoreActivation.pending_choices(_main, gun, _shoot(wall)),
+				"want": "wound_alloc:%s:%s:blast:0" % [gun.unit_id, near.unit_id]}
 		"surprise_alloc":
 			var lurker := _unit(2, "Lurker", 0.0, {"rules": ["Surprise Attack"]})
 			var camp := _unit(1, "Camp", 6.0)
@@ -423,7 +430,9 @@ func test_every_choice_shape_the_core_builds_is_classified() -> void:
 
 
 func test_every_choice_kind_is_on_by_default_and_named() -> void:
-	var gap_kinds: Array = KNOWN_GAPS.keys().map(func(s: String) -> String: return s.get_slice(":", 0))
+	var shape_kinds: Array = SHAPES.keys().map(func(s: String) -> String: return s.get_slice(":", 0))
+	var gap_kinds: Array = KNOWN_GAPS.keys().map(func(s: String) -> String: return s.get_slice(":", 0)) \
+		.filter(func(k: String) -> bool: return not shape_kinds.has(k))
 	var off: Array = []
 	var unnamed: Array = []
 	for kind in _core_kinds():
@@ -529,10 +538,11 @@ func test_tag_target_probes_every_tag_name_at_every_seat() -> void:
 
 func test_every_pinned_gap_is_still_a_gap() -> void:
 	var fixed: Array = []
+	var shape_kinds: Array = SHAPES.keys().map(func(s: String) -> String: return s.get_slice(":", 0))
 	for shape in KNOWN_GAPS:
 		var row: Dictionary = KNOWN_GAPS[shape]
 		var kind := str(shape).get_slice(":", 0)
-		if CoreActivation.CHOICE_DEFAULT_ON.has(kind) or CoreActivation.choice_enabled(kind):
+		if not shape_kinds.has(kind) and (CoreActivation.CHOICE_DEFAULT_ON.has(kind) or CoreActivation.choice_enabled(kind)):
 			fixed.append("%s is ON by default now" % shape)
 		if not str(row["scenario"]).is_empty():
 			for seat in ["solo", "hotseat", "online"]:
