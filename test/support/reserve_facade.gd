@@ -132,3 +132,29 @@ static func press_movement_cap(main: Node, mode: int) -> void:
 ## The radial menu's activation signal, as the table hears it for `gu`.
 static func human_activated(main: Node, gu: GameUnit) -> void:
 	await main._on_solo_human_activated(gu)
+
+
+static func start_round(main: Node, opener: int) -> void:
+	main._hotseat_start_round(opener)
+
+
+static func solo_round_start(main: Node, round_number: int) -> void:
+	main._solo_round_start(round_number)
+
+
+## Begin the solo round through the caller that also chooses who activates first.
+static func solo_round_and_opener(main: Node) -> void:
+	main._solo_start_round_and_open()
+
+
+static func release_seat(main: Node, slot: int) -> void:
+	main._solo_release_slot_to_human(slot)
+
+
+static func awaiting_answer(main: Node) -> bool:
+	return not main._ambush_turn_waiters.is_empty()
+
+
+## Read the actual token. The table displays P1 by default even if start_round never ran.
+static func round_opener(main: Node) -> int:
+	return main._hotseat_turn.side_on_turn

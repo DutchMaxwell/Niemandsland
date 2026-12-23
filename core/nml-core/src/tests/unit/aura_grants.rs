@@ -163,9 +163,11 @@ use super::*;
             // (3a) Present inside: the granted base moves the statics —
             // the RED-proof leg (a dead grant channel leaves the carrier
             // byte-identical to the rule-less unit).
-            let plain = aura_carrier(system, faction, &[], crate::acts::CURRENT_RULES_EPOCH);
+            // An Enhanced stealth form gives nothing without its base ("If most models have Changebound").
+            let needs: &[&str] = if aura == "Enhanced Changebound Aura" { &["Changebound"] } else { &[] };
+            let plain = aura_carrier(system, faction, needs, crate::acts::CURRENT_RULES_EPOCH);
             assert_ne!(
-                dbg_of(&granted),
+                dbg_of(&aura_carrier(system, faction, &[&[aura][..], needs].concat(), crate::acts::CURRENT_RULES_EPOCH)),
                 dbg_of(&plain),
                 "{aura}: the granted base must be observable on the carrier"
             );

@@ -578,6 +578,7 @@ pub fn build_state(
         shaken: Vec::with_capacity(n),
         fatigued: Vec::with_capacity(n),
         in_cover: Vec::with_capacity(n),
+        near_terrain: Vec::new(),
         aircraft: Vec::with_capacity(n),
         dormant: Vec::with_capacity(n),
         dormant_models: Vec::with_capacity(n),

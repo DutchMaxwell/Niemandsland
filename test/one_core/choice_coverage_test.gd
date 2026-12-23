@@ -45,6 +45,7 @@ const SHAPES := {
 	"wound_alloc:*:*:melee:selfdestruct": {"scenario": "melee_alloc_selfdestruct", "seats": ["solo", "hotseat", "online"]},
 	"takedown_model:*:*": {"scenario": "takedown", "seats": ["solo", "hotseat", "online"]},
 	"takedown_model:*:*:melee": {"scenario": "takedown_melee", "seats": ["solo", "hotseat", "online"]},
+	"takedown_model:*:*:cast:*": {"scenario": "cast_model_pick", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*": {"scenario": "post_melee", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*:step": {"scenario": "defender_step", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*:target": {"scenario": "defender_target", "seats": ["solo", "hotseat", "online"]},
@@ -276,6 +277,13 @@ func _probe(scenario: String) -> Dictionary:
 				"targets": [mark.unit_id]}]
 			return {"ids": CoreActivation.pending_choices(_main, mystic, t),
 				"want": "wound_alloc:%s:%s:cast:0" % [mystic.unit_id, mark.unit_id]}
+		"cast_model_pick":
+			var mystic := _unit(1, "Mystic", 0.0, {"rules": ["Caster(2)"]})
+			var mark := _unit(2, "Mark", 12.0)
+			var t := [{"t": "begin"}, {"t": "cast", "seq": 0, "caster": mystic.unit_id, "open": false, "pools": [],
+				"targets": [mark.unit_id]}]
+			return {"ids": CoreActivation.pending_choices(_main, mystic, t),
+				"want": "takedown_model:%s:%s:cast:0" % [mystic.unit_id, mark.unit_id]}
 		"effect_alloc":
 			var victim := _unit(1, "Victim", 6.0)
 			return {"ids": CoreActivation.pending_choices(_main, victim, [{"t": "begin"}, {"t": "effect"}]),
@@ -536,6 +544,19 @@ func test_every_pinned_gap_is_still_a_gap() -> void:
 		.is_empty()
 
 
+func test_second_melee_after_takedown_strike_no_longer_probes_a_model_pick() -> void:
+	_seat("solo")
+	var side := {"game_system": "aof", "faction_folder": "ogres"}
+	var fighter := _unit(1, "Duelist", 0.0, side.merged({"rules": ["Takedown Strike"]}))
+	var foe := _unit(2, "Foe", 6.0, side)
+	var charge := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": foe.unit_id}]
+	var pick := "takedown_model:%s:%s:melee" % [fighter.unit_id, foe.unit_id]
+	assert_array(CoreActivation.pending_choices(_main, fighter, charge)).contains([pick])
+	CoreActivation._land_once_latches(_main, fighter, {"limited_used": ["Takedown Strike"]})
+	assert_array(fighter.unit_properties.get("limited_used", [])).contains(["Takedown Strike"])
+	assert_array(CoreActivation.pending_choices(_main, fighter, charge)).not_contains([pick])
+
+
 func test_shot_asks_once_and_only_spends_piercing_on_use(use_now: bool, test_parameters := [[true], [false]]) -> void:
 	_seat("solo")
 	var ogres := {"game_system": "aof", "faction_folder": "ogres"}
@@ -579,12 +600,12 @@ func test_feat_probes_follow_the_human_for_each_attack_and_cast() -> void:
 		var a := _unit(1, "Guard", 0.0, {"rules": ["Precision Feat", "Piercing Feat", "Protection Feat"]})
 		var b := _unit(2, "Foe", 12.0, {"rules": ["Protection Feat"]})
 		var ids := CoreActivation.pending_choices(_main, a, _shoot(b))
-		for kind in ["precision", "piercing"]:
+		for kind in ["precision", "piercing", "takedown_shot"]:
 			assert_array(ids).contains(["feat:%s:shoot:%s" % [kind, a.unit_id]])
 		assert_bool(ids.has("feat:protection:shoot:%s" % b.unit_id)).is_equal(seat != "solo")
 		var t := [{"t": "intent", "charge": a.unit_id, "kind": AiDecision.Action.CHARGE}]
 		var melee := CoreActivation.pending_choices(_main, b, t)
-		for kind in ["precision", "piercing", "protection"]:
+		for kind in ["precision", "piercing", "takedown_strike", "protection"]:
 			var id := "feat:%s:melee:%s" % [kind, a.unit_id]
 			assert_array(melee).contains([id])
 			assert_bool(melee.has("feat:%s:melee:%s" % [kind, b.unit_id])).is_equal(seat != "solo")
@@ -610,6 +631,8 @@ func test_named_hero_offers_the_host_choice_without_losing_the_named_target() ->
 	var melee := CoreActivation.pending_choices(_main, foe, charge)
 	for id in [hero.unit_id, host.unit_id]:
 		assert_array(shot).contains(["feat:protection:shoot:" + id])
+		assert_array(melee).contains(["feat:takedown_strike:melee:" + id])
+		assert_array(CoreActivation.pending_choices(_main, hero, _shoot(foe))).contains(["feat:takedown_shot:shoot:" + id])
 		assert_array(melee).contains(["feat:protection:melee:" + id, "feat:precision:melee:" + id])
 		assert_array(CoreActivation.pending_choices(_main, hero, _shoot(foe))).contains(["feat:precision:shoot:" + id])
 		assert_array(CoreActivation.pending_choices(_main, foe, cast)).contains(["feat:protection:cast0:" + id])
