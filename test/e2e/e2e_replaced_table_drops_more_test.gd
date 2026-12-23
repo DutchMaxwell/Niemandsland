@@ -30,6 +30,34 @@ func _table() -> void:
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
 
 
+## The computer's Rapid Ambush unit has just arrived and the beat holds its short pause when the table is replaced. The
+## rest of the old opening must not reach the new table: its owed Growth sweep grants no marker there.
+func test_the_rapid_ambush_beat_ends_with_its_table(how: String, test_parameters := [["load"]]) -> void:
+	await _table()
+	var foe := _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.get_name() == "Foe")[0] as GameUnit
+	foe.unit_properties["special_rules"] = ["Piercing Growth"]
+	foe.unit_properties["faction_folder"] = "alien_hives"   # the gf book that prints the Growth rules
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.main.opr_army_manager.current_round = 1
+	var held := _t.unit("gf", 2, "Reserve", 1, 3, 60.0, 0.0, {}, ["Ambush", "Rapid Ambush"])
+	held.unit_properties["ambush_reserve"] = true
+	_t.main.solo_controller.ambush_reserve.append(held)
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.fast(_t.main, false)   # the printed pause: two seconds
+	SoloHarness.set_growth_owed(_t.main)
+	var said := _t.lines.size()
+	SoloHarness.rapid_ambush_round_one(_t.main)
+	var until := Time.get_ticks_msec() + 10000
+	while not "\n".join(_t.lines.slice(said)).contains("AI Ambush:") and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_str("\n".join(_t.lines.slice(said))).override_failure_message("no arrival: %s" % [_t.lines.slice(said)]).contains("AI Ambush:")
+	await _drop(how)
+	await get_tree().create_timer(3.0).timeout
+	var marked: Array = _t.main.opr_army_manager.get_all_game_units().filter(
+		func(u: GameUnit) -> bool: return int(u.unit_properties.get("growth_piercing_growth", 0)) != 0)
+	assert_array(marked).override_failure_message("the old opening still sweeps the new table: %s" % [_t.lines.slice(said)]).is_empty()
+
+
 func _drop(how: String) -> void:
 	if how == "load":
 		await SoloHarness.load_file(_t.main, SAVE)
