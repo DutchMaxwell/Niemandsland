@@ -253,23 +253,22 @@ func test_the_guest_takes_its_own_lent_step() -> void:
 	assert_array(_heard()).override_failure_message("the host is not told that the step is used").is_empty()
 
 
-## The Seer casts on itself and joins a squad. Its record lends the rule to the whole unit, so the squad's step uses it up there.
-@warning_ignore("unused_parameter")
-func test_the_squads_step_uses_the_heros_spell_up(seat: String, sys: String, test_parameters := [["H", "gf"], ["O", "gff"]]) -> void:
+## The Seer leads a squad and casts on itself. Its record lends the rule to the whole unit, so the squad's step uses it up there.
+func test_the_squads_step_uses_the_heros_spell_up(seat: String, sys: String, test_parameters := SEATS) -> void:
 	await _table(seat, sys, [])
-	await _start_caster(_seer)
-	await _cast(_seer)
-	await _t.end(_seer)
-	await _next_round()
 	var squad := _t.unit(sys, 1, "Squad", 1, 3, 0.0, -1.5, _rifle())
 	squad.unit_properties["faction_folder"] = "machine_cults"
 	EquipmentDistributor.attach_hero_to_unit(_seer, squad)
+	_seer.casts_current = 1
 	assert_bool(await _t.start(squad)).override_failure_message("the squad cannot start:\n" + _said()).is_true()
+	_t.main.seed_tray_rng(1)
+	await SoloHarness.cast(_t.main, squad, SpellsRegistry.entry_for(sys, "machine_cults", "Cyborg Assault"), [_seer], _seer)
+	assert_array(_saved()).override_failure_message("the spell landed on the Hero:\n" + _said()).has_size(1)
 	await _t.shoot(squad, _foe)
 	assert_array(_saved()).override_failure_message("used up before the step:\n" + _said()).has_size(1)
 	var model := squad.models[0] as ModelInstance
 	var to := model.node.global_position + Vector3(0, 0, -2.0 * SkirmishTable.INCH)
 	assert_bool(await _t.drop(model, to, 2.0)).override_failure_message("the step was refused:\n" + _said()).is_true()
 	assert_str(_said()).override_failure_message("the step uses the spell up:\n" + _said()).contains(CONSUMED)
-	assert_array(_saved()).is_empty()
+	assert_array(_saved()).override_failure_message(_said()).is_empty()
 	assert_bool(_lent()).is_false()
