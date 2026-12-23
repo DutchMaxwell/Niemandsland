@@ -1677,7 +1677,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var options: Array = r.get("options", [])
 			# The choice's owner is a roster KEY (the Takedown shooter, the wounded target): never the shooter by default.
 			var owner := _roller_of(main, unit, transcript, str(r["owner"]), str(r["owner"]))
-			var wounds := int(r["wounds"]) if int(r["wounds"]) > 0 else int(unsaved.get(str(r["owner"]), 0)) + int(unsaved.get("", 0))
+			var wounds := int(r.get("wounds", 0))   # named where the core asked by itself
+			if wounds == 0:
+				wounds = int(unsaved.get(str(r["owner"]), 0)) + int(unsaved.get("", 0))
 			var id := str(r["id"])
 			var interference := id.begins_with("interference:")
 			if interference and not cx.is_empty():
