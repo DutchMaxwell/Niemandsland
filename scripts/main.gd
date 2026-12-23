@@ -3630,14 +3630,7 @@ func _hotseat_end_round() -> void:
 		opener = core_opener
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
-	var generation := _ambush_generation
 	await _hotseat_start_round(opener)
-	if generation != _ambush_generation:
-		return
-	# 3.6 gate fix: the new round's opener holds the token, and online the guest must know it — the
-	# round-advance push carries the number, not the token. Without this the guest kept the previous
-	# side's token and would refuse the opener its own first activation.
-	if _online_turn_room(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())
 
 
 func _set_ambush_placing(slot: int) -> void:
@@ -3691,6 +3684,7 @@ func _hotseat_start_round(opener: int) -> void:
 		if generation != _ambush_generation:
 			return
 	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
+	if _online_turn_room(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())
 	_update_round_button()
 
 
@@ -3896,6 +3890,7 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 		_sync_unit_property(unit, "hit_and_run_round", int(answer["hit_and_run_round"]))   # the one use, shared with the AI step
 		_log_rule_event(BattleLog.Category.MOVEMENT,
 			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
+		_solo_spend_once_kind(unit, ["offered"])
 		return false
 	var text := "%s has already shot this round — it cannot move now" % unit.get_name()
 	_log_rule_event(BattleLog.Category.MOVEMENT, text)
@@ -7127,6 +7122,7 @@ func _on_remote_spell_mods_updated(gu: GameUnit, records: Array) -> void:
 			"beneficiary": str(src.get("beneficiary", "")),
 			"duration": str(src.get("duration", "round")),
 		}
+		if bool(src.get("offered", false)): rec["offered"] = true
 		adopted.append(rec)
 	if adopted.is_empty():
 		_solo_spell_mods.erase(key)
@@ -12991,7 +12987,9 @@ func _on_next_round() -> void:
 ## button useless as a TESTING lever for round-gated rules (maintainer request).
 ## `asked_in`: the round the press belongs to. Online both players may press for the same round; the late one is dropped.
 func _do_next_round(asked_in := 0) -> void:
-	if _hotseat_side_on_turn() == 0: return
+	if _hotseat_side_on_turn() == 0:
+		hotseat_log_refusal(hotseat_turn_refusal(1))
+		return
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self):
@@ -13010,7 +13008,8 @@ func _do_next_round(asked_in := 0) -> void:
 		return
 	if opr_army_manager:
 		opr_army_manager.advance_round()
-	_solo_growth_round_start()   # coverage wave: MP has no automated round-start sequence, but per-round growth is not a Solo rule
+	if not _solo_engine_automatic():
+		_solo_growth_round_start()
 	_refresh_round_visuals()
 	# Round advance ends every activation — the painted move trails sweep clean.
 	if move_trails:
@@ -13020,16 +13019,11 @@ func _do_next_round(asked_in := 0) -> void:
 	CoreActivation.close_all(self)   # one-core P3 step 36: the open one-core activations end with the round
 	if network_manager:
 		network_manager.broadcast_round_advance()
-	# 3.4a: in an Automatic online room the host runs the round-start Shaken recovery for both sides.
-	# Each human unit's roll rides its OWNER's tray (`_owner_roll`); the guest only mirrors the result.
-	if _online_turn_room() and _turn_is_host():
-		await _solo_battleborn_recovery()
-		# 3.4b: then the Ambush step, in turn order (the side that did NOT take the last activation opens).
+	if _solo_engine_automatic():
 		var opener: int = _hotseat_turn.next_round_opener() if _hotseat_turn != null else TwoHumanTurn.NONE
-		if opener == TwoHumanTurn.NONE:
-			opener = 1
-		await _online_ambush_arrivals(opr_army_manager.current_round, opener)
-	# Hotseat/MP has no automated round-start sequence, but Reinforcement is not a Solo rule - a copy promised in
+		await _hotseat_start_round(opener)
+		return
+	# Manual tables still resolve Reinforcement. A copy promised in
 	# the last round must still arrive here, through the rules core as at every other table (the whole copy at its one
 	# moment, or the return is lost). The table that advances the round runs it (online: the host); human seats only
 	# place or lose a copy, never withdraw.

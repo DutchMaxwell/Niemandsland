@@ -459,6 +459,13 @@ static func chain_spell_records(main: Node, member: GameUnit) -> Array:
 	return out
 
 
+## The unit whose #172 wound prompt waits for a click, or null.
+static func wound_prompt_unit(main: Node) -> GameUnit:
+	var pick: Dictionary = main._solo_model_pick
+	var waiting: bool = not pick.is_empty() and (pick["outcome"] as Array).is_empty()
+	return pick["unit"] if waiting else null
+
+
 ## The owner's #172 wound prompt (`_solo_prompt_wound_allocation`) waiting for a click:
 ## click `target`'s model `index` (-1 = right-click, which ends the list).
 ## False when no click is waiting.

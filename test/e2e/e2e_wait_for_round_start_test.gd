@@ -46,6 +46,7 @@ func test_recovery_holds_both_buttons(
 	await _closed(u)
 	SoloHarness.instant(t.main)
 	await ReserveFacade.next_round(t.main)
+	assert_int(t.count(WAIT)).is_equal(2)
 	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
 	if path == "load":
 		RedeployFacade.load_replaces_table(t.main)
@@ -97,3 +98,26 @@ func test_guest_opens_when_host_acted_last() -> void:
 	await t.main.hotseat_record_activation(1)
 	assert_array(_turns()).is_equal([0, 2])
 	assert_str(t.main.hotseat_turn_refusal(2)).is_empty()
+
+
+func test_next_round_waits_and_sends_the_opener(
+	seat: String, test_parameters := [["O"], ["H"]]
+) -> void:
+	var u := await _board(seat)
+	SoloHarness.instant(t.main, false)
+	var rolls := []
+	t.main.dice_roller_control.roll_started.connect(func() -> void: rolls.append(1))
+	ReserveFacade.next_round(t.main)
+	assert_array(rolls).has_size(1)
+	if seat == "O":
+		assert_array(_turns()).is_equal([0])
+	await _closed(u)
+	SoloHarness.instant(t.main)
+	await ReserveFacade.next_round(t.main)
+	assert_int(t.count(WAIT)).is_equal(2)
+	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
+	t.main.dice_roller_control.roll_finnished.emit(6)
+	if seat == "O":
+		assert_array(_turns()).is_equal([0, 1])
+	assert_bool(await t.start(u)).is_true()
+	t.main.radial_menu_controller.card_cancel_activation(u)

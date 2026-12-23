@@ -58,6 +58,7 @@ const SHAPES := {
 	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
 	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:blast:*": {"scenario": "blast_spill_alloc", "seats": ["solo", "hotseat", "online"]},
 	"push:*:*": {"scenario": "push", "seats": ["solo", "hotseat", "online"]},
 	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
 	"push_replace:*": {"scenario": "push_replace", "seats": ["hotseat", "online"]},
@@ -74,7 +75,6 @@ const KNOWN_GAPS := {
 		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
 		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
-	"wound_alloc:*:*:blast:*": {"scenario": "blast_spill_alloc", "why": "the table offers it in the follow-up change"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
