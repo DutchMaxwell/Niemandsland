@@ -690,6 +690,9 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("delta", &VarArray::new());
             } else {
                 out.set("delta", &pack_delta(step_delta(state, &s, unit, t), &s, statics, seams.rules_epoch));
+                if let Some(spell) = nml_core::activation::waiting_speed_spell(statics, state, &s, unit, t, seams.rules_epoch) {
+                    out.set("waits", spell.as_str());
+                }
             }
             out.set("illegal", &plain::variant_of(&legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))));
             next = Some(s);
