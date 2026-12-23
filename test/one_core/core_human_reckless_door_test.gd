@@ -1,18 +1,22 @@
 extends GdUnitTestSuite
 ## Reckless Piercing (army books v3.6.1: a unit where most models have it "may roll one die" when activated; a 1 gives its
-## enemies AP(+1) against it). A human owner is asked `reckless_piercing:<unit>` on the one prompt card; "Do not roll", closing
-## the card and an owner who never answers all skip the die. The computer keeps rolling. The core decides whether the die is
-## there at all; the table only asks, shows the card and hands the answer back.
-## Real: the main scene, NmlCore, the door's driver and choice plumbing, the prompt card. Constructed: a 3-model aof rifle unit
-## with the rule and a 5-model foe 12" away.
-## RED (on main): no probe, no card, the die is rolled for the player.
+## enemies AP(+1) against it). A human owner is asked at "Activate", on the one prompt card; "Do not roll", closing the card
+## and an owner who never answers all skip the die. The answer waits in the activation's transcript until the core reaches
+## the die, once per round. The computer keeps rolling. The core decides whether there is a die to ask about; the table only
+## asks and hands the answer back.
+## Real: the main scene, NmlCore, "Activate" (`core_activation_start`), the cast and auto-verb doors, the prompt card, the
+## load hand-off and the disconnect handler. Constructed: a 3-model aof caster unit with the rule and a 5-model foe 12" away.
+## RED (on main): no card, the die is rolled for the player.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const Cast := preload("res://test/one_core/core_human_cast_door_test.gd")
 const FakeNet := preload("res://test/one_core/choice_wound_alloc_test.gd").FakeNet
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "aof",
 	"faction_folder": "daemons_of_war", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 3, "rules": []}
+const CARD := "Gunners — Reckless Piercing"
+const SKIPPED := "Reckless Piercing: Gunners does not roll"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -39,102 +43,187 @@ func after_test() -> void:
 	_runner = null
 
 
-func _pair(player: int) -> Array:
+func _pair(player: int, rules: Array = ["Reckless Piercing", "Caster"]) -> Array:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": player, "name": "Gunners", "models": 3, "x_in": 0.0,
-		"rules": ["Reckless Piercing"]}, true), RIFLE)
+		"rules": rules}, true), RIFLE)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 3 - player, "name": "Foe", "models": 5, "x_in": 12.0}, true), {})
+	att.casts_current = 3
 	return [att, foe]
 
 
-func _intent(units: Array) -> Array:
-	return [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": (units[1] as GameUnit).unit_id}]
-
-
 func _free(units: Array) -> void:
+	CoreActivation.reset_all(_main)
 	for u in units:
 		_main.opr_army_manager.game_units.erase((u as GameUnit).unit_id)
 		for m in (u as GameUnit).models:
 			if (m as ModelInstance).node != null and is_instance_valid((m as ModelInstance).node):
 				(m as ModelInstance).node.free()
-	CoreActivation.reset_all(_main)
 
 
-func _lines_from(from: int) -> Array:
-	return _main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"]))
+func _lines(from: int, text: String) -> int:
+	return _main.battle_log.entries().slice(from).filter(func(e: Dictionary) -> bool: return str(e["text"]) == text).size()
 
 
-func test_a_player_decides_whether_the_die_is_rolled() -> void:
-	for answer: String in ["skip", "roll"]:
+func _die_stamped(unit: GameUnit) -> bool:
+	return int(unit.unit_properties.get("reckless_ap_round", -1)) == 1 \
+		or int(unit.unit_properties.get("reckless_backfire_round", -1)) == 1
+
+
+func _card() -> PromptCard:
+	for n in _main.get_children():
+		if n is PromptCard and (n as PromptCard).title == CARD and not n.is_queued_for_deletion():
+			return n
+	return null
+
+
+func _until(cond: Callable) -> void:
+	for _i in 600:
+		if cond.call():
+			return
+		await get_tree().process_frame
+
+
+## Press "Activate" and wait for the card, or for the activation to have started without one. `out.done` once it returned.
+func _activate(att: GameUnit) -> Dictionary:
+	SoloHarness.instant(_main, false)   # the card is asked as on the table
+	var out := {}
+	var go := func() -> void:
+		await _main.core_activation_start(att)
+		out["done"] = true
+	go.call()
+	await _until(func() -> bool: return out.has("done") or _card() != null)
+	out["card"] = _card()
+	return out
+
+
+## Answer the open card and let the activation start finish.
+func _answer(out: Dictionary, roll: bool) -> void:
+	(out["card"] as PromptCard).resolve(roll)
+	await _until(func() -> bool: return out.has("done"))
+	SoloHarness.instant(_main)
+
+
+func _stored(att: GameUnit) -> Array:
+	return (CoreActivation._sessions.get(att.unit_id, {}) as Dictionary).get("transcript", []).filter(func(e: Dictionary) -> bool:
+		return str(e.get("id", "")) == "reckless_piercing:%s" % att.unit_id).map(func(e: Dictionary) -> String: return str(e["option"]))
+
+
+func test_activate_asks_and_the_answer_waits_through_a_cast_and_a_move() -> void:
+	for roll: bool in [false, true]:
 		var units := _pair(1)
 		var att: GameUnit = units[0]
-		var id := "reckless_piercing:%s" % att.unit_id
-		assert_array(CoreActivation.pending_choices(_main, att, _intent(units))).contains([id])
-		assert_str(CoreActivation.choice_purpose(id)).is_equal("Reckless Piercing")
 		var from: int = _main.battle_log.entries().size()
-		var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att,
-			_intent(units) + [{"t": "choice", "id": id, "option": answer}], false)
-		assert_str(str(r["step"])).override_failure_message("%s: %s" % [answer, r]).is_equal("done")
-		var stamped := int(att.unit_properties.get("reckless_ap_round", -1)) == 1 \
-			or int(att.unit_properties.get("reckless_backfire_round", -1)) == 1
-		assert_bool(stamped).override_failure_message("%s: a die stamps the unit, no die does not" % answer).is_equal(answer == "roll")
-		assert_bool(_lines_from(from).has("Reckless Piercing: Gunners does not roll")).is_equal(answer == "skip")
+		var out: Dictionary = await _activate(att)
+		assert_object(out["card"]).override_failure_message("Activate shows no card").is_not_null()
+		if out["card"] == null:
+			return
+		assert_str((out["card"] as PromptCard).ok_button.text).is_equal("Roll")
+		assert_bool(_die_stamped(att)).override_failure_message("no die before the answer").is_false()
+		await _answer(out, roll)
+		assert_array(_stored(att)).is_equal(["roll" if roll else "skip"])
+		SoloHarness.auto_saves(_main)
+		await SoloHarness.cast(_main, att, Cast.PSYCHIC_BLAST, [units[1]])
+		assert_object(_card()).override_failure_message("asked again at the spell").is_null()
+		var at: Vector3 = att.models[0].node.global_position
+		await SoloHarness.auto_verb(_main, att, AiDecision.Action.ADVANCE, units[1])
+		assert_object(_card()).override_failure_message("asked again at the move and the shot").is_null()
+		assert_bool(att.is_activated).override_failure_message("the activation did not end").is_true()
+		assert_vector(att.models[0].node.global_position).override_failure_message("the unit did not move").is_not_equal(at)
+		assert_bool(_die_stamped(att)).override_failure_message("%s: the die follows the answer" % roll).is_equal(roll)
+		assert_int(_lines(from, SKIPPED)).is_equal(0 if roll else 1)
+		SoloHarness.auto_saves(_main, false)
 		_free(units)
 		await get_tree().process_frame
 
 
-func test_a_unit_without_the_rule_is_not_probed() -> void:
+func test_a_second_activation_in_the_round_is_not_asked_again() -> void:
 	var units := _pair(1)
-	var plain := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Plain", "models": 3, "x_in": -6.0}, true), RIFLE)
-	assert_bool(CoreActivation.pending_choices(_main, plain, _intent([plain, units[1]])).any(func(x: String) -> bool:
-		return x.begins_with("reckless_piercing:"))).is_false()
-	_free(units + [plain])
-
-
-func test_the_computer_keeps_rolling() -> void:
-	var units := _pair(2)
 	var att: GameUnit = units[0]
-	assert_bool(CoreActivation.pending_choices(_main, att, _intent(units)).any(func(x: String) -> bool:
-		return x.begins_with("reckless_piercing:"))).override_failure_message("the computer is not asked").is_false()
+	var out: Dictionary = await _activate(att)
+	assert_object(out["card"]).is_not_null()
+	if out["card"] == null:
+		return
+	await _answer(out, false)
 	SoloHarness.auto_saves(_main)
-	var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att, _intent(units), false)
-	assert_str(str(r["step"])).is_equal("done")
-	assert_bool(int(att.unit_properties.get("reckless_ap_round", -1)) == 1
-		or int(att.unit_properties.get("reckless_backfire_round", -1)) == 1).is_true()
-	SoloHarness.auto_saves(_main, false)
+	await SoloHarness.auto_verb(_main, att, AiDecision.Action.ADVANCE, units[1])
+	att.is_activated = false   # Second Wind: the same unit activates again in this round
+	var again: Dictionary = await _activate(att)
+	assert_object(again["card"]).override_failure_message("asked twice in one round").is_null()
+	assert_bool(CoreActivation.session_open(att.unit_id)).is_true()
 	_free(units)
 
 
-## The card: "Roll" rolls, "Do not roll" and closing it skip.
-func test_the_owner_answers_on_the_prompt_card() -> void:
-	for pick: Array in [[true, "roll"], [false, "skip"]]:
-		var units := _pair(1)
-		var att: GameUnit = units[0]
-		SoloHarness.instant(_main, false)
-		var out := {}
-		var answer := func() -> void: out["option"] = await SoloHarness.choice_local(_main, att,
-			"reckless_piercing:%s" % att.unit_id, ["roll", "skip"])
-		answer.call()
-		var card: PromptCard = null
-		for _i in 300:
-			for n in _main.get_children():
-				if n is PromptCard and (n as PromptCard).title == "Gunners — Reckless Piercing":
-					card = n
-			if card != null or out.has("option"):
-				break
-			await get_tree().process_frame
-		assert_object(card).override_failure_message("no card (%s)" % [out]).is_not_null()
-		if card == null:
-			return
-		assert_str(card.ok_button.text).is_equal("Roll")
-		card.resolve(pick[0])
-		for _i in 300:
-			if out.has("option"):
-				break
-			await get_tree().process_frame
-		assert_str(str(out.get("option", "still waiting"))).is_equal(pick[1])
-		SoloHarness.instant(_main)
-		_free(units)
-		await get_tree().process_frame
+func test_a_load_with_the_card_open_closes_it_and_keeps_nothing() -> void:
+	var units := _pair(1)
+	var att: GameUnit = units[0]
+	var out: Dictionary = await _activate(att)
+	assert_object(out["card"]).is_not_null()
+	if out["card"] == null:
+		return
+	var from: int = _main.battle_log.entries().size()
+	SoloHarness.finish_load(_main)
+	await _until(func() -> bool: return out.has("done"))
+	assert_int(_lines(from, "Gunners begins its activation.")).override_failure_message("the old start goes on").is_equal(0)
+	assert_bool(out.has("done")).override_failure_message("the activation start hangs").is_true()
+	assert_object(_card()).override_failure_message("the card stays on the loaded table").is_null()
+	assert_array(_stored(att)).is_empty()
+	assert_bool(_die_stamped(att)).is_false()
+	_free(units)
+
+
+## The card is this table's own question: a lost connection leaves it open and the answer still counts.
+func test_a_disconnect_with_the_card_open_leaves_the_question_answerable() -> void:
+	var units := _pair(1)
+	var att: GameUnit = units[0]
+	var out: Dictionary = await _activate(att)
+	assert_object(out["card"]).is_not_null()
+	if out["card"] == null:
+		return
+	_main._on_network_disconnected()
+	await get_tree().process_frame
+	assert_object(_card()).is_not_null()
+	await _answer(out, false)
+	assert_array(_stored(att)).is_equal(["skip"])
+	_free(units)
+
+
+func test_next_round_with_the_card_open_closes_it_and_the_new_round_asks_again() -> void:
+	var units := _pair(1)
+	var att: GameUnit = units[0]
+	var out: Dictionary = await _activate(att)
+	assert_object(out["card"]).is_not_null()
+	if out["card"] == null:
+		return
+	await _main._do_next_round()
+	await _until(func() -> bool: return out.has("done"))
+	SoloHarness.instant(_main)
+	assert_int(_main.opr_army_manager.current_round).is_equal(2)
+	assert_object(_card()).override_failure_message("the old round's card stays").is_null()
+	CoreActivation.reset_all(_main)
+	att.is_activated = false
+	var again: Dictionary = await _activate(att)
+	assert_object(again["card"]).override_failure_message("round 2 does not ask").is_not_null()
+	if again["card"] != null:
+		await _answer(again, false)
+	_free(units)
+
+
+func test_the_computer_keeps_rolling_and_a_unit_without_the_rule_is_not_asked() -> void:
+	var plain := _pair(1, ["Caster"])
+	var none: Dictionary = await _activate(plain[0])
+	assert_object(none["card"]).is_null()
+	_free(plain)
+	await get_tree().process_frame
+	SoloHarness.instant(_main)
+	var units := _pair(2)
+	var att: GameUnit = units[0]
+	SoloHarness.auto_saves(_main)
+	var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att,
+		[{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": (units[1] as GameUnit).unit_id}], false)
+	assert_str(str(r["step"])).is_equal("done")
+	assert_bool(_die_stamped(att)).is_true()
+	SoloHarness.auto_saves(_main, false)
+	_free(units)
 
 
 ## Online: an owner who cannot be reached does not gamble with their unit.

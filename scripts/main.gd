@@ -3922,6 +3922,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if not CoreActivation.open_session(self, gu, rean_before):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
+	await CoreActivation.ask_reckless(self, gu)
+	if not CoreActivation.session_open(gu.unit_id): return false   # a load closed it
 	if _drag_advice_unit == gu:
 		if _scenario_mode:
 			_solo_hide_toast()

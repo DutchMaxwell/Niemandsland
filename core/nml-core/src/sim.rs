@@ -4347,6 +4347,17 @@ fn units_controlling(next: &State, side: i64, obj: V3) -> i64 {
         .count() as i64
 }
 
+/// The unit's one Reckless Piercing die of this round is still to be rolled.
+fn reckless_die_open(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
+    rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) && state.alive[si] > 0 && state.reckless_rolled_round[si] != state.round
+        && !statics[state.roster.profile[si]].reckless_piercing.is_empty()
+}
+
+/// Whether "Activate" asks the owner about that die (from `EPOCH_199_MARK_GRANTS`).
+pub(crate) fn reckless_die_asked(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
+    rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && reckless_die_open(statics, state, si, seams)
+}
+
 /// `main._solo_apply_reckless_piercing` main.gd:16937-16971, called at
 /// main.gd:1072 in the table's pre-attack order (between the Piercing Tag
 /// and the Storm Attack). ONE tray die per unit per ROUND (the
@@ -4363,15 +4374,15 @@ pub(crate) fn tray_reckless_piercing(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult,
 ) {
-    if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) { return; }
-    if next.alive[si] <= 0 || next.reckless_rolled_round[si] == next.round { return; }
-    let Some(spec) = statics[next.roster.profile[si]].reckless_piercing.first() else { return; };
+    if !reckless_die_open(statics, next, si, seams) { return; }
+    let spec = &statics[next.roster.profile[si]].reckless_piercing[0];
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
         && tray.strike_back(&format!("reckless_piercing:{}", next.key(si)), next.key(si)) == Some(false)
     {
         let line = format!("{}: {} does not roll", spec.name, statics[next.roster.profile[si]].name);
         say_rule(tray, "reckless_piercing", next.player[si], || line.clone());
         shot.log.push(line);
+        next.reckless_rolled_round[si] = next.round;   // one die a round: "no" is that round's answer
         return;
     }
     next.reckless_rolled_round[si] = next.round;

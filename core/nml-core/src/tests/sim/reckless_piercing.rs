@@ -259,6 +259,44 @@ use super::*;
             assert_eq!(state.reckless_ap_round[0] == st.round, rolled, "{answer:?} at {epoch}");
             assert_eq!(lines.iter().any(|l| l.text == "Reckless Piercing: a does not roll"), !rolled, "{lines:?}");
         }
-        assert!(matches!(drive(Some("skip"), new - 1), ActStep::Refused { .. }), "no such question below 199");
+        // A stored answer below 199 is never read: the die rolls as recorded.
+        let ActStep::Done { state, .. } = drive(Some("skip"), new - 1) else { panic!("a stored answer below 199") };
+        assert_eq!(state.reckless_ap_round[0], st.round);
+    }
+
+    /// Asked at Activate: `[Begin, Start]` asks only while the die is open; the stored answer rides before the action, is not
+    /// refused when the die is never reached, and "skip" uses up the round's one die (a second activation is not asked).
+    #[test]
+    fn the_question_comes_at_activate_and_the_answer_waits_for_the_die() {
+        use crate::activation::{step_activation, ActStep, Input};
+        use super::melee_landing_gaps::exact_seams;
+        let new = crate::acts::EPOCH_199_MARK_GRANTS;
+        let (st, mut statics) = buff_line();
+        statics[0].reckless_piercing = vec![crate::unit::RecklessPiercingSpec { name: "Reckless Piercing".into(), roll_target: 2, ap_bonus: 1, backfire_ap: 1 }];
+        let board = crate::terrain::Terrain::default();
+        let ask = |state: &State, epoch: u32| step_activation(&statics, state, "a", &board, Seams { rules_epoch: epoch, ..exact_seams() },
+            &[Input::Begin, Input::Start, Input::Choice { id: "reckless_piercing:a".into(), option: "".into() }], false);
+        let ActStep::NeedChoice { id, options, owner, .. } = ask(&st, new) else { panic!("Activate asks") };
+        assert_eq!((id.as_str(), options, owner.as_str()), ("reckless_piercing:a", vec!["roll".to_string(), "skip".into()], "a"));
+        assert!(!matches!(ask(&st, new - 1), ActStep::NeedChoice { .. }), "nothing to ask below 199");
+        let drive = |paid_beats: bool, answer: &str| {
+            let mut t = vec![Input::Begin];
+            if paid_beats {
+                t.push(Input::Paid { start: false, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 });
+            }
+            t.push(Input::Choice { id: "reckless_piercing:a".into(), option: answer.into() });
+            t.push(Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None });
+            for _ in 0..40 {
+                match step_activation(&statics, &st, "a", &board, Seams { rules_epoch: new, ..exact_seams() }, &t, false) {
+                    ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
+                    other => return other,
+                }
+            }
+            panic!("no end in 40 steps")
+        };
+        let ActStep::Done { state, .. } = drive(false, "skip") else { panic!("the answer given at Activate") };
+        assert_eq!((state.reckless_ap_round[0] == st.round, state.reckless_rolled_round[0]), (false, st.round));
+        assert!(!matches!(ask(&state, new), ActStep::NeedChoice { .. }), "Second Wind: asked once per round");
+        assert!(matches!(drive(true, "skip"), ActStep::Done { .. }), "a die that is never reached refuses nothing");
     }
 

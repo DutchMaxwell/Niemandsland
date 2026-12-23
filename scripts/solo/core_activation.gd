@@ -756,9 +756,6 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			return ids   # already asked in this transcript: never a second probe
 		if str(e.get("t", "")) != "intent":
 			continue
-		if choice_enabled("reckless_piercing") and not main._solo_is_ai_unit(unit) \
-				and not RulesRegistry.unit_rules_of_primitive(unit, "Reckless Piercing").is_empty():
-			ids.append("reckless_piercing:%s" % unit.unit_id)   # the core asks only where the die is still open
 		if choice_enabled("versatile_defense"):
 			# One probe per target, including split fire and the charger on a strike back.
 			var targets := [e.charge, unit.unit_id] if e.has("charge") else [e.get("shoot", "")]
@@ -2820,6 +2817,18 @@ static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
 	var rows := ([row.call(unit)] if placed.is_empty() else placed) + heroes
 	var all := func(key: String) -> Array: return rows.reduce(func(sum: Array, e: Dictionary) -> Array: return sum + e[key], [])
 	return [rows[0].merged({"positions": all.call("positions"), "trails": all.call("trails")}, true)]
+
+
+## Reckless Piercing is decided "when activated": right after Activate the core says whether this unit's die is still open; the
+## owner's answer waits in the transcript until the core reaches the die. A load or Next Round with the card open drops it.
+static func ask_reckless(main, gu: GameUnit) -> void:
+	var s: Dictionary = _sessions.get(gu.unit_id, {})
+	var id := "reckless_piercing:%s" % gu.unit_id
+	var ask: Array = [{"t": "begin"}, {"t": "start"}, {"t": "choice", "id": id, "option": ""}]
+	var r: Dictionary = main.solo_controller._core_node_ready().step_activation(int(s["handle"]), gu.unit_id, ask, false)
+	if choice_enabled(id) and r.get("step") == "need_choice" and not main._solo_is_ai_unit(gu):
+		(s["transcript"] as Array).append({"t": "choice", "id": id,
+			"option": await main._owner_choice(gu, id, r["options"], choice_purpose(id))})
 
 
 ## `gu`'s open transcript as every door sends it to the core (a copy; the placement comes last, as `place` leaves it).

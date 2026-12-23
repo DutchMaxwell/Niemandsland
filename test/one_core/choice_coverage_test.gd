@@ -288,8 +288,13 @@ func _probe(scenario: String) -> Dictionary:
 			return {"ids": CoreActivation.pending_choices(_main, seer, t), "want": "interference:0:%s:1" % seer.unit_id}
 		"reckless_piercing":
 			var rash := _unit(1, "Rash", 0.0, {"game_system": "aof", "faction_folder": "daemons_of_war", "rules": ["Reckless Piercing"]})
-			var prey := _unit(2, "Prey", 12.0)
-			return {"ids": CoreActivation.pending_choices(_main, rash, _shoot(prey)), "want": "reckless_piercing:%s" % rash.unit_id}
+			assert_bool(CoreActivation.open_session(_main, rash)).is_true()
+			_main._solo_batch = true   # the answer is the automatic one: no card, so the ask ends at once
+			CoreActivation.ask_reckless(_main, rash)   # asked at "Activate", not at a declared action
+			var asked: Array = (CoreActivation._sessions[rash.unit_id]["transcript"] as Array).map(
+				func(e: Dictionary) -> String: return str(e.get("id", "")))
+			CoreActivation.close_session(_main, rash.unit_id)
+			return {"ids": asked, "want": "reckless_piercing:%s" % rash.unit_id}
 		"spot_markers":
 			var spotter := _unit(1, "Spotter", 0.0)
 			var prey := _unit(2, "Prey", 12.0)
