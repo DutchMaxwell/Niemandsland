@@ -42,8 +42,8 @@ fn check_wound(sys: &str, faction: &str, rule: &str, moved: bool, expected: i64,
                 tray_spell_damage(&stats, &mut s, 2, 2, 2, 0, 0, &spell, None, Cover::Recorded(None), seams(), &mut tray, &mut shot);
                 st.alive[2] - s.alive[2]
             }
-            "terrain" => dangerous_regeneration(&stats, &mut s, 2, 1, 199, &mut tray, &mut shot).0,
-            _ => hazardous_self_wounds(&stats, &mut s, 2, "Gun", 1, 1, seams(), &mut tray, &mut shot, &mut None),
+            "terrain" => dangerous_regeneration(&stats, &mut s, 2, 1, Cover::Recorded(None), seams(), &mut tray, &mut shot).0,
+            _ => hazardous_self_wounds(&stats, &mut s, 2, "Gun", 1, 1, Cover::Recorded(None), seams(), &mut tray, &mut shot, &mut None),
         };
         let expected_rolls = if source == "spell" { 2 } else { 0 };
         assert_eq!(shot.rolls.len(), expected_rolls + usize::from(target > 0), "{sys} {source} {rule}");
@@ -98,7 +98,7 @@ fn ordinary_ignore_rules_keep_their_own_target() {
 fn fire(st: &mut State, stats: &[UnitStatic], epoch: u32, ones: i64, x: i64, faces: Vec<u8>) -> (i64, ShootResult, Tray) {
     let mut shot = ShootResult::default();
     let mut tray = Tray::supplied(vec![faces]);
-    let tally = hazardous_self_wounds(stats, st, 2, "Gun", ones, x,
+    let tally = hazardous_self_wounds(stats, st, 2, "Gun", ones, x, Cover::Recorded(None),
         Seams { rules_epoch: epoch, ..seams() }, &mut tray, &mut shot, &mut None);
     (tally, shot, tray)
 }
@@ -155,7 +155,7 @@ fn old_games_keep_the_original_rolls_and_fallback() {
     let (mut st, stats) = carrier("gf", "alien_hives", "Spell Resistance");
     let mut tray = Tray::supplied(vec![vec![6]]);
     let mut shot = ShootResult::default();
-    assert_eq!(dangerous_regeneration(&stats, &mut st, 2, 1, 198, &mut tray, &mut shot).0, 1);
+    assert_eq!(dangerous_regeneration(&stats, &mut st, 2, 1, Cover::Recorded(None), Seams { rules_epoch: 198, ..seams() }, &mut tray, &mut shot).0, 1);
     assert!(shot.rolls.is_empty());
     let (tally, shot, _) = fire(&mut st, &stats, 198, 2, 1, vec![6]);
     assert_eq!((tally, st.alive[2]), (2, 1));
