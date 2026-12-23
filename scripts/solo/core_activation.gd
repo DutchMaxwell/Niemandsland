@@ -775,6 +775,8 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 				for key in e.get("targets", []):
 					ask.call(key, "cast%d" % int(e.get("seq", 0)), ["protection"])
 			"intent":
+				for u in main.opr_army_manager.game_units.values():
+					for atk in (["breath", "storm", "surprise", "self_destruct"] if u is GameUnit else []): ask.call((u as GameUnit).unit_id, atk, ["protection"])
 				if e.has("charge"):
 					for key in [unit.unit_id, e.charge]:
 						ask.call(key, "melee", ["precision", "piercing", "takedown_strike", "protection"])
@@ -7005,7 +7007,8 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 	var h := capture(main) if core != null else 0
 	if h == 0:
 		hold.call("no_board", "the rules core gave no board"); return {}
-	var offers: Array = surprise_alloc_probes(main, unit, []).filter(func(id: String) -> bool: return id.ends_with(":surprise"))
+	var offers: Array = surprise_alloc_probes(main, unit, []).filter(func(id: String) -> bool: return id.ends_with(":surprise")) \
+		+ feat_probes(main, unit, [{"t": "intent"}]).filter(func(id: String) -> bool: return id.begins_with("feat:protection:surprise:"))
 	for u in main.opr_army_manager.game_units.values():
 		var gu := u as GameUnit
 		if gu != null and int(gu.unit_properties.get("player_id", 0)) != int(unit.unit_properties.get("player_id", 0)):
@@ -7030,7 +7033,7 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			var options: Array = r.get("options", [])
 			var who: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner", "")), unit)
 			var opt: String = await main._owner_choice(who, id, options, choice_purpose(id), 0)
-			answers[id] = opt if answer_fits(id, options, opt) else ("auto" if id.begins_with("wound_alloc:") else "hero")
+			answers[id] = opt if answer_fits(id, options, opt) else ("auto" if id.begins_with("wound_alloc:") else ("use" if id.begins_with("feat:") else "hero"))
 			if id.begins_with("hero_morale:"):
 				main._sync_unit_property(who, "hero_tests_morale", answers[id] != "unit")
 			continue
