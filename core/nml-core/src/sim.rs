@@ -3482,6 +3482,70 @@ pub(crate) fn spend_protection_feat(statics: &[UnitStatic], state: &mut State, d
     trace_rule("protection-feat", &statics[state.roster.profile[def]].name, "spends its once-per-game ignore roll");
 }
 
+/// Build the ordinary saves first. Only a supplied decision adds the Feat as a
+/// separate group, after Regeneration and before Self-Repair.
+fn protection_defense(
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
+) -> Ctx {
+    let us = &statics[state.roster.profile[ti]];
+    let melee = attack == "melee";
+    let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
+        .and_then(|f| {
+            let id = Feat::Protection.id(attack, state.key(ti));
+            f.free_choices.iter().position(|c| c.id == id)
+        });
+    let Some(index) = probe else { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch) };
+    let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
+    let mut def = ctx_live(base, statics, state, ti, melee, epoch);
+    def.protection_choice = Some(index);
+    let (mut with, mut total) = (0, 0);
+    let mut spent = false;
+    for i in std::iter::once(ti).chain(state.attached[ti].iter().copied()) {
+        let alive = state.alive[i].max(0);
+        total += alive;
+        if statics[state.roster.profile[i]].ctx.regen_feat > 0 {
+            with += alive;
+            spent |= state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT);
+        }
+    }
+    if !crate::unit::most_models_of(with, total) { return def; }
+    if spent {
+        def.regen_feat_spent = PROTECTION_FEAT;
+        return def;
+    }
+    if def.regeneration && (1..5).contains(&def.regen_target) { return def; }
+    if !def.regeneration {
+        def.regen_groups = [0; 4];
+        def.regen_target = 0;
+        def.regen_target_spell = 0;
+    } else if def.regen_named && def.regen_groups[0] == 0 {
+        def.regen_groups[0] = def.regen_target;
+        def.regen_names[0] = "regeneration";
+    }
+    def.regen_feat = 5;
+    def.regeneration = true;
+    def.regen_target = fold_min(def.regen_target, 5);
+    def.regen_target_spell = fold_min(def.regen_target_spell, 5);
+    def
+}
+
+fn finish_protection(
+    statics: &[UnitStatic], state: &mut State, ti: usize, incoming: bool, epoch: u32, def: &Ctx, tray: &Tray,
+) {
+    let Some(index) = def.protection_choice else {
+        return spend_protection_feat(statics, state, ti, incoming, epoch);
+    };
+    let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { return };
+    if choice.reached.is_some() && choice.answer.as_deref() == Some("use") {
+        for i in std::iter::once(ti).chain(state.attached[ti].iter().copied()) {
+            if statics[state.roster.profile[i]].ctx.regen_feat > 0
+                && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
+                Rc::make_mut(&mut state.feats_used)[i].push(PROTECTION_FEAT.into());
+            }
+        }
+    }
+}
+
 /// DAT-17a — the exchange spend with the Regeneration grant's epoch gate.
 fn spend_exchange_wounded(
     state: &mut State, att: usize, def: usize, melee: bool, att_wounded: bool, def_incoming: bool,
@@ -6541,7 +6605,10 @@ fn scourge_morale_trigger(
 /// (`melee` only adds the fatigue flag, which no shooting call sets.)
 #[inline]
 pub fn ctx_of(us: &UnitStatic, state: &State, i: usize) -> Ctx {
-    let mut c = us.ctx;
+    ctx_snapshot(us.ctx, state, i)
+}
+
+fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
     c.unit = Some(i);
     c.models = state.alive[i];
     // Audit 2026-09-13 §2.2 — the Impact cut counts the ALIVE Counter
@@ -9739,7 +9806,7 @@ fn spend_attack_feat(
                     Feat::Piercing => u.piercing_feat_ap > 0,
                     Feat::Protection => unreachable!(),
                 };
-                if (i == si || carries) && !spent(next, i) {
+                if carries && !spent(next, i) {
                     Rc::make_mut(&mut next.feats_used)[i].push(name.into());
                 }
             }
@@ -9965,7 +10032,7 @@ fn strike_phase_closest(
         }
     }
     let ut = &statics[next.roster.profile[ti]];
-    let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut, next, ti), statics, next, ti, true, seams.rules_epoch), statics, next, ti, seams), seams.rules_epoch);
+    let mut def = with_modifier_sum(with_cond_ap_state(protection_defense(statics, next, ti, "melee", seams.rules_epoch, tray), statics, next, ti, seams), seams.rules_epoch);
     def.side = next.player[ti];
     // Report Armor, Shielded and growth bonuses before the strike, then explain any Sturdy
     // replacement (AoF Eternal Wardens v3.6.1, Armor, and AoF Dwarves v3.6.1, Enhanced Sturdy).
@@ -10392,7 +10459,7 @@ fn strike_phase_closest(
     let att_wounded = att_incoming > 0;
     spend_exchange_wounded(next, si, ti, true, att_wounded, def_incoming, seams.rules_epoch); // main.gd:6152, per strike phase
     say_marks_consumed(statics, next, tray, shot);
-    spend_protection_feat(statics, next, ti, def_incoming, seams.rules_epoch);
+    finish_protection(statics, next, ti, def_incoming, seams.rules_epoch, &def, tray);
     (caused, retaliated, hazard_self, scourge_taken)
 }
 
@@ -13057,7 +13124,7 @@ fn tray_spell_damage(
     let ut = &statics[state.roster.profile[ti]];
     let alive_before = morale_alive(state, ti, seams);
     let wounds_before = morale_wounds_left(state, ti, seams);
-    let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut, state, ti), statics, state, ti, false, seams.rules_epoch), statics, state, ti, seams), seams.rules_epoch);
+    let mut def = with_modifier_sum(with_cond_ap_state(protection_defense(statics, state, ti, &format!("cast{seq}"), seams.rules_epoch, tray), statics, state, ti, seams), seams.rules_epoch);
     def.side = state.player[ti];
     def.playtest_rules = rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES);
     def.rules_epoch = seams.rules_epoch;
@@ -13170,7 +13237,7 @@ fn tray_spell_damage(
     let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
     land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
-    spend_protection_feat(statics, state, ti, def_incoming, seams.rules_epoch);
+    finish_protection(statics, state, ti, def_incoming, seams.rules_epoch, &def, tray);
     // CC-7a: Hazardous ("this model's unit takes one wound on unmodified rolls of 1") lands on the caster's HOST (no save/regen) before morale.
     if trigger_ones > 0 && hazardous {
         let before_h = chain_snapshot(state, host, tray);
@@ -16679,7 +16746,7 @@ fn resolve_with(
                             // The marker tokens on the target, once per target group: the spends and their lines (`attack_markers_spend`).
                             let marks = attack_markers_spend(statics, &mut next, si, g.ti, true, "volley", seams.rules_epoch, &mut shot.log, tray);
                             let ut_g = &statics[next.roster.profile[g.ti]];
-                            let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut_g, &next, g.ti), statics, &next, g.ti, false, seams.rules_epoch), statics, &next, g.ti, seams), seams.rules_epoch);
+                            let mut def = with_modifier_sum(with_cond_ap_state(protection_defense(statics, &next, g.ti, "shoot", seams.rules_epoch, tray), statics, &next, g.ti, seams), seams.rules_epoch);
                             stamp_blast_models(&mut def, &next, g.ti, seams);
                             def.side = next.player[g.ti]; // One-core P3 step 25: the save line's seat
                             // D-STEALTH — the def build's terrain gate: the alias
@@ -17145,7 +17212,7 @@ fn resolve_with(
                             // once-mods BEFORE the post-volley morale test.
     let att_wounded = att_incoming > 0;
                             spend_exchange_wounded(&mut next, si, g.ti, false, att_wounded, def_incoming, seams.rules_epoch);
-                            spend_protection_feat(statics, &mut next, g.ti, def_incoming, seams.rules_epoch);
+                            finish_protection(statics, &mut next, g.ti, def_incoming, seams.rules_epoch, &def, tray);
                             // D1-B5b: the volley's morale test is the NEXT
                             // thing on the table's tray (`tray_morale`),
                             // per group — inside the per-group
