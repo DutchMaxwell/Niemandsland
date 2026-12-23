@@ -1811,7 +1811,8 @@ fn land_blast_spill(
             }
             shot.attacked.push(nj);
             let us = &statics[next.roster.profile[*mi]];
-            let mut p = if melee { us.melee[s.profile].clone() } else { us.shoot[s.profile].clone() };
+            let profiles = if melee { &us.melee } else if att.strafe_volley { &us.strafe_shoot } else { &us.shoot };
+            let mut p = profiles[s.profile].clone();
             // A melee weapon's copy reaches the neighbour it spilled onto (range 0 would read as out of reach).
             if melee {
                 p.range = p.range.max(1);
@@ -1851,6 +1852,7 @@ fn land_blast_spill(
                 let k = shot.blast_alloc_n.iter().filter(|&&pair| pair == (attacker, nj)).count();
                 shot.blast_alloc_n.push((attacker, nj));
                 let id = format!("wound_alloc:{}:{}:blast:{k}", next.key(attacker), next.key(nj));
+                if att.strafe_volley { offer_strike_alloc(next, nj, &id, seams, tray); }
                 open_alloc_id(next, nj, &id, (r.wounds, deadly), tray)
             } else {
                 None
@@ -2895,6 +2897,13 @@ pub(crate) fn tray_crossing_attack(
     }
 }
 
+/// The move decides the target inside the step. Supply the owner's probe here, retaining any answer on replay.
+fn offer_strike_alloc(state: &State, ti: usize, id: &str, seams: Seams, tray: &mut Tray) {
+    if seams.human_seat(state.player[ti]) && tray.feed().is_some_and(|f| !f.wound_choices.iter().any(|c| c.id == id)) {
+        tray.offer_wound_alloc(id.into(), None);
+    }
+}
+
 /// NML-002 STRAFING (14.09., sweep row `Strafing`, TABLE-ONLY): "Once per
 /// activation, when this model moves through enemy units, pick one of them and
 /// attack it with this weapon as if it was shooting. This weapon may only be
@@ -2974,7 +2983,7 @@ pub(crate) fn tray_strafing(
     // Per member (host first, then each alive attached hero): the Strafing
     // profiles in range, survivor-scaled — `profiles_of`'s shape over
     // `strafe_shoot`.
-    let parts: Vec<(usize, Vec<usize>, Vec<i64>, Ctx)> = bearers.iter().filter_map(|&b| {
+    let parts: Vec<(usize, Scratch, Ctx)> = bearers.iter().filter_map(|&b| {
         if next.alive[b] <= 0 { return None; }
         let um = &statics[next.roster.profile[b]];
         // Per member (host first, then each alive attached hero): the Strafing
@@ -2993,16 +3002,30 @@ pub(crate) fn tray_strafing(
         att.moved_this_round = true;
         att.strafe_volley = !reach_gate;
         att.side = next.player[b];
-        Some((b, keep, attacks, att))
+        Some((b, Scratch { keep, attacks, ..Default::default() }, att))
     }).collect();
     let shooters: Vec<crate::dice::Shooter> = parts.iter()
-        .map(|(b, keep, attacks, att)| crate::dice::Shooter {
+        .map(|(b, Scratch { keep, attacks, .. }, att)| crate::dice::Shooter {
             profiles: &statics[next.roster.profile[*b]].strafe_shoot, keep, attacks, att,
             owner: &statics[next.roster.profile[*b]].name,
         }).collect();
+    // 3.6.1 Firefight and Skirmish, Blast. Crossing Strike fires its own weapon as a shot.
+    let strike_choices = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let spread = if strike_choices { blast_spread_units(next, target, seams) } else { Vec::new() };
+    let neighbours: Vec<_> = spread.iter().map(|n| n.0).collect();
+    if strike_choices && seams.tray_exact && seams.human_seat(next.player[target]) {
+        if def.picks_defense() { tray.offer_crossing_defense(target, next.key(target)); }
+        if !spread.is_empty() {
+            let id = format!("blast_split:{}:{}:crossing_strike", next.key(si), next.key(target));
+            if tray.feed().is_some_and(|f| !f.blast_choices.iter().any(|c| c.id == id)) {
+                tray.offer_blast_split(id.clone(), None);
+            }
+            tray.blast_units(id, std::iter::once(target).chain(neighbours.iter().copied()).map(|u| next.key(u).to_string()).collect());
+        }
+    }
     // The SAME gate pack the normal volley's `resolve_volley_leg` call passes
     // (sim.rs's shoot branch) — the strafe is "as if shooting".
-    let r = crate::dice::resolve_volley_with_pick_label(
+    let mut r = crate::dice::resolve_volley_with_pick_label(
         &shooters, &def, &ut.name, d, d,
         seams.cond_ap_dice || rule_on(seams.rules_epoch, 1),
         rule_on(seams.rules_epoch, EPOCH_3_TABLE_RULES),
@@ -3014,24 +3037,23 @@ pub(crate) fn tray_strafing(
         &|_, _| None,
         None,
         rule_on(seams.rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH).then_some(&|r: &ShootResult| deadly_wiped(next, target, r, seams)),
-        // Deny (skirmish Blast spread): the 3.6 Firefight and AoF: Skirmish books have no Aircraft and no Strafing, so no
-        // skirmish game ever strafes; the strafe's Blast stays on the unit it crossed in every book.
-        &[],
+        &spread.iter().map(|n| n.1).collect::<Vec<_>>(),
         tray,
     );
     // The volley tail, the shoot branch's own shape: spent Limited marks,
     // absorb, land, Deadly's per-model leg, the post-volley morale die — so
     // the tray stream stays the table's own order.
-    for (b, keep, _, _) in &parts {
+    for (b, Scratch { keep, .. }, _) in &parts {
         mark_spent_limited(&statics[next.roster.profile[*b]].strafe_shoot, keep, &mut next.limited_used, *b);
     }
     // EPOCH_96_PARITY_BATCH: the strafe has no exchange spend, so the Bane Mark it read is spent here (once, never twice).
-    if parts.iter().any(|(_, _, _, att)| att.bane_mark_grant) {
+    if parts.iter().any(|(_, _, att)| att.bane_mark_grant) {
         mods::spend_mark_vs(next, target, "Bane Mark");
     }
+    let spill = std::mem::take(&mut r.blast_spill);
     let phantom = r.scourge_wounds;
     let w = shot.absorb(r);
-    let members: Vec<usize> = parts.iter().map(|(b, _, _, _)| *b).collect();
+    let members: Vec<usize> = parts.iter().map(|(b, _, _)| *b).collect();
     land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
     let before = chain_snapshot(next, target, tray);   // the landing the step API hands the table
     if !seams.tray_exact {
@@ -3040,14 +3062,22 @@ pub(crate) fn tray_strafing(
     let side = next.player[si];
     let td_dealt = land_takedown_groups(next, target, shot, (seams.takedown_pick, takedown_answer(seams).1), Some((tray, &ut.name, side)), None);
     shot.deadly_lines.clear(); // the volley's per-weapon lines are said at the AI volley's own landing only
+    let mut alloc = if strike_choices && seams.tray_exact {
+        let id = format!("wound_alloc:{}:{}:crossing_strike", next.key(si), next.key(target));
+        offer_strike_alloc(next, target, &id, seams, tray);
+        let deadly = shot.deadly_groups.iter().map(|g| g.0).sum();
+        open_alloc_id(next, target, &id, (w, deadly), tray)
+    } else { None };
     for &(post, dx) in std::mem::take(&mut shot.deadly_groups).iter() {
-        let dl = land_deadly_wounds(next, target, post, dx, seams);
+        let dl = land_deadly_group(next, target, post, dx, seams, &mut alloc, &mut 0);
         shot.log.push(format!("Deadly({dx}): {post} unsaved ×{dx}, no carry-over → {dl} wounds dealt"));
     }
     if seams.tray_exact {
+        let w = alloc.as_mut().map_or(w, |a| land_pool_picked(next, target, w, a, tray, seams.rules_epoch));
         land_pool_wounds(next, target, w, true, seams, &mut shot.log); // the table's order: Takedown, Deadly, then the pool
     }
     land_chain_report_inline(statics, next, tray, target, before, td_dealt);
+    let spilled = land_blast_spill(statics, next, si, &parts, &spill, &neighbours, (d, d), false, si, seams, tray, shot);
     let log_from = shot.log.len();
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
     say_scourge(tray, next.player[target], &shot.log[log_from..]);
@@ -3055,6 +3085,7 @@ pub(crate) fn tray_strafing(
     if trigger {
         land_morale_for(next, statics, target, false, true, None, seams, tray, shot, Some(d), None);
     }
+    blast_spill_morale(statics, next, &spilled, Some(d), seams, tray, shot);
 }
 
 pub(crate) fn tray_storm_attack(
@@ -5870,7 +5901,12 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
         let landed = crate::dice::regen_batch(w, 0, &def, &def_owner, tray, &mut shot.rolls);
         // LANDING-INVARIANT find: the strike's wounds reach the table as landings of their own (the table lands only landings).
         let before = chain_snapshot(next, ti, tray);
-        land_wounds_with(next, ti, landed, seams.tray_exact, seams.rules_epoch);
+        let left = if seams.tray_exact && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            let id = format!("wound_alloc:{}:{}:retreating_strike", next.key(bearer), next.key(ti));
+            offer_strike_alloc(next, ti, &id, seams, tray);
+            land_beat_alloc(next, ti, &id, landed, seams, tray)
+        } else { landed };
+        land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
         for (u, at, wounds) in before.into_iter().flatten() {
             if let Some(l) = landing_of(next, u, &at, &wounds, &tray.dead_slots(u)) {
                 tray.land(|| l);

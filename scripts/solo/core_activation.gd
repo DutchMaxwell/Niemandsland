@@ -1698,6 +1698,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 						(landed.get_or_add("feat:" + member.unit_id, {}) as Dictionary)[rule] = true
 				if interference:
 					_land_interference(main, cx, transcript, id, int(option))
+			elif AiActRecorder.rules_epoch >= 199 and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense"]:
+				transcript.append({"t": "choice", "id": id, "option": "auto"})   # A core-opened pick needs an explicit decline.
 			elif interference:
 				transcript.append({"t": "choice", "id": id, "option": "0"})   # O3: no answer is no interference; the core's static check wants the entry
 			continue
