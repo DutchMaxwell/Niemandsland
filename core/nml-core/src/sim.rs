@@ -13111,14 +13111,6 @@ fn say_spell_defense(tray: &mut Tray, state: &State, ti: usize, ut: &UnitStatic,
     }
 }
 
-/// CC-6a/6b/7a/7b/8a + one-core-cast K2 (W1/W2/W3): a damage spell's hits on one target (the table's old
-/// spell-damage resolver, deleted with one-core-cast D5).
-/// The printed hits are fixed (no to-hit die); rules-3.6 applied facets (incl. Pierce / Smash over half range from caster
-/// or conduit and Demolish near terrain from the board) log before the trigger roll (`spell_attack`, 6+, caster owner).
-/// Blast(X) multiplies by `min(X, models)` (`1` for a `"model"` target, else `combined_alive`) and applies `effective_ap`,
-/// `bane_window` (plus Smash), Shred and Scourge through `save_batch`. Shielded, Cover and Guarded do not apply to spells;
-/// Armor, Fortified, growth markers and unscoped live records (incl. records placed by an earlier cast) fold via the
-/// spell-only helper (`spell_defense_of` / `say_spell_defense`). Scourge phantom wounds feed the morale trigger.
 /// `EPOCH_199_MARK_GRANTS`: "Pick one enemy model ..., resolved as if the target was a unit of [1]".
 fn pick_spell_model(
     state: &State, ci: usize, ti: usize, seq: i64, seams: Seams, tray: &mut Tray,
@@ -13162,6 +13154,14 @@ fn land_spell_model_wounds(state: &mut State, u: usize, pick: usize, w: i64, sho
     take
 }
 
+/// CC-6a/6b/7a/7b/8a + one-core-cast K2 (W1/W2/W3): a damage spell's hits on one target (the table's old
+/// spell-damage resolver, deleted with one-core-cast D5).
+/// The printed hits are fixed (no to-hit die); rules-3.6 applied facets (incl. Pierce / Smash over half range from caster
+/// or conduit and Demolish near terrain from the board) log before the trigger roll (`spell_attack`, 6+, caster owner).
+/// Blast(X) multiplies by `min(X, models)` (`1` for a `"model"` target, else `combined_alive`) and applies `effective_ap`,
+/// `bane_window` (plus Smash), Shred and Scourge through `save_batch`. Shielded, Cover and Guarded do not apply to spells;
+/// Armor, Fortified, growth markers and unscoped live records (incl. records placed by an earlier cast) fold via the
+/// spell-only helper (`spell_defense_of` / `say_spell_defense`). Scourge phantom wounds feed the morale trigger.
 #[allow(clippy::too_many_arguments)]
 fn tray_spell_damage(
     statics: &[UnitStatic], state: &mut State, ci: usize, origin: usize, host: usize, ti: usize,
