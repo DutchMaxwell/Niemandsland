@@ -200,3 +200,112 @@ fn a_counter_strike_and_the_strike_back_share_one_spend() {
     assert_eq!(lines.iter().filter(|l| l.starts_with("Precision Tag:")).count(), 1, "{lines:?}");
     assert_eq!(lines.iter().filter(|l| *l == "To-hit vs Att: Tagged +1 → hits on 3+").count(), 2, "Spear and Blade: {lines:?}");
 }
+
+/// `buff_line` with "ah" detached as a second friendly bearer: "a" and "ah" each carry the same marker rule at 18"
+/// (one marker per placement), both standing in reach of the enemy "b" (Defense 4, Tough 1, three models). "a" also
+/// carries a ranged and a melee weapon.
+fn two_bearers_line(precision_target: bool) -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = buff_line();
+    st.attached = Rc::new(vec![vec![], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    st.positions = vec![
+        vec![[5.0 * IN2M, 0.0, 0.0], [5.02 * IN2M, 0.0, 0.0]],
+        vec![[6.2 * IN2M, 0.0, 2.0 * IN2M]],
+        vec![[6.2 * IN2M, 0.0, 0.0], [6.22 * IN2M, 0.0, 0.0], [6.24 * IN2M, 0.0, 0.0]],
+        vec![],
+    ];
+    st.radii = Rc::new(vec![vec![IN2M; 2], vec![IN2M], vec![IN2M; 3], vec![]]);
+    st.wounds = vec![vec![1; 2], vec![1], vec![1; 3], vec![]];
+    st.alive = vec![2, 1, 3, 0];
+    statics[0].shoot = vec![gun("Rifle", 12, 24)];
+    statics[0].melee = vec![gun("CCW", 12, 0)];
+    if precision_target {
+        let buff = || UtilityBuff {
+            bonus: "per_placed_marker".into(),
+            markers: 1,
+            uses_per_game: 1,
+            range_in: 18.0,
+            target: "enemy".into(),
+            ..ub("Precision Target")
+        };
+        statics[0].utility_buffs = vec![buff()];
+        statics[1].utility_buffs = vec![buff()];
+    } else {
+        let tag = || PiercingTagEntry { name: "Piercing Target".into(), markers: 1, range_in: 18.0, needs_los: true, place_roll: 0 };
+        statics[0].piercing_tags = vec![tag()];
+        statics[1].piercing_tags = vec![tag()];
+    }
+    (st, statics)
+}
+
+fn hold_action(unit: &str) -> Action {
+    Action { kind: HOLD, unit: unit.into(), dest: None, shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None }
+}
+
+fn run_hold(st: &State, statics: &[UnitStatic], unit: &str, epoch: u32) -> State {
+    let terrain = crate::terrain::Terrain::default();
+    let mut tray = Tray::seeded(27);
+    resolve_stochastic_tray_on_board(statics, st, &hold_action(unit), &terrain, at(epoch), &mut crate::rng::GodotRng::new(0), &mut tray).unwrap().0
+}
+
+fn volley_at_b(st: &State, statics: &[UnitStatic], epoch: u32) -> (State, ShootResult) {
+    let terrain = crate::terrain::Terrain::default();
+    let action = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
+    let mut tray = Tray::seeded(27);
+    resolve_stochastic_tray_on_board(statics, st, &action, &terrain, at(epoch), &mut crate::rng::GodotRng::new(0), &mut tray).unwrap()
+}
+
+fn melee_save_at_b(st: &State, statics: &[UnitStatic], epoch: u32) -> (i64, Vec<String>) {
+    for seed in 0..40 {
+        let mut tray = Tray::seeded(seed);
+        let mut next = st.clone();
+        let mut shot = ShootResult::default();
+        strike_phase(statics, &mut next, 0, 2, true, 7.0, at(epoch), &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
+        if let Some(def) = shot.rolls.iter().find(|r| r.kind == "defense") {
+            return (def.target, shot.log);
+        }
+    }
+    panic!("no defense roll in 40 seeds");
+}
+
+/// RED: the standing Piercing Target pool returned only one token at 199, so two bearers marking the same enemy gave AP(+1).
+/// From 199 it returns the whole pool: a volley and a melee attack both get AP(+2). Below 199 (198) one token still gives
+/// AP(+1), and one bearer alone stays +1.
+#[test]
+fn piercing_target_from_two_bearers_stacks_from_199() {
+    let (st, statics) = two_bearers_line(false);
+    let marked = run_hold(&run_hold(&st, &statics, "a", NEW), &statics, "ah", NEW);
+    assert_eq!((marked.piercing_tag_markers[2], marked.piercing_tag_persistent[2]), (2, true), "two bearers each place one standing token");
+
+    let (_, old) = volley_at_b(&marked, &statics, OLD);
+    let old_save = old.rolls.iter().find(|r| r.kind == "defense").expect("a hit to save on the 198 volley").target;
+    assert_eq!(old_save, 5, "198: one standing token, AP(+1)");
+    assert!(old.log.iter().any(|l| l == "Piercing Target: +1 (Target) stands while b lives"), "{:?}", old.log);
+
+    let (_, new) = volley_at_b(&marked, &statics, NEW);
+    let new_save = new.rolls.iter().find(|r| r.kind == "defense").expect("a hit to save on the 199 volley").target;
+    assert_eq!(new_save, 6, "199: the standing pool is +2 AP");
+    assert!(new.log.iter().any(|l| l == "Piercing Target: +2 AP from 2 markers stands while b lives"), "{:?}", new.log);
+
+    let (melee_save, melee_log) = melee_save_at_b(&marked, &statics, NEW);
+    assert_eq!(melee_save, 6, "199 melee: the same standing pool is +2 AP: {melee_log:?}");
+    assert!(melee_log.iter().any(|l| l == "Piercing Target: +2 AP from 2 markers stands while b lives"), "{melee_log:?}");
+
+    let (one, statics) = two_bearers_line(false);
+    let one = run_hold(&one, &statics, "a", NEW);
+    assert_eq!(one.piercing_tag_markers[2], 1, "one bearer places one token");
+    let (_, one_volley) = volley_at_b(&one, &statics, NEW);
+    let one_save = one_volley.rolls.iter().find(|r| r.kind == "defense").expect("a hit to save on the one-bearer volley").target;
+    assert_eq!(one_save, 5, "one bearer stays +1");
+}
+
+/// Control: Precision Target's persistent records already add up when two bearers mark the same enemy (+2 to hit).
+#[test]
+fn precision_target_from_two_bearers_adds_to_plus_two() {
+    let (st, statics) = two_bearers_line(true);
+    let marked = run_hold(&run_hold(&st, &statics, "a", NEW), &statics, "ah", NEW);
+    assert_eq!(marked.buffs[2].iter().map(|b| b.hit_mod).sum::<i64>(), 2, "two persistent +1 records, one per bearer");
+    let (next, volley) = volley_at_b(&marked, &statics, NEW);
+    assert_eq!(volley.rolls[0].target, 2, "Quality 4 with +2 to hit");
+    assert_eq!(next.buffs[2].iter().map(|b| b.hit_mod).sum::<i64>(), 2, "Target records are never spent");
+}
