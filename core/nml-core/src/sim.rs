@@ -7024,6 +7024,14 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                 c.ranged_shrouding = false;
             }
         }
+        // `EPOCH_199_MARK_GRANTS`: an Enhanced form ("if most models in this unit have ...") ends once its base or
+        // itself is no longer on most living models.
+        let form = c.evasive_alias_name;
+        if c.evasive_alias && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && [form, form.trim_start_matches("Enhanced ")].iter().any(|r| lost_majority(state, i, r))
+        {
+            (c.evasive, c.evasive_alias) = (false, false);
+        }
     }
     // Rules 3.6 (row W1.4b) — the Stealth family's most-models read follows the
     // LIVE living models: the stamp was built from the profile's full model
@@ -7311,6 +7319,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         // The live grant only ADDS to the static Expert flag (`unit::ctx_for`); assigning would drop it.
         c.versatile_no_gate = c.versatile_no_gate
             || (rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Enhanced Watchborn"));
+        c.versatile_always = c.versatile_always || (rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && grants && mods::granted(state, i, "Enhanced Watchborn"));
         c.pierce_shooting_grant = grants && mods::granted(state, i, "AP(+1) when shooting");
         c.pierce_melee_grant = grants && mods::granted(state, i, "AP(+1) in melee");
         // EPOCH 23 INERT MARKS (MARK_FAMILY_SWEEP_2026-09-14 finding 1): the
@@ -10510,6 +10520,12 @@ fn strike_phase_closest(
             att.versatile_pick_hit = vh;
             att.versatile_pick_ap = va;
             att.versatile_latched = vl;
+        }
+    }
+    // `EPOCH_199_MARK_GRANTS` — an Enhanced "it always gets" pick also holds on a strike-back.
+    if !charging {
+        for (mi, _, att) in parts.iter_mut().filter(|(_, sc, _)| !sc.keep.is_empty()) {
+            crate::strike_back_pick::pick(next, statics, *mi, att, &def, &mut shot.log, tray);
         }
     }
     // Snapshot defender alive before pre-strike direct wounds (Regenerative Strength) so
