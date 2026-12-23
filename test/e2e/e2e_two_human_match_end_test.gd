@@ -144,3 +144,35 @@ func test_a_cleared_table_plays_again(by_wire: bool, test_parameters := [[false]
 		_t.main._do_clear_all()
 	await _t.runner.simulate_frames(2)
 	assert_bool(_t.main._solo_game_finished).is_false()
+
+
+## The host loads an earlier round after the result: the guest's table plays on with it.
+func test_an_earlier_table_from_the_host_plays_again() -> void:
+	await _last_round("aofs", "O")
+	_t.main._sync_state_to_peer(PEER)
+	var push: Dictionary = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state")[0]
+	_t.teardown()
+	await _last_round("aofs", "O")
+	_t.net.is_host = false
+	_t.net.command_received.emit("match_over", {"text": "4 rounds played"}, 1)
+	await _t.runner.simulate_frames(2)
+	assert_str(_summary()).is_equal("4 rounds played")
+	await _t.main._rpc_sync_game_state(push["p"]["state"])
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._solo_game_finished).is_false()
+	assert_str(_t.main.next_round_btn.text).is_not_equal("Game over")
+
+
+## A Manual table has no result of its own: its players open the next round by hand, also after a match that ended before.
+@warning_ignore("unused_parameter")
+func test_a_manual_table_stays_open(seat: String, ended_before: bool, test_parameters := [
+		["H", false], ["O", false], ["H", true], ["O", true]]) -> void:
+	if ended_before:
+		await _end_the_match("gff", seat)
+	else:
+		await _last_round("gff", seat)
+	_t.net.wire.clear()
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	await _press_next_round()
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(5)
+	assert_array(_ends()).is_empty()
