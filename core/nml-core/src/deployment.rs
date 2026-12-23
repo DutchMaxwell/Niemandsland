@@ -3194,10 +3194,17 @@ pub const REDEPLOY_BOOK_RULE_TEXT: &str = "Re-Deployment: after all other units 
 /// Re-Deployment with players (3.6.1 army books, "Players alternate in placing Re-Deployment units, starting with the
 /// player that activates next"): the sides still to answer, one entry per unit they may move. `carriers` are
 /// `(side, max_units)` rows; a side's cap is its first carrier's (a second carrier adds nothing); side `first` opens.
-pub fn redeploy_turns(carriers: &[(i64, i64)], first: i64) -> Vec<i64> {
+/// `used` holds one entry per unit already deployed again (it takes that side's next turn), `passed` the sides that
+/// passed (they have no turn left).
+pub fn redeploy_turns(carriers: &[(i64, i64)], first: i64, used: &[i64], passed: &[i64]) -> Vec<i64> {
     let cap = |side| carriers.iter().find(|c| c.0 == side).map_or(0, |c| c.1.max(0));
     let order = if first == 2 { [2, 1] } else { [1, 2] };
-    (0..cap(1).max(cap(2))).flat_map(|i| order.into_iter().filter(move |&s| cap(s) > i)).collect()
+    let mut turns: Vec<i64> = (0..cap(1).max(cap(2))).flat_map(|i| order.into_iter().filter(move |&s| cap(s) > i)).collect();
+    for side in used {
+        if let Some(i) = turns.iter().position(|t| t == side) { turns.remove(i); }
+    }
+    turns.retain(|t| !passed.contains(t));
+    turns
 }
 
 /// What the side on turn moved before it asked to start again: one unit not yet deployed again is its placement

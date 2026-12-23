@@ -16248,6 +16248,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_rpc_request_cancelled(int(payload.get("req", 0)), str(payload.get("rs", "")))
 	elif type == "coordinate_activation" and payload is Dictionary:
 		_receive_coordinate(payload, _from_peer)
+	elif type == "redeploy_step" and payload is Dictionary:
+		_redeploy_setup.apply_remote(self, payload, _from_peer)
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_mismatch" and payload is Dictionary:
@@ -16399,6 +16401,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	# #673 co-op: late joiners adopt the host's (broadcast-synced) AI-slot designation on join.
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
+	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and not _roll_off.result.is_empty() and opr_army_manager.is_deployment_phase():
 		state["roll_off"] = _roll_off.result   # a late or rejoining guest sees the dice and the winner, not the button
 	var obj_count = state.get("objects", []).size()
@@ -16568,6 +16571,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# as the host's live result frame, so the guest shows the host's dice and its button names the winner.
 	if state.get("roll_off") is Dictionary:
 		_roll_off_wire().on_command(DeploymentRollOff.CMD_RESULT, state["roll_off"], 1)
+	_redeploy_setup.restore(state.get("redeploy", []))   # after the phase above, whose change resets it
 	# plan 1.4: a plain join clamps to Manual locally (the host clamped the newcomer already). A rejoin
 	# is the exception: the host re-sends the agreed level right after this push, and that restore may
 	# have landed while this async sync was rebuilding (#1873) — then the tail must not undo it.
@@ -18243,12 +18247,12 @@ func _deployment_gate_refuses_start() -> bool:
 			_table_warn_deployment(own)
 			_vanguard.settle(own)
 		_set_aside_offtable_ambush()   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
-		# two humans: the books' Re-Deployment is answered before the game starts (the engine's tables; host only online for now)
+		# the books' Re-Deployment is answered before the game starts (the engine's tables): two humans at one screen or online,
 		# against the computer once every unit of both sides stands (the books: after all other units are deployed)
 		var all_down: bool = solo_controller != null and solo_controller.deploy_pending() + solo_controller.deploy_scouts_pending() == 0
-		if slot < 0 and ((solo_ai_slots.is_empty() and _solo_engine_automatic()) or (not solo_ai_slots.is_empty() and all_down)):
+		if (solo_ai_slots.is_empty() and _solo_engine_automatic()) or (slot < 0 and not solo_ai_slots.is_empty() and all_down):
 			_ensure_solo_controller()
-			if _redeploy_setup.refuses_start(self):
+			if _redeploy_setup.refuses_start(self, slot):
 				return true
 		return false
 	var message: String

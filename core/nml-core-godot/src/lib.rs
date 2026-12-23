@@ -4541,11 +4541,11 @@ impl NmlCore {
     }
 
     /// Re-Deployment with players (`deployment::redeploy_turns`): the sides still to answer, one entry per unit they may
-    /// move. `sides[i]` / `caps[i]` = a carrier's side and its `max_units`.
+    /// move. `sides[i]` / `caps[i]` = a carrier's side and its `max_units`; `used` / `passed` = the answers so far.
     #[func]
-    fn redeploy_turns(&self, sides: PackedInt64Array, caps: PackedInt64Array, first: i64) -> PackedInt64Array {
+    fn redeploy_turns(&self, sides: PackedInt64Array, caps: PackedInt64Array, first: i64, used: PackedInt64Array, passed: PackedInt64Array) -> PackedInt64Array {
         let rows: Vec<(i64, i64)> = sides.as_slice().iter().zip(caps.as_slice()).map(|(&s, &c)| (s, c)).collect();
-        nml_core::deployment::redeploy_turns(&rows, first).into_iter().collect()
+        nml_core::deployment::redeploy_turns(&rows, first, used.as_slice(), passed.as_slice()).into_iter().collect()
     }
 
     /// The verdict on what the side on turn moved (`deployment::redeploy_move`): `{"ok": true, "unit": id | ""}` or

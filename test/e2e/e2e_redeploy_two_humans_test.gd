@@ -309,3 +309,15 @@ func test_a_battle_begun_mid_deployment_says_redeployment_was_not_offered(timeou
 	assert_bool(_playing()).is_true()
 	assert_int(_asked.size()).is_equal(0)
 	assert_int(_count("Re-Deployment was not offered: the battle has started")).is_equal(1)
+
+
+## Online: an answer counts only from that player's own machine and only about one of his units.
+func test_an_answer_from_another_machine_or_for_another_army_is_dropped(timeout := 120000) -> void:
+	var mine := _unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var theirs := _unit(2, "Charlie", Vector3(0.3, 0, 0), ["Re-Deployment"])
+	Setup.answer_from(_main, 7, 1, mine.unit_id)     # player 2's machine answering for player 1
+	Setup.answer_from(_main, 7, 2, mine.unit_id)     # player 2 naming a unit of player 1
+	Setup.answer_from(_main, 9, 2, theirs.unit_id)   # a peer without a seat
+	assert_int(_count("Re-Deployment: P")).is_equal(0)
+	Setup.answer_from(_main, 7, 2, theirs.unit_id)
+	assert_int(_count("Re-Deployment: P2 removes Charlie")).is_equal(1)
