@@ -974,3 +974,11 @@ static func set_new_board_asked(main: Node, record: Dictionary) -> void:
 ## This table proposed Automatic and waits for the other one.
 static func rules_proposal_pending(main: Node) -> bool:
 	return main._rules_proposal_pending
+
+
+## The link is lost for good, the table stays: the failed rejoin, or leaving the online session.
+static func lose_the_link(main: Node, how: String) -> void:
+	if how == "rejoin fails":
+		main._on_relay_reconnect_failed("room gone")
+	else:
+		main._end_online_session(false)

@@ -16201,7 +16201,7 @@ func _on_load_completed(object_count: int) -> void:
 	_solo_rebind_carried_after_load()
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
 	_close_own_questions()   # a card about the old table closes unanswered
-	_owner_requests_instance().release()   # and so does one that another table was asked
+	_owner_requests_instance().release(0, true)   # and so does one that another table was asked
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.
 	var restart := str(save_manager.core_restart)
 	var restart_id := str(save_manager.core_restart_id)
@@ -16584,7 +16584,7 @@ func _end_play_on_replaced_table() -> void:
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
 	_close_own_questions()
-	_owner_requests_instance().release()
+	_owner_requests_instance().release(0, true)
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
