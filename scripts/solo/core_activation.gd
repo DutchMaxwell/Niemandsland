@@ -4947,6 +4947,9 @@ static func _await_result(label: String, resolve: Callable) -> Dictionary:
 static func result_pending(main, drag: GameUnit = null) -> bool:
 	if drag != null and (replacing(drag) or main._arrival_pool_ids.has(main._solo_combat_unit(drag).unit_id)):
 		return false
+	if main._ambush_placing != 0:
+		main._show_toast("P%d is still placing from Ambush." % main._ambush_placing)
+		return true
 	if attack_pending(main):
 		return true
 	if _pending_results.is_empty():
