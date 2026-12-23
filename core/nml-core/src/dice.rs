@@ -3576,7 +3576,7 @@ pub(crate) fn ignore_with_protection(
 /// them with `rw` wounds on the striker (`ignore_batch(unsaved, 0, …)`) — its `0` is the REGEN_PROOF
 /// bucket, so every failed save stays regenerable and the STRIKER's own
 /// Regeneration draws here, AFTER the save batch, exactly the table's draw
-/// order (`retaliate_saves_with_tray`). Returns `(unsaved, landed)`: the tally credit is the
+/// order (`retaliate_saves_with_tray`). Returns `(unsaved, landed, protection_rolled)`: the tally credit is the
 /// PRE-Regeneration unsaved count (`_solo_retaliate_credit += rw`,
 /// `unsaved` here), the landing is the post-Regeneration one.
 pub fn retaliate_saves_with_tray(
@@ -3585,17 +3585,17 @@ pub fn retaliate_saves_with_tray(
     def_owner: &str,
     tray: &mut Tray,
     rolls: &mut Vec<Roll>,
-) -> (i64, i64) {
+) -> (i64, i64, bool) {
     if hits <= 0 {
-        return (0, 0);
+        return (0, 0, false);
     }
     let save_def = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
     let mut sub = ShootResult::default();
     let unsaved =
         save_batch(&ShootProfile::default(), def, def_owner, hits, save_def, 0, false, false, 1, false, tray, &mut sub);
     rolls.extend(sub.rolls);
-    let landed = regen_batch(unsaved, 0, def, def_owner, tray, rolls);
-    (unsaved, landed)
+    let (landed, rolled) = ignore_with_protection(unsaved, 0, 0, def, def_owner, tray, rolls);
+    (unsaved, landed, rolled)
 }
 
 // ------------------------------- D1-B5a: MELEE and IMPACT on the same tray ---

@@ -1528,7 +1528,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let Input::Choice { id, option } = x else { continue };
         // A core-opened choice reappears on each step. An explicit decline keeps the automatic result.
         if option == "auto" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-            && [WOUND_ALLOC, HERO_MORALE].iter().any(|prefix| id.starts_with(prefix))
+            && [WOUND_ALLOC, BLAST_SPLIT, VERSATILE_DEFENSE, HERO_MORALE].iter().any(|prefix| id.starts_with(prefix))
         {
             automatic.push(id);
             continue;

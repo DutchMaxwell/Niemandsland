@@ -777,7 +777,7 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 					ask.call(key, "cast%d" % int(e.get("seq", 0)), ["protection"])
 			"intent":
 				for key in main.opr_army_manager.game_units:
-					for atk in ["breath", "storm", "surprise", "self_destruct", "hazardous", "dangerous", "shoot", "melee"]:
+					for atk in ["breath", "storm", "surprise", "self_destruct", "hazardous", "dangerous", "shoot", "melee", "retaliate", "deathstrike", "crossing_attack", "crossing_strike", "retreating_strike"]:
 						ask.call(key, atk, ["protection"])
 				if e.has("charge"):
 					for key in [unit.unit_id, e.charge]:
@@ -1700,11 +1700,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 						(landed.get_or_add("feat:" + member.unit_id, {}) as Dictionary)[rule] = true
 				if interference:
 					_land_interference(main, cx, transcript, id, int(option))
+			elif id not in requested and AiActRecorder.rules_epoch >= 199 and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense", "hero_morale"]:
+				# The core reopens its own questions on every replay, including the shot after a move.
+				transcript.append({"t": "choice", "id": id, "option": "auto"})
 			elif interference:
 				transcript.append({"t": "choice", "id": id, "option": "0"})   # O3: no answer is no interference; the core's static check wants the entry
-			elif id not in requested and AiActRecorder.rules_epoch >= 199 and id.get_slice(":", 0) in ["wound_alloc", "hero_morale"]:
-				# The core reopens its own questions on every replay, including the shot after a spell.
-				transcript.append({"t": "choice", "id": id, "option": "auto"})
 			continue
 		if str(r["step"]) == "done":
 			if not ai and _sessions.has(unit.unit_id) and landed.get("moved_self") != null \
