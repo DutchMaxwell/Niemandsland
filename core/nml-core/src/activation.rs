@@ -312,7 +312,7 @@ pub struct DragAdmission {
 pub fn drag_admission(x: &DragInput) -> DragAdmission {
     let off_reason = if !x.playing { "not_playing" }
         else if x.replacing { "replacing" }
-        else if crate::round::seat_refusal(x.automatic, x.on_turn, x.owner).is_none() { "on_turn" }
+        else if crate::round::seat_refusal(x.automatic, x.on_turn, x.owner, 0).is_none() { "on_turn" }
         else { "turn" };
     let reserve = if !x.in_reserve { String::new() }
         else if x.mission_reserve { format!("{} is a Mission Reserve — it arrives at the start of a round after a winning arrival roll", x.name) }
@@ -323,7 +323,7 @@ pub fn drag_admission(x: &DragInput) -> DragAdmission {
         else if !x.lifecycle { "not_lifecycle" }
         else if x.open_self { "open_self" }
         else if x.open_host { "open_host" }
-        else if x.for_drag && crate::round::seat_refusal(x.automatic, x.on_turn, x.owner).is_some() { "turn" }
+        else if x.for_drag && crate::round::seat_refusal(x.automatic, x.on_turn, x.owner, 0).is_some() { "turn" }
         else if x.for_drag && x.activated && !x.enforce { "loose" }
         else { "unopened" };
     DragAdmission { off_turn: off_reason == "turn", off_reason, reserve,
