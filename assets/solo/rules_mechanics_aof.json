@@ -4084,6 +4084,16 @@
      "range_bonus_in": 8,
      "charge_mod": 4,
      "upgrades": "Lustbound"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Lustbound"
+     }
     }
    },
    "Melee Evasion": {
@@ -5440,6 +5450,16 @@
      "advance_mod": 4,
      "rush_mod": 4,
      "upgrades": "Highborn"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Royal Legion",
+     "book_version": "3.6.1",
+     "params": {
+      "range_bonus_in": 8,
+      "charge_mod": 2,
+      "upgrades": "Highborn"
+     }
     }
    },
    "Enhanced Highborn Aura": {
@@ -6233,6 +6253,16 @@
      "range_bonus_in": 8,
      "charge_mod": 4,
      "upgrades": "Lustbound"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Lustbound"
+     }
     }
    },
    "Enhanced Lustbound Aura": {
@@ -6612,6 +6642,16 @@
     "params": {
      "range_bonus_in": 4,
      "charge_mod": 2
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Royal Legion",
+     "book_version": "3.6.1",
+     "params": {
+      "range_bonus_in": 8,
+      "charge_mod": 2,
+      "upgrades": "Royal Legion"
+     }
     }
    },
    "Enhanced Royal Legion Aura": {
@@ -6621,6 +6661,16 @@
     "params": {
      "range_bonus_in": 4,
      "charge_mod": 2
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Royal Legion",
+     "book_version": "3.6.1",
+     "params": {
+      "range_bonus_in": 8,
+      "charge_mod": 2,
+      "upgrades": "Royal Legion"
+     }
     }
    },
    "Scout Aura": {
@@ -7917,6 +7967,16 @@
      "advance_mod": 4,
      "rush_mod": 4,
      "upgrades": "Scurry"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Scurry"
+     }
     }
    },
    "Enhanced Scurry Aura": {
@@ -8276,6 +8336,16 @@
      "range_bonus_in": 8,
      "charge_mod": 4,
      "upgrades": "Lustbound"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Lustbound"
+     }
     }
    },
    "Enhanced Lustbound Aura": {

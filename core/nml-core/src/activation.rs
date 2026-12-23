@@ -5139,7 +5139,7 @@ mod tests {
     }
 
     /// CC-8b: a reach spell cast in the same activation widens the activation's volley — both a `modifier.range_in` buff
-    /// (`Battle Rune` +6", scope "shooting") and a Royal Legion-family `grants_rule` buff (`Lust Boon` -> `Enhanced Lustbound` +8").
+    /// (`Battle Rune` +6", scope "shooting") and a Royal Legion-family `grants_rule` buff (`Path to Glory` -> `Enhanced Highborn` +8").
     /// Planted fault: dropping `scope` makes a melee-scoped `range_in` buff wrongly widen shooting -> RED.
     #[test]
     fn cc8b_granted_reach_widens_the_same_activations_volley() {
@@ -5186,17 +5186,17 @@ mod tests {
         assert!(matches!(done, ActStep::Done { .. }), "melee reach: {done:?}");
         assert_eq!(asked, ["cast|1x2+|Mystic"], "melee-scoped range_in must not widen shooting");
 
-        // (2) Royal Legion grant (`Lust Boon` -> `Enhanced Lustbound`, +8"): 24" rifle reaches Foe parked 30" away.
-        let header = crate::read_act_header(r#"{"kind":"header","knobs":{},"profiles":{"shooter":{"unit_id":"shooter","name":"Mystic","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":1,"base_radius":0.016,"game_system":"gf","faction_folder":"lust_disciples","special_rules":["Caster(1)"],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[{"name":"Rifle","range":24,"attacks":1,"count":1,"ap":0,"rules":[]}]}}}"#).unwrap();
+        // (2) Royal Legion grant (`Path to Glory` -> `Enhanced Highborn`, +8"): 24" rifle reaches Foe parked 30" away.
+        let header = crate::read_act_header(r#"{"kind":"header","knobs":{},"profiles":{"shooter":{"unit_id":"shooter","name":"Mystic","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":1,"base_radius":0.016,"game_system":"aof","faction_folder":"high_elves","special_rules":["Caster(1)"],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[{"name":"Rifle","range":24,"attacks":1,"count":1,"ap":0,"rules":[]}]}}}"#).unwrap();
         let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
         statics[0] = UnitStatic::build_for(&mut reg, header.profiles.get("shooter").unwrap(), crate::acts::CURRENT_RULES_EPOCH);
         st.positions[2] = vec![[30.0 * INCHES_TO_METERS, 0.0, 0.0]; 3];
         st.casts[0] = 2;
-        let cast_boon = CastInput { spell: "Lust Boon".into(), targets: vec!["a".into()], base: 2, threshold: 2, once: true, ..bolt(0) };
-        let (done, asked) = drive_sight(&statics, &st, vec![Begin, intent(HOLD, Some("b")), Input::Cast(cast_boon)], &[vec![6], vec![1]]);
-        let ActStep::Done { state, .. } = done else { panic!("Lust Boon: {done:?}") };
+        let cast_path = CastInput { spell: "Path to Glory".into(), targets: vec!["a".into()], base: 2, threshold: 1, once: true, ..bolt(0) };
+        let (done, asked) = drive_sight(&statics, &st, vec![Begin, intent(HOLD, Some("b")), Input::Cast(cast_path)], &[vec![6], vec![1]]);
+        let ActStep::Done { state, .. } = done else { panic!("Path to Glory: {done:?}") };
         assert_eq!(asked, ["cast|1x2+|Mystic", "attack|1x4+|Mystic"], "24 + 8 reaches 30\"");
-        assert!(state.buffs[0].is_empty(), "Lust Boon once-grant spent by the shooting volley");
+        assert!(state.buffs[0].is_empty(), "Path to Glory once-grant spent by the shooting volley");
     }
 
     /// CC-8b: a capture of the landed table record (`unit_properties["spell_records"]` folded through `PlainLedger` /
