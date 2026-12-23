@@ -1347,6 +1347,8 @@ pub struct ShootProfile {
     /// pays the alias on unmodified 1s at any distance on a shot and on a charge (never a
     /// strike-back) and never widens the window. Set by arm 6b; read by dice.rs.
     pub shred_any_distance: bool,
+    /// `EPOCH_199_MARK_GRANTS`: the Enhanced form pays on a strike-back too ("always", army books 3.6.1).
+    pub shred_strike_back: bool,
     /// The rule the table's Shred line names (`<rule>: N Defense rolls of 1 -> +N wounds`): the Enhanced form carried with its base, else
     /// the first unit-level Shred entry whose facet fits this profile (Warbound, Destroyer, ...); "" = the plain name "Shred".
     pub shred_name: String,
@@ -1589,6 +1591,7 @@ impl ShootProfile {
             && self.shred == o.shred
             && self.shred_alias == o.shred_alias
             && self.shred_aura == o.shred_aura
+            && self.shred_strike_back == o.shred_strike_back
             && self.indirect == o.indirect
             && self.indirect_alias == o.indirect_alias
             && self.ignores_cover_alias == o.ignores_cover_alias
@@ -5243,6 +5246,21 @@ fn stamp(
                 sp.shred = true;
                 sp.shred_name = shred_enhanced.clone().unwrap_or_else(|| "Warbound".into());
             }
+            // `EPOCH_199_MARK_GRANTS`, army books 3.6.1: "Shred when Shooting" / "Shred in Melee" (the auras' grant) is plain
+            // Shred on that kind of weapon - no distance, no charge. Alone it is the weapon's Shred; beside another Shred
+            // rule both pay (EPOCH_124_SHRED_STACKS).
+            let kind = if sp.range > 0 { "Shred when Shooting" } else { "Shred in Melee" };
+            let fits = |h: &&PrimitiveHit| facet_applies(h.melee_only, h.shooting_only, sp.range);
+            let plain = |h: &PrimitiveHit| h.name.strip_suffix(" Aura").unwrap_or(&h.name) == kind;
+            if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !sp.shred_aura
+                && shred_hits.iter().filter(fits).any(|h| plain(h))
+            {
+                sp.shred = true;
+                if !plain_shred && shred_hits.iter().filter(fits).all(|h| plain(h)) {
+                    sp.shred_alias = false;
+                    sp.shred_name = kind.into();
+                }
+            }
             sp.shred_stacks = rule_on(rules_epoch, crate::acts::EPOCH_124_SHRED_STACKS) && sp.shred
                 && !sp.shred_name.is_empty() && !sp.shred_name.contains("Shred");
             trace_stamp(trace73, "shred", "Shred",
@@ -5266,6 +5284,7 @@ fn stamp(
         if rule_on(rules_epoch, crate::acts::EPOCH_75_TABLE_FIXES) && hit.name.starts_with("Enhanced ") {
             for sp in shoot.iter_mut().filter(|sp| sp.shred_alias) {
                 sp.shred_any_distance = true;
+                sp.shred_strike_back = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
             }
             continue;
         }
@@ -8051,7 +8070,12 @@ fn stamp_bane_boost(
     {
         return;
     }
-    let over = v36_over_in(e.param_f("over_in", 9.0), rules_epoch);
+    // `EPOCH_199_MARK_GRANTS`: an Enhanced form has no distance or charge condition (army books 3.6.1).
+    let over = if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && name.starts_with("Enhanced ") {
+        -1.0
+    } else {
+        v36_over_in(e.param_f("over_in", 9.0), rules_epoch)
+    };
     // SHO-10: the optional target condition that opens the window. Gated at
     // EPOCH_73_V36 so an epoch-72 record that already spells the key replays
     // the unconditional window; no shipped entry spells it either way.
@@ -9299,6 +9323,14 @@ impl UnitStatic {
         // `acts::EPOCH_176_SPINOFF_ROWS`: Enhanced Raider (aofs Outskirt Raiders), Enhanced Bestial's word-for-word twin.
         if rule_on(rules_epoch, crate::acts::EPOCH_176_SPINOFF_ROWS) {
             stamp_bane_boost(reg, p, &mut shoot, "Enhanced Raider", "reroll_save_low", rules_epoch, trace73);
+        }
+        // `EPOCH_199_MARK_GRANTS`: the Enhanced forms hold in melee and on a strike-back.
+        if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            for (name, widening) in [("Enhanced Mischievous", "reroll_save_low"), ("Enhanced Bestial", "reroll_save_low"),
+                ("Enhanced Scrapper", "reroll_save_from"), ("Enhanced Raider", "reroll_save_low")]
+            {
+                stamp_bane_boost(reg, p, &mut melee, name, widening, rules_epoch, trace73);
+            }
         }
         // Shred wave 3 (rules-wave3-shred3): the family's per-face wound
         // amount is now READ off the carried Shred-primitive entry

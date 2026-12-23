@@ -4312,12 +4312,13 @@ pub fn resolve_melee_leg_wipe(
             // volley leg's twin (main.gd:8372-8387).
             // SHO-18 (rules 3.6): a Shred ALIAS pays only on a charge over 6"; a strike-back pays nothing.
             let shred_alias_fires = shred_alias_dice
-                && (!p.alias_gate || (p.shred_any_distance && charging)
+                && (!p.alias_gate || (p.shred_any_distance && (charging || p.shred_strike_back))
                     || if p.shred_closest { charging && sh.att.target_closest } else { charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN });
             if p.shred_alias && p.alias_gate && shred_alias_fires && p.shred_ones_wound_bonus > 0 {
                 let name: &str = if p.shred_ones_rule.is_empty() { "Shred" } else { p.shred_ones_rule.as_str() };
                 if p.shred_any_distance {
-                    out.log.push(format!("{}: charge — unmodified 1s take +1 wound at any distance", name));
+                    let how = if charging { "charge" } else { "strike-back" };
+                    out.log.push(format!("{}: {how} — unmodified 1s take +1 wound at any distance", name));
                 } else if p.shred_closest {
                     out.log.push(format!("{}: charged the closest enemy — unmodified 1s take +1 wound", name));
                 } else {
