@@ -12824,6 +12824,14 @@ fn cast_say(tray: &mut Tray, side: i64, text: String) {
     tray.say(|| LogLine { rule: "cast", category: Category::Combat, side, text, detail: None });
 }
 
+/// GF v3.6.1 Spell Accumulator: the line of one that pays `n` tokens of a boost or an interference. A caster's own tokens need none.
+fn say_lends(statics: &[UnitStatic], state: &State, u: usize, n: i64, what: &str, epoch: u32, tray: &mut Tray) {
+    let s = &statics[state.roster.profile[u]];
+    if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && !s.is_caster {
+        cast_say(tray, state.player[u], format!("Spell Accumulator: {} lends {n} token(s) {what}", s.name));
+    }
+}
+
 fn spell_say(tray: &mut Tray, side: i64, text: String) {
     tray.say(|| LogLine { rule: "spell", category: Category::Combat, side, text, detail: None });
 }
@@ -12891,6 +12899,14 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         let own = c.threshold - c.lent.iter().map(|p| p.1).sum::<i64>();
         let from: Vec<String> = c.lent.iter().filter_map(|(k, n)| state.roster.index.get(k.as_str()).map(|&u| format!("{n} from {}", statics[state.roster.profile[u]].name))).collect();
         cast_say(tray, side, format!("Spell Accumulator: {caster} pays {} with {own} own token(s) and {}", c.spell, from.join(", ")));
+    }
+    let against = format!("against {caster}'s {}", c.spell);
+    if end != Some(CastEnd::Skipped) {
+        for (payers, what) in [(&c.boost_sources, format!("to {caster}")), (&c.interference_sources, against.clone())] {
+            for (k, n) in payers {
+                if let Some(&u) = state.roster.index.get(k.as_str()) { say_lends(statics, state, u, *n, &what, seams.rules_epoch, tray); }
+            }
+        }
     }
     if end == Some(CastEnd::Fizzled) {
         cast_say(tray, side, format!("{caster}'s {} fizzles — no target remains", c.spell));
@@ -12972,6 +12988,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                     state.casts[u] -= take;
                     rem -= take;
                     parts.push(format!("{} \u{00d7}{take}", name(u)));
+                    say_lends(statics, state, u, take, &against, seams.rules_epoch, tray);
                 }
             }
             interference += spent;
