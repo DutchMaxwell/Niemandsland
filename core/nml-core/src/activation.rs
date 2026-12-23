@@ -1341,6 +1341,8 @@ const VERSATILE_MODE: &str = "versatile_mode:";
 const VERSATILE_DEFENSE: &str = "versatile_defense:";
 /// Human owner choice of whether a living Hero tests morale for its unit (`hero_morale:<unit>`, options `hero` / `unit`).
 const HERO_MORALE: &str = "hero_morale:";
+/// Whether the unit that may roll for Reckless Piercing does (`reckless_piercing:<unit>`, options `roll` / `skip`).
+const RECKLESS_PIERCING: &str = "reckless_piercing:";
 
 /// One activation through the step API: the order rules, then the declared
 /// action (not moving = Hold) on the supplied faces and the LAST placement (`check_move` first).
@@ -1556,6 +1558,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
+        } else if id.starts_with(RECKLESS_PIERCING) {
+            let answer = match option.as_str() { "" => None, "roll" => Some(true), "skip" => Some(false),
+                _ => return ActStep::Refused { index: i, reason: format!("{option} is not an option of {id} (options: roll, skip)") } };
+            strike_back.retain(|w| w.1 != *id);
+            strike_back.push((i, id.clone(), answer));
         } else if id.starts_with(HERO_MORALE) {
             let answer = match option.as_str() { "" => None, "hero" => Some(true), "unit" => Some(false),
                 _ => return ActStep::Refused { index: i, reason: format!("{option} is not an option of {id} (options: hero, unit)") } };
@@ -1566,7 +1573,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else {
             return ActStep::Refused {
                 index: i,
-                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {SPOT_TARGET}, {TAG_TARGET}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE}, {MIND_CONTROL} or {VERSATILE_MODE})"),
+                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {SPOT_TARGET}, {TAG_TARGET}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE}, {MIND_CONTROL}, {RECKLESS_PIERCING} or {VERSATILE_MODE})"),
             };
         }
     }
@@ -1802,6 +1809,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             ["push", "no"]
         } else if c.id.starts_with(HERO_MORALE) {
             ["hero", "unit"]
+        } else if c.id.starts_with(RECKLESS_PIERCING) {
+            ["roll", "skip"]
         } else {
             ["strike", "hold"]
         }.map(String::from).to_vec();
@@ -1854,7 +1863,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: at_int(&c.id), reason: format!("no {kind} is open in this activation (got {})", c.id) };
         }
         if let Some((i, id, _)) = strike_back.iter().find(|w| w.2.is_some() && back_choices.iter().any(|c| c.id == w.1 && c.reached.is_none())) {
-            let kind = if id.starts_with(VERSATILE_MODE) { "Versatile mode" } else { "strike-back" };
+            let kind = if id.starts_with(VERSATILE_MODE) { "Versatile mode" } else if id.starts_with(RECKLESS_PIERCING) { "Reckless Piercing" } else { "strike-back" };
             return ActStep::Refused { index: *i, reason: format!("no {kind} choice is open in this activation (got {id})") };
         }
         if let Some(c) = free_choices.iter().find(|c| c.id.starts_with("feat:") && c.reached.is_none() && c.answer.is_some()) {

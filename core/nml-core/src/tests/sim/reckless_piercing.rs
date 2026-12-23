@@ -230,3 +230,35 @@ use super::*;
             shot0.rolls.iter().map(|r| (r.kind, r.target)).collect::<Vec<_>>()
         );
     }
+
+    /// Army books v3.6.1: a unit with the rule "may roll one die". From 199 the owner is asked `reckless_piercing:<unit>` before
+    /// the die; "skip" rolls nothing, stamps nothing and says so; no answer rolls (the AI, and every recorded game).
+    #[test]
+    fn a_player_says_whether_the_reckless_piercing_die_is_rolled_from_199() {
+        use crate::activation::{step_activation, ActStep, Input};
+        use super::melee_landing_gaps::exact_seams;
+        let new = crate::acts::EPOCH_199_MARK_GRANTS;
+        let (st, mut statics) = buff_line();
+        statics[0].reckless_piercing = vec![crate::unit::RecklessPiercingSpec { name: "Reckless Piercing".into(), roll_target: 2, ap_bonus: 1, backfire_ap: 1 }];
+        let drive = |answer: Option<&str>, epoch: u32| {
+            let board = crate::terrain::Terrain::default();
+            let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+            t.extend(answer.map(|o| Input::Choice { id: "reckless_piercing:a".into(), option: o.into() }));
+            for _ in 0..40 {
+                match step_activation(&statics, &st, "a", &board, Seams { rules_epoch: epoch, ..exact_seams() }, &t, false) {
+                    ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
+                    other => return other,
+                }
+            }
+            panic!("no end in 40 steps")
+        };
+        let ActStep::NeedChoice { id, options, owner, .. } = drive(Some(""), new) else { panic!("the probe asks") };
+        assert_eq!((id.as_str(), options, owner.as_str()), ("reckless_piercing:a", vec!["roll".to_string(), "skip".into()], "a"));
+        for (answer, epoch, rolled) in [(Some("skip"), new, false), (Some("roll"), new, true), (None, new, true), (Some(""), new - 1, true)] {
+            let ActStep::Done { state, lines, .. } = drive(answer, epoch) else { panic!("{answer:?} at {epoch}") };
+            assert_eq!(state.reckless_ap_round[0] == st.round, rolled, "{answer:?} at {epoch}");
+            assert_eq!(lines.iter().any(|l| l.text == "Reckless Piercing: a does not roll"), !rolled, "{lines:?}");
+        }
+        assert!(matches!(drive(Some("skip"), new - 1), ActStep::Refused { .. }), "no such question below 199");
+    }
+

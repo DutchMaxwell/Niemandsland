@@ -47,6 +47,7 @@ const SHAPES := {
 	"post_melee:*:step": {"scenario": "defender_step", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*:target": {"scenario": "defender_target", "seats": ["solo", "hotseat", "online"]},
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
+	"reckless_piercing:*": {"scenario": "reckless_piercing", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:ap": {"scenario": "spot_markers_ap", "seats": ["solo", "hotseat", "online"]},
 	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
@@ -283,6 +284,10 @@ func _probe(scenario: String) -> Dictionary:
 			var t := [{"t": "begin"}, {"t": "cast", "seq": 0, "caster": seer.unit_id, "open": true,
 				"pools": [[1, [[warden.unit_id, 2]]]], "targets": []}]
 			return {"ids": CoreActivation.pending_choices(_main, seer, t), "want": "interference:0:%s:1" % seer.unit_id}
+		"reckless_piercing":
+			var rash := _unit(1, "Rash", 0.0, {"game_system": "aof", "faction_folder": "daemons_of_war", "rules": ["Reckless Piercing"]})
+			var prey := _unit(2, "Prey", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, rash, _shoot(prey)), "want": "reckless_piercing:%s" % rash.unit_id}
 		"spot_markers":
 			var spotter := _unit(1, "Spotter", 0.0)
 			var prey := _unit(2, "Prey", 12.0)

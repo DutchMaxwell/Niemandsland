@@ -7735,6 +7735,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
+	elif id.begins_with("reckless_piercing:"):
+		return "skip"   # nobody answers: the unit does not gamble, and the core says so
 	elif id.begins_with("post_melee:") and id.ends_with(":step"):
 		return "stay"   # No volunteer for the optional step. The core logs the decline.
 	elif id.begins_with("post_melee:") and id.ends_with(":target"):
@@ -7765,6 +7767,9 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return "strike" if await _solo_confirm_strike_back(defender, charger, first, false) else "hold"
 	if _solo_batch:
 		return ""
+	if id.get_slice(":", 0) == "reckless_piercing":
+		return "roll" if await _solo_ask("%s — Reckless Piercing" % unit.get_name(),
+			"Roll one die? On 2+ this unit gets AP(+1) this round. On a 1 its enemies get AP(+1) against it.", "Roll", "Do not roll") else "skip"
 	if id.get_slice(":", 0) == "wound_alloc":
 		return await _solo_pick_wound_slots(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), options, wounds)
 	if id.get_slice(":", 0) == "hero_morale":

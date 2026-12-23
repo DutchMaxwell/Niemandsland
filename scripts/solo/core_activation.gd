@@ -449,7 +449,7 @@ static func applies(main) -> bool:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
 const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers", "tag_target",
-	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale"]
+	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale", "reckless_piercing"]
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
 static var wound_morale_core_runs := 0
@@ -756,6 +756,8 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			return ids   # already asked in this transcript: never a second probe
 		if str(e.get("t", "")) != "intent":
 			continue
+		if choice_enabled("reckless_piercing") and not main._solo_is_ai_unit(unit):
+			ids.append("reckless_piercing:%s" % unit.unit_id)   # asked only where the core has the die; else never reached
 		if choice_enabled("versatile_defense"):
 			# One probe per target, including split fire and the charger on a strike back.
 			var targets := [e.charge, unit.unit_id] if e.has("charge") else [e.get("shoot", "")]
@@ -1369,6 +1371,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "strike-back choice"
 		"versatile_defense":
 			return "Versatile Defense against this attack"
+		"reckless_piercing":
+			return "Reckless Piercing"
 		"versatile_mode":
 			return "Versatile Attack mode"
 		"spot_markers":

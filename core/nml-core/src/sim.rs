@@ -4260,9 +4260,10 @@ fn units_controlling(next: &State, side: i64, obj: V3) -> i64 {
 /// `reckless_rolled_round` gate): at or over `roll_target` the bearer's
 /// chain gets `reckless_ap_round` (its weapons +AP until round end), on a
 /// 1 the chain gets `reckless_backfire_round` (enemies +AP against it).
-/// The table's `_solo_is_ai_unit` opt-in is not ported — the AI always
-/// rolls and so does this twin (selfplay stamps both slots AI, the
-/// `tray_piercing_tag` precedent). GATED `rule_on(rules_epoch,
+/// Army books v3.6.1: the unit "may roll one die". From
+/// `EPOCH_199_MARK_GRANTS` its owner answers `reckless_piercing:<unit>`
+/// before the die, "skip" rolls nothing and says so; no answer rolls (the
+/// AI, and every recorded game). GATED `rule_on(rules_epoch,
 /// EPOCH_7_TABLE_RULES)`. The stamps are read by the attack seams below
 /// (`strike_phase` and the volley loop) through `Ctx::reckless_ap`.
 pub(crate) fn tray_reckless_piercing(
@@ -4272,6 +4273,14 @@ pub(crate) fn tray_reckless_piercing(
     if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) { return; }
     if next.alive[si] <= 0 || next.reckless_rolled_round[si] == next.round { return; }
     let Some(spec) = statics[next.roster.profile[si]].reckless_piercing.first() else { return; };
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && tray.strike_back(&format!("reckless_piercing:{}", next.key(si)), next.key(si)) == Some(false)
+    {
+        let line = format!("{}: {} does not roll", spec.name, statics[next.roster.profile[si]].name);
+        say_rule(tray, "reckless_piercing", next.player[si], || line.clone());
+        shot.log.push(line);
+        return;
+    }
     next.reckless_rolled_round[si] = next.round;
     let owner = statics[next.roster.profile[si]].name.clone();
     let faces = tray.roll(1);
