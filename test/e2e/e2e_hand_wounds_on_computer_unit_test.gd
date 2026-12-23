@@ -72,3 +72,25 @@ func test_a_shot_handed_back_lets_the_players_wound_the_computer_unit() -> void:
 		.is_equal(runs + 1)
 	assert_bool(Hand.wheel(_main, foe.models[2].node).get("delete_model").enabled) \
 		.override_failure_message("after the next activation the protection is back").is_false()
+
+
+## The last round has no next activation: the round end asks for the morale test itself, before the objectives are counted.
+func test_the_morale_owed_in_the_last_activation_is_tested_before_the_round_is_scored() -> void:
+	_main.solo_ai_slots[2] = true
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	var own := _unit(1, "Riders", 2, Vector3(0, 0, 0.3))
+	var foe := _unit(2, "Grunts", 3, Vector3(0, 0, -0.1))
+	Hand.hand_roll(_main, own, foe)
+	for i in 2:
+		Hand.remove(_main, foe.models[i])
+	_main.opr_army_manager.current_round = 4
+
+	var runs := CoreActivation.wound_morale_core_runs
+	await _main._solo_end_round()
+	assert_bool(_main._solo_game_finished).is_true()
+	var texts: Array = _main.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"]))
+	var tested := texts.find_custom(func(t: String) -> bool: return t.begins_with("AI (Grunts):"))
+	var over := texts.find_custom(func(t: String) -> bool: return t.contains("GAME OVER"))
+	assert_bool(tested >= 0 and tested < over).override_failure_message("the morale test is rolled before the result: %s" % [texts]).is_true()
+	assert_int(CoreActivation.wound_morale_core_runs).override_failure_message("the owed morale test is resolved") \
+		.is_equal(runs + 1)
