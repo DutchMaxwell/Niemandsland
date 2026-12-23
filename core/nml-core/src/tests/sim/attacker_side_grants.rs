@@ -57,19 +57,21 @@ fn every_rule_a_spell_hands_to_the_attackers_has_a_reader() {
 /// Clearview Leaves, Eternal Guidance, Cyberspace Vision: +6" for whoever shoots the picked unit, nothing for the picked unit.
 #[test]
 fn a_range_spell_on_the_enemy_lengthens_the_shot_at_it_not_its_own() {
-    use super::melee_landing_gaps::exact_seams;
-    use crate::activation::{step_activation, ActStep, Input};
     let (mut st, mut statics) = buff_line();
     statics[2].shoot = vec![gun("Rifle", 1, 24)];
     st.positions[2] = (0..3).map(|i| [(28.0 + f64::from(i) * 0.02) * IN2M, 0.0, 0.0]).collect();
-    st.buffs[2].push(on_the_enemy("", "shooting", 6));
-    let board = crate::terrain::Terrain::default();
-    let rolls = |unit: &str, at: &str| {
-        let shot = Input::Intent { kind: HOLD, shoot: Some(at.into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
-        let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, ..exact_seams() };
-        matches!(step_activation(&statics, &st, unit, &board, seams, &[Input::Begin, shot], false), ActStep::NeedRoll { .. })
+    st.positions[1] = vec![[-2.0 * IN2M, 5.0 * IN2M, 0.0]];
+    let fires = |st: &State, unit: &str, at: &str| {
+        let mut action = buff_action(Some(at));
+        action.unit = unit.into();
+        let seams = Seams { sighting: true, rules_epoch: CURRENT_RULES_EPOCH, ..Default::default() };
+        let (terrain, mut tray) = (crate::terrain::Terrain::default(), Tray::seeded(11));
+        let shot = resolve_stochastic_tray_on_board(&statics, st, &action, &terrain, seams, &mut crate::rng::GodotRng::new(0), &mut tray);
+        shot.expect("the volley resolves").1.rolls.iter().any(|r| r.kind == "attack")
     };
-    assert_eq!((rolls("a", "b"), rolls("b", "a")), (true, false), "(the attacker reaches the marked unit, the marked unit gains nothing)");
+    assert_eq!((fires(&st, "a", "b"), fires(&st, "b", "a")), (false, false), "28\" is past both 24\" rifles without a spell");
+    st.buffs[2].push(on_the_enemy("", "shooting", 6));
+    assert_eq!((fires(&st, "a", "b"), fires(&st, "b", "a")), (true, false), "(the attacker reaches the marked unit, the marked unit gains nothing)");
 }
 
 /// Crack Spirits and the like: the picked enemy itself is Unwieldy, so it strikes last when it charges.

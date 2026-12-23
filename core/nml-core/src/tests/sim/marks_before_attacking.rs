@@ -19,7 +19,7 @@ fn bearer_of(system: &str, faction: &str, rule: &str) -> UnitStatic {
 
 /// "a" holds and shoots nothing; "b" is the enemy 12" away.
 fn hold(st: &State, statics: &[UnitStatic]) -> (State, ShootResult) {
-    let action = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: None, charge: None, patient: false, split: None };
+    let action = buff_action(None);
     let mut tray = Tray::seeded(9);
     let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
     let terrain = crate::terrain::Terrain::default();
