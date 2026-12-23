@@ -5126,6 +5126,9 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 				"gap": CoreActivation.own_base_gap_in(caster_unit, member if member.models.size() > 0 else host),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
 				"caster": member.is_caster(), "battery": is_battery, "blocked": blocked.has(id)})
+			if member.pool != null:
+				rows.insert(-1, rows[-1].merged({"unit": member.pool, "id": member.pool.get_instance_id(), "caster": false,
+					"tokens": int(priced.get(member.pool.get_instance_id(), member.pool.casts_current))}, true))
 	# A battery row carries its base gap to every caster row: the core decides who may spend its tokens.
 	for row: Dictionary in rows:
 		if row.battery:
