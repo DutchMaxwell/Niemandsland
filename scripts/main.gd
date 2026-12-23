@@ -7728,6 +7728,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			if CoreActivation.answer_fits(id, options, option):
 				return option
 	if id.begins_with("feat:"):
+		_log_rule_event(BattleLog.Category.COMBAT, "%s: no answer from %s - %s is kept for later" % [
+			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id)], true)
 		return "keep"
 	if id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
@@ -7767,11 +7769,10 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return ""
 	if id.begins_with("feat:"):
 		var key := id.get_slice(":", 1)
-		var rule := key.capitalize()
+		var rule := CoreActivation.feat_rule_name(id)
 		var effect := ""
 		match key:
 			"precision", "piercing", "protection":
-				rule += " Feat"
 				effect = {"precision": "for +1 to hit on this attack", "piercing": "for AP(+1) on this attack",
 					"protection": "to ignore these wounds on 5+"}[key]
 			"takedown_shot", "takedown_strike":
