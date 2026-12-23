@@ -166,7 +166,7 @@ fn shooting_spill_asks_owner_of_mixed_neighbour_and_honours_pick() {
 #[test]
 fn melee_spill_asks_owner_of_mixed_neighbour_and_honours_pick() {
     let hammer = ShootProfile { name: "Hammer".into(), attacks: 2, count: 1, blast: 3, ..Default::default() };
-    let (mut st, statics) = spill_board(vec![], vec![hammer], &[1, 1, 1, 1], false);
+    let (mut st, mut statics) = spill_board(vec![], vec![hammer], &[1, 1, 1, 1], false);
     let at = |x: f64, z: f64| [x * IN2M, 0.0, z * IN2M];
     st.bands[0].charge = Some(12.0);
     st.positions[2] = vec![at(3.0, 0.0), at(3.0, 1.2), at(3.0, 2.4)];
@@ -185,6 +185,16 @@ fn melee_spill_asks_owner_of_mixed_neighbour_and_honours_pick() {
         Input::Faces(vec![1, 1, 1]),    // Neighbour "bh" fails all 3 saves
         Input::Faces(vec![6]),          // Neighbour "bh" morale
     ];
+
+    let mut protect = base[..6].to_vec();
+    let feat = "feat:protection:melee:bh";
+    protect.insert(3, Input::Choice { id: feat.into(), option: String::new() });
+    statics[3].ctx.regen_feat = 5;
+    let ActStep::NeedChoice { id, owner, .. } =
+        step_activation(&statics, &st, "a", &Terrain::default(), seams, &protect, true)
+    else { panic!("the neighbour chooses Protection before allocating wounds") };
+    assert_eq!((id.as_str(), owner.as_str()), (feat, "bh"));
+    statics[3].ctx.regen_feat = 0;
 
     let mut t_ask = base.clone();
     t_ask.insert(3, Input::Choice { id: "wound_alloc:a:bh:blast:0".into(), option: String::new() });
@@ -377,6 +387,16 @@ fn spell_blast_spill_asks_owner_via_cast_alloc_id() {
         Input::Faces(vec![6]),          // bh morale
     ];
 
+    let mut protect = base[..6].to_vec();
+    let feat = "feat:protection:cast0:bh";
+    protect.insert(3, Input::Choice { id: feat.into(), option: String::new() });
+    statics[3].ctx.regen_feat = 5;
+    let ActStep::NeedChoice { id, owner, .. } =
+        step_activation(&statics, &st, "a", &Terrain::default(), seams, &protect, true)
+    else { panic!("the neighbour chooses Protection before allocating wounds") };
+    assert_eq!((id.as_str(), owner.as_str()), (feat, "bh"));
+    statics[3].ctx.regen_feat = 0;
+
     let mut t_ask = base.clone();
     t_ask.insert(3, Input::Choice { id: "wound_alloc:a:bh:cast:0".into(), option: String::new() });
     let ActStep::NeedChoice { id, options, owner, .. } =
@@ -420,4 +440,42 @@ fn epoch_198_control_never_asks_on_spill_and_matches_auto() {
     assert_eq!(s_probed.positions, s_auto.positions);
     assert_eq!(l_probed.iter().map(|l| &l.text).collect::<Vec<_>>(), l_auto.iter().map(|l| &l.text).collect::<Vec<_>>());
     assert_eq!(land_probed, land_auto);
+}
+
+#[test]
+fn two_spills_share_the_neighbours_protection_answer() {
+    let mortar = |name: &str| ShootProfile { name: name.into(), attacks: 1, count: 1, range: 24, blast: 3, ..Default::default() };
+    let (st, mut stats) = spill_board(vec![mortar("A"), mortar("B")], vec![], &[1; 4], false);
+    stats[3].ctx.regen_feat = 5;
+    let id = "feat:protection:shoot:bh";
+    let resolve = |answer: &str, epoch| {
+        let mut stats = stats.clone();
+        for s in &mut stats { s.ctx.rules_epoch = epoch; }
+        let mut input = vec![Input::Begin, shoot_intent("b", None)];
+        if answer != "auto" { input.push(Input::Choice { id: id.into(), option: answer.into() }); }
+        for _ in 0..2 {
+            input.extend([Input::Faces(vec![5]), Input::Faces(vec![6; 2])]);
+        }
+        for _ in 0..2 {
+            input.push(Input::Faces(vec![1]));
+            if matches!(answer, "use" | "auto") { input.push(Input::Faces(vec![5])); }
+        }
+        if answer == "keep" { input.push(Input::Faces(vec![6])); }
+        step_activation(&stats, &st, "a", &Terrain::default(), step_seams(epoch), &input, true)
+    };
+    let legacy = resolve("auto", 198);
+    let ActStep::Done { state, .. } = legacy else { panic!("legacy spill: {legacy:?}") };
+    assert_eq!(state.alive[3], 4);
+    assert!(state.feats_used[3].is_empty());
+    let ActStep::NeedChoice { id: ask, owner, .. } = resolve("", 199) else { panic!("missing neighbour choice") };
+    assert_eq!((ask.as_str(), owner.as_str()), (id, "bh"));
+    for answer in ["use", "auto", "keep"] {
+        let result = resolve(answer, 199);
+        let ActStep::Done { state, lines, .. } = result else { panic!("spill did not finish: {answer} {result:?}") };
+        assert_eq!(state.alive[3], if answer == "keep" { 2 } else { 4 }, "{answer}");
+        assert_eq!(state.feats_used[3].len(), usize::from(answer != "keep"));
+        if answer == "use" {
+            assert_eq!(lines.iter().filter(|l| l.text.contains("uses Protection Feat")).count(), 1);
+        }
+    }
 }
