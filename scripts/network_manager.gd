@@ -1147,8 +1147,7 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
-		game_unit.is_activated = activated
-		game_unit.activation_round = activation_round
+		game_unit.take_activation(activated, activation_round)
 		remote_activation_updated.emit(game_unit)
 
 
