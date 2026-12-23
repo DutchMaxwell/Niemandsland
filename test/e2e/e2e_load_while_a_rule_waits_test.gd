@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## answers every throw with fixed faces.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SAVE := "user://waiting_rule.nml"
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 
@@ -181,7 +182,7 @@ func test_a_lost_link_does_not_leave_the_rule_unresolved(rule: String, how: Stri
 		await get_tree().process_frame
 	assert_bool(open.is_empty()).override_failure_message("the guest is asked: %s" % [_t.lines]).is_false()
 	var before: int = _t.lines.size()
-	SoloHarness.lose_the_link(_t.main, how)
+	ReplacedTable.lose_the_link(_t.main, how)
 	until = Time.get_ticks_msec() + 15000
 	while not done[0] and Time.get_ticks_msec() < until:
 		await get_tree().process_frame

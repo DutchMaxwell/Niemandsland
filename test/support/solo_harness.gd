@@ -991,30 +991,3 @@ static func roll_off_decided(main: Node, side: int) -> void:
 ## The other machine's answer to a roll or choice request, as the wire delivers it.
 static func roll_result(main: Node, req: int, faces: Array) -> void:
 	main._rpc_roll_result(req, faces)
-
-
-## The HUD menu's Clear Table, confirmed.
-static func clear_table(main: Node) -> void:
-	main._do_clear_all()
-
-
-## The board this table proposed and the other one has not answered yet.
-static func new_board_asked(main: Node) -> Dictionary:
-	return main._new_board_asked
-
-
-static func set_new_board_asked(main: Node, record: Dictionary) -> void:
-	main._new_board_asked = record
-
-
-## This table proposed Automatic and waits for the other one.
-static func rules_proposal_pending(main: Node) -> bool:
-	return main._rules_proposal_pending
-
-
-## The link is lost for good, the table stays: the failed rejoin, or leaving the online session.
-static func lose_the_link(main: Node, how: String) -> void:
-	if how == "rejoin fails":
-		main._on_relay_reconnect_failed("room gone")
-	else:
-		main._end_online_session(false)

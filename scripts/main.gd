@@ -16196,6 +16196,7 @@ func _on_load_replacing_table() -> void:
 	_solo_deploy_ui_hide()
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
 	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table
+	_solo_ended_records.clear()   # revoked grants of the old table's records
 	_new_board_asked = {}   # and a late yes must lay no board over the new one,
 	_cancel_rules_proposal()   # nor switch it to Automatic
 

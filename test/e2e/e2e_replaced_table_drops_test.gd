@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## in the old rule's name. Real: the main scene, the Load dialog's hand-over, the menu's Clear Table.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const OwnerResend := preload("res://test/support/owner_resend_harness.gd")
 const SAVE := "user://replaced_table.nml"
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
@@ -45,7 +46,7 @@ func _drop(how: String) -> void:
 	if how == "load":
 		await SoloHarness.load_file(_t.main, SAVE)
 	else:
-		SoloHarness.clear_table(_t.main)
+		ReplacedTable.clear_table(_t.main)
 	await E2EBoot.settle(get_tree())
 
 
@@ -71,16 +72,24 @@ func test_an_open_target_pick_ends_with_its_table(how: String, test_parameters :
 
 func test_a_new_board_question_ends_with_its_table(how: String, test_parameters := BOTH) -> void:
 	await _table("O")
-	SoloHarness.set_new_board_asked(_t.main, {"seed": 7})
+	ReplacedTable.set_new_board_asked(_t.main, {"seed": 7})
 	await _drop(how)
-	assert_dict(SoloHarness.new_board_asked(_t.main)).override_failure_message("a late yes would lay the old board").is_empty()
+	assert_dict(ReplacedTable.new_board_asked(_t.main)).override_failure_message("a late yes would lay the old board").is_empty()
 
 
 func test_a_rules_proposal_ends_with_its_table(how: String, test_parameters := BOTH) -> void:
 	await _table("O")
 	assert_bool(_t.main.propose_rules_automation()).is_true()
 	await _drop(how)
-	assert_bool(SoloHarness.rules_proposal_pending(_t.main)).override_failure_message("a late yes would switch this table").is_false()
+	assert_bool(ReplacedTable.rules_proposal_pending(_t.main)).override_failure_message("a late yes would switch this table").is_false()
+
+
+## The records whose rule grant was revoked are noted beside the spell list; they belong to the table they were played on.
+func test_the_ended_records_leave_with_the_table(how: String, test_parameters := BOTH) -> void:
+	await _table("H")
+	ReplacedTable.note_ended_record(_t.main, {"grants_rule": "Furious", "spell": "Blessing"})
+	await _drop(how)
+	assert_array(ReplacedTable.ended_records(_t.main)).override_failure_message("records of the old table are kept").is_empty()
 
 
 ## The computer's action waits for its player's answer when the table is cleared: the question goes, one line says why the
