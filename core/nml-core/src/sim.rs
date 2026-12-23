@@ -13137,7 +13137,10 @@ fn pick_spell_model(
     if !state.wounds[ti].is_empty() { Some((ti, takedown_pick(state, ti))) } else { Some((td_heroes[0], 0)) }
 }
 
-fn land_spell_model_wounds(state: &mut State, u: usize, pick: usize, w: i64, shot: &mut ShootResult) -> i64 {
+fn land_spell_model_wounds(
+    state: &mut State, (u, pick): (usize, usize), w: i64, names: (&str, &str, &str),
+    caster_side: i64, tray: &mut Tray, shot: &mut ShootResult,
+) -> i64 {
     if w <= 0 || state.wounds[u].get(pick).copied().unwrap_or(0) <= 0 { return 0; }
     let take = w.min(state.wounds[u][pick]);
     state.wounds[u][pick] -= take;
@@ -13150,7 +13153,9 @@ fn land_spell_model_wounds(state: &mut State, u: usize, pick: usize, w: i64, sho
         if pick < state.radii[u].len() { Rc::make_mut(&mut state.radii)[u].remove(pick); }
     }
     state.alive[u] = state.positions[u].len() as i64;
-    shot.log.push(format!("Spell model pick: {take} of {w} wounds on {} - {}", state.key(u), if killed { "killed" } else { "wounded" }));
+    let what = if killed { "killed" } else { "wounded" };
+    shot.log.push(format!("Spell model pick: {take} of {w} wounds on {} - {what}", state.key(u)));
+    say_rule(tray, "cast", caster_side, || format!("{}: {} of {} takes {take} wound{} ({what})", names.0, names.1, names.2, if take == 1 { "" } else { "s" }));
     take
 }
 
@@ -13187,7 +13192,7 @@ fn tray_spell_damage(
     def.side = state.player[pu];
     def.playtest_rules = rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES);
     def.rules_epoch = seams.rules_epoch;
-    if let Some((u, pslot)) = model_pick {
+    let pick_label = if let Some((u, pslot)) = model_pick {
         let w_max = state.kits.get(u).and_then(|k| k.get(pslot)).map(|k| k.wounds_max)
             .or_else(|| up.wounds_max.get(pslot).copied()).unwrap_or(up.ctx.tough).max(1);
         let w_cur = state.wounds[u].get(pslot).copied().unwrap_or(w_max);
@@ -13199,7 +13204,8 @@ fn tray_spell_damage(
             takedown_model_label(state.kits.get(u).map_or(&[], |k| k.as_slice()), names, up.ctx.tough, pslot)
         };
         spell_say(tray, state.player[ci], format!("{}: targets {lbl} of {}", spell.name, ut.name));
-    }
+        lbl
+    } else { String::new() };
     let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
     let has = |name: &str| crate::rules::has_special_rule(&spell.weapon_rules, name);
     let pierce = v36 && has("Pierce");
@@ -13288,7 +13294,7 @@ fn tray_spell_damage(
     let landed = if let Some((u, pslot)) = model_pick {
         let d_sum: i64 = std::mem::take(&mut shot.deadly_groups).into_iter().map(|(post, gx)| post * gx).sum();
         shot.deadly_lines.clear();
-        let took = land_spell_model_wounds(state, u, pslot, w + d_sum, shot);
+        let took = land_spell_model_wounds(state, (u, pslot), w + d_sum, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot);
         land_chain_report_inline(statics, state, tray, ti, before, 0);
         took
     } else {
