@@ -145,6 +145,17 @@ func test_a_roll_holds_movement_and_a_shot_holds_cast(seat: String, kind: String
 	await _t.runner.simulate_frames(8)
 
 
+## The previous activation has closed. Start its standalone test on the real tray.
+func _roll_test(unit: GameUnit, kind: String) -> void:
+	_watch()
+	if kind == "dangerous":
+		await CoreActivation.run_dangerous(_t.main, unit, 1)
+	else:
+		(unit.models[1] as ModelInstance).is_alive = false
+		await CoreActivation.run_wound_morale(_t.main, unit, 2, 2)
+	_done = true
+
+
 func test_activate_during_a_result(seat: String, kind: String, test_parameters := [
 		["S", "surprise"], ["H", "surprise"], ["S", "dangerous"], ["H", "dangerous"],
 		["S", "morale"], ["H", "morale"], ["O", "dangerous"]]) -> void:
@@ -155,30 +166,27 @@ func test_activate_during_a_result(seat: String, kind: String, test_parameters :
 	var danger_before := CoreActivation.dangerous_core_runs
 	var morale_before := CoreActivation.wound_morale_core_runs
 	var next := _t.unit("gf", 1, "Second", 1, 3, -9.0, 0.0)
-	var unit := _t.unit("gf", 2, "Guard", 2, 1, 0.0, 0.0)
+	var unit := _t.unit("gf", 2, "Guard", 2, 1, 19.0 if kind == "surprise" else 0.0, 0.0)
 	unit.is_activated = true
+	var enforced := GraphicsSettings.enforce_movement_limit
 	if kind == "surprise":
-		var bearer := _t.unit("gf", 1, "Lurker", 1, 3, -4.0, 0.0, {}, ["Surprise Attack(2)"])
+		# End beyond Rush range without charging. The core leaves this burst to the standalone roll.
+		GraphicsSettings.enforce_movement_limit = true
+		var bearer := _t.unit("gf", 1, "Lurker", 1, 3, 0.0, 0.0, {}, ["Surprise Attack(2)", "Rapid Charge"])
 		bearer.unit_properties["faction_folder"] = "alien_hives"
 		assert_bool(await _t.start(bearer)).is_true()
-		_t.main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
+		await _t.walk(bearer, 15.0, 0.0, CoreActivation.CAP_CHARGE)
+		assert_float((bearer.models[0] as ModelInstance).node.global_position.x / SkirmishTable.INCH).is_equal_approx(15.0, 0.1)
 		_watch()
 		_t.end(bearer)
 	else:
-		# The previous unit has already closed its session. Drive the standalone result on the real tray.
-		_watch()
-		(func() -> void:
-			if kind == "dangerous":
-				await CoreActivation.run_dangerous(_t.main, unit, 1)
-			else:
-				(unit.models[1] as ModelInstance).is_alive = false
-				await CoreActivation.run_wound_morale(_t.main, unit, 2, 2)
-			_done = true).call()
+		_roll_test(unit, kind)
 	if seat == "O":
 		await _wait(func() -> bool: return _t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "request_roll"))
 	else:
 		await _wait(func() -> bool: return _rolling or _done)
 		assert_bool(_rolling).override_failure_message("\n".join(_t.lines)).is_true()
+	GraphicsSettings.enforce_movement_limit = enforced
 	SoloHarness.instant(_t.main)
 	assert_bool(_done).is_false()
 	_press(next, "Activate")
@@ -214,3 +222,38 @@ func test_consolidation_still_allows_the_requested_drag() -> void:
 	assert_vector(node.global_position).is_not_equal(start)
 	assert_bool(CoreActivation.finish_replace_pick(true)).is_true()
 	await _t.runner.simulate_frames(4)
+
+
+func _confirm_next_round() -> void:
+	var bar := _t.main.get_node("UI/HUD/TopBar") as TopBar
+	var button: Button = bar.items()["next"]
+	if not button.is_visible_in_tree() or button.disabled:
+		fail("Next Round is unavailable")
+		return
+	button.pressed.emit()
+	await _t.runner.simulate_frames(2)
+	SoloHarness.action_confirm(_t.main).resolve(true)
+	await _t.runner.simulate_frames(2)
+
+
+func test_next_round_waits_for_a_standalone_dangerous_test() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var unit := _t.unit("gf", 1, "Guard", 1, 3, -6.0, 0.0)
+	unit.is_activated = true
+	_t.unit("gf", 2, "Scout", 1, 3, 6.0, 0.0).is_activated = true
+	var round_no: int = _t.main.opr_army_manager.current_round
+	var before := CoreActivation.dangerous_core_runs
+	_roll_test(unit, "dangerous")
+	await _wait(func() -> bool: return _rolling or _done)
+	assert_bool(_rolling and not _done).is_true()
+	await _confirm_next_round()
+	assert_bool(_done).is_false()
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(round_no)
+	_notice("Finish the Dangerous terrain test first.")
+	SoloHarness.instant(_t.main)
+	await _wait(func() -> bool: return _done)
+	assert_int(CoreActivation.dangerous_core_runs).is_equal(before + 1)
+	await _t.runner.simulate_frames(8)
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(round_no)
+	await _confirm_next_round()
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(round_no + 1)
