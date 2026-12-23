@@ -1,0 +1,83 @@
+//! Spells that give the ATTACKERS something (`beneficiary: "attackers"`: the record lies on the picked enemy). Every rule such a
+//! spell row names has a reader on the attackers' side, or is named here with the seam that reads it.
+use super::*;
+use crate::acts::CURRENT_RULES_EPOCH;
+use crate::mods::LiveMod;
+
+/// Read outside `ctx_live_vs`: the Quick Shot door (`sim.rs`), the charge verdict (`charge_vs`) and the volley's Indirect mark.
+const READ_ELSEWHERE: [&str; 3] = ["Quick Shot", "Rapid Charge", "Indirect"];
+/// Not read yet, on purpose: only a Regiments book prints it.
+const NOT_YET: [&str; 1] = ["Indirect when Shooting"];
+
+/// Every `(grants_rule, scope)` the shipped spell rows hand to the attackers.
+fn attacker_grants() -> std::collections::BTreeSet<(String, String)> {
+    let mut out = std::collections::BTreeSet::new();
+    for system in ["gf", "gff", "aof", "aofr", "aofs"] {
+        let path = format!("{}/../../assets/solo/spells_mechanics_{system}.json", env!("CARGO_MANIFEST_DIR"));
+        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).expect("the spell rows")).expect("json");
+        for faction in doc["factions"].as_object().expect("factions").values() {
+            for effect in faction["spells"].as_array().expect("spells").iter().map(|s| &s["effect"]) {
+                if effect["beneficiary"] == "attackers" {
+                    if let Some(rule) = effect["grants_rule"].as_str() {
+                        out.insert((rule.to_string(), effect["scope"].as_str().unwrap_or("").to_string()));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A spell record lying on the picked enemy, for whoever attacks it.
+fn on_the_enemy(rule: &str, scope: &str, range_in: i64) -> LiveMod {
+    LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: range_in as _,
+        grants_rule: rule.into(), scope: scope.into(), attackers: true, once: true, game: false, name: "spell".into(),
+    }
+}
+
+#[test]
+fn every_rule_a_spell_hands_to_the_attackers_has_a_reader() {
+    let (st, statics) = buff_line();
+    let read = |st: &State, melee: bool| format!("{:?}", ctx_live_vs(Ctx::default(), &statics, st, 0, 2, melee, CURRENT_RULES_EPOCH));
+    let unread: Vec<String> = attacker_grants()
+        .into_iter()
+        // Unwieldy is the picked unit's own handicap, not the attackers' gain: its row is tested apart.
+        .filter(|(rule, _)| rule != "Unwieldy" && !READ_ELSEWHERE.contains(&rule.as_str()) && !NOT_YET.contains(&rule.as_str()))
+        .filter(|(rule, scope)| {
+            let mut marked = st.clone();
+            marked.buffs[2].push(on_the_enemy(rule, scope, 0));
+            [false, true].iter().all(|&melee| read(&marked, melee) == read(&st, melee))
+        })
+        .map(|(rule, scope)| format!("{rule} [{scope}]"))
+        .collect();
+    assert!(unread.is_empty(), "granted to the attackers and read by nothing: {unread:?}");
+}
+
+/// Clearview Leaves, Eternal Guidance, Cyberspace Vision: +6" for whoever shoots the picked unit, nothing for the picked unit.
+#[test]
+fn a_range_spell_on_the_enemy_lengthens_the_shot_at_it_not_its_own() {
+    use super::melee_landing_gaps::exact_seams;
+    use crate::activation::{step_activation, ActStep, Input};
+    let (mut st, mut statics) = buff_line();
+    statics[2].shoot = vec![gun("Rifle", 1, 24)];
+    st.positions[2] = (0..3).map(|i| [(28.0 + f64::from(i) * 0.02) * IN2M, 0.0, 0.0]).collect();
+    st.buffs[2].push(on_the_enemy("", "shooting", 6));
+    let board = crate::terrain::Terrain::default();
+    let rolls = |unit: &str, at: &str| {
+        let shot = Input::Intent { kind: HOLD, shoot: Some(at.into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
+        let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, ..exact_seams() };
+        matches!(step_activation(&statics, &st, unit, &board, seams, &[Input::Begin, shot], false), ActStep::NeedRoll { .. })
+    };
+    assert_eq!((rolls("a", "b"), rolls("b", "a")), (true, false), "(the attacker reaches the marked unit, the marked unit gains nothing)");
+}
+
+/// Crack Spirits and the like: the picked enemy itself is Unwieldy, so it strikes last when it charges.
+#[test]
+fn an_unwieldy_spell_sits_on_the_picked_unit_itself() {
+    let (mut st, statics) = buff_line();
+    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, ..Seams::default() };
+    st.buffs[2].push(on_the_enemy("Unwieldy", "melee", 0));
+    assert!(charger_strikes_last(&statics, &st, 2, seams), "the picked unit strikes last");
+    assert!(!charger_strikes_last(&statics, &st, 0, seams), "its attacker does not");
+}
