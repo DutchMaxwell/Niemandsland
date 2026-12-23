@@ -132,8 +132,31 @@ pub struct ShotModNote {
 /// `Ctx` unit context — `ctx_for`'s dictionary as a struct. `models`,
 /// `in_cover` and `fatigued` are the DYNAMIC three that `sim::ctx_of`
 /// and `sim::ctx_of_melee` write over the template per call.
+/// One Stealth-family rule of a defender (Machine-Fog, Entrenched, Grounded Evasion ..): what it takes and when it holds.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HitRule {
+    pub name: &'static str,
+    /// To-hit penalty for the enemy; 0 = an empty slot of `Ctx::hit_rules`.
+    pub penalty: i64,
+    /// Inches the shot must exceed (0.0 = any); a charge reads `CHARGE_LONG_RANGE_IN` instead.
+    pub over_in: f64,
+    /// Holds against a charge too.
+    pub charged: bool,
+    /// Holds within 1 in of terrain, against every attack (Grounded Evasion); `near_ok` is the def build's verdict.
+    pub near: bool,
+    pub near_ok: bool,
+    /// Holds while the unit has not activated and moved this round.
+    pub unmoved: bool,
+    /// Holds while the unit has not moved this round (Entrenched).
+    pub still: bool,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Ctx {
+    /// `EPOCH_199_MARK_GRANTS`: `hit_rules` is stamped and every rule in it counts; the single `stealth_alias_*` /
+    /// `stationary_alias_*` winner below stays empty.
+    pub hit_rules_add: bool,
+    pub hit_rules: [HitRule; 4],
     /// G4R3 F-HERO-RANGE (`EPOCH_73_V36`): a joined hero's own nearest gap to the volley target, set at the
     /// volley seam; the resolver's range test reads it in place of the volley distance. `None` = the volley's own.
     pub member_gap_in: Option<f64>,
@@ -167,6 +190,8 @@ pub struct Ctx {
     /// shooting/melee qualifier, so a test any other rule forced keeps it (main.gd's cause branch).
     pub bravery_bonus: i64,
     pub tough: i64,
+    /// `EPOCH_199_MARK_GRANTS`: living-model majority Tough; 0 falls back to `tough`.
+    pub majority_tough: i64,
     pub models: i64,
     /// Rules 3.6 (SHO-09s): the target still has MORE THAN half its models left (a single-model
     /// unit: more than half its Tough). Stamped at the volley/melee seams from the morale lane's
@@ -462,6 +487,8 @@ pub struct Ctx {
     /// `EPOCH_75_TABLE_FIXES` (#2613) — a once-per-game Regeneration entry (`uses_per_game > 0`, Protection Feat)
     /// held ASIDE: `sim::ctx_live` folds it only while the bearer's `feats_used` latch is open. 0 = none.
     pub regen_feat: i64,
+    /// Supplied choice index for this defense only, never persisted.
+    pub protection_choice: Option<usize>,
     /// 29a: the once-per-game ignore rule whose latch is already closed (`sim::ctx_live`): the save says "already used it this game"
     /// where it would have rolled ("" = none, or still open).
     pub regen_feat_spent: &'static str,
@@ -923,6 +950,33 @@ impl Ctx {
         self.act_moved_round != self.round
     }
 
+    /// Take `r` into `hit_rules`; a name already there counts once.
+    pub fn add_hit_rule(&mut self, r: HitRule) {
+        if self.hit_rules.iter().all(|h| h.name != r.name) {
+            let free = self.hit_rules.iter_mut().find(|h| h.penalty == 0);
+            debug_assert!(free.is_some(), "{} finds no free slot", r.name);
+            if let Some(h) = free { *h = r; }
+        }
+    }
+
+    /// The `hit_rules` that hold against this attack. `gap_in`: the shot's distance, or where the charge began (0.0 = no charge).
+    pub fn open_hit_rules(&self, melee: bool, gap_in: f64) -> impl Iterator<Item = &HitRule> + '_ {
+        self.hit_rules.iter().filter(move |h| {
+            let over = if melee && h.over_in > 0.0 { crate::combat::CHARGE_LONG_RANGE_IN } else { h.over_in };
+            let reach = h.unmoved || over <= 0.0 || gap_in > over;
+            h.penalty > 0 && (!h.near || h.near_ok) && (!h.unmoved || self.unmoved_this_round())
+                && (!h.still || self.moved_round != self.round)
+                && if melee { h.near || (h.charged && gap_in > 0.0 && reach) } else { reach }
+                && !(h.name.starts_with("Stealth ") && (self.stealth || self.stealth_grant))   // Stealth Aura / Buff: the same rule
+        })
+    }
+
+    /// From `EPOCH_199_MARK_GRANTS`: what all of the defender's rules take from a strike.
+    pub fn melee_hit_penalty(&self, charge_from_in: f64) -> i64 {
+        i64::from(self.evasive) + i64::from(self.melee_evasion) + i64::from(self.dodge && !self.fatigued)
+            + self.open_hit_rules(true, charge_from_in).map(|h| h.penalty).sum::<i64>()
+    }
+
     /// Army books 3.6.1 (`stealth_alias_unmoved`, stamped `moved_round` / `round`): the alias's gap test becomes the
     /// unit's not-moved state - unmoved opens it at any range (`over_in` 0), moved drops the penalty. No-op otherwise.
     pub fn fold_stealth_alias_unmoved(&mut self) {
@@ -1049,7 +1103,7 @@ impl Ctx {
             // The 3.6 Artillery target keeps its rule and gate, so the note says "most models lack it" as the table does; no penalty applies.
             artillery: self.artillery && self.artillery_target_over_in > 0.0, artillery_target_hit_penalty: d.artillery_target_hit_penalty,
             artillery_target_most_models: d.artillery_target_most_models,
-            stealth: d.stealth, stealth_most_models: d.stealth_most_models, stealth_grant: d.stealth_grant,
+            stealth: d.stealth, stealth_most_models: d.stealth_most_models, stealth_grant: d.stealth_grant, hit_rules: d.hit_rules,
             stealth_alias_penalty: d.stealth_alias_penalty, stealth_alias_over_in: d.stealth_alias_over_in, stealth_alias_name: d.stealth_alias_name,
             stealth_alias_applies_charged: d.stealth_alias_applies_charged, stealth_alias_near_terrain: d.stealth_alias_near_terrain,
             stealth_alias_unmoved: d.stealth_alias_unmoved,
@@ -1062,7 +1116,7 @@ impl Ctx {
             fortified_alias_over_in: d.fortified_alias_over_in, fortified_boost_name: d.fortified_boost_name,
             fortified_alias_name: d.fortified_alias_name, fortified_alias_over9: d.fortified_alias_over9, fortified_notes: d.fortified_notes,
             regeneration: d.regeneration, regen_target: d.regen_target, regen_target_spell: d.regen_target_spell, regen_pending: d.regen_pending,
-            regen_pending_spell: d.regen_pending_spell, regen_pending_notes: d.regen_pending_notes, regen_note: d.regen_note, regen_feat: d.regen_feat, regen_named: d.regen_named, regen_groups: d.regen_groups,
+            regen_pending_spell: d.regen_pending_spell, regen_pending_notes: d.regen_pending_notes, regen_note: d.regen_note, regen_feat: d.regen_feat, protection_choice: d.protection_choice, regen_named: d.regen_named, regen_groups: d.regen_groups,
             regen_names: d.regen_names, regen_gated: d.regen_gated, regen_gate_shut: d.regen_gate_shut, regen_most_name: d.regen_most_name,
             regen_open_name: d.regen_open_name,
             // EPOCH_96_PARITY_BATCH: the strength gate (Decimate) is read as declared, like the Defense above.
@@ -1085,6 +1139,7 @@ impl Ctx {
         self.artillery_target_hit_penalty = d.artillery_target_hit_penalty;
         self.artillery_target_most_models = d.artillery_target_most_models;
         (self.stealth, self.stealth_most_models, self.stealth_grant) = (d.stealth, d.stealth_most_models, d.stealth_grant);
+        self.hit_rules = d.hit_rules;
         (self.stealth_alias_penalty, self.stealth_alias_over_in, self.stealth_alias_name) =
             (d.stealth_alias_penalty, d.stealth_alias_over_in, d.stealth_alias_name);
         (self.stealth_alias_applies_charged, self.stealth_alias_near_terrain, self.stealth_alias_unmoved) =
@@ -2718,6 +2773,23 @@ fn stealth_alias_split_walk(
 /// past the walk — named follow-up, not a silent guess.
 pub(crate) const STEALTH_ALIAS_TERRAIN_WITHIN_IN: f64 = 1.0;
 
+/// `EPOCH_199_MARK_GRANTS`: every Stealth-family rule of the profile, each name once. `skip` and the base an Enhanced form
+/// `upgrades` are out: the Enhanced form pays in their place.
+fn stamp_hit_rules(c: &mut Ctx, reg: &mut Registries, p: &Profile, skip: &str, rules_epoch: u32) {
+    let map = reg.rules_for(&p.game_system);
+    let own: Vec<_> = p.special_rules.iter().map(|r| base_rule_name(r))
+        .filter(|n| !n.is_empty() && n != "Stealth" && n != skip && stealth_family_on(p, n, rules_epoch))
+        .filter_map(|n| map.lookup(&p.faction_folder, &n).filter(|e| e.primitive.as_deref() == Some("Stealth")).map(|e| (n, e)))
+        .collect();
+    for (name, e) in own.iter().filter(|(n, _)| own.iter().all(|(_, o)| o.param_s("upgrades") != n.as_str())) {
+        c.add_hit_rule(HitRule {
+            name: crate::rules::intern(name), penalty: e.param_i("hit_penalty", 0), over_in: e.param_f("over_in", 0.0),
+            charged: e.param_b_or("applies_charged", false), near: e.param_f("terrain_within_in", 0.0) > 0.0, near_ok: false,
+            unmoved: e.param_b("unmoved"), still: e.param_b_or("requires_stationary", false),
+        });
+    }
+}
+
 /// The split's SIBLING fn — the `requires_stationary` members only.
 fn stationary_alias_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (i64, f64, bool, &'static str) {
     let (pen, over, charged, _, name) = stealth_alias_split_walk(reg, p, "", true, rules_epoch);
@@ -3357,15 +3429,13 @@ fn banner_bonus_of(reg: &mut Registries, p: &Profile, rules: &[String], rules_ep
             None => BANNER_MORALE_BONUS,
         });
     }
-    let valiant_ok = rule_on(rules_epoch, EPOCH_73_V36)
-        && rule_on_most_models(p, p.model_count.max(1), "Valiant", false);
     let mut seen: Vec<String> = Vec::new();
     for raw in rules {
         let n = base_rule_name(raw);
         if n.is_empty() || n == "Banner" || seen.contains(&n) {
             continue;
         }
-        if n == "Valiant" && rule_on(rules_epoch, EPOCH_73_V36) && !valiant_ok {
+        if valiant_minority(p, &n, rules_epoch) {
             continue;
         }
         if n == "Battle-Hardened" && battle_hardened_minority(p, rules_epoch) {
@@ -3392,8 +3462,6 @@ fn banner_bonus_of(reg: &mut Registries, p: &Profile, rules: &[String], rules_ep
 fn banner_family_name(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> String {
     let split = rule_on(rules_epoch, EPOCH_75_TABLE_FIXES);
     let map = reg.rules_for(&p.game_system);
-    let valiant_ok = rule_on(rules_epoch, EPOCH_73_V36)
-        && rule_on_most_models(p, p.model_count.max(1), "Valiant", false);
     let (mut best, mut best_name, mut bravery, mut bravery_name) = (0, String::new(), 0, String::new());
     for rules in std::iter::once(&p.special_rules).chain(p.attached_hero_rules.iter()) {
         if has_special_rule(rules, "Banner") && (map.empty || map.has_primitive(&p.faction_folder, "Banner")) {
@@ -3411,7 +3479,7 @@ fn banner_family_name(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> St
             if n.is_empty() || n == "Banner" || seen.contains(&n) {
                 continue;
             }
-            if n == "Valiant" && rule_on(rules_epoch, EPOCH_73_V36) && !valiant_ok {
+            if valiant_minority(p, &n, rules_epoch) {
                 continue;
             }
             seen.push(n.clone());
@@ -3454,6 +3522,7 @@ fn banner_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (i64
 
 fn banner_and_hold(reg: &mut Registries, p: &Profile, epoch: u32) -> bool {
     rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && rule_on_most_models(p, p.model_count.max(1), "Hold the Line", false)
         && ["Banner", "Hold the Line"].iter().all(|n| {
             reg.rules_for(&p.game_system).has_primitive(&p.faction_folder, n)
                 && std::iter::once(&p.special_rules).chain(&p.attached_hero_rules).any(|r| has_special_rule(r, n))
@@ -3474,8 +3543,20 @@ fn bravery_aura_share(reg: &mut Registries, p: &Profile) -> i64 {
 }
 
 /// MOR-09 Valiant — Banner-primitive family names behind the distance gate.
-/// The two 3.5 spellings have no most-models clause.
 const VALIANT_FAMILY: [&str; 3] = ["Valiant", "Hold the Line", "Hive Bond"];
+
+/// Each 3.6.1 rule needs a majority of its own carriers, even alongside a Banner.
+fn valiant_needs_most(name: &str, epoch: u32) -> bool {
+    match name {
+        "Valiant" => rule_on(epoch, EPOCH_73_V36),
+        "Hive Bond" | "Hold the Line" | "Battle-Hardened" => rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS),
+        _ => false,
+    }
+}
+
+fn valiant_minority(p: &Profile, name: &str, epoch: u32) -> bool {
+    valiant_needs_most(name, epoch) && !rule_on_most_models(p, p.model_count.max(1), name, false)
+}
 
 /// The skirmish books' Battle-Hardened reads word for word like Valiant in 3.6.1 ("as long as they haven't activated and
 /// moved during their activation this round, they get +1 to Morale Test rolls"): from the skirmish catalogue epoch it joins
@@ -3495,26 +3576,21 @@ fn battle_hardened_name(rules_epoch: u32) -> Option<&'static str> {
     rule_on(rules_epoch, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE).then_some("Battle-Hardened")
 }
 
-/// The Valiant-family share of one member's banner bonus: the MAX
-/// `morale_bonus` over the carried family names, "Valiant" majority-gated.
+/// The largest eligible Valiant-family bonus carried by this member.
 fn valiant_bonus_of(reg: &mut Registries, p: &Profile, rules: &[String], rules_epoch: u32) -> i64 {
-    let most = rule_on_most_models(p, p.model_count.max(1), "Valiant", false);
-    let bh_most = rule_on_most_models(p, p.model_count.max(1), "Battle-Hardened", false);
-    valiant_bonus_with(reg, p, rules, rules_epoch, most, bh_most)
+    valiant_bonus_with(reg, p, rules, rules_epoch, |name| rule_on_most_models(p, p.model_count.max(1), name, false))
 }
 
-/// `valiant_bonus_of` with the caller's own counts of "most models carry Valiant" / "... Battle-Hardened" (the table
-/// counts each living joined hero as one model, `table_on_most`).
+/// The table counts only living members. A joined hero counts as one model.
 fn valiant_bonus_with(
-    reg: &mut Registries, p: &Profile, rules: &[String], rules_epoch: u32, valiant_most: bool, bh_most: bool,
+    reg: &mut Registries, p: &Profile, rules: &[String], rules_epoch: u32, most: impl Fn(&str) -> bool,
 ) -> i64 {
     let map = reg.rules_for(&p.game_system);
-    let valiant_ok = rule_on(rules_epoch, EPOCH_73_V36) && valiant_most;
     let mut best = 0;
     for name in VALIANT_FAMILY.iter().copied().chain(battle_hardened_name(rules_epoch)) {
         if !has_special_rule(rules, name) { continue; }
-        if name == "Valiant" && rule_on(rules_epoch, EPOCH_73_V36) && !valiant_ok { continue; }
-        if name == "Battle-Hardened" && battle_hardened_minority_with(rules_epoch, bh_most) { continue; }
+        if valiant_needs_most(name, rules_epoch) && !most(name) { continue; }
+        if name == "Battle-Hardened" && battle_hardened_minority_with(rules_epoch, most(name)) { continue; }
         if let Some(e) = map.lookup(&p.faction_folder, name) {
             if e.primitive.as_deref() == Some("Banner") {
                 best = best.max(e.param_i("morale_bonus", 0));
@@ -4400,8 +4476,12 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     };
     // Wave 4 (port-entrenched) — below the FROZEN gate the OLD unconditional
     // fold stays byte-identical; AT 7 the walk splits (main.gd:5694-5702).
+    let mut hit = Ctx { hit_rules_add: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), ..Default::default() };
     let (stealth_alias_penalty, stealth_alias_over_in, stealth_alias_applies_charged, stealth_alias_near_terrain, stealth_alias_name, stationary_alias_penalty, stationary_alias_over_in, stationary_alias_name) =
-        if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
+        if hit.hit_rules_add {
+            stamp_hit_rules(&mut hit, reg, p, if machine_fog_boost { "Machine-Fog" } else if empyrean_spirit_boost { "Empyrean Spirit" } else { "" }, rules_epoch);
+            Default::default()
+        } else if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
             let skip = if machine_fog_boost { "Machine-Fog" }
                 else if empyrean_spirit_boost { "Empyrean Spirit" } else { "" };
             let (ap, ao, ac, near, an) = stealth_alias_split_walk(reg, p, skip, false, rules_epoch);
@@ -4641,6 +4721,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
             }),
         bravery_bonus,
         tough: unit_rating(&p.special_rules, "Tough").max(1),
+        majority_tough: 0,
         models: 1, // placeholder; `_ctx_of` always writes the snapshot's alive
         above_half_strength: false,
         shaken_or_fatigued: false,
@@ -4695,6 +4776,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         stealth_most_models: stealth_family_on(p, "Stealth", rules_epoch)
             && !rule_on_all_models(p, "Stealth"),
         stealth_grant: false,
+        hit_rules_add: hit.hit_rules_add,
+        hit_rules: hit.hit_rules,
         stealth_alias_penalty,
         stealth_alias_over_in,
         stealth_alias_name,
@@ -4824,6 +4907,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         regen_pending_notes: regen_targets.9,
         regen_note: "",
         regen_feat: regen_targets.6,
+        protection_choice: None,
         regen_feat_spent: "",
         regen_gate_over_in: regen_targets.4,
         regen_gate_unmoved: (regen_targets.4 > 0.0 || !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) && {
@@ -7680,6 +7764,16 @@ fn stamp_bloodthirsty_named(
     }
 }
 
+/// Takedown Shot and Strike (v3.6.1) give X attacks in one group. An upgrade
+/// or grant can carry the rating alongside an unrated copy of the same rule.
+fn takedown_attacks(p: &Profile, name: &str, rules_epoch: u32) -> Option<i64> {
+    let rated = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    p.special_rules.iter().chain(&p.item_grants)
+        .filter(|r| base_rule_name(r) == name)
+        .map(|r| if rated { crate::rules::rule_rating(r, 1).max(1) } else { 1 })
+        .max()
+}
+
 /// Wave 4 follow-up (port-takedown-strike) — the once-per-game bonus melee
 /// attack "Takedown Strike" (gf x5 / aof x7, primitive `Takedown` with
 /// `extra_attack_q: 2, ap: 2, uses_per_game: 1`; the printed text adds
@@ -7697,19 +7791,18 @@ fn stamp_bloodthirsty_named(
 /// landing path resolves it, and `limited: true` so the EXISTING
 /// `limited_used` once-per-game ledger spends it by name — the exact
 /// "limited_used shape" the dice.rs doc note asks for, never a flat
-/// always-on stamp (#489's over-credit). One bonus attack per bearer even
-/// if a book duplicates the rule (the append runs once). Behind the FROZEN
-/// `EPOCH_7_TABLE_RULES` only — a record below 7 keeps the melee array as
+/// always-on stamp (#489's over-credit). One bonus group per bearer even
+/// if a book duplicates the rule (the append runs once). Added at
+/// `EPOCH_7_TABLE_RULES` — a record below 7 keeps the melee array as
 /// the weapons built it and replays byte-exact.
 fn stamp_takedown_strike_named(
     reg: &mut Registries,
     p: &Profile,
     melee: &mut Vec<ShootProfile>,
     name: &str,
+    rules_epoch: u32,
 ) {
-    if !has_exact_rule(&p.special_rules, name) && !has_exact_rule(&p.item_grants, name) {
-        return;
-    }
+    let Some(attacks) = takedown_attacks(p, name, rules_epoch) else { return };
     let map = reg.rules_for(&p.game_system);
     let Some(e) = map.lookup(&p.faction_folder, name) else {
         return;
@@ -7723,7 +7816,7 @@ fn stamp_takedown_strike_named(
     }
     melee.push(ShootProfile {
         name: name.to_string(),
-        attacks: 1,
+        attacks,
         count: 1,
         ap: e.param_i("ap", 2),
         deadly: e.param_i("deadly", 3),
@@ -7752,8 +7845,8 @@ fn stamp_takedown_strike_named(
 /// (`State.feats_used`), spent by the volley seam (sim.rs), not by the
 /// Limited shape. The latch lives in runtime state, never in statics
 /// (unit.rs:794's dead-data rule) — the stamp only carries the params.
-/// One bonus attack per bearer even if a book duplicates the rule (the
-/// append runs once). Behind the FROZEN `EPOCH_7_TABLE_RULES` only — a
+/// One bonus group per bearer even if a book duplicates the rule (the
+/// append runs once). Added at `EPOCH_7_TABLE_RULES` — a
 /// record below 7 keeps the shoot array as the weapons built it and
 /// replays byte-exact.
 fn stamp_takedown_shot_named(
@@ -7761,10 +7854,9 @@ fn stamp_takedown_shot_named(
     p: &Profile,
     shoot: &mut Vec<ShootProfile>,
     name: &str,
+    rules_epoch: u32,
 ) {
-    if !has_exact_rule(&p.special_rules, name) && !has_exact_rule(&p.item_grants, name) {
-        return;
-    }
+    let Some(attacks) = takedown_attacks(p, name, rules_epoch) else { return };
     let map = reg.rules_for(&p.game_system);
     let Some(e) = map.lookup(&p.faction_folder, name) else {
         return;
@@ -7778,7 +7870,7 @@ fn stamp_takedown_shot_named(
     }
     shoot.push(ShootProfile {
         name: name.to_string(),
-        attacks: 1,
+        attacks,
         count: 1,
         // The table's synthetic shot carries "reach": 9999.0 (main.gd:3101)
         // — in range at any board distance, its own range gate never refuses.
@@ -9160,7 +9252,7 @@ impl UnitStatic {
         // A record below epoch 7 keeps the melee array as the weapons built
         // it and replays byte-exact.
         if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-            stamp_takedown_strike_named(reg, p, &mut melee, "Takedown Strike");
+            stamp_takedown_strike_named(reg, p, &mut melee, "Takedown Strike", rules_epoch);
         }
         // FEAT PR 2 (docs/archive/plans/FEAT_DESIGN_2026-09-08.md §4), gated on the
         // FROZEN `EPOCH_7_TABLE_RULES`: "Takedown Shot" is the once-per-game
@@ -9168,7 +9260,7 @@ impl UnitStatic {
         // `stamp_takedown_shot_named`. A record below epoch 7 keeps the
         // shoot array as the weapons built it and replays byte-exact.
         if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-            stamp_takedown_shot_named(reg, p, &mut shoot, "Takedown Shot");
+            stamp_takedown_shot_named(reg, p, &mut shoot, "Takedown Shot", rules_epoch);
         }
         // Boostbases wave (rules-wave4-boostbases), gated on the FROZEN
         // `EPOCH_6_TABLE_RULES`: "Mischievous Boost" is the Bane family's
@@ -9794,7 +9886,6 @@ pub fn captured_morale(
 ) -> (i64, String) {
     reg.set_rules_epoch(epoch);
     let split = rule_on(epoch, EPOCH_73_V36);
-    let valiant = !split || table_on_most(host, heroes, "Valiant");
     let (mut banner, mut hold) = (false, false);
     let mut best = (0, String::from("Banner"));
     let mut bravery = (0, String::new());
@@ -9810,7 +9901,7 @@ pub fn captured_morale(
             }
         }
         for (name, params, _) in table_hits(reg, p, "Banner") {
-            if name == "Banner" || (name == "Valiant" && !valiant) {
+            if name == "Banner" || (valiant_needs_most(&name, epoch) && !table_on_most(host, heroes, &name)) {
                 continue;
             }
             let bonus = table_param_i(&params, "morale_bonus").unwrap_or(0);
@@ -10047,13 +10138,11 @@ pub fn table_unit_facts(reg: &mut Registries, host: &TableMember, heroes: &[Tabl
     } else {
         0
     };
-    // Valiant's and Battle-Hardened's "if most models in this unit have this rule": each living joined hero one model.
-    let valiant_most = table_on_most(host, heroes, "Valiant");
-    let bh_most = table_on_most(host, heroes, "Battle-Hardened");
+    let most = |name: &str| table_on_most(host, heroes, name);
     let (mut valiant_bonus, mut morale_rating) = (0, 0);
     for m in std::iter::once(host).chain(heroes.iter()).filter(|m| m.alive > 0) {
         let mp = &m.p;
-        valiant_bonus = valiant_bonus.max(valiant_bonus_with(reg, mp, &mp.special_rules, rules_epoch, valiant_most, bh_most));
+        valiant_bonus = valiant_bonus.max(valiant_bonus_with(reg, mp, &mp.special_rules, rules_epoch, most));
         morale_rating = morale_rating.max(morale_rating_of(reg, mp, &mp.special_rules));
     }
     TableUnitFacts {

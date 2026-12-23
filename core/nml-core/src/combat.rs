@@ -651,6 +651,11 @@ pub fn conditional_ap_bonus_vs(
     if cond_met(c, t, is_charging, dist_in, melee) { c.ap_bonus } else { 0 }
 }
 
+/// Widened Bane save re-roll floor (`Obliterate`, `Reap`, `Fragment`): 4-6 at 199, 5-6 below.
+pub fn widened_save_from(e: u32) -> i64 { if rule_on(e, crate::acts::EPOCH_199_MARK_GRANTS) { 4 } else { 5 } }
+/// Self-wounds per unmodified 1 on a `Hazardous` weapon or spell (`Blast(X)`/`Deadly(X)` -> X, else 1).
+pub fn hazardous_wounds_per_one(blast: i64, deadly: i64) -> i64 { blast.max(deadly).max(1) }
+
 /// The ONE target-condition test both 3.6 legs share: the conditional-AP match
 /// above and the save re-roll window (`dice.rs` `save_batch`). A re-roll entry
 /// names no range knobs, so its `CondAp` leaves `over_in`/`within_in` at 0.0
@@ -706,7 +711,7 @@ impl CondApTarget {
     /// The target as the dice and EV folds see it, shot at with a `weapon_range_in` weapon.
     pub fn of(def: &Ctx, weapon_range_in: f64) -> Self {
         Self {
-            tough: def.tough.max(1),
+            tough: if def.majority_tough > 0 { def.majority_tough } else { def.tough.max(1) },
             defense: def.defense,
             weapon_range_in,
             shooter_held: false,
@@ -721,7 +726,7 @@ impl CondApTarget {
 /// [`conditional_ap_bonus_vs`] without a weapon range: the melee leg and the
 /// granted conditions, whose legs never measure one.
 pub fn conditional_ap_bonus(c: &CondAp, target_tough: i64, target_defense: i64, is_charging: bool, dist_in: f64, melee: bool) -> i64 {
-    let t = CondApTarget { tough: target_tough, defense: target_defense, weapon_range_in: 0.0, shooter_held: false, above_half_strength: false, shaken_or_fatigued: false, near_terrain: false, attacker_closest: false };
+    let t = CondApTarget { tough: target_tough, defense: target_defense, ..Default::default() };
     conditional_ap_bonus_vs(c, &t, is_charging, dist_in, melee)
 }
 
@@ -831,6 +836,7 @@ pub(crate) fn profile_ev_with_regen(
                 def.stealth_alias_applies_charged,
                 if v36 { dist_in } else { 0.0 },
             );
+            let enemy_mod = if def.hit_rules_add { -def.melee_hit_penalty(dist_in) } else { enemy_mod };
             let mut melee_mod = enemy_mod + att.hit_mod;
             // EV/tray split (found by #489, caveat 4): `p.unstoppable_ev` folds
             // in the unit-level prefix scan the EV imagination itself does
@@ -891,7 +897,8 @@ pub(crate) fn profile_ev_with_regen(
             target_pen,
         )
             // EPOCH_73_V36 — the volley's Aircraft -N, inside the same clamp.
-            - def.aircraft_hit_penalty;
+            - def.aircraft_hit_penalty
+            - def.open_hit_rules(false, dist_in).map(|h| h.penalty).sum::<i64>();
         let enemy_mod = if v36_target_art && target_art && dist_in > def.artillery_target_over_in {
             enemy_mod - target_pen
         } else {

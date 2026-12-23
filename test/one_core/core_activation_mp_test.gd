@@ -947,9 +947,8 @@ func test_a_second_end_press_during_the_dice_is_swallowed() -> void:
 
 
 
-## A Charge declaration has no place on the core's step path yet (it would refuse "not on the step path yet" and trap the
-## unit open): the End is not taken and ends the activation as before.
-func test_the_card_end_of_a_charge_declaration_ends_as_before() -> void:
+## A move under Charge that ends without a charge is a Rush: the core takes the End and the activation ends.
+func test_the_card_end_of_a_charge_declaration_is_taken_as_a_rush() -> void:
 	_room()
 	var u := _squad(1, "Rifles", 0.0)
 	_plain(2, "Guards", 18.0)
@@ -958,6 +957,7 @@ func test_the_card_end_of_a_charge_declaration_ends_as_before() -> void:
 	await _drag_east(u, 5.0)
 	await _main.radial_menu_controller.card_end_activation(u)
 	assert_bool(u.is_activated).override_failure_message("the Charge End was refused").is_true()
+	assert_bool(CoreActivation.resolved_by_core(_main, u)).override_failure_message("the core did not take the End").is_true()
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
 	assert_array(_main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains("step path"))).is_empty()
 

@@ -37,6 +37,20 @@ use super::*;
         }
     }
 
+    // "Once per activation" rules (Spell Drain, the Marks) lock on the round in the core: a second activation in the
+    // same round opens that lock again, for the unit and its joined heroes. Below 199 the lock stays, as recorded.
+    #[test]
+    fn a_second_activation_opens_the_once_per_activation_lock_from_199() {
+        for epoch in [198, 199] {
+            let (mut st, _) = second_wind_armies(epoch, [0, 0]);
+            Rc::make_mut(&mut st.attached)[0] = vec![1];
+            st.vs_mark_round = vec![1; 6];
+            spend_second_wind(&mut st, 0, epoch);
+            let opened = if epoch == 199 { -1 } else { 1 };
+            assert_eq!(&st.vs_mark_round[..3], &[opened, opened, 1], "unit, joined hero, another unit at epoch {epoch}");
+        }
+    }
+
     #[test]
     fn second_wind_replays_each_armys_recorded_uses() {
         for uses in [[1, 0], [0, 1]] {

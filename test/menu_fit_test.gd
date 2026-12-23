@@ -131,3 +131,27 @@ func test_a_capped_sheet_follows_the_ui_scale() -> void:
 	assert_vector(at_one).is_equal(Vector2(1340, 840))
 	var visible := Vector2(1920, 1080) / 2.0
 	assert_vector(at_two).is_equal(visible - Vector2(48, 48))
+
+
+func test_every_capped_sheet_follows_the_ui_scale_not_only_the_first() -> void:
+	var root := get_tree().root
+	var kept := [root.size, root.content_scale_factor]
+	root.size = Vector2i(1920, 1080)
+	root.content_scale_factor = 1.0
+	var sheets: Array[PanelContainer] = []
+	for i in 2:
+		var sheet: PanelContainer = auto_free(PanelContainer.new())
+		sheet.custom_minimum_size = Vector2(1340, 840)
+		root.add_child(sheet)
+		MenuFit.cap(sheet)
+		sheets.append(sheet)
+	await _settle()
+	root.content_scale_factor = 2.0
+	await _settle()
+	var got := sheets.map(func(s: PanelContainer) -> Vector2: return s.custom_minimum_size)
+	root.content_scale_factor = kept[1]
+	root.size = kept[0]
+	for sheet in sheets:
+		sheet.get_parent().remove_child(sheet)
+	var capped := Vector2(1920, 1080) / 2.0 - Vector2(48, 48)
+	assert_array(got).is_equal([capped, capped])

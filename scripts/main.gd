@@ -3830,6 +3830,8 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 	if unit == null or opr_army_manager == null \
 			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or CoreActivation.replacing(unit):
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in
+	if CoreActivation.result_pending(self, unit):
+		return true
 	# One-core P3 step 34 (N2 b): a move-path unit's drop inside its open activation is re-checked by the core at the
 	# declared mode. A unit that already shot this round keeps the shot lock below.
 	if (int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
@@ -3901,6 +3903,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
 		return false
+	if CoreActivation.result_pending(self):
+		return true
 	_ensure_solo_controller()   # an agreed online room (no AI seat) has none until its first attack or round end
 	var core: Object = solo_controller._core_node_ready() if solo_controller != null else null
 	if core == null:
@@ -7899,10 +7903,10 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		var c: Dictionary = ask["choice"]
 		var option: String = await _solo_choice_local(unit, str(c.get("id", "")), c.get("options", []), int(c.get("wounds", 0)), c.get("ctx", {}))
 		faces = [option] if not option.is_empty() else []
-	elif ask.has("reinforce"):
-		# The copy of OUR unit that another machine's round-start beat brings back: OUR player places it.
+	elif ask.has("reinforce") or ask.has("rule_unit"):
+		# Another machine brings back (Reinforcement) or creates (Split) a unit of OUR unit: OUR player places it.
 		faces = []
-		for p in await _reinforcement_pick_spots(unit, ask["reinforce"], false):
+		for p in (await _reinforcement_pick_spots(unit, ask["reinforce"], false) if ask.has("reinforce") else await _solo_rule_unit_ask(ask["rule_unit"])):
 			faces.append_array([(p as Vector3).x, (p as Vector3).y, (p as Vector3).z])
 		if faces.is_empty():
 			faces = ["decline"]   # OUR player declined to place the copy
@@ -9593,6 +9597,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	unit = _solo_combat_unit(unit)   # X1: a joined caster hero casts as part of its host unit
 	if unit == null or _solo_is_ai_unit(unit):
 		return
+	if CoreActivation.result_pending(self):
+		return
 	# Rules 3.6.1 p. 1: one activation per unit per round — the core's activation-order answer (same as solo_begin_targeting).
 	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
 	var activation_refusal: String = CoreActivation.rules_core().targeting_refusal(
@@ -9711,7 +9717,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
 		CoreActivation.hold_human_cast(self, unit, {"targets": targets})
 		return
-	if CoreActivation.cast_pending(self, unit):
+	if CoreActivation.result_pending(self):
 		return
 	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
@@ -11518,17 +11524,18 @@ func _reinforcement_pick_spots(original: GameUnit, radii: Array, ai: bool, door_
 	return await _reinforcement_human_ghost(original, radii, trect, margin_m, blockers, auto_spots)
 
 
-## Another human's copy: ask its owner's machine to place it (`ask["reinforce"]` = the base radii; the answer is the
-## spots, three floats each). A vacant seat or no answer within the seam's bound lands it on the automatic spots.
-func _reinforcement_owner_spots(original: GameUnit, radii: Array, auto_spots: Array) -> Array:
+## Another human's copy or new unit: ask its owner's machine to place it (`ask["reinforce"]` = the base radii,
+## `ask["rule_unit"]` = `_solo_rule_unit_ask`'s list; the answer is the spots, three floats each). A vacant seat or no
+## answer within the seam's bound lands it on the automatic spots.
+func _reinforcement_owner_spots(original: GameUnit, data: Array, auto_spots: Array, key := "reinforce") -> Array:
 	var owner_peer := _solo_peer_for_slot(unit_owner_slot(original.unit_properties))
 	if owner_peer == 0:
 		return auto_spots
 	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for %s — places the returning %s" % [
-			_solo_owner_name(original), original.get_name()], true)
+		battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for %s — places %s %s" % [
+			_solo_owner_name(original), "the returning" if key == "reinforce" else "the new unit of", original.get_name()], true)
 	var reply: Dictionary = await _owner_request(owner_peer, {"unit": original.unit_id, "kind": "place", "count": 0,
-		"target": 0, "purpose": "Reinforcement placement", "ask": {"reinforce": radii}})
+		"target": 0, "purpose": "Reinforcement placement" if key == "reinforce" else "New unit placement", "ask": {key: data}})
 	var faces: Array = reply.get("faces", [])
 	if bool(reply.get("done", false)) and faces == ["decline"]:
 		return []   # the owner declined: the return is lost (a network failure keeps the automatic spot instead)
@@ -12912,7 +12919,7 @@ func _on_next_round() -> void:
 func _do_next_round(asked_in := 0) -> void:
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
-	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.attack_pending(self):
+	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self):
 		return
 	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
@@ -13618,7 +13625,7 @@ func _on_movement_cap_pressed(mode: int) -> void:
 	if gu != null and object_manager._is_dragging:
 		_update_movement_cap_display()   # one-core P3 step 33, O11 (a): a press during a drag is ignored
 		return
-	if gu != null and CoreActivation.has_moved(self, gu):   # step 33: a switch after a model moved resets, after a yes
+	if gu != null and CoreActivation.has_moved(self, gu, CoreActivation.back_rows(gu)):   # step 33: a switch after a model moved resets, after a yes
 		var ok: bool = await _solo_ask("Change movement mode?",
 			"Changing the movement mode puts %s back where it started this activation. Continue?" % gu.get_name(),
 			"Reset and switch", "Keep")
@@ -16278,6 +16285,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_rpc_request_cancelled(int(payload.get("req", 0)), str(payload.get("rs", "")))
 	elif type == "coordinate_activation" and payload is Dictionary:
 		_receive_coordinate(payload, _from_peer)
+	elif type == "redeploy_step" and payload is Dictionary:
+		_redeploy_setup.apply_remote(self, payload, _from_peer)
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_mismatch" and payload is Dictionary:
@@ -16289,7 +16298,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_DIE \
 			or type == DeploymentRollOff.CMD_RESULT:
 		_roll_off_wire().on_command(type, payload, _from_peer)
-	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary and _online_turn_room():
+	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary:
 		var seat := 1 if _from_peer == 1 else _slot_for_peer(_from_peer)
 		if seat == 3 - _roll_off_my_slot() and opr_army_manager.is_deployment_phase():
 			var panel := _aura_picks_before_deployment()
@@ -16429,6 +16438,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	# #673 co-op: late joiners adopt the host's (broadcast-synced) AI-slot designation on join.
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
+	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and not _roll_off.result.is_empty() and opr_army_manager.is_deployment_phase():
 		state["roll_off"] = _roll_off.result   # a late or rejoining guest sees the dice and the winner, not the button
 	if _solo_game_finished:
@@ -16600,6 +16610,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# as the host's live result frame, so the guest shows the host's dice and its button names the winner.
 	if state.get("roll_off") is Dictionary:
 		_roll_off_wire().on_command(DeploymentRollOff.CMD_RESULT, state["roll_off"], 1)
+	_redeploy_setup.restore(state.get("redeploy", []))   # after the phase above, whose change resets it
 	# plan 1.4: a plain join clamps to Manual locally (the host clamped the newcomer already). A rejoin
 	# is the exception: the host re-sends the agreed level right after this push, and that restore may
 	# have landed while this async sync was rebuilding (#1873) — then the tail must not undo it.
@@ -18277,12 +18288,12 @@ func _deployment_gate_refuses_start() -> bool:
 			_table_warn_deployment(own)
 			_vanguard.settle(own)
 		_set_aside_offtable_ambush()   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
-		# two humans: the books' Re-Deployment is answered before the game starts (the engine's tables; host only online for now)
+		# the books' Re-Deployment is answered before the game starts (the engine's tables): two humans at one screen or online,
 		# against the computer once every unit of both sides stands (the books: after all other units are deployed)
 		var all_down: bool = solo_controller != null and solo_controller.deploy_pending() + solo_controller.deploy_scouts_pending() == 0
-		if slot < 0 and ((solo_ai_slots.is_empty() and _solo_engine_automatic()) or (not solo_ai_slots.is_empty() and all_down)):
+		if (solo_ai_slots.is_empty() and _solo_engine_automatic()) or (slot < 0 and not solo_ai_slots.is_empty() and all_down):
 			_ensure_solo_controller()
-			if _redeploy_setup.refuses_start(self):
+			if _redeploy_setup.refuses_start(self, slot):
 				return true
 		return false
 	var message: String
@@ -20090,7 +20101,8 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 	if profile == null:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s profile is unavailable" % [rule, unit_name], true)
 		return false
-	var interactive := not _solo_batch and not _solo_is_ai_unit(carrier) and DisplayServer.get_name() != "headless"
+	var remote := not (_solo_is_ai_unit(carrier) or _solo_i_own_unit(carrier))   # Split online: the owner decides
+	var interactive := not (remote or _solo_batch or _solo_is_ai_unit(carrier)) and DisplayServer.get_name() != "headless"
 	if interactive and not await _solo_confirm_rule_unit(rule, unit_name, count):
 		return false
 	var radius := float(maxi(profile.base_size_round, maxi(profile.base_width_mm, profile.base_depth_mm))) * 0.0005
@@ -20114,6 +20126,8 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 		return false
 	if interactive:
 		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds)
+	elif remote:
+		positions = await _reinforcement_owner_spots(carrier, [rule, unit_name, count, shape, zone, blockers, bounds, positions], positions, "rule_unit")
 	# A lethal regiment hit has already decided the casualty. Its last model still
 	# blocks space above until Split finishes and the pool takes the final wound.
 	var approved: Dictionary = CoreActivation.rules_core().rule_unit_creation({
@@ -20198,6 +20212,14 @@ func _solo_spawn_profile_stamp(carrier: GameUnit, raw: String) -> Dictionary:
 
 func _solo_confirm_rule_unit(rule: String, unit_name: String, count: int) -> bool:
 	return await _solo_ask(rule, "Place %s [%d]?" % [unit_name, count], "OK", "Cancel")
+
+
+## The owner's half of a new unit another machine creates: the same card and ghost (headless: the asker's spots).
+## `q` = [rule, unit name, count, shape, zone, blockers, bounds, the asker's spots]; [] = declined.
+func _solo_rule_unit_ask(q: Array) -> Array:
+	if not await _solo_confirm_rule_unit(q[0], q[1], q[2]):
+		return []
+	return q[7] if DisplayServer.get_name() == "headless" else await _solo_rule_unit_ghost(q[3], q[4], q[5], q[6])
 
 
 func _solo_rule_unit_shape(count: int, radius: float) -> Array:

@@ -29,6 +29,8 @@ use crate::activation::{CastInput, ConsolidatePlan};
 #[cfg(test)]
 use crate::combat::modified_hit_target;
 pub(crate) mod versatile_defense;
+mod feat;
+pub use feat::Feat;
 use crate::acts::{rule_on, EPOCH_73_V36};
 use crate::combat::{
     cond_ap_why, cond_met, conditional_ap_bonus, conditional_ap_bonus_vs, covered_defense, deadly_multiplier, fortified_ap, guarded_defense, hit_ev, CondApTarget,
@@ -2358,6 +2360,10 @@ pub(crate) fn resolve_volley_with_pick_label(
                 ));
             }
         }
+        if let Some(h) = def.open_hit_rules(false, mod_dist_in).find(|h| h.still).filter(|_| !ent_fired) {
+            ent_fired = true;
+            out.log.push(format!("[{}] -{} to hit over {:.0}\" vs {def_owner}: unmoved this round", h.name, h.penalty, h.over_in));
+        }
         // SHO-05 (rules 3.6): the shooter's own +1 needs a Hold and a target past
         // `shooter_over_in`; both stamp 0/false below EPOCH_73_V36, so older
         // epochs keep the shared over-9" gate alone.
@@ -2408,7 +2414,8 @@ pub(crate) fn resolve_volley_with_pick_label(
             + upr_hit
             // EPOCH_73_V36 — rules 3.6: a shot at an Aircraft is -N to hit,
             // inside the Unstoppable clamp (an enemy-side negative modifier).
-            - def.aircraft_hit_penalty;
+            - def.aircraft_hit_penalty
+            - def.open_hit_rules(false, mod_dist_in).map(|h| h.penalty).sum::<i64>();
         if v36_target_art && target_art && mod_dist_in > def.artillery_target_over_in {
             m -= target_pen;
             if !target_art_fired {
@@ -2672,7 +2679,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         if p.hazardous {
             let ones = faces.iter().filter(|&&f| f == 1).count() as i64;
             if ones > 0 {
-                out.hazardous_self.push((sh.owner.to_string(), p.name.clone(), ones, p.blast.max(p.deadly).max(1), roll_mark));
+                out.hazardous_self.push((sh.owner.to_string(), p.name.clone(), ones, crate::combat::hazardous_wounds_per_one(p.blast, p.deadly), roll_mark));
             }
             out.mark("hazardous");
         }
@@ -2697,12 +2704,9 @@ pub(crate) fn resolve_volley_with_pick_label(
         // (rules-must-log, the table's own log line at main.gd:17026-17028,
         // the melee fold's Takedown Strike leg shape).
         if p.extra_attack_q > 0 {
-            out.log.push(format!(
-                "{}: {} makes one extra attack at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
-                p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly));
-            say_rule(tray, "takedown_bonus", att.side, || format!(
-                "{}: {} makes one extra attack at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
-                p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly));
+            let line = takedown_bonus_line(p, sh, n);
+            out.log.push(line.clone());
+            say_rule(tray, "takedown_bonus", sh.att.side, || line);
         }
         // Count fixed hits or successful Quality Tests (GF Core Rules v3.6.1 p. 1, Shooting).
         let mut hits = p.fixed_hits.unwrap_or_else(|| faces_to_hits(&faces, count_target as u8) as i64);
@@ -3437,7 +3441,8 @@ pub(crate) fn ignore_batch(
     if pool.max(0) + bypass > 0 && def.regeneration && !def.regen_most_name.is_empty() {
         say_rule(tray, "ignore", def.side, || format!("{def_owner} — {}: most models carry it, so a joined hero without it does not switch it off", def.regen_most_name));
     }
-    if !def.groups_valid() {
+    let protection = def.protection_choice.filter(|_| def.regen_feat > 0 && def.regeneration);
+    if protection.is_none() && !def.groups_valid() {
         // One group: its own name when the static stamp holds exactly one, else a granted Regeneration (the Aura / Medical Training forms).
         let mut live = def.regen_groups.iter().zip(def.regen_names).filter(|(t, _)| **t > 0 && **t == def.regen_target);
         let name = match (live.next(), live.next()) {
@@ -3455,12 +3460,21 @@ pub(crate) fn ignore_batch(
         }
         return bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
     }
-    let others: Vec<String> = def.regen_groups.iter().zip(def.regen_names).enumerate().filter(|(i, (t, _))| *i > 0 && **t > 0).map(|(_, (_, n))| display_ignore_name(n)).collect();
+    // Keep every ordinary slot. The optional group joins after Regeneration,
+    // when bypass wounds return and only wounds still needing a roll remain.
+    let groups = || def.regen_groups.iter().copied().zip(def.regen_names).take(1)
+        .chain(protection.map(|_| (def.regen_feat, Feat::Protection.name())))
+        .chain(def.regen_groups.iter().copied().zip(def.regen_names).skip(1));
+    let use_protection = protection.and_then(|i| tray.feed()?.free_choices.get(i))
+        .is_some_and(|c| c.answer.as_deref() == Some("use"));
+    let others: Vec<String> = groups().skip(1)
+        .filter(|(t, n)| *t > 0 && (protection.is_none() || *n != Feat::Protection.name() || use_protection))
+        .map(|(_, n)| display_ignore_name(n)).collect();
     // no group named Regeneration: the bypass wounds that already joined the pool are the ones the first group announces
     let announce = if def.regen_groups[0] > 0 { bypass } else { joined };
     let mut pool = pool.max(0);
     let mut joined = false;
-    for (slot, (&target, name)) in def.regen_groups.iter().zip(def.regen_names).enumerate() {
+    for (slot, (target, name)) in groups().enumerate() {
         if target <= 0 {
             continue;
         }
@@ -3470,10 +3484,18 @@ pub(crate) fn ignore_batch(
             }
         } else if !joined {
             joined = true;
-            if announce > 0 {
+            if announce > 0 && !others.is_empty() {
                 say_rule(tray, "ignore", def.side, || format!("{def_owner}: {announce} wound{} ignore only Regeneration — {} still rolls", if announce == 1 { "" } else { "s" }, others.join(" and ")));
             }
             pool += bypass;
+        }
+        if let Some(index) = protection.filter(|_| slot == 1 && pool > 0) {
+            let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { continue };
+            let id = choice.id.clone();
+            let Some((attack, owner)) = id.strip_prefix("feat:protection:").and_then(|s| s.split_once(':')) else { continue };
+            if tray.feat_choice(Feat::Protection, attack, owner, def_owner, def.side) != Some(true) {
+                continue;
+            }
         }
         pool = roll_ignore_group(pool, target, name, def, def_owner, tray, rolls);
     }
@@ -3556,14 +3578,10 @@ fn melee_hit_target(
     // pre-charge unit-centre distance the caller measured (0.0 for the
     // strike-back and the counter phases).
     let alias_pen = if screened_melee { def.stealth_alias_penalty } else { 0 };
-    let mut m = melee_hit_modifier(
-        def.evasive,
-        def.melee_evasion,
-        alias_pen,
-        def.stealth_alias_over_in,
-        def.stealth_alias_applies_charged,
-        charge_from_in,
-    ) + uf_hit + att.hit_mod
+    let taken = if def.hit_rules_add { -def.melee_hit_penalty(charge_from_in) } else {
+        melee_hit_modifier(def.evasive, def.melee_evasion, alias_pen, def.stealth_alias_over_in, def.stealth_alias_applies_charged, charge_from_in)
+    };
+    let mut m = taken + uf_hit + att.hit_mod
         + def.vs_hit_mod;
     // Block C2 — the melee branch's Shot Modifier loop (`melee_hit_target`):
     // `melee_only` names on every strike, `when: "charge"` names only on one.
@@ -3989,12 +4007,9 @@ pub fn resolve_melee_leg_wipe(
             // strike (rules-must-log, the table's own log line at
             // main.gd:16780-16783).
             if p.extra_attack_q > 0 {
-                out.log.push(format!(
-                    "{}: {} makes one extra attack at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
-                    p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly));
-                say_rule(tray, "takedown_bonus", sh.att.side, || format!(
-                    "{}: {} makes one extra attack at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
-                    p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly));
+                let line = takedown_bonus_line(p, sh, n);
+                out.log.push(line.clone());
+                say_rule(tray, "takedown_bonus", sh.att.side, || line);
             }
             if p.takedown {
                 if tray_exact {
@@ -4624,6 +4639,16 @@ fn say_takedown_pick(
     }
 }
 
+fn takedown_bonus_line(p: &ShootProfile, sh: &Shooter<'_>, n: i64) -> String {
+    let attacks = if n > 1 && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        format!("{n} extra attacks")
+    } else {
+        "one extra attack".to_string()
+    };
+    format!("{}: {} makes {attacks} at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
+        p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly)
+}
+
 /// Tray-exact S10 — `takedown_pick_line`'s line: the rule (its unit-level name, else Takedown), the
 /// weapon, and the unit of [1] it resolves as.
 fn takedown_pick_line(p: &ShootProfile, def_owner: &str) -> String {
@@ -4655,6 +4680,13 @@ fn strike_growth_hit(att: &Ctx) -> i64 {
     if rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { att.growth_hit_mod } else { 0 }
 }
 
+/// The to-hit note's part for one of `Ctx::hit_rules`: the rule's name, its penalty and why it holds.
+fn hit_rule_note(h: &crate::unit::HitRule) -> String {
+    let why = if h.unmoved { " (has not activated and moved this round)".to_string() } else if h.near { " (within 1\" of terrain)".into() }
+        else if h.over_in > 0.0 { format!(" over {}\"", h.over_in as i64) } else { String::new() };
+    format!("{} -{}{why}", h.name, h.penalty)
+}
+
 /// Name the defender's penalty first, then any Grounded Precision, Precision Feat and token
 /// bonuses. With no modifiers the note is empty (GF Battle Brothers v3.6.1, Evasive,
 /// and AoF Ossified Undead v3.6.1, Precision Feat).
@@ -4662,7 +4694,14 @@ fn strike_growth_hit(att: &Ctx) -> i64 {
 /// Otherwise name the Stealth alias on a charge past its gate (Changebound, Machine-Fog, Empyrean Spirit or Grounded Stealth).
 fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) -> String {
     let mut notes: Vec<String> = Vec::new();
-    if def.evasive || def.melee_evasion {
+    if def.hit_rules_add {
+        if def.evasive {
+            notes.push(if def.evasive_alias_name.is_empty() { "Evasive -1".into() } else { format!("{} -1", def.evasive_alias_name) });
+        }
+        if def.melee_evasion { notes.push("Melee Evasion -1".into()); }
+        if def.dodge && !def.fatigued { notes.push("Dodge -1".into()); }
+        notes.extend(def.open_hit_rules(true, charge_from_in).map(hit_rule_note));
+    } else if def.evasive || def.melee_evasion {
         notes.push(if def.evasive_alias && !def.evasive_alias_name.is_empty() {
             format!("{} -1", def.evasive_alias_name)
         } else if !def.evasive_stand_down_name.is_empty() {
@@ -4722,6 +4761,7 @@ fn compose_to_hit_note(
             format!("{alias_name} -{alias_pen} (has not activated and moved this round)")
         } else { format!("{alias_name} -{alias_pen}") });
     }
+    notes.extend(def.open_hit_rules(false, mod_dist_in).map(hit_rule_note));
     if def.artillery {
         notes.push(if def.artillery_target_over_in > 0.0 {
             if target_art_applies { format!("Artillery target -{target_pen} over {}\" (unmoved)", def.artillery_target_over_in as i64) }
