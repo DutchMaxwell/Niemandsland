@@ -283,6 +283,12 @@ fn the_core_asks_a_persons_seat_where_the_no_retreat_wound_lands() {
     let own = left(run(&st, 199, 0, None));
     assert_eq!(left(run(&st, 199, 1 << 1, Some("auto"))), own, "nobody answered: the core's order");
     assert_eq!(left(run(&st, 198, 1 << 1, None)), own);
+    let mut block = st.clone();
+    let mut profiles = block.profiles.list.clone();
+    profiles[3].game_system = "aofr".into();
+    block.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+    block.regiment = vec![None, None, None, Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: block.positions[3][0], frontage: 5, start_models: 4 })];
+    assert_eq!(left(run(&block, 199, 1 << 1, None)).len(), 1, "a regiment loses its back row: nothing to ask");
     let same = st.kits[3][0].clone();
     st.kits[3] = Rc::new(vec![same; 4]);
     assert_eq!(left(run(&st, 199, 1 << 1, None)).len(), 1, "equal models: nothing to ask");

@@ -11750,7 +11750,7 @@ pub(crate) fn tray_morale_step(
         };
         if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
     } else if unit_wounds && !standalone {
-        // The owner places No Retreat's self-wounds. A regiment's land without a pick, as its other wounds do.
+        // The owner places No Retreat's self-wounds. A regiment loses its models from the back row (AoF: Regiments p.9): no pick.
         let picked = if self_wounds > 0 && owner_asked(state, i, seams) && crate::regiment::block(state, i).is_none() {
             let id = tray.ask_next_wound_alloc(&format!("wound_alloc:morale:{}:", state.key(i)), self_wounds);
             open_alloc_id(state, i, &id, (self_wounds, 0), tray)

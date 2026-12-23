@@ -615,6 +615,33 @@ mod tests {
         assert!(matches!(step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), std::slice::from_ref(&id), &[(id.clone(), "slot:9".into())], v36(), &faces), SurpriseStep::Refused(_)));
     }
 
+    /// A person plays the target: the core asks who tests morale after the burst although the table offered nothing, takes the answer
+    /// (`auto` = the Hero) and asks no second time. Below 199 nothing is asked.
+    #[test]
+    fn the_target_owner_is_asked_who_tests_without_an_offer() {
+        let (mut st, mut statics) = surprise_board(4.0, 3, 1);
+        st.attached = Rc::new(vec![Vec::new(), Vec::new(), vec![3], Vec::new()]);
+        st.attached_to = Rc::new(vec![None, None, None, Some(2)]);
+        (st.alive[3], st.wounds[3], st.positions[3]) = (1, vec![3], vec![[7.0 * crate::IN2M, 0.0, 0.0]]);
+        let mut radii = st.radii.as_ref().clone();
+        radii[3] = vec![crate::IN2M];
+        st.radii = Rc::new(radii);
+        statics[3] = UnitStatic { name: "bh".into(), model_count: 1, wounds_max: vec![3], quality: 2,
+            ctx: Ctx { quality: 2, defense: 4, tough: 3, models: 1, ..Default::default() }, ..Default::default() };
+        let faces = [vec![6, 6], vec![1, 1], vec![3]];
+        let run = |rules_epoch: u32, answers: &[(String, String)]| step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], answers,
+            Seams { rules_epoch, human_seats: 1 << 1, ..v36() }, &faces);
+        let first = run(crate::acts::EPOCH_199_MARK_GRANTS, &[]);
+        let SurpriseStep::NeedChoice { id, owner, .. } = first else { panic!("expected the Hero question, got {first:?}") };
+        assert_eq!((id.as_str(), owner.as_str()), ("hero_morale:b", "b"));
+        for (option, shaken) in [("hero", false), ("auto", false), ("unit", true)] {
+            let step = run(199, &[(id.clone(), option.into())]);
+            let SurpriseStep::Done { state, .. } = step else { panic!("{option}: {step:?}") };
+            assert_eq!(state.shaken[2], shaken, "{option}");
+        }
+        assert!(matches!(run(198, &[]), SurpriseStep::Done { .. }));
+    }
+
     /// R5: the standalone burst equals the in-activation burst (`[Begin, Paid { surprise: false }, Hold]`) on the same faces:
     /// the same Surprise Attack lines and the same target state.
     #[test]

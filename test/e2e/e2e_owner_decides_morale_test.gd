@@ -16,24 +16,29 @@ var _t: SkirmishTable
 var _asked: Array
 var _answered: Dictionary
 var _says: String   # the guest's answer to the Hero question ("" = none comes)
+var _places: bool   # the guest answers where No Retreat's wound lands
+var _to_place: int   # the wounds that question named
 
 
 func before_test() -> void:
 	_asked = []
 	_answered = {}
 	_says = "unit"
+	_places = true
+	_to_place = 0
 
 
 func after_test() -> void:
 	if _t != null:
-		_t.net.human_slots = []
 		_t.teardown()
 	_t = null
 
 
-## The guest's side of the wire: one die of a batch holds and the rest fail; it names the last model for every wound, and the first
-## one for No Retreat's.
+## The guest's side of the wire: one die of a batch holds and the rest fail; it strikes back, and names the last model for every
+## wound, but the first one for No Retreat's.
 func _guest_answers() -> void:
+	if _t.net == null:
+		return
 	for f in _t.net.wire.duplicate():
 		if str(f["t"]) != "request_roll" or _answered.has(int(f["p"]["req"])):
 			continue
@@ -44,8 +49,13 @@ func _guest_answers() -> void:
 			var id := str(c["id"])
 			_asked.append(id)
 			var options: Array = c["options"]
-			var answer := str(options[0]) if id.begins_with("wound_alloc:morale:") else str(options[-1])
-			_t.answer_owner(int(p["req"]), ([_says] if _says != "" else []) if id.begins_with("hero_morale:") else [answer])
+			var answer := str(options[0 if id.begins_with("wound_alloc:morale:") or id.begins_with("strike_back:") else -1])
+			if id.begins_with("hero_morale:"):
+				answer = _says
+			elif id.begins_with("wound_alloc:morale:"):
+				_to_place = int(c["wounds"])
+				answer = answer if _places else ""
+			_t.answer_owner(int(p["req"]), [answer] if answer != "" else [])
 		else:
 			var faces: Array = []
 			faces.resize(int(p["count"]))
@@ -70,6 +80,8 @@ func _play(go: Callable) -> void:
 				card.resolve(false)
 				SoloHarness.instant(_t.main)
 		await get_tree().process_frame
+	if _t.net != null:
+		_t.net.human_slots = []   # the guest is gone before the table is freed
 	assert_bool(done[0]).override_failure_message("it never ends: %s\n%s" % [_asked, "\n".join(_t.lines)]).is_true()
 
 
@@ -108,8 +120,8 @@ func _boot(seat: String) -> void:
 	if seat == "O":
 		_t.seat_guest(30.0)
 		return
-	var ask := func(e: Dictionary) -> void:   # the headless batch asks nothing: off once the losses are on the table
-		if str(e["text"]).begins_with("Mates loses "):
+	var ask := func(e: Dictionary) -> void:   # the headless batch asks nothing: off once the Mates' last loss is on the table
+		if str(e["text"]).begins_with("Mates loses a model (1/"):
 			SoloHarness.instant(_t.main, false)
 	_t.main.battle_log.entry_added.connect(ask)
 
@@ -122,7 +134,7 @@ func _attack(path: String, sys: String, mates_ready := Callable()) -> GameUnit:
 	var squad := _t.unit(sys, 2, "Squad", 2, 1, 12.0, 0.0) if path == "spill" else null
 	if mates_ready.is_valid():
 		mates_ready.call(mates)
-	var shooter := await _shooter(sys, {"spill": MORTAR, "shot": RIFLE, "strafe": STRAFE}.get(path, {}), [6, 6] if path == "shot" else [6])
+	var shooter := await _shooter(sys, {"spill": MORTAR, "shot": RIFLE, "strafe": STRAFE}.get(path, {}), [6, 6] if path == "shot" else [6, 6, 6, 6, 1] if _t.net == null else [6])
 	match path:
 		"spell":
 			await _play(func() -> void: await _t.main._run_human_cast_core(shooter, shooter, TEMPEST, [mates]))
@@ -196,11 +208,13 @@ func test_a_losing_charger_keeps_its_earlier_choice() -> void:
 	assert_bool(charger.is_shaken).override_failure_message(why).is_true()
 
 
-## No Retreat after a lost melee: two different models stand, the owner names the one that falls.
+## No Retreat after a lost melee: two different models stand, the owner names the one that falls. Without an answer the core keeps the
+## one with the gear.
 @warning_ignore("unused_parameter")
-func test_the_owner_places_the_no_retreat_wound(sys: String, folder: String, test_parameters := [["gff", "robot_legions"], ["aofs", "vampiric_undead"],
-		["gf", "robot_legions"]]) -> void:
+func test_the_owner_places_the_no_retreat_wound(sys: String, folder: String, answers: bool, test_parameters := [["gff", "robot_legions", true],
+		["aofs", "vampiric_undead", true], ["gf", "robot_legions", true], ["gff", "robot_legions", false]]) -> void:
 	await _boot("O")
+	_places = answers
 	var mates := _mates(sys, 3, 3, 12.0, 0.0, ["No Retreat"], folder)
 	mates.models[0].properties["equipment"] = ["Musician"]
 	var charger := _t.unit(sys, 1, "Charger", 1, 3, 10.7, 0.0, BLADE)
@@ -212,4 +226,5 @@ func test_the_owner_places_the_no_retreat_wound(sys: String, folder: String, tes
 	var why := "%s\n%s" % [_asked, "\n".join(_t.lines)]
 	assert_int(_asked.count("wound_alloc:morale:%s:0" % mates.unit_id)).override_failure_message(why).is_equal(1)
 	assert_int(mates.get_alive_count()).override_failure_message("fixture: " + why).is_equal(1)
-	assert_bool(mates.models[0].is_alive).override_failure_message("the named model falls:\n" + why).is_false()
+	assert_int(_to_place).override_failure_message(why).is_equal(1)
+	assert_bool(mates.models[0].is_alive).override_failure_message("the named model falls:\n" + why).is_equal(not answers)
