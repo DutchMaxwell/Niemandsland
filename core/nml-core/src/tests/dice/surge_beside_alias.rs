@@ -40,7 +40,7 @@ fn extras(r: &ShootResult) -> i64 {
 
 fn shot(id: &str, epoch: u32, closest: bool) -> ShootResult {
     let us = unit(id, epoch);
-    let att = Ctx { target_closest: closest, ..us.ctx.clone() };
+    let att = Ctx { target_closest: closest, ..us.ctx };
     let p = [us.shoot[0].clone()];
     resolve_volley_with_tray(
         &[striker(&p, &[0], &[12], &att)], &defender(4, 5), "Target", 12.0, 12.0, true, true, true, true, &mut Tray::seeded(9),
@@ -49,7 +49,7 @@ fn shot(id: &str, epoch: u32, closest: bool) -> ShootResult {
 
 fn strike(id: &str, epoch: u32, charging: bool, closest: bool) -> ShootResult {
     let us = unit(id, epoch);
-    let att = Ctx { target_closest: closest, ..us.ctx.clone() };
+    let att = Ctx { target_closest: closest, ..us.ctx };
     let p = [us.melee[0].clone()];
     resolve_melee_leg(
         &[striker(&p, &[0], &[12], &att)], &defender(4, 5), "Target", charging, true, true, false,

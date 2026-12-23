@@ -1167,20 +1167,6 @@ pub struct CondAp {
 
 /// One merged, stamped weapon profile — `base_profile`
 /// plus the `stamp_sergeant` facets `profile_ev` actually reads.
-impl ShootProfile {
-    /// `EPOCH_199_MARK_GRANTS` — the weapon's own Surge beside a differently named extra-hit rule: two rules, each pays its 6s
-    /// (GF Advanced Rules v3.6.1: only the same rule does not stack). A "Surge when ..." grant IS Surge and adds nothing.
-    pub fn own_surge_beside(&self, rules_epoch: u32) -> bool {
-        self.surge_own && !self.surge_alias_rule.is_empty() && !self.surge_alias_rule.starts_with("Surge")
-            && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-    }
-
-    /// The battle-log line of that second rule: `n` extra hits from the weapon's own Surge.
-    pub(crate) fn own_surge_line(n: i64) -> String {
-        format!("Surge: +{n} hit{} (unmodified 6s, the weapon's own Surge)", if n == 1 { "" } else { "s" })
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct ShootProfile {
     pub name: String,
@@ -1504,6 +1490,18 @@ pub struct ShootProfile {
 }
 
 impl ShootProfile {
+    /// `EPOCH_199_MARK_GRANTS` — the weapon's own Surge beside a differently named extra-hit rule: two rules, each pays its 6s
+    /// (GF Advanced Rules v3.6.1: only the same rule does not stack). A "Surge when ..." grant IS Surge and adds nothing.
+    pub fn own_surge_beside(&self, rules_epoch: u32) -> bool {
+        self.surge_own && !self.surge_alias_rule.is_empty() && !self.surge_alias_rule.starts_with("Surge")
+            && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+    }
+
+    /// The battle-log line of that second rule: `n` extra hits from the weapon's own Surge.
+    pub(crate) fn own_surge_line(n: i64) -> String {
+        format!("Surge: +{n} hit{} (unmodified 6s, the weapon's own Surge)", if n == 1 { "" } else { "s" })
+    }
+
     /// `AiShooting._merge_signature` ai_shooting.gd:81-89 — every key except the
     /// two summable ones. Compared field by field instead of stringified; the
     /// stamped facets are still at their defaults when this runs.
