@@ -8986,9 +8986,16 @@ fn versatile_reach_in(reg: &mut Registries, p: &Profile, key: &str, default: f64
 /// DOOR-R: the Royal Legion family's range bonus of the unit `p` (`royal_legion_family_of`'s range half, what every ranged
 /// profile carries as `reach_bonus_in` from `EPOCH_73_V36`) for a unit read with no board: the activation recorder's
 /// `prof` and the tools' stand-in units. A board's live bonus (grants, spell buffs) is `sim::shoot_reach`.
+/// From `EPOCH_199_MARK_GRANTS` the Aura Channel fold runs first so the boardless read matches the static stamp; below it
+/// the old reading stays byte-exact for recorded games.
 pub fn royal_legion_range_in(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> f64 {
     reg.set_rules_epoch(rules_epoch);
-    royal_legion_family_of(reg, p, rules_epoch).0
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return royal_legion_family_of(reg, p, rules_epoch).0;
+    }
+    let mut expanded = p.clone();
+    apply_aura_channel(reg, &mut expanded, rules_epoch);
+    royal_legion_family_of(reg, &expanded, rules_epoch).0
 }
 
 /// PR-4 (act doors B6 range leg, B9): the unit's own shooting permissions read with no board.
