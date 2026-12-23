@@ -594,6 +594,7 @@ func test_activate_lifecycle_cancel_lock_and_slice_widening(timeout := 120000) -
 	(u.models[3] as ModelInstance).wounds_current = 0
 	(u.models[3] as ModelInstance).is_alive = false
 	u.unit_properties.erase("reanimated_round")
+	u.unit_properties.erase("activation_started_round")
 	_seed_faces([6, 2])
 	assert_bool(await _main.core_activation_start(u)).is_true()
 	assert_int(u.get_alive_count()).is_equal(3)
@@ -626,6 +627,7 @@ func test_activate_lifecycle_cancel_lock_and_slice_widening(timeout := 120000) -
 	(u.models[3] as ModelInstance).wounds_current = 0
 	(u.models[3] as ModelInstance).is_alive = false
 	u.unit_properties.erase("reanimated_round")
+	u.unit_properties.erase("activation_started_round")
 	_seed_faces([6])
 	assert_bool(await _main.core_activation_start(u)).is_true()
 	var auto_ok: bool = await CoreActivation.human_shoot(_main, u, foe, Callable(), true)

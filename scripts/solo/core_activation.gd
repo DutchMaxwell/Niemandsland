@@ -4529,6 +4529,8 @@ static func cancel(main, gu: GameUnit) -> void:
 		main._sync_unit_property(host, "reanimated_round", s.get("reanimated_round_before"))
 		# one-core-beats 2.3: the cancelled activation is undone, an earlier one of the round (un-mark, re-mark) keeps its mark
 		var was: Variant = s.get("resolved_before")
+		if was != main.opr_army_manager.current_round:
+			main._sync_unit_property(host, "activation_started_round", null)
 		if was == null:
 			_resolved.erase(host.unit_id)
 		else:
@@ -5170,6 +5172,8 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	_resolved_unit.erase(gu.unit_id)
 	main._solo_replied_ids.erase(gu.unit_id)
 	gu.unit_properties.erase("shot_round")
+	gu.unit_properties.erase("activation_started_round")
+	gu.unit_properties.erase("reanimated_round")
 
 
 ## The activation each unit ended last, noted as it is committed: instance id -> [its round, whether the core resolved it].

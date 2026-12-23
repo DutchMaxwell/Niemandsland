@@ -3931,7 +3931,8 @@ func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 
 
 ## One-core P3 step 29 (O9, O14 (1b)): "Activate" STARTS the activation of a lifecycle unit - the lock first (O5), then
-## the session, then the one line that is the start's multiplayer sync (O15 (2); no "open" state exists on the wire).
+## the session. Multiplayer sends the round mark and one log line. The mark records a start this round.
+## The open session stays local.
 ## The unit stays NOT activated and begin_activation does not run (D23: the first committed door still fires it).
 ## True = handled; false = the old path runs (not a lifecycle unit, already activated, or its session is open).
 func core_activation_start(gu: GameUnit) -> bool:
@@ -6866,6 +6867,8 @@ func begin_activation(unit: GameUnit) -> bool:
 	var host := _solo_combat_unit(unit)
 	if host == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
 		return false
+	if host.unit_properties.get("activation_started_round") == opr_army_manager.current_round: return false
+	_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
 	var spawned: bool = await _solo_try_spawn(host)
 	var started: Dictionary = await CoreActivation.run_start(self, host)
 	return spawned or bool(started.get("acted", false))
@@ -11205,7 +11208,7 @@ func _solo_complete_human_attack(attacker: GameUnit, cancelled_pick: Dictionary 
 			attacker.is_activated = true
 			await _on_solo_human_activated(attacker)
 			return
-		radial_menu_controller.card_toggle_activation(attacker)   # state + heroes + marker + MP + reply
+		await radial_menu_controller.card_toggle_activation(attacker)   # state + heroes + marker + MP + reply
 	if completion.pump:
 		await _solo_pump()
 

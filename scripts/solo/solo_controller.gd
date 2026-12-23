@@ -8825,7 +8825,7 @@ func spend_second_wind(unit: GameUnit) -> String:
 		return ""
 	var key := "%d:%d" % [_second_wind_round_no(), seat]
 	_second_wind_round_uses[key] = spend.uses
-	for mark in ["shot_round", "activated_via_coordinate"]:
+	for mark in ["shot_round", "activated_via_coordinate", "activation_started_round", "reanimated_round"]:
 		if unit.unit_properties.has(mark):
 			_sync_unit_latch(unit, mark, null)
 	_sync_unit_latch(unit, "second_wind_used", spend.used)

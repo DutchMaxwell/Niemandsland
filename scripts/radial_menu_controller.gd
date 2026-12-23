@@ -1178,7 +1178,7 @@ func _revive_single_model(model: ModelInstance, game_unit: GameUnit) -> void:
 
 func card_toggle_activation(unit: GameUnit) -> void:
 	if unit != null:
-		_toggle_activation({"game_unit": unit}, true)
+		await _toggle_activation({"game_unit": unit}, true)
 
 
 ## The primary action starts a player's turn. The separate Activated chip corrects a marker.
