@@ -230,10 +230,9 @@ fn a_melee_blast_bystander_is_no_part_of_the_melee_result() {
     assert!(!morale(&shot, "Target"), "a tie: the target takes no morale test: {:?}", shot.rolls);
 }
 
-/// The strafe is the skirmish spread's deny entry (no Aircraft in either skirmish book): even a gff strafe at the epoch
-/// keeps its Blast on the unit it crossed - a unit 1 in behind that unit is never touched.
+/// Crossing Strike uses the same volley as Strafing. Old replays keep the Blast on the crossed unit.
 #[test]
-fn a_strafe_never_spreads_its_blast() {
+fn a_strafe_spreads_its_blast_only_from_199() {
     let (mut st, mut statics) = super::strafing::strafe_line();
     let keys: Vec<String> = vec!["a".into(), "b".into(), "c".into()];
     st.roster = Rc::new(Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 1] });
@@ -250,14 +249,19 @@ fn a_strafe_never_spreads_its_blast() {
     st.wounds.push(vec![1]);
     Rc::make_mut(&mut st.radii).push(vec![IN2M]);
     statics[0].strafe_shoot[0].blast = 3;
-    let seams = Seams { rules_epoch: crate::acts::EPOCH_99_SKIRMISH_BLAST, ..Seams::default() };
+    let run = |epoch, seed| {
+        let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+        resolve_stochastic_tray_on_board(&statics, &st, &advance_to(12.0), &crate::terrain::Terrain::default(),
+            seams, &mut GodotRng::new(0), &mut Tray::seeded(seed)).unwrap()
+    };
     for seed in 0..40 {
-        let (next, shot) = resolve_stochastic_tray_on_board(&statics, &st, &advance_to(12.0), &crate::terrain::Terrain::default(),
-            seams, &mut GodotRng::new(0), &mut Tray::seeded(seed)).unwrap();
+        let (next, shot) = run(crate::acts::EPOCH_99_SKIRMISH_BLAST, seed);
         assert!(shot.rolls.iter().any(|r| r.owner == "Strafer"), "seed {seed}: the strafe fired");
         assert!(!shot.log.iter().any(|l| l.contains("on units within reach")), "seed {seed}: {:?}", shot.log);
         assert_eq!((next.alive[2], next.wounds[2].clone()), (1, vec![1]), "seed {seed}: the unit behind is untouched");
     }
+    assert!((0..40).any(|s| run(crate::acts::EPOCH_199_MARK_GRANTS, s).0.alive[2] == 0),
+        "a computer's Blast reaches the unit behind the target");
 }
 
 /// Ruling D15: a Blast bystander the spilled hits shook "was attacked", so the attacker may push it (gff, at the push

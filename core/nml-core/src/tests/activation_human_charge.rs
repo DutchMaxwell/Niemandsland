@@ -1053,3 +1053,6 @@ fn player_retreat_charge_holding_after_a_win_does_not_spend_a_strike() {
     assert_ne!(state.retreating_strike_round[0], state.round);
     assert!(!lines.iter().any(|l| l.text.starts_with("Retreating Strike:")));
 }
+
+#[path = "activation_strike_defenders.rs"]
+mod strike_defenders;
