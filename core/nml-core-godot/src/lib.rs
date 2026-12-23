@@ -1921,8 +1921,7 @@ impl NmlCore {
         if self.reg.is_none() {
             self.reg = Some(Registries::new(&root));
         }
-        let pcache = ProfileCache::for_game(Rc::new(profiles), self.reg.as_mut().unwrap(), knobs.rules_epoch);
-        let profiles = Rc::clone(pcache.base());
+        let profiles = Rc::new(profiles);
         // The closures are built under THIS record's rule set —
         // `Knobs::rules_epoch` gates the epoch-gated rule ports inside
         // `UnitStatic::build_for`; a retune drops entries built for a
@@ -1932,7 +1931,8 @@ impl NmlCore {
         // the first activation, so a broken registry path is a `set_game_header`
         // failure and not a mid-game decline.
         let reg = self.reg.as_mut().unwrap();
-        let _ = self.scache.get(reg, &profiles);
+        let pcache = ProfileCache::for_game(Rc::clone(&profiles), reg, knobs.rules_epoch);
+        let _ = self.scache.get(reg, pcache.game());
         self.header = Some(GameHeader {
             pcache,
             profiles,
@@ -1993,13 +1993,13 @@ impl NmlCore {
             return -1;
         }
         let h = self.header.as_mut().unwrap();
-        let printed = h.profiles.printed();
-        let Some(joined) = plain::profiles_joined(&printed, incoming) else {
+        let Some(joined) = plain::profiles_joined(&h.profiles, incoming) else {
             return 0;
         };
-        let added = (joined.list.len() - printed.list.len()) as i64;
-        h.pcache = ProfileCache::for_game(Rc::new(joined), self.reg.as_mut().unwrap(), h.knobs.rules_epoch);
-        h.profiles = Rc::clone(h.pcache.base());
+        let added = (joined.list.len() - h.profiles.list.len()) as i64;
+        let joined = Rc::new(joined);
+        h.pcache = ProfileCache::for_game(Rc::clone(&joined), self.reg.as_mut().unwrap(), h.knobs.rules_epoch);
+        h.profiles = joined;
         h.keys.clear();
         h.roster = None;
         added
@@ -2059,8 +2059,7 @@ impl NmlCore {
             return d;
         };
         d.set("header", true);
-        let printed = h.profiles.printed();
-        d.set("profiles", printed.list.len() as i64);
+        d.set("profiles", h.profiles.list.len() as i64);
         // Which value brain answers this game's leaves: "onnx", "loopback" (a developer URL) or "none".
         #[cfg(feature = "onnx-tract")]
         let onnx = matches!(self.onnx, Some(Ok(_)));
@@ -2077,7 +2076,7 @@ impl NmlCore {
         let mut heroes = 0i64;
         let mut wmax = 0i64;
         let mut bands = 0.0f64;
-        for p in &printed.list {
+        for p in &h.profiles.list {
             rules += p.special_rules.len() as i64;
             weapons += p.weapons.len() as i64;
             for w in &p.weapons {

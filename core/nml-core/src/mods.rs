@@ -876,14 +876,21 @@ pub fn spend_once_except(
 }
 
 /// The rules the casters among `profiles` can lend a unit by a spell, one sorted list per army book (`Profiles::lend`). A rule
-/// lent for shooting or for melee only stays with its readers, and so does one lent to whoever attacks the unit. Empty below 199.
+/// lent for shooting or for melee only stays with its readers, and so do one lent to whoever attacks the unit and one that changes
+/// the inches of a move: the board's bands and `sim::solo_move_grant_mods` read those. `sync_lent` finds no entry for a rule that
+/// is not in here. Empty below 199.
 pub fn lent_by_spells(reg: &mut crate::Registries, profiles: &crate::state::Profiles, rules_epoch: u32) -> Vec<Vec<String>> {
+    reg.set_rules_epoch(rules_epoch); // `RulesMap::lookup` answers with the row of the game's epoch
     let caster = |p: &&crate::state::Profile| ["Caster", "Caster Group"].iter().any(|r| crate::rules::has_special_rule(&p.special_rules, r));
     let casters = profiles.list.iter().filter(|p| rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && caster(p));
     let books: std::collections::BTreeSet<_> = casters.map(|p| (&p.game_system, &p.faction_folder)).collect();
     let rules = |(system, faction): (&String, &String)| -> std::collections::BTreeSet<String> {
-        reg.spells_for(system, faction).iter().filter(|s| s.beneficiary != "attackers" && s.scope.is_empty() && !s.grants_rule.is_empty())
-            .map(|s| crate::rules::movement_rule_base_name(&s.grants_rule).to_string()).collect()
+        let mut lent: std::collections::BTreeSet<String> = reg.spells_for(system, faction).iter()
+            .filter(|s| s.beneficiary != "attackers" && s.scope.is_empty() && !s.grants_rule.is_empty())
+            .map(|s| crate::rules::movement_rule_base_name(&s.grants_rule).to_string()).collect();
+        let book = reg.rules_for(system);
+        lent.retain(|rule| rule != "Swift" && book.lookup(faction, rule).is_none_or(|e| e.move_band_mods() == (0.0, 0.0)));
+        lent
     };
     books.into_iter().map(rules).filter(|r| !r.is_empty()).map(|r| r.into_iter().collect()).collect()
 }

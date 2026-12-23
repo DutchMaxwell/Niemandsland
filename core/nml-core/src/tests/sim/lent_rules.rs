@@ -30,10 +30,10 @@ fn table(book: (&str, &str), rules: &[&str], hero: &[&str], epoch: u32) -> (Vec<
     let list = vec![profile("a", book, rules, &[hero]), profile("ah", book, hero, &[]), profile("b", book, &[], &[]), profile("bh", book, &["Caster(3)"], &[])];
     let index: HashMap<String, usize> = keys.iter().enumerate().map(|(i, k)| (k.to_string(), i)).collect();
     let cache = ProfileCache::for_game(Rc::new(Profiles { list, index: index.clone() }), &mut reg, epoch);
-    let statics = cache.base().list.iter().map(|p| UnitStatic::build_for(&mut reg, p, epoch)).collect();
+    let statics = cache.game().list.iter().map(|p| UnitStatic::build_for(&mut reg, p, epoch)).collect();
     let mut st = four_unit_line();
     st.roster = Rc::new(Roster { keys: keys.map(String::from).to_vec(), index, profile: vec![0, 1, 2, 3] });
-    st.profiles = Rc::clone(cache.base());
+    st.profiles = Rc::clone(cache.game());
     (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
     (statics, st)
 }
@@ -100,11 +100,11 @@ fn shoot(rules: &[&str], target: &[&str], spell: Option<&str>, epoch: u32, face:
     (st.attached, st.attached_to, st.casts) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]), vec![3, 0, 0, 0]);
     st.positions[3] = vec![[0.0, 0.0, 4.0 * IN2M]]; // closer than `b`: Berserker asks for the closest enemy, its Enhanced form for none
     if !target.is_empty() {
-        let mut list = st.profiles.printed().list;
+        let mut list = st.profiles.list[..4].to_vec();
         list[2] = profile("b", book, target, &[]);
-        let cache = ProfileCache::for_game(Rc::new(Profiles { list, index: st.profiles.printed().index }), &mut registries(), epoch);
-        statics = cache.base().list.iter().map(|p| UnitStatic::build_for(&mut registries(), p, epoch)).collect();
-        st.profiles = Rc::clone(cache.base());
+        let cache = ProfileCache::for_game(Rc::new(Profiles { list, index: st.roster.index.clone() }), &mut registries(), epoch);
+        statics = cache.game().list.iter().map(|p| UnitStatic::build_for(&mut registries(), p, epoch)).collect();
+        st.profiles = Rc::clone(cache.game());
     }
     if !lend.is_empty() {
         place(&mut st, 2, grant(lend));
@@ -184,7 +184,57 @@ fn older_games_and_games_without_a_caster_keep_their_table() {
     place(&mut st, 0, grant("Evasive"));
     assert_eq!(st.roster.profile, [0, 1, 2, 3]);
     let printed = Rc::new(Profiles { list: vec![profile("a", ("gf", "blood_brothers"), &[], &[])], index: HashMap::from([("a".to_string(), 0)]) });
-    assert_eq!(ProfileCache::for_game(Rc::clone(&printed), &mut registries(), NEW).base(), &printed);
+    assert_eq!(ProfileCache::for_game(Rc::clone(&printed), &mut registries(), NEW).game(), &printed);
+}
+
+/// The inches of a move come from the bands the table wrote and from the live records on top, so a lent rule moves the unit as
+/// far as before 199: every rule a spell of the five games lends, with and without a lent Slow, for Advance, Rush and Charge.
+#[test]
+fn a_lent_rule_moves_the_unit_as_far_as_before() {
+    let budget = |book: (&str, &str), rule: &str, slow: bool, epoch: u32| {
+        let (statics, mut st) = table(book, &[], &[], epoch);
+        for lent in std::iter::once(rule).filter(|r| !r.is_empty()).chain(slow.then_some("Slow")) {
+            place(&mut st, 0, grant(lent));
+        }
+        let seams = crate::io::Seams { rules_epoch: epoch, ..Default::default() };
+        let a = crate::activation::allowance(&statics, &st, 0, seams, &crate::terrain::Terrain::default());
+        ([a.advance, a.rush, a.charge], live_bands_of(&statics, &st, 0))
+    };
+    let (mut seen, mut wrong, mut further) = (0, Vec::new(), std::collections::BTreeSet::new());
+    for system in ["gf", "gff", "aof", "aofs", "aofr"] {
+        let path = format!("{}/../../assets/solo/spells_mechanics_{system}.json", env!("CARGO_MANIFEST_DIR"));
+        let spells: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for (faction, _) in spells["factions"].as_object().unwrap() {
+            let own = registries().spells_for(system, faction).iter().filter(|s| s.beneficiary != "attackers" && !s.grants_rule.is_empty())
+                .map(|s| crate::rules::movement_rule_base_name(&s.grants_rule).to_string()).collect::<std::collections::BTreeSet<_>>();
+            for (rule, slow) in own.iter().flat_map(|r| [(r, false), (r, true)]) {
+                let (before, now) = (budget((system, faction), rule, slow, NEW - 1), budget((system, faction), rule, slow, NEW));
+                if before != now {
+                    wrong.push(format!("{system} {faction} {rule}, Slow {slow}: {before:?} -> {now:?}"));
+                }
+                if before != budget((system, faction), "", slow, NEW - 1) {
+                    further.insert(rule.clone());
+                }
+                seen += 1;
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(seen > 500 && further.iter().eq(["Rapid Advance", "Rapid Rush", "Swift"]), "{seen} {further:?}");
+}
+
+/// A picked aura ends with its bearer for the unit, not for the entry it has at that moment: spending the spell does not bring
+/// the aura back, to the unit or to its Hero.
+#[test]
+fn a_fallen_aura_does_not_come_back_when_the_spell_is_spent() {
+    let grant_of = |s: &str| format!("{s}{}", crate::rules::AURA_GRANT_MARK);
+    let (_, mut st) = table(("gff", "berserker_clans"), &[&grant_of("Relentless")], &[&grant_of("Relentless")], NEW);
+    place(&mut st, 0, grant("Enhanced Berserker"));
+    let picks = [("b".to_string(), [("Relentless Aura".to_string(), vec!["a".to_string(), "ah".to_string()])].into())].into();
+    assert_eq!(crate::rules::drop_fallen_aura_grants(&mut st, &picks).len(), 2);
+    assert_eq!(rules_of(&st, 0), ["Enhanced Berserker (spell)"]);
+    spend_once(&mut st, 0, &[Role::Grant], false);
+    assert_eq!((rules_of(&st, 0), rules_of(&st, 1), &st.profile(0).attached_hero_rules[0]), (&[][..], &[][..], &vec![]));
 }
 
 /// An activation that rewrites a unit's rules gets its lent entries from the rewritten ones.
@@ -199,7 +249,7 @@ fn the_table_of_an_activation_has_lent_entries_of_its_own() {
     assert_eq!(table.lent_entry(0, "Evasive"), None, "the table wrote it on the unit already");
     let e = table.lent_entry(0, "Enhanced Bloodborn").unwrap();
     assert_eq!(table.list[e].special_rules, ["Evasive (spell)", "Enhanced Bloodborn (spell)"]);
-    assert_eq!(table.printed().list.len(), 2);
+    assert_eq!((cache.base().list.len(), table.index["a"], table.index["c"]), (2, 0, 1));
 }
 
 /// A unit's rules are read through `Roster::profile`, which names its entry of the moment. This holds the two ways around it:

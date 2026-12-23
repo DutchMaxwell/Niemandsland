@@ -455,13 +455,14 @@ pub fn drop_fallen_aura_grants_at(
                 let Some(&i) = state.roster.index.get(k) else { continue };
                 let pi = state.roster.profile[i];
                 let l = list.get_or_insert_with(|| state.profiles.list.clone());
-                let Some(at) = l.get(pi).and_then(|p| p.special_rules.iter().position(|r| *r == grant)) else { continue };
-                l[pi].special_rules.remove(at);
+                let Some(unit) = l.get(pi).filter(|p| p.special_rules.contains(&grant)).map(|p| p.unit_id.clone()) else { continue };
+                // from every entry of the unit (`Profiles::lend`), so the grant does not come back when a lent rule is spent
+                l.iter_mut().filter(|p| p.unit_id == unit).for_each(|p| p.special_rules.retain(|r| *r != grant));
                 // a picked hero joined to a host: the host's list of its joined heroes' rules loses it too
                 if let Some(host) = state.attached_to.get(i).copied().flatten() {
                     let slot = state.attached.get(host).and_then(|hs| hs.iter().position(|&h| h == i));
-                    let hp = state.roster.profile[host];
-                    if let Some(hr) = slot.and_then(|s| l[hp].attached_hero_rules.get_mut(s)) {
+                    let host = l[state.roster.profile[host]].unit_id.clone();
+                    for hr in l.iter_mut().filter(|p| p.unit_id == host).filter_map(|p| p.attached_hero_rules.get_mut(slot?)) {
                         hr.retain(|r| *r != grant);
                     }
                 }

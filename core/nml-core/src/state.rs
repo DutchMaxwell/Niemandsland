@@ -174,7 +174,7 @@ pub struct Profiles {
     pub index: HashMap<String, usize>,
 }
 
-/// `Profiles::index` key of the number of printed entries, and the first letter of the keys of the lent ones; no unit key has it.
+/// `Profiles::index` key of a table with lent entries, and the first letter of their keys; no unit key has it.
 const LENT: &str = "\u{1}";
 
 impl Profiles {
@@ -189,12 +189,6 @@ impl Profiles {
 
     pub fn has_lent_entries(&self) -> bool {
         self.index.contains_key(LENT)
-    }
-
-    /// The table without its lent entries.
-    pub fn printed(&self) -> Profiles {
-        let n = self.index.get(LENT).copied().unwrap_or(self.list.len());
-        Profiles { list: self.list[..n].to_vec(), index: self.index.iter().filter(|e| *e.1 < n).map(|(k, &i)| (k.clone(), i)).collect() }
     }
 
     /// Appends the lent entries: each unit as if its casters' rules were printed on it, under the name the table's own grant
@@ -317,23 +311,35 @@ pub struct ProfileCache {
     base: Rc<Profiles>,
     base_dyn: Vec<ProfileDyn>,
     last: Option<(Vec<ProfileDyn>, Rc<Profiles>)>,
-    /// What the casters of this game can lend (`Profiles::lend`).
+    /// What the casters of this game can lend (`Profiles::lend`), and `base` with those entries: the table the game reads.
     books: Vec<Vec<String>>,
+    game: Rc<Profiles>,
 }
 
 impl ProfileCache {
     pub fn new(base: Rc<Profiles>) -> ProfileCache {
         let base_dyn = base.list.iter().map(ProfileDyn::of).collect();
-        ProfileCache { base, base_dyn, last: None, books: Vec::new() }
+        ProfileCache { game: Rc::clone(&base), base, base_dyn, last: None, books: Vec::new() }
     }
 
-    /// The cache of a game at `rules_epoch`: from 199 its tables (`base` too) carry the entries of the rules its casters can lend.
+    /// The cache of a game at `rules_epoch`: from 199 the tables it hands to the game carry the entries of the rules its casters
+    /// can lend. `base` never does: a lent entry has its unit's id, and what is asked per unit is what is printed on it.
     pub fn for_game(base: Rc<Profiles>, reg: &mut crate::Registries, rules_epoch: u32) -> ProfileCache {
-        let mut table = base.printed();
-        let base_dyn = table.list.iter().map(ProfileDyn::of).collect();
-        let books = crate::mods::lent_by_spells(reg, &table, rules_epoch);
-        table.lend(&books);
-        ProfileCache { base: Rc::new(table), base_dyn, last: None, books }
+        let books = crate::mods::lent_by_spells(reg, &base, rules_epoch);
+        let mut cache = ProfileCache { books, ..ProfileCache::new(base) };
+        cache.game = cache.with_lent(cache.base.list.clone());
+        cache
+    }
+
+    fn with_lent(&self, list: Vec<Profile>) -> Rc<Profiles> {
+        let mut table = Profiles { list, index: self.base.index.clone() };
+        table.lend(&self.books);
+        Rc::new(table)
+    }
+
+    /// The table of an activation that changes no unit's profile.
+    pub fn game(&self) -> &Rc<Profiles> {
+        &self.game
     }
 
     /// The HEADER table this cache overrides — what `roster_of` has to resolve
@@ -356,17 +362,14 @@ impl ProfileCache {
             }
         }
         if want == self.base_dyn {
-            return Rc::clone(&self.base);
+            return Rc::clone(&self.game);
         }
         if let Some((k, t)) = self.last.as_ref() {
             if *k == want {
                 return Rc::clone(t);
             }
         }
-        let mut table = self.base.printed();
-        table.list = table.list.iter().zip(&want).map(|(p, d)| d.apply(p)).collect();
-        table.lend(&self.books);
-        let table = Rc::new(table);
+        let table = self.with_lent(self.base.list.iter().zip(&want).map(|(p, d)| d.apply(p)).collect());
         self.last = Some((want, Rc::clone(&table)));
         table
     }
