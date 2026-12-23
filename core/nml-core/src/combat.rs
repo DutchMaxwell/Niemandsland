@@ -645,6 +645,10 @@ pub fn conditional_ap_bonus_vs(
     // charge leg). Fires only on the shooting array from beyond `over_in`
     // with range context; the named arm at unit.rs::stamp_conditional_ap_named
     // (FROZEN `EPOCH_7_TABLE_RULES`) is the only writer of this gate.
+    // "Ranged Slayer" of 3.6.1: a shot of a unit that Holds, at any distance.
+    if c.gate == "hold_shot" && (melee || !t.shooter_held) {
+        return 0;
+    }
     if c.gate == "ranged_over" && !(!melee && dist_in >= 0.0 && dist_in > c.over_in) {
         return 0;
     }

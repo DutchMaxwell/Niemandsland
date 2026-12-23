@@ -11,7 +11,7 @@ fn repo_root() -> String {
 }
 
 /// One live, once-only grant on a unit's own net (the ledger record a cast or a Utility Buff leaves).
-fn grant(rule: &str) -> crate::mods::LiveMod {
+pub(super) fn grant(rule: &str) -> crate::mods::LiveMod {
     crate::mods::LiveMod {
         hit_mod: 0,
         casting_mod: 0,
