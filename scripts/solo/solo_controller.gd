@@ -1007,7 +1007,11 @@ func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary
 	if reservation.is_empty():
 		return {}
 	if reservation.via_coordinate:
-		unit.mark_activated_via_coordinate()
+		if ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot)):
+			_sync_unit_latch(unit, "activated_via_coordinate", true)
+		else:
+			# Two human opponents send the pick to the host for validation.
+			unit.mark_activated_via_coordinate()
 	if reservation.forced != 0:
 		_peeked_unit = instance_from_id(reservation.forced) as GameUnit
 	return reservation
@@ -8820,11 +8824,19 @@ func spend_second_wind(unit: GameUnit) -> String:
 	var spend: Dictionary = _live_second_wind_pool(units, units.find(unit), seat).get("reopen", {})
 	if spend.is_empty():
 		return ""
-	_second_wind_round_uses["%d:%d" % [_second_wind_round_no(), seat]] = spend.uses
+	var key := "%d:%d" % [_second_wind_round_no(), seat]
+	_second_wind_round_uses[key] = spend.uses
+	for mark in ["shot_round", "activated_via_coordinate"]:
+		if unit.unit_properties.has(mark):
+			_sync_unit_latch(unit, mark, null)
 	_sync_unit_latch(unit, "second_wind_used", spend.used)
 	_sync_unit_latch(unit, "bounding_roll", null)   # a new activation rolls its extra inches again (Bounding, Wolfborn, ...)
 	unit.is_activated = spend.activated
 	unit.is_fatigued = spend.fatigued
+	# In co-op either machine can book a new activation, including the computer's.
+	if _preview_depth == 0 and is_ai_seat.is_valid() and is_ai_seat.call(ai_slot) \
+			and network_manager != null and network_manager.is_multiplayer_active():
+		network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id, "uses": {key: spend.uses}}, 0)
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Second Wind"):
 		return str((e as Dictionary)["name"])
 	return "Second Wind"

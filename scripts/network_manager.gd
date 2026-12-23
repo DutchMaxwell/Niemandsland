@@ -108,13 +108,18 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"retreating_strike_round",     # The round this unit spent Retreating Strike (int)
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
+	"hit_and_run_round", "strafe_round", "shot_round",
+	"activated_via_coordinate", "disembarked_round", "reanimated_round",
+	"spawn_offered_round", "spawn_spent",   # per model and rule
+	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
+	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
 	"dash_round",                   # the round Dash last moved this unit (int; once per round)
 	"bounding_roll",                # {round, in}: the inches rolled at the start of the unit's activation this round
 	"vengeance_markers",            # Vengeance markers on the destroyer (int): +1 to hit per marker for whoever attacks it
 	"spell_move_mod",   # {advance, rush} — the NET spell movement delta the move bands read.
 	"spell_range_mod",  # int — the NET spell shooting-range delta every volley/plan site reads.
 	# Latch sweep F2b: the table that runs the NEXT answer / the next round start may not be the one that wrote these.
-	"delayed_action_round",     # the round an AI Delayed Action carrier passed in (int; once per round)
+	"delayed_action_round",     # the round a Delayed Action carrier passed in (int; once per round)
 	"reinforcement_due_round",  # the round a sacrificed unit's copy is due (int; null = kept)
 	"reinforcement_spent",      # Reinforcement used, once per game (bool)
 	"speed_feat_used_speed_feat",       # D22 (NML-984): a spent once-per-game Speed Feat (bool) —
