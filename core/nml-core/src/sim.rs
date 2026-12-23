@@ -7695,6 +7695,28 @@ fn battery_pool(
     found.into_iter().map(|(u, _, t)| (u, t)).collect()
 }
 
+/// GF v3.6.1 Spell Accumulator ("Casters from other friendly units"): `u` is one that may pay a part of caster `ci`'s price:
+/// alive on the table, not Shaken, of `ci`'s side but not of its unit, no caster itself. From `EPOCH_199_MARK_GRANTS`.
+pub(crate) fn lends_price(statics: &[UnitStatic], state: &State, u: usize, ci: usize, epoch: u32) -> bool {
+    let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
+    let s = &statics[state.roster.profile[u]];
+    rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && !s.is_caster && !state.shaken[u]
+        && state.player[u] == state.player[ci] && state.alive[u] > 0 && !state.dormant[u] && root(u) != root(ci)
+}
+
+/// Who pays `threshold` for a cast of `ci` on this board, `(unit, tokens)` in spend order: its own tokens first (always the
+/// first row, 0 when it holds none), then the Spell Accumulators within 12", nearest first (`battery_pool`). `None`: all of
+/// them hold fewer. GF v3.6.1 p.2 Caster(X), Spell Accumulator.
+pub fn cast_payers(statics: &[UnitStatic], state: &State, ci: usize, threshold: i64, seams: Seams) -> Option<Vec<(usize, i64)>> {
+    let own = state.casts[ci].clamp(0, threshold.max(0));
+    let mut pool = battery_pool(statics, state, state.attached_to[ci].unwrap_or(ci), ci, seams);
+    pool.retain(|&(u, _)| lends_price(statics, state, u, ci, seams.rules_epoch));
+    let held: Vec<i64> = pool.iter().map(|p| p.1).collect();
+    let lent = crate::spell::draw_aura_tokens(&held, threshold - own);
+    (own + lent.iter().sum::<i64>() >= threshold)
+        .then(|| std::iter::once((ci, own)).chain(pool.iter().zip(lent).map(|(p, n)| (p.0, n)).filter(|p| p.1 > 0)).collect())
+}
+
 /// Wave 6 (port-caster-boost) — the BOOST pool's helper half: every friendly
 /// caster and `Spell Accumulator` battery holding tokens within the Caster
 /// rule's `aura_in` (18", registry read solo_controller.gd:4568, fallback
@@ -12657,6 +12679,11 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         if !tried.iter().any(|s| s == &c.spell) {
             tried.push(c.spell.clone());
         }
+    }
+    if end != Some(CastEnd::Skipped) && !c.lent.is_empty() {
+        let own = c.threshold - c.lent.iter().map(|p| p.1).sum::<i64>();
+        let from: Vec<String> = c.lent.iter().filter_map(|(k, n)| state.roster.index.get(k.as_str()).map(|&u| format!("{n} from {}", statics[state.roster.profile[u]].name))).collect();
+        cast_say(tray, side, format!("Spell Accumulator: {caster} pays {} with {own} own token(s) and {}", c.spell, from.join(", ")));
     }
     if end == Some(CastEnd::Fizzled) {
         cast_say(tray, side, format!("{caster}'s {} fizzles — no target remains", c.spell));

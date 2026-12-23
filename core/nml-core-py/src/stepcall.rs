@@ -102,6 +102,7 @@ fn cast_of(o: &serde_json::Map<String, Value>) -> Option<CastInput> {
         targets: texts_of(Some(o.get("targets")?))?,
         base: int(o.get("base")?)?,
         threshold: int(o.get("threshold")?)?,
+        lent: payers_of(o.get("lent"))?,
         boost: num("boost")?,
         boost_sources: payers_of(o.get("boost_sources"))?,
         interference: num("interference")?,
@@ -268,7 +269,7 @@ mod tests {
     /// A cast input with every field set to a non-default value.
     fn full_cast() -> Value {
         json!({
-            "t": "cast", "seq": 2, "caster": "u1", "spell": "Fireball", "targets": ["e1", "e2"], "base": 4, "threshold": 3,
+            "t": "cast", "seq": 2, "caster": "u1", "spell": "Fireball", "targets": ["e1", "e2"], "base": 4, "threshold": 3, "lent": [["u5", 2]],
             "boost": 1, "boost_sources": [["u1", 1]], "interference": 2, "interference_sources": [["f1", 1], ["f2", 1]],
             "conduit": "u3", "conduit_shaken": ["u4"], "pools": [[1, [["f1", 2], ["f2", 1]]], [0, []]], "once": true, "open": true,
         })
@@ -280,7 +281,7 @@ mod tests {
     fn a_cast_input_keeps_every_field() {
         let pay = |k: &str, n: i64| (k.to_string(), n);
         let want = CastInput {
-            seq: 2, caster: "u1".into(), spell: "Fireball".into(), targets: vec!["e1".into(), "e2".into()], base: 4, threshold: 3,
+            seq: 2, caster: "u1".into(), spell: "Fireball".into(), targets: vec!["e1".into(), "e2".into()], base: 4, threshold: 3, lent: vec![pay("u5", 2)],
             boost: 1, boost_sources: vec![pay("u1", 1)], interference: 2, interference_sources: vec![pay("f1", 1), pay("f2", 1)],
             conduit: "u3".into(), conduit_shaken: vec!["u4".into()], pools: vec![(1, vec![pay("f1", 2), pay("f2", 1)]), (0, vec![])], once: true, open: true,
         };
@@ -295,7 +296,7 @@ mod tests {
         let want = CastInput { seq: 0, caster: "u1".into(), spell: "Bolt".into(), targets: vec!["e1".into()], base: 4, threshold: 1, ..Default::default() };
         assert_eq!(input_of(&min), Some(Input::Cast(want.clone())));
         let mut nulled = min.clone();
-        for k in ["boost_sources", "interference_sources", "pools", "conduit_shaken"] {
+        for k in ["lent", "boost_sources", "interference_sources", "pools", "conduit_shaken"] {
             nulled[k] = Value::Null;
         }
         assert_eq!(input_of(&nulled), Some(Input::Cast(want)), "null = absent for the lists");

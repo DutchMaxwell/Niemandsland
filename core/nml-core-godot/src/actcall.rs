@@ -98,6 +98,7 @@ fn cast_of(d: &VarDictionary) -> Option<CastInput> {
         targets: texts_of(Some(d.get("targets")?))?,
         base: plain::int(&d.get("base")?),
         threshold: plain::int(&d.get("threshold")?),
+        lent: payers_of(d.get("lent"))?,
         boost: num("boost"),
         boost_sources: payers_of(d.get("boost_sources"))?,
         interference: num("interference"),

@@ -142,10 +142,11 @@ impl CastPaymentError {
 }
 
 /// GF 3.6.1 pp. 1–2 Caster(X): ordered debits (threshold, boost, interference; zero spends skipped) from the
-/// selected payers against `balance`. Earlier epochs keep the planned threshold even below the spell's cost.
+/// selected payers against `balance`. `lent` = the part of the threshold Spell Accumulators pay (`sim::cast_payers`), the
+/// caster pays the rest. Earlier epochs keep the planned threshold even below the spell's cost.
 #[allow(clippy::too_many_arguments)] // ordered payer lists and balance are the contract; a struct hides them at each call site
 pub fn cast_payment(
-    cost: i64, caster: &str, threshold: i64, boost: i64, boost_sources: &[(String, i64)],
+    cost: i64, caster: &str, threshold: i64, lent: &[(String, i64)], boost: i64, boost_sources: &[(String, i64)],
     interference: i64, interference_sources: &[(String, i64)], rules_epoch: u32, balance: impl Fn(&str) -> Option<i64>,
 ) -> Result<Vec<(String, i64)>, CastPaymentError> {
     for (what, want, payers) in [("boost", boost, boost_sources), ("interference", interference, interference_sources)] {
@@ -154,7 +155,8 @@ pub fn cast_payment(
             return Err(CastPaymentError::Sum { what, want, got: given });
         }
     }
-    let pays = std::iter::once((caster.to_string(), threshold))
+    let own = lent.iter().fold(threshold, |left, (_, n)| left.saturating_sub(*n));
+    let pays = std::iter::once((caster.to_string(), own)).chain(lent.iter().cloned())
         .chain(boost_sources.iter().cloned()).chain(interference_sources.iter().cloned());
     let mut left: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     let mut debits: Vec<(String, i64)> = Vec::new();
