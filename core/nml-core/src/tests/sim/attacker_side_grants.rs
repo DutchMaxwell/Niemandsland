@@ -125,3 +125,32 @@ fn a_melee_bane_spell_on_a_friendly_unit_arms_its_melee() {
     let attacking = ctx_live_vs(Ctx::default(), &statics, &st, 0, 2, true, CURRENT_RULES_EPOCH);
     assert!(attacking.bane_spell_grant, "the target-side read keeps it");
 }
+
+/// A lent Shred arrives twice: as the live record and as "Shred (spell)" on the rule list the weapon stamp reads. It adds
+/// its one wound per unmodified 1 once, at any distance.
+#[test]
+fn a_lent_shred_adds_its_wound_once() {
+    let wounds = |rule: bool, record: bool, dist: f64| {
+        let (mut st, mut statics) = buff_line();
+        statics[0].shoot = vec![ShootProfile { shred: rule, ..gun("Rifle", 60, 24) }];
+        st.positions[2] = (0..3).map(|i| [(dist + f64::from(i) * 0.02) * IN2M, 0.0, 0.0]).collect();
+        st.positions[1] = vec![[-2.0 * IN2M, 5.0 * IN2M, 0.0]];
+        st.wounds[2] = vec![100; 3]; // room to count every wound
+        if record {
+            let mut lent = on_the_enemy("Shred", "", 0);
+            lent.attackers = false;
+            st.buffs[0].push(lent);
+        }
+        let seams = Seams { sighting: true, rules_epoch: CURRENT_RULES_EPOCH, ..Default::default() };
+        let (terrain, mut tray) = (crate::terrain::Terrain::default(), Tray::seeded(5));
+        let shot = resolve_stochastic_tray_on_board(
+            &statics, &st, &buff_action(Some("b")), &terrain, seams, &mut crate::rng::GodotRng::new(0), &mut tray);
+        100 * 3 - shot.expect("the volley resolves").0.wounds[2].iter().sum::<i64>()
+    };
+    for dist in [6.0, 12.0] {
+        let (plain, both) = (wounds(false, false, dist), wounds(true, true, dist));
+        assert_ne!(plain, both, "the rule adds wounds at {dist}\"");
+        assert_eq!(wounds(true, false, dist), both, "rule and record together count once at {dist}\"");
+        assert_eq!(wounds(false, true, dist), both, "the record alone counts the same at {dist}\"");
+    }
+}
