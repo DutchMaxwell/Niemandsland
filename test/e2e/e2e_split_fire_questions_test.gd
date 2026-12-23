@@ -217,7 +217,13 @@ func test_the_second_targets_owner_decides_who_tests_morale() -> void:
 func test_the_player_answers_for_the_second_target_of_a_computer_unit() -> void:
 	await _ready_shot("gff", "S", {"rules": ["Blast(3)"]}, 2, 1, 2)
 	var mates := _t.unit("gff", 1, "Mates", 2, 1, 12.0, 8.0)
-	SoloHarness.instant(_t.main, false)
+	# Two shots hit Near, two saves, and the launcher hits. The dice roll at once and seeded; after the launcher's line the table
+	# leaves the headless batch, which asks nobody.
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 0, 0])).is_true()
+	var off_batch := func(_entry: Dictionary) -> void:
+		if _t.count("AI (Gunners): ") == 2:
+			SoloHarness.instant(_t.main, false)
+	_t.main.battle_log.entry_added.connect(off_batch)
 	var aim := [{"member": _att.get_name(), "weapon": "Rifle", "target": _near.unit_id},
 		{"member": _att.get_name(), "weapon": "Launcher", "target": _far.unit_id}]
 	var done := [false]
@@ -234,6 +240,7 @@ func test_the_player_answers_for_the_second_target_of_a_computer_unit() -> void:
 				asked[card.get_instance_id()] = true
 				(card as PromptCard).resolve(mates.unit_id)
 		await get_tree().process_frame
+	_t.main.battle_log.entry_added.disconnect(off_batch)
 	assert_int(asked.size()).override_failure_message(_log()).is_equal(1)
 	assert_int(_t.count("Blast(3): 1 hit -> 1 on Far, 2 on units within reach, 0 lost")).override_failure_message(_log()).is_equal(1)
 
