@@ -8491,8 +8491,13 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         }
         let map = reg.rules_for(&p.game_system);
         if let Some(e) = map.lookup(&p.faction_folder, name) {
-            acc.advance += e.param_f("advance_mod", 0.0);
-            acc.rush += e.param_f("rush_mod", e.param_f("charge_mod", 0.0));
+            let adv = e.param_f("advance_mod", 0.0);
+            let rsh = e.param_f("rush_mod", 0.0);
+            acc.advance += adv;
+            acc.rush += rsh;
+            if let Some(c) = e.params.get("charge_mod").and_then(|v| v.as_f64()) {
+                charge_delta += c - rsh;
+            }
             hit = true;
             if wave3_alias(name) {
                 trace_rule(
@@ -8501,7 +8506,7 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
                     &format!(
                         "move-band alias on {} — charge actions +{:.0}\"",
                         p.name,
-                        e.param_f("rush_mod", e.param_f("charge_mod", 0.0))
+                        e.param_f("charge_mod", e.param_f("rush_mod", 0.0))
                     ),
                 );
             }
@@ -8526,7 +8531,7 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
             }
             // The registry read is scoped: `map`/`e` borrow `reg` mutably,
             // and the `upgrades` prereq check below needs that borrow free.
-            let (base, adv, rsh) = {
+            let (base, adv, rsh, chg) = {
                 let map = reg.rules_for(&p.game_system);
                 let Some(e) = map.lookup(&p.faction_folder, name) else {
                     continue;
@@ -8534,7 +8539,8 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
                 (
                     e.param_s("upgrades").to_string(),
                     e.param_f("advance_mod", 0.0),
-                    e.param_f("rush_mod", e.param_f("charge_mod", 0.0)),
+                    e.param_f("rush_mod", 0.0),
+                    e.params.get("charge_mod").and_then(|v| v.as_f64()),
                 )
             };
             if base.is_empty() || !unit_rule_active(reg, p, &base) {
@@ -8542,17 +8548,18 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
             }
             acc.advance += adv;
             acc.rush += rsh;
+            if let Some(c) = chg {
+                charge_delta += c - rsh;
+            }
             hit = true;
             // Rules-must-log: one stderr line when NML_TRACE_RULES=1, same
             // shape as sim.rs's S10 arms / rollout.rs's round-start leg.
-            crate::sim::trace_rule(
-                "move-bands",
-                name,
-                &format!(
-                    "{}: +{adv}\" advance, +{rsh}\" rush/charge from {base}",
-                    p.name
-                ),
-            );
+            let detail = if let Some(c) = chg {
+                format!("{}: +{adv}\" advance, +{rsh}\" rush, +{c}\" charge from {base}", p.name)
+            } else {
+                format!("{}: +{adv}\" advance, +{rsh}\" rush/charge from {base}", p.name)
+            };
+            crate::sim::trace_rule("move-bands", name, &detail);
         }
     }
     // Grant-closed wave (rules-grant-missing, epoch 7): "Rapid Advance"
