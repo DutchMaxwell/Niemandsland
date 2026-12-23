@@ -57,6 +57,7 @@ const SHAPES := {
 	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
 	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:blast:*": {"scenario": "blast_spill_alloc", "seats": ["solo", "hotseat", "online"]},
 	"push:*:*": {"scenario": "push", "seats": ["solo", "hotseat", "online"]},
 	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
 	"push_replace:*": {"scenario": "push_replace", "seats": ["hotseat", "online"]},
@@ -343,6 +344,12 @@ func _probe(scenario: String) -> Dictionary:
 			var squad := _unit(1, "Squad", 12.0, gff)
 			return {"ids": CoreActivation.pending_choices(_main, mortar, _shoot(squad)),
 				"want": "blast_split:%s:%s" % [mortar.unit_id, squad.unit_id]}
+		"blast_spill_alloc":   # the unit beside the target, hit by the spill alone; in solo the shooter is the computer
+			var mortar := _unit(2, "Mortar", 0.0, gff, {"name": "Mortar", "range_in": 24, "attacks": 1, "count": 1, "rules": ["Blast(3)"]})
+			var squad := _unit(1, "Squad", 12.0, gff)
+			var mates := _unit(1, "Mates", 15.0, gff)
+			return {"ids": CoreActivation.pending_choices(_main, mortar, _shoot(squad)),
+				"want": "wound_alloc:%s:%s:blast:0" % [mortar.unit_id, mates.unit_id]}
 		"push", "push_to":
 			var raider := _unit(1, "Raider", 0.0, gff)
 			var foe := _unit(2, "Foe", 12.0, gff)
