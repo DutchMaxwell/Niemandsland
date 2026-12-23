@@ -52,6 +52,14 @@ func _next_dice(dice: int, ones: int) -> void:
 	fail("no seed rolls %d ones" % ones)
 
 
+## The ones of the terrain test's own roll, read off the line after the test's.
+func _ones_rolled() -> int:
+	for i in _t.lines.size() - 1:
+		if str(_t.lines[i]).begins_with("Walker takes one Dangerous terrain test"):
+			return str(_t.lines[i + 1]).get_slice(": ", 1).get_slice(" → ", 0).split(" ").count("1")
+	return 0
+
+
 func _lost(gu: GameUnit) -> int:
 	return gu.models.reduce(func(n: int, m: ModelInstance) -> int: return n + m.wounds_max - m.wounds_current, 0)
 
@@ -65,15 +73,15 @@ func test_the_ground_wounds_a_shifted_model(sys: String, seat: String, what: Str
 		_unit.unit_properties["faction_folder"] = "human_inquisition"
 		_unit.casts_current = 2
 	await _walk_onto_the_friend()
+	_next_dice(10, 4)   # nine for the ground and one for a cast, whichever comes first
 	if what == "spell":
-		_next_dice(1, 1)   # it fails; the terrain's own dice follow at the End
 		await SoloHarness.cast(_t.main, _unit, TEMPEST, [_foe])
-	_next_dice(9, 3)
-	if what == "shot":
+	elif what == "shot":
 		await _t.shoot(_unit, _foe)
 	await _t.end(_unit)
 	assert_int(_t.count("Walker takes one Dangerous terrain test")).override_failure_message("%s" % [_t.lines]).is_equal(1)
-	assert_int(_lost(_unit)).override_failure_message("three ones, three wounds:\n%s" % "\n".join(_t.lines)).is_equal(3)
+	assert_int(_ones_rolled()).is_greater(2)
+	assert_int(_lost(_unit)).override_failure_message("one wound for each 1:\n%s" % "\n".join(_t.lines)).is_equal(_ones_rolled())
 
 
 ## A wound that kills lands too: the unit is gone.
