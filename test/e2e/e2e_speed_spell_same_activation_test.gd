@@ -121,13 +121,26 @@ func test_a_joined_hero_speeds_its_squad() -> void:
 	assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
 
 
-## `caster` casts the speed spell on the unit that moves, the die shows `face`; nobody boosts.
-func _cast_by(caster: GameUnit, face: int) -> void:
+## A squad and its joined Hero, both casters with the tokens for one speed spell, and an enemy `foe_x` inches along the row.
+func _two_casters(sys: String, foe_x := 28.0) -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_seer = _t.unit(sys, 1, "Seer", 1, 3, -20.0, 0.0, {}, ["Caster(2)"])
+	_mover = _t.unit(sys, 1, "Guard", 2, 1, -20.0, 2.5, {}, ["Caster(2)"])
+	_foe = _t.unit(sys, 2, "Foe", 1, 3, foe_x, 0.0)
+	EquipmentDistributor.attach_hero_to_unit(_seer, _mover)
+	for u: GameUnit in [_seer, _mover]:
+		u.unit_properties["faction_folder"] = SPELLS[sys][0]
+		u.casts_current = int(SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1])["threshold"])
+	assert_bool(await _t.start(_mover)).is_true()
+
+
+## `caster` casts `spell` at `target`, the die shows `face`; nobody boosts.
+func _cast_by(caster: GameUnit, face: int, spell: String, target: GameUnit) -> void:
 	var sys := str(_mover.unit_properties["game_system"])
 	var done := [false]
 	var run := func() -> void:
 		_face(face)
-		await SoloHarness.cast(_t.main, _mover, SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1]), [_mover], caster)
+		await SoloHarness.cast(_t.main, _mover, SpellsRegistry.entry_for(sys, SPELLS[sys][0], spell), [target], caster)
 		done[0] = true
 	run.call()
 	while not done[0]:
@@ -139,31 +152,24 @@ func _cast_by(caster: GameUnit, face: int) -> void:
 		await _t.main.get_tree().process_frame
 
 
-## A squad and its joined Hero are both casters and cast the SAME speed spell, one before the move and one after it: the move uses
-## the first, the second waits for the next move. A second cast that fails leaves nothing to wait, the End spends the first.
+## The squad and its Hero cast the SAME speed spell, one before the move and one after it: the move uses the first, the second
+## waits for the next move, and no line calls it a second of the same. A second cast that fails leaves nothing to wait.
 @warning_ignore("unused_parameter")
 func test_the_same_speed_spell_before_and_after_the_move(sys: String, face: int, test_parameters := [
 		["gf", 6], ["aof", 6], ["gf", 1]]) -> void:
-	_t = await SkirmishTable.boot(self, "H")
-	var price := int(SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1])["threshold"])
-	_seer = _t.unit(sys, 1, "Seer", 1, 3, -20.0, 0.0, {}, ["Caster(2)"])
-	_mover = _t.unit(sys, 1, "Guard", 2, 1, -20.0, 2.5, {}, ["Caster(2)"])
-	_foe = _t.unit(sys, 2, "Foe", 1, 3, 28.0, 0.0)
-	EquipmentDistributor.attach_hero_to_unit(_seer, _mover)
-	for u: GameUnit in [_seer, _mover]:
-		u.unit_properties["faction_folder"] = SPELLS[sys][0]
-		u.casts_current = price
-	assert_bool(await _t.start(_mover)).is_true()
-	await _cast_by(_seer, 6)
+	await _two_casters(sys)
+	var spell: String = SPELLS[sys][1]
+	await _cast_by(_seer, 6, spell, _mover)
 	assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
-	await _cast_by(_mover, face)
+	await _cast_by(_mover, face, spell, _mover)
 	await _t.end(_mover)
 	var log := "\n".join(_t.lines)
 	var lands := int(face == 6)
 	assert_array([_seer.casts_current, _mover.casts_current]).override_failure_message(log).is_equal([0, 0])
-	var consumed := "\"%s\" on Guard is consumed (applies once)" % SPELLS[sys][1]
-	assert_int(_t.count("%s on Guard: the move used the first, this one counts for the next one" % SPELLS[sys][1])).override_failure_message(log).is_equal(lands)
-	assert_int(_t.count(consumed)).override_failure_message(log).is_equal(1 - lands)
+	var consumed := "\"%s\" on Guard is consumed (applies once)" % spell
+	assert_int(_t.count("%s on Guard: cast after the move, it counts for the next one" % spell)).override_failure_message(log).is_equal(lands)
+	assert_int(_t.count("\"%s\" on Guard is already active" % spell)).override_failure_message(log).is_equal(0)
+	assert_int(_t.count(consumed)).override_failure_message(log).is_equal(1)
 	assert_int(_speed_records()).override_failure_message(log).is_equal(lands)
 	if lands == 0:
 		return
@@ -173,5 +179,36 @@ func test_the_same_speed_spell_before_and_after_the_move(sys: String, face: int,
 	assert_bool(await _t.start(_mover)).is_true()
 	assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
 	await _t.end(_mover)
-	assert_int(_t.count(consumed)).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_int(_t.count(consumed)).override_failure_message("\n".join(_t.lines)).is_equal(2)
 	assert_int(_speed_records()).is_equal(0)
+
+
+## A second of the same spell that finds the first still unused does not stack, and says so: both before the move, both after it.
+@warning_ignore("unused_parameter")
+func test_a_second_of_the_same_speed_spell_does_not_stack(after_move: bool, test_parameters := [[false], [true]]) -> void:
+	await _two_casters("gf")
+	if after_move:
+		assert_float(await _moved(5.0, CoreActivation.CAP_ADVANCE)).is_equal_approx(5.0, 0.2)
+	await _cast_by(_seer, 6, "Shock Speed", _mover)
+	await _cast_by(_mover, 6, "Shock Speed", _mover)
+	if not after_move:
+		assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
+	await _t.end(_mover)
+	var log := "\n".join(_t.lines)
+	assert_int(_t.count("\"Shock Speed\" on Guard is already active")).override_failure_message(log).is_equal(1)
+	assert_int(_t.count("\"Shock Speed\" on Guard is consumed (applies once)")).override_failure_message(log).is_equal(0 if after_move else 1)
+	assert_int(_speed_records()).override_failure_message(log).is_equal(1 if after_move else 0)
+
+
+## A mark on an enemy, cast twice around the move, is no speed spell: it keeps its sentence and its one record.
+func test_a_mark_cast_twice_keeps_its_sentence() -> void:
+	await _two_casters("gf", -6.0)
+	for u: GameUnit in [_seer, _mover]:
+		u.casts_current = 2
+	await _cast_by(_seer, 6, "Calculated Foresight", _foe)
+	assert_float(await _moved(2.0, CoreActivation.CAP_ADVANCE)).is_equal_approx(2.0, 0.2)
+	await _cast_by(_mover, 6, "Calculated Foresight", _foe)
+	await _t.end(_mover)
+	var log := "\n".join(_t.lines)
+	assert_int(_t.count("\"Calculated Foresight\" on Foe is already active")).override_failure_message(log).is_equal(1)
+	assert_int((_t.main._solo_spell_mods.get(_foe.get_instance_id(), []) as Array).size()).override_failure_message(log).is_equal(1)

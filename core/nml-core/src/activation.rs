@@ -1408,8 +1408,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     s.bands[si] = state.bands[si];
                 }
                 if let Some(spell) = waiting_speed_spell(statics, state, &s, unit, t, seams.rules_epoch) {
-                    let why = if used.is_some() { "the move used the first, this one" } else { "cast after the move, it" };
-                    let text = format!("{spell} on {name}: {why} counts for the next one");
+                    let text = format!("{spell} on {name}: cast after the move, it counts for the next one");
                     lines.push(LogLine { rule: "cast", category: Category::Combat, side: state.player[si], text, detail: None });
                 } else if let Some((u, i, first)) = used {
                     let at = i.min(s.buffs[u].len());
@@ -5304,7 +5303,7 @@ mod tests {
             let t = [Begin, at, Input::Casts, Input::Cast(c), Faces(vec![face])];
             let step = step_activation(&statics, st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
             let ActStep::Done { mut state, lines, .. } = step else { panic!("{step:?}") };
-            let said = lines.iter().filter(|l| l.text == format!("Fleet on {}: the move used the first, this one counts for the next one", statics[0].name)).count();
+            let said = lines.iter().filter(|l| l.text == format!("Fleet on {}: cast after the move, it counts for the next one", statics[0].name)).count();
             let waits = waiting_speed_spell(&statics, st, &state, "a", &t, epoch);
             state.spells_tried = st.spells_tried.clone();
             (waits, said, state)
