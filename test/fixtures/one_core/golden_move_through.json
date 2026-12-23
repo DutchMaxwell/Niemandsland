@@ -2225,7 +2225,7 @@
  "provenance": {
   "epoch": 199,
   "git_sha": "f9bbbb41f7c849d7a1da677a5fdc35022df78b80",
-  "registry_sha256": "9959538f092ed6f6cfcced0ffdb32f2254e908cd67e7204260c1e3b3ecb7963e",
+  "registry_sha256": "9fccc073e54dca1253e4f20af13a69a3d2e553c4e84195d1e850ad45215890c1",
   "registry_system": "gf"
  },
  "schema": "nml-golden-witness-v2"

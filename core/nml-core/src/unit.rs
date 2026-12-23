@@ -1690,6 +1690,8 @@ pub struct UnitStatic {
     pub name: String,
     /// Parsed canonical game-system tag from `rules::book(&p.game_system).system` (`""` on default literals).
     pub system: &'static str,
+    /// What uses up a rule this unit is lent once (`lent`); None below `EPOCH_199_MARK_GRANTS`, where any attack does.
+    pub lent_uses: Option<Rc<std::collections::BTreeMap<String, crate::lent::LentUse>>>,
     /// Rules 3.6 (`EPOCH_73_V36`) — the book name of the Brace this unit carries ("Brace", "Brace in Melee");
     /// the charge's rules-must-log line names it. "" = no Brace.
     pub brace_rule: String,
@@ -6889,6 +6891,14 @@ fn ebr_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<EbrStam
             }))
 }
 
+/// The rules `p`'s printed Buffs lend a friendly unit without a scope (`mods::lent_by_spells`).
+pub(crate) fn buff_lends(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<String> {
+    utility_buffs_of(reg, p, rules_epoch, &mut Vec::new()).into_iter()
+        .filter(|b| !b.vs_target && b.target != "enemy" && b.beneficiary != "attackers" && b.scope.is_empty() && !b.grants_rule.is_empty())
+        .map(|b| b.grants_rule)
+        .collect()
+}
+
 /// Every "Utility Buff" entry the unit carries, in `unit_rules_of_primitive`'s
 /// own order (own rules then item grants, each base name once — rules_registry
 /// .gd:155-176). The two printed defaults that differ between the arms are
@@ -8992,9 +9002,16 @@ fn versatile_reach_in(reg: &mut Registries, p: &Profile, key: &str, default: f64
 /// DOOR-R: the Royal Legion family's range bonus of the unit `p` (`royal_legion_family_of`'s range half, what every ranged
 /// profile carries as `reach_bonus_in` from `EPOCH_73_V36`) for a unit read with no board: the activation recorder's
 /// `prof` and the tools' stand-in units. A board's live bonus (grants, spell buffs) is `sim::shoot_reach`.
+/// From `EPOCH_199_MARK_GRANTS` the Aura Channel fold runs first so the boardless read matches the static stamp; below it
+/// the old reading stays byte-exact for recorded games.
 pub fn royal_legion_range_in(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> f64 {
     reg.set_rules_epoch(rules_epoch);
-    royal_legion_family_of(reg, p, rules_epoch).0
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return royal_legion_family_of(reg, p, rules_epoch).0;
+    }
+    let mut expanded = p.clone();
+    apply_aura_channel(reg, &mut expanded, rules_epoch);
+    royal_legion_family_of(reg, &expanded, rules_epoch).0
 }
 
 /// PR-4 (act doors B6 range leg, B9): the unit's own shooting permissions read with no board.
@@ -9671,6 +9688,7 @@ impl UnitStatic {
             ctx: ctx_for(reg, p, rules_epoch),
             name: p.name.clone(),
             system: crate::rules::book(&p.game_system).system,
+            lent_uses: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS).then(|| reg.lent_uses(&p.game_system, &p.faction_folder)),
             brace_rule: brace_of(reg, p, rules_epoch).map(|b| b.0).unwrap_or_default(),
             parry_weapons: parry_weapons_of(reg, p, rules_epoch),
             fortified_alias_name: fa.alias_name,

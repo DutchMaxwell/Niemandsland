@@ -812,12 +812,15 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			return ids   # already asked in this transcript: never a second probe
 		if str(e.get("t", "")) != "intent":
 			continue
+		# Split fire: every target is asked what a single one is, under the core's group number (the targets' order in the split).
+		var aims: Array = e.get("split", []).reduce(func(seen: Array, shot: Dictionary) -> Array: return seen if shot.target in seen else seen + [shot.target], [])
+		for g in aims.size():
+			ids += pending_choices(main, unit, transcript + [{"t": "intent", "shoot": aims[g], "group": g}]).filter(func(id: String) -> bool: return id not in ids)
+		if not aims.is_empty():
+			return ids
 		if choice_enabled("versatile_defense"):
-			# One probe per target, including split fire and the charger on a strike back.
+			# One probe per target, including the charger on a strike back.
 			var targets := [e.charge, unit.unit_id] if e.has("charge") else [e.get("shoot", "")]
-			for shot in e.get("split", []):
-				if shot.target not in targets:
-					targets.append(shot.target)
 			for key in targets:
 				var defender = main.opr_army_manager.game_units.get(key)
 				if defender is GameUnit and not main._solo_is_ai_unit(defender):
@@ -861,7 +864,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		if choice_enabled("takedown_model") and _takedown_weapon(unit, true):
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
-			ids.append("wound_alloc:%s:%s:0" % [unit.unit_id, (target as GameUnit).unit_id])
+			ids.append("wound_alloc:%s:%s:%d" % [unit.unit_id, (target as GameUnit).unit_id, int(e.get("group", 0))])
 		# Step 29c (D-29-R1): a human-owned skirmish target's owner places the even Blast split's remainder; the core asks
 		# only where a remainder has a choice, so the probe is unseen like the wound allocation's.
 		if choice_enabled("blast_split") and RulesRegistry.is_skirmish(target) and not main._solo_is_ai_unit(target):
@@ -1585,9 +1588,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var table_no := _tables
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
-		if step > 0 and (not ai or str(r.get("id", "")).begins_with("feat:")) and (
-				_tables != table_no or main.opr_army_manager.current_round != round_no
-				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))):
+		if step > 0 and (_tables != table_no or ((not ai or str(r.get("id", "")).begins_with("feat:")) and (
+				main.opr_army_manager.current_round != round_no
+				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))))):
 			var line := "%s's action is cut short and has no effect: " % unit.get_name()
 			if _tables != table_no or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
 				if main.battle_log != null:   # this table only: the old one says nothing to the host any more
@@ -2556,9 +2559,13 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 			_dangerous_mismatch(unit, dice, "it threw no die")
 		ai_runs += 1
 		if shows:   # an exchange was fought (the table's `_solo_consume_once_mods` follows a volley, never a bare Dangerous test or cast)
-			land_late_once_records(main, h, unit, parts.map(func(p: Dictionary) -> GameUnit: return p["target"]),
-				(cx.get("casts", []) as Array).map(func(c: Dictionary) -> String: return str(c.get("name", ""))))
+			var kept: Array = (cx.get("casts", []) as Array).map(func(c: Dictionary) -> String: return str(c.get("name", "")))
+			for d in r.get("delta", []):   # what the core left standing after the volley is not late
+				kept.append_array((d.get("beat_buffs_left", []) as Array).map(func(b: Dictionary) -> String: return str(b.get("name", ""))))
+			land_late_once_records(main, h, unit, parts.map(func(p: Dictionary) -> GameUnit: return p["target"]), kept)
 		announce(main, unit, target, cast_touched(report) if cast_taken else [])   # step 50/51 (+ CC-13c: the casts' targets and payers): the table that ran the AI activation announces its digest check
+		return true
+	if str(r["step"]) == "cancelled":   # its table is gone, and nothing is owed
 		return true
 	ai_refusals += 1
 	push_error("CoreActivation.run_ai: %s - the core answered %s: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
@@ -2637,6 +2644,8 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 		announce(main, unit, target)
 		return true
 	main._solo_stage_end()
+	if str(r["step"]) == "cancelled":
+		return true
 	ai_refusals += 1
 	push_error("CoreActivation.run_ai_charge: %s - the core answered %s: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
 	if t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces"):
@@ -3880,7 +3889,8 @@ static func _once_sigs(main) -> Dictionary:
 
 ## After a core-resolved exchange of `attacker` at `targets` (the capture is handle `h`): spend the table's once-records this exchange
 ## would spend (the attacker chain's own / grant / range, the defenders' vs_target / defense / grants) that the capture did not hold.
-## `skip` names records a cast placed (the cast lane's `buffs_gained` / `buffs_spent` own them). The pick per unit is the rules core's
+## `skip` names records a cast placed (the cast lane's `buffs_gained` / `buffs_spent` own them) and records the core's own beat left
+## standing (`beat_buffs_left`: a rule the volley did not use, as a Furious Buff). The pick per unit is the rules core's
 ## (`NmlCore.late_once_ids`: the occurrence-keeping difference against the capture, the stale or zero handle); the spend stays the table's.
 static func land_late_once_records(main, h: int, attacker: GameUnit, targets: Array, skip: Array = []) -> void:
 	if not land_late_once:
@@ -6457,16 +6467,20 @@ static func reset_all(main) -> void:
 		close_session(main, id)
 	if main != null and main.save_manager != null:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): a reset (a load) ends the activation on the save side too
+		main._solo_model_pick = {}   # an open pick is about the old table's models, whoever asked for it
 	_announced.clear()
 	_pending_results.clear()
 	_ending.clear()   # step 69
 	_charging = null
+	_charge_landing = false   # a computer charge the old table was left in, and its actor
+	_beat_actor = null
 	_shooting = null
 	_skip_post_melee = ""
 	_resolved.clear()   # one-core-beats/human-door
 	_committed.clear()
 	_resolved_unit.clear()
 	replace_pick.clear()
+	skip_push_pick()   # answered, not cleared: its own end takes the rings off the table
 	last_target = null
 	_fixes_due.clear()
 	_ended_round = -1   # step 52c

@@ -1719,8 +1719,8 @@ use super::*;
         );
         assert_eq!(
             quickfast_bands("highborn_boost_unit", CURRENT_RULES_EPOCH),
-            Some(Bands { advance: 4.0, rush: 4.0, charge: Some(6.0) }),
-            "at 199 Highborn's +2 is Charge, never Rush"
+            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(4.0) }),
+            "at 199 Enhanced Highborn is Royal Legion: Highborn +2 and Enhanced +2 are Charge, no move band"
         );
         assert_eq!(
             quickfast_bands("highborn_boost_bare_unit", 6),

@@ -267,18 +267,44 @@ use super::*;
         );
     }
 
-    /// "Royal Legion Boost Aura" (aof/mummified_undead): the entry carries
-    /// the Royal Legion primitive DIRECTLY (no grants channel) — its own
-    /// range_bonus_in 4 / charge_mod 2 are the aura's numbers; the rule-less
-    /// carrier stamps 0/0.
+    /// "Enhanced Royal Legion Aura" (aof/mummified_undead): at 199 it is an
+    /// Aura Channel granting "Enhanced Royal Legion" (like aofs); below 199
+    /// it keeps the direct Royal Legion 4/2 row; the rule-less carrier
+    /// stamps 0/0. All three names are not charged twice.
     #[test]
     fn an_enhanced_royal_legion_aura_stamps_reach_and_charge_at_the_current_epoch() {
         let e = crate::acts::CURRENT_RULES_EPOCH;
         let us = pin_unit("aof", "mummified_undead", &["Enhanced Royal Legion Aura"], e);
         assert_eq!(
             (us.royal_legion_range_in, us.royal_legion_charge_in),
-            (4.0, 2.0),
-            "the entry's own range_bonus_in/charge_mod"
+            (8.0, 2.0),
+            "the Aura Channel grants Enhanced Royal Legion at 199"
+        );
+        let three = pin_unit("aof", "mummified_undead", &["Royal Legion", "Enhanced Royal Legion Aura", "Enhanced Royal Legion"], e);
+        assert_eq!(
+            (three.royal_legion_range_in, three.royal_legion_charge_in),
+            (8.0, 4.0),
+            "all three names: the aura grant is deduped, not charged twice"
+        );
+        let base_and_aura = pin_unit("aof", "mummified_undead", &["Royal Legion", "Enhanced Royal Legion Aura"], e);
+        assert_eq!(
+            (base_and_aura.royal_legion_range_in, base_and_aura.royal_legion_charge_in),
+            (8.0, 4.0),
+            "Royal Legion plus the aura alone reaches the same 8/4"
+        );
+        let old = pin_unit("aof", "mummified_undead", &["Enhanced Royal Legion Aura"], 198);
+        assert_eq!((old.royal_legion_range_in, old.royal_legion_charge_in), (4.0, 2.0), "below 199");
+        let old_three = pin_unit("aof", "mummified_undead", &["Royal Legion", "Enhanced Royal Legion Aura", "Enhanced Royal Legion"], 198);
+        assert_eq!(
+            (old_three.royal_legion_range_in, old_three.royal_legion_charge_in),
+            (4.0, 6.0),
+            "below 199 unchanged"
+        );
+        let old_base_and_aura = pin_unit("aof", "mummified_undead", &["Royal Legion", "Enhanced Royal Legion Aura"], 198);
+        assert_eq!(
+            (old_base_and_aura.royal_legion_range_in, old_base_and_aura.royal_legion_charge_in),
+            (4.0, 4.0),
+            "below 199 unchanged"
         );
         let plain = pin_unit("aof", "mummified_undead", &[], e);
         assert_eq!((plain.royal_legion_range_in, plain.royal_legion_charge_in), (0.0, 0.0));

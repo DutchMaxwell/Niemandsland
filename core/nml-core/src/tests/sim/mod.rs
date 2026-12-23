@@ -1930,6 +1930,12 @@ mod closest_base_reach;
 
     mod self_destruct;
 
+/// One attack of `att` at `def` as it uses up the once-records of both, for units without rule data of their own.
+fn spend_exchange_wounded(state: &mut State, att: usize, def: usize, melee: bool, wounded: bool, def_incoming: bool, rules_epoch: u32) {
+    let statics = vec![UnitStatic::default(); state.roster.profile.iter().max().map_or(0, |p| p + 1)];
+    super::spend_exchange_wounded(&statics, state, (att, def), Blow { melee, wounded, ..Default::default() }, def_incoming, rules_epoch);
+}
+
     mod fire_in_range;
     mod range_edge;
     #[path = "../regiment/mod.rs"]
@@ -1944,6 +1950,7 @@ mod mark_grants_199;
 mod spell_accumulator;
 mod spell_conduit;
 mod spell_grants_batch1;
+mod split_ask_questions;
 mod split_fire;
 mod regiment_split_wound;
 mod strafing;
@@ -1969,6 +1976,7 @@ mod v36_g4r4_consolidation;
 mod v36_melee;
 mod v36_melee_rows;
 mod lent_rules;
+mod lent_spending;
 mod v361_buff_grants;
 mod v36_g4_c8b;
 mod v36_g4r4_banner_dead_host;
