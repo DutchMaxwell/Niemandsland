@@ -2697,12 +2697,9 @@ pub(crate) fn resolve_volley_with_pick_label(
         // (rules-must-log, the table's own log line at main.gd:17026-17028,
         // the melee fold's Takedown Strike leg shape).
         if p.extra_attack_q > 0 {
-            out.log.push(format!(
-                "{}: {} makes one extra attack at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
-                p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly));
-            say_rule(tray, "takedown_bonus", att.side, || format!(
-                "{}: {} makes one extra attack at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
-                p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly));
+            let line = takedown_bonus_line(p, sh, n);
+            out.log.push(line.clone());
+            say_rule(tray, "takedown_bonus", sh.att.side, || line);
         }
         // Count fixed hits or successful Quality Tests (GF Core Rules v3.6.1 p. 1, Shooting).
         let mut hits = p.fixed_hits.unwrap_or_else(|| faces_to_hits(&faces, count_target as u8) as i64);
@@ -3989,12 +3986,9 @@ pub fn resolve_melee_leg_wipe(
             // strike (rules-must-log, the table's own log line at
             // main.gd:16780-16783).
             if p.extra_attack_q > 0 {
-                out.log.push(format!(
-                    "{}: {} makes one extra attack at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
-                    p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly));
-                say_rule(tray, "takedown_bonus", sh.att.side, || format!(
-                    "{}: {} makes one extra attack at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
-                    p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly));
+                let line = takedown_bonus_line(p, sh, n);
+                out.log.push(line.clone());
+                say_rule(tray, "takedown_bonus", sh.att.side, || line);
             }
             if p.takedown {
                 if tray_exact {
@@ -4622,6 +4616,16 @@ fn say_takedown_pick(
     if let Some(d) = own_defense {
         say_rule(tray, "takedown", side, || format!("{rule} ({}): the {label} saves at its own Defense {d}+", p.name));
     }
+}
+
+fn takedown_bonus_line(p: &ShootProfile, sh: &Shooter<'_>, n: i64) -> String {
+    let attacks = if n > 1 && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        format!("{n} extra attacks")
+    } else {
+        "one extra attack".to_string()
+    };
+    format!("{}: {} makes {attacks} at Quality {}+ with AP({}), Deadly({}), Takedown (once per game)",
+        p.name, sh.owner, p.extra_attack_q, p.ap, p.deadly)
 }
 
 /// Tray-exact S10 — `takedown_pick_line`'s line: the rule (its unit-level name, else Takedown), the
