@@ -60,6 +60,10 @@ fn command_picks_read_off_the_header_profile() {
 /// Banner (stamped +1) with the bearer alive or killed, `pick` lets unit 3 "Ban" (Def's side, or the enemy's) carry a
 /// Banner that picked Def with its bearer alive or killed. `None` = not there. The lines said before the die.
 fn banner_test(epoch: u32, own: Option<bool>, pick: Option<(bool, bool)>, cause: Option<&str>) -> Vec<String> {
+    banner_roll("aofs", epoch, own, pick, cause).1
+}
+
+fn banner_roll(system: &str, epoch: u32, own: Option<bool>, pick: Option<(bool, bool)>, cause: Option<&str>) -> (i64, Vec<String>) {
     let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
     let (mut st, mut statics) = super::save_lines::att_def(5, 1);
     (statics[2].model_count, statics[2].ctx.quality, statics[2].quality, statics[3].name) = (10, 4, 4, "Ban".into());
@@ -68,7 +72,7 @@ fn banner_test(epoch: u32, own: Option<bool>, pick: Option<(bool, bool)>, cause:
     let mut list = Vec::new();
     for _ in 0..4 {
         let mut p = st.profiles.list[0].clone();
-        p.game_system = "aofs".into();
+        p.game_system = system.into();
         p.special_rules = Vec::new();
         list.push(p);
     }
@@ -89,8 +93,9 @@ fn banner_test(epoch: u32, own: Option<bool>, pick: Option<(bool, bool)>, cause:
     }
     st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
     let mut tray = Tray::supplied(vec![vec![6]]);
-    tray_morale_for(&mut st, &statics, 2, false, true, cause, seams, &mut tray, &mut ShootResult::default(), None, None);
-    tray.lines_upto(0).into_iter().map(|l| l.text).collect()
+    let mut shot = ShootResult::default();
+    tray_morale_for(&mut st, &statics, 2, false, true, cause, seams, &mut tray, &mut shot, None, None);
+    (shot.rolls[0].target, tray.lines_upto(0).into_iter().map(|l| l.text).collect())
 }
 
 const S4A: u32 = crate::acts::EPOCH_103_COMMAND_BANNER;
@@ -402,4 +407,46 @@ fn a_dead_firefight_bearer_does_not_hide_a_second_living_one() {
         st.kit_remove(0, 0);
         assert_eq!(command_lender(&st, 1, rule, 199), Some(3), "{rule}");
     }
+}
+
+// The own bonus is already in the movement bands or morale stamp. Only one source can count.
+#[test]
+fn firefight_own_and_picked_banners_do_not_stack() {
+    assert_eq!(banner_roll("gff", 199, Some(true), Some((true, true)), None),
+        (3, vec!["Banner: Def gets +1 to morale test rolls (passes on 3+)".into()]));
+}
+
+#[test]
+fn firefight_after_the_own_banner_falls_only_a_living_lender_counts() {
+    let roll = |lender| banner_roll("gff", 199, Some(false), Some((true, lender)), None);
+    assert_eq!(roll(true), (3, vec![
+        "Banner (from Ban, the last model carries it - no per-model data): Def gets +1 to its morale test roll (passes on 3+)".into()]));
+    assert_eq!(roll(false), (4, vec![
+        "Banner: Def's bearer (the last model carries it - no per-model data) is dead - no +1".into()]));
+}
+
+fn firefight_two_musicians(own: bool, lender: bool) -> (f64, f64, Option<String>) {
+    let (mut st, statics) = daemon_command("Musician");
+    let mut list = st.profiles.list.clone();
+    list[1].special_rules = vec!["Musician".into()];
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    st.cmd_bearer[1] = own.then_some(0);
+    st.cmd_bearer[0] = lender.then_some(0);
+    st.bands[1] = Bands { advance: 7.0, rush: 13.0, charge: None };
+    let seams = Seams { rules_epoch: 199, ..Seams::default() };
+    let a = crate::activation::allowance(&statics, &st, 1, seams, &crate::terrain::Terrain::default());
+    (a.advance, a.rush, command_musician_in(&statics, &st, 1, ADVANCE, 199).1)
+}
+
+#[test]
+fn firefight_own_and_picked_musicians_do_not_stack() {
+    assert_eq!(firefight_two_musicians(true, true), (7.0, 13.0, Some("Musician: Blood Whipper moves +1\"".into())));
+}
+
+#[test]
+fn firefight_after_the_own_musician_falls_only_a_living_lender_counts() {
+    assert_eq!(firefight_two_musicians(false, true), (7.0, 13.0, Some(
+        "Musician (from Blood Warrior, the last model carries it - no per-model data): Blood Whipper moves +1\"".into())));
+    assert_eq!(firefight_two_musicians(false, false), (6.0, 12.0, Some(
+        "Musician: Blood Whipper's bearer (the last model carries it - no per-model data) is dead - no +1\" move".into())));
 }

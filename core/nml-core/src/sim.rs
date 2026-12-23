@@ -10842,13 +10842,23 @@ pub(crate) fn command_musician_in(statics: &[UnitStatic], state: &State, i: usiz
         return (0.0, None);
     }
     let name = |u: usize| statics.get(state.roster.profile[u]).map_or("", |us| us.name.as_str());
-    if command_rule(state, i, "Musician", rules_epoch) && musician_dead(state, i, rules_epoch) {
+    let own = command_rule(state, i, "Musician", rules_epoch);
+    let lender = command_lender(state, i, "Musician", rules_epoch);
+    let fallen = |k: usize| musician_dead(state, k, rules_epoch) || state.alive[k] == 0;
+    // In Firefight a second Musician can replace the inch already in the bands, never add another.
+    let overlap = own && lender.is_some() && !state.book(i).one_command_upgrade_each;
+    if overlap && !fallen(i) {
+        return (0.0, Some(format!("Musician: {} moves +1\"", name(i))));
+    }
+    let replacement = overlap && lender.is_some_and(|k| !fallen(k));
+    if own && musician_dead(state, i, rules_epoch) && !replacement {
         return (-MUSICIAN_MOVE_IN, Some(format!("Musician: {}'s bearer (the last model carries it - no per-model data) is dead - no +1\" move", name(i))));
     }
-    match command_lender(state, i, "Musician", rules_epoch) {
-        Some(k) if musician_dead(state, k, rules_epoch) || state.alive[k] == 0 =>
+    match lender {
+        Some(k) if fallen(k) =>
             (0.0, Some(format!("Musician (from {}): its bearer is dead - {} gets no +1\" move", name(k), name(i)))),
-        Some(k) => (MUSICIAN_MOVE_IN, Some(format!("Musician (from {}, the last model carries it - no per-model data): {} moves +1\"", name(k), name(i)))),
+        Some(k) => (if replacement { 0.0 } else { MUSICIAN_MOVE_IN },
+            Some(format!("Musician (from {}, the last model carries it - no per-model data): {} moves +1\"", name(k), name(i)))),
         None => (0.0, None),
     }
 }
@@ -10875,18 +10885,26 @@ fn command_banner(
     if cause.is_some() {
         return 0; // a test no shooting or melee caused gets no Banner at all (`drop_banner_for_cause` took it out)
     }
+    let mut lender = command_lender(state, i, "Banner", seams.rules_epoch);
+    let own = banner(i);
+    let overlap = own && lender.is_some() && !state.book(i).one_command_upgrade_each;
+    if overlap {
+        if !bearer_dead(i) { return 0; } // say_morale_bonus names the own Banner
+        lender = lender.filter(|&k| !bearer_dead(k) && state.alive[k] > 0);
+    }
     let mut lost = 0;
-    if banner(i) && bearer_dead(i) {
+    if own && bearer_dead(i) {
         let us = &statics[state.roster.profile[i]];
         lost = (state.morale_bonus[i] - us.ctx.morale_rating).clamp(0, BANNER_MORALE_BONUS);
-        if lost > 0 {
-            ctx.morale_bonus -= lost;
+        ctx.morale_bonus -= lost;
+        let replacement = overlap && lender.is_some();
+        if lost > 0 && !replacement {
             let line = format!("Banner: {shown}'s bearer (the last model carries it - no per-model data) is dead - no +{lost}");
             shot.log.push(line.clone());
             say_rule(tray, "banner", state.player[i], || line);
         }
     }
-    if let Some(k) = command_lender(state, i, "Banner", seams.rules_epoch) {
+    if let Some(k) = lender {
         let name = &statics[state.roster.profile[k]].name;
         if bearer_dead(k) || state.alive[k] == 0 {
             let line = format!("Banner (from {name}): its bearer is dead - {shown}'s morale test gets no +{BANNER_MORALE_BONUS}");
