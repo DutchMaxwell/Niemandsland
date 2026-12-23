@@ -3014,7 +3014,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var report := {"casts": [cast]}
-	var t: Array = [{"t": "begin"}] + _cast_placed(main, unit, s) + [{"t": "casts"}] + cast_inputs(report)
+	var made: Array = [{"t": "exited"}] if exit_spent(unit) else []   # the exit was its move
+	var t: Array = [{"t": "begin"}] + made + _cast_placed(main, unit, s) + [{"t": "casts"}] + cast_inputs(report)
 	var dry := t.duplicate()
 	for id in interference_probes(t):
 		dry.append({"t": "choice", "id": id, "option": ""})
