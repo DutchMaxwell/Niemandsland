@@ -134,6 +134,62 @@ func test_a_player_picks_how_many_piercing_spotter_tokens_to_remove() -> void:
 		.override_failure_message("an AI attacker removes them all, unasked").is_false()
 
 
+## Precision Tag and Piercing Tag (books: "may remove one token"): the player decides with the Spotter's question, 0 or 1;
+## the computer keeps spending. RED: no question, the first friendly attack takes the token.
+func test_a_player_decides_whether_a_tag_token_is_removed() -> void:
+	for tag: Array in [["tag_markers", ":tag", "Precision Tag", "+1 to hit"], ["piercing_tag_markers", ":tag:ap", "Piercing Tag", "AP(+1)"]]:
+		var units := _pair(1, 2, tag[0])
+		var att: GameUnit = units[0]
+		var foe: GameUnit = units[1]
+		var id := "spot_markers:%s:%s%s" % [att.unit_id, foe.unit_id, tag[1]]
+		assert_array(CoreActivation.pending_choices(_main, att, _intent(units))).contains([id])
+		assert_str(CoreActivation.choice_purpose(id)).is_equal("%s marker" % tag[2])
+		for take in [0, 1]:
+			foe.unit_properties[tag[0]] = 2
+			var from: int = _main.battle_log.entries().size()
+			var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att,
+				_intent(units) + [{"t": "choice", "id": id, "option": str(take)}], false)
+			assert_str(str(r["step"])).override_failure_message("%s %d: %s" % [tag[2], take, r]).is_equal("done")
+			assert_int(int(foe.unit_properties.get(tag[0], -1))).override_failure_message("%s: %d removed" % [tag[2], take]) \
+				.is_equal(2 - take)
+			if take == 0:
+				var lines: Array = _main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"]))
+				assert_array(lines).contains(["%s: no marker removed (2 stay)" % tag[2]])
+		SoloHarness.instant(_main, false)   # the owner's answer: the Spotter's dialog, one token at most
+		var out := {}
+		var answer := func() -> void: out["option"] = await _main._solo_choice_local(att, id, ["0", "1"])
+		answer.call()
+		var card: PromptCard = null
+		for _i in 300:
+			for n in _main.get_children():
+				if n is InterferenceDialog:
+					for c in n.get_children():
+						card = c if c is PromptCard and (c as PromptCard).title == "Spotted target!" else card
+			if card != null or out.has("option"):
+				break
+			await get_tree().process_frame
+		assert_object(card).override_failure_message("%s: no marker dialog (%s)" % [tag[2], out]).is_not_null()
+		if card == null:
+			return
+		assert_str(card.ok_button.text).is_equal("Remove 1: %s" % tag[3])
+		card.resolve(1)
+		for _i in 300:
+			if out.has("option"):
+				break
+			await get_tree().process_frame
+		assert_str(str(out.get("option", "still waiting"))).is_equal("1")
+		SoloHarness.instant(_main)
+		_free(units)
+		await get_tree().process_frame
+		var ai := _pair(2, 2, tag[0])
+		assert_bool(CoreActivation.pending_choices(_main, ai[0], _intent(ai)).any(func(x: String) -> bool: return x.begins_with("spot_markers:"))) \
+			.override_failure_message("the computer is not asked").is_false()
+		var r_ai: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), ai[0], _intent(ai), false)
+		assert_str(str(r_ai["step"])).is_equal("done")
+		assert_int(int((ai[1] as GameUnit).unit_properties.get(tag[0], -1))).override_failure_message("the computer spends it").is_equal(1)
+		_free(ai)
+
+
 ## A melee asks the human owner of each attack: the charger's for its strike, the defender's for the strike-back. The AI's
 ## unit is never asked. RED: a melee asks nothing and every token stays.
 func test_a_melee_asks_the_human_owner_of_a_charge_and_of_a_strike_back() -> void:
