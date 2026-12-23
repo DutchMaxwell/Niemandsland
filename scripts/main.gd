@@ -7899,10 +7899,10 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		var c: Dictionary = ask["choice"]
 		var option: String = await _solo_choice_local(unit, str(c.get("id", "")), c.get("options", []), int(c.get("wounds", 0)), c.get("ctx", {}))
 		faces = [option] if not option.is_empty() else []
-	elif ask.has("reinforce"):
-		# The copy of OUR unit that another machine's round-start beat brings back: OUR player places it.
+	elif ask.has("reinforce") or ask.has("rule_unit"):
+		# Another machine brings back (Reinforcement) or creates (Split) a unit of OUR unit: OUR player places it.
 		faces = []
-		for p in await _reinforcement_pick_spots(unit, ask["reinforce"], false):
+		for p in (await _reinforcement_pick_spots(unit, ask["reinforce"], false) if ask.has("reinforce") else await _solo_rule_unit_ask(ask["rule_unit"])):
 			faces.append_array([(p as Vector3).x, (p as Vector3).y, (p as Vector3).z])
 		if faces.is_empty():
 			faces = ["decline"]   # OUR player declined to place the copy
@@ -11513,17 +11513,18 @@ func _reinforcement_pick_spots(original: GameUnit, radii: Array, ai: bool, door_
 	return await _reinforcement_human_ghost(original, radii, trect, margin_m, blockers, auto_spots)
 
 
-## Another human's copy: ask its owner's machine to place it (`ask["reinforce"]` = the base radii; the answer is the
-## spots, three floats each). A vacant seat or no answer within the seam's bound lands it on the automatic spots.
-func _reinforcement_owner_spots(original: GameUnit, radii: Array, auto_spots: Array) -> Array:
+## Another human's copy or new unit: ask its owner's machine to place it (`ask["reinforce"]` = the base radii,
+## `ask["rule_unit"]` = `_solo_rule_unit_ask`'s list; the answer is the spots, three floats each). A vacant seat or no
+## answer within the seam's bound lands it on the automatic spots.
+func _reinforcement_owner_spots(original: GameUnit, data: Array, auto_spots: Array, key := "reinforce") -> Array:
 	var owner_peer := _solo_peer_for_slot(unit_owner_slot(original.unit_properties))
 	if owner_peer == 0:
 		return auto_spots
 	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for %s — places the returning %s" % [
-			_solo_owner_name(original), original.get_name()], true)
+		battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for %s — places %s %s" % [
+			_solo_owner_name(original), "the returning" if key == "reinforce" else "the new unit of", original.get_name()], true)
 	var reply: Dictionary = await _owner_request(owner_peer, {"unit": original.unit_id, "kind": "place", "count": 0,
-		"target": 0, "purpose": "Reinforcement placement", "ask": {"reinforce": radii}})
+		"target": 0, "purpose": "Reinforcement placement" if key == "reinforce" else "New unit placement", "ask": {key: data}})
 	var faces: Array = reply.get("faces", [])
 	if bool(reply.get("done", false)) and faces == ["decline"]:
 		return []   # the owner declined: the return is lost (a network failure keeps the automatic spot instead)
@@ -20085,7 +20086,8 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 	if profile == null:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s profile is unavailable" % [rule, unit_name], true)
 		return false
-	var interactive := not _solo_batch and not _solo_is_ai_unit(carrier) and DisplayServer.get_name() != "headless"
+	var remote := not (_solo_is_ai_unit(carrier) or _solo_i_own_unit(carrier))   # Split online: the owner decides
+	var interactive := not (remote or _solo_batch or _solo_is_ai_unit(carrier)) and DisplayServer.get_name() != "headless"
 	if interactive and not await _solo_confirm_rule_unit(rule, unit_name, count):
 		return false
 	var radius := float(maxi(profile.base_size_round, maxi(profile.base_width_mm, profile.base_depth_mm))) * 0.0005
@@ -20109,6 +20111,8 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 		return false
 	if interactive:
 		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds)
+	elif remote:
+		positions = await _reinforcement_owner_spots(carrier, [rule, unit_name, count, shape, zone, blockers, bounds, positions], positions, "rule_unit")
 	# A lethal regiment hit has already decided the casualty. Its last model still
 	# blocks space above until Split finishes and the pool takes the final wound.
 	var approved: Dictionary = CoreActivation.rules_core().rule_unit_creation({
@@ -20193,6 +20197,14 @@ func _solo_spawn_profile_stamp(carrier: GameUnit, raw: String) -> Dictionary:
 
 func _solo_confirm_rule_unit(rule: String, unit_name: String, count: int) -> bool:
 	return await _solo_ask(rule, "Place %s [%d]?" % [unit_name, count], "OK", "Cancel")
+
+
+## The owner's half of a new unit another machine creates: the same card and ghost (headless: the asker's spots).
+## `q` = [rule, unit name, count, shape, zone, blockers, bounds, the asker's spots]; [] = declined.
+func _solo_rule_unit_ask(q: Array) -> Array:
+	if not await _solo_confirm_rule_unit(q[0], q[1], q[2]):
+		return []
+	return q[7] if DisplayServer.get_name() == "headless" else await _solo_rule_unit_ghost(q[3], q[4], q[5], q[6])
 
 
 func _solo_rule_unit_shape(count: int, radius: float) -> Array:
