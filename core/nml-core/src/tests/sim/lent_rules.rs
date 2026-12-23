@@ -98,7 +98,7 @@ fn shoot(rules: &[&str], target: &[&str], spell: Option<&str>, epoch: u32, face:
     let book = if target.is_empty() { ("gff", "berserker_clans") } else { ("gff", "dwarf_guilds") };
     let (mut statics, mut st) = table(book, rules, &[], epoch);
     (st.attached, st.attached_to, st.casts) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]), vec![3, 0, 0, 0]);
-    st.positions[3] = vec![[30.0 * IN2M, 0.0, 0.0]]; // `b` is the closest enemy, as Berserker asks
+    st.positions[3] = vec![[0.0, 0.0, 4.0 * IN2M]]; // closer than `b`: Berserker asks for the closest enemy, its Enhanced form for none
     if !target.is_empty() {
         let mut list = st.profiles.printed().list;
         list[2] = profile("b", book, target, &[]);
