@@ -716,7 +716,7 @@ pub struct Ctx {
     /// `EPOCH_73_V36` (Versatile Expert, Enhanced Watchborn).
     pub versatile_no_gate: bool,
     /// `EPOCH_199_MARK_GRANTS`: an Enhanced "it always gets either AP(+1) or +1 to hit" form, so the pick also holds
-    /// on a strike-back (`sim::versatile_strike_back`). Versatile Expert picks "when this unit is activated": not this.
+    /// on a strike-back (`strike_back_pick::pick`). Versatile Expert picks "when this unit is activated": not this.
     pub versatile_always: bool,
     /// Army books 3.6.1 (`"closest": true` on a carried Versatile Attack row's `next`: Versatile Warrior, Watchborn, Vinci
     /// Tech): the pick pays only against the closest enemy (`target_closest`) instead of over 9"/6" (`versatile_gate_open`).

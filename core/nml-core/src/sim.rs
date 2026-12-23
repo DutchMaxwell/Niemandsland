@@ -6962,6 +6962,14 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                 c.ranged_shrouding = false;
             }
         }
+        // `EPOCH_199_MARK_GRANTS`: an Enhanced form ("if most models in this unit have ...") ends once its base or
+        // itself is no longer on most living models.
+        let form = c.evasive_alias_name;
+        if c.evasive_alias && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && [form, form.trim_start_matches("Enhanced ")].iter().any(|r| lost_majority(state, i, r))
+        {
+            (c.evasive, c.evasive_alias) = (false, false);
+        }
     }
     // Rules 3.6 (row W1.4b) — the Stealth family's most-models read follows the
     // LIVE living models: the stamp was built from the profile's full model
