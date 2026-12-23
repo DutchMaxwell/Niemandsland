@@ -3345,6 +3345,18 @@ static func _model_at(start_models: Array, gu: GameUnit, at: Vector3) -> ModelIn
 	return null
 
 
+## The drop door gives the core the spot a player let the model go at; after that the table moves a base that overlaps another
+## one clear of it. A wound of the acting unit or its joined hero then lands where nobody stands: the slot names the model, in the
+## list the session captured (the living list moves up when a model falls). null: no such model, or it is dead.
+static func _shifted_model(main, active: GameUnit, gu: GameUnit, slot: int) -> ModelInstance:
+	if not _sessions.has(active.unit_id) or main._solo_combat_unit(gu) != main._solo_combat_unit(active):
+		return null
+	var captured := _models_by_slot(_sessions[active.unit_id]["start_models"], gu)
+	if slot < 0 or slot >= captured.size() or not (captured[slot] as ModelInstance).is_alive:
+		return null
+	return captured[slot]
+
+
 ## P4.0-1: `gu`'s start models in capture order. The core names a model by its slot, the index it had in its unit's list of
 ## living models when the board was captured (BattleSim.capture: get_alive_models() order, the order `_start_models` keeps).
 static func _models_by_slot(start_models: Array, gu: GameUnit) -> Array:
@@ -3384,10 +3396,13 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			var m: ModelInstance = _model_at(start_models, lgu, lm["at"]) if lgu != null else null
 			if _charge_landing and slot >= 0 and slot < by_slot.size():
 				m = by_slot[slot]   # P4.D-48: the core moved the model first; its slot names it
-			if m == null:
+			var shifted: ModelInstance = _shifted_model(main, active, lgu, slot) if m == null and lgu != null else null
+			if m == null and shifted == null:
 				push_error("CoreActivation.land_step: no model of %s at %s" % [entry["unit"], lm["at"]])
 				continue
-			if (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
+			if shifted != null:
+				m = shifted
+			elif (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
 				push_error("CoreActivation.land_step: slot %d of %s is not the model at %s" % [slot, entry["unit"], lm["at"]])
 			done[landed_key] = m
 			var before := m.wounds_current
