@@ -2782,24 +2782,27 @@ static func _casts_tail(main) -> void:
 	main._solo_record_pre_leg(before)
 
 
-## Local `placed` input for `human_cast`: `s["transcript"]`'s placement with living attached heroes appended (host + attached
-## heroes in alive order = Rust's `placed_chain_len`), without touching `s["transcript"]`.
+## The `placed` input the core reads for `unit`'s open activation, [] when nobody walked. A drop places the unit's own models alone,
+## so a joined hero that walked goes in here after them (the core's `placed_chain_len`), with its own path. GF / AoF / GFF / AoFS
+## Core Rules v3.6.1, Dangerous Terrain: one model of the unit that moves across it is enough for the unit's test. While no hero
+## walked (0.1 in, the core's DROP_FLOOR_IN) it is left out: the core keeps it where it started, and a unit that stood stays a Hold.
 static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
 	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
-	if placed.is_empty():
-		return []
-	var heroes: Array = unit.get_attached_heroes() if unit.has_method("get_attached_heroes") else []
-	if heroes.is_empty():
+	var row := func(u: GameUnit) -> Dictionary: return {"t": "placed", "trails": session_trails(main, unit, {}, false, u),
+		"positions": u.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))}
+	var heroes: Array = unit.get_attached_heroes().map(row)
+	if heroes.all(func(h: Dictionary) -> bool: return h["trails"].all(func(p: PackedVector2Array) -> bool: return MoveLedger.length_inches(p) <= 0.1)):
 		return placed
-	var entry: Dictionary = (placed[0] as Dictionary).duplicate()
-	var pos: Array = (entry.get("positions", []) as Array).duplicate()
-	if pos.size() == unit.get_alive_models().size():
-		for hero in heroes:
-			if hero is GameUnit:
-				for m in (hero as GameUnit).get_alive_models():
-					pos.append(main.object_manager.resting_position((m as ModelInstance).node))
-	entry["positions"] = pos
+	var entry: Dictionary = row.call(unit) if placed.is_empty() else (placed[0] as Dictionary).duplicate()
+	for h: Dictionary in heroes:
+		entry["positions"] = entry["positions"] + h["positions"]
+		entry["trails"] = entry["trails"] + h["trails"]
 	return [entry]
+
+
+## `gu`'s open transcript as every door sends it to the core (a copy; the placement comes last, as `place` leaves it).
+static func _tape(main, gu: GameUnit, s: Dictionary) -> Array:
+	return (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") + _cast_placed(main, gu, s)
 
 
 ## Prunes any models of `unit` that a cast removed (e.g. Hazardous self-wounds) out of `s["transcript"]`'s `placed` entry
@@ -3157,7 +3160,7 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 		if s.is_empty():
 			return []
 		h = int(s["handle"])
-		t = (s["transcript"] as Array).duplicate()
+		t = _tape(main, unit, s)
 		t.append({"t": "intent", "kind": human_shot_mode(main, unit), "shoot": target.unit_id, "no_step": true})
 		TeleportLanding.attach(s, t)
 	var r: Dictionary = core.volley_shots(h, unit.unit_id, t, main.object_manager._strict_movement_enforced())
@@ -3228,7 +3231,7 @@ static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
 	if core == null or s.is_empty():
 		return _target_refused(unit, target, "%s has no open activation in the rules core - press Activate first" % unit.get_name())
-	var t: Array = (s["transcript"] as Array).duplicate()
+	var t := _tape(main, unit, s)
 	t.append({"t": "intent", "kind": human_shot_mode(main, unit), "shoot": target.unit_id, "no_step": true})
 	TeleportLanding.attach(s, t)
 	var r: Dictionary = core.volley_shots(int(s["handle"]), unit.unit_id, t, main.object_manager._strict_movement_enforced())
@@ -4532,26 +4535,28 @@ static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> Strin
 ## core's drop check takes it: this unit's ledger entries since its session opened (drop order, each join point once) and
 ## then the drag in flight (`now`: model id -> path, ObjectManager.drag_paths(); a refused drop is never recorded). A model
 ## that did not walk, or whose path does not run unbroken from where the core captured it to where it stands (the ledger
-## and the board disagree: a take-back, a move the ledger never saw), gets [] and is checked by its chord, as before.
-static func session_trails(main, gu: GameUnit, now: Dictionary, preview := false) -> Array:
+## and the board disagree: a take-back, a move the ledger never saw), gets [] or, once it stands elsewhere, the straight line
+## between the two. `of` = the joined hero of `gu` whose models are asked instead of the unit's own.
+static func session_trails(main, gu: GameUnit, now: Dictionary, preview := false, of: GameUnit = null) -> Array:
+	var who := gu if of == null else of
 	var s: Dictionary = _sessions[gu.unit_id]
 	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
 	var walked := {}   # model id -> its paths in drop order
 	for i in range(mini(int(s["ledger_mark"]), entries.size()), entries.size()):
-		if str(entries[i]["unit"]) == gu.unit_id:
+		if str(entries[i]["unit"]) == who.unit_id:
 			(walked.get_or_add(int(entries[i]["model"]), []) as Array).append(entries[i]["points"])
 	var begun := {}   # model -> where the core captured it
 	for e in s["start_models"]:
 		begun[e["model"]] = Vector2((e["at"] as Vector3).x, (e["at"] as Vector3).z)
 	var out: Array = []
-	for m in gu.get_alive_models():
+	for m in who.get_alive_models():
 		var id := int(m.node.get_meta("network_id", 0))
 		var paths: Array = walked.get(id, [])
 		if now.has(id):
 			paths.append(now[id])
 		var end: Vector2 = (now[id] as PackedVector2Array)[-1] if now.has(id) else Vector2(m.node.global_position.x, m.node.global_position.z)
 		var path := _unbroken(paths, begun.get(m, Vector2.INF), end)
-		if preview and path.is_empty() and begun.has(m):   # the same chord the core uses for a broken trail
+		if path.is_empty() and begun.has(m) and (preview or end.distance_to(begun[m]) > 0.1 / METERS_TO_INCHES):   # the core's DROP_FLOOR_IN
 			path = PackedVector2Array([begun[m], end])
 		out.append(path)
 	return out
@@ -4701,7 +4706,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 			return false   # the core cannot take the Auto move: the caller's free roll says why
 	else:
 		mode = human_shot_mode(main, attacker)
-	var t: Array = (s["transcript"] as Array).duplicate()
+	var t := _tape(main, attacker, s)
 	# An Auto move's Dangerous test is not paid here: `_run_player_intent` leaves it to this shot (one test, end morale).
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s)
@@ -4767,7 +4772,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	var aim := split_aim(parts)
 	if aim.is_empty() or _aim_ambiguous(aim):
 		return false
-	var t: Array = (s["transcript"] as Array).duplicate()
+	var t := _tape(main, attacker, s)
 	t.append({"t": "intent", "kind": human_shot_mode(main, attacker), "shoot": target_a.unit_id, "split": aim, "no_step": true})
 	await TeleportLanding.offer(main, attacker, t, s)
 	_shooting = attacker
@@ -4864,7 +4869,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		var nid := int(m.node.get_meta("network_id", 0)) if m != null and m.node != null else 0
 		return ledger.has(nid) and (ledger[nid] as Vector2).distance_to(Vector2((s["start_pos"][i] as Vector3).x, (s["start_pos"][i] as Vector3).z)) > 0.001)
 	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or ldiff or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
-	var t: Array = (s["transcript"] as Array).duplicate() if not s.is_empty() else [{"t": "begin"}]
+	var t: Array = _tape(main, attacker, s) if not s.is_empty() else [{"t": "begin"}]
 	var h := int(s.get("handle", 0))
 	var temp_h := 0
 	if recapture:
@@ -5065,7 +5070,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 			main._log_rule_event(BattleLog.Category.COMBAT, dec)
 		await _ground_morale(main, gu)
 		return _try_open_dash(main, gu)
-	var t: Array = (_sessions[gu.unit_id]["transcript"] as Array).duplicate()
+	var t := _tape(main, gu, _sessions[gu.unit_id])
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
 	_ending[gu.unit_id] = true
 	await TeleportLanding.offer(main, gu, t)

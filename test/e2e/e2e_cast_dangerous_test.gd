@@ -23,17 +23,17 @@ func after_test() -> void:
 
 
 ## A Caster(2) of `tough` at `x`, joined by `with_hero` or not, a Dangerous cell at -7 in on its way, an enemy with 12 wounds at `foe_x`.
-func _table(seat: String, tough: int, foe_x := 3.0, x := -11.0, with_hero := false) -> void:
+func _table(seat: String, tough: int, foe_x := 3.0, x := -11.0, with_hero := false, z := 0.0) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	var o: Node3D = _t.main.terrain_overlay
 	o.grid_cells[o.world_to_cell(Vector3(-7.0 * INCH, 0, 0))] = TerrainRules.TerrainType.DANGEROUS
 	_foe = _t.unit("gff", 2, "Near", 1, 12, foe_x, 0.0)
 	_t.unit("gff", 2, "Far", 1, 1, 10.0, 30.0)
-	_seer = _t.unit("gff", 1, "Seer", 1, tough, x, 0.0, BLADE if foe_x < 0.0 else {}, ["Caster(2)"])
+	_seer = _t.unit("gff", 1, "Seer", 1, tough, x, z, BLADE if foe_x < 0.0 else {}, ["Caster(2)"])
 	_seer.unit_properties["faction_folder"] = "human_inquisition"
 	_seer.casts_current = 2
 	if with_hero:
-		_hero = _t.unit("gff", 1, "Captain", 1, 3, x, 1.5)
+		_hero = _t.unit("gff", 1, "Captain", 1, 3, x, z + 1.5, {"name": "Pistol", "range_in": 12, "attacks": 1, "count": 1, "rules": []})
 		EquipmentDistributor.attach_hero_to_unit(_hero, _seer)
 	assert_bool(await _t.start(_seer)).is_true()
 
@@ -187,3 +187,72 @@ func test_a_charge_through_the_ground_after_a_spell_takes_the_test(timeout := 18
 	var why := "\n".join(_t.lines)
 	assert_int(_at("Seer charges Near").size()).override_failure_message(why).is_equal(1)
 	assert_int(_at(TEST).size()).override_failure_message(why).is_equal(1)
+
+
+## Leaves the move through `door`: "spell" casts, "shot" shoots, "charge" fights, "end" ends the activation.
+func _through(door: String) -> void:
+	match door:
+		"spell":
+			await SoloHarness.cast(_t.main, _seer, TEMPEST, [_foe])
+		"shot":
+			await _t.shoot(_seer, _foe)
+		"end":
+			await _t.end(_seer)
+		"charge":
+			SoloHarness.human_charge(_t.main, _seer, _foe)
+			var until := Time.get_ticks_msec() + 20000
+			while _at("Seer activated").is_empty() and Time.get_ticks_msec() < until:
+				await get_tree().process_frame
+
+
+## One terrain test of `dice` dice, before the first cast or hit roll of its door.
+func _assert_one_test(dice: int) -> void:
+	var why := "\n".join(_t.lines)
+	var tests := _at(TEST)
+	assert_int(tests.size()).override_failure_message("one terrain test:\n" + why).is_equal(1)
+	if tests.size() != 1:
+		return
+	assert_int(str(_t.lines[tests[0] + 1]).get_slice(": ", 1).get_slice(" → ", 0).split(" ").size()) \
+		.override_failure_message("the test's own dice:\n" + why).is_equal(dice)
+	for roll in _at("cast roll "):
+		assert_int(tests[0]).override_failure_message("the ground comes first:\n" + why).is_less(roll)
+
+
+## Core Rules v3.6.1, Dangerous Terrain: one model that moves across it is enough, the unit rolls a die per wound it has left. The
+## host (1) walks past the cell, its joined hero (3) walks through it, both start and end on clear ground.
+func test_a_joined_hero_that_crosses_alone_is_tested(door: String, seat: String, test_parameters := [
+		["spell", "H"], ["spell", "S"], ["spell", "O"], ["shot", "H"], ["shot", "S"], ["shot", "O"],
+		["end", "H"], ["end", "S"], ["end", "O"], ["charge", "H"]]) -> void:
+	await _table(seat, 1, -2.0 if door == "charge" else 3.0, -11.0, true, -0.8)
+	await _t.walk(_seer, 8.03 if door == "charge" else 6.0, 0.0,
+		CoreActivation.CAP_CHARGE if door == "charge" else CoreActivation.CAP_ADVANCE, _seer.models + _hero.models)
+	await _through(door)
+	_assert_one_test(4)
+
+
+## The movement book lost the first leg of the walk (a take-back, a move it never saw): the straight line stands in for it.
+func test_a_broken_path_is_tested_by_its_straight_line(door: String, test_parameters := [["spell"], ["shot"], ["end"]]) -> void:
+	await _table("H", 3)
+	await _t.walk(_seer, 1.0, 0.0, CoreActivation.CAP_ADVANCE)
+	_t.main.move_trails.ledger.entries.clear()
+	await _t.walk(_seer, 5.0, 0.0, CoreActivation.CAP_ADVANCE)
+	await _through(door)
+	_assert_one_test(3)
+
+
+## The core measures a joined hero's own weapon from where the hero stands: 14 in away at the start, 8 in after the walk.
+func test_a_joined_hero_shoots_from_where_it_walked() -> void:
+	await _table("H", 3, 3.0, -11.0, true, 4.0)
+	await _t.walk(_seer, 6.0, 0.0, CoreActivation.CAP_ADVANCE, _seer.models + _hero.models)
+	await _through("shot")
+	assert_int(_at("Pistol").size()).override_failure_message("\n".join(_t.lines)).is_greater(0)
+
+
+## A hero pushed by less than the core counts as a move leaves the unit standing: under Rush it may still shoot.
+func test_a_nudged_hero_leaves_its_unit_standing() -> void:
+	await _table("H", 3, 3.0, -11.0, true, 4.0)
+	_t.main.object_manager.set_movement_cap(CoreActivation.CAP_RUSH)
+	var m := _hero.models[0] as ModelInstance
+	assert_bool(await _t.drop(m, m.node.global_position + Vector3(0.05 * INCH, 0, 0), 0.05)).is_true()
+	await _through("shot")
+	assert_int(_at("Seer fires Rifle").size()).override_failure_message("\n".join(_t.lines)).is_greater(0)
