@@ -2785,19 +2785,18 @@ static func _casts_tail(main) -> void:
 ## The `placed` input the core reads for `unit`'s open activation, [] when nobody walked. A drop places the unit's own models alone,
 ## so a joined hero that walked goes in here after them (the core's `placed_chain_len`), with its own path. GF / AoF / GFF / AoFS
 ## Core Rules v3.6.1, Dangerous Terrain: one model of the unit that moves across it is enough for the unit's test. While no hero
-## walked (0.1 in, the core's DROP_FLOOR_IN) it is left out: the core keeps it where it started, and a unit that stood stays a Hold.
+## walked it is left out: the core keeps it where it started, and a unit that stood stays a Hold.
 static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
 	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
-	var row := func(u: GameUnit) -> Dictionary: return {"t": "placed", "trails": session_trails(main, unit, {}, false, u),
-		"positions": u.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))}
+	var row := func(u: GameUnit) -> Dictionary:
+		var at: Array = u.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))
+		return {"t": "placed", "positions": at, "trails": session_trails(main, u, {}, false, at, unit)}
 	var heroes: Array = unit.get_attached_heroes().map(row)
-	if heroes.all(func(h: Dictionary) -> bool: return h["trails"].all(func(p: PackedVector2Array) -> bool: return MoveLedger.length_inches(p) <= 0.1)):
+	if heroes.all(func(h: Dictionary) -> bool: return h["trails"].all(func(p: PackedVector2Array) -> bool: return p.is_empty())):
 		return placed
-	var entry: Dictionary = row.call(unit) if placed.is_empty() else (placed[0] as Dictionary).duplicate()
-	for h: Dictionary in heroes:
-		entry["positions"] = entry["positions"] + h["positions"]
-		entry["trails"] = entry["trails"] + h["trails"]
-	return [entry]
+	var rows := ([row.call(unit)] if placed.is_empty() else placed) + heroes
+	var all := func(key: String) -> Array: return rows.reduce(func(sum: Array, e: Dictionary) -> Array: return sum + e[key], [])
+	return [rows[0].merged({"positions": all.call("positions"), "trails": all.call("trails")}, true)]
 
 
 ## `gu`'s open transcript as every door sends it to the core (a copy; the placement comes last, as `place` leaves it).
@@ -4467,7 +4466,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 	if not bool(r.get("ok", false)):
 		return r
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
-		+ [{"t": "placed", "positions": at, "trails": trails}]
+		+ [{"t": "placed", "positions": at, "trails": session_trails(main, gu, now, false, at)}]
 	s.erase("overrun")
 	# Plan step 27-pre P3: the core listed a jump for this placement, so it rolls it when the activation resolves
 	s["core_jump"] = (r.get("lines", []) as Array).any(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "jump")
@@ -4535,28 +4534,30 @@ static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> Strin
 ## core's drop check takes it: this unit's ledger entries since its session opened (drop order, each join point once) and
 ## then the drag in flight (`now`: model id -> path, ObjectManager.drag_paths(); a refused drop is never recorded). A model
 ## that did not walk, or whose path does not run unbroken from where the core captured it to where it stands (the ledger
-## and the board disagree: a take-back, a move the ledger never saw), gets [] or, once it stands elsewhere, the straight line
-## between the two. `of` = the joined hero of `gu` whose models are asked instead of the unit's own.
-static func session_trails(main, gu: GameUnit, now: Dictionary, preview := false, of: GameUnit = null) -> Array:
-	var who := gu if of == null else of
-	var s: Dictionary = _sessions[gu.unit_id]
+## and the board disagree: a take-back, a move the ledger never saw), gets [] and is checked by its chord, as before.
+## `sent` = the placements a transcript carries beside the paths: a path ends there, and a model that stands elsewhere without an
+## unbroken one gets the straight line to it (the core resolves a missing path as "crossed nothing"). `host` = the unit whose
+## open activation `gu`, its joined hero, walks in.
+static func session_trails(main, gu: GameUnit, now: Dictionary, preview := false, sent: Array = [], host: GameUnit = null) -> Array:
+	var s: Dictionary = _sessions[(gu if host == null else host).unit_id]
 	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
 	var walked := {}   # model id -> its paths in drop order
 	for i in range(mini(int(s["ledger_mark"]), entries.size()), entries.size()):
-		if str(entries[i]["unit"]) == who.unit_id:
+		if str(entries[i]["unit"]) == gu.unit_id:
 			(walked.get_or_add(int(entries[i]["model"]), []) as Array).append(entries[i]["points"])
 	var begun := {}   # model -> where the core captured it
 	for e in s["start_models"]:
 		begun[e["model"]] = Vector2((e["at"] as Vector3).x, (e["at"] as Vector3).z)
 	var out: Array = []
-	for m in who.get_alive_models():
+	for m in gu.get_alive_models():
 		var id := int(m.node.get_meta("network_id", 0))
 		var paths: Array = walked.get(id, [])
 		if now.has(id):
 			paths.append(now[id])
 		var end: Vector2 = (now[id] as PackedVector2Array)[-1] if now.has(id) else Vector2(m.node.global_position.x, m.node.global_position.z)
+		if not sent.is_empty(): end = Vector2(sent[out.size()].x, sent[out.size()].z)
 		var path := _unbroken(paths, begun.get(m, Vector2.INF), end)
-		if path.is_empty() and begun.has(m) and (preview or end.distance_to(begun[m]) > 0.1 / METERS_TO_INCHES):   # the core's DROP_FLOOR_IN
+		if path.is_empty() and begun.has(m) and (preview or (not sent.is_empty() and end.distance_to(begun[m]) > 0.1 / METERS_TO_INCHES)):   # the core's DROP_FLOOR_IN
 			path = PackedVector2Array([begun[m], end])
 		out.append(path)
 	return out
