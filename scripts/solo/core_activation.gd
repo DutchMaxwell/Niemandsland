@@ -3217,7 +3217,7 @@ static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 	if s.is_empty() or int(main.object_manager._movement_cap) == CAP_OFF:
 		return ""
 	var core: Object = main.solo_controller._core_node_ready()
-	var verdict: Dictionary = core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main), s["transcript"])
+	var verdict: Dictionary = core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main), _tape(main, host, s))
 	if not verdict.get("ok", false):
 		push_error("rush_shot_refusal: %s" % verdict.get("reason", "missing verdict"))
 		return ""
@@ -4887,6 +4887,8 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		var nid := int(m.node.get_meta("network_id", 0)) if m != null and m.node != null else 0
 		return ledger.has(nid) and (ledger[nid] as Vector2).distance_to(Vector2((s["start_pos"][i] as Vector3).x, (s["start_pos"][i] as Vector3).z)) > 0.001)
 	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or ldiff or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
+	if recapture and not auto and not s.is_empty() and not await ground_test(main, attacker):
+		return true   # the board captured below reads the test as paid, so it is rolled first
 	var t: Array = _tape(main, attacker, s) if not s.is_empty() else [{"t": "begin"}]
 	var h := int(s.get("handle", 0))
 	var temp_h := 0
@@ -5078,10 +5080,10 @@ static var _ending: Dictionary = {}
 ## shot tests Dangerous terrain along its walked path too (steps 59-61). The declared intent has no target (the core turns it
 ## into Hold when nothing moved); the session's transcript is not touched. False = not taken, the door ends the activation:
 ## not a core unit, no session, a shot already went through the core (its run held the move's tests), or no declaration
-## (declared_mode reported it), or the selector says Charge (no charge is on the core's step path yet: it would refuse and
-## trap the unit open); also `done`, whose throws have landed. True = the activation stays open: the core refused
-## (the reason is logged and toasted, the player sees why), or answered otherwise (a defect, reported), or this End is
-## already running (a second press while the dice roll).
+## (declared_mode reported it); also `done`, whose throws have landed. A selector on Charge with no charge made is a Rush; one
+## the core refuses ends beside it (`_end_aside`). True = the activation stays open: the core refused (the reason is logged and
+## toasted, the player sees why), or answered otherwise (a defect, reported), or this End is already running (a second press
+## while the dice roll).
 static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if attack_pending(main):
 		return true
@@ -5100,12 +5102,11 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if _resolved_before(main, gu):
 		return _try_open_dash(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main)
-	if mode == 0 or mode == 3:
-		var dec := str(instinctive_check(main.solo_controller, gu, AiDecision.Action.HOLD).get("declined", ""))
-		if not dec.is_empty():
-			main._log_rule_event(BattleLog.Category.COMBAT, dec)
-		await _ground_morale(main, gu)
-		return _try_open_dash(main, gu)
+	var no_charge := mode == AiDecision.Action.CHARGE   # a move under Charge that ends without a charge is a Rush
+	if no_charge:
+		mode = AiDecision.Action.RUSH
+	if mode == 0:
+		return await _end_aside(main, gu)
 	var t := _tape(main, gu, _sessions[gu.unit_id])
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
 	_ending[gu.unit_id] = true
@@ -5117,6 +5118,8 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		await _ground_morale(main, gu)
 		return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _try_open_dash(main, gu)
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
+		if no_charge:   # farther than a Rush goes (a charge bonus), move limit enforced: the unit is not held open
+			return await _end_aside(main, gu)
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
@@ -5130,6 +5133,17 @@ static func _say_core_stopped(main, unit: GameUnit, what: String, r: Dictionary)
 	var line := "%s: resolve this %s by hand (the rules core stopped: %s)" % [unit.get_name(), what, str(r.get("reason", r["step"]))]
 	main._log_rule_event(BattleLog.Category.COMBAT, line)
 	main._show_toast(line)
+
+
+## An End the core does not run: the Dangerous test the move owes, the declined Instinctive attack, the Dash. Answers as `end`.
+static func _end_aside(main, gu: GameUnit) -> bool:
+	if not await ground_test(main, gu):
+		return true   # it ended the activation itself, or another door waits for its dice
+	var dec := str(instinctive_check(main.solo_controller, gu, AiDecision.Action.HOLD).get("declined", ""))
+	if not dec.is_empty():
+		main._log_rule_event(BattleLog.Category.COMBAT, dec)
+	await _ground_morale(main, gu)
+	return _try_open_dash(main, gu)
 
 
 ## True while `unit_id` has its end-of-activation Dash drag window open (`_try_open_dash`).
