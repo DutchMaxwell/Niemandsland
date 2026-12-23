@@ -82,6 +82,25 @@ use super::*;
         (st, vec![att, make_foe("Near", 4, 1), make_foe("Far", 6, 1), make_foe("Dead", 4, 1)], board)
     }
 
+#[test]
+fn book_199_furious_tribes_must_shoot_near_and_hit_on_three() {
+    use crate::activation::{step_activation, ActStep, Input};
+    let (st, mut statics, board) = instinctive_fixture(8.0, 11.0);
+    let p = boost_carrier("aofs", "furious_tribes", &["Instinctive"]);
+    let unit = UnitStatic::build_for(&mut crate::rules::Registries::new(&repo_root()), &p, 199);
+    statics[0].ctx = unit.ctx;
+    let seams = Seams { rules_epoch: 199, tray_exact: true, ..Default::default() };
+    let shoot = |key: &str| {
+        let steps = [Input::Begin, Input::Intent {
+            kind: HOLD, shoot: Some(key.into()), split: None, charge: None,
+            no_step: false, no_defender_step: false, teleport: None,
+        }];
+        step_activation(&statics, &st, "att", &board, seams, &steps, false)
+    };
+    assert!(matches!(shoot("near"), ActStep::NeedRoll { target: 3, .. }));
+    assert!(matches!(shoot("far"), ActStep::Refused { reason, .. } if reason.contains("Instinctive")));
+}
+
     #[test]
     fn instinctive_target_refusal_and_valid_closest_bonus_from_199() {
         use crate::activation::{step_activation, ActStep, Input};

@@ -33,6 +33,10 @@ fn spot_line() -> (State, Vec<UnitStatic>) {
 /// "a" holds and ends its activation (no shot); every roll answered with sixes, `answer` appended as the spot pick.
 fn run(answer: Option<&str>) -> ActStep {
     let (st, statics) = spot_line();
+    run_on(st, statics, answer)
+}
+
+fn run_on(st: State, statics: Vec<UnitStatic>, answer: Option<&str>) -> ActStep {
     let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
     let board = crate::terrain::Terrain::default();
     let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
@@ -116,4 +120,15 @@ fn the_piercing_spotters_unrolled_die_keeps_the_shoot_check_exact() {
     let (step, shots) = crate::activation::volley_shots(&statics, &st, "a", &board, seams, &t, false);
     assert!(matches!(step, ActStep::NeedRoll { .. }), "the spot asks its face first: {step:?}");
     assert!(!shots.is_empty() && shots.iter().all(|s| s.exact && s.attacks > 0), "{shots:?}");
+}
+
+#[test]
+fn book_199_treasure_hunters_spot_the_chosen_enemy() {
+    let (mut st, mut statics) = spot_line();
+    st.positions[1][0] = [0.0, 0.0, 5.0 * IN2M];
+    let p = boost_carrier("aofs", "treasure_hunters", &["Precision Spotter"]);
+    let unit = UnitStatic::build_for(&mut crate::rules::Registries::new(&repo_root()), &p, 199);
+    statics[0].utility_buffs = unit.utility_buffs;
+    let ActStep::Done { state, .. } = run_on(st, statics, Some("b")) else { panic!("spot pick") };
+    assert_eq!(state.spot_markers[2], 2, "both sixes mark the chosen enemy");
 }
