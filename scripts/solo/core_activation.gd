@@ -1350,7 +1350,7 @@ static func _versatile_context(main, unit: GameUnit, transcript: Array, id: Stri
 ## part of the id is the unit that takes the wounds.
 static func _alloc_refusal(main, id: String) -> String:
 	var unit: GameUnit = main.opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
-	return "%s: that allocation is refused — the wounded Tough model takes the wounds until it is killed (Tough, %s p.15)" % [
+	return "%s: that allocation is refused — the wounded Tough model takes the wounds until it is killed (Tough, %s)" % [
 		unit.get_name() if unit != null else "This unit", OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
 
 

@@ -12166,7 +12166,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 		if (opts["tough_blocked"] as PackedInt64Array).has(at):   # p.15: the wounded Tough model first, the core's judge
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT,
-					"%s: not that model — the wounded one (%s) takes the wounds until it is killed (Tough, %s p.15)" % [
+					"%s: not that model — the wounded one (%s) takes the wounds until it is killed (Tough, %s)" % [
 					target.get_name(), (alive[int(opts["tough_lead"])] as ModelInstance).get_display_name(),
 					OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], false)
 			continue

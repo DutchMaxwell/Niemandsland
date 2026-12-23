@@ -411,7 +411,7 @@ func test_a_list_the_core_refuses_is_said_by_name_and_asked_again(timeout := 120
 	await _finish(sc, out)
 	var text := _log_text(since)
 	assert_str(text).contains("%s: that allocation is refused" % target.get_name())
-	assert_str(text).contains("p.15")
+	assert_str(text).contains("Tough, ").not_contains("p.15")
 	assert_str(text).not_contains("wound_alloc:")
 	assert_str(text).not_contains(target.unit_id + ":")
 	assert_array(_alive(target)).is_equal([true, true, false])
