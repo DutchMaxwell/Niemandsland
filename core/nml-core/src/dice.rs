@@ -2358,6 +2358,10 @@ pub(crate) fn resolve_volley_with_pick_label(
                 ));
             }
         }
+        if let Some(h) = def.open_hit_rules(false, mod_dist_in).find(|h| h.still).filter(|_| !ent_fired) {
+            ent_fired = true;
+            out.log.push(format!("[{}] -{} to hit over {:.0}\" vs {def_owner}: unmoved this round", h.name, h.penalty, h.over_in));
+        }
         // SHO-05 (rules 3.6): the shooter's own +1 needs a Hold and a target past
         // `shooter_over_in`; both stamp 0/false below EPOCH_73_V36, so older
         // epochs keep the shared over-9" gate alone.
@@ -2408,7 +2412,8 @@ pub(crate) fn resolve_volley_with_pick_label(
             + upr_hit
             // EPOCH_73_V36 — rules 3.6: a shot at an Aircraft is -N to hit,
             // inside the Unstoppable clamp (an enemy-side negative modifier).
-            - def.aircraft_hit_penalty;
+            - def.aircraft_hit_penalty
+            - def.open_hit_rules(false, mod_dist_in).map(|h| h.penalty).sum::<i64>();
         if v36_target_art && target_art && mod_dist_in > def.artillery_target_over_in {
             m -= target_pen;
             if !target_art_fired {
@@ -3556,14 +3561,10 @@ fn melee_hit_target(
     // pre-charge unit-centre distance the caller measured (0.0 for the
     // strike-back and the counter phases).
     let alias_pen = if screened_melee { def.stealth_alias_penalty } else { 0 };
-    let mut m = melee_hit_modifier(
-        def.evasive,
-        def.melee_evasion,
-        alias_pen,
-        def.stealth_alias_over_in,
-        def.stealth_alias_applies_charged,
-        charge_from_in,
-    ) + uf_hit + att.hit_mod
+    let taken = if def.hit_rules_add { -def.melee_hit_penalty(charge_from_in) } else {
+        melee_hit_modifier(def.evasive, def.melee_evasion, alias_pen, def.stealth_alias_over_in, def.stealth_alias_applies_charged, charge_from_in)
+    };
+    let mut m = taken + uf_hit + att.hit_mod
         + def.vs_hit_mod;
     // Block C2 — the melee branch's Shot Modifier loop (`melee_hit_target`):
     // `melee_only` names on every strike, `when: "charge"` names only on one.
@@ -4655,6 +4656,13 @@ fn strike_growth_hit(att: &Ctx) -> i64 {
     if rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { att.growth_hit_mod } else { 0 }
 }
 
+/// The to-hit note's part for one of `Ctx::hit_rules`: the rule's name, its penalty and why it holds.
+fn hit_rule_note(h: &crate::unit::HitRule) -> String {
+    let why = if h.unmoved { " (has not activated and moved this round)".to_string() } else if h.near { " (within 1\" of terrain)".into() }
+        else if h.over_in > 0.0 { format!(" over {}\"", h.over_in as i64) } else { String::new() };
+    format!("{} -{}{why}", h.name, h.penalty)
+}
+
 /// Name the defender's penalty first, then any Grounded Precision, Precision Feat and token
 /// bonuses. With no modifiers the note is empty (GF Battle Brothers v3.6.1, Evasive,
 /// and AoF Ossified Undead v3.6.1, Precision Feat).
@@ -4662,7 +4670,14 @@ fn strike_growth_hit(att: &Ctx) -> i64 {
 /// Otherwise name the Stealth alias on a charge past its gate (Changebound, Machine-Fog, Empyrean Spirit or Grounded Stealth).
 fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) -> String {
     let mut notes: Vec<String> = Vec::new();
-    if def.evasive || def.melee_evasion {
+    if def.hit_rules_add {
+        if def.evasive {
+            notes.push(if def.evasive_alias_name.is_empty() { "Evasive -1".into() } else { format!("{} -1", def.evasive_alias_name) });
+        }
+        if def.melee_evasion { notes.push("Melee Evasion -1".into()); }
+        if def.dodge && !def.fatigued { notes.push("Dodge -1".into()); }
+        notes.extend(def.open_hit_rules(true, charge_from_in).map(hit_rule_note));
+    } else if def.evasive || def.melee_evasion {
         notes.push(if def.evasive_alias && !def.evasive_alias_name.is_empty() {
             format!("{} -1", def.evasive_alias_name)
         } else if !def.evasive_stand_down_name.is_empty() {
@@ -4722,6 +4737,7 @@ fn compose_to_hit_note(
             format!("{alias_name} -{alias_pen} (has not activated and moved this round)")
         } else { format!("{alias_name} -{alias_pen}") });
     }
+    notes.extend(def.open_hit_rules(false, mod_dist_in).map(hit_rule_note));
     if def.artillery {
         notes.push(if def.artillery_target_over_in > 0.0 {
             if target_art_applies { format!("Artillery target -{target_pen} over {}\" (unmoved)", def.artillery_target_over_in as i64) }

@@ -284,7 +284,7 @@
     // fold is the Boost's job (the test above), never the base's.
     #[test]
     fn an_empyrean_spirit_alias_penalizes_the_volley_only_over_nine_inches() {
-        let e = crate::acts::CURRENT_RULES_EPOCH;
+        let e = crate::acts::EPOCH_199_MARK_GRANTS - 1;   // the single alias; from 199 `hit_penalties_add` pins the list
         let us = carrier("aof", "ghostly_undead", &["Empyrean Spirit"], e);
         assert_eq!(us.ctx.stealth_alias_penalty, 1, "the base's conditional -1");
         assert_eq!(us.ctx.stealth_alias_over_in, 9.0, "the printed over-9\" gate");

@@ -132,8 +132,31 @@ pub struct ShotModNote {
 /// `Ctx` unit context — `ctx_for`'s dictionary as a struct. `models`,
 /// `in_cover` and `fatigued` are the DYNAMIC three that `sim::ctx_of`
 /// and `sim::ctx_of_melee` write over the template per call.
+/// One Stealth-family rule of a defender (Machine-Fog, Entrenched, Grounded Evasion ..): what it takes and when it holds.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HitRule {
+    pub name: &'static str,
+    /// To-hit penalty for the enemy; 0 = an empty slot of `Ctx::hit_rules`.
+    pub penalty: i64,
+    /// Inches the shot must exceed (0.0 = any); a charge reads `CHARGE_LONG_RANGE_IN` instead.
+    pub over_in: f64,
+    /// Holds against a charge too.
+    pub charged: bool,
+    /// Holds within 1 in of terrain, against every attack (Grounded Evasion); `near_ok` is the def build's verdict.
+    pub near: bool,
+    pub near_ok: bool,
+    /// Holds while the unit has not activated and moved this round.
+    pub unmoved: bool,
+    /// Holds while the unit has not moved this round (Entrenched).
+    pub still: bool,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Ctx {
+    /// `EPOCH_199_MARK_GRANTS`: `hit_rules` is stamped and every rule in it counts; the single `stealth_alias_*` /
+    /// `stationary_alias_*` winner below stays empty.
+    pub hit_rules_add: bool,
+    pub hit_rules: [HitRule; 4],
     /// G4R3 F-HERO-RANGE (`EPOCH_73_V36`): a joined hero's own nearest gap to the volley target, set at the
     /// volley seam; the resolver's range test reads it in place of the volley distance. `None` = the volley's own.
     pub member_gap_in: Option<f64>,
@@ -923,6 +946,33 @@ impl Ctx {
         self.act_moved_round != self.round
     }
 
+    /// Take `r` into `hit_rules`; a name already there counts once.
+    pub fn add_hit_rule(&mut self, r: HitRule) {
+        if self.hit_rules.iter().all(|h| h.name != r.name) {
+            let free = self.hit_rules.iter_mut().find(|h| h.penalty == 0);
+            debug_assert!(free.is_some(), "{} finds no free slot", r.name);
+            if let Some(h) = free { *h = r; }
+        }
+    }
+
+    /// The `hit_rules` that hold against this attack. `gap_in`: the shot's distance, or where the charge began (0.0 = no charge).
+    pub fn open_hit_rules(&self, melee: bool, gap_in: f64) -> impl Iterator<Item = &HitRule> + '_ {
+        self.hit_rules.iter().filter(move |h| {
+            let over = if melee && h.over_in > 0.0 { crate::combat::CHARGE_LONG_RANGE_IN } else { h.over_in };
+            let reach = h.unmoved || over <= 0.0 || gap_in > over;
+            h.penalty > 0 && (!h.near || h.near_ok) && (!h.unmoved || self.unmoved_this_round())
+                && (!h.still || self.moved_round != self.round)
+                && if melee { h.near || (h.charged && gap_in > 0.0 && reach) } else { reach }
+                && !(h.name.starts_with("Stealth ") && (self.stealth || self.stealth_grant))   // Stealth Aura / Buff: the same rule
+        })
+    }
+
+    /// From `EPOCH_199_MARK_GRANTS`: what all of the defender's rules take from a strike.
+    pub fn melee_hit_penalty(&self, charge_from_in: f64) -> i64 {
+        i64::from(self.evasive) + i64::from(self.melee_evasion) + i64::from(self.dodge && !self.fatigued)
+            + self.open_hit_rules(true, charge_from_in).map(|h| h.penalty).sum::<i64>()
+    }
+
     /// Army books 3.6.1 (`stealth_alias_unmoved`, stamped `moved_round` / `round`): the alias's gap test becomes the
     /// unit's not-moved state - unmoved opens it at any range (`over_in` 0), moved drops the penalty. No-op otherwise.
     pub fn fold_stealth_alias_unmoved(&mut self) {
@@ -1049,7 +1099,7 @@ impl Ctx {
             // The 3.6 Artillery target keeps its rule and gate, so the note says "most models lack it" as the table does; no penalty applies.
             artillery: self.artillery && self.artillery_target_over_in > 0.0, artillery_target_hit_penalty: d.artillery_target_hit_penalty,
             artillery_target_most_models: d.artillery_target_most_models,
-            stealth: d.stealth, stealth_most_models: d.stealth_most_models, stealth_grant: d.stealth_grant,
+            stealth: d.stealth, stealth_most_models: d.stealth_most_models, stealth_grant: d.stealth_grant, hit_rules: d.hit_rules,
             stealth_alias_penalty: d.stealth_alias_penalty, stealth_alias_over_in: d.stealth_alias_over_in, stealth_alias_name: d.stealth_alias_name,
             stealth_alias_applies_charged: d.stealth_alias_applies_charged, stealth_alias_near_terrain: d.stealth_alias_near_terrain,
             stealth_alias_unmoved: d.stealth_alias_unmoved,
@@ -1085,6 +1135,7 @@ impl Ctx {
         self.artillery_target_hit_penalty = d.artillery_target_hit_penalty;
         self.artillery_target_most_models = d.artillery_target_most_models;
         (self.stealth, self.stealth_most_models, self.stealth_grant) = (d.stealth, d.stealth_most_models, d.stealth_grant);
+        self.hit_rules = d.hit_rules;
         (self.stealth_alias_penalty, self.stealth_alias_over_in, self.stealth_alias_name) =
             (d.stealth_alias_penalty, d.stealth_alias_over_in, d.stealth_alias_name);
         (self.stealth_alias_applies_charged, self.stealth_alias_near_terrain, self.stealth_alias_unmoved) =
@@ -2717,6 +2768,23 @@ fn stealth_alias_split_walk(
 /// future entry with a different proximity would need the inches carried
 /// past the walk — named follow-up, not a silent guess.
 pub(crate) const STEALTH_ALIAS_TERRAIN_WITHIN_IN: f64 = 1.0;
+
+/// `EPOCH_199_MARK_GRANTS`: every Stealth-family rule of the profile, each name once. `skip` and the base an Enhanced form
+/// `upgrades` are out: the Enhanced form pays in their place.
+fn stamp_hit_rules(c: &mut Ctx, reg: &mut Registries, p: &Profile, skip: &str, rules_epoch: u32) {
+    let map = reg.rules_for(&p.game_system);
+    let own: Vec<_> = p.special_rules.iter().map(|r| base_rule_name(r))
+        .filter(|n| !n.is_empty() && n != "Stealth" && n != skip && stealth_family_on(p, n, rules_epoch))
+        .filter_map(|n| map.lookup(&p.faction_folder, &n).filter(|e| e.primitive.as_deref() == Some("Stealth")).map(|e| (n, e)))
+        .collect();
+    for (name, e) in own.iter().filter(|(n, _)| own.iter().all(|(_, o)| o.param_s("upgrades") != n.as_str())) {
+        c.add_hit_rule(HitRule {
+            name: crate::rules::intern(name), penalty: e.param_i("hit_penalty", 0), over_in: e.param_f("over_in", 0.0),
+            charged: e.param_b_or("applies_charged", false), near: e.param_f("terrain_within_in", 0.0) > 0.0, near_ok: false,
+            unmoved: e.param_b("unmoved"), still: e.param_b_or("requires_stationary", false),
+        });
+    }
+}
 
 /// The split's SIBLING fn — the `requires_stationary` members only.
 fn stationary_alias_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (i64, f64, bool, &'static str) {
@@ -4400,8 +4468,12 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     };
     // Wave 4 (port-entrenched) — below the FROZEN gate the OLD unconditional
     // fold stays byte-identical; AT 7 the walk splits (main.gd:5694-5702).
+    let mut hit = Ctx { hit_rules_add: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), ..Default::default() };
     let (stealth_alias_penalty, stealth_alias_over_in, stealth_alias_applies_charged, stealth_alias_near_terrain, stealth_alias_name, stationary_alias_penalty, stationary_alias_over_in, stationary_alias_name) =
-        if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
+        if hit.hit_rules_add {
+            stamp_hit_rules(&mut hit, reg, p, if machine_fog_boost { "Machine-Fog" } else if empyrean_spirit_boost { "Empyrean Spirit" } else { "" }, rules_epoch);
+            Default::default()
+        } else if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
             let skip = if machine_fog_boost { "Machine-Fog" }
                 else if empyrean_spirit_boost { "Empyrean Spirit" } else { "" };
             let (ap, ao, ac, near, an) = stealth_alias_split_walk(reg, p, skip, false, rules_epoch);
@@ -4695,6 +4767,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         stealth_most_models: stealth_family_on(p, "Stealth", rules_epoch)
             && !rule_on_all_models(p, "Stealth"),
         stealth_grant: false,
+        hit_rules_add: hit.hit_rules_add,
+        hit_rules: hit.hit_rules,
         stealth_alias_penalty,
         stealth_alias_over_in,
         stealth_alias_name,
