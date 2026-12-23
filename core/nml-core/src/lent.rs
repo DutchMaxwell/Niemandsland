@@ -69,10 +69,11 @@ fn use_of(book: &RulesMap, faction: &str, name: &str) -> Option<LentUse> {
     let shoots = base_shoots || prim == "Relentless" || (prim == "Stealth" && !e.param_b("applies_charged")) || e.param_b("shooting_only") || when == "ranged_over" || name.ends_with("Shooting") || name.ends_with("Shooter");
     let fights = on_charge || e.param_b("melee_only") || when == "in_melee" || name.ends_with("in Melee") || name.ends_with("Fighter");
     let over_in = if prim == "Guarded" { 0.0 } else { e.param_f("over_in", 0.0) }; // 3.6.1: from any distance, `Ctx::guarded_gap_open`
+    let always = name.starts_with("Enhanced "); // as `unit::stamp_hit_rules` applies it: struck back and countered too
     Some(LentUse {
         part,
         melee: if shoots { Some(false) } else { fights.then_some(true) },
-        charge: on_charge || matches!(prim, "Ranged Shrouding" | "Stealth") || (prim == "Versatile Attack" && over_in > 0.0),
+        charge: on_charge || prim == "Ranged Shrouding" || (prim == "Stealth" && !always) || (prim == "Versatile Attack" && over_in > 0.0),
         over_in,
         unmoved: prim == "Guarded",
         still: e.param_b("requires_stationary"),

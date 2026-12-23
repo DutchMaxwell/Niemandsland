@@ -125,12 +125,11 @@ const STEPS: [(&str, &str); 18] = [
     ("Attack, charging, over 9", "Versatile Attack"),
     ("Attack shooting", "Bane when Shooting, Enhanced Buccaneer, Enhanced Cyber-Eyes, Enhanced Targeting Visor, Unpredictable Shooter"),
     ("Attack shooting, over 9", "Piercing Marksman, Relentless"),
-    ("Attacked", "Enhanced Ballistic Vest, Enhanced Empyrean Spirit, Enhanced Guardian, Enhanced Machine-Fog, Enhanced Ossified, \
+    ("Attacked", "Enhanced Ballistic Vest, Enhanced Changebound, Enhanced Empyrean Spirit, Enhanced Gloom-Mist, Enhanced Guardian, Enhanced Machine-Fog, Enhanced Ossified, \
         Enhanced Safety Gear, Enhanced Sturdy, Enhanced Tenacious, Enhanced Warden, Evasive, Fortified, Shielded"),
     ("Attacked in melee", "Melee Evasion"),
     ("Attacked, near terrain", "Grounded Defense"),
-    ("Attacked, charging", "Enhanced Changebound, Enhanced Darkborn, Enhanced Gloom-Mist, Enhanced Shadow Operative, Enhanced Shadowborn, \
-        Enhanced Wild Veil"),
+    ("Attacked, charging", "Enhanced Darkborn, Enhanced Shadow Operative, Enhanced Shadowborn, Enhanced Wild Veil"),
     ("Attacked, not activated and moved", "Guarded"),
     ("Attacked shooting, over 9", "Stealth"),
     ("Attacked shooting, over 12, not moved", "Entrenched"),
@@ -210,7 +209,8 @@ fn only_the_step_a_rule_changes_uses_it_up() {
         ("Unpredictable Fighter", &[], ("gf", "alien_hives"), [true, false, true, false]),
         ("Shielded", &[], ("gf", "battle_brothers"), [true, false, false, false]),   // the enemy strikes back
         ("Stealth", &[], gf, [true, true, false, true]),   // shot from over 9"; the rule says nothing about a charge
-        ("Enhanced Changebound", &["Changebound"], ("gf", "change_disciples"), [true, true, false, false]),   // shot or charged, not struck back
+        ("Enhanced Changebound", &["Changebound"], ("gf", "change_disciples"), [true, false, false, false]),   // "always", so struck back too
+        ("Enhanced Gloom-Mist", &["Gloom-Mist"], ("aofs", "hidden_syndicates"), [true, false, false, false]),
         ("Relentless", &[], gf, [false, true, true, true]),   // shooting only
         ("Guarded", &[], ("gf", "blessed_sisters"), [true, true, false, false]),   // a unit that charged this round is not guarded
         ("Melee Evasion", &[], ("gf", "jackals"), [true, false, true, false]),
@@ -337,4 +337,25 @@ fn hits_without_a_roll_use_up_what_changed_them() {
     let rules: BTreeSet<_> = wrong.iter().map(|w| w.split(" ruins").next().unwrap().replace(" gf ", "|").replace(" gff ", "|").replace(" aof ", "|").replace(" aofs ", "|")).collect();
     assert!(wrong.is_empty(), "{} cases: {rules:#?}\n{}", wrong.len(), wrong[0]);
     assert!(used.len() > 10, "{used:?}");
+}
+
+/// "Enemies attacking them always get -1 to hit rolls" (GF / AoFS 3.6.1, army books): a strike back and a Counter are attacks on
+/// the unit too, so either one meets the rule and uses it up.
+#[test]
+fn a_rule_that_is_always_on_is_used_up_by_a_strike_back_and_by_a_counter() {
+    let mut stayed = Vec::new();
+    for (rule, base, book) in [
+        ("Enhanced Changebound", "Changebound", ("gf", "change_disciples")), ("Enhanced Gloom-Mist", "Gloom-Mist", ("aofs", "hidden_syndicates")),
+    ] {
+        for counter in [false, true] {
+            let mut table = table(book, &[base], &[base], NEW);
+            table.0.iter_mut().flat_map(|us| us.melee.iter_mut()).for_each(|w| w.counter = counter);
+            let (_, log, stays) = play_on(&table, rule, Turn { face: 6, ..TURNS[1] }, |_| ());
+            let line = |words: &str| log.iter().position(|l| l.contains(words));
+            assert_eq!(counter, line("b strikes with") < line("a strikes with"), "{rule}: who strikes first {log:#?}");
+            assert!(line(&format!("To-hit vs a: {rule} -1")).is_some(), "{rule}, counter {counter}: it counts {log:#?}");
+            if stays { stayed.push(format!("{rule}, {}", if counter { "Counter" } else { "strike back" })); }
+        }
+    }
+    assert!(stayed.is_empty(), "it counts and is not used up: {stayed:?}");
 }
