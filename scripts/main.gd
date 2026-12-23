@@ -405,6 +405,8 @@ var _lesson_return_view: Callable
 var _solo_resuming_reply := false
 var _solo_ai_busy: bool = false              # an AI activation chain is running (guards re-entry)
 var _solo_game_finished: bool = false        # summary shown after SOLO_GAME_ROUNDS — no further auto-advance
+var _result_panel: CanvasLayer = null
+var _match_words := ""                       # the shown result; online it rides the full-state push to a guest who rejoins
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
 var _solo_ai_banner: Label = null            # non-blocking "NACHTMAHR is taking its turn…" banner during the tail
 var _solo_dream_overlay: Control = null      # centred "NACHTMAHR dreams…" + spinner while the AI computes
@@ -808,6 +810,7 @@ func _ready() -> void:
 	# #1719: a cleared table (Clear Table, a remote clear, a load) keeps no AI queue of the last game.
 	opr_army_manager.armies_cleared.connect(_solo_drop_ai_queues)
 	opr_army_manager.armies_cleared.connect(_solo_drop_mission_state.bind("the table was cleared"))   # …nor its mission
+	opr_army_manager.armies_cleared.connect(func() -> void: _solo_game_finished = false)   # …nor its result (a guest's clear too)
 
 	# Set army_manager reference on SaveManager for GameUnit serialization
 	save_manager.army_manager = opr_army_manager
@@ -3287,7 +3290,8 @@ func _solo_lesson_verdict() -> String:
 	return "Draw"
 
 
-func _finish_match_once() -> void:
+## `guest_words`: a guest runs no round end, it stops on the host's result and shows the host's words (`match_over`).
+func _finish_match_once(guest_words := "") -> void:
 	if _solo_game_finished:
 		return
 	if _scenario_mode:
@@ -3308,9 +3312,11 @@ func _finish_match_once() -> void:
 		CoreActivation.close_session(self, unit.unit_id)
 	if unit_dock != null:
 		unit_dock.refresh_presented()
-	if _solo_alternation_active():
-		_update_round_button()
-	_solo_show_game_summary()
+	_update_round_button()
+	if guest_words.is_empty():
+		_solo_show_game_summary()
+	else:
+		_open_result(guest_words, func() -> void: pass)
 
 
 ## End-of-game summary (goal 003 P2): after SOLO_GAME_ROUNDS the match ends — NmlCore.mission_winner
@@ -3402,8 +3408,17 @@ func _solo_show_game_summary() -> void:
 		if scored_by_vp else ""
 	if not survivors.is_empty():
 		obj_block = survivors + "\n\n"
-	GameOverPanel.open(self, "%d rounds played.\n\n%s%s%s" % [_solo_total_rounds(), obj_block, vp_block, verdict],
+	_open_result("%d rounds played.\n\n%s%s%s" % [_solo_total_rounds(), obj_block, vp_block, verdict],
 		_maybe_prompt_for_evaluation_sharing)
+	if _online_turn_room():
+		network_manager.send_command("match_over", {"text": _match_words}, 0)
+
+
+func _open_result(words: String, on_closed: Callable) -> void:
+	_match_words = words
+	if is_instance_valid(_result_panel):
+		_result_panel.queue_free()   # a guest who rejoins with the panel still open reads it once
+	_result_panel = GameOverPanel.open(self, words, on_closed)
 
 
 func _maybe_prompt_for_evaluation_sharing() -> void:
@@ -12981,8 +12996,9 @@ func _solo_final_round_active() -> bool:
 		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds()))
 
 
+## An Automatic table of two humans settles its match by itself too: no round opens after its result.
 func _round_action_finished() -> bool:
-	return _solo_game_finished and _solo_alternation_active()
+	return _solo_game_finished and (_solo_alternation_active() or _solo_engine_automatic())
 
 
 ## The menu and top bar share the same round action.
@@ -16233,6 +16249,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array:
 		_rpc_sync_ai_slots((payload as Dictionary)["slots"])
+	elif type == "match_over" and payload is Dictionary and _from_peer == 1 and _online_turn_room() and not _turn_is_host():
+		_finish_match_once(str(payload.get("text", "")))
 	elif type == "request_delayed_action" and payload is Dictionary:
 		await _request_delayed_action(payload, _from_peer)
 	elif type == "request_roll" and payload is Dictionary:
@@ -16396,6 +16414,8 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	if _roll_off != null and not _roll_off.result.is_empty() and opr_army_manager.is_deployment_phase():
 		state["roll_off"] = _roll_off.result   # a late or rejoining guest sees the dice and the winner, not the button
+	if _solo_game_finished:
+		state["match_over"] = _match_words
 	var obj_count = state.get("objects", []).size()
 	var unit_count = state.get("game_units", []).size()
 	print("[StateSync] Sending state to peer %d: %d objects, %d game_units" % [peer_id, obj_count, unit_count])
@@ -16568,6 +16588,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# have landed while this async sync was rebuilding (#1873) — then the tail must not undo it.
 	if not _rules_restored_in_sync:
 		_set_rules_manual_logged("the online room")
+	if state.has("match_over"):   # the match ended while this guest was away
+		_finish_match_once(str(state["match_over"]))
 
 
 ## ============================================================================
