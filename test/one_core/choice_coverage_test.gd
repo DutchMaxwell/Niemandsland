@@ -25,6 +25,7 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 2, "rule
 ## (a push is the human attacker's choice; the pushed unit's placement belongs to a human defender, so it needs two human sides).
 const SHAPES := {
 	"blast_split:*:*:crossing_strike": {"scenario": "strike_split", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:blast:*:crossing_strike": {"scenario": "strike_spill", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:crossing_strike": {"scenario": "strike_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:retreating_strike": {"scenario": "retreat_alloc", "seats": ["solo", "hotseat", "online"]},
 	"versatile_defense:*:crossing_strike": {"scenario": "strike_defense", "seats": ["solo", "hotseat", "online"]},
@@ -250,11 +251,14 @@ func _strike_probe(scenario: String) -> Dictionary:
 	var striker := _unit(2, "Striker", 0.0, side.merged({"models": 1,
 		"rules": ["Harassing", "Retreating Strike(1)"] if retreat else ["Flying"]}), weapon)
 	var target := _unit(1, "Guard", 5.0, side.merged({"tough": 3, "rules": [] if retreat else ["Versatile Defense"]}))
+	var owner := target.unit_id
 	var t := [{"t": "begin"}]
 	if retreat:
 		t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id})
 	else:
 		var neighbour := _unit(1, "Neighbour", 7.5, side.merged({"tough": 3}))
+		if scenario == "strike_spill":
+			owner = neighbour.unit_id
 		for model in neighbour.models:
 			(model as ModelInstance).node.global_position.z += 2.0 * 0.0254
 		t.append({"t": "placed", "positions": [Vector3(10.0 * 0.0254, 0.0, 0.0)]})
@@ -271,7 +275,7 @@ func _strike_probe(scenario: String) -> Dictionary:
 				var face := 6 if retreat or r.kind == "attack" else 1
 				t.append({"t": "faces", "faces": range(int(r.faces)).map(func(_j: int) -> int: return face)})
 			"need_choice":
-				if r.owner == target.unit_id:
+				if r.owner == owner:
 					ids.append(r.id)
 				t.append({"t": "choice", "id": r.id, "option": "auto"})
 			_:
@@ -279,9 +283,10 @@ func _strike_probe(scenario: String) -> Dictionary:
 	core.release(h)
 	assert_str(step).override_failure_message("Strike did not finish, last step %s, choices %s" % [step, ids]).is_equal("done")
 	_main.opr_army_manager.game_units.clear()
-	var pair := "%s:%s" % [striker.unit_id, target.unit_id]
+	var pair := "%s:%s" % [striker.unit_id, owner]
 	var want := {"strike_defense": "versatile_defense:%s:crossing_strike" % target.unit_id,
 		"strike_split": "blast_split:%s:crossing_strike" % pair, "strike_alloc": "wound_alloc:%s:crossing_strike" % pair,
+		"strike_spill": "wound_alloc:%s:blast:0:crossing_strike" % pair,
 		"retreat_alloc": "wound_alloc:%s:retreating_strike" % pair}
 	return {"ids": ids, "want": want[scenario]}
 
@@ -290,7 +295,7 @@ func _strike_probe(scenario: String) -> Dictionary:
 func _probe(scenario: String) -> Dictionary:
 	var gff := {"game_system": "gff", "faction_folder": "robot_legions"}
 	match scenario:
-		"strike_split", "strike_alloc", "retreat_alloc", "strike_defense":
+		"strike_split", "strike_alloc", "strike_spill", "retreat_alloc", "strike_defense":
 			return _strike_probe(scenario)
 		"feat":
 			var guard := _unit(1, "Guard", 0.0)

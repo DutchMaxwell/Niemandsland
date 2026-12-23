@@ -1805,9 +1805,11 @@ fn land_blast_spill(
     neighbours: &[usize], (d, mod_d): (f64, f64), melee: bool, wiper: usize, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
 ) -> Vec<(usize, i64, i64)> {
     let mut hit: Vec<(usize, i64, i64)> = Vec::new();
-    let protection = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let grants = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     for (j, &nj) in neighbours.iter().enumerate() {
         let mut covered = false;
+        let mut received = false;
+        let mut wounded = false;
         for s in spill {
             let h = s.hits.get(j).copied().unwrap_or(0);
             let Some((mi, _, att)) = parts.get(s.shooter) else { continue };
@@ -1826,7 +1828,7 @@ fn land_blast_spill(
             // Blast ignores cover, and so does every hit it spills; the skip says itself once, naming Blast.
             (p.ignores_cover, p.cover_rule) = (true, "Blast".into());
             let un = &statics[next.roster.profile[nj]];
-            let defense = if protection {
+            let defense = if grants {
                 let attack = if melee { "melee" } else { "shoot" };
                 protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered)
             } else {
@@ -1847,7 +1849,9 @@ fn land_blast_spill(
                 seams.tray_exact,
                 &|_| (false, false, "trooper".into(), 0, None), &|_, _| None, None, None, &[], tray,
             );
-            if protection && r.protection_rolled && !covered {
+            received = true;
+            wounded |= r.caused > 0;
+            if grants && r.protection_rolled && !covered {
                 finish_protection(statics, next, nj, true, seams.rules_epoch, &def, tray);
                 covered = true;
             }
@@ -1866,8 +1870,14 @@ fn land_blast_spill(
             {
                 let k = shot.blast_alloc_n.iter().filter(|&&pair| pair == (attacker, nj)).count();
                 shot.blast_alloc_n.push((attacker, nj));
-                let id = format!("wound_alloc:{}:{}:blast:{k}", next.key(attacker), next.key(nj));
-                if att.strafe_volley { offer_strike_alloc(next, nj, &id, seams, tray); }
+                // Keep the move's pick separate from probes for the shot on the same Advance.
+                let id = if att.strafe_volley {
+                    let id = format!("wound_alloc:{}:{}:blast:{k}:crossing_strike", next.key(attacker), next.key(nj));
+                    offer_strike_alloc(next, nj, &id, seams, tray);
+                    id
+                } else {
+                    format!("wound_alloc:{}:{}:blast:{k}", next.key(attacker), next.key(nj))
+                };
                 open_alloc_id(next, nj, &id, (r.wounds, deadly), tray)
             } else {
                 None
@@ -1897,6 +1907,11 @@ fn land_blast_spill(
             if took && !hit.iter().any(|h| h.0 == nj) {
                 hit.push((nj, before.0, before.1));
             }
+        }
+        // All weapons that spill onto this unit share one use of its shooting defence.
+        if grants && !melee && received {
+            let blow = Blow { from_in: mod_d, wounded, ..Default::default() };
+            spend_def_wounded(statics, next, nj, blow, seams.rules_epoch);
         }
     }
     hit

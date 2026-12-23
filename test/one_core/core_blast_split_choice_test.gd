@@ -56,23 +56,24 @@ func _unit(player: int, name: String, x_in: float, z_in: float, weapon: Dictiona
 
 ## The AI's Blast(3) shot at Squad (2 models) beside Mates (2 models, 1 in off): 1 hit -> 3 hits, 1 + 1 and one extra.
 ## `pick` answers the prompt ("mates" = Mates' key, "" = Automatic). Returns the core's Blast line.
-func _volley(pick: String, crossing := false) -> String:
+func _volley(pick: String, crossing := false, advance := false) -> String:
 	var gun := {"name": "Mortar", "range_in": 24, "attacks": 1, "count": 1, "rules": ["Blast(3)"]}
 	if crossing:
 		AiActRecorder.rules_epoch = 199
 		gun.rules.append("Crossing Strike")
 	var ai := _unit(2, "Gunner", 0.0, 0.0, gun, crossing)
-	var x_in := 5.0 if crossing else 12.0
+	var x_in := 3.0 if advance else (5.0 if crossing else 12.0)
 	var squad := _unit(1, "Squad", x_in, 0.0, {})
 	var mates := _unit(1, "Mates", x_in, 4.0, {})
 	var h := CoreActivation.capture(_main, true)
 	var transcript := [{"t": "begin"}]
 	if crossing:
-		var landing := Vector3(10.0 * INCH, 0, 0)
+		var landing := Vector3((6.0 if advance else 10.0) * INCH, 0, 0)
 		(ai.models[0] as ModelInstance).node.global_position = landing
 		ai.unit_properties["moved_round"] = 1   # the table stamps the drop after capture
 		transcript.append({"t": "placed", "positions": [landing]})
-		transcript.append({"t": "intent", "kind": AiDecision.Action.RUSH})
+		transcript.append({"t": "intent", "kind": AiDecision.Action.ADVANCE, "shoot": squad.unit_id}
+			if advance else {"t": "intent", "kind": AiDecision.Action.RUSH})
 	else:
 		transcript.append({"t": "intent", "kind": 0, "shoot": squad.unit_id})
 	transcript.append({"t": "faces", "faces": [6]})   # the hit rides in the transcript: no seed decides the fixture
@@ -96,7 +97,16 @@ func _volley(pick: String, crossing := false) -> String:
 		assert_that(done[0]).is_not_null()
 		if done[0] != null:
 			assert_str(done[0].step).is_equal("done")
-		assert_bool(transcript.any(func(e: Dictionary) -> bool: return e.t == "choice")).is_false()
+		var choices := transcript.filter(func(e: Dictionary) -> bool: return e.t == "choice")
+		assert_array(choices).is_equal([{"t": "choice", "id": "blast_split:%s:%s:crossing_strike" % [ai.unit_id, squad.unit_id], "option": "auto"}])
+	var core: Object = (_main.solo_controller as SoloController)._core_node_ready()
+	if advance:
+		# Re-enter the step from the same pre-move handle with only the saved transcript.
+		var resumed: Dictionary = core.step_activation(h, ai.unit_id, transcript.duplicate(true), false)
+		assert_str(resumed.step).override_failure_message("re-entry returned %s for %s" % [resumed.step, resumed.get("id", "")]).is_equal("done")
+		if int(resumed.get("handle", 0)) != 0:
+			core.release(int(resumed.handle))
+	core.release(h)
 	# The table side of the spread (LANDING-INVARIANT find): Mates keeps on the table exactly the models the core left it.
 	var spill: Array = _lines.filter(func(l: String) -> bool: return l.begins_with("Blast: Mates takes "))
 	var unsaved := int(str(spill[0]).get_slice(" - ", 1).get_slice(" ", 0)) if not spill.is_empty() else 0
@@ -119,9 +129,15 @@ func test_automatic_keeps_the_extra_hit_on_the_target(do_skip := not ClassDB.cla
 
 
 @warning_ignore('unused_parameter')
-func test_automatic_finishes_a_crossing_strike_without_recording_an_answer(do_skip := not ClassDB.class_exists("NmlCore"),
+func test_automatic_finishes_a_crossing_strike_with_only_the_decline_recorded(do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
 	assert_str(await _volley("", true)).is_equal("Blast(3): 1 hit -> 2 on Squad, 1 on units within reach, 0 lost")
+
+
+@warning_ignore('unused_parameter')
+func test_automatic_on_an_advance_survives_driving_the_saved_transcript_again(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	assert_str(await _volley("", true, true)).is_equal("Blast(3): 1 hit -> 2 on Squad, 1 on units within reach, 0 lost")
 
 
 func test_an_ai_owned_target_is_never_probed() -> void:
