@@ -50,8 +50,10 @@ use crate::activation::{CastInput, ConsolidatePlan};
 use crate::rules::Spell;
 use crate::spell::{
     boost_value_of, cast_success_chance_vs, official_pick_order, plan_boost, plan_interference,
-    spell_damage_ev_of, spell_ev_of, CASTER_BOOST_AURA_IN, CAST_BASE_TARGET,
+    spell_damage_ev_for, spell_ev_of_for, CASTER_BOOST_AURA_IN, CAST_BASE_TARGET,
 };
+#[cfg(test)]
+use crate::spell::spell_damage_ev_of;
 use crate::menu::nearest_enemy;
 use crate::cast_move_ev::movement_cast_gain;
 use crate::state::State;
@@ -227,11 +229,12 @@ fn below_half(state: &State, statics: &[UnitStatic], us: &UnitStatic, i: usize, 
     at_or_below_half(state.alive[i], us.model_count)
 }
 
-/// `EPOCH_199_MARK_GRANTS`: living-model majority Tough (lower median) and Defense (lower/upper medians).
-fn majority_target_stats(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> (i64, i64, i64) {
+/// `EPOCH_199_MARK_GRANTS`: living-model majority Tough (lower median across host + joined Heroes).
+/// Joined Heroes use the unit's Defense until all other models are killed, so Defense stays on `Ctx.defense`.
+fn majority_target_tough(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> i64 {
     let root = morale_root(state, i, seams);
     let chain = std::iter::once(root).chain(state.attached[root].iter().copied().filter(|_| seams.hero_attach));
-    let (mut toughs, mut defs) = (Vec::new(), Vec::new());
+    let mut toughs = Vec::new();
     for u in chain {
         let n = state.alive[u].max(0) as usize;
         if n == 0 { continue; }
@@ -244,12 +247,10 @@ fn majority_target_stats(statics: &[UnitStatic], state: &State, i: usize, seams:
         } else {
             toughs.extend(std::iter::repeat_n(us.ctx.tough.max(1), n));
         }
-        defs.extend(std::iter::repeat_n(us.ctx.defense, n));
     }
-    if toughs.is_empty() { return (0, 0, 0); }
+    if toughs.is_empty() { return 0; }
     toughs.sort_unstable();
-    defs.sort_unstable();
-    (toughs[(toughs.len() - 1) / 2], defs[(defs.len() - 1) / 2], defs[defs.len() / 2])
+    toughs[(toughs.len() - 1) / 2]
 }
 
 /// Rules 3.6 (SHO-09s): stamp the two TARGET-STATE facts the conditional-AP arms read.
@@ -260,7 +261,7 @@ pub(crate) fn with_cond_ap_state(mut c: Ctx, statics: &[UnitStatic], state: &Sta
     c.above_half_strength = !below_half(state, statics, &statics[state.roster.profile[i]], i, seams);
     c.shaken_or_fatigued = state.shaken[i] || state.fatigued[i];
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        c.majority = majority_target_stats(statics, state, i, seams);
+        c.majority_tough = majority_target_tough(statics, state, i, seams);
     }
     c
 }
@@ -7825,7 +7826,7 @@ pub(crate) fn cast_ev_of(
     rules_epoch: u32,
 ) -> f64 {
     if entry.effect_kind == "damage" {
-        spell_damage_ev_of(entry, &ctx_of(&statics[state.roster.profile[ti]], state, ti), rules_epoch)
+        spell_damage_ev_for(entry, &ctx_of(&statics[state.roster.profile[ti]], state, ti), state.book(si), rules_epoch)
     } else if let drain @ 1.. = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, rules_epoch) {
         token_drain_ev_of(statics, state, ti, drain, true)
     } else {
@@ -11942,7 +11943,7 @@ fn best_spell_target(
         let ev = if drain > 0 {
             token_drain_ev_of(statics, state, ti, drain, true)
         } else {
-            spell_damage_ev_of(entry, &ctx_of(ut, state, ti), rules_epoch)
+            spell_damage_ev_for(entry, &ctx_of(ut, state, ti), state.book(si), rules_epoch)
         };
         if ev > best_ev + CONTROL_EPS || ((ev - best_ev).abs() <= CONTROL_EPS && d < best_d) {
             best_ev = ev;
@@ -12908,9 +12909,8 @@ fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx,
         if low > 1 && t.tough >= thr { applied.push(format!("Obliterate — save window {low}+ vs Tough({thr})+, Regeneration bypassed")); }
     }
     if facets.bane_shaken_low > 1 && def.shaken_or_fatigued { applied.push(format!("Reap — save window {}+ vs {state_name}", facets.bane_shaken_low)); }
-    let def_ge = if t.defense_ge > 0 { t.defense_ge } else { t.defense };
     for (low, min_d) in [(facets.bane_def46_low, 4), (facets.bane_def56_low, 5)] {
-        if low > 1 && def_ge >= min_d { applied.push(format!("Fragment — save window {low}+ vs Defense {min_d}+")); }
+        if low > 1 && t.defense >= min_d { applied.push(format!("Fragment — save window {low}+ vs Defense {min_d}+")); }
     }
     applied
 }
@@ -13287,7 +13287,7 @@ fn volley_ev(
     let di = cache.slot(ut, statics, state, ti, rules_epoch);
     let (att, def) = (&cache.slots[ai].1, &cache.slots[di].1);
     let shooting = shoot_ev(&us.shoot, &sc.keep, &sc.attacks, att, def, d);
-    let (sp_ev, sp_cost) = spell_ev_of(us.is_caster, &us.spells, state.casts[si], def, d, rules_epoch);
+    let (sp_ev, sp_cost) = spell_ev_of_for(us.is_caster, &us.spells, state.casts[si], def, d, state.book(si), rules_epoch);
     (shooting + sp_ev, sp_cost)
 }
 
@@ -16563,7 +16563,7 @@ fn resolve_with(
                         let (sp_ev, sp_cost) = match caster {
                             Some(ci) => {
                                 let cs = &statics[next.roster.profile[ci]];
-                                spell_ev_of(true, &cs.spells, next.casts[ci], &def, d_ev, seams.rules_epoch)
+                                spell_ev_of_for(true, &cs.spells, next.casts[ci], &def, d_ev, next.book(ci), seams.rules_epoch)
                             }
                             None => (0.0, 0),
                         };

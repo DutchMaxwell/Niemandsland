@@ -512,19 +512,19 @@ pub fn spell_damage_ev_for(sp: &Spell, def: &Ctx, book: &crate::rules::Book, rul
 /// DAMAGE spell in range; returns (ev, cost). Ties keep the FIRST spell
 /// (strict `>`), which is why the book order of the list is rule data.
 pub fn spell_ev_from(spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epoch: u32) -> (f64, i64) {
+    spell_ev_from_for(spells, tokens, def, d, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_ev_from_for(
+    spells: &[Spell], tokens: i64, def: &Ctx, d: f64, book: &crate::rules::Book, rules_epoch: u32,
+) -> (f64, i64) {
     let mut best_ev = 0.0f64;
     let mut best_cost = 0i64;
     for e in spells {
-        if e.status == "unmodeled" {
+        if e.status == "unmodeled" || e.effect_kind != "damage" || e.threshold > tokens || d > e.range_in + 0.001 {
             continue;
         }
-        if e.effect_kind != "damage" {
-            continue;
-        }
-        if e.threshold > tokens || d > e.range_in + 0.001 {
-            continue;
-        }
-        let ev = cast_success_chance_base() * spell_damage_ev_of(e, def, rules_epoch);
+        let ev = cast_success_chance_base() * spell_damage_ev_for(e, def, book, rules_epoch);
         if ev > best_ev {
             best_ev = ev;
             best_cost = e.threshold;
@@ -536,10 +536,14 @@ pub fn spell_ev_from(spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epo
 /// `BattleSim.spell_ev_of` battle_sim.gd:766-773 — zeros unless the caster has
 /// tokens left AND `GameUnit.is_caster()` (game_unit.gd:374-377).
 pub fn spell_ev_of(is_caster: bool, spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epoch: u32) -> (f64, i64) {
-    if tokens <= 0 || !is_caster {
-        return (0.0, 0);
-    }
-    spell_ev_from(spells, tokens, def, d, rules_epoch)
+    spell_ev_of_for(is_caster, spells, tokens, def, d, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_ev_of_for(
+    is_caster: bool, spells: &[Spell], tokens: i64, def: &Ctx, d: f64, book: &crate::rules::Book, rules_epoch: u32,
+) -> (f64, i64) {
+    if tokens <= 0 || !is_caster { return (0.0, 0); }
+    spell_ev_from_for(spells, tokens, def, d, book, rules_epoch)
 }
 
 /// `AiSpell.official_pick_order` ai_spell.gd:305-312 — the book list rotated by

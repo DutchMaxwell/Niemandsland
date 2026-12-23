@@ -94,28 +94,20 @@ fn spell_board(
     (st, statics)
 }
 
-fn cast_at(
+fn cast_at_target(
     statics: &[UnitStatic],
     st: &mut State,
+    target_idx: usize,
     epoch: u32,
     faces: Vec<Vec<u8>>,
 ) -> (ShootResult, Vec<String>) {
     let c = CastInput {
-        seq: 0,
         caster: "a".into(),
         spell: "Test Spell".into(),
-        targets: vec!["b".into()],
+        targets: vec![st.roster.keys[target_idx].clone()],
         base: 4,
         threshold: 1,
-        boost: 0,
-        interference: 0,
-        boost_sources: vec![],
-        interference_sources: vec![],
-        conduit: String::new(),
-        conduit_shaken: vec![],
-        once: false,
-        open: false,
-        pools: vec![],
+        ..CastInput::default()
     };
     let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Seams::default() };
     let mut tray = Tray::supplied(faces);
@@ -123,6 +115,15 @@ fn cast_at(
     tray_cast(statics, st, 0, &c, &[("a".into(), 1)], Cover::Recorded(None), seams, &mut tray, &mut shot);
     let lines = tray.all_lines().iter().map(|l| l.text.clone()).collect();
     (shot, lines)
+}
+
+fn cast_at(
+    statics: &[UnitStatic],
+    st: &mut State,
+    epoch: u32,
+    faces: Vec<Vec<u8>>,
+) -> (ShootResult, Vec<String>) {
+    cast_at_target(statics, st, 2, epoch, faces)
 }
 
 #[test]
@@ -267,22 +268,68 @@ fn most_models_have_governs_tough_and_defense_not_first_model() {
     assert_eq!(shot_tie.rolls.iter().find(|r| r.kind == "spell_defense").unwrap().target, 4,
         "1/2 Tough(9) tie is not most models");
 
-    // Mixed Defense with joined Hero: 1 host (Def 4+) + 1 Hero (Def 3+) -> 1/2 tie -> NEITHER Fragment NOR Puncture!
-    let (mut st_f_tie, statics_f_tie) = spell_board("aof", 2, &["Fragment"], &[1], 4, Some((3, 3)));
-    let (shot_f_tie, _) = cast_at(&statics_f_tie, &mut st_f_tie, EPOCH_199_MARK_GRANTS, vec![vec![4], vec![4, 6]]);
-    assert_eq!(shot_f_tie.rolls.iter().filter(|r| r.kind == "spell_defense").count(), 1,
-        "1 Def 4+ + 1 Def 3+ tie must not trigger Fragment");
+    // Joined Hero uses the UNIT's Defense while any host model lives:
+    // 1 host (Def 4+) + 1 joined Hero (Def 3+) -> unit Defense is 4+, so Fragment triggers and Puncture does not.
+    let (mut st_f_joined, statics_f_joined) = spell_board("aof", 2, &["Fragment"], &[1], 4, Some((3, 3)));
+    let (shot_f_joined, _) = cast_at(&statics_f_joined, &mut st_f_joined, EPOCH_199_MARK_GRANTS, vec![vec![4], vec![4, 6], vec![1, 1]]);
+    assert_eq!(shot_f_joined.rolls.iter().filter(|r| r.kind == "spell_defense").count(), 2,
+        "1 host Def 4+ + joined Hero Def 3+ uses unit Def 4+: Fragment must trigger");
 
-    let (mut st_p_tie, statics_p_tie) = spell_board("aof", 2, &["Puncture"], &[1], 3, Some((3, 4)));
-    let (shot_p_tie, _) = cast_at(&statics_p_tie, &mut st_p_tie, EPOCH_199_MARK_GRANTS, vec![vec![4], vec![3, 3]]);
-    assert_eq!(shot_p_tie.rolls.iter().find(|r| r.kind == "spell_defense").unwrap().target, 3,
-        "1 Def 3+ + 1 Def 4+ tie must not trigger Puncture");
+    let (mut st_p_joined, statics_p_joined) = spell_board("aof", 2, &["Puncture"], &[1], 4, Some((3, 3)));
+    let (shot_p_joined, _) = cast_at(&statics_p_joined, &mut st_p_joined, EPOCH_199_MARK_GRANTS, vec![vec![4], vec![4, 4]]);
+    assert_eq!(shot_p_joined.rolls.iter().find(|r| r.kind == "spell_defense").unwrap().target, 4,
+        "1 host Def 4+ + joined Hero Def 3+ uses unit Def 4+: Puncture must not add AP(+2)");
 
-    // 2 host (Def 4+) + 1 Hero (Def 3+) -> 2/3 majority Def 4+ -> Fragment triggers!
-    let (mut st_f_maj, statics_f_maj) = spell_board("aof", 2, &["Fragment"], &[1, 1], 4, Some((3, 3)));
-    let (shot_f_maj, _) = cast_at(&statics_f_maj, &mut st_f_maj, EPOCH_199_MARK_GRANTS, vec![vec![4], vec![4, 6], vec![1, 1]]);
-    assert_eq!(shot_f_maj.rolls.iter().filter(|r| r.kind == "spell_defense").count(), 2,
-        "2 Def 4+ + 1 Def 3+ majority must trigger Fragment");
+    // Once all host models are killed and only the Hero (Def 3+) remains, Hero uses its own Def 3+:
+    // Fragment stops triggering and Puncture triggers (+2 AP -> saves on 5+).
+    let (mut st_f_hero, statics_f_hero) = spell_board("aof", 2, &["Fragment"], &[1], 4, Some((3, 3)));
+    st_f_hero.alive[2] = 0;
+    st_f_hero.positions[2].clear();
+    st_f_hero.wounds[2].clear();
+    let (shot_f_hero, _) = cast_at_target(&statics_f_hero, &mut st_f_hero, 3, EPOCH_199_MARK_GRANTS, vec![vec![4], vec![4, 6]]);
+    assert_eq!(shot_f_hero.rolls.iter().filter(|r| r.kind == "spell_defense").count(), 1,
+        "only Hero (Def 3+) left must not trigger Fragment");
+
+    let (mut st_p_hero, statics_p_hero) = spell_board("aof", 2, &["Puncture"], &[1], 4, Some((3, 3)));
+    st_p_hero.alive[2] = 0;
+    st_p_hero.positions[2].clear();
+    st_p_hero.wounds[2].clear();
+    let (shot_p_hero, _) = cast_at_target(&statics_p_hero, &mut st_p_hero, 3, EPOCH_199_MARK_GRANTS, vec![vec![4], vec![5, 5]]);
+    assert_eq!(shot_p_hero.rolls.iter().find(|r| r.kind == "spell_defense").unwrap().target, 5,
+        "only Hero (Def 3+) left triggers Puncture (+2 AP -> save 5+)");
+
+    // Live spell Defense buff (+1 Def taking host 4+ -> 3+) stays visible to Fragment (must NOT be hidden by majority).
+    let (mut st_buff, statics_buff) = spell_board("aof", 2, &["Fragment"], &[1, 1], 4, None);
+    let b = crate::mods::LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0,
+        move_mod: 0, range_in: 0, grants_rule: "".into(), scope: "".into(),
+        attackers: false, once: false, game: false, name: "Iron Skin".into(),
+    };
+    st_buff.buffs[2].push(b);
+    let (shot_buff, _) = cast_at(&statics_buff, &mut st_buff, EPOCH_199_MARK_GRANTS, vec![vec![4], vec![4, 6]]);
+    assert_eq!(shot_buff.rolls.iter().filter(|r| r.kind == "spell_defense").count(), 1,
+        "live +1 Defense buff (4+ -> 3+) must keep Fragment off");
+}
+
+#[test]
+fn pricing_callers_use_caster_book_for_skirmish_tough9() {
+    let (st_t3, statics_t3) = spell_board("gff", 2, &["Disintegrate"], &[3], 4, None);
+    let (st_t9, statics_t9) = spell_board("gff", 2, &["Disintegrate"], &[9], 4, None);
+    let (st_gf, statics_gf) = spell_board("gf", 2, &["Disintegrate"], &[3], 4, None);
+    let sp = &statics_t3[0].spells[0];
+    let ev_gff_t3 = cast_ev_of(&statics_t3, &st_t3, 0, sp, 2, EPOCH_199_MARK_GRANTS);
+    let ev_gff_t9 = cast_ev_of(&statics_t9, &st_t9, 0, sp, 2, EPOCH_199_MARK_GRANTS);
+    let ev_gf_t3 = cast_ev_of(&statics_gf, &st_gf, 0, sp, 2, EPOCH_199_MARK_GRANTS);
+    assert!(ev_gff_t9 > ev_gff_t3 + 1e-6, "gff Disintegrate must price Tough(9) higher than Tough(3): {ev_gff_t9} vs {ev_gff_t3}");
+    assert!(ev_gf_t3 > ev_gff_t3 + 1e-6, "gf Disintegrate must price Tough(3) higher than gff Tough(3): {ev_gf_t3} vs {ev_gff_t3}");
+
+    let (ev_from_gff_t3, _) = crate::spell::spell_ev_from_for(
+        &statics_t3[0].spells, 3, &statics_t3[2].ctx, 8.0, st_t3.book(0), EPOCH_199_MARK_GRANTS,
+    );
+    let (ev_from_gff_t9, _) = crate::spell::spell_ev_from_for(
+        &statics_t9[0].spells, 3, &statics_t9[2].ctx, 8.0, st_t9.book(0), EPOCH_199_MARK_GRANTS,
+    );
+    assert!(ev_from_gff_t9 > ev_from_gff_t3 + 1e-6, "spell_ev_from_for must use gff Tough(9) threshold");
 }
 
 #[test]

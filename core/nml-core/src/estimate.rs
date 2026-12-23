@@ -227,7 +227,6 @@ pub fn bane_applies(
         shaken_or_fatigued: flag("shaken_or_fatigued"),
         near_terrain: flag("near_terrain"),
         attacker_closest: flag("attacker_closest"),
-        ..Default::default()
     };
     cond_met(&spec, &view, false, dist_in, melee)
 }
