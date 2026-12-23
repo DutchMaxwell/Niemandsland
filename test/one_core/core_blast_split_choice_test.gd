@@ -68,7 +68,10 @@ func _volley(pick: String, crossing := false) -> String:
 	var h := CoreActivation.capture(_main, true)
 	var transcript := [{"t": "begin"}]
 	if crossing:
-		transcript.append({"t": "placed", "positions": [Vector3(10.0 * INCH, 0, 0)]})
+		var landing := Vector3(10.0 * INCH, 0, 0)
+		(ai.models[0] as ModelInstance).node.global_position = landing
+		ai.unit_properties["moved_round"] = 1   # the table stamps the drop after capture
+		transcript.append({"t": "placed", "positions": [landing]})
 		transcript.append({"t": "intent", "kind": AiDecision.Action.RUSH})
 	else:
 		transcript.append({"t": "intent", "kind": 0, "shoot": squad.unit_id})

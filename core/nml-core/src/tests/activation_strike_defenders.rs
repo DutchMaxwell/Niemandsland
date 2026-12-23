@@ -32,10 +32,10 @@ fn done(step: ActStep) -> State {
 // One Flying model rushes over b. Its range-zero weapon is not in the normal shooting list.
 // Three hits split over two mixed units. The second group is 2" away edge to edge, off the flight path.
 fn crossing(system: &str, epoch: u32, seats: u32, defense: bool, picks: Vec<Input>) -> ActStep {
-    flight(system, epoch, seats, defense.then_some(false), picks, RUSH, 0)
+    flight(system, epoch, seats, defense.then_some(false), picks, RUSH, |_| {})
 }
 
-fn flight(system: &str, epoch: u32, seats: u32, guard_moved: Option<bool>, picks: Vec<Input>, kind: i64, deadly: i64) -> ActStep {
+fn flight(system: &str, epoch: u32, seats: u32, guard_moved: Option<bool>, picks: Vec<Input>, kind: i64, configure: impl Fn(&mut [UnitStatic])) -> ActStep {
     let shoot = kind == crate::sim::ADVANCE;
     let gap = if shoot { 3.0 } else { 5.0 };
     let (mut st, mut units) = melee_line(gap, 1, 1, vec![], 3, 1, vec![]);
@@ -46,7 +46,7 @@ fn flight(system: &str, epoch: u32, seats: u32, guard_moved: Option<bool>, picks
     for u in &mut units { u.ctx.rules_epoch = epoch; }
     units[0].strafe_shoot = vec![ShootProfile {
         name: "Drop Bombs".into(), strafing: true, rules: vec!["Crossing Strike".into()],
-        attacks: 1, count: 1, blast: 3, deadly, ..Default::default()
+        attacks: 1, count: 1, blast: 3, ..Default::default()
     }];
     if shoot {
         units[0].shoot = vec![ShootProfile { name: "Rifle".into(), range: 24, attacks: 1, count: 1, ..Default::default() }];
@@ -63,6 +63,7 @@ fn flight(system: &str, epoch: u32, seats: u32, guard_moved: Option<bool>, picks
         units[2].ctx.guarded = true;
         units[2].ctx.guarded_name = "Versatile Defense";
     }
+    configure(&mut units);
     let mut input = vec![Begin, Placed { at: vec![[2.0 * gap * IN2M, 0.0, 0.0]], trails: vec![], pose: None },
         Intent { kind, shoot: shoot.then(|| "b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     input.extend(picks);
@@ -106,7 +107,7 @@ fn crossing_asks_the_crossed_units_owner_for_mixed_casualties() {
 #[test]
 fn crossing_asks_for_versatile_defense_before_the_roll() {
     for sys in ["gff", "aofs"] {
-        asked(flight(sys, NEW, HUMAN, Some(true), vec![], RUSH, 0), SPLIT, "b");
+        asked(flight(sys, NEW, HUMAN, Some(true), vec![], RUSH, |_| {}), SPLIT, "b");
         let options = asked(crossing(sys, NEW, HUMAN, true, vec![]), DEFEND, "b");
         for (choice, effect) in [("hit", "-1 to hit"), ("def", "+1 Defense")] {
             assert!(options.iter().any(|o| o == choice));
@@ -149,7 +150,7 @@ fn crossing_preserves_the_next_shots_defense_choice_on_the_same_advance() {
     let normal = format!("versatile_defense:{target}");
     let run = |mut p: Vec<Input>| {
         p.push(pick(&normal, ""));
-        flight("gff", NEW, HUMAN, Some(false), p, crate::sim::ADVANCE, 0)
+        flight("gff", NEW, HUMAN, Some(false), p, crate::sim::ADVANCE, |_| {})
     };
     asked(run(vec![]), DEFEND, "b");
     asked(run(vec![pick(DEFEND, "def"), pick(SPLIT, "b2"), pick(PRIMARY, "slot:0"),
@@ -169,8 +170,27 @@ fn crossing_auto_allocate_or_timeout_leaves_the_computers_picks_in_place() {
 #[test]
 fn crossing_reports_the_deadly_landing_to_the_owner_from_199() {
     for epoch in [NEW - 1, NEW] {
-        let ActStep::Done { lines, state, .. } = flight("gff", epoch, 0, None, vec![], RUSH, 3) else { panic!("landing") };
+        let ActStep::Done { lines, state, .. } = flight("gff", epoch, 0, None, vec![], RUSH, |u| u[0].strafe_shoot[0].deadly = 3) else { panic!("landing") };
         assert!(state.alive[2] < 3);
         assert_eq!(lines.iter().filter(|l| l.text.starts_with("Deadly(3):")).count(), usize::from(epoch == NEW));
+    }
+}
+
+#[test]
+fn crossing_spill_uses_the_neighbours_shooting_protection_before_allocating_casualties() {
+    for sys in ["gff", "aofs"] {
+        let feat = "feat:protection:shoot:b2";
+        let run = |answer: &str, extra: Vec<Input>| {
+            let mut input = vec![pick(SPLIT, "b2"), pick(PRIMARY, "slot:2"), pick(feat, answer)];
+            input.extend(extra);
+            flight(sys, NEW, HUMAN, None, input, RUSH, |u| u[3].ctx.regen_feat = 5)
+        };
+        asked(run("", vec![]), feat, "b2");
+        let protected = done(run("use", vec![]));
+        assert_eq!((protected.alive[3], protected.feats_used[3].len()), (3, 1));
+        asked(run("keep", vec![]), SPILL, "b2");
+        let exposed = done(run("keep", vec![pick(SPILL, "slot:1,slot:2")]));
+        assert_eq!(survivors(&exposed, 3), [1]);
+        assert!(exposed.feats_used[3].is_empty());
     }
 }
