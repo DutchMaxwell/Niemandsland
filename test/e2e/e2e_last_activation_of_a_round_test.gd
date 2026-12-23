@@ -10,9 +10,11 @@ var t: SkirmishTable
 var bearer: GameUnit
 var foe: GameUnit
 var _handed_over := false
+var _limit := GraphicsSettings.enforce_movement_limit
 
 
 func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _limit
 	if t != null:
 		t.teardown()
 
@@ -93,10 +95,10 @@ func test_a_declined_landing_that_ends_the_round_leaves_nothing_to_do_by_hand(se
 	assert_array(_by_hand()).is_empty()
 
 
-## The control: an End the core did not take (Charge declared, nobody charged) still names its rule, once.
+## The control: an End the core did not take still names its rule, once.
 func test_an_end_the_core_did_not_take_is_still_named(timeout := 120000) -> void:
 	await _setup("H", "gff", "Mend")
-	t.main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
+	await _walk_too_far()
 	t.end(bearer)
 	await _until_handed_over("")
 	assert_array(_by_hand()).is_equal(["Bearer: resolve Mend by hand (activation)"])
@@ -135,11 +137,23 @@ func test_a_dropped_activation_does_not_answer_for_the_next_one(core_first: bool
 	assert_array(_by_hand()).is_equal(["Bearer: resolve Precision Spotter by hand (activation)"] if core_first else [])
 
 
-## Ends the bearer's activation up to its withdrawal card; the core does not take an End with Charge declared.
+## A move under Charge that makes no charge and goes farther than a Rush, ended while the table enforces the move limit: the
+## core refuses this End and the table ends the activation beside it.
+func _walk_too_far() -> void:
+	GraphicsSettings.enforce_movement_limit = false
+	await t.walk(bearer, 0.0, -15.0, CoreActivation.CAP_CHARGE)
+	GraphicsSettings.enforce_movement_limit = true
+
+
+## Ends the bearer's activation up to its withdrawal card, taken by the core or not (`_walk_too_far`).
 func _end_with_card(core: bool) -> void:
-	t.main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE if core else CoreActivation.CAP_CHARGE)
+	if core:
+		t.main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE)
+	else:
+		await _walk_too_far()
 	t.end(bearer)
 	await _until(func() -> bool: return _card() != null)
+	assert_bool(CoreActivation.resolved_by_core(t.main, bearer)).override_failure_message("whether the core took this End").is_equal(core)
 
 
 func _card() -> PromptCard:
