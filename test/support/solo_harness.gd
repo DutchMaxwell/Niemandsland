@@ -943,3 +943,8 @@ static func aura_picks_before_deployment(main: Node) -> void:
 ## The roll-off result is applied on this table: `side` deploys first, and the auras pick.
 static func roll_off_decided(main: Node, side: int) -> void:
 	main._roll_off_decided(side)
+
+
+## The other machine's answer to a roll or choice request, as the wire delivers it.
+static func roll_result(main: Node, req: int, faces: Array) -> void:
+	main._rpc_roll_result(req, faces)

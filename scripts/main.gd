@@ -12164,6 +12164,13 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 					"%s is part of %s — its own models take wounds first (%s)" % [
 					pu.get_name(), target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], false)
 			continue
+		if (opts["tough_blocked"] as PackedInt64Array).has(at):   # p.15: the wounded Tough model first, the core's judge
+			if battle_log != null:
+				battle_log.log_event(BattleLog.Category.COMBAT,
+					"%s: not that model — the wounded one (%s) takes the wounds until it is killed (Tough, %s)" % [
+					target.get_name(), (alive[int(opts["tough_lead"])] as ModelInstance).get_display_name(),
+					OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], false)
+			continue
 		if not (opts["legal"] as PackedInt64Array).has(at): continue
 		collect.append(at)
 		_vfx_pip(ResultPips.Kind.KILL if (opts["kills"] as PackedInt64Array).has(at) else ResultPips.Kind.WOUND, mi, 1, true)
@@ -14216,6 +14223,10 @@ func _on_battle_log_dropped(moves: Array) -> void:
 func _log_rule_event(category: int, text: String, ai: bool = false, detail: String = "") -> void:
 	if battle_log == null or text.is_empty():
 		return
+	var cut := text.find(": the owner allocates ")   # the core knows a unit by its id only
+	var owner: GameUnit = opr_army_manager.get_game_unit_by_id(text.left(cut)) if cut > 0 else null
+	if owner != null:
+		text = owner.get_name() + text.substr(cut)
 	battle_log.log_event(category, text, ai, detail)
 	if network_manager != null and network_manager.has_method("broadcast_log_event"):
 		network_manager.broadcast_log_event(category, text, ai, detail)
