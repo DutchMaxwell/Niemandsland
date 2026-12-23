@@ -150,6 +150,55 @@ fn a_minority_cannot_ignore_its_own_wounds() {
     }
 }
 
+fn add_regeneration(st: &mut State, stats: &mut [UnitStatic], i: usize) {
+    let p = &mut Rc::get_mut(&mut st.profiles).unwrap().list[i];
+    p.special_rules.push("Regeneration".into());
+    stats[i] = UnitStatic::build_for(&mut crate::rules::Registries::new(&repo_root()), p, 199);
+}
+
+#[test]
+fn grounded_protection_needs_its_own_majority_beside_regeneration() {
+    for (host, lost, rolls) in [(1, 1, 1), (2, 0, 2)] {
+        let (mut st, mut stats) = carrier("aof", "wood_elves", "Grounded Protection");
+        Rc::make_mut(&mut st.attached)[2] = vec![3];
+        Rc::make_mut(&mut st.attached_to)[3] = Some(2);
+        st.alive[3] = 1;
+        st.alive[2] = host;
+        st.wounds[2].truncate(host as usize);
+        st.positions[2].truncate(host as usize);
+        Rc::make_mut(&mut st.kits[2]).truncate(host as usize);
+        add_regeneration(&mut st, &mut stats, 2);
+        add_regeneration(&mut st, &mut stats, 3);
+        let mut tray = Tray::supplied(vec![vec![1], vec![5]]);
+        let mut shot = ShootResult::default();
+        let hits = hazardous_self_wounds(&stats, &mut st, 2, "Gun", 1, 1, Cover::Recorded(None),
+            seams(), &mut tray, &mut shot, &mut None);
+        assert_eq!((hits, st.alive[2], shot.rolls.len()), (lost, host - lost, rolls));
+        assert!(tray.all_lines().iter().any(|l| l.text.contains("regeneration die (5+)")));
+        assert_eq!(tray.all_lines().iter().any(|l| l.text.contains("Grounded Protection die (5+)")), host == 2);
+    }
+}
+
+#[test]
+fn enhanced_rules_name_their_spell_backlash_roll() {
+    for (sys, faction, rule) in UNMOVED {
+        check_wound(sys, faction, &format!("Enhanced {rule}"), true, 6, 2);
+    }
+}
+
+#[test]
+fn enhanced_warding_rolls_after_regeneration_fails_against_backlash() {
+    let (mut st, mut stats) = carrier("gff", "knight_brothers", "Enhanced Warding");
+    add_regeneration(&mut st, &mut stats, 2);
+    let mut shot = ShootResult::default();
+    let mut tray = Tray::supplied(vec![vec![1], vec![6], vec![1], vec![2]]);
+    let spell = Spell { name: "Bolt".into(), effect_hits: 1, weapon_rules: vec!["Hazardous".into()], ..Default::default() };
+    tray_spell_damage(&stats, &mut st, 2, 2, 2, 0, 0, &spell, None, Cover::Recorded(None), seams(), &mut tray, &mut shot);
+    assert_eq!(shot.rolls[2..].iter().map(|r| (r.target, r.faces[0])).collect::<Vec<_>>(), [(5, 1), (2, 2)]);
+    assert_eq!(st.alive[2], 3);
+    assert!(tray.all_lines().iter().any(|l| l.text.contains("Enhanced Warding die (2+)")));
+}
+
 #[test]
 fn old_games_keep_the_original_rolls_and_fallback() {
     let (mut st, stats) = carrier("gf", "alien_hives", "Spell Resistance");

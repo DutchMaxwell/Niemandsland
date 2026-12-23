@@ -1256,8 +1256,8 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     let host = state.attached_to[i].filter(|&h| state.alive[h] > 0).unwrap_or(i);
     let us = &statics[state.roster.profile[host]];
     // A once-per-game rule needs its owner's decision, never an automatic free roll.
-    let mut base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, host);
-    // Grounded Protection folds in after the ordinary majority check. Count its carriers first.
+    let mut base = Ctx { regen_feat: 0, ..us.ctx };
+    // Count before ctx_snapshot can turn Grounded Protection into a second Regeneration group.
     if base.regen_pending > 0 {
         let (mut with, mut total) = (0, 0);
         for m in std::iter::once(host).chain(state.attached[host].iter().copied()) {
@@ -1266,11 +1266,11 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
         }
         if !crate::unit::most_models_of(with, total) { base.regen_pending = 0; }
     }
-    let mut def = ctx_live(base, statics, state, host, false, epoch);
+    let mut def = ctx_live(ctx_snapshot(base, state, host), statics, state, host, false, epoch);
     if source == WoundSource::Spell && def.regen_target_spell > 0 {
         def.regen_target = def.regen_target_spell;
         for (target, name) in def.regen_groups.iter_mut().zip(def.regen_names) {
-            if matches!(name, "Spell Resistance" | "resistance" | "Knightborn" | "Angelic Blessing" | "Warding") {
+            if matches!(name, "Spell Resistance" | "resistance") || crate::unit::warding_rule(name) {
                 *target = def.regen_target_spell;
             }
         }
