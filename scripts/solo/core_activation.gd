@@ -756,8 +756,9 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			return ids   # already asked in this transcript: never a second probe
 		if str(e.get("t", "")) != "intent":
 			continue
-		if choice_enabled("reckless_piercing") and not main._solo_is_ai_unit(unit):
-			ids.append("reckless_piercing:%s" % unit.unit_id)   # asked only where the core has the die; else never reached
+		if choice_enabled("reckless_piercing") and not main._solo_is_ai_unit(unit) \
+				and not RulesRegistry.unit_rules_of_primitive(unit, "Reckless Piercing").is_empty():
+			ids.append("reckless_piercing:%s" % unit.unit_id)   # the core asks only where the die is still open
 		if choice_enabled("versatile_defense"):
 			# One probe per target, including split fire and the charger on a strike back.
 			var targets := [e.charge, unit.unit_id] if e.has("charge") else [e.get("shoot", "")]

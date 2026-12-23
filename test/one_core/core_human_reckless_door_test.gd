@@ -82,6 +82,14 @@ func test_a_player_decides_whether_the_die_is_rolled() -> void:
 		await get_tree().process_frame
 
 
+func test_a_unit_without_the_rule_is_not_probed() -> void:
+	var units := _pair(1)
+	var plain := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Plain", "models": 3, "x_in": -6.0}, true), RIFLE)
+	assert_bool(CoreActivation.pending_choices(_main, plain, _intent([plain, units[1]])).any(func(x: String) -> bool:
+		return x.begins_with("reckless_piercing:"))).is_false()
+	_free(units + [plain])
+
+
 func test_the_computer_keeps_rolling() -> void:
 	var units := _pair(2)
 	var att: GameUnit = units[0]
