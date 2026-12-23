@@ -7680,6 +7680,16 @@ fn stamp_bloodthirsty_named(
     }
 }
 
+/// Takedown Shot and Strike (v3.6.1) give X attacks in one group. An upgrade
+/// or grant can carry the rating alongside an unrated copy of the same rule.
+fn takedown_attacks(p: &Profile, name: &str, rules_epoch: u32) -> Option<i64> {
+    let rated = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    p.special_rules.iter().chain(&p.item_grants)
+        .filter(|r| base_rule_name(r) == name)
+        .map(|r| if rated { crate::rules::rule_rating(r, 1).max(1) } else { 1 })
+        .max()
+}
+
 /// Wave 4 follow-up (port-takedown-strike) — the once-per-game bonus melee
 /// attack "Takedown Strike" (gf x5 / aof x7, primitive `Takedown` with
 /// `extra_attack_q: 2, ap: 2, uses_per_game: 1`; the printed text adds
@@ -7697,19 +7707,18 @@ fn stamp_bloodthirsty_named(
 /// landing path resolves it, and `limited: true` so the EXISTING
 /// `limited_used` once-per-game ledger spends it by name — the exact
 /// "limited_used shape" the dice.rs doc note asks for, never a flat
-/// always-on stamp (#489's over-credit). One bonus attack per bearer even
-/// if a book duplicates the rule (the append runs once). Behind the FROZEN
-/// `EPOCH_7_TABLE_RULES` only — a record below 7 keeps the melee array as
+/// always-on stamp (#489's over-credit). One bonus group per bearer even
+/// if a book duplicates the rule (the append runs once). Added at
+/// `EPOCH_7_TABLE_RULES` — a record below 7 keeps the melee array as
 /// the weapons built it and replays byte-exact.
 fn stamp_takedown_strike_named(
     reg: &mut Registries,
     p: &Profile,
     melee: &mut Vec<ShootProfile>,
     name: &str,
+    rules_epoch: u32,
 ) {
-    if !has_exact_rule(&p.special_rules, name) && !has_exact_rule(&p.item_grants, name) {
-        return;
-    }
+    let Some(attacks) = takedown_attacks(p, name, rules_epoch) else { return };
     let map = reg.rules_for(&p.game_system);
     let Some(e) = map.lookup(&p.faction_folder, name) else {
         return;
@@ -7723,7 +7732,7 @@ fn stamp_takedown_strike_named(
     }
     melee.push(ShootProfile {
         name: name.to_string(),
-        attacks: 1,
+        attacks,
         count: 1,
         ap: e.param_i("ap", 2),
         deadly: e.param_i("deadly", 3),
@@ -7752,8 +7761,8 @@ fn stamp_takedown_strike_named(
 /// (`State.feats_used`), spent by the volley seam (sim.rs), not by the
 /// Limited shape. The latch lives in runtime state, never in statics
 /// (unit.rs:794's dead-data rule) — the stamp only carries the params.
-/// One bonus attack per bearer even if a book duplicates the rule (the
-/// append runs once). Behind the FROZEN `EPOCH_7_TABLE_RULES` only — a
+/// One bonus group per bearer even if a book duplicates the rule (the
+/// append runs once). Added at `EPOCH_7_TABLE_RULES` — a
 /// record below 7 keeps the shoot array as the weapons built it and
 /// replays byte-exact.
 fn stamp_takedown_shot_named(
@@ -7761,10 +7770,9 @@ fn stamp_takedown_shot_named(
     p: &Profile,
     shoot: &mut Vec<ShootProfile>,
     name: &str,
+    rules_epoch: u32,
 ) {
-    if !has_exact_rule(&p.special_rules, name) && !has_exact_rule(&p.item_grants, name) {
-        return;
-    }
+    let Some(attacks) = takedown_attacks(p, name, rules_epoch) else { return };
     let map = reg.rules_for(&p.game_system);
     let Some(e) = map.lookup(&p.faction_folder, name) else {
         return;
@@ -7778,7 +7786,7 @@ fn stamp_takedown_shot_named(
     }
     shoot.push(ShootProfile {
         name: name.to_string(),
-        attacks: 1,
+        attacks,
         count: 1,
         // The table's synthetic shot carries "reach": 9999.0 (main.gd:3101)
         // — in range at any board distance, its own range gate never refuses.
@@ -9160,7 +9168,7 @@ impl UnitStatic {
         // A record below epoch 7 keeps the melee array as the weapons built
         // it and replays byte-exact.
         if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-            stamp_takedown_strike_named(reg, p, &mut melee, "Takedown Strike");
+            stamp_takedown_strike_named(reg, p, &mut melee, "Takedown Strike", rules_epoch);
         }
         // FEAT PR 2 (docs/archive/plans/FEAT_DESIGN_2026-09-08.md §4), gated on the
         // FROZEN `EPOCH_7_TABLE_RULES`: "Takedown Shot" is the once-per-game
@@ -9168,7 +9176,7 @@ impl UnitStatic {
         // `stamp_takedown_shot_named`. A record below epoch 7 keeps the
         // shoot array as the weapons built it and replays byte-exact.
         if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-            stamp_takedown_shot_named(reg, p, &mut shoot, "Takedown Shot");
+            stamp_takedown_shot_named(reg, p, &mut shoot, "Takedown Shot", rules_epoch);
         }
         // Boostbases wave (rules-wave4-boostbases), gated on the FROZEN
         // `EPOCH_6_TABLE_RULES`: "Mischievous Boost" is the Bane family's

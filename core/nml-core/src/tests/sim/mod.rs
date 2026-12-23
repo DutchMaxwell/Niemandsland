@@ -1810,6 +1810,7 @@ mod ev_terrain_debuff;
 mod extended_buff_range;
 mod feat_precision_piercing;
 mod feat_speed;
+mod takedown_rating;
 mod feat_takedown_shot;
 mod fall_regroup;
 mod fatigue_debuff;
