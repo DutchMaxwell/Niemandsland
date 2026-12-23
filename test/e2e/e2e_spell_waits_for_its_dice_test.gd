@@ -24,11 +24,15 @@ func after_test() -> void:
 
 ## A Caster(2) with an open activation, an enemy with 12 wounds in range, and the spell cast with rolling dice.
 ## `across` = it walked over a Dangerous cell first, so its End needs dice too.
-func _cast(seat: String, across := false) -> void:
+## `counter` = the opposing unit is a caster with a token within 18 in, so its player is asked first.
+func _cast(seat: String, across := false, counter := false) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	var o: Node3D = _t.main.terrain_overlay
 	o.grid_cells[o.world_to_cell(Vector3(-7.0 * INCH, 0, 0))] = TerrainRules.TerrainType.DANGEROUS
-	_foe = _t.unit("gff", 2, "Near", 1, 12, 3.0 if across else 0.0, 0.0)
+	_foe = _t.unit("gff", 2, "Near", 1, 12, 3.0 if across else 0.0, 0.0, {}, ["Caster(1)"] if counter else [])
+	_foe.casts_current = 1 if counter else 0
+	if counter:
+		_t.seat_guest(120.0)   # the game's own limit
 	_t.unit("gff", 2, "Far", 1, 1, 10.0, 30.0)
 	_seer = _t.unit("gff", 1, "Seer", 1, 3, -11.0, 0.0, {}, ["Caster(2)"])
 	_seer.unit_properties["faction_folder"] = "human_inquisition"
@@ -45,14 +49,14 @@ func _cast(seat: String, across := false) -> void:
 		_done = true).call()
 
 
-func _wait_until(true_at_last: Callable) -> void:
-	var until := Time.get_ticks_msec() + 60000
+func _wait_until(true_at_last: Callable, limit_s := 60) -> void:
+	var until := Time.get_ticks_msec() + limit_s * 1000
 	while not true_at_last.call() and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
 
 
-func _spell_over() -> void:
-	await _wait_until(func() -> bool: return _done)
+func _spell_over(limit_s := 60) -> void:
+	await _wait_until(func() -> bool: return _done, limit_s)
 	assert_bool(_done).override_failure_message("the spell never ended:\n" + _log()).is_true()
 	SoloHarness.instant(_t.main)
 
@@ -90,6 +94,23 @@ func test_a_next_round_waits_for_the_spell() -> void:
 	assert_int(_t.main.opr_army_manager.current_round).override_failure_message(_log()).is_equal(round_no)
 	assert_int(_count("cast roll ")).override_failure_message("the spell resolves:\n" + _log()).is_equal(1)
 	assert_int(_count("cut short")).override_failure_message(_log()).is_equal(0)
+
+
+## Online the opposing player is asked for a counter and leaves the table: the wait ends, and the End with it.
+func test_the_wait_ends_when_the_opposing_player_leaves() -> void:
+	await _cast("O", false, true)
+	var asked := func() -> bool: return _t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "request_roll")
+	await _wait_until(asked)
+	assert_bool(asked.call()).override_failure_message(_log()).is_true()
+	await _t.end(_seer)
+	assert_bool(_seer.is_activated).is_false()
+	assert_bool(_t.toast_shows(HELD)).is_true()
+	_t.guest_leaves()
+	await _spell_over(20)
+	assert_int(_count("no interference")).override_failure_message(_log()).is_equal(1)
+	assert_int(_count("cast roll ")).override_failure_message(_log()).is_equal(1)
+	await _t.end(_seer)
+	assert_int(_count("Seer activated")).override_failure_message(_log()).is_equal(1)
 
 
 ## Another roll finishes on the tray while the spell waits: three dice for its one. The core refuses them and the log says it.
