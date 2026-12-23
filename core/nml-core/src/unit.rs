@@ -10138,8 +10138,9 @@ pub fn table_round_recovery(
     {
         return Some(offer("Steadfast", steadfast));
     }
-    aliases.iter().find(|(name, _)| name != "Battleborn" && name != "Steadfast" && applies(name))
-        .map(|(name, entry)| offer(name, entry))
+    let mut offers = aliases.iter().filter(|(name, _)| name != "Battleborn" && name != "Steadfast" && applies(name)).map(|(name, entry)| offer(name, entry));
+    // A rule lent once stands last in the list: the better target counts, not the first.
+    if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { offers.min_by_key(|o| o.1) } else { offers.next() }
 }
 
 /// `table_regen_target`: the best wound-ignore target of the unit (0 = none), at the spell threshold when `from_spell`.

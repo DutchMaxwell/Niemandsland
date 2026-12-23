@@ -346,6 +346,7 @@ pub(crate) fn battleborn_recovery_roll(
     if face >= target as i64 {
         state.shaken[i] = false;
     }
+    crate::lent::spend(statics, state, i, crate::lent::Part::Recovery, false);
     if joined_once {
         let heroes: Vec<usize> = state.attached.get(i).cloned().unwrap_or_default();
         for h in heroes {

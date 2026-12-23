@@ -492,10 +492,11 @@ pub fn spend_once_ids(
     // and the attacked side, the one asking for "grant_vs", spends it with the volley.
     let picked_only = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let attacked_side = picked_only && !melee && roles.iter().any(|n| n == "grant_vs");
-    let extra = attacked_side.then_some(Role::RangeVs);
-    for role in roles.iter().filter_map(|n| table_role(n)).chain(extra) {
+    let extra = attacked_side.then_some((None, Some(Role::RangeVs)));
+    for (rule, role) in roles.iter().map(|n| (n.strip_prefix(crate::lent::RULE_ROLE), table_role(n))).chain(extra) {
         let matching: Vec<usize> = records.iter().enumerate()
-            .filter(|(_, r)| table_matches(r, role, melee, false) && !(picked_only && role == Role::Range && r.attackers))
+            .filter(|(_, r)| rule.is_some_and(|n| !r.attackers && r.grants_rule == n)
+                || role.is_some_and(|x| table_matches(r, x, melee, false) && !(picked_only && x == Role::Range && r.attackers)))
             .map(|(i, _)| i).collect();
         if matching.is_empty() { continue; }
         let rows: Vec<_> = matching.iter()

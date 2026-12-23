@@ -85,6 +85,7 @@ const NOT_CHOICE := {
 	"dead": "an option of the reanimation choice",
 	"spawn": "a roster key of a spawned unit",
 	"spell": "a rules-row key",
+	"rule": "the name of a lent rule a step used up, for the table to spend",
 	"pushed": "a free-answer hint of push_replace",
 	"max": "a free-answer hint of tag_target",
 }

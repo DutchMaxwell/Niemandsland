@@ -102,11 +102,13 @@ fn lent_by_the_books() -> BTreeMap<String, BTreeMap<(&'static str, String), bool
             }
         }
         let book = read(format!("rules_mechanics_{system}"));
-        let any = book["factions"].as_object().unwrap().keys().next().unwrap();
-        for (faction, rules) in book["factions"].as_object().unwrap().iter().chain([(any, &book["common"])]) {
+        let books = book["factions"].as_object().unwrap();
+        // A Buff of the common list stands for a book that has the rule it gives.
+        let of = |rule: &str| books.iter().find(|(_, rules)| rules.get(rule).is_some()).or(books.iter().next()).unwrap().0.clone();
+        for (faction, rules) in books.iter().map(|(f, r)| (Some(f), r)).chain([(None, &book["common"])]) {
             for (_, buff) in rules.as_object().unwrap().iter().filter(|(name, r)| name.ends_with(" Buff") && r["primitive"] == "Utility Buff") {
                 let rule = buff["params"]["grants_rule"].as_str().unwrap_or("");
-                out.entry(rule.into()).or_default().entry((system, faction.clone())).or_default();
+                out.entry(rule.into()).or_default().entry((system, faction.cloned().unwrap_or_else(|| of(rule)))).or_default();
             }
         }
     }
@@ -114,9 +116,9 @@ fn lent_by_the_books() -> BTreeMap<String, BTreeMap<(&'static str, String), bool
     out
 }
 
-/// The step that uses up each of them, read from the rule's data. The groups are the army books' own sentences (3.6.1); "as
-/// before" = a move, a morale test, or a shot or charge that got more range. A new lent rule has to be entered here.
-const STEPS: [(&str, &str); 22] = [
+/// The step that uses up each of them, read from the rule's data. The groups are the army books' own sentences (3.6.1). A new
+/// lent rule has to be entered here.
+const STEPS: [(&str, &str); 33] = [
     ("Attack", "Bane, Enhanced Badlands Hunter, Enhanced Berserker, Enhanced Bestial, Enhanced Bloodborn, Enhanced Clan Warrior, \
         Enhanced Crazed, Enhanced Destroyer, Enhanced Devout, Enhanced Exotic Gear, Enhanced Ferocious, Enhanced Havocbound, \
         Enhanced Infected, Enhanced Lucky, Enhanced Mischievous, Enhanced Primal, Enhanced Psychotic, Enhanced Raider, \
@@ -145,6 +147,17 @@ const STEPS: [(&str, &str); 22] = [
     ("Step", "Enhanced Harassing"),
     ("Step in melee", "Hit & Run Fighter, Hit & Run Fighter Aura"),
     ("Step shooting", "Hit & Run Shooter"),
+    ("Attack, charging", "Enhanced Highborn, Enhanced Royal Legion"),
+    ("Move on Advance", "Rapid Advance"),
+    ("Move on Rush", "Rapid Rush"),
+    ("Move in melee on Charge, charging", "Rapid Charge"),
+    ("Move on Advance, Rush, Charge", "Enhanced Lustbound, Enhanced Rapid Blink, Enhanced Runner, Enhanced Scurry, Enhanced Wave-Step, Enhanced Wolfborn, Fast, Flying"),
+    ("Move on Advance, Rush, Charge, Slow", "Swift"),
+    ("Place", "Teleport"),
+    ("Morale, morale die", "Enhanced Hive Bond, Enhanced Hold the Line, Hold the Line Boost"),
+    ("Morale, fearless die", "Fearless"),
+    ("Morale, no_retreat die", "No Retreat"),
+    ("Recovery", "Enhanced Vale Oath, Steadfast"),
 ];
 
 #[test]
@@ -154,9 +167,11 @@ fn every_rule_the_books_lend_has_its_step() {
     let mut steps = BTreeMap::<String, BTreeSet<String>>::new();
     for (rule, books) in lent_by_the_books() {
         for (system, faction) in books.into_keys() {
-            let step = uses_of(reg.rules_for(system), &faction).get(&rule).map_or("as before".to_string(), |u| {
+            let step = uses_of(reg.rules_for(system), &faction).get(&rule).map_or("none".to_string(), |u| {
                 [
                     (true, format!("{:?}{}", u.part, u.melee.map_or("", |m| if m { " in melee" } else { " shooting" }))),
+                    (u.part == crate::lent::Part::Move, format!(" on {}", ["Advance", "Rush", "Charge"].iter().zip(u.moves).filter(|m| m.1).map(|m| *m.0).collect::<Vec<_>>().join(", "))),
+                    (u.slow, ", Slow".into()), (u.part == crate::lent::Part::Morale, format!(", {} die", u.die)),
                     (u.charge && u.melee != Some(false), ", charging".into()), (u.over_in > 0.0, format!(", over {}", u.over_in)), (u.terrain, ", near terrain".into()),
                     (u.unmoved, ", not activated and moved".into()), (u.still, ", not moved".into()), (u.tough > 0, format!(", Tough {}", u.tough)),
                 ].into_iter().filter(|(on, _)| *on).map(|(_, word)| word).collect()
@@ -164,7 +179,6 @@ fn every_rule_the_books_lend_has_its_step() {
             steps.entry(step).or_default().insert(rule.clone());
         }
     }
-    steps.remove("as before");
     let want: BTreeMap<_, BTreeSet<_>> = STEPS.iter().map(|(step, rules)| (step.to_string(), rules.split(", ").map(String::from).collect())).collect();
     for step in steps.keys().chain(want.keys()).collect::<BTreeSet<_>>() {
         assert_eq!(steps.get(step), want.get(step), "{step}");
@@ -425,4 +439,36 @@ fn a_rule_that_is_always_on_is_used_up_by_a_strike_back_and_by_a_counter() {
         }
     }
     assert!(stayed.is_empty(), "it counts and is not used up: {stayed:?}");
+}
+
+/// Shred for one kind of attack (Dark Assault: in melee; Blessed Ammo, Cursed Arrows: when shooting) pays like the rule printed
+/// on the weapon, and only that kind of attack uses it up.
+#[test]
+fn a_scoped_shred_waits_for_its_kind_of_attack() {
+    for (scope, book, want) in [
+        ("melee", ("gf", "havoc_brothers"), [true, false, true, false]), // charged, the unit strikes back
+        ("shooting", ("gf", "battle_brothers"), [false, true, true, true]),
+        ("shooting", ("aofs", "mummified_undead"), [false, true, true, true]),
+    ] {
+        let (statics, st) = table(book, &[], &[], NEW);
+        let mut printed = statics.clone();
+        let a = &mut printed[0];
+        a.shoot.iter_mut().chain(&mut a.melee).for_each(|w| w.shred = true);
+        let tough = |s: &mut State| (s.wounds[0], s.wounds[2]) = (vec![99], vec![99]); // nobody dies, so every wound counts
+        let lend = |s: &mut State| {
+            tough(s);
+            let mut r = grant("Shred");
+            r.scope = scope.into();
+            place(s, 0, r);
+        };
+        for (turn, stays) in TURNS.into_iter().zip(want) {
+            let turn = Turn { face: 0, ..turn };
+            let (end, _, left) = play_on(&(statics.clone(), st.clone()), "", turn, lend);
+            let bare = play_on(&(statics.clone(), st.clone()), "", turn, tough).0;
+            assert_eq!(left, stays, "{book:?} own {} charge {}", turn.own, turn.charge);
+            let like = if stays { bare.clone() } else { play_on(&(printed.clone(), st.clone()), "", turn, tough).0 };
+            assert_eq!(end, like, "{book:?} own {} charge {}", turn.own, turn.charge);
+            assert!(stays || end != bare, "{book:?} own {} charge {}: no effect, {end}", turn.own, turn.charge);
+        }
+    }
 }
