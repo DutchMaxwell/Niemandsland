@@ -6516,6 +6516,18 @@ fn scourge_morale_trigger(
     real || tips
 }
 
+/// AoF: Regiments `PENDING_EPOCH_AOFR_IMPACT_ROWS`: a charging block's Impact rolls only for its living host models
+/// in the two front rows (`regiment::front_rows_count`, from #5510; a Hero beside its block counts as 1). Other
+/// systems, units without a block, and earlier epochs keep `None` = every living model.
+fn stamp_impact_models(mut c: Ctx, state: &State, i: usize, rules_epoch: u32) -> Ctx {
+    c.impact_models = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS) {
+        crate::regiment::front_rows_count(state, i)
+    } else {
+        None
+    };
+    c
+}
+
 /// `ctx_of`, SHOOTING half: the static
 /// template with the snapshot's live `alive` and `in_cover` written over it.
 /// (`melee` only adds the fatigue flag, which no shooting call sets.)
@@ -6532,7 +6544,7 @@ pub fn ctx_of(us: &UnitStatic, state: &State, i: usize) -> Ctx {
     // Rules 3.6 — Brace's own bearer count follows the same living-model trim.
     c.brace_models = c.brace_models.min(state.alive[i].max(0));
     c.in_cover = state.in_cover[i];
-    c
+    stamp_impact_models(c, state, i, c.rules_epoch)
 }
 
 /// NML block B2b — the live-buff fold on top of an already-built context. It
@@ -8076,7 +8088,7 @@ fn interference_pool(
 /// melee ctx carries `fatigued` (unmodified 6s to hit). A Shaken unit never
 /// charges, so on the charger's side the flag stays its own fatigue.
 fn ctx_of_melee(us: &UnitStatic, state: &State, i: usize, rules_epoch: u32) -> Ctx {
-    let mut c = ctx_of(us, state, i);
+    let mut c = stamp_impact_models(ctx_of(us, state, i), state, i, rules_epoch);
     // SHO-17 — the Guarded charge leg's shared 6" gate; 0.0 below the epoch keeps the old read.
     if rule_on(rules_epoch, EPOCH_73_V36) {
         c.guarded_charge_over_in = crate::combat::CHARGE_LONG_RANGE_IN;
@@ -10452,11 +10464,19 @@ fn impact_phase(
     }
     // `EPOCH_116_HERO_IMPACT` — Impact is rolled per model carrying it and a joined hero is a model of the unit: each
     // living hero joined to the charger adds its own Impact / Heavy Impact dice. Below the epoch only the host rolls.
+    // From `PENDING_EPOCH_AOFR_IMPACT_ROWS` a block's joined hero must stand in its two front rows or beside it
+    // (`regiment::front_rows_count`; a Hero that does not fit counts as 1).
+    let hero_in_front = |h: usize| {
+        !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS)
+            || crate::regiment::front_rows_count(next, h).is_none_or(|n| n > 0)
+    };
     let hero_dice = if rule_on(rules_epoch, crate::acts::EPOCH_116_HERO_IMPACT) {
-        next.attached[si].iter().filter(|&&h| next.alive[h] > 0).fold((0, 0), |(p, hv), &h| {
-            let c = &statics[next.roster.profile[h]].ctx;
-            (p + c.impact.max(0) * next.alive[h], hv + c.heavy_impact.max(0) * next.alive[h])
-        })
+        next.attached[si].iter()
+            .filter(|&&h| next.alive[h] > 0 && hero_in_front(h))
+            .fold((0, 0), |(p, hv), &h| {
+                let c = &statics[next.roster.profile[h]].ctx;
+                (p + c.impact.max(0) * next.alive[h], hv + c.heavy_impact.max(0) * next.alive[h])
+            })
     } else {
         (0, 0)
     };

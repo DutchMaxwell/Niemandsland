@@ -167,6 +167,9 @@ pub struct Ctx {
     pub bravery_bonus: i64,
     pub tough: i64,
     pub models: i64,
+    /// AoF: Regiments `PENDING_EPOCH_AOFR_IMPACT_ROWS`: the charger's living host models in its two front rows,
+    /// stamped by `sim::ctx_of` / `ctx_of_melee` from `regiment::front_rows_models`. `None` = all living models.
+    pub impact_models: Option<i64>,
     /// Rules 3.6 (SHO-09s): the target still has MORE THAN half its models left (a single-model
     /// unit: more than half its Tough). Stamped at the volley/melee seams from the morale lane's
     /// `below_half`; a ctx no seam stamped carries `false`, so every old answer stays put.
@@ -4608,6 +4611,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         bravery_bonus,
         tough: unit_rating(&p.special_rules, "Tough").max(1),
         models: 1, // placeholder; `_ctx_of` always writes the snapshot's alive
+        impact_models: None,
         above_half_strength: false,
         shaken_or_fatigued: false,
         near_terrain: false,
