@@ -1,0 +1,360 @@
+//! What uses up a rule a unit has once (`lent`): the step of the game the rule changes, not any attack. GF/AoF 3.6.1, army
+//! books: "once (next time the effect would apply)".
+use super::lent_rules::{registries, table};
+use super::v361_buff_grants::grant;
+use super::*;
+use crate::activation::{step_activation, ActStep, Input};
+use crate::lent::uses_of;
+use crate::mods::place;
+use std::collections::{BTreeMap, BTreeSet};
+
+const NEW: u32 = crate::acts::EPOCH_199_MARK_GRANTS;
+const SYSTEMS: [&str; 4] = ["gf", "gff", "aof", "aofs"];
+
+/// One activation of `a` (`own`) or of its enemy `b`: a charge from 8" or a volley from 14" (centre to centre).
+#[derive(Clone, Copy)]
+struct Turn {
+    own: bool,
+    charge: bool,
+    gap: f64,
+    /// The number on every die, 0 = 1 to 6 in turn.
+    face: u8,
+    epoch: u32,
+    /// `a` stands in a strip of ruins.
+    ruins: bool,
+}
+
+const TURNS: [Turn; 4] = [
+    Turn { own: true, charge: false, gap: 14.0, face: 0, epoch: NEW, ruins: false },
+    Turn { own: true, charge: true, gap: 8.0, face: 0, epoch: NEW, ruins: false },
+    Turn { own: false, charge: false, gap: 14.0, face: 0, epoch: NEW, ruins: false },
+    Turn { own: false, charge: true, gap: 8.0, face: 0, epoch: NEW, ruins: false },
+];
+
+/// Plays the turn with `rules` printed on both units and `lend` lent to `a`.
+fn play(book: (&str, &str), rules: &[&str], lend: &str, turn: Turn, set: impl Fn(&mut State)) -> (String, Vec<String>, bool) {
+    play_on(&table(book, rules, rules, turn.epoch), lend, turn, set)
+}
+
+/// The board before the turn, and its ground.
+fn stand(st: &State, turn: Turn) -> (State, crate::terrain::Terrain) {
+    let strip = (0..30).flat_map(|z| [14.0, 15.0].map(|x| [x, f64::from(z), f64::from(crate::terrain::RUINS)]));
+    let ground = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
+        cells: strip.filter(|_| turn.ruins).collect(),
+        cell_params: crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+        ..Default::default()
+    });
+    let mut st = st.clone();
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]));
+    (st.positions[1], st.positions[2], st.positions[3]) = (vec![[0.0, 0.0, 40.0 * IN2M]], vec![[turn.gap * IN2M, 0.0, 0.0]], vec![[60.0 * IN2M, 0.0, 0.0]]);
+    st.bands = vec![crate::state::Bands { advance: 6.0, rush: 12.0, charge: None }; 4];
+    (st, ground)
+}
+
+/// Where and how `a` ends, the log, and whether the lent rule is still there.
+fn play_on((statics, st): &(Vec<UnitStatic>, State), lend: &str, turn: Turn, set: impl Fn(&mut State)) -> (String, Vec<String>, bool) {
+    let (mut st, ground) = stand(st, turn);
+    if !lend.is_empty() {
+        place(&mut st, 0, grant(lend));
+    }
+    set(&mut st);
+    let (unit, target) = if turn.own { ("a", "b") } else { ("b", "a") };
+    let at = |on: bool| on.then(|| target.to_string());
+    let mut inputs = vec![Input::Begin, Input::Intent {
+        kind: if turn.charge { CHARGE } else { HOLD }, shoot: at(!turn.charge), split: None, charge: at(turn.charge),
+        no_step: false, no_defender_step: false, teleport: None,
+    }];
+    let seams = crate::io::Seams { rules_epoch: turn.epoch, tray_exact: true, movement: true, ..Default::default() };
+    for _ in 0..60 {
+        match step_activation(statics, &st, unit, &ground, seams, &inputs, true) {
+            ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces((0..faces).map(|k| if turn.face > 0 { turn.face } else { k as u8 % 6 + 1 }).collect())),
+            ActStep::Done { state, lines, .. } => {
+                let place: Vec<_> = state.positions[0].iter().map(|p| [p[0] / IN2M, p[2] / IN2M]).collect();
+                let end = format!("{place:.2?} {:?} {:?}", state.alive, state.wounds);
+                return (end, lines.into_iter().map(|l| l.text).collect(), !state.buffs[0].is_empty());
+            }
+            other => panic!("{lend}: {other:?}"),
+        }
+    }
+    panic!("{lend}: the activation does not end")
+}
+
+/// The rules the four games lend a unit of the own side once, by a spell or by a printed Buff rule, with their army books;
+/// `true` = a spell of the book lends it for every kind of attack, so the unit gets it as a rule of its own (`Profiles::lend`).
+fn lent_by_the_books() -> BTreeMap<String, BTreeMap<(&'static str, String), bool>> {
+    let read = |file: String| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(format!("{}/../../assets/solo/{file}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()
+    };
+    let mut out = BTreeMap::<String, BTreeMap<(&str, String), bool>>::new();
+    for system in SYSTEMS {
+        for (faction, book) in read(format!("spells_mechanics_{system}"))["factions"].as_object().unwrap() {
+            for effect in book["spells"].as_array().or(book.as_array()).unwrap().iter().map(|s| &s["effect"]) {
+                if effect["duration"] == "once" && effect["beneficiary"] != "attackers" {
+                    let rule = effect["grants_rule"].as_str().unwrap_or("");
+                    let own = effect["scope"].as_str().unwrap_or("").is_empty();
+                    *out.entry(rule.into()).or_default().entry((system, faction.clone())).or_default() |= own;
+                }
+            }
+        }
+        let book = read(format!("rules_mechanics_{system}"));
+        let any = book["factions"].as_object().unwrap().keys().next().unwrap();
+        for (faction, rules) in book["factions"].as_object().unwrap().iter().chain([(any, &book["common"])]) {
+            for (_, buff) in rules.as_object().unwrap().iter().filter(|(name, r)| name.ends_with(" Buff") && r["primitive"] == "Utility Buff") {
+                let rule = buff["params"]["grants_rule"].as_str().unwrap_or("");
+                out.entry(rule.into()).or_default().entry((system, faction.clone())).or_default();
+            }
+        }
+    }
+    out.remove("");
+    out
+}
+
+/// The step that uses up each of them, read from the rule's data. The groups are the army books' own sentences (3.6.1); "as
+/// before" = the step after an attack, a move, a morale test, or a shot or charge that got more range. A new lent rule has to be entered here.
+const STEPS: [(&str, &str); 18] = [
+    ("Attack", "Bane, Enhanced Badlands Hunter, Enhanced Berserker, Enhanced Bestial, Enhanced Bloodborn, Enhanced Clan Warrior, \
+        Enhanced Crazed, Enhanced Destroyer, Enhanced Devout, Enhanced Exotic Gear, Enhanced Ferocious, Enhanced Havocbound, \
+        Enhanced Infected, Enhanced Lucky, Enhanced Mischievous, Enhanced Primal, Enhanced Psychotic, Enhanced Raider, \
+        Enhanced Royal Warrior, Enhanced Savage, Enhanced Scrapper, Enhanced Vinci Tech, Enhanced Warbound, Enhanced Watchborn, \
+        Primal Boost, Shred, Unstoppable"),
+    ("Attack in melee", "Piercing Fighter, Unpredictable Fighter"),
+    ("Attack in melee, charging", "Furious, Piercing Assault, Piercing Charge, Thrust"),
+    ("Attack in melee, charging, Tough 3", "Melee Slayer"),
+    ("Attack in melee, charging, Tough 9", "Melee Slayer"),
+    ("Attack, near terrain", "Grounded Precision"),
+    ("Attack, charging, over 9", "Versatile Attack"),
+    ("Attack shooting", "Bane when Shooting, Enhanced Buccaneer, Enhanced Cyber-Eyes, Enhanced Targeting Visor, Unpredictable Shooter"),
+    ("Attack shooting, over 9", "Piercing Marksman, Relentless"),
+    ("Attacked", "Enhanced Ballistic Vest, Enhanced Changebound, Enhanced Empyrean Spirit, Enhanced Gloom-Mist, Enhanced Guardian, Enhanced Machine-Fog, Enhanced Ossified, \
+        Enhanced Safety Gear, Enhanced Sturdy, Enhanced Tenacious, Enhanced Warden, Evasive, Fortified, Shielded"),
+    ("Attacked in melee", "Melee Evasion"),
+    ("Attacked, near terrain", "Grounded Defense"),
+    ("Attacked, charging", "Enhanced Darkborn, Enhanced Shadow Operative, Enhanced Shadowborn, Enhanced Wild Veil"),
+    ("Attacked, not activated and moved", "Guarded"),
+    ("Attacked shooting, over 9", "Stealth"),
+    ("Attacked shooting, over 12, not moved", "Entrenched"),
+    ("Wounded", "Angelic Blessing Boost, Cursed Undead Boost, Enhanced Angelic Blessing, Enhanced Cursed Undead, Enhanced Knightborn, \
+        Enhanced Plaguebound, Enhanced Self-Repair, Regeneration, Spell Resistance"),
+    ("Wounded, near terrain", "Grounded Protection"),
+];
+
+#[test]
+fn every_rule_the_books_lend_has_its_step() {
+    let mut reg = registries();
+    reg.set_rules_epoch(NEW);
+    let mut steps = BTreeMap::<String, BTreeSet<String>>::new();
+    for (rule, books) in lent_by_the_books() {
+        for (system, faction) in books.into_keys() {
+            let step = uses_of(reg.rules_for(system), &faction).get(&rule).map_or("as before".to_string(), |u| {
+                [
+                    (true, format!("{:?}{}", u.part, u.melee.map_or("", |m| if m { " in melee" } else { " shooting" }))),
+                    (u.charge && u.melee != Some(false), ", charging".into()), (u.over_in > 0.0, format!(", over {}", u.over_in)), (u.terrain, ", near terrain".into()),
+                    (u.unmoved, ", not activated and moved".into()), (u.still, ", not moved".into()), (u.tough > 0, format!(", Tough {}", u.tough)),
+                ].into_iter().filter(|(on, _)| *on).map(|(_, word)| word).collect()
+            });
+            steps.entry(step).or_default().insert(rule.clone());
+        }
+    }
+    steps.remove("as before");
+    let want: BTreeMap<_, BTreeSet<_>> = STEPS.iter().map(|(step, rules)| (step.to_string(), rules.split(", ").map(String::from).collect())).collect();
+    for step in steps.keys().chain(want.keys()).collect::<BTreeSet<_>>() {
+        assert_eq!(steps.get(step), want.get(step), "{step}");
+    }
+}
+
+/// The rules that act after the attack; any attack still uses them up (`Part` has no step for them).
+const AFTER_THE_ATTACK: [&str; 5] = ["Counter in Melee", "Enhanced Harassing", "Hit & Run Fighter", "Hit & Run Fighter Aura", "Hit & Run Shooter"];
+
+/// A rule that is lent does what the printed rule does for the whole activation, the strike back included. The log of two rules
+/// says it in other words.
+#[test]
+fn a_lent_rule_does_what_the_printed_rule_does_in_the_whole_activation() {
+    let mut wrong = Vec::new();
+    for (rule, books) in lent_by_the_books().into_iter().filter(|(r, _)| !AFTER_THE_ATTACK.contains(&r.as_str())) {
+        let base = rule.strip_prefix("Enhanced ").unwrap_or("Scout").to_string();
+        let written = format!("{rule} (spell)");
+        for ((system, faction), _) in books.iter().filter(|(_, own)| **own) {
+            let book = (*system, faction.as_str());
+            let (printed, bare) = (table(book, &[&base, &written], &[&base, &written], NEW), table(book, &[&base], &[&base], NEW));
+            for turn in TURNS.into_iter().flat_map(|t| [0, 1, 6].map(|face| Turn { face, ..t })) {
+                let (printed, lent) = (play_on(&printed, "", turn, |_| ()), play_on(&bare, &rule, turn, |_| ()));
+                let words = ["Enhanced Primal", "Enhanced Shadowborn"].contains(&rule.as_str());
+                if printed.0 != lent.0 || (!words && printed.1 != lent.1) {
+                    let only = |a: &[String], b: &[String]| a.iter().filter(|l| !b.contains(l)).cloned().collect::<Vec<_>>();
+                    wrong.push(format!("{rule} {book:?} own {} charge {} face {}: end {} printed {:?} lent {:?}", turn.own, turn.charge, turn.face,
+                        printed.0 == lent.0, only(&printed.1, &lent.1), only(&lent.1, &printed.1)));
+                }
+            }
+        }
+    }
+    let rules: BTreeSet<_> = wrong.iter().map(|w| w.split(" (\"").next().unwrap()).collect();
+    assert!(wrong.is_empty(), "{} turns differ, {} rules: {rules:?}\n{}", wrong.len(), rules.len(), wrong[0]);
+}
+
+/// Whether `rule` is still there after each of the four turns (`TURNS`: its volley, its charge, the enemy's volley and charge).
+fn left(book: (&str, &str), rules: &[&str], rule: &str, epoch: u32, set: impl Fn(&mut State)) -> [bool; 4] {
+    TURNS.map(|t| play(book, rules, rule, Turn { epoch, face: 1, ..t }, &set).2)   // every die misses, so nobody dies
+}
+
+/// The step a rule changes uses it up, and nothing else does.
+#[test]
+fn only_the_step_a_rule_changes_uses_it_up() {
+    let gf = ("gf", "machine_cults");
+    let plain = |_: &mut State| ();
+    let mut wrong = Vec::new();
+    for (rule, rules, book, want) in [
+        ("Shred", &[] as &[&str], gf, [false, false, true, false]),   // the strike back is an attack of its own
+        ("Bane when Shooting", &[], gf, [false, true, true, true]),
+        ("Furious", &[], gf, [true, false, true, true]),
+        ("Unpredictable Fighter", &[], ("gf", "alien_hives"), [true, false, true, false]),
+        ("Shielded", &[], ("gf", "battle_brothers"), [true, false, false, false]),   // the enemy strikes back
+        ("Stealth", &[], gf, [true, true, false, true]),   // shot from over 9"; the rule says nothing about a charge
+        ("Enhanced Changebound", &["Changebound"], ("gf", "change_disciples"), [true, false, false, false]),   // no condition, so struck back too
+        ("Enhanced Gloom-Mist", &["Gloom-Mist"], ("aofs", "hidden_syndicates"), [true, false, false, false]),
+        ("Relentless", &[], gf, [false, true, true, true]),   // shooting only
+        ("Guarded", &[], ("gf", "blessed_sisters"), [true, true, false, false]),   // a unit that charged this round is not guarded
+        ("Melee Evasion", &[], ("gf", "jackals"), [true, false, true, false]),
+    ] {
+        for (epoch, want) in [(NEW, want.to_vec()), (NEW - 1, vec![want[0], want[1], false, false])] {
+            let got = left(book, rules, rule, epoch, plain);
+            // An older game loses the rule to any attack on the unit.
+            if got[if epoch == NEW { 0 } else { 2 }..] != want[if epoch == NEW { 0 } else { 2 }..] {
+                wrong.push(format!("{rule} at {epoch}: {got:?}, not {want:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A rule whose condition the step does not meet had no effect to apply: it stays.
+#[test]
+fn a_rule_that_had_no_effect_stays() {
+    let none = |_: &mut State| ();
+    let shot = |gap: f64, face: u8| Turn { gap, face, ..TURNS[2] };
+    let mut wrong = Vec::new();
+    let mut check = |why: &str, book: (&str, &str), base: &[&str], rule: &str, turn: Turn, set: &dyn Fn(&mut State), stays: bool| {
+        if play(book, base, rule, turn, set).2 != stays {
+            wrong.push(format!("{rule}, {why}: should {}", if stays { "stay" } else { "be used up" }));
+        }
+    };
+    let (gf, army, plague) = (("gf", "machine_cults"), ("gf", "human_defense_force"), ("gf", "plague_disciples"));
+    check("shot from 8 inches, the rule asks for more than 9", gf, &[], "Stealth", shot(8.0, 0), &none, true);
+    check("shot from more than 9 inches", gf, &[], "Stealth", shot(12.0, 0), &none, false);
+    check("the unit has activated and moved", ("gf", "blessed_sisters"), &[], "Guarded", TURNS[2], &|st| st.act_moved_round[0] = st.round, true);
+    check("something moved the unit this round", army, &[], "Entrenched", shot(18.0, 0), &|st| st.moved_round[0] = st.round, true);
+    check("not moved, shot from more than 12 inches", army, &[], "Entrenched", shot(18.0, 0), &none, false);
+    check("no hit, so no wound to ignore", plague, &["Plaguebound"], "Enhanced Plaguebound", shot(14.0, 1), &none, true);
+    check("every hit saved, so no wound to ignore", plague, &["Plaguebound"], "Enhanced Plaguebound", shot(14.0, 6), &none, true);
+    check("wounds come in", plague, &["Plaguebound"], "Enhanced Plaguebound", shot(14.0, 0), &none, false);
+    check("the target has no Tough", ("gf", "dwarf_guilds"), &[], "Melee Slayer", TURNS[1], &none, true);
+    check("no terrain near the unit", ("gf", "soul_snatcher_cults"), &[], "Grounded Defense", TURNS[2], &none, true);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The three Grounded rules a spell can lend (nothing else gives Grounded Precision and Protection to a unit without them): near
+/// terrain the lent rule plays like the printed one and is used up, in the open it does nothing and stays.
+#[test]
+fn a_lent_grounded_rule_plays_like_the_printed_one_near_terrain() {
+    for (rule, book, turn) in [
+        ("Grounded Precision", ("aofs", "merchant_unions"), TURNS[0]), ("Grounded Precision", ("gff", "worker_unions"), TURNS[0]),
+        ("Grounded Protection", ("aof", "volcanic_dwarves"), TURNS[2]), ("Grounded Protection", ("aofs", "volcanic_dwarves"), TURNS[3]),
+        ("Grounded Defense", ("gf", "soul_snatcher_cults"), TURNS[2]),
+    ] {
+        let near = Turn { ruins: true, ..turn };
+        let (printed, lent, without) = (play(book, &[rule], "", near, |_| ()), play(book, &[], rule, near, |_| ()), play(book, &[], "", near, |_| ()));
+        let lines = |p: &(String, Vec<String>, bool)| p.1.iter().map(|l| l.replace(" (spell)", "")).collect::<Vec<_>>();
+        assert_eq!((&printed.0, lines(&printed)), (&lent.0, lines(&lent)), "{rule} {book:?}: near terrain");
+        assert_ne!((&without.0, lines(&without)), (&lent.0, lines(&lent)), "{rule} {book:?}: the rule shows");
+        assert!(!lent.2, "{rule} {book:?}: used up");
+        let (open, bare) = (play(book, &[], rule, turn, |_| ()), play(book, &[], "", turn, |_| ()));
+        let other = |p: &(String, Vec<String>, bool)| p.1.iter().filter(|l| !l.contains("in the open")).cloned().collect::<Vec<_>>();
+        assert_eq!((&open.0, other(&open), open.2), (&bare.0, other(&bare), true), "{rule} {book:?}: nothing in the open, and it stays");
+    }
+}
+
+/// The hits `b` lands on `a` without a roll to hit: 0 Breath Attack, 1 Storm, 2 Surprise Attack (each before it Holds), 3 its
+/// Self-Destruct. Answers how `a` ends with every roll and its target, and whether the lent rule is still there.
+fn hit((statics, st): &(Vec<UnitStatic>, State), door: usize, lend: &str, turn: Turn) -> (String, bool) {
+    let (mut statics, (mut st, ground)) = (statics.clone(), stand(st, turn));
+    match door {
+        0 => statics[2].breath_attack_active = true,
+        1 => statics[2].storm = vec![crate::unit::StormSpec { name: "Storm of War".into(), dice: 3, trigger: 2, range_in: 12.0, hits: 3, facet: crate::unit::StormFacet::Ap1 }],
+        2 => statics[2].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 3, trigger: 2, range_in: 12.0, ap: 1, needs_los: false }),
+        _ => statics[2].ctx.self_destruct_rating = 2,
+    }
+    if !lend.is_empty() {
+        place(&mut st, 0, grant(lend));
+    }
+    let seams = crate::io::Seams { rules_epoch: turn.epoch, tray_exact: true, movement: true, ..Default::default() };
+    let mut rolls = String::new();
+    let end = if door == 3 {
+        mark_near_terrain(&statics, &mut st, Cover::Board(&ground), seams);
+        let mut shot = ShootResult::default();
+        self_destruct_post_melee(&statics, &mut st, 2, 0, seams, &mut crate::dice::Tray::seeded(i64::from(turn.face)), &mut shot);
+        rolls = shot.rolls.iter().map(|r| format!("{} {} ", r.kind, r.target)).collect();
+        st
+    } else {
+        let mut inputs = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+        loop {
+            match step_activation(&statics, &st, "b", &ground, seams, &inputs, true) {
+                ActStep::NeedRoll { faces, kind, target, .. } => {
+                    rolls += &format!("{kind} {target} ");
+                    // The hits land on a 2+; the defender's dice show the number of the turn.
+                    inputs.push(Input::Faces(vec![if inputs.len() == 2 { 6 } else { turn.face }; faces]));
+                }
+                ActStep::Done { state, .. } => break state,
+                other => panic!("{lend} {door}: {other:?}"),
+            }
+        }
+    };
+    assert!(!rolls.is_empty(), "door {door} lands no hit");
+    (format!("{rolls}{:?} {:?}", end.alive, end.wounds), !end.buffs[0].is_empty())
+}
+
+/// Hits that need no roll to hit use up a lent rule when they meet it, and only then: it is gone after them exactly when it
+/// changed a save or a wound for some number on the dice. The unit has no printed form of the rule, which could hide the lent
+/// one. A Self-Destruct has no AP: a rule against AP meets its hits all the same, as it meets a volley without AP.
+#[test]
+fn hits_without_a_roll_use_up_what_changed_them() {
+    let (mut wrong, mut used) = (Vec::new(), BTreeMap::<String, BTreeSet<usize>>::new());
+    for (rule, books) in lent_by_the_books() {
+        let against_ap = ["Enhanced Ballistic Vest", "Enhanced Guardian", "Enhanced Ossified", "Enhanced Warden", "Fortified"].contains(&rule.as_str());
+        for ((system, faction), _) in books.iter().filter(|(_, own)| **own) {
+            let tables = table((*system, faction.as_str()), &[], &[], NEW);
+            for (door, ruins) in (0..4).flat_map(|d| [(d, false), (d, true)]) {
+                let turns = (1..=6).map(|face| Turn { face, ruins, gap: 5.0, ..TURNS[2] });
+                let (changed, gone) = turns.map(|t| (hit(&tables, door, "", t).0, hit(&tables, door, &rule, t)))
+                    .fold((false, false), |(c, g), (bare, lent)| (c || bare != lent.0, g || !lent.1));
+                if (changed || (against_ap && door == 3)) != gone {
+                    wrong.push(format!("{rule} {system} {faction} door {door} ruins {ruins}: changed {changed}, gone {gone}"));
+                }
+                if gone {
+                    used.entry(rule.clone()).or_default().insert(door);
+                }
+            }
+        }
+    }
+    let rules: BTreeSet<_> = wrong.iter().map(|w| w.split(" ruins").next().unwrap().replace(" gf ", "|").replace(" gff ", "|").replace(" aof ", "|").replace(" aofs ", "|")).collect();
+    assert!(wrong.is_empty(), "{} cases: {rules:#?}\n{}", wrong.len(), wrong[0]);
+    assert!(used.len() > 10, "{used:?}");
+}
+
+/// These two rules have no condition (GF / AoFS 3.6.1, army books), so a strike back and a Counter meet them too and use them up.
+#[test]
+fn a_rule_that_is_always_on_is_used_up_by_a_strike_back_and_by_a_counter() {
+    let mut stayed = Vec::new();
+    for (rule, base, book) in [
+        ("Enhanced Changebound", "Changebound", ("gf", "change_disciples")), ("Enhanced Gloom-Mist", "Gloom-Mist", ("aofs", "hidden_syndicates")),
+    ] {
+        for counter in [false, true] {
+            let mut table = table(book, &[base], &[base], NEW);
+            table.0.iter_mut().flat_map(|us| us.melee.iter_mut()).for_each(|w| w.counter = counter);
+            let (_, log, stays) = play_on(&table, rule, Turn { face: 6, ..TURNS[1] }, |_| ());
+            let line = |words: &str| log.iter().position(|l| l.contains(words));
+            assert_eq!(counter, line("b strikes with") < line("a strikes with"), "{rule}: who strikes first {log:#?}");
+            assert!(line(&format!("To-hit vs a: {rule} -1")).is_some(), "{rule}, counter {counter}: it counts {log:#?}");
+            if stays { stayed.push(format!("{rule}, {}", if counter { "Counter" } else { "strike back" })); }
+        }
+    }
+    assert!(stayed.is_empty(), "it counts and is not used up: {stayed:?}");
+}

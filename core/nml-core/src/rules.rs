@@ -958,6 +958,11 @@ impl RulesMap {
         names
     }
 
+    /// Every rule name the book knows, the common ones first.
+    pub fn rule_names(&self, faction: &str) -> impl Iterator<Item = String> + '_ {
+        self.common.keys().cloned().chain(self.faction_rule_names(faction))
+    }
+
     /// `RulesRegistry.has_primitive` rules_registry.gd:73-75 — an unautomated
     /// entry carries an explicit `"primitive": null`, which must NOT count.
     pub fn has_primitive(&self, faction: &str, rule_name: &str) -> bool {
@@ -1050,6 +1055,8 @@ pub struct Registries {
     /// The record epoch every rules map answers at (0 = pre-epoch, aliases off).
     /// `UnitStatic::build_for`/`unit::ctx_for` stamp the record's own epoch.
     rules_epoch: u32,
+    /// `lent_uses`, one per system, army book and epoch.
+    lent: HashMap<(u32, String, String), std::rc::Rc<std::collections::BTreeMap<String, crate::lent::LentUse>>>,
 }
 
 impl Registries {
@@ -1069,6 +1076,16 @@ impl Registries {
         for map in self.rules.values_mut() {
             map.rules_epoch = rules_epoch;
         }
+    }
+
+    /// What uses up each rule of an army book while a unit has it once (`lent`).
+    pub fn lent_uses(&mut self, system: &str, faction: &str) -> std::rc::Rc<std::collections::BTreeMap<String, crate::lent::LentUse>> {
+        let key = (self.rules_epoch, normalize_system(system), faction.to_string());
+        if !self.lent.contains_key(&key) {
+            let uses = std::rc::Rc::new(crate::lent::uses_of(self.rules_for(system), faction));
+            self.lent.insert(key.clone(), uses);
+        }
+        self.lent[&key].clone()
     }
 
     pub fn rules_for(&mut self, system: &str) -> &RulesMap {
