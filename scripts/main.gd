@@ -7752,6 +7752,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
+	if id.begins_with("feat:"):
+		return "keep"
 	if id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
 			else "%s: no answer from %s — no interference") % [purpose, _solo_owner_name(unit)], true)
@@ -7788,6 +7790,23 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return "strike" if await _solo_confirm_strike_back(defender, charger, first, false) else "hold"
 	if _solo_batch:
 		return ""
+	if id.begins_with("feat:"):
+		var key := id.get_slice(":", 1)
+		var rule := key.capitalize()
+		var effect := ""
+		match key:
+			"precision", "piercing", "protection":
+				rule += " Feat"
+				effect = {"precision": "for +1 to hit on this attack", "piercing": "for AP(+1) on this attack",
+					"protection": "to ignore these wounds on 5+"}[key]
+			"takedown_shot", "takedown_strike":
+				if options.size() < 3:
+					return "keep"
+				effect = "for %s extra %s on this target" % [options[2], "attack" if options[2] == "1" else "attacks"]
+			_:
+				return "keep"
+		return "use" if await _solo_ask("%s — %s" % [unit.get_name(), rule],
+			"Use %s once this game %s?" % [rule, effect], "Use now", "Keep for later") else "keep"
 	if id.get_slice(":", 0) == "wound_alloc":
 		return await _solo_pick_wound_slots(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), options, wounds)
 	if id.get_slice(":", 0) == "hero_morale":

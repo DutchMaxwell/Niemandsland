@@ -383,6 +383,27 @@ static func chain_holder(unit: GameUnit) -> GameUnit:
 	return unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
 
 
+## Who pays each price in `costs` for a cast of `caster` as the table stands, the core's answer (`NmlCore.cast_payers`: its own
+## tokens, then the Spell Accumulators): price -> [{unit, tokens}] in spend order, the caster first; [] = they hold too few.
+static func cast_payers(sc: SoloController, caster: GameUnit, costs: Array) -> Dictionary:
+	var out := {}
+	var h := capture_sc(sc)
+	for cost: int in costs:
+		var rows: Array = sc._core_node_ready().cast_payers(h, caster.unit_id, cost) if h != 0 else []
+		out[cost] = rows.map(func(r: Array) -> Dictionary: return {"unit": sc.army_manager.get_game_unit_by_id(str(r[0])), "tokens": int(r[1])})
+	if h != 0:
+		sc._core_node_ready().release(h)
+	return out
+
+
+## What `rows` of `cast_payers` leave each payer: instance id -> tokens (`SoloController._aura_casters`' `priced`).
+static func left_after(rows: Array) -> Dictionary:
+	var left := {}
+	for r: Dictionary in rows:
+		left[(r["unit"] as GameUnit).get_instance_id()] = (r["unit"] as GameUnit).casts_current - int(r["tokens"])
+	return left
+
+
 ## NML-936 (GF/AoF v3.5.3) — the Shaken `Spell Accumulator` batteries of `slot` whose tokens cannot
 ## feed friendly casters ("Friendly casters may only use this rule if this unit isn't Shaken").
 ## `NmlCore.shaken_spell_lenders` answers both the units and the rule decision; this maps the keys
@@ -818,12 +839,12 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	return ids
 
 
-## A human attacker picks how many Precision and Piercing Spotter markers to remove from its target (the core asks where the
-## volley or the melee attack spends them; no answer takes them all, as the AI does).
+## A human attacker picks how many Precision and Piercing Spotter markers to remove from its target, and whether its Tag
+## token goes (the core asks where the volley or the melee attack spends them; no answer takes them, as the AI does).
 static func _spot_marker_probes(main, attacker: GameUnit, target: GameUnit) -> Array:
 	var ids: Array = []
 	if choice_enabled("spot_markers") and not main._solo_is_ai_unit(attacker):
-		for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""]]:
+		for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""], ["piercing_tag_markers", ":tag:ap"], ["tag_markers", ":tag"]]:
 			if int(target.unit_properties.get(pool[0], 0)) > 0:
 				ids.append("spot_markers:%s:%s%s" % [attacker.unit_id, target.unit_id, pool[1]])
 	return ids
@@ -1372,7 +1393,7 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 		"versatile_mode":
 			return "Versatile Attack mode"
 		"spot_markers":
-			return "Piercing Spotter markers" if id.ends_with(":ap") else "Precision Spotter markers"
+			return ("%s Tag marker" if ":tag" in id else "%s Spotter markers") % ("Piercing" if id.ends_with(":ap") else "Precision")
 		"tag_target":
 			return "Precision Tag target"
 		"blast_split":
@@ -1408,6 +1429,8 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 	if option.is_empty():
 		return false
 	var kind := id.get_slice(":", 0)
+	if kind == "feat":
+		return option in ["use", "keep"] and options.has(option)
 	if kind == "post_melee" and id.ends_with(":target"):
 		return option == "auto" or options.has(option)
 	if kind in ["push_to", "push_replace", "post_melee", "mind_control"]:
@@ -1499,7 +1522,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var table_no := _tables
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
-		if not ai and step > 0 and (_tables != table_no or main.opr_army_manager.current_round != round_no
+		if step > 0 and (not ai or str(r.get("id", "")).begins_with("feat:")) and (
+				_tables != table_no or main.opr_army_manager.current_round != round_no
 				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))):
 			var line := "%s's action is cut short and has no effect: " % unit.get_name()
 			if _tables != table_no or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
@@ -2938,7 +2962,9 @@ static func _planned_spend(report: Dictionary) -> Dictionary:
 		var caster: GameUnit = cast.get("caster")
 		if caster != null:
 			out[caster.unit_id] = int(out.get(caster.unit_id, 0)) + int(cast.get("threshold", 0))
-		for row in _cast_payers(cast.get("boost_sources", [])) + _cast_payers(cast.get("interference_sources", [])):
+		for row in _cast_payers(cast.get("lent", [])):   # a part of the threshold, paid by others
+			out[caster.unit_id] -= int(row[1])
+		for row in _cast_payers(cast.get("lent", [])) + _cast_payers(cast.get("boost_sources", [])) + _cast_payers(cast.get("interference_sources", [])):
 			out[str(row[0])] = int(out.get(str(row[0]), 0)) + int(row[1])
 	return out
 
@@ -2971,7 +2997,7 @@ static func cast_inputs(report: Dictionary) -> Array:
 		out.append({"t": "cast", "seq": out.size(), "caster": caster.unit_id,
 			"spell": str(cast.get("name", "")), "targets": targets,
 			"base": int(cast.get("base_target", 0)),
-			"threshold": int(cast.get("threshold", 0)),
+			"threshold": int(cast.get("threshold", 0)), "lent": _cast_payers(cast.get("lent", [])),
 			"boost": int(cast.get("boost", 0)), "boost_sources": _cast_payers(cast.get("boost_sources", [])),
 			"interference": int(cast.get("interference", 0)),
 			"interference_sources": _cast_payers(cast.get("interference_sources", [])),
