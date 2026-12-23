@@ -84,6 +84,29 @@ use super::*;
         ("Enhanced Warbound Aura", "aof", "daemons_of_war", "Enhanced Warbound", true),
     ];
 
+    #[test]
+    fn book_199_high_elf_item_grants_shred_only_when_shooting() {
+        let tpl = AMBUSH_FAMILY_HEADER.replace(RIFLE_ONLY, RIFLE_AND_BLADE);
+        let header = read_act_header(&tpl).expect("carrier header");
+        let mut p = header.profiles.get("carrier").expect("carrier").clone();
+        p.faction_folder = "high_elf_fleets".into();
+        p.item_grants = vec!["Shred when Shooting Aura".into()];
+        for epoch in [198, 199] {
+            let item = UnitStatic::build_for(&mut Registries::new(&repo_root()), &p, epoch);
+            assert_eq!(item.shoot[0].shred || item.shoot[0].shred_alias, epoch == 199);
+            assert!(!item.melee[0].shred && !item.melee[0].shred_alias);
+        }
+    }
+
+    #[test]
+    fn book_199_high_elf_printed_aura_already_works_when_shooting() {
+        for epoch in [198, 199] {
+            let printed = aura_carrier("gf", "high_elf_fleets", &["Shred when Shooting Aura"], epoch);
+            assert!(printed.shoot[0].shred || printed.shoot[0].shred_alias);
+            assert!(!printed.melee[0].shred && !printed.melee[0].shred_alias);
+        }
+    }
+
     /// One Rifle+Blade carrier in `system/faction` printing `rules`, built
     /// through the REAL registry at `epoch` — the aura row's unit under test.
     fn aura_carrier(system: &str, faction: &str, rules: &[&str], epoch: u32) -> UnitStatic {
