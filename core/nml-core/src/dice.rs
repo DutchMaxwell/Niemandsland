@@ -3965,6 +3965,11 @@ pub fn resolve_melee_leg_wipe(
                 out.log.push(line.clone());
                 say_rule(tray, "thrust", sh.att.side, || line);
             }
+            if charging && p.thrust && !p.thrust_alias {
+                let line = "Thrust: +1 to hit, AP(+1) on the charge".to_string();
+                out.log.push(line.clone());
+                say_rule(tray, "thrust", sh.att.side, || line);
+            }
             // Wave 4 follow-up — "Takedown Strike" names itself once per
             // strike (rules-must-log, the table's own log line at
             // main.gd:16780-16783).
@@ -4640,7 +4645,7 @@ fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) 
             format!("{} -1", def.evasive_alias_name)
         } else if !def.evasive_stand_down_name.is_empty() {
             format!("{}: -1 to hit (base Evasive stood down)", def.evasive_stand_down_name)
-        } else if def.evasive { "Evasive -1".into() } else { "Melee Evasion -1".into() });
+        } else if def.evasive { "Evasive -1".into() } else if def.dodge { "Dodge -1".into() } else { "Melee Evasion -1".into() });
     } else if def.stealth_alias_applies_charged && alias_pen > 0 && charge_from_in > def.stealth_alias_over_in && !def.stealth_alias_name.is_empty() {
         notes.push(if def.stealth_alias_unmoved {
             format!("{} -{alias_pen} (has not activated and moved this round)", def.stealth_alias_name)
