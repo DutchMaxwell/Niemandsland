@@ -383,6 +383,27 @@ static func chain_holder(unit: GameUnit) -> GameUnit:
 	return unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
 
 
+## Who pays each price in `costs` for a cast of `caster` as the table stands, the core's answer (`NmlCore.cast_payers`: its own
+## tokens, then the Spell Accumulators): price -> [{unit, tokens}] in spend order, the caster first; [] = they hold too few.
+static func cast_payers(sc: SoloController, caster: GameUnit, costs: Array) -> Dictionary:
+	var out := {}
+	var h := capture_sc(sc)
+	for cost: int in costs:
+		var rows: Array = sc._core_node_ready().cast_payers(h, caster.unit_id, cost) if h != 0 else []
+		out[cost] = rows.map(func(r: Array) -> Dictionary: return {"unit": sc.army_manager.get_game_unit_by_id(str(r[0])), "tokens": int(r[1])})
+	if h != 0:
+		sc._core_node_ready().release(h)
+	return out
+
+
+## What `rows` of `cast_payers` leave each payer: instance id -> tokens (`SoloController._aura_casters`' `priced`).
+static func left_after(rows: Array) -> Dictionary:
+	var left := {}
+	for r: Dictionary in rows:
+		left[(r["unit"] as GameUnit).get_instance_id()] = (r["unit"] as GameUnit).casts_current - int(r["tokens"])
+	return left
+
+
 ## NML-936 (GF/AoF v3.5.3) — the Shaken `Spell Accumulator` batteries of `slot` whose tokens cannot
 ## feed friendly casters ("Friendly casters may only use this rule if this unit isn't Shaken").
 ## `NmlCore.shaken_spell_lenders` answers both the units and the rule decision; this maps the keys
@@ -1408,6 +1429,8 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 	if option.is_empty():
 		return false
 	var kind := id.get_slice(":", 0)
+	if kind == "feat":
+		return option in ["use", "keep"] and options.has(option)
 	if kind == "post_melee" and id.ends_with(":target"):
 		return option == "auto" or options.has(option)
 	if kind in ["push_to", "push_replace", "post_melee", "mind_control"]:
@@ -1499,7 +1522,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var table_no := _tables
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
-		if not ai and step > 0 and (_tables != table_no or main.opr_army_manager.current_round != round_no
+		if step > 0 and (not ai or str(r.get("id", "")).begins_with("feat:")) and (
+				_tables != table_no or main.opr_army_manager.current_round != round_no
 				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))):
 			var line := "%s's action is cut short and has no effect: " % unit.get_name()
 			if _tables != table_no or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
@@ -1581,7 +1605,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				unsaved.erase(str(r["owner"]))
 				unsaved.erase("")
 			if id.begins_with("hero_morale:"):
-				owner.unit_properties["hero_tests_morale"] = (option != "unit")
+				main._sync_unit_property(owner, "hero_tests_morale", option != "unit")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if interference:
@@ -2068,7 +2092,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		var r: Dictionary = core.step_activation(h, unit.unit_id, inputs, enforce)
 		var kind_step := str(r.get("step", ""))
 		if kind_step == "need_roll":
-			unit.unit_properties["reanimated_round"] = cur_round
+			main._sync_unit_property(unit, "reanimated_round", cur_round)
 			rolled = true
 			acted = true
 			var target := int(r.get("target", 5))
@@ -2101,7 +2125,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 			if int(r.get("handle", 0)) != 0:
 				core.release(int(r["handle"]))
 			if r["shaken_skip"]:
-				unit.unit_properties["reanimated_round"] = cur_round
+				main._sync_unit_property(unit, "reanimated_round", cur_round)
 			# A fallen aura is the start's only line. Report it once across retries.
 			var repeated := bool(r["aura_ended"]) and bool(unit.unit_properties.get("reanimation_aura_ended", false))
 			if r["aura_ended"]:
@@ -2939,7 +2963,9 @@ static func _planned_spend(report: Dictionary) -> Dictionary:
 		var caster: GameUnit = cast.get("caster")
 		if caster != null:
 			out[caster.unit_id] = int(out.get(caster.unit_id, 0)) + int(cast.get("threshold", 0))
-		for row in _cast_payers(cast.get("boost_sources", [])) + _cast_payers(cast.get("interference_sources", [])):
+		for row in _cast_payers(cast.get("lent", [])):   # a part of the threshold, paid by others
+			out[caster.unit_id] -= int(row[1])
+		for row in _cast_payers(cast.get("lent", [])) + _cast_payers(cast.get("boost_sources", [])) + _cast_payers(cast.get("interference_sources", [])):
 			out[str(row[0])] = int(out.get(str(row[0]), 0)) + int(row[1])
 	return out
 
@@ -2972,7 +2998,7 @@ static func cast_inputs(report: Dictionary) -> Array:
 		out.append({"t": "cast", "seq": out.size(), "caster": caster.unit_id,
 			"spell": str(cast.get("name", "")), "targets": targets,
 			"base": int(cast.get("base_target", 0)),
-			"threshold": int(cast.get("threshold", 0)),
+			"threshold": int(cast.get("threshold", 0)), "lent": _cast_payers(cast.get("lent", [])),
 			"boost": int(cast.get("boost", 0)), "boost_sources": _cast_payers(cast.get("boost_sources", [])),
 			"interference": int(cast.get("interference", 0)),
 			"interference_sources": _cast_payers(cast.get("interference_sources", [])),
@@ -3662,7 +3688,7 @@ static func _land_own_step(main, gu: GameUnit, d: Dictionary) -> void:
 	var round_no := int(main.opr_army_manager.current_round)   # not the solo controller's: a table without a solo game has none
 	for key in ["hit_and_run_round", "dash_round"]:
 		if int(stamps.get(key, -1)) == round_no:
-			gu.unit_properties[key] = round_no
+			main._sync_unit_property(gu, key, round_no)
 			if int(stamps.get("moved_round", -1)) == round_no:
 				main._sync_unit_property(gu, "moved_round", round_no)
 
@@ -4378,11 +4404,7 @@ static func cancel(main, gu: GameUnit) -> void:
 	var host: GameUnit = main._solo_combat_unit(gu)
 	if host != null:
 		main._solo_activation_wounds_start.erase(host.get_instance_id())
-		var rb: Variant = s.get("reanimated_round_before")
-		if rb == null:
-			host.unit_properties.erase("reanimated_round")
-		else:
-			host.unit_properties["reanimated_round"] = rb
+		main._sync_unit_property(host, "reanimated_round", s.get("reanimated_round_before"))
 		# one-core-beats 2.3: the cancelled activation is undone, an earlier one of the round (un-mark, re-mark) keeps its mark
 		var was: Variant = s.get("resolved_before")
 		if was == null:
@@ -5210,7 +5232,7 @@ static func _try_open_dash(main, gu: GameUnit) -> bool:
 	if d.is_empty():
 		return false
 	var inches := float(d["inches"])
-	gu.unit_properties["dash_round"] = round_no
+	main._sync_unit_property(gu, "dash_round", round_no)
 	s["dash_open"] = true
 	s["dice"] = true
 	begin_post_melee_move(main, gu, inches, str(d["rule"]))
@@ -5311,7 +5333,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 		if not models.is_empty():
 			sc._apply_model_positions(models, to)
 	var round_no := int(sc._current_round())
-	gu.unit_properties["hit_and_run_round"] = round_no
+	sc._sync_unit_latch(gu, "hit_and_run_round", round_no)
 	sc._sync_unit_latch(gu, "moved_round", round_no)
 	return true
 
@@ -5340,7 +5362,7 @@ static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 			var ps: Array = (r["units"][key] as Array).slice(0, alive.size())
 			if not ps.is_empty():
 				sc._apply_model_positions(alive.slice(0, ps.size()), ps)
-	gu.unit_properties["dash_round"] = round_no
+	sc._sync_unit_latch(gu, "dash_round", round_no)
 	sc._sync_unit_latch(gu, "moved_round", round_no)
 	return r
 
@@ -6011,7 +6033,7 @@ static func human_strafing(main, moves: Array) -> void:
 		var target := pick.get("target") as GameUnit
 		if target == null or not pick.get("strafe_round") is int or int(gu.unit_properties.get("strafe_round", -1)) == int(pick["strafe_round"]):
 			continue
-		gu.unit_properties["strafe_round"] = pick["strafe_round"]
+		main._sync_unit_property(gu, "strafe_round", pick["strafe_round"])
 		if main.battle_log != null:
 			main.battle_log.log_event(BattleLog.Category.COMBAT,
 				"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
@@ -6815,7 +6837,9 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			if id.begins_with("wound_alloc:morale:"): core_opts["morale_alloc"] = opt if answer_fits(id, options, opt) else "auto"
 			elif id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
 			else:
-				unit.unit_properties["hero_tests_morale"] = (opt != "unit"); core_opts["use_hero"] = (opt != "unit"); core_opts["ask_hero_morale"] = false
+				main._sync_unit_property(unit, "hero_tests_morale", opt != "unit")
+				core_opts["use_hero"] = (opt != "unit")
+				core_opts["ask_hero_morale"] = false
 			continue
 		if st != "need_roll": break
 		var kind := str(r["kind"]); var tgt := int(r["target"])
@@ -6951,7 +6975,7 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			var opt: String = await main._owner_choice(who, id, options, choice_purpose(id), 0)
 			answers[id] = opt if answer_fits(id, options, opt) else ("auto" if id.begins_with("wound_alloc:") else "hero")
 			if id.begins_with("hero_morale:"):
-				who.unit_properties["hero_tests_morale"] = answers[id] != "unit"
+				main._sync_unit_property(who, "hero_tests_morale", answers[id] != "unit")
 			continue
 		if st != "need_roll":
 			break

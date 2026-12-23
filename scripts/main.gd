@@ -1680,7 +1680,7 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 func _solo_coordinate_release_if_bypassed(activating: GameUnit) -> void:
 	var recv := _solo_update_coordinate_hold(activating.get_instance_id() if activating != null else 0)
 	if recv != null:
-		recv.unit_properties.erase("activated_via_coordinate")
+		_sync_unit_property(recv, "activated_via_coordinate", null)
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Coordinate: the hand-off to %s lapses — %s activated instead" % [
@@ -2008,11 +2008,7 @@ func _solo_pass_turn(slot: int, passer: GameUnit, advance_replies := true) -> vo
 	var ai: bool = not solo_ai_slots.is_empty() and slot == solo_controller.ai_slot
 	var settled: PackedInt64Array = CoreActivation.rules_core().settle_pass(
 		opr_army_manager.current_round, _solo_pending_replies, ai, advance_replies)
-	if ai or _online_turn_room():
-		# In co-op the next reply may run on the other human's machine, so the AI stamp rides the wire.
-		_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, settled[0])
-	else:
-		SoloController.delayed_action_stamp(passer, settled[0])
+	_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, settled[0])
 	_solo_pending_replies = settled[1]
 
 
@@ -3849,7 +3845,7 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 	if not str(answer.get("note", "")).is_empty():
 		solo_controller.last_hit_and_run_note = str(answer["note"])   # UX-19: only some models carry the rule
 	if bool(answer.get("ok", false)) and not bool(answer["refused"]):
-		unit.unit_properties["hit_and_run_round"] = int(answer["hit_and_run_round"])   # the one use, shared with the AI step
+		_sync_unit_property(unit, "hit_and_run_round", int(answer["hit_and_run_round"]))   # the one use, shared with the AI step
 		_log_rule_event(BattleLog.Category.MOVEMENT,
 			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
 		return false
@@ -7729,6 +7725,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
+	if id.begins_with("feat:"):
+		return "keep"
 	if id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
 			else "%s: no answer from %s — no interference") % [purpose, _solo_owner_name(unit)], true)
@@ -7765,6 +7763,23 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return "strike" if await _solo_confirm_strike_back(defender, charger, first, false) else "hold"
 	if _solo_batch:
 		return ""
+	if id.begins_with("feat:"):
+		var key := id.get_slice(":", 1)
+		var rule := key.capitalize()
+		var effect := ""
+		match key:
+			"precision", "piercing", "protection":
+				rule += " Feat"
+				effect = {"precision": "for +1 to hit on this attack", "piercing": "for AP(+1) on this attack",
+					"protection": "to ignore these wounds on 5+"}[key]
+			"takedown_shot", "takedown_strike":
+				if options.size() < 3:
+					return "keep"
+				effect = "for %s extra %s on this target" % [options[2], "attack" if options[2] == "1" else "attacks"]
+			_:
+				return "keep"
+		return "use" if await _solo_ask("%s — %s" % [unit.get_name(), rule],
+			"Use %s once this game %s?" % [rule, effect], "Use now", "Keep for later") else "keep"
 	if id.get_slice(":", 0) == "wound_alloc":
 		return await _solo_pick_wound_slots(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), options, wounds)
 	if id.get_slice(":", 0) == "hero_morale":
@@ -10249,7 +10264,7 @@ func _solo_split_commit() -> void:
 		CoreActivation.note_legacy(self, "human_split", attacker, [a, b])
 		_solo_human_free_roll(attacker, a, _solo_free_roll_why(attacker, [a, b]))
 	if outcome.shot:
-		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
+		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	human_attack_resolved.emit(attacker, false)
 	await _solo_complete_human_attack(attacker)
 	CoreActivation.close_session(self, attacker.unit_id)
@@ -11056,7 +11071,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if outcome.shot and attacker != null:
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
-		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
+		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	await _solo_complete_human_attack(attacker)
 	CoreActivation.close_session(self, attacker.unit_id)
 	human_attack_resolved.emit(attacker, melee)
@@ -11179,8 +11194,8 @@ func _solo_versatile_latch_read(unit: GameUnit) -> Dictionary:
 func _solo_versatile_latch_write(unit: GameUnit, vm: Dictionary) -> void:
 	if unit == null or opr_army_manager == null:
 		return
-	unit.unit_properties["versatile_pick_round"] = opr_army_manager.current_round
-	unit.unit_properties["versatile_pick"] = vm
+	_sync_unit_property(unit, "versatile_pick_round", opr_army_manager.current_round)
+	_sync_unit_property(unit, "versatile_pick", vm)
 
 
 ## Automodus step 2.3b (OD 7): the enemy units a manual drag of `unit` may draw a shooting line to (no sight
@@ -20067,9 +20082,12 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 				if not plan.eligible:
 					continue
 				var key: String = plan.key
-				offered[key] = opr_army_manager.current_round
+				# Replace the maps so the previous value is still available for the sync comparison.
+				offered = offered.merged({key: opr_army_manager.current_round}, true)
+				_sync_unit_property(member, "spawn_offered_round", offered)
 				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
-				spent.merge(core.spawn_commit(key, inserted), true)
+				spent = spent.merged(core.spawn_commit(key, inserted), true)
+				_sync_unit_property(member, "spawn_spent", spent)
 				placed = placed or inserted
 	return placed
 

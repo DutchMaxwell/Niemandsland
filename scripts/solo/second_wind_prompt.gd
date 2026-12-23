@@ -77,11 +77,28 @@ static func _card(main: Node, seat: int, units: Array[GameUnit]) -> String:
 	return await _answer(main, card, CLOSED)
 
 
+## Only the acting army's current count can increase. A duplicate or late frame is harmless.
+static func _mirror_coop_uses(main: Node, unit: GameUnit, p: Dictionary) -> void:
+	if not p.get("uses") is Dictionary:
+		return
+	var army: OPRArmyManager = main.opr_army_manager
+	var key := "%d:%d" % [army.current_round, int(unit.unit_properties.get("player_id", 0))]
+	var uses: Dictionary = army.rule_state.get_or_add("second_wind_round_uses", {})
+	var count := int(p.uses.get(key, 0))
+	if count > int(uses.get(key, 0)):
+		uses[key] = count
+		unit.is_fatigued = false
+		_reopen(main, unit)
+
+
 ## The other machine's messages (`main._on_network_command`).
 static func on_command(main: Node, type: String, p: Dictionary, from_peer: int) -> void:
-	if not main._online_turn_room():
-		return
 	var unit: GameUnit = main.opr_army_manager.game_units.get(str(p.get("unit_id", "")))
+	if not main._online_turn_room():
+		if type == "second_wind_spent" and unit != null and main._solo_alternation_active() \
+				and main.network_manager != null and main.network_manager.is_multiplayer_active():
+			_mirror_coop_uses(main, unit, p)
+		return
 	if not main._turn_is_host():
 		if from_peer != 1:
 			return
