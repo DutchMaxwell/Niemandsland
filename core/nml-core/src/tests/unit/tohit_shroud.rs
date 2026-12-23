@@ -172,8 +172,8 @@ use super::*;
     /// the base form never folds into `evasive` (the Boost's job). Without
     /// the rule 12" is unmodified.
     #[test]
-    fn machine_fog_penalizes_the_to_hit_target_past_nine_inches_at_current_epoch() {
-        let on = shroud_unit("machine_cults", &["Machine-Fog"], CURRENT_RULES_EPOCH);
+    fn machine_fog_penalizes_the_to_hit_target_past_nine_inches_below_199() {
+        let on = shroud_unit("machine_cults", &["Machine-Fog"], crate::acts::EPOCH_199_MARK_GRANTS - 1);
         assert_eq!(
             on.ctx.stealth_alias_penalty, 1,
             "the entry's own -1 (RED before the fix)"
@@ -196,7 +196,7 @@ use super::*;
         let near = incoming_volley(&on, 6.0);
         assert_eq!(near.rolls[0].target, 4, "6\" is inside the gate: unmodified");
 
-        let base = shroud_unit("machine_cults", &[], CURRENT_RULES_EPOCH);
+        let base = shroud_unit("machine_cults", &[], crate::acts::EPOCH_199_MARK_GRANTS - 1);
         assert_eq!(base.ctx.stealth_alias_penalty, 0, "no entry, no alias penalty");
         assert_eq!(
             incoming_volley(&base, 12.0).rolls[0].target, 4,
@@ -245,7 +245,7 @@ use super::*;
             "rules-must-log: the Boost names itself at the volley seam"
         );
 
-        let base = shroud_unit("machine_cults", &["Machine-Fog"], CURRENT_RULES_EPOCH);
+        let base = shroud_unit("machine_cults", &["Machine-Fog"], crate::acts::EPOCH_199_MARK_GRANTS - 1);
         let base_near = incoming_volley(&base, 6.0);
         assert_eq!(
             base_near.rolls[0].target, 4,

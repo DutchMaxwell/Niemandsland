@@ -33,7 +33,10 @@ fn spinoff_361_stealth_aliases_hold_while_unmoved() {
                              ("gff", "wormhole_daemons_of_plague", "Screened"), ("aofs", "ghostly_undead", "Empyrean Spirit"),
                              ("aofs", "rift_daemons_of_change", "Changebound")] {
         let new = carrier(sys, fac, rule, LIVE).ctx;
-        assert!(new.stealth_alias_unmoved && new.stealth_alias_penalty == 1, "{sys}/{fac} {rule} at the live epoch");
+        let h = new.hit_rules[0];   // from `EPOCH_199_MARK_GRANTS` the list, one below the single alias
+        assert!(h.name == rule && h.unmoved && h.penalty == 1, "{sys}/{fac} {rule} at the live epoch");
+        let before = carrier(sys, fac, rule, crate::acts::EPOCH_199_MARK_GRANTS - 1).ctx;
+        assert!(before.stealth_alias_unmoved && before.stealth_alias_penalty == 1, "{sys}/{fac} {rule} at 198");
         assert!(!carrier(sys, fac, rule, OLD).ctx.stealth_alias_unmoved, "{sys}/{fac} {rule} one below");
     }
 }

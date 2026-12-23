@@ -22,6 +22,7 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("dice.rs", r#"Unstoppable: {} keeps its own {own} to hit"#, "twin"),
     ("dice.rs", r#"Unstoppable: {} — ignores {}'s Regeneration (aur"#, "silent"),
     ("dice.rs", r#"[{}] -{alias_pen} to hit over {alias_over:.0}\" "#, "twin"),
+    ("dice.rs", r#"[{}] -{} to hit over {:.0}\" vs {def_owner}: unm"#, "twin"),
     ("dice.rs", r#"fatigued_sixes_line(sh.owner, sixes(&faces"#, "other"),
     ("dice.rs", r#"line"#, "twin"),
     ("dice.rs", r#"shielded_alias_line(def, def_owner"#, "twin"),

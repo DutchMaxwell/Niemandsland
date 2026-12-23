@@ -246,10 +246,10 @@ use super::*;
         // Stealth Aura (aof/eternal_wardens): the Stealth-primitive alias —
         // hit_penalty 1 within over_in 9.
         let us = aura_carrier("aof", "eternal_wardens", &["Stealth Aura"], crate::acts::CURRENT_RULES_EPOCH);
-        assert_eq!(us.ctx.stealth_alias_penalty, 1, "Stealth Aura's hit_penalty");
-        assert_eq!(us.ctx.stealth_alias_over_in, 9.0, "Stealth Aura's over_in");
+        assert_eq!(us.ctx.hit_rules[0].penalty, 1, "Stealth Aura's hit_penalty");
+        assert_eq!(us.ctx.hit_rules[0].over_in, 9.0, "Stealth Aura's over_in");
         let bare = aura_carrier("aof", "eternal_wardens", &[], crate::acts::CURRENT_RULES_EPOCH);
-        assert_eq!(bare.ctx.stealth_alias_penalty, 0, "no entry, no alias penalty");
+        assert_eq!(bare.ctx.hit_rules[0].penalty, 0, "no entry, no penalty");
 
         // Precision Shooter Aura (aof/beastmen): the Shot Modifier family's
         // flat shooting +1 — the named carrier list in stamp_shot_modifier.

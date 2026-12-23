@@ -6938,9 +6938,10 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     } else {
         (2, 9.0)
     };
-    if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) && (grants && mods::granted(state, i, "Entrenched"))
-        && c.stationary_alias_penalty < ent_pen
-    {
+    let ent_lent = rule_on(rules_epoch, EPOCH_7_TABLE_RULES) && grants && mods::granted(state, i, "Entrenched");
+    if ent_lent && c.hit_rules_add {
+        c.add_hit_rule(crate::unit::HitRule { name: "Entrenched", penalty: ent_pen, over_in: ent_over, still: true, ..Default::default() });
+    } else if ent_lent && c.stationary_alias_penalty < ent_pen {
         c.stationary_alias_penalty = ent_pen;
         c.stationary_alias_over_in = ent_over;
         c.stationary_alias_name = "Entrenched";
@@ -9995,8 +9996,9 @@ fn strike_phase_closest(
     if def.dodge && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         if next.fatigued[ti] {
             shot.log.push(format!("Dodge: no effect, {} is Fatigued", ut.name));
+            def.dodge = false;
         } else {
-            def.melee_evasion = true;
+            def.melee_evasion |= !def.hit_rules_add;   // from `EPOCH_199_MARK_GRANTS` Dodge pays its own -1
             shot.log.push(format!("Dodge: enemies get -1 to hit {} in melee", ut.name));
         }
     }
@@ -15372,6 +15374,7 @@ fn stealth_alias_terrain_gate(
     // Rules 3.6 (SHO-09b): the same majority read answers the conditional-AP arm, so it stamps on
     // every target this seam builds — not only on the alias carriers below (`open` is its inverse).
     def.near_terrain = !open;
+    def.hit_rules.iter_mut().filter(|h| h.near).for_each(|h| h.near_ok = !open);
     if !def.stealth_alias_near_terrain {
         return;
     }
