@@ -230,7 +230,12 @@ fn enhanced_hive_bond_lifts_the_banner_bonus_to_two() {
 /// log line by the exact name.
 #[test]
 fn enhanced_mischievous_stamps_the_widened_bane_window_by_name() {
-    let on = boost_unit("goblin_reclaimers", &["Mischievous", "Enhanced Mischievous"], 64);
+    let now = boost_unit("goblin_reclaimers", &["Mischievous", "Enhanced Mischievous"], 64);
+    assert_eq!(now.shoot[0].bane_over_in, -1.0, "EPOCH_199_MARK_GRANTS: no distance condition (army books 3.6.1)");
+    // Below 199 the Boost window replays.
+    let mut reg = Registries::new(&repo_root());
+    let on = UnitStatic::build_for(&mut reg, &boost_carrier("goblin_reclaimers", &["Mischievous", "Enhanced Mischievous"], 64),
+        crate::acts::EPOCH_199_MARK_GRANTS - 1);
     assert!(on.shoot[0].bane, "the base alias banes at every epoch");
     assert_eq!(on.shoot[0].bane_low, 5, "the widened window's 5");
     assert_eq!(on.shoot[0].bane_over_in, 9.0, "strictly past 9\"");
