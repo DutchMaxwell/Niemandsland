@@ -1396,11 +1396,13 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
-            ActStep::Done { state: mut s, lines, landings, unported, revived, reanimation_skip, volley_fired } => {
-                // GF v3.6.1 p.2 Caster(X): a speed spell cast after the move waits for the next one.
-                let away = |u: usize| moved.positions[u].iter().zip(&state.positions[u]).any(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) > 0.01 * INCHES_TO_METERS);
-                if chain.iter().any(|&u| away(u)) {
+            ActStep::Done { state: mut s, mut lines, landings, unported, revived, reanimation_skip, volley_fired } => {
+                if left_start(state, si, p) {
                     s.bands[si] = state.bands[si];
+                }
+                if let Some(spell) = waiting_speed_spell(statics, state, &s, unit, t, seams.rules_epoch) {
+                    let text = format!("{spell} on {name}: cast after the move, it counts for the next one");
+                    lines.push(LogLine { rule: "cast", category: Category::Combat, side: state.player[si], text, detail: None });
                 }
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
@@ -2260,6 +2262,23 @@ pub fn step_delta(before: &State, after: &State, unit: &str, t: &[Input]) -> Vec
         _ => None,
     };
     unit_deltas(before, after, pending)
+}
+
+/// Whether the placement `at` (`si`'s models, then its joined Heroes') takes a model off its start.
+fn left_start(state: &State, si: usize, at: &[[f64; 3]]) -> bool {
+    std::iter::once(&si).chain(&state.attached[si]).flat_map(|&u| &state.positions[u]).zip(at)
+        .any(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) > 0.01 * INCHES_TO_METERS)
+}
+
+/// The speed spell a player's cast put on the acting unit after its move (`t` = `[Begin, Placed, Casts, Cast, ..]`). GF v3.6.1 p.2
+/// Caster(X) and the spells' "once (next time the effect would apply)": that is the next move, so the End of this one keeps it.
+pub fn waiting_speed_spell(statics: &[UnitStatic], before: &State, after: &State, unit: &str, t: &[Input], epoch: u32) -> Option<String> {
+    if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return None; }
+    let [Input::Begin, Input::Placed { at, .. }, Input::Casts, Input::Cast(c), ..] = t else { return None };
+    let (&si, &ci) = (before.roster.index.get(unit)?, before.roster.index.get(c.caster.as_str())?);
+    let m = statics[before.roster.profile[ci]].spells.iter().find(|s| s.name == c.spell)?.modifier;
+    let lands = (m.advance_in, m.rush_in) != (0.0, 0.0) && after.cast_buffs.iter().any(|b| b.0 == si && *b.1.name == *c.spell);
+    (lands && left_start(before, si, at)).then(|| c.spell.clone())
 }
 
 fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<UnitDelta> {
@@ -5222,6 +5241,33 @@ mod tests {
         let mut reach = st.clone();
         reach.bands[0].charge = Some(9.0);
         assert_eq!(bands(&cast(&reach, "a", now, 6, 0.0), now)[2], bands(&reach, now)[2] + 4.0, "a charge reach of its own");
+    }
+
+    /// GF v3.6.1 p.2 Caster(X), "once (next time the effect would apply)": a speed spell cast after the move waits for the next
+    /// move, and one line says so. Not when the unit stands on its start, after a miss, on another unit, for a spell without
+    /// inches, or before epoch 199.
+    #[test]
+    fn a_speed_spell_cast_after_the_move_waits_for_the_next_one() {
+        use crate::rules::{Spell, SpellModifier};
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        st.casts[0] = 1;
+        let spell = |name: &str, inches: f64| Spell { name: name.into(), effect_kind: "buff".into(), threshold: 1, target_count: 1,
+            modifier: SpellModifier { present: true, advance_in: inches, rush_in: 2.0 * inches, def_mod: 1.0, ..Default::default() }, ..Default::default() };
+        statics[0].spells = vec![spell("Fleet", 2.0), spell("Ward", 0.0)];
+        let ask = |name: &str, target: &str, step_in: f64, face: u8, epoch: u32| {
+            let c = CastInput { spell: name.into(), targets: vec![target.into()], base: 4, threshold: 1, once: true, ..bolt(0) };
+            let at = placed(st.positions[0].iter().map(|p| [p[0] - step_in * INCHES_TO_METERS, p[1], p[2]]).collect());
+            let t = [Begin, at, Input::Casts, Input::Cast(c), Faces(vec![face])];
+            let step = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
+            let ActStep::Done { state, lines, .. } = step else { panic!("{step:?}") };
+            let said = lines.iter().filter(|l| l.text.contains("cast after the move, it counts for the next one")).count();
+            (waiting_speed_spell(&statics, &st, &state, "a", &t, epoch), said)
+        };
+        assert_eq!(ask("Fleet", "a", 3.0, 6, 199), (Some("Fleet".to_string()), 1));
+        for (what, got) in [("on its start", ask("Fleet", "a", 0.0, 6, 199)), ("a failed cast", ask("Fleet", "a", 3.0, 1, 199)), ("another unit", ask("Fleet", "b", 3.0, 6, 199)),
+            ("no speed spell", ask("Ward", "a", 3.0, 6, 199)), ("recorded games", ask("Fleet", "a", 3.0, 6, 198))] {
+            assert_eq!(got, (None, 0), "{what}");
+        }
     }
 
     /// CC-8b: an effect-less buff/debuff spell (no modifier and no grant, or an all-zero modifier dict) is RESOLVED (not
