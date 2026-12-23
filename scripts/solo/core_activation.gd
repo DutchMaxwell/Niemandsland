@@ -2882,8 +2882,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	if str(r["step"]) == "cancelled":
 		return true
 	if t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces"):
-		push_error("CoreActivation.human_cast: %s - the core answered %s after a die: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
-		return true
+		_say_core_stopped(main, unit, "spell", r)
+		return true   # its tokens stay spent: the players finish the spell they saw rolled
 	var why := "%s cannot cast %s: %s" % [unit.get_name(), str(cast.get("name", "?")), str(r.get("reason", r["step"]))]
 	main._log_rule_event(BattleLog.Category.COMBAT, why)
 	main._show_toast(why)
@@ -4719,6 +4719,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if str(r["step"]) == "done":
 		last_target = target
 		_note_resolved(main, attacker)
+		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size() and auto:
 		auto_refused = str(r["reason"])   # the engine already ran the Auto verb, so its refused shot is the free roll, never a stuck activation
 		return false
@@ -4726,7 +4727,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		push_error("human_shoot: the core answered %s for %s's shot" % [r, attacker.get_name()])
+		_say_core_stopped(main, attacker, "shot", r)
 	return true
 
 
@@ -4790,11 +4791,12 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if str(r["step"]) == "done":
 		last_target = target_a
 		_note_resolved(main, attacker)
+		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		push_error("human_shoot_split: the core answered %s for %s's split" % [r, attacker.get_name()])
+		_say_core_stopped(main, attacker, "split shot", r)
 	return true
 
 
@@ -4807,6 +4809,8 @@ static var _shooting: GameUnit
 ## Nothing may close or repeat an attack before it has landed: a melee through its last owner choice and both fatigue flags,
 ## a shot through its saves, which another table may roll.
 static func attack_pending(main) -> bool:
+	# A spell throws on the same tray: an End pressed while its die rolls would hand it the End's dice.
+	if _sessions.keys().any(func(id: String) -> bool: return cast_pending(main, main.opr_army_manager.get_game_unit_by_id(id))): return true
 	if _charging == null and _shooting == null and not replace_pick.has("band"):
 		return false
 	var prompt := "Finish the post-melee move (Enter to confirm, Esc for auto)."
@@ -4912,7 +4916,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	else:
-		push_error("human_charge: the core answered %s for %s's charge" % [r, attacker.get_name()])
+		_say_core_stopped(main, attacker, "charge", r)
 	return true
 
 
@@ -5003,7 +5007,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		(_sessions[gu.unit_id] as Dictionary).erase("dash_open")
 		(_sessions[gu.unit_id] as Dictionary).erase("post_melee")
 		return false
-	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id):
+	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or SoloController.combined_alive(gu) == 0:
 		return false
 	if last_target != null or table_struck(gu):
 		return _try_open_dash(main, gu)
@@ -5016,6 +5020,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		var dec := str(instinctive_check(main.solo_controller, gu, AiDecision.Action.HOLD).get("declined", ""))
 		if not dec.is_empty():
 			main._log_rule_event(BattleLog.Category.COMBAT, dec)
+		await _ground_morale(main, gu)
 		return _try_open_dash(main, gu)
 	var t: Array = (_sessions[gu.unit_id]["transcript"] as Array).duplicate()
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
@@ -5025,13 +5030,59 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	_ending.erase(gu.unit_id)
 	if str(r["step"]) == "done":
 		_note_resolved(main, gu)
+		await _ground_morale(main, gu)
 		return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _try_open_dash(main, gu)
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
-		push_error("end: the core answered %s for the End of %s" % [r, gu.get_name()])
+		_say_core_stopped(main, gu, "End", r)
 	return true
+
+
+## GF / AoF / GFF / AoFS Core Rules v3.6.1, Dangerous Terrain and Caster(X): the test is due as the models cross the ground (or
+## activate in it), so it comes before a cast that follows the move. Rolled once: the session's board takes the wounds and the
+## later shot, charge or End reads the test as paid. False = the caster fell (one line) or its activation is gone: no cast.
+static func ground_test_before_cast(main, unit: GameUnit, caster: GameUnit) -> bool:
+	var s: Dictionary = _sessions.get(unit.unit_id, {})
+	if s.is_empty() or ground_tested(unit):
+		return true
+	var were := unit.get_alive_models()
+	var before := [SoloController.combined_alive(unit), main._solo_unit_wounds_now(unit)]
+	var r := await run_dangerous(main, unit, 0, {"from_terrain": true, "session": s, "walked": (_cast_placed(main, unit, s) + [{}])[0]})
+	if not is_same(s, _sessions.get(unit.unit_id)):
+		return false
+	if int(r.get("rolled", 0)) == 0:
+		return true
+	table_paid_dangerous(unit)
+	s["ground_before"] = before
+	if SoloController.combined_alive(unit) > 0:   # a unit nobody is left of ends its activation: the caller's part
+		_prune_cast_losses(main, unit, s, [{"unit": unit.unit_id,
+			"removed": range(were.size()).filter(func(i: int) -> bool: return not (were[i] as ModelInstance).is_alive)}])
+	if caster.get_alive_count() > 0:
+		return true
+	main._log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % caster.get_name())
+	return false
+
+
+## Whether the Dangerous test of `gu`'s open activation is rolled (its session's `paid` entry).
+static func ground_tested(gu: GameUnit) -> bool:
+	return (_sessions.get(gu.unit_id, {}).get("transcript", []) as Array).any(func(e: Dictionary) -> bool: return bool(e.get("dangerous", false)))
+
+
+## Core Rules v3.6.1, Morale: the wounds of a test rolled before the cast count at the activation's end (never after a melee).
+static func _ground_morale(main, gu: GameUnit) -> void:
+	var was: Array = (_sessions.get(gu.unit_id, {}) as Dictionary).get("ground_before", [])
+	if not was.is_empty() and not gu.is_destroyed():
+		await run_wound_morale(main, gu, was[0], was[1])
+
+
+## The core stopped inside an action it had taken (a defect, its dice may lie on the table): the player reads it, not only the error log.
+static func _say_core_stopped(main, unit: GameUnit, what: String, r: Dictionary) -> void:
+	push_error("%s of %s: the core answered %s" % [what, unit.get_name(), r])
+	var line := "%s: resolve this %s by hand (the rules core stopped: %s)" % [unit.get_name(), what, str(r.get("reason", r["step"]))]
+	main._log_rule_event(BattleLog.Category.COMBAT, line)
+	main._show_toast(line)
 
 
 ## True while `unit_id` has its end-of-activation Dash drag window open (`_try_open_dash`).
@@ -6608,8 +6659,10 @@ static func _hold_effect(main, unit: GameUnit, is_dangerous: bool, reason: Strin
 	note_legacy(main, "held_dangerous" if is_dangerous else "held_wound_morale", unit, [], reason)
 
 
-static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Dictionary, owner_label: String) -> Dictionary:
-	var cap: Dictionary = main._solo_capture_for_morale(unit)
+## `session` = the open activation whose board takes the result (its handle is replaced); {} = a board captured for this step.
+static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Dictionary, owner_label: String, session := {}) -> Dictionary:
+	var cap: Dictionary = main._solo_capture_for_morale(unit) if session.is_empty() \
+		else {"core": (main.solo_controller as SoloController)._core_node_ready(), "h": session["handle"]}
 	var core: Object = cap["core"]; var h := int(cap["h"])
 	if core == null or h == 0:
 		_hold_effect(main, unit, is_dangerous, "no_board", "the rules core gave no board"); return {}
@@ -6645,10 +6698,16 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
 		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
 		if faces.is_empty():
-			core.release(h); _hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
+			if session.is_empty(): core.release(h)
+			_hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
-	if int(r.get("handle", 0)) != 0: core.release(int(r["handle"])); r.erase("handle")
-	core.release(h)
+	r["rolled"] = supplied.size()
+	if not session.is_empty() and int(r.get("handle", 0)) != 0:
+		session["handle"] = int(r["handle"]); core.release(h)
+	elif session.is_empty():
+		if int(r.get("handle", 0)) != 0: core.release(int(r["handle"]))
+		core.release(h)
+	r.erase("handle")
 	if str(r.get("step", "")) != "done":
 		_hold_effect(main, unit, is_dangerous, "refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
 	if bool(r.get("morale_checked", false)) or bool(r.get("triggered", false)):
@@ -6673,7 +6732,8 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch, "land": true,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
-	}, main._roller_label(unit))
+		"walked": opts.get("walked", {}),
+	}, main._roller_label(unit), opts.get("session", {}))
 	if str(r.get("step", "")) == "done":
 		dangerous_core_runs += 1
 		var w := int(r.get("wounds_landed", 0))

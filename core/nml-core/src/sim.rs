@@ -14072,7 +14072,7 @@ fn spend_move_rows(statics: &[UnitStatic], next: &mut State, si: usize) {
 /// `EPOCH_184_TRAY_TERRAIN_MARK`: spend the terrain once-marks (`mods::terrain_once_mark`) on the unit and its host this
 /// activation applied, each with its named line: "Dangerous Terrain" when the Dangerous Terrain test ran, "Difficult Terrain"
 /// when the unit moved.
-fn spend_terrain_marks(statics: &[UnitStatic], next: &mut State, si: usize, dangerous: bool, moved: bool, tray: Option<&mut Tray>) {
+pub(crate) fn spend_terrain_marks(statics: &[UnitStatic], next: &mut State, si: usize, dangerous: bool, moved: bool, tray: Option<&mut Tray>) {
     let applies = |r: &mods::LiveMod| mods::terrain_once_mark(r) && if &*r.grants_rule == mods::DANGEROUS_TERRAIN_GRANT { dangerous } else { moved };
     let (unit, side) = (statics[next.roster.profile[si]].name.clone(), next.player[si]);
     let mut spent: Vec<(Rc<str>, Rc<str>)> = Vec::new();

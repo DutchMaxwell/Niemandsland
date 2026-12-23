@@ -79,3 +79,23 @@ fn the_terrain_spells_mark_once_and_the_move_that_applies_it_spends_it() {
     spend_exchange_wounded(&mut st, 2, 0, false, false, false, E - 1);
     assert!(st.buffs[2].is_empty(), "below {E} the old attack spend stays");
 }
+
+/// The player's test before a cast (`step_dangerous` counting its own dice) spends the Dangerous once-mark and names it for the
+/// table; a test the table orders with its own dice leaves the mark. RED: no spend, the next activation is tested again.
+#[test]
+fn the_test_the_activation_owes_spends_the_dangerous_mark() {
+    use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+    let (mut st, statics) = line();
+    mark(&mut st, "Cursed Stride", E);
+    mark(&mut st, "Aura of Pestilence", E);
+    let seams = Seams { rules_epoch: E, tray_exact: true, ..Seams::default() };
+    let n = st.wounds[2].iter().sum::<i64>() as usize;
+    for (dice, left, named) in [(0, vec!["Aura of Pestilence"], vec![(2, 0)]), (n as i64, vec!["Cursed Stride", "Aura of Pestilence"], vec![])] {
+        let args = DangerousArgs { dice, ..Default::default() };
+        let DangerousStep::Done { state, regen_spent, lines, .. } =
+            step_dangerous(&statics, &st, "b", &dangerous_bar_board(), &args, seams, &[vec![6; n]], "") else { panic!("{dice} dice: not done") };
+        assert_eq!((names(&state, 2), regen_spent), (left.iter().map(|s| s.to_string()).collect(), Some(named.clone())), "{dice} dice");
+        let said = lines.iter().filter(|l| l.text == "Cursed Stride: Target counted as being in Dangerous Terrain (once, spent)").count();
+        assert_eq!(said, named.len(), "{lines:?}");
+    }
+}
