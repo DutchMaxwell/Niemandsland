@@ -1749,8 +1749,10 @@ impl NmlCore {
             let slot = self.slab[i].as_ref().unwrap();
             nml_core::effect::step_effect_hits(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces, ch)
         };
-        let mut out = roundcall::effect_step_of(step, &self.slab[i].as_ref().unwrap().cap.state);
+        let slot = self.slab[i].as_ref().unwrap();
+        let mut out = roundcall::effect_step_of(step, &slot.cap.state);
         if let Some(st) = next_state {
+            out.set("delta", &actcall::delta_array(&slot.cap.state, &st, &slot.statics, seams.rules_epoch));
             let mut copy = self.copy_of(h).unwrap();
             copy.0.state = st;
             out.set("handle", self.push(Slot { cap: copy.0, statics: copy.1 }));

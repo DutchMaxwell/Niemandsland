@@ -3513,15 +3513,31 @@ pub(crate) fn spend_protection_feat(statics: &[UnitStatic], state: &mut State, d
     trace_rule("protection-feat", &statics[state.roster.profile[def]].name, "spends its once-per-game ignore roll");
 }
 
-/// Build the ordinary saves first. Only a supplied decision adds the Feat as a
-/// separate group, after Regeneration and before Self-Repair.
+fn protection_host(state: &State, ti: usize) -> usize {
+    state.attached_to[ti].filter(|&h| state.alive[h] > 0).unwrap_or(ti)
+}
+
+/// Standalone wounds use the same choice and spend as an attack. No prompt means automatic use.
+pub(crate) fn offer_protection(state: &State, ti: usize, attack: &str, epoch: u32, answer: Option<&str>, tray: &mut Tray) {
+    if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let id = Feat::Protection.id(attack, state.key(protection_host(state, ti)));
+        tray.offer_free(id, answer.or(Some("use")).filter(|s| !s.is_empty()).map(str::to_owned));
+    }
+}
+
 fn protection_defense(
     statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
 ) -> Ctx {
+    protection_defense_for(statics, state, ti, attack, attack == "melee", epoch, tray)
+}
+
+/// Roll Protection Feat after Regeneration and before Self-Repair. Its owner can decline it.
+fn protection_defense_for(
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray,
+) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
-    let melee = attack == "melee";
     // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
-    let host = state.attached_to[ti].filter(|&h| state.alive[h] > 0).unwrap_or(ti);
+    let host = protection_host(state, ti);
     let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
         .and_then(|f| {
             let id = Feat::Protection.id(attack, state.key(host));
@@ -3561,8 +3577,9 @@ fn protection_defense(
         if def.regen_groups[1] > 0 && def.regen_groups[3] == 0 {
             def.regen_groups.copy_within(1..3, 2);
             def.regen_names.copy_within(1..3, 2);
+            def.regen_gated.copy_within(1..3, 2);
         }
-        (def.regen_groups[1], def.regen_names[1]) = (5, PROTECTION_FEAT);
+        (def.regen_groups[1], def.regen_names[1], def.regen_gated[1]) = (5, PROTECTION_FEAT, false);
     }
     def.regen_pending_notes[3] = PROTECTION_FEAT;
     def.regeneration = true;
@@ -18198,8 +18215,11 @@ pub(crate) fn tray_effect_hits(
     if hits <= 0 {
         return (shot, 0, false);
     }
-    let def = ctx_live(ctx_of(ut, next, ti), statics, next, ti, melee_defense, seams.rules_epoch);
+    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray);
     let res = crate::dice::resolve_breath_attack_with_tray(hits, ap, &def, &ut.name, tray);
+    if def.protection_choice.is_some() {
+        finish_protection(statics, next, ti, res.caused > 0, seams.rules_epoch, &def, tray);
+    }
     shot.rolls.extend(res.rolls);
     shot.log.extend(res.log);
     shot.caused = res.caused;
