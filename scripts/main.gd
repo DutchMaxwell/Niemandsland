@@ -2088,8 +2088,8 @@ func solo_begin_pass(unit: GameUnit) -> void:
 	if not two and not _solo_alternation_ready(u):
 		return
 	var round_no: int = opr_army_manager.current_round
-	var slot := unit_owner_slot(u.unit_properties) if two else solo_controller.human_slot
-	if two and not _turn_is_host():
+	var slot := unit_owner_slot(u.unit_properties)
+	if not _turn_is_host() and (_online_turn_room() or _online_ai_room()):
 		network_manager.send_command("request_delayed_action", {"unit": u.unit_id, "round": round_no}, 1)
 		return
 	var opponent := TwoHumanTurn.new().other(slot) if two else solo_controller.ai_slot
@@ -2116,7 +2116,7 @@ func solo_begin_pass(unit: GameUnit) -> void:
 
 
 func _request_delayed_action(payload: Dictionary, peer: int) -> void:
-	if not _online_turn_room() or not _turn_is_host() or _slot_for_peer(peer) == 0:
+	if not (_online_turn_room() or _online_ai_room()) or not _turn_is_host() or _slot_for_peer(peer) == 0:
 		return
 	if opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or payload.get("round") != opr_army_manager.current_round:
 		return
@@ -2845,13 +2845,15 @@ func _solo_end_round() -> void:
 	_solo_core_round_begin_pending = false
 	_refresh_round_visuals()
 	if network_manager != null:
-		network_manager.broadcast_round_advance()
+		network_manager.broadcast_round_advance(_solo_ai_took_last_activation)
 	var core_opener := _solo_core_round_begin(core_h)   # step 47: logs "Round %d begins"; 0 = the table picks
 	if battle_log != null and core_opener == 0:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
 	await _solo_start_round_and_open()
 
 
+## The host owns the opener and the owed replies: after the opener has played, the guest adopts the
+## remaining count on the existing turn-state frame (the round frame went out before the Ambush wait).
 func _solo_start_round_and_open() -> void:
 	# Live and resumed rounds both await recovery and placement (GF 3.6.1 p.2, Ambush).
 	# Asking earlier would miss new arrivals and let the AI act while the player is still choosing.
@@ -2865,8 +2867,8 @@ func _solo_start_round_and_open() -> void:
 	var ai_opens: bool = first == solo_controller.ai_slot   # the core's first turn (0 = nobody has a unit on the table)
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
-	if ai_opens:
-		await _solo_pump()
+	if ai_opens: await _solo_pump()
+	if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(first, _solo_pending_replies)
 
 
 ## Books the round end (seize, secret reveals, relic pickups, destructible markers, round/end VP) through `NmlCore`.
@@ -3492,6 +3494,11 @@ func _online_turn_room() -> bool:
 		and network_manager.is_multiplayer_active()
 
 
+## Online co-op (#673): a live room with an AI seat. The host owns the round advance and turn debt.
+func _online_ai_room() -> bool:
+	return network_manager != null and network_manager.is_multiplayer_active() and not solo_ai_slots.is_empty()
+
+
 ## Plan 3.3a: the host owns the token; a guest only mirrors what the host broadcasts.
 func _turn_is_host() -> bool:
 	return network_manager == null or not network_manager.is_multiplayer_active() \
@@ -3511,6 +3518,13 @@ func _apply_turn_token(slot: int) -> void:
 
 ## Plan 3.3a: the host's token arrived over the wire.
 func _on_turn_state_received(slot: int) -> void:
+	if _online_ai_room():
+		if not _turn_is_host() and network_manager != null \
+				and network_manager.has_method("take_remote_turn_pending_replies"):
+			var pending := int(network_manager.take_remote_turn_pending_replies())
+			if pending >= 0:
+				_solo_pending_replies = pending
+		return
 	if not _online_turn_room():
 		return
 	if _turn_is_host():
@@ -12949,7 +12963,7 @@ func _do_next_round(asked_in := 0) -> void:
 	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).
-	if _online_turn_room() and not _turn_is_host():
+	if (_online_turn_room() or _online_ai_room()) and not _turn_is_host():
 		if network_manager != null:
 			network_manager.send_command("request_next_round", {"round": opr_army_manager.current_round}, 0)
 		return
@@ -13000,6 +13014,11 @@ func _on_remote_round_advanced() -> void:
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()   # #162: round advance ends every activation
 	CoreActivation.close_all(self)   # one-core P3 step 36: the open one-core activations end with the round
+	var start_state := {}
+	if network_manager != null and network_manager.has_method("take_remote_round_start_state"):
+		start_state = network_manager.take_remote_round_start_state()
+	if start_state.has("ai_took_last_activation"):
+		_solo_ai_took_last_activation = bool(start_state["ai_took_last_activation"])
 
 
 ## Refreshes everything advance_round() affects: the button label plus the
@@ -16347,7 +16366,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "request_next_round":
 		# 3.3b: a guest asked the host to advance — only the host runs the end-round path, then
 		# broadcasts sync_round_advance for the guests to apply.
-		if _online_turn_room() and _turn_is_host() and payload is Dictionary:
+		if (_online_turn_room() or _online_ai_room()) and _turn_is_host() and payload is Dictionary:
 			_do_next_round(int((payload as Dictionary).get("round", 0)))
 	elif type == "request_ambush_turn" and payload is Dictionary:
 		await save_manager.restore_settled()   # asked again on a rejoin: the host's table is still being built here
