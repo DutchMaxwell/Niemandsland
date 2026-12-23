@@ -11731,7 +11731,16 @@ fn tray_charge_with_self_wounds(
     pre_melee_su: i64,
     pre_melee_tu: i64,
 ) -> Option<usize> {
-    tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, true, cover, charger_self_wounds, pre_melee_su, pre_melee_tu)
+    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, true, cover, charger_self_wounds, pre_melee_su, pre_melee_tu);
+    loser
+}
+
+#[derive(Clone, Copy, Default)]
+struct MeleeCreditFlags {
+    charger_self_destruct: bool,
+    charger_credited: bool,
+    defender_self_destruct: bool,
+    defender_credited: bool,
 }
 
 /// `tray_charge_with_self_wounds` with the charge's "closest valid target" verdict (ruling R1, judged pre-move by the caller).
@@ -11750,7 +11759,7 @@ fn tray_charge_closest(
     charger_self_wounds: i64,
     pre_melee_su: i64,
     pre_melee_tu: i64,
-) -> Option<usize> {
+) -> (Option<usize>, MeleeCreditFlags) {
     let mut charger_self_wounds = charger_self_wounds;
     let mut defender_self_wounds = 0;
     let regen_ignored_before = shot.regen_ignored;
@@ -11971,19 +11980,13 @@ fn tray_charge_closest(
             }
         }
     }
-    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) {
-        let (a_s, a_t) = (combined_alive(next, si, seams), combined_alive(next, ti, seams));
-        if a_t <= 0 && a_s > 0 && !sd_ti && !cr_si {
-            credit_kill(statics, next, si, ti, seams, shot, tray);
-        } else if a_s <= 0 && a_t > 0 && !sd_si && !cr_ti {
-            credit_kill(statics, next, ti, si, seams, shot, tray);
-        }
-    } else if next.alive[ti] <= 0 && next.alive[si] > 0 {
-        credit_kill(statics, next, si, ti, seams, shot, tray);
-    } else if next.alive[si] <= 0 && next.alive[ti] > 0 {
-        credit_kill(statics, next, ti, si, seams, shot, tray);
-    }
-    melee_loser(next, si, ti, a, b, seams)
+    let flags = MeleeCreditFlags {
+        charger_self_destruct: sd_si,
+        charger_credited: cr_si,
+        defender_self_destruct: sd_ti,
+        defender_credited: cr_ti,
+    };
+    (melee_loser(next, si, ti, a, b, seams), flags)
 }
 
 /// NML-1157 — `main._solo_combat_unit` main.gd:8452-8458, the table's own line:
@@ -17958,7 +17961,8 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
-                    if let Some(li) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu) {
+                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
+                    if let Some(li) = li {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the
                         // expected-value oracle for the outcome.
@@ -17980,6 +17984,27 @@ fn resolve_with(
                     // Ruling D12: a bystander the melee's Blast wounded tests at the end of the activation like a shot target.
                     let spilled = std::mem::take(&mut shot.melee_spilled);
                     blast_spill_morale(statics, &mut next, &spilled, None, seams, tray, shot);
+                    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) {
+                        let (a_s, a_t) = (combined_alive(&next, si, seams), combined_alive(&next, ti, seams));
+                        if a_t <= 0 && a_s > 0 && !flags.defender_self_destruct && !flags.charger_credited {
+                            credit_kill(statics, &mut next, si, ti, seams, shot, tray);
+                        } else if a_s <= 0 && a_t > 0 && !flags.charger_self_destruct && !flags.defender_credited {
+                            credit_kill(statics, &mut next, ti, si, seams, shot, tray);
+                        }
+                    } else {
+                        if next.alive[ti] <= 0 && next.alive[si] > 0 {
+                            growth_credit_kill(statics, &mut next, si, seams, tray);
+                        } else if next.alive[si] <= 0 && next.alive[ti] > 0 {
+                            growth_credit_kill(statics, &mut next, ti, seams, tray);
+                        }
+                        if rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) {
+                            if next.alive[ti] <= 0 && next.alive[si] > 0 {
+                                vengeance_on_kill(statics, &mut next, ti, si, shot, tray);
+                            } else if next.alive[si] <= 0 && next.alive[ti] > 0 {
+                                vengeance_on_kill(statics, &mut next, si, ti, shot, tray);
+                            }
+                        }
+                    }
                 } else {
                     // The charger strikes: charging profiles, its OWN fatigue state
                     // (still the pre-charge one), the defender's plain context.

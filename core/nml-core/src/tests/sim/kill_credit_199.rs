@@ -59,9 +59,9 @@ fn armed(mut statics: Vec<UnitStatic>) -> Vec<UnitStatic> {
     statics
 }
 
-fn assert_credit(st: &State, tray: &Tray, shot: &ShootResult, label: &str) {
+fn assert_credit_models(st: &State, tray: &Tray, shot: &ShootResult, label: &str, models: i64) {
     assert_eq!(st.growth_markers[0], 1, "{label}: one Frenzy marker for one kill");
-    assert_eq!(st.vengeance_markers[0], 1, "{label}: one Vengeance marker for the killed model");
+    assert_eq!(st.vengeance_markers[0], models, "{label}: one Vengeance marker per killed model");
     let lines = tray.all_lines();
     let said: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
     assert_eq!(
@@ -70,10 +70,14 @@ fn assert_credit(st: &State, tray: &Tray, shot: &ShootResult, label: &str) {
         "{label}: one Frenzy kill line, got {said:?}"
     );
     assert_eq!(
-        shot.log.iter().filter(|l| l.contains("Vengeance: Victim falls — 1 marker(s) on Killer")).count(),
+        shot.log.iter().filter(|l| l.contains(&format!("Vengeance: Victim falls — {models} marker(s) on Killer"))).count(),
         1,
         "{label}: one Vengeance line, got {:?}", shot.log
     );
+}
+
+fn assert_credit(st: &State, tray: &Tray, shot: &ShootResult, label: &str) {
+    assert_credit_models(st, tray, shot, label, 1);
 }
 
 fn assert_no_credit(st: &State, tray: &Tray, shot: &ShootResult, label: &str) {
@@ -550,4 +554,99 @@ fn a_joined_units_host_dying_in_melee_spares_the_token_until_the_hero_falls_from
     let (old, _, tray, shot) = melee_joined(EPOCH_199_MARK_GRANTS - 1, false);
     assert_eq!((old.alive[2], old.alive[3]), (0, 1), "fixture: host dies, hero lives below 199 too");
     assert_credit(&old, &tray, &shot, "melee host dies 198");
+}
+
+fn rout_state(with_hero: bool) -> (State, Vec<UnitStatic>) {
+    let mut st = four_unit_line();
+    let mut p = st.profiles.list[0].clone();
+    p.game_system = "gf".into();
+    p.name = "Killer".into();
+    let killer_p = p.clone();
+    let mut victim_p = p.clone();
+    victim_p.name = "Victim".into();
+    victim_p.model_count = 2;
+    victim_p.wounds_max = vec![1, 1];
+    let mut hero_p = p.clone();
+    hero_p.name = "Hero".into();
+    hero_p.model_count = 1;
+    hero_p.wounds_max = vec![1];
+    st.profiles = Rc::new(Profiles { list: vec![killer_p, victim_p, hero_p], index: HashMap::new() });
+    st.roster = Rc::new(Roster {
+        keys: vec!["killer".into(), "victim".into(), "hero".into(), "unused".into()],
+        index: [("killer", 0), ("victim", 1), ("hero", 2), ("unused", 3)]
+            .into_iter().map(|(k, i)| (k.to_string(), i)).collect(),
+        profile: vec![0, 1, 2, 1],
+    });
+    st.player = vec![0, 1, 1, 1];
+    st.alive = vec![1, 2, if with_hero { 1 } else { 0 }, 0];
+    st.attached = Rc::new(vec![vec![], if with_hero { vec![2] } else { vec![] }, vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, None, if with_hero { Some(1) } else { None }, None]);
+    st.positions = vec![
+        vec![[0.0, 0.0, 0.0]],
+        vec![[2.5 * IN2M, 0.0, 0.0], [2.56 * IN2M, 0.0, 0.0]],
+        if with_hero { vec![[2.62 * IN2M, 0.0, 0.0]] } else { vec![] },
+        vec![],
+    ];
+    st.radii = Rc::new(vec![
+        vec![IN2M],
+        vec![IN2M, IN2M],
+        if with_hero { vec![IN2M] } else { vec![] },
+        vec![],
+    ]);
+    st.wounds = vec![
+        vec![1],
+        vec![1, 1],
+        if with_hero { vec![1] } else { vec![] },
+        vec![],
+    ];
+    let killer = UnitStatic {
+        name: "Killer".into(), model_count: 1, wounds_max: vec![1],
+        melee: vec![ShootProfile { name: "Blade".into(), attacks: 1, count: 1, range: 0, ..Default::default() }],
+        ctx: Ctx { quality: 4, defense: 4, tough: 1, models: 1, ..Default::default() },
+        growth: vec![GrowthRule {
+            name: "Piercing Frenzy".into(), on_kill: true, max_markers: 2, ap_per_marker: 1, ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let victim = UnitStatic {
+        name: "Victim".into(), model_count: 2, wounds_max: vec![1, 1], vengeance_active: true,
+        ctx: Ctx { quality: 4, defense: 4, tough: 1, models: 2, ..Default::default() },
+        ..Default::default()
+    };
+    let hero = UnitStatic {
+        name: "Hero".into(), model_count: 1, wounds_max: vec![1],
+        ctx: Ctx { quality: 4, defense: 4, tough: 1, models: 1, ..Default::default() },
+        ..Default::default()
+    };
+    (st, vec![killer, victim, hero])
+}
+
+fn melee_rout(epoch: u32, with_hero: bool) -> (State, Vec<UnitStatic>, Tray, ShootResult) {
+    let (st, statics) = rout_state(with_hero);
+    let (next, tray, shot) = run_charge(&statics, &st, epoch, vec![vec![6], vec![1], vec![1]]);
+    (next, statics, tray, shot)
+}
+
+#[test]
+fn a_melee_rout_credits_frenzy_and_vengeance_at_198_and_199_with_and_without_a_joined_hero() {
+    for epoch in [EPOCH_199_MARK_GRANTS - 1, EPOCH_199_MARK_GRANTS] {
+        for with_hero in [false, true] {
+            let (st, _, tray, shot) = melee_rout(epoch, with_hero);
+            assert_eq!(st.alive[1], 0, "fixture: victim routs at epoch {epoch}, hero {with_hero}: {:?}", shot.log);
+            if with_hero {
+                assert_eq!(st.alive[2], 0, "fixture: joined hero routs with victim at epoch {epoch}: {:?}", shot.log);
+            }
+            assert_credit_models(&st, &tray, &shot, &format!("melee rout {epoch} hero {with_hero}"), 2);
+        }
+    }
+}
+
+#[test]
+fn a_melee_tie_credits_no_token_at_198_and_199() {
+    for epoch in [EPOCH_199_MARK_GRANTS - 1, EPOCH_199_MARK_GRANTS] {
+        let (st, statics) = rout_state(false);
+        let (after, tray, shot) = run_charge(&statics, &st, epoch, vec![vec![1]]);
+        assert_eq!((after.alive[0], after.alive[1]), (1, 2), "fixture: a tied melee leaves both sides standing at epoch {epoch}");
+        assert_no_credit(&after, &tray, &shot, &format!("melee tie {epoch}"));
+    }
 }
