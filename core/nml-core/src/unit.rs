@@ -2781,6 +2781,8 @@ fn stamp_hit_rules(c: &mut Ctx, reg: &mut Registries, p: &Profile, skip: &str, r
     let own: Vec<_> = p.special_rules.iter().map(|r| base_rule_name(r))
         .filter(|n| !n.is_empty() && n != "Stealth" && n != skip && stealth_family_on(p, n, rules_epoch))
         .filter_map(|n| map.lookup(&p.faction_folder, &n).filter(|e| e.primitive.as_deref() == Some("Stealth")).map(|e| (n, e)))
+        // "If most models in this unit have <base>": an Enhanced form without it gives nothing.
+        .filter(|(n, e)| !n.starts_with("Enhanced ") || rule_on_most_models(p, p.model_count, e.param_s("upgrades"), false))
         .collect();
     for (name, e) in own.iter().filter(|(n, _)| own.iter().all(|(_, o)| o.param_s("upgrades") != n.as_str())) {
         // An Enhanced form is "always" (army books 3.6.1): -1" marks it, so that it holds on a strike-back too.
@@ -7462,6 +7464,10 @@ fn stamp_conditional_ap(
     let hold_gate = |mut c: CondAp| -> CondAp {
         if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && c.gate == "ranged_over_or_charge" {
             c.gate = "hold_or_charge".to_string();
+        }
+        // The gff / aofs aura rows carry the spec themselves: the same Hold shot as the named arm below.
+        if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && c.say_name.starts_with("Ranged Slayer") {
+            c.gate = "hold_shot".to_string();
         }
         c
     };

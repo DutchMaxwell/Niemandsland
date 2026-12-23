@@ -121,3 +121,73 @@ fn the_ranged_slayer_of_361_pays_on_a_hold_shot_and_not_for_distance_from_199() 
     assert!(total(|s| fire(&old, false, 12.0, s)) > total(|s| fire(&plain, false, 12.0, s)), "198: over 9in");
     assert!((0..80).all(|s| fire(&old, true, 6.0, s) == fire(&plain, true, 6.0, s)), "198: nothing at 6in");
 }
+
+/// What the table writes: the strike-back replayed on a supplied tray, which keeps the lines a door prints.
+fn said(att: &UnitStatic, def: &Ctx, needle: &str) -> bool {
+    let p = [att.melee[0].clone()];
+    let back = |tray: &mut Tray| resolve_melee_leg(&[striker(&p, &[0], &[12], &att.ctx)], def, "Target", false, true, true,
+        false, 0.0, true, false, false, false, false, tray);
+    (0..80).any(|s| {
+        let faces = back(&mut Tray::seeded(s)).rolls.iter().map(|r| r.faces.clone()).collect();
+        let mut tray = Tray::supplied(faces);
+        back(&mut tray);
+        tray.lines.iter().any(|(_, l)| l.text.contains(needle))
+    })
+}
+
+#[test]
+fn each_form_names_itself_in_the_battle_log_on_a_strike_back() {
+    let armoured = defender(4, 5);
+    for (sys, fac, base, enhanced) in SHRED.into_iter().chain(BANE) {
+        let us = stat(sys, fac, &format!(r#""{base}","{enhanced}""#), NOW);
+        assert!(said(&us, &armoured, &format!("{enhanced}:")), "{enhanced}: names itself");
+    }
+    assert!(said(&stat("aof", "high_elves", r#""Shred in Melee Aura""#, NOW), &armoured, "Shred in Melee:"), "aura");
+    let sneaky = stat("aof", "change_disciples", r#""Changebound","Enhanced Changebound""#, NOW).ctx;
+    assert!(said(&stat("aof", "change_disciples", "", NOW), &sneaky, "Enhanced Changebound"), "stealth");
+}
+
+#[test]
+fn the_ranged_slayer_names_itself_in_the_battle_log() {
+    let us = stat("aof", "chivalrous_kingdoms", r#""Ranged Slayer Aura""#, NOW);
+    let big = Ctx { tough: 3, ..defender(4, 5) };
+    let p = [us.shoot[0].clone()];
+    let att = Ctx { held: true, ..us.ctx.clone() };
+    let log = resolve_volley_with_tray(&[striker(&p, &[0], &[12], &att)], &big, "Target", 6.0, 6.0,
+        true, true, true, true, &mut Tray::seeded(7)).log;
+    assert!(log.iter().any(|l| l.contains("Ranged Slayer")), "{log:?}");
+}
+
+#[test]
+fn the_slayer_aura_of_gff_and_aofs_pays_on_a_hold_shot_from_199() {
+    for (sys, fac) in [("gff", "dao_union"), ("aofs", "chivalrous_kingdoms")] {
+        let big = Ctx { tough: 3, ..defender(4, 5) };
+        let fire = |us: &UnitStatic, held: bool, dist: f64, seed: i64| {
+            let p = [us.shoot[0].clone()];
+            let att = Ctx { held, ..us.ctx.clone() };
+            resolve_volley_with_tray(&[striker(&p, &[0], &[12], &att)], &big, "Target", dist, dist,
+                true, true, true, true, &mut Tray::seeded(seed)).wounds
+        };
+        let (now, plain) = (stat(sys, fac, r#""Ranged Slayer Aura""#, NOW), stat(sys, fac, "", NOW));
+        assert!(total(|s| fire(&now, true, 6.0, s)) > total(|s| fire(&plain, true, 6.0, s)), "{sys}: a 6in Hold shot at 199");
+        assert!((0..80).all(|s| fire(&now, false, 12.0, s) == fire(&plain, false, 12.0, s)), "{sys}: no Hold, no AP at 199");
+    }
+}
+
+#[test]
+fn an_enhanced_stealth_form_needs_its_base_on_most_models() {
+    for (sys, fac, base, enhanced) in [("aof", "change_disciples", "Changebound", "Enhanced Changebound"),
+        ("aofs", "hidden_syndicates", "Gloom-Mist", "Enhanced Gloom-Mist"), ("gf", "change_disciples", "Screened", "Enhanced Screened")]
+    {
+        let plain = stat(sys, fac, "", NOW);
+        let into = |def: &Ctx, seed: i64| {
+            let p = [plain.shoot[0].clone()];
+            resolve_volley_with_tray(&[striker(&p, &[0], &[12], &plain.ctx)], def, "Target", 6.0, 6.0,
+                true, true, true, true, &mut Tray::seeded(seed)).wounds
+        };
+        let alone = stat(sys, fac, &format!(r#""{enhanced}""#), NOW).ctx;
+        assert!((0..80).all(|s| into(&alone, s) == into(&plain.ctx, s)), "{enhanced} without {base}: no -1");
+        let with = stat(sys, fac, &format!(r#""{base}","{enhanced}""#), NOW).ctx;
+        assert!(total(|s| into(&with, s)) < total(|s| into(&plain.ctx, s)), "{enhanced} with {base}: -1 at 6in");
+    }
+}
