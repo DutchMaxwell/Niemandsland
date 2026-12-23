@@ -309,3 +309,38 @@ use super::*;
         }
         assert_eq!(GRANT_ROWS.len() + 8, 41, "the ledger's full auras family: 33 grant + 8 direct");
     }
+
+    fn aof_item_aura(faction: &str, aura: &str, epoch: u32) -> UnitStatic {
+        let header = read_act_header(AMBUSH_FAMILY_HEADER).expect("carrier header");
+        let mut p = header.profiles.get("carrier").expect("carrier").clone();
+        p.game_system = "aof".into();
+        p.faction_folder = faction.into();
+        p.item_grants = vec![aura.into()];
+        UnitStatic::build_for(&mut Registries::new(&repo_root()), &p, epoch)
+    }
+
+    #[test]
+    fn book_199_vampiric_undead_gain_fearless_from_the_item() {
+        for epoch in [198, 199] {
+            let item = aof_item_aura("vampiric_undead", "Fearless Aura", epoch);
+            assert_eq!(item.ctx.fearless, epoch == 199);
+        }
+    }
+
+    #[test]
+    fn book_199_saurians_ignore_wounds_on_five_from_the_item() {
+        for (epoch, target) in [(198, 0), (199, 5)] {
+            let item = aof_item_aura("saurians", "Regeneration Aura", epoch);
+            assert_eq!(item.ctx.regen_target, target);
+        }
+    }
+
+    #[test]
+    fn book_199_aof_auras_already_work_as_printed_unit_rules() {
+        for epoch in [198, 199] {
+            let undead = aura_carrier("aof", "vampiric_undead", &["Fearless Aura"], epoch);
+            assert!(undead.ctx.fearless);
+            let saurians = aura_carrier("aof", "saurians", &["Regeneration Aura"], epoch);
+            assert_eq!(saurians.ctx.regen_target, 5);
+        }
+    }

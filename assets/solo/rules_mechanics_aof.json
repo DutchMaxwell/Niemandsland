@@ -4377,6 +4377,16 @@
      "melee_only": true
     }
    },
+   "Hazardous": {
+    "primitive": "Hazardous",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap": 4,
+     "self_wound_on_natural_hit_1": true
+    },
+    "since_epoch": 199
+   },
    "Infiltrate": {
     "primitive": "Infiltrate",
     "rated": false,
@@ -8051,6 +8061,15 @@
      "grants": "Indirect when Shooting"
     }
    },
+   "Lacerate": {
+    "primitive": "Lacerate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bypass_regen": false
+    },
+    "since_epoch": 199
+   },
    "Resistance": {
     "primitive": "Resistance",
     "rated": false,
@@ -9079,6 +9098,15 @@
      "no_save": true
     }
    },
+   "Regeneration Aura": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 5
+    },
+    "since_epoch": 199
+   },
    "Rending in Melee Aura": {
     "primitive": "Aura Channel",
     "rated": false,
@@ -9828,6 +9856,15 @@
      "advance_mod": 2,
      "rush_mod": 4
     }
+   },
+   "Fearless Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Fearless"
+    },
+    "since_epoch": 199
    },
    "Fragment": {
     "primitive": "Bane",
