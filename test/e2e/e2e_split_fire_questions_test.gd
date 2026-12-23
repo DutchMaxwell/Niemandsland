@@ -118,7 +118,9 @@ func test_one_target_asks_once() -> void:
 
 ## Online the second target's owner (the guest) is asked, once, after the dice of its own target. `answer` maps a kind of question
 ## to the option; saves at Far fail, saves at Near hold. Returns the ids asked, in order.
-func _fire_online(answer: Dictionary, swapped := false) -> Array:
+## With `picks` (unit -> model) the shooter's owner clicks that model in each Takedown pick ("pick <unit> <a weapon had fired before>")
+## and every save fails.
+func _fire_online(answer: Dictionary, swapped := false, picks := {}) -> Array:
 	_t.seat_guest(20.0)
 	assert_bool(await _t.start(_att)).is_true()
 	var done := [false]
@@ -130,6 +132,10 @@ func _fire_online(answer: Dictionary, swapped := false) -> Array:
 	var asked: Array = []
 	var until := Time.get_ticks_msec() + 60000
 	while not done[0] and Time.get_ticks_msec() < until:
+		var open: GameUnit = _t.main._solo_model_pick.get("unit") if SoloHarness.model_pick_open(_t.main) else null
+		if picks.has(open) and not seen.has(open) and SoloHarness.click_model_pick(_t.main, open, picks[open]):
+			seen[open] = true
+			asked.append("pick %s %s" % [open.get_name(), _any_shot_fired()])
 		for f in _t.net.wire:
 			if str(f["t"]) != "request_roll" or seen.has(int(f["p"]["req"])):
 				continue
@@ -142,11 +148,23 @@ func _fire_online(answer: Dictionary, swapped := false) -> Array:
 					faces = [answer[id.get_slice(":", 0)]]
 			else:
 				faces.resize(int(f["p"]["count"]))
-				faces.fill(1 if str(f["p"]["unit"]) == _far.unit_id and str(f["p"]["kind"]) == "defense" else 6)
+				faces.fill(1 if str(f["p"]["kind"]) == "defense" and (str(f["p"]["unit"]) == _far.unit_id or not picks.is_empty()) else 6)
 			_t.answer_owner(int(f["p"]["req"]), faces)
 		await get_tree().process_frame
 	assert_bool(done[0]).override_failure_message(_log()).is_true()
 	return asked
+
+
+## Takedown on both weapons: one pick at each target, both before the first die, and each wound lands on the model clicked there.
+@warning_ignore("unused_parameter")
+func test_each_target_gets_its_own_takedown_pick(swapped: bool, order: Array, test_parameters := [[false, ["Near", "Far"]], [true, ["Far", "Near"]]]) -> void:
+	await _ready_shot("gf", "O", {"rules": ["Takedown"]}, 3, 3)
+	(_att.source_data as OPRApiClient.OPRUnit).weapons[0].special_rules.assign(["Takedown"])
+	var asked := await _fire_online({}, swapped, {_near: 3, _far: 1})
+	assert_array(asked).override_failure_message("%s\n%s" % [asked, _log()]).is_equal(order.map(func(who: String) -> String: return "pick %s false" % who))
+	var left := func(u: GameUnit) -> Array: return u.models.map(func(m: ModelInstance) -> int: return m.wounds_current)
+	assert_array(left.call(_near)).override_failure_message(_log()).is_equal([1, 1, 1, 0, 1])
+	assert_array(left.call(_far)).override_failure_message(_log()).is_equal([3, 2, 3])
 
 
 ## `group`: Far's number in the core, 1 as the second target and 0 with the targets swapped.
@@ -201,7 +219,7 @@ func test_the_player_answers_for_the_second_target_of_a_computer_unit() -> void:
 
 
 ## Split fire offers what two single shots offer, each under its own target, the second as the core's group 1. The number is the
-## target's place in the split, whichever target the intent names. No id twice. The Takedown pick is one, at the target the intent names.
+## target's place in the split, whichever target the intent names. No id twice.
 func test_a_split_offers_what_two_single_shots_offer() -> void:
 	await _ready_shot("gff", "H", {"rules": ["Takedown"]})
 	for u: GameUnit in [_near, _far]:
@@ -214,15 +232,13 @@ func test_a_split_offers_what_two_single_shots_offer() -> void:
 		return found
 	var pick := "takedown_model:%s:" % _att.unit_id
 	var want: Array = ids.call(_near, [])
-	assert_array(want).contains([pick + _near.unit_id])
 	for id: String in ids.call(_far, []):
 		var own := id.replace("%s:0" % _far.unit_id, "%s:1" % _far.unit_id) if id.begins_with("wound_alloc:%s:%s" % [_att.unit_id, _far.unit_id]) else id
-		if not want.has(own) and not own.begins_with(pick):
+		if not want.has(own):
 			want.append(own)
 	want.sort()
+	assert_array(want).contains([pick + _near.unit_id, pick + _far.unit_id])
 	assert_array(ids.call(_near, [_near, _far, _far])).is_equal(want)
 	for pool: String in POOLS:
 		assert_array(want).contains(["spot_markers:%s:%s%s" % [_att.unit_id, _far.unit_id, POOLS[pool]]])
-	var named_second: Array = want.map(func(id: String) -> String: return pick + _far.unit_id if id.begins_with(pick) else id)
-	named_second.sort()
-	assert_array(ids.call(_far, [_near, _far])).is_equal(named_second)
+	assert_array(ids.call(_far, [_near, _far])).is_equal(want)
