@@ -470,7 +470,7 @@ static func applies(main) -> bool:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
 const CHOICE_DEFAULT_ON := ["feat", "takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers", "tag_target",
-	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale"]
+	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale", "reckless_piercing"]
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
 static var wound_morale_core_runs := 0
@@ -1450,6 +1450,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "strike-back choice"
 		"versatile_defense":
 			return "Versatile Defense against this attack"
+		"reckless_piercing":
+			return "Reckless Piercing"
 		"versatile_mode":
 			return "Versatile Attack mode"
 		"spot_markers":
@@ -2902,6 +2904,19 @@ static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
 	var rows := ([row.call(unit)] if placed.is_empty() else placed) + heroes
 	var all := func(key: String) -> Array: return rows.reduce(func(sum: Array, e: Dictionary) -> Array: return sum + e[key], [])
 	return [rows[0].merged({"positions": all.call("positions"), "trails": all.call("trails")}, true)]
+
+
+## Reckless Piercing is decided "when activated": right after Activate the core says whether this unit's die is still open; the
+## owner's answer waits in the transcript until the core reaches the die. A load or Next Round with the card open drops it.
+static func ask_reckless(main, gu: GameUnit) -> void:
+	var s: Dictionary = _sessions.get(gu.unit_id, {})
+	var id := "reckless_piercing:%s" % gu.unit_id
+	var ask: Array = [{"t": "begin"}, {"t": "start"}, {"t": "choice", "id": id, "option": ""}]
+	var r: Dictionary = main.solo_controller._core_node_ready().step_activation(int(s["handle"]), gu.unit_id, ask, false)
+	if r.has("handle"): main.solo_controller._core_node_ready().release(int(r["handle"]))   # no die: a state comes back
+	if choice_enabled(id) and r.get("step") == "need_choice" and not main._solo_is_ai_unit(gu):
+		(s["transcript"] as Array).append({"t": "choice", "id": id,
+			"option": await main._owner_choice(gu, id, r["options"], choice_purpose(id))})
 
 
 ## `gu`'s open transcript as every door sends it to the core (a copy; the placement comes last, as `place` leaves it).

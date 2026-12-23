@@ -95,6 +95,4 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"{}: {} fails the morale test — Shaken"#, "other"),
     ("sim.rs", r#"{}: {} fails the morale test — Shaken, moved {:."#, "other"),
     ("sim.rs", r#"{}: {} is moved {:.0}\" in a straight line (away"#, "other"),
-    ("sim.rs", r#"{}: {} rolls a {} — enemies get AP(+1) against i"#, "other"),
-    ("sim.rs", r#"{}: {} rolls {} — weapons get AP(+1) until the e"#, "other"),
 ];
