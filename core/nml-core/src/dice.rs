@@ -3478,6 +3478,20 @@ pub(crate) fn ignore_batch(
 pub(crate) fn ignore_with_protection(
     pool: i64, bypass: i64, joined: i64, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>,
 ) -> (i64, bool) {
+    ignore_tracking((pool, bypass, joined), def, def_owner, tray, rolls, |_| {})
+}
+
+/// Observe only groups that actually rolled. An earlier save can empty the pool.
+pub(crate) fn ignore_tracking(
+    (pool, bypass, joined): (i64, i64, i64), def: &Ctx, def_owner: &str, tray: &mut Tray,
+    rolls: &mut Vec<Roll>, mut on_roll: impl FnMut(&str),
+) -> (i64, bool) {
+    let mut roll = |w, target, name: &str, tray: &mut Tray| {
+        let before = rolls.len();
+        let left = roll_ignore_group(w, target, name, def, def_owner, tray, rolls);
+        if rolls.len() > before { on_roll(name); }
+        left
+    };
     let bypass = bypass.max(0);
     if pool.max(0) + bypass > 0 && !def.regen_note.is_empty() {
         say_rule(tray, "ignore", def.side, || format!("{def_owner} — {}", def.regen_note));
@@ -3506,7 +3520,7 @@ pub(crate) fn ignore_with_protection(
             // a bypass weapon at a group not named Regeneration: its wounds join the pool and the group still rolls them
             say_rule(tray, "ignore", def.side, || format!("{def_owner}: {joined} wound{} ignore only Regeneration — {} still rolls", if joined == 1 { "" } else { "s" }, display_ignore_name(name)));
         }
-        let left = bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
+        let left = bypass + roll(pool, def.regen_target, name, tray);
         return (left, pool > 0 && def.regeneration && name == Feat::Protection.name());
     }
     let mut rolled = false;
@@ -3548,7 +3562,7 @@ pub(crate) fn ignore_with_protection(
             }
         }
         rolled |= pool > 0 && name == Feat::Protection.name();
-        pool = roll_ignore_group(pool, target, name, def, def_owner, tray, rolls);
+        pool = roll(pool, target, name, tray);
     }
     (if joined { pool } else { pool + bypass }, rolled)
 }
@@ -3572,6 +3586,12 @@ pub fn retaliate_saves_with_tray(
     tray: &mut Tray,
     rolls: &mut Vec<Roll>,
 ) -> (i64, i64, bool) {
+    retaliate_tracking(hits, def, def_owner, tray, rolls, |_| {})
+}
+
+pub(crate) fn retaliate_tracking(
+    hits: i64, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>, on_roll: impl FnMut(&str),
+) -> (i64, i64, bool) {
     if hits <= 0 {
         return (0, 0, false);
     }
@@ -3580,7 +3600,7 @@ pub fn retaliate_saves_with_tray(
     let unsaved =
         save_batch(&ShootProfile::default(), def, def_owner, hits, save_def, 0, false, false, 1, false, tray, &mut sub);
     rolls.extend(sub.rolls);
-    let (landed, rolled) = ignore_with_protection(unsaved, 0, 0, def, def_owner, tray, rolls);
+    let (landed, rolled) = ignore_tracking((unsaved, 0, 0), def, def_owner, tray, rolls, on_roll);
     (unsaved, landed, rolled)
 }
 
