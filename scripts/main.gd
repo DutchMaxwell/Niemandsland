@@ -11470,6 +11470,7 @@ func _reinforcement_round_start(round_number: int) -> void:
 			_reinforcement_lost(original, round_number)
 		else:
 			await _reinforcement_arrive_one(original, round_number, Array((arrive[0] as Dictionary)["positions"]))
+			if opr_army_manager.get_game_unit_by_id(key) != original: return   # the loaded game's promises wait for its own round start
 	for k in withdraw:
 		var gu := opr_army_manager.get_game_unit_by_id(k)
 		if gu != null and _solo_is_ai_unit(gu) and SoloController.reinforcement_refusal(gu).is_empty():
@@ -11517,6 +11518,7 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int, door_spots
 		radii.append(_reinforcement_model_radius(original, i))
 	var zone_text: String = SoloController.reinforcement_zone_text(SoloController.reinforcement_zone_of(original))
 	var spots: Array = await _reinforcement_pick_spots(original, radii, ai, door_spots)
+	if CoreActivation.left_behind(self, original): return
 	# The core judges the placement (`NmlCore.reinforcement_place_outcome`): the WHOLE copy at its one moment, else the
 	# return is lost, out loud (declined, no room or only part placed; never a short copy, never kept).
 	if SoloController.reinforcement_place_outcome(spots.size(), profile_unit.size) == "lost":
@@ -20245,6 +20247,7 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds)
 	elif remote:
 		positions = await _reinforcement_owner_spots(carrier, [rule, unit_name, count, shape, zone, blockers, bounds, positions], positions, "rule_unit")
+	if CoreActivation.left_behind(self, carrier): return false
 	# A lethal regiment hit has already decided the casualty. Its last model still
 	# blocks space above until Split finishes and the pool takes the final wound.
 	var approved: Dictionary = CoreActivation.rules_core().rule_unit_creation({
@@ -20436,6 +20439,7 @@ func _solo_remove_dead_models(unit: GameUnit, died_models: Array[ModelInstance],
 				opens_volley = false
 			if loss.check_split:
 				await _solo_split_from_last_model(combined, model)
+				if opr_army_manager.get_game_unit_by_id(combined.unit_id) != combined: return   # a loaded table's unit of this id lost nobody
 		if model.node != null and is_instance_valid(model.node):
 			opr_army_manager.set_loose_model_dead(model.node, pid, true, unit.unit_id)
 		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
@@ -20463,7 +20467,7 @@ func _solo_split_rules(unit: GameUnit) -> Array:
 
 
 func _solo_split_from_last_model(unit: GameUnit, anchor: ModelInstance, pooled_casualty := false) -> void:
-	if unit == null or anchor.node == null or not is_instance_valid(anchor.node):
-		return
-	for entry in _solo_split_rules(unit):
+	for entry in _solo_split_rules(unit) if unit != null else []:
+		if anchor.node == null or not is_instance_valid(anchor.node):   # looked at before each: a load may take it while one waits
+			return
 		await _solo_create_rule_unit(entry.member, anchor, entry.raw, entry.reach, "split", pooled_casualty)
