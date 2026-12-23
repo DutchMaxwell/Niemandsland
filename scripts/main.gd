@@ -1917,8 +1917,9 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	# one-core-beats/human-door: an activation the core resolved (its End or its shot) already ran Mend and Breath Attack, so
 	# the table does not run them again. Storm Attack, Surprise Attack and Reckless Piercing are forward guards only: the core
 	# lands the Storm / Surprise latches before this handler (the table skips them anyway), and the human slice refuses a
-	# Reckless Piercing bearer until the deny-lift (task 8.1). Read first: the next unit_activated handler closes the session.
-	var core_beats := CoreActivation.resolved_by_core(self, gu)
+	# Reckless Piercing bearer until the deny-lift (task 8.1). Judged as it was committed: the round may have ended since.
+	var ended := CoreActivation.take_committed(self, gu)
+	var core_beats: bool = ended[1]
 	# The first solo activation IS the game start (see _solo_ensure_playing_phase), so it faces the same
 	# deployment gate as the Start-Game button — otherwise activating a unit is a second, button-free way
 	# to begin play with the rest of the army still on the tray.
@@ -1931,7 +1932,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but the unit's own
 		# activation is still the door of its beats: the core resolved them (`core_beats`), or the players resolve them by hand.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
-			_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4
+			_solo_spend_moved_speed_once(gu, ended[0])   # MOVE_GAPS D4
 			if not core_beats:
 				CoreActivation.hold_beats(self, gu, "activation")
 				await CoreActivation.run_surprise(self, gu)   # DOOR-1b / OD-4: a room without an AI seat gets the burst too
@@ -1950,7 +1951,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	# one-core-beats DOOR-2b: no table beat at the human activation door. The core's End / shot resolved the unit's beats
 	# (`core_beats`); any other activation names them for the players to resolve by hand (OD-B1). The Surprise Attack burst is
 	# the activation start's (its own door), not a beat.
-	_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4
+	_solo_spend_moved_speed_once(gu, ended[0])   # MOVE_GAPS D4
 	if not core_beats:
 		CoreActivation.hold_beats(self, gu, "activation")
 		# Surprise Attack burst: YOUR bearer's first activation fires it too, through the rules core (DOOR-1b): the core's
@@ -1968,11 +1969,11 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 
 
 ## Spend before Utility Buff so a new grant survives for the next move.
-func _solo_spend_moved_speed_once(gu: GameUnit) -> void:
+func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int) -> void:
 	if gu == null or opr_army_manager == null:
 		return
 	if CoreActivation.rules_core().spend_moved_speed_once(
-			opr_army_manager.current_round, int(gu.unit_properties.get("moved_round", -1))):
+			round_no, int(gu.unit_properties.get("moved_round", -1))):
 		_solo_spend_once_kind(gu, ["speed"])
 
 
@@ -13971,6 +13972,7 @@ func _setup_battle_log() -> void:
 		# display name) via _on_remote_dice_rolled, which feeds _log_battle_dice; a second hook double-logged.
 	if radial_menu_controller != null and radial_menu_controller.has_signal("unit_activated"):
 		radial_menu_controller.activation_committed.connect(func(gu) -> void: _log_battle_activation(gu, false))
+		radial_menu_controller.activation_committed.connect(CoreActivation.note_committed.bind(self))
 		# Solo P2 alternating activation: the human's radial activation triggers ONE AI answer (goal 003 P2).
 		radial_menu_controller.unit_activated.connect(_on_solo_human_activated)
 		radial_menu_controller.unit_deactivated.connect(_cancel_table_coordinate)
