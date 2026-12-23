@@ -14,7 +14,7 @@ const RULE := "Infiltrate Aura"
 const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_updated"],
 	["turn_state_received", "_on_turn_state_received"], ["command_received", "_on_network_command"],
 	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
-	["player_disconnected", "_on_player_left"]]
+	["remote_log_event_received", "_on_remote_log_event"], ["player_disconnected", "_on_player_left"]]
 
 
 class FakeNet extends "res://scripts/network_manager.gd":
@@ -357,6 +357,183 @@ func test_a_table_loaded_at_pending_round_start_keeps_the_guest_in_the_files_rou
 	assert_int(b["main"].opr_army_manager.current_round) \
 		.override_failure_message("the guest advanced past the round of the loaded file").is_equal(2)
 	assert_int(a["main"].opr_army_manager.current_round).is_equal(2)
+	a["main"]._solo_ai_busy = false
+	b["main"]._solo_ai_busy = false
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+func _deliver_frames(from_t: Dictionary, to_t: Dictionary, peer: int) -> void:
+	for f in from_t["fake"].sent:
+		var frame: Dictionary = f as Dictionary
+		if str(frame.get("t", "")) == "rpc":
+			var p: Dictionary = frame.get("p", {})
+			var method := str(p.get("m", ""))
+			if method in ["sync_round_advance", "sync_turn_state", "sync_log_event", "sync_unit_property", "sync_unit_activation"]:
+				to_t["fake"].callv(method, p.get("a", []))
+		else:
+			to_t["fake"].command_received.emit(str(frame.get("t", "")), frame.get("p", {}), peer)
+
+
+func test_a_guests_last_activation_ends_the_round_through_the_host_once(timeout := 120000) -> void:
+	var a := await _boot_table(1, true)
+	var b := await _boot_table(2, false)
+	_add_units(a)
+	_add_units(b)
+	for t in [a, b]:
+		var main: Node = t["main"]
+		main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+		main.opr_army_manager.current_round = 1
+		main._solo_ai_busy = false
+		main._solo_batch = true
+		main._solo_pending_replies = 0
+		for name in ["Bearer", "Veteran", "Warrior", "Elite", "Foe", "Captain", "AI Bearer", "Drone", "Brute"]:
+			t["units"][name].is_activated = true
+		t["units"]["Raider"].is_activated = false
+	# The host's own opener flag is stale; the guest took the last activation and knows it was human.
+	a["main"]._solo_ai_took_last_activation = true
+	a["fake"].sent.clear()
+	b["fake"].sent.clear()
+	var last: GameUnit = b["units"]["Raider"]
+	last.is_activated = true
+	await b["main"]._solo_finish_human_activation(last)
+	await E2EBoot.settle(get_tree())
+	var requests: Array = b["fake"].sent.filter(func(f: Dictionary) -> bool:
+		return str(f.get("t", "")) == "request_next_round")
+	assert_int(requests.size()).override_failure_message("the guest did not ask the host to end its round").is_equal(1)
+	_deliver_frames(b, a, 42)
+	await _wait(func() -> bool: return a["main"].opr_army_manager.current_round == 2 \
+		and not _rpc_frames(a, "sync_turn_state").is_empty())
+	await E2EBoot.settle(get_tree())
+	_deliver_frames(a, b, 1)
+	await E2EBoot.settle(get_tree())
+
+	assert_int(a["main"].opr_army_manager.current_round).is_equal(2)
+	assert_int(b["main"].opr_army_manager.current_round).is_equal(2)
+	var total_adv := _rpc_frames(a, "sync_round_advance").size() + _rpc_frames(b, "sync_round_advance").size()
+	assert_int(total_adv).override_failure_message("the round advanced more than once").is_equal(1)
+	assert_int(_rpc_frames(b, "sync_round_advance").size()).override_failure_message("the guest echoed a round advance").is_zero()
+	assert_bool(a["main"]._solo_ai_took_last_activation).override_failure_message(
+		"opener flag differs: host %s guest %s" % [str(a["main"]._solo_ai_took_last_activation), str(b["main"]._solo_ai_took_last_activation)]) \
+		.is_equal(b["main"]._solo_ai_took_last_activation)
+	assert_int(a["main"]._solo_pending_replies).override_failure_message(
+		"owed replies differ: host %d guest %d" % [a["main"]._solo_pending_replies, b["main"]._solo_pending_replies]) \
+		.is_equal(b["main"]._solo_pending_replies)
+	var opener_a := _rpc_frames(a, "sync_unit_activation").filter(func(f: Dictionary) -> bool:
+		return str(((f["p"] as Dictionary)["a"] as Array)[0]).contains("AI Bearer"))
+	var opener_b := _rpc_frames(b, "sync_unit_activation").filter(func(f: Dictionary) -> bool:
+		return str(((f["p"] as Dictionary)["a"] as Array)[0]).contains("AI Bearer"))
+	assert_int(opener_a.size()).override_failure_message("the host did not play the AI opener once").is_equal(1)
+	assert_int(opener_b.size()).override_failure_message("the guest played the AI opener itself").is_zero()
+	a["main"]._solo_ai_busy = false
+	b["main"]._solo_ai_busy = false
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+func test_a_hosts_next_round_pressed_with_the_guests_last_activation_advances_once(timeout := 120000) -> void:
+	var a := await _boot_table(1, true)
+	var b := await _boot_table(2, false)
+	_add_units(a)
+	_add_units(b)
+	for t in [a, b]:
+		var main: Node = t["main"]
+		main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+		main.opr_army_manager.current_round = 1
+		main._solo_ai_busy = false
+		main._solo_batch = true
+		main._solo_pending_replies = 0
+		main._solo_ai_took_last_activation = false
+		for name in ["Bearer", "Veteran", "Warrior", "Elite", "Foe", "Captain", "AI Bearer", "Drone", "Brute"]:
+			t["units"][name].is_activated = true
+		t["units"]["Raider"].is_activated = false
+	a["fake"].sent.clear()
+	b["fake"].sent.clear()
+	var last: GameUnit = b["units"]["Raider"]
+	last.is_activated = true
+	await b["main"]._solo_finish_human_activation(last)
+	await E2EBoot.settle(get_tree())
+	var requests: Array = b["fake"].sent.filter(func(f: Dictionary) -> bool:
+		return str(f.get("t", "")) == "request_next_round")
+	assert_int(requests.size()).override_failure_message("the guest sent no request for its last activation").is_equal(1)
+	if requests.is_empty():
+		return
+	a["main"]._do_next_round(1)
+	a["fake"].command_received.emit("request_next_round", (requests.front() as Dictionary)["p"], 42)
+	await _wait(func() -> bool: return a["main"].opr_army_manager.current_round == 2 \
+		and not _rpc_frames(a, "sync_turn_state").is_empty())
+	await E2EBoot.settle(get_tree())
+	_deliver_frames(a, b, 1)
+	await E2EBoot.settle(get_tree())
+	assert_int(a["main"].opr_army_manager.current_round).is_equal(2)
+	assert_int(b["main"].opr_army_manager.current_round).is_equal(2)
+	var total_adv := _rpc_frames(a, "sync_round_advance").size() + _rpc_frames(b, "sync_round_advance").size()
+	assert_int(total_adv).override_failure_message("the simultaneous host press and guest request advanced twice").is_equal(1)
+	assert_int(_rpc_frames(b, "sync_round_advance").size()).override_failure_message("the guest echoed a round advance").is_zero()
+	var opener_a := _rpc_frames(a, "sync_unit_activation").filter(func(f: Dictionary) -> bool:
+		return str(((f["p"] as Dictionary)["a"] as Array)[0]).contains("AI Bearer"))
+	var opener_b := _rpc_frames(b, "sync_unit_activation").filter(func(f: Dictionary) -> bool:
+		return str(((f["p"] as Dictionary)["a"] as Array)[0]).contains("AI Bearer"))
+	assert_int(opener_a.size()).override_failure_message("the host did not play the AI opener once").is_equal(1)
+	assert_int(opener_b.size()).override_failure_message("the guest played the AI opener itself").is_zero()
+	assert_int(a["main"]._solo_pending_replies).is_equal(b["main"]._solo_pending_replies)
+	a["main"]._solo_ai_busy = false
+	b["main"]._solo_ai_busy = false
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+func test_a_refused_pass_asked_by_a_guest_shows_its_reason_on_both_screens(timeout := 120000) -> void:
+	var a := await _boot_table(1, true)
+	var b := await _boot_table(2, false)
+	_add_units(a)
+	_add_units(b)
+	for t in [a, b]:
+		var main: Node = t["main"]
+		main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+		main.opr_army_manager.current_round = 1
+		main._solo_ai_busy = true
+		main._solo_batch = true
+		main._solo_pending_replies = 1
+		for name in ["Bearer", "Veteran", "Warrior", "Elite", "Foe", "Raider", "AI Bearer", "Drone", "Brute"]:
+			t["units"][name].is_activated = true
+		t["units"]["Captain"].unit_properties["special_rules"] = ["Delayed Action"]
+		t["units"]["Captain"].is_activated = false
+	a["fake"].sent.clear()
+	b["fake"].sent.clear()
+
+	var carrier: GameUnit = b["units"]["Captain"]
+	await b["main"].solo_begin_pass(carrier)
+	var requests: Array = b["fake"].sent.filter(func(f: Dictionary) -> bool:
+		return str(f.get("t", "")) == "request_delayed_action" and int(f.get("to", 0)) == 1)
+	assert_int(requests.size()).override_failure_message(
+		"the guest's refused Pass sent no request_delayed_action to the host").is_equal(1)
+	if requests.is_empty():
+		return
+	a["fake"].command_received.emit("request_delayed_action", (requests.front() as Dictionary)["p"], 42)
+	await _wait(func() -> bool: return _log_text(a["main"]).contains("Delayed Action: Captain may not pass"))
+	var host_text := _log_text(a["main"])
+	assert_str(host_text).override_failure_message("the host never wrote the refused pass line:\n%s" % host_text) \
+		.contains("Delayed Action: Captain may not pass")
+	assert_int(a["fake"].sent.filter(func(f: Dictionary) -> bool:
+		var p: Variant = f.get("p", {})
+		return str(f.get("t", "")) == "rpc" and p is Dictionary \
+			and str((p as Dictionary).get("m", "")) == "sync_log_event" \
+			and str(((p as Dictionary).get("a", []) as Array)[1]).contains("Delayed Action: Captain may not pass")).size()) \
+		.override_failure_message("the host's refusal line never left for the guest").is_equal(1)
+	for frame in a["fake"].sent:
+		var p: Variant = (frame as Dictionary).get("p", {})
+		if str((frame as Dictionary).get("t", "")) == "rpc" and p is Dictionary \
+				and str((p as Dictionary).get("m", "")) == "sync_log_event":
+			b["fake"].callv("sync_log_event", (p as Dictionary).get("a", []))
+	await E2EBoot.settle(get_tree())
+	var guest_text := _log_text(b["main"])
+	assert_str(guest_text).override_failure_message("the guest never received the refused pass reason:\n%s" % guest_text) \
+		.contains("Delayed Action: Captain may not pass")
+	assert_bool(SoloController.delayed_action_used_this_round(carrier, 1)) \
+		.override_failure_message("a refused pass stamped the guest's carrier").is_false()
+	assert_int(a["main"]._solo_pending_replies).is_equal(1)
+	assert_int(b["main"]._solo_pending_replies).is_equal(1)
 	a["main"]._solo_ai_busy = false
 	b["main"]._solo_ai_busy = false
 	await E2EBoot.settle(get_tree())

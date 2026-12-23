@@ -2384,6 +2384,10 @@ func _solo_after_activation() -> void:
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)
 		await _solo_pump()
 		return
+	if _online_ai_room() and not _turn_is_host():
+		network_manager.send_command("request_next_round",
+			{"round": opr_army_manager.current_round, "ai_took_last_activation": _solo_ai_took_last_activation}, 0)
+		return
 	await _solo_end_round()
 
 
@@ -2858,8 +2862,7 @@ func _solo_end_round() -> void:
 ## The host owns the opener and the owed replies: after the opener has played, the guest adopts the
 ## remaining count on the existing turn-state frame (the round frame went out before the Ambush wait).
 func _solo_start_round_and_open() -> void:
-	# Live and resumed rounds both await recovery and placement (GF 3.6.1 p.2, Ambush).
-	# Asking earlier would miss new arrivals and let the AI act while the player is still choosing.
+	# Live and resumed rounds await recovery and placement (GF 3.6.1 p.2, Ambush) before the AI can act.
 	if not await _solo_round_start(opr_army_manager.current_round):
 		return
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
@@ -2871,8 +2874,9 @@ func _solo_start_round_and_open() -> void:
 	var ai_opens: bool = first == solo_controller.ai_slot   # the core's first turn (0 = nobody has a unit on the table)
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
-	if ai_opens: await _solo_pump()
-	if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(first, _solo_pending_replies)
+	if ai_opens:
+		await _solo_pump()
+	if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(first, _solo_pending_replies, _solo_ai_took_last_activation)
 
 
 ## Books the round end (seize, secret reveals, relic pickups, destructible markers, round/end VP) through `NmlCore`.
@@ -3528,6 +3532,10 @@ func _on_turn_state_received(slot: int) -> void:
 			var pending := int(network_manager.take_remote_turn_pending_replies())
 			if pending >= 0:
 				_solo_pending_replies = pending
+			if network_manager.has_method("take_remote_turn_ai_took_last_activation"):
+				var took: Variant = network_manager.take_remote_turn_ai_took_last_activation()
+				if took != null:
+					_solo_ai_took_last_activation = bool(took)
 		return
 	if not _online_turn_room():
 		return
@@ -16412,7 +16420,12 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		# 3.3b: a guest asked the host to advance — only the host runs the end-round path, then
 		# broadcasts sync_round_advance for the guests to apply.
 		if (_online_turn_room() or _online_ai_room()) and _turn_is_host() and payload is Dictionary:
-			_do_next_round(int((payload as Dictionary).get("round", 0)))
+			var request := payload as Dictionary
+			if _online_ai_room() and request.has("ai_took_last_activation"):
+				var asked := int(request.get("round", 0))
+				if asked <= 0 or asked == opr_army_manager.current_round:
+					_solo_ai_took_last_activation = bool(request["ai_took_last_activation"])
+			_do_next_round(int(request.get("round", 0)))
 	elif type == "ambush_placing" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
 		var slot := int(payload.get("slot", 0))
 		if slot in [0, 1, 2] and slot != _ambush_placing:

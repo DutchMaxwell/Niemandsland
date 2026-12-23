@@ -51,6 +51,7 @@ signal remote_unit_deleted(game_unit: GameUnit)
 signal remote_round_advanced()
 var remote_round_start_state: Dictionary = {}
 var remote_turn_pending_replies: int = -1
+var remote_turn_ai_took_last_activation: Variant = null
 
 ## Emitted when a player's display name becomes known/changes (peer_id -> name).
 signal remote_player_name_updated(peer_id: int, player_name: String)
@@ -1160,16 +1161,24 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 
 
 ## Plan 3.3a — the host's turn token reached this machine. Emitted only; main mirrors it. The host
-## may also send the owed-reply count on the same frame; older peers call this with one argument.
+## may also send the owed-reply count and the opener's last-activation flag on the same frame;
+## older peers call this with one argument.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_turn_state(slot: int, pending_replies: int = -1) -> void:
+func sync_turn_state(slot: int, pending_replies: int = -1, ai_took_last_activation: Variant = null) -> void:
 	remote_turn_pending_replies = pending_replies
+	remote_turn_ai_took_last_activation = ai_took_last_activation
 	turn_state_received.emit(int(slot))
 
 
 func take_remote_turn_pending_replies() -> int:
 	var value := remote_turn_pending_replies
 	remote_turn_pending_replies = -1
+	return value
+
+
+func take_remote_turn_ai_took_last_activation() -> Variant:
+	var value: Variant = remote_turn_ai_took_last_activation
+	remote_turn_ai_took_last_activation = null
 	return value
 
 
@@ -1486,9 +1495,9 @@ func broadcast_round_advance(ai_took_last_activation: Variant = null) -> void:
 
 
 ## Plan 3.3a — the host's turn token. Broadcast after a completed activation; the receiver mirrors it
-## (main._on_turn_state_received) and never advances its own. The owed-reply count may ride the
-## same frame; without it the frame stays the old one-argument call.
-func broadcast_turn_state(slot: int, pending_replies: int = -1) -> void:
+## (main._on_turn_state_received) and never advances its own. The owed-reply count and the opener's
+## last-activation flag may ride the same frame; without them the frame stays the old one-argument call.
+func broadcast_turn_state(slot: int, pending_replies: int = -1, ai_took_last_activation: Variant = null) -> void:
 	if not is_multiplayer_active():
 		return
 	if not _validate_rpc_ready("broadcast_turn_state"):
@@ -1496,6 +1505,10 @@ func broadcast_turn_state(slot: int, pending_replies: int = -1) -> void:
 	var args: Array = [int(slot)]
 	if pending_replies >= 0:
 		args.append(pending_replies)
+	if ai_took_last_activation != null:
+		if args.size() == 1:
+			args.append(-1)
+		args.append(ai_took_last_activation)
 	_remote_call("sync_turn_state", args, 0)
 
 
