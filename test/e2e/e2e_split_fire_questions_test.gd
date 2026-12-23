@@ -118,6 +118,8 @@ func test_swapped_targets_keep_their_own_answers(seat: String, test_parameters :
 func test_a_mode_against_the_closest_enemy_is_asked_before_any_die(sys: String, seat: String, closer: bool, test_parameters := [
 		["gf", "H", false], ["aof", "S", false], ["gff", "O", false], ["gf", "H", true]]) -> void:
 	await _ready_shot(sys, seat, {}, 5, 1, 1, ["Versatile Warrior"])
+	for model: ModelInstance in _near.models:   # well behind Far: within half an inch both would count as the closest
+		model.node.global_position.x += 4.0 * 0.0254
 	if closer:
 		_t.unit(sys, 2, "Closer", 1, 1, 6.0, 0.0)
 	assert_array(await _fire({})).override_failure_message(_log()).is_equal([] if closer else [["mode", false]])
