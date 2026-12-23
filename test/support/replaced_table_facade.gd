@@ -40,7 +40,7 @@ static func ended_records(main: Node) -> Array:
 
 ## The round-1 Rapid Ambush beat, as the battle's start runs it.
 static func rapid_ambush_round_one(main: Node) -> void:
-	await main._solo_rapid_ambush_round_one()
+	main._solo_begin_rapid_ambush_round_one()   # it takes the computer's busy flag, as at the battle's start
 
 
 static func set_growth_owed(main: Node) -> void:
@@ -50,3 +50,8 @@ static func set_growth_owed(main: Node) -> void:
 ## The player's free placement after deploying (Vanguard): its ring and what it remembers.
 static func vanguard(main: Node) -> RefCounted:
 	return main._vanguard
+
+
+## True while the computer's side is taken: by an activation or by the Rapid Ambush beat.
+static func computer_busy(main: Node) -> bool:
+	return main._solo_ai_busy

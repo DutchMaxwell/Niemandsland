@@ -1564,8 +1564,7 @@ func _solo_rapid_ambush_round_one() -> void:
 	var generation := _ambush_generation
 	await _solo_alternate_ambush_arrivals(1)
 	if generation != _ambush_generation and solo_controller != null:   # replaced table, not a removed AI (no controller then)
-		_solo_ai_busy = false
-		return
+		return   # the replacement released the busy flag; it may be the new game's by now
 	_solo_growth_round_one_owed()   # from EPOCH_136 the round-1 Growth sweep follows the arrivals
 	# "May" cuts both ways: a carrier that found no worthwhile landing spot simply waits — named, so
 	# the passed-up arrival is not silent (rules-must-log). Who could have landed now is the core door arrival_window's.
@@ -16194,6 +16193,7 @@ func _on_save_completed(path: String) -> void:
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table() -> void:
 	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
+	if _ambush_placing != 0: _solo_ai_busy = false   # an arrival beat of this table holds it
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}

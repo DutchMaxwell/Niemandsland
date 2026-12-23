@@ -67,6 +67,58 @@ func test_the_rapid_ambush_beat_ends_with_its_table(how: String, test_parameters
 		.override_failure_message("the old beat speaks on the new table: %s" % [lines]).is_empty()
 
 
+## The loaded game restarts a computer activation from its start. It is played whether or not the old table's Rapid Ambush
+## beat was in its pause, which holds the computer's busy flag.
+func test_the_loaded_computer_turn_is_played(beat: bool, test_parameters := [[false], [true]]) -> void:
+	await _table()
+	_t.main.opr_army_manager.current_round = 2
+	var foe := _unit("Foe")
+	_t.main.save_manager.note_activation_start("Foe", foe.unit_id)
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.main.save_manager.note_activation_end()
+	var said := _t.lines.size()
+	if beat:
+		_t.main.opr_army_manager.current_round = 1
+		var held := _t.unit("gf", 2, "Reserve", 1, 3, 60.0, 0.0, {}, ["Ambush", "Rapid Ambush"])
+		held.unit_properties["ambush_reserve"] = true
+		_t.main.solo_controller.ambush_reserve.append(held)
+		SoloHarness.instant(_t.main, false)
+		SoloHarness.fast(_t.main, false)
+		ReplacedTable.rapid_ambush_round_one(_t.main)
+		var until := Time.get_ticks_msec() + 10000
+		while not "\n".join(_t.lines.slice(said)).contains("AI Ambush:") and Time.get_ticks_msec() < until:
+			await get_tree().process_frame
+		assert_str("\n".join(_t.lines.slice(said))).contains("AI Ambush:")
+	await _drop("load")
+	SoloHarness.instant(_t.main, true)
+	var deadline := Time.get_ticks_msec() + 20000
+	while not _unit("Foe").is_activated and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(_unit("Foe").is_activated).override_failure_message("the computer never plays: %s" % [_t.lines.slice(said)]).is_true()
+
+
+## Clear Table during the pause releases the computer's side as well: nothing of the old beat keeps it taken.
+func test_clear_table_releases_the_computer_from_the_beat() -> void:
+	await _table()
+	_t.main.opr_army_manager.current_round = 1
+	var held := _t.unit("gf", 2, "Reserve", 1, 3, 60.0, 0.0, {}, ["Ambush", "Rapid Ambush"])
+	held.unit_properties["ambush_reserve"] = true
+	_t.main.solo_controller.ambush_reserve.append(held)
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.fast(_t.main, false)
+	ReplacedTable.rapid_ambush_round_one(_t.main)
+	var until := Time.get_ticks_msec() + 10000
+	while not "\n".join(_t.lines).contains("AI Ambush:") and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(ReplacedTable.computer_busy(_t.main)).is_true()
+	await _drop("clear")
+	assert_bool(ReplacedTable.computer_busy(_t.main)).override_failure_message("the computer stays taken").is_false()
+
+
+func _unit(called: String) -> GameUnit:
+	return _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.get_name() == called)[0]
+
+
 func _drop(how: String) -> void:
 	if how == "load":
 		await SoloHarness.load_file(_t.main, SAVE)
