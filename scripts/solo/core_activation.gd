@@ -777,9 +777,9 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 			"intent":
 				if e.has("charge"):
 					for key in [unit.unit_id, e.charge]:
-						ask.call(key, "melee", ["precision", "piercing", "protection"])
+						ask.call(key, "melee", ["precision", "piercing", "takedown_strike", "protection"])
 				elif e.has("shoot"):
-					ask.call(unit.unit_id, "shoot", ["precision", "piercing"])
+					ask.call(unit.unit_id, "shoot", ["precision", "piercing", "takedown_shot"])
 					ask.call(e.shoot, "shoot", ["protection"])
 					for shot in e.get("split", []):
 						ask.call(shot.target, "shoot", ["protection"])
@@ -1183,6 +1183,8 @@ static func _takedown_weapon(unit: GameUnit, shooting := false) -> bool:
 		if shooting and (u as GameUnit).is_destroyed():
 			continue
 		if takedown_feats_of(u).any(func(n: String) -> bool:
+				if n == "Takedown Strike" and AiActRecorder.rules_epoch >= 199:
+					return not AiEv.core.limited_spent(true, PackedStringArray(u.unit_properties.get("limited_used", [])), n)
 				return not bool((u as GameUnit).unit_properties.get("takedown_bonus_used_%s" % n, false))):
 			return true
 		var src := (u as GameUnit).source_data as OPRApiClient.OPRUnit
