@@ -27,6 +27,8 @@ func _unit(pid: int, unit_name: String, models: int, at: Vector3) -> GameUnit:
 		spots.append(at + Vector3(0.04 * i, 0, 0))
 	var u := Boot.make_unit(self, pid, unit_name, spots)
 	_main.opr_army_manager.game_units[u.unit_id] = u
+	for m in u.models:   # the meta a real spawn sets; the wheel offers Remove only for a model it can name
+		(m as ModelInstance).node.set_meta("model_instance", m)
 	var rifle := OPRApiClient.OPRWeapon.new()   # an army-book profile: without one the core does not take the unit
 	rifle.name = "Rifle"
 	rifle.range_value = 24
