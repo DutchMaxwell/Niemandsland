@@ -34,10 +34,10 @@ func _spill_on_mates(sys: String, melee := false, seat := "H") -> void:
 	var squad := _t.unit(sys, 2, "Squad", 2, 1, 12.0, 0.0)
 	var mates := _t.unit(sys, 2, "Mates", 3, 1, 12.0, 3.0)
 	mates.models[0].properties["equipment"] = ["Musician"]
-	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1, 1])).is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1, 1, 1, 1])).is_true()   # the hit, the Squad's two saves, the Mates' two
 	assert_bool(await _t.start(a)).is_true()
-	var off_batch := func(e: Dictionary) -> void:
-		if str(e["text"]).begins_with("P1: "):
+	var off_batch := func(e: Dictionary) -> void:   # only now: thrown dice ignore the seed
+		if str(e["text"]).begins_with("P2 defends") and _t.count("Mates saves on") > 0:
 			SoloHarness.instant(_t.main, false)
 	_t.main.battle_log.entry_added.connect(off_batch)
 	var done := [false]

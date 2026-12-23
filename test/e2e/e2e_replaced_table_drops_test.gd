@@ -8,6 +8,7 @@ const OwnerResend := preload("res://test/support/owner_resend_harness.gd")
 const SAVE := "user://replaced_table.nml"
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const BOTH := [["load"], ["clear"]]
+const BOARD := {"id": "tiefwerk", "theme": "deepworks", "seed": 42, "version": 1, "digest": "cbcd64fada596527"}
 
 var _t: SkirmishTable
 
@@ -90,6 +91,37 @@ func test_the_ended_records_leave_with_the_table(how: String, test_parameters :=
 	ReplacedTable.note_ended_record(_t.main, {"grants_rule": "Furious", "spell": "Blessing"})
 	await _drop(how)
 	assert_array(ReplacedTable.ended_records(_t.main)).override_failure_message("records of the old table are kept").is_empty()
+
+
+## The other table's question card is open when the table goes: the card goes with it, and that is no answer: nothing is
+## sent, nothing changes, no line on the new table.
+func test_the_other_tables_question_closes_with_its_table(question: String, how: String, test_parameters := [
+		["rules", "load"], ["rules", "clear"], ["board", "load"], ["board", "clear"]]) -> void:
+	await _table("O")
+	if question == "rules":
+		ReplacedTable.receive_rules_proposal(_t.main, 2)
+	else:
+		await _t.table_feet(Vector2(4, 4))
+		_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+		assert_bool(_t.main.apply_generated_board(BOARD)).override_failure_message("no board on the table").is_true()
+		for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+			for model: ModelInstance in unit.models:
+				model.node.global_position.x = 40.0   # a new board is asked for only while nothing stands on the table
+		var rec := GeneratedBoard.resolve("tiefwerk", 913825)
+		rec["layout"] = str(_t.main.generated_board().get("layout", ""))
+		_t.net.command_received.emit("propose_new_board", {"board": rec}, 2)
+	await E2EBoot.settle(get_tree())
+	var cards := func() -> Array:
+		return _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion())
+	assert_int((cards.call() as Array).size()).override_failure_message("no question is open:\n" + _said()).is_equal(1)
+	var sent: int = _t.net.wire.size()
+	var said := _t.lines.size()
+	await _drop(how)
+	assert_array(cards.call()).override_failure_message("the old question is still open").is_empty()
+	assert_array(_t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool: return str(f["t"]).contains("rules") or str(f["t"]).contains("new_board"))) \
+		.override_failure_message("closing it answered the other table").is_empty()
+	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return l.contains("board stays") or l.contains("stay manual"))) \
+		.override_failure_message("closing it wrote a line").is_empty()
 
 
 ## The computer's action waits for its player's answer when the table is cleared: the question goes, one line says why the

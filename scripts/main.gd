@@ -11732,6 +11732,7 @@ func _solo_battleborn_recovery() -> void:
 		else:
 			# The owner rolls locally or online, with the visible fallback for an empty seat.
 			faces = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
+		if CoreActivation.left_behind(self, gu): return   # loaded over or cleared while its owner was asked
 		var recovered: bool = CoreActivation.rules_core().battleborn_recovered(PackedInt64Array(faces), target)
 		if recovered and radial_menu_controller != null:
 			radial_menu_controller.card_toggle_shaken(gu)
@@ -13362,6 +13363,7 @@ func _on_rules_proposal(from_peer: int) -> void:
 	var card := PromptCard.new("Turn on automatic rules?",
 		"%s asks to turn Rules automation on for both players. Both must agree." % _peer_display_name(from_peer),
 		"Agree", "Not now")
+	card.add_to_group(&"table_question")   # a replaced table takes its questions with it, unanswered
 	add_child(card)
 	_rules_agreement_card = card
 	_start_rules_agreement_timer()
@@ -16206,7 +16208,8 @@ func _on_load_replacing_table() -> void:
 	_vanguard = VanguardPlacement.new(self)
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_new_board_asked = {}   # and a late yes must lay no board over the new one,
-	_cancel_rules_proposal()   # nor switch it to Automatic
+	_cancel_rules_proposal()   # nor switch it to Automatic,
+	get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
 
 
 ## Load completed callback
@@ -19257,6 +19260,7 @@ func on_board_command(type: String, payload: Dictionary, from_peer: int) -> void
 		var rec: Dictionary = payload.get("board", {})
 		var card := PromptCard.new("Lay a new board?", "%s asks for a new board (%s). Both must agree; the board on the table goes." % [
 			_peer_display_name(from_peer), GeneratedBoard.code(rec)], "Agree", "Not now")
+		card.add_to_group(&"table_question")
 		add_child(card)
 		answer_new_board(bool(await card.answer(false)), rec, from_peer)
 	elif type == "confirm_new_board" and not _new_board_asked.is_empty():

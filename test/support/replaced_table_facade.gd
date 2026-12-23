@@ -55,3 +55,13 @@ static func vanguard(main: Node) -> RefCounted:
 ## True while the computer's side is taken: by an activation or by the Rapid Ambush beat.
 static func computer_busy(main: Node) -> bool:
 	return main._solo_ai_busy
+
+
+## The other table asks to turn Rules automation on.
+static func receive_rules_proposal(main: Node, from_peer: int) -> void:
+	main._on_rules_proposal(from_peer)
+
+
+## The round-start recovery rolls of every Shaken unit that has such a rule.
+static func battleborn_recovery(main: Node) -> void:
+	await main._solo_battleborn_recovery()
