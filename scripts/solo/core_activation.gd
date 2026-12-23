@@ -1596,6 +1596,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var max_us := 0
 	var r: Dictionary = {}
 	var probes := pending_choices(main, unit, transcript)
+	var declined: Array = []   # Resume a core-opened pick without recording a player answer.
 	var is_charge := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent" and int(e.get("kind", -1)) == AiDecision.Action.CHARGE)
 	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
 	var spot: Dictionary = {} if ai else (_sessions.get(unit.unit_id, {}) as Dictionary).get("spot_pick", {})
@@ -1620,8 +1621,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		# R5: the radial Spot's picks answer `spot_target:<bearer>` once an action is declared (the core rolls the spot in it).
 		var picks: Array = spot.keys().map(func(id: String) -> Dictionary: return {"t": "choice", "id": id, "option": spot[id]}) \
 			if declared else []
-		if not probes.is_empty() or not picks.is_empty():
-			inputs = transcript.duplicate() + picks
+		if not probes.is_empty() or not picks.is_empty() or not declined.is_empty():
+			inputs = transcript.duplicate() + picks + declined
 			for id in probes:
 				inputs.append({"t": "choice", "id": id, "option": ""})
 		var t0 := Time.get_ticks_usec()
@@ -1700,7 +1701,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				if interference:
 					_land_interference(main, cx, transcript, id, int(option))
 			elif AiActRecorder.rules_epoch >= 199 and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense"]:
-				transcript.append({"t": "choice", "id": id, "option": "auto"})   # A core-opened pick needs an explicit decline.
+				declined.append({"t": "choice", "id": id, "option": "auto"})
 			elif interference:
 				transcript.append({"t": "choice", "id": id, "option": "0"})   # O3: no answer is no interference; the core's static check wants the entry
 			continue

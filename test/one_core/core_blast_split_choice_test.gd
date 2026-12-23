@@ -46,9 +46,9 @@ func _tap(e: Dictionary) -> void:
 	_lines.append(str(e["text"]))
 
 
-func _unit(player: int, name: String, x_in: float, z_in: float, weapon: Dictionary) -> GameUnit:
-	var u := ParityTable._make_unit(_main, {"player": player, "name": name, "models": 2, "x_in": 0.0, "z_step_in": 0.0,
-		"quality": 2, "defense": 6, "tough": 1, "game_system": "gff", "faction_folder": "robot_legions", "rules": []}, weapon)
+func _unit(player: int, name: String, x_in: float, z_in: float, weapon: Dictionary, flying := false) -> GameUnit:
+	var u := ParityTable._make_unit(_main, {"player": player, "name": name, "models": 1 if flying else 2, "x_in": 0.0, "z_step_in": 0.0,
+		"quality": 2, "defense": 6, "tough": 1, "game_system": "gff", "faction_folder": "robot_legions", "rules": ["Flying"] if flying else []}, weapon)
 	for k in u.models.size():
 		(u.models[k] as ModelInstance).node.global_position = Vector3(x_in * INCH, 0, (z_in + k * 1.5) * INCH)
 	return u
@@ -56,16 +56,26 @@ func _unit(player: int, name: String, x_in: float, z_in: float, weapon: Dictiona
 
 ## The AI's Blast(3) shot at Squad (2 models) beside Mates (2 models, 1 in off): 1 hit -> 3 hits, 1 + 1 and one extra.
 ## `pick` answers the prompt ("mates" = Mates' key, "" = Automatic). Returns the core's Blast line.
-func _volley(pick: String) -> String:
+func _volley(pick: String, crossing := false) -> String:
 	var gun := {"name": "Mortar", "range_in": 24, "attacks": 1, "count": 1, "rules": ["Blast(3)"]}
-	var ai := _unit(2, "Gunner", 0.0, 0.0, gun)
-	var squad := _unit(1, "Squad", 12.0, 0.0, {})
-	var mates := _unit(1, "Mates", 12.0, 4.0, {})
+	if crossing:
+		AiActRecorder.rules_epoch = 199
+		gun.rules.append("Crossing Strike")
+	var ai := _unit(2, "Gunner", 0.0, 0.0, gun, crossing)
+	var x_in := 5.0 if crossing else 12.0
+	var squad := _unit(1, "Squad", x_in, 0.0, {})
+	var mates := _unit(1, "Mates", x_in, 4.0, {})
 	var h := CoreActivation.capture(_main, true)
+	var transcript := [{"t": "begin"}]
+	if crossing:
+		transcript.append({"t": "placed", "positions": [Vector3(10.0 * INCH, 0, 0)]})
+		transcript.append({"t": "intent", "kind": AiDecision.Action.RUSH})
+	else:
+		transcript.append({"t": "intent", "kind": 0, "shoot": squad.unit_id})
+	transcript.append({"t": "faces", "faces": [6]})   # the hit rides in the transcript: no seed decides the fixture
 	var done := [null]
 	var go := func() -> void:
-		done[0] = await CoreActivation.drive(_main, h, ai, [{"t": "begin"}, {"t": "intent", "kind": 0, "shoot": squad.unit_id},
-			{"t": "faces", "faces": [6]}], true)   # the hit rides in the transcript: no seed decides the fixture
+		done[0] = await CoreActivation.drive(_main, h, ai, transcript, true)
 	go.call()
 	var asked := false
 	var until := Time.get_ticks_msec() + 20000   # a time budget: the prompts wait on real-time pacing, not on frames
@@ -79,6 +89,11 @@ func _volley(pick: String) -> String:
 
 		await get_tree().process_frame
 	assert_bool(asked).override_failure_message("the owner was asked: %s" % [_lines]).is_true()
+	if crossing:
+		assert_that(done[0]).is_not_null()
+		if done[0] != null:
+			assert_str(done[0].step).is_equal("done")
+		assert_bool(transcript.any(func(e: Dictionary) -> bool: return e.t == "choice")).is_false()
 	# The table side of the spread (LANDING-INVARIANT find): Mates keeps on the table exactly the models the core left it.
 	var spill: Array = _lines.filter(func(l: String) -> bool: return l.begins_with("Blast: Mates takes "))
 	var unsaved := int(str(spill[0]).get_slice(" - ", 1).get_slice(" ", 0)) if not spill.is_empty() else 0
@@ -98,6 +113,12 @@ func test_the_owner_puts_the_extra_hit_on_its_other_unit(do_skip := not ClassDB.
 func test_automatic_keeps_the_extra_hit_on_the_target(do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
 	assert_str(await _volley("")).is_equal("Blast(3): 1 hit -> 2 on Squad, 1 on units within reach, 0 lost")
+
+
+@warning_ignore('unused_parameter')
+func test_automatic_finishes_a_crossing_strike_without_recording_an_answer(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	assert_str(await _volley("", true)).is_equal("Blast(3): 1 hit -> 2 on Squad, 1 on units within reach, 0 lost")
 
 
 func test_an_ai_owned_target_is_never_probed() -> void:
