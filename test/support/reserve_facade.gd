@@ -132,3 +132,11 @@ static func press_movement_cap(main: Node, mode: int) -> void:
 ## The radial menu's activation signal, as the table hears it for `gu`.
 static func human_activated(main: Node, gu: GameUnit) -> void:
 	await main._on_solo_human_activated(gu)
+
+
+static func start_round(main: Node, opener: int) -> void:
+	main._hotseat_start_round(opener)
+
+
+static func solo_round_start(main: Node, round_number: int) -> void:
+	main._solo_round_start(round_number)

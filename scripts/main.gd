@@ -324,6 +324,8 @@ var _rules_restored_in_sync := false
 const RULES_AGREEMENT_TIMEOUT := 30.0
 var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat Automatic table (plan 2.T2a)
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
+var _ambush_placing := 0   # Side named by the current arrival step, or zero between questions.
+var _ambush_generation := 0   # Suspended prompts must not resume on a replacement table.
 var second_wind_wait: Dictionary = {}        # the guest seat the host waits on for Second Wind (SecondWindPrompt)
 var _ambush_turn_timeout_s := 120.0         # 3.4b: tests shorten it; play never does
 var _ambush_turn_waited_s := 0.0            # the time the open question has had; asked again, it starts anew
@@ -3619,6 +3621,23 @@ func _hotseat_end_round() -> void:
 		network_manager.broadcast_turn_state(_hotseat_turn.side_on_turn)
 
 
+func _set_ambush_placing(slot: int) -> void:
+	if _ambush_placing == slot:
+		return
+	_ambush_placing = slot
+	if _online_turn_room() and _turn_is_host():
+		network_manager.send_command("ambush_placing", {"slot": slot}, 0)
+
+
+func _cancel_ambush() -> void:
+	_ambush_generation += 1
+	_ambush_turn_waiters.clear()
+	if not _arrival_pool_ids.is_empty():
+		_solo_deploy_ui_hide()
+		_solo_unlock_table()
+	_set_ambush_placing(0)
+
+
 ## Begin a hotseat round: the opener takes the turn (a wiped opener yields to the other side). The round-start beats
 ## run in the order the rules core names (`round_start_beats`), with the two-human arm of each: `_solo_round_start` is
 ## not reached on a table with no AI seat. Only the host of an online room gets here (the guest's growth tick rides
@@ -3629,6 +3648,7 @@ func _hotseat_start_round(opener: int) -> void:
 	if opener == TwoHumanTurn.NONE:
 		opener = _hotseat_turn.slot_a
 	var round_no: int = opr_army_manager.current_round
+	var generation := _ambush_generation
 	for beat in SoloController.round_start_beats():
 		match str(beat):
 			"growth":
@@ -3648,6 +3668,8 @@ func _hotseat_start_round(opener: int) -> void:
 					await _reinforcement_round_start(round_no)
 			_:
 				push_error("round start: the rules core named an unknown beat '%s'" % beat)
+		if generation != _ambush_generation:
+			return
 	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
 	_update_round_button()
 
@@ -3662,30 +3684,34 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int) -> void:
 	_ensure_solo_controller()   # step 2.4's geometry controller — a table that never attacked has none yet
 	if solo_controller == null or round_number < 1:   # round 1: Rapid Ambush only (#1719)
 		return
+	var generation := _ambush_generation
 	await _solo_mission_reserve_rolls(round_number)   # D8a: a roles mission's reserve dice; no-op otherwise
-	var saved_human: int = solo_controller.human_slot
-	var saved_ai: int = solo_controller.ai_slot
 	var last := 0
 	var passed := {}
-	while true:
+	while generation == _ambush_generation:
 		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
 		var step := _arrival_ask(round_number, opener, last, held, passed, 0, null, "hotseat")
 		var slot := int(step.get("slot", 0))
+		_set_ambush_placing(slot)
 		if slot == 0:
 			break
 		last = slot
-		# The real per-side prompt reuses the tested "human Ambush turn" with the controller's slots
-		# pointed at `slot` (its owner tray, its beacons, the other side as the enemy), restored after.
-		solo_controller.human_slot = slot
-		solo_controller.ai_slot = 3 - slot
 		var pool: Array = _arrival_ready_units(step, held[slot])
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
-		var placed := await _solo_ambush_human_turn(round_number, pool)
+		var placed := await _place_ambush_for(slot, round_number, pool)
 		passed[slot] = not placed.any(func(u: Variant) -> bool: return pool.has(u))
-	solo_controller.human_slot = saved_human
-	solo_controller.ai_slot = saved_ai
+
+
+## The shared table and the online owner use the same tray, beacons and enemy rings.
+func _place_ambush_for(slot: int, round_number: int, pool: Array) -> Array:
+	var controller := solo_controller
+	var saved_ai := controller.ai_slot
+	_solo_set_active_side(3 - slot)
+	_log_rule_event(BattleLog.Category.GENERAL,
+		"P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
+	var placed := await _solo_ambush_human_turn(round_number, pool)
+	if is_instance_valid(controller) and controller == solo_controller:
+		_solo_set_active_side(saved_ai)
+	return placed
 
 
 ## 3.4b: the slot this machine plays (the host's own side), for the Ambush handshake.
@@ -3714,20 +3740,20 @@ func _online_rapid_ambush_round_one() -> void:
 ## 3.4b: the host drives the round-start Ambush for each side, opener first. A side with no reserve is
 ## skipped at once; otherwise the owner is asked and the host waits with a bound (labelled auto-skip).
 func _online_ambush_arrivals(round_number: int, opener: int) -> void:
-	if not _online_turn_room() or not _turn_is_host():
-		return
-	if round_number < 1:   # round 1: only Rapid Ambush is ready (the core door's arrival window)
+	if not _online_turn_room() or not _turn_is_host() or round_number < 1:   # round 1: only Rapid Ambush is ready (the core door's arrival window)
 		return
 	_ensure_solo_controller()   # the geometry controller of an agreed room (a released AI seat took its own along)
+	var generation := _ambush_generation
 	if solo_controller != null:   # a roles mission's reserve dice (GF v3.6.0 p.26): the host rolls, the owner places
 		await _solo_mission_reserve_rolls(round_number)
 	var last := 0
 	var passed := {}
-	while solo_controller != null and opr_army_manager != null:
+	while generation == _ambush_generation and solo_controller != null and opr_army_manager != null:
 		# Read the room again after a local placement, a guest reply or a timeout.
 		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
 		var step := _arrival_ask(opr_army_manager.current_round, opener, last, held, passed, 0, null, "online")
 		var slot := int(step.get("slot", 0))
+		_set_ambush_placing(slot)
 		if slot == 0:
 			break
 		last = slot
@@ -3737,15 +3763,17 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 			continue
 		var offered := _arrival_ready_units(step, held[slot])
 		if slot == _local_slot():
-			await _online_ambush_owner_turn({"round": round_number, "slot": slot})
+			await _place_ambush_for(slot, round_number, offered)
 		else:
 			_ambush_turn_waiters[slot] = false
 			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": slot}, peer)
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for P%d — Ambush (round %d)" % [slot, round_number], true)
 			_ambush_turn_waited_s = 0.0
-			while not bool(_ambush_turn_waiters.get(slot, false)) and _ambush_turn_waited_s < _ambush_turn_timeout_s:
+			while not _ambush_turn_waiters.get(slot, true) and _ambush_turn_waited_s < _ambush_turn_timeout_s and _solo_peer_for_slot(slot) != 0:
 				await get_tree().create_timer(0.1).timeout
+				if generation != _ambush_generation:
+					return
 				_ambush_turn_waited_s += 0.1
 			var answered := bool(_ambush_turn_waiters.get(slot, false))
 			_ambush_turn_waiters.erase(slot)
@@ -3768,18 +3796,13 @@ func _online_ambush_owner_turn(payload: Dictionary) -> void:
 		return
 	var slot := int(payload.get("slot", 0))
 	var round_number := int(payload.get("round", 0))
-	var saved_human: int = solo_controller.human_slot
-	var saved_ai: int = solo_controller.ai_slot
+	var generation := _ambush_generation
 	var held: Array = _arrival_held_of(slot)
 	var pool: Array = _arrival_ready_units(_arrival_ask(round_number, slot, 0, {slot: held}, {}), held)
-	solo_controller.human_slot = slot
-	solo_controller.ai_slot = 3 - slot
 	if not pool.is_empty():
-		_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
-		await _solo_ambush_human_turn(round_number, pool)
-	solo_controller.human_slot = saved_human
-	solo_controller.ai_slot = saved_ai
-	if network_manager != null:
+		_set_ambush_placing(slot)
+		await _place_ambush_for(slot, round_number, pool)
+	if generation == _ambush_generation and network_manager != null:
 		network_manager.send_command("ambush_turn_done", {"slot": slot}, 0)
 
 
@@ -11278,6 +11301,7 @@ func _solo_round_start(round_number: int) -> void:
 		return
 	if solo_controller != null:
 		solo_controller.reset_round_claims()   # albtraum v2: the overkill ledger never outlives a round
+	var generation := _ambush_generation
 	for beat in SoloController.round_start_beats():
 		match str(beat):
 			"growth":
@@ -11291,6 +11315,8 @@ func _solo_round_start(round_number: int) -> void:
 					if slot != 0:
 						_solo_set_active_side(slot)
 					await _solo_alternate_ambush_arrivals(round_number)
+					if generation != _ambush_generation:
+						return
 			"reinforcement":   # the core's arrivals, losses and AI withdrawals
 				await _reinforcement_round_start(round_number)
 			_:
@@ -11671,7 +11697,10 @@ func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
 func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	if solo_controller == null or table == null or opr_army_manager == null or not _turn_is_host():
 		return
+	var generation := _ambush_generation
 	await _solo_mission_reserve_rolls(round_number)   # D8a: a roles mission's reserve dice; no-op otherwise
+	if generation != _ambush_generation:
+		return
 	var human_is_ai: bool = solo_ai_slots.has(solo_controller.human_slot)
 	var w: float = table.table_size.x * 0.3048
 	var d: float = table.table_size.y * 0.3048
@@ -11687,9 +11716,12 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	var passed := {}
 	var last := 0
 	while true:
+		if generation != _ambush_generation:
+			return
 		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
 		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator, AiActRecorder.rules_epoch)
 		var slot := int(step.get("slot", 0))
+		_set_ambush_placing(slot)
 		if _scenario_mode:
 			lesson_placement_turn.emit("ambush", slot, round_number, Array(step.get("ready", [])))
 		if slot == 0:
@@ -11866,7 +11898,10 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 	# NML-1089: never open on top of an unresolved volley. In the maintainer's round-2 log this
 	# question — and its ANSWER — landed between "Custodian Brothers saves on 6+" and the defender's
 	# dice, so the reserve step interleaved with a shot that had not been resolved yet.
+	var generation := _ambush_generation
 	await _solo_await_resolution_idle("Ambush arrival")
+	if generation != _ambush_generation:
+		return []
 	var distance := func(unit: GameUnit) -> String:
 		return ">%d\"" % roundi(float(SoloController.arrival_rings_of(unit)["ring_m"]) / SoloController.INCHES_TO_METERS)
 	var outcome: Array = []
@@ -11889,12 +11924,14 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 			round_number, ", ".join(names), beacon_hint],
 		"✓ Unit placed", func() -> void: outcome.append("placed"),
 		"None this round — keep waiting", func() -> void: outcome.append("wait"))
-	while outcome.is_empty() and is_inside_tree():
+	while outcome.is_empty() and is_inside_tree() and is_instance_valid(_solo_deploy_ui) and _solo_deploy_ui.visible:
 		await get_tree().process_frame
+		if generation != _ambush_generation:
+			return []
+	_solo_unlock_table()
+	_solo_deploy_ui_hide()
 	if outcome.is_empty():
-		_solo_unlock_table()
-		_solo_deploy_ui_hide()
-		return []   # left the tree (End Battle) — the arrival step unwinds
+		return []   # A lost prompt passes this side like a skip.
 	var placed: Array = []
 	if str(outcome[0]) == "placed":
 		var presence := _solo_reserve_table_presence()
@@ -11909,8 +11946,6 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 					(pe["unit"] as GameUnit).get_name(), int(pe["on"]), int(pe["total"])])
 			else:
 				_solo_show_toast("No new reserve unit detected on the table — place it first, then ✓")
-			_solo_unlock_table()
-			_solo_deploy_ui_hide()
 			return await _solo_ambush_human_turn(round_number, pool)
 		for g in placed:   # D8a: a mission reserve's own zone and gates - warned, the placement stands (ruling 29.11.)
 			var broken := _solo_reserve_arrival_violation([g])
@@ -11940,8 +11975,6 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 			_solo_warn_ambush_proximity(gu, was_mission)
 	elif battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL, "Your Ambush reserve keeps waiting this round", false)
-	_solo_unlock_table()
-	_solo_deploy_ui_hide()
 	return placed
 
 
@@ -14999,6 +15032,7 @@ func _on_network_failed() -> void:
 
 
 func _on_network_disconnected() -> void:
+	_cancel_ambush()
 	SecondWindPrompt.close(self)
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
@@ -16083,6 +16117,7 @@ func _on_save_completed(path: String) -> void:
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table() -> void:
+	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
 	_solo_deploy_ui_hide()
@@ -16319,11 +16354,16 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		# broadcasts sync_round_advance for the guests to apply.
 		if _online_turn_room() and _turn_is_host() and payload is Dictionary:
 			_do_next_round(int((payload as Dictionary).get("round", 0)))
-	elif type == "request_ambush_turn" and payload is Dictionary:
+	elif type == "ambush_placing" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
+		var slot := int(payload.get("slot", 0))
+		if slot in [0, 1, 2] and slot != _ambush_placing:
+			_cancel_ambush()
+			_ambush_placing = slot
+	elif type == "request_ambush_turn" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
+		var generation := _ambush_generation
 		await save_manager.restore_settled()   # asked again on a rejoin: the host's table is still being built here
-		# 3.4b: the host asked THIS machine (the owner) to run its own Ambush prompt; the bare call
-		# starts the coroutine, which answers with ambush_turn_done when done.
-		_online_ambush_owner_turn(payload)
+		if generation == _ambush_generation:
+			_online_ambush_owner_turn(payload)
 	elif type.begins_with("second_wind_") and payload is Dictionary:
 		SecondWindPrompt.on_command(self, type, payload, _from_peer)
 	elif type == "ambush_turn_done" and payload is Dictionary:
@@ -16433,6 +16473,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	# #673 co-op: late joiners adopt the host's (broadcast-synced) AI-slot designation on join.
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
+	state["ambush_placing"] = _ambush_placing
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and not _roll_off.result.is_empty() and opr_army_manager.is_deployment_phase():
 		state["roll_off"] = _roll_off.result   # a late or rejoining guest sees the dice and the winner, not the button
@@ -16510,6 +16551,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	var restore_gen: int = await save_manager.begin_restore()
 
 	_end_play_on_replaced_table()
+	_ambush_placing = int(state.get("ambush_placing", 0))
 	# Clear current objects (broadcast=false to avoid clearing host's objects)
 	object_manager.clear_all_objects(false)
 
