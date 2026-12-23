@@ -5539,12 +5539,12 @@ mod tests {
         assert_eq!(refused(&[at(3.0), Input::Exited], "Fleet"), 3, "the exit comes first");
     }
 
-    /// A unit that was aboard at its Start stands where it left its transport, and its joined Hero does: a Pierce spell with 12" range
+    /// A unit that was aboard at its Start stands where it left its transport, and its joined Hero does: a Pierce spell with 24" range
     /// cast 8" away gets no bonus for the way to the army tray. Not below 199, and not for a wrong number of models.
     #[test]
     fn after_the_exit_the_board_has_the_unit_where_it_stands() {
         let (mut st, mut statics) = bolt_board(2, &["AP(1)", "Pierce"], 3);
-        statics[0].spells[0].range_in = 12.0;
+        statics[0].spells[0].range_in = 24.0;
         let near = [st.positions[0].clone(), vec![[0.0, 0.0, -2.0 * INCHES_TO_METERS]]].concat();
         (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
         (st.positions[0], st.positions[1]) = (vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.0]], vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.1]]);
