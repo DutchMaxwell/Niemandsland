@@ -144,7 +144,7 @@ func test_a_computer_action_that_waits_for_its_player_leaves_the_loaded_game_alo
 		["shot"], ["charge"], ["card"]]) -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	var foe := _t.unit("gf", 2, "Foe", 1, 12, 6.0 if action == "charge" else 14.0, 0.0,
-		{"name": "Weapon", "range_in": 0 if action == "charge" else 24, "attacks": 6, "count": 1, "rules": []})
+		{"name": "Weapon", "range_in": 0 if action == "charge" else 24, "attacks": 8, "count": 1, "rules": []})   # real dice: no wound is rare
 	foe.unit_properties["quality"] = 2
 	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0, {}, ["Versatile Defense"] if action == "card" else [])
 	mine.unit_properties["defense"] = 6
