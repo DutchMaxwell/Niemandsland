@@ -426,3 +426,51 @@ fn a_rule_that_is_always_on_is_used_up_by_a_strike_back_and_by_a_counter() {
     }
     assert!(stayed.is_empty(), "it counts and is not used up: {stayed:?}");
 }
+
+/// A joined Hero and its unit share a lent rule (`mods::sync_lent`): whichever of them carries the record, the same turns use it
+/// up, and with a record on both, both go. Every rule the books lend. Below 199 the Hero's record stays, as it was recorded.
+#[test]
+fn a_lent_rule_goes_for_the_unit_and_its_joined_hero_alike() {
+    let (mut wrong, mut used) = (Vec::new(), 0);
+    for (rule, books) in lent_by_the_books() {
+        let Some((system, faction)) = books.keys().next().filter(|_| !rule.is_empty()) else { continue };
+        for (n, turn) in TURNS.iter().enumerate() {
+            let left = |on: &[usize], epoch: u32| {
+                let (st, _) = run(&table((*system, faction), &[], &["Hero"], epoch), "", Turn { epoch, ..*turn }, |st| {
+                    (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+                    (st.positions[1], st.command_epoch) = (vec![[0.0, 0.0, -2.0 * IN2M]], epoch);
+                    on.iter().for_each(|&u| place(st, u, grant(&rule)));
+                });
+                [0, 1].map(|u| st.buffs[u].len())
+            };
+            let unit = left(&[0], NEW)[0];
+            used += 1 - unit;
+            if (left(&[1], NEW), left(&[0, 1], NEW)) != ([0, unit], [unit; 2]) {
+                wrong.push(format!("{rule}, turn {n}: {unit} left on the unit, on its Hero {:?}, on both {:?}", left(&[1], NEW), left(&[0, 1], NEW)));
+            }
+            if !turn.own && left(&[1], NEW - 1) != [0, 1] {
+                wrong.push(format!("{rule}, turn {n}: gone from the Hero below 199"));
+            }
+        }
+    }
+    assert!(wrong.is_empty() && used > 20, "{used} used up, {wrong:#?}");
+}
+
+/// The step after a volley is offered with the Hero's record too: the table hears of it, and the next activation ends the offer.
+#[test]
+fn an_offered_step_names_the_record_on_the_joined_hero() {
+    let table = table(("gf", "machine_cults"), &[], &["Hero"], NEW);
+    let volley = Turn { by_hand: true, ..TURNS[0] };
+    let mut before = table.1.clone();
+    let (offered, _) = run(&table, "", volley, |st| {
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+        st.positions[1] = vec![[0.0, 0.0, -2.0 * IN2M]];
+        place(st, 1, grant("Hit & Run Shooter"));
+    });
+    before.buffs[1] = offered.buffs[1].clone();
+    let hero = crate::activation::delta_of(&before, &offered).into_iter().find(|d| d.key == "ah").map_or(0, |d| d.buffs_offered.len());
+    assert_eq!((hero, offered.buffs[1].len()), (1, 1), "offered, and it stays while the offer is open");
+    let mut next = offered.clone();
+    crate::lent::end_offers(&mut next, 0);
+    assert_eq!((next.buffs[1].len(), next.step_offered.len()), (0, 0), "the unit starts again");
+}

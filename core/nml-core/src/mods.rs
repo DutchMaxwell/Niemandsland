@@ -879,12 +879,16 @@ pub fn spend_once_except(
     state: &mut State, i: usize, roles: &[Role], melee: bool, keep: impl Fn(&LiveMod) -> bool,
 ) {
     let host = state.attached_to[i];
+    // From 199 the roles that are read on the whole joined unit (`chain_grant`, `sync_lent`) are used up on its heroes too.
+    let shared = rule_on(state.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     // CAST-O7: a record this activation's casts or pre-attack beats placed is marked spent here (`State::cast_buffs`, `State::beat_buffs`).
     let track = !state.cast_buffs.is_empty() || !state.beat_buffs.is_empty();
-    for u in [Some(i), host].into_iter().flatten() {
+    for u in chain(state, i) {
+        let own = u == i || Some(u) == host;
         let mut gone: Vec<LiveMod> = Vec::new();
         state.buffs[u].retain(|r| {
-            let spend = r.once && roles.iter().any(|&role| matches(r, role, melee)) && !keep(r);
+            let goes = |role: &Role| matches(r, *role, melee) && (own || shared && matches!(role, Role::Grant | Role::GrantVs | Role::RangeVs));
+            let spend = r.once && roles.iter().any(goes) && !keep(r);
             if spend && track {
                 gone.push(r.clone());
             }
@@ -935,14 +939,19 @@ pub fn place(state: &mut State, i: usize, record: LiveMod) {
     sync_lent(state, i);
 }
 
+/// The unit `i` belongs to, then its joined heroes.
+pub fn chain(state: &State, i: usize) -> Vec<usize> {
+    let host = state.attached_to[i].unwrap_or(i);
+    std::iter::once(host).chain(state.attached[host].iter().copied()).collect()
+}
+
 /// Moves `i`, its host and the joined heroes to the entries that carry exactly the rules their records lend now
 /// (`Profiles::lend`). Called where such a record comes or goes; a table without lent entries is left alone.
 pub fn sync_lent(state: &mut State, i: usize) {
     if !state.profiles.has_lent_entries() {
         return;
     }
-    let host = state.attached_to[i].unwrap_or(i);
-    let chain: Vec<usize> = std::iter::once(host).chain(state.attached[host].iter().copied()).collect();
+    let chain = chain(state, i);
     let rules: std::collections::BTreeSet<&str> = chain.iter().flat_map(|&u| &state.buffs[u])
         .filter(|r| !r.attackers && r.scope.is_empty() && !r.grants_rule.is_empty())
         .map(|r| crate::rules::movement_rule_base_name(&r.grants_rule)).collect();
