@@ -46,3 +46,8 @@ static func answer_from(main: Node, peer: int, pid: int, unit_id: String) -> voi
 ## The newest toast text, shown or already faded.
 static func last_toast(main: Node) -> String:
 	return main._solo_toast.text if main._solo_toast != null else ""
+
+
+## A Re-Deployment answer as the other machine's `redeploy_step` delivers it.
+static func remote_answer(main: Node, step: Dictionary, from_peer: int) -> void:
+	main._redeploy_setup.apply_remote(main, step, from_peer)

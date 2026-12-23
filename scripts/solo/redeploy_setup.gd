@@ -116,6 +116,7 @@ func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 	if sender != pid or (not unit_id.is_empty() and (unit == null or int(unit.unit_properties.get("player_id", 0)) != pid)):
 		push_warning("[Network] Dropped a Re-Deployment answer from peer %d for player %d" % [from_peer, pid])
 		return
+	if _answers.has([pid, unit_id]): return   # delivered twice: a unit is deployed again once, a side passes once
 	_build(main)
 	_apply(main, pid, unit_id)
 	if not main.network_manager.is_local_ready():

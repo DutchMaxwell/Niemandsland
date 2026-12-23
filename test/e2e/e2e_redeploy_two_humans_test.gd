@@ -118,6 +118,21 @@ func test_a_figure_still_falling_is_not_moved(timeout := 120000) -> void:
 	assert_bool(_playing()).override_failure_message("the side passed: the game starts").is_true()
 
 
+## A step delivered twice (this room code has seen double delivery) takes one turn only.
+func test_an_answer_delivered_twice_takes_one_turn(timeout := 120000) -> void:
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var friend := _unit(1, "Friend", Vector3(-0.3, 0, 0.3))
+	_unit(2, "Enemy", Vector3(0.3, 0, 0))
+	var step := {"pid": 1, "unit": friend.unit_id}
+	Setup.remote_answer(_main, step, 1)
+	Setup.remote_answer(_main, step, 1)
+	assert_int(_count("Re-Deployment: P1 removes Friend")).is_equal(1)
+	_answer = false
+	await _press_start()
+	assert_int(_asked.size()).override_failure_message("the side still has its second unit").is_equal(1)
+	assert_bool(_playing()).is_false()
+
+
 func test_a_manual_table_starts_at_once(timeout := 120000) -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
