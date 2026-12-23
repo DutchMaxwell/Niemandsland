@@ -1400,7 +1400,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         // "Once": the move used the speed spell the unit carried, so the same spell cast now is a new one, no second of the same.
         let used = late_speed_spell(statics, state, unit, t, seams.rules_epoch)
-            .and_then(|(u, spell)| moved.buffs[u].iter().position(|b| b.once && *b.name == *spell).map(|i| (u, i, moved.buffs[u].remove(i))));
+            .and_then(|(u, spell)| moved.buffs[u].iter().position(|b| *b.name == *spell).map(|i| (u, i, moved.buffs[u].remove(i))));
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
             ActStep::Done { state: mut s, mut lines, landings, unported, revived, reanimation_skip, volley_fired } => {

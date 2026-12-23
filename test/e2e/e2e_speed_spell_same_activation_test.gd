@@ -41,10 +41,14 @@ func _ready_seer(sys: String, seat: String, cast: bool, joined := false) -> void
 
 
 func _six() -> void:
+	_face(6)
+
+
+func _face(face: int) -> void:
 	for s in range(1, 1000):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = s
-		if rng.randi_range(1, 6) == 6:
+		if rng.randi_range(1, 6) == face:
 			_t.main.seed_tray_rng(s)
 			return
 
@@ -115,3 +119,59 @@ func test_a_speed_spell_after_the_move_waits_for_the_next_one(sys: String, seat:
 func test_a_joined_hero_speeds_its_squad() -> void:
 	await _ready_seer("aof", "H", true, true)
 	assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
+
+
+## `caster` casts the speed spell on the unit that moves, the die shows `face`; nobody boosts.
+func _cast_by(caster: GameUnit, face: int) -> void:
+	var sys := str(_mover.unit_properties["game_system"])
+	var done := [false]
+	var run := func() -> void:
+		_face(face)
+		await SoloHarness.cast(_t.main, _mover, SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1]), [_mover], caster)
+		done[0] = true
+	run.call()
+	while not done[0]:
+		for n in _t.main.get_children():
+			if n is InterferenceDialog and not n.is_queued_for_deletion():
+				for c in n.get_children():
+					if c is PromptCard:
+						(c as PromptCard).resolve(0)
+		await _t.main.get_tree().process_frame
+
+
+## A squad and its joined Hero are both casters and cast the SAME speed spell, one before the move and one after it: the move uses
+## the first, the second waits for the next move. A second cast that fails leaves nothing to wait, the End spends the first.
+@warning_ignore("unused_parameter")
+func test_the_same_speed_spell_before_and_after_the_move(sys: String, face: int, test_parameters := [
+		["gf", 6], ["aof", 6], ["gf", 1]]) -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var price := int(SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1])["threshold"])
+	_seer = _t.unit(sys, 1, "Seer", 1, 3, -20.0, 0.0, {}, ["Caster(2)"])
+	_mover = _t.unit(sys, 1, "Guard", 2, 1, -20.0, 2.5, {}, ["Caster(2)"])
+	_foe = _t.unit(sys, 2, "Foe", 1, 3, 28.0, 0.0)
+	EquipmentDistributor.attach_hero_to_unit(_seer, _mover)
+	for u: GameUnit in [_seer, _mover]:
+		u.unit_properties["faction_folder"] = SPELLS[sys][0]
+		u.casts_current = price
+	assert_bool(await _t.start(_mover)).is_true()
+	await _cast_by(_seer, 6)
+	assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
+	await _cast_by(_mover, face)
+	await _t.end(_mover)
+	var log := "\n".join(_t.lines)
+	var lands := int(face == 6)
+	assert_array([_seer.casts_current, _mover.casts_current]).override_failure_message(log).is_equal([0, 0])
+	var consumed := "\"%s\" on Guard is consumed (applies once)" % SPELLS[sys][1]
+	assert_int(_t.count("%s on Guard: the move used the first, this one counts for the next one" % SPELLS[sys][1])).override_failure_message(log).is_equal(lands)
+	assert_int(_t.count(consumed)).override_failure_message(log).is_equal(1 - lands)
+	assert_int(_speed_records()).override_failure_message(log).is_equal(lands)
+	if lands == 0:
+		return
+	assert_bool(await _t.start(_foe)).is_true()
+	await _t.end(_foe)
+	await _t.main._do_next_round(1)
+	assert_bool(await _t.start(_mover)).is_true()
+	assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
+	await _t.end(_mover)
+	assert_int(_t.count(consumed)).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_int(_speed_records()).is_equal(0)
