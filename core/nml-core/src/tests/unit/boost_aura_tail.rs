@@ -1527,7 +1527,7 @@ use super::*;
     fn highborn_stamps_its_own_charge_mod() {
         assert_eq!(
             quickfast_bands("highborn_unit", CURRENT_RULES_EPOCH),
-            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(2.0), ..Default::default() })
+            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(2.0) })
         );
         assert_eq!(
             quickfast_bands("plain_high_elf_fleets", CURRENT_RULES_EPOCH),
@@ -1719,7 +1719,7 @@ use super::*;
         );
         assert_eq!(
             quickfast_bands("highborn_boost_unit", CURRENT_RULES_EPOCH),
-            Some(Bands { advance: 4.0, rush: 4.0, charge: Some(6.0), ..Default::default() }),
+            Some(Bands { advance: 4.0, rush: 4.0, charge: Some(6.0) }),
             "at 199 Highborn's +2 is Charge, never Rush"
         );
         assert_eq!(
