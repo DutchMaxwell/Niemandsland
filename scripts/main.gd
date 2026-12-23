@@ -326,6 +326,7 @@ var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
 var _ambush_placing := 0   # Side named by the current arrival step, or zero between questions.
 var _ambush_hosting := false   # The transport clears is_host before it announces a disconnect.
+var _solo_round_generation := -1   # Only the current table can hold a round open.
 var _ambush_generation := 0   # Suspended prompts must not resume on a replacement table.
 var second_wind_wait: Dictionary = {}        # the guest seat the host waits on for Second Wind (SecondWindPrompt)
 var _ambush_turn_timeout_s := 120.0         # 3.4b: tests shorten it; play never does
@@ -3474,6 +3475,7 @@ func _solo_engine_automatic() -> bool:
 ## Step 2.T2a: the side on turn on a hotseat Automatic table (two humans, no AI seat). P1 opens the
 ## first round until TwoHumanTurn records an activation.
 func _hotseat_side_on_turn() -> int:
+	if _solo_round_generation == _ambush_generation: return 0
 	if _hotseat_turn == null or _hotseat_turn.side_on_turn == TwoHumanTurn.NONE:
 		return 1
 	return _hotseat_turn.side_on_turn
@@ -3530,6 +3532,7 @@ func _on_turn_state_received(slot: int) -> void:
 		if not _turn_is_host() and network_manager != null \
 				and network_manager.has_method("take_remote_turn_pending_replies"):
 			var pending := int(network_manager.take_remote_turn_pending_replies())
+			_apply_turn_token(0 if slot == 0 and pending < 0 else 1)   # A final zero has a reply count.
 			if pending >= 0:
 				_solo_pending_replies = pending
 			if network_manager.has_method("take_remote_turn_ai_took_last_activation"):
@@ -3557,7 +3560,8 @@ func hotseat_turn_refusal(slot: int) -> String:
 
 
 func _seat_refusal(slot: int) -> Dictionary:
-	return CoreActivation.rules_core().seat_refusal(_solo_engine_automatic(), _hotseat_side_on_turn(), slot, _ambush_placing)
+	var turn := _hotseat_side_on_turn()
+	return CoreActivation.rules_core().seat_refusal(turn == 0 or _solo_engine_automatic(), turn, slot, _ambush_placing)
 
 
 ## Record an activation by `slot` and hand the turn to the other side (TwoHumanTurn, TAIL-aware).
@@ -11341,6 +11345,7 @@ func _solo_round_start(round_number: int) -> bool:
 	if solo_controller != null:
 		solo_controller.reset_round_claims()   # albtraum v2: the overkill ledger never outlives a round
 	var generation := _ambush_generation
+	_solo_round_generation = generation
 	for beat in SoloController.round_start_beats():
 		match str(beat):
 			"growth":
@@ -11360,6 +11365,8 @@ func _solo_round_start(round_number: int) -> bool:
 				await _reinforcement_round_start(round_number)
 			_:
 				push_error("round start: the rules core named an unknown beat '%s'" % beat)
+		if generation != _ambush_generation: return false
+	_solo_round_generation = -1
 	return generation == _ambush_generation
 
 
@@ -13044,6 +13051,7 @@ func _on_remote_round_advanced() -> void:
 	if network_manager != null and network_manager.has_method("take_remote_round_start_state"):
 		start_state = network_manager.take_remote_round_start_state()
 	if start_state.has("ai_took_last_activation"):
+		if _online_ai_room(): _apply_turn_token(0)
 		_solo_ai_took_last_activation = bool(start_state["ai_took_last_activation"])
 
 
@@ -16226,6 +16234,7 @@ func _on_load_completed(object_count: int) -> void:
 		# The file already has the new round and refreshed units. Finish the round-boundary
 		# cleanup (including spell expiry) without advancing or awarding caster points again.
 		_on_solo_round_advanced(pending_round)
+		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
 		await _solo_start_round_and_open()
 	elif reply != null:
 		await _solo_pump(reply)

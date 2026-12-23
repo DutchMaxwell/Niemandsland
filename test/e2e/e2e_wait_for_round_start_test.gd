@@ -121,3 +121,73 @@ func test_next_round_waits_and_sends_the_opener(
 		assert_array(_turns()).is_equal([0, 1])
 	assert_bool(await t.start(u)).is_true()
 	t.main.radial_menu_controller.card_cancel_activation(u)
+
+
+func test_solo_waits_for_recovery_after_advancing_or_loading(
+	resume: bool,
+	online: bool,
+	interrupt: String,
+	test_parameters := [
+		[false, false, ""],
+		[true, false, ""],
+		[true, true, ""],
+		[false, false, "load"],
+		[true, true, "disconnect"]
+	]
+) -> void:
+	var u := await _board("O" if online else "S")
+	if online:
+		SoloHarness.start(t.main, [3], 1)
+	RoundHarness.set_ai_took_last(t.main, true)
+	SoloHarness.instant(t.main, false)
+	var rolls := []
+	t.main.dice_roller_control.roll_started.connect(func() -> void: rolls.append(1))
+	if resume:
+		t.main.opr_army_manager.current_round = 2
+		t.main.opr_army_manager.rule_state["pending_round_start"] = 2
+		SoloHarness.finish_load(t.main)
+	else:
+		ReserveFacade.next_round(t.main)
+	assert_array(rolls).has_size(1)
+	if online:
+		assert_array(_turns()).is_equal([0])
+		assert_int(RoundHarness.hotseat_side_on_turn(t.main)).is_equal(0)
+	if interrupt == "disconnect":
+		t.net.active = false
+		t.net.is_host = false
+		RoundHarness.network_disconnected(t.main)
+	await _closed(u)
+	SoloHarness.instant(t.main)
+	await ReserveFacade.next_round(t.main)
+	assert_int(t.count(WAIT)).is_equal(2)
+	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
+	if interrupt == "load":
+		RedeployFacade.load_replaces_table(t.main)
+		assert_str(t.main.hotseat_turn_refusal(1)).is_empty()
+	t.main.dice_roller_control.roll_finnished.emit(6)
+	if online and interrupt.is_empty():
+		assert_array(_turns()).is_equal([0, 1])
+	assert_bool(await t.start(u)).is_true()
+	t.main.radial_menu_controller.card_cancel_activation(u)
+
+
+func test_guest_of_a_coop_game_waits_for_the_host(
+	resume: bool,
+	disconnect: bool,
+	test_parameters := [[false, true], [false, false], [true, false]]
+) -> void:
+	var u := await _board("O")
+	SoloHarness.start(t.main, [3], 1)
+	t.net.is_host = false
+	if resume:
+		t.net.sync_turn_state(0)
+	else:
+		t.net.sync_round_advance(true)
+	await _closed(u)
+	if disconnect:
+		t.net.active = false
+		RoundHarness.network_disconnected(t.main)
+	else:
+		t.net.sync_turn_state(0 if resume else 1, 0, true)
+	assert_bool(await t.start(u)).is_true()
+	t.main.radial_menu_controller.card_cancel_activation(u)
