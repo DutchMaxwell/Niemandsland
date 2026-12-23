@@ -274,52 +274,43 @@ func test_hotseat_shot_breathes_once(timeout := 240000) -> void:
 	await _breath_once("hotseat", "shot")
 
 
-## The beat of a core call that was NOT taken: a Charge selector at the End (the core's End refuses it, the old door ends the
-## activation). One-core-beats DOOR-2b (OD-B1): no table Mend - one "resolve by hand" line names Mend for the players.
-## RED: a table Mend call back at the human activation door -> "Mend: Healer heals".
-func test_an_end_the_core_did_not_take_names_mend_for_the_players(timeout := 240000) -> void:
-	_seat("hotseat")
-	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
-	var patient: ModelInstance = _unit(1, "Ally", 1.0, [], "battle_brothers", 6).models[0]
-	patient.wounds_current = 1
-	_unit(2, "Foe", 12.0, [], "battle_brothers")
+## The beat of a core call that was NOT taken: a move under Charge farther than a Rush goes (Rapid Charge) that makes no charge,
+## the move limit enforced (the core refuses this End, the door ends the activation). One-core-beats DOOR-2b (OD-B1): no table
+## beat - one "resolve by hand" line names it for the players. RED: `hold_beats` says nothing -> no by-hand line.
+func _end_not_taken(seat: String) -> void:
+	_seat(seat)
+	var was := GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = true
+	var bearer := _unit(1, "Breather", 0.0, ["Breath Attack", "Rapid Charge"], "alien_hives")
+	_unit(1, "Second", -3.0, [], "alien_hives")
+	var foe := _unit(2, "Foe", 19.0, [], "battle_brothers", 3)   # in reach of a breath from where the move stops
+	foe.is_activated = true
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
-	assert_bool(await E2EBoot.start_activation(_main, healer)).is_true()
-	_main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
-	await _main.radial_menu_controller._toggle_activation({"game_unit": healer})
+	assert_bool(await E2EBoot.start_activation(_main, bearer)).is_true()
+	await SkirmishTable.over(self, _main, _runner).walk(bearer, 15.0, 0.0, CoreActivation.CAP_CHARGE)
+	assert_float((bearer.models[0] as ModelInstance).node.global_position.x / 0.0254).is_equal_approx(15.0, 0.1)
+	await _main.radial_menu_controller._toggle_activation({"game_unit": bearer})
 	await E2EBoot.settle(get_tree(), 8)
 	_main.battle_log.entry_added.disconnect(tap)
-	assert_bool(CoreActivation.resolved_by_core(_main, healer)).override_failure_message("no core call answered done").is_false()
-	assert_bool(healer.is_activated).is_true()
-	assert_int(_count(lines, func(l: String) -> bool: return l.begins_with("Mend: Healer heals"))).override_failure_message(
-		"the table's Mend ran\n%s" % "\n".join(lines)).is_equal(0)
-	assert_int(_count(lines, func(l: String) -> bool: return l.begins_with("Healer: resolve Mend by hand"))).override_failure_message(
-		"no resolve-by-hand line\n%s" % "\n".join(lines)).is_equal(1)
+	GraphicsSettings.enforce_movement_limit = was
+	var text := "\n".join(lines)
+	assert_bool(CoreActivation.resolved_by_core(_main, bearer)).override_failure_message("the core took this End\n%s" % text).is_false()
+	assert_bool(bearer.is_activated).is_true()
+	assert_int(_count(lines, func(l: String) -> bool: return l.begins_with("Breath Attack: Breather "))).override_failure_message(
+		"the table's beat ran\n%s" % text).is_equal(0)
+	assert_int(_count(lines, func(l: String) -> bool: return l.begins_with("Breather: resolve Breath Attack by hand"))).override_failure_message(
+		"no resolve-by-hand line\n%s" % text).is_equal(1)
+
+
+func test_an_end_the_core_did_not_take_names_its_beat_for_the_players(timeout := 240000) -> void:
+	await _end_not_taken("hotseat")
 
 
 ## The same in the solo seat (the alternation branch of the human activation door).
-func test_a_solo_end_the_core_did_not_take_names_mend_for_the_players(timeout := 240000) -> void:
-	_seat("solo")
-	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
-	var patient: ModelInstance = _unit(1, "Ally", 1.0, [], "battle_brothers", 6).models[0]
-	patient.wounds_current = 1
-	_unit(2, "Foe", 12.0, [], "battle_brothers")
-	var lines: Array = []
-	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
-	_main.battle_log.entry_added.connect(tap)
-	assert_bool(await E2EBoot.start_activation(_main, healer)).is_true()
-	_main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
-	await _main.radial_menu_controller._toggle_activation({"game_unit": healer})
-	await E2EBoot.settle(get_tree(), 8)
-	_main.battle_log.entry_added.disconnect(tap)
-	assert_bool(CoreActivation.resolved_by_core(_main, healer)).override_failure_message("no core call answered done").is_false()
-	assert_bool(healer.is_activated).is_true()
-	assert_int(_count(lines, func(l: String) -> bool: return l.begins_with("Mend: Healer heals"))).override_failure_message(
-		"the table's Mend ran\n%s" % "\n".join(lines)).is_equal(0)
-	assert_int(_count(lines, func(l: String) -> bool: return l.begins_with("Healer: resolve Mend by hand"))).override_failure_message(
-		"no resolve-by-hand line\n%s" % "\n".join(lines)).is_equal(1)
+func test_a_solo_end_the_core_did_not_take_names_its_beat_for_the_players(timeout := 240000) -> void:
+	await _end_not_taken("solo")
 
 
 ## The mark: the round of the combat unit, kept through an un-mark and a re-mark of the same round and through the Cancel of

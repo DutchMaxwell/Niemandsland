@@ -25,6 +25,8 @@ pub fn facets_dict(f: &Facets) -> VarDictionary {
     d.set("bane_tough3_low", f.bane_tough3_low);
     d.set("bane_shaken_low", f.bane_shaken_low);
     d.set("bane_def56_low", f.bane_def56_low);
+    if f.bane_tough9_low > 0 { d.set("bane_tough9_low", f.bane_tough9_low); }
+    if f.bane_def46_low > 0 { d.set("bane_def46_low", f.bane_def46_low); }
     d
 }
 
@@ -50,6 +52,8 @@ pub fn facets_of(d: &VarDictionary) -> Facets {
         bane_tough3_low: int("bane_tough3_low"),
         bane_shaken_low: int("bane_shaken_low"),
         bane_def56_low: int("bane_def56_low"),
+        bane_tough9_low: int("bane_tough9_low"),
+        bane_def46_low: int("bane_def46_low"),
     }
 }
 
