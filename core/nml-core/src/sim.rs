@@ -16459,7 +16459,13 @@ fn resolve_with(
     }
     let pi_s = state.roster.profile[si];
     let mut next = state.clone();
-    let was_shaken = next.shaken[si];
+    let mut was_shaken = next.shaken[si];
+    if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let root = next.attached_to[si].unwrap_or(si);
+        was_shaken = std::iter::once(root)
+            .chain(next.attached[root].iter().copied())
+            .any(|m| next.alive[m] > 0 && next.shaken[m]);
+    }
     let mut sc = Scratch::default();
     // #816 PR 2 — the activation-start latch clear (main.gd:17456's erase).
     next.teleport_used[si] = false;
@@ -17081,7 +17087,8 @@ fn resolve_with(
     // the move-through attacks), so none of it runs again here.
     // Falling (3.6 skirmish p.15): a unit whose model fell ends its activation - no cast, pre-attack beat or attack follows.
     let fell = dice.as_ref().is_some_and(|(_, shot)| shot.falls.iter().any(|f| f.0 == si));
-    let beats = !dice.as_ref().is_some_and(|(tray, _)| tray.paid_beats()) && !fell;
+    let beats = !dice.as_ref().is_some_and(|(tray, _)| tray.paid_beats()) && !fell
+        && !(was_shaken && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS));
     let cast_wounds_before_su = wounds_left(&next, si);
     let cast_wounds_before_tu = ci.map_or(0, |t| wounds_left(&next, t));
     // `Input::Casts`: the activation's casts alone stop right after this slot, the table runs the rest (no `finish_activation`).
