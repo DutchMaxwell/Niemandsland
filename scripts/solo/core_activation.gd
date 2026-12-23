@@ -4856,6 +4856,31 @@ static func attack_pending(main) -> bool:
 	return true
 
 
+## A standalone result can outlive the activation that caused it. Track the whole
+## resolution, including guest rolls and their fallback on disconnect.
+static var _pending_results: Dictionary[RefCounted, String] = {}
+
+
+static func _await_result(label: String, resolve: Callable) -> Dictionary:
+	var key := RefCounted.new()
+	_pending_results[key] = label
+	var result: Dictionary = await resolve.call()
+	_pending_results.erase(key)
+	return result
+
+
+## A move requested by the current rule must still reach its own drag checks.
+static func result_pending(main, drag: GameUnit = null) -> bool:
+	if drag != null and (replacing(drag) or main._arrival_pool_ids.has(main._solo_combat_unit(drag).unit_id)):
+		return false
+	if attack_pending(main):
+		return true
+	if _pending_results.is_empty():
+		return false
+	main._show_toast("Finish the %s first." % _pending_results.values()[0])
+	return true
+
+
 ## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
 ## the table snapshots at begin_activation, as the `paid` entry's `wounds_start`; the core counts the wounds the unit took since
 ## from its own board. {} = no snapshot.
@@ -6260,6 +6285,7 @@ static func reset_all(main) -> void:
 	if main != null and main.save_manager != null:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): a reset (a load) ends the activation on the save side too
 	_announced.clear()
+	_pending_results.clear()
 	_ending.clear()   # step 69
 	_charging = null
 	_shooting = null
@@ -6802,7 +6828,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		_hold_effect(main, unit, true, "no_tray", "no dice tray"); return {}
 	var reg = main.opr_army_manager.regiments.get(unit.unit_id) if main.opr_army_manager != null else null
 	var ai: bool = main._solo_is_ai_unit(unit)
-	var r: Dictionary = await _step_effect(main, unit, true, {
+	var r: Dictionary = await _await_result("Dangerous terrain test", _step_effect.bind(main, unit, true, {
 		"dice": dice, "wreck": bool(opts.get("wreck", false)),
 		"unstable": bool(opts["unstable"]) if opts.has("unstable") else (main.solo_controller != null and main.solo_controller.take_unstable_cause(unit)),
 		"cite": OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
@@ -6811,7 +6837,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
 		"walked": opts.get("walked", {}),
-	}, main._roller_label(unit), opts.get("session", {}))
+	}, main._roller_label(unit), opts.get("session", {})))
 	if str(r.get("step", "")) == "done":
 		dangerous_core_runs += 1
 		var w := int(r.get("wounds_landed", 0))
@@ -6858,6 +6884,10 @@ static func run_surprise(main, unit: GameUnit) -> Dictionary:
 			pending[member] = delta
 	if pending.is_empty():
 		return {}
+	return await _await_result("Surprise Attack", _run_surprise.bind(main, unit, pending))
+
+
+static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictionary:
 	var hold := func(reason: String, text: String) -> void:
 		for bearer in pending:
 			_land_surprise(main, bearer, pending[bearer])
@@ -6924,12 +6954,12 @@ static func run_surprise(main, unit: GameUnit) -> Dictionary:
 static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
 	if unit == null: return {}
 	var ai: bool = main._solo_is_ai_unit(unit)
-	var r: Dictionary = await _step_effect(main, unit, false, {
+	var r: Dictionary = await _await_result("morale test", _step_effect.bind(main, unit, false, {
 		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
 		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
 		"land": true, "human_owner": not morale_wound_probes(main, unit).is_empty(),
-	}, str(opts.get("owner", main._roller_label(unit))))
+	}, str(opts.get("owner", main._roller_label(unit)))))
 	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
 	return r
