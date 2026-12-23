@@ -4722,8 +4722,10 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 			return false   # the core cannot take the Auto move: the caller's free roll says why
 	else:
 		mode = human_shot_mode(main, attacker)
+	# An owed Dangerous test comes first (an Auto move's too): the volley list below would read it as all 1s.
+	if not await ground_test(main, attacker):
+		return true   # nobody is left: nothing is shot, the test said so and ended the activation
 	var t := _tape(main, attacker, s)
-	# An Auto move's Dangerous test is not paid here: `_run_player_intent` leaves it to this shot (one test, end morale).
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s)
 	_shooting = attacker

@@ -10808,6 +10808,8 @@ func _solo_split_or_attack(attacker: GameUnit, target: GameUnit, melee: bool) ->
 ## The attack after the split-fire answer: cancelled = no shot at all (nothing rolled, the activation stays open),
 ## a split = the second-target pick, else the one attack.
 func _solo_attack_after_split_choice(attacker: GameUnit, target: GameUnit, melee: bool, choice: Dictionary) -> void:
+	if bool(choice.get("gone", false)):
+		return   # nobody is left to shoot: the Dangerous test said so
 	if bool(choice.get("cancel", false)):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Shot cancelled — %s has not acted" % attacker.get_name())
@@ -10850,6 +10852,9 @@ func _solo_split_fire_offer_names(attacker: GameUnit, target_a: GameUnit) -> Arr
 
 
 func _solo_offer_split_fire(attacker: GameUnit, target_a: GameUnit) -> Dictionary:
+	# v3.6.1 Dangerous Terrain: an owed test is rolled before the shot is declared, so the weapon list read below is exact.
+	if not await CoreActivation.ground_test(self, attacker):
+		return {"gone": true}
 	if _solo_batch or DisplayServer.get_name() == "headless":
 		return {"split": false}
 	# Release-pass find: the split ask must not open when NO second legal target exists —
