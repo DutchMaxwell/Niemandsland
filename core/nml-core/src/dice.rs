@@ -29,6 +29,8 @@ use crate::activation::{CastInput, ConsolidatePlan};
 #[cfg(test)]
 use crate::combat::modified_hit_target;
 pub(crate) mod versatile_defense;
+mod feat;
+pub use feat::Feat;
 use crate::acts::{rule_on, EPOCH_73_V36};
 use crate::combat::{
     cond_ap_why, cond_met, conditional_ap_bonus, conditional_ap_bonus_vs, covered_defense, deadly_multiplier, fortified_ap, guarded_defense, hit_ev, CondApTarget,
