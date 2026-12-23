@@ -43,6 +43,7 @@ const SHAPES := {
 	"wound_alloc:*:*:melee:selfdestruct": {"scenario": "melee_alloc_selfdestruct", "seats": ["solo", "hotseat", "online"]},
 	"takedown_model:*:*": {"scenario": "takedown", "seats": ["solo", "hotseat", "online"]},
 	"takedown_model:*:*:melee": {"scenario": "takedown_melee", "seats": ["solo", "hotseat", "online"]},
+	"takedown_model:*:*:cast:*": {"scenario": "cast_model_pick", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*": {"scenario": "post_melee", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*:step": {"scenario": "defender_step", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*:target": {"scenario": "defender_target", "seats": ["solo", "hotseat", "online"]},
@@ -70,7 +71,6 @@ const KNOWN_GAPS := {
 		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
 		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
-	"takedown_model:*:*:cast:*": {"scenario": "", "why": "the table probe for model-targeted spells follows in part 2. Until then the core picks automatically"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
@@ -260,6 +260,13 @@ func _probe(scenario: String) -> Dictionary:
 				"targets": [mark.unit_id]}]
 			return {"ids": CoreActivation.pending_choices(_main, mystic, t),
 				"want": "wound_alloc:%s:%s:cast:0" % [mystic.unit_id, mark.unit_id]}
+		"cast_model_pick":
+			var mystic := _unit(1, "Mystic", 0.0, {"rules": ["Caster(2)"]})
+			var mark := _unit(2, "Mark", 12.0)
+			var t := [{"t": "begin"}, {"t": "cast", "seq": 0, "caster": mystic.unit_id, "open": false, "pools": [],
+				"targets": [mark.unit_id]}]
+			return {"ids": CoreActivation.pending_choices(_main, mystic, t),
+				"want": "takedown_model:%s:%s:cast:0" % [mystic.unit_id, mark.unit_id]}
 		"effect_alloc":
 			var victim := _unit(1, "Victim", 6.0)
 			return {"ids": CoreActivation.pending_choices(_main, victim, [{"t": "begin"}, {"t": "effect"}]),
