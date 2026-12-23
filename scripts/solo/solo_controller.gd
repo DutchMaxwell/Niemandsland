@@ -7787,11 +7787,11 @@ var _redeploy_done: bool:
 ## Packs each row's geometry, its recorded zone (when stored) and the unit's profile only: `regiment` is the movement-tray
 ## layout, not a rule; the row's rule facts (Scout, Strider/Flying, skirmish, carrier and cap) come from the core door
 ## `redeploy_unit_facts`, and the core picks each side's zone (first recorded non-Scout row, else the full table).
-func redeployment_pass(first_side: int = 1) -> Array:
+func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = {}) -> Array:
 	var out: Array = []
-	if _redeploy_done or army_manager == null or (is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
+	if (limit < 0 and _redeploy_done) or army_manager == null or (is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
 		return out
-	_redeploy_done = true
+	_redeploy_done = _redeploy_done or limit < 0   # one unit at a time (the player's alternation) may ask again
 	var half := _table_half_extents()
 	var ai_slots: Array = difficulty_by_slot.keys() if not difficulty_by_slot.is_empty() else [ai_slot]
 	var zones := [[-half.x, -half.y, half.x * 2.0, half.y * 2.0], [-half.x, -half.y, half.x * 2.0, half.y * 2.0]]
@@ -7814,7 +7814,8 @@ func redeployment_pass(first_side: int = 1) -> Array:
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
 			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit),
 			"re_deploy": int(facts["hero_index"]) >= 0 and ai_slots.has(pid),
-			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2}
+			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2,
+			"re_deployed": done.has(unit.unit_id)}
 		if _deploy_zone_of.has(unit):
 			var z: Rect2 = _deploy_zone_of[unit]   # the unit's recorded zone; a Scout's is its band
 			row["zone"] = [z.position.x, z.position.y, z.size.x, z.size.y]
@@ -7825,6 +7826,8 @@ func redeployment_pass(first_side: int = 1) -> Array:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
 	var q := {"units": rows, "zones": zones, "objectives": marks, "first_side": first_side if first_side == 2 else 1,
 		"table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048], "rules_epoch": AiActRecorder.rules_epoch}
+	if limit >= 0:
+		q["limit"] = limit
 	var res: Dictionary = core.call("deploy_redeploy", JSON.stringify(q, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
 	if res.is_empty():
 		push_error("NmlCore.deploy_redeploy refused Re-Deployment: %s" % str(core.call("last_error")))

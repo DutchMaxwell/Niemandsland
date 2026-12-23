@@ -22,7 +22,9 @@
 //! this .so exists) finds it; if it does not, the class simply does not exist
 //! and `BattleSim.core_enabled()` is false — the GDScript path runs unchanged. Nothing in the game calls this class unless NML_CORE=1.
 
+use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Once, OnceLock};
 
 use godot::prelude::*;
 
@@ -199,6 +201,55 @@ pub struct NmlCore {
     dice_stream: Option<Gd<godot::classes::RandomNumberGenerator>>,
 }
 
+/// The file whose presence says a folder holds the rule files (`assets/solo/rules_mechanics_<system>.json`).
+const RULES_PROBE_FILE: &str = "assets/solo/rules_mechanics_gf.json";
+
+/// Where an instance reads the rule files from when nobody called `set_repo_root`: `env` (`$NML_CORE_REPO`), else
+/// `staged` (`CoreAssets.root()`), else `res`. In an export `res://` globalizes to "" (the files are inside the pack,
+/// which Rust cannot read), so `staged` has to come before it.
+fn default_root(env: String, staged: impl FnOnce() -> String, res: impl FnOnce() -> String) -> String {
+    if !env.is_empty() {
+        return env;
+    }
+    let dir = staged();
+    if dir.is_empty() { res() } else { dir }
+}
+
+/// `CoreAssets.root()`, asked once per process: it copies the rule files out of the pack before it answers.
+/// Empty when the script is not there (a host project without the game's scripts).
+fn staged_root() -> String {
+    static STAGED: OnceLock<String> = OnceLock::new();
+    STAGED
+        .get_or_init(|| {
+            godot::classes::ResourceLoader::singleton()
+                .load("res://scripts/solo/core_assets.gd")
+                .and_then(|mut script| script.call("root", &[]).try_to::<GString>().ok())
+                .map(|dir| dir.to_string())
+                .unwrap_or_default()
+        })
+        .clone()
+}
+
+#[cfg(test)]
+mod default_root_tests {
+    use super::default_root;
+
+    fn none() -> String {
+        String::new()
+    }
+
+    #[test]
+    fn an_export_reads_the_staged_folder_because_res_is_empty_there() {
+        assert_eq!(default_root(none(), || "/staged/".into(), none), "/staged/");
+    }
+
+    #[test]
+    fn the_environment_wins_and_res_is_the_last_resort() {
+        assert_eq!(default_root("/repo".into(), || "/staged/".into(), || "/res/".into()), "/repo");
+        assert_eq!(default_root(none(), none, || "/res/".into()), "/res/");
+    }
+}
+
 fn registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
     nml_core::rules::Entry {
         primitive: entry.get("primitive").and_then(|v| {
@@ -213,8 +264,8 @@ fn registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
 #[godot_api]
 impl NmlCore {
     /// Where `assets/solo/rules_mechanics_<system>.json` and
-    /// `spells_mechanics_<system>.json` are read from. Default: `$NML_CORE_REPO`,
-    /// else `ProjectSettings.globalize_path("res://")`. Must be set before the
+    /// `spells_mechanics_<system>.json` are read from. Default: `default_root`
+    /// (`$NML_CORE_REPO`, else the folder `CoreAssets` staged them into). Must be set before the
     /// first capture; changing it drops the profile cache.
     #[func]
     fn set_repo_root(&mut self, path: GString) {
@@ -2280,14 +2331,19 @@ impl NmlCore {
         out
     }
 
+    #[func]
+    fn carries_command(&self, system: GString, rules: PackedStringArray, rules_epoch: i64) -> bool {
+        let rules: Vec<String> = rules.as_slice().iter().map(|r| r.to_string()).collect();
+        nml_core::rules::carries_command(&system.to_string(), &rules, rules_epoch as u32)
+    }
+
     /// Ruling D16 (CMD-ROUNDTRIP CR3): the default command-group picks the table writes into a unit at game start - empty
     /// unless a unit of `system` with `rules` carries a command group; else the two nearest living friendly units of
     /// `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres), ties by key. `at` = the unit's model centre.
     /// The rule itself is `rules::default_command_picks_of`; this only converts.
     #[func]
-    fn default_command_picks(&self, system: GString, rules: PackedStringArray, player: i64, at: Vector2, others: VarArray) -> PackedStringArray {
-        let rules: Vec<String> = rules.as_slice().iter().map(|r| r.to_string()).collect();
-        if !nml_core::rules::carries_command(&system.to_string(), &rules) {
+    fn default_command_picks(&self, system: GString, rules: PackedStringArray, player: i64, at: Vector2, others: VarArray, rules_epoch: i64) -> PackedStringArray {
+        if !self.carries_command(system, rules, rules_epoch) {
             return PackedStringArray::new();
         }
         let others: Vec<(String, i64, bool, [f64; 2])> = others.iter_shared().filter_map(|v| {
@@ -6414,17 +6470,21 @@ impl NmlCore {
     }
 
     fn root(&mut self) -> String {
-        if self.repo_root.is_none() {
-            let env = std::env::var("NML_CORE_REPO").unwrap_or_default();
-            self.repo_root = Some(if env.is_empty() {
-                godot::classes::ProjectSettings::singleton()
-                    .globalize_path("res://")
-                    .to_string()
-            } else {
-                env
-            });
+        let root = self.repo_root.get_or_insert_with(|| {
+            default_root(
+                std::env::var("NML_CORE_REPO").unwrap_or_default(),
+                staged_root,
+                || godot::classes::ProjectSettings::singleton().globalize_path("res://").to_string(),
+            )
+        });
+        let root = root.clone();
+        // Never silent: without the files every rule question answers empty, which reads like "no such rule".
+        if self.reg.is_none() && !Path::new(&root).join(RULES_PROBE_FILE).is_file() {
+            self.last_error = format!("rule files not readable under '{root}': rule questions answer empty");
+            static SAID: Once = Once::new();
+            SAID.call_once(|| godot_error!("NmlCore: {}", self.last_error));
         }
-        self.repo_root.clone().unwrap()
+        root
     }
 
     /// Builds (or reuses) the profile table, roster and static closure for the

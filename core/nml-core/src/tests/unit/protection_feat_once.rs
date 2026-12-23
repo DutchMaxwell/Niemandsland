@@ -3,7 +3,7 @@ use super::*;
 /// #2613 — Protection Feat is once per game. A Protection Feat unit (real aof/saurians entry: Regeneration
 /// primitive, 5+, `uses_per_game` 1) takes two volleys in one game; from `EPOCH_75_TABLE_FIXES` the second one
 /// draws no Feat dice, at 74 both roll. The asserts read the roll record, never the faces.
-fn pf_unit(epoch: u32) -> (UnitStatic, crate::state::Profile) {
+pub(super) fn pf_unit(epoch: u32) -> (UnitStatic, crate::state::Profile) {
     let profile = crate::state::Profile {
         cost: 0,
         unit_id: "pf".into(), name: "Warriors".into(), quality: 3, defense: 3, tough: 1,
@@ -19,7 +19,7 @@ fn pf_unit(epoch: u32) -> (UnitStatic, crate::state::Profile) {
     (UnitStatic::build_for(&mut reg, &profile, epoch), profile)
 }
 
-fn pf_state(profile: crate::state::Profile) -> crate::state::State {
+pub(super) fn pf_state(profile: crate::state::Profile) -> crate::state::State {
     let plain = r#"{"round":0,"rounds_total":1,"units":{"pf":{"player":1,"alive":1,"activated":false,"shaken":false,"fatigued":false,"in_cover":false,"aircraft":false,"dormant":false,"dormant_models":0,"dormant_wounds":[],"casts":0,"morale_bonus":0,"ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":1.0,"positions":[[0.0,0.0,0.0]],"wounds":[1],"radii":[0.0254],"mods":{},"mods_base":{},"attached":[],"attached_to":""}}}"#;
     let mut index = std::collections::HashMap::new();
     index.insert("pf".to_string(), 0);
@@ -145,4 +145,92 @@ fn the_next_attack_estimate_gives_no_save_for_a_spent_feat() {
     let rifle = [ShootProfile { range: 24, ..Default::default() }];
     let wounds = crate::combat::shoot_ev(&rifle, &[0], &[8], &att, &def, 12.0);
     assert!((wounds - 4.0 / 3.0).abs() < 1e-9, "eight shots at Defense 3+ after the Feat: {wounds}");
+}
+
+fn paired_wounds(epoch: u32, sys: &str, robot: bool, active: bool, boost: bool) -> Ctx {
+    let (_, mut p) = pf_unit(epoch);
+    let (book, name, rules) = if robot {
+        ("robot_legions", "Oath-U7X1", ["Self-Repair", "Protection Feat"])
+    } else {
+        ("volcanic_dwarves", "Berserker Guards", ["Regeneration", "Grounded Protection Aura"])
+    };
+    p.name = name.into();
+    p.faction_folder = book.into();
+    p.game_system = sys.into();
+    p.special_rules = rules.map(String::from).to_vec();
+    let us = UnitStatic::build_for(&mut Registries::new(&repo_root()), &p, epoch);
+    let mut st = pf_state(p);
+    let statics = std::slice::from_ref(&us);
+    if robot && !active { crate::sim::spend_protection_feat(statics, &mut st, 0, true, epoch); }
+    st.in_cover[0] = !robot && active;
+    if boost {
+        st.buffs[0].push(crate::mods::LiveMod {
+            grants_rule: "Enhanced Self-Repair".into(), name: "Enhanced Self-Repair".into(), scope: "".into(),
+            attackers: false, once: true, game: false, hit_mod: 0, casting_mod: 0, morale_mod: 0,
+            ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+        });
+    }
+    crate::sim::ctx_live(crate::sim::ctx_of(&us, &st, 0), statics, &st, 0, false, epoch)
+}
+
+fn check_pair(sys: &str, robot: bool) {
+    for e in [198, 199] {
+        for active in [false, true] {
+            let def = paired_wounds(e, sys, robot, active, false);
+            let mut tray = crate::dice::Tray::supplied(vec![vec![1], vec![6]]);
+            let mut rolls = vec![];
+            let wounds = crate::dice::ignore_batch(1, 0, 0, &def, "Unit", &mut tray, &mut rolls);
+            let both = e == 199 && active;
+            let single = if robot && !active { 6 } else { 5 };
+            let targets = if both { vec![5, if robot { 6 } else { 5 }] } else { vec![single] };
+            assert_eq!(rolls.iter().map(|r| r.target).collect::<Vec<_>>(), targets,
+                "{sys} {e} {active} {:?} {:?} {:?}", def.regen_groups, def.regen_names, tray.all_lines());
+            assert_eq!(wounds, i64::from(!both));
+            if e == 199 && robot && !active {
+                assert!(!def.bypass_skips_ignore());
+                let p = ShootProfile { bypass_regen: true, ..Default::default() };
+                let plain = Ctx { regeneration: false, ..def };
+                let expected = crate::combat::hit_ev(&p, false, &plain) * (5.0 / 6.0);
+                assert!((crate::combat::hit_ev(&p, false, &def) - expected).abs() < 1e-9);
+            }
+            if both {
+                let mut partial = crate::dice::Tray::supplied(vec![vec![6, 1], vec![6]]);
+                rolls.clear();
+                assert_eq!(crate::dice::ignore_batch(2, 0, 0, &def, "Unit", &mut partial, &mut rolls), 0);
+                assert_eq!(rolls[0].faces, [6, 1]);
+                assert_eq!(rolls[1].faces, [6]);
+                for bypass in [false, true] {
+                    let keep = if robot { 5.0 / 9.0 } else if bypass { 2.0 / 3.0 } else { 4.0 / 9.0 };
+                    let p = ShootProfile { bypass_regen: bypass, ..Default::default() };
+                    let plain = Ctx { regeneration: false, ..def };
+                    let expected = crate::combat::hit_ev(&p, false, &plain) * keep;
+                    assert!((crate::combat::hit_ev(&p, false, &def) - expected).abs() < 1e-9);
+                    let f = crate::spell::Facets { ignores_regen: bypass, ..Default::default() };
+                    let expected = crate::spell::spell_damage_ev(1, &plain, &f) * keep;
+                    assert!((crate::spell::spell_damage_ev(1, &def, &f) - expected).abs() < 1e-9);
+                }
+                let names = if robot { ["Protection Feat", "self-repair"] } else { ["regeneration", "Grounded Protection"] };
+                for n in names {
+                    assert!(tray.all_lines().iter().any(|l| l.text.contains(&format!("rolls 1 {n} die"))));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn distinct_rolls_protection_feat_and_self_repair() {
+    for sys in ["gf", "gff"] {
+        check_pair(sys, true);
+        let boosted = paired_wounds(199, sys, true, true, true);
+        let mut tray = crate::dice::Tray::supplied(vec![vec![1], vec![5]]);
+        let mut rolls = vec![];
+        assert_eq!(crate::dice::ignore_batch(1, 0, 0, &boosted, "Unit", &mut tray, &mut rolls), 0);
+        assert_eq!(rolls.iter().map(|r| r.target).collect::<Vec<_>>(), [5, 5]);
+    }
+}
+
+#[test]
+fn distinct_rolls_grounded_protection_and_regeneration() {
+    for sys in ["aof", "aofs"] { check_pair(sys, false); }
 }

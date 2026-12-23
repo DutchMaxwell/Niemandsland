@@ -405,6 +405,8 @@ var _lesson_return_view: Callable
 var _solo_resuming_reply := false
 var _solo_ai_busy: bool = false              # an AI activation chain is running (guards re-entry)
 var _solo_game_finished: bool = false        # summary shown after SOLO_GAME_ROUNDS — no further auto-advance
+var _result_panel: CanvasLayer = null
+var _match_words := ""                       # the shown result; online it rides the full-state push to a guest who rejoins
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
 var _solo_ai_banner: Label = null            # non-blocking "NACHTMAHR is taking its turn…" banner during the tail
 var _solo_dream_overlay: Control = null      # centred "NACHTMAHR dreams…" + spinner while the AI computes
@@ -809,6 +811,7 @@ func _ready() -> void:
 	# #1719: a cleared table (Clear Table, a remote clear, a load) keeps no AI queue of the last game.
 	opr_army_manager.armies_cleared.connect(_solo_drop_ai_queues)
 	opr_army_manager.armies_cleared.connect(_solo_drop_mission_state.bind("the table was cleared"))   # …nor its mission
+	opr_army_manager.armies_cleared.connect(func() -> void: _solo_game_finished = false)   # …nor its result (a guest's clear too)
 
 	# Set army_manager reference on SaveManager for GameUnit serialization
 	save_manager.army_manager = opr_army_manager
@@ -1478,6 +1481,7 @@ func _solo_ensure_playing_phase() -> void:
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"The battle begins — NACHTMAHR deploys its remaining units", true)
+		_redeploy_setup.skipped(self)
 	if opr_army_manager != null and opr_army_manager.has_method("start_game") \
 			and "game_phase" in opr_army_manager and int(opr_army_manager.game_phase) == 0:
 		_solo_log_scout_deployment()
@@ -1495,8 +1499,8 @@ func _solo_ensure_playing_phase() -> void:
 
 
 ## Re-Deployment at the game-start transition: the rules core re-places the AI side's units (up to two, alternating,
-## the side that activates next first: round 1's opener, the roll-off winner); a human army holding the rule is told
-## what the player may do by hand - the game does not judge the player's re-deployment yet.
+## the side that activates next first: round 1's opener, the roll-off winner). Against a player the two sides answered
+## before the start, at the deployment gate (`redeploy_setup.gd`), and this pass has nothing left to do.
 func _solo_run_redeployment(opener: int = 0) -> void:
 	if solo_controller == null:
 		return
@@ -1511,22 +1515,6 @@ func _solo_run_redeployment(opener: int = 0) -> void:
 			_log_rule_event(BattleLog.Category.MOVEMENT,
 				"Re-Deployment: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [
 				(rd["unit"] as GameUnit).get_name(), float(rd["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(rd["unit"] as GameUnit))], true)
-	if battle_log != null and opr_army_manager != null and not solo_ai_slots.has(solo_controller.human_slot):
-		var carrier_name := ""
-		for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
-			var gu := u as GameUnit
-			if gu != null and gu.get_alive_count() > 0 and not (gu.has_method("is_attached") and gu.is_attached()):
-				var hero_index := int((ClassDB.instantiate("NmlCore") as Object).call("redeploy_carrier", BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)["hero_index"])
-				var living: Array = gu.get_attached_heroes().filter(func(h): return h != null and h.get_alive_count() > 0)
-				if hero_index >= 0 and living.size() >= hero_index:
-					carrier_name = (gu if hero_index == 0 else living[hero_index - 1]).get_name()
-					break
-		if carrier_name != "":
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				("Re-Deployment (%s): you may now remove up to two of your units from the table, any units, and deploy them "
-				+ "again (the book: players alternate one unit at a time, %s first; the AI has already placed its own). "
-				+ "Move them by hand - the game does not check this yet.")
-				% [carrier_name, "the AI" if first == solo_controller.ai_slot else "you"], false)
 
 
 ## Rapid Ambush (army-book: "Counts as having Ambush, but may be deployed at the start of any round,
@@ -3292,7 +3280,8 @@ func _solo_lesson_verdict() -> String:
 	return "Draw"
 
 
-func _finish_match_once() -> void:
+## `guest_words`: a guest runs no round end, it stops on the host's result and shows the host's words (`match_over`).
+func _finish_match_once(guest_words := "") -> void:
 	if _solo_game_finished:
 		return
 	if _scenario_mode:
@@ -3313,9 +3302,11 @@ func _finish_match_once() -> void:
 		CoreActivation.close_session(self, unit.unit_id)
 	if unit_dock != null:
 		unit_dock.refresh_presented()
-	if _solo_alternation_active():
-		_update_round_button()
-	_solo_show_game_summary()
+	_update_round_button()
+	if guest_words.is_empty():
+		_solo_show_game_summary()
+	else:
+		_open_result(guest_words, func() -> void: pass)
 
 
 ## End-of-game summary (goal 003 P2): after SOLO_GAME_ROUNDS the match ends — NmlCore.mission_winner
@@ -3407,8 +3398,17 @@ func _solo_show_game_summary() -> void:
 		if scored_by_vp else ""
 	if not survivors.is_empty():
 		obj_block = survivors + "\n\n"
-	GameOverPanel.open(self, "%d rounds played.\n\n%s%s%s" % [_solo_total_rounds(), obj_block, vp_block, verdict],
+	_open_result("%d rounds played.\n\n%s%s%s" % [_solo_total_rounds(), obj_block, vp_block, verdict],
 		_maybe_prompt_for_evaluation_sharing)
+	if _online_turn_room():
+		network_manager.send_command("match_over", {"text": _match_words}, 0)
+
+
+func _open_result(words: String, on_closed: Callable) -> void:
+	_match_words = words
+	if is_instance_valid(_result_panel):
+		_result_panel.free()   # a guest who rejoins with the panel still open reads it once
+	_result_panel = GameOverPanel.open(self, words, on_closed)
 
 
 func _maybe_prompt_for_evaluation_sharing() -> void:
@@ -10882,19 +10882,33 @@ func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
 	return {"split": true, "names": picked, "rest": rest}
 
 
-## one-core-beats 6.1: human owner picks Precision Tag target(s) (`tag_target:<bearer>`):
-## 1 checked stacks X tokens; 2..X checked spreads 1 each; Cancel ("Automatic") keeps auto.
+## one-core-beats 6.1: human owner picks Precision Tag / Precision Target / Piercing Tag target(s)
+## (`tag_target:<bearer>`): Precision Tag and Piercing Tag stack X on one checked enemy or spread
+## 1 each over 2..X; Precision Target puts one flat token on each checked enemy; Cancel ("Automatic") keeps auto.
 ## Retreating Strike also uses this card for one enemy. Its automatic pick is the nearest.
 func _solo_ask_tag_target(bearer: GameUnit, options: Array, retreat := false) -> String:
 	var has_max := not options.is_empty() and str(options[0]).begins_with("max:")
 	var max_pick := maxi(1, int(str(options[0]).get_slice(":", 1))) if has_max else 1
 	var targets: Array = options.slice(1) if has_max else options
 	var bname := bearer.get_name() if bearer else "This unit"
-	var text := ("%s's Precision Tag: check 1 enemy to stack %d, or up to %d for 1 each:"
-		% [bname, max_pick, max_pick]) if max_pick > 1 else ("%s's Precision Tag: check 1 enemy:" % bname)
+	var rule := "Precision Tag"
+	if bearer != null:
+		for pair in [["Piercing Tag", "piercing_tag_used"], ["Precision Target", "precision_target_used"],
+				["Precision Tag", "precision_tag_used"]]:
+			if bearer.has_special_rule(str(pair[0])) and not bool(bearer.unit_properties.get(str(pair[1]), false)):
+				rule = str(pair[0])
+				break
+	var text := ""
 	if retreat:
 		text = "%s's Retreating Strike: check 1 enemy:" % bname
-	var card := PromptCard.new("Retreating Strike" if retreat else "Precision Tag", text,
+	elif rule == "Precision Target":
+		text = ("%s's Precision Target: check up to %d enemies (1 token each):" % [bname, max_pick]) \
+			if max_pick > 1 else ("%s's Precision Target: check 1 enemy (1 token):" % bname)
+	elif max_pick > 1:
+		text = "%s's %s: check 1 enemy to stack %d, or up to %d for 1 each:" % [bname, rule, max_pick, max_pick]
+	else:
+		text = "%s's %s: check 1 enemy:" % [bname, rule]
+	var card := PromptCard.new("Retreating Strike" if retreat else rule, text,
 		"Strike" if retreat else "Tag", "Nearest" if retreat else "Automatic")
 	card.cancel_value = ""
 	var checks: Array = []
@@ -12986,8 +13000,9 @@ func _solo_final_round_active() -> bool:
 		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds()))
 
 
+## An Automatic table of two humans settles its match by itself too: no round opens after its result.
 func _round_action_finished() -> bool:
-	return _solo_game_finished and _solo_alternation_active()
+	return _solo_game_finished and (_solo_alternation_active() or _solo_engine_automatic())
 
 
 ## The menu and top bar share the same round action.
@@ -16239,6 +16254,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array:
 		_rpc_sync_ai_slots((payload as Dictionary)["slots"])
+	elif type == "match_over" and payload is Dictionary and _from_peer == 1 and _online_turn_room() and not _turn_is_host():
+		_finish_match_once(str(payload.get("text", "")))
 	elif type == "request_delayed_action" and payload is Dictionary:
 		await _request_delayed_action(payload, _from_peer)
 	elif type == "request_roll" and payload is Dictionary:
@@ -16402,6 +16419,8 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	if _roll_off != null and not _roll_off.result.is_empty() and opr_army_manager.is_deployment_phase():
 		state["roll_off"] = _roll_off.result   # a late or rejoining guest sees the dice and the winner, not the button
+	if _solo_game_finished:
+		state["match_over"] = _match_words
 	var obj_count = state.get("objects", []).size()
 	var unit_count = state.get("game_units", []).size()
 	print("[StateSync] Sending state to peer %d: %d objects, %d game_units" % [peer_id, obj_count, unit_count])
@@ -16574,6 +16593,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# have landed while this async sync was rebuilding (#1873) — then the tail must not undo it.
 	if not _rules_restored_in_sync:
 		_set_rules_manual_logged("the online room")
+	if state.has("match_over"):   # the match ended while this guest was away
+		_finish_match_once(str(state["match_over"]))
 
 
 ## ============================================================================
@@ -18245,7 +18266,9 @@ func _deployment_gate_refuses_start() -> bool:
 			_vanguard.settle(own)
 		_set_aside_offtable_ambush()   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
 		# two humans: the books' Re-Deployment is answered before the game starts (the engine's tables; host only online for now)
-		if solo_ai_slots.is_empty() and slot < 0 and _solo_engine_automatic():
+		# against the computer once every unit of both sides stands (the books: after all other units are deployed)
+		var all_down: bool = solo_controller != null and solo_controller.deploy_pending() + solo_controller.deploy_scouts_pending() == 0
+		if slot < 0 and ((solo_ai_slots.is_empty() and _solo_engine_automatic()) or (not solo_ai_slots.is_empty() and all_down)):
 			_ensure_solo_controller()
 			if _redeploy_setup.refuses_start(self):
 				return true

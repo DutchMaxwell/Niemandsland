@@ -1173,7 +1173,11 @@ pub(crate) fn say_armor(tray: &mut Tray, def: &Ctx, name: &str) {
 /// On a supplied tray, say `<U> is <rule>: +N Defense (saves on M+)` once before the volley announcement.
 /// `Tray::say` never builds this text on a seeded tray.
 pub(crate) fn say_shielded(tray: &mut Tray, def: &Ctx, name: &str) {
-    let Some((rule, bonus)) = shielded_label(def) else { return };
+    let Some((rule, mut bonus)) = shielded_label(def) else { return };
+    if def.grounded_defense && def.in_cover && def.shielded_alias == ShieldedAlias::None {
+        say_rule(tray, "shielded", def.side, || format!("{name} has Grounded Defense: +1 Defense near terrain"));
+        bonus -= 1;
+    }
     say_rule(tray, "shielded", def.side, || format!("{name} is {rule}: +{bonus} Defense (saves on {}+)", parts_defense(def).clamp(BEST_HIT_TARGET, 6)));
 }
 
@@ -1730,7 +1734,7 @@ fn save_batch(
             } else {
                 // Without the unit's rule (Warbound off its closest target) the weapon's own Shred pays, under its own name.
                 let own = p.shred_name.is_empty() || (p.shred_alias && !shred_alias_dice);
-                let name = if own { "Shred" } else { p.shred_name.as_str() };
+                let name = if own && p.shred_aura { "Shred when Shooting" } else if own { "Shred" } else { p.shred_name.as_str() };
                 say_rule(tray, "shred", def.side, || format!("{name}: {shreds} Defense roll{s} of 1 → +{shreds} wound{s}"));
             }
         }
@@ -1744,7 +1748,11 @@ fn save_batch(
         let own = if p.shred_stacks && p.shred_alias && shred_alias_dice { shred_faces(&faces, &reroll, 1, target) } else { 0 };
         if own > 0 {
             let s = if own == 1 { "" } else { "s" };
-            let line = format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name);
+            let line = if p.shred_aura {
+                format!("Shred when Shooting: {own} Defense roll{s} of 1 → +{own} wound{s}")
+            } else {
+                format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name)
+            };
             out.log.push(line.clone());
             say_rule(tray, "shred", def.side, || line);
         }
@@ -2759,6 +2767,13 @@ pub(crate) fn resolve_volley_with_pick_label(
             }
             say_rule(tray, "surge", att.side, || format!("Surge: +{bonus} hit{} (unmodified {})",
                 if bonus == 1 { "" } else { "s" }, if surge_fives == 0 { "6s" } else { "5-6s" }));
+        }
+        // The weapon's own Surge beside the alias: its 6s pay without the alias's condition.
+        if p.own_surge_beside(att.rules_epoch) && sixes(&faces) > 0 {
+            hits += sixes(&faces);
+            let line = ShootProfile::own_surge_line(sixes(&faces));
+            out.log.push(line.clone());
+            say_rule(tray, "surge", att.side, || line);
         }
         // Roll extra attacks separately after Surge (GF Blood Prime Brothers v3.6.1, Predator).
         // Block B6 gives the extra attack dice their own tray slot immediately after Surge's.
@@ -3965,6 +3980,11 @@ pub fn resolve_melee_leg_wipe(
                 out.log.push(line.clone());
                 say_rule(tray, "thrust", sh.att.side, || line);
             }
+            if charging && p.thrust && !p.thrust_alias {
+                let line = "Thrust: +1 to hit, AP(+1) on the charge".to_string();
+                out.log.push(line.clone());
+                say_rule(tray, "thrust", sh.att.side, || line);
+            }
             // Wave 4 follow-up — "Takedown Strike" names itself once per
             // strike (rules-must-log, the table's own log line at
             // main.gd:16780-16783).
@@ -4112,6 +4132,13 @@ pub fn resolve_melee_leg_wipe(
                 }
                 say_rule(tray, "surge", sh.att.side, || format!("Surge: +{bonus} hit{} (unmodified {})",
                     if bonus == 1 { "" } else { "s" }, if surge_fives == 0 { "6s" } else { "5-6s" }));
+            }
+            // The weapon's own Surge beside the alias: a strike-back keeps it, the alias's condition is not the weapon's.
+            if p.own_surge_beside(sh.att.rules_epoch) && sixes(trig) > 0 {
+                hits += sixes(trig);
+                let line = ShootProfile::own_surge_line(sixes(trig));
+                out.log.push(line.clone());
+                say_rule(tray, "surge", sh.att.side, || line);
             }
             // Block B6 — the extra-ATTACK-DIE Surge siblings (Predator Fighter
             // is melee-only, so this is the branch it actually fires on).
@@ -4640,7 +4667,7 @@ fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) 
             format!("{} -1", def.evasive_alias_name)
         } else if !def.evasive_stand_down_name.is_empty() {
             format!("{}: -1 to hit (base Evasive stood down)", def.evasive_stand_down_name)
-        } else if def.evasive { "Evasive -1".into() } else { "Melee Evasion -1".into() });
+        } else if def.evasive { "Evasive -1".into() } else if def.dodge { "Dodge -1".into() } else { "Melee Evasion -1".into() });
     } else if def.stealth_alias_applies_charged && alias_pen > 0 && charge_from_in > def.stealth_alias_over_in && !def.stealth_alias_name.is_empty() {
         notes.push(if def.stealth_alias_unmoved {
             format!("{} -{alias_pen} (has not activated and moved this round)", def.stealth_alias_name)

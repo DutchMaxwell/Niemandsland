@@ -474,7 +474,7 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
         h *= f.blast.clamp(1, def.models.max(1)) as f64;
     }
     six_hits = six_hits.min(h);
-    let defense = def.defense;
+    let defense = def.defense - i64::from(def.grounded_defense && def.in_cover);
     let (bane, bane_from) = bane_window(f, def);
     let ap = effective_ap(f, def);
     let mut unsaved = (h - six_hits) * (1.0 - block_chance_from(defense, ap, bane, bane_from))
@@ -488,15 +488,15 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
         unsaved += h * SIX_P;
     }
     // A1 (`EPOCH_72_PLAYTEST_RULES`): only Bane / Disintegrate bypass; below 72 Lacerate's `bane` did too.
-    if def.regeneration && def.regen_target_spell > 0 && !(f.ignores_regen || (f.bane && !def.playtest_rules)) {
+    if def.regeneration && def.regen_target_spell > 0 {
         // Block B10 — the SPELL-wound leg reads the spell twin
         // (the table's `from_spell` flag in `unit::table_regen_target`): a whole-unit
         // Resistance carrier ignores on `ignore_target_spell` (2+), every
         // other unit repeats `regen_target` (ctx_for always writes both).
-        let keep = 1.0 - success_chance(def.regen_target_spell);
+        let keep = crate::combat::wound_kept(def, def.regen_target_spell, f.ignores_regen || (f.bane && !def.playtest_rules));
         unsaved *= keep;
         // A4 (`EPOCH_72_PLAYTEST_RULES`, ai_spell.gd): all X wounds are rolled before the cap.
-        if def.playtest_rules && f.deadly > deadly_cap {
+        if keep < 1.0 && def.playtest_rules && f.deadly > deadly_cap {
             unsaved += deadly_unsaved * (deadly_regen_dealt(f.deadly, deadly_cap, keep) - deadly_cap as f64 * keep);
         }
     }

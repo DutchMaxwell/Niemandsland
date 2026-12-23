@@ -18,3 +18,20 @@ static func press_next_round(main: Node) -> void:
 ## The side that activates next, as the two-human turn holds it.
 static func turn_to(main: Node, slot: int) -> void:
 	main._apply_turn_token(slot)
+
+
+## Against the computer: who won the deployment roll-off, and an objective the computer's pass is drawn to.
+static func roll_off(main: Node, fsm: Dictionary) -> void:
+	main._solo_deploy_fsm = fsm
+
+
+static func objective_at(main: Node, at: Vector2) -> void:
+	main.solo_controller._deploy_objectives = [at]
+
+
+## The computer still has a unit queued and a player starts fighting: the game-start fill-up deploys the rest and starts.
+## Returns how many units the computer had queued.
+static func begin_with_the_computer_queued(main: Node) -> int:
+	var queued: int = main.solo_controller.deploy_begin(Rect2(-0.6, -0.6, 1.2, 0.5), [], Callable(), Callable(), 7)
+	main._solo_ensure_playing_phase()
+	return queued

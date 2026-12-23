@@ -562,14 +562,29 @@ pub fn block_chance_from(defense: i64, ap: i64, bane: bool, from: i64) -> f64 {
     p.clamp(0.0, 1.0)
 }
 
+/// Probability a wound survives the ignore rolls. Only Regeneration itself occupies slot zero.
+pub(crate) fn wound_kept(def: &Ctx, target: i64, bypass: bool) -> f64 {
+    if rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && matches!(def.regen_names[1], "Protection Feat" | "Grounded Protection") && def.groups_valid()
+    {
+        return def.regen_groups.iter().skip(usize::from(bypass)).filter(|&&t| t > 0)
+            .map(|&t| 1.0 - success_chance(t)).product();
+    }
+    // After the Feat, a weapon that ignores Regeneration still leaves Self-Repair.
+    let repair = rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && def.regen_names[1] == "self-repair" && def.regen_pending_notes[3] == "Protection Feat"
+        && !def.bypass_skips_ignore();
+    if bypass && !repair { 1.0 } else { 1.0 - success_chance(target) }
+}
+
 /// Rules 3.6 (`EPOCH_73_V36`) — expected wounds of ONE already-rolled hit: the save fails
 /// at that hit's AP, then Deadly's multiply and Regeneration's keep. Ranks Parry's cuts.
 pub fn hit_ev(p: &ShootProfile, hit_is_a_six: bool, def: &Ctx) -> f64 {
     let ap = p.ap + if hit_is_a_six { p.on6_ap.max(if p.rending || p.destructive { RENDING_AP_BONUS } else { 0 }) } else { 0 };
     let defense = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
     let deadly = if p.deadly > 0 { deadly_multiplier(p.deadly, def.tough.max(1)) as f64 } else { 1.0 };
-    let keep = if def.regeneration && !(p.bypass_regen || p.rending || p.unstoppable) {
-        1.0 - success_chance(def.regen_target)
+    let keep = if def.regeneration {
+        wound_kept(def, def.regen_target, p.bypass_regen || p.rending || p.unstoppable)
     } else { 1.0 };
     (1.0 - block_chance(defense, fortified_ap(ap, def.fortified), p.bane)) * deadly * keep
 }
@@ -950,6 +965,9 @@ pub(crate) fn profile_ev_with_regen(
     if p.surge && alias_fires && !fatigue_mutes {
         hits += attacks_f * SIX_P;
     }
+    if p.own_surge_beside(att.rules_epoch) && !fatigue_mutes {
+        hits += attacks_f * SIX_P;
+    }
     // Block B6's extra-ATTACK-DIE Surge siblings (`p.surge_attack` /
     // `surge_attack_low`) are deliberately NOT read here — `ai_ev.gd:352`'s
     // `profile_ev` never reads `surge_attack` either, so the EV imagination
@@ -1056,14 +1074,17 @@ pub(crate) fn profile_ev_with_regen(
     if p.shred || (p.shred_alias && shred_alias_fires) {
         unsaved += hits * SIX_P;
     }
+    if p.shred_aura && (p.shred_any_distance || att.target_closest) {
+        unsaved += hits * SIX_P;
+    }
     // ai_ev.gd:434-435 reads the SAME EV-imagination `unstoppable` key
     // the profiles selected by `sim::profiles_of` carry (the unit-level prefix scan) here too — EV/tray
     // split, found by #489 caveat 4.
-    if use_regen && !(p.bypass_regen || p.rending || p.unstoppable_ev) {
-        let keep = 1.0 - success_chance(def.regen_target);
+    if use_regen {
+        let keep = wound_kept(def, def.regen_target, p.bypass_regen || p.rending || p.unstoppable_ev);
         unsaved *= keep;
         // A4 (`EPOCH_72_PLAYTEST_RULES`, ai_ev.gd since #1914): all X wounds are rolled before the cap.
-        if def.playtest_rules && p.deadly > deadly_cap {
+        if keep < 1.0 && def.playtest_rules && p.deadly > deadly_cap {
             unsaved += deadly_unsaved * (deadly_regen_dealt(p.deadly, deadly_cap, keep) - deadly_cap as f64 * keep);
         }
     }
@@ -1120,7 +1141,7 @@ pub fn ravage_ev(att: &Ctx, def: &Ctx) -> f64 {
     }
     let mut wounds = dice as f64 * success_chance(RAVAGE_WOUND_TARGET);
     if has_regen_save(def) {
-        wounds *= 1.0 - success_chance(def.regen_target);
+        wounds *= wound_kept(def, def.regen_target, false);
     }
     wounds
 }
@@ -1179,7 +1200,7 @@ pub fn impact_ev(att: &Ctx, def: &Ctx) -> f64 {
     let mut wounds = plain_hits * (1.0 - block_chance(defense, 0, false))
         + heavy_hits * (1.0 - block_chance(defense, 1, false));
     if has_regen_save(def) {
-        wounds *= 1.0 - success_chance(def.regen_target);
+        wounds *= wound_kept(def, def.regen_target, false);
     }
     wounds
 }

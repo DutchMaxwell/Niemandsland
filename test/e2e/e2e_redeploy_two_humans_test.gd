@@ -102,6 +102,22 @@ func test_two_moved_units_are_refused_and_sides_alternate(timeout := 120000) -> 
 	assert_bool(_playing()).is_true()
 
 
+## Start pressed while the figures still fall: coming to rest on the same spot is no new placement.
+func test_a_figure_still_falling_is_not_moved(timeout := 120000) -> void:
+	var carrier := _unit(1, "Carrier", Vector3(-0.3, 0.2, 0), ["Re-Deployment"])
+	var friend := _unit(1, "Friend", Vector3(-0.3, 0.2, 0.3))
+	_unit(2, "Enemy", Vector3(0.3, 0, 0))
+	await _press_start()   # "Redeploy a unit" is answered while both are in the air
+	E2EBoot.place_unit_at(carrier, Vector3(-0.3, 0, 0))
+	E2EBoot.place_unit_at(friend, Vector3(-0.3, 0, 0.3))
+	_answer = false
+	await _press_start()
+	assert_int(_asked.size()).override_failure_message("nothing was moved: the side is asked again").is_equal(2)
+	assert_int(_count("removes")).is_equal(0)
+	await _press_start()
+	assert_bool(_playing()).override_failure_message("the side passed: the game starts").is_true()
+
+
 func test_a_manual_table_starts_at_once(timeout := 120000) -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
@@ -205,3 +221,91 @@ func test_an_ambush_unit_on_the_table_may_be_redeployed(timeout := 120000) -> vo
 	_answer = false
 	await _press_start()
 	assert_int(_count("Re-Deployment: P1 removes Lurker")).is_equal(1)
+
+
+## Against the computer the player gets the same card (the books' rule holds for every seat), no line "move them by hand".
+func test_against_the_computer_the_player_redeploys_with_the_card(timeout := 120000) -> void:
+	SoloHarness.start(_main, [2])
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var friend := _unit(1, "Friend", Vector3(-0.3, 0, 0.3))
+	_unit(2, "Enemy", Vector3(0.3, 0, 0))
+	await _press_start()
+	assert_bool(_playing()).override_failure_message("the start waits for the player").is_false()
+	E2EBoot.place_unit_at(friend, Vector3(-0.3, 0, -0.3))
+	_answer = false
+	await _press_start()
+	await _press_start()
+	assert_int(_count("Re-Deployment: P1 removes Friend and deploys it again")).is_equal(1)
+	assert_int(_count("Re-Deployment: P1 passes")).is_equal(1)
+	assert_int(_count("Move them by hand")).is_equal(0)
+	assert_bool(_playing()).is_true()
+
+
+## The roll-off winner opens: the computer places its unit before the player is asked, and only once per turn.
+func test_the_computer_places_its_unit_when_it_is_its_turn(timeout := 120000) -> void:
+	SoloHarness.start(_main, [2])
+	Setup.objective_at(_main, Vector2(0.0, 0.0))
+	Setup.roll_off(_main, {"winner_is_ai": true, "phase": "done"})
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	var theirs := _unit(2, "Charlie", Vector3(0.8, 0, 0.4), ["Re-Deployment"])
+	_hold = true
+	await _press_start()
+	assert_int(_count("Re-Deployment: Charlie is removed and deployed again")).is_equal(1)
+	assert_float(_main.solo_controller.unit_centre(theirs).length()).override_failure_message("nearer the marker").is_less(0.85)
+	assert_int(_asked.size()).is_equal(1)
+
+
+## A player who passes hands over to the computer: its turn runs, no card for its side, and the start opens.
+func test_after_the_player_passes_the_computer_takes_its_turn(timeout := 120000) -> void:
+	SoloHarness.start(_main, [2])
+	Setup.objective_at(_main, Vector2(0.0, 0.0))
+	Setup.roll_off(_main, {"winner_is_ai": false, "phase": "done"})
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	_unit(2, "Charlie", Vector3(0.8, 0, 0.4), ["Re-Deployment"])
+	_answer = false
+	await _press_start()
+	assert_int(_asked.size()).override_failure_message("only the player is asked").is_equal(1)
+	assert_int(_count("Re-Deployment: Charlie is removed and deployed again")).is_equal(1)
+	await _press_start()
+	assert_bool(_playing()).is_true()
+	assert_int(_count("Re-Deployment: Charlie is removed and deployed again")).is_equal(1)
+
+
+## The guided deployment ends at the same gate: the card first, the battle after the answer.
+func test_the_guided_deployment_asks_before_round_one(timeout := 120000) -> void:
+	SoloHarness.start(_main, [2])
+	Setup.roll_off(_main, {"winner_is_ai": false, "phase": "main", "human_turn": true})
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	_unit(2, "Enemy", Vector3(0.3, 0, 0))
+	_answer = false
+	await _press_start()
+	assert_bool(_playing()).is_false()
+	assert_int(_asked.size()).is_equal(1)
+	await _press_start()
+	assert_bool(_playing()).is_true()
+
+
+## Two units at most, and the start itself moves nothing on top: the computer has had its turns at the gate.
+func test_the_computer_moves_two_units_at_most(timeout := 120000) -> void:
+	SoloHarness.start(_main, [2])
+	Setup.objective_at(_main, Vector2(0.0, 0.0))
+	Setup.roll_off(_main, {"winner_is_ai": true, "phase": "main", "human_turn": true})   # the guided path runs the start pass
+	_unit(2, "Charlie", Vector3(0.8, 0, 0.4), ["Re-Deployment"])
+	_unit(2, "Delta", Vector3(0.8, 0, -0.4))
+	_unit(2, "Echo", Vector3(-0.8, 0, 0.4))
+	_unit(1, "Friend", Vector3(-0.8, 0, -0.4))
+	await _press_start()
+	assert_bool(_playing()).override_failure_message("no card for a side without the rule").is_true()
+	assert_int(_count("is removed and deployed again")).is_equal(2)
+
+
+## The battle began before the computer had set up everything: no card is possible then, and the log says so.
+func test_a_battle_begun_mid_deployment_says_redeployment_was_not_offered(timeout := 120000) -> void:
+	SoloHarness.start(_main, [2])
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	_unit(2, "Late", Vector3(0.8, 0, 0.4))
+	assert_int(Setup.begin_with_the_computer_queued(_main)).override_failure_message("fixture: queued").is_greater(0)
+	await _runner.simulate_frames(6)
+	assert_bool(_playing()).is_true()
+	assert_int(_asked.size()).is_equal(0)
+	assert_int(_count("Re-Deployment was not offered: the battle has started")).is_equal(1)

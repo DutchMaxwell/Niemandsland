@@ -411,6 +411,7 @@
 mod deadly_wipe_to_hit;
 mod edition361_guarded;
 mod entrenched;
+mod surge_beside_alias;
 mod modifier_sum;
     mod fortified;
     mod g4r4_sergeant_scale;
@@ -434,6 +435,7 @@ mod counter_param;
 mod shooting_order;
 mod skirmish_e9_blast;
 mod precision_base;
+mod book_rules;
 mod shot_modifier;
 mod shot_modifier_flat;
 mod shot_modifier_melee;
