@@ -330,7 +330,8 @@ func test_second_activation_frees_both_spell_drain_marks(coop: bool, test_parame
 	await _online(coop)
 	t.net.is_host = not coop
 	var host := _agent(1, -4)
-	var hero := t.unit("gff", 1, "Joined", 1, 1, -3, 0)
+	var hero := _agent(1, -3)
+	_agent(1, 4)
 	hero.unit_properties["attached_to"] = host
 	host.unit_properties["attached_heroes"] = [hero]
 	for u: GameUnit in [host, hero]:

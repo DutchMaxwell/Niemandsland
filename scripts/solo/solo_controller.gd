@@ -8833,7 +8833,8 @@ func spend_second_wind(unit: GameUnit) -> String:
 	_sync_unit_latch(unit, "bounding_roll", null)   # a new activation rolls its extra inches again (Bounding, Wolfborn, ...)
 	if spend.locks_open:   # the core says so: "once per activation" rules (Spell Drain, the Marks) are free again
 		for m: GameUnit in [unit] + unit.get_attached_heroes():
-			m.unit_properties.erase("vs_mark_round")
+			if m.unit_properties.has("vs_mark_round"):
+				_sync_unit_latch(m, "vs_mark_round", null)
 	unit.is_activated = spend.activated
 	unit.is_fatigued = spend.fatigued
 	# In co-op either machine can book a new activation, including the computer's.
