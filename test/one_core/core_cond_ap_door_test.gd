@@ -145,6 +145,7 @@ func test_the_stamp_door_marks_the_weapon_that_carries_the_rule() -> void:
 
 
 func test_the_stamp_door_gives_ranged_slayer_its_tough_gate_on_shots_only() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_199_MARK_GRANTS - 1   # below it "over 9in" replays
 	var profs := _stamp(_unit("dao_union", ["Ranged Slayer"]), [_profile("Rifle", 24, []), _profile("Blade", 0, [])])
 	var specs: Array = (profs[0] as Dictionary).get("cond_ap", [])
 	assert_int(specs.size()).is_equal(1)
@@ -156,6 +157,11 @@ func test_the_stamp_door_gives_ranged_slayer_its_tough_gate_on_shots_only() -> v
 	assert_int(int(core.combat_conditional_ap_bonus(spec, 3, 4, false, 12.0, false, {}))).is_equal(2)
 	assert_int(int(core.combat_conditional_ap_bonus(spec, 1, 4, false, 12.0, false, {}))).is_equal(0)
 	assert_bool((profs[1] as Dictionary).has("cond_ap")).is_false()
+	# Army books 3.6.1: "when using Hold actions and shooting", at any distance.
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_199_MARK_GRANTS
+	var now := _stamp(_unit("dao_union", ["Ranged Slayer"]), [_profile("Rifle", 24, []), _profile("Blade", 0, [])])
+	assert_str(str(((now[0] as Dictionary).get("cond_ap", [{}])[0] as Dictionary).get("gate", ""))).is_equal("hold_shot")
+	assert_bool((now[1] as Dictionary).has("cond_ap")).is_false()
 
 
 func test_the_stamp_door_prices_piercing_fighter_on_strikes_only() -> void:

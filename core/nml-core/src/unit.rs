@@ -1332,6 +1332,8 @@ pub struct ShootProfile {
     /// without its own Shred, and for the unit rule "Shred" itself (the same rule).
     pub shred_stacks: bool,
     pub shred_aura: bool,
+    /// `sp.shred` comes from the plain aura grant, not from the weapon: the Shred lines name the grant.
+    pub shred_granted: bool,
     /// The Shred Boost's widened save-fail window top face (unit.rs::stamp's
     /// arm 6b: `save_fail_max` / `extra_wound_save_low` off the carried Boost
     /// entry, stamped only when the model also carries its `upgrades` base
@@ -1593,6 +1595,7 @@ impl ShootProfile {
             && self.shred == o.shred
             && self.shred_alias == o.shred_alias
             && self.shred_aura == o.shred_aura
+            && self.shred_granted == o.shred_granted
             && self.shred_strike_back == o.shred_strike_back
             && self.indirect == o.indirect
             && self.indirect_alias == o.indirect_alias
@@ -5262,6 +5265,7 @@ fn stamp(
             if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !sp.shred_aura
                 && shred_hits.iter().filter(fits).any(plain)
             {
+                sp.shred_granted = !sp.shred;
                 sp.shred = true;
                 if !plain_shred && shred_hits.iter().filter(fits).all(plain) {
                     sp.shred_alias = false;

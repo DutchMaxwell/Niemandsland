@@ -1727,6 +1727,8 @@ fn save_batch(
         let bonus = p.shred_ones_wound_bonus.max(1);
         let shreds = shred_faces(&faces, &reroll, shred_low.max(1), target);
         let wound = shreds * bonus;
+        // The auras' grant pays under its own name, not as the weapon's Shred.
+        let (aura, kind) = (p.shred_aura || p.shred_granted, if p.range > 0 { "Shred when Shooting" } else { "Shred in Melee" });
         if shreds > 0 {
             // The table's line (`save_batch`): the widened window names its Boost, the plain one the rule that pays the 1s.
             let s = if shreds == 1 { "" } else { "s" };
@@ -1736,7 +1738,7 @@ fn save_batch(
             } else {
                 // Without the unit's rule (Warbound off its closest target) the weapon's own Shred pays, under its own name.
                 let own = p.shred_name.is_empty() || (p.shred_alias && !shred_alias_dice);
-                let name = if own && p.shred_aura { "Shred when Shooting" } else if own { "Shred" } else { p.shred_name.as_str() };
+                let name = if own && aura { kind } else if own { "Shred" } else { p.shred_name.as_str() };
                 say_rule(tray, "shred", def.side, || format!("{name}: {shreds} Defense roll{s} of 1 → +{shreds} wound{s}"));
             }
         }
@@ -1750,8 +1752,8 @@ fn save_batch(
         let own = if p.shred_stacks && p.shred_alias && shred_alias_dice { shred_faces(&faces, &reroll, 1, target) } else { 0 };
         if own > 0 {
             let s = if own == 1 { "" } else { "s" };
-            let line = if p.shred_aura {
-                format!("Shred when Shooting: {own} Defense roll{s} of 1 → +{own} wound{s}")
+            let line = if aura {
+                format!("{kind}: {own} Defense roll{s} of 1 → +{own} wound{s}")
             } else {
                 format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name)
             };

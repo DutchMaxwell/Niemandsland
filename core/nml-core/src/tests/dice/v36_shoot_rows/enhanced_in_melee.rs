@@ -124,9 +124,14 @@ fn the_ranged_slayer_of_361_pays_on_a_hold_shot_and_not_for_distance_from_199() 
 
 /// What the table writes: the strike-back replayed on a supplied tray, which keeps the lines a door prints.
 fn said(att: &UnitStatic, def: &Ctx, needle: &str) -> bool {
+    said_in(att, def, false, needle)
+}
+
+/// `said` for a strike-back (`charging` false) or a 4" charge.
+fn said_in(att: &UnitStatic, def: &Ctx, charging: bool, needle: &str) -> bool {
     let p = [att.melee[0].clone()];
-    let back = |tray: &mut Tray| resolve_melee_leg(&[striker(&p, &[0], &[12], &att.ctx)], def, "Target", false, true, true,
-        false, 0.0, true, false, false, false, false, tray);
+    let back = |tray: &mut Tray| resolve_melee_leg(&[striker(&p, &[0], &[12], &att.ctx)], def, "Target", charging, true, true,
+        false, if charging { 4.0 } else { 0.0 }, !charging, false, false, false, false, tray);
     (0..80).any(|s| {
         let faces = back(&mut Tray::seeded(s)).rolls.iter().map(|r| r.faces.clone()).collect();
         let mut tray = Tray::supplied(faces);
@@ -189,5 +194,20 @@ fn an_enhanced_stealth_form_needs_its_base_on_most_models() {
         assert!((0..80).all(|s| into(&alone, s) == into(&plain.ctx, s)), "{enhanced} without {base}: no -1");
         let with = stat(sys, fac, &format!(r#""{base}","{enhanced}""#), NOW).ctx;
         assert!(total(|s| into(&with, s)) < total(|s| into(&plain.ctx, s)), "{enhanced} with {base}: -1 at 6in");
+    }
+}
+
+#[test]
+fn a_shred_aura_beside_warbound_is_named_in_the_battle_log() {
+    for rules in [r#""Warbound","Shred in Melee Aura""#, r#""Shred in Melee Aura","Warbound""#] {
+        let us = stat("gf", "war_disciples", rules, NOW);
+        // Warbound pays on a charge at the closest enemy only: a strike-back has the aura alone, that charge both.
+        for (charging, closest, warbound) in [(false, true, false), (true, false, false), (true, true, true)] {
+            let att = UnitStatic { ctx: Ctx { target_closest: closest, ..us.ctx }, ..us.clone() };
+            let case = format!("{rules}, charging {charging}, closest {closest}");
+            assert!(said_in(&att, &defender(4, 5), charging, "Shred in Melee:"), "{case}: the aura");
+            assert_eq!(said_in(&att, &defender(4, 5), charging, "Warbound:"), warbound, "{case}: Warbound");
+            assert!(!said_in(&att, &defender(4, 5), charging, "weapon's own Shred"), "{case}: the blade has no Shred");
+        }
     }
 }
