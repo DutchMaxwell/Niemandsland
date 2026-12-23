@@ -64,7 +64,7 @@ def mapping(source, name):
     return dict(re.findall(r'"([^"]+)":\s*"([^"]+)"', body))
 
 
-def test_rule_marks_travel():
+def assert_rule_marks_travel():
     scripts = {p: re.sub(r"#.*", "", p.read_text()) for p in SCRIPTS.rglob("*.gd")}
     table = resolve_keys("\n".join(scripts.values()))
     required = set(reads(table, "unit_properties")) - ROSTER - OTHER_PATHS - LOCAL

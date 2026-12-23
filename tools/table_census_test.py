@@ -1589,3 +1589,9 @@ def test_hygiene_workflow_census_step_passes_github_token():
     assert re.search(r"^\s+env:\s*\n(?:\s+\w+:\s*.*\n)*?\s+GITHUB_TOKEN:\s*\$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}", step_body, re.M), (
         f"census step must pass GITHUB_TOKEN: ${{{{ secrets.GITHUB_TOKEN }}}} in env:\n{step_body}"
     )
+
+
+def test_rule_marks_travel():
+    """Run on every table change, including script-only pull requests."""
+    from online_unit_marks_test import assert_rule_marks_travel
+    assert_rule_marks_travel()
