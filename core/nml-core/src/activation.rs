@@ -3574,6 +3574,11 @@ mod tests {
         }
         let ActStep::Refused { index: 2, reason } = ask(&own, &own) else { panic!("a caster's own tokens pay no other unit's price") };
         assert_eq!(reason, format!("cast 0: {own} may not lend {} spell tokens for Bolt", statics[0].name));
+        st.lends[1] = 1;
+        let c = CastInput { base: 4, threshold: 3, lent: vec![(pool.clone(), 2)], ..bolt(0) };
+        let t = [Begin, intent(HOLD, None), Input::Cast(c)];
+        let ActStep::Refused { reason, .. } = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: 199, ..seams() }, &t, true) else { panic!("its own 3 tokens do not fill the pool") };
+        assert_eq!(reason, format!("cast 0: {} holds 1 token(s) but Bolt asks 2 of it", statics[1].name));
     }
 
     /// The same foe answers an open cast from both of its pools, each up to what the pool row names. RED: the `<key>+` row unread.
@@ -3581,11 +3586,12 @@ mod tests {
     fn an_open_interference_takes_from_both_pools_of_one_foe() {
         let (mut st, mut statics) = die_line();
         (statics[2].is_caster, statics[2].spell_accumulator) = (true, true);
-        (st.casts, st.lends) = (vec![4, 0, 2, 0], vec![0, 0, 2, 0]);
+        (st.casts, st.lends) = (vec![4, 0, 1, 0], vec![0, 0, 3, 0]);
         let c = CastInput { base: 4, threshold: 1, open: true, pools: vec![(1, vec![("b".into(), 1), ("b+".into(), 2)])], ..bolt(0) };
-        let t = [Begin, intent(HOLD, None), Input::Cast(c), Input::Choice { id: "interference:0:a:1".into(), option: "2".into() }, Faces(vec![1])];
-        let ActStep::Done { state, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) else { panic!("a failed cast") };
-        assert_eq!((state.casts[2], state.lends[2]), (1, 1), "one token of each");
+        let t = [Begin, intent(HOLD, None), Input::Cast(c), Input::Choice { id: "interference:0:a:1".into(), option: "3".into() }, Faces(vec![1])];
+        let step = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
+        let ActStep::Done { state, .. } = step else { panic!("{step:?}") };
+        assert_eq!((state.casts[2], state.lends[2]), (0, 1), "one own token, two of the pool");
     }
 
     /// CC-5b: a cast the core cannot pay is refused at its input's index before any die, with the payer named: the caster short of its
