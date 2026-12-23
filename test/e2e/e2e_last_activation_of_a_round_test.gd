@@ -111,3 +111,39 @@ func test_the_rounds_last_move_uses_up_its_inch_bonus(moved_in: int, test_parame
 	await _until_handed_over("")
 	var left: Dictionary = {} if moved_in == ROUND else {"advance": 1, "rush": 1}
 	assert_dict(bearer.unit_properties.get("spell_move_mod", {})).is_equal(left)
+
+
+## An activation whose hand-over never ends (the round moves on under its withdrawal question) leaves its note behind. The
+## unit's next activation is judged by its own note: `core_first` = the core resolved the dropped one, and not the next.
+func test_a_dropped_activation_does_not_answer_for_the_next_one(core_first: bool, test_parameters := [[true], [false]]) -> void:
+	await _setup("O", "gff", "Ambush Re-Deployment")
+	bearer.unit_properties["faction_folder"] = "elven_jesters"
+	bearer.unit_properties["special_rules"] = ["Ambush Re-Deployment", "Precision Spotter"]
+	t.unit("gff", 1, "Second", 1, 3, 0, 8)   # the round goes on after the bearer
+	SoloHarness.instant(t.main, false)   # the withdrawal is asked
+	t.net.is_host = false
+	await _end_with_card(core_first)
+	assert_object(_card()).override_failure_message("the withdrawal is asked: %s" % [t.lines.slice(-6)]).is_not_null()
+	t.net.sync_round_advance()   # the host pressed Next Round: the card closes, the hand-over is dropped
+	await t.runner.simulate_frames(6)
+	assert_bool(_handed_over).override_failure_message("the old End reaches the new round").is_false()
+	assert_array(_by_hand()).override_failure_message("the dropped End names nothing any more").is_empty()
+	await t.start(bearer)
+	await _end_with_card(not core_first)
+	_card().resolve(false)
+	await _until_handed_over("")
+	assert_array(_by_hand()).is_equal(["Bearer: resolve Precision Spotter by hand (activation)"] if core_first else [])
+
+
+## Ends the bearer's activation up to its withdrawal card; the core does not take an End with Charge declared.
+func _end_with_card(core: bool) -> void:
+	t.main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE if core else CoreActivation.CAP_CHARGE)
+	t.end(bearer)
+	await _until(func() -> bool: return _card() != null)
+
+
+func _card() -> PromptCard:
+	for c in t.main.get_children():
+		if c is PromptCard and not c.is_queued_for_deletion():
+			return c
+	return null
