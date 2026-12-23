@@ -219,7 +219,6 @@ func table_feet(feet: Vector2) -> void:
 	await runner.simulate_frames(2)
 
 
-## The table size the setup screen hands `main` (feet), for suites that boot the main scene without a SkirmishTable.
 ## Seeds the tray so its next dice are `faces` (0 = any face but a 1). False = no seed found.
 static func next_dice(main_node: Node, faces: Array) -> bool:
 	for s in range(1, 100000):
@@ -233,6 +232,7 @@ static func next_dice(main_node: Node, faces: Array) -> bool:
 	return false
 
 
+## The table size the setup screen hands `main` (feet), for suites that boot the main scene without a SkirmishTable.
 static func set_table_feet(main_node: Node, feet: Vector2) -> void:
 	main_node._set_table_size(feet)
 
