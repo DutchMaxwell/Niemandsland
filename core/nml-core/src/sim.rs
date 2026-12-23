@@ -4483,7 +4483,7 @@ fn attack_markers_spend(
     let tag_ap = piercing_tag_spend(next, ti, rules_epoch);
     if tag_ap > 0 {
         let tn = &statics[next.roster.profile[ti]].name;
-        log.push(if next.piercing_tag_persistent[ti] {
+        log.push(if next.piercing_tag_persistent[ti] { // tray twin: piercing_tag_spend
             if v36 && tag_ap > 1 { format!("Piercing Target: +{tag_ap} AP from {tag_ap} markers stands while {tn} lives") }
             else if v36 { format!("Piercing Target: +1 (Target) stands while {tn} lives") }
             else { format!("Piercing Target: +AP({tag_ap}) stands while {tn} lives") }
