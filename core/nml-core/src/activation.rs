@@ -3,7 +3,7 @@
 //! `step_activation`, which resolves the activation through the step API.
 
 use crate::acts::{rule_on, EPOCH_94_PARITY_BATCH};
-use crate::dice::{CastDebits, CastPayments, FreeChoice, Tray};
+use crate::dice::{CastDebits, CastPayments, FreeChoice, TakedownModel, Tray};
 use crate::gate::INCHES_TO_METERS;
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::Landing;
@@ -1120,7 +1120,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     Check::Ok { lines }
 }
 
-/// P4.0-5: the one choice the step API offers so far — the Takedown model pick (`sim::takedown_pick`'s
+/// The Takedown model pick (`sim::takedown_pick`'s
 /// automatic answer). `Some((id, options, owner))` when the activation shoots a Takedown weapon at a
 /// target with 2+ living models: `id` = `takedown_model:<shooter key>:<target key>`, `options` = the
 /// target's living capture slots as `slot:<n>`, `owner` = the shooter's roster key (its side answers,
@@ -1130,7 +1130,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
 /// From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host, `sim::combat_unit`)
 /// asks the host's pick too; the id keeps the key the table named, which is the key it probes with, and each slot option
 /// names the unit it belongs to (`slot:<n>:<host key>`), so the table maps a click by option, never by the named key.
-fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams, shot_use: Option<bool>) -> Option<(String, Vec<String>, String)> {
+fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams, shot_use: Option<bool>, group: Option<&crate::sim::SplitGroup>) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let epoch = seams.rules_epoch;
     let named = *state.roster.index.get(target)?;
@@ -1145,8 +1145,8 @@ fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Opti
     // can supply the profile. The host still owns the single choice.
     let mut members = std::iter::once(&si).chain(&state.attached[si]);
     if living.len() + heroes.len() < 2 || !members.any(|&m| {
-        state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().any(|p| {
-            p.takedown && (p.extra_attack_q <= 0 || p.name != "Takedown Shot" || shot_use.is_none_or(|use_now| {
+        state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().enumerate().any(|(pi, p)| {
+            p.takedown && group.is_none_or(|g| g.aims(m, pi)) && (p.extra_attack_q <= 0 || p.name != "Takedown Shot" || shot_use.is_none_or(|use_now| {
                 use_now && !state.feats_used[m].contains(&p.name)
             }))
         })
@@ -1398,6 +1398,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             moved.positions[u] = p[k..k + n].to_vec();
             k += n;
         }
+        // "Once": the move used the speed spell the unit carried, so the same spell cast now is a new one, no second of the same.
+        let used = late_speed_spell(statics, state, unit, t, seams.rules_epoch)
+            .and_then(|(u, spell)| moved.buffs[u].iter().position(|b| *b.name == *spell).map(|i| (u, i, moved.buffs[u].remove(i))));
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
             ActStep::Done { state: mut s, mut lines, landings, unported, revived, reanimation_skip, volley_fired } => {
@@ -1407,6 +1410,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                 if let Some(spell) = waiting_speed_spell(statics, state, &s, unit, t, seams.rules_epoch) {
                     let text = format!("{spell} on {name}: cast after the move, it counts for the next one");
                     lines.push(LogLine { rule: "cast", category: Category::Combat, side: state.player[si], text, detail: None });
+                } else if let Some((u, i, first)) = used {
+                    let at = i.min(s.buffs[u].len());
+                    s.buffs[u].insert(at, first);
                 }
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
@@ -1489,7 +1495,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     // CC-9b: route every `Choice` by id prefix (`takedown_model:`, `wound_alloc:`, `interference:`); any other prefix is
     // refused with a sentence. Within each kind the last entry per id wins; without one the core's automatic pick stands.
-    let mut takedown: Option<(usize, &str, &str)> = None;
+    let mut takedown: Vec<(usize, &str, &str)> = Vec::new();
     let mut wound: Vec<(usize, String, Option<Vec<usize>>)> = Vec::new();
     let mut interference: Vec<(usize, String, Option<i64>)> = Vec::new();
     let mut strike_back: Vec<(usize, String, Option<bool>)> = Vec::new();
@@ -1508,7 +1514,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             wound.retain(|w| w.1 != *id);
             wound.push((i, id.clone(), slot.map(|n| vec![n])));
         } else if id.starts_with(TAKEDOWN_MODEL) {
-            takedown = Some((i, id.as_str(), option.as_str()));
+            takedown.retain(|c| c.1 != id);
+            takedown.push((i, id, option));
         } else if id.starts_with(WOUND_ALLOC) {
             let slots = option.split(',').map(|s| s.strip_prefix("slot:")?.parse::<usize>().ok()).collect::<Option<Vec<_>>>();
             if !option.is_empty() && slots.is_none() {
@@ -1588,9 +1595,27 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     // A bonus-only pick waits for Use. Ordinary Takedown weapons still pick on Keep.
     let shot_use = free.iter().find(|c| c.1 == crate::dice::Feat::TakedownShot.id("shoot", unit))
         .map(|c| c.2.as_deref() == Some("use"));
-    let open = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref(), seams, shot_use));
-    if let Some((i, id, option)) = takedown.filter(|c| open.is_some() || !c.2.is_empty()) {
+    // From 199 each target of a split has its own Choice entry. Reuse the volley's assignment
+    // of weapons to targets, including its pooled fallback. Distances play no part in this lookup.
+    let groups = at.filter(|_| !takedown.is_empty() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
+        .and_then(|si| crate::sim::split_plan(split.as_ref(), statics, state, si, shoot.as_deref()?, seams, false).0);
+    let mut picks = Vec::new();
+    // Older recordings and unsplit fire read just the last answer for the whole volley.
+    let skip = if groups.is_none() { takedown.len().saturating_sub(1) } else { 0 };
+    for (i, id, option) in takedown.into_iter().skip(skip) {
+        let group = groups.as_ref().and_then(|gs| gs.iter().find(|g| id == format!("{TAKEDOWN_MODEL}{unit}:{}", g.key)));
+        let target = if groups.is_some() { group.map(|g| g.key.as_str()) } else { shoot.as_deref() };
+        let open = at.and_then(|si| takedown_choice(statics, state, si, target, seams, shot_use, group));
+        // A missing or dead slot leaves this group on automatic. A forged Hero is still refused.
+        let slot = option.strip_prefix("slot:").and_then(|n| n.split(':').next()?.parse::<usize>().ok());
+        let listed = open.as_ref().is_some_and(|(_, options, _)| options.iter().any(|o| o == option));
+        if group.is_some() && slot.is_some() && !listed {
+            continue;
+        }
         let Some((want, options, owner)) = open else {
+            if option.is_empty() {
+                continue;
+            }
             return ActStep::Refused { index: i, reason: format!("no choice is open in this activation (got {id})") };
         };
         if id != want {
@@ -1599,14 +1624,21 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if option.is_empty() {
             return ActStep::NeedChoice { id: want, options, owner, lines: Vec::new(), landings: Vec::new() };
         }
-        let listed = options.iter().any(|o| o == option);
-        if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
-            seams = Seams { takedown_hero: Some(*hero), ..seams };
+        let model = if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
+            TakedownModel::Hero(*hero)
         } else {
-            let Some(slot) = option.strip_prefix("slot:").and_then(|n| n.split(':').next()?.parse::<usize>().ok()).filter(|_| listed) else {
+            let Some(slot) = slot.filter(|_| listed) else {
                 return ActStep::Refused { index: i, reason: format!("{option} is not an option of {want} (options: {})", options.join(", ")) };
             };
-            seams = Seams { takedown_pick: Some(slot), ..seams };
+            TakedownModel::Slot(slot)
+        };
+        if let Some(g) = group {
+            picks.push((g.key.as_str(), model));
+        } else {
+            match model {
+                TakedownModel::Slot(slot) => seams.takedown_pick = Some(slot),
+                TakedownModel::Hero(hero) => seams.takedown_hero = Some(hero),
+            }
         }
     }
     if let Some((i, id, _)) = interference.iter().find(|c| c.2.is_some() && casts.is_empty() && c.1.starts_with(INTERFERENCE)) {
@@ -1716,6 +1748,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
             tray.indirect_held = crate::unit::indirect_hold(declared, seams.rules_epoch);
+            for &(target, model) in &picks {
+                tray.offer_split_takedown(target, model);
+            }
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
                 if let Some(pose) = pose {
@@ -2277,15 +2312,20 @@ fn left_start(state: &State, si: usize, at: &[[f64; 3]]) -> bool {
         .any(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) > 0.01 * INCHES_TO_METERS)
 }
 
-/// The speed spell a player's cast put on the acting unit after its move (`t` = `[Begin, Placed, Casts, Cast, ..]`). GF v3.6.1 p.2
-/// Caster(X) and the spells' "once (next time the effect would apply)": that is the next move, so the End of this one keeps it.
-pub fn waiting_speed_spell(statics: &[UnitStatic], before: &State, after: &State, unit: &str, t: &[Input], epoch: u32) -> Option<String> {
+/// The speed spell a player casts after the acting unit's move (`t` = `[Begin, Placed, Casts, Cast, ..]`), hit or miss, and that unit.
+fn late_speed_spell<'a>(statics: &[UnitStatic], before: &State, unit: &str, t: &'a [Input], epoch: u32) -> Option<(usize, &'a str)> {
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return None; }
     let [Input::Begin, Input::Placed { at, .. }, Input::Casts, Input::Cast(c), ..] = t else { return None };
     let (&si, &ci) = (before.roster.index.get(unit)?, before.roster.index.get(c.caster.as_str())?);
     let m = statics[before.roster.profile[ci]].spells.iter().find(|s| s.name == c.spell)?.modifier;
-    let lands = (m.advance_in, m.rush_in) != (0.0, 0.0) && after.cast_buffs.iter().any(|b| b.0 == si && *b.1.name == *c.spell);
-    (lands && left_start(before, si, at)).then(|| c.spell.clone())
+    ((m.advance_in, m.rush_in) != (0.0, 0.0) && left_start(before, si, at)).then_some((si, c.spell.as_str()))
+}
+
+/// The `late_speed_spell` that landed on the acting unit. GF v3.6.1 p.2 Caster(X) and the spells' "once (next time the effect would
+/// apply)": that is the next move, so the End of this one keeps it.
+pub fn waiting_speed_spell(statics: &[UnitStatic], before: &State, after: &State, unit: &str, t: &[Input], epoch: u32) -> Option<String> {
+    let (si, spell) = late_speed_spell(statics, before, unit, t, epoch)?;
+    after.cast_buffs.iter().any(|b| b.0 == si && *b.1.name == *spell).then(|| spell.to_string())
 }
 
 fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<UnitDelta> {
@@ -2646,7 +2686,7 @@ mod tests {
 
     /// `volley_line` with split fire's second target: "bh" stands alone (not attached) 10" north of "a", which
     /// now carries a second weapon; the rifle's aim is "b", the pistol's is "bh".
-    fn split_line() -> (State, Vec<UnitStatic>, Vec<SplitShot>) {
+    pub(super) fn split_line() -> (State, Vec<UnitStatic>, Vec<SplitShot>) {
         let (mut st, mut statics) = volley_line();
         st.attached = std::rc::Rc::new(vec![Vec::new(); 4]);
         st.attached_to = std::rc::Rc::new(vec![None; 4]);
@@ -5311,6 +5351,38 @@ mod tests {
         }
     }
 
+    /// GF v3.6.1 p.2 Caster(X), "once (next time the effect would apply)": the move used the speed spell cast before it, so the same
+    /// spell by a second caster after the move waits for the next move. One record stays; a miss leaves the first as it was.
+    #[test]
+    fn the_same_speed_spell_after_the_move_is_a_new_one() {
+        use crate::rules::{Spell, SpellModifier};
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        st.casts[0] = 2;
+        statics[0].spells = vec![Spell { name: "Fleet".into(), effect_kind: "buff".into(), threshold: 1, target_count: 1,
+            modifier: SpellModifier { present: true, advance_in: 2.0, rush_in: 4.0, ..Default::default() }, ..Default::default() }];
+        let ask = |st: &State, step_in: f64, face: u8, epoch: u32| {
+            let c = CastInput { spell: "Fleet".into(), targets: vec!["a".into()], base: 4, threshold: 1, once: true, ..bolt(0) };
+            let at = placed(st.positions[0].iter().map(|p| [p[0] - step_in * INCHES_TO_METERS, p[1], p[2]]).collect());
+            let t = [Begin, at, Input::Casts, Input::Cast(c), Faces(vec![face])];
+            let step = step_activation(&statics, st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
+            let ActStep::Done { mut state, lines, .. } = step else { panic!("{step:?}") };
+            let said = lines.iter().filter(|l| l.text == format!("Fleet on {}: cast after the move, it counts for the next one", statics[0].name)).count();
+            let waits = waiting_speed_spell(&statics, st, &state, "a", &t, epoch);
+            state.spells_tried = st.spells_tried.clone();
+            (waits, said, state)
+        };
+        let (_, _, first) = ask(&st, 0.0, 6, 199);
+        assert_eq!(first.buffs[0].len(), 1, "the first cast stands before the move");
+        let (waits, said, after) = ask(&first, 3.0, 6, 199);
+        assert_eq!((waits, said), (Some("Fleet".to_string()), 1));
+        assert_eq!((&after.buffs[0], &after.bands[0]), (&first.buffs[0], &first.bands[0]), "one record, no second allowance for this move");
+        assert!(delta_of(&first, &after).iter().all(|d| d.buffs_spent.is_empty()), "the record of the second cast stays");
+        for (what, step_in, face, epoch) in [("a miss", 3.0, 1, 199), ("no move yet", 0.0, 6, 199), ("recorded games", 3.0, 6, 198)] {
+            let (waits, said, after) = ask(&first, step_in, face, epoch);
+            assert_eq!((waits, said, &after.buffs[0]), (None, 0, &first.buffs[0]), "{what}");
+        }
+    }
+
     /// CC-8b: an effect-less buff/debuff spell (no modifier and no grant, or an all-zero modifier dict) is RESOLVED (not
     /// refused) with nothing pushed to `state.buffs`; a multi-target buff lands on every standing target and skips dead ones.
     #[test]
@@ -7167,6 +7239,10 @@ mod token_drain_tests;
 #[cfg(test)]
 #[path = "tests/activation_shaken_pivot.rs"]
 mod shaken_pivot_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_split_takedown.rs"]
+mod split_takedown_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {

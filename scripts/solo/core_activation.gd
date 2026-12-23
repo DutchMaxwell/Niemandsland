@@ -1599,6 +1599,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var us := Time.get_ticks_usec() - t0
 		core_us += us
 		max_us = maxi(max_us, us)
+		if str(r.get("waits", "")) not in ["", str(_sessions.get(unit.unit_id, {}).get("late_speed", ""))]:
+			main._solo_spend_once_kind(unit, ["speed"])   # cast after the move: the move used what the unit carried
 		var lines: Array = r.get("lines", [])
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]

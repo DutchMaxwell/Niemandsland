@@ -14034,10 +14034,10 @@ pub fn resolve_stochastic_on_board_reach(
 /// roster. One entry per target group, in the table's group order
 /// (`split_plan`: first-seen order of the per-weapon overlay picks, one
 /// volley in `resolve_with` per group).
-struct SplitGroup {
+pub(crate) struct SplitGroup {
     /// The group's target, by roster index and by key (`sees` reads keys).
     ti: usize,
-    key: String,
+    pub(crate) key: String,
     /// The RANGE-VALIDITY gate distance only: the recorded target's plain
     /// nearest-model gap for the pooled plan; the B11 EDGE gap (both base
     /// radii off) for a split group, which exists because the TABLE's own
@@ -14050,6 +14050,12 @@ struct SplitGroup {
     /// table aimed at THIS group, in build order. `None` = the pooled plan:
     /// every kept weapon fires, no narrowing.
     weapons: Option<HashMap<usize, Vec<usize>>>,
+}
+
+impl SplitGroup {
+    pub(crate) fn aims(&self, member: usize, profile: usize) -> bool {
+        self.weapons.as_ref().is_none_or(|by_member| by_member.get(&member).is_some_and(|ids| ids.contains(&profile)))
+    }
 }
 
 /// EPOCH_38_WATCHBORN_LATCH — Versatile Attack's once-per-ACTIVATION pick.
@@ -14134,7 +14140,7 @@ pub(crate) fn say_versatile_pick(rule_name: &str, say_name: &str, unit: &str, ap
 /// never silent: a port weapon the aim does not list is a shot the table did
 /// not fire (a spent Limited, an overlay that refused) and is dropped with
 /// `split_dropped`.
-fn split_plan(
+pub(crate) fn split_plan(
     split: Option<&Vec<SplitShot>>,
     statics: &[UnitStatic],
     state: &State,
@@ -14154,6 +14160,14 @@ fn split_plan(
     if order.len() == 1 && order[0] == shoot_key {
         return (None, marks); // aligned with the recorded target — no split
     }
+    // Match the named weapon on the living host or one of its joined Heroes.
+    let profile = |s: &SplitShot| {
+        let mi = std::iter::once(si).chain(state.attached[si].iter().copied()).find(|&mi| {
+            state.alive[mi] > 0 && statics[state.roster.profile[mi]].name == s.member
+        })?;
+        let pi = statics[state.roster.profile[mi]].shoot.iter().position(|p| p.name == s.weapon)?;
+        Some((mi, pi))
+    };
     let mut groups: Vec<SplitGroup> = Vec::new();
     for key in &order {
         let Some(&ti) = state.roster.index.get(key.as_str()) else {
@@ -14163,6 +14177,12 @@ fn split_plan(
         // EPOCH_88_SPLIT_LONE_HERO: a split group aimed at a host with no models left is shot as its living joined hero, as
         // the one-target volley is from EPOCH_83_LONE_HERO_TARGET (`lone_hero_of` checks the defense holder for every group).
         let ti = if rule_on(seams.rules_epoch, EPOCH_88_SPLIT_LONE_HERO) { lone_hero_of(state, ti, seams).unwrap_or(ti) } else { ti };
+        // A Takedown choice named at a joined Hero offers the host's slots as well.
+        // Resolve that group against the same unit while retaining the named key for the choice.
+        let host = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { combat_unit(state, ti, seams) } else { ti };
+        let ti = if host != ti && list.iter().filter(|s| s.target == *key).filter_map(profile)
+            .any(|(m, p)| statics[state.roster.profile[m]].shoot[p].takedown)
+        { host } else { ti };
         // B11 (main.gd:4098-4104): the table measures shooting range base-EDGE
         // to base-edge — the centre-space equivalent subtracts BOTH base radii
         // from every pair distance. The group exists because the TABLE's own
@@ -14178,25 +14198,13 @@ fn split_plan(
         let mod_d = volley_distance_in(state, si, ti, seams);
         groups.push(SplitGroup { ti, key: key.clone(), d, mod_d, weapons: Some(HashMap::new()) });
     }
-    // The member lookup by name: one host plus its own attached heroes, alive
-    // only, so the names are unique here exactly as the table's are.
-    let member = |name: &str| {
-        std::iter::once(&si).chain(state.attached[si].iter()).copied().find(|&mi| {
-            state.alive[mi] > 0 && statics[state.roster.profile[mi]].name == name
-        })
-    };
     // Claim each aim entry's (member, weapon) for ITS group; one member naming
     // one weapon twice (or for two groups) would double-fire it — pooled
     // fallback, named. A pair naming no port weapon is a shot the port cannot
     // build (profile drift): it draws nothing, visible by construction.
     let mut claimed: HashMap<(usize, usize), usize> = HashMap::new();
     for s in list {
-        let Some(mi) = member(&s.member) else { continue };
-        let Some(pi) = statics[state.roster.profile[mi]].shoot.iter()
-            .position(|p| p.name == s.weapon)
-        else {
-            continue;
-        };
+        let Some((mi, pi)) = profile(s) else { continue };
         let Some(gi) = groups.iter().position(|g| g.key == s.target) else { continue };
         match claimed.insert((mi, pi), gi) {
             Some(prev) if prev != gi => {
@@ -17021,16 +17029,21 @@ fn resolve_with(
                         let (mut any_att_wounded, mut any_fired) = (false, false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
                         for (gi, g) in gs.iter().enumerate() {
-                            if plan.is_some() && next.roster.index.get(g.key.as_str()).is_some_and(|&k| k != g.ti) {
+                            let redirected = next.roster.index.get(g.key.as_str()).copied().filter(|&k| k != g.ti);
+                            let lone_host = redirected.filter(|&k| lone_hero_of(&next, k, seams) == Some(g.ti));
+                            if let Some(k) = redirected.filter(|&k| next.attached_to[k] == Some(g.ti)) {
+                                // The primary aim already announced the joined Hero before the split.
+                                if g.key != shoot_key {
+                                    let line = joined_hero_target_line(statics, &next, k, g.ti, si, "the volley");
+                                    say_rule(tray, "hero", next.player[si], || line.clone());
+                                    shot.log.push(line);
+                                }
+                            } else if plan.is_some() && redirected.is_some() {
+                                // A lone Hero replaces a fallen host. Pooled fire already logged the redirect above.
                                 shot.log.push(format!("Hero: {} is the unit now — shots from {} at {} are measured and saved as the hero",
                                     statics[next.roster.profile[g.ti]].name, statics[pi_s].name, g.key));
                             }
-                            // The Hero rule on the step path (`lone_hero_of`): the group was NAMED at a host whose
-                            // own models are all gone and is shot as its living joined hero. The table says so before the volley and
-                            // calls the target by the host's name; `shot.log` above is the plain path's copy, the tray's line is the
-                            // step path's (a log line, no die: no epoch).
-                            let lone_host = next.roster.index.get(g.key.as_str()).copied()
-                                .filter(|&k| k != g.ti && lone_hero_of(&next, k, seams) == Some(g.ti));
+                            // The tray uses the host's name for either kind of fire.
                             if let Some(host) = lone_host {
                                 tray.say(|| LogLine { rule: "hero", category: Category::Combat, side: next.player[si], detail: None,
                                     text: format!("Hero: {} is the unit now — shots from {} at {} are measured and saved as the hero",
@@ -17356,6 +17369,12 @@ fn resolve_with(
                                 tray.blast_units(format!("blast_split:{}:{}", next.key(si), next.key(g.ti)),
                                     std::iter::once(g.ti).chain(spread.iter().map(|n| n.0)).map(|u| next.key(u).to_string()).collect());
                             }
+                            // Resolve the picked model's own defenses and land the hit on that same model.
+                            let td = match tray.split_takedown(&g.key) {
+                                Some(crate::dice::TakedownModel::Slot(slot)) => (Some(slot), None, true),
+                                Some(crate::dice::TakedownModel::Hero(hero)) => (None, Some(hero), true),
+                                None => takedown_answer(seams),
+                            };
                             let mut r = crate::dice::resolve_volley_with_pick_label(
                                 &shooters_of(&parts, statics, &next, &indirect_weapons_of(&parts, statics, &next)),
                                 &def, &ut_g.name, g.d, g.mod_d,
@@ -17373,7 +17392,7 @@ fn resolve_with(
                                 // `EPOCH_14_DEADLY_LANDING`, pool multiply below.
                                 rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING),
                                 seams.tray_exact,
-                                &|gr: &[i64]| takedown_pick_info_after(statics, &next, g.ti, cover, def.in_cover, td_hidden.as_deref(), gr, takedown_answer(seams)),
+                                &|gr: &[i64]| takedown_pick_info_after(statics, &next, g.ti, cover, def.in_cover, td_hidden.as_deref(), gr, td),
                                 &|i, pi| parts.get(i).and_then(|(mi, msc, _)| msc.sighted.get(pi)
                                     .map(|&n| (n, next.alive[*mi], msc.silent.get(pi).copied().unwrap_or("")))),
                                 if inline_on { Some(&mut inline_land) } else { None },
@@ -17447,7 +17466,7 @@ fn resolve_with(
                             let members: Vec<usize> = chain_before.iter().flatten().map(|(u, ..)| *u).collect();
                             let mut ia = InlineAt { statics, said: vec![0; members.len()], members, rep, shift: 0 };
                             let td_marked = !shot.takedown_marks.is_empty() && !ia.members.is_empty();
-                            let takedown_dealt = land_takedown_groups(&mut next, g.ti, shot, (seams.takedown_pick, takedown_answer(seams).1), Some((tray, &ut_g.name, side)), Some(&mut ia));
+                            let takedown_dealt = land_takedown_groups(&mut next, g.ti, shot, (td.0, td.1), Some((tray, &ut_g.name, side)), Some(&mut ia));
                             // Audit 2026-09-13 §2.1 — Deadly lands PER MODEL
                             // with no carry-over (the table's
                             // `apply_deadly_wounds`, solo_controller.gd:8333):
