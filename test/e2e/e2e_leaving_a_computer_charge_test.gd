@@ -178,3 +178,48 @@ func test_a_computer_action_that_waits_for_its_player_leaves_the_loaded_game_alo
 	assert_array(now.models.map(func(m: ModelInstance) -> int: return m.wounds_current)).override_failure_message("\n".join(_t.lines)).is_equal([3, 3, 3])
 	assert_bool(_unit("Foe").is_activated).is_false()
 	assert_bool(CoreActivation.session_open(now.unit_id)).override_failure_message("the loaded unit's activation is gone").is_true()
+
+
+## Online: the guest is asked for the wounds of its unit when the host loads a file. The host takes the question back at once (it
+## would wait up to two minutes), its old shot ends with one line, and an answer that still comes in changes nothing.
+func test_a_question_the_guest_was_asked_goes_with_the_hosts_old_table() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var shooter := _t.unit("gf", 1, "Mine", 1, 12, 14.0, 0.0, {"name": "Rifle", "range_in": 24, "attacks": 6, "count": 1, "rules": []})
+	shooter.unit_properties["quality"] = 2
+	var target := _t.unit("gf", 2, "Theirs", 3, 3, 0.0, 0.0)
+	target.unit_properties["defense"] = 6
+	_save()
+	_t.seat_guest(20.0)
+	assert_bool(await _t.start(shooter)).is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 0, 0, 0])).is_true()
+	var done := [false]
+	(func() -> void:
+		await _t.aim(shooter, target)
+		done[0] = true).call()
+	var wounds := {}
+	var saved := {}
+	var until := Time.get_ticks_msec() + 30000
+	while wounds.is_empty() and Time.get_ticks_msec() < until:
+		for frame: Dictionary in _t.net.wire:
+			var ask: Dictionary = frame["p"].get("ask", {}) if str(frame["t"]) == "request_roll" else {}
+			if str(ask.get("choice", {}).get("id", "")).begins_with("wound_alloc:"):
+				wounds = frame["p"]
+			elif not ask.is_empty() and not saved.has(int(frame["p"]["req"])):   # every save fails
+				saved[int(frame["p"]["req"])] = true
+				var ones: Array = []
+				ones.resize(int(frame["p"]["count"]))
+				ones.fill(1)
+				_t.answer_owner(int(frame["p"]["req"]), ones)
+		await get_tree().process_frame
+	assert_bool(wounds.is_empty()).override_failure_message("the guest is asked: %s" % [_t.lines]).is_false()
+	await SoloHarness.load_file(_t.main, SAVE)
+	until = Time.get_ticks_msec() + 3000
+	while not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(done[0]).override_failure_message("the old shot still waits for the guest").is_true()
+	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool:
+		return str(f["t"]) == "request_cancelled" and int(f["p"]["req"]) == int(wounds["req"])).size()).is_equal(1)
+	_t.answer_owner(int(wounds["req"]), [str(wounds["ask"]["choice"]["options"][0])])
+	await _t.runner.simulate_frames(20)
+	assert_int(_t.count("Mine's action is cut short and has no effect: the table was loaded anew")).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_array(_unit("Theirs").models.map(func(m: ModelInstance) -> int: return m.wounds_current)).is_equal([3, 3, 3])

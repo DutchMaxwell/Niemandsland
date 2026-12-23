@@ -6434,6 +6434,7 @@ static func reset_all(main) -> void:
 		close_session(main, id)
 	if main != null and main.save_manager != null:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): a reset (a load) ends the activation on the save side too
+		main._solo_model_pick = {}   # an open pick is about the old table's models, whoever asked for it
 	_announced.clear()
 	_pending_results.clear()
 	_ending.clear()   # step 69
