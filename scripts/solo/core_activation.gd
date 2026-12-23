@@ -789,8 +789,10 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 					and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
 				ids.append("versatile_mode:%s" % unit.unit_id)
 			if choice_enabled("post_melee"):
-				if _skip_post_melee != unit.unit_id and not main._solo_is_ai_unit(unit):
-					ids.append("post_melee:%s" % unit.unit_id)
+				if not main._solo_is_ai_unit(unit):
+					if _skip_post_melee != unit.unit_id:
+						ids.append("post_melee:%s" % unit.unit_id)
+					ids.append("post_melee:%s:target" % unit.unit_id)
 				if not main._solo_is_ai_unit(cg):
 					ids.append("post_melee:%s" % cg.unit_id)
 					ids.append("post_melee:%s:step" % cg.unit_id)
@@ -1480,7 +1482,22 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
 	var spot: Dictionary = {} if ai else (_sessions.get(unit.unit_id, {}) as Dictionary).get("spot_pick", {})
 	var declared := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent")
+	var round_no: int = main.opr_army_manager.current_round
+	var session: Variant = _sessions.get(unit.unit_id)
+	var table_no := _tables
 	for step in MAX_STEPS:
+		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
+		if not ai and step > 0 and (_tables != table_no or main.opr_army_manager.current_round != round_no
+				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))):
+			var line := "%s's action is cut short and has no effect: " % unit.get_name()
+			if _tables != table_no or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
+				if main.battle_log != null:   # this table only: the old one says nothing to the host any more
+					main.battle_log.log_event(BattleLog.Category.GENERAL, line + "the table was loaded anew")
+			else:
+				main._log_rule_event(BattleLog.Category.GENERAL, line + ("its round is over"
+					if main.opr_army_manager.current_round != round_no else "its activation is over"))
+			main._solo_stage_end()
+			return {"step": "cancelled"}
 		var inputs := transcript
 		# R5: the radial Spot's picks answer `spot_target:<bearer>` once an action is declared (the core rolls the spot in it).
 		var picks: Array = spot.keys().map(func(id: String) -> Dictionary: return {"t": "choice", "id": id, "option": spot[id]}) \
@@ -2862,6 +2879,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 		_prune_cast_losses(main, unit, s, r.get("delta", []))
 		human_casts += 1
 		return true
+	if str(r["step"]) == "cancelled":
+		return true
 	if t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces"):
 		push_error("CoreActivation.human_cast: %s - the core answered %s after a die: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
 		return true
@@ -4064,6 +4083,7 @@ static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {
 ## (absent when the unit had no stamp), dice, journal}. A session opens at the Start door (step 29) for EVERY lifecycle
 ## unit and closes at its End or Cancel (steps 35, 36).
 static var _sessions: Dictionary = {}
+static var _tables := 0   # goes up with each table that is replaced (reset_all): a waiting action sees that its own is gone
 
 
 ## Opens `gu`'s session: a core capture of the board as it stands, plus the unit's start snapshot in get_alive_models()
@@ -4476,6 +4496,9 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 ## already stands) with the inches the unit rolled. {} without a core.
 static func _check_drop(main, gu: GameUnit, drop: Dictionary) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
+	if core != null and AiActRecorder.rules_epoch >= 199 and SoloController.is_aircraft(gu):
+		drop["aircraft_bases"] = _contact_rows(gu, {})
+		drop["half"] = (main.solo_controller as SoloController)._table_half_extents()
 	return {} if core == null else core.check_move(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
 		drop.merged({"bounding_in": rolled_inches(gu)}), main.object_manager._strict_movement_enforced())
 
@@ -4670,7 +4693,8 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if not shots.is_empty():
 		main._solo_stage_begin("%s fires at %s" % [attacker.get_name(), target.get_name()])
 	var r: Dictionary = await drive(main, int(s["handle"]), attacker, t, false, on_throw, false, Callable() if shots.is_empty() else beat)
-	_shooting = null
+	if _shooting == attacker:   # a shot cut short earlier leaves a newer one its lock
+		_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target
 		_note_resolved(main, attacker)
@@ -4680,7 +4704,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
-	else:
+	elif str(r["step"]) != "cancelled":
 		push_error("human_shoot: the core answered %s for %s's shot" % [r, attacker.get_name()])
 	return true
 
@@ -4740,14 +4764,15 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		await _present_human(main, attacker, g["target"], g["shots"], cur, ev, a, faces)
 	main._solo_stage_begin("%s fires at %s" % [attacker.get_name(), target_a.get_name()])
 	var r: Dictionary = await drive(main, int(s["handle"]), attacker, t, false, Callable(), false, beat)
-	_shooting = null
+	if _shooting == attacker:   # a shot cut short earlier leaves a newer one its lock
+		_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target_a
 		_note_resolved(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
-	else:
+	elif str(r["step"]) != "cancelled":
 		push_error("human_shoot_split: the core answered %s for %s's split" % [r, attacker.get_name()])
 	return true
 
@@ -4850,6 +4875,9 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		func(line: Dictionary) -> void: await _melee_line(main, show, line))
 	if str(r["step"]) == "cancelled":
 		if temp_h != 0: core.release(temp_h)
+		if _charging == attacker:
+			_charging = null
+			_skip_post_melee = ""
 		return true
 	_charging = null
 	_skip_post_melee = ""
@@ -4977,7 +5005,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
-	else:
+	elif str(r["step"]) != "cancelled":
 		push_error("end: the core answered %s for the End of %s" % [r, gu.get_name()])
 	return true
 
@@ -5215,7 +5243,7 @@ static func aircraft_move(sc: SoloController, unit: GameUnit, dir: Vector2, move
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
 	var r: Dictionary = sc._core_node_ready().aircraft_move(h, unit.unit_id, dir, move_in, sc._table_half_extents(),
-		AiActRecorder.rules_epoch)
+		AiActRecorder.rules_epoch, _contact_rows(unit, {}) if AiActRecorder.rules_epoch >= 199 else PackedFloat64Array())
 	sc._core_node_ready().release(h)
 	if not bool(r.get("ok", false)):
 		return r
@@ -6075,6 +6103,7 @@ static func start_rows(gu: GameUnit) -> Array:
 ## header's). The store is static, so the game's lifecycle calls this: main's `_exit_tree` (quit to menu, which a new game
 ## follows) and its save load.
 static func reset_all(main) -> void:
+	_tables += 1
 	for id in _sessions.keys():
 		close_session(main, id)
 	if main != null and main.save_manager != null:

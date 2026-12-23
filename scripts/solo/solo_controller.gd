@@ -2931,7 +2931,10 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 		"data": {"move_in": move_in, "heading_deg": rad_to_deg(dir2.angle()),
 			"strafe_ev": float(pick.get("ev", 0.0)), "legal_headings": int(pick.get("legal", 0))}})
 	_move_extra = {"aircraft": true, "large": true}
+	var notes := board_clamp_notes.size()
 	var flew := _aircraft_move(unit, dir2, move_in)
+	if AiActRecorder.rules_epoch >= 199 and board_clamp_notes.size() > notes:
+		report["flight_logged"] = true
 	_move_extra = {}
 	report["aircraft"] = true   # main narrates "flies" and skips ground-move framing
 	if not flew:   # the door refused the run: the activation ends where the unit stands (its hold line is logged)
@@ -3005,14 +3008,21 @@ func _aircraft_heading(unit: GameUnit, centre: Vector3, move_in: float, weapons:
 	var best_ev := -1.0
 	var best_margin := -INF
 	var legal := 0
+	var live := AiActRecorder.rules_epoch >= 199
+	var bases := CoreActivation._contact_rows(unit, {}) if live else PackedFloat64Array()
+	var longest := -1.0
+	var fallback := Vector2.ZERO
 	for c in candidates:
 		var dir := c as Vector2
 		var endpoint := centre + Vector3(dir.x, 0.0, dir.y) * move_m
-		# Legality: the FULL straight move stays on the table (endpoint in bounds ⇒ the whole straight
-		# segment is, by convexity), measured to the base's bounding radius like every bounds clamp.
-		var lim_x := half.x - BOUNDS_MARGIN_M - own_r
-		var lim_z := half.y - BOUNDS_MARGIN_M - own_r
-		if absf(endpoint.x) > lim_x or absf(endpoint.z) > lim_z:
+		var margin := minf(half.x - BOUNDS_MARGIN_M - own_r - absf(endpoint.x), half.y - BOUNDS_MARGIN_M - own_r - absf(endpoint.z))
+		if live:
+			var lane: Vector2 = CoreActivation.rules_core().aircraft_lane(bases, dir * move_m, half, AiActRecorder.rules_epoch)
+			margin = lane.y
+			if lane.x > longest + 0.000001:
+				longest = lane.x
+				fallback = dir
+		if margin < 0.0:
 			continue
 		legal += 1
 		var ev := 0.0
@@ -3023,14 +3033,13 @@ func _aircraft_heading(unit: GameUnit, centre: Vector3, move_in: float, weapons:
 				or bool(los_checker.call(Vector3(endpoint.x, centre.y, endpoint.z), unit_centre(e as GameUnit)))
 			if e_los:
 				ev = maxf(ev, AiEv.shoot_ev(profiles, us, them, dist))
-		var margin := minf(lim_x - absf(endpoint.x), lim_z - absf(endpoint.z))
 		if ev > best_ev + 0.0001 or (absf(ev - best_ev) <= 0.0001 and margin > best_margin):
 			best_ev = ev
 			best_dir = dir
 			best_margin = margin
 	if best_dir == Vector2.ZERO:
-		# Degenerate board (no legal full-length lane — impossible on a standard table): fly toward the
-		# centre, the direction with the longest clear run; the bounds clamp keeps it on the table.
+		if live:
+			return {"dir": fallback, "ev": 0.0, "why": "longest straight run on the table", "legal": 0}
 		best_dir = Vector2(-centre.x, -centre.z).normalized() if Vector2(centre.x, centre.z).length() > 0.001 else Vector2(0, 1)
 		return {"dir": best_dir, "ev": 0.0, "why": "no legal full-length lane — inward fallback", "legal": 0}
 	return {"dir": best_dir, "ev": maxf(best_ev, 0.0),
@@ -3054,6 +3063,8 @@ func _aircraft_move(unit: GameUnit, dir: Vector2, move_in: float) -> bool:
 		board_clamp_notes.append("%s holds: the rules core refused the Aircraft run (%s)" % [unit.get_name(), str(r.get("reason", ""))])
 		return false
 	var achieved_m := _achieved_m(positions, _positions_of(models))
+	if AiActRecorder.rules_epoch >= 199 and achieved_m / INCHES_TO_METERS + 0.00001 < move_in:
+		board_clamp_notes.append('%s flies %.2f" straight to the table edge (Aircraft)' % [unit.get_name(), achieved_m / INCHES_TO_METERS])
 	# Straight move: every model shares the same delta, so centroid == per-model arc (schema-uniform keys).
 	var rec_data := {"band_in": move_in, "budget_in": move_in,
 		"arc_in": achieved_m / INCHES_TO_METERS, "achieved_in": achieved_m / INCHES_TO_METERS,

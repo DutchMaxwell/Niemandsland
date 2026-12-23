@@ -5454,7 +5454,7 @@ fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) 
 /// the table's own "ravage" roll kind; wounds land with no save beyond the
 /// Regeneration batch the melee Ravage leg already applies.
 ///
-/// A charged player can supply the landing of the step from epoch 199.
+/// From epoch 199 a player can choose the target after a step, pull-back or consolidation.
 /// GATED `rule_on(rules_epoch, EPOCH_7_TABLE_RULES)`.
 pub(crate) fn tray_retreating_strike(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
@@ -5827,13 +5827,17 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
     Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units })
 }
 
+fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Seams) -> bool {
+    let ready = |u: usize| next.alive[u] > 0 && next.retreating_strike_round[u] != next.round
+        && !statics[next.roster.profile[u]].retreating_strikes.is_empty();
+    next.alive[unit] > 0 && (ready(unit) || (seams.hero_attach && next.attached[unit].iter().copied().any(ready)))
+}
+
 /// A charged player's optional step is distinct from a winning defender's consolidation.
 /// The owner supplies positions. Only a legal move can spend the step and trigger the strike.
 fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams,
                  t: &Terrain, (tray, shot): (&mut Tray, &mut ShootResult), (rule, band): (&str, f32)) -> bool {
-    if !post_melee_chain(next, ti, seams.hero_attach).into_iter().any(|u| {
-        next.retreating_strike_round[u] != next.round && !statics[next.roster.profile[u]].retreating_strikes.is_empty()
-    }) { return false; }
+    if !strike_available(statics, next, ti, seams) { return false; }
     let key = next.roster.keys[ti].clone();
     let id = format!("post_melee:{key}:step");
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
@@ -5854,34 +5858,44 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
     if moved {
         next.hit_and_run_round[ti] = next.round;
         next.moved_round[ti] = next.round;
-        land_melee_positions(next, ti, tray);
         let text = format!("{rule}: {name} steps up to {band}\" out of the melee");
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[ti], detail: None, text });
+    }
+    owner_strike(statics, next, ti, seams, tray, shot, moved);
+    true
+}
+
+/// Show the final bases before asking the moving player to choose an enemy in reach.
+fn owner_strike(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seams,
+                tray: &mut Tray, shot: &mut ShootResult, moved: bool) {
+    if moved {
+        land_melee_positions(next, ti, tray);
+        let key = &next.roster.keys[ti];
         let mut targets: Vec<_> = enemy_gaps(next, ti).filter(|&(_, gap)| gap <= RETREATING_STRIKE_REACH_IN).collect();
         targets.sort_by(|a, b| a.1.total_cmp(&b.1));
         if let Some(&(mut target, _)) = targets.first() {
             let id = format!("post_melee:{key}:target");
             if targets.len() > 1 && tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
                 let options = targets.iter().map(|&(u, _)| next.roster.keys[u].clone()).collect();
-                let Some(answer) = tray.reach_free_hinted(&id, &key, options) else { return true };
+                let Some(answer) = tray.reach_free_hinted(&id, key, options) else { return };
                 if answer != "auto" {
                     let Some(&(chosen, _)) = targets.iter().find(|&&(u, _)| next.roster.keys[u] == answer) else {
                         tray.refuse_free(&id, "Retreating Strike: pick an enemy within reach".into());
-                        return true;
+                        return;
                     };
                     target = chosen;
                 }
             }
             roll_retreating_strike(statics, next, (ti, target), seams, tray, shot, true);
-            return true;
+            return;
         }
     }
+    let name = &statics[next.roster.profile[ti]].name;
     let why = if moved { "ends its step out of reach" } else { "stays put" };
     let text = format!("Retreating Strike: {name} {why} — no strike");
     shot.log.push(text.clone());
     say_rule(tray, "retreating_strike", next.player[ti], || text);
-    true
 }
 
 /// `EPOCH_117_DEFENDER_STEP` - the CHARGED unit's once-per-round Hit & Run step after the melee it was charged in (the
@@ -6722,6 +6736,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     }
     c.hit_mod = hit_mod;
     c.vs_hit_mod = mods::sum(state, i, mods::Role::VsTarget, melee, |r| r.hit_mod);
+    c.hit_minus = mods::sum(state, i, mods::Role::AttackerOwn, melee, |r| r.hit_mod.min(0));
+    c.vs_hit_minus = mods::sum(state, i, mods::Role::VsTarget, melee, |r| r.hit_mod.min(0));
     // Wave 4 follow-up (port-vengeance) — "friendly units get +X to hit rolls
     // when attacking that unit" (main.gd:5806-5817): the markers sit ON the
     // unit its attackers hit, so this is the `vs_hit_mod` role itself, and
@@ -6753,6 +6769,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         let un = &statics[state.roster.profile[i]].name;
         c.ap_mod = mods::sum_logged(state, i, mods::Role::Ap, melee, un, "AP", |r| r.ap_mod);
+        c.ap_minus = mods::sum(state, i, mods::Role::Ap, melee, |r| r.ap_mod.min(0));
         if rule_on(rules_epoch, crate::acts::EPOCH_186_TRAY_AP_ONCE) {
             c.spell_ap_name = [Some(i), state.attached_to[i]].into_iter().flatten().flat_map(|u| state.buffs[u].iter())
                 .filter(|r| mods::matches(r, mods::Role::Ap, melee)).map(|r| crate::spell::utility_ap_name(&r.name))
@@ -7885,7 +7902,7 @@ fn modifier_delta_of(
     let mut att2 = att_base;
     let mut def2 = def_base;
     if hit != 0 {
-        att2.hit_mod += hit;
+        att2.add_hit_mod(hit);
     }
     if dm != 0 {
         def2.defense = (def2.defense - dm).clamp(BEST_HIT_TARGET, UNMODIFIED_SIX);
@@ -14326,7 +14343,7 @@ const AIRCRAFT_MOVE_IN: f64 = 30.0;
 const AIRCRAFT_HEADINGS: usize = 16;
 /// Rules 3.6 `Aircraft` (`EPOCH_73_V36`), `_act_aircraft` :2968 / `_aircraft_heading` :3018: a mandatory straight 30" run
 /// toward an enemy centre or one of 16 compass points, legal while it stays on the board, the best volley from the
-/// endpoint wins (1e-4 better; ties to the larger edge margin). `None` = no board or no legal lane.
+/// endpoint wins (1e-4 better; ties to the larger edge margin). `None` = no board or (before epoch 199) no legal lane.
 pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t: &Terrain, shelf: bool, rules_epoch: u32) -> Option<V3> {
     let board = t.board_in(); // an absent board is [0, 0]: no lane is legal, the answer is None
     // The table's `los_checker` (main.gd:3373): point to point, infantry height, terrain volumes only.
@@ -14344,11 +14361,22 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
     heads.extend((0..AIRCRAFT_HEADINGS).map(|i| (std::f64::consts::TAU * i as f64 / AIRCRAFT_HEADINGS as f64) as f32)
         .map(|a| [a.cos(), 0.0, a.sin()]));
     let mut best: Option<(f64, f64, V3)> = None;
+    let half = board.map(|x| x * 0.5 * IN2M);
+    let bases = (rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && half.iter().all(|&x| x > 0.0))
+        .then(|| crate::mv::step::aircraft_bases(state, si));
+    let mut longest = None;
     for h in heads {
         let delta = geom::mul(h, AIRCRAFT_MOVE_IN * IN2M);
         let end = geom::add(c, delta);
         let (mx, mz) = (lim[0] - (end[0] as f64).abs(), lim[1] - (end[2] as f64).abs());
-        if mx < 0.0 || mz < 0.0 { continue; }
+        let margin = if let Some(bases) = &bases {
+            let (scale, margin) = crate::mv::step::aircraft_lane(bases, delta, half);
+            if longest.is_none_or(|(s, _)| scale > s + 1e-6) {
+                longest = Some((scale, geom::mul(delta, scale)));
+            }
+            margin
+        } else { mx.min(mz) };
+        if margin < 0.0 { continue; }
         let mut ev = 0.0f64;
         for &e in &foes {
             let ec = geom::centre(&state.positions[e]);
@@ -14359,12 +14387,11 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
                 ev = ev.max(shoot_ev(&bare, &sc.keep, &sc.attacks, &ctx_of(us, state, si), &def, d));
             }
         }
-        let margin = mx.min(mz);
         if best.is_none_or(|(be, bm, _)| ev > be + 1e-4 || ((ev - be).abs() <= 1e-4 && margin > bm)) {
             best = Some((ev, margin, delta));
         }
     }
-    best.map(|b| b.2)
+    best.map(|b| b.2).or_else(|| longest.map(|(_, d)| d))
 }
 
 /// S10-a/b — rewrite the (dest, band) the plain arm is aimed with, per the
@@ -14957,6 +14984,20 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     let wkey = next.roster.keys[winner].clone();
     let pm_id = format!("post_melee:{wkey}");
     let sep_146 = sep && rule_on(seams.rules_epoch, crate::acts::EPOCH_146_POST_MELEE_SEPARATION);
+    // Retreating Strike (army book 3.6.1) checks a move after melee, including a winner's consolidation.
+    // Older records check only separation. Both landings resolve Dangerous terrain first.
+    let strike = |next: &mut State, tray: &mut Tray, shot: &mut ShootResult| {
+        if !strike_available(statics, next, winner, seams) { return; }
+        let strike_199 = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && next.profile(winner).game_system != crate::regiment::REGIMENTS;
+        if !sep_146 && !strike_199 { return; }
+        let id = format!("post_melee:{wkey}:target");
+        if strike_199 && tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
+            owner_strike(statics, next, winner, seams, tray, shot, true);
+        } else {
+            tray_retreating_strike(statics, next, winner, seams, tray, shot);
+        }
+    };
     let mut auto_pm = false;
     if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
@@ -14998,7 +15039,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         }
         if let Some((tray, shot)) = dice {
             if n > 0 { roll_consolidate_dangerous(statics, next, winner, wname, n, seams, (&mut *tray, &mut *shot)); }
-            if sep_146 && moved { tray_retreating_strike(statics, next, winner, seams, tray, shot); }
+            if moved { strike(next, tray, shot); }
         }
         return;
     }
@@ -15095,10 +15136,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         if let Some((tray, shot)) = dice {
             say_move_lines(land.notes.lines, next.player[winner], tray, shot);
             if n > 0 { roll_consolidate_dangerous(statics, next, winner, name, n, seams, (&mut *tray, &mut *shot)); }
-            // From `EPOCH_146_POST_MELEE_SEPARATION` the pullback is the charger's move after melee (GF/AoF 3.6.1 p.1):
-            // Retreating Strike ("when this unit ends its move within 3\" of enemy units after being in melee", army book)
-            // checks its reach at the pullback's end, once per round, so a later Hit & Run step strikes no second time.
-            if sep_146 && moved { tray_retreating_strike(statics, next, winner, seams, tray, shot); }
+            if moved { strike(next, tray, shot); }
         }
     }
 }
@@ -15586,8 +15624,12 @@ fn resolve_with(
             }
             (flew, moved) = (true, true);
             stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+            let distance = f64::from(geom::length(d)) / IN2M;
+            let flight = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && distance + 1e-5 < AIRCRAFT_MOVE_IN {
+                format!("{distance:.2}\" straight to the table edge")
+            } else { format!("{AIRCRAFT_MOVE_IN:.0}\" straight") };
             let line = format!(
-                "Aircraft: {} flies {AIRCRAFT_MOVE_IN:.0}\" straight (heading {:.0}\u{b0})",
+                "Aircraft: {} flies {flight} (heading {:.0}\u{b0})",
                 statics[pi_s].name, (d[2] as f64).atan2(d[0] as f64).to_degrees()
             );
             trace_rule("aircraft", "Aircraft", &line);

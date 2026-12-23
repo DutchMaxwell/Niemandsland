@@ -326,6 +326,7 @@ var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
 var second_wind_wait: Dictionary = {}        # the guest seat the host waits on for Second Wind (SecondWindPrompt)
 var _ambush_turn_timeout_s := 120.0         # 3.4b: tests shorten it; play never does
+var _ambush_turn_waited_s := 0.0            # the time the open question has had; asked again, it starts anew
 var solo_panel_box: VBoxContainer = null     # left-panel "Solo" section (per-army AI toggles)
 var rules_panel_box: VBoxContainer = null    # left-panel "Rules" section (the Rules automation switch)
 var solo_mission_option: OptionButton = null # left-panel Mission picker (MissionCatalog + "Duel (no mission)")
@@ -1282,7 +1283,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 			# Clear ground and a mandatory flight need only the verdict. A second activation could repeat start effects.
 			return unit
 		if bool(report.get("aircraft", false)) and not solo_controller.last_move_paths.is_empty():
-			if battle_log != null:
+			if battle_log != null and not report.get("flight_logged", false):
 				battle_log.log_event(BattleLog.Category.MOVEMENT,
 					"%s makes its mandatory %d\" flight (Aircraft)" % [unit.get_name(), int(solo_controller.last_move_budget_in)], true)
 			await _solo_animate_move(solo_controller.last_move_paths)
@@ -1297,8 +1298,9 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		# Aircraft narration (GF v3.5.1): the move is a straight strafing lane, never a ground walk —
 		# logged even with no target left (the flight is mandatory).
 		var strafe_label: String = ("(→ %s)" % target.get_name()) if target != null else "(no target in reach)"
-		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s flies %d\" in a straight line %s" % [
-			unit.get_name(), int(solo_controller.last_move_budget_in), strafe_label], true)
+		if not report.get("flight_logged", false):
+			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s flies %d\" in a straight line %s" % [
+				unit.get_name(), int(solo_controller.last_move_budget_in), strafe_label], true)
 	elif battle_log != null and target != null:
 		# Narrate the TRUE move goal (field-test finding 1): an objective-seeking move used to print the enemy
 		# unit's name ("rushes → Snipers") even though it was heading for a marker, masking whether the AI ever
@@ -1617,13 +1619,6 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 			_log_rule_event(BattleLog.Category.GENERAL, "Ambush Re-Deployment: %s stays on the table — its once-per-game use is still open" % gu.get_name(), false)
 			return false
 	return _solo_ambush_redeploy_execute(gu)
-
-
-## The question belongs to its round and to the units on its table: when either goes, the card closes as declined.
-func _close_withdrawal_card() -> void:
-	for card in get_children():
-		if card is PromptCard and (card as PromptCard).title == AMBUSH_REDEPLOY_CARD:
-			(card as PromptCard).resolve(false)
 
 
 ## Two humans: the Ambush Re-Deployment "may" at the end of `gu`'s activation, on a table the engine runs (there the round
@@ -3742,10 +3737,10 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": slot}, peer)
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for P%d — Ambush (round %d)" % [slot, round_number], true)
-			var waited := 0.0
-			while not bool(_ambush_turn_waiters.get(slot, false)) and waited < _ambush_turn_timeout_s:
+			_ambush_turn_waited_s = 0.0
+			while not bool(_ambush_turn_waiters.get(slot, false)) and _ambush_turn_waited_s < _ambush_turn_timeout_s:
 				await get_tree().create_timer(0.1).timeout
-				waited += 0.1
+				_ambush_turn_waited_s += 0.1
 			var answered := bool(_ambush_turn_waiters.get(slot, false))
 			_ambush_turn_waiters.erase(slot)
 			if not answered:
@@ -7593,6 +7588,7 @@ const OWNER_ANSWER_HISTORY := 16
 var _solo_owner_answers: Dictionary = {}   # request id -> faces
 var _solo_owner_open: Dictionary = {}      # request id -> true while its card/roll is still running
 var _solo_owner_cancel: Dictionary = {}    # request key -> Callable closing its open card/dialog
+var _own_questions := 0                   # numbers the questions this table asks its own player ("own:<n>" in _solo_owner_cancel)
 var _solo_owner_cancelled: Dictionary = {} # request key -> true once request_cancelled closed it
 var _solo_owner_active_key := ""           # bound synchronously into the prompt awaited by _rpc_request_roll
 
@@ -7928,9 +7924,19 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 func _bind_owner_cancel(cancel_fn: Callable) -> String:
 	var key := _solo_owner_active_key
 	_solo_owner_active_key = ""
-	if not key.is_empty():
-		_solo_owner_cancel[key] = cancel_fn
+	if key.is_empty():   # no other table asked for it
+		_own_questions += 1
+		key = "own:%d" % _own_questions
+	_solo_owner_cancel[key] = cancel_fn
 	return key
+
+
+## A question this table asks its own player belongs to its round and to the units it is about: when either goes, it closes
+## as if nobody had answered. One that another table waits for stays open: its asker cancels it (or gets the answer).
+func _close_own_questions() -> void:
+	for key: String in _solo_owner_cancel.keys():
+		if key.begins_with("own:"):
+			(_solo_owner_cancel[key] as Callable).call()
 
 
 ## #1886: resolver abandoned an owner request — close any open prompt for that id and keep any
@@ -10954,7 +10960,11 @@ func _solo_ask_split_fire(target_a: GameUnit, names: Array) -> Variant:
 		checks.append(cb)
 	GameMenu.section(card.rows)   # the check boxes as house lines, as in the game menu
 	add_child(card)
+	var owner_key := _bind_owner_cancel(func() -> void:
+		if is_instance_valid(card):
+			card.resolve(null))
 	var answer: Variant = await card.answer(null)
+	_solo_owner_cancel.erase(owner_key)
 	if answer == null:
 		return null
 	var picked: Array = []
@@ -11213,7 +11223,7 @@ func _solo_set_fatigued(unit: GameUnit) -> void:
 ## their own markers by hand. Fires with the NEW round number.
 func _on_solo_round_advanced(_round_number: int) -> void:
 	_cancel_table_coordinate()
-	_close_withdrawal_card()
+	_close_own_questions()
 	if not _solo_core_round_begin_pending:
 		_solo_expire_spell_tokens()   # v3.5.1: spell effects end with the round — clear the placed tokens
 	_solo_reset_all_fatigue()
@@ -15003,6 +15013,10 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	network_manager.sync_rulers_to_peer(peer_id)
 	if keep_agreed:
 		network_manager.send_command("restore_rules_automation", {}, peer_id)
+		for slot: int in _ambush_turn_waiters:   # its open arrival question went with the table this push replaced
+			if not _ambush_turn_waiters[slot] and _solo_peer_for_slot(slot) == peer_id:
+				network_manager.send_command("request_ambush_turn", {"round": opr_army_manager.current_round, "slot": slot}, peer_id)
+				_ambush_turn_waited_s = 0.0
 	if _rules_start_question_due():
 		_ask_rules_start_question()
 
@@ -16254,6 +16268,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		if _online_turn_room() and _turn_is_host() and payload is Dictionary:
 			_do_next_round(int((payload as Dictionary).get("round", 0)))
 	elif type == "request_ambush_turn" and payload is Dictionary:
+		await save_manager.restore_settled()   # asked again on a rejoin: the host's table is still being built here
 		# 3.4b: the host asked THIS machine (the owner) to run its own Ambush prompt; the bare call
 		# starts the coroutine, which answers with ambush_turn_done when done.
 		_online_ambush_owner_turn(payload)
@@ -16397,7 +16412,7 @@ func _end_play_on_replaced_table() -> void:
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
-	_close_withdrawal_card()
+	_close_own_questions()
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)

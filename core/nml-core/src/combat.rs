@@ -813,7 +813,8 @@ pub fn profile_ev(
             // whole sum keeps the old single clamp.
             if p.unstoppable_ev {
                 if rule_on(att.rules_epoch, EPOCH_73_V36) {
-                    melee_mod = (att.hit_mod + enemy_mod).max(0);
+                    let plus = att.hit_plus();
+                    melee_mod = plus + (att.hit_mod + enemy_mod - plus).max(0);
                 } else if melee_mod < 0 {
                     melee_mod = 0;
                 }
@@ -875,7 +876,8 @@ pub fn profile_ev(
         // the Artillery shooter's own +1 stays outside it.
         if p.unstoppable_ev {
             if rule_on(att.rules_epoch, EPOCH_73_V36) {
-                shoot_mod = art_own + (att.hit_mod + enemy_mod).max(0);
+                let plus = att.hit_plus();
+                shoot_mod = art_own + plus + (att.hit_mod + enemy_mod - plus).max(0);
             } else if shoot_mod < 0 {
                 shoot_mod = 0; // GF v3.5.1 p.15, head wave 1 — clamp BEFORE weapon bonuses.
             }
