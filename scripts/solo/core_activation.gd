@@ -4344,7 +4344,7 @@ static func _roll_start_inches(main, gu: GameUnit, s: Dictionary) -> void:
 		var d := bounding_roll(gu, (main.solo_controller as SoloController)._rng)
 		if d.is_empty():
 			return
-		kept = {"round": round_no, "in": float(d["inches"])}
+		kept = {"round": round_no, "in": float(d["inches"]), "rule": str(d["rule"])}
 		main._sync_unit_property(gu, "bounding_roll", kept)
 		var dice := ("%dD3" % int(d["dice"]) if int(d["dice"]) > 1 else "D3") + ("+%d" % int(d["plus"]) if int(d["plus"]) > 0 else "")
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" of %s\" - every move band +%.0f\" this activation" % [

@@ -5546,11 +5546,18 @@ static func musician_move_bonus_in(unit: GameUnit) -> float:
 		RulesRegistry.map_for(system).is_empty(), RulesRegistry.lookup(system, RulesRegistry.faction_of_unit(unit), "Musician")))
 
 
-## The Bounding family's carried rule names (Bounding, Wolfborn, Wave-Step, Rapid Blink ...), [] without one.
+## The Bounding family's rule names (Bounding, Wolfborn, Wave-Step, Rapid Blink ...) behind `unit`'s free inches: in an open
+## activation the one that rolled them (a rule cast after the start gave none), before it every one the unit has. [] without one.
 static func bounding_rule_names(unit: GameUnit) -> Array:
 	var out: Array = []
 	if unit == null:
 		return out
+	if CoreActivation.session_open(unit.unit_id):
+		if CoreActivation.rolled_inches(unit) <= 0.0:
+			return out
+		var rolled := str((unit.unit_properties.get("bounding_roll", {}) as Dictionary).get("rule", ""))
+		if not rolled.is_empty():   # a roll kept by an older save has no name
+			return [rolled]
 	if RulesRegistry.unit_rule_active(unit, "Bounding"):
 		out.append("Bounding")
 		return out
