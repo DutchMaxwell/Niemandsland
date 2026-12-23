@@ -73,6 +73,7 @@
             dormant_models: vec![0; 4],
             dormant_wounds: vec![Vec::new(); 4],
             casts: vec![0; 4],
+            lends: vec![0; 4],
             morale_bonus: vec![0; 4],
             ambush_arrived_round: vec![-1; 4],
             earliest_arrival_round: vec![-1; 4],

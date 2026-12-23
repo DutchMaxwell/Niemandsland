@@ -1206,7 +1206,7 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
     if c.open {
         for (_, payers) in &c.pools {
             for (key, n) in payers {
-                let Some(&i) = state.roster.index.get(key.as_str()) else {
+                let Some((i, _)) = crate::sim::payer_of(state, key) else {
                     return Err(format!("cast {}: {key} is no unit of this game (an interference pool for {})", c.seq, c.spell));
                 };
                 if *n < 0 {
@@ -1249,18 +1249,20 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
         }
     }
     // GF v3.6.1 Spell Accumulator: only one that may lend to this caster pays a part of the price (the reach is `cast_payers`').
-    if let Some((k, _)) = c.lent.iter().find(|(k, _)| state.roster.index.get(k.as_str()).is_none_or(|&u| !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
+    if let Some((k, _)) = c.lent.iter().find(|(k, _)| crate::sim::payer_of(state, k).is_none_or(|(u, lent)|
+        lent != statics[state.roster.profile[u]].is_caster || !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
         return Err(format!("cast {}: {k} may not lend {} spell tokens for {}", c.seq, caster.name, c.spell));
     }
+    let purse = |key: &str| crate::sim::payer_of(state, key).map(|(i, lent)| if lent { state.units() + i } else { i });
     // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
     let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, &c.lent, c.boost,
-        &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| state.roster.index.get(key).map(|&i| left[i])) {
+        &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| purse(key).map(|i| left[i])) {
         Ok(debits) => debits,
         Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
-            state.roster.index.get(key).map_or_else(|| key.to_string(), |&i| statics[state.roster.profile[i]].name.clone())))),
+            crate::sim::payer_of(state, key).map_or_else(|| key.to_string(), |(i, _)| statics[state.roster.profile[i]].name.clone())))),
     };
     for (key, n) in &debits {
-        if let Some(&i) = state.roster.index.get(key.as_str()) { left[i] -= n; }
+        if let Some(i) = purse(key) { left[i] -= n; }
     }
     if spell.effect_kind == "damage" {
         if let Some(why) = damage_break(c, spell) {
@@ -1301,7 +1303,7 @@ pub fn tried_spells<'a>(state: &'a State, caster: &str, rules_epoch: u32) -> &'a
 /// CC-5a: the first planned cast in the transcript that `cast_break` refuses, as (its input index, the sentence), or the
 /// ordered `cast_payment` debits of every planned cast in plan order (U50: the tray applies these, not a re-derivation).
 fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], rules_epoch: u32) -> Result<CastPayments, (usize, String)> {
-    let mut left = state.casts.clone();
+    let mut left = [&state.casts[..], &state.lends[..]].concat();
     let mut tried = if rule_on(rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
         (*state.spells_tried).clone()
     } else {
@@ -2115,6 +2117,7 @@ pub struct UnitDelta {
     /// tokens. A plain activation changes neither; carrying them makes a table/core split visible.
     pub fatigued: bool,
     pub casts: i64,
+    pub lends: i64,
     /// P4.0-4e: the per-unit once-per-round stamps AFTER (inventory class (a)), keyed by the `State`
     /// field name; `land_delta` maps the two names the table spells differently.
     /// A placed cast omits unchanged movement stamps on the activating unit and its joined heroes.
@@ -2367,7 +2370,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
         let beat_buffs_left = beat_buffs_left_of(after, u);
         let teleport_used = after.beat_teleported == Some(u);
         if b != a || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
-            || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u]
+            || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u] || before.lends[u] != after.lends[u]
             || stamps_changed || pools_changed
             || before.versatile_pick_mode[u] != after.versatile_pick_mode[u]
             || before.feats_used[u] != after.feats_used[u]
@@ -2403,6 +2406,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
                 positions: if moved { a.clone() } else { Vec::new() },
                 fatigued: after.fatigued[u],
                 casts: after.casts[u],
+                lends: after.lends[u],
                 stamps,
                 pools: pools_of(after, u),
                 versatile_pick_mode: after.versatile_pick_mode[u],
@@ -3631,8 +3635,54 @@ mod tests {
         assert_eq!(reason, "cast 0: a holds 1 token(s) but Bolt asks -1 of it");
     }
 
+    /// GF v3.6.1: a lender that is Caster(X) and Spell Accumulator(X) at once has two pools. `<key>+` pays from its accumulator
+    /// tokens, for the price, for a boost and against an open foe's Spell; its own tokens pay no price. RED: one pool.
+    #[test]
+    fn a_lender_with_two_pools_pays_each_part_from_the_named_one() {
+        let (mut st, mut statics) = caster_line();
+        for u in [0, 1] { statics[u].spells[0].threshold = 3; }
+        (statics[1].spell_accumulator, statics[1].lends_per_round) = (true, 1);
+        st.attached = Rc::new(vec![vec![]; st.units()]);
+        st.attached_to = Rc::new(vec![None; st.units()]);
+        (st.casts, st.lends) = (vec![1, 3, 0, 1], vec![0, 3, 0, 0]);
+        let (own, pool) = (st.key(1).to_string(), format!("{}+", st.key(1)));
+        let ask = |lent: &str, boost: &str| {
+            let c = CastInput { base: 4, threshold: 3, lent: vec![(lent.into(), 2)], boost: 1, boost_sources: vec![(boost.into(), 1)], ..bolt(0) };
+            let t = [Begin, intent(HOLD, None), Input::Cast(c), Faces(vec![1])];
+            step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: 199, ..seams() }, &t, true)
+        };
+        for (boost, casts, lends) in [(&own, 2, 1), (&pool, 3, 0)] {
+            let ActStep::Done { state, lines, .. } = ask(&pool, boost) else { panic!("{:?}", ask(&pool, boost)) };
+            assert_eq!((state.casts[0], state.casts[1], state.lends[1]), (0, casts, lends), "boost from {boost}");
+            let delta = delta_of(&st, &state).into_iter().find(|d| d.key == own).expect("the lender is in the delta");
+            assert_eq!((delta.casts, delta.lends), (casts, lends));
+            let said = format!("Spell Accumulator: {} pays Bolt with 1 own token(s) and 2 from {}", statics[0].name, statics[1].name);
+            assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
+        }
+        let ActStep::Refused { index: 2, reason } = ask(&own, &own) else { panic!("a caster's own tokens pay no other unit's price") };
+        assert_eq!(reason, format!("cast 0: {own} may not lend {} spell tokens for Bolt", statics[0].name));
+        st.lends[1] = 1;
+        let c = CastInput { base: 4, threshold: 3, lent: vec![(pool.clone(), 2)], ..bolt(0) };
+        let t = [Begin, intent(HOLD, None), Input::Cast(c)];
+        let ActStep::Refused { reason, .. } = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: 199, ..seams() }, &t, true) else { panic!("its own 3 tokens do not fill the pool") };
+        assert_eq!(reason, format!("cast 0: {} holds 1 token(s) but Bolt asks 2 of it", statics[1].name));
+    }
+
+    /// The same foe answers an open cast from both of its pools, each up to what the pool row names. RED: the `<key>+` row unread.
+    #[test]
+    fn an_open_interference_takes_from_both_pools_of_one_foe() {
+        let (mut st, mut statics) = die_line();
+        (statics[2].is_caster, statics[2].spell_accumulator) = (true, true);
+        (st.casts, st.lends) = (vec![4, 0, 1, 0], vec![0, 0, 3, 0]);
+        let c = CastInput { base: 4, threshold: 1, open: true, pools: vec![(1, vec![("b".into(), 1), ("b+".into(), 2)])], ..bolt(0) };
+        let t = [Begin, intent(HOLD, None), Input::Cast(c), Input::Choice { id: "interference:0:a:1".into(), option: "3".into() }, Faces(vec![1])];
+        let step = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
+        let ActStep::Done { state, .. } = step else { panic!("{step:?}") };
+        assert_eq!((state.casts[2], state.lends[2]), (0, 1), "one own token, two of the pool");
+    }
+
     /// GF v3.6.1 Spell Accumulator: one that pays a boost, a planned or an answered interference is named in a line of its own,
-    /// on its owner's side. No line for a caster's own tokens or below 199.
+    /// on its owner's side. No line for a caster's own tokens or below 199; the accumulator pool of a caster is named.
     #[test]
     fn an_accumulator_that_boosts_or_interferes_is_named() {
         let (mut st, mut statics) = caster_line();
@@ -3642,10 +3692,10 @@ mod tests {
         st.attached_to = Rc::new(vec![None; st.units()]);
         st.casts = vec![3, 3, 0, 3];
         let key = |u: usize| st.key(u).to_string();
-        let ask = |c: CastInput, epoch: u32| {
+        let ask = |statics: &[UnitStatic], st: &State, c: CastInput, epoch: u32| {
             let answer = if c.open { vec![Input::Choice { id: "interference:0:a:1".into(), option: "2".into() }] } else { vec![] };
             let t = [vec![Begin, intent(HOLD, None), Input::Cast(c)], answer, vec![Faces(vec![1])]].concat();
-            let step = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
+            let step = step_activation(statics, st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
             let ActStep::Done { lines, .. } = step else { panic!("{step:?}") };
             lines.iter().filter(|l| l.text.starts_with("Spell Accumulator: ")).map(|l| (l.side, l.text.clone())).collect::<Vec<_>>()
         };
@@ -3660,8 +3710,22 @@ mod tests {
             ("a planned interference", planned, line(1, "Idol lends 1 token(s) against Seer's Bolt")),
             ("an answered interference", open, line(1, "Idol lends 2 token(s) against Seer's Bolt")),
         ] {
-            assert_eq!(ask(c.clone(), 199), want, "{what}");
-            assert_eq!(ask(c, 198), vec![], "{what} below 199");
+            assert_eq!(ask(&statics, &st, c.clone(), 199), want, "{what}");
+            assert_eq!(ask(&statics, &st, c, 198), vec![], "{what} below 199");
+        }
+        let (mut both, mut two) = (statics.clone(), st.clone());
+        for u in [1, 3] { both[u].is_caster = true; }
+        two.lends = vec![0, 2, 0, 2];
+        let pool = |u: usize| format!("{}+", key(u));
+        let planned = CastInput { interference: 1, interference_sources: vec![(pool(3), 1)], ..one.clone() };
+        let open = |k: String| CastInput { open: true, pools: vec![(1, vec![(k, 2)])], ..one.clone() };
+        for (what, c, want) in [
+            ("a boost", boost(vec![(key(1), 1), (pool(1), 2)]), line(0, "Throne lends 2 token(s) to Seer")),
+            ("a planned interference", planned, line(1, "Idol lends 1 token(s) against Seer's Bolt")),
+            ("an answered interference", open(pool(3)), line(1, "Idol lends 2 token(s) against Seer's Bolt")),
+            ("a foe's own tokens", open(key(3)), vec![]),
+        ] {
+            assert_eq!(ask(&both, &two, c, 199), want, "{what} of a caster with both rules");
         }
     }
 
@@ -3936,6 +4000,7 @@ mod tests {
         st.dormant_models = vec![0; n];
         st.dormant_wounds = vec![Vec::new(); n];
         st.casts = vec![0, 2, 2, 2, 4, 0];
+        st.lends = vec![0; n];
         st.morale_bonus = vec![0; n];
         st.ambush_arrived_round = vec![-1; n];
         st.earliest_arrival_round = vec![-1; n];
