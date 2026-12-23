@@ -219,16 +219,16 @@ fn aofr_361_lustbound_and_highborn_swap_quick_and_royal_legion() {
         assert_eq!((new.royal_legion_range_in, new.royal_legion_charge_in), (0.0, 0.0), "aofr/{fac} {rule} at 216");
         let old = carrier("aofr", fac, rule, AOFR_OLD);
         let bands = old.move_rule_mods.expect("Lustbound old move bands");
-        assert_eq!((bands.advance, bands.rush), (0.0, 2.0), "aofr/{fac} {rule} one below");
+        assert_eq!((bands.advance, bands.rush, bands.charge), (0.0, 0.0, Some(2.0)), "aofr/{fac} {rule} one below");
         assert_eq!((old.royal_legion_range_in, old.royal_legion_charge_in), (4.0, 2.0), "aofr/{fac} {rule} one below");
     }
     let new = carrier("aofr", "high_elves", "Highborn", AOFR_NEW);
     let bands = new.move_rule_mods.expect("Highborn move bands");
-    assert_eq!((bands.advance, bands.rush), (0.0, 2.0), "aofr/high_elves Highborn at 216");
+    assert_eq!((bands.advance, bands.rush, bands.charge), (0.0, 0.0, Some(2.0)), "aofr/high_elves Highborn at 216");
     assert_eq!((new.royal_legion_range_in, new.royal_legion_charge_in), (4.0, 2.0), "aofr/high_elves Highborn at 216");
     let old = carrier("aofr", "high_elves", "Highborn", AOFR_OLD);
     let bands = old.move_rule_mods.expect("Highborn old move bands");
-    assert_eq!((bands.advance, bands.rush), (2.0, 2.0), "aofr/high_elves Highborn one below");
+    assert_eq!((bands.advance, bands.rush, bands.charge), (2.0, 2.0, None), "aofr/high_elves Highborn one below");
     assert_eq!((old.royal_legion_range_in, old.royal_legion_charge_in), (0.0, 0.0), "aofr/high_elves Highborn one below");
 }
 

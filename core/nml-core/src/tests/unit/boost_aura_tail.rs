@@ -1521,13 +1521,13 @@ use super::*;
     }
 
     /// Highborn (rules 3.6) = a Royal Legion-primitive alias: no Advance
-    /// half, its `charge_mod` (+2") on the rush/charge band, the Reach Hunt
-    /// shape. RED: drop the loop's "Highborn" literal (or the entry): `None`.
+    /// half, its `charge_mod` (+2") on the Charge band only, never Rush.
+    /// RED: drop the loop's "Highborn" literal (or the entry): `None`.
     #[test]
     fn highborn_stamps_its_own_charge_mod() {
         assert_eq!(
             quickfast_bands("highborn_unit", CURRENT_RULES_EPOCH),
-            Some(Bands { advance: 0.0, rush: 2.0, ..Default::default() })
+            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(2.0), ..Default::default() })
         );
         assert_eq!(
             quickfast_bands("plain_high_elf_fleets", CURRENT_RULES_EPOCH),
@@ -1709,12 +1709,12 @@ use super::*;
     fn enhanced_highborn_stamps_its_own_entry_over_the_epoch6_gate() {
         assert_eq!(
             quickfast_bands("highborn_boost_unit", 6),
-            Some(Bands { advance: 4.0, rush: 6.0, ..Default::default() }),
-            "Highborn 0/2 + Enhanced Highborn 4/4, the loaders' per-name stack"
+            Some(Bands { advance: 4.0, rush: 4.0, charge: Some(6.0), ..Default::default() }),
+            "Highborn 0/+2 Charge + Enhanced Highborn 4/4, the loaders' per-name stack"
         );
         assert_eq!(
             quickfast_bands("highborn_boost_unit", 5),
-            Some(Bands { advance: 0.0, rush: 2.0, ..Default::default() }),
+            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(2.0), ..Default::default() }),
             "epoch 5 (the recorder): the boost arm is off"
         );
         assert_eq!(
@@ -1827,7 +1827,7 @@ use super::*;
     fn reach_hunt_charges_two_inches_further_at_epoch_6_not_5() {
         assert_eq!(
             wave3_static_of("Reach Hunt", "aof", "lust_disciples", 6).move_rule_mods,
-            Some(Bands { advance: 0.0, rush: 2.0, ..Default::default() }),
+            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(2.0) }),
             "the entry's own charge_mod"
         );
         assert_eq!(
