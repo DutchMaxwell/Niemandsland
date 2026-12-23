@@ -42,14 +42,15 @@ func _pair(sys: String, player: int, unit_name: String, x_in: float, z_in: float
 
 
 ## Runs `attack` and answers for the owner: the Blast question gets `mates` or, for "auto", no pick; everything else its default.
-func _play(attack: Callable, mates: GameUnit, pick: String) -> void:
+## An attack is over when `actor` is activated (online the click returns while the guest is still asked), a spell (null) at once.
+func _play(attack: Callable, actor: GameUnit, mates: GameUnit, pick: String) -> void:
 	var done := [false]
 	(func() -> void:
 		await attack.call()
 		done[0] = true).call()
 	var seen: Array = []
 	var until := Time.get_ticks_msec() + 25000
-	while not done[0] and Time.get_ticks_msec() < until:
+	while not (done[0] and (actor == null or actor.is_activated)) and Time.get_ticks_msec() < until:
 		for f in _t.net.wire if _t.net != null else []:
 			if str(f["t"]) != "request_roll" or seen.has(int(f["p"]["req"])):
 				continue
@@ -60,7 +61,7 @@ func _play(attack: Callable, mates: GameUnit, pick: String) -> void:
 			var id := str(f["p"]["ask"]["choice"]["id"])
 			if id.begins_with("blast_split:"):
 				_asked.append(id)
-			_t.answer_owner(int(f["p"]["req"]), [mates.unit_id if id.begins_with("blast_split:") and pick == "mates" else ""])
+			_t.answer_owner(int(f["p"]["req"]), [mates.unit_id if id.begins_with("blast_split:") and pick == "mates" else "strike" if id.begins_with("strike_back:") else ""])
 		for card: PromptCard in _t.main.find_children("*", "PromptCard", false, false):
 			if card.is_queued_for_deletion() or not card._outcome.is_empty():
 				continue
@@ -71,7 +72,7 @@ func _play(attack: Callable, mates: GameUnit, pick: String) -> void:
 			else:
 				card.resolve(true)
 		await get_tree().process_frame
-	assert_bool(done[0]).override_failure_message("the attack did not end: %s" % [_t.lines]).is_true()
+	assert_bool(done[0] and (actor == null or actor.is_activated)).override_failure_message("the attack did not end: %s" % [_t.lines]).is_true()
 
 
 func _said() -> String:
@@ -96,13 +97,13 @@ func _attack(seat: String, sys: String, kind: String, book: String, spell: Strin
 		raider.casts_current = int(entry["threshold"])   # none left to boost with
 		assert_bool(await _t.start(raider)).override_failure_message(_said()).is_true()
 		assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
-		await _play(func() -> void: await SoloHarness.cast(_t.main, raider, entry, [squad]), mates, pick)
+		await _play(func() -> void: await SoloHarness.cast(_t.main, raider, entry, [squad]), null, mates, pick)
 		return
 	var charger := squad if kind == "back" else raider
 	assert_bool(await _t.start(charger)).override_failure_message(_said()).is_true()
 	await _t.walk(charger, 8.0, 0.0, CoreActivation.CAP_CHARGE)
 	assert_bool(SkirmishTable.next_dice(_t.main, [1, 6] if kind == "back" else [6])).is_true()
-	await _play(func() -> void: await _t.aim(charger, raider if kind == "back" else squad, true), mates, pick)
+	await _play(func() -> void: await _t.aim(charger, raider if kind == "back" else squad, true), charger, mates, pick)
 
 
 @warning_ignore("unused_parameter")
@@ -139,6 +140,6 @@ func test_the_second_blast_weapon_asks_too(pick: String, test_parameters := [["m
 	assert_bool(await _t.start(gun)).override_failure_message(_said()).is_true()
 	# The hit, the Squad's one or two saves, the other weapon's hit.
 	assert_bool(SkirmishTable.next_dice(_t.main, [6, 5, 6] if pick == "mates" else [6, 5, 5, 6])).is_true()
-	await _play(func() -> void: await _t.aim(gun, squad), mates, pick)
+	await _play(func() -> void: await _t.aim(gun, squad), gun, mates, pick)
 	assert_array(_asked).override_failure_message(_said()).is_equal(["local", "local"])
 	assert_int(_t.count(ON_MATES if pick == "mates" else ON_SQUAD)).override_failure_message(_said()).is_equal(2)
