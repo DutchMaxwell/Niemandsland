@@ -1683,6 +1683,8 @@ pub struct UnitStatic {
     pub name: String,
     /// Parsed canonical game-system tag from `rules::book(&p.game_system).system` (`""` on default literals).
     pub system: &'static str,
+    /// What uses up a rule this unit is lent once (`lent`); None below `EPOCH_199_MARK_GRANTS`, where any attack does.
+    pub lent_uses: Option<Rc<std::collections::BTreeMap<String, crate::lent::LentUse>>>,
     /// Rules 3.6 (`EPOCH_73_V36`) — the book name of the Brace this unit carries ("Brace", "Brace in Melee");
     /// the charge's rules-must-log line names it. "" = no Brace.
     pub brace_rule: String,
@@ -9652,6 +9654,7 @@ impl UnitStatic {
             ctx: ctx_for(reg, p, rules_epoch),
             name: p.name.clone(),
             system: crate::rules::book(&p.game_system).system,
+            lent_uses: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS).then(|| reg.lent_uses(&p.game_system, &p.faction_folder)),
             brace_rule: brace_of(reg, p, rules_epoch).map(|b| b.0).unwrap_or_default(),
             parry_weapons: parry_weapons_of(reg, p, rules_epoch),
             fortified_alias_name: fa.alias_name,

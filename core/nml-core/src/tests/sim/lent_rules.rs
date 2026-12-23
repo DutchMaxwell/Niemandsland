@@ -9,12 +9,12 @@ use crate::unit::UnitStatic;
 
 const NEW: u32 = crate::acts::EPOCH_199_MARK_GRANTS;
 
-fn registries() -> Registries {
+pub(super) fn registries() -> Registries {
     Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")))
 }
 
 fn profile(id: &str, (system, faction): (&str, &str), rules: &[&str], heroes: &[&[&str]]) -> Profile {
-    let gun = |range: i64| serde_json::json!({"name": "Gun", "range": range, "attacks": 30, "count": 5, "ap": 0, "rules": []});
+    let gun = |range: i64| serde_json::json!({"name": "Gun", "range": range, "attacks": 30, "count": 5, "ap": 1, "rules": []});
     serde_json::from_value(serde_json::json!({
         "unit_id": id, "name": id, "quality": 4, "defense": 4, "tough": 1, "wounds_max": vec![1; 5], "model_count": 5,
         "weapons": [gun(24), gun(0)], "game_system": system, "faction_folder": faction, "special_rules": rules, "caster_value": 0,
@@ -24,7 +24,7 @@ fn profile(id: &str, (system, faction): (&str, &str), rules: &[&str], heroes: &[
 }
 
 /// Units a (it gets the rules), ah (its joined Hero), b (the enemy) and bh (a Caster of the same army book as `a`).
-fn table(book: (&str, &str), rules: &[&str], hero: &[&str], epoch: u32) -> (Vec<UnitStatic>, State) {
+pub(super) fn table(book: (&str, &str), rules: &[&str], hero: &[&str], epoch: u32) -> (Vec<UnitStatic>, State) {
     let mut reg = registries();
     let keys = ["a", "ah", "b", "bh"];
     let list = vec![profile("a", book, rules, &[hero]), profile("ah", book, hero, &[]), profile("b", book, &[], &[]), profile("bh", book, &["Caster(3)"], &[])];

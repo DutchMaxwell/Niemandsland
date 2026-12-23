@@ -196,13 +196,13 @@ use super::*;
             let mut row = grant_row("Evasive");
             row.once = true;
             st.buffs[0] = vec![row];
-            crate::sim::spend_exchange_wounded(&mut st, 0, 2, true, false, false, epoch);
+            super::spend_exchange_wounded(&mut st, 0, 2, true, false, false, epoch);
             assert_eq!(
                 crate::mods::granted(&st, 0, "Evasive"), kept_by_own_strike,
                 "epoch {epoch}: the bearer's own strike keeps an attacked-only grant only from 73"
             );
             if kept_by_own_strike {
-                crate::sim::spend_exchange_wounded(&mut st, 2, 0, true, false, false, epoch);
+                super::spend_exchange_wounded(&mut st, 2, 0, true, false, false, epoch);
                 assert!(!crate::mods::granted(&st, 0, "Evasive"), "the exchange that attacks the bearer spends it");
             }
         }

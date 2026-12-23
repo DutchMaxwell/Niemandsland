@@ -43,6 +43,7 @@ use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
 use crate::logline::{Category, LogLine};
 use crate::dice::{say_rule, AttackMarkers, Feat, Morale, ShootResult, Tray};
+use crate::lent::{self, Blow, Part};
 use crate::mods;
 use crate::mission::{drop_carried, sync_carried_positions};
 use crate::rng::GodotRng;
@@ -3612,19 +3613,9 @@ fn finish_effect_hit_defense(
         return;
     }
     finish_protection(statics, state, ti, caused > 0, seams.rules_epoch, def, tray);
-    let is_def_grant = |r: &mods::LiveMod| matches!(
-        r.grants_rule.as_ref(),
-        "+1 to Defense" | "Enhanced Sturdy" | "Grounded Defense"
-            | "Enhanced Guardian" | "Enhanced Warden" | "Enhanced Ossified"
-    );
-    let is_ignore_grant = |r: &mods::LiveMod| mods::is_regen_grant(r) || matches!(
-        r.grants_rule.as_ref(),
-        "Enhanced Self-Repair" | "Enhanced Cursed Undead" | "Enhanced Angelic Blessing"
-    );
+    let kept = lent::kept(statics, state, ti, Part::Attacked, Blow { melee, wounded: caused > 0, no_roll: true, ..Default::default() });
     mods::spend_once_except(state, ti, &[mods::Role::Defense, mods::Role::Grant], melee, |r| {
-        !mods::matches(r, mods::Role::Defense, melee)
-            && !is_def_grant(r)
-            && !(caused > 0 && is_ignore_grant(r))
+        !mods::matches(r, mods::Role::Defense, melee) && kept(r)
     });
 }
 
@@ -3741,7 +3732,9 @@ fn finish_protection(
     }
 }
 
-fn spend_att_wounded(state: &mut State, att: usize, melee: bool, att_wounded: bool, rules_epoch: u32) {
+fn spend_att_wounded(statics: &[UnitStatic], state: &mut State, att: usize, blow: Blow, rules_epoch: u32) {
+    let (melee, att_wounded) = (blow.melee, blow.wounded);
+    let lent = lent::kept(statics, state, att, Part::Attack, blow);
     let att_roles: &[mods::Role] = if melee {
         &[mods::Role::AttackerOwn, mods::Role::Ap, mods::Role::Grant]
     } else {
@@ -3752,21 +3745,23 @@ fn spend_att_wounded(state: &mut State, att: usize, melee: bool, att_wounded: bo
     let att_had = [Some(att), state.attached_to[att]].into_iter().flatten()
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
     mods::spend_once_except(state, att, att_roles, melee, |r| {
-        (v36 && (mods::keep_regen(r, att_wounded) || mods::attacked_only_grant(r))) || (marks && mods::terrain_once_mark(r))
+        (v36 && (mods::keep_regen(r, att_wounded) || mods::attacked_only_grant(r))) || (marks && mods::terrain_once_mark(r)) || lent(r)
     });
     if v36 && att_wounded && att_had {
         trace_rule("regen-grant", "Regeneration Buff", &format!("spent by a wounding exchange (unit {att})"));
     }
 }
 
-fn spend_def_wounded(state: &mut State, def: usize, melee: bool, def_incoming: bool, rules_epoch: u32) {
+fn spend_def_wounded(statics: &[UnitStatic], state: &mut State, def: usize, blow: Blow, rules_epoch: u32) {
+    let (melee, def_incoming) = (blow.melee, blow.wounded);
+    let lent = lent::kept(statics, state, def, Part::Attacked, blow);
     let def_roles = [mods::Role::VsTarget, mods::Role::Defense, mods::Role::Grant, mods::Role::GrantVs];
     let v36 = rule_on(rules_epoch, EPOCH_73_V36);
     let marks = rule_on(rules_epoch, crate::acts::EPOCH_184_TRAY_TERRAIN_MARK);
     let def_had = [Some(def), state.attached_to[def]].into_iter().flatten()
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
     mods::spend_once_except(state, def, &def_roles, melee, |r| {
-        (v36 && mods::keep_regen(r, def_incoming)) || (marks && mods::terrain_once_mark(r))
+        (v36 && mods::keep_regen(r, def_incoming)) || (marks && mods::terrain_once_mark(r)) || lent(r)
     });
     if v36 && def_incoming && def_had {
         trace_rule("regen-grant", "Regeneration Buff", &format!("spent by a wounding exchange (unit {def})"));
@@ -3775,11 +3770,10 @@ fn spend_def_wounded(state: &mut State, def: usize, melee: bool, def_incoming: b
 
 /// DAT-17a — the exchange spend with the Regeneration grant's epoch gate.
 fn spend_exchange_wounded(
-    state: &mut State, att: usize, def: usize, melee: bool, att_wounded: bool, def_incoming: bool,
-    rules_epoch: u32,
+    statics: &[UnitStatic], state: &mut State, (att, def): (usize, usize), blow: Blow, def_incoming: bool, rules_epoch: u32,
 ) {
-    spend_att_wounded(state, att, melee, att_wounded, rules_epoch);
-    spend_def_wounded(state, def, melee, def_incoming, rules_epoch);
+    spend_att_wounded(statics, state, att, blow, rules_epoch);
+    spend_def_wounded(statics, state, def, Blow { wounded: def_incoming, ..blow }, rules_epoch);
 }
 
 /// `tray_vs_marks` — the ENEMY-side half of the
@@ -10823,8 +10817,8 @@ fn strike_phase_closest(
             shot.melee_spilled.push(hit);
         }
     }
-    let att_wounded = att_incoming > 0;
-    spend_exchange_wounded(next, si, ti, true, att_wounded, def_incoming, seams.rules_epoch); // main.gd:6152, per strike phase
+    let blow = Blow { melee: true, charging, from_in: if charging { charge_from_in } else { 0.0 }, tough: def.tough.max(1), wounded: att_incoming > 0, no_roll: false };
+    spend_exchange_wounded(statics, next, (si, ti), blow, def_incoming, seams.rules_epoch); // main.gd:6152, per strike phase
     say_marks_consumed(statics, next, tray, shot);
     finish_protection(statics, next, ti, def_incoming, seams.rules_epoch, &def, tray);
     (caused, retaliated, hazard_self, scourge_taken)
@@ -17243,7 +17237,7 @@ fn resolve_with(
                         }];
                         let gs: &[SplitGroup] = plan.as_deref().unwrap_or(&pooled);
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
-                        let (mut any_att_wounded, mut any_fired) = (false, false);
+                        let (mut volley, mut any_fired) = (Blow::default(), false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
                         for (gi, g) in gs.iter().enumerate() {
                             let redirected = next.roster.index.get(g.key.as_str()).copied().filter(|&k| k != g.ti);
@@ -17769,23 +17763,23 @@ fn resolve_with(
                             // once-mods BEFORE the post-volley morale test.
                             // From EPOCH_199_MARK_GRANTS a split volley is one attack: keep shooter once-records
                             // alive across all target groups and spend only defender mods + target-scoped marks per group.
-                            let att_wounded = att_incoming > 0;
+                            let blow = Blow { from_in: g.mod_d, wounded: att_incoming > 0, ..Default::default() };
                             if defer_att {
-                                any_att_wounded |= att_wounded;
+                                volley = Blow { from_in: volley.from_in.max(blow.from_in), wounded: volley.wounded | blow.wounded, ..blow };
                                 any_fired = true;
                                 for &(mi, ref msc, _) in &parts {
                                     if mi != si && msc.attacks.iter().any(|&a| a > 0) && !fired_heroes.contains(&mi) {
                                         fired_heroes.push(mi);
                                     }
                                 }
-                                spend_def_wounded(&mut next, g.ti, false, def_incoming, seams.rules_epoch);
+                                spend_def_wounded(statics, &mut next, g.ti, Blow { wounded: def_incoming, ..blow }, seams.rules_epoch);
                                 if !shot.marks_open.is_empty() {
                                     let att_roles = [mods::Role::AttackerOwn, mods::Role::Ap, mods::Role::Grant, mods::Role::Range];
                                     let is_vs_mark = |r: &mods::LiveMod| shot.marks_open.iter().any(|(n, h, t)| *h == si && *t == g.ti && *n == r.name.as_ref());
                                     mods::spend_once_except(&mut next, si, &att_roles, false, |r| !is_vs_mark(r));
                                 }
                             } else {
-                                spend_exchange_wounded(&mut next, si, g.ti, false, att_wounded, def_incoming, seams.rules_epoch);
+                                spend_exchange_wounded(statics, &mut next, (si, g.ti), blow, def_incoming, seams.rules_epoch);
                             }
                             finish_protection(statics, &mut next, g.ti, def_incoming, seams.rules_epoch, &def, tray);
                             // D1-B5b: the volley's morale test is the NEXT
@@ -17816,9 +17810,9 @@ fn resolve_with(
                             say_marks_consumed(statics, &next, tray, shot);
                         }
                         if defer_att && any_fired {
-                            spend_att_wounded(&mut next, si, false, any_att_wounded, seams.rules_epoch);
+                            spend_att_wounded(statics, &mut next, si, volley, seams.rules_epoch);
                             for h in fired_heroes {
-                                spend_att_wounded(&mut next, h, false, any_att_wounded, seams.rules_epoch);
+                                spend_att_wounded(statics, &mut next, h, volley, seams.rules_epoch);
                             }
                         }
                     }

@@ -30,6 +30,7 @@ pub mod fitted;
 pub mod geom;
 pub mod io;
 pub mod landing;
+pub mod lent;
 pub mod limited;
 pub mod logline;
 pub mod menu;
