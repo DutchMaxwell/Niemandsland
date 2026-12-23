@@ -241,6 +241,7 @@ pub fn step_surprise(
     let answer = |id: &str| answers.iter().find(|(i, _)| i == id).map(|(_, o)| o.as_str());
     let mut slots: Vec<(String, Option<Vec<usize>>)> = Vec::new();
     let mut heroes: Vec<(String, Option<bool>)> = Vec::new();
+    let mut feats: Vec<(String, Option<String>)> = Vec::new();
     for id in offers {
         if id.starts_with("wound_alloc:") {
             let a = match answer(id) {
@@ -257,23 +258,50 @@ pub fn step_surprise(
                 Some(o) => return SurpriseStep::Refused(format!("{o} is not an option of {id} (hero, unit)")),
             };
             heroes.push((id.clone(), a));
+        } else if id.starts_with("feat:") {
+            let a = match answer(id) {
+                None | Some("") => None,
+                Some(o @ ("use" | "keep")) => Some(o.to_string()),
+                Some(o) => return SurpriseStep::Refused(format!("{o} is not an option of {id} (use, keep)")),
+            };
+            feats.push((id.clone(), a));
         } else {
             return SurpriseStep::Refused(format!("{id} is not a Surprise Attack choice"));
         }
     }
-    let reached: RefCell<(Vec<WoundChoice>, Vec<crate::dice::StrikeBackChoice>)> = RefCell::new((Vec::new(), Vec::new()));
+    let reached: RefCell<(Vec<WoundChoice>, Vec<crate::dice::StrikeBackChoice>, Vec<crate::dice::FreeChoice>)> =
+        RefCell::new((Vec::new(), Vec::new(), Vec::new()));
     let resolve = |tray: &mut Tray| {
         for (id, a) in &slots { tray.offer_wound_alloc(id.clone(), a.clone()); }
         for (id, a) in &heroes { tray.offer_strike_back(id.clone(), *a); }
+        for (id, a) in &feats { tray.offer_free(id.clone(), a.clone()); }
         let mut next = state.clone();
         let mut shot = crate::dice::ShootResult::default();
         crate::sim::mark_near_terrain(statics, &mut next, crate::sim::Cover::Board(terrain), seams);
         crate::sim::tray_surprise_attack(statics, state, &mut next, si, seams, tray, &mut shot, Some(terrain).filter(|t| t.is_valid()));
-        *reached.borrow_mut() = tray.feed().map_or((Vec::new(), Vec::new()), |f| (f.wound_choices.clone(), f.strike_back_choices.clone()));
+        *reached.borrow_mut() = tray.feed().map_or((Vec::new(), Vec::new(), Vec::new()),
+            |f| (f.wound_choices.clone(), f.strike_back_choices.clone(), f.free_choices.clone()));
         (next, shot)
     };
-    match step_with(supplied, resolve, |(_, s)| &s.rolls) {
+    let step = step_with(supplied, resolve, |(_, s)| &s.rolls);
+    let (wound_choices, back_choices, free_choices) = reached.into_inner();
+    let free_before = |limit: usize| -> Option<SurpriseStep> {
+        for c in &free_choices {
+            let Some((at, owner)) = &c.reached else { continue };
+            if *at > limit { continue; }
+            if let Some(bad) = &c.bad { return Some(SurpriseStep::Refused(bad.clone())); }
+            if c.answer.is_none() {
+                return Some(SurpriseStep::NeedChoice {
+                    id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(),
+                    lines: c.lines.clone(), landings: c.landings.clone(),
+                });
+            }
+        }
+        None
+    };
+    match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, owner_unit, lines, landings } => {
+            if let Some(ask) = free_before(index) { return ask; }
             // The burst die names no roller unit (`tray.name_next` only): it is the bearer's side - the chain member named
             // `owner`, else the activating unit.
             let owner_key = owner_unit.map(|u| state.key(u).to_string()).unwrap_or_else(|| {
@@ -284,7 +312,7 @@ pub fn step_surprise(
         }
         Step::Refused { reason, .. } => SurpriseStep::Refused(reason),
         Step::Done((next, _), lines, landings) => {
-            let (wound_choices, back_choices) = reached.into_inner();
+            if let Some(ask) = free_before(usize::MAX) { return ask; }
             for c in wound_choices {
                 let Some((_, options, owner)) = c.reached else { continue };
                 if let Some(bad) = c.bad { return SurpriseStep::Refused(bad); }

@@ -754,3 +754,18 @@ func test_effect_asks_the_owner_even_without_a_wound_allocation_choice() -> void
 	if kept.has("handle"):
 		core.release(kept.handle)
 	core.release(h)
+
+
+func test_feat_probes_cover_effect_hit_attacks_for_human_owners() -> void:
+	for seat in ["solo", "hotseat", "online"]:
+		_seat(seat)
+		var a := _unit(1, "Guard", 0.0, {"rules": ["Protection Feat"]})
+		var b := _unit(2, "Foe", 12.0, {"rules": ["Protection Feat"]})
+		var ids := CoreActivation.pending_choices(_main, a, [{"t": "intent", "kind": AiDecision.Action.HOLD}])
+		for atk in ["breath", "storm", "surprise", "self_destruct"]:
+			assert_array(ids).contains(["feat:protection:%s:%s" % [atk, a.unit_id]])
+			assert_bool(ids.has("feat:protection:%s:%s" % [atk, b.unit_id])).is_equal(seat != "solo")
+		var answered := [{"t": "intent", "kind": AiDecision.Action.HOLD},
+			{"t": "choice", "id": "feat:protection:breath:%s" % a.unit_id, "option": "keep"}]
+		assert_array(CoreActivation.pending_choices(_main, a, answered)).not_contains(["feat:protection:breath:%s" % a.unit_id])
+		assert_array(CoreActivation.pending_choices(_main, a, answered)).contains(["feat:protection:storm:%s" % a.unit_id])

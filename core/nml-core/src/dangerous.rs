@@ -71,7 +71,7 @@ pub type Walked = (Vec<[f64; 3]>, Vec<Vec<[f64; 2]>>);
 
 /// The dice the activation's own test rolls, counted as the resolver counts them after a move (`dangerous_dice`): GF / AoF /
 /// GFF / AoFS Core Rules v3.6.1, Dangerous Terrain (models that move across it, or that activate in it).
-fn owed_dice(statics: &[UnitStatic], state: &State, i: usize, args: &DangerousArgs, terrain: &Terrain, seams: Seams) -> Result<i64, String> {
+fn owed_dice(statics: &[UnitStatic], state: &State, moved: &mut State, i: usize, args: &DangerousArgs, terrain: &Terrain, seams: Seams) -> Result<i64, String> {
     let count = |after: &State, land: Option<&crate::mv::step::Landing>|
         dangerous_dice(statics, state, after, i, seams, land, Cover::Board(terrain), &mut ShootResult::default(), false);
     let Some((at, trails)) = &args.walked else { return Ok(count(state, None)) };
@@ -79,13 +79,20 @@ fn owed_dice(statics: &[UnitStatic], state: &State, i: usize, args: &DangerousAr
     if !chain && at.len() != state.positions[i].len() {
         return Err(format!("the placement has {} models, {} has {}", at.len(), statics[state.roster.profile[i]].name, state.positions[i].len()));
     }
-    let (mut moved, mut spots) = (state.clone(), at.iter().copied());
+    let mut spots = at.iter().copied();
     for u in std::iter::once(i).chain(state.attached[i].iter().copied().filter(|_| chain)) {
         let n = moved.positions[u].len();
         moved.positions[u] = spots.by_ref().take(n).collect();
     }
-    let land = (!trails.is_empty()).then(|| crate::mv::step::placed_landing(&moved, i, terrain, trails, 0.0, seams.hero_attach, seams.rules_epoch));
-    Ok(count(&moved, land.as_ref()))
+    let land = (!trails.is_empty()).then(|| crate::mv::step::placed_landing(moved, i, terrain, trails, 0.0, seams.hero_attach, seams.rules_epoch));
+    let dice = count(moved, land.as_ref());
+    // The test precedes the attack. Its saves need both the end positions and the activation's move.
+    if dice > 0 && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        sim::stamp_moved(moved, i, seams.hero_attach, seams.rules_epoch);
+    } else {
+        moved.clone_from(state);
+    }
+    Ok(dice)
 }
 
 #[derive(Debug)]
@@ -152,17 +159,18 @@ pub fn step_dangerous(
         Err(r) => return DangerousStep::Refused(r),
     };
     let owed = args.dice <= 0;
-    let dice = match if owed { owed_dice(statics, state, i, args, terrain, seams) } else { Ok(args.dice) } {
+    let mut next = state.clone();
+    let dice = match if owed { owed_dice(statics, state, &mut next, i, args, terrain, seams) } else { Ok(args.dice) } {
         Ok(n) => n,
         Err(why) => return DangerousStep::Refused(why),
     };
     if dice <= 0 {
-        return DangerousStep::Done { state: Box::new(state.clone()), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, spent_regen_grant: false, regen_spent: None, morale: None, skip_great_banner: false };
+        return DangerousStep::Done { state: Box::new(next), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, spent_regen_grant: false, regen_spent: None, morale: None, skip_great_banner: false };
     }
     let (skip_gb, us, side) = (sim::skip_great_banner(Some("Dangerous terrain"), seams.rules_epoch), &statics[state.roster.profile[i]], state.player[i]);
     let name = us.name.clone();
     let step = step_with(supplied, |tray| {
-        let (mut next, mut shot) = (state.clone(), ShootResult::default());
+        let mut shot = ShootResult::default();
         if args.human_owner {
             match &alloc_in {
                 AllocIn::Ask => tray.offer_wound_alloc(alloc_id.clone(), None),
@@ -186,7 +194,17 @@ pub fn step_dangerous(
         shot.rolls.push(Roll { kind: "attack", count: dice, target: DANGEROUS_TARGET, faces, owner: name.clone() });
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
         let (mut wounds_landed, mut spent_regen_grant, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, false, None, None, None, None);
-        let (wounds, mut regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, seams.rules_epoch, tray, &mut shot);
+        let (wounds, mut regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, Cover::Board(terrain), seams, tray, &mut shot);
+        // Only the saves see the end of the move. Land casualties at the start so the
+        // following attack can replay the full move, preserving any grants just spent.
+        if owed && args.walked.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            for u in std::iter::once(i).chain(state.attached[i].iter().copied()) {
+                next.positions[u].clone_from(&state.positions[u]);
+                next.moved_round[u] = state.moved_round[u];
+                next.act_moved_round[u] = state.act_moved_round[u];
+            }
+            next.near_terrain.clone_from(&state.near_terrain);
+        }
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
             let picked = open_alloc_id(&next, i, &alloc_id, (wounds, 0), tray);

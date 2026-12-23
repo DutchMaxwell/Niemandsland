@@ -87,6 +87,103 @@ fn board(c: &Case, epoch: u32) -> (Vec<UnitStatic>, State, Terrain) {
     (statics, st, board)
 }
 
+fn danger_board(xs: &[f64]) -> (Vec<UnitStatic>, State, Terrain, Seams) {
+    let (stats, mut st, t) = board(&Case { host: &["Grounded Protection"], xs, shooter_x: INSIDE, ground: DANGEROUS, ..DWARVES }, NEW);
+    st.positions[0][0][2] = -IN2M;
+    let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() };
+    mark_near_terrain(&stats, &mut st, Cover::Board(&t), seams);
+    (stats, st, t, seams)
+}
+
+#[test]
+fn ground_self_advances_into_danger() {
+    let (stats, mut st, t, seams) = danger_board(&[-2.5]);
+    st.positions[0][0][2] = -10.0 * IN2M;
+    let mut end = st.positions[2][0];
+    end[0] += 4.0 * IN2M;
+    let action = Action { kind: ADVANCE, unit: "b".into(), dest: Some(end), shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
+    let mut tray = Tray::supplied(vec![vec![1], vec![5]]);
+    let (next, shot) = resolve_stochastic_tray_on_board(&stats, &st, &action, &t, seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+    assert_eq!((next.alive[2], shot.rolls.len()), (1, 2));
+}
+
+fn dangerous_consolidation(human: bool) {
+    // The enemy (ah) is dead. Consolidate towards a, from the open into danger.
+    let (stats, mut st, t, seams) = danger_board(&[-2.0]);
+    let x = st.positions[2][0][0];
+    st.positions[0][0] = [x + 10.0 * IN2M, 0.0, 0.0];
+    let (mut tray, mut shot) = (Tray::supplied(vec![vec![1], vec![5]]), ShootResult::default());
+    if human {
+        tray.offer_free("post_melee:b".into(), Some(format!("0:{},0,0", x + 3.0 * IN2M)));
+    }
+    consolidate_after_melee(&mut st, &stats, Cover::Board(&t), seams, 2, 1, Some((&mut tray, &mut shot)));
+    assert_eq!((st.alive[2], shot.rolls.len()), (1, 2));
+    assert!(st.positions[2][0][0] > x + 2.0 * IN2M);
+}
+
+#[test]
+fn ground_self_player_consolidation() { dangerous_consolidation(true); }
+
+#[test]
+fn ground_self_automatic_consolidation() { dangerous_consolidation(false); }
+
+fn standalone_danger(case: Case, moved: bool) -> (i64, Vec<crate::logline::LogLine>) {
+    use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+    let (stats, mut st, t) = board(&Case { xs: &[INSIDE], ground: DANGEROUS, ..case }, NEW);
+    let seams = Seams { rules_epoch: NEW, tray_exact: true, ..Default::default() };
+    let walked = moved.then(|| {
+        let at = st.positions[2].clone();
+        st.positions[2][0][0] -= 4.0 * IN2M;
+        (at, vec![])
+    });
+    let args = DangerousArgs { walked, ..Default::default() };
+    let step = step_dangerous(&stats, &st, "b", &t, &args, seams, &[vec![1], vec![6]], "auto");
+    let DangerousStep::Done { state, wounds_landed, lines, .. } = step else { panic!("unfinished terrain test") };
+    assert_eq!(state.moved_round, st.moved_round);
+    assert_eq!(state.act_moved_round, st.act_moved_round);
+    if wounds_landed == 0 { assert_eq!(state.positions, st.positions); }
+    (wounds_landed, lines)
+}
+
+#[test]
+fn ground_self_standalone() {
+    for moved in [false, true] {
+        let (wounds, lines) = standalone_danger(Case { host: &["Grounded Protection"], ..DWARVES }, moved);
+        assert_eq!(wounds, 0);
+        assert!(lines.iter().any(|l| l.text.contains("Grounded Protection")));
+    }
+}
+
+#[test]
+fn ground_self_standalone_walk_closes_knightborn() {
+    for moved in [false, true] {
+        let case = Case { host: &["Knightborn"], sys: "gf", fac: "knight_brothers", ..DWARVES };
+        assert_eq!(standalone_danger(case, moved).0, i64::from(moved), "moved={moved}");
+    }
+}
+
+#[test]
+fn ground_self_second_gun_loses_the_majority() {
+    let (stats, mut st, t, seams) = danger_board(&[INSIDE, INSIDE, OPEN]);
+    st.kits = (0..4).map(|_| Rc::default()).collect();
+    st.kit_names = (0..4).map(|_| Rc::default()).collect();
+    st.kits[2] = Rc::new((0..3).map(|i| crate::state::Kit { weapons: vec![i], equipment: 0, wounds_max: 1 }).collect());
+    st.kit_names[2] = Rc::new(vec!["Gun".into(), "Gun".into(), "Sword".into()]);
+    let (mut tray, mut shot) = (Tray::supplied(vec![vec![1], vec![6]]), ShootResult::default());
+    let n = hazardous_self_wounds(&stats, &mut st, 2, "Gun", 2, 1, Cover::Board(&t), seams, &mut tray, &mut shot, &mut None);
+    assert_eq!((n, shot.rolls.len(), st.alive[2]), (2, 1, 1));
+}
+
+#[test]
+fn ground_self_spell_uses_the_casters_current_positions() {
+    let (stats, mut st, t, seams) = danger_board(&[INSIDE, OPEN, OPEN]);
+    st.positions[2][1][0] = st.positions[2][0][0];
+    let spell = Spell { name: "Bolt".into(), effect_hits: 1, weapon_rules: vec!["Hazardous".into()], ..Default::default() };
+    let (mut tray, mut shot) = (Tray::supplied(vec![vec![1], vec![1], vec![5]]), ShootResult::default());
+    tray_spell_damage(&stats, &mut st, 2, 2, 2, 0, 0, &spell, None, Cover::Board(&t), seams, &mut tray, &mut shot);
+    assert_eq!((st.alive[0], st.alive[2], shot.rolls.len()), (0, 3, 3));
+}
+
 /// `a` holds and fires at `b`: the attack target, the Defense target, and whether Grounded Protection rolls to ignore wounds.
 fn volley(c: &Case, epoch: u32) -> (i64, i64, bool) {
     volley_with(c, epoch, |_| {})
