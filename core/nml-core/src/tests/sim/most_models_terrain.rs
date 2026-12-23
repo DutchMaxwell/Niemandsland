@@ -227,12 +227,16 @@ fn assert_last_save(runs: &[Vec<(i64, usize)>], near: i64, lost: i64) {
 
 /// One activation of `a` from 199 on: `change` gives the units their other rules, `act` is what `a` does.
 fn activation(c: &Case, seed: i64, change: impl Fn(&mut [UnitStatic], &mut State), act: impl Fn(&State) -> Action) -> ShootResult {
+    outcome(c, seed, change, act).1
+}
+
+fn outcome(c: &Case, seed: i64, change: impl Fn(&mut [UnitStatic], &mut State), act: impl Fn(&State) -> Action) -> (State, ShootResult) {
     let (mut statics, mut st, board) = board(c, NEW);
     st.bands[0] = Bands { advance: 12.0, rush: 24.0, charge: Some(12.0) };
     change(&mut statics, &mut st);
-    let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() };
     let action = act(&st);
-    resolve_stochastic_tray_on_board(&statics, &st, &action, &board, seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(seed)).unwrap().1
+    let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, movement: action.kind == CHARGE, ..Seams::default() };
+    resolve_stochastic_tray_on_board(&statics, &st, &action, &board, seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(seed)).unwrap()
 }
 
 fn act(kind: i64, dest: Option<[f64; 3]>, shoot: bool, teleport: Option<[f64; 2]>) -> Action {
@@ -314,7 +318,13 @@ fn a_retreating_strike_counts_where_its_target_stands() {
         let striker = if own_step { 2 } else { 0 };
         statics[striker].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 30, trigger: "post_melee_move".into() }];
         (statics[2].hit_and_run_active, statics[2].hit_and_run_move_in) = (own_step, 1.0);
-        st.near_terrain = vec![!near; 4];
+        // the count of the last strike, made where the units stood then
+        let there = st.positions.clone();
+        for p in st.positions.iter_mut().flatten() {
+            p[0] += if near { OPEN - BESIDE } else { BESIDE - OPEN } * IN2M;
+        }
+        mark_near_terrain(&statics, &mut st, Cover::Board(&t), Seams { rules_epoch: NEW, ..Seams::default() });
+        st.positions = there;
         let (seams, mut shot, mut tray) = (Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() }, ShootResult::default(), Tray::seeded(1));
         if own_step {
             defender_step(&statics, &mut st, (0, 2), seams, Cover::Board(&t), &mut tray, &mut shot);
@@ -326,6 +336,76 @@ fn a_retreating_strike_counts_where_its_target_stands() {
     };
     let got = [(true, false), (false, false), (true, true), (false, true)].map(|(near, own)| ignores(near, own));
     assert_eq!(got, [true, false, true, false], "beside and in the open: the winner's move, the charged unit's step");
+}
+
+/// The charging unit's own step after the melee, when the losses left no enemy within 1" of it: the strike asks where the models
+/// stand that the melee left. The same dice without the strike show them.
+#[test]
+fn the_chargers_retreating_strike_counts_the_losses_of_the_melee() {
+    let mut seen = Vec::new();
+    for xs in [&[-2.6, BESIDE, BESIDE, BESIDE, BESIDE], &[1.0, -2.6, -2.6, 1.0, 1.0]] {
+        let c = Case { host: &["Grounded Protection"], range: 0.0, shooter_x: -8.0, xs, ..DWARVES };
+        let run = |seed, strike: bool| outcome(&c, seed, |s, _| {
+            (s[0].hit_and_run_active, s[0].hit_and_run_move_in, s[0].melee[0].attacks) = (true, 1.0, 10);
+            s[0].retreating_strikes = strike.then(|| crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 30, trigger: "post_melee_move".into() }).into_iter().collect();
+            s[2].melee.clear();
+        }, |_| Action { charge: Some("b".into()), ..act(CHARGE, None, false, None) });
+        for seed in 1..40 {
+            let (_, shot) = run(seed, true);
+            let line = |text: &str| shot.log.iter().position(|l| l.contains(text));
+            let own_step = line("steps up to").is_some_and(|step| line("strikes while retreating").is_some_and(|strike| strike > step));
+            let Some(k) = shot.rolls.iter().position(|r| r.kind == "ravage").filter(|_| own_step) else { continue };
+            let near = most_near_terrain(&run(seed, false).0, 2, 1.0, &board(&c, NEW).2, NEW);
+            seen.push((near, shot.rolls[k..].iter().any(|r| r.kind == "attack" && r.target == 5)));
+        }
+    }
+    let both = seen.iter().any(|s| s.0) && seen.iter().any(|s| !s.0);
+    assert!(both && seen.iter().all(|s| s.0 == s.1), "near the ruin, ignored wounds: {seen:?}");
+}
+
+/// The search estimates the reply to an activation on the board it left: the losses of the volley are counted there.
+#[test]
+fn the_board_after_an_activation_counts_its_losses() {
+    let c = Case { xs: &[BESIDE, OPEN, BESIDE, OPEN, BESIDE], ..guarded(&["Grounded Defense"]) };
+    let (_, start, t) = board(&c, NEW);
+    let mut seen = Vec::new();
+    for seed in 1..9 {
+        let st = outcome(&c, seed, |s, _| s[0].shoot[0].attacks = 6, |_| act(HOLD, None, true, None)).0;
+        seen.push((start.alive[2] - st.alive[2], most_near_terrain(&st, 2, 1.0, &t, NEW), st.near_terrain[2].beside));
+    }
+    assert!(seen.iter().any(|s| s.0 > 0 && !s.1) && seen.iter().all(|s| s.1 == s.2), "losses, where the models stand, the answer: {seen:?}");
+}
+
+/// The casts planned with expected wounds count the models where they stand now, not where the last count found them.
+#[test]
+fn a_planned_cast_counts_where_its_target_stands() {
+    let wounds = |then: f64, now: f64| {
+        let (mut statics, mut st, t) = board(&Case { xs: &[0.0; 5], ..guarded(&["Grounded Defense"]) }, NEW);
+        statics[0].spells = vec![crate::rules::Spell { name: "Bolt".into(), status: "modeled".into(), threshold: 1, range_in: 60.0,
+            target_count: 1, effect_kind: "damage".into(), effect_hits: 6, ..Default::default() }];
+        (statics[0].is_caster, st.casts[0]) = (true, 3);
+        let seams = Seams { rules_epoch: NEW, hero_attach: true, cast_fold: true, ..Seams::default() };
+        let at = |st: &mut State, x: f64| st.positions[2].iter_mut().for_each(|p| p[0] += x * IN2M);
+        at(&mut st, then);
+        mark_near_terrain(&statics, &mut st, Cover::Board(&t), seams);
+        at(&mut st, now - then);
+        st.in_cover[2] = false;
+        cast_phase_on(&statics, &mut st, 0, &[true; 4], seams, Cover::Board(&t), None);
+        (st.alive[2], st.wound_frac[2])
+    };
+    let (near, open) = (wounds(BESIDE, BESIDE), wounds(OPEN, OPEN));
+    assert_ne!(near, open, "Grounded Defense saves some of the hits");
+    assert_eq!([wounds(OPEN, BESIDE), wounds(BESIDE, OPEN)], [near, open], "it walked to the ruin, away from it");
+}
+
+/// The check of the test builds: a rule that reads a count from before the models moved stops there.
+#[test]
+#[should_panic(expected = "STALE TERRAIN COUNT")]
+fn a_count_from_before_a_move_is_not_read() {
+    let (statics, mut st, t) = board(&guarded(&["Grounded Defense"]), NEW);
+    mark_near_terrain(&statics, &mut st, Cover::Board(&t), Seams { rules_epoch: NEW, ..Seams::default() });
+    st.positions[2][0][0] += IN2M;
+    ctx_of(&statics[2], &st, 2).beside_terrain();
 }
 
 /// A burst the table asks for on its own is measured on the same board.
