@@ -5398,6 +5398,16 @@
      "hit_bonus": 1
     }
    },
+   "Hazardous": {
+    "primitive": "Hazardous",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap": 4,
+     "self_wound_on_natural_hit_1": true
+    },
+    "since_epoch": 199
+   },
    "Imprecise": {
     "primitive": "Shot Modifier",
     "rated": false,
@@ -5991,6 +6001,15 @@
     "params": {
      "grants": "Shred in Melee"
     }
+   },
+   "Shred when Shooting Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Shred when Shooting"
+    },
+    "since_epoch": 199
    },
    "Spell Conduit": {
     "primitive": "Spell Conduit",
@@ -12434,6 +12453,15 @@
     "params": {
      "grants": "Indirect when Shooting"
     }
+   },
+   "Lacerate": {
+    "primitive": "Lacerate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bypass_regen": false
+    },
+    "since_epoch": 199
    },
    "Protected": {
     "primitive": "Regeneration",
