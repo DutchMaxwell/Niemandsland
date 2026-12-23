@@ -6434,12 +6434,15 @@ static func reset_all(main) -> void:
 	_pending_results.clear()
 	_ending.clear()   # step 69
 	_charging = null
+	_charge_landing = false   # a computer charge the old table was left in, and its actor
+	_beat_actor = null
 	_shooting = null
 	_skip_post_melee = ""
 	_resolved.clear()   # one-core-beats/human-door
 	_committed.clear()
 	_resolved_unit.clear()
 	replace_pick.clear()
+	skip_push_pick()   # answered, not cleared: its own end takes the rings off the table
 	last_target = null
 	_fixes_due.clear()
 	_ended_round = -1   # step 52c
