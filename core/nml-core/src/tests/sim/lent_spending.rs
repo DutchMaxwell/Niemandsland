@@ -209,7 +209,7 @@ fn only_the_step_a_rule_changes_uses_it_up() {
         ("Unpredictable Fighter", &[], ("gf", "alien_hives"), [true, false, true, false]),
         ("Shielded", &[], ("gf", "battle_brothers"), [true, false, false, false]),   // the enemy strikes back
         ("Stealth", &[], gf, [true, true, false, true]),   // shot from over 9"; the rule says nothing about a charge
-        ("Enhanced Changebound", &["Changebound"], ("gf", "change_disciples"), [true, false, false, false]),   // "always", so struck back too
+        ("Enhanced Changebound", &["Changebound"], ("gf", "change_disciples"), [true, false, false, false]),   // no condition, so struck back too
         ("Enhanced Gloom-Mist", &["Gloom-Mist"], ("aofs", "hidden_syndicates"), [true, false, false, false]),
         ("Relentless", &[], gf, [false, true, true, true]),   // shooting only
         ("Guarded", &[], ("gf", "blessed_sisters"), [true, true, false, false]),   // a unit that charged this round is not guarded
@@ -339,8 +339,7 @@ fn hits_without_a_roll_use_up_what_changed_them() {
     assert!(used.len() > 10, "{used:?}");
 }
 
-/// "Enemies attacking them always get -1 to hit rolls" (GF / AoFS 3.6.1, army books): a strike back and a Counter are attacks on
-/// the unit too, so either one meets the rule and uses it up.
+/// These two rules have no condition (GF / AoFS 3.6.1, army books), so a strike back and a Counter meet them too and use them up.
 #[test]
 fn a_rule_that_is_always_on_is_used_up_by_a_strike_back_and_by_a_counter() {
     let mut stayed = Vec::new();
