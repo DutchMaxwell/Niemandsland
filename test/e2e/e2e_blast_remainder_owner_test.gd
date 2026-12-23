@@ -23,8 +23,8 @@ func after_test() -> void:
 	_asked = []
 
 
-## Thrown dice ignore the seed and an instant table asks nobody: the hit die is instant, its line (a 6) opens the table for the
-## question, and the answer closes it again.
+## Thrown dice ignore the seed and an instant table asks nobody. Let the seeded hit open the table
+## for the question. A guest's attack comes back over the wire without a local die line.
 func _boot(seat: String) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	SoloHarness.instant(_t.main)
@@ -41,8 +41,7 @@ func _pair(sys: String, player: int, unit_name: String, x_in: float, z_in: float
 	return u
 
 
-## Runs `attack` and answers for the owner: the Blast question gets `mates` or, for "auto", no pick; everything else its default.
-## An attack is over when `actor` is activated (online the click returns while the guest is still asked), a spell (null) at once.
+## Online the click can return while the guest is still deciding. A cast (null actor) awaits its own outcome.
 func _play(attack: Callable, actor: GameUnit, mates: GameUnit, pick: String) -> void:
 	var done := [false]
 	(func() -> void:
@@ -50,12 +49,22 @@ func _play(attack: Callable, actor: GameUnit, mates: GameUnit, pick: String) -> 
 		done[0] = true).call()
 	var seen: Array = []
 	var until := Time.get_ticks_msec() + 25000
-	while not (done[0] and (actor == null or actor.is_activated)) and Time.get_ticks_msec() < until:
+	var finished := func() -> bool:
+		return done[0] and (actor == null or CoreActivation.resolved_by_core(_t.main, actor))
+	while not finished.call() and Time.get_ticks_msec() < until:
+		var wounded := SoloHarness.wound_prompt_unit(_t.main)
+		if wounded != null:
+			SoloHarness.wound_pick(_t.main, wounded, -1)   # Auto-allocate any unsaved wounds.
+		if CoreActivation.replace_pick.has("band"):
+			CoreActivation.finish_replace_pick(false)   # Esc takes the automatic post-melee move.
+		CoreActivation.skip_push_pick()
 		for f in _t.net.wire if _t.net != null else []:
 			if str(f["t"]) != "request_roll" or seen.has(int(f["p"]["req"])):
 				continue
 			seen.append(int(f["p"]["req"]))
 			if str(f["p"]["kind"]) != "choice":
+				if f["p"]["kind"] == "attack":
+					SoloHarness.instant(_t.main, false)
 				_t.answer_owner(int(f["p"]["req"]), range(int(f["p"]["count"])).map(func(_i: int) -> int: return 6))
 				continue
 			var id := str(f["p"]["ask"]["choice"]["id"])
@@ -72,7 +81,9 @@ func _play(attack: Callable, actor: GameUnit, mates: GameUnit, pick: String) -> 
 			else:
 				card.resolve(true)
 		await get_tree().process_frame
-	assert_bool(done[0] and (actor == null or actor.is_activated)).override_failure_message("the attack did not end: %s" % [_t.lines]).is_true()
+	assert_bool(finished.call()).override_failure_message("the attack did not end: %s" % [_t.lines]).is_true()
+	if _t.net != null:
+		assert_bool(_t.main._owner_requests_instance().waiters.is_empty()).is_true()
 
 
 func _said() -> String:
@@ -102,6 +113,8 @@ func _attack(seat: String, sys: String, kind: String, book: String, spell: Strin
 	var charger := squad if kind == "back" else raider
 	assert_bool(await _t.start(charger)).override_failure_message(_said()).is_true()
 	await _t.walk(charger, 8.0, 0.0, CoreActivation.CAP_CHARGE)
+	if seat == "S":
+		SoloHarness.hold_ai_reply(_t.main)   # The next activation can end the round and clear the resolution.
 	assert_bool(SkirmishTable.next_dice(_t.main, [1, 6] if kind == "back" else [6])).is_true()
 	await _play(func() -> void: await _t.aim(charger, raider if kind == "back" else squad, true), charger, mates, pick)
 
