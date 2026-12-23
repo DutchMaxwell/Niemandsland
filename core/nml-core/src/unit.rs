@@ -715,6 +715,9 @@ pub struct Ctx {
     /// SHO-19 / SHO-19b — the Versatile pick ignores the 9"/6" distance gate at
     /// `EPOCH_73_V36` (Versatile Expert, Enhanced Watchborn).
     pub versatile_no_gate: bool,
+    /// `EPOCH_199_MARK_GRANTS`: an Enhanced "it always gets either AP(+1) or +1 to hit" form, so the pick also holds
+    /// on a strike-back (`strike_back_pick::pick`). Versatile Expert picks "when this unit is activated": not this.
+    pub versatile_always: bool,
     /// Army books 3.6.1 (`"closest": true` on a carried Versatile Attack row's `next`: Versatile Warrior, Watchborn, Vinci
     /// Tech): the pick pays only against the closest enemy (`target_closest`) instead of over 9"/6" (`versatile_gate_open`).
     pub versatile_closest: bool,
@@ -4483,17 +4486,23 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     // Wave 4 — "Machine-Fog Boost": the printed unconditional form of
     // Machine-Fog's own -1 (folds into `evasive`, below; the base entry's
     // conditional alias leg stands down so the two never stack).
-    let machine_fog_boost = rule_on(rules_epoch, EPOCH_6_TABLE_RULES)
-        && rule_on_all_models(p, "Machine-Fog") && rule_on_all_models(p, "Enhanced Machine-Fog");
+    // "If most models in this unit have ..." (army books 3.6.1) from `EPOCH_199_MARK_GRANTS`; every model below it.
+    let evasive_form = |base: &str, form: &str| [base, form].iter().all(|r| {
+        if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            rule_on_most_models(p, p.model_count.max(1), r, false)
+        } else {
+            rule_on_all_models(p, r)
+        }
+    });
+    let machine_fog_boost = rule_on(rules_epoch, EPOCH_6_TABLE_RULES) && evasive_form("Machine-Fog", "Enhanced Machine-Fog");
     // Wave 4 (rules-wave4-boostbases2) — "Empyrean Spirit Boost" is the
     // aof/ghostly_undead twin of the same shape: the printed unconditional
     // form of Empyrean Spirit's own -1 ("enemies attacking them always get -1
     // to hit"), its OWN Evasive-primitive entry, behind the FROZEN
     // `EPOCH_7_TABLE_RULES`. The base entry's conditional Stealth alias leg
     // stands down so the two never stack.
-    let empyrean_spirit_boost = rule_on(rules_epoch, EPOCH_7_TABLE_RULES)
-        && rule_on_all_models(p, "Empyrean Spirit")
-        && rule_on_all_models(p, "Enhanced Empyrean Spirit");
+    let empyrean_spirit_boost =
+        rule_on(rules_epoch, EPOCH_7_TABLE_RULES) && evasive_form("Empyrean Spirit", "Enhanced Empyrean Spirit");
     // The Boost that is the reason `evasive` is on, if any — the dice seams'
     // rules-must-log name ("" = none). Epoch 6 before epoch 7: a carrier can
     // only ever hold one of these two (different systems and factions).
@@ -4723,6 +4732,9 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     // EPOCH_96_PARITY_BATCH: Enhanced Vinci Tech on a Vinci Tech bearer makes the one pick "always".
     let versatile_no_gate = versatile_no_gate || (rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)
         && unit_rule_active(reg, p, "Enhanced Vinci Tech") && unit_rule_active(reg, p, "Vinci Tech"));
+    let versatile_always = versatile_no_gate && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && ["Enhanced Watchborn", "Enhanced Versatile Warrior", "Enhanced Exotic Gear", "Enhanced Vinci Tech"]
+            .iter().any(|n| unit_rule_active(reg, p, n));
     let versatile_closest = {
         let map = reg.rules_for(&p.game_system);
         p.special_rules.iter().chain(p.item_grants.iter()).any(|raw| {
@@ -5001,6 +5013,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         versatile_latched: false,
         versatile_defer: false,
         versatile_no_gate,
+        versatile_always,
         versatile_closest,
         pierce_shooting_grant: false,
         pierce_shooting_from: "",
@@ -6870,6 +6883,14 @@ fn ebr_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<EbrStam
                 relay_range_in: e.param_f("relay_range_in", 24.0),
                 hero_link_in: e.param_f("hero_link_in", 0.0),
             }))
+}
+
+/// The rules `p`'s printed Buffs lend a friendly unit without a scope (`mods::lent_by_spells`).
+pub(crate) fn buff_lends(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Vec<String> {
+    utility_buffs_of(reg, p, rules_epoch, &mut Vec::new()).into_iter()
+        .filter(|b| !b.vs_target && b.target != "enemy" && b.beneficiary != "attackers" && b.scope.is_empty() && !b.grants_rule.is_empty())
+        .map(|b| b.grants_rule)
+        .collect()
 }
 
 /// Every "Utility Buff" entry the unit carries, in `unit_rules_of_primitive`'s

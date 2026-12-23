@@ -50,6 +50,7 @@ const SHAPES := {
 	"post_melee:*:step": {"scenario": "defender_step", "seats": ["solo", "hotseat", "online"]},
 	"post_melee:*:target": {"scenario": "defender_target", "seats": ["solo", "hotseat", "online"]},
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
+	"reckless_piercing:*": {"scenario": "reckless_piercing", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:ap": {"scenario": "spot_markers_ap", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:tag": {"scenario": "tag_marker", "seats": ["solo", "hotseat", "online"]},
@@ -315,6 +316,15 @@ func _probe(scenario: String) -> Dictionary:
 			var t := [{"t": "begin"}, {"t": "cast", "seq": 0, "caster": seer.unit_id, "open": true,
 				"pools": [[1, [[warden.unit_id, 2]]]], "targets": []}]
 			return {"ids": CoreActivation.pending_choices(_main, seer, t), "want": "interference:0:%s:1" % seer.unit_id}
+		"reckless_piercing":
+			var rash := _unit(1, "Rash", 0.0, {"game_system": "aof", "faction_folder": "daemons_of_war", "rules": ["Reckless Piercing"]})
+			assert_bool(CoreActivation.open_session(_main, rash)).is_true()
+			SoloHarness.instant(_main)   # the answer is the automatic one: no card, so the ask ends at once
+			CoreActivation.ask_reckless(_main, rash)   # asked at "Activate", not at a declared action
+			var asked: Array = (CoreActivation._sessions[rash.unit_id]["transcript"] as Array).map(
+				func(e: Dictionary) -> String: return str(e.get("id", "")))
+			CoreActivation.close_session(_main, rash.unit_id)
+			return {"ids": asked, "want": "reckless_piercing:%s" % rash.unit_id}
 		"spot_markers":
 			var spotter := _unit(1, "Spotter", 0.0)
 			var prey := _unit(2, "Prey", 12.0)
@@ -610,11 +620,13 @@ func test_feat_probes_follow_the_human_for_each_attack_and_cast() -> void:
 		var a := _unit(1, "Guard", 0.0, {"rules": ["Precision Feat", "Piercing Feat", "Protection Feat"]})
 		var b := _unit(2, "Foe", 12.0, {"rules": ["Protection Feat"]})
 		var ids := CoreActivation.pending_choices(_main, a, _shoot(b))
+		assert_array(ids).contains(["feat:protection:hazardous:" + a.unit_id])
 		for kind in ["precision", "piercing", "takedown_shot"]:
 			assert_array(ids).contains(["feat:%s:shoot:%s" % [kind, a.unit_id]])
 		assert_bool(ids.has("feat:protection:shoot:%s" % b.unit_id)).is_equal(seat != "solo")
 		var t := [{"t": "intent", "charge": a.unit_id, "kind": AiDecision.Action.CHARGE}]
 		var melee := CoreActivation.pending_choices(_main, b, t)
+		assert_array(melee).contains(["feat:protection:hazardous:" + a.unit_id])
 		for kind in ["precision", "piercing", "takedown_strike", "protection"]:
 			var id := "feat:%s:melee:%s" % [kind, a.unit_id]
 			assert_array(melee).contains([id])
@@ -625,6 +637,7 @@ func test_feat_probes_follow_the_human_for_each_attack_and_cast() -> void:
 			{"t": "choice", "id": "feat:protection:cast0:%s" % a.unit_id, "option": "keep"},
 			{"t": "cast", "seq": 1, "caster": b.unit_id, "targets": [a.unit_id]}]
 		var asks := CoreActivation.pending_choices(_main, b, casts)
+		assert_bool(asks.has("feat:protection:backlash1:" + b.unit_id)).is_equal(seat != "solo")
 		assert_array(asks).contains(["feat:protection:cast1:%s" % a.unit_id])
 		assert_array(asks).not_contains(["feat:protection:cast0:%s" % a.unit_id])
 

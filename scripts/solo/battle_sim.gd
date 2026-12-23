@@ -398,7 +398,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			"fatigued": u.is_fatigued,
 			"activated": u.is_activated,
 			"casts": u.casts_current,
-		}
+		}.merged({"lends": u.pool.casts_current} if u.pool != null else {})   # as the core writes it: only with a second pool
 		# AoF: Regiments pose from the tray's layout (`RegimentTray.core_pose`).
 		if not dormant and not positions.is_empty() and str(u.unit_properties.get("game_system", "")) == "aofr":
 			var raw_reg: Variant = army.regiments.get(u.unit_id) if army.regiments is Dictionary else null
@@ -511,7 +511,7 @@ static func mask_secret_for(mk: Dictionary, viewer: int) -> Dictionary:
 ## per unit — the GameUnit-read data resolve()/score() close over (enumerated
 ## at _unit_profile below). One read per unit per call; no cache needed.
 const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "in_cover", "shaken", "fatigued",
-	"activated", "casts", "mods", "mods_base", "aircraft", "ambush_arrived_round",
+	"activated", "casts", "lends", "mods", "mods_base", "aircraft", "ambush_arrived_round",
 	"player", "morale_bonus", "dormant", "dormant_models", "dormant_wounds",
 	"earliest_arrival_round", "wound_frac",   # wound_frac: _apply_expected_wounds :1039/:1041
 	"attached", "attached_to",   # NML-1073 S1: capture()'s attachment keys, verbatim

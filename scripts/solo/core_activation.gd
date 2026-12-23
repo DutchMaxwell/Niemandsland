@@ -470,7 +470,7 @@ static func applies(main) -> bool:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
 const CHOICE_DEFAULT_ON := ["feat", "takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers", "tag_target",
-	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale"]
+	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale", "reckless_piercing"]
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
 static var wound_morale_core_runs := 0
@@ -772,11 +772,12 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	for e in transcript:
 		match str(e.get("t", "")):
 			"cast":
+				ask.call(e.get("caster", unit.unit_id), "backlash%d" % int(e.get("seq", 0)), ["protection"])
 				for key in e.get("targets", []):
 					ask.call(key, "cast%d" % int(e.get("seq", 0)), ["protection"])
 			"intent":
 				for u in main.opr_army_manager.game_units.values():
-					for atk in (["breath", "storm", "surprise", "self_destruct"] if u is GameUnit else []): ask.call((u as GameUnit).unit_id, atk, ["protection"])
+					for atk in (["breath", "storm", "surprise", "self_destruct", "hazardous"] if u is GameUnit else []): ask.call((u as GameUnit).unit_id, atk, ["protection"])
 				if e.has("charge"):
 					for key in [unit.unit_id, e.charge]:
 						ask.call(key, "melee", ["precision", "piercing", "takedown_strike", "protection"])
@@ -811,12 +812,15 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			return ids   # already asked in this transcript: never a second probe
 		if str(e.get("t", "")) != "intent":
 			continue
+		# Split fire: every target is asked what a single one is, under the core's group number (the targets' order in the split).
+		var aims: Array = e.get("split", []).reduce(func(seen: Array, shot: Dictionary) -> Array: return seen if shot.target in seen else seen + [shot.target], [])
+		for g in aims.size():
+			ids += pending_choices(main, unit, transcript + [{"t": "intent", "shoot": aims[g], "group": g}]).filter(func(id: String) -> bool: return id not in ids)
+		if not aims.is_empty():
+			return ids
 		if choice_enabled("versatile_defense"):
-			# One probe per target, including split fire and the charger on a strike back.
+			# One probe per target, including the charger on a strike back.
 			var targets := [e.charge, unit.unit_id] if e.has("charge") else [e.get("shoot", "")]
-			for shot in e.get("split", []):
-				if shot.target not in targets:
-					targets.append(shot.target)
 			for key in targets:
 				var defender = main.opr_army_manager.game_units.get(key)
 				if defender is GameUnit and not main._solo_is_ai_unit(defender):
@@ -860,7 +864,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		if choice_enabled("takedown_model") and _takedown_weapon(unit, true):
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
-			ids.append("wound_alloc:%s:%s:0" % [unit.unit_id, (target as GameUnit).unit_id])
+			ids.append("wound_alloc:%s:%s:%d" % [unit.unit_id, (target as GameUnit).unit_id, int(e.get("group", 0))])
 		# Step 29c (D-29-R1): a human-owned skirmish target's owner places the even Blast split's remainder; the core asks
 		# only where a remainder has a choice, so the probe is unseen like the wound allocation's.
 		if choice_enabled("blast_split") and RulesRegistry.is_skirmish(target) and not main._solo_is_ai_unit(target):
@@ -1450,6 +1454,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "strike-back choice"
 		"versatile_defense":
 			return "Versatile Defense against this attack"
+		"reckless_piercing":
+			return "Reckless Piercing"
 		"versatile_mode":
 			return "Versatile Attack mode"
 		"spot_markers":
@@ -1962,7 +1968,7 @@ static func _land_interference(main, cx: Dictionary, transcript: Array, id: Stri
 		if int((p as Array)[0]) != int(id.get_slice(":", 3)):
 			continue
 		for pay in (p as Array)[1]:
-			var gu = main.opr_army_manager.game_units.get(str((pay as Array)[0]))
+			var gu = main.opr_army_manager.get_game_unit_by_id(str((pay as Array)[0]))
 			var take := mini(int((pay as Array)[1]), left)
 			if gu is GameUnit and take > 0:
 				(gu as GameUnit).spend_caster_points(take)
@@ -2906,6 +2912,19 @@ static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
 	return [rows[0].merged({"positions": all.call("positions"), "trails": all.call("trails")}, true)]
 
 
+## Reckless Piercing is decided "when activated": right after Activate the core says whether this unit's die is still open; the
+## owner's answer waits in the transcript until the core reaches the die. A load or Next Round with the card open drops it.
+static func ask_reckless(main, gu: GameUnit) -> void:
+	var s: Dictionary = _sessions.get(gu.unit_id, {})
+	var id := "reckless_piercing:%s" % gu.unit_id
+	var ask: Array = [{"t": "begin"}, {"t": "start"}, {"t": "choice", "id": id, "option": ""}]
+	var r: Dictionary = main.solo_controller._core_node_ready().step_activation(int(s["handle"]), gu.unit_id, ask, false)
+	if r.has("handle"): main.solo_controller._core_node_ready().release(int(r["handle"]))   # no die: a state comes back
+	if choice_enabled(id) and r.get("step") == "need_choice" and not main._solo_is_ai_unit(gu):
+		(s["transcript"] as Array).append({"t": "choice", "id": id,
+			"option": await main._owner_choice(gu, id, r["options"], choice_purpose(id))})
+
+
 ## `gu`'s open transcript as every door sends it to the core (a copy; the placement comes last, as `place` leaves it).
 static func _tape(main, gu: GameUnit, s: Dictionary) -> Array:
 	return (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") + _cast_placed(main, gu, s)
@@ -3017,7 +3036,7 @@ static var human_casts := 0
 ## Adds `sign` times each unit's tokens in `spent` (unit key -> tokens) to its count, without a broadcast (`run_casts`' capture).
 static func _shift_tokens(main, spent: Dictionary, sign: int) -> void:
 	for key in spent:
-		var gu = main.opr_army_manager.game_units.get(key)
+		var gu = main.opr_army_manager.get_game_unit_by_id(key)
 		if gu is GameUnit:
 			(gu as GameUnit).casts_current += sign * int(spent[key])
 
@@ -4207,6 +4226,8 @@ static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {
 			main.network_manager.broadcast_unit_casts(gu)
 		if main.has_method("_solo_refresh_caster_markers"):
 			main._solo_refresh_caster_markers()
+	if d.has("lends") and gu.pool != null:
+		_land_ledger(main, gu.pool, {"casts": d["lends"]}, done)
 
 
 ## Step 28: the open activations, unit_id -> {handle, transcript, start_models, start_pos, start_rot, moved_round_before

@@ -9,6 +9,8 @@
 //! on. With `cast` off the LEGACY spell rider inside the shoot
 //! branch runs instead, which is what the shipped rollouts still do.
 
+mod split_ask;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -1245,7 +1247,7 @@ fn live_regen_family(statics: &[UnitStatic], state: &State, i: usize, host: &cra
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum WoundSource { Terrain, Weapon, Spell }
+enum WoundSource { Terrain, Weapon, Spell(i64) }
 
 /// Wounds with no armour save still meet the unit's live ignore rules, before any bearer cap.
 #[allow(clippy::too_many_arguments)]
@@ -1268,7 +1270,7 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
         if !crate::unit::most_models_of(with, total) { base.regen_pending = 0; }
     }
     let mut def = ctx_live(ctx_snapshot(base, state, host), statics, state, host, false, epoch);
-    if source == WoundSource::Spell && def.regen_target_spell > 0 {
+    if matches!(source, WoundSource::Spell(_)) && def.regen_target_spell > 0 {
         def.regen_target = def.regen_target_spell;
         for (target, name) in def.regen_groups.iter_mut().zip(def.regen_names) {
             if matches!(name, "Spell Resistance" | "resistance") || crate::unit::warding_rule(name) {
@@ -1278,10 +1280,23 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     } else if def.regen_gate_unmoved && !def.unmoved_this_round() {
         def = def.gate_shut();
     }
-    if source == WoundSource::Terrain && def.regen_named && !def.groups_valid() {
-        return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot);
+    let backlash;
+    let (attack, cast) = match source {
+        WoundSource::Terrain if def.regen_named && !def.groups_valid() =>
+            return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot),
+        WoundSource::Terrain => return crate::dice::regen_batch(wounds, 0, &def, &us.name, tray, &mut shot.rolls),
+        WoundSource::Weapon => ("hazardous", None),
+        WoundSource::Spell(seq) => { backlash = format!("backlash{seq}"); (backlash.as_str(), Some(seq)) },
+    };
+    // Automatic play has no choice record. Later groups still share the first use.
+    let covered = shot.hazardous_protected.contains(&(host, cast));
+    def = with_protection(statics, state, host, attack, tray, def, covered);
+    let (left, rolled) = crate::dice::ignore_with_protection(wounds, 0, 0, &def, &us.name, tray, &mut shot.rolls);
+    if rolled && !covered {
+        finish_protection(statics, state, host, true, epoch, &def, tray);
+        shot.hazardous_protected.push((host, cast));
     }
-    crate::dice::regen_batch(wounds, 0, &def, &us.name, tray, &mut shot.rolls)
+    left
 }
 
 /// Keep the terrain-specific log for a single Regeneration roll.
@@ -3656,16 +3671,21 @@ fn protection_defense_for(
     statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray,
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
+    if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
+    let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
+    let def = ctx_live(base, statics, state, ti, melee, epoch);
+    with_protection(statics, state, ti, attack, tray, def, false)
+}
+
+fn with_protection(
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, tray: &Tray, mut def: Ctx, covered: bool,
+) -> Ctx {
     // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
     let host = protection_host(state, ti);
-    let probe = tray.feed().filter(|f| !f.free_choices.is_empty() && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS))
-        .and_then(|f| {
-            let id = Feat::Protection.id(attack, state.key(host));
-            f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
-        });
-    if probe.is_none() && !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
-    let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
-    let mut def = ctx_live(base, statics, state, ti, melee, epoch);
+    let probe = tray.feed().filter(|f| !f.free_choices.is_empty()).and_then(|f| {
+        let id = Feat::Protection.id(attack, state.key(host));
+        f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
+    });
     def.protection_choice = probe.map(|(index, _)| index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
@@ -3678,7 +3698,7 @@ fn protection_defense_for(
         }
     }
     // A previous group of this attack already paid for the whole unit.
-    let covered = probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    let covered = covered || probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
     if !covered && !crate::unit::most_models_of(with, total) { return def; }
     if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
@@ -4515,24 +4535,44 @@ fn units_controlling(next: &State, side: i64, obj: V3) -> i64 {
         .count() as i64
 }
 
+/// The unit's one Reckless Piercing die of this round is still to be rolled.
+fn reckless_die_open(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
+    rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) && state.alive[si] > 0 && state.reckless_rolled_round[si] != state.round
+        && !statics[state.roster.profile[si]].reckless_piercing.is_empty()
+}
+
+/// Whether "Activate" asks the owner about that die (from `EPOCH_199_MARK_GRANTS`).
+pub(crate) fn reckless_die_asked(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
+    rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && reckless_die_open(statics, state, si, seams)
+}
+
 /// `main._solo_apply_reckless_piercing` main.gd:16937-16971, called at
 /// main.gd:1072 in the table's pre-attack order (between the Piercing Tag
 /// and the Storm Attack). ONE tray die per unit per ROUND (the
 /// `reckless_rolled_round` gate): at or over `roll_target` the bearer's
 /// chain gets `reckless_ap_round` (its weapons +AP until round end), on a
 /// 1 the chain gets `reckless_backfire_round` (enemies +AP against it).
-/// The table's `_solo_is_ai_unit` opt-in is not ported — the AI always
-/// rolls and so does this twin (selfplay stamps both slots AI, the
-/// `tray_piercing_tag` precedent). GATED `rule_on(rules_epoch,
+/// Army books v3.6.1: the unit "may roll one die". From
+/// `EPOCH_199_MARK_GRANTS` its owner answers `reckless_piercing:<unit>`
+/// before the die, "skip" rolls nothing and says so; no answer rolls (the
+/// AI, and every recorded game). GATED `rule_on(rules_epoch,
 /// EPOCH_7_TABLE_RULES)`. The stamps are read by the attack seams below
 /// (`strike_phase` and the volley loop) through `Ctx::reckless_ap`.
 pub(crate) fn tray_reckless_piercing(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult,
 ) {
-    if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) { return; }
-    if next.alive[si] <= 0 || next.reckless_rolled_round[si] == next.round { return; }
-    let Some(spec) = statics[next.roster.profile[si]].reckless_piercing.first() else { return; };
+    if !reckless_die_open(statics, next, si, seams) { return; }
+    let spec = &statics[next.roster.profile[si]].reckless_piercing[0];
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && tray.strike_back(&format!("reckless_piercing:{}", next.key(si)), next.key(si)) == Some(false)
+    {
+        let line = format!("{}: {} does not roll", spec.name, statics[next.roster.profile[si]].name);
+        say_rule(tray, "reckless_piercing", next.player[si], || line.clone());
+        shot.log.push(line);
+        next.reckless_rolled_round[si] = next.round;   // one die a round: "no" is that round's answer
+        return;
+    }
     next.reckless_rolled_round[si] = next.round;
     let owner = statics[next.roster.profile[si]].name.clone();
     let faces = tray.roll(1);
@@ -4548,14 +4588,18 @@ pub(crate) fn tray_reckless_piercing(
         if buff { next.reckless_ap_round[cm] = next.round; }
         else { next.reckless_backfire_round[cm] = next.round; }
     }
-    if buff {
-        shot.log.push(format!(
+    let line = if buff {
+        format!(
             "{}: {} rolls {} — weapons get AP(+1) until the end of the round",
-            spec.name, statics[next.roster.profile[si]].name, face));
+            spec.name, statics[next.roster.profile[si]].name, face)
     } else {
-        shot.log.push(format!(
+        format!(
             "{}: {} rolls a {} — enemies get AP(+1) against it until the end of the round",
-            spec.name, statics[next.roster.profile[si]].name, face));
+            spec.name, statics[next.roster.profile[si]].name, face)
+    };
+    shot.log.push(line.clone());
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        say_rule(tray, "reckless_piercing", next.player[si], || line.clone());
     }
 }
 
@@ -6994,6 +7038,14 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                 c.ranged_shrouding = false;
             }
         }
+        // `EPOCH_199_MARK_GRANTS`: an Enhanced form ("if most models in this unit have ...") ends once its base or
+        // itself is no longer on most living models.
+        let form = c.evasive_alias_name;
+        if c.evasive_alias && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && [form, form.trim_start_matches("Enhanced ")].iter().any(|r| lost_majority(state, i, r))
+        {
+            (c.evasive, c.evasive_alias) = (false, false);
+        }
     }
     // Rules 3.6 (row W1.4b) — the Stealth family's most-models read follows the
     // LIVE living models: the stamp was built from the profile's full model
@@ -7281,6 +7333,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         // The live grant only ADDS to the static Expert flag (`unit::ctx_for`); assigning would drop it.
         c.versatile_no_gate = c.versatile_no_gate
             || (rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Enhanced Watchborn"));
+        c.versatile_always = c.versatile_always || (rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && grants && mods::granted(state, i, "Enhanced Watchborn"));
         c.pierce_shooting_grant = grants && mods::granted(state, i, "AP(+1) when shooting");
         c.pierce_melee_grant = grants && mods::granted(state, i, "AP(+1) in melee");
         // EPOCH 23 INERT MARKS (MARK_FAMILY_SWEEP_2026-09-14 finding 1): the
@@ -10480,6 +10534,12 @@ fn strike_phase_closest(
             att.versatile_pick_hit = vh;
             att.versatile_pick_ap = va;
             att.versatile_latched = vl;
+        }
+    }
+    // `EPOCH_199_MARK_GRANTS` — an Enhanced "it always gets" pick also holds on a strike-back.
+    if !charging {
+        for (mi, _, att) in parts.iter_mut().filter(|(_, sc, _)| !sc.keep.is_empty()) {
+            crate::strike_back_pick::pick(next, statics, *mi, att, &def, &mut shot.log, tray);
         }
     }
     // Snapshot defender alive before pre-strike direct wounds (Regenerative Strength) so
@@ -13732,7 +13792,7 @@ fn tray_spell_damage(
             crate::combat::hazardous_wounds_per_one(facets.blast, facets.deadly)
         } else { 1 };
         let self_wounds = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-            ignore_self_wounds(statics, state, host, trigger_ones * per_one, WoundSource::Spell, cover, seams, tray, shot)
+            ignore_self_wounds(statics, state, host, trigger_ones * per_one, WoundSource::Spell(seq), cover, seams, tray, shot)
         } else { trigger_ones * per_one };
         let before_h = chain_snapshot(state, host, tray);
         land_pool_wounds(state, host, self_wounds, seams.tray_exact, seams, &mut shot.log);
@@ -17236,6 +17296,10 @@ fn resolve_with(
                             weapons: None,
                         }];
                         let gs: &[SplitGroup] = plan.as_deref().unwrap_or(&pooled);
+                        let aim = split_ask::Aim { zones: &zones, held: indirect_held, base_edge: seams.range_by_base_edge || plan.is_some(),
+                            table: rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS).then(|| board_of(cover)).flatten() };
+                        split_ask::ask_attacker(statics, &next, si, gs, &aim, seams, tray);
+                        let before = split_ask::before_first_die(&next, gs, seams);
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                         let (mut volley, mut any_fired) = (Blow::default(), false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
@@ -17263,10 +17327,7 @@ fn resolve_with(
                             // EPOCH_96_PARITY_BATCH: a target-side range cut leaves no weapon in reach, so there is no volley
                             // (the table's "no target in range or sight"): nothing is marked, spent or announced.
                             // Each member's gap is the one its weapons are gated by below (`dm`): the host's `g.d`, a joined hero's own.
-                            let member_gap = |m: usize| if m == si || !rule_on(seams.rules_epoch, EPOCH_73_V36) { g.d } else {
-                                chain_gap_in(&next, g.ti, seams, |t| if seams.range_by_base_edge || plan.is_some() {
-                                    range_gap_in(&next, &next.positions[m], m, t) } else { geom::dist_in(&next.positions[m], &next.positions[t]) })
-                            };
+                            let member_gap = |m: usize| split_ask::member_gap(&next, si, m, g, seams.range_by_base_edge || plan.is_some(), seams);
                             if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)
                                 && cut_out_of_reach(statics, &next, si, g.ti, seams, member_gap)
                             {
@@ -17453,19 +17514,10 @@ fn resolve_with(
                             // member carrying it.
                             for (mi, msc, att) in parts.iter_mut() {
                                 // Lead ruling R1: closest among the targets valid for THIS volley (sight + the longest firing range).
-                                let fire_in = statics[next.roster.profile[*mi]].shoot.iter().enumerate()
-                                    .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
-                                let shot_board = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-                                    .then(|| board_of(cover)).flatten();
-                                let closest_shot = |st_at: &State| {
-                                    closest_valid_target(st_at, *mi, g.ti, seams.rules_epoch, |e| {
-                                        valid_shot_target_on(st_at, shot_board, *mi, e, fire_in, seams)
-                                    })
-                                };
-                                att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                                    && closest_shot(&next);
+                                let closest_shot = |st_at: &State| split_ask::closest_shot(statics, st_at, &aim, (*mi, g.ti), msc, seams);
+                                att.target_closest = closest_shot(before.as_ref().unwrap_or(&next));
                                 let inst_ok = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-                                    if instinctive_has_valid(statics, state, shot_board, *mi, false, seams) {
+                                    if instinctive_has_valid(statics, state, aim.table, *mi, false, seams) {
                                         closest_shot(state)
                                     } else {
                                         att.target_closest
