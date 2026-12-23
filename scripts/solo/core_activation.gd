@@ -2968,6 +2968,7 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	if str(r["step"]) == "done":
 		core.release(int(s["handle"]))
 		s["handle"] = int(r["handle"])
+		s["late_speed"] = str(r.get("waits", s.get("late_speed", "")))
 		_prune_cast_losses(main, unit, s, r.get("delta", []))
 		human_casts += 1
 		return true
@@ -5105,14 +5106,20 @@ static var _committed: Dictionary = {}
 
 
 static func note_committed(gu: GameUnit, main) -> void:
-	_committed[gu.get_instance_id()] = [int(main.opr_army_manager.current_round), resolved_by_core(main, gu)]
+	_committed[gu.get_instance_id()] = _commit_note(main, gu)
+
+
+## [round, whether the core resolved it, the speed spell the core lets wait for the next move ("" = none)].
+static func _commit_note(main, gu: GameUnit) -> Array:
+	var s: Dictionary = _sessions.get(gu.unit_id, {}) if gu != null else {}
+	return [int(main.opr_army_manager.current_round), resolved_by_core(main, gu), str(s.get("late_speed", ""))]
 
 
 ## The note of the activation `gu` just ended, read once. Without one (nothing was committed) it is judged as it stands.
 static func take_committed(main, gu: GameUnit) -> Array:
 	var note: Variant = _committed.get(gu.get_instance_id()) if gu != null else null
 	if note == null:
-		return [int(main.opr_army_manager.current_round), resolved_by_core(main, gu)]
+		return _commit_note(main, gu)
 	_committed.erase(gu.get_instance_id())
 	return note
 
