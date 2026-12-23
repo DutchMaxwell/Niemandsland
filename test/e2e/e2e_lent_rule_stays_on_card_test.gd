@@ -35,9 +35,8 @@ func _unit(unit_name: String, x: float) -> GameUnit:
 
 
 func _lend(u: GameUnit, source: String, duration: String) -> Dictionary:
-	_main._solo_record_spell_mod(u, source, {"grants_rule": "Furious", "duration": duration, "quiet": true})
-	var records: Array = _main._solo_spell_mods.get(u.get_instance_id(), [])
-	for rd: Dictionary in records:
+	SoloHarness.record_spell_mod(_main, u, source, {"grants_rule": "Furious", "duration": duration, "quiet": true})
+	for rd: Dictionary in SoloHarness.live_spell_records(_main, u):
 		if str(rd.get("spell", "")) == source:
 			return rd
 	return {}
@@ -48,11 +47,7 @@ func _named(u: GameUnit) -> int:
 
 
 func _spend(u: GameUnit, source: String) -> void:
-	for rd: Dictionary in _main._solo_spell_mods.get(u.get_instance_id(), []):
-		if str(rd.get("spell", "")) == source:
-			_main._solo_spend_records(u, [rd])
-			return
-	assert_bool(false).override_failure_message("no record of %s" % source).is_true()
+	assert_bool(SoloHarness.spend_spell_record(_main, u, source)).override_failure_message("no record of %s" % source).is_true()
 
 
 func test_the_card_keeps_the_rule_while_a_second_record_lends_it(first: String, second: String, test_parameters := [
@@ -72,8 +67,8 @@ func test_the_round_end_takes_one_record_and_leaves_the_others_rule() -> void:
 	_lend(u, "Battle Rage", "round")
 	_lend(u, "Furious Buff", "once")
 	_main.opr_army_manager.current_round = 2
-	_main._solo_expire_spell_tokens()
-	assert_int((_main._solo_spell_mods.get(u.get_instance_id(), []) as Array).size()).is_equal(1)
+	SoloHarness.expire_spell_tokens(_main)
+	assert_int(SoloHarness.live_spell_records(_main, u).size()).is_equal(1)
 	assert_int(_named(u)).override_failure_message("the once-record stands: %s" % [u.get_special_rules()]).is_equal(1)
 	_spend(u, "Furious Buff")
 	assert_int(_named(u)).override_failure_message("both ended: %s" % [u.get_special_rules()]).is_equal(0)
@@ -84,7 +79,7 @@ func test_the_round_end_takes_both_records_and_the_rule() -> void:
 	_lend(u, "Battle Rage", "round")
 	_lend(u, "Furious Buff", "round")
 	_main.opr_army_manager.current_round = 2
-	_main._solo_expire_spell_tokens()
+	SoloHarness.expire_spell_tokens(_main)
 	assert_int(_named(u)).override_failure_message("both ended: %s" % [u.get_special_rules()]).is_equal(0)
 
 
@@ -92,7 +87,7 @@ func test_a_load_keeps_the_second_record_as_a_lender() -> void:
 	var u := _unit("Grunts", 0.0)
 	_lend(u, "Battle Rage", "once")
 	_lend(u, "Furious Buff", "once")
-	_main._solo_mirror_spell_state()
+	SoloHarness.mirror_spell_state(_main)
 	_main.solo_rehydrate_spell_state()   # what a load does: the records come back from the unit's properties
 	_spend(u, "Battle Rage")
 	assert_int(_named(u)).override_failure_message("after the load: %s" % [u.get_special_rules()]).is_equal(1)
@@ -107,10 +102,10 @@ func test_the_other_tables_card_follows_the_record_list() -> void:
 	var buff := _lend(u, "Furious Buff", "once").duplicate()
 	rage.erase("granted_to")
 	buff.erase("granted_to")
-	_main._on_remote_spell_mods_updated(u, [rage, buff])
-	_main._on_remote_spell_mods_updated(u, [buff])
+	SoloHarness.receive_spell_records(_main, u, [rage, buff])
+	SoloHarness.receive_spell_records(_main, u, [buff])
 	assert_int(_named(u)).override_failure_message("one record left: %s" % [u.get_special_rules()]).is_equal(1)
-	_main._on_remote_spell_mods_updated(u, [])
+	SoloHarness.receive_spell_records(_main, u, [])
 	assert_int(_named(u)).override_failure_message("no record left: %s" % [u.get_special_rules()]).is_equal(0)
 
 
@@ -131,8 +126,8 @@ func test_a_joined_units_second_record_lends_every_member() -> void:
 ## The token carries the spell's name: it stays while a second record of that spell stands (an open offer beside a new cast).
 func test_the_spell_token_stays_while_a_second_record_of_it_stands() -> void:
 	var u := _unit("Grunts", 0.0)
-	_main._solo_place_spell_tokens("Battle Rage", [u], {"grants_rule": "Furious", "once": true, "quiet": true})
-	var records: Array = _main._solo_spell_mods[u.get_instance_id()]
+	SoloHarness.place_spell_tokens(_main, "Battle Rage", [u], {"grants_rule": "Furious", "once": true, "quiet": true})
+	var records := SoloHarness.live_spell_records(_main, u)
 	records.append((records[0] as Dictionary).duplicate(true))
 	records[1].erase("granted_to")
 	_spend(u, "Battle Rage")
@@ -144,4 +139,4 @@ func test_the_spell_token_stays_while_a_second_record_of_it_stands() -> void:
 
 
 func _tokens(u: GameUnit) -> int:
-	return _main._solo_spell_tokens_active.filter(func(e: Dictionary) -> bool: return e["unit"] == u).size()
+	return SoloHarness.spell_token_count(_main, u)

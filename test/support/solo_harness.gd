@@ -734,6 +734,38 @@ static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: 
 	main._solo_record_spell_mod(unit, spell, effect)
 
 
+## Spends `unit`'s first live record of `spell`, as the core's landing does; false when there is
+## none.
+static func spend_spell_record(main: Node, unit: GameUnit, spell: String) -> bool:
+	for rd: Dictionary in main._solo_spell_mods.get(unit.get_instance_id(), []):
+		if str(rd.get("spell", "")) == spell:
+			main._solo_spend_records(unit, [rd])
+			return true
+	return false
+
+
+## The durable half of the record bookkeeping, written to the units' properties (what a save holds).
+static func mirror_spell_state(main: Node) -> void:
+	main._solo_mirror_spell_state()
+
+
+## The other table's record list for `unit` arrives.
+static func receive_spell_records(main: Node, unit: GameUnit, records: Array) -> void:
+	main._on_remote_spell_mods_updated(unit, records)
+
+
+## How many spell tokens the table holds on `unit`.
+static func spell_token_count(main: Node, unit: GameUnit) -> int:
+	var held: Array = main._solo_spell_tokens_active
+	return held.filter(func(e: Dictionary) -> bool: return e["unit"] == unit).size()
+
+
+## `unit`'s live records themselves, not a copy: for a fixture that builds a second record of one
+## spell.
+static func live_spell_records(main: Node, unit: GameUnit) -> Array:
+	return main._solo_spell_mods.get(unit.get_instance_id(), [])
+
+
 static func expire_spell_tokens(main: Node) -> void:
 	main._solo_expire_spell_tokens()
 
