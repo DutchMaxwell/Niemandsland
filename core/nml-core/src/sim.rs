@@ -50,8 +50,10 @@ use crate::activation::{CastInput, ConsolidatePlan};
 use crate::rules::Spell;
 use crate::spell::{
     boost_value_of, cast_success_chance_vs, official_pick_order, plan_boost, plan_interference,
-    spell_damage_ev_of, spell_ev_of, CASTER_BOOST_AURA_IN, CAST_BASE_TARGET,
+    spell_damage_ev_for, spell_ev_of_for, CASTER_BOOST_AURA_IN, CAST_BASE_TARGET,
 };
+#[cfg(test)]
+use crate::spell::spell_damage_ev_of;
 use crate::menu::nearest_enemy;
 use crate::cast_move_ev::movement_cast_gain;
 use crate::state::State;
@@ -227,6 +229,30 @@ fn below_half(state: &State, statics: &[UnitStatic], us: &UnitStatic, i: usize, 
     at_or_below_half(state.alive[i], us.model_count)
 }
 
+/// `EPOCH_199_MARK_GRANTS`: living-model majority Tough (lower median across host + joined Heroes).
+/// Joined Heroes use the unit's Defense until all other models are killed, so Defense stays on `Ctx.defense`.
+fn majority_target_tough(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> i64 {
+    let root = morale_root(state, i, seams);
+    let chain = std::iter::once(root).chain(state.attached[root].iter().copied().filter(|_| seams.hero_attach));
+    let mut toughs = Vec::new();
+    for u in chain {
+        let n = state.alive[u].max(0) as usize;
+        if n == 0 { continue; }
+        let us = &statics[state.roster.profile[u]];
+        let kits = state.kits.get(u).map_or(&[][..], |k| k.as_slice());
+        if kits.len() == n && (kits.iter().any(|k| k.wounds_max != kits[0].wounds_max) || kits[0].wounds_max > 1 || us.ctx.tough <= 1) {
+            toughs.extend(kits.iter().map(|k| k.wounds_max.max(1)));
+        } else if us.wounds_max.len() >= n && us.wounds_max.iter().any(|&w| w != us.wounds_max[0]) {
+            toughs.extend(us.wounds_max[us.wounds_max.len() - n..].iter().map(|&w| w.max(1)));
+        } else {
+            toughs.extend(std::iter::repeat_n(us.ctx.tough.max(1), n));
+        }
+    }
+    if toughs.is_empty() { return 0; }
+    toughs.sort_unstable();
+    toughs[(toughs.len() - 1) / 2]
+}
+
 /// Rules 3.6 (SHO-09s): stamp the two TARGET-STATE facts the conditional-AP arms read.
 /// `below_half` needs `statics` and `seams`, so this runs at the volley/melee seams that already
 /// hold both; passing `seams` to every `ctx_of` caller would touch the whole lane for a knob only
@@ -234,6 +260,9 @@ fn below_half(state: &State, statics: &[UnitStatic], us: &UnitStatic, i: usize, 
 pub(crate) fn with_cond_ap_state(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> Ctx {
     c.above_half_strength = !below_half(state, statics, &statics[state.roster.profile[i]], i, seams);
     c.shaken_or_fatigued = state.shaken[i] || state.fatigued[i];
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        c.majority_tough = majority_target_tough(statics, state, i, seams);
+    }
     c
 }
 
@@ -6080,6 +6109,12 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// this port's correctness proof.
 const SECOND_WIND_CAP_FRACTION: i64 = 3;
 
+/// "Once per activation" rules (Spell Drain, the Marks) lock on the round (`State::vs_mark_round`): from
+/// `EPOCH_199_MARK_GRANTS` a second activation in the same round opens that lock again.
+pub fn second_wind_opens_locks(epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+}
+
 pub fn tracks_second_wind_start(epoch: u32) -> bool {
     rule_on(epoch, crate::acts::EPOCH_147_MARTIAL_PROWESS_START)
 }
@@ -6164,6 +6199,11 @@ fn spend_second_wind(next: &mut State, i: usize, epoch: u32) {
     next.activated[i] = spend.activated;
     next.fatigued[i] = spend.fatigued;
     clear_spells_tried(next, i, true);
+    if second_wind_opens_locks(epoch) {
+        for u in std::iter::once(i).chain(next.attached[i].clone()) {
+            next.vs_mark_round[u] = -1;
+        }
+    }
 }
 
 /// Clears per-activation `State::spells_tried` for `si` (and attached heroes when `hero_attach`),
@@ -7763,6 +7803,28 @@ fn battery_pool(
     found.into_iter().map(|(u, _, t)| (u, t)).collect()
 }
 
+/// GF v3.6.1 Spell Accumulator ("Casters from other friendly units"): `u` is one that may pay a part of caster `ci`'s price:
+/// alive on the table, not Shaken, of `ci`'s side but not of its unit, no caster itself. From `EPOCH_199_MARK_GRANTS`.
+pub(crate) fn lends_price(statics: &[UnitStatic], state: &State, u: usize, ci: usize, epoch: u32) -> bool {
+    let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
+    let s = &statics[state.roster.profile[u]];
+    rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && !s.is_caster && !state.shaken[u]
+        && state.player[u] == state.player[ci] && state.alive[u] > 0 && !state.dormant[u] && root(u) != root(ci)
+}
+
+/// Who pays `threshold` for a cast of `ci` on this board, `(unit, tokens)` in spend order: its own tokens first (always the
+/// first row, 0 when it holds none), then the Spell Accumulators within 12", nearest first (`battery_pool`). `None`: all of
+/// them hold fewer. GF v3.6.1 p.2 Caster(X), Spell Accumulator.
+pub fn cast_payers(statics: &[UnitStatic], state: &State, ci: usize, threshold: i64, seams: Seams) -> Option<Vec<(usize, i64)>> {
+    let own = state.casts[ci].clamp(0, threshold.max(0));
+    let mut pool = battery_pool(statics, state, state.attached_to[ci].unwrap_or(ci), ci, seams);
+    pool.retain(|&(u, _)| lends_price(statics, state, u, ci, seams.rules_epoch));
+    let held: Vec<i64> = pool.iter().map(|p| p.1).collect();
+    let lent = crate::spell::draw_aura_tokens(&held, threshold - own);
+    (own + lent.iter().sum::<i64>() >= threshold)
+        .then(|| std::iter::once((ci, own)).chain(pool.iter().zip(lent).map(|(p, n)| (p.0, n)).filter(|p| p.1 > 0)).collect())
+}
+
 /// Wave 6 (port-caster-boost) — the BOOST pool's helper half: every friendly
 /// caster and `Spell Accumulator` battery holding tokens within the Caster
 /// rule's `aura_in` (18", registry read solo_controller.gd:4568, fallback
@@ -7864,7 +7926,7 @@ pub(crate) fn cast_ev_of(
     rules_epoch: u32,
 ) -> f64 {
     if entry.effect_kind == "damage" {
-        spell_damage_ev_of(entry, &ctx_of(&statics[state.roster.profile[ti]], state, ti), rules_epoch)
+        spell_damage_ev_for(entry, &ctx_of(&statics[state.roster.profile[ti]], state, ti), state.book(si), rules_epoch)
     } else if let drain @ 1.. = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, rules_epoch) {
         token_drain_ev_of(statics, state, ti, drain, true)
     } else {
@@ -12015,7 +12077,7 @@ fn best_spell_target(
         let ev = if drain > 0 {
             token_drain_ev_of(statics, state, ti, drain, true)
         } else {
-            spell_damage_ev_of(entry, &ctx_of(ut, state, ti), rules_epoch)
+            spell_damage_ev_for(entry, &ctx_of(ut, state, ti), state.book(si), rules_epoch)
         };
         if ev > best_ev + CONTROL_EPS || ((ev - best_ev).abs() <= CONTROL_EPS && d < best_d) {
             best_ev = ev;
@@ -12096,7 +12158,7 @@ fn apply_cast_effect(
     }
     if entry.effect_kind == "damage" {
         let ut = &statics[state.roster.profile[ti]];
-        let ev = spell_damage_ev_of(entry, &ctx_of(ut, state, ti), seams.rules_epoch);
+        let ev = crate::spell::spell_damage_ev_for(entry, &ctx_of(ut, state, ti), state.book(ti), seams.rules_epoch);
         apply_expected_wounds(state, ti, scale * ev, rng);
         return;
     }
@@ -12761,6 +12823,11 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
             tried.push(c.spell.clone());
         }
     }
+    if end != Some(CastEnd::Skipped) && !c.lent.is_empty() {
+        let own = c.threshold - c.lent.iter().map(|p| p.1).sum::<i64>();
+        let from: Vec<String> = c.lent.iter().filter_map(|(k, n)| state.roster.index.get(k.as_str()).map(|&u| format!("{n} from {}", statics[state.roster.profile[u]].name))).collect();
+        cast_say(tray, side, format!("Spell Accumulator: {caster} pays {} with {own} own token(s) and {}", c.spell, from.join(", ")));
+    }
     if end == Some(CastEnd::Fizzled) {
         cast_say(tray, side, format!("{caster}'s {} fizzles — no target remains", c.spell));
     }
@@ -12970,13 +13037,20 @@ fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx,
     }
     if has("Fracture") { applied.push("Fracture — sixes get AP(+2)".into()); }
     if has("Puncture") { applied.push("Puncture — ignores Regeneration, AP(+2) vs Defense 3 or less".into()); }
-    if has("Disintegrate") { applied.push("Disintegrate — ignores Regeneration, AP(+2) vs Tough(3)+".into()); }
+    if has("Disintegrate") {
+        applied.push(format!("Disintegrate — ignores Regeneration, AP(+2) vs Tough({})+", if facets.ap_vs_tough9 > 0 { 9 } else { 3 }));
+    }
     if has("Shatter") { applied.push("Shatter — sixes get AP(+3)".into()); }
     if facets.ap_vs_shaken > 0 && def.shaken_or_fatigued { applied.push(format!("Purge +{} AP vs {state_name}", facets.ap_vs_shaken)); }
     if facets.bane_above_half && def.above_half_strength { applied.push("Decimate — Bane vs a target above half".into()); }
-    if facets.bane_tough3_low > 1 && def.tough.max(1) >= 3 { applied.push("Obliterate — save window 5+ vs Tough(3)+, Regeneration bypassed".into()); }
-    if facets.bane_shaken_low > 1 && def.shaken_or_fatigued { applied.push(format!("Reap — save window 5+ vs {state_name}")); }
-    if facets.bane_def56_low > 1 && def.defense >= 5 { applied.push("Fragment — save window 5+ vs Defense 5+".into()); }
+    let t = crate::combat::CondApTarget::of(def, 0.0);
+    for (low, thr) in [(facets.bane_tough3_low, 3), (facets.bane_tough9_low, 9)] {
+        if low > 1 && t.tough >= thr { applied.push(format!("Obliterate — save window {low}+ vs Tough({thr})+, Regeneration bypassed")); }
+    }
+    if facets.bane_shaken_low > 1 && def.shaken_or_fatigued { applied.push(format!("Reap — save window {}+ vs {state_name}", facets.bane_shaken_low)); }
+    for (low, min_d) in [(facets.bane_def46_low, 4), (facets.bane_def56_low, 5)] {
+        if low > 1 && t.defense >= min_d { applied.push(format!("Fragment — save window {low}+ vs Defense {min_d}+")); }
+    }
     applied
 }
 
@@ -13142,7 +13216,7 @@ fn tray_spell_damage(
     };
     let sd = spell_defense_of(statics, state, ti, &mut def, pierce, seams.rules_epoch);
     let facet_def = Ctx { defense: sd.save_def, ..def };
-    let facets = crate::spell::spell_facets(&spell.weapon_rules, seams.rules_epoch);
+    let facets = crate::spell::spell_facets_for(&spell.weapon_rules, state.book(ci), seams.rules_epoch);
     let caster_side = state.player[ci];
     if v36 {
         let mut applied = spell_applied_facets(spell, &facets, &facet_def, state, ti);
@@ -13238,13 +13312,16 @@ fn tray_spell_damage(
     land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
     finish_protection(statics, state, ti, def_incoming, seams.rules_epoch, &def, tray);
-    // CC-7a: Hazardous ("this model's unit takes one wound on unmodified rolls of 1") lands on the caster's HOST (no save/regen) before morale.
     if trigger_ones > 0 && hazardous {
+        let per_one = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            crate::combat::hazardous_wounds_per_one(facets.blast, facets.deadly)
+        } else { 1 };
+        let self_wounds = trigger_ones * per_one;
         let before_h = chain_snapshot(state, host, tray);
-        land_pool_wounds(state, host, trigger_ones, seams.tray_exact, seams, &mut shot.log);
+        land_pool_wounds(state, host, self_wounds, seams.tray_exact, seams, &mut shot.log);
         land_chain_report_inline(statics, state, tray, host, before_h, 0);
-        let s = if trigger_ones == 1 { "" } else { "s" };
-        spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{s} of 1 — {} takes {trigger_ones} wound{s}",
+        let (rs, ws) = (if trigger_ones == 1 { "" } else { "s" }, if self_wounds == 1 { "" } else { "s" });
+        spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{rs} of 1 — {} takes {self_wounds} wound{ws}",
             spell.name, statics[state.roster.profile[host]].name));
     }
     let landed = w + deadly_dealt;
@@ -13349,7 +13426,7 @@ fn volley_ev(
     let di = cache.slot(ut, statics, state, ti, rules_epoch);
     let (att, def) = (&cache.slots[ai].1, &cache.slots[di].1);
     let shooting = shoot_ev(&us.shoot, &sc.keep, &sc.attacks, att, def, d);
-    let (sp_ev, sp_cost) = spell_ev_of(us.is_caster, &us.spells, state.casts[si], def, d, rules_epoch);
+    let (sp_ev, sp_cost) = spell_ev_of_for(us.is_caster, &us.spells, state.casts[si], def, d, state.book(si), rules_epoch);
     (shooting + sp_ev, sp_cost)
 }
 
@@ -16625,7 +16702,7 @@ fn resolve_with(
                         let (sp_ev, sp_cost) = match caster {
                             Some(ci) => {
                                 let cs = &statics[next.roster.profile[ci]];
-                                spell_ev_of(true, &cs.spells, next.casts[ci], &def, d_ev, seams.rules_epoch)
+                                spell_ev_of_for(true, &cs.spells, next.casts[ci], &def, d_ev, next.book(ci), seams.rules_epoch)
                             }
                             None => (0.0, 0),
                         };
