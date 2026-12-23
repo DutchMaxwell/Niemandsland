@@ -6069,7 +6069,7 @@ pub fn hit_and_run_proposal(
     }
     // GF 3.6.1 Custodian Brothers: Shooter follows shooting. Fighter alone never qualifies.
     let mut pick = |i| {
-        let p = state.profile(i);
+        let p = &lent::step_profile(state, i, epoch);
         for rule in ["Hit & Run", "Hit & Run Shooter"] {
             if crate::unit::has_exact_rule(&p.special_rules, rule) && crate::unit::unit_rule_active(reg, p, rule) {
                 return Some(rule.to_string());
@@ -6324,7 +6324,10 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
     } else if tray.no_defender_step() {
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
             if let Cover::Board(t) = cover {
-                if owner_retreat(statics, next, (si, ti), seams, t, (tray, shot), (rule, band)) { return; }
+                if owner_retreat(statics, next, (si, ti), seams, t, (tray, shot), (rule, band)) {
+                    lent::spend(statics, next, ti, Part::Step, true);
+                    return;
+                }
             }
         }
         (format!("{rule}: {} may step up to {band}\" out of the melee - its player moves it", ut.name), "hit_and_run_owner")
@@ -6333,6 +6336,9 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
     } else {
         (format!("{rule}: {} stays put - it finds no step out of the melee", ut.name), "hit_and_run_held")
     };
+    if tag != "hit_and_run_held" {
+        lent::spend(statics, next, ti, Part::Step, true);
+    }
     let stepped = tag == "hit_and_run";
     shot.log.push(text.clone());
     tray.say(|| LogLine { rule: tag, category: Category::Movement, side: next.player[ti], detail: None, text });
@@ -13504,6 +13510,7 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
     // EPOCH_186_TRAY_AP_ONCE: Corrode Weapons / Elemental Form / Psy-Emowerment leave their own-weapon AP once-record.
     let ap_once = (spell.effect_kind == "utility").then(|| crate::spell::utility_ap_once(&spell.name, rules_epoch)).flatten();
     let rec = crate::io::PlainBuff {
+        offered: false,
         spell: spell.name.clone(),
         hit_mod: hit,
         casting_mod: cast,
@@ -13523,7 +13530,9 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
     let live = mark.map_or_else(|| rec.to_live_mod(rules_epoch), |grant| mark_vs_record(&spell.name, grant));
     for &t in targets {
         // EPOCH_95_PARITY_BATCH: the same spell does not stack (GF 3.6), an identical record already on the target is refreshed, none is added
-        if !effect_less && rule_on(rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH) && state.buffs[t].contains(&live) {
+        // (one that only waits for its offered move is as good as used: the new one stands beside it).
+        let open = state.step_offered.iter().filter(|o| o.0 == t && o.1 == live).count();
+        if !effect_less && rule_on(rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH) && state.buffs[t].iter().filter(|b| **b == live).count() > open {
             continue;
         }
         if !effect_less {
@@ -16333,6 +16342,7 @@ fn resolve_with(
     next.cast_buffs.clear(); // CAST-O7: a board that already ran an activation carries no ledger into this one
     next.beat_buffs.clear(); // pre-attack beat ledger is per activation, same lifecycle as cast_buffs
     next.beat_teleported = None;
+    lent::end_offers(&mut next, si);
     next.casualty_f32 = crate::casualty::casualty_f32_at(seams.rules_epoch);
     sc.rules_epoch = seams.rules_epoch; // wave-3 mark consumers read it off Scratch
     mark_near_terrain(statics, &mut next, cover, seams);
@@ -18367,6 +18377,7 @@ fn resolve_with(
         let shot_leg = !shoot_key.is_empty()
             && (kind == HOLD || kind == ADVANCE || (kind == RUSH && quick_shot_active));
         let hnr_attacked = shot_leg || kind == CHARGE;
+        let step_open = next.hit_and_run_round[si] != next.round;
         // Step 20: a human bearer's step is the player's drag (`Input::Intent { no_step }`): the core takes none.
         let hnr_attacked = hnr_attacked && !dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
         let fired = dice.as_ref().is_some_and(|(_, shot)| shot.volley_fired);
@@ -18428,9 +18439,18 @@ fn resolve_with(
                 ));
             }
         }
+        // A lent rule of that step is used up once the step is taken. After a volley its player's drag is judged by the unit's
+        // rules, so the rule stays until that offer ends; a drag out of a melee is not judged.
+        let dragged = dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) && (fired || fought.is_some()) && next.alive[si] > 0 && !next.shaken[si];
+        if step_open && dragged && shot_leg {
+            lent::offer(statics, &mut next, si);
+        } else if step_open && (dragged || next.hit_and_run_round[si] == next.round) {
+            lent::spend(statics, &mut next, si, Part::Step, !shot_leg);
+        }
         // `EPOCH_117_DEFENDER_STEP`: "being in melee" covers the charged unit too - after the charger's own step.
         if let (Some(ti), Some((tray, shot))) = (fought.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_117_DEFENDER_STEP)), dice.as_mut()) {
             defender_step(statics, &mut next, (si, ti), seams, cover, tray, shot);
+            lent::spend(statics, &mut next, ti, Part::Charged, true);
         }
     }
     if !dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) {
