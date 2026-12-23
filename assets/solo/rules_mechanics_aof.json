@@ -2512,6 +2512,15 @@
      "hits_per_wound": "X"
     }
    },
+   "Shielded": {
+    "primitive": "Shielded",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "defense_bonus": 1
+    },
+    "since_epoch": 199
+   },
    "Shred": {
     "primitive": "Shred",
     "rated": false,

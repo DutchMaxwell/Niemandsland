@@ -1327,7 +1327,7 @@ mod tests {
     use super::*;
 
     /// Each line lists the system, book identifier and unique base rule names
-    /// from 3.6.1 units and upgrade packages, including weapons and items.
+    /// from 3.6.1 units[].rules, weapons, items and upgrade package gains.
     /// Derive identifiers from the book titles so lookup exercises aliases.
     #[test]
     fn every_printed_book_rule_has_a_live_primitive() {
@@ -1362,10 +1362,10 @@ mod tests {
         assert_eq!(
             counts,
             BTreeMap::from([
-                ("gf", (49, 1954)),
-                ("gff", (56, 1773)),
-                ("aof", (41, 1640)),
-                ("aofs", (48, 1626)),
+                ("gf", (49, 2320)),
+                ("gff", (56, 2078)),
+                ("aof", (41, 1904)),
+                ("aofs", (48, 1879)),
             ])
         );
         assert!(missing.is_empty(), "Missing book rules:\n{}", missing.join("\n"));
