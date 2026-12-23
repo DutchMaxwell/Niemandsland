@@ -5510,15 +5510,9 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController, lo
 	if unit == null:
 		return MovementRangeController.move_bands_for_props({})
 	if mrc != null:
-		var nodes: Array = []
-		var radii: Array = []
 		for m in unit.get_alive_models():
-			var node := (m as ModelInstance).node
-			if node != null and is_instance_valid(node):
-				nodes.append(node)
-				radii.append(model_base_radius_m(m as ModelInstance))
-		if not nodes.is_empty():
-			return mrc.bands_for_unit_board(nodes, radii, log_verdict)
+			if is_instance_valid(m.node):
+				return mrc.bands_for_model(m.node, log_verdict)
 	return MovementRangeController.move_bands_for_props(unit.unit_properties)
 
 
