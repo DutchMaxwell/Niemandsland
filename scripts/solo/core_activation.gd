@@ -796,11 +796,11 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 ## it does not. P4.D-23: the wound allocation of the volley's one group (`wound_alloc:<shooter>:<target>:0`; split
 ## groups join it with their own index) is probed unseen - the core opens it only where a group's landing has a real
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
-static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
+static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
 		+ cast_wound_probes(main, transcript) + effect_wound_probes(main, unit, transcript) \
 		+ dangerous_wound_probes(main, unit, transcript) + reanimation_probes(main, unit, transcript) \
-		+ hero_morale_probes(main, unit, transcript) + tag_target_probes(main, unit, transcript) \
+		+ hero_morale_probes(main, unit, transcript) + tag_target_probes(main, unit, transcript, h) \
 		+ mind_control_probes(main, unit, transcript) + feat_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
@@ -888,27 +888,15 @@ static func _spot_marker_probes(main, attacker: GameUnit, target: GameUnit) -> A
 	return ids
 
 
-## one-core-beats 6.1: probe `tag_target:<bearer>` for a human bearer of Precision Tag, Precision Target or
-## Piercing Tag whose once-per-game tag is unspent in any declared activation (Hold/Advance/Rush/Charge).
-## AI bearers keep the core's automatic pick.
-static func tag_target_probes(main, unit: GameUnit, transcript: Array) -> Array:
+## The owner's picks (`tag_target:<bearer>`) a human-owned activation is offered once an action is declared. The core names
+## the ids from its own state; an AI unit keeps the core's automatic pick.
+static func tag_target_probes(main, unit: GameUnit, transcript: Array, h: int) -> Array:
 	if not choice_enabled("tag_target") or main._solo_is_ai_unit(unit) \
 			or not transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent"):
 		return []
 	var held := transcript.map(func(e: Dictionary) -> String: return str(e.get("id", "")) if str(e.get("t", "")) == "choice" else "")
-	var ids: Array = []
-	for b in [unit] + unit.get_attached_heroes():
-		var bu := b as GameUnit
-		if bu == null or bu.get_alive_count() <= 0:
-			continue
-		for pair in [["Precision Tag", "precision_tag_used"], ["Precision Target", "precision_target_used"],
-				["Piercing Tag", "piercing_tag_used"]]:
-			if not bu.has_special_rule(str(pair[0])) or bool(bu.unit_properties.get(str(pair[1]), false)):
-				continue
-			var id := "tag_target:%s" % bu.unit_id
-			if not held.has(id) and not ids.has(id):
-				ids.append(id)
-	return ids
+	return Array((main.solo_controller as SoloController)._core_node_ready().pick_ids(h, unit.unit_id)) \
+		.filter(func(id: String) -> bool: return not held.has(id))
 
 
 ## D-PAR1: the wound allocation of the core's pre-attack beats: the Surprise Attack burst (`wound_alloc:<bearer>:<target>:surprise`),
@@ -1680,8 +1668,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var interference := id.begins_with("interference:")
 			if interference and not cx.is_empty():
 				await _cast_throw(main, cx)   # CC-14a: the table shows the cast (markers, seal, "Cast" card) BEFORE the foe is asked
-			var option: String = await main._owner_choice(owner, id, options, choice_purpose(id, transcript), wounds,
-				_interference_context(main, cx) if interference else _versatile_context(main, unit, transcript, id))
+			var words: Dictionary = core.pick_card(h, id, options)   # the core writes a pick's card: title, sentence, buttons
+			var option: String = await main._owner_choice(owner, id, options, str(words.get("name", choice_purpose(id, transcript))), wounds,
+				_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)))
 			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands

@@ -4105,6 +4105,9 @@ fn tray_vs_marks(
     }
 }
 
+mod before_attacking;
+pub use before_attacking::{open_pick_ids, pick_card, PickCard};
+
 /// The table's consumption line for a Mark (`_solo_spend_records`): the exchange spent the record `tray_vs_marks` placed, said once, naming the
 /// MARKED unit. A record still on its holder (an exchange its role does not match) stays open for the next exchange of the activation.
 fn say_marks_consumed(statics: &[UnitStatic], next: &State, tray: &mut Tray, shot: &mut ShootResult) {
