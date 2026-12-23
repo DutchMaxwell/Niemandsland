@@ -946,6 +946,8 @@ pub struct ShootResult {
     /// The skirmish Blast spread in melee: each neighbour a strike's spill wounded, once, with its living models and wounds
     /// left before (`sim::land_blast_spill`), kept until the melee's own morale test is done. Never absorbed.
     pub melee_spilled: Vec<(usize, i64, i64)>,
+    /// Wounding Blast spill landings per `(attacker, neighbour)` in this activation, numbering `wound_alloc:<attacker>:<target>:blast:<k>`. Never absorbed.
+    pub blast_alloc_n: Vec<(usize, usize)>,
     /// WAVE 3 — the family's alias/boost arm ACTUALLY lowered a save target
     /// this activation (main.gd's `ap < ap_before` guard), as read by
     /// `save_batch`; the orchestrators turn it into the rules-must-log line.
