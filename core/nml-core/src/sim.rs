@@ -6532,6 +6532,31 @@ pub fn ctx_of(us: &UnitStatic, state: &State, i: usize) -> Ctx {
     // Rules 3.6 — Brace's own bearer count follows the same living-model trim.
     c.brace_models = c.brace_models.min(state.alive[i].max(0));
     c.in_cover = state.in_cover[i];
+    // Both the estimate and the tray need the live terrain and once-per-game answers.
+    if rule_on(c.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        if c.in_cover && c.regen_pending > 0 && c.regen_pending_notes[2] == "Grounded Protection"
+            && c.regen_names[0] == "regeneration" && c.regen_groups[1] == 0
+        {
+            c.regen_groups[1] = c.regen_pending;
+            c.regen_names[1] = c.regen_pending_notes[2];
+            c.regen_target = fold_min(c.regen_target, c.regen_pending);
+            c.regen_target_spell = fold_min(c.regen_target_spell, c.regen_pending_spell);
+            c.regen_pending = 0;
+        }
+        if c.regen_feat > 0 && c.regen_pending_notes[3] == PROTECTION_FEAT
+            && c.regen_names[1] == "self-repair" && c.regen_groups[2] == 0
+            && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT)
+        {
+            // The first real wound spends the Feat, even if it leaves nothing for Self-Repair.
+            c.regen_groups.swap(1, 2);
+            c.regen_names.swap(1, 2);
+            c.regen_groups[1] = c.regen_feat;
+            c.regen_names[1] = PROTECTION_FEAT;
+            c.regen_target = fold_min(c.regen_target, c.regen_feat);
+            c.regen_target_spell = fold_min(c.regen_target_spell, c.regen_feat);
+            c.regen_feat = 0;
+        }
+    }
     c
 }
 
