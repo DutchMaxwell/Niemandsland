@@ -89,7 +89,8 @@ pub fn uses_of(book: &RulesMap, faction: &str) -> BTreeMap<String, LentUse> {
 }
 
 fn use_in<'a>(us: &'a UnitStatic, r: &LiveMod) -> Option<&'a LentUse> {
-    let lent = r.once && !r.grants_rule.is_empty() && !r.name.ends_with(" Mark");
+    // A record for the unit's attackers is not lent to the unit: its own book says nothing about when it is spent.
+    let lent = r.once && !r.attackers && !r.grants_rule.is_empty() && !r.name.ends_with(" Mark");
     us.lent_uses.as_ref().filter(|_| lent)?.get(movement_rule_base_name(&r.grants_rule))
 }
 

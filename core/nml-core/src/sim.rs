@@ -3023,9 +3023,10 @@ pub(crate) fn tray_strafing(
         mods::spend_mark_vs(next, target, "Bane Mark");
     }
     let phantom = r.scourge_wounds;
+    let def_incoming = r.caused > 0;
     let w = shot.absorb(r);
     let members: Vec<usize> = parts.iter().map(|(b, _, _, _)| *b).collect();
-    land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
+    let att_incoming = land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
     let before = chain_snapshot(next, target, tray);   // the landing the step API hands the table
     if !seams.tray_exact {
         land_pool_wounds(next, target, w, false, seams, &mut shot.log);
@@ -3044,6 +3045,14 @@ pub(crate) fn tray_strafing(
     let log_from = shot.log.len();
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
     say_scourge(tray, next.player[target], &shot.log[log_from..]);
+    // `EPOCH_199_MARK_GRANTS`: a strafe attacks as if shooting, so it uses up what a volley uses up, on both sides.
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let blow = Blow { from_in: d, wounded: att_incoming > 0, ..Default::default() };
+        for &b in members.iter().filter(|&&b| b != si).chain(std::iter::once(&si)) {
+            spend_att_wounded(statics, next, b, blow, seams.rules_epoch);
+        }
+        spend_def_wounded(statics, next, target, Blow { wounded: def_incoming, ..blow }, seams.rules_epoch);
+    }
     if trigger {
         land_morale_for(next, statics, target, false, true, None, seams, tray, shot, Some(d), None);
     }
@@ -5379,7 +5388,7 @@ fn has_shoot_target(statics: &[UnitStatic], state: &State, arty: usize, seams: S
                 .map(|p| sight_reach_for(p.range as f64 + p.reach_bonus_in, state.aircraft[e], &def, p.unstoppable || granted, seams.rules_epoch))
                 .fold(0.0_f64, f64::max)
         } else { sight_reach_in(max_range, state.aircraft[e], &def) };
-        if reach <= 0.0 || geom::dist_in(&state.positions[arty], &state.positions[e]) > reach {
+        if reach <= 0.0 || geom::dist_in(&state.positions[arty], &state.positions[e]) > reach + range_on_target(state, e, seams.rules_epoch) {
             continue;
         }
         if indirect || (rule_sight(state, board, arty, e, seams) && crate::regiment::front_arc_open(state, arty, e, seams.rules_epoch)) {
@@ -5401,6 +5410,15 @@ fn say_front_arc(statics: &[UnitStatic], state: &State, mi: usize, ti: usize, se
 
 /// `EPOCH_85_INDIRECT_GATE` (table twin `_solo_pick_overlay_target`, whose per-shot sight count ignores LOS for a weapon's own Indirect;
 /// rules 3.6 SHO-01a: a Hold not kept loses the waiver where the entry says so): a living chain member's Indirect weapon that waives the
+/// `EPOCH_199_MARK_GRANTS`: the inches the target hands whoever shoots it, the range mark's and a spell's, added after its cut.
+fn range_on_target(state: &State, ti: usize, rules_epoch: u32) -> f64 {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return 0.0;
+    }
+    let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+    mark + spell_reach_vs(state, ti, rules_epoch).0
+}
+
 /// sight test and reaches the target (base-edge gap against its reach) makes the target a legal pick, seen or not. `sighted_profiles_of`
 /// still counts the sighted models per weapon, so only what the table would shoot is shot.
 fn indirect_waives_gate(statics: &[UnitStatic], state: &State, si: usize, ti: usize, held: bool, seams: Seams) -> bool {
@@ -5413,6 +5431,7 @@ fn indirect_waives_gate(statics: &[UnitStatic], state: &State, si: usize, ti: us
         um.shoot.iter().any(|p| {
             p.indirect && p.indirect_ignores_los.unwrap_or(true) && !(p.indirect_los_needs_hold && !held)
                 && gap <= sight_reach_for(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m, seams.rules_epoch).0), state.aircraft[ti], def, p.unstoppable || granted, seams.rules_epoch)
+                    + range_on_target(state, ti, seams.rules_epoch)
         })
     })
 }

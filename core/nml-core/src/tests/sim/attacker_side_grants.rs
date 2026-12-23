@@ -102,7 +102,7 @@ fn an_unwieldy_spell_sits_on_the_picked_unit_itself() {
         assert_eq!(charger_strikes_last(&statics, &marked, 2, seams), last, "the picked unit strikes last from 199");
         assert!(!charger_strikes_last(&statics, &marked, 0, seams), "its attacker does not");
         // Being charged leaves it waiting: it applies when its bearer charges.
-        spend_def_wounded(&mut marked, 2, true, false, epoch);
+        spend_def_wounded(&statics, &mut marked, 2, Blow { melee: false, wounded: true, ..Default::default() }, epoch);
         assert_eq!(charger_strikes_last(&statics, &marked, 2, seams), last);
     }
 }
@@ -166,5 +166,59 @@ fn a_lent_shred_adds_its_wound_once() {
         assert_ne!(plain, both, "the rule adds wounds at {dist}\"");
         assert_eq!(wounds(true, false, dist), both, "rule and record together count once at {dist}\"");
         assert_eq!(wounds(false, true, dist), both, "the record alone counts the same at {dist}\"");
+    }
+}
+
+/// A strafe attacks as if shooting, so it spends what a volley spends: the next attack finds the spell gone.
+#[test]
+fn a_strafe_spends_the_spell_it_used_like_a_volley() {
+    let (mut st, mut statics) = super::strafing::strafe_line();
+    (st.wounds[1], statics[1].wounds_max) = (vec![100], vec![100]);
+    st.buffs[1].push(on_the_enemy("Bane", "", 0));
+    let left = |epoch| {
+        let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+        let (terrain, mut rng, mut tray) = (crate::terrain::Terrain::default(), crate::rng::GodotRng::new(0), Tray::seeded(1));
+        let (next, shot) = resolve_stochastic_tray_on_board(&statics, &st, &advance_to(12.0), &terrain, seams, &mut rng, &mut tray).unwrap();
+        assert!(shot.rolls.iter().any(|r| r.owner == "Strafer"), "the strafe fired");
+        (next.buffs[1].len(), ctx_live_vs(Ctx::default(), &statics, &next, 0, 1, false, epoch).bane_spell_grant)
+    };
+    assert_eq!(left(CURRENT_RULES_EPOCH), (0, false), "spent by the strafe, the next shooter finds nothing");
+    assert_eq!(left(CURRENT_RULES_EPOCH - 1).0, 1, "below 199 the strafe spends the Bane Mark only");
+}
+
+/// The target's own book naming the rule does not keep the attackers' record on it: the lent rules of a unit are its own.
+#[test]
+fn an_attackers_record_is_spent_though_the_targets_book_names_the_rule() {
+    use crate::lent::{LentUse, Part};
+    let (mut st, mut statics) = buff_line();
+    let bane = LentUse { part: Part::Attack, melee: None, charge: false, over_in: 0.0, unmoved: false, still: false, terrain: false, tough: 0, to_hit: false };
+    statics[2].lent_uses = Some(Rc::new([("Bane".to_string(), bane)].into()));
+    st.buffs[2].push(on_the_enemy("Bane", "", 0));
+    let mut action = buff_action(Some("b"));
+    action.unit = "a".into();
+    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, ..Seams::default() };
+    let (terrain, mut rng, mut tray) = (crate::terrain::Terrain::default(), crate::rng::GodotRng::new(0), Tray::seeded(11));
+    let (next, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &terrain, seams, &mut rng, &mut tray).unwrap();
+    assert!(shot.rolls.iter().any(|r| r.kind == "attack"), "the volley fired");
+    assert!(next.buffs[2].is_empty(), "spent with the volley at it");
+}
+
+/// The +6" on an unseen target counts for the Indirect gate and for "has a target", from a spell as from the mark.
+#[test]
+fn range_on_the_target_counts_where_an_unseen_target_is_gated() {
+    let (mut st, mut statics) = buff_line();
+    statics[0].shoot = vec![ShootProfile { indirect: true, ..gun("Mortar", 1, 24) }];
+    st.positions[2] = (0..3).map(|i| [(28.0 + f64::from(i) * 0.02) * IN2M, 0.0, 0.0]).collect();
+    st.alive[3] = 0;
+    let gates = |st: &State, epoch| {
+        let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+        (indirect_waives_gate(&statics, st, 0, 2, false, seams), has_shoot_target(&statics, st, 0, seams, None))
+    };
+    assert_eq!(gates(&st, CURRENT_RULES_EPOCH), (false, false), "28\" is past the 24\" mortar");
+    for record in [on_the_enemy("", "shooting", 6), on_the_enemy(crate::mods::RANGE_MARK_GRANT, "shooting", 0)] {
+        let mut lit = st.clone();
+        lit.buffs[2].push(record);
+        assert_eq!(gates(&lit, CURRENT_RULES_EPOCH), (true, true), "24 + 6 reaches it");
+        assert_eq!(gates(&lit, CURRENT_RULES_EPOCH - 1), (false, false), "below 199 as recorded");
     }
 }
