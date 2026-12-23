@@ -1394,6 +1394,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             moved.positions[u] = p[k..k + n].to_vec();
             k += n;
         }
+        // "Once": the move used the speed spell the unit carried, so the same spell cast now is a new one, no second of the same.
+        let used = late_speed_spell(statics, state, unit, t, seams.rules_epoch)
+            .and_then(|(u, spell)| moved.buffs[u].iter().position(|b| b.once && *b.name == *spell).map(|i| (u, i, moved.buffs[u].remove(i))));
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
             ActStep::Done { state: mut s, mut lines, landings, unported, revived, reanimation_skip, volley_fired } => {
@@ -1401,8 +1404,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     s.bands[si] = state.bands[si];
                 }
                 if let Some(spell) = waiting_speed_spell(statics, state, &s, unit, t, seams.rules_epoch) {
-                    let text = format!("{spell} on {name}: cast after the move, it counts for the next one");
+                    let why = if used.is_some() { "the move used the first, this one" } else { "cast after the move, it" };
+                    let text = format!("{spell} on {name}: {why} counts for the next one");
                     lines.push(LogLine { rule: "cast", category: Category::Combat, side: state.player[si], text, detail: None });
+                } else if let Some((u, i, first)) = used {
+                    let at = i.min(s.buffs[u].len());
+                    s.buffs[u].insert(at, first);
                 }
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
@@ -2270,15 +2277,20 @@ fn left_start(state: &State, si: usize, at: &[[f64; 3]]) -> bool {
         .any(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) > 0.01 * INCHES_TO_METERS)
 }
 
-/// The speed spell a player's cast put on the acting unit after its move (`t` = `[Begin, Placed, Casts, Cast, ..]`). GF v3.6.1 p.2
-/// Caster(X) and the spells' "once (next time the effect would apply)": that is the next move, so the End of this one keeps it.
-pub fn waiting_speed_spell(statics: &[UnitStatic], before: &State, after: &State, unit: &str, t: &[Input], epoch: u32) -> Option<String> {
+/// The speed spell a player casts after the acting unit's move (`t` = `[Begin, Placed, Casts, Cast, ..]`), hit or miss, and that unit.
+fn late_speed_spell<'a>(statics: &[UnitStatic], before: &State, unit: &str, t: &'a [Input], epoch: u32) -> Option<(usize, &'a str)> {
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return None; }
     let [Input::Begin, Input::Placed { at, .. }, Input::Casts, Input::Cast(c), ..] = t else { return None };
     let (&si, &ci) = (before.roster.index.get(unit)?, before.roster.index.get(c.caster.as_str())?);
     let m = statics[before.roster.profile[ci]].spells.iter().find(|s| s.name == c.spell)?.modifier;
-    let lands = (m.advance_in, m.rush_in) != (0.0, 0.0) && after.cast_buffs.iter().any(|b| b.0 == si && *b.1.name == *c.spell);
-    (lands && left_start(before, si, at)).then(|| c.spell.clone())
+    ((m.advance_in, m.rush_in) != (0.0, 0.0) && left_start(before, si, at)).then_some((si, c.spell.as_str()))
+}
+
+/// The `late_speed_spell` that landed on the acting unit. GF v3.6.1 p.2 Caster(X) and the spells' "once (next time the effect would
+/// apply)": that is the next move, so the End of this one keeps it.
+pub fn waiting_speed_spell(statics: &[UnitStatic], before: &State, after: &State, unit: &str, t: &[Input], epoch: u32) -> Option<String> {
+    let (si, spell) = late_speed_spell(statics, before, unit, t, epoch)?;
+    after.cast_buffs.iter().any(|b| b.0 == si && *b.1.name == *spell).then(|| spell.to_string())
 }
 
 fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<UnitDelta> {
@@ -5267,6 +5279,38 @@ mod tests {
         for (what, got) in [("on its start", ask("Fleet", "a", 0.0, 6, 199)), ("a failed cast", ask("Fleet", "a", 3.0, 1, 199)), ("another unit", ask("Fleet", "b", 3.0, 6, 199)),
             ("no speed spell", ask("Ward", "a", 3.0, 6, 199)), ("recorded games", ask("Fleet", "a", 3.0, 6, 198))] {
             assert_eq!(got, (None, 0), "{what}");
+        }
+    }
+
+    /// GF v3.6.1 p.2 Caster(X), "once (next time the effect would apply)": the move used the speed spell cast before it, so the same
+    /// spell by a second caster after the move waits for the next move. One record stays; a miss leaves the first as it was.
+    #[test]
+    fn the_same_speed_spell_after_the_move_is_a_new_one() {
+        use crate::rules::{Spell, SpellModifier};
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        st.casts[0] = 2;
+        statics[0].spells = vec![Spell { name: "Fleet".into(), effect_kind: "buff".into(), threshold: 1, target_count: 1,
+            modifier: SpellModifier { present: true, advance_in: 2.0, rush_in: 4.0, ..Default::default() }, ..Default::default() }];
+        let ask = |st: &State, step_in: f64, face: u8, epoch: u32| {
+            let c = CastInput { spell: "Fleet".into(), targets: vec!["a".into()], base: 4, threshold: 1, once: true, ..bolt(0) };
+            let at = placed(st.positions[0].iter().map(|p| [p[0] - step_in * INCHES_TO_METERS, p[1], p[2]]).collect());
+            let t = [Begin, at, Input::Casts, Input::Cast(c), Faces(vec![face])];
+            let step = step_activation(&statics, st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
+            let ActStep::Done { mut state, lines, .. } = step else { panic!("{step:?}") };
+            let said = lines.iter().filter(|l| l.text == format!("Fleet on {}: the move used the first, this one counts for the next one", statics[0].name)).count();
+            let waits = waiting_speed_spell(&statics, st, &state, "a", &t, epoch);
+            state.spells_tried = st.spells_tried.clone();
+            (waits, said, state)
+        };
+        let (_, _, first) = ask(&st, 0.0, 6, 199);
+        assert_eq!(first.buffs[0].len(), 1, "the first cast stands before the move");
+        let (waits, said, after) = ask(&first, 3.0, 6, 199);
+        assert_eq!((waits, said), (Some("Fleet".to_string()), 1));
+        assert_eq!((&after.buffs[0], &after.bands[0]), (&first.buffs[0], &first.bands[0]), "one record, no second allowance for this move");
+        assert!(delta_of(&first, &after).iter().all(|d| d.buffs_spent.is_empty()), "the record of the second cast stays");
+        for (what, step_in, face, epoch) in [("a miss", 3.0, 1, 199), ("no move yet", 0.0, 6, 199), ("recorded games", 3.0, 6, 198)] {
+            let (waits, said, after) = ask(&first, step_in, face, epoch);
+            assert_eq!((waits, said, &after.buffs[0]), (None, 0, &first.buffs[0]), "{what}");
         }
     }
 
