@@ -84,7 +84,8 @@ func test_the_door_answers_every_army_book_carrier_as_the_table_did() -> void:
 						off_map.append("%s/%s" % [system, faction])
 	AiActRecorder.rules_epoch = keep
 	assert_array(diffs).override_failure_message("door vs frozen table:\n%s" % "\n".join(diffs.slice(0, 20))).is_empty()
-	assert_int(mapped).override_failure_message("the sweep met %d mapped carrier cases" % mapped).is_equal(12 * 2 * 3)
+	# Trade Federations add both carrier variants at epoch 199 only.
+	assert_int(mapped).override_failure_message("the sweep met %d mapped carrier cases" % mapped).is_equal(12 * 2 * 3 + 1 * 2)
 	assert_int(cases).is_greater(500)
 	# Every army-book carrier faction has a rules-map entry, so the off-map cases (the table's 9" fallback, the core's 0 =
 	# no carrier, which its round start already treated as never returning) hold no book carrier.
