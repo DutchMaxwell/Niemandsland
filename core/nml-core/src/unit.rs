@@ -138,7 +138,7 @@ pub struct HitRule {
     pub name: &'static str,
     /// To-hit penalty for the enemy; 0 = an empty slot of `Ctx::hit_rules`.
     pub penalty: i64,
-    /// Inches the shot must exceed (0.0 = any); a charge reads `CHARGE_LONG_RANGE_IN` instead.
+    /// Inches the shot must exceed (0.0 = any); a charge reads `CHARGE_LONG_RANGE_IN` instead. Below 0 = always, a strike-back too.
     pub over_in: f64,
     /// Holds against a charge too.
     pub charged: bool,
@@ -964,7 +964,7 @@ impl Ctx {
             let reach = h.unmoved || over <= 0.0 || gap_in > over;
             h.penalty > 0 && (!h.near || h.near_ok) && (!h.unmoved || self.unmoved_this_round())
                 && (!h.still || self.moved_round != self.round)
-                && if melee { h.near || (h.charged && gap_in > 0.0 && reach) } else { reach }
+                && if melee { h.near || (h.charged && (gap_in > 0.0 || h.over_in < 0.0) && reach) } else { reach }
                 && !(h.name.starts_with("Stealth ") && (self.stealth || self.stealth_grant))   // Stealth Aura / Buff: the same rule
         })
     }
@@ -2783,8 +2783,10 @@ fn stamp_hit_rules(c: &mut Ctx, reg: &mut Registries, p: &Profile, skip: &str, r
         .filter_map(|n| map.lookup(&p.faction_folder, &n).filter(|e| e.primitive.as_deref() == Some("Stealth")).map(|e| (n, e)))
         .collect();
     for (name, e) in own.iter().filter(|(n, _)| own.iter().all(|(_, o)| o.param_s("upgrades") != n.as_str())) {
+        // An Enhanced form is "always" (army books 3.6.1): -1" marks it, so that it holds on a strike-back too.
+        let always = if name.starts_with("Enhanced ") { -1.0 } else { 0.0 };
         c.add_hit_rule(HitRule {
-            name: crate::rules::intern(name), penalty: e.param_i("hit_penalty", 0), over_in: e.param_f("over_in", 0.0),
+            name: crate::rules::intern(name), penalty: e.param_i("hit_penalty", 0), over_in: e.param_f("over_in", always),
             charged: e.param_b_or("applies_charged", false), near: e.param_f("terrain_within_in", 0.0) > 0.0, near_ok: false,
             unmoved: e.param_b("unmoved"), still: e.param_b_or("requires_stationary", false),
         });
@@ -7603,7 +7605,8 @@ fn stamp_conditional_ap_named(
                     sp.cond_ap.push(CondAp {
                         ap_bonus: ap,
                         condition: "vs_tough_ge".into(),
-                        gate: e.param_s("gate").to_string(),
+                        // Army books 3.6.1: "When using Hold actions and shooting", no distance (`EPOCH_199_MARK_GRANTS`).
+                        gate: if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { "hold_shot".into() } else { e.param_s("gate").to_string() },
                         over_in: e.param_f("over_in", LONG_RANGE_IN),
                         threshold: e.param_i("threshold", 0),
                         name: n.clone(),

@@ -85,3 +85,39 @@ fn a_shred_aura_without_warbound_is_plain_shred_on_its_kind_of_weapon_from_199()
         assert_eq!((shot_more, back_more, charge_more), (!melee, melee, melee), "{aura}: (6in shot, strike-back, 4in charge)");
     }
 }
+
+#[test]
+fn an_enhanced_stealth_form_costs_the_attacker_a_hit_on_a_strike_back_from_199() {
+    for (sys, fac, base, enhanced) in [("aof", "change_disciples", "Changebound", "Enhanced Changebound"),
+        ("aofs", "hidden_syndicates", "Gloom-Mist", "Enhanced Gloom-Mist")]
+    {
+        let plain = stat(sys, fac, "", NOW);
+        let into = |def: &Ctx, seed: i64| {
+            let p = [plain.melee[0].clone()];
+            resolve_melee_leg(&[striker(&p, &[0], &[12], &plain.ctx)], def, "Target", false, true, true,
+                false, 0.0, true, false, false, false, false, &mut Tray::seeded(seed)).wounds
+        };
+        let rules = format!(r#""{base}","{enhanced}""#);
+        let (now, old) = (stat(sys, fac, &rules, NOW).ctx, stat(sys, fac, &rules, BEFORE).ctx);
+        assert!(total(|s| into(&now, s)) < total(|s| into(&plain.ctx, s)), "{enhanced}: strike-back at 199");
+        assert!((0..80).all(|s| into(&old, s) == into(&plain.ctx, s)), "{enhanced}: 198 replays");
+    }
+}
+
+#[test]
+fn the_ranged_slayer_of_361_pays_on_a_hold_shot_and_not_for_distance_from_199() {
+    let (sys, fac, aura) = ("aof", "chivalrous_kingdoms", r#""Ranged Slayer Aura""#);
+    let big = Ctx { tough: 3, ..defender(4, 5) };
+    let fire = |us: &UnitStatic, held: bool, dist: f64, seed: i64| {
+        let p = [us.shoot[0].clone()];
+        let att = Ctx { held, ..us.ctx.clone() };
+        resolve_volley_with_tray(&[striker(&p, &[0], &[12], &att)], &big, "Target", dist, dist,
+            true, true, true, true, &mut Tray::seeded(seed)).wounds
+    };
+    let (now, plain) = (stat(sys, fac, aura, NOW), stat(sys, fac, "", NOW));
+    assert!(total(|s| fire(&now, true, 6.0, s)) > total(|s| fire(&plain, true, 6.0, s)), "a 6in Hold shot at 199");
+    assert!((0..80).all(|s| fire(&now, false, 12.0, s) == fire(&plain, false, 12.0, s)), "no Hold, no AP at 199");
+    let old = stat(sys, fac, aura, BEFORE);
+    assert!(total(|s| fire(&old, false, 12.0, s)) > total(|s| fire(&plain, false, 12.0, s)), "198: over 9in");
+    assert!((0..80).all(|s| fire(&old, true, 6.0, s) == fire(&plain, true, 6.0, s)), "198: nothing at 6in");
+}
