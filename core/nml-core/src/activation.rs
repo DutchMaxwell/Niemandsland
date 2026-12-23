@@ -3561,8 +3561,7 @@ mod tests {
         st.casts = vec![3, 3, 0, 3];
         let key = |u: usize| st.key(u).to_string();
         let ask = |c: CastInput, epoch: u32| {
-            let id = format!("interference:0:{}:1", c.caster);
-            let answer = if c.open { vec![Input::Choice { id, option: "2".into() }] } else { vec![] };
+            let answer = if c.open { vec![Input::Choice { id: "interference:0:a:1".into(), option: "2".into() }] } else { vec![] };
             let t = [vec![Begin, intent(HOLD, None), Input::Cast(c)], answer, vec![Faces(vec![1])]].concat();
             let step = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
             let ActStep::Done { lines, .. } = step else { panic!("{step:?}") };
