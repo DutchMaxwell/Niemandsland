@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
 ## Online co-op against the computer: two humans (slots 1 and 2) and NACHTMAHR (slot 3).
-## The aura_ready / aura_picks frames must reach the open aura panel even though the AI seat
-## makes _online_turn_room() false. Both tables must reveal the same merged picks.
+## The aura_ready / aura_picks frames must reach the aura panel even though the AI seat makes
+## _online_turn_room() false, and a frame that arrives before the panel is open must open it.
+## The same frame-first case must hold in a plain two-human room. Both tables reveal the same picks.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -75,7 +76,7 @@ func _close_tables() -> void:
 	_tables.clear()
 
 
-func _boot_table(slot: int, host: bool) -> Dictionary:
+func _boot_table(slot: int, host: bool, ai_seat := true) -> Dictionary:
 	var runner: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
 	var main: Node = runner.scene()
 	await runner.simulate_frames(4)
@@ -92,16 +93,20 @@ func _boot_table(slot: int, host: bool) -> Dictionary:
 	for pair in RECEIVE_DOORS:
 		if fake.has_signal(pair[0]) and main.has_method(pair[1]):
 			fake.connect(pair[0], Callable(main, pair[1]))
-	SoloHarness.start(main, [3], slot)
+	if ai_seat:
+		SoloHarness.start(main, [3], slot)
+	else:
+		main.solo_ai_slots = {}
+		main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	var table := {"runner": runner, "main": main, "fake": fake, "real_net": real_net, "units": {}}
 	_tables.append(table)
 	return table
 
 
-func _add_units(t: Dictionary) -> void:
+func _add_units(t: Dictionary, ai_seat := true) -> void:
 	var main: Node = t["main"]
 	AiActRecorder.rules_epoch = 197
-	main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL if ai_seat else RulesAutomation.Level.AUTOMATIC
 	var rows := [
 		["Bearer", 1, [RULE], 50, 0.0],
 		["Veteran", 1, [], 60, 4.0],
@@ -115,6 +120,8 @@ func _add_units(t: Dictionary) -> void:
 		["Brute", 3, [], 70, 36.0],
 	]
 	for row in rows:
+		if not ai_seat and row[1] == 3:
+			continue
 		var u: GameUnit = ParityTable._make_unit(main, SIDE.merged({"player": row[1], "name": row[0],
 			"x_in": row[4], "rules": row[2]}, true), RIFLE)
 		u.unit_properties["cost"] = row[3]
@@ -175,6 +182,12 @@ func _exchange_aura(a: Dictionary, b: Dictionary) -> void:
 			return
 
 
+func _deliver_aura(from_t: Dictionary, to_t: Dictionary, from_peer: int) -> void:
+	for f in from_t["fake"].sent:
+		if str(f["t"]) in ["aura_ready", "aura_picks"]:
+			to_t["fake"].deliver(from_peer, str(f["t"]), f["p"])
+
+
 func _assert_pick(t: Dictionary, bearer: String, target: String) -> void:
 	var picks: Array = (t["units"][bearer].unit_properties.get("aura_picks", {}) as Dictionary).get(RULE, [])
 	assert_array(picks).is_equal([t["units"][target].unit_id])
@@ -210,3 +223,43 @@ func test_coop_aura_frames_reach_the_open_panels_and_both_armies_match(timeout :
 		_assert_pick(t, "Captain", "Foe")
 	await E2EBoot.settle(get_tree())
 	_close_tables()
+
+
+func _assert_frame_first_opens_the_panel(ai_seat: bool) -> void:
+	var a := await _boot_table(1, true, ai_seat)
+	var b := await _boot_table(2, false, ai_seat)
+	_add_units(a, ai_seat)
+	_add_units(b, ai_seat)
+	SoloHarness.aura_picks_before_deployment(a["main"])
+	assert_object(_panel(a)).override_failure_message("A has no aura panel").is_not_null()
+	assert_object(_panel(b)).override_failure_message("B opened the panel before any frame arrived").is_null()
+	_pick(a, "Veteran")
+	_press(a, "Confirm")
+	_deliver_aura(a, b, 1)
+	await get_tree().process_frame
+	assert_object(_panel(b)).override_failure_message(
+		"B did not open the aura panel when the frame arrived first").is_not_null()
+	if _panel(b) == null:
+		await E2EBoot.settle(get_tree())
+		_close_tables()
+		return
+	_pick(b, "Foe")
+	_press(b, "Confirm")
+	await _exchange_aura(a, b)
+	assert_bool(bool(_panel(a).get("_revealed"))).override_failure_message("A never revealed").is_true()
+	assert_bool(bool(_panel(b).get("_revealed"))).override_failure_message("B never revealed").is_true()
+	assert_bool(_army_state(a) == _army_state(b)).override_failure_message(
+		"the two tables did not land the same aura picks").is_true()
+	for t in [a, b]:
+		_assert_pick(t, "Bearer", "Veteran")
+		_assert_pick(t, "Captain", "Foe")
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+func test_coop_frame_first_opens_the_panel_and_reveals(timeout := 120000) -> void:
+	await _assert_frame_first_opens_the_panel(true)
+
+
+func test_two_human_room_frame_first_opens_the_panel_and_reveals(timeout := 120000) -> void:
+	await _assert_frame_first_opens_the_panel(false)
