@@ -215,14 +215,20 @@ func test_player_instinctive_refuses_non_closest_shot_and_charge_across_seats() 
 
 
 ## (c) Player ending an activation without attacking when a valid target exists: never blocked, logs one line.
-## When no valid target exists, ends quietly with no Instinctive line.
+## Covers both the core step path (OFF/default declaration) and the early-return table branch (picked CHARGE,
+## declared_mode == 3). When no valid target exists, ends quietly with no Instinctive line.
 func test_player_instinctive_end_without_attack_logs_one_line_and_does_not_block() -> void:
 	_seat("solo")
 	for cap in [ObjectManager.MovementCap.OFF, ObjectManager.MovementCap.CHARGE]:
 		var att := _unit(1, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
 		var near := _unit(2, "Near", 10.0, {"defense": 4}, [])
 		_main.object_manager.set_movement_cap(cap)
+		if cap == ObjectManager.MovementCap.CHARGE:
+			_main.set("_movement_cap_picked_for", att.unit_id)
 		CoreActivation.open_session(_main, att)
+		if cap == ObjectManager.MovementCap.CHARGE:
+			assert_int(CoreActivation.declared_mode(_main)) \
+				.override_failure_message("CHARGE End case must reach declared_mode == 3").is_equal(3)
 		var lines: Array = []
 		var tap: Callable = Harness._line_tap(lines)
 		_main.battle_log.entry_added.connect(tap)
