@@ -4581,10 +4581,10 @@ func caster_cast_target(unit: GameUnit, from_73_only := false) -> int:
 
 
 func _apply_core_cast_payment(member: GameUnit, cost: int, threshold: int, spell_name: String,
-		boost: int, boost_sources: Array, interference: int, interference_sources: Array) -> String:
+		boost: int, boost_sources: Array, interference: int, interference_sources: Array, lent: Array = []) -> String:
 	var payers: Dictionary = {}
 	var order: Array[GameUnit] = [member]
-	for src in boost_sources + interference_sources:
+	for src in lent + boost_sources + interference_sources:
 		var su := (src as Dictionary)["unit"] as GameUnit
 		if su != null and not order.has(su):
 			order.append(su)
@@ -4600,7 +4600,7 @@ func _apply_core_cast_payment(member: GameUnit, cost: int, threshold: int, spell
 		interference_rows.append([((src as Dictionary)["unit"] as GameUnit).unit_id, int((src as Dictionary)["tokens"])])
 	var answer: Dictionary = AiEv.core.cast_payment({
 		"cost": cost, "spell": spell_name, "caster": member.unit_id,
-		"threshold": threshold, "boost": boost, "boost_sources": boost_rows,
+		"threshold": threshold, "lent": CoreActivation._cast_payers(lent), "boost": boost, "boost_sources": boost_rows,
 		"interference": interference, "interference_sources": interference_rows,
 		"tokens": tokens, "rules_epoch": AiActRecorder.rules_epoch})
 	if not bool(answer.get("ok", false)):
@@ -4622,10 +4622,11 @@ func _apply_core_cast_payment(member: GameUnit, cost: int, threshold: int, spell
 ## caller can surface the decision in the battle log — a silent hold reads as a broken cast layer.
 func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -> Dictionary:
 	var tokens: int = member.casts_current
-	if tokens <= 0:
+	var spells := SpellsRegistry.spells_for_unit(member)
+	var prices := CoreActivation.cast_payers(self, member, spells.map(func(s: Dictionary) -> int: return int(s.get("threshold", 0))))
+	if tokens <= 0 and not prices.values().any(func(p: Array) -> bool: return not p.is_empty()):
 		hold_out.append("no spell tokens left this round")
 		return {}
-	var spells := SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
 		# No committed spell data for this (system, faction): casting stays fully manual (the honest
 		# pre-wave-6 behaviour) — recorded once per activation so the gap is visible in dev mode.
@@ -4664,7 +4665,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 		if status == "unmodeled":
 			valid = false
 			why = "unmodeled"
-		elif threshold > tokens:
+		elif (prices[threshold] as Array).is_empty():
 			valid = false
 			why = "not enough tokens"
 		else:
@@ -4716,7 +4717,8 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 	var boost := 0
 	var boost_sources: Array = []
 	var spend_boosts: bool = diff == null or diff.spend_boosts()
-	var helpers := _aura_casters(ai_slot, unit, member)
+	var lent: Array = (prices[threshold] as Array).slice(1)   # what Spell Accumulators pay of the price no longer boosts
+	var helpers := _aura_casters(ai_slot, unit, member, CoreActivation.left_after(lent))
 	# NML-210 R3 — the caster's OWN leftover tokens are the FIRST boost source (Caster(X) v3.5.1:
 	# "may spend any number of spell tokens"): the aura exclusion dropped them, so a LONE caster
 	# never boosted and re-rolled 50% coin flips forever (maintainer log: Terror, 2×, boost 0).
@@ -4779,7 +4781,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 	#   this caller only applies them to the units and broadcasts each payer. —
 	var tokens_before := member.casts_current
 	var refusal := _apply_core_cast_payment(member, threshold, threshold, str(chosen.get("name", "")),
-		boost, boost_sources, interference, interference_sources)
+		boost, boost_sources, interference, interference_sources, lent)
 	if not refusal.is_empty():
 		record_decision({"kind": "cast_skip", "unit": member.get_name(),
 			"rule": "GF 3.6.1 pp. 1-2 Caster(X): the rules core refuses this cast payment",
@@ -4808,7 +4810,7 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 		"targets": target_units, "ev": chosen_ev, "boost": boost, "interference": interference,
 		"target_num": AiSpell.cast_target(boost, interference, priced_target), "base_target": base_target,
 		"interference_open": not auto_interference and not raw_enemy_helpers.is_empty(),
-		"boost_sources": boost_sources, "interference_sources": interference_sources,
+		"lent": lent, "boost_sources": boost_sources, "interference_sources": interference_sources,
 		"conduit": conduit.get("unit"), "conduit_shaken": conduit.get("shaken", []),
 		"pools": [[human_slot, enemy_helpers]],
 		"tokens_before": tokens_before, "tokens_after": member.casts_current}
