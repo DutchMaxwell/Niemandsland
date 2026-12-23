@@ -1478,6 +1478,7 @@ func _solo_ensure_playing_phase() -> void:
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"The battle begins — NACHTMAHR deploys its remaining units", true)
+		_redeploy_setup.skipped(self)
 	if opr_army_manager != null and opr_army_manager.has_method("start_game") \
 			and "game_phase" in opr_army_manager and int(opr_army_manager.game_phase) == 0:
 		_solo_log_scout_deployment()
@@ -1495,8 +1496,8 @@ func _solo_ensure_playing_phase() -> void:
 
 
 ## Re-Deployment at the game-start transition: the rules core re-places the AI side's units (up to two, alternating,
-## the side that activates next first: round 1's opener, the roll-off winner); a human army holding the rule is told
-## what the player may do by hand - the game does not judge the player's re-deployment yet.
+## the side that activates next first: round 1's opener, the roll-off winner). Against a player the two sides answered
+## before the start, at the deployment gate (`redeploy_setup.gd`), and this pass has nothing left to do.
 func _solo_run_redeployment(opener: int = 0) -> void:
 	if solo_controller == null:
 		return
@@ -1511,22 +1512,6 @@ func _solo_run_redeployment(opener: int = 0) -> void:
 			_log_rule_event(BattleLog.Category.MOVEMENT,
 				"Re-Deployment: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [
 				(rd["unit"] as GameUnit).get_name(), float(rd["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(rd["unit"] as GameUnit))], true)
-	if battle_log != null and opr_army_manager != null and not solo_ai_slots.has(solo_controller.human_slot):
-		var carrier_name := ""
-		for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
-			var gu := u as GameUnit
-			if gu != null and gu.get_alive_count() > 0 and not (gu.has_method("is_attached") and gu.is_attached()):
-				var hero_index := int((ClassDB.instantiate("NmlCore") as Object).call("redeploy_carrier", BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)["hero_index"])
-				var living: Array = gu.get_attached_heroes().filter(func(h): return h != null and h.get_alive_count() > 0)
-				if hero_index >= 0 and living.size() >= hero_index:
-					carrier_name = (gu if hero_index == 0 else living[hero_index - 1]).get_name()
-					break
-		if carrier_name != "":
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				("Re-Deployment (%s): you may now remove up to two of your units from the table, any units, and deploy them "
-				+ "again (the book: players alternate one unit at a time, %s first; the AI has already placed its own). "
-				+ "Move them by hand - the game does not check this yet.")
-				% [carrier_name, "the AI" if first == solo_controller.ai_slot else "you"], false)
 
 
 ## Rapid Ambush (army-book: "Counts as having Ambush, but may be deployed at the start of any round,
@@ -18259,7 +18244,9 @@ func _deployment_gate_refuses_start() -> bool:
 			_vanguard.settle(own)
 		_set_aside_offtable_ambush()   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
 		# two humans: the books' Re-Deployment is answered before the game starts (the engine's tables; host only online for now)
-		if solo_ai_slots.is_empty() and slot < 0 and _solo_engine_automatic():
+		# against the computer once every unit of both sides stands (the books: after all other units are deployed)
+		var all_down: bool = solo_controller != null and solo_controller.deploy_pending() + solo_controller.deploy_scouts_pending() == 0
+		if slot < 0 and ((solo_ai_slots.is_empty() and _solo_engine_automatic()) or (not solo_ai_slots.is_empty() and all_down)):
 			_ensure_solo_controller()
 			if _redeploy_setup.refuses_start(self):
 				return true
