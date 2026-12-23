@@ -1,5 +1,6 @@
-//! Split fire: what the attacker's owner decides is asked for every target before the first die. GF v3.6.1 p.8 Shooting: all
-//! weapons are declared before rolling, so the second target's questions must not wait for the first target's dice.
+//! Split fire: what the attacker's owner decides is asked for every target before the first die. GFF and AoFS v3.6.1 p.8,
+//! Multiple Weapon Types: each weapon group's target is declared before rolling and all weapons fire at the same time, so the
+//! second target's questions must not wait for the first target's dice.
 use super::*;
 use crate::acts::EPOCH_199_MARK_GRANTS;
 

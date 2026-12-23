@@ -1,4 +1,4 @@
-//! Split fire: the attacker's questions of BOTH targets come before the first die (GF v3.6.1 p.8 Shooting, `sim::split_ask`).
+//! Split fire: the attacker's questions of BOTH targets come before the first die (GFF v3.6.1 p.8 Multiple Weapon Types, `sim::split_ask`).
 use super::*;
 use crate::activation::{step_activation, ActStep, Input};
 

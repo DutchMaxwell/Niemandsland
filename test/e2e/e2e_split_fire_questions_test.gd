@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## Split fire: every question a shot at one target asks is asked for BOTH targets. The attacker's (marker tokens) come before the
-## first die, because all weapons are declared before rolling (GF v3.6.1 p. 8 Shooting); the defender's (casualties, the odd Blast
+## first die, because each weapon group's target is declared before rolling (GFF v3.6.1 p. 8, Multiple Weapon Types); the defender's (casualties, the odd Blast
 ## hit, the Hero's morale) after the dice of their own target, as for one target.
 ## Real: the main scene, the split's Fire! button, NmlCore, the marker window, the owner's request online. Constructed: the units.
 
@@ -48,14 +48,15 @@ func _any_shot_fired() -> bool:
 
 
 ## The declared shot; each marker window is answered with `take[target name]`. Returns [target name, a weapon had fired before] each.
-func _fire(take: Dictionary, split := true) -> Array:
+## `swapped`: Far is the target clicked first and Near the second one.
+func _fire(take: Dictionary, split := true, swapped := false) -> Array:
 	SoloHarness.instant(_t.main, false)   # the headless batch asks nothing
 	assert_bool(await _t.start(_att)).is_true()
 	var seen := {}
 	var done := [false]
 	var go := func() -> void:
 		if split:
-			await SoloHarness.split_fire(_t.main, _att, _near, _far, ["Launcher"])
+			await SoloHarness.split_fire(_t.main, _att, _far if swapped else _near, _near if swapped else _far, ["Rifle"] if swapped else ["Launcher"])
 		else:
 			await _t.shoot(_att, _far)
 		done[0] = true
@@ -94,6 +95,19 @@ func test_both_targets_get_their_own_answer(seat: String, test_parameters := [["
 	assert_int(int(_far.unit_properties.get("spot_markers", 0))).override_failure_message(_log()).is_equal(1)
 
 
+## The same shot with the two targets swapped: the same two answers, whichever target is named first.
+@warning_ignore("unused_parameter")
+func test_swapped_targets_keep_their_own_answers(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	await _ready_shot("gf", seat)
+	_near.unit_properties["spot_markers"] = 2
+	_far.unit_properties["spot_markers"] = 2
+	var asked := await _fire({"Near": 0, "Far": 1}, true, true)
+	asked.sort()
+	assert_array(asked).override_failure_message(_log()).is_equal([["Far", false], ["Near", false]])
+	assert_int(int(_near.unit_properties.get("spot_markers", 0))).override_failure_message(_log()).is_equal(2)
+	assert_int(int(_far.unit_properties.get("spot_markers", 0))).override_failure_message(_log()).is_equal(1)
+
+
 ## Guard: one target asks once, as before.
 func test_one_target_asks_once() -> void:
 	await _ready_shot("gf", "H")
@@ -104,12 +118,12 @@ func test_one_target_asks_once() -> void:
 
 ## Online the second target's owner (the guest) is asked, once, after the dice of its own target. `answer` maps a kind of question
 ## to the option; saves at Far fail, saves at Near hold. Returns the ids asked, in order.
-func _fire_online(answer: Dictionary) -> Array:
+func _fire_online(answer: Dictionary, swapped := false) -> Array:
 	_t.seat_guest(20.0)
 	assert_bool(await _t.start(_att)).is_true()
 	var done := [false]
 	var go := func() -> void:
-		await SoloHarness.split_fire(_t.main, _att, _near, _far, ["Launcher"])
+		await SoloHarness.split_fire(_t.main, _att, _far if swapped else _near, _near if swapped else _far, ["Rifle"] if swapped else ["Launcher"])
 		done[0] = true
 	go.call()
 	var seen := {}
@@ -135,10 +149,12 @@ func _fire_online(answer: Dictionary) -> Array:
 	return asked
 
 
-func test_the_second_targets_owner_places_its_casualties() -> void:
+## `group`: Far's number in the core, 1 as the second target and 0 with the targets swapped.
+@warning_ignore("unused_parameter")
+func test_the_second_targets_owner_places_its_casualties(swapped: bool, group: int, test_parameters := [[false, 1], [true, 0]]) -> void:
 	await _ready_shot("gf", "O", {}, 3, 3)
-	assert_array(await _fire_online({"wound_alloc": "slot:2"})).override_failure_message(_log()) \
-		.is_equal(["wound_alloc:%s:%s:1" % [_att.unit_id, _far.unit_id]])
+	assert_array(await _fire_online({"wound_alloc": "slot:2"}, swapped)).override_failure_message(_log()) \
+		.is_equal(["wound_alloc:%s:%s:%d" % [_att.unit_id, _far.unit_id, group]])
 	assert_array(_far.models.map(func(m: ModelInstance) -> int: return m.wounds_current)).override_failure_message(_log()).is_equal([3, 3, 2])
 
 
