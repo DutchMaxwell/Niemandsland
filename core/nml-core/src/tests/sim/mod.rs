@@ -73,6 +73,7 @@
             dormant_models: vec![0; 4],
             dormant_wounds: vec![Vec::new(); 4],
             casts: vec![0; 4],
+            lends: vec![0; 4],
             morale_bonus: vec![0; 4],
             ambush_arrived_round: vec![-1; 4],
             earliest_arrival_round: vec![-1; 4],
@@ -1824,6 +1825,7 @@ mod fold_gate_fixture;
 mod great_banner;
 mod growth_bonus_score;
 mod growth_markers;
+mod half_is_not_most;
 mod growth_markers_epoch6;
 mod growth_place_pins;
 mod half_primitives;
@@ -1935,6 +1937,7 @@ mod closest_base_reach;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;
+mod self_wounds;
 mod surge_mark;
 mod mark_lines;
 mod mark_grants_199;
@@ -2110,3 +2113,5 @@ mod mind_control_choice;
 mod spell_weapon_rules_361;
 mod spell_model_target;
 mod split_fire_once_rules;
+mod effect_hits_live_defense;
+mod blast_spill_owner_choice;

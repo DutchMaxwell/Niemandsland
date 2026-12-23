@@ -53,6 +53,21 @@ fn cast(st: &mut State, stats: &[UnitStatic], seq: i64, tray: &mut Tray) -> Shoo
 }
 
 #[test]
+fn automatic_protection_does_not_inherit_the_warding_gate() {
+    // Construct the combination directly. No current book grants both rules together.
+    let (st, mut stats) = protected("aof", "saurians", &[PROTECTION_FEAT, "Regeneration"]);
+    let c = &mut stats[2].ctx;
+    c.regen_gate_over_in = 9.0;
+    (c.regen_groups[1], c.regen_names[1], c.regen_gated[1]) = (6, "Warding", true);
+    let def = protection_defense(&stats, &st, 2, "shoot", 199, &Tray::supplied(vec![]));
+    assert_eq!(def.regen_names, ["regeneration", PROTECTION_FEAT, "Warding", ""]);
+    assert!(def.gate_in_force());
+    let shut = def.gate_shut();
+    assert_eq!(shut.regen_names, ["regeneration", PROTECTION_FEAT, "", ""]);
+    assert_eq!(shut.regen_groups, [5, 5, 0, 0]);
+}
+
+#[test]
 fn keep_still_rolls_self_repair_and_the_next_cast_can_use_protection() {
     let (mut st, stats) = protected("gf", "robot_legions", &[PROTECTION_FEAT, "Self-Repair"]);
     assert_eq!(stats[2].ctx.regen_target, 6);
@@ -204,3 +219,75 @@ fn host_can_protect_a_named_hero_without_its_own_feat() { cast_at_joined_hero(tr
 
 #[test]
 fn spell_naming_a_hero_spends_protection_once_for_all_carriers() { cast_at_joined_hero(true, true); }
+
+fn breath(human_owner: bool) -> crate::effect::EffectHitsArgs {
+    crate::effect::EffectHitsArgs {
+        name: "Breath".into(), mission_trap: false, hits: 1, human_owner,
+        protection: human_owner.then(String::new), ..Default::default()
+    }
+}
+
+#[test]
+fn effect_asks_after_the_save_before_rolling_or_landing() {
+    use crate::effect::{step_effect_hits, EffectStep};
+    let (st, stats) = protected("aof", "saurians", &[PROTECTION_FEAT]);
+    let seams = Seams { rules_epoch: 199, ..Default::default() };
+    let run = |dice: &[Vec<u8>]| step_effect_hits(&stats, &st, "b", &breath(true), seams, dice, None).0;
+    assert!(matches!(run(&[]), EffectStep::NeedRoll { kind: "defense", .. }));
+    assert!(matches!(run(&[vec![6]]), EffectStep::Done { wounds_landed: 0, .. }));
+    let step = run(&[vec![1]]);
+    let EffectStep::NeedChoice { id, owner, options, landings, lines, .. } = step else { panic!("{step:?}") };
+    assert_eq!((id.as_str(), owner.as_str()), ("feat:protection:effect:b", "b"));
+    assert_eq!(options, ["use", "keep"]);
+    assert!(landings.is_empty() && !lines.iter().any(|l| l.text.contains("takes 1 wound")));
+}
+
+#[test]
+fn automatic_effect_protection_is_used_up_even_when_the_wound_is_ignored() {
+    use crate::effect::{step_effect_hits, EffectStep};
+    let (st, stats) = protected("aof", "saurians", &[PROTECTION_FEAT]);
+    let seams = Seams { rules_epoch: 199, ..Default::default() };
+    let (step, next) = step_effect_hits(&stats, &st, "b", &breath(false), seams, &[vec![1], vec![5]], None);
+    assert!(matches!(step, EffectStep::Done { wounds_landed: 0, .. }));
+    let next = next.unwrap();
+    assert_eq!(next.feats_used[2], [PROTECTION_FEAT]);
+    let (step, _) = step_effect_hits(&stats, &next, "b", &breath(false), seams, &[vec![1]], None);
+    assert!(matches!(step, EffectStep::Done { wounds_landed: 1, .. }));
+}
+
+#[test]
+fn effect_protection_answers_are_independent_of_wound_allocation() {
+    use crate::effect::{step_effect_hits, EffectStep};
+    let (st, stats) = protected("aof", "saurians", &[PROTECTION_FEAT]);
+    let run = |epoch, answer: &str, dice: &[Vec<u8>]| {
+        let args = crate::effect::EffectHitsArgs { protection: Some(answer.into()), ..breath(false) };
+        let seams = Seams { rules_epoch: epoch, ..Default::default() };
+        step_effect_hits(&stats, &st, "b", &args, seams, dice, None)
+    };
+    let failed = &[vec![1]];
+    assert!(matches!(run(199, "", failed).0, EffectStep::NeedChoice { .. }));
+    assert!(matches!(run(199, "invalid", failed).0, EffectStep::Refused(_)));
+    assert!(matches!(run(199, "use", failed).0, EffectStep::NeedRoll { kind: "regeneration", target: 5, .. }));
+    let (step, next) = run(199, "keep", failed);
+    let EffectStep::Done { wounds_landed: 1, lines, .. } = step else { panic!("{step:?}") };
+    assert!(lines.iter().any(|l| l.text.contains("keeps Protection Feat")));
+    assert!(next.unwrap().feats_used[2].is_empty());
+    for epoch in [198, 199] {
+        let (step, next) = run(epoch, "use", &[vec![1], vec![5]]);
+        let EffectStep::Done { wounds_landed: 0, lines, .. } = step else { panic!("{step:?}") };
+        assert_eq!(lines.iter().filter(|l| l.text.contains("uses Protection Feat")).count(), usize::from(epoch == 199));
+        assert_eq!(next.unwrap().feats_used[2].len(), usize::from(epoch == 199));
+    }
+}
+
+#[test]
+fn regeneration_can_save_the_effect_wound_before_protection_is_needed() {
+    use crate::effect::{step_effect_hits, EffectStep};
+    let (st, stats) = protected("aof", "saurians", &[PROTECTION_FEAT, "Regeneration"]);
+    let seams = Seams { rules_epoch: 199, ..Default::default() };
+    let run = |face| step_effect_hits(&stats, &st, "b", &breath(true), seams, &[vec![1], vec![face]], None);
+    assert!(matches!(run(1).0, EffectStep::NeedChoice { .. }));
+    let (step, next) = run(5);
+    assert!(matches!(step, EffectStep::Done { wounds_landed: 0, .. }));
+    assert!(next.unwrap().feats_used[2].is_empty());
+}
