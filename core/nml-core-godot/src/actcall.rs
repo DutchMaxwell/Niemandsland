@@ -149,7 +149,7 @@ pub(crate) fn teleport_space(radius: f64, walls: VarArray, discs: VarArray) -> O
     Some(table)
 }
 
-fn input_of(v: &Variant) -> Option<Input> {
+pub(crate) fn input_of(v: &Variant) -> Option<Input> {
     let d = v.try_to::<VarDictionary>().ok()?;
     let field = |k: &str| d.get(k);
     Some(match plain::text(&field("t")?).as_str() {
