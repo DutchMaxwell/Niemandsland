@@ -89,6 +89,7 @@ use super::*;
             radii: Rc::new(vec![vec![IN2M], vec![IN2M]]),
             kits: Vec::new(),
             kit_names: Vec::new(),
+            command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
             regiment: Vec::new(),

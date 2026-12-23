@@ -70,6 +70,7 @@ same commit as the struct change.
 | `radii` | battle_sim.gd:2098 | no | no | no (capture input) |
 | `kits` | battle_sim.gd:2099 | no | no | no (capture input) |
 | `kit_names` | battle_sim.gd:2040 | no | no | no (capture input) |
+| `command_epoch` | `AiActRecorder.rules_epoch` | no | no | no (fixed input that keeps bearer fields out of older Firefight games) |
 | `cmd_bearer` | not yet (AoF: Skirmish command groups) | no | no | yes - the table must carry it each call (CMD-ROUNDTRIP, table side) |
 | `cmd_musician` | not yet (AoF: Skirmish command groups, the Musician on its own model) | no | no | yes - the table must carry it each call beside `cmd_bearer` (KIT-BEARER-NAME, table side) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
