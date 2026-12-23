@@ -386,7 +386,7 @@ pub fn solo_activation_start(shaken: bool, aircraft: bool, aboard: bool, placed:
 ///
 /// From `EPOCH_94_PARITY_BATCH` only the unit's OWN flag counts (lead rule call 20.11.): a dead host's flag is stale once the hero
 /// recovered alone, so the lone hero rolls its die; `unit_shaken` reads the same.
-fn unit_shaken(state: &State, i: usize, seams: Seams) -> bool {
+pub(crate) fn unit_shaken(state: &State, i: usize, seams: Seams) -> bool {
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         return state.shaken[i];
     }
@@ -11838,7 +11838,7 @@ pub(crate) fn tray_morale_for(
 ) {
     let root = morale_root(state, i, seams);
     let id = format!("hero_morale:{}", state.key(root));
-    if owner_asked(state, i, seams) { tray.ask_two_way(&id); }
+    if owner_asked(state, i, seams) && !unit_shaken(state, i, seams) { tray.ask_two_way(&id); }   // Shaken: it fails without a die
     let use_hero = !hero_morale_available(statics, state, i, seams) || tray.strike_back(&id, state.key(root)).unwrap_or(true);
     let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero, ..Default::default() };
     tray_morale_step(state, statics, i, &args, false, seams, tray, shot);

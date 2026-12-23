@@ -7024,13 +7024,13 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 		var st := str(r.get("step", ""))
 		if st == "need_choice":
 			var id := str(r["id"]); var options: Array = r.get("options", [])
-			var opt: String = await main._owner_choice(unit, id, options, choice_purpose(id), int(r.get("wounds", 0)))
+			var opt: String = await ask_who_tests(main, unit, id, options) if id.begins_with("hero_morale:") \
+				else await main._owner_choice(unit, id, options, choice_purpose(id), int(r.get("wounds", 0)))
 			if id.begins_with("wound_alloc:morale:"): core_opts["morale_alloc"] = opt if answer_fits(id, options, opt) else "auto"
 			elif id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
 			elif id.begins_with("feat:"): core_opts["protection"] = opt if answer_fits(id, options, opt) else "keep"
 			else:
-				if _tables == table_no: main._sync_unit_property(unit, "hero_tests_morale", opt != "unit")
-				core_opts["use_hero"] = (opt != "unit")
+				core_opts["use_hero"] = opt != "unit"   # nobody answered: the Hero, for this test
 				core_opts["ask_hero_morale"] = false
 			continue
 		if st != "need_roll": break
@@ -7167,7 +7167,7 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			var options: Array = r.get("options", [])
 			var who: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner", "")), unit)
 			var opt: String = await ask_who_tests(main, who, id, options) if id.begins_with("hero_morale:") \
-				else await main._owner_choice(who, id, options, choice_purpose(id), 0)
+				else await main._owner_choice(who, id, options, choice_purpose(id), int(r.get("wounds", 0)))
 			answers[id] = opt if answer_fits(id, options, opt) else ("keep" if id.begins_with("feat:") else "auto")
 			continue
 		if st != "need_roll":

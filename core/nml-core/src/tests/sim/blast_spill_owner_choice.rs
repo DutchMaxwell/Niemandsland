@@ -270,6 +270,11 @@ fn the_core_asks_a_persons_seat_who_tests_by_itself() {
         let ActStep::Done { state, .. } = step else { panic!("{epoch} {seats} {answer:?}: {step:?}") };
         assert_eq!(state.shaken[3], shaken, "{epoch} {seats} {answer:?}");
     }
+    let mut tired = st.clone();
+    tired.shaken[3] = true;   // it fails without a die: nothing to choose
+    let t = [Input::Begin, shoot_intent("b", None), Input::Faces(vec![5, 5]), Input::Faces(vec![6, 6, 6]), Input::Faces(vec![1, 1, 1])];
+    let step = step_activation(&statics, &tired, "a", &Terrain::default(), Seams { human_seats: 1 << 1, ..step_seams(199) }, &t, true);
+    assert!(matches!(step, ActStep::Done { .. }), "{step:?}");
 }
 
 /// No Retreat's self-wound after the volley's morale test: the owner of two different models is asked which one falls, and told how many.

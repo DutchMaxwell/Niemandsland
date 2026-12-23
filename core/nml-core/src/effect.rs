@@ -220,7 +220,8 @@ pub fn surprise_hold_spends(alive: i64, carries: bool, spent: bool) -> bool {
 pub enum SurpriseStep {
     /// `owner_key`: the roster key of the unit whose side rolls ("" when the core cannot tell).
     NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, owner_key: String, lines: Vec<LogLine>, landings: Vec<Landing> },
-    NeedChoice { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing> },
+    /// `wounds` = how many an allocation the core opened itself places, else 0.
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
     /// `latched`: the roster keys whose `surprise_attack_used` this call set (the table writes the same flag).
     Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, latched: Vec<String> },
     Refused(String),
@@ -294,7 +295,7 @@ pub fn step_surprise(
             if let Some(bad) = &c.bad { return Some(SurpriseStep::Refused(bad.clone())); }
             if c.answer.is_none() {
                 return Some(SurpriseStep::NeedChoice {
-                    id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(),
+                    id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), wounds: 0,
                     lines: c.lines.clone(), landings: c.landings.clone(),
                 });
             }
@@ -309,13 +310,13 @@ pub fn step_surprise(
             if let Some(bad) = &c.bad { return Some(SurpriseStep::Refused(bad.clone())); }
             if c.answer.is_none() && !automatic(&c.id) {
                 return Some(SurpriseStep::NeedChoice { id: c.id.clone(), options: options.iter().map(|s| format!("slot:{s}")).collect(),
-                    owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone() });
+                    owner: owner.clone(), wounds: c.wounds, lines: c.lines.clone(), landings: c.landings.clone() });
             }
         }
         for c in back_choices.iter().filter(|c| c.answer.is_none() && !automatic(&c.id)) {
             let Some((at, owner)) = &c.reached else { continue };
             if *at > limit { continue; }
-            return Some(SurpriseStep::NeedChoice { id: c.id.clone(), options: vec!["hero".into(), "unit".into()], owner: owner.clone(),
+            return Some(SurpriseStep::NeedChoice { id: c.id.clone(), options: vec!["hero".into(), "unit".into()], owner: owner.clone(), wounds: 0,
                 lines: c.lines.clone(), landings: c.landings.clone() });
         }
         None
@@ -651,6 +652,10 @@ mod tests {
             assert_eq!(state.shaken[2], shaken, "{option}");
         }
         assert!(matches!(run(198, &[]), SurpriseStep::Done { .. }));
+        st.shaken[2] = true;   // it fails without a die: nothing to choose
+        let step = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[],
+            Seams { rules_epoch: 199, human_seats: 1 << 1, ..v36() }, &faces[..2]);
+        assert!(matches!(step, SurpriseStep::Done { .. }), "{step:?}");
     }
 
     /// The burst fails a No Retreat unit's morale test: its owner is asked which of the two different models takes the wound. No answer
@@ -664,8 +669,8 @@ mod tests {
         let run = |answers: &[(String, String)]| step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], answers,
             Seams { rules_epoch: 199, human_seats: 1 << 1, ..v36() }, &faces);
         let first = run(&[]);
-        let SurpriseStep::NeedChoice { id, options, .. } = first else { panic!("expected the allocation, got {first:?}") };
-        assert_eq!((id.as_str(), options.len()), ("wound_alloc:morale:b:0", 2));
+        let SurpriseStep::NeedChoice { id, options, wounds, .. } = first else { panic!("expected the allocation, got {first:?}") };
+        assert_eq!((id.as_str(), options.len(), wounds), ("wound_alloc:morale:b:0", 2, 1));
         let left = |option: &str| {
             let step = run(&[(id.clone(), option.into())]);
             let SurpriseStep::Done { state, .. } = step else { panic!("{option}: {step:?}") };
