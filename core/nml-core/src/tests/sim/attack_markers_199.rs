@@ -132,6 +132,32 @@ fn keeping_the_precision_spotter_tokens_is_named_from_199() {
     }
 }
 
+/// From 199 a Tag token goes only if the attacker says so (0 or 1, the Spotter's question); no answer spends it, and below
+/// 199 it goes whatever is said.
+#[test]
+fn a_tag_token_goes_only_if_its_owner_says_so_from_199() {
+    let (mut st, statics) = buff_line();
+    (st.piercing_tag_markers[2], st.tag_markers[2]) = (2, 2);
+    let pools = |s: &State| (s.piercing_tag_markers[2], s.tag_markers[2]);
+    let ActStep::NeedChoice { id, options, owner, .. } = shoot_at(&statics, &st, "spot_markers:a:b:tag", Some(""), NEW) else { panic!("the probe asks") };
+    assert_eq!((id.as_str(), options, owner.as_str()), ("spot_markers:a:b:tag", vec!["0".to_string(), "1".into()], "a"));
+    for (id, rule, kept) in [("spot_markers:a:b:tag:ap", "Piercing Tag", (2, 1)), ("spot_markers:a:b:tag", "Precision Tag", (1, 2))] {
+        let after = |answer: &str, epoch: u32| match shoot_at(&statics, &st, id, Some(answer), epoch) {
+            ActStep::Done { state, lines, .. } => (pools(&state), lines),
+            _ => panic!("{id}: {answer} at {epoch} did not finish"),
+        };
+        let (left, lines) = after("0", NEW);
+        assert_eq!(left, kept, "{id}");
+        assert!(lines.iter().any(|l| l.text == format!("{rule}: no marker removed (2 stay)")), "{lines:?}");
+        assert_eq!(after("1", NEW).0, (1, 1), "{id}");
+        assert_eq!(after("", OLD).0, (1, 1), "below 199 the token goes, nobody is asked");
+        assert!(matches!(shoot_at(&statics, &st, id, Some("0"), OLD), ActStep::Refused { .. }), "no such question below 199");
+        assert!(matches!(shoot_at(&statics, &st, id, Some("2"), NEW), ActStep::Refused { .. }), "one token at most");
+    }
+    let ActStep::Done { state, .. } = shoot(&statics, &st, None) else { panic!("no choice") };
+    assert_eq!(pools(&state), (1, 1), "nobody asked: the computer keeps spending");
+}
+
 /// "Att" strikes "Def" once, or strikes back at it (`charging` false), with the dice of the first seed that hits: the state
 /// after it, what was said and the save's target. A seeded tray says nothing, so its dice are played again on a supplied one.
 fn melee(set: fn(&mut State), charging: bool, epoch: u32) -> (State, Vec<String>, i64) {

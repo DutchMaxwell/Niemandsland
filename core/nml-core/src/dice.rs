@@ -3441,7 +3441,8 @@ pub(crate) fn ignore_batch(
     if pool.max(0) + bypass > 0 && def.regeneration && !def.regen_most_name.is_empty() {
         say_rule(tray, "ignore", def.side, || format!("{def_owner} — {}: most models carry it, so a joined hero without it does not switch it off", def.regen_most_name));
     }
-    if !def.groups_valid() {
+    let protection = def.protection_choice.filter(|_| def.regen_feat > 0 && def.regeneration);
+    if protection.is_none() && !def.groups_valid() {
         // One group: its own name when the static stamp holds exactly one, else a granted Regeneration (the Aura / Medical Training forms).
         let mut live = def.regen_groups.iter().zip(def.regen_names).filter(|(t, _)| **t > 0 && **t == def.regen_target);
         let name = match (live.next(), live.next()) {
@@ -3459,12 +3460,21 @@ pub(crate) fn ignore_batch(
         }
         return bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
     }
-    let others: Vec<String> = def.regen_groups.iter().zip(def.regen_names).enumerate().filter(|(i, (t, _))| *i > 0 && **t > 0).map(|(_, (_, n))| display_ignore_name(n)).collect();
+    // Keep every ordinary slot. The optional group joins after Regeneration,
+    // when bypass wounds return and only wounds still needing a roll remain.
+    let groups = || def.regen_groups.iter().copied().zip(def.regen_names).take(1)
+        .chain(protection.map(|_| (def.regen_feat, Feat::Protection.name())))
+        .chain(def.regen_groups.iter().copied().zip(def.regen_names).skip(1));
+    let use_protection = protection.and_then(|i| tray.feed()?.free_choices.get(i))
+        .is_some_and(|c| c.answer.as_deref() == Some("use"));
+    let others: Vec<String> = groups().skip(1)
+        .filter(|(t, n)| *t > 0 && (protection.is_none() || *n != Feat::Protection.name() || use_protection))
+        .map(|(_, n)| display_ignore_name(n)).collect();
     // no group named Regeneration: the bypass wounds that already joined the pool are the ones the first group announces
     let announce = if def.regen_groups[0] > 0 { bypass } else { joined };
     let mut pool = pool.max(0);
     let mut joined = false;
-    for (slot, (&target, name)) in def.regen_groups.iter().zip(def.regen_names).enumerate() {
+    for (slot, (target, name)) in groups().enumerate() {
         if target <= 0 {
             continue;
         }
@@ -3474,10 +3484,18 @@ pub(crate) fn ignore_batch(
             }
         } else if !joined {
             joined = true;
-            if announce > 0 {
+            if announce > 0 && !others.is_empty() {
                 say_rule(tray, "ignore", def.side, || format!("{def_owner}: {announce} wound{} ignore only Regeneration — {} still rolls", if announce == 1 { "" } else { "s" }, others.join(" and ")));
             }
             pool += bypass;
+        }
+        if let Some(index) = protection.filter(|_| slot == 1 && pool > 0) {
+            let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { continue };
+            let id = choice.id.clone();
+            let Some((attack, owner)) = id.strip_prefix("feat:protection:").and_then(|s| s.split_once(':')) else { continue };
+            if tray.feat_choice(Feat::Protection, attack, owner, def_owner, def.side) != Some(true) {
+                continue;
+            }
         }
         pool = roll_ignore_group(pool, target, name, def, def_owner, tray, rolls);
     }
