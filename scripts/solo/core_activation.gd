@@ -7041,7 +7041,7 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			var options: Array = r.get("options", [])
 			var who: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner", "")), unit)
 			var opt: String = await main._owner_choice(who, id, options, choice_purpose(id), 0)
-			answers[id] = opt if answer_fits(id, options, opt) else ("auto" if id.begins_with("wound_alloc:") else ("use" if id.begins_with("feat:") else "hero"))
+			answers[id] = opt if answer_fits(id, options, opt) else ("auto" if id.begins_with("wound_alloc:") else ("keep" if id.begins_with("feat:") else "hero"))
 			if id.begins_with("hero_morale:"):
 				main._sync_unit_property(who, "hero_tests_morale", answers[id] != "unit")
 			continue
