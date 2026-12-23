@@ -1808,6 +1808,8 @@ mod reply_threat_pick;
 mod rider_off;
 mod ev_terrain_debuff;
 mod extended_buff_range;
+mod feat_choice;
+mod attack_feat_choice;
 mod feat_precision_piercing;
 mod feat_speed;
 mod takedown_rating;

@@ -42,7 +42,7 @@ use crate::acts::{
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
 use crate::logline::{Category, LogLine};
-use crate::dice::{say_rule, AttackMarkers, Morale, ShootResult, Tray};
+use crate::dice::{say_rule, AttackMarkers, Feat, Morale, ShootResult, Tray};
 use crate::mods;
 use crate::mission::{drop_carried, sync_carried_positions};
 use crate::rng::GodotRng;
@@ -6016,6 +6016,12 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
 /// this port's correctness proof.
 const SECOND_WIND_CAP_FRACTION: i64 = 3;
 
+/// "Once per activation" rules (Spell Drain, the Marks) lock on the round (`State::vs_mark_round`): from
+/// `EPOCH_199_MARK_GRANTS` a second activation in the same round opens that lock again.
+pub fn second_wind_opens_locks(epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+}
+
 pub fn tracks_second_wind_start(epoch: u32) -> bool {
     rule_on(epoch, crate::acts::EPOCH_147_MARTIAL_PROWESS_START)
 }
@@ -6100,6 +6106,11 @@ fn spend_second_wind(next: &mut State, i: usize, epoch: u32) {
     next.activated[i] = spend.activated;
     next.fatigued[i] = spend.fatigued;
     clear_spells_tried(next, i, true);
+    if second_wind_opens_locks(epoch) {
+        for u in std::iter::once(i).chain(next.attached[i].clone()) {
+            next.vs_mark_round[u] = -1;
+        }
+    }
 }
 
 /// Clears per-activation `State::spells_tried` for `si` (and attached heroes when `hero_attach`),
@@ -7694,6 +7705,28 @@ fn battery_pool(
     }
     found.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
     found.into_iter().map(|(u, _, t)| (u, t)).collect()
+}
+
+/// GF v3.6.1 Spell Accumulator ("Casters from other friendly units"): `u` is one that may pay a part of caster `ci`'s price:
+/// alive on the table, not Shaken, of `ci`'s side but not of its unit, no caster itself. From `EPOCH_199_MARK_GRANTS`.
+pub(crate) fn lends_price(statics: &[UnitStatic], state: &State, u: usize, ci: usize, epoch: u32) -> bool {
+    let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
+    let s = &statics[state.roster.profile[u]];
+    rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && !s.is_caster && !state.shaken[u]
+        && state.player[u] == state.player[ci] && state.alive[u] > 0 && !state.dormant[u] && root(u) != root(ci)
+}
+
+/// Who pays `threshold` for a cast of `ci` on this board, `(unit, tokens)` in spend order: its own tokens first (always the
+/// first row, 0 when it holds none), then the Spell Accumulators within 12", nearest first (`battery_pool`). `None`: all of
+/// them hold fewer. GF v3.6.1 p.2 Caster(X), Spell Accumulator.
+pub fn cast_payers(statics: &[UnitStatic], state: &State, ci: usize, threshold: i64, seams: Seams) -> Option<Vec<(usize, i64)>> {
+    let own = state.casts[ci].clamp(0, threshold.max(0));
+    let mut pool = battery_pool(statics, state, state.attached_to[ci].unwrap_or(ci), ci, seams);
+    pool.retain(|&(u, _)| lends_price(statics, state, u, ci, seams.rules_epoch));
+    let held: Vec<i64> = pool.iter().map(|p| p.1).collect();
+    let lent = crate::spell::draw_aura_tokens(&held, threshold - own);
+    (own + lent.iter().sum::<i64>() >= threshold)
+        .then(|| std::iter::once((ci, own)).chain(pool.iter().zip(lent).map(|(p, n)| (p.0, n)).filter(|p| p.1 > 0)).collect())
 }
 
 /// Wave 6 (port-caster-boost) — the BOOST pool's helper half: every friendly
@@ -9711,6 +9744,51 @@ enum StrikeSet {
     NonCounter,
 }
 
+/// A supplied choice covers one unit's whole attack, including split fire and Counter.
+/// Without a choice the automatic path still spends per bearer, reading the pre-volley snapshot.
+#[allow(clippy::too_many_arguments)]
+fn spend_attack_feat(
+    statics: &[UnitStatic], next: &mut State, volley: Option<&State>, (si, mi): (usize, usize),
+    feat: Feat, sc: &Scratch, epoch: u32, tray: &mut Tray, shot: &mut ShootResult,
+) -> bool {
+    let name = feat.name();
+    let spent = |st: &State, i: usize| st.feats_used[i].iter().any(|n| n == name);
+    if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && tray.feed().is_some() {
+        let attack = if volley.is_some() { "shoot" } else { "melee" };
+        let owner = next.key(si);
+        let id = feat.id(attack, owner);
+        if let Some(probe) = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == id)) {
+            if !sc.attacks.iter().any(|&a| a > 0) || (probe.reached.is_none() && (spent(next, si) || spent(next, mi))) {
+                return false;
+            }
+            let unit = &statics[next.roster.profile[si]].name;
+            if tray.feat_choice(feat, attack, owner, unit, next.player[si]) != Some(true) {
+                return false;
+            }
+            for i in std::iter::once(si).chain(next.attached[si].iter().copied()) {
+                let u = &statics[next.roster.profile[i]];
+                let carries = match feat {
+                    Feat::Precision => u.precision_feat_hit > 0,
+                    Feat::Piercing => u.piercing_feat_ap > 0,
+                    Feat::Protection => unreachable!(),
+                };
+                if (i == si || carries) && !spent(next, i) {
+                    Rc::make_mut(&mut next.feats_used)[i].push(name.into());
+                }
+            }
+            return true;
+        }
+    }
+    if spent(volley.unwrap_or(next), mi) {
+        return false;
+    }
+    if !spent(next, mi) {
+        Rc::make_mut(&mut next.feats_used)[mi].push(name.into());
+        shot.log.push(format!("[feat] {name} spent by {}", statics[next.roster.profile[mi]].name));
+    }
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 fn strike_phase(
     statics: &[UnitStatic],
@@ -9807,15 +9885,11 @@ fn strike_phase_closest(
         att.hit_mod += marks.spot + marks.tag;
         (att.spot_hit_note, att.tag_hit_note) = (marks.spot, marks.tag);
     }
-    // R3-X1b (`EPOCH_73_V36`, lead ruling 1): Precision Feat is ONE latch per game shared by shooting and melee. The bearer's
-    // first attack of any kind - a strike-back included - gets +1 to hit on this whole phase, then the latch is spent.
     if rule_on(seams.rules_epoch, EPOCH_73_V36) {
-        for (mi, _, att) in parts.iter_mut().filter(|(_, sc, _)| !sc.keep.is_empty()) {
+        for (mi, sc, att) in parts.iter_mut().filter(|(_, sc, _)| !sc.keep.is_empty()) {
             let um = &statics[next.roster.profile[*mi]];
-            if um.precision_feat_hit > 0 && !next.feats_used[*mi].iter().any(|n| n == "Precision Feat") {
+            if um.precision_feat_hit > 0 && spend_attack_feat(statics, next, None, (si, *mi), Feat::Precision, sc, seams.rules_epoch, tray, shot) {
                 att.feat_hit_bonus += um.precision_feat_hit;
-                Rc::make_mut(&mut next.feats_used)[*mi].push("Precision Feat".to_string());
-                shot.log.push(format!("[feat] Precision Feat spent by {}", um.name));
             }
         }
     }
@@ -9891,7 +9965,7 @@ fn strike_phase_closest(
     // Block C5 — Instinctive: the +1 reaches the melee fold ONLY when the
     // attacked unit IS the closest enemy (main.gd:5670-5673), per member
     // carrying it — the pick itself is never constrained.
-    for (mi, _, att) in parts.iter_mut() {
+    for (mi, sc, att) in parts.iter_mut() {
         // Lead ruling R1: the charge was judged on the pre-move board (`charge_closest`, the caller's); a strike-back never is.
         att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && charging && charge_closest;
         let inst_ok = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -9916,17 +9990,10 @@ fn strike_phase_closest(
         // `att.reckless_ap`'s net read.
         att.reckless_ap = (next.reckless_ap_round[*mi] == next.round) as i64
             + (next.reckless_backfire_round[ti] == next.round) as i64;
-        // FEAT PR 3 — the latch's melee read: "Piercing Feat" is
-        // `any_attack`, so a strike spends it exactly like a volley does
-        // (the strike-back's own call re-runs this seam per side).
         if rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) {
             let uf = &statics[next.roster.profile[*mi]];
-            if uf.piercing_feat_ap > 0
-                && !next.feats_used[*mi].iter().any(|n| n == "Piercing Feat")
-            {
+            if uf.piercing_feat_ap > 0 && spend_attack_feat(statics, next, None, (si, *mi), Feat::Piercing, sc, seams.rules_epoch, tray, shot) {
                 att.feat_ap_bonus += uf.piercing_feat_ap;
-                Rc::make_mut(&mut next.feats_used)[*mi].push("Piercing Feat".to_string());
-                shot.log.push(format!("[feat] Piercing Feat spent by {}", uf.name));
             }
         }
     }
@@ -12659,6 +12726,11 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         if !tried.iter().any(|s| s == &c.spell) {
             tried.push(c.spell.clone());
         }
+    }
+    if end != Some(CastEnd::Skipped) && !c.lent.is_empty() {
+        let own = c.threshold - c.lent.iter().map(|p| p.1).sum::<i64>();
+        let from: Vec<String> = c.lent.iter().filter_map(|(k, n)| state.roster.index.get(k.as_str()).map(|&u| format!("{n} from {}", statics[state.roster.profile[u]].name))).collect();
+        cast_say(tray, side, format!("Spell Accumulator: {caster} pays {} with {own} own token(s) and {}", c.spell, from.join(", ")));
     }
     if end == Some(CastEnd::Fizzled) {
         cast_say(tray, side, format!("{caster}'s {} fizzles — no target remains", c.spell));
@@ -16683,7 +16755,8 @@ fn resolve_with(
                             let wounds_before_g = morale_wounds_left(&next, g.ti, seams);
                             let mut feat_spends: Vec<usize> = Vec::new();
                             let mut parts: Vec<(usize, Scratch, Ctx)> = Vec::new();
-                            for &mi in std::iter::once(&si).chain(next.attached[si].iter()) {
+                            let attached = Rc::clone(&next.attached);
+                            for &mi in std::iter::once(&si).chain(attached[si].iter()) {
                                 if next.alive[mi] <= 0 {
                                     continue;
                                 }
@@ -16775,29 +16848,14 @@ fn resolve_with(
                                         shot.log.push(format!("Surge: {} against {} — granted by {}, once", um.name, ut_g.name, r.name));
                                     }
                                 }
-                                // FEAT PR 3 — the latch feats' volley read
-                                // (design §4 PRs 3+4): a bearer fires at its
-                                // FIRST qualifying attack while unspent —
-                                // policy (a) auto, zero candidates. The gate
-                                // reads the PRE-ACTIVATION snapshot (`state`),
-                                // so every group of THIS volley rides the
-                                // one-activation window; the spend closes the
-                                // latch once per feat name (one key per feat —
-                                // spending Precision never spends Speed Feat's).
                                 if rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) {
-                                    if um.precision_feat_hit > 0 && !state.feats_used[mi].iter().any(|n| n == "Precision Feat") {
+                                    if um.precision_feat_hit > 0 && spend_attack_feat(statics, &mut next, Some(state),
+                                        (si, mi), Feat::Precision, &msc, seams.rules_epoch, tray, shot) {
                                         att.feat_hit_bonus += um.precision_feat_hit;
-                                        if !next.feats_used[mi].iter().any(|n| n == "Precision Feat") {
-                                            Rc::make_mut(&mut next.feats_used)[mi].push("Precision Feat".to_string());
-                                            shot.log.push(format!("[feat] Precision Feat spent by {}", um.name));
-                                        }
                                     }
-                                    if um.piercing_feat_ap > 0 && !state.feats_used[mi].iter().any(|n| n == "Piercing Feat") {
+                                    if um.piercing_feat_ap > 0 && spend_attack_feat(statics, &mut next, Some(state),
+                                        (si, mi), Feat::Piercing, &msc, seams.rules_epoch, tray, shot) {
                                         att.feat_ap_bonus += um.piercing_feat_ap;
-                                        if !next.feats_used[mi].iter().any(|n| n == "Piercing Feat") {
-                                            Rc::make_mut(&mut next.feats_used)[mi].push("Piercing Feat".to_string());
-                                            shot.log.push(format!("[feat] Piercing Feat spent by {}", um.name));
-                                        }
                                     }
                                 }
                                 att.moved_this_round = moved;

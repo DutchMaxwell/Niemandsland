@@ -256,3 +256,10 @@ func test_a_nudged_hero_leaves_its_unit_standing() -> void:
 	assert_bool(await _t.drop(m, m.node.global_position + Vector3(0.05 * INCH, 0, 0), 0.05)).is_true()
 	await _through("shot")
 	assert_int(_at("Seer fires Rifle").size()).override_failure_message("\n".join(_t.lines)).is_greater(0)
+
+
+## The check before the player aims reads the same move as the shot: a joined hero that walked under Rush bars his unit from shooting.
+func test_a_hero_that_rushed_keeps_its_unit_from_aiming() -> void:
+	await _table("H", 3, 3.0, -11.0, true, 4.0)
+	await _t.walk(_seer, 1.0, 0.0, CoreActivation.CAP_RUSH, _hero.models)
+	assert_str(CoreActivation.attack_refusal(_t.main, _seer, false)).contains("rushed this activation")
