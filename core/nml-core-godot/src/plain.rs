@@ -1568,7 +1568,7 @@ mod cmd_bearer_tests {
         assert_eq!(unit_mask(|k| k == "cmd_bearer", 0), 1u32 << 21);
         assert_eq!(unit_mask(|k| k != "cmd_bearer", 0) & (1u32 << 21), 0, "absent key, absent bit");
         assert_eq!(UNIT_KEYS[22], "cmd_musician", "KIT-BEARER-NAME: appended after cmd_bearer, no bit moves");
-        assert_eq!((UNIT_KEYS[6], UNIT_KEYS[26], UNIT_KEYS[27]), ("casts", "start_models", "lends"), "the second pool is appended");
+        assert_eq!((UNIT_KEYS[7], UNIT_KEYS[26], UNIT_KEYS[27]), ("casts", "start_models", "lends"), "the second pool is appended");
         assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u32 << 22);
     }
 }
