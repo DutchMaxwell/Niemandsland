@@ -171,3 +171,17 @@ use crate::sim::{ctx_live, ctx_of, resolve_stochastic_tray_on_board, HOLD};
         assert_eq!(vs_hit(&st, &statics, b, CURRENT_RULES_EPOCH), 2,
             "every attacker of the marked unit rides +2 to hit, straight off the ledger");
     }
+
+#[test]
+fn book_199_badland_nomads_mark_the_destroyer() {
+    let input = HEADER.replace("\"gf\"", "\"gff\"").replace("eternal_dynasty", "badland_nomads");
+    let mut cache = ProfileCache::new(read_act_header(&input).unwrap().profiles);
+    let st = io::state_from_json(PLAIN, &mut cache, &mut None).unwrap();
+    for (epoch, markers) in [(198, 0), (199, 3)] {
+        let statics = statics_of(&st, epoch);
+        let (next, shot) = volley(&st, &statics, "p2_0_b", epoch);
+        assert_eq!(next.alive[idx(&next, "p2_0_b")], 0);
+        assert_eq!(vs_hit(&next, &statics, idx(&next, "p1_0_a"), epoch), markers);
+        assert_eq!(shot.log.iter().any(|l| l.contains("Vengeance")), markers > 0);
+    }
+}

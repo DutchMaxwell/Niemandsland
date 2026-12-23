@@ -457,3 +457,20 @@ use super::*;
         assert!(c198.iter().any(|c| c.kind == HOLD && c.shoot.is_none()), "198 keeps bare HOLD");
         assert!(c198.iter().any(|c| c.shoot.as_deref() == Some("far")), "198 allows Far");
     }
+
+#[test]
+fn book_199_berserker_clans_must_shoot_near_and_hit_on_three() {
+    use crate::activation::{step_activation, ActStep, Input};
+    let (st, mut statics, board) = instinctive_fixture(8.0, 11.0);
+    statics[0] = firefight_books::carrier("berserker_clans", &["Instinctive"], &[], 199);
+    let seams = Seams { rules_epoch: 199, tray_exact: true, ..Default::default() };
+    let shoot = |key: &str| {
+        let steps = [Input::Begin, Input::Intent {
+            kind: HOLD, shoot: Some(key.into()), split: None, charge: None,
+            no_step: false, no_defender_step: false, teleport: None,
+        }];
+        step_activation(&statics, &st, "att", &board, seams, &steps, false)
+    };
+    assert!(matches!(shoot("near"), ActStep::NeedRoll { target: 3, .. }));
+    assert!(matches!(shoot("far"), ActStep::Refused { reason, .. } if reason.contains("Instinctive")));
+}

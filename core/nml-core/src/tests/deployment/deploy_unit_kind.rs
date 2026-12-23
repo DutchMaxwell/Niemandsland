@@ -64,3 +64,12 @@ fn skirmish_is_a_book_chain_of_six_inches_or_less() {
     assert!(!kind("gf", "dark_brothers", &[], &[]).skirmish);
     assert!(!kind("aofr", "orcs", &[], &[]).skirmish);
 }
+
+#[test]
+fn book_199_security_forces_offer_vanguard_placement() {
+    let at = |epoch| kind_at("gff", "security_forces", &["Vanguard"], &[], epoch);
+    assert!(!at(198).vanguard);
+    let kind = at(199);
+    assert!(kind.vanguard);
+    assert_eq!(kind.place_in_in, 9.0);
+}

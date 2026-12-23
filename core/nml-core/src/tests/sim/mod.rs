@@ -1845,6 +1845,7 @@ mod start_only;
 mod step_lines;
 mod hit_and_run_score;
 mod immobile;
+mod firefight_books;
 mod instinctive;
 mod limited_weapons;
 mod mark_beneficiary;
