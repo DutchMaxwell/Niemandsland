@@ -6804,6 +6804,25 @@ fn scourge_morale_trigger(
     real || tips
 }
 
+/// Whether most living models of unit `i`'s whole unit carry `rule` themselves ("most models in this unit have this rule",
+/// GF / AoF 3.6.1): the host's living models and every living joined Hero, one model each. `None` without profiles.
+fn living_majority(state: &State, i: usize, rule: &str) -> Option<bool> {
+    let of = |u: usize| state.roster.profile.get(u).and_then(|&p| state.profiles.list.get(p));
+    let host = state.attached_to.get(i).copied().flatten().unwrap_or(i);
+    let heroes: Vec<_> = state.attached.get(host).into_iter().flatten().filter_map(|&h| Some((of(h)?, state.alive[h]))).collect();
+    crate::unit::defence_family_live(of(host)?, state.alive[host], &heroes, &[rule], crate::acts::EPOCH_199_MARK_GRANTS)
+}
+
+/// Whether the unit lost `rule` with its losses: its own profile carries it, most of its living models do not. The aura of a
+/// living joined Hero gives the rule to every model, so it stays.
+fn lost_majority(state: &State, i: usize, rule: &str) -> bool {
+    let carries = |u: usize, name: &str| state.roster.profile.get(u).and_then(|&p| state.profiles.list.get(p))
+        .is_some_and(|p| crate::rules::has_special_rule(&p.special_rules, name));
+    let aura = format!("{rule} Aura");
+    carries(i, rule) && living_majority(state, i, rule) == Some(false)
+        && !state.attached[i].iter().any(|&h| state.alive[h] > 0 && carries(h, &aura))
+}
+
 /// `ctx_of`, SHOOTING half: the static
 /// template with the snapshot's live `alive` and `in_cover` written over it.
 /// (`melee` only adds the fatigue flag, which no shooting call sets.)
@@ -6853,6 +6872,11 @@ fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
             c.regen_target_spell = fold_min(c.regen_target_spell, c.regen_feat);
             c.regen_feat = 0;
         }
+    }
+    // "Where most models have this rule" (GF / AoF 3.6.1) is asked of the living models, so losses can end both rules.
+    if (c.no_retreat || c.melee_evasion) && rule_on(c.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        c.no_retreat &= !lost_majority(state, i, "No Retreat");
+        c.melee_evasion &= !lost_majority(state, i, "Melee Evasion");
     }
     c
 }
@@ -7653,6 +7677,11 @@ fn growth_defense_of(statics: &[UnitStatic], state: &State, i: usize) -> (i64, i
     (dm, fa)
 }
 
+/// Whether a Growth Markers rule may place its token: any carrier will do, unless its text asks for most models.
+fn growth_most(state: &State, i: usize, rule: &str, rules_epoch: u32) -> bool {
+    !crate::round::growth_needs_most(rule, rules_epoch) || living_majority(state, i, rule) != Some(false)
+}
+
 /// `_solo_growth_round_start` main.gd:16984 — the per-round marker for a
 /// `per_round` Growth Markers rule, ticked once per ROUND (`growth_round`
 /// gate, the `hit_and_run_round` shape) and blocked while Shaken. This core
@@ -7664,11 +7693,11 @@ fn growth_round_start(statics: &[UnitStatic], next: &mut State, si: usize, shake
         return;
     }
     let us = &statics[next.roster.profile[si]];
-    let Some(cap) = us.growth.iter().find(|g| g.per_round).map(|g| g.max_markers) else {
+    let Some((cap, rule)) = us.growth.iter().find(|g| g.per_round).map(|g| (g.max_markers, g.name.as_str())) else {
         return;
     };
     next.growth_round[si] = next.round;
-    if !shaken && next.growth_markers[si] < cap {
+    if !shaken && next.growth_markers[si] < cap && growth_most(next, si, rule, us.ctx.rules_epoch) {
         next.growth_markers[si] += 1;
     }
 }
@@ -7683,7 +7712,9 @@ fn growth_on_kill(statics: &[UnitStatic], next: &mut State, si: usize, tray: &mu
     let Some((cap, rule)) = us.growth.iter().find(|g| g.on_kill).map(|g| (g.max_markers, g.name.as_str())) else {
         return;
     };
-    if next.growth_markers[si] < cap {
+    if !growth_most(next, si, rule, us.ctx.rules_epoch) {
+        crate::dice::say_rule(tray, "growth_kill", next.player[si], || format!("{rule}: {} gains no marker for the kill, most living models of its unit do not have the rule", us.name));
+    } else if next.growth_markers[si] < cap {
         next.growth_markers[si] += 1;
         // The table's line (`_solo_growth_on_kill`), said where the marker is placed.
         let n = next.growth_markers[si];

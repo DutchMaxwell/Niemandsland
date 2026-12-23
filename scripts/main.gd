@@ -20046,6 +20046,7 @@ func _solo_growth_round_start(opening := false) -> void:
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Growth Markers"):
 			var n := str(e["name"])
 			var key := "growth_%s" % n.to_snake_case()
+			flags.merge({"rule": n, "unit": AiEv.rules_view(host if host != null else gu)}, true)
 			var award: Dictionary = core.growth_round_award(AiActRecorder.rules_epoch, opening, flags,
 				e.get("params", {}), int(gu.unit_properties.get(key, 0)))
 			if award.is_empty():
@@ -20060,6 +20061,8 @@ func _solo_growth_round_start(opening := false) -> void:
 					line = "%s: %s gains a marker (%d/%d)"
 				"shaken":
 					line = "%s: %s is Shaken — no marker this round (keeps %d/%d)"
+				"minority":
+					line = "%s: %s gains no marker, most living models of its unit do not have the rule (%d/%d)"
 				"cap":
 					line = "%s: %s is at the cap — no further marker (%d/%d)"
 			if battle_log != null:
