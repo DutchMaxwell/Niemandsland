@@ -661,6 +661,7 @@ func _ready() -> void:
 	network_manager.server_disconnected.connect(_on_network_disconnected)
 	network_manager.player_connected.connect(_on_player_joined)
 	network_manager.player_disconnected.connect(_on_player_left)
+	network_manager.remote_table_clearing.connect(_end_play_on_replaced_table)
 	network_manager.command_received.connect(_on_network_command)
 	network_manager.peer_version_validated.connect(_on_peer_version_validated)
 	network_manager.version_rejected.connect(_on_version_rejected)
@@ -732,7 +733,7 @@ func _ready() -> void:
 	save_manager.save_completed.connect(_on_save_completed)
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
-	save_manager.table_replacing.connect(_on_load_replacing_table)
+	save_manager.table_replacing.connect(_end_play_on_replaced_table)
 
 	# Initialize SaveManager references
 	save_manager.object_manager = object_manager
@@ -16218,12 +16219,8 @@ func _on_load_completed(object_count: int) -> void:
 	# Stamp new entries, including the activation restart below, with the restored round.
 	if battle_log != null and opr_army_manager != null:
 		battle_log.current_round = opr_army_manager.current_round
-	if not _solo_target_mode.is_empty():
-		_solo_end_targeting()   # Every open pick refers to units on the previous table.
 	_solo_rebind_carried_after_load()
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
-	_close_own_questions()   # a card about the old table closes unanswered
-	_owner_requests_instance().release(0, true)   # and so does one that another table was asked
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.
 	var restart := str(save_manager.core_restart)
 	var restart_id := str(save_manager.core_restart_id)
@@ -16596,8 +16593,9 @@ func _sync_loaded_state_to_clients() -> void:
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 
 
-## The host's whole table replaces a guest's (its load, or the guest's rejoin). As in a load of the host's own, no open
-## question, pick or activation outlives the units it was about; an End that still waits for an answer hands nothing over.
+## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
+## rejoin). Before the units go, no open question, pick or activation outlives them; an End that still waits for an answer
+## hands nothing over.
 func _end_play_on_replaced_table() -> void:
 	_on_load_replacing_table()
 	if not _solo_target_mode.is_empty():

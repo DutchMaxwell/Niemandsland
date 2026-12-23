@@ -65,3 +65,10 @@ static func receive_rules_proposal(main: Node, from_peer: int) -> void:
 ## The round-start recovery rolls of every Shaken unit that has such a rule.
 static func battleborn_recovery(main: Node) -> void:
 	await main._solo_battleborn_recovery()
+
+
+## The other table's Clear Table arriving here: the receiving method of the network manager, then the removal it asks
+## for (under test the main scene is not at the path the method removes from).
+static func remote_clear(table: SkirmishTable) -> void:
+	table.real_net().clear_objects_networked()
+	table.main.object_manager.clear_all_objects(false)
