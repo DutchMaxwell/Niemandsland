@@ -16885,22 +16885,21 @@ fn resolve_with(
                         }];
                         let gs: &[SplitGroup] = plan.as_deref().unwrap_or(&pooled);
                         for (gi, g) in gs.iter().enumerate() {
-                            if let Some(&k) = next.roster.index.get(g.key.as_str()).filter(|&&k| plan.is_some() && k != g.ti) {
-                                if next.attached_to[k] != Some(g.ti) {
-                                    shot.log.push(format!("Hero: {} is the unit now — shots from {} at {} are measured and saved as the hero",
-                                        statics[next.roster.profile[g.ti]].name, statics[pi_s].name, g.key));
-                                } else if g.key != shoot_key {
+                            let redirected = next.roster.index.get(g.key.as_str()).copied().filter(|&k| k != g.ti);
+                            let lone_host = redirected.filter(|&k| lone_hero_of(&next, k, seams) == Some(g.ti));
+                            if let Some(k) = redirected.filter(|&k| next.attached_to[k] == Some(g.ti)) {
+                                // The primary aim already announced the joined Hero before the split.
+                                if g.key != shoot_key {
                                     let line = joined_hero_target_line(statics, &next, k, g.ti, si, "the volley");
                                     say_rule(tray, "hero", next.player[si], || line.clone());
                                     shot.log.push(line);
                                 }
+                            } else if plan.is_some() && redirected.is_some() {
+                                // A lone Hero replaces a fallen host. Pooled fire already logged the redirect above.
+                                shot.log.push(format!("Hero: {} is the unit now — shots from {} at {} are measured and saved as the hero",
+                                    statics[next.roster.profile[g.ti]].name, statics[pi_s].name, g.key));
                             }
-                            // The Hero rule on the step path (`lone_hero_of`): the group was NAMED at a host whose
-                            // own models are all gone and is shot as its living joined hero. The table says so before the volley and
-                            // calls the target by the host's name; `shot.log` above is the plain path's copy, the tray's line is the
-                            // step path's (a log line, no die: no epoch).
-                            let lone_host = next.roster.index.get(g.key.as_str()).copied()
-                                .filter(|&k| k != g.ti && lone_hero_of(&next, k, seams) == Some(g.ti));
+                            // The tray uses the host's name for either kind of fire.
                             if let Some(host) = lone_host {
                                 tray.say(|| LogLine { rule: "hero", category: Category::Combat, side: next.player[si], detail: None,
                                     text: format!("Hero: {} is the unit now — shots from {} at {} are measured and saved as the hero",
