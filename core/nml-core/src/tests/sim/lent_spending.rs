@@ -456,6 +456,23 @@ fn a_lent_rule_goes_for_the_unit_and_its_joined_hero_alike() {
     assert!(wrong.is_empty() && used > 20, "{used} used up, {wrong:#?}");
 }
 
+/// What a spell gives to whoever attacks the unit goes from its joined Hero as well: a rule for the attackers, and more range.
+#[test]
+fn what_the_attackers_get_goes_from_the_joined_hero_too() {
+    for (what, record) in [("a rule", LiveMod { attackers: true, ..grant("Shred") }), ("range", LiveMod { attackers: true, range_in: 6, ..grant("") })] {
+        let left = |on: usize, epoch: u32| {
+            let turn = Turn { epoch, ..TURNS[2] };
+            let (st, _) = run(&table(("gf", "robot_legions"), &[], &["Hero"], epoch), "", turn, |st| {
+                (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+                (st.positions[1], st.command_epoch) = (vec![[0.0, 0.0, -2.0 * IN2M]], epoch);
+                place(st, on, record.clone());
+            });
+            st.buffs[on].len()
+        };
+        assert_eq!([left(0, NEW), left(1, NEW), left(1, NEW - 1)], [0, 0, 1], "{what}: on the unit, on its Hero, on its Hero below 199");
+    }
+}
+
 /// The step after a volley is offered with the Hero's record too: the table hears of it, and the next activation ends the offer.
 #[test]
 fn an_offered_step_names_the_record_on_the_joined_hero() {
