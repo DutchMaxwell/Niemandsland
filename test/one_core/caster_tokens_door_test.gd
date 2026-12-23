@@ -8,11 +8,11 @@ extends GdUnitTestSuite
 ## where the core's round start resets to the living models (3).
 
 
-func _unit(rules: Array, models: int, dead: int = 0) -> GameUnit:
+func _unit(rules: Array, models: int, dead: int = 0, system: String = "gf") -> GameUnit:
 	var u := GameUnit.new()
 	u.unit_id = "u"
 	u.unit_properties = {"player_id": 1, "name": "u", "quality": 4, "defense": 4, "special_rules": rules,
-		"game_system": "gf", "faction_folder": "battle_brothers"}
+		"game_system": system, "faction_folder": "battle_brothers"}
 	for i in models:
 		var m := ModelInstance.new()
 		m.is_alive = i >= dead
@@ -63,3 +63,24 @@ func test_the_tokens_survive_a_save_and_load_and_refill_alike() -> void:
 		assert_int(back.casts_current).is_equal(4)
 		assert_int(back.casts_per_round).is_equal(u.casts_per_round)
 		assert_int(_refilled(back, 4)).override_failure_message(str(rules)).is_equal(_refilled(u, 4))
+
+
+func test_a_skirmish_caster_group_counts_as_caster_one_and_keeps_unspent_tokens() -> void:
+	for system in ["gff", "aofs"]:
+		var u := _unit(["Caster Group"], 3, 0, system)
+		assert_int(u.casts_current).override_failure_message(system).is_equal(1)
+		assert_int(u.get_caster_value()).override_failure_message(system).is_equal(1)
+		assert_str(str(UnitDock.retired_card_lines(u)["casts"])).override_failure_message(system).is_equal("Casts 1/6")
+		assert_int(_refilled(u, 0)).override_failure_message(system).is_equal(1)
+		assert_str(str(UnitDock.retired_card_lines(u)["casts"])).override_failure_message(system).is_equal("Casts 1/6")
+		assert_int(_refilled(u, 1)).override_failure_message(system).is_equal(2)
+		assert_str(str(UnitDock.retired_card_lines(u)["casts"])).override_failure_message(system).is_equal("Casts 2/6")
+		assert_int(_refilled(u, 5)).override_failure_message(system).is_equal(6)
+
+
+func test_the_mass_battle_books_keep_the_group_form() -> void:
+	for system in ["gf", "aof", "aofr"]:
+		var u := _unit(["Caster Group"], 4, 1, system)
+		assert_int(u.casts_current).override_failure_message(system).is_equal(3)
+		assert_int(_refilled(u, 1)).override_failure_message(system).is_equal(3)
+		assert_int(u.casts_per_round).override_failure_message(system).is_equal(3)
