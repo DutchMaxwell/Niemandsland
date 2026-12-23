@@ -27,6 +27,7 @@ func before_test() -> void:
 	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
+	SoloHarness.instant(_main)   # physical dice ignore the seed
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	SoloHarness.hold_ai_reply(_main)   # no AI reply between attempts: the round stays open
