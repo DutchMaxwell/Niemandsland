@@ -316,7 +316,8 @@ func test_no_card_text_is_trimmed_clipped_or_outside_its_card(timeout := 300000)
 		# Check all text against its full face, including the part reachable by scrolling.
 		var face := dock._presented_content
 		var scroll := face.get_parent() as ScrollContainer
-		assert_float(face.size.x).is_less_equal(dock._presented.size.x)
+		# Both widths carry the layout's rounding (up to 0.0005 px apart), a card too wide is off by whole pixels.
+		assert_float(face.size.x).is_less_equal(dock._presented.size.x + 0.01)
 		if face.size.y > dock._presented.size.y:
 			scroll.scroll_vertical = 10000
 			await _runner.simulate_frames(2)

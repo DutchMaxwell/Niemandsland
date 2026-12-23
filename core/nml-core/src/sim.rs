@@ -2855,6 +2855,7 @@ pub(crate) fn tray_strafing(
     // `shots`, `true`): the activation's modifier distance, the
     // defender's live context, the members at their own Quality.
     let d = volley_distance_in(next, si, target, seams);
+    mark_near_terrain(statics, next, cover, seams);
     let ut = &statics[next.roster.profile[target]];
     let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut, next, target), statics, next, target, false, seams.rules_epoch), statics, next, target, seams), seams.rules_epoch);
     stamp_blast_models(&mut def, next, target, seams);
@@ -2951,7 +2952,7 @@ pub(crate) fn tray_strafing(
 
 pub(crate) fn tray_storm_attack(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
-    tray: &mut Tray, shot: &mut ShootResult,
+    tray: &mut Tray, shot: &mut ShootResult, cover: Cover,
 ) {
     if !rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) { return; }
     if next.alive[si] <= 0 { return; }
@@ -3002,6 +3003,7 @@ pub(crate) fn tray_storm_attack(
                     });
                     hits += s_faces.iter().filter(|&&f| f == 6).count() as i64;
                 }
+                mark_near_terrain(statics, next, cover, seams);
                 let ut = &statics[next.roster.profile[best]];
                 let def = ctx_of(ut, next, best);
                 let (alive_before, wounds_before) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
@@ -3525,10 +3527,10 @@ fn protection_defense(
             let id = Feat::Protection.id(attack, state.key(host));
             f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
         });
-    let Some((index, choice)) = probe else { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch) };
+    if probe.is_none() && !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let mut def = ctx_live(base, statics, state, ti, melee, epoch);
-    def.protection_choice = Some(index);
+    def.protection_choice = probe.map(|(index, _)| index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
     for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
@@ -3540,7 +3542,7 @@ fn protection_defense(
         }
     }
     // A previous group of this attack already paid for the whole unit.
-    let covered = choice.reached.is_some() && choice.answer.as_deref() == Some("use");
+    let covered = probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
     if !covered && !crate::unit::most_models_of(with, total) { return def; }
     if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
@@ -3555,7 +3557,14 @@ fn protection_defense(
         def.regen_groups[0] = def.regen_target;
         def.regen_names[0] = "regeneration";
     }
-    def.regen_feat = 5;
+    if def.protection_choice.is_some() { def.regen_feat = 5; } else {
+        if def.regen_groups[1] > 0 && def.regen_groups[3] == 0 {
+            def.regen_groups.copy_within(1..3, 2);
+            def.regen_names.copy_within(1..3, 2);
+        }
+        (def.regen_groups[1], def.regen_names[1]) = (5, PROTECTION_FEAT);
+    }
+    def.regen_pending_notes[3] = PROTECTION_FEAT;
     def.regeneration = true;
     def.regen_target = fold_min(def.regen_target, 5);
     def.regen_target_spell = fold_min(def.regen_target_spell, 5);
@@ -3565,13 +3574,18 @@ fn protection_defense(
 fn finish_protection(
     statics: &[UnitStatic], state: &mut State, ti: usize, incoming: bool, epoch: u32, def: &Ctx, tray: &Tray,
 ) {
-    let Some(index) = def.protection_choice else {
-        return spend_protection_feat(statics, state, ti, incoming, epoch);
+    let host = match def.protection_choice {
+        Some(index) => {
+            let Some(c) = tray.feed().and_then(|f| f.free_choices.get(index)) else { return };
+            // Resolve the original owner even if the host fell while these wounds landed.
+            if c.answer.as_deref() != Some("use") { None } else { c.reached.as_ref().and_then(|(_, k)| state.roster.index.get(k)).copied() }
+        }
+        None if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) =>
+            (incoming && (def.regen_feat > 0 || def.regen_names.contains(&PROTECTION_FEAT)))
+                .then(|| state.attached_to[ti].unwrap_or(ti)),
+        None => return spend_protection_feat(statics, state, ti, incoming, epoch),
     };
-    let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { return };
-    // Resolve the original owner even if the host fell while these wounds landed.
-    let Some(&host) = choice.reached.as_ref().and_then(|(_, key)| state.roster.index.get(key)) else { return };
-    if choice.answer.as_deref() == Some("use") {
+    if let Some(host) = host {
         for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
             if statics[state.roster.profile[i]].ctx.regen_feat > 0
                 && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
@@ -6058,6 +6072,7 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seam
 /// the unit. From epoch 199, an available Retreating Strike lets the owner supply the step here. Otherwise the
 /// announcement leaves the round's use open.
 fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
+    mark_near_terrain(statics, next, cover, seams); // for the Retreating Strike of the step
     let ut = &statics[next.roster.profile[ti]];
     let carries = ut.hit_and_run_active || ut.hit_and_run_fighter_active;
     if next.alive[ti] <= 0 || next.hit_and_run_round[ti] == next.round {
@@ -6702,8 +6717,14 @@ fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
     c.in_cover = state.in_cover[i];
     // Both the estimate and the tray need the live terrain and once-per-game answers.
     if rule_on(c.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        if c.in_cover && c.regen_pending > 0 && c.regen_pending_notes[2] == "Grounded Protection"
-            && c.regen_names[0] == "regeneration" && c.regen_groups[1] == 0
+        let near = state.near_terrain.get(i);
+        c.near_measured = near.map(|n| n.beside);
+        #[cfg(any(test, debug_assertions))]
+        {
+            c.near_stale = near.is_some_and(|n| n.seen.as_ref() != Some(&living_models(state, i, true)));
+        }
+        if c.regen_pending > 0 && c.regen_pending_notes[2] == "Grounded Protection"
+            && c.regen_names[0] == "regeneration" && c.regen_groups[1] == 0 && c.beside_terrain()
         {
             c.regen_groups[1] = c.regen_pending;
             c.regen_names[1] = c.regen_pending_notes[2];
@@ -7138,8 +7159,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
                     "live Boost leg on {}", statics[state.roster.profile[i]].name));
             }
             c.regeneration = true;
-            if c.regen_names[1] == PROTECTION_FEAT && c.regen_names[2] == "self-repair" {
-                c.regen_groups[2] = SELF_REPAIR_BOOST_TARGET;
+            if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                if let Some(s) = c.regen_names.iter().position(|&n| n == "self-repair") { c.regen_groups[s] = SELF_REPAIR_BOOST_TARGET; }
             }
             c.regen_target = fold_min(c.regen_target, SELF_REPAIR_BOOST_TARGET);
             c.regen_target_spell = fold_min(c.regen_target_spell, SELF_REPAIR_BOOST_TARGET);
@@ -7241,7 +7262,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // static stamp's terrain-pending alias. EV-only paths never call
     // `ctx_live` and stay blind, exactly like every other grant leg.
     if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
-        if c.shielded_alias != ShieldedAlias::None && !c.shielded && c.in_cover {
+        if c.shielded_alias != ShieldedAlias::None && !c.shielded && c.beside_terrain() {
             c.shielded = true;
         }
         for (name, alias, terrain) in [
@@ -7249,7 +7270,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             ("Enhanced Sturdy", ShieldedAlias::SturdyBoost, false),
             ("Grounded Defense", ShieldedAlias::GroundedReinforcement, true),
         ] {
-            if (grants && mods::granted(state, i, name)) && (!terrain || c.in_cover) {
+            if (grants && mods::granted(state, i, name)) && (!terrain || c.beside_terrain()) {
                 let beside = terrain && c.shielded && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 c.grounded_defense |= terrain && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 c.shielded = true;
@@ -7276,7 +7297,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // never `CURRENT_RULES_EPOCH`.
     if rule_on(rules_epoch, EPOCH_56_GROUNDED_PROTECTION) && c.regen_pending > 0 {
         let unit = &statics[state.roster.profile[i]].name;
-        if c.in_cover {
+        if c.beside_terrain() {
             // the table says the verdict only when the held-aside rule is the best ignore (strictly below every other target)
             if c.regen_target == 0 || c.regen_pending < c.regen_target {
                 c.regen_note = c.regen_pending_notes[0];
@@ -10027,6 +10048,7 @@ fn strike_phase_closest(
     set: StrikeSet,
     cover: Cover,
 ) -> (i64, i64, i64, i64) {
+    mark_near_terrain(statics, next, cover, seams); // the losses of the strikes before this one
     let mut parts = melee_parts(statics, next, si, ti, seams);
     if set != StrikeSet::All {
         let want_counter = set == StrikeSet::CounterOnly;
@@ -11684,6 +11706,7 @@ fn tray_charge_closest(
     // Block C4 — the survival half, the table's own order (main.gd:8431-8433):
     // the charger's carriers detonate first, then the defender's — AFTER both
     // sides have finished attacking, BEFORE the melee result / morale test.
+    mark_near_terrain(statics, next, cover, seams);
     self_destruct_post_melee(statics, next, si, ti, seams, tray, shot);
     self_destruct_post_melee(statics, next, ti, si, seams, tray, shot);
     let mut a = by_su + chain_fear(statics, next, si, seams);
@@ -12574,6 +12597,12 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: imp
     out
 }
 
+/// `cast_phase_on` of a scene without a board.
+#[cfg(test)]
+pub(crate) fn cast_phase(statics: &[UnitStatic], state: &mut State, si: usize, los: &[bool], seams: Seams, rng: Option<&mut GodotRng>) {
+    cast_phase_on(statics, state, si, los, seams, Cover::Recorded(None), rng);
+}
+
 /// `cast_phase` — after the move, before ANY
 /// attack, for EVERY activation (which is the whole point of NML-1069: the old
 /// site rode inside the shoot branch, so a melee caster never cast).
@@ -12583,12 +12612,14 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: imp
 /// the attempt and pays for it. `tokens` is read ONCE before the loop, so all
 /// three faces shop with the same purse. Later faces see the state the earlier
 /// ones already damaged — that order is load-bearing.
-pub(crate) fn cast_phase(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cast_phase_on(
     statics: &[UnitStatic],
     state: &mut State,
     si: usize,
     los: &[bool],
     seams: Seams,
+    cover: Cover,
     mut rng: Option<&mut GodotRng>,
 ) {
     // p.10: a Shaken unit spends its activation idle and never casts.
@@ -12649,6 +12680,7 @@ pub(crate) fn cast_phase(
     let mut enemies_for_plan: Vec<(usize, i64)> = Vec::new();
     let mut token_drain_pending: Option<(String, usize, i64)> = None;
     for d3 in 1..=3i64 {
+        mark_near_terrain(statics, state, cover, seams); // the losses of what came before this cast
         let Some((idx, ti, ou)) =
             pick_cast(statics, state, si, &spells, tokens, d3, caster_x, los, &origins, seams.rules_epoch)
         else { continue; };
@@ -12832,6 +12864,14 @@ fn cast_say(tray: &mut Tray, side: i64, text: String) {
     tray.say(|| LogLine { rule: "cast", category: Category::Combat, side, text, detail: None });
 }
 
+/// GF v3.6.1 Spell Accumulator: the line of one that pays `n` tokens of a boost or an interference. A caster's own tokens need none.
+fn say_lends(statics: &[UnitStatic], state: &State, u: usize, n: i64, what: &str, epoch: u32, tray: &mut Tray) {
+    let s = &statics[state.roster.profile[u]];
+    if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && !s.is_caster {
+        cast_say(tray, state.player[u], format!("Spell Accumulator: {} lends {n} token(s) {what}", s.name));
+    }
+}
+
 fn spell_say(tray: &mut Tray, side: i64, text: String) {
     tray.say(|| LogLine { rule: "spell", category: Category::Combat, side, text, detail: None });
 }
@@ -12899,6 +12939,14 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         let own = c.threshold - c.lent.iter().map(|p| p.1).sum::<i64>();
         let from: Vec<String> = c.lent.iter().filter_map(|(k, n)| state.roster.index.get(k.as_str()).map(|&u| format!("{n} from {}", statics[state.roster.profile[u]].name))).collect();
         cast_say(tray, side, format!("Spell Accumulator: {caster} pays {} with {own} own token(s) and {}", c.spell, from.join(", ")));
+    }
+    let against = format!("against {caster}'s {}", c.spell);
+    if end != Some(CastEnd::Skipped) {
+        for (payers, what) in [(&c.boost_sources, format!("to {caster}")), (&c.interference_sources, against.clone())] {
+            for (k, n) in payers {
+                if let Some(&u) = state.roster.index.get(k.as_str()) { say_lends(statics, state, u, *n, &what, seams.rules_epoch, tray); }
+            }
+        }
     }
     if end == Some(CastEnd::Fizzled) {
         cast_say(tray, side, format!("{caster}'s {} fizzles — no target remains", c.spell));
@@ -12980,6 +13028,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                     state.casts[u] -= take;
                     rem -= take;
                     parts.push(format!("{} \u{00d7}{take}", name(u)));
+                    say_lends(statics, state, u, take, &against, seams.rules_epoch, tray);
                 }
             }
             interference += spent;
@@ -13218,7 +13267,7 @@ fn spell_defense_of(statics: &[UnitStatic], state: &State, ti: usize, def: &mut 
         }
     }
     // Grounded Defense applies to all Defense rolls, including spell hits.
-    if def.grounded_defense && def.in_cover {
+    if def.grounded_defense && def.beside_terrain() {
         if pierce {
             pierce_ignored.push("Grounded Defense +1".into());
         } else {
@@ -13262,6 +13311,60 @@ fn say_spell_defense(tray: &mut Tray, state: &State, ti: usize, ut: &UnitStatic,
     }
 }
 
+/// `EPOCH_199_MARK_GRANTS`: "Pick one enemy model ..., resolved as if the target was a unit of [1]".
+fn pick_spell_model(state: &State, ci: usize, ti: usize, seq: i64, seams: Seams, tray: &mut Tray) -> Option<(usize, usize)> {
+    let td_heroes: Vec<usize> = state.attached[ti].iter().copied()
+        .filter(|&h| seams.hero_attach && state.alive[h] > 0 && !state.wounds[h].is_empty()).collect();
+    if state.wounds[ti].is_empty() && td_heroes.is_empty() { return None; }
+    if state.wounds[ti].len() + td_heroes.len() >= 2 && tray.feed().is_some() {
+        let dead = tray.dead_slots(ti);
+        let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(state.wounds[ti].len()).collect();
+        let options = slots.iter().copied().chain(td_heroes.iter().map(|&h| takedown_hero_token(h))).collect();
+        let id = format!("takedown_model:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
+        if let Some(s) = tray.wound_alloc(&id, options, state.key(ci)).and_then(|v| v.first().copied()) {
+            return Some(takedown_hero_of(s).map_or_else(
+                || (ti, slots.iter().position(|&x| x == s).unwrap_or_else(|| takedown_pick(state, ti))), |h| (h, 0)));
+        }
+    }
+    Some(if !state.wounds[ti].is_empty() { (ti, takedown_pick(state, ti)) } else { (td_heroes[0], 0) })
+}
+
+fn land_spell_model_wounds(
+    state: &mut State, (u, pick): (usize, usize), w: i64, names: (&str, &str, &str),
+    caster_side: i64, tray: &mut Tray, shot: &mut ShootResult,
+) -> i64 {
+    let cap = state.wounds[u].get(pick).copied().unwrap_or(0);
+    let mut d_sum = 0;
+    let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
+    for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
+        let raw: i64 = groups.by_ref().take(n).map(|(post, gx)| post * gx).sum();
+        let dealt = raw.min((cap - d_sum).max(0));
+        d_sum += raw;
+        if dealt > 0 {
+            let line = format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", if dealt == 1 { "" } else { "s" });
+            shot.log.push(line.clone());
+            say_rule(tray, "deadly", caster_side, || line);
+        }
+    }
+    let w = w + d_sum;
+    if w <= 0 || cap <= 0 { return 0; }
+    let take = w.min(cap);
+    state.wounds[u][pick] -= take;
+    let killed = state.wounds[u][pick] <= 0;
+    if killed {
+        if state.positions[u].len() == 1 { drop_carried(state, u); }
+        state.wounds[u].remove(pick);
+        remove_position_or_log(state, u, pick, "tray_spell_damage");
+        state.kit_remove(u, pick);
+        if pick < state.radii[u].len() { Rc::make_mut(&mut state.radii)[u].remove(pick); }
+    }
+    state.alive[u] = state.positions[u].len() as i64;
+    let what = if killed { "killed" } else { "wounded" };
+    shot.log.push(format!("Spell model pick: {take} of {w} wounds on {} - {what}", state.key(u)));
+    say_rule(tray, "cast", caster_side, || format!("{}: {} of {} takes {take} wound{} ({what})", names.0, names.1, names.2, if take == 1 { "" } else { "s" }));
+    take
+}
+
 /// CC-6a/6b/7a/7b/8a + one-core-cast K2 (W1/W2/W3): a damage spell's hits on one target (the table's old
 /// spell-damage resolver, deleted with one-core-cast D5).
 /// The printed hits are fixed (no to-hit die); rules-3.6 applied facets (incl. Pierce / Smash over half range from caster
@@ -13282,23 +13385,40 @@ fn tray_spell_damage(
     let ut = &statics[state.roster.profile[ti]];
     let alive_before = morale_alive(state, ti, seams);
     let wounds_before = morale_wounds_left(state, ti, seams);
-    let mut def = with_modifier_sum(with_cond_ap_state(protection_defense(statics, state, ti, &format!("cast{seq}"), seams.rules_epoch, tray), statics, state, ti, seams), seams.rules_epoch);
-    def.side = state.player[ti];
+    let model_pick = (rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && spell.target_kind == "model")
+        .then(|| pick_spell_model(state, ci, ti, seq, seams, tray)).flatten();
+    let (pu, up) = model_pick.map_or((ti, ut), |(u, _)| (u, &statics[state.roster.profile[u]]));
+    let mut def = with_modifier_sum(with_cond_ap_state(protection_defense(statics, state, pu, &format!("cast{seq}"), seams.rules_epoch, tray), statics, state, pu, seams), seams.rules_epoch);
+    def.side = state.player[pu];
     def.playtest_rules = rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES);
     def.rules_epoch = seams.rules_epoch;
+    let pick_label = if let Some((u, pslot)) = model_pick {
+        let w_max = state.kits.get(u).and_then(|k| k.get(pslot)).map(|k| k.wounds_max)
+            .or_else(|| up.wounds_max.get(pslot).copied()).unwrap_or(up.ctx.tough).max(1);
+        let w_cur = state.wounds[u].get(pslot).copied().unwrap_or(w_max);
+        (def.tough, def.majority_tough, def.models) = (w_max, w_max, 1);
+        def.above_half_strength = !at_or_below_half(w_cur, w_max);
+        def.shaken_or_fatigued = state.shaken[u] || state.fatigued[u] || state.shaken[ti] || state.fatigued[ti];
+        let lbl = if u != ti { up.name.clone() } else {
+            let names: &[String] = state.kit_names.get(u).map_or(&[], |v| v.as_slice());
+            takedown_model_label(state.kits.get(u).map_or(&[], |k| k.as_slice()), names, up.ctx.tough, pslot)
+        };
+        spell_say(tray, state.player[ci], format!("{}: targets {lbl} of {}", spell.name, ut.name));
+        lbl
+    } else { String::new() };
     let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
     let has = |name: &str| crate::rules::has_special_rule(&spell.weapon_rules, name);
     let pierce = v36 && has("Pierce");
     let smash = v36 && has("Smash");
     let demolish = v36 && has("Demolish");
     if demolish {
-        stealth_alias_terrain_gate(statics, state, ti, cover, &mut def);
+        stealth_alias_terrain_gate(statics, state, pu, cover, &mut def);
     }
     let over_half = (pierce || smash) && spell.range_in > 0.0 && {
         let d = volley_distance_in(state, origin, ti, seams);
         d.is_finite() && d > spell.range_in / 2.0
     };
-    let sd = spell_defense_of(statics, state, ti, &mut def, pierce, seams.rules_epoch);
+    let sd = spell_defense_of(statics, state, pu, &mut def, pierce, seams.rules_epoch);
     let facet_def = Ctx { defense: sd.save_def, ..def };
     let facets = crate::spell::spell_facets_for(&spell.weapon_rules, state.book(ci), seams.rules_epoch);
     let caster_side = state.player[ci];
@@ -13347,7 +13467,7 @@ fn tray_spell_damage(
     } else if fixed.is_none() && facets.blast > 1 {
         total_hits *= facets.blast.clamp(1, fanout.max(1));
     }
-    say_spell_defense(tray, state, ti, ut, &def, &sd, &spell.name, caster_side);
+    say_spell_defense(tray, state, pu, up, &def, &sd, &spell.name, caster_side);
     let ap = crate::spell::effective_ap(&facets, &facet_def)
         + if pierce && over_half { 1 } else { 0 }
         + if demolish && def.near_terrain { 1 } else { 0 };
@@ -13361,7 +13481,7 @@ fn tray_spell_damage(
     }
     let draw0 = tray.feed().map_or(0, |f| f.draws());
     let mut out = crate::dice::resolve_spell_hits_with_tray(
-        total_hits, upgraded, ap, facets.on6_ap, facets.deadly, facets.ignores_regen, bane, facets.shred, &spell.weapon_rules, &spell.name, &def, &ut.name, tray,
+        total_hits, upgraded, ap, facets.on6_ap, facets.deadly, facets.ignores_regen, bane, facets.shred, &spell.weapon_rules, &spell.name, &def, &up.name, tray,
     );
     for r in &mut out.rolls {
         r.kind = if r.kind == "defense" { "spell_defense" } else { "spell_attack" };
@@ -13371,9 +13491,11 @@ fn tray_spell_damage(
     let phantom = out.scourge_wounds;
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
+    let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
+    let w = if model_landed.is_some() { 0 } else { w };
     let deadly: i64 = shot.deadly_groups.iter().map(|d| d.0).sum();
     let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
-    let mut alloc = if seams.tray_exact { open_alloc_id(state, ti, &alloc_id, (w, deadly), tray) } else { None };
+    let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, deadly), tray) } else { None };
     let mut deadly_dealt = 0;
     let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
     for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
@@ -13393,7 +13515,7 @@ fn tray_spell_damage(
         }
     }
     let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
-    land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
+    if model_landed.is_none() { land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log); }
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
     finish_protection(statics, state, ti, def_incoming, seams.rules_epoch, &def, tray);
     if trigger_ones > 0 && hazardous {
@@ -13408,7 +13530,7 @@ fn tray_spell_damage(
         spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{rs} of 1 — {} takes {self_wounds} wound{ws}",
             spell.name, statics[state.roster.profile[host]].name));
     }
-    let landed = w + deadly_dealt;
+    let landed = model_landed.unwrap_or(w + deadly_dealt);
     // CC-8a (O2) + K2 W1 (Scourge): morale runs right after that target's spell damage, carrying the spell's name as its
     // cause (Banner does not apply) and tagging the morale dice onto the spell leg (`spell_morale`); Scourge phantom wounds
     // feed the trigger via `scourge_morale_trigger`.
@@ -15346,6 +15468,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     // Older records check only separation. Both landings resolve Dangerous terrain first.
     let strike = |next: &mut State, tray: &mut Tray, shot: &mut ShootResult| {
         if !strike_available(statics, next, winner, seams) { return; }
+        mark_near_terrain(statics, next, cover, seams);
         let strike_199 = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
             && next.profile(winner).game_system != crate::regiment::REGIMENTS;
         if !sep_146 && !strike_199 { return; }
@@ -15542,8 +15665,7 @@ fn grounded_speed_bonus_in(
     if !t.is_valid() || state.positions[si].is_empty() {
         return 0.0;
     }
-    let pts: Vec<crate::geom::V3> = state.positions[si].iter().map(|&p| crate::geom::to_f32(p)).collect();
-    if !crate::terrain::majority_in_terrain_within(&pts, &state.radii[si], DEFAULT_BASE_RADIUS_M, gs.terrain_within_in, |p| t.type_at(p)) {
+    if !most_near_terrain(state, si, gs.terrain_within_in, t, rules_epoch) {
         return 0.0;
     }
     (match kind {
@@ -15551,6 +15673,48 @@ fn grounded_speed_bonus_in(
         RUSH | CHARGE => gs.rush_mod,
         _ => 0,
     }) as f64
+}
+
+/// Whether most living models of unit `i` stand within `within_in` inches of any terrain, base edge to terrain. From
+/// `EPOCH_199_MARK_GRANTS` the joined Heroes are models of the unit (GF / AoF Advanced Rulebook 3.6.1, Hero), whichever of
+/// its members `i` names; below it only the models of `i` are counted. No board or no living model: false.
+fn most_near_terrain(state: &State, i: usize, within_in: f64, t: &Terrain, rules_epoch: u32) -> bool {
+    let (at, radii) = living_models(state, i, rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS));
+    t.is_valid() && crate::terrain::majority_in_terrain_within(&at, &radii, DEFAULT_BASE_RADIUS_M, within_in, |p| t.type_at(p))
+}
+
+/// Place and base radius of each living model of unit `i`; `whole` = with its host and the joined Heroes.
+fn living_models(state: &State, i: usize, whole: bool) -> (Vec<[f32; 3]>, Vec<f64>) {
+    let host = state.attached_to.get(i).copied().flatten().filter(|_| whole).unwrap_or(i);
+    let heroes = state.attached.get(host).filter(|_| whole).into_iter().flatten().copied();
+    let (mut at, mut radii) = (Vec::new(), Vec::new());
+    for u in std::iter::once(host).chain(heroes) {
+        for (m, &p) in state.positions[u].iter().enumerate() {
+            at.push(geom::to_f32(p));
+            radii.push(state.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
+        }
+    }
+    (at, radii)
+}
+
+/// Measure `State::near_terrain` right before each attack that reads it (Grounded Defense, Protection, Precision), for the units
+/// that carry such a rule or hold a rule given to them. A board without one is not measured, so other games keep their cost.
+pub(crate) fn mark_near_terrain(statics: &[UnitStatic], state: &mut State, cover: Cover, seams: Seams) {
+    let Some(t) = board_of(cover).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) else { return };
+    let asks = |i: usize| {
+        let c = &statics[state.roster.profile[i]].ctx;
+        c.grounded_defense || c.grounded_precision_hit != 0 || c.regen_pending > 0
+            || (c.shielded_alias != ShieldedAlias::None && !c.shielded) || mods::chain_has_grants(state, i)
+    };
+    let units = 0..state.positions.len();
+    if cfg!(any(test, debug_assertions)) || units.clone().any(asks) {
+        let within = crate::unit::STEALTH_ALIAS_TERRAIN_WITHIN_IN;
+        state.near_terrain = units.map(|i| crate::state::Near {
+            beside: asks(i) && most_near_terrain(state, i, within, t, seams.rules_epoch),
+            #[cfg(any(test, debug_assertions))]
+            seen: asks(i).then(|| living_models(state, i, true)),
+        }).collect();
+    }
 }
 
 /// The Grounded Stealth read (`EPOCH_60_GROUNDED_STEALTH`, D-STEALTH
@@ -15582,29 +15746,7 @@ fn stealth_alias_terrain_gate(
         // A replayed node carries no board: the read is honest false and the
         // gate closes.
         Cover::Recorded(_) => true,
-        Cover::Board(t) => {
-            let models = state.positions.get(ti).map(|ps| ps.len()).unwrap_or(0);
-            let near = state
-                .positions
-                .get(ti)
-                .map(|ps| {
-                    ps.iter()
-                        .enumerate()
-                        .filter(|(m, p)| {
-                            let r = state.radii[ti].get(*m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)
-                                + crate::unit::STEALTH_ALIAS_TERRAIN_WITHIN_IN * IN2M;
-                            crate::terrain::base_in_terrain(
-                                crate::geom::to_f32(**p),
-                                r,
-                                t,
-                                crate::terrain::is_any,
-                            )
-                        })
-                        .count()
-                })
-                .unwrap_or(0);
-            near * 2 <= models
-        }
+        Cover::Board(t) => !most_near_terrain(state, ti, crate::unit::STEALTH_ALIAS_TERRAIN_WITHIN_IN, t, def.rules_epoch),
     };
     // Rules 3.6 (SHO-09b): the same majority read answers the conditional-AP arm, so it stamps on
     // every target this seam builds — not only on the alias carriers below (`open` is its inverse).
@@ -15790,6 +15932,7 @@ fn resolve_with(
     next.beat_teleported = None;
     next.casualty_f32 = crate::casualty::casualty_f32_at(seams.rules_epoch);
     sc.rules_epoch = seams.rules_epoch; // wave-3 mark consumers read it off Scratch
+    mark_near_terrain(statics, &mut next, cover, seams);
 
     // --- REANIMATION (main.gd:953-957), the activation trigger BEFORE the
     // action — every action kind with a tray. See `tray_reanimation`; a
@@ -16412,7 +16555,7 @@ fn resolve_with(
             Some(r) => r.to_vec(),
             None => (0..next.units()).map(|j| los_clear(&next, si, j)).collect(),
         };
-        cast_phase(statics, &mut next, si, &row, seams, rng.as_deref_mut());
+        cast_phase_on(statics, &mut next, si, &row, seams, cover, rng.as_deref_mut());
     }
     // CC-5b/7a/8b: the casts offered on the tray, in plan order; their wounds (CC-6) join the melee tally like the expectation cast's.
     // Activating unit wiped by Dangerous or by its own cast ends the activation here (main.gd:1290-1301); host dead + hero alive goes on.
@@ -16432,6 +16575,7 @@ fn resolve_with(
             }
             for (k, c) in casts.into_iter().enumerate() {
                 let debits = cast_payments.get(k).map_or(&[][..], |p| p.as_slice());
+                mark_near_terrain(statics, &mut next, cover, seams);
                 let landed = next.cast_buffs.len();
                 if tray_cast(statics, &mut next, si, &c, debits, cover, seams, tray, shot) == CastEnd::Hit {
                     tray.note_cast_refused(c.seq, "casts are not resolved by the core yet".into());
@@ -16449,6 +16593,7 @@ fn resolve_with(
     if casts_only {
         return Ok(next);
     }
+    mark_near_terrain(statics, &mut next, cover, seams); // where the unit stands after its move, and the rules its spells gave
     // `Input::Paid { pre_melee }`: what the table's own pre-attack part (Dangerous, casts, beats) dealt before its capture counts too.
     let paid_pre = dice.as_ref().map_or([0, 0], |(tray, _)| tray.paid_pre_melee());
     let pre_melee_su = (cast_wounds_before_su - wounds_left(&next, si)).max(0) + paid_pre[0];
@@ -16516,7 +16661,7 @@ fn resolve_with(
     // pre-attack slot order), every action kind, tray path only. See
     // `tray_storm_attack`; no enemy in reach does not spend the burst.
     if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
-        tray_storm_attack(statics, &mut next, si, seams, tray, shot);
+        tray_storm_attack(statics, &mut next, si, seams, tray, shot, cover);
     }
 
     // --- TELEPORT / ETHEREAL (main.gd:1075, right after Surprise; #816 PR 2)
@@ -16551,6 +16696,7 @@ fn resolve_with(
     // Heightfield plan step 12: the pre-attack beats above (Teleport, Mind Control, a revived model) may have moved a
     // model in x/z only; the volley below reads its height (3D sight), so it stands on its surface first.
     settle_on_surface(&mut next, state, cover, seams.rules_epoch);
+    mark_near_terrain(statics, &mut next, cover, seams); // the losses and moves of the pre-attack beats
 
     // --- shoot (battle_sim.gd:608-630); HOLD and ADVANCE only, plus RUSH for
     // a Quick Shot carrier (block B11, solo_controller.gd:1846/:2257/:4033 —
@@ -17855,6 +18001,7 @@ fn resolve_with(
             // MELEE step may lash out -- the shooting leg never does.
             if !shot_leg {
                 if let Some((tray, shot)) = dice.as_mut() {
+                    mark_near_terrain(statics, &mut next, cover, seams); // the melee, its push and this step
                     tray_retreating_strike(statics, &mut next, si, seams, tray, shot);
                 }
             }
@@ -18000,6 +18147,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
     // carried a matrix at all: a `Cover::Recorded` replay reads each node's own
     // recorded rows, and a state with no matrix had no `los_blocked` seam.
     settle_on_surface(&mut next, state, cover, seams.rules_epoch);
+    mark_near_terrain(statics, &mut next, cover, seams); // the estimates of the reply ask where the models stand now
     if let Cover::Board(terrain) = cover {
         refresh_los_pairs(&mut next, state, terrain, seams);
     }
