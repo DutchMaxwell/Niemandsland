@@ -6733,6 +6733,8 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     }
     c.hit_mod = hit_mod;
     c.vs_hit_mod = mods::sum(state, i, mods::Role::VsTarget, melee, |r| r.hit_mod);
+    c.hit_minus = mods::sum(state, i, mods::Role::AttackerOwn, melee, |r| r.hit_mod.min(0));
+    c.vs_hit_minus = mods::sum(state, i, mods::Role::VsTarget, melee, |r| r.hit_mod.min(0));
     // Wave 4 follow-up (port-vengeance) — "friendly units get +X to hit rolls
     // when attacking that unit" (main.gd:5806-5817): the markers sit ON the
     // unit its attackers hit, so this is the `vs_hit_mod` role itself, and
@@ -6764,6 +6766,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
         let un = &statics[state.roster.profile[i]].name;
         c.ap_mod = mods::sum_logged(state, i, mods::Role::Ap, melee, un, "AP", |r| r.ap_mod);
+        c.ap_minus = mods::sum(state, i, mods::Role::Ap, melee, |r| r.ap_mod.min(0));
         if rule_on(rules_epoch, crate::acts::EPOCH_186_TRAY_AP_ONCE) {
             c.spell_ap_name = [Some(i), state.attached_to[i]].into_iter().flatten().flat_map(|u| state.buffs[u].iter())
                 .filter(|r| mods::matches(r, mods::Role::Ap, melee)).map(|r| crate::spell::utility_ap_name(&r.name))
@@ -7896,7 +7899,7 @@ fn modifier_delta_of(
     let mut att2 = att_base;
     let mut def2 = def_base;
     if hit != 0 {
-        att2.hit_mod += hit;
+        att2.add_hit_mod(hit);
     }
     if dm != 0 {
         def2.defense = (def2.defense - dm).clamp(BEST_HIT_TARGET, UNMODIFIED_SIX);

@@ -1249,8 +1249,13 @@ pub(crate) fn say_growth_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
 
 /// `EPOCH_186_TRAY_AP_ONCE`: the line for an own-weapon AP once-record a spell left (`Ctx::spell_ap_name`), next to the
 /// growth AP line: `<spell>: <striker> attacks with AP(+1|-1) (once)`, once per weapon profile that has hits to save.
-pub(crate) fn say_spell_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
-    if let Some((ap, _)) = crate::spell::utility_ap_once(att.spell_ap_name, u32::MAX) {
+/// An Unstoppable weapon that ignores an AP penalty says that instead.
+fn say_spell_ap(tray: &mut Tray, p: &ShootProfile, att: &Ctx, owner: &str, aura: bool) {
+    let ignored = live_ap_mod(p, att, aura) != att.ap_mod;
+    if ignored {
+        say_rule(tray, "unstoppable", att.side, || format!("Unstoppable: {} ignores AP({:+})", p.name, att.ap_minus));
+    }
+    if let Some((ap, _)) = crate::spell::utility_ap_once(att.spell_ap_name, u32::MAX).filter(|(ap, _)| *ap > 0 || !ignored) {
         say_rule(tray, "spell_ap", att.side, || format!("{}: {owner} attacks with AP({ap:+}) (once)", att.spell_ap_name));
     }
 }
@@ -2480,6 +2485,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         let art = if att.artillery { art_shooter_bonus } else { 0 };
         let over9 = if mod_dist_in > LONG_RANGE_IN { p.hit_bonus_over9 + art } else { 0 };
         let own = if att.v36_rules { p.hit_bonus + over9 + att.growth_hit_mod + upr_hit + ma + gp + im } else { 0 };
+        let plus = friendly_hit_plus(att, def);
         if (p.unstoppable || att.unstoppable_mark || att.unstoppable_aura) && own < 0 {
             out.log.push(format!("Unstoppable: {} keeps its own {own} to hit", sh.owner));
         }
@@ -2494,7 +2500,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // The `unstoppable_fold` line names the fold of a weapon's own Unstoppable, one line per weapon (the granted mark and aura
         // say theirs below). Same three shapes and wording; below EPOCH_73_V36 `own` is 0, so only the first shape can occur.
         if p.unstoppable {
-            let rest = m - own;
+            let rest = m - own - plus;
             let fold = if own >= 0 {
                 (rest < 0).then(|| "Unstoppable: negative to-hit modifiers ignored".to_string())
             } else if rest >= 0 {
@@ -2506,7 +2512,7 @@ pub(crate) fn resolve_volley_with_pick_label(
                 say_rule(tray, "unstoppable_fold", att.side, || text);
             }
         }
-        if (p.unstoppable || att.unstoppable_mark || att.unstoppable_aura) && m - own < 0 {
+        if (p.unstoppable || att.unstoppable_mark || att.unstoppable_aura) && m - own - plus < 0 {
             if att.unstoppable_mark {
                 out.log.push(format!(
                     "Unstoppable: {} — negative to-hit modifiers ignored (once)", sh.owner));
@@ -2519,7 +2525,7 @@ pub(crate) fn resolve_volley_with_pick_label(
                 out.log.push(format!(
                     "Unstoppable: {} — negative to-hit modifiers ignored (aura)", sh.owner));
             }
-            m = own;
+            m = own + plus;
         }
         if unit_of_one {
             let own_stealth = (td_own.is_some() && stealth != def.stealth).then_some(stealth);
@@ -3017,7 +3023,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             // SEAM 4 step 2 (epoch 7) — Piercing Debuff's "loses AP(+1) when
             // attacking": the DEBUFFED unit's own volley rides `ap_mod` one
             // lower, floored like every AP sum by save_target's `max(0)`.
-            + att.ap_mod;
+            + live_ap_mod(p, att, att.unstoppable_aura);
         // Wave 2 — the "AP(+1) when shooting" mark's flat AP, off its
         // epoch-gated Ctx leg (`sim::ctx_live`).
         if att.pierce_shooting_grant {
@@ -3093,7 +3099,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             }
         }
         say_growth_ap(tray, att, sh.owner);
-        say_spell_ap(tray, att, sh.owner);
+        say_spell_ap(tray, p, att, sh.owner, att.unstoppable_aura);
         let normal = hits - ap4;
         // SHO-18 (rules 3.6): a Shred ALIAS fires only from a shot over 9".
         let shred_alias_fires = shred_alias_dice
@@ -3571,6 +3577,7 @@ fn melee_hit_target(
     // EPOCH_73_V36 — the volley's own-rules split, melee twin; 0 below 73 = one clamp on the sum.
     let charge_bonus = if charging { att.melee_hit_bonus_charge } else { 0 };
     let own = if att.v36_rules { uf_hit + att.melee_hit_bonus + charge_bonus + grounded_precision_mod(att) + growth } else { 0 };
+    let own = own + friendly_hit_plus(att, def);
     if (p.unstoppable || att.unstoppable_mark) && m - own < 0 {
         return (fold_hit(def.modifier_sum, base, own).0, att.unstoppable_mark);
     }
@@ -4221,7 +4228,7 @@ pub fn resolve_melee_leg_wipe(
                 // SEAM 4 step 2 (epoch 7) — the same `ap_mod` net's melee
                 // half; the charging/assault leg is this fold's own sum (the
                 // pierce-assault site below is the CONDITIONAL family).
-                + sh.att.ap_mod
+                + live_ap_mod(p, sh.att, false)
                 + if charging && (p.thrust || sh.att.thrust_grant) { THRUST_AP_BONUS } else { 0 }
                 + if sh.att.pierce_melee_grant { 1 } else { 0 };
             // Rung I — the melee half of the same `cond_ap` fold, same
@@ -4272,7 +4279,7 @@ pub fn resolve_melee_leg_wipe(
                 }
             }
             say_growth_ap(tray, sh.att, sh.owner);
-            say_spell_ap(tray, sh.att, sh.owner);
+            say_spell_ap(tray, p, sh.att, sh.owner, false);
             // 1 = the base shred window — melee NEVER widens: the Shred
             // Boost's charge half needs a pre-charge gap this port never
             // measured (see the NOT-PORTED list on resolve_melee_with_tray).
@@ -4595,6 +4602,24 @@ fn say_takedown_pick(
 fn takedown_pick_line(p: &ShootProfile, def_owner: &str) -> String {
     let rule = if p.takedown_rule.is_empty() { "Takedown" } else { p.takedown_rule.as_str() };
     format!("{rule} ({}): targets the most valuable model in {def_owner} — resolved as a unit of [1]", p.name)
+}
+
+/// The AP the live records on the attacker give weapon `p`. From `EPOCH_199_MARK_GRANTS` an Unstoppable weapon ignores the
+/// penalties (Piercing Debuff) and keeps the bonuses. Fortified still counts: we read it as a change to the hits the target
+/// takes, not to the weapon; the rulebook does not settle that in so many words.
+fn live_ap_mod(p: &ShootProfile, att: &Ctx, aura: bool) -> i64 {
+    let unstoppable = p.unstoppable || att.unstoppable_mark || aura;
+    if unstoppable && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { att.ap_mod - att.ap_minus } else { att.ap_mod }
+}
+
+/// The bonuses to hit an attack gets from tokens, marks, spells and Precision Feat. Unstoppable ignores penalties only
+/// (GF Core Rules v3.6.1), so from `EPOCH_199_MARK_GRANTS` they stand beside the attacker's own rules; before, a bonus and a
+/// penalty cancelled out first and the bonus was lost.
+fn friendly_hit_plus(att: &Ctx, def: &Ctx) -> i64 {
+    if !rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return 0;
+    }
+    att.hit_plus() + def.vs_hit_mod - def.vs_hit_minus + att.feat_hit_bonus
 }
 
 /// Precision Frenzy and Precision Growth (army books v3.6.1) name no kind of attack for their +1 to hit, so from

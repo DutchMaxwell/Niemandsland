@@ -570,6 +570,9 @@ pub struct Ctx {
     /// `sim::ctx_live` sums `VsTarget` for the target and `melee` — the net every unit
     /// attacking THIS one gets (`beneficiary: "attackers"`).
     pub vs_hit_mod: i64,
+    /// The penalties alone inside `hit_mod` and `vs_hit_mod` (0 or less), for Unstoppable (`dice::friendly_hit_plus`).
+    pub hit_minus: i64,
+    pub vs_hit_minus: i64,
     /// Shooting log labels for the two live hit sums, including the target's Vengeance tokens.
     pub hit_note: &'static str,
     pub vs_hit_note: &'static str,
@@ -579,6 +582,8 @@ pub struct Ctx {
     /// the same `max(0)` every AP sum already rides. Piercing Debuff ("loses
     /// AP(+1) when attacking") lands here as -1. ZERO on every `ctx_of`.
     pub ap_mod: i64,
+    /// The penalties alone inside `ap_mod` (0 or less), for Unstoppable (`dice::live_ap_mod`).
+    pub ap_minus: i64,
     /// SEAM 4 step 2 (epoch 7) — the ledger's DEFENDER-side rung delta: the
     /// net of the record knobs `def_mod` (Defense Buff) and `defense_mod`
     /// (Defense Debuff), both of whose texts say "+/-X to defense rolls" — a
@@ -896,6 +901,18 @@ pub struct Ctx {
 pub const DEF_FLOOR_SUMMED: i64 = i64::MIN / 4;
 
 impl Ctx {
+    /// Adds `n` to `hit_mod`. A penalty is also kept as one, so Unstoppable can tell it from a lost bonus.
+    pub(crate) fn add_hit_mod(&mut self, n: i64) {
+        self.hit_mod += n;
+        self.hit_minus += n.min(0);
+    }
+
+    /// The bonuses inside `hit_mod`, which an Unstoppable weapon keeps from `EPOCH_199_MARK_GRANTS` (0 before). A context
+    /// that knows only the net value has no bonus when the net is a penalty.
+    pub(crate) fn hit_plus(&self) -> i64 {
+        if rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { (self.hit_mod - self.hit_minus).max(0) } else { 0 }
+    }
+
     /// Army-book edition 3.6.1 (`acts::EPOCH_110_EDITION_361`): the defensive army rules hold "as long as they haven't
     /// activated and moved during their activation this round" instead of "when shot/charged from over 9"/6" away" - ONE
     /// source for that test: the unit's last move made during its OWN activation (`act_moved_round`, lead ruling R2: a
@@ -4792,9 +4809,12 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         tag_hit_note: 0,
         hit_mod: 0,
         vs_hit_mod: 0,
+        hit_minus: 0,
+        vs_hit_minus: 0,
         hit_note: "",
         vs_hit_note: "",
         ap_mod: 0,
+        ap_minus: 0,
         defense_mod: 0,
         melee_hit_bonus,
         melee_hit_bonus_charge,

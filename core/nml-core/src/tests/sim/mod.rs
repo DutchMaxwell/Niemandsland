@@ -1834,6 +1834,7 @@ mod grounded_speed;
 mod teleport;
 mod revive_spot;
 mod attack_markers_199;
+mod unstoppable_199;
 mod spot_markers_choice;
 mod spot_target_choice;
 mod tag_target_choice;
