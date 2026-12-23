@@ -13620,7 +13620,7 @@ func _on_movement_cap_pressed(mode: int) -> void:
 	if gu != null and object_manager._is_dragging:
 		_update_movement_cap_display()   # one-core P3 step 33, O11 (a): a press during a drag is ignored
 		return
-	if gu != null and CoreActivation.has_moved(self, gu):   # step 33: a switch after a model moved resets, after a yes
+	if gu != null and CoreActivation.has_moved(self, gu, CoreActivation.back_rows(gu)):   # step 33: a switch after a model moved resets, after a yes
 		var ok: bool = await _solo_ask("Change movement mode?",
 			"Changing the movement mode puts %s back where it started this activation. Continue?" % gu.get_name(),
 			"Reset and switch", "Keep")
