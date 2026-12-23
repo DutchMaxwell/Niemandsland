@@ -10,6 +10,7 @@ const SPELLS := {"gf": ["human_inquisition", "Shock Speed"], "gff": ["human_inqu
 var _t: SkirmishTable
 var _seer: GameUnit
 var _mover: GameUnit
+var _foe: GameUnit
 
 
 func after_test() -> void:
@@ -25,7 +26,7 @@ func _ready_seer(sys: String, seat: String, cast: bool, joined := false) -> void
 	if seat == "G":
 		_t.net.is_host = false
 	_seer = _t.unit(sys, 1, "Seer", 1, 3, -20.0, 0.0, {}, ["Caster(2)"])
-	_t.unit(sys, 2, "Foe", 1, 3, 28.0, 0.0)
+	_foe = _t.unit(sys, 2, "Foe", 1, 3, 28.0, 0.0)
 	_seer.unit_properties["faction_folder"] = SPELLS[sys][0]
 	_seer.casts_current = int(SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1])["threshold"])   # none left to boost with
 	_mover = _seer
@@ -100,6 +101,8 @@ func test_a_speed_spell_after_the_move_waits_for_the_next_one(sys: String, seat:
 	assert_int(_speed_records()).override_failure_message(log).is_equal(1)
 	if seat != "H":
 		return
+	assert_bool(await _t.start(_foe)).is_true()   # the other side has its turn, so player 1 opens the next round
+	await _t.end(_foe)
 	await _t.main._do_next_round(1)
 	assert_bool(await _t.start(_seer)).is_true()
 	assert_float(await _moved(7.5, CoreActivation.CAP_ADVANCE)).override_failure_message("\n".join(_t.lines)).is_equal_approx(7.5, 0.2)
