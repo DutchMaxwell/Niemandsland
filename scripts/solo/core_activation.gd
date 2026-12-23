@@ -3866,6 +3866,11 @@ static func _land_buffs(main, gu: GameUnit, d: Dictionary) -> void:
 			spend.append(hit[0])
 			pool.erase(hit[0])   # equal records are interchangeable: the next entry takes the next one
 	main._solo_spend_records(gu, spend)
+	# A lent rule for the move after a volley stays until its player has taken that move (role "offered"), the unit starts again or the round ends (both the core's).
+	for rd in pool.filter(func(r: Dictionary) -> bool: return d.get("buffs_offered", []).has([str(r.get("spell", "")), str(r.get("scope", ""))])):
+		rd["offered"] = true
+		main._broadcast_spell_mods(gu)
+		main._solo_mirror_spell_state()
 
 
 ## Landing lane (PLAN H): the once-records the TABLE placed between the capture and the core's call are not on the board the core

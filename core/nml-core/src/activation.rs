@@ -2179,6 +2179,9 @@ pub struct UnitDelta {
     /// the once records this activation's own casts placed and its spends took (never in `before`), in placement order. Records the
     /// core ADDED any other way (a pre-attack placement) are not carried.
     pub buffs_spent: Vec<(String, String)>,
+    /// The lent rules for the move after a volley that this unit's player may now make (`State::step_offered`), as in `buffs_spent`.
+    /// `land_delta` marks the matching table records; the table asks for the role "offered" when the offer ends.
+    pub buffs_offered: Vec<(String, String)>,
     /// CC-8c: the spell names of the buff / debuff effects this activation's casts landed on this unit and that it still holds at
     /// the end (the table's `_solo_place_spell_tokens` names), in placement order; a record placed and spent by the same
     /// activation is in `buffs_spent` only (no news for the table: it lands the effect itself and spends it). Report only:
@@ -2391,9 +2394,10 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
         let pools_changed = pools_of(before, u) != pools_of(after, u);
         let beat_buffs_left = beat_buffs_left_of(after, u);
         let teleport_used = after.beat_teleported == Some(u);
+        let offered: Vec<_> = after.step_offered.iter().filter(|o| o.0 == u && o.2).map(|(_, r, _)| (r.name.to_string(), r.scope.to_string())).collect();
         if b != a || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
             || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u] || before.lends[u] != after.lends[u]
-            || stamps_changed || pools_changed
+            || stamps_changed || pools_changed || !offered.is_empty()
             || before.versatile_pick_mode[u] != after.versatile_pick_mode[u]
             || before.feats_used[u] != after.feats_used[u]
             || before.limited_used[u] != after.limited_used[u]
@@ -2441,6 +2445,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
                 piercing_tag_persistent: after.piercing_tag_persistent[u],
                 surprise_attack_used: after.surprise_attack_used[u],
                 buffs_spent: spent_buffs(&before.buffs[u], after, u),
+                buffs_offered: offered.clone(),
                 buffs_gained: cast_gained_of(after, u).map(|r| r.name.to_string()).collect(),
                 marks_left: marks_left(&before.buffs[u], after, u),
                 beat_buffs_left,

@@ -287,6 +287,9 @@ pub(crate) struct PlainBuff {
     pub(crate) beneficiary: String,
     #[serde(default)]
     pub(crate) duration: String,
+    /// `offered` — the table's mark on a lent rule whose move the core left to the unit's player (`State::step_offered`).
+    #[serde(default)]
+    pub(crate) offered: bool,
 }
 
 impl PlainBuff {
@@ -1193,7 +1196,7 @@ pub(crate) fn state_of(
         charge_no_difficult: Vec::with_capacity(n),
         charge_probe_r: Vec::with_capacity(n),
         buffs: vec![Vec::new(); n],
-        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
+        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), casualty_f32: false,
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
         dash_round: vec![-1; n],
@@ -1370,6 +1373,7 @@ pub fn fold_ledger(
     ambush_arrived_round: i64,
 ) {
     st.buffs[ui].extend(ledger_buffs(ledger, rules_epoch));
+    st.step_offered.extend(ledger.buffs.iter().filter(|b| b.offered).map(|b| (ui, b.to_live_mod(rules_epoch), false)));
     st.hit_and_run_round[ui] = ledger.hit_and_run_round;
     st.dash_round[ui] = ledger.dash_round;
     st.delayed_action_round[ui] = ledger.delayed_action_round;
