@@ -60,7 +60,10 @@ func _assert_the_loaded_game_lands_by_the_book() -> void:
 	assert_int(_t.count("Mine stays where it is - the step would not be legal (overlap)")).is_equal(1)
 
 
-func test_a_computer_charge_ends_with_its_table() -> void:
+## "leave": the player goes to the menu in the middle of the charge. Its table is freed, so the charge never wakes up again to end
+## by itself, and the next game starts without it.
+@warning_ignore("unused_parameter")
+func test_a_computer_charge_ends_with_its_table(how: String, test_parameters := [["load"], ["leave"]]) -> void:
 	await _table("S")
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
 	await _t.end(_unit("Mine"))
@@ -68,7 +71,11 @@ func test_a_computer_charge_ends_with_its_table() -> void:
 	while _t.count("Foe charges Mine") == 0 and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
 	assert_int(_t.count("Foe charges Mine")).override_failure_message("\n".join(_t.lines)).is_equal(1)
-	await SoloHarness.load_file(_t.main, SAVE)
+	if how == "load":
+		await SoloHarness.load_file(_t.main, SAVE)
+	else:
+		_t.teardown()
+		await _table("S")
 	await E2EBoot.settle(get_tree())
 	await _assert_the_loaded_game_lands_by_the_book()
 
