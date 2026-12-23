@@ -83,7 +83,15 @@ func test_accept_is_remembered_and_uses_hero_quality() -> void:
 	await Boot.settle(get_tree())
 
 
-func test_guest_decline_also_sets_the_peers_morale_target(coop: bool, test_parameters := [[false], [true]]) -> void:
+func test_guest_decline_sets_the_peers_morale_target_in_automatic_play() -> void:
+	await _guest_declines(false)
+
+
+func test_guest_decline_sets_the_peers_morale_target_in_coop() -> void:
+	await _guest_declines(true)
+
+
+func _guest_declines(coop: bool) -> void:
 	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
 	net.army_manager = _main.opr_army_manager
 	var original: Node = _main.network_manager
