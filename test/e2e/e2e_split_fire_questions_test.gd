@@ -122,6 +122,8 @@ func test_one_target_asks_once() -> void:
 ## and every save fails.
 func _fire_online(answer: Dictionary, swapped := false, picks := {}) -> Array:
 	_t.seat_guest(20.0)
+	if not picks.is_empty():
+		SoloHarness.instant(_t.main, false)   # a batch picks by itself; it is on again after the last click
 	assert_bool(await _t.start(_att)).is_true()
 	var done := [false]
 	var go := func() -> void:
@@ -136,6 +138,7 @@ func _fire_online(answer: Dictionary, swapped := false, picks := {}) -> Array:
 		if picks.has(open) and not seen.has(open) and SoloHarness.click_model_pick(_t.main, open, picks[open]):
 			seen[open] = true
 			asked.append("pick %s %s" % [open.get_name(), _any_shot_fired()])
+			SoloHarness.instant(_t.main, picks.keys().all(func(u: GameUnit) -> bool: return seen.has(u)))
 		for f in _t.net.wire:
 			if str(f["t"]) != "request_roll" or seen.has(int(f["p"]["req"])):
 				continue
