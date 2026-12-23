@@ -1777,6 +1777,18 @@
      "max_targets": 4
     }
    },
+   "Disintegrate": {
+    "primitive": "Disintegrate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 2,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "since_epoch": 199
+   },
    "Enhanced Badlands Hunter": {
     "primitive": "Shred",
     "rated": false,
@@ -1879,6 +1891,18 @@
     "primitive": "Unpredictable Fighter",
     "rated": false,
     "book_version": "3.5.3"
+   },
+   "Vengeance": {
+    "primitive": "Vengeance",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "trigger": "on_destroyed",
+     "target": "destroyer",
+     "markers": "models_with_rule_at_star",
+     "hit_bonus_per_marker": 1
+    },
+    "since_epoch": 199
    }
   },
   "battle_brothers": {
@@ -2194,6 +2218,16 @@
      "grants": "Enhanced Berserker"
     },
     "since_epoch": 176
+   },
+   "Instinctive": {
+    "primitive": "Instinctive",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "force_closest_target": true,
+     "hit_bonus": 1
+    },
+    "since_epoch": 199
    },
    "Melee Evasion": {
     "primitive": "Melee Evasion",
@@ -3950,6 +3984,20 @@
      "needs_los": true,
      "uses_per_game": 1
     }
+   },
+   "Precision Tag": {
+    "primitive": "Utility Buff",
+    "rated": true,
+    "book_version": "3.6.1",
+    "params": {
+     "bonus": "per_removed_marker",
+     "markers": 1,
+     "range_in": 24,
+     "target": "enemy",
+     "needs_los": true,
+     "uses_per_game": 1
+    },
+    "since_epoch": 199
    },
    "Quick": {
     "primitive": "Quick",
@@ -6720,6 +6768,16 @@
     "params": {
      "hit_bonus": 1
     }
+   },
+   "Hazardous": {
+    "primitive": "Hazardous",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap": 4,
+     "self_wound_on_natural_hit_1": true
+    },
+    "since_epoch": 199
    },
    "Imprecise": {
     "primitive": "Shot Modifier",
@@ -13372,9 +13430,28 @@
      "target": "enemy",
      "vs_target": true
     }
+   },
+   "Vanguard": {
+    "primitive": "Vanguard",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "place_in": 9.0
+    },
+    "since_epoch": 199
    }
   },
   "shadow_leagues": {
+   "Ambush Re-Deployment": {
+    "primitive": "Ambush",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "re_reserve": true,
+     "uses_per_game": 1
+    },
+    "since_epoch": 199
+   },
    "Bane in Melee Aura": {
     "primitive": "Bane",
     "rated": false,
@@ -13591,6 +13668,16 @@
    }
   },
   "shortling_federations": {
+   "Destructive": {
+    "primitive": "Destructive",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "condition": "above_half_strength"
+    },
+    "since_epoch": 199
+   },
    "Enhanced Safety Gear": {
     "primitive": "Shielded",
     "rated": false,
@@ -16355,6 +16442,15 @@
       "lost_if_bearer_killed": true
      }
     }
+   },
+   "Lacerate": {
+    "primitive": "Lacerate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bypass_regen": false
+    },
+    "since_epoch": 199
    },
    "Protected": {
     "primitive": "Regeneration",
