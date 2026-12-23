@@ -3967,6 +3967,7 @@ func core_activation_start(gu: GameUnit) -> bool:
 	var host := _solo_combat_unit(gu)
 	var rean_before: Variant = host.unit_properties.get("reanimated_round") if host != null else null
 	var start_acted: bool = await begin_activation(gu)
+	if opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return true   # a load took the table away: nothing begins on the new one
 	if await TeleportLanding.offer(self, gu): start_acted = true
 	if not CoreActivation.open_session(self, gu, rean_before):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
@@ -13722,7 +13723,7 @@ func _on_movement_cap_pressed(mode: int) -> void:
 
 ## One-core P3 step 69: the card's End goes through the core first; true = the activation stays open (CoreActivation.end).
 func core_activation_end(gu: GameUnit) -> bool:
-	return await CoreActivation.end(self, gu)
+	return await CoreActivation.end(self, gu) or opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu   # a load took its table away
 
 
 ## One-core P3 step 35: the Cancel of `gu`'s open activation (the card's button, step 36).
