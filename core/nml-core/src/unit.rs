@@ -162,6 +162,7 @@ pub struct Ctx {
     /// Army books 3.6.1 (from `EPOCH_110_EDITION_361`): the unit carries an Enhanced form of the Valiant family (Enhanced
     /// Valiant / Hold the Line / Hive Bond: "always +1 ... instead of only while not moved"), so a move never takes the share out.
     pub valiant_always: bool,
+    pub banner_and_hold: bool,
     /// `EPOCH_75_TABLE_FIXES`: the "Bravery Aura" share of `morale_bonus`, stamp-only; it has no
     /// shooting/melee qualifier, so a test any other rule forced keeps it (main.gd's cause branch).
     pub bravery_bonus: i64,
@@ -381,6 +382,7 @@ pub struct Ctx {
     /// `ctx_for` (static carriers) plus `sim::ctx_live` (granted names and
     /// the terrain clause on the live in_cover answer).
     pub shielded_alias: ShieldedAlias,
+    pub grounded_defense: bool,
     /// Sweep E row `Defense` (`acts::EPOCH_54_DEFENSE_RATING`) — the rating
     /// kind's own number, STAMP-ONLY like `morale_rating`: the +1 kinds and
     /// the literal keep 0 and the fold reads `Ctx::shielded_bonus`'s
@@ -1039,6 +1041,7 @@ impl Ctx {
         // it they drop too. Fortified (an AP rule) and the ignore rolls still need a living carrier, as the table reads them per hit.
         let base = if rule_on(self.rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH) { *self } else { Ctx {
             guarded: d.guarded, guarded_name: d.guarded_name,
+            grounded_defense: d.grounded_defense,
             shielded: d.shielded, shielded_note: d.shielded_note, shielded_alias: d.shielded_alias, shielded_rating: d.shielded_rating,
             ..*self
         } };
@@ -1117,6 +1120,7 @@ impl Ctx {
         }
         match self.shielded_alias {
             ShieldedAlias::DefenseRating => self.shielded_rating,
+            ShieldedAlias::None if self.grounded_defense && self.in_cover => SHIELDED_DEFENSE_BONUS + 1,
             _ => SHIELDED_DEFENSE_BONUS,
         }
     }
@@ -1270,6 +1274,7 @@ pub struct ShootProfile {
     /// e.g. Warbound) both pay on each unmodified 1 - two rules, so they stack. False below the epoch, for a weapon
     /// without its own Shred, and for the unit rule "Shred" itself (the same rule).
     pub shred_stacks: bool,
+    pub shred_aura: bool,
     /// The Shred Boost's widened save-fail window top face (unit.rs::stamp's
     /// arm 6b: `save_fail_max` / `extra_wound_save_low` off the carried Boost
     /// entry, stamped only when the model also carries its `upgrades` base
@@ -1515,6 +1520,7 @@ impl ShootProfile {
             && self.destructive == o.destructive
             && self.shred == o.shred
             && self.shred_alias == o.shred_alias
+            && self.shred_aura == o.shred_aura
             && self.indirect == o.indirect
             && self.indirect_alias == o.indirect_alias
             && self.ignores_cover_alias == o.ignores_cover_alias
@@ -3424,7 +3430,18 @@ fn banner_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (i64
         let (r, b) = banner_bonus_of(reg, p, hero, rules_epoch);
         (rest, bravery) = (rest.max(r), bravery.max(b));
     }
+    if banner_and_hold(reg, p, rules_epoch) {
+        rest += BANNER_MORALE_BONUS;
+    }
     (rest, bravery)
+}
+
+fn banner_and_hold(reg: &mut Registries, p: &Profile, epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && ["Banner", "Hold the Line"].iter().all(|n| {
+            reg.rules_for(&p.game_system).has_primitive(&p.faction_folder, n)
+                && std::iter::once(&p.special_rules).chain(&p.attached_hero_rules).any(|r| has_special_rule(r, n))
+        })
 }
 
 /// `EPOCH_75_TABLE_FIXES` — main.gd's cause branch: the best "Bravery Aura" entry (Banner
@@ -4601,6 +4618,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         morale_bonus,
         morale_rating,
         valiant_bonus,
+        banner_and_hold: banner_and_hold(reg, p, rules_epoch),
         valiant_always: rule_on(rules_epoch, crate::acts::EPOCH_110_EDITION_361)
             && ["Enhanced Valiant", "Enhanced Hold the Line", "Enhanced Hive Bond"].iter().any(|n| {
                 has_special_rule(&p.special_rules, n) && reg.rules_for(&p.game_system).lookup(&p.faction_folder, n).is_some()
@@ -4738,6 +4756,9 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
             !fortified_boost_name.is_empty() && !rule_on_all_models(p, fortified_boost_name),
             !fortified_alias_name.is_empty() && !rule_on_all_models(p, fortified_alias_name),
         ],
+        grounded_defense: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && rule_on_most_models(p, p.model_count.max(1), "Grounded Defense", false)
+            && unit_rule_active(reg, p, "Grounded Defense"),
         shielded_alias: shielded_alias.map_or(ShieldedAlias::None, |(a, _)| a),
         shielded_rating,
         // §2.4 — see the Ctx field's doc: the suppression rides a STAMPED
@@ -5117,6 +5138,14 @@ fn stamp(
                 .or_else(|| shred_hits.iter().find(|h| facet_applies(h.melee_only, h.shooting_only, sp.range)).map(|h| h.name.clone()))
                 .unwrap_or_default();
             sp.shred_announce = shred_announce.clone();
+            // The aura grants Shred even against a distant target. Warbound keeps its own closest-target gate.
+            sp.shred_aura = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && sp.range > 0
+                && shred_hits.iter().any(|h| h.name == "Warbound")
+                && shred_hits.iter().any(|h| matches!(h.name.as_str(), "Shred when Shooting" | "Shred when Shooting Aura"));
+            if sp.shred_aura {
+                sp.shred = true;
+                sp.shred_name = shred_enhanced.clone().unwrap_or_else(|| "Warbound".into());
+            }
             sp.shred_stacks = rule_on(rules_epoch, crate::acts::EPOCH_124_SHRED_STACKS) && sp.shred
                 && !sp.shred_name.is_empty() && !sp.shred_name.contains("Shred");
             trace_stamp(trace73, "shred", "Shred",
@@ -9750,6 +9779,7 @@ pub fn captured_morale(
     reg.set_rules_epoch(epoch);
     let split = rule_on(epoch, EPOCH_73_V36);
     let valiant = !split || table_on_most(host, heroes, "Valiant");
+    let (mut banner, mut hold) = (false, false);
     let mut best = (0, String::from("Banner"));
     let mut bravery = (0, String::new());
     let mut rating = 0;
@@ -9757,6 +9787,7 @@ pub fn captured_morale(
         let p = &member.p;
         // First source wins ties. Check the named Banner before this member's aliases.
         if unit_rule_active(reg, p, "Banner") {
+            banner = true;
             let bonus = unit_param_i(reg, p, "Banner", "morale_bonus", BANNER_MORALE_BONUS);
             if bonus > best.0 {
                 best = (bonus, String::from("Banner"));
@@ -9767,6 +9798,7 @@ pub fn captured_morale(
                 continue;
             }
             let bonus = table_param_i(&params, "morale_bonus").unwrap_or(0);
+            hold |= name == "Hold the Line";
             let source = if split && BRAVERY_FAMILY.contains(&name.as_str()) { &mut bravery } else { &mut best };
             if bonus > source.0 {
                 *source = (bonus, name);
@@ -9777,6 +9809,9 @@ pub fn captured_morale(
                 rating = rating.max(value);
             }
         }
+    }
+    if banner && hold && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        best = (best.0 + BANNER_MORALE_BONUS, "Banner + Hold the Line".into());
     }
     let name = match (best.0, bravery.0) {
         (_, 0) => best.1,

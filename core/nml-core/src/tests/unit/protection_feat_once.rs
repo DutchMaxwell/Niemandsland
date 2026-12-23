@@ -3,7 +3,7 @@ use super::*;
 /// #2613 — Protection Feat is once per game. A Protection Feat unit (real aof/saurians entry: Regeneration
 /// primitive, 5+, `uses_per_game` 1) takes two volleys in one game; from `EPOCH_75_TABLE_FIXES` the second one
 /// draws no Feat dice, at 74 both roll. The asserts read the roll record, never the faces.
-fn pf_unit(epoch: u32) -> (UnitStatic, crate::state::Profile) {
+pub(super) fn pf_unit(epoch: u32) -> (UnitStatic, crate::state::Profile) {
     let profile = crate::state::Profile {
         cost: 0,
         unit_id: "pf".into(), name: "Warriors".into(), quality: 3, defense: 3, tough: 1,
@@ -19,7 +19,7 @@ fn pf_unit(epoch: u32) -> (UnitStatic, crate::state::Profile) {
     (UnitStatic::build_for(&mut reg, &profile, epoch), profile)
 }
 
-fn pf_state(profile: crate::state::Profile) -> crate::state::State {
+pub(super) fn pf_state(profile: crate::state::Profile) -> crate::state::State {
     let plain = r#"{"round":0,"rounds_total":1,"units":{"pf":{"player":1,"alive":1,"activated":false,"shaken":false,"fatigued":false,"in_cover":false,"aircraft":false,"dormant":false,"dormant_models":0,"dormant_wounds":[],"casts":0,"morale_bonus":0,"ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":1.0,"positions":[[0.0,0.0,0.0]],"wounds":[1],"radii":[0.0254],"mods":{},"mods_base":{},"attached":[],"attached_to":""}}}"#;
     let mut index = std::collections::HashMap::new();
     index.insert("pf".to_string(), 0);

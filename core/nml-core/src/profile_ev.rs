@@ -52,6 +52,7 @@ fn attacker(att: &Fields, profile: &Fields, rules_epoch: u32) -> Ctx {
     Ctx {
         quality: int(att, "quality", 4),
         models: int(att, "models", 1),
+        target_closest: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && flag(att, "target_closest"),
         fatigued: flag(att, "fatigued"),
         // `AiEv.profile_ev` reads Furious off the weapon or the unit; the engine stamps only the unit.
         furious: flag(att, "furious") || flag(profile, "furious"),
@@ -145,6 +146,7 @@ fn weapon(profile: &Fields, def: &Ctx, dist_in: f64, rules_epoch: u32, cond_ap: 
     let melee = range <= 0;
     let shred = flag(profile, "shred");
     let shred_alias = shred && flag(profile, "shred_alias");
+    let shred_aura = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && flag(profile, "shred_aura");
     let bane = flag(profile, "bane");
     let (bane_condition, bane_threshold) = match profile.get("bane_condition") {
         Some(Value::Object(m)) => {
@@ -196,7 +198,8 @@ fn weapon(profile: &Fields, def: &Ctx, dist_in: f64, rules_epoch: u32, cond_ap: 
         surge_over_in: num(profile, "surge_over_in", 0.0),
         alias_gate: rule_on(rules_epoch, EPOCH_73_V36),
         // The table marks an alias-family Shred on top of `shred`; the engine keeps the two apart.
-        shred: shred && !shred_alias,
+        shred: shred && (!shred_alias || shred_aura),
+        shred_aura,
         shred_alias,
         on6_ap: int(profile, "on6_ap", 0),
         sergeant_attacks: int(profile, "sergeant_attacks", 0),

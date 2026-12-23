@@ -506,7 +506,11 @@ pub fn stamp_profile_tail(
             }
         }
     }
-    for (_, _, e) in rows(unit, "Shred", lookup) {
+    let shred = rows(unit, "Shred", lookup);
+    let pair = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && shred.iter().any(|(n, _, _)| n == "Warbound")
+        && shred.iter().any(|(n, _, _)| matches!(n.as_str(), "Shred when Shooting" | "Shred when Shooting Aura"));
+    for (_, _, e) in shred {
         for p in profiles.iter_mut() {
             if facet_applies(
                 e.param_b("melee_only"),
@@ -515,6 +519,9 @@ pub fn stamp_profile_tail(
             ) {
                 p.set("shred", Value::Bool(true));
                 p.set("shred_alias", Value::Bool(true));
+                if pair && p.int("range", 0) > 0 {
+                    p.set("shred_aura", Value::Bool(true));
+                }
             }
         }
     }
