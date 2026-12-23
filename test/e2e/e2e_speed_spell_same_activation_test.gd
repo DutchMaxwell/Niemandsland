@@ -21,7 +21,9 @@ func after_test() -> void:
 ## A caster of player 1 at x -20, an enemy far away. It activates, and casts on itself when `cast`; the die is a six.
 ## `seat`: "H" one table, "S" solo, "O" online as the host, "G" as the guest. `joined`: it is the Hero of a squad and casts on it.
 func _ready_seer(sys: String, seat: String, cast: bool, joined := false) -> void:
-	_t = await SkirmishTable.boot(self, seat)
+	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
+	if seat == "G":
+		_t.net.is_host = false
 	_seer = _t.unit(sys, 1, "Seer", 1, 3, -20.0, 0.0, {}, ["Caster(2)"])
 	_t.unit(sys, 2, "Foe", 1, 3, 28.0, 0.0)
 	_seer.unit_properties["faction_folder"] = SPELLS[sys][0]
