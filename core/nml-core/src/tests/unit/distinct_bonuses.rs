@@ -187,3 +187,84 @@ fn warbound_breaks_a_tie_between_two_equal_targets() {
         assert_eq!(best_shoot_from(&st, army, 0, &[[x, 0.0, 0.0]], &mut sc, t), Some(expected));
     }
 }
+
+fn joined_morale(system: &str, name: &str, count: i64, rule: &str, banner: bool) {
+    let faction = if banner { "human_empire" } else { "alien_hives" };
+    let mut reg = Registries::new(&repo_root());
+    for e in [198, 199] {
+        let (_, mut p) = carrier(e, system, faction, name, if banner { &["Banner"] } else { &[] });
+        p.model_count = count;
+        p.wounds_max = vec![1; count as usize];
+        let host = TableMember { p: p.clone(), alive: count };
+        let (_, hero) = carrier(e, system, faction, "Hero", &[rule]);
+        p.attached_hero_rules.push(hero.special_rules.clone());
+        let heroes = [TableMember { p: hero, alive: 1 }];
+        let us = UnitStatic::build_for(&mut reg, &p, e);
+        let mut st = pf_state(p.clone());
+        st.alive[0] = count;
+        st.morale_bonus[0] = capture_reads_for_epoch(&mut reg, &p, e).morale_bonus;
+        let mut tray = Tray::supplied(vec![vec![4]]);
+        let mut shot = crate::dice::ShootResult::default();
+        crate::sim::tray_morale_for(
+            &mut st,
+            std::slice::from_ref(&us),
+            0,
+            false,
+            false,
+            None,
+            crate::io::Seams { rules_epoch: e, ..Default::default() },
+            &mut tray,
+            &mut shot,
+            None,
+            None,
+        );
+        let share = i64::from(e < 199);
+        let bonus = share.max(i64::from(banner));
+        let table = captured_morale(&mut reg, &host, &heroes, e);
+        let live = table_unit_facts(&mut reg, &host, &heroes, false, e);
+        assert_eq!(
+            (shot.rolls[0].target, us.ctx.morale_bonus, us.ctx.valiant_bonus, table.0, live.valiant_bonus),
+            (5 - bonus, bonus, share, bonus, share),
+            "{system} {name} {e}"
+        );
+        if e == 199 {
+            assert_eq!(table.1, "Banner");
+            assert_eq!(us.morale_family, "Banner");
+            let lines = tray.all_lines();
+            assert!(!lines.iter().any(|l| l.text.contains(rule)), "{lines:?}");
+            assert_eq!(lines.iter().any(|l| l.text.starts_with("Banner:") && l.text.contains("gets +1")), banner);
+            let dead = TableMember { alive: 0, ..host };
+            assert_eq!(captured_morale(&mut reg, &dead, &heroes, e), (1, rule.into()));
+            assert_eq!(table_unit_facts(&mut reg, &dead, &heroes, false, e).valiant_bonus, 1);
+
+            // Reverse the carriers. The host outvotes the hero unless it is a single model.
+            p.special_rules.push(rule.into());
+            p.attached_hero_rules[0].clear();
+            let majority = UnitStatic::build_for(&mut reg, &p, e);
+            assert_eq!(majority.ctx.morale_bonus, i64::from(count > 1) + i64::from(banner));
+            assert_eq!(majority.ctx.valiant_bonus, i64::from(count > 1));
+        }
+    }
+}
+
+#[test]
+fn hive_bond_majority_spores() {
+    joined_morale("gf", "Spores", 5, "Hive Bond", false);
+}
+
+#[test]
+fn hive_bond_majority_firefight() {
+    joined_morale("gff", "Spores", 3, "Hive Bond", false);
+}
+
+#[test]
+fn hive_bond_majority_tie() {
+    joined_morale("gff", "Massive Spore", 1, "Hive Bond", false);
+}
+
+#[test]
+fn hold_the_line_majority_keeps_the_banner() {
+    for sys in ["aof", "aofs"] {
+        joined_morale(sys, "Infantrymen", 5, "Hold the Line", true);
+    }
+}
