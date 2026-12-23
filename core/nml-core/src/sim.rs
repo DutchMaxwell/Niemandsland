@@ -1788,11 +1788,7 @@ fn land_blast_spill(
             say_rule(tray, "blast", att.side, || line);
             shot.rolls.extend(r.rolls);
             shot.log.extend(r.log);
-            if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
-                && target_alive_before > 0 && combined_alive(next, nj, seams) == 0
-            {
-                credit_kill(statics, next, wiper, nj, seams, shot, tray);
-            }
+            credit_wipe(statics, next, wiper, nj, target_alive_before, seams, shot, tray);
             if took && !hit.iter().any(|h| h.0 == nj) {
                 hit.push((nj, before.0, before.1));
             }
@@ -1934,11 +1930,7 @@ pub(crate) fn tray_breath_attack(
     let left = land_beat_alloc(next, ti, &id, landed, seams, tray);
     land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, ti, before);
-    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
-        && target_alive_before > 0 && combined_alive(next, ti, seams) == 0
-    {
-        credit_kill(statics, next, si, ti, seams, shot, tray);
-    }
+    credit_wipe(statics, next, si, ti, target_alive_before, seams, shot, tray);
     if shooting_morale_trigger(next, statics, seams, ut, ti, alive_before, wounds_before) {
         land_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
     }
@@ -2493,11 +2485,7 @@ fn surprise_strike(
     let left = land_beat_alloc(next, best, &id, landed, seams, tray);
     land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
-    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
-        && target_alive_before > 0 && combined_alive(next, best, seams) == 0
-    {
-        credit_kill(statics, next, host, best, seams, shot, tray);
-    }
+    credit_wipe(statics, next, host, best, target_alive_before, seams, shot, tray);
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
         land_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
     }
@@ -2805,11 +2793,7 @@ pub(crate) fn tray_crossing_attack(
             let left = land_beat_alloc(next, target, &id, wounds, seams, tray);
             land_wounds_with(next, target, left, seams.tray_exact, seams.rules_epoch);
             land_chain_report(statics, next, tray, target, before);
-            if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
-                && target_alive_before > 0 && combined_alive(next, target, seams) == 0
-            {
-                credit_kill(statics, next, si, target, seams, shot, tray);
-            }
+            credit_wipe(statics, next, si, target, target_alive_before, seams, shot, tray);
         }
     }
 }
@@ -2969,11 +2953,7 @@ pub(crate) fn tray_strafing(
     let log_from = shot.log.len();
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
     say_scourge(tray, next.player[target], &shot.log[log_from..]);
-    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
-        && target_alive_before > 0 && combined_alive(next, target, seams) == 0
-    {
-        credit_kill(statics, next, si, target, seams, shot, tray);
-    }
+    credit_wipe(statics, next, si, target, target_alive_before, seams, shot, tray);
     if trigger {
         land_morale_for(next, statics, target, false, true, None, seams, tray, shot, Some(d), None);
     }
@@ -3048,11 +3028,7 @@ pub(crate) fn tray_storm_attack(
                 let left = land_beat_alloc(next, best, &id, landed, seams, tray);
                 land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
                 land_chain_report(statics, next, tray, best, before);
-                if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
-                    && target_alive_before > 0 && combined_alive(next, best, seams) == 0
-                {
-                    credit_kill(statics, next, si, best, seams, shot, tray);
-                }
+                credit_wipe(statics, next, si, best, target_alive_before, seams, shot, tray);
                 if shooting_morale_trigger(next, statics, seams, ut, best, alive_before, wounds_before) {
                     land_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
                 }
@@ -5696,11 +5672,7 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
             "{}: {} strikes while retreating — {} dice → {} wound{} on {} (no save)",
             spec.name, statics[next.roster.profile[bearer]].name, dice, w, if w == 1 { "" } else { "s" }, def_owner));
     }
-    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
-        && target_alive_before > 0 && combined_alive(next, ti, seams) == 0
-    {
-        credit_kill(statics, next, si, ti, seams, shot, tray);
-    }
+    credit_wipe(statics, next, si, ti, target_alive_before, seams, shot, tray);
 }
 /// The battle-log lines a solved move brings along (`MoveNotes::lines`: a regiment block's pivot), in both logs.
 fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, shot: &mut ShootResult) {
@@ -7631,6 +7603,21 @@ fn credit_kill(
     if rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) {
         vengeance_on_kill(statics, next, dead, wiper, shot, tray);
     }
+}
+
+/// Epoch-199 kill credit for one landing: credit `wiper` when `dead` was alive before it and is fully destroyed now.
+#[allow(clippy::too_many_arguments)] // the landing seam joins the caller's report args
+fn credit_wipe(
+    statics: &[UnitStatic], next: &mut State, wiper: usize, dead: usize, alive_before: i64,
+    seams: Seams, shot: &mut ShootResult, tray: &mut Tray,
+) -> bool {
+    if !(rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+        && alive_before > 0 && combined_alive(next, dead, seams) == 0)
+    {
+        return false;
+    }
+    credit_kill(statics, next, wiper, dead, seams, shot, tray);
+    true
 }
 
 /// Wave 4 follow-up (port-vengeance) — `_solo_vengeance_on_destroyed`
@@ -10884,13 +10871,8 @@ fn self_destruct_post_melee(
         let sd_id = format!("wound_alloc:{}:{}:melee:selfdestruct", next.key(ui), next.key(enemy));
         land_picked_or_auto(next, enemy, &sd_id, (landed, seams.tray_exact && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES)), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, enemy, before_enemy);
-        if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
-            && enemy_alive_before > 0 && combined_alive(next, enemy, seams) == 0
-            && combined_alive(next, ui, seams) > 0
-        {
-            credit_kill(statics, next, ui, enemy, seams, shot, tray);
-            credited = true;
-        }
+        credited |= combined_alive(next, ui, seams) > 0
+            && credit_wipe(statics, next, ui, enemy, enemy_alive_before, seams, shot, tray);
     }
     (true, credited)
 }
@@ -13430,11 +13412,7 @@ fn tray_spell_damage(
     let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
     land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
-    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
-        && target_alive_before > 0 && combined_alive(state, ti, seams) == 0
-    {
-        credit_kill(statics, state, host, ti, seams, shot, tray);
-    }
+    credit_wipe(statics, state, host, ti, target_alive_before, seams, shot, tray);
     finish_protection(statics, state, ti, def_incoming, seams.rules_epoch, &def, tray);
     if trigger_ones > 0 && hazardous {
         let per_one = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -17404,12 +17382,9 @@ fn resolve_with(
                             // Frenzy): main.gd:3228/9934 credit the shooter's
                             // own kill marker when this volley just fully
                             // destroyed its target.
-                            let fully_dead_g = if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) {
-                                combined_alive(&next, g.ti, seams) <= 0
-                            } else {
-                                next.alive[g.ti] <= 0
-                            };
-                            if alive_before_g > 0 && fully_dead_g {
+                            if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) {
+                                credit_wipe(statics, &mut next, si, g.ti, alive_before_g, seams, shot, tray);
+                            } else if alive_before_g > 0 && next.alive[g.ti] <= 0 {
                                 credit_kill(statics, &mut next, si, g.ti, seams, shot, tray);
                             }
                             // main.gd:3244 — the exchange spends its own
