@@ -9709,11 +9709,12 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
-	if not await CoreActivation.ground_test_before_cast(self, unit, member):
+	var stands: bool = await CoreActivation.ground_test(self, unit)
+	if stands and member.get_alive_count() == 0:
+		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
+	if not stands or member.get_alive_count() == 0:
 		CoreActivation.set_cast_pending(unit, false)
 		human_cast_resolved.emit(unit)
-		if CoreActivation.session_open(unit.unit_id) and SoloController.combined_alive(unit) == 0:
-			await radial_menu_controller.card_end_activation(unit)   # nobody is left: the activation ends, as after a shot
 		return
 	if targets.size() > 1:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
