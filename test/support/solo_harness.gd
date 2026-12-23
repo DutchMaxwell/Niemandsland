@@ -760,6 +760,10 @@ static func spell_token_count(main: Node, unit: GameUnit) -> int:
 	return held.filter(func(e: Dictionary) -> bool: return e["unit"] == unit).size()
 
 
+static func spend_records(main: Node, unit: GameUnit, spent: Array) -> void:
+	main._solo_spend_records(unit, spent)
+
+
 ## `unit`'s live records themselves, not a copy: for a fixture that builds a second record of one
 ## spell.
 static func live_spell_records(main: Node, unit: GameUnit) -> Array:

@@ -138,5 +138,18 @@ func test_the_spell_token_stays_while_a_second_record_of_it_stands() -> void:
 	assert_int(_named(u)).is_equal(0)
 
 
+## Two equal records: spending one of them leaves the other a lender.
+func test_the_equal_record_that_stays_still_lends() -> void:
+	var u := _unit("Grunts", 0.0)
+	_lend(u, "Battle Rage", "once")
+	var records := SoloHarness.live_spell_records(_main, u)
+	var copy := {"grants_rule": "Furious", "duration": "once", "spell": "Blessing"}
+	records.append(copy)
+	records.append(copy.duplicate())
+	SoloHarness.spend_records(_main, u, [records[2]])
+	_spend(u, "Battle Rage")
+	assert_int(_named(u)).override_failure_message("one Blessing stands: %s %s" % [u.get_special_rules(), records]).is_equal(1)
+
+
 func _tokens(u: GameUnit) -> int:
 	return SoloHarness.spell_token_count(_main, u)

@@ -6265,21 +6265,24 @@ func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 		gu.unit_properties["special_rules"] = rules
 
 
+## Records whose grant was revoked. Noted here and never on the record, which its caller may still hold.
+var _solo_ended_records: Array = []
+
 ## NML-006 — undo one record's rule grant (consumption/expiry): removes the exact suffix-marked
 ## string from exactly the units it was added to. A record still standing that lends the same rule
-## puts it straight back; the ended one is marked "gone" (every caller drops it), so it never does.
+## puts it straight back; an ended one is noted (every caller drops it), so it never does.
 func _solo_revoke_grant(rec: Dictionary) -> void:
 	var rule := str(rec.get("grants_rule", ""))
 	if rule.is_empty():
 		return
-	rec["gone"] = true
+	_solo_ended_records.append(rec)
 	for id in rec.get("granted_to", []):
 		var gu := instance_from_id(int(id)) as GameUnit
 		if gu != null and is_instance_valid(gu):
 			(gu.unit_properties.get("special_rules", []) as Array).erase(rule + SOLO_SPELL_GRANT_SUFFIX)
 			for u: GameUnit in _solo_joined_chain(gu):
 				for rd: Dictionary in _solo_spell_mods.get(u.get_instance_id(), []):
-					if not rd.has("gone") and str(rd.get("grants_rule", "")) == rule:
+					if str(rd.get("grants_rule", "")) == rule and not _solo_ended_records.any(func(e: Variant) -> bool: return is_same(e, rd)):
 						_solo_apply_grant(u, rd)
 
 
@@ -6360,8 +6363,8 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 	var regen: PackedInt64Array = _solo_defensive_grants(spent).regen
 	for i in spent.size():
 		var rd = spent[i]
-		records.erase(rd)
-		_solo_revoke_grant(rd as Dictionary)
+		var at := records.find(rd)   # of two equal records, the one that leaves is the one revoked
+		_solo_revoke_grant((records.pop_at(at) if at >= 0 else rd) as Dictionary)
 		var spell := str((rd as Dictionary).get("spell", ""))
 		var stands := records.any(func(r: Dictionary) -> bool: return str(r.get("spell", "")) == spell)   # the token carries the name
 		if radial_menu_controller != null and not stands:
