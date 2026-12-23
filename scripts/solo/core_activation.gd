@@ -6212,7 +6212,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 	var nodes: Array[Node3D] = []
 	var at: Array[Vector3] = []
 	var rot: Array[float] = []
-	for row in start_rows(gu):
+	for row in back_rows(gu):
 		nodes.append(row[0])
 		at.append(row[1])
 		rot.append(row[2])
@@ -6254,12 +6254,12 @@ static func moved_while_shaken(main, gu: GameUnit) -> bool:
 
 ## Step 33: whether a model of `gu` moved this activation: more than the table's drop floor (0.1") from its start, or an
 ## entry of this round in the unit's ledger.
-static func has_moved(main, gu: GameUnit) -> bool:
+static func has_moved(main, gu: GameUnit, rows: Array = []) -> bool:
 	var round_no: int = main.opr_army_manager.current_round
 	for e in main.move_trails.ledger.entries_for_unit(gu.unit_id):
 		if int(e.get("round", -1)) == round_no:
 			return true
-	for row in start_rows(gu):
+	for row in (start_rows(gu) if rows.is_empty() else rows):
 		var p: Vector3 = (row[0] as Node3D).global_position
 		if Vector2(p.x, p.z).distance_to(Vector2((row[1] as Vector3).x, (row[1] as Vector3).z)) * 39.3701 > 0.1:
 			return true
@@ -6276,6 +6276,24 @@ static func start_rows(gu: GameUnit) -> Array:
 		if m.is_alive and m.node != null and is_instance_valid(m.node):
 			out.append([m.node, s["start_pos"][i], float(s["start_rot"][i])])
 	return out
+
+
+## Where "Reset and switch" puts the models: their start, or - once the unit left its transport inside this activation -
+## the spots it left it on. The start itself stays: a shot and a charge still count the exit as this activation's move.
+static func back_rows(gu: GameUnit) -> Array:
+	var exit: Dictionary = (_sessions[gu.unit_id] as Dictionary).get("exit_spots", {})
+	return start_rows(gu).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], [row[1], row[2]]))
+
+
+## The unit just left its transport: remember where (the way back never ends on the army tray).
+static func note_exit(gu: GameUnit) -> void:
+	if not _sessions.has(gu.unit_id):
+		return
+	var spots := {}
+	for row in start_rows(gu):
+		var n: Node3D = row[0]
+		spots[n] = [n.global_position, n.rotation.y]
+	_sessions[gu.unit_id]["exit_spots"] = spots
 
 
 ## Closes every open session, and the next capture sends the game header again (a loaded game's units are not the
