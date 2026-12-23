@@ -839,6 +839,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 				if not main._solo_is_ai_unit(unit):
 					for ph in ["counter", "back", "retaliate", "deathstrike", "selfdestruct"]:
 						ids.append("wound_alloc:%s:%s:melee:%s" % [cg.unit_id, unit.unit_id, ph])
+				ids += _blast_spill_probes(main, unit, cg) + _blast_spill_probes(main, cg, unit)
 			if choice_enabled("takedown_model"):
 				if not main._solo_is_ai_unit(unit) and cg.get_alive_models().size() >= 2 and _takedown_weapon(unit):
 					ids.append("takedown_model:%s:%s:melee" % [unit.unit_id, cg.unit_id])
@@ -865,6 +866,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
 			ids.append("wound_alloc:%s:%s:%d" % [unit.unit_id, (target as GameUnit).unit_id, int(e.get("group", 0))])
+			ids += _blast_spill_probes(main, unit, target)
 		# Step 29c (D-29-R1): a human-owned skirmish target's owner places the even Blast split's remainder; the core asks
 		# only where a remainder has a choice, so the probe is unseen like the wound allocation's.
 		if choice_enabled("blast_split") and RulesRegistry.is_skirmish(target) and not main._solo_is_ai_unit(target):
@@ -1018,6 +1020,20 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 						if not seen.has(sid):
 							seen[sid] = true
 							ids.append(sid)
+	return ids
+
+
+## A skirmish Blast spill also lands on the target's side: each human owner picks their own unit's casualties
+## (`wound_alloc:<attacker>:<hit unit>:blast:<k>`, k counts the spills on that pair). A probe nothing reaches asks nothing.
+const BLAST_SPILL_IDS := 8   # more spills on one unit than an attacker and its heroes carry Blast weapons
+
+
+static func _blast_spill_probes(main, attacker: GameUnit, target: GameUnit) -> Array:
+	var ids: Array = []
+	if RulesRegistry.is_skirmish(target):
+		for gu: GameUnit in main.opr_army_manager.game_units.values():
+			if gu != target and not main._solo_is_ai_unit(gu) and gu.unit_properties.get("player_id") == target.unit_properties.get("player_id"):
+				ids += range(BLAST_SPILL_IDS).map(func(k: int) -> String: return "wound_alloc:%s:%s:blast:%d" % [attacker.unit_id, gu.unit_id, k])
 	return ids
 
 
