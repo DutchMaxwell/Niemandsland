@@ -67,7 +67,6 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"Hero: {} has no models left - {} is the unit now"#, "silent"),
     ("sim.rs", r#"Hero: {} has no models left - {} strikes back fo"#, "silent"),
     ("sim.rs", r#"Hero: {} is the unit now — shots from {} at {} a"#, "twin"),
-    ("sim.rs", r#"Hero: {} is the unit now — shots from {} at {} a"#, "twin"),
     ("sim.rs", r#"Hit & Run: {} stays put - not every model in the"#, "other"),
     ("sim.rs", r#"Infiltrating Precision Strike: {} gets +1 to hit"#, "other"),
     ("sim.rs", r#"Morale: {unit} takes wounds at half strength or "#, "twin"),
@@ -96,6 +95,4 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"{}: {} fails the morale test — Shaken"#, "other"),
     ("sim.rs", r#"{}: {} fails the morale test — Shaken, moved {:."#, "other"),
     ("sim.rs", r#"{}: {} is moved {:.0}\" in a straight line (away"#, "other"),
-    ("sim.rs", r#"{}: {} rolls a {} — enemies get AP(+1) against i"#, "other"),
-    ("sim.rs", r#"{}: {} rolls {} — weapons get AP(+1) until the e"#, "other"),
 ];

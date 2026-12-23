@@ -191,13 +191,23 @@ impl Tray {
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
     /// The supplied feed, if this tray has one.
     pub fn feed(&self) -> Option<&Feed> {
         self.feed.as_ref()
+    }
+
+    pub(crate) fn offer_split_takedown(&mut self, target: &str, model: TakedownModel) {
+        if let Some(feed) = &mut self.feed {
+            feed.split_takedown.push((target.to_owned(), model));
+        }
+    }
+
+    pub(crate) fn split_takedown(&self, target: &str) -> Option<TakedownModel> {
+        self.feed()?.split_takedown.iter().find(|(key, _)| key == target).map(|&(_, model)| model)
     }
 
     /// One-core P3: the player's own per-model end positions for this step's
@@ -697,9 +707,18 @@ pub type CastDebits = Vec<(String, i64)>;
 /// One row of `CastDebits` per planned cast in plan order.
 pub type CastPayments = Vec<CastDebits>;
 
+/// A host model by capture slot or a joined Hero by roster index.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TakedownModel {
+    Slot(usize),
+    Hero(usize),
+}
+
 /// Supplied faces for `Tray::supplied`.
 #[derive(Debug, Clone)]
 pub struct Feed {
+    /// Split fire keeps the named target key even when the order of the groups changes.
+    split_takedown: Vec<(String, TakedownModel)>,
     groups: Vec<Vec<u8>>,
     next: usize,
     /// First roll no group was supplied for: (index, faces it draws).
@@ -1007,6 +1026,8 @@ pub struct ShootResult {
     /// own shot only): the table wounds the firer there, ahead of the "fires" line. The sim lands them on the
     /// bearer (`sim::land_hazardous_self`, GF Goblin Reclaimers v3.6.1, Hazardous); below the gate they are ignored.
     pub hazardous_self: Vec<HazardousSelf>,
+    /// Hosts covered for a Hazardous attack. None groups split fire, Some(seq) groups one spell's targets.
+    pub hazardous_protected: Vec<(usize, Option<i64>)>,
     /// What the Counter half of a defender's attack spent on marker tokens, for the half that follows it (`sim::melee_markers`).
     pub counter_markers: Option<AttackMarkers>,
 }
@@ -3437,6 +3458,13 @@ pub(crate) fn ignore_batch(
     tray: &mut Tray,
     rolls: &mut Vec<Roll>,
 ) -> i64 {
+    ignore_with_protection(pool, bypass, joined, def, def_owner, tray, rolls).0
+}
+
+/// Return whether Protection Feat actually rolled. An earlier save may leave it unused.
+pub(crate) fn ignore_with_protection(
+    pool: i64, bypass: i64, joined: i64, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>,
+) -> (i64, bool) {
     let bypass = bypass.max(0);
     if pool.max(0) + bypass > 0 && !def.regen_note.is_empty() {
         say_rule(tray, "ignore", def.side, || format!("{def_owner} — {}", def.regen_note));
@@ -3465,8 +3493,10 @@ pub(crate) fn ignore_batch(
             // a bypass weapon at a group not named Regeneration: its wounds join the pool and the group still rolls them
             say_rule(tray, "ignore", def.side, || format!("{def_owner}: {joined} wound{} ignore only Regeneration — {} still rolls", if joined == 1 { "" } else { "s" }, display_ignore_name(name)));
         }
-        return bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
+        let left = bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
+        return (left, pool > 0 && def.regeneration && name == Feat::Protection.name());
     }
+    let mut rolled = false;
     // Keep every ordinary slot. The optional group joins after Regeneration,
     // when bypass wounds return and only wounds still needing a roll remain.
     let groups = || def.regen_groups.iter().copied().zip(def.regen_names).take(1)
@@ -3504,9 +3534,10 @@ pub(crate) fn ignore_batch(
                 continue;
             }
         }
+        rolled |= pool > 0 && name == Feat::Protection.name();
         pool = roll_ignore_group(pool, target, name, def, def_owner, tray, rolls);
     }
-    if joined { pool } else { pool + bypass }
+    (if joined { pool } else { pool + bypass }, rolled)
 }
 
 /// Block B13 — Retaliate(X)'s saves on the tray, `retaliate_saves_with_tray`
@@ -4063,8 +4094,8 @@ pub fn resolve_melee_leg_wipe(
                 say_rule(tray, "unstoppable", sh.att.side, || "Unstoppable: negative to-hit modifiers ignored".into());
             }
             if sh.att.versatile_latched
-                && charging
-                && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch))
+                && (sh.att.versatile_always
+                    || charging && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch)))
                 && (p.versatile_attack || sh.att.versatile_grant)
             {
                 if !sh.att.fatigued {

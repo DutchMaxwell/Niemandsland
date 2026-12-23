@@ -1539,18 +1539,23 @@ impl NmlCore {
         nml_core::round::round_start_beats(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32).iter().map(|b| GString::from(*b)).collect()
     }
 
-    /// One Growth Markers registry entry at the round sweep, without mutating its carrier.
+    /// One Growth Markers registry entry at the round sweep, without mutating its carrier. `flags` also names the `rule` and
+    /// gives the whole `unit` it is on (`AiEv.rules_view` of the host), for the rules that ask for most models.
     #[func]
     fn growth_round_award(&self, epoch: i64, opening: bool, flags: VarDictionary, params: VarDictionary, before: i64) -> VarDictionary {
-        use nml_core::round::{growth_round_award, GrowthCarrier};
+        use nml_core::round::{growth_needs_most, growth_round_award, GrowthCarrier};
         let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let rule = flags.get("rule").map_or(String::new(), |v| plain::text(&v));
+        let (host, heroes) = plain::rules_unit(&plain::sub_dict(&flags, "unit"));
+        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
         let carrier = GrowthCarrier {
+            minority: growth_needs_most(&rule, epoch)
+                && !nml_core::unit::table_rule_on(&host, &heroes, &rule, nml_core::unit::TableQuantifier::Most, epoch),
             alive: flag("alive"), reserve: flag("reserve"), attached: flag("attached"),
             shaken: flag("shaken"), host_shaken: flag("host_shaken"),
         };
         let per_round = plain::flag(&params.get("per_round").unwrap_or_default());
         let cap = params.get("max_markers").map_or(4, |v| plain::int(&v));
-        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
         let mut out = VarDictionary::new();
         if let Some((reason, after)) = growth_round_award(epoch, opening, carrier, per_round, before, cap) {
             out.set("reason", reason);
@@ -1749,8 +1754,10 @@ impl NmlCore {
             let slot = self.slab[i].as_ref().unwrap();
             nml_core::effect::step_effect_hits(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces, ch)
         };
-        let mut out = roundcall::effect_step_of(step, &self.slab[i].as_ref().unwrap().cap.state);
+        let slot = self.slab[i].as_ref().unwrap();
+        let mut out = roundcall::effect_step_of(step, &slot.cap.state);
         if let Some(st) = next_state {
+            out.set("delta", &actcall::delta_array(&slot.cap.state, &st, &slot.statics, seams.rules_epoch));
             let mut copy = self.copy_of(h).unwrap();
             copy.0.state = st;
             out.set("handle", self.push(Slot { cap: copy.0, statics: copy.1 }));
@@ -1798,7 +1805,10 @@ impl NmlCore {
         let state = &slot.cap.state;
         let Some(&ci) = state.roster.index.get(&caster.to_string()) else { return VarArray::new() };
         let rows = nml_core::sim::cast_payers(&slot.statics, state, ci, threshold, seams).unwrap_or_default();
-        rows.iter().map(|&(u, n)| varray![&GString::from(state.key(u)), n].to_variant()).collect()
+        rows.iter().enumerate().map(|(i, &(u, n))| {
+            let key = if i == 0 { state.key(u).to_string() } else { nml_core::sim::lender_key(&slot.statics, state, u) };
+            varray![&GString::from(&key), n].to_variant()
+        }).collect()
     }
 
     /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to
@@ -1931,9 +1941,10 @@ impl NmlCore {
         // the first activation, so a broken registry path is a `set_game_header`
         // failure and not a mid-game decline.
         let reg = self.reg.as_mut().unwrap();
-        let _ = self.scache.get(reg, &profiles);
+        let pcache = ProfileCache::for_game(Rc::clone(&profiles), reg, knobs.rules_epoch);
+        let _ = self.scache.get(reg, pcache.game());
         self.header = Some(GameHeader {
-            pcache: ProfileCache::new(Rc::clone(&profiles)),
+            pcache,
             profiles,
             terrain,
             knobs,
@@ -1997,7 +2008,7 @@ impl NmlCore {
         };
         let added = (joined.list.len() - h.profiles.list.len()) as i64;
         let joined = Rc::new(joined);
-        h.pcache = ProfileCache::new(Rc::clone(&joined));
+        h.pcache = ProfileCache::for_game(Rc::clone(&joined), self.reg.as_mut().unwrap(), h.knobs.rules_epoch);
         h.profiles = joined;
         h.keys.clear();
         h.roster = None;
@@ -2935,6 +2946,7 @@ impl NmlCore {
             "value" => nml_core::caster_tokens::value(rules, alive),
             "group" => group,
             "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive),
+            "lends" => nml_core::caster_tokens::lends_value(rules),
         }
     }
 
@@ -6509,10 +6521,10 @@ impl NmlCore {
         // Step 42e: the closure is kept only while the units' profiles (and the header epoch) are the ones it was built
         // from. A unit keeps its key when a spell grant adds or revokes a rule, a joined hero falls or a Caster Group loses
         // models - but its profile changes, and the next capture must read that one.
-        let (profiles, roster) = plain::build_roster(plain)?;
+        let (mut profiles, roster) = plain::build_roster(plain)?;
         let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
         if self.cache.statics.is_some() && self.cache.keys == keys && self.cache.epoch == epoch
-            && self.cache.profiles.as_ref().is_some_and(|p| p.list == profiles.list) {
+            && self.cache.profiles.as_ref().is_some_and(|p| p.list.starts_with(&profiles.list)) {
             return Ok(());
         }
         let root = self.root();
@@ -6520,6 +6532,7 @@ impl NmlCore {
             self.reg = Some(Registries::new(&root));
         }
         let reg = self.reg.as_mut().unwrap();
+        profiles.lend(&nml_core::mods::lent_by_spells(reg, &profiles, epoch));
         let statics: Vec<UnitStatic> = profiles.list.iter().map(|p| UnitStatic::build_for(reg, p, epoch)).collect();
         self.cache.keys = keys.to_vec();
         self.cache.epoch = epoch;

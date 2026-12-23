@@ -73,6 +73,7 @@
             dormant_models: vec![0; 4],
             dormant_wounds: vec![Vec::new(); 4],
             casts: vec![0; 4],
+            lends: vec![0; 4],
             morale_bonus: vec![0; 4],
             ambush_arrived_round: vec![-1; 4],
             earliest_arrival_round: vec![-1; 4],
@@ -1824,6 +1825,7 @@ mod fold_gate_fixture;
 mod great_banner;
 mod growth_bonus_score;
 mod growth_markers;
+mod half_is_not_most;
 mod growth_markers_epoch6;
 mod growth_place_pins;
 mod half_primitives;
@@ -1935,6 +1937,7 @@ mod closest_base_reach;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;
+mod self_wounds;
 mod surge_mark;
 mod mark_lines;
 mod mark_grants_199;
@@ -1965,6 +1968,7 @@ mod v36_g4r2_hero_spill;
 mod v36_g4r4_consolidation;
 mod v36_melee;
 mod v36_melee_rows;
+mod lent_rules;
 mod v361_buff_grants;
 mod v36_g4_c8b;
 mod v36_g4r4_banner_dead_host;
@@ -1990,6 +1994,7 @@ mod v36_g4r5_hostdead_shoot;
 mod v36_g4r5_primal_grant;
 mod v36_g4r5_versatile_def;
 mod versatile_modified_hit;
+mod versatile_strike_back;
 mod v36_g4r5_moved_sight_chain;
 mod v36_bg_03a;
 mod v36_bg_03a2;
@@ -2109,4 +2114,6 @@ mod unstoppable_range_cuts_193;
 mod mind_control_choice;
 mod spell_weapon_rules_361;
 mod spell_model_target;
+mod split_fire_once_rules;
+mod effect_hits_live_defense;
 mod blast_spill_owner_choice;

@@ -61,6 +61,10 @@ var casts_current: int = 0
 ## Points granted per round from Caster(X)
 var casts_per_round: int = 0
 
+## The accumulator tokens of a model with Caster(X) AND Spell Accumulator(X), as a payer of its own (key "<unit_id>+", the
+## rules core's name for it): only other friendly units' casters spend them. null for every other unit.
+var pool: GameUnit = null
+
 
 # ===== Model Access Methods =====
 
@@ -273,6 +277,7 @@ func is_attached() -> bool:
 func activate(round_number: int, via_coordinate: bool = false) -> void:
 	is_activated = true
 	activation_round = round_number
+	unit_properties.erase("exit_move_round")   # the exit counted for this activation only (Second Wind moves again)
 	if via_coordinate:
 		mark_activated_via_coordinate()
 
@@ -388,6 +393,15 @@ func initialize_caster_points() -> void:
 	casts_per_round = get_caster_value()
 	if casts_per_round > 0:
 		casts_current = casts_per_round
+	_open_pool(-1)
+
+
+## Opens the second pool when the rules core gives this unit one (`NmlCore.caster_tokens`: lends). `held` < 0: a full round's income.
+func _open_pool(held: int) -> void:
+	var income := int(_caster_tokens()["lends"])
+	if income > 0:
+		pool = GameUnit.from_dict({"unit_id": unit_id + "+", "unit_properties": {"name": get_name()},
+			"casts_per_round": income, "casts_current": income if held < 0 else held})
 
 
 ## The round-start refill, the rules core's number: a Caster Group resets to its living models, any other caster adds
@@ -397,6 +411,8 @@ func add_round_caster_points() -> void:
 	if bool(t["group"]):
 		casts_per_round = int(t["value"])
 	casts_current = int(t["refill"])
+	if pool != null:
+		pool.add_round_caster_points()
 	# Rules-must-log (DAT-16a): the refill is a rule effect, so it names the rule and the new
 	# token count. GameUnit is a RefCounted, so it writes through the live collector.
 	if bool(t["group"]) and BattleLog.live != null and casts_current > 0:
@@ -415,6 +431,7 @@ func spend_caster_points(amount: int) -> bool:
 ## Resets caster points to the per-round value (for game reset).
 func reset_caster_points() -> void:
 	casts_current = casts_per_round
+	_open_pool(-1)
 
 
 ## Sets caster points to a specific value (for manual adjustment).
@@ -475,6 +492,7 @@ func to_dict() -> Dictionary:
 		"is_shaken": is_shaken,
 		"casts_current": casts_current,
 		"casts_per_round": casts_per_round,
+		"lends": pool.casts_current if pool != null else 0,
 		"models": []
 	}
 
@@ -533,6 +551,7 @@ static func from_dict(data: Dictionary) -> GameUnit:
 	# Initialize caster points for old saves that don't have them
 	if unit.casts_per_round == 0 and unit.casts_current == 0:
 		unit.initialize_caster_points()
+	unit._open_pool(int(data.get("lends", -1)))
 
 	return unit
 

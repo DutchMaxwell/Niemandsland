@@ -21,11 +21,11 @@ func after_test() -> void:
 
 ## `side`'s Gunners fire the Rifle at Near and the `launcher` at Far, both of the other side, 12" away. Quality 2, no die shows a 1.
 ## `seat`: "H" one table, "S" solo, "O" online as the host, "G" as the guest.
-func _ready_shot(sys: String, seat: String, launcher := {}, far_models := 5, far_tough := 1, side := 1) -> void:
+func _ready_shot(sys: String, seat: String, launcher := {}, far_models := 5, far_tough := 1, side := 1, rules := []) -> void:
 	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
 	if seat == "G":
 		_t.net.is_host = false
-	_att = _t.unit(sys, side, "Gunners", 2, 1, 0.0, 0.0, RIFLE)
+	_att = _t.unit(sys, side, "Gunners", 2, 1, 0.0, 0.0, RIFLE, rules)
 	_att.unit_properties["quality"] = 2
 	var gun := OPRApiClient.OPRWeapon.new()
 	gun.name = "Launcher"
@@ -47,7 +47,8 @@ func _any_shot_fired() -> bool:
 	return _t.lines.any(func(l: String) -> bool: return " fires Rifle at " in l or " fires Launcher at " in l)
 
 
-## The declared shot; each marker window is answered with `take[target name]`. Returns [target name, a weapon had fired before] each.
+## The declared shot; each marker window is answered with `take[target name]`. Returns [target name, a weapon had fired before] each,
+## and "mode" for the Versatile choice (answered as recommended).
 ## `swapped`: Far is the target clicked first and Near the second one.
 func _fire(take: Dictionary, split := true, swapped := false) -> Array:
 	SoloHarness.instant(_t.main, false)   # the headless batch asks nothing
@@ -64,6 +65,9 @@ func _fire(take: Dictionary, split := true, swapped := false) -> Array:
 	var until := Time.get_ticks_msec() + 60000
 	while not done[0] and Time.get_ticks_msec() < until:
 		for card in _t.main.find_children("*", "PromptCard", true, false):
+			if (card as PromptCard).title == "Versatile Attack" and not seen.has(card.get_instance_id()):
+				seen[card.get_instance_id()] = ["mode", _any_shot_fired()]
+				(card as PromptCard).resolve(true)
 			if (card as PromptCard).title != "Spotted target!" or seen.has(card.get_instance_id()):
 				continue
 			var said := " ".join(card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
@@ -108,6 +112,19 @@ func test_swapped_targets_keep_their_own_answers(seat: String, test_parameters :
 	assert_int(int(_far.unit_properties.get("spot_markers", 0))).override_failure_message(_log()).is_equal(1)
 
 
+## Army books 3.6.1: Versatile Warrior pays against the closest enemy only. Far, the second target, is the closest one, so the choice
+## is asked before the dice at Near. With a third enemy closer than both (`closer`) there is nothing to choose.
+@warning_ignore("unused_parameter")
+func test_a_mode_against_the_closest_enemy_is_asked_before_any_die(sys: String, seat: String, closer: bool, test_parameters := [
+		["gf", "H", false], ["aof", "S", false], ["gff", "O", false], ["gf", "H", true]]) -> void:
+	await _ready_shot(sys, seat, {}, 5, 1, 1, ["Versatile Warrior"])
+	for model: ModelInstance in _near.models:   # well behind Far: within half an inch both would count as the closest
+		model.node.global_position.x += 4.0 * 0.0254
+	if closer:
+		_t.unit(sys, 2, "Closer", 1, 1, 6.0, 0.0)
+	assert_array(await _fire({})).override_failure_message(_log()).is_equal([] if closer else [["mode", false]])
+
+
 ## Guard: one target asks once, as before.
 func test_one_target_asks_once() -> void:
 	await _ready_shot("gf", "H")
@@ -118,8 +135,12 @@ func test_one_target_asks_once() -> void:
 
 ## Online the second target's owner (the guest) is asked, once, after the dice of its own target. `answer` maps a kind of question
 ## to the option; saves at Far fail, saves at Near hold. Returns the ids asked, in order.
-func _fire_online(answer: Dictionary, swapped := false) -> Array:
+## With `picks` (unit -> model) the shooter's owner clicks that model in each Takedown pick ("pick <unit> <a weapon had fired before>")
+## and every save fails.
+func _fire_online(answer: Dictionary, swapped := false, picks := {}) -> Array:
 	_t.seat_guest(20.0)
+	if not picks.is_empty():
+		SoloHarness.instant(_t.main, false)   # a batch picks by itself; it is on again after the last click
 	assert_bool(await _t.start(_att)).is_true()
 	var done := [false]
 	var go := func() -> void:
@@ -130,6 +151,11 @@ func _fire_online(answer: Dictionary, swapped := false) -> Array:
 	var asked: Array = []
 	var until := Time.get_ticks_msec() + 60000
 	while not done[0] and Time.get_ticks_msec() < until:
+		var open: GameUnit = _t.main._solo_model_pick.get("unit") if SoloHarness.model_pick_open(_t.main) else null
+		if picks.has(open) and not seen.has(open) and SoloHarness.click_model_pick(_t.main, open, picks[open]):
+			seen[open] = true
+			asked.append("pick %s %s" % [open.get_name(), _any_shot_fired()])
+			SoloHarness.instant(_t.main, picks.keys().all(func(u: GameUnit) -> bool: return seen.has(u)))
 		for f in _t.net.wire:
 			if str(f["t"]) != "request_roll" or seen.has(int(f["p"]["req"])):
 				continue
@@ -142,11 +168,23 @@ func _fire_online(answer: Dictionary, swapped := false) -> Array:
 					faces = [answer[id.get_slice(":", 0)]]
 			else:
 				faces.resize(int(f["p"]["count"]))
-				faces.fill(1 if str(f["p"]["unit"]) == _far.unit_id and str(f["p"]["kind"]) == "defense" else 6)
+				faces.fill(1 if str(f["p"]["kind"]) == "defense" and (str(f["p"]["unit"]) == _far.unit_id or not picks.is_empty()) else 6)
 			_t.answer_owner(int(f["p"]["req"]), faces)
 		await get_tree().process_frame
 	assert_bool(done[0]).override_failure_message(_log()).is_true()
 	return asked
+
+
+## Takedown on both weapons: one pick at each target, both before the first die, and each wound lands on the model clicked there.
+@warning_ignore("unused_parameter")
+func test_each_target_gets_its_own_takedown_pick(swapped: bool, order: Array, test_parameters := [[false, ["Near", "Far"]], [true, ["Far", "Near"]]]) -> void:
+	await _ready_shot("gf", "O", {"rules": ["Takedown"]}, 3, 3)
+	(_att.source_data as OPRApiClient.OPRUnit).weapons[0].special_rules.assign(["Takedown"])
+	var asked := await _fire_online({}, swapped, {_near: 3, _far: 1})
+	assert_array(asked).override_failure_message("%s\n%s" % [asked, _log()]).is_equal(order.map(func(who: String) -> String: return "pick %s false" % who))
+	var left := func(u: GameUnit) -> Array: return u.models.map(func(m: ModelInstance) -> int: return m.wounds_current)
+	assert_array(left.call(_near)).override_failure_message(_log()).is_equal([1, 1, 1, 0, 1])
+	assert_array(left.call(_far)).override_failure_message(_log()).is_equal([3, 2, 3])
 
 
 ## `group`: Far's number in the core, 1 as the second target and 0 with the targets swapped.
@@ -179,7 +217,13 @@ func test_the_second_targets_owner_decides_who_tests_morale() -> void:
 func test_the_player_answers_for_the_second_target_of_a_computer_unit() -> void:
 	await _ready_shot("gff", "S", {"rules": ["Blast(3)"]}, 2, 1, 2)
 	var mates := _t.unit("gff", 1, "Mates", 2, 1, 12.0, 8.0)
-	SoloHarness.instant(_t.main, false)
+	# Two shots hit Near, two saves, and the launcher hits. The dice roll at once and seeded; after the launcher's line the table
+	# leaves the headless batch, which asks nobody.
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 0, 0])).is_true()
+	var off_batch := func(_entry: Dictionary) -> void:
+		if _t.count("AI (Gunners): ") == 2:
+			SoloHarness.instant(_t.main, false)
+	_t.main.battle_log.entry_added.connect(off_batch)
 	var aim := [{"member": _att.get_name(), "weapon": "Rifle", "target": _near.unit_id},
 		{"member": _att.get_name(), "weapon": "Launcher", "target": _far.unit_id}]
 	var done := [false]
@@ -196,12 +240,13 @@ func test_the_player_answers_for_the_second_target_of_a_computer_unit() -> void:
 				asked[card.get_instance_id()] = true
 				(card as PromptCard).resolve(mates.unit_id)
 		await get_tree().process_frame
+	_t.main.battle_log.entry_added.disconnect(off_batch)
 	assert_int(asked.size()).override_failure_message(_log()).is_equal(1)
 	assert_int(_t.count("Blast(3): 1 hit -> 1 on Far, 2 on units within reach, 0 lost")).override_failure_message(_log()).is_equal(1)
 
 
 ## Split fire offers what two single shots offer, each under its own target, the second as the core's group 1. The number is the
-## target's place in the split, whichever target the intent names. No id twice. The Takedown pick is one, at the target the intent names.
+## target's place in the split, whichever target the intent names. No id twice.
 func test_a_split_offers_what_two_single_shots_offer() -> void:
 	await _ready_shot("gff", "H", {"rules": ["Takedown"]})
 	for u: GameUnit in [_near, _far]:
@@ -214,15 +259,13 @@ func test_a_split_offers_what_two_single_shots_offer() -> void:
 		return found
 	var pick := "takedown_model:%s:" % _att.unit_id
 	var want: Array = ids.call(_near, [])
-	assert_array(want).contains([pick + _near.unit_id])
 	for id: String in ids.call(_far, []):
 		var own := id.replace("%s:0" % _far.unit_id, "%s:1" % _far.unit_id) if id.begins_with("wound_alloc:%s:%s" % [_att.unit_id, _far.unit_id]) else id
-		if not want.has(own) and not own.begins_with(pick):
+		if not want.has(own):
 			want.append(own)
 	want.sort()
+	assert_array(want).contains([pick + _near.unit_id, pick + _far.unit_id])
 	assert_array(ids.call(_near, [_near, _far, _far])).is_equal(want)
 	for pool: String in POOLS:
 		assert_array(want).contains(["spot_markers:%s:%s%s" % [_att.unit_id, _far.unit_id, POOLS[pool]]])
-	var named_second: Array = want.map(func(id: String) -> String: return pick + _far.unit_id if id.begins_with(pick) else id)
-	named_second.sort()
-	assert_array(ids.call(_far, [_near, _far])).is_equal(named_second)
+	assert_array(ids.call(_far, [_near, _far])).is_equal(want)

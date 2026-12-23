@@ -34,6 +34,7 @@ use crate::acts::{
     EPOCH_56_GROUNDED_PROTECTION, EPOCH_58_PRECISION_DEBUFF, EPOCH_60_GROUNDED_STEALTH,
     EPOCH_61_PRECISION_MARKERS, EPOCH_65_MELEE_TRUTH, EPOCH_66_DISTANCE_TRUTH,
     EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES, EPOCH_166_BRACE_STACKS,
+    EPOCH_199_MARK_GRANTS,
 };
 use crate::combat::{
     armored_defense, BANNER_MORALE_BONUS, LONG_RANGE_IN, REGENERATION_TARGET, RESISTANCE_TARGET,
@@ -714,6 +715,9 @@ pub struct Ctx {
     /// SHO-19 / SHO-19b — the Versatile pick ignores the 9"/6" distance gate at
     /// `EPOCH_73_V36` (Versatile Expert, Enhanced Watchborn).
     pub versatile_no_gate: bool,
+    /// `EPOCH_199_MARK_GRANTS`: an Enhanced "it always gets either AP(+1) or +1 to hit" form, so the pick also holds
+    /// on a strike-back (`strike_back_pick::pick`). Versatile Expert picks "when this unit is activated": not this.
+    pub versatile_always: bool,
     /// Army books 3.6.1 (`"closest": true` on a carried Versatile Attack row's `next`: Versatile Warrior, Watchborn, Vinci
     /// Tech): the pick pays only against the closest enemy (`target_closest`) instead of over 9"/6" (`versatile_gate_open`).
     pub versatile_closest: bool,
@@ -1737,6 +1741,8 @@ pub struct UnitStatic {
     /// `get_caster_value()` (game_unit.gd:420) — the profile's `caster_value`
     /// IS that number.
     pub casts_per_round: i64,
+    /// `caster_tokens::lends_value`, from `EPOCH_199_MARK_GRANTS`.
+    pub lends_per_round: i64,
     /// Wave 4 follow-up (port-spell-accumulator) — the unit carries the
     /// battery rule ("Casters from other friendly units within 12\" may spend
     /// this model's accumulator tokens as if they were their own"), read BY
@@ -3960,6 +3966,12 @@ pub fn capture_reads_for_epoch(
     }
 }
 
+/// Enhanced forms share the spell target even when their movement restriction is lifted.
+pub(crate) fn warding_rule(name: &str) -> bool {
+    matches!(name, "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
+        | "Enhanced Warding" | "Enhanced Angelic Blessing")
+}
+
 /// `regen_targets` folds the wound-ignore thresholds, including block B10's
 /// Resistance leg (also read by `table_regen_target`): the Regeneration family's
 /// whole-unit rule ignores normal wounds on 6+, SPELL wounds on 2+. The
@@ -4142,11 +4154,7 @@ fn regen_targets(
             };
             // MOR-17a: the shared names read their 3.6 spell target (2+) from
             // their own key; below 73 the entry's recorded 4+ stands.
-            let gated = matches!(
-                n.as_str(),
-                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
-                    | "Enhanced Warding" | "Enhanced Angelic Blessing"
-            );
+            let gated = warding_rule(&n);
             let spell = if gated && rule_on(rules_epoch, EPOCH_73_V36) {
                 e.param_i("ignore_target_spell_v36", e.param_i("ignore_target_spell", normal))
             } else {
@@ -4476,17 +4484,23 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     // Wave 4 — "Machine-Fog Boost": the printed unconditional form of
     // Machine-Fog's own -1 (folds into `evasive`, below; the base entry's
     // conditional alias leg stands down so the two never stack).
-    let machine_fog_boost = rule_on(rules_epoch, EPOCH_6_TABLE_RULES)
-        && rule_on_all_models(p, "Machine-Fog") && rule_on_all_models(p, "Enhanced Machine-Fog");
+    // "If most models in this unit have ..." (army books 3.6.1) from `EPOCH_199_MARK_GRANTS`; every model below it.
+    let evasive_form = |base: &str, form: &str| [base, form].iter().all(|r| {
+        if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            rule_on_most_models(p, p.model_count.max(1), r, false)
+        } else {
+            rule_on_all_models(p, r)
+        }
+    });
+    let machine_fog_boost = rule_on(rules_epoch, EPOCH_6_TABLE_RULES) && evasive_form("Machine-Fog", "Enhanced Machine-Fog");
     // Wave 4 (rules-wave4-boostbases2) — "Empyrean Spirit Boost" is the
     // aof/ghostly_undead twin of the same shape: the printed unconditional
     // form of Empyrean Spirit's own -1 ("enemies attacking them always get -1
     // to hit"), its OWN Evasive-primitive entry, behind the FROZEN
     // `EPOCH_7_TABLE_RULES`. The base entry's conditional Stealth alias leg
     // stands down so the two never stack.
-    let empyrean_spirit_boost = rule_on(rules_epoch, EPOCH_7_TABLE_RULES)
-        && rule_on_all_models(p, "Empyrean Spirit")
-        && rule_on_all_models(p, "Enhanced Empyrean Spirit");
+    let empyrean_spirit_boost =
+        rule_on(rules_epoch, EPOCH_7_TABLE_RULES) && evasive_form("Empyrean Spirit", "Enhanced Empyrean Spirit");
     // The Boost that is the reason `evasive` is on, if any — the dice seams'
     // rules-must-log name ("" = none). Epoch 6 before epoch 7: a carrier can
     // only ever hold one of these two (different systems and factions).
@@ -4716,6 +4730,9 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     // EPOCH_96_PARITY_BATCH: Enhanced Vinci Tech on a Vinci Tech bearer makes the one pick "always".
     let versatile_no_gate = versatile_no_gate || (rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)
         && unit_rule_active(reg, p, "Enhanced Vinci Tech") && unit_rule_active(reg, p, "Vinci Tech"));
+    let versatile_always = versatile_no_gate && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && ["Enhanced Watchborn", "Enhanced Versatile Warrior", "Enhanced Exotic Gear", "Enhanced Vinci Tech"]
+            .iter().any(|n| unit_rule_active(reg, p, n));
     let versatile_closest = {
         let map = reg.rules_for(&p.game_system);
         p.special_rules.iter().chain(p.item_grants.iter()).any(|raw| {
@@ -4994,6 +5011,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         versatile_latched: false,
         versatile_defer: false,
         versatile_no_gate,
+        versatile_always,
         versatile_closest,
         pierce_shooting_grant: false,
         pierce_shooting_from: "",
@@ -8510,6 +8528,7 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     // 6"/12" OPR fallback, not zero.
     let (mut acc, mut hit) = (Bands { advance: 0.0, rush: 0.0, ..Default::default() }, false);
     let mut charge_delta = 0.0;
+    let charge_from_199 = rule_on(rules_epoch, EPOCH_199_MARK_GRANTS);
     for name in [
         "Agile",
         "Highborn",
@@ -8544,17 +8563,33 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         }
         let map = reg.rules_for(&p.game_system);
         if let Some(e) = map.lookup(&p.faction_folder, name) {
-            acc.advance += e.param_f("advance_mod", 0.0);
-            acc.rush += e.param_f("rush_mod", e.param_f("charge_mod", 0.0));
+            let adv = e.param_f("advance_mod", 0.0);
+            let rsh = if charge_from_199 {
+                e.param_f("rush_mod", 0.0)
+            } else {
+                e.param_f("rush_mod", e.param_f("charge_mod", 0.0))
+            };
+            acc.advance += adv;
+            acc.rush += rsh;
+            if charge_from_199 {
+                if let Some(c) = e.params.get("charge_mod").and_then(|v| v.as_f64()) {
+                    charge_delta += c - rsh;
+                }
+            }
             hit = true;
             if wave3_alias(name) {
+                let charge = if charge_from_199 {
+                    e.param_f("charge_mod", e.param_f("rush_mod", 0.0))
+                } else {
+                    e.param_f("rush_mod", e.param_f("charge_mod", 0.0))
+                };
                 trace_rule(
                     "move_bands",
                     name,
                     &format!(
                         "move-band alias on {} — charge actions +{:.0}\"",
                         p.name,
-                        e.param_f("rush_mod", e.param_f("charge_mod", 0.0))
+                        charge
                     ),
                 );
             }
@@ -8579,33 +8614,39 @@ fn move_rule_mods_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
             }
             // The registry read is scoped: `map`/`e` borrow `reg` mutably,
             // and the `upgrades` prereq check below needs that borrow free.
-            let (base, adv, rsh) = {
+            let (base, adv, rsh, chg) = {
                 let map = reg.rules_for(&p.game_system);
                 let Some(e) = map.lookup(&p.faction_folder, name) else {
                     continue;
                 };
-                (
-                    e.param_s("upgrades").to_string(),
-                    e.param_f("advance_mod", 0.0),
-                    e.param_f("rush_mod", e.param_f("charge_mod", 0.0)),
-                )
+                let adv = e.param_f("advance_mod", 0.0);
+                let (rsh, chg) = if charge_from_199 {
+                    (
+                        e.param_f("rush_mod", 0.0),
+                        e.params.get("charge_mod").and_then(|v| v.as_f64()),
+                    )
+                } else {
+                    (e.param_f("rush_mod", e.param_f("charge_mod", 0.0)), None)
+                };
+                (e.param_s("upgrades").to_string(), adv, rsh, chg)
             };
             if base.is_empty() || !unit_rule_active(reg, p, &base) {
                 continue;
             }
             acc.advance += adv;
             acc.rush += rsh;
+            if let Some(c) = chg {
+                charge_delta += c - rsh;
+            }
             hit = true;
             // Rules-must-log: one stderr line when NML_TRACE_RULES=1, same
             // shape as sim.rs's S10 arms / rollout.rs's round-start leg.
-            crate::sim::trace_rule(
-                "move-bands",
-                name,
-                &format!(
-                    "{}: +{adv}\" advance, +{rsh}\" rush/charge from {base}",
-                    p.name
-                ),
-            );
+            let detail = if let Some(c) = chg {
+                format!("{}: +{adv}\" advance, +{rsh}\" rush, +{c}\" charge from {base}", p.name)
+            } else {
+                format!("{}: +{adv}\" advance, +{rsh}\" rush/charge from {base}", p.name)
+            };
+            crate::sim::trace_rule("move-bands", name, &detail);
         }
     }
     // Grant-closed wave (rules-grant-missing, epoch 7): "Rapid Advance"
@@ -9653,6 +9694,7 @@ impl UnitStatic {
             spells,
             caster_group: crate::caster_tokens::is_group(&p.special_rules),
             casts_per_round: p.caster_value,
+            lends_per_round: if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { crate::caster_tokens::lends_value(&p.special_rules) } else { 0 },
             // Wave 4 follow-up (port-spell-accumulator), gated on the FROZEN
             // `EPOCH_7_TABLE_RULES`: a record below 7 keeps the flag off and
             // replays byte-exact.

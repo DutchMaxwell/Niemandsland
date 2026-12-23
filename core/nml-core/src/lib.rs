@@ -58,6 +58,7 @@ pub mod spell;
 pub mod spell_ev;
 pub mod step;
 pub mod state;
+mod strike_back_pick;
 pub mod terrain;
 pub mod tokens;
 pub mod unit;

@@ -9,6 +9,23 @@ pub(super) struct Aim<'a> {
     pub zones: &'a [sight::Zone],
     pub held: bool,
     pub base_edge: bool,
+    /// The table that decides which enemies are in sight (none: only the sight the state carries).
+    pub table: Option<&'a Terrain>,
+}
+
+/// The board as it stands before the first die of a split volley. All weapons fire at the same time, so a first target that
+/// loses models does not make the second one the closest.
+pub(super) fn before_first_die(next: &State, groups: &[SplitGroup], seams: Seams) -> Option<State> {
+    (groups.len() > 1 && rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)).then(|| next.clone())
+}
+
+/// Is `ti` the closest of the enemies member `m`'s shot may be aimed at: in sight, and within the longest range (inches) of the
+/// weapons it fires? The questions below and the volley both read it here.
+pub(super) fn closest_shot(statics: &[UnitStatic], board: &State, aim: &Aim, (m, ti): (usize, usize), sc: &Scratch, seams: Seams) -> bool {
+    let fire_in = statics[board.roster.profile[m]].shoot.iter().enumerate()
+        .filter(|(pi, _)| sc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
+    rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
+        && closest_valid_target(board, m, ti, seams.rules_epoch, |e| valid_shot_target_on(board, aim.table, m, e, fire_in, seams))
 }
 
 /// Each member's gap to the group is the one its weapons are gated by: the host's `g.d`, a joined Hero's own from 3.6.
@@ -60,7 +77,8 @@ pub(super) fn ask_attacker(statics: &[UnitStatic], board: &State, si: usize, gro
                     spend_attack_feat(statics, &mut next, Some(board), (si, mi), feat, &sc, epoch, tray, &mut ShootResult::default());
                 }
             }
-            let att = ctx_live_vs(ctx_of(um, board, mi), statics, board, mi, g.ti, false, epoch);
+            let mut att = ctx_live_vs(ctx_of(um, board, mi), statics, board, mi, g.ti, false, epoch);
+            att.target_closest = closest_shot(statics, board, aim, (mi, g.ti), &sc, seams);
             let picks = |p: &ShootProfile| (p.versatile_attack || att.versatile_grant) && !p.versatile_both;
             if board.versatile_pick_round[mi] != board.round
                 && att.versatile_gate_open(g.mod_d, crate::combat::LONG_RANGE_IN)
