@@ -383,6 +383,27 @@ static func chain_holder(unit: GameUnit) -> GameUnit:
 	return unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
 
 
+## Who pays each price in `costs` for a cast of `caster` as the table stands, the core's answer (`NmlCore.cast_payers`: its own
+## tokens, then the Spell Accumulators): price -> [{unit, tokens}] in spend order, the caster first; [] = they hold too few.
+static func cast_payers(sc: SoloController, caster: GameUnit, costs: Array) -> Dictionary:
+	var out := {}
+	var h := capture_sc(sc)
+	for cost: int in costs:
+		var rows: Array = sc._core_node_ready().cast_payers(h, caster.unit_id, cost) if h != 0 else []
+		out[cost] = rows.map(func(r: Array) -> Dictionary: return {"unit": sc.army_manager.get_game_unit_by_id(str(r[0])), "tokens": int(r[1])})
+	if h != 0:
+		sc._core_node_ready().release(h)
+	return out
+
+
+## What `rows` of `cast_payers` leave each payer: instance id -> tokens (`SoloController._aura_casters`' `priced`).
+static func left_after(rows: Array) -> Dictionary:
+	var left := {}
+	for r: Dictionary in rows:
+		left[(r["unit"] as GameUnit).get_instance_id()] = (r["unit"] as GameUnit).casts_current - int(r["tokens"])
+	return left
+
+
 ## NML-936 (GF/AoF v3.5.3) — the Shaken `Spell Accumulator` batteries of `slot` whose tokens cannot
 ## feed friendly casters ("Friendly casters may only use this rule if this unit isn't Shaken").
 ## `NmlCore.shaken_spell_lenders` answers both the units and the rule decision; this maps the keys
@@ -2984,7 +3005,9 @@ static func _planned_spend(report: Dictionary) -> Dictionary:
 		var caster: GameUnit = cast.get("caster")
 		if caster != null:
 			out[caster.unit_id] = int(out.get(caster.unit_id, 0)) + int(cast.get("threshold", 0))
-		for row in _cast_payers(cast.get("boost_sources", [])) + _cast_payers(cast.get("interference_sources", [])):
+		for row in _cast_payers(cast.get("lent", [])):   # a part of the threshold, paid by others
+			out[caster.unit_id] -= int(row[1])
+		for row in _cast_payers(cast.get("lent", [])) + _cast_payers(cast.get("boost_sources", [])) + _cast_payers(cast.get("interference_sources", [])):
 			out[str(row[0])] = int(out.get(str(row[0]), 0)) + int(row[1])
 	return out
 
@@ -3017,7 +3040,7 @@ static func cast_inputs(report: Dictionary) -> Array:
 		out.append({"t": "cast", "seq": out.size(), "caster": caster.unit_id,
 			"spell": str(cast.get("name", "")), "targets": targets,
 			"base": int(cast.get("base_target", 0)),
-			"threshold": int(cast.get("threshold", 0)),
+			"threshold": int(cast.get("threshold", 0)), "lent": _cast_payers(cast.get("lent", [])),
 			"boost": int(cast.get("boost", 0)), "boost_sources": _cast_payers(cast.get("boost_sources", [])),
 			"interference": int(cast.get("interference", 0)),
 			"interference_sources": _cast_payers(cast.get("interference_sources", [])),
