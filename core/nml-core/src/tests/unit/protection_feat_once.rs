@@ -133,3 +133,16 @@ fn a_spent_feat_is_named_on_the_next_save_moment() {
     assert!(volley(&us, &mut st, e).caused > 0, "fixture seed no longer wounds");
     assert_eq!(live(&st).regen_feat_spent, "Protection Feat");
 }
+
+#[test]
+fn the_next_attack_estimate_gives_no_save_for_a_spent_feat() {
+    let epoch = crate::acts::CURRENT_RULES_EPOCH;
+    let (us, profile) = pf_unit(epoch);
+    let mut st = pf_state(profile);
+    assert!(volley(&us, &mut st, epoch).caused > 0);
+    let def = crate::sim::ctx_live(crate::sim::ctx_of(&us, &st, 0), std::slice::from_ref(&us), &st, 0, false, epoch);
+    let att = Ctx { quality: 4, models: 1, rules_epoch: epoch, ..Default::default() };
+    let rifle = [ShootProfile { range: 24, ..Default::default() }];
+    let wounds = crate::combat::shoot_ev(&rifle, &[0], &[8], &att, &def, 12.0);
+    assert!((wounds - 4.0 / 3.0).abs() < 1e-9, "eight shots at Defense 3+ after the Feat: {wounds}");
+}
