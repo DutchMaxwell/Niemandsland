@@ -434,6 +434,7 @@ mod counter_param;
 mod shooting_order;
 mod skirmish_e9_blast;
 mod precision_base;
+mod book_rules;
 mod shot_modifier;
 mod shot_modifier_flat;
 mod shot_modifier_melee;
