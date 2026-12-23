@@ -5420,8 +5420,6 @@ fn say_front_arc(statics: &[UnitStatic], state: &State, mi: usize, ti: usize, se
     shot.log.push(line);
 }
 
-/// `EPOCH_85_INDIRECT_GATE` (table twin `_solo_pick_overlay_target`, whose per-shot sight count ignores LOS for a weapon's own Indirect;
-/// rules 3.6 SHO-01a: a Hold not kept loses the waiver where the entry says so): a living chain member's Indirect weapon that waives the
 /// `EPOCH_199_MARK_GRANTS`: the inches the target hands whoever shoots it, the range mark's and a spell's, added after its cut.
 fn range_on_target(state: &State, ti: usize, rules_epoch: u32) -> f64 {
     if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -5431,6 +5429,8 @@ fn range_on_target(state: &State, ti: usize, rules_epoch: u32) -> f64 {
     mark + spell_reach_vs(state, ti, rules_epoch).0
 }
 
+/// `EPOCH_85_INDIRECT_GATE` (table twin `_solo_pick_overlay_target`, whose per-shot sight count ignores LOS for a weapon's own Indirect;
+/// rules 3.6 SHO-01a: a Hold not kept loses the waiver where the entry says so): a living chain member's Indirect weapon that waives the
 /// sight test and reaches the target (base-edge gap against its reach) makes the target a legal pick, seen or not. `sighted_profiles_of`
 /// still counts the sighted models per weapon, so only what the table would shoot is shot.
 fn indirect_waives_gate(statics: &[UnitStatic], state: &State, si: usize, ti: usize, held: bool, seams: Seams) -> bool {
