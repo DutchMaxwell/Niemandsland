@@ -1,0 +1,331 @@
+use super::*;
+use crate::activation::{step_activation, ActStep, CastInput, Input};
+use crate::acts::EPOCH_199_MARK_GRANTS;
+use crate::rules::Spell;
+use crate::state::Kit;
+use crate::terrain::Terrain;
+
+fn model_spell_board(
+    system: &str,
+    hits: i64,
+    rules: &[&str],
+    host_toughs: &[i64],
+    host_def: i64,
+    hero: Option<(i64, i64, i64)>, // (tough, def, regen_target)
+) -> (State, Vec<UnitStatic>) {
+    let mut st = four_unit_line();
+    let n_host = host_toughs.len();
+    let mut profiles = vec![st.profiles.list[0].clone(); 4];
+    for p in &mut profiles {
+        p.game_system = system.into();
+    }
+    profiles[0].name = "Caster".into();
+    profiles[2].name = "Target".into();
+    profiles[2].defense = host_def;
+    profiles[2].tough = host_toughs[0];
+    profiles[2].model_count = n_host as i64;
+    profiles[2].wounds_max = host_toughs.to_vec();
+    if let Some((ht, hd, _)) = hero {
+        profiles[3].name = "Hero".into();
+        profiles[3].defense = hd;
+        profiles[3].tough = ht;
+        profiles[3].model_count = 1;
+        profiles[3].wounds_max = vec![ht];
+    }
+    st.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+    let mut idx = HashMap::new();
+    for (i, k) in st.roster.keys.iter().enumerate() {
+        idx.insert(k.clone(), i);
+    }
+    st.roster = Rc::new(Roster { keys: st.roster.keys.clone(), index: idx, profile: vec![0, 1, 2, 3] });
+
+    st.casts = vec![3, 0, 0, 0];
+    st.alive = vec![1, 0, n_host as i64, if hero.is_some() { 1 } else { 0 }];
+    st.positions[0] = vec![[0.0, 0.0, 0.0]];
+    st.positions[1] = vec![];
+    st.positions[2] = (0..n_host).map(|i| [8.0 * IN2M, 0.0, (i as f64) * 1.2 * IN2M]).collect();
+    st.positions[3] = if hero.is_some() { vec![[8.0 * IN2M, 0.0, (n_host as f64) * 1.2 * IN2M]] } else { vec![] };
+    st.wounds = vec![
+        vec![6],
+        vec![],
+        host_toughs.to_vec(),
+        hero.map_or_else(Vec::new, |(ht, _, _)| vec![ht]),
+    ];
+    st.radii = Rc::new(vec![
+        vec![0.5 * IN2M],
+        vec![],
+        vec![0.5 * IN2M; n_host],
+        if hero.is_some() { vec![0.5 * IN2M] } else { vec![] },
+    ]);
+    st.kits = vec![
+        Rc::new(vec![Kit { weapons: vec![], equipment: 0, wounds_max: 6 }]),
+        Rc::new(vec![]),
+        Rc::new(host_toughs.iter().map(|&w| Kit { weapons: vec![], equipment: 0, wounds_max: w }).collect()),
+        Rc::new(hero.map_or_else(Vec::new, |(ht, _, _)| vec![Kit { weapons: vec![], equipment: 0, wounds_max: ht }])),
+    ];
+    st.attached = Rc::new(vec![vec![], vec![], if hero.is_some() { vec![3] } else { vec![] }, vec![]]);
+    st.attached_to = Rc::new(vec![None, None, None, if hero.is_some() { Some(2) } else { None }]);
+
+    let mut statics: Vec<UnitStatic> = (0..4).map(|_| UnitStatic::default()).collect();
+    statics[0].name = "Caster".into();
+    statics[0].model_count = 1;
+    statics[0].wounds_max = vec![6];
+    statics[0].ctx = Ctx { defense: 4, quality: 4, tough: 6, ..Default::default() };
+    statics[0].spells = vec![Spell {
+        name: "Snipe Spell".into(),
+        status: "modeled".into(),
+        threshold: 1,
+        range_in: 18.0,
+        target_count: 1,
+        target_kind: "model".into(),
+        effect_kind: "damage".into(),
+        effect_hits: hits,
+        weapon_rules: rules.iter().map(|r| r.to_string()).collect(),
+        ..Default::default()
+    }];
+    statics[2].name = "Target".into();
+    statics[2].model_count = n_host as i64;
+    statics[2].wounds_max = host_toughs.to_vec();
+    statics[2].quality = 4;
+    statics[2].ctx = Ctx { defense: host_def, quality: 4, tough: host_toughs[0], ..Default::default() };
+    if let Some((ht, hd, regen)) = hero {
+        statics[3].name = "Hero".into();
+        statics[3].model_count = 1;
+        statics[3].wounds_max = vec![ht];
+        statics[3].quality = 3;
+        statics[3].ctx = Ctx {
+            defense: hd,
+            quality: 3,
+            tough: ht,
+            regeneration: regen > 0,
+            regen_target: regen,
+            regen_target_spell: regen,
+            regen_named: regen > 0,
+            ..Default::default()
+        };
+    }
+    (st, statics)
+}
+
+fn cast_input() -> Input {
+    Input::Cast(CastInput {
+        caster: "a".into(),
+        spell: "Snipe Spell".into(),
+        targets: vec!["b".into()],
+        base: 4,
+        threshold: 1,
+        ..CastInput::default()
+    })
+}
+
+fn step_seams(epoch: u32) -> Seams {
+    Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Seams::default() }
+}
+
+fn hold_intent() -> Input {
+    Input::Intent { kind: HOLD, shoot: None, charge: None, split: None, teleport: None, no_step: false, no_defender_step: false }
+}
+
+#[test]
+fn model_spell_opens_takedown_choice_and_lands_on_picked_host_slot_with_no_carryover() {
+    for sys in ["gf", "aof", "gff", "aofs"] {
+        let (st, statics) = model_spell_board(sys, 4, &["AP(1)"], &[1, 1, 1], 4, Some((3, 3, 0)));
+        let t_probe = vec![
+            Input::Begin,
+            hold_intent(),
+            cast_input(),
+            Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: String::new() },
+            Input::Faces(vec![4]),
+        ];
+        match step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t_probe, true) {
+            ActStep::NeedChoice { id, options, owner, .. } => {
+                assert_eq!(id, "takedown_model:a:b:cast:0", "{sys} choice id");
+                assert_eq!(owner, "a", "{sys} owner must be caster");
+                assert_eq!(options, ["slot:0", "slot:1", "slot:2", "hero:bh"], "{sys} options");
+            }
+            other => panic!("{sys} 199 must open NeedChoice, got {other:?}"),
+        }
+
+        // Answer slot:1, fail all 4 saves -> ONLY slot 1 dies, zero carry-over, no defender wound_alloc!
+        let mut t = vec![
+            Input::Begin,
+            hold_intent(),
+            cast_input(),
+            Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "slot:1".into() },
+            Input::Choice { id: "wound_alloc:a:b:cast:0".into(), option: String::new() },
+            Input::Faces(vec![4]),
+            Input::Faces(vec![1, 1, 1, 1]),
+        ];
+        let step = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t, true);
+        let ActStep::Done { state, lines, landings, .. } = step else {
+            panic!("{sys} 199 must finish without defender wound_alloc, got {step:?}");
+        };
+        assert_eq!(state.alive[2], 2, "{sys} 199: 4 unsaved hits on slot:1 must kill only 1 model (no carry-over)");
+        assert_eq!(state.wounds[2], vec![1, 1], "{sys} 199: remaining host models untouched");
+        assert_eq!(state.alive[3], 1, "{sys} 199: joined Hero untouched");
+        assert_eq!(state.wounds[3], vec![3], "{sys} 199: joined Hero wounds untouched");
+        assert_eq!(state.positions[2], vec![st.positions[2][0], st.positions[2][2]], "{sys} 199: slot 1 removed, slots 0 and 2 kept");
+        assert!(crate::landing::landing_gaps(&st, &state, &landings).is_empty(), "{sys} 199 landing gaps");
+        assert!(lines.iter().any(|l| l.text.contains("Snipe Spell")), "{sys} 199 log lines: {lines:?}");
+
+        // 198: legacy whole-unit landing kills all 3 host models (and spills 1 wound onto Hero).
+        t.retain(|x| !matches!(x, Input::Choice { .. }));
+        let step_old = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS - 1), &t, true);
+        // May ask morale after losing 3 models; feed a passing morale roll if needed.
+        let end_old = match step_old {
+            ActStep::NeedRoll { kind: "spell_morale", .. } => {
+                t.push(Input::Faces(vec![6]));
+                match step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS - 1), &t, true) {
+                    ActStep::Done { state, .. } => state,
+                    other => panic!("{sys} 198 after morale: {other:?}"),
+                }
+            }
+            ActStep::Done { state, .. } => state,
+            other => panic!("{sys} 198: {other:?}"),
+        };
+        assert_eq!(end_old.alive[2], 0, "{sys} 198 legacy must still wipe all 3 host models");
+    }
+}
+
+#[test]
+fn model_spell_picked_joined_hero_uses_own_defense_tough_regen_and_no_carryover() {
+    // Host Def 5+, Tough 1, no Regen. Joined Hero Def 3+, Tough 3, Regen 5+.
+    // (1) Disintegrate (ignores Regen) in gf vs gff: checks Hero's OWN Def 3+ and Tough 3!
+    for (sys, want_save) in [("gf", 5), ("aof", 5), ("gff", 3), ("aofs", 3)] {
+        let (st, statics) = model_spell_board(sys, 2, &["Disintegrate"], &[1, 1], 5, Some((3, 3, 5)));
+        let t = vec![
+            Input::Begin,
+            hold_intent(),
+            cast_input(),
+            Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+            Input::Faces(vec![4]),
+        ];
+        match step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t, true) {
+            ActStep::NeedRoll { kind, count, target, .. } => {
+                assert_eq!((kind, count, target), ("spell_defense", 2, want_save),
+                    "{sys}: Hero Def 3+ + Disintegrate vs Hero Tough(3) must roll {want_save}+");
+            }
+            other => panic!("{sys} expected spell_defense roll, got {other:?}"),
+        }
+    }
+
+    // (2) Non-bypassing spell on joined Hero: Hero's own Regen (5+) ignores 1 of 3 unsaved wounds -> Hero at 1/3, host untouched.
+    let (st, statics) = model_spell_board("gf", 3, &[], &[1, 1], 5, Some((3, 3, 5)));
+    let t_part = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Faces(vec![4]),          // cast succeeds
+        Input::Faces(vec![1, 1, 1]),    // 3 failed saves on Hero Def 3+
+        Input::Faces(vec![5, 1, 1]),    // Hero Regen 5+: 1 ignored, 2 land -> Hero 1/3
+    ];
+    let step = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t_part, true);
+    let ActStep::Done { state, landings, .. } = step else { panic!("hero regen: {step:?}") };
+    assert_eq!(state.wounds[3], vec![1], "Hero took 2 of 3 wounds after Regen");
+    assert_eq!(state.alive[2], 2, "Host untouched");
+    assert!(crate::landing::landing_gaps(&st, &state, &landings).is_empty(), "Hero wound landing must have no gaps");
+
+    // (3) Overkill (5 unsaved wounds on Tough(3) Hero, no Regen): Hero dies, ZERO carry-over to host!
+    let (st_ok, statics_ok) = model_spell_board("gf", 5, &[], &[1, 1], 5, Some((3, 3, 0)));
+    let t_ok = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "hero:bh".into() },
+        Input::Faces(vec![4]),
+        Input::Faces(vec![1, 1, 1, 1, 1]),
+    ];
+    let step_ok = step_activation(&statics_ok, &st_ok, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t_ok, true);
+    let ActStep::Done { state: s_ok, landings: l_ok, .. } = step_ok else { panic!("hero overkill: {step_ok:?}") };
+    assert_eq!(s_ok.alive[3], 0, "Hero killed");
+    assert_eq!(s_ok.alive[2], 2, "Overkill must NOT carry over to host");
+    assert!(crate::landing::landing_gaps(&st_ok, &s_ok, &l_ok).is_empty(), "Hero kill landing must have no gaps");
+}
+
+#[test]
+fn model_spell_host_pick_uses_picked_models_own_tough_and_above_half() {
+    // Mixed-kit host: slot 0 Tough(1) (1/1 = above half), slot 1 Tough(3) wounded to 1/3 (below half).
+    let (mut st, statics) = model_spell_board("gf", 2, &["Disintegrate", "Decimate"], &[1, 3], 4, None);
+    st.wounds[2] = vec![1, 1];
+
+    // Pick slot 1 (Tough 3, 1/3 wounds): Disintegrate triggers (+2 AP -> save 6+), Decimate OFF (not above half -> no re-roll on 6).
+    let t1 = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "slot:1".into() },
+        Input::Faces(vec![4]),
+        Input::Faces(vec![6, 6]),
+    ];
+    let s1 = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t1, true);
+    assert!(matches!(s1, ActStep::Done { ref state, .. } if state.wounds[2] == vec![1, 1]),
+        "slot 1 (1/3 Tough 3): 6+ saved both and Decimate must not re-roll 6s: {s1:?}");
+
+    // Verify save target was 6+ on slot 1 and 4+ on slot 0 (with Decimate re-rolling 6s on slot 0!).
+    let t1_ask = &t1[..5];
+    match step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), t1_ask, true) {
+        ActStep::NeedRoll { target, .. } => assert_eq!(target, 6, "slot 1 Tough(3) gets Disintegrate +2 AP -> 6+"),
+        other => panic!("slot 1 save target: {other:?}"),
+    }
+    let t0_ask = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: "slot:0".into() },
+        Input::Faces(vec![4]),
+    ];
+    match step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t0_ask, true) {
+        ActStep::NeedRoll { target, .. } => assert_eq!(target, 4, "slot 0 Tough(1) does not trigger Disintegrate -> 4+"),
+        other => panic!("slot 0 save target: {other:?}"),
+    }
+    let mut t0_roll = t0_ask;
+    t0_roll.push(Input::Faces(vec![6, 6]));
+    match step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t0_roll, true) {
+        ActStep::NeedRoll { kind, count, target, .. } => {
+            assert_eq!((kind, count, target), ("spell_defense", 2, 4), "slot 0 (1/1) triggers Decimate re-roll of 6s");
+        }
+        other => panic!("slot 0 Decimate reroll: {other:?}"),
+    }
+}
+
+#[test]
+fn model_spell_without_choice_uses_takedown_pick_and_unit_morale_checks_chain() {
+    // 2 host models: slot 0 Tough(1), slot 1 Tough(3). Without Choice, AI auto-picks slot 1 (Tough 3).
+    // 4 unsaved wounds kill slot 1 (Tough 3) with NO carry-over to slot 0, dropping unit to 1/2 -> triggers unit morale!
+    let (st, statics) = model_spell_board("gf", 4, &["AP(1)"], &[1, 3], 4, None);
+    let mut t = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Faces(vec![4]),
+        Input::Faces(vec![1, 1, 1, 1]),
+    ];
+    match step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t, true) {
+        ActStep::NeedRoll { kind, .. } => assert_eq!(kind, "spell_morale", "dropping to 1/2 must trigger unit morale"),
+        other => panic!("expected spell_morale after auto-pick kill, got {other:?}"),
+    }
+    t.push(Input::Faces(vec![1])); // fail morale -> Shaken
+    let ActStep::Done { state, .. } = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t, true) else {
+        panic!("expected Done after morale");
+    };
+    assert_eq!(state.alive[2], 1, "only Tough(3) model killed, slot 0 untouched");
+    assert_eq!(state.wounds[2], vec![1], "slot 0 (Tough 1) survived untouched");
+    assert!(state.shaken[2], "unit morale check shook the unit");
+}
+
+#[test]
+fn model_spell_single_model_target_does_not_open_choice() {
+    let (st, statics) = model_spell_board("gf", 2, &["AP(1)"], &[3], 4, None);
+    let t = vec![
+        Input::Begin,
+        hold_intent(),
+        cast_input(),
+        Input::Choice { id: "takedown_model:a:b:cast:0".into(), option: String::new() },
+        Input::Faces(vec![4]),
+        Input::Faces(vec![1, 6]),
+    ];
+    let step = step_activation(&statics, &st, "a", &Terrain::default(), step_seams(EPOCH_199_MARK_GRANTS), &t, true);
+    let ActStep::Done { state, .. } = step else { panic!("1-model target must not open NeedChoice: {step:?}") };
+    assert_eq!(state.wounds[2], vec![2], "1 unsaved wound landed on the sole model");
+}

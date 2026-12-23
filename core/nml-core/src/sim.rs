@@ -13119,6 +13119,49 @@ fn say_spell_defense(tray: &mut Tray, state: &State, ti: usize, ut: &UnitStatic,
 /// `bane_window` (plus Smash), Shred and Scourge through `save_batch`. Shielded, Cover and Guarded do not apply to spells;
 /// Armor, Fortified, growth markers and unscoped live records (incl. records placed by an earlier cast) fold via the
 /// spell-only helper (`spell_defense_of` / `say_spell_defense`). Scourge phantom wounds feed the morale trigger.
+/// `EPOCH_199_MARK_GRANTS`: "Pick one enemy model ..., resolved as if the target was a unit of [1]".
+fn pick_spell_model(
+    state: &State, ci: usize, ti: usize, seq: i64, seams: Seams, tray: &mut Tray,
+) -> Option<(usize, usize)> {
+    let td_heroes: Vec<usize> = if seams.hero_attach {
+        state.attached[ti].iter().copied().filter(|&h| state.alive[h] > 0 && !state.wounds[h].is_empty()).collect()
+    } else {
+        Vec::new()
+    };
+    let total = state.wounds[ti].len() + td_heroes.len();
+    if total == 0 { return None; }
+    if total >= 2 && tray.feed().is_some() {
+        let dead = tray.dead_slots(ti);
+        let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(state.wounds[ti].len()).collect();
+        let options = slots.iter().copied().chain(td_heroes.iter().map(|&h| takedown_hero_token(h))).collect();
+        let id = format!("takedown_model:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
+        if let Some(s) = tray.wound_alloc(&id, options, state.key(ci)).and_then(|v| v.first().copied()) {
+            return Some(match takedown_hero_of(s) {
+                Some(h) => (h, 0),
+                None => (ti, slots.iter().position(|&x| x == s).unwrap_or_else(|| takedown_pick(state, ti))),
+            });
+        }
+    }
+    if !state.wounds[ti].is_empty() { Some((ti, takedown_pick(state, ti))) } else { Some((td_heroes[0], 0)) }
+}
+
+fn land_spell_model_wounds(state: &mut State, u: usize, pick: usize, w: i64, shot: &mut ShootResult) -> i64 {
+    if w <= 0 || state.wounds[u].get(pick).copied().unwrap_or(0) <= 0 { return 0; }
+    let take = w.min(state.wounds[u][pick]);
+    state.wounds[u][pick] -= take;
+    let killed = state.wounds[u][pick] <= 0;
+    if killed {
+        if state.positions[u].len() == 1 { drop_carried(state, u); }
+        state.wounds[u].remove(pick);
+        remove_position_or_log(state, u, pick, "tray_spell_damage");
+        state.kit_remove(u, pick);
+        if pick < state.radii[u].len() { Rc::make_mut(&mut state.radii)[u].remove(pick); }
+    }
+    state.alive[u] = state.positions[u].len() as i64;
+    shot.log.push(format!("Spell model pick: {take} of {w} wounds on {} - {}", state.key(u), if killed { "killed" } else { "wounded" }));
+    take
+}
+
 #[allow(clippy::too_many_arguments)]
 fn tray_spell_damage(
     statics: &[UnitStatic], state: &mut State, ci: usize, origin: usize, host: usize, ti: usize,
@@ -13131,23 +13174,45 @@ fn tray_spell_damage(
     let ut = &statics[state.roster.profile[ti]];
     let alive_before = morale_alive(state, ti, seams);
     let wounds_before = morale_wounds_left(state, ti, seams);
-    let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut, state, ti), statics, state, ti, false, seams.rules_epoch), statics, state, ti, seams), seams.rules_epoch);
-    def.side = state.player[ti];
+    let model_pick = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && spell.target_kind == "model" {
+        pick_spell_model(state, ci, ti, seq, seams, tray)
+    } else {
+        None
+    };
+    let (pu, up) = match model_pick {
+        Some((u, _)) => (u, &statics[state.roster.profile[u]]),
+        None => (ti, ut),
+    };
+    let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(up, state, pu), statics, state, pu, false, seams.rules_epoch), statics, state, pu, seams), seams.rules_epoch);
+    def.side = state.player[pu];
     def.playtest_rules = rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES);
     def.rules_epoch = seams.rules_epoch;
+    if let Some((u, pslot)) = model_pick {
+        let w_max = state.kits.get(u).and_then(|k| k.get(pslot)).map(|k| k.wounds_max)
+            .or_else(|| up.wounds_max.get(pslot).copied()).unwrap_or(up.ctx.tough).max(1);
+        let w_cur = state.wounds[u].get(pslot).copied().unwrap_or(w_max);
+        (def.tough, def.majority_tough, def.models) = (w_max, w_max, 1);
+        def.above_half_strength = !at_or_below_half(w_cur, w_max);
+        def.shaken_or_fatigued = state.shaken[u] || state.fatigued[u] || state.shaken[ti] || state.fatigued[ti];
+        let lbl = if u != ti { up.name.clone() } else {
+            let names: &[String] = state.kit_names.get(u).map_or(&[], |v| v.as_slice());
+            takedown_model_label(state.kits.get(u).map_or(&[], |k| k.as_slice()), names, up.ctx.tough, pslot)
+        };
+        spell_say(tray, state.player[ci], format!("{}: targets {lbl} of {}", spell.name, ut.name));
+    }
     let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
     let has = |name: &str| crate::rules::has_special_rule(&spell.weapon_rules, name);
     let pierce = v36 && has("Pierce");
     let smash = v36 && has("Smash");
     let demolish = v36 && has("Demolish");
     if demolish {
-        stealth_alias_terrain_gate(statics, state, ti, cover, &mut def);
+        stealth_alias_terrain_gate(statics, state, pu, cover, &mut def);
     }
     let over_half = (pierce || smash) && spell.range_in > 0.0 && {
         let d = volley_distance_in(state, origin, ti, seams);
         d.is_finite() && d > spell.range_in / 2.0
     };
-    let sd = spell_defense_of(statics, state, ti, &mut def, pierce, seams.rules_epoch);
+    let sd = spell_defense_of(statics, state, pu, &mut def, pierce, seams.rules_epoch);
     let facet_def = Ctx { defense: sd.save_def, ..def };
     let facets = crate::spell::spell_facets_for(&spell.weapon_rules, state.book(ci), seams.rules_epoch);
     let caster_side = state.player[ci];
@@ -13196,7 +13261,7 @@ fn tray_spell_damage(
     } else if fixed.is_none() && facets.blast > 1 {
         total_hits *= facets.blast.clamp(1, fanout.max(1));
     }
-    say_spell_defense(tray, state, ti, ut, &def, &sd, &spell.name, caster_side);
+    say_spell_defense(tray, state, pu, up, &def, &sd, &spell.name, caster_side);
     let ap = crate::spell::effective_ap(&facets, &facet_def)
         + if pierce && over_half { 1 } else { 0 }
         + if demolish && def.near_terrain { 1 } else { 0 };
@@ -13210,7 +13275,7 @@ fn tray_spell_damage(
     }
     let draw0 = tray.feed().map_or(0, |f| f.draws());
     let mut out = crate::dice::resolve_spell_hits_with_tray(
-        total_hits, upgraded, ap, facets.on6_ap, facets.deadly, facets.ignores_regen, bane, facets.shred, &spell.weapon_rules, &spell.name, &def, &ut.name, tray,
+        total_hits, upgraded, ap, facets.on6_ap, facets.deadly, facets.ignores_regen, bane, facets.shred, &spell.weapon_rules, &spell.name, &def, &up.name, tray,
     );
     for r in &mut out.rolls {
         r.kind = if r.kind == "defense" { "spell_defense" } else { "spell_attack" };
@@ -13220,31 +13285,40 @@ fn tray_spell_damage(
     let phantom = out.scourge_wounds;
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
-    let deadly: i64 = shot.deadly_groups.iter().map(|d| d.0).sum();
-    let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
-    let mut alloc = if seams.tray_exact { open_alloc_id(state, ti, &alloc_id, (w, deadly), tray) } else { None };
-    let mut deadly_dealt = 0;
-    let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
-    for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
-        let (mut dealt, mut forced) = (0, 0);
-        for (post, gx) in groups.by_ref().take(n) {
-            let d = land_deadly_group(state, ti, post, gx, seams, &mut alloc, &mut forced);
-            shot.log.push(format!("Deadly({gx}): {post} unsaved ×{gx}, no carry-over → {d} wounds dealt"));
-            dealt += d;
-        }
-        deadly_dealt += dealt;
-        let s = |n: i64| if n == 1 { "" } else { "s" };
-        if dealt > 0 {
-            say_rule(tray, "deadly", caster_side, || format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", s(dealt)));
-            if forced > 0 {
-                say_rule(tray, "deadly", caster_side, || deadly_assignment_line(dx, forced));
+    let landed = if let Some((u, pslot)) = model_pick {
+        let d_sum: i64 = std::mem::take(&mut shot.deadly_groups).into_iter().map(|(post, gx)| post * gx).sum();
+        shot.deadly_lines.clear();
+        let took = land_spell_model_wounds(state, u, pslot, w + d_sum, shot);
+        land_chain_report_inline(statics, state, tray, ti, before, 0);
+        took
+    } else {
+        let deadly: i64 = shot.deadly_groups.iter().map(|d| d.0).sum();
+        let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
+        let mut alloc = if seams.tray_exact { open_alloc_id(state, ti, &alloc_id, (w, deadly), tray) } else { None };
+        let mut deadly_dealt = 0;
+        let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
+        for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
+            let (mut dealt, mut forced) = (0, 0);
+            for (post, gx) in groups.by_ref().take(n) {
+                let d = land_deadly_group(state, ti, post, gx, seams, &mut alloc, &mut forced);
+                shot.log.push(format!("Deadly({gx}): {post} unsaved ×{gx}, no carry-over → {d} wounds dealt"));
+                dealt += d;
+            }
+            deadly_dealt += dealt;
+            let s = |n: i64| if n == 1 { "" } else { "s" };
+            if dealt > 0 {
+                say_rule(tray, "deadly", caster_side, || format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", s(dealt)));
+                if forced > 0 {
+                    say_rule(tray, "deadly", caster_side, || deadly_assignment_line(dx, forced));
+                }
             }
         }
-    }
-    let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
-    land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
-    land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
-    spend_protection_feat(statics, state, ti, def_incoming, seams.rules_epoch);
+        let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
+        land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
+        land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
+        w + deadly_dealt
+    };
+    spend_protection_feat(statics, state, pu, def_incoming, seams.rules_epoch);
     if trigger_ones > 0 && hazardous {
         let per_one = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             crate::combat::hazardous_wounds_per_one(facets.blast, facets.deadly)
@@ -13257,7 +13331,6 @@ fn tray_spell_damage(
         spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{rs} of 1 — {} takes {self_wounds} wound{ws}",
             spell.name, statics[state.roster.profile[host]].name));
     }
-    let landed = w + deadly_dealt;
     // CC-8a (O2) + K2 W1 (Scourge): morale runs right after that target's spell damage, carrying the spell's name as its
     // cause (Banner does not apply) and tagging the morale dice onto the spell leg (`spell_morale`); Scourge phantom wounds
     // feed the trigger via `scourge_morale_trigger`.

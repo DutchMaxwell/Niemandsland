@@ -70,6 +70,7 @@ const KNOWN_GAPS := {
 		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
 		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
+	"takedown_model:*:*:cast:*": {"scenario": "", "why": "the table probe for model-targeted spells follows in part 2. Until then the core picks automatically"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
