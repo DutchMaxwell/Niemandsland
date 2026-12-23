@@ -102,6 +102,22 @@ func test_two_moved_units_are_refused_and_sides_alternate(timeout := 120000) -> 
 	assert_bool(_playing()).is_true()
 
 
+## Start pressed while the figures still fall: coming to rest on the same spot is no new placement.
+func test_a_figure_still_falling_is_not_moved(timeout := 120000) -> void:
+	var carrier := _unit(1, "Carrier", Vector3(-0.3, 0.2, 0), ["Re-Deployment"])
+	var friend := _unit(1, "Friend", Vector3(-0.3, 0.2, 0.3))
+	_unit(2, "Enemy", Vector3(0.3, 0, 0))
+	await _press_start()   # "Redeploy a unit" is answered while both are in the air
+	E2EBoot.place_unit_at(carrier, Vector3(-0.3, 0, 0))
+	E2EBoot.place_unit_at(friend, Vector3(-0.3, 0, 0.3))
+	_answer = false
+	await _press_start()
+	assert_int(_asked.size()).override_failure_message("nothing was moved: the side is asked again").is_equal(2)
+	assert_int(_count("removes")).is_equal(0)
+	await _press_start()
+	assert_bool(_playing()).override_failure_message("the side passed: the game starts").is_true()
+
+
 func test_a_manual_table_starts_at_once(timeout := 120000) -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])

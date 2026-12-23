@@ -120,8 +120,8 @@ func _ask(main: Node) -> void:
 func _settle(main: Node) -> bool:
 	var pid: int = _turns[0]
 	var now := _units(main, pid)
-	var moved: Array = _before.keys().filter(func(id: String) -> bool:
-		return now.has(id) and (now[id][1] as Vector3).distance_to(_before[id][1]) > MOVED_M)
+	var moved: Array = _before.keys().filter(func(id: String) -> bool:   # on the plane: a figure still falling stands where it lands
+		return now.has(id) and ((now[id][1] - _before[id][1]) * Vector3(1, 0, 1)).length() > MOVED_M)
 	var verdict: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("redeploy_move",
 		PackedStringArray(moved), PackedStringArray(_done.keys()))
 	if not bool(verdict["ok"]):
