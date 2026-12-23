@@ -632,6 +632,15 @@ fn charge_touching(statics: &[UnitStatic], state: &State, si: usize, drop: &Drop
         }).max_by(|a, b| a.0.total_cmp(&b.0))
 }
 
+/// The board of an open activation once its unit left the transport (`EPOCH_199_MARK_GRANTS`): the board of the Start has the unit
+/// where the table parks who is aboard, now it stands at `at` (its models, then its joined Heroes'), and all that follows is measured
+/// from there. `None` when `at` does not name each of its models, or below 199.
+pub fn stand_after_exit(state: &State, unit: &str, at: &[[f64; 3]], seams: Seams) -> Option<State> {
+    let si = *state.roster.index.get(unit)?;
+    (at.len() == placed_chain_len(state, si) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
+        .then(|| placed_state(state, si, at, Seams { hero_attach: true, ..seams }))
+}
+
 /// `state` with unit `si` (and its joined Heroes, when `placed` names them too) standing at `placed`.
 fn placed_state(state: &State, si: usize, placed: &[[f64; 3]], seams: Seams) -> State {
     let mut after = state.clone();
@@ -5528,6 +5537,29 @@ mod tests {
         };
         assert_eq!([refused(&[Input::Exited], "Nothing"), refused(&[Input::Exited, at(3.0)], "Nothing"), refused(&[Input::Exited, placed(vec![])], "Fleet")], [3, 4, 2]);
         assert_eq!(refused(&[at(3.0), Input::Exited], "Fleet"), 3, "the exit comes first");
+    }
+
+    /// A unit that was aboard at its Start stands where it left its transport, and its joined Hero does: a Pierce spell with 12" range
+    /// cast 8" away gets no bonus for the way to the army tray. Not below 199, and not for a wrong number of models.
+    #[test]
+    fn after_the_exit_the_board_has_the_unit_where_it_stands() {
+        let (mut st, mut statics) = bolt_board(2, &["AP(1)", "Pierce"], 3);
+        statics[0].spells[0].range_in = 12.0;
+        let near = [st.positions[0].clone(), vec![[0.0, 0.0, -2.0 * INCHES_TO_METERS]]].concat();
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+        (st.positions[0], st.positions[1]) = (vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.0]], vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.1]]);
+        let stand = |at: &[[f64; 3]], epoch: u32| stand_after_exit(&st, "a", at, Seams { rules_epoch: epoch, ..seams() });
+        let far = |st: &State| {
+            let t = [Begin, Input::Exited, Input::Casts, Input::Cast(test_bolt()), Faces(vec![6]), Faces(vec![6, 6])];
+            match step_activation(&statics, st, "a", &Terrain::default(), seams(), &t, true) {
+                ActStep::Done { state, lines, .. } => (lines.iter().any(|l| l.text.contains("Pierce +1 AP")), [state.positions[0].clone(), state.positions[1].clone()].concat()),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(far(&st).0, "measured from the tray");
+        let stood = stand(&near, 199).expect("the core takes the spots");
+        assert_eq!(far(&stood), (false, near.clone()), "and both stay where they are");
+        assert!(stand(&near, 198).is_none() && stand(&near[1..], 199).is_none());
     }
 
     /// GF v3.6.1 p.2 Caster(X), "once (next time the effect would apply)": the move used the speed spell cast before it, so the same

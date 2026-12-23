@@ -380,6 +380,19 @@ impl NmlCore {
         self.push(Slot { cap, statics })
     }
 
+    /// The board of `h` once `unit` left its transport and stands at `positions` (`activation::stand_after_exit`), on a new handle;
+    /// 0 when the core does not take them.
+    #[func]
+    fn stand_after_exit(&mut self, h: i64, unit: GString, positions: PackedVector3Array) -> i64 {
+        let (seams, copy) = (self.seams_for_step(), self.clone(h));
+        let Some(i) = self.index(copy) else { return 0 };
+        let at: Vec<_> = positions.as_slice().iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect();
+        let state = &mut self.slab[i].as_mut().unwrap().cap.state;
+        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, seams) else { self.release(copy); return 0 };
+        *state = stood;
+        copy
+    }
+
     /// `BattleSim.resolve` battle_sim.gd:570-652 on a NEW handle.
     ///
     /// The action is the planner's own dictionary (`kind`, `unit`, `dest`,
