@@ -164,7 +164,9 @@
     // window (reroll_save_low 5, over 9") rides the Bane save seam past 9".
     #[test]
     fn an_enhanced_bestial_aura_widens_the_bane_window_to_5_over_nine_inches() {
-        let e = crate::acts::CURRENT_RULES_EPOCH;
+        let now = carrier("aof", "beastmen", &["Enhanced Bestial Aura", "Bestial"], crate::acts::CURRENT_RULES_EPOCH);
+        assert_eq!(now.shoot[0].bane_over_in, -1.0, "EPOCH_199_MARK_GRANTS: no distance condition (army books 3.6.1)");
+        let e = crate::acts::EPOCH_199_MARK_GRANTS - 1;   // below 199 the over-9 window replays
         let us = carrier("aof", "beastmen", &["Enhanced Bestial Aura", "Bestial"], e);
         assert_eq!(us.shoot[0].bane_low, 5, "the granted Boost's reroll_save_low");
         assert_eq!(us.shoot[0].bane_over_in, 9.0, "the Boost's own over-in gate");
