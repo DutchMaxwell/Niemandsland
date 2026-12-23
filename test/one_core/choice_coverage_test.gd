@@ -64,6 +64,8 @@ const SHAPES := {
 ## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why
 ## and where it belongs; the row is deleted when the choice is wired (test (4) goes red until it is).
 const KNOWN_GAPS := {
+	"feat:*:*:*": {"scenario": "", "why": "the owner's once-per-game card follows. Until then the core chooses automatically"},
+	"feat:*:melee:unit:1": {"scenario": "", "why": "the same pending owner card with a colon in the test unit's key"},
 	"shaken_pivot:*": {"scenario": "", "why": "the Regiments table prompt for a Shaken pivot is pending. "
 		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
