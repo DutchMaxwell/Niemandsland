@@ -162,6 +162,7 @@ pub fn synth_state(a: &Value, b: &Value, zone_a: &Zone, zone_b: &Zone, markers: 
         radii: Rc::new(radii),
         kits: Vec::new(),
         kit_names: Vec::new(),
+        command_epoch: crate::acts::CURRENT_RULES_EPOCH,
         cmd_bearer: Vec::new(),
         cmd_musician: Vec::new(),
         regiment: Vec::new(),

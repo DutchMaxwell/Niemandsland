@@ -10800,11 +10800,11 @@ fn drop_banner_for_cause(
     vt
 }
 
-/// Ruling D16: unit `u` carries an AoF: Skirmish command group with `rule` (Banner or Musician).
-fn command_rule(state: &State, u: usize, rule: &str) -> bool {
+/// Ruling D16: unit `u` carries a command group with `rule` (Banner or Musician).
+fn command_rule(state: &State, u: usize, rule: &str, epoch: u32) -> bool {
     // read the way `State::book` does: a synthetic state without its profile list carries no command group
     let Some(p) = state.roster.profile.get(u).and_then(|&pi| state.profiles.list.get(pi)) else { return false };
-    crate::rules::carries_command(&p.game_system, &p.special_rules) && p.special_rules.iter().any(|r| r == rule)
+    crate::rules::carries_command(&p.game_system, &p.special_rules, epoch) && p.special_rules.iter().any(|r| r == rule)
 }
 
 /// Ruling D16: unit `u`'s command-group bearer is killed. A State built without the bearer list (an empty vector) knows
@@ -10820,10 +10820,18 @@ fn musician_dead(state: &State, u: usize, rules_epoch: u32) -> bool {
 }
 
 /// Ruling D16: the friendly command-group unit with `rule` whose profile picked unit `i` (`Profile::command_picks`).
-fn command_lender(state: &State, i: usize, rule: &str) -> Option<usize> {
+fn command_lender(state: &State, i: usize, rule: &str, epoch: u32) -> Option<usize> {
     let key = &state.roster.keys[i];
-    (0..state.units()).find(|&k| k != i && state.player[k] == state.player[i] && command_rule(state, k, rule)
-        && state.profile(k).command_picks.iter().any(|p| p == key))
+    let mut lenders = (0..state.units()).filter(|&k| k != i && state.player[k] == state.player[i]
+        && command_rule(state, k, rule, epoch) && state.profile(k).command_picks.iter().any(|p| p == key));
+    // Multiple Firefight bearers may pick the same friend. Keep the first for the loss line if all have fallen.
+    let first = lenders.next()?;
+    let fallen = |k: usize| state.alive[k] == 0 || match rule {
+        "Musician" => musician_dead(state, k, epoch),
+        _ => bearer_dead(state, k),
+    };
+    if state.book(first).one_command_upgrade_each || !fallen(first) { return Some(first); }
+    Some(lenders.find(|&k| !fallen(k)).unwrap_or(first))
 }
 
 /// Ruling D17 for the Musician (AoF: Skirmish p.13, `EPOCH_103_COMMAND_BANNER`): the +1 in on move actions lives with
@@ -10834,10 +10842,10 @@ pub(crate) fn command_musician_in(statics: &[UnitStatic], state: &State, i: usiz
         return (0.0, None);
     }
     let name = |u: usize| statics.get(state.roster.profile[u]).map_or("", |us| us.name.as_str());
-    if command_rule(state, i, "Musician") && musician_dead(state, i, rules_epoch) {
+    if command_rule(state, i, "Musician", rules_epoch) && musician_dead(state, i, rules_epoch) {
         return (-MUSICIAN_MOVE_IN, Some(format!("Musician: {}'s bearer (the last model carries it - no per-model data) is dead - no +1\" move", name(i))));
     }
-    match command_lender(state, i, "Musician") {
+    match command_lender(state, i, "Musician", rules_epoch) {
         Some(k) if musician_dead(state, k, rules_epoch) || state.alive[k] == 0 =>
             (0.0, Some(format!("Musician (from {}): its bearer is dead - {} gets no +1\" move", name(k), name(i)))),
         Some(k) => (MUSICIAN_MOVE_IN, Some(format!("Musician (from {}, the last model carries it - no per-model data): {} moves +1\"", name(k), name(i)))),
@@ -10861,7 +10869,7 @@ fn command_banner(
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_103_COMMAND_BANNER) || shaken {
         return 0;
     }
-    let banner = |u: usize| command_rule(state, u, "Banner");
+    let banner = |u: usize| command_rule(state, u, "Banner", seams.rules_epoch);
     let bearer_dead = |u: usize| bearer_dead(state, u);
     let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
     if cause.is_some() {
@@ -10878,7 +10886,7 @@ fn command_banner(
             say_rule(tray, "banner", state.player[i], || line);
         }
     }
-    if let Some(k) = command_lender(state, i, "Banner") {
+    if let Some(k) = command_lender(state, i, "Banner", seams.rules_epoch) {
         let name = &statics[state.roster.profile[k]].name;
         if bearer_dead(k) || state.alive[k] == 0 {
             let line = format!("Banner (from {name}): its bearer is dead - {shown}'s morale test gets no +{BANNER_MORALE_BONUS}");

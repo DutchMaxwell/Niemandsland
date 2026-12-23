@@ -2377,8 +2377,9 @@ fn command_limit(system: &str, units: Vec<(String, Vec<String>)>) -> Option<Stri
 /// a unit of `system` with `rules` carries a command group; else the two nearest living friendly units of `others`
 /// `(key, player, alive, (x, z))`, ties by key. `at` = the unit's model centre (x, z), world metres.
 #[pyfunction]
-fn default_command_picks(system: &str, rules: Vec<String>, player: i64, at: (f64, f64), others: Vec<(String, i64, bool, (f64, f64))>) -> Vec<String> {
-    if !nmlcore::rules::carries_command(system, &rules) {
+#[pyo3(signature = (system, rules, player, at, others, rules_epoch=None))]
+fn default_command_picks(system: &str, rules: Vec<String>, player: i64, at: (f64, f64), others: Vec<(String, i64, bool, (f64, f64))>, rules_epoch: Option<u32>) -> Vec<String> {
+    if !nmlcore::rules::carries_command(system, &rules, rules_epoch.unwrap_or(nmlcore::acts::CURRENT_RULES_EPOCH)) {
         return Vec::new();
     }
     let others: Vec<(String, i64, bool, [f64; 2])> = others.into_iter().map(|(k, p, a, (x, z))| (k, p, a, [x, z])).collect();

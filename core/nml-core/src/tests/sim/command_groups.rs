@@ -1,4 +1,4 @@
-//! The AoF: Skirmish command groups (AS36 p.13; ruling D16): the picks a Banner or Musician lends its bonus to.
+//! Firefight and Skirmish command groups lend a Banner or Musician bonus to chosen friends.
 use super::*;
 
 /// Unit "a" (player 0, `sys`, with `rules`) at the origin; its side's "ah" 5 in east and the enemy "b" 2 in west, the
@@ -27,7 +27,7 @@ fn picks_line(sys: &str, rules: &[&str], extra: Option<(f64, f64)>) -> State {
 }
 
 /// The default picks: the two nearest LIVING FRIENDLY units by unit-centre distance, ties by unit key; never the enemy,
-/// never the unit itself; nothing for a unit without a command group or outside the AoF: Skirmish book.
+/// never the unit itself; nothing for a unit without a command group or outside Firefight and Skirmish.
 #[test]
 fn default_command_picks_are_the_two_nearest_friends() {
     assert_eq!(picks_line("aofs", &["Banner"], None).default_command_picks(0), vec!["ah".to_string()], "one friend, the enemy at 2 in is no pick");
@@ -312,4 +312,94 @@ fn a_pick_in_reserve_keeps_a_fallen_auras_grant_from_194() {
     assert!(crate::rules::aura_pick_keeps(keep, false), "194: a pick off the table keeps it");
     assert!(!crate::rules::aura_pick_keeps(keep, true), "a deployed pick never keeps it");
     assert!(!crate::rules::aura_pick_keeps(keep - 1, false) && !crate::rules::aura_pick_keeps(keep - 1, true), "nor any below 194");
+}
+
+fn daemon_command(upgrade: &str) -> (State, Vec<UnitStatic>) {
+    let mut st = picks_line("gff", &[upgrade], Some((3.0, 0.0)));
+    Rc::make_mut(&mut st.attached_to).fill(None);
+    let mut list = st.profiles.list.clone();
+    let mut statics = Vec::new();
+    for (p, name) in list.iter_mut().zip(["Blood Warrior", "Blood Whipper", "Enemy", "War Furies"]) {
+        p.faction_folder = "daemons_of_war".into();
+        p.name = name.into();
+        statics.push(UnitStatic { name: name.into(), ..Default::default() });
+    }
+    list[0].command_picks = vec!["ah".into(), "bh".into()];
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    st.cmd_bearer = vec![Some(0), None, None, None];
+    st.bands = vec![Bands { advance: 6.0, rush: 12.0, charge: None }; 4];
+    (st, statics)
+}
+
+#[test]
+fn firefight_picks_without_the_skirmish_army_limit() {
+    for rule in ["Banner", "Musician"] {
+        let (st, _) = daemon_command(rule);
+        assert_eq!(st.default_command_picks(0), ["bh", "ah"]);
+        let pair = [("Warrior".into(), vec![rule.into()]), ("Whipper".into(), vec![rule.into()])];
+        assert!(crate::rules::command_limit("gff", &pair).is_ok());
+        assert!(crate::rules::command_limit("aofs", &pair).is_err());
+        for sys in ["gf", "aof"] {
+            let control = picks_line(sys, &[rule], Some((3.0, 0.0)));
+            assert!(control.default_command_picks(0).is_empty());
+            assert_eq!(control.initial_cmd_bearer(0), None);
+        }
+    }
+}
+
+#[test]
+fn firefight_musician_lends_an_inch_until_killed() {
+    let (mut st, statics) = daemon_command("Musician");
+    let movement = |st: &State, i, rules_epoch| {
+        let seams = Seams { rules_epoch, ..Seams::default() };
+        let a = crate::activation::allowance(&statics, st, i, seams, &crate::terrain::Terrain::default());
+        let (_, line) = command_musician_in(&statics, st, i, ADVANCE, rules_epoch);
+        (a.advance, a.rush, line)
+    };
+    for i in [1, 3] {
+        assert_eq!(movement(&st, i, 198), (6.0, 12.0, None));
+        let name = &statics[i].name;
+        assert_eq!(movement(&st, i, 199), (7.0, 13.0, Some(format!(
+            "Musician (from Blood Warrior, the last model carries it - no per-model data): {name} moves +1\""))));
+    }
+    st.kit_remove(0, 0);
+    assert_eq!(movement(&st, 1, 199), (6.0, 12.0, Some(
+        "Musician (from Blood Warrior): its bearer is dead - Blood Whipper gets no +1\" move".into())));
+}
+
+#[test]
+fn firefight_banner_lends_morale_until_killed_only_for_shooting_or_melee() {
+    let (mut st, statics) = daemon_command("Banner");
+    let bonus = |st: &State, i, rules_epoch, cause| {
+        let seams = Seams { rules_epoch, ..Seams::default() };
+        let mut ctx = Ctx { quality: 4, ..Default::default() };
+        let mut shot = ShootResult::default();
+        command_banner(&statics, st, i, cause, false, seams, &mut ctx, &mut shot, &mut Tray::supplied(vec![]));
+        (ctx.morale_bonus, shot.log)
+    };
+    for i in [1, 3] {
+        assert_eq!(bonus(&st, i, 198, None), (0, vec![]));
+        assert_eq!(bonus(&st, i, 199, Some("Dangerous terrain")), (0, vec![]));
+        let name = &statics[i].name;
+        assert_eq!(bonus(&st, i, 199, None), (1, vec![format!(
+            "Banner (from Blood Warrior, the last model carries it - no per-model data): {name} gets +1 to its morale test roll (passes on 3+)")]));
+    }
+    st.kit_remove(0, 0);
+    assert_eq!(bonus(&st, 1, 199, None), (0, vec![
+        "Banner (from Blood Warrior): its bearer is dead - Blood Whipper's morale test gets no +1".into()]));
+}
+
+#[test]
+fn a_dead_firefight_bearer_does_not_hide_a_second_living_one() {
+    for rule in ["Banner", "Musician"] {
+        let (mut st, _) = daemon_command(rule);
+        let mut list = st.profiles.list.clone();
+        list[3].special_rules = vec![rule.into()];
+        list[3].command_picks = vec!["ah".into()];
+        st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+        st.cmd_bearer[3] = Some(0);
+        assert_eq!(command_lender(&st, 1, rule, 199), Some(0));
+        st.kit_remove(0, 0);
+        assert_eq!(command_lender(&st, 1, rule, 199), Some(3), "{rule}");
+    }
 }

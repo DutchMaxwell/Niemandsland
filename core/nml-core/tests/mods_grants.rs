@@ -85,6 +85,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         radii: Rc::new(vec![vec![IN2M]; 2]),
         kits: Vec::new(),
         kit_names: Vec::new(),
+        command_epoch: nml_core::acts::CURRENT_RULES_EPOCH,
         cmd_bearer: Vec::new(),
         cmd_musician: Vec::new(),
         regiment: Vec::new(),

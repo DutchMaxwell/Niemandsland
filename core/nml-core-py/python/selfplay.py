@@ -556,7 +556,7 @@ def _deploy_arena(
             pos[host_key] = pos.get(host_key, [])[:offset]
             if host_key in held:
                 held.add(hero_key)
-    _write_command_picks(units1, units2, pos)
+    _write_command_picks(units1, units2, pos, rules_epoch)
     # The reserve KEYS ride out with the positions: `capture` needs them to
     # mark a unit dormant (battle_sim.gd:1483 asks `unit_in_reserve`), and an
     # empty placement list is not the same signal — a folded hero of a reserved
@@ -594,8 +594,9 @@ def _set_header(core, header: dict[str, Any]) -> None:
     core.set_header(_live_header(header))
 
 
-def _write_command_picks(units1: list[dict[str, Any]], units2: list[dict[str, Any]], pos: dict[str, list[list[float]]]) -> None:
-    """Ruling D16: an AoF: Skirmish Banner or Musician lends its bonus to two friendly units "picked before the start of the
+def _write_command_picks(units1: list[dict[str, Any]], units2: list[dict[str, Any]], pos: dict[str, list[list[float]]],
+                         rules_epoch: int = nml_core.CURRENT_RULES_EPOCH) -> None:
+    """Ruling D16: a Firefight or Skirmish Banner or Musician lends its bonus to two friendly units "picked before the start of the
     game". The picks are fixed ONCE, here at deployment end, and written into the unit's profile (`command_picks`); the
     core only reads them. The default is the core's (`nml_core.default_command_picks`): the two nearest placed friendly
     units, ties by key; nothing for any other unit, so no other profile changes."""
@@ -614,7 +615,7 @@ def _write_command_picks(units1: list[dict[str, Any]], units2: list[dict[str, An
                 continue
             picks = nml_core.default_command_picks(
                 str(u.get("game_system", "")), list(u.get("special_rules") or []), side, at,
-                [o for o in others if o[0] != u["unit_id"]],
+                [o for o in others if o[0] != u["unit_id"]], rules_epoch,
             )
             if picks:
                 u["command_picks"] = picks
@@ -3661,7 +3662,7 @@ def _play_game(
         # the header goes again - it was sent before deployment, so the core's profiles never carried them. Below this epoch
         # self-play stays as recorded (no picks).
         if not arena:
-            _write_command_picks(units1, units2, {u["unit_id"]: p for u, p in zip(units1 + units2, pos1 + pos2)})
+            _write_command_picks(units1, units2, {u["unit_id"]: p for u, p in zip(units1 + units2, pos1 + pos2)}, rules_epoch)
         _set_header(core, header)
     # The arrival reads are the registry's, taken once off the header the way
     # `capture_reads` is — never re-derived in Python. Only `ambush="table"`
