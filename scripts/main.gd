@@ -1680,7 +1680,7 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 func _solo_coordinate_release_if_bypassed(activating: GameUnit) -> void:
 	var recv := _solo_update_coordinate_hold(activating.get_instance_id() if activating != null else 0)
 	if recv != null:
-		recv.unit_properties.erase("activated_via_coordinate")
+		_sync_unit_property(recv, "activated_via_coordinate", null)
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Coordinate: the hand-off to %s lapses — %s activated instead" % [
@@ -1925,7 +1925,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but the unit's own
 		# activation is still the door of its beats: the core resolved them (`core_beats`), or the players resolve them by hand.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
-			_solo_spend_moved_speed_once(gu, ended[0])   # MOVE_GAPS D4
+			_solo_spend_moved_speed_once(gu, ended[0], ended[2])   # MOVE_GAPS D4
 			if not core_beats:
 				CoreActivation.hold_beats(self, gu, "activation")
 				await CoreActivation.run_surprise(self, gu)   # DOOR-1b / OD-4: a room without an AI seat gets the burst too
@@ -1944,7 +1944,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	# one-core-beats DOOR-2b: no table beat at the human activation door. The core's End / shot resolved the unit's beats
 	# (`core_beats`); any other activation names them for the players to resolve by hand (OD-B1). The Surprise Attack burst is
 	# the activation start's (its own door), not a beat.
-	_solo_spend_moved_speed_once(gu, ended[0])   # MOVE_GAPS D4
+	_solo_spend_moved_speed_once(gu, ended[0], ended[2])   # MOVE_GAPS D4
 	if not core_beats:
 		CoreActivation.hold_beats(self, gu, "activation")
 		# Surprise Attack burst: YOUR bearer's first activation fires it too, through the rules core (DOOR-1b): the core's
@@ -1962,12 +1962,12 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 
 
 ## Spend before Utility Buff so a new grant survives for the next move.
-func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int) -> void:
+func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int, waits: String) -> void:
 	if gu == null or opr_army_manager == null:
 		return
 	if CoreActivation.rules_core().spend_moved_speed_once(
 			round_no, int(gu.unit_properties.get("moved_round", -1))):
-		_solo_spend_once_kind(gu, ["speed"])
+		_solo_spend_once_kind(gu, ["speed"], waits)
 
 
 ## The tail of a human activation: the AI's owed reply and the alternation pump. Split out because
@@ -2008,11 +2008,7 @@ func _solo_pass_turn(slot: int, passer: GameUnit, advance_replies := true) -> vo
 	var ai: bool = not solo_ai_slots.is_empty() and slot == solo_controller.ai_slot
 	var settled: PackedInt64Array = CoreActivation.rules_core().settle_pass(
 		opr_army_manager.current_round, _solo_pending_replies, ai, advance_replies)
-	if ai or _online_turn_room():
-		# In co-op the next reply may run on the other human's machine, so the AI stamp rides the wire.
-		_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, settled[0])
-	else:
-		SoloController.delayed_action_stamp(passer, settled[0])
+	_sync_unit_property(passer, SoloController.DELAYED_ACTION_STAMP, settled[0])
 	_solo_pending_replies = settled[1]
 
 
@@ -2834,6 +2830,7 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 
 
 func _solo_end_round() -> void:
+	await HandWounds.close(self)   # the round's last activation may still owe a morale test: resolve it before the objectives are counted
 	var core_h := _solo_core_round_end()
 	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
@@ -3849,7 +3846,7 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 	if not str(answer.get("note", "")).is_empty():
 		solo_controller.last_hit_and_run_note = str(answer["note"])   # UX-19: only some models carry the rule
 	if bool(answer.get("ok", false)) and not bool(answer["refused"]):
-		unit.unit_properties["hit_and_run_round"] = int(answer["hit_and_run_round"])   # the one use, shared with the AI step
+		_sync_unit_property(unit, "hit_and_run_round", int(answer["hit_and_run_round"]))   # the one use, shared with the AI step
 		_log_rule_event(BattleLog.Category.MOVEMENT,
 			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
 		return false
@@ -3910,6 +3907,7 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if core == null:
 		push_error("core_activation_start: no core for %s" % gu.get_name())
 		return false
+	await HandWounds.close(self)
 	var verdict: Dictionary = core.check_begin(CoreActivation.open_unit_name(self, gu))
 	if not bool(verdict.get("ok", false)):
 		_log_rule_event(BattleLog.Category.MOVEMENT, str(verdict.get("reason", "")))
@@ -7729,6 +7727,10 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
+	if id.begins_with("feat:"):
+		_log_rule_event(BattleLog.Category.COMBAT, "%s: no answer from %s - %s is kept for later" % [
+			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id)], true)
+		return "keep"
 	if id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
 			else "%s: no answer from %s — no interference") % [purpose, _solo_owner_name(unit)], true)
@@ -7765,6 +7767,22 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return "strike" if await _solo_confirm_strike_back(defender, charger, first, false) else "hold"
 	if _solo_batch:
 		return ""
+	if id.begins_with("feat:"):
+		var key := id.get_slice(":", 1)
+		var rule := CoreActivation.feat_rule_name(id)
+		var effect := ""
+		match key:
+			"precision", "piercing", "protection":
+				effect = {"precision": "for +1 to hit on this attack", "piercing": "for AP(+1) on this attack",
+					"protection": "to ignore these wounds on 5+"}[key]
+			"takedown_shot", "takedown_strike":
+				if options.size() < 3:
+					return "keep"
+				effect = "for %s extra %s on this target" % [options[2], "attack" if options[2] == "1" else "attacks"]
+			_:
+				return "keep"
+		return "use" if await _solo_ask("%s — %s" % [unit.get_name(), rule],
+			"Use %s once this game %s?" % [rule, effect], "Use now", "Keep for later") else "keep"
 	if id.get_slice(":", 0) == "wound_alloc":
 		return await _solo_pick_wound_slots(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), options, wounds)
 	if id.get_slice(":", 0) == "hero_morale":
@@ -9100,12 +9118,14 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 	if spells.is_empty():
 		spells = SpellsRegistry.spells_for_unit(unit)
 	var tried := CoreActivation.tried_spells(self, unit, member)
+	_ensure_solo_controller()
+	var prices := CoreActivation.cast_payers(solo_controller, member, spells.map(func(s: Dictionary) -> int: return int(s.get("threshold", 99))))
 	var affordable := false
 	for sp in spells:
 		var sd := sp as Dictionary
 		if tried.has(str(sd.get("name", ""))):
 			continue
-		if int(sd.get("threshold", 99)) <= member.casts_current:
+		if not (prices[int(sd.get("threshold", 99))] as Array).is_empty():
 			affordable = true
 			break
 	if not affordable:
@@ -9633,13 +9653,15 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		for sp in opr_army_manager.get_spells_for_unit(member):
 			live_text[str((sp as Dictionary).get("name", ""))] = str((sp as Dictionary).get("effect", ""))
 	var tried := CoreActivation.tried_spells(self, unit, member)
+	var prices := CoreActivation.cast_payers(solo_controller, member, spells.map(func(s: Dictionary) -> int: return int(s.get("threshold", 1))))
 	var entries: Array = []
 	for sp in spells:
 		var e := sp as Dictionary
 		var sp_name := str(e.get("name", ""))
 		var already := tried.has(sp_name)
 		entries.append({"entry": e, "text": str(live_text.get(sp_name, "")), "tried": already,
-			"enabled": (not already) and int(AiEv.core.spell_cast_price(member.casts_current, int(e.get("threshold", 1)))) >= 0})   # the core prices it and reports tried spells
+			"payers": prices[int(e.get("threshold", 1))],
+			"enabled": (not already) and not (prices[int(e.get("threshold", 1))] as Array).is_empty()})   # the core prices it and reports tried spells
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
 	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
@@ -9711,7 +9733,7 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
-	if int(AiEv.core.spell_cast_price(member.casts_current, threshold)) < 0:   # GF v3.6.1 p.2 Caster: the core prices the attempt
+	if (CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold] as Array).is_empty():   # GF v3.6.1 p.2 Caster: the core prices the attempt
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [member.get_name(), spell_name])
 		return
 	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
@@ -9740,8 +9762,10 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	cast["conduit"] = cond.get("unit")
 	cast["conduit_shaken"] = cond.get("shaken", [])
 	_solo_log_shaken_lenders(own_slot)
-	# The caster lends only what the attempt leaves (the core's price); its own count is never touched here.
-	var priced := {member.get_instance_id(): int(AiEv.core.spell_cast_price(member.casts_current, threshold))}
+	# Every payer lends only what the attempt leaves (the core's price); no count is touched here.
+	var price: Array = CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold]
+	cast["lent"] = price.slice(1)
+	var priced := CoreActivation.left_after(price)
 	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null, priced)
 	var own_has_left := _solo_side_has_caster_tokens(own_slot, priced)
 	var pool := 0
@@ -9783,7 +9807,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	# GF 3.6.1 pp. 1-2 Caster(X): the rules core rules on the payment and names the debits; this caller applies them to the
 	# units and broadcasts each payer. The session board was captured before this payment, so the core pays it once there too.
 	var payers: Array[GameUnit] = [member]
-	for src in (cast["boost_sources"] as Array) + (cast["interference_sources"] as Array):
+	for src in (cast["lent"] as Array) + (cast["boost_sources"] as Array) + (cast["interference_sources"] as Array):
 		var su := (src as Dictionary)["unit"] as GameUnit
 		if su != null and not payers.has(su):
 			payers.append(su)
@@ -9791,7 +9815,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	for payer in payers:
 		paid_before[payer.unit_id] = payer.casts_current
 	var refusal := solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
-		int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"])
+		int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
 	if not refusal.is_empty():
 		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
 		CoreActivation.set_cast_pending(unit, false)
@@ -10249,7 +10273,7 @@ func _solo_split_commit() -> void:
 		CoreActivation.note_legacy(self, "human_split", attacker, [a, b])
 		_solo_human_free_roll(attacker, a, _solo_free_roll_why(attacker, [a, b]))
 	if outcome.shot:
-		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
+		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	human_attack_resolved.emit(attacker, false)
 	await _solo_complete_human_attack(attacker)
 	CoreActivation.close_session(self, attacker.unit_id)
@@ -10263,6 +10287,7 @@ func _solo_human_free_roll(attacker: GameUnit, target: GameUnit, why: String) ->
 
 
 func _solo_hand_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
+	HandWounds.ask(self, target)
 	_log_rule_event(BattleLog.Category.COMBAT, "%s fires at %s: the rules core cannot resolve this shot (%s) - free roll: roll it in the dice tray and apply the wounds by hand" % [
 		attacker.get_name(), target.get_name(), why], true)
 	_set_roll_purpose("Free roll: %s fires at %s - apply the wounds by hand" % [attacker.get_name(), target.get_name()])
@@ -10814,6 +10839,8 @@ func _solo_split_or_attack(attacker: GameUnit, target: GameUnit, melee: bool) ->
 ## The attack after the split-fire answer: cancelled = no shot at all (nothing rolled, the activation stays open),
 ## a split = the second-target pick, else the one attack.
 func _solo_attack_after_split_choice(attacker: GameUnit, target: GameUnit, melee: bool, choice: Dictionary) -> void:
+	if bool(choice.get("gone", false)):
+		return   # nobody is left to shoot: the Dangerous test said so
 	if bool(choice.get("cancel", false)):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Shot cancelled — %s has not acted" % attacker.get_name())
@@ -10856,6 +10883,9 @@ func _solo_split_fire_offer_names(attacker: GameUnit, target_a: GameUnit) -> Arr
 
 
 func _solo_offer_split_fire(attacker: GameUnit, target_a: GameUnit) -> Dictionary:
+	# v3.6.1 Dangerous Terrain: an owed test is rolled before the shot is declared, so the weapon list read below is exact.
+	if not await CoreActivation.ground_test(self, attacker):
+		return {"gone": true}
 	if _solo_batch or DisplayServer.get_name() == "headless":
 		return {"split": false}
 	# Release-pass find: the split ask must not open when NO second legal target exists —
@@ -11056,7 +11086,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if outcome.shot and attacker != null:
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
-		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
+		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	await _solo_complete_human_attack(attacker)
 	CoreActivation.close_session(self, attacker.unit_id)
 	human_attack_resolved.emit(attacker, melee)
@@ -11179,8 +11209,8 @@ func _solo_versatile_latch_read(unit: GameUnit) -> Dictionary:
 func _solo_versatile_latch_write(unit: GameUnit, vm: Dictionary) -> void:
 	if unit == null or opr_army_manager == null:
 		return
-	unit.unit_properties["versatile_pick_round"] = opr_army_manager.current_round
-	unit.unit_properties["versatile_pick"] = vm
+	_sync_unit_property(unit, "versatile_pick_round", opr_army_manager.current_round)
+	_sync_unit_property(unit, "versatile_pick", vm)
 
 
 ## Automodus step 2.3b (OD 7): the enemy units a manual drag of `unit` may draw a shooting line to (no sight
@@ -20067,9 +20097,12 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 				if not plan.eligible:
 					continue
 				var key: String = plan.key
-				offered[key] = opr_army_manager.current_round
+				# Replace the maps so the previous value is still available for the sync comparison.
+				offered = offered.merged({key: opr_army_manager.current_round}, true)
+				_sync_unit_property(member, "spawn_offered_round", offered)
 				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
-				spent.merge(core.spawn_commit(key, inserted), true)
+				spent = spent.merged(core.spawn_commit(key, inserted), true)
+				_sync_unit_property(member, "spawn_spent", spent)
 				placed = placed or inserted
 	return placed
 
