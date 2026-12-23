@@ -2114,3 +2114,4 @@ mod spell_weapon_rules_361;
 mod spell_model_target;
 mod split_fire_once_rules;
 mod effect_hits_live_defense;
+mod blast_spill_owner_choice;
