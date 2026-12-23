@@ -371,24 +371,50 @@ func test_a_right_click_ends_the_list_and_the_core_lands_the_rest(timeout := 120
 		return str(e["t"]) == "choice" and str(e["option"]) == "slot:2,slot:2")).is_true()
 
 
-## p.15 Tough (rules epoch 137): a list that starts a second Tough model while the first one stands wounded is refused by the
-## core; the driver says the core's reason once and asks again; a right-click then leaves the automatic landing. RED: the
-## driver keeps no refused wound allocation -> the activation ends refused and nothing lands.
-func test_a_list_the_core_refuses_is_said_and_asked_again(timeout := 120000) -> void:
+## p.15 Tough (rules epoch 137): while one Tough model stands wounded the prompt does not take another one (the core lists
+## it in `tough_blocked`), says so with the unit's name and waits for the next click: the core never gets a list it refuses.
+func test_the_prompt_does_not_take_a_second_tough_model_while_one_is_wounded(timeout := 120000) -> void:
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(1)
+	var target: GameUnit = sc["target"]
 	var since: int = _main.battle_log.entries().size()
 	var seen: Array = []
-	_feed_clicks(sc["target"], [2, 2, 1, -1, -1], seen)
+	_feed_clicks(target, [2, 2, 1, 2, -1], seen)
 	var out := {}
 	_start(sc, out)
 	await _finish(sc, out)
-	assert_int(seen.size()).override_failure_message("the prompt did not open twice: %s" % str(seen)).is_equal(5)
+	assert_bool((sc["t"] as Array).any(func(e: Dictionary) -> bool:
+		return str(e["t"]) == "choice" and str(e["option"]) == "slot:2,slot:2,slot:2")).override_failure_message(
+		str(sc["t"])).is_true()
 	var text := _log_text(since)
-	assert_int(text.count("slot:1 is refused for wound_alloc:")).override_failure_message(text).is_equal(1)
+	assert_str(text).contains("%s: not that model — the wounded one" % target.get_name())
+	assert_str(text).contains("%s: the owner allocates 3 wounds" % target.get_name())
+	assert_str(text).not_contains("wound_alloc:")
+	assert_str(text).not_contains(target.unit_id + ":")
+	assert_array(_alive(target)).is_equal([true, true, false])
+
+
+## A list the core refuses can still arrive from the other machine: it is said by name, without internal ids, and the owner
+## is asked again.
+func test_a_list_the_core_refuses_is_said_by_name_and_asked_again(timeout := 120000) -> void:
+	_session({GUEST_PEER: 2})
+	var sc := _scenario(2)
+	var target: GameUnit = sc["target"]
+	var since: int = _main.battle_log.entries().size()
+	var out := {}
+	_start(sc, out)
+	await _until(func() -> bool: return not _frames_asking_for_the_choice().is_empty() or out.has("r"))
+	SoloHarness.roll_result(_main, int((_frames_asking_for_the_choice()[0]["p"] as Dictionary)["req"]), ["slot:2,slot:2,slot:1"])
+	await _until(func() -> bool: return _frames_asking_for_the_choice().size() > 1 or out.has("r"))
+	assert_int(_frames_asking_for_the_choice().size()).override_failure_message("the owner was not asked again").is_equal(2)
+	SoloHarness.roll_result(_main, int((_frames_asking_for_the_choice()[1]["p"] as Dictionary)["req"]), [ALLOC])
+	await _finish(sc, out)
+	var text := _log_text(since)
+	assert_str(text).contains("%s: that allocation is refused" % target.get_name())
 	assert_str(text).contains("p.15")
-	assert_array(_alive(sc["target"])).override_failure_message("the automatic order stands").is_equal([false, true, true])
-	assert_bool((sc["t"] as Array).any(func(e: Dictionary) -> bool: return str(e["t"]) == "choice")).is_false()
+	assert_str(text).not_contains("wound_alloc:")
+	assert_str(text).not_contains(target.unit_id + ":")
+	assert_array(_alive(target)).is_equal([true, true, false])
 
 
 ## No click at all (right-click at once): no answer, the core's automatic order, as before this step.
@@ -428,11 +454,11 @@ func test_the_owners_machine_answers_the_request_with_the_slot_list(timeout := 1
 	var rq := {"req": 5, "rs": "s", "unit": wall.unit_id, "ask": {"choice": {"id": "wound_alloc:e2e_p1_Gun:%s:0" % wall.unit_id,
 		"options": ["slot:0", "slot:1", "slot:2"], "wounds": 3}}}
 	var seen: Array = []
-	_feed_clicks(wall, [2, 2, 1], seen)
+	_feed_clicks(wall, [2, 2, 1, 2], seen)   # the third click is barred (p.15), the fourth counts
 	await _main._rpc_request_roll(rq, GUEST_PEER)
 	var results := _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
 	assert_int(results.size()).is_equal(1)
-	assert_array((results[0]["p"] as Dictionary)["faces"]).is_equal(["slot:2,slot:2,slot:1"])
+	assert_array((results[0]["p"] as Dictionary)["faces"]).is_equal([ALLOC])
 	assert_array(_wounds(wall)).override_failure_message("the owner's machine wounded its own model").is_equal([3, 3, 3])
 
 

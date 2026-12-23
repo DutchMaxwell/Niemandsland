@@ -1346,6 +1346,14 @@ static func _versatile_context(main, unit: GameUnit, transcript: Array, id: Stri
 		"recommended": AiEv.versatile_best_mode(unit.get_quality(), defense, 0, false)}
 
 
+## A wound allocation the core refused (only the p.15 Tough order can: `answer_fits` drops unknown slots). The third
+## part of the id is the unit that takes the wounds.
+static func _alloc_refusal(main, id: String) -> String:
+	var unit: GameUnit = main.opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
+	return "%s: that allocation is refused — the wounded Tough model takes the wounds until it is killed (Tough, %s p.15)" % [
+		unit.get_name() if unit != null else "This unit", OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
+
+
 ## The sentence the fallback line and the owner's request use for a choice id.
 static func choice_purpose(id: String, transcript: Array = []) -> String:
 	match id.get_slice(":", 0):
@@ -1542,9 +1550,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var bad: Dictionary = transcript[int(r["index"])]
 			var bad_kind := str(bad.get("id", "")).get_slice(":", 0)
 			if str(bad.get("t", "")) == "choice" and bad_kind in ["push_to", "push_replace", "post_melee", "wound_alloc", "mind_control"]:
+				var why := str(r["reason"])
+				if bad_kind == "wound_alloc":   # the core's sentence is unit ids and slot numbers: say it by name
+					why = _alloc_refusal(main, str(bad["id"]))
 				main._log_rule_event(BattleLog.Category.COMBAT if bad_kind == "wound_alloc" else BattleLog.Category.MOVEMENT,
-					str(r["reason"]), ai)
-				main._show_toast(str(r["reason"]))
+					why, ai)
+				main._show_toast(why)
 				transcript.remove_at(int(r["index"]))
 				probes.append(str(bad["id"]))
 				continue
