@@ -1589,7 +1589,7 @@ impl NmlCore {
         let Some(r) = nml_core::round::seat_refusal(automatic, on_turn, owner) else {
             return VarDictionary::new();
         };
-        vdict! { "side" => r.side, "activated" => r.activated, "round" => r.round }
+        vdict! { "side" => r.side, "activated" => r.activated, "round" => r.round, "message" => r.message.as_str() }
     }
 
     /// One packed row per hotseat unit, in the order documented by `round::hotseat_round`.

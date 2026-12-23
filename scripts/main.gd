@@ -3516,7 +3516,7 @@ func _turn_is_host() -> bool:
 ## Plan 3.3a: adopt a token value into the local mirror (no advance, no broadcast) — the received
 ## `turn_state`, or the full-state push for a late joiner / reconnect.
 func _apply_turn_token(slot: int) -> void:
-	if slot != 1 and slot != 2:
+	if slot not in [0, 1, 2]:
 		return
 	if _hotseat_turn == null:
 		_hotseat_turn = TwoHumanTurn.new()
@@ -3549,15 +3549,11 @@ func _hotseat_round_spent() -> bool:
 	return _hotseat_round().spent
 
 
-const HOTSEAT_TURN_MESSAGE := "It is P%d's turn"
-
-
 ## The off-turn refusal line for `slot`, or "" when the side may act. A hotseat Automatic table AND an
 ## agreed online Automatic room (3.3a) alternate; Manual and solo-vs-AI tables are untouched (an AI
 ## seat keeps the SoloController alternation, step 2.4).
 func hotseat_turn_refusal(slot: int) -> String:
-	var refusal := _seat_refusal(slot)
-	return "" if refusal.is_empty() else HOTSEAT_TURN_MESSAGE % refusal.side
+	return _seat_refusal(slot).get("message", "")
 
 
 func _seat_refusal(slot: int) -> Dictionary:
@@ -3640,9 +3636,7 @@ func _hotseat_end_round() -> void:
 	# 3.6 gate fix: the new round's opener holds the token, and online the guest must know it — the
 	# round-advance push carries the number, not the token. Without this the guest kept the previous
 	# side's token and would refuse the opener its own first activation.
-	if _online_turn_room() and network_manager != null and network_manager.has_method("broadcast_turn_state") \
-			and _hotseat_turn != null and _hotseat_turn.side_on_turn != TwoHumanTurn.NONE:
-		network_manager.broadcast_turn_state(_hotseat_turn.side_on_turn)
+	if _online_turn_room(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())
 
 
 func _set_ambush_placing(slot: int) -> void:
@@ -3668,8 +3662,8 @@ func _cancel_ambush() -> void:
 ## not reached on a table with no AI seat. Only the host of an online room gets here (the guest's growth tick rides
 ## `_on_remote_round_advanced`).
 func _hotseat_start_round(opener: int) -> void:
-	if _hotseat_turn == null:
-		_hotseat_turn = TwoHumanTurn.new()
+	_apply_turn_token(0)
+	if _online_turn_room(): network_manager.broadcast_turn_state(0)
 	if opener == TwoHumanTurn.NONE:
 		opener = _hotseat_turn.slot_a
 	var round_no: int = opr_army_manager.current_round
@@ -9302,7 +9296,7 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 		return
 	_ensure_solo_controller()
 	if refusal == "turn":
-		hotseat_log_refusal(HOTSEAT_TURN_MESSAGE % turn)
+		hotseat_log_refusal(hotseat_turn_refusal(unit_owner_slot(unit.unit_properties)))
 		return
 	if core_door_refused(unit):   # one-core P3 step 63: before any spend of the window (Utility Buff, Precision Tag)
 		return
@@ -12988,6 +12982,7 @@ func _on_next_round() -> void:
 ## button useless as a TESTING lever for round-gated rules (maintainer request).
 ## `asked_in`: the round the press belongs to. Online both players may press for the same round; the late one is dropped.
 func _do_next_round(asked_in := 0) -> void:
+	if _hotseat_side_on_turn() == 0: return
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self):
@@ -13254,7 +13249,7 @@ func _update_rules_chip() -> void:
 		_turn_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_turn_chip.tooltip_text = "Automatic: one unit per side in turn (local or agreed online)."
 		next_round_btn.add_sibling(_turn_chip)
-	_turn_chip.visible = RulesAutomation.ui_enabled() and _solo_engine_automatic()
+	_turn_chip.visible = RulesAutomation.ui_enabled() and _solo_engine_automatic() and _hotseat_side_on_turn() != 0
 	_turn_chip.text = "Turn: P%d" % _hotseat_side_on_turn()
 	# Plan 3.0: while a proposal is in flight the chip says so, instead of naming a level nobody agreed to.
 	if _rules_proposal_pending:
@@ -15080,6 +15075,7 @@ func _on_network_failed() -> void:
 
 
 func _on_network_disconnected() -> void:
+	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0 and not _ambush_hosting:
 		_cancel_ambush()
 	elif not _ambush_turn_waiters.get(_ambush_placing, true):
@@ -16170,6 +16166,7 @@ func _on_save_completed(path: String) -> void:
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table() -> void:
+	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
@@ -19916,7 +19913,7 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 		# stays put, the offending unit is un-activated again on the acting machine, and the off-turn
 		# line shows on both screens. Effects the acting machine already resolved and mirrored (e.g.
 		# wounds) are NOT rolled back — that is plan 3.7 (owner-allocated wounds).
-		_log_rule_event(BattleLog.Category.GENERAL, HOTSEAT_TURN_MESSAGE % refusal.side, true)
+		_log_rule_event(BattleLog.Category.GENERAL, refusal.message, true)
 		game_unit.take_activation(refusal.activated, refusal.round)
 		if network_manager != null and network_manager.has_method("broadcast_unit_activation"):
 			network_manager.broadcast_unit_activation(game_unit)

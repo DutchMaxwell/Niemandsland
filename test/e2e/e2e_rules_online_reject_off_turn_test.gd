@@ -174,7 +174,7 @@ func test_manual_host_keeps_the_activation_as_received() -> void:
 
 class SeatProbe extends RefCounted:
 	func seat_refusal(_automatic, _on_turn, _owner) -> Dictionary:
-		return {"side": 1, "activated": false, "round": 7}
+		return {"side": 1, "activated": false, "round": 7, "message": "Core says wait"}
 
 
 func test_local_refusal_and_host_correction_use_the_same_core_answer() -> void:
@@ -187,8 +187,8 @@ func test_local_refusal_and_host_correction_use_the_same_core_answer() -> void:
 	var text: String = _main.hotseat_turn_refusal(1)
 	_net.sync_unit_activation(u.unit_id, true, 3)
 	AiEv.core = real
-	assert_str(text).is_equal("It is P1's turn")
-	assert_int(_logged_containing("It is P1's turn")).is_equal(1)
+	assert_str(text).is_equal("Core says wait")
+	assert_int(_logged_containing("Core says wait")).is_equal(1)
 	assert_int(u.activation_round).is_equal(7)
 	assert_array(_clearing_frames(u.unit_id)[0].a).is_equal([u.unit_id, false, 7])
 	_end_session()
