@@ -5642,6 +5642,68 @@ impl JudgedBase {
     }
 }
 
+impl JudgedBase {
+    /// The base with its outline drawn in by `by_m` metres.
+    fn inset(&self, by_m: f64) -> JudgedBase {
+        JudgedBase { radius: self.radius - by_m, semi_x: self.semi_x - by_m, semi_z: self.semi_z - by_m, ..*self }
+    }
+
+    /// Circles inside the base that fill it, `(centre, radius)` in metres, for the ground tests that read circles: one for a
+    /// round base, a row along the longer axis for an oval or a square one, and a square one's corners.
+    fn inner_circles(&self) -> Vec<((f64, f64), f64)> {
+        if !self.oval && !self.square {
+            return vec![(self.pos, self.radius)];
+        }
+        let (long, short) = (self.semi_x.max(self.semi_z), self.semi_x.min(self.semi_z));
+        // the largest circle inside an ellipse centred `at` along its long axis; the last one touches the tip
+        let reach = if self.square { long - short } else { (long * long - short * short) / long };
+        let fits = |at: f64| if self.square || at == 0.0 { short } else { short * (1.0 - at * at / (long * long - short * short)).sqrt() };
+        let (s, c) = f64::from(self.yaw).sin_cos();
+        let axis = if self.semi_x >= self.semi_z { (c, -s) } else { (s, c) };
+        let row = [-1.0, -0.5, 0.0, 0.5, 1.0].map(|k: f64| {
+            let at = k * reach;
+            ((self.pos.0 + axis.0 * at, self.pos.1 + axis.1 * at), fits(at))
+        });
+        let corners = if self.square { self.outline() } else { Vec::new() };
+        row.into_iter().chain(corners.iter().map(|p| (p.pos, 0.0))).collect()
+    }
+}
+
+/// Why a base cannot physically stand where it is (`impossible_rest`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Impossible {
+    /// Part of it is past the table edge.
+    OffTable,
+    /// It rests on impassable ground (`world_forbidden`).
+    Ground,
+    /// It stands on base `on`.
+    Stacked { on: usize },
+}
+
+/// The bases that cannot physically stand where they are, each with its first reason: the table edge, impassable ground,
+/// another base. Physical facts about true base shapes as they stand, so no rules epoch; a rule break (the zone, coherency,
+/// the 1" to an enemy) is `deploy_break`'s. Up to 0.5 mm is contact. `block[i]` numbers the regiment block base `i` is
+/// ranked in (-1 = loose): the tray sets a block's bases against each other, they are not measured among themselves.
+pub fn impossible_rest(bases: &[JudgedBase], block: &[i64], board: &Terrain) -> Vec<(usize, Impossible)> {
+    let half = board.board_in().map(|d| (if d > 0.0 { d } else { 48.0 }) * crate::IN2M * 0.5 + SETTLE_EDGE_TOL_M);
+    let walls = board.walls_world_tiered_m();
+    let judge = |i: usize, b: &JudgedBase| {
+        let (ex, ez) = b.edge_extent_m();
+        if b.pos.0.abs() + ex > half[0] || b.pos.1.abs() + ez > half[1] {
+            return Some(Impossible::OffTable);
+        }
+        if b.inner_circles().iter().any(|&(p, r)| world_forbidden(board, walls, p, r)) {
+            return Some(Impossible::Ground);
+        }
+        let inner = b.inset(SETTLE_EDGE_TOL_M);
+        let on = bases.iter().enumerate().position(|(j, o)| {
+            j != i && (block[i] < 0 || block[j] != block[i]) && inner.gap_in(o, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE) <= 0.0
+        });
+        on.map(|on| Impossible::Stacked { on })
+    };
+    bases.iter().enumerate().filter_map(|(i, b)| judge(i, b).map(|why| (i, why))).collect()
+}
+
 /// Where a hand-placed unit must stand: within 12" of its own table edge (`neg_z`: the edge at -z), a catalogue style's
 /// zones, or a player-drawn zone the rules do not check.
 pub enum DeployArea {

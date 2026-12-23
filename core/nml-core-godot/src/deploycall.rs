@@ -599,6 +599,31 @@ struct SettleRow {
     facing_rad: f64,
 }
 
+/// `deployment::impossible_rest` over every base on the table. `query_json`: `{"bases": [base...]` (as `NmlCore.deploy_break`
+/// reads one)`, "blocks": [the number of the regiment block each base is ranked in, -1 = loose], "table_ft"}`. Returns
+/// `{"bases": [[index, "off_table" | "ground" | "stacked", the base it stands on or -1]..]}`, empty = all can stand.
+pub fn impossible(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
+    use deployment::Impossible;
+    let q: serde_json::Value = parse(query_json)?;
+    let bases = crate::judged_bases(&q["bases"], true);
+    let blocks: Vec<i64> = parse(&q["blocks"].to_string())?;
+    if blocks.len() != bases.len() {
+        return Err(format!("{} block numbers for {} bases", blocks.len(), bases.len()));
+    }
+    let board = board_of(terrain, parse(&q["table_ft"].to_string())?)?;
+    let rows = deployment::impossible_rest(&bases, &blocks, &board).into_iter().map(|(i, why)| {
+        let (kind, on) = match why {
+            Impossible::OffTable => ("off_table", -1),
+            Impossible::Ground => ("ground", -1),
+            Impossible::Stacked { on } => ("stacked", on as i64),
+        };
+        varray![i as i64, kind, on].to_variant()
+    });
+    let mut d = VarDictionary::new();
+    d.set("bases", &rows.collect::<VarArray>());
+    Ok(d)
+}
+
 #[derive(Deserialize)]
 struct SettleQuery {
     units: Vec<SettleRow>,
