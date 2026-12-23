@@ -137,7 +137,7 @@ pub enum ActStep {
     /// option are stable ids (a target unit key and `slot:<n>` model slots, or `"0".."pool"` for interference),
     /// `owner` is the roster key of the unit whose side answers. `lines` and `landings` are only those before
     /// the choice point (cumulative, like `NeedRoll`). `wounds` = how many an allocation the core opened itself places, else 0.
-    /// Answer with `Input::Choice { id, option }`; `auto` leaves a question the core opened itself to the core.
+    /// Answer with `Input::Choice { id, option }`; `auto` = no answer to a question the core opened itself: its own pick stands.
     NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
     /// Input `index` breaks an order rule; `reason` is the sentence the player sees.
     Refused { index: usize, reason: String },
@@ -1521,10 +1521,18 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let mut wound: Vec<(usize, String, Option<Vec<usize>>)> = Vec::new();
     let mut interference: Vec<(usize, String, Option<i64>)> = Vec::new();
     let mut strike_back: Vec<(usize, String, Option<bool>)> = Vec::new();
+    let mut automatic = Vec::new();
     let mut blast: Vec<(usize, String, Option<Vec<String>>)> = Vec::new();
     let mut free: Vec<(usize, String, Option<String>)> = Vec::new();
     for (i, x) in t.iter().enumerate() {
         let Input::Choice { id, option } = x else { continue };
+        // A core-opened choice reappears on each step. An explicit decline keeps the automatic result.
+        if option == "auto" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && [WOUND_ALLOC, HERO_MORALE].iter().any(|prefix| id.starts_with(prefix))
+        {
+            automatic.push(id);
+            continue;
+        }
         if id.starts_with(TAKEDOWN_MODEL) && (id.ends_with(":melee") || id.contains(":cast:")) {
             // From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a joined Hero answers `hero:<key>`, carried as its pick token
             // (`sim::takedown_hero_token`); the melee offers it only from 192, so an older transcript's answer is refused there.
@@ -1539,9 +1547,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             takedown.retain(|c| c.1 != id);
             takedown.push((i, id, option));
         } else if id.starts_with(WOUND_ALLOC) {
-            let slots = if option == "auto" { Some(Vec::new()) } else {
-                option.split(',').map(|s| s.strip_prefix("slot:")?.parse::<usize>().ok()).collect::<Option<Vec<_>>>()
-            };
+            let slots = option.split(',').map(|s| s.strip_prefix("slot:")?.parse::<usize>().ok()).collect::<Option<Vec<_>>>();
             if !option.is_empty() && slots.is_none() {
                 return ActStep::Refused { index: i, reason: format!("{option} is not a slot list (slot:<n>,..) for {id}") };
             }
@@ -1604,7 +1610,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
         } else if id.starts_with(HERO_MORALE) {
-            let answer = match option.as_str() { "" => None, "hero" | "auto" => Some(true), "unit" => Some(false),
+            let answer = match option.as_str() { "" => None, "hero" => Some(true), "unit" => Some(false),
                 _ => return ActStep::Refused { index: i, reason: format!("{option} is not an option of {id} (options: hero, unit)") } };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
@@ -1909,6 +1915,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     events.sort_by_key(|(at, order, _)| (*at, *order));
     for (at, _, ev) in events {
+        if matches!(&ev, Pending::Ask { id, .. } if automatic.contains(&id)) { continue; }
         if matches!(first, Step::NeedRoll { index, .. } if index < at) {
             continue;
         }

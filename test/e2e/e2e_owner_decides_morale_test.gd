@@ -137,7 +137,9 @@ func _attack(path: String, sys: String, mates_ready := Callable()) -> GameUnit:
 	var shooter := await _shooter(sys, {"spill": MORTAR, "shot": RIFLE, "strafe": STRAFE}.get(path, {}), [6, 6] if path == "shot" else [6, 6, 6, 6, 1] if _t.net == null else [6])
 	match path:
 		"spell":
-			await _play(func() -> void: await _t.main._run_human_cast_core(shooter, shooter, TEMPEST, [mates]))
+			await _play(func() -> void:   # the end of the activation runs the cast's inputs through the core once more
+				await _t.main._run_human_cast_core(shooter, shooter, TEMPEST, [mates])
+				await _t.end(shooter))
 		"strafe":
 			var node: Node3D = (shooter.models[0] as ModelInstance).node
 			var from := node.global_position
@@ -179,10 +181,11 @@ func test_the_earlier_choice_is_kept(path: String, stored: bool, test_parameters
 
 
 ## No answer: the core takes the Hero for this test, asks once and keeps nothing.
-func test_without_an_answer_the_core_decides_this_test() -> void:
+@warning_ignore("unused_parameter")
+func test_without_an_answer_the_core_decides_this_test(path: String, test_parameters := [["spill"], ["spell"]]) -> void:
 	await _boot("O")
 	_says = ""
-	var mates := await _attack("spill", "gff")
+	var mates := await _attack(path, "gff")
 	var why := "%s\n%s" % [_asked, "\n".join(_t.lines)]
 	assert_int(_asked.count("hero_morale:%s" % mates.unit_id)).override_failure_message(why).is_equal(1)
 	assert_int(_hero_lines().size()).override_failure_message(why).is_equal(1)

@@ -239,6 +239,7 @@ pub fn step_surprise(
 ) -> SurpriseStep {
     let Some(si) = state.roster.keys.iter().position(|k| k == key) else { return SurpriseStep::Refused("unknown unit".into()) };
     let answer = |id: &str| answers.iter().find(|(i, _)| i == id).map(|(_, o)| o.as_str());
+    let automatic = |id: &str| answer(id) == Some("auto");   // left to the core: no second question
     let mut slots: Vec<(String, Option<Vec<usize>>)> = Vec::new();
     let mut heroes: Vec<(String, Option<bool>)> = Vec::new();
     let mut feats: Vec<(String, Option<String>)> = Vec::new();
@@ -253,8 +254,8 @@ pub fn step_surprise(
             slots.push((id.clone(), a));
         } else if id.starts_with("hero_morale:") {
             let a = match answer(id) {
-                None => None,
-                Some("hero" | "auto") => Some(true),
+                None | Some("auto") => None,
+                Some("hero") => Some(true),
                 Some("unit") => Some(false),
                 Some(o) => return SurpriseStep::Refused(format!("{o} is not an option of {id} (hero, unit)")),
             };
@@ -317,11 +318,11 @@ pub fn step_surprise(
             for c in wound_choices {
                 let Some((_, options, owner)) = c.reached else { continue };
                 if let Some(bad) = c.bad { return SurpriseStep::Refused(bad); }
-                if c.answer.is_none() {
+                if c.answer.is_none() && !automatic(&c.id) {
                     return SurpriseStep::NeedChoice { id: c.id, options: options.iter().map(|s| format!("slot:{s}")).collect(), owner, lines: c.lines, landings: c.landings };
                 }
             }
-            for c in back_choices.into_iter().filter(|c| c.answer.is_none()) {
+            for c in back_choices.into_iter().filter(|c| c.answer.is_none() && !automatic(&c.id)) {
                 let Some((_, owner)) = c.reached else { continue };
                 return SurpriseStep::NeedChoice { id: c.id, options: vec!["hero".into(), "unit".into()], owner, lines: c.lines, landings: c.landings };
             }
@@ -640,6 +641,28 @@ mod tests {
             assert_eq!(state.shaken[2], shaken, "{option}");
         }
         assert!(matches!(run(198, &[]), SurpriseStep::Done { .. }));
+    }
+
+    /// The burst fails a No Retreat unit's morale test: its owner is asked which of the two different models takes the wound. No answer
+    /// (`auto`) leaves it to the core and ends the question.
+    #[test]
+    fn a_no_retreat_wound_after_a_burst_is_asked_once() {
+        let (mut st, mut statics) = surprise_board(4.0, 4, 1);
+        statics[2].ctx.no_retreat = true;
+        st.kits[2] = Rc::new((0..4).map(|k| Kit { weapons: Vec::new(), equipment: k, wounds_max: 1 }).collect());
+        let faces = [vec![6, 6], vec![1, 1], vec![1], vec![1, 6]];
+        let run = |answers: &[(String, String)]| step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], answers,
+            Seams { rules_epoch: 199, human_seats: 1 << 1, ..v36() }, &faces);
+        let first = run(&[]);
+        let SurpriseStep::NeedChoice { id, options, .. } = first else { panic!("expected the allocation, got {first:?}") };
+        assert_eq!((id.as_str(), options.len()), ("wound_alloc:morale:b:0", 2));
+        let left = |option: &str| {
+            let step = run(&[(id.clone(), option.into())]);
+            let SurpriseStep::Done { state, .. } = step else { panic!("{option}: {step:?}") };
+            state.kits[2].iter().map(|k| k.equipment).collect::<Vec<_>>()
+        };
+        assert_eq!(left("auto").len(), 1);
+        assert_ne!(left(&options[0]), left(&options[1]), "the picked model falls");
     }
 
     /// R5: the standalone burst equals the in-activation burst (`[Begin, Paid { surprise: false }, Hold]`) on the same faces:

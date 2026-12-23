@@ -785,7 +785,7 @@ pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i6
     if !matters || !(deadly > 0 || (w > 0 && w < total_w)) {
         return None;
     }
-    let picks = tray.wound_alloc(id, slots.clone(), state.key(ti)).filter(|p| !p.is_empty())?;   // `auto`: no pick at all
+    let picks = tray.wound_alloc(id, slots.clone(), state.key(ti))?;
     Some(AllocPicks { id: id.to_string(), picks: picks.into_iter(), slots, units, at, used: 0 })
 }
 
