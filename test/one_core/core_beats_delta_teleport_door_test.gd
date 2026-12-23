@@ -6,7 +6,7 @@ extends GdUnitTestSuite
 ##    With the beats guard live, the AI body skips `_solo_apply_utility_buffs`
 ##    (`held_beats == 0`); the core resolves the beat and returns the standing record in `delta.beat_buffs_left`,
 ##    which `_land_beat_buffs` lands through the shared `_solo_utility_record` writer. The landed record signature
-##    (`CoreActivation.rec_sig`) matches the frozen table record.
+##    (`CoreActivation.rec_sig`) matches the frozen table record except for the epoch 199 movement penalty.
 ## 2) Teleport & Ethereal across 8 seeds:
 ##    With the beats guard live, the AI body plans `report["teleport_to"]` and skips
 ##    `_solo_apply_teleport` (`held_beats == 0`); `ai_transcript` sends `intent["teleport"]`; the core moves the
@@ -84,7 +84,7 @@ func _run_utility(rule: String, sys: String, faction: String, foe_models: int, s
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": foe_models, "rules": []})
 	var units: Array = [att, fr, foe]
 	if rule == "Speed Debuff":
-		# Multi-model closer target takes the volley so Def (1 model, the sole legal 3.6 Speed Debuff pick) keeps its once Slow grant.
+		# Multi-model closer target takes the volley so Def (1 model, the sole legal 3.6 Speed Debuff pick) keeps its movement penalty.
 		var decoy := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Decoy", "models": 3, "x_in": 4.0, "rules": []}, true),
 			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
 		# Off the Att -> Def line (6" up the table): "models can't see through ... the perimeter of other units", and from
@@ -116,15 +116,47 @@ func _run_utility(rule: String, sys: String, faction: String, foe_models: int, s
 ## seed-independent). DOOR-2a: the door-off table no longer resolves a beat (OD-B1: held, one line, `held_beats`), so the table is
 ## no oracle any more.
 # Snapshot pin: read from the table on the last commit that resolved beats (docs/adr/0005-snapshot-pins.md).
-const WANT_RECORD := {"Courage Buff": {"morale_mod": 1}, "Defense Buff": {"def_mod": 1}, "Precision Debuff": {"hit_mod": -1},
-	"Speed Debuff": {"grants_rule": "Slow"}}
+const WANT_RECORD := {"Courage Buff": {"morale_mod": 1}, "Defense Buff": {"def_mod": 1}, "Precision Debuff": {"hit_mod": -1}}
 
 
 func _want_sig(rule: String) -> String:
 	var rec := {"advance_in": 0, "beneficiary": "", "casting_mod": 0, "def_mod": 0, "duration": "once", "grants_rule": "", "hit_mod": 0,
 		"morale_mod": 0, "range_in": 0, "rush_in": 0, "scope": "", "spell": rule}
-	rec.merge(WANT_RECORD[rule], true)
+	# GF Dwarf Guilds 3.6.1, Speed Debuff. Epoch 199 replaces the lone model's Slow grant.
+	rec.merge({"advance_in": -2, "rush_in": -4} if rule == "Speed Debuff" else WANT_RECORD[rule], true)
 	return JSON.stringify(rec, "", true)
+
+
+func test_speed_debuff_uses_the_computers_rush_even_with_advance_selected() -> void:
+	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "dwarf_guilds"}
+	var mover := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Guard", "models": 1, "x_in": -10.0, "rules": ["Swift"]}, true), {})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Foe", "models": 1, "x_in": 10.0, "rules": []}, true), {})
+	SoloHarness.record_utility_spell(_main, mover, "Speed Debuff", {"move_mod": -2, "rush_in": -4})
+	_main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE)
+	var sc: SoloController = _main.solo_controller
+	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	sc._peeked_unit = mover
+	# Ask for all 12 inches. The computer must stop at 8, even with Swift.
+	var dest := Vector3(2.0 * IN2M, 0.0, 0.0)
+	sc._planner_intent = {
+		"unit": mover, "round": sc._current_round(), "target": foe,
+		"action": {"kind": AiDecision.Action.RUSH, "unit": mover.unit_id, "dest": dest},
+		"expectation": {"before": 0.4, "after": 0.5}, "why": "Rush",
+	}
+	var lines: Array = []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	await SoloHarness.activate_one_ai(_main)
+	_main.battle_log.entry_added.disconnect(tap)
+	var pos: Vector3 = (mover.models[0] as ModelInstance).node.global_position
+	assert_int(int(sc.last_report.get("action", -1))).override_failure_message(str(lines)).is_equal(AiDecision.Action.RUSH)
+	assert_float(pos.x / IN2M).override_failure_message(str(lines)).is_equal_approx(-2.0, 0.2)
+	assert_int(_unit_sigs(mover).size()).is_equal(0)
+	assert_int(lines.count("MOVEMENT|Speed Debuff: Guard moves -4\" (spent)")).override_failure_message(str(lines)).is_equal(1)
+	Harness._free_units(_main, [mover, foe])
+	SoloHarness.clear_spell_mods(_main)
+	sc._peeked_unit = null
+	sc._planner_intent = {}
 
 
 func test_beat_buffs_left_lands_table_identical_records_for_utility_buff_family() -> void:
@@ -141,9 +173,9 @@ func test_beat_buffs_left_lands_table_identical_records_for_utility_buff_family(
 			assert_int(int(core_run["refusals"])).override_failure_message("%s: core refused" % tag).is_equal(0)
 			assert_int(int(core_run["held_beats"])).override_failure_message("%s: door-on run must not hold beats" % tag).is_equal(0)
 			var got_sigs: Array = (core_run["sigs"] as Dictionary)[holder]
-			assert_array(got_sigs).override_failure_message("%s: landed record sig differs from the frozen table witness" % tag).is_equal([_want_sig(rule)])
+			assert_array(got_sigs).override_failure_message("%s: landed record sig differs from expected" % tag).is_equal([_want_sig(rule)])
 			if rule == "Speed Debuff":
-				assert_bool(bool(core_run["def_has_slow"])).override_failure_message("%s: Speed Debuff must grant Slow on Def" % tag).is_true()
+				assert_bool(bool(core_run["def_has_slow"])).override_failure_message("%s: Speed Debuff gave Def a Slow rule" % tag).is_false()
 
 
 ## Captures the acting unit's post-activation entry through `AiActRecorder`'s own serialization path (with normalized

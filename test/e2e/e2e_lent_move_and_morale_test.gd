@@ -317,3 +317,31 @@ func _faces(want: Array) -> void:
 			_t.main.seed_tray_rng(s)
 			return
 	fail("no seed for faces %s" % str(want))
+
+
+## AoFS Orcs 3.6.1, Speed Debuff. The peer and the save mirror keep the separate penalties until a real move.
+@warning_ignore("unused_parameter")
+func test_speed_debuff_on_a_lone_model(seat: String, printed: String, cap: int, usual: float, penalty: int,
+		test_parameters := [["H", "Swift", ADVANCE, 6.0, -2], ["O", "Slow", RUSH, 8.0, -4], ["G", "Swift", RUSH, 12.0, -4]]) -> void:
+	await _table(seat, "aofs", "orcs", "Speed Debuff", [printed])
+	SoloHarness.record_utility_spell(_t.main, _seer, _spell, {"move_mod": -2, "rush_in": -4})
+	if seat != "H":
+		var wire: Array = SoloHarness.spell_mods_of(_t.main, _seer).duplicate(true)
+		SoloHarness.receive_spell_records(_t.main, _seer, JSON.parse_string(JSON.stringify(wire)))
+	_t.main.solo_rehydrate_spell_state()
+	assert_int(_records()).is_equal(1)
+	assert_bool(await _t.start(_seer)).override_failure_message(_said()).is_true()
+	if seat == "H":
+		await _t.shoot(_seer, _foe)
+		assert_int(_records()).override_failure_message(_said()).is_equal(1)
+		await _next_round()
+	assert_float(_reach(cap)).override_failure_message(_said()).is_equal_approx(usual + penalty, 0.01)
+	assert_float(await _drag(usual, cap)).override_failure_message(_said()).is_equal_approx(usual + penalty, 0.2)
+	await _t.end(_seer)
+	_t.main.solo_rehydrate_spell_state()
+	assert_int(_records()).override_failure_message(_said()).is_equal(0)
+	assert_int(_t.count("Speed Debuff: Seer moves %d\"" % penalty)).override_failure_message(_said()).is_equal(1)
+	assert_int(_consumed()).override_failure_message(_said()).is_equal(0)
+	if seat == "H":
+		await _next_round()
+		assert_float(_reach(cap)).is_equal_approx(usual, 0.01)
