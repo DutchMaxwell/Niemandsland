@@ -67,6 +67,7 @@
             shaken: vec![false; 4],
             fatigued: vec![false; 4],
             in_cover: vec![false; 4],
+            near_terrain: Vec::new(),
             aircraft: vec![false; 4],
             dormant: vec![false; 4],
             dormant_models: vec![0; 4],
@@ -1835,6 +1836,7 @@ mod hit_and_run_boost_band;
 mod hit_and_run_plain_96;
 mod grounded_reinforcement;
 mod grounded_speed;
+mod most_models_terrain;
 mod teleport;
 mod revive_spot;
 mod attack_markers_199;

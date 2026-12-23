@@ -421,6 +421,8 @@ pub struct Ctx {
     /// and its dice must keep the old stacked reading byte-exact.
     pub sturdy_boost_gates_guarded: bool,
     pub in_cover: bool,
+    /// `State::near_terrain` of the unit, `None` where it is not measured. Read through `Ctx::beside_terrain`.
+    pub near_measured: Option<bool>,
     /// (`EPOCH_95_PARITY_BATCH`): the unit is mostly behind a sight blocker from this volley's shooters
     /// (`sight::screen_of`), stamped by the played volley from 95 only. Cover against shooting, NOT "standing in terrain":
     /// the Grounded family and the Shielded terrain alias keep reading `in_cover`.
@@ -1081,6 +1083,12 @@ impl Ctx {
         c
     }
 
+    /// "Most of them within 1\" of terrain" (Grounded Defense, Protection and Precision, GF / AoF 3.6.1). Without a measured
+    /// answer (below `EPOCH_199_MARK_GRANTS`, or no board) the unit's cover stands in for it.
+    pub fn beside_terrain(&self) -> bool {
+        self.near_measured.unwrap_or(self.in_cover)
+    }
+
     /// Plan H (`EPOCH_94_PARITY_BATCH`): the target as the table reads it once every model of its chain is dead: the rules that
     /// need a living carrier (the unit-trigger "all / most models" forms: the Stealth, Evasive, Artillery and Aircraft to-hit penalties,
     /// Fortified, Guarded, Shielded, the Regeneration family) answer false, and the state reads of a dead unit (above half strength,
@@ -1171,7 +1179,7 @@ impl Ctx {
         }
         match self.shielded_alias {
             ShieldedAlias::DefenseRating => self.shielded_rating,
-            ShieldedAlias::None if self.grounded_defense && self.in_cover => SHIELDED_DEFENSE_BONUS + 1,
+            ShieldedAlias::None if self.grounded_defense && self.beside_terrain() => SHIELDED_DEFENSE_BONUS + 1,
             _ => SHIELDED_DEFENSE_BONUS,
         }
     }
@@ -4861,6 +4869,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         sturdy_boost_gates_guarded: rule_on(rules_epoch, EPOCH_13_WHO_WINS)
             && shielded_alias.as_ref().is_some_and(|(a, _)| a.is_sturdy_kind()),
         in_cover: false,
+        near_measured: None,
         screened: false,
         // Epoch 13 records count Counter melee-weapon bearers, capped at model
         // count; epoch 65 also recognizes a unit-wide Counter primitive alias.

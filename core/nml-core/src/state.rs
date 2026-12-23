@@ -522,6 +522,9 @@ pub struct State {
     pub shaken: Vec<bool>,
     pub fatigued: Vec<bool>,
     pub in_cover: Vec<bool>,
+    /// Most living models of the unit stand within 1" of any terrain, measured by `sim::mark_near_terrain` from
+    /// `EPOCH_199_MARK_GRANTS`. EMPTY = not measured (`get`): the Grounded rules then read `in_cover`.
+    pub near_terrain: Vec<bool>,
     pub aircraft: Vec<bool>,
     pub dormant: Vec<bool>,
     /// The strength a DORMANT unit keeps on the tray (`battle_sim.gd:1539-1544`

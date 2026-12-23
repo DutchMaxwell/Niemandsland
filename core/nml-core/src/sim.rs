@@ -6554,7 +6554,8 @@ pub fn ctx_of(us: &UnitStatic, state: &State, i: usize) -> Ctx {
     c.in_cover = state.in_cover[i];
     // Both the estimate and the tray need the live terrain and once-per-game answers.
     if rule_on(c.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        if c.in_cover && c.regen_pending > 0 && c.regen_pending_notes[2] == "Grounded Protection"
+        c.near_measured = state.near_terrain.get(i).copied();
+        if c.beside_terrain() && c.regen_pending > 0 && c.regen_pending_notes[2] == "Grounded Protection"
             && c.regen_names[0] == "regeneration" && c.regen_groups[1] == 0
         {
             c.regen_groups[1] = c.regen_pending;
@@ -7093,7 +7094,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // static stamp's terrain-pending alias. EV-only paths never call
     // `ctx_live` and stay blind, exactly like every other grant leg.
     if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
-        if c.shielded_alias != ShieldedAlias::None && !c.shielded && c.in_cover {
+        if c.shielded_alias != ShieldedAlias::None && !c.shielded && c.beside_terrain() {
             c.shielded = true;
         }
         for (name, alias, terrain) in [
@@ -7101,7 +7102,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             ("Enhanced Sturdy", ShieldedAlias::SturdyBoost, false),
             ("Grounded Defense", ShieldedAlias::GroundedReinforcement, true),
         ] {
-            if (grants && mods::granted(state, i, name)) && (!terrain || c.in_cover) {
+            if (grants && mods::granted(state, i, name)) && (!terrain || c.beside_terrain()) {
                 let beside = terrain && c.shielded && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 c.grounded_defense |= terrain && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 c.shielded = true;
@@ -7128,7 +7129,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // never `CURRENT_RULES_EPOCH`.
     if rule_on(rules_epoch, EPOCH_56_GROUNDED_PROTECTION) && c.regen_pending > 0 {
         let unit = &statics[state.roster.profile[i]].name;
-        if c.in_cover {
+        if c.beside_terrain() {
             // the table says the verdict only when the held-aside rule is the best ignore (strictly below every other target)
             if c.regen_target == 0 || c.regen_pending < c.regen_target {
                 c.regen_note = c.regen_pending_notes[0];
@@ -9784,6 +9785,7 @@ fn strike_phase_closest(
     set: StrikeSet,
     cover: Cover,
 ) -> (i64, i64, i64, i64) {
+    mark_near_terrain(statics, next, cover, seams); // the losses of the strikes before this one
     let mut parts = melee_parts(statics, next, si, ti, seams);
     if set != StrikeSet::All {
         let want_counter = set == StrikeSet::CounterOnly;
@@ -12959,7 +12961,7 @@ fn spell_defense_of(statics: &[UnitStatic], state: &State, ti: usize, def: &mut 
         }
     }
     // Grounded Defense applies to all Defense rolls, including spell hits.
-    if def.grounded_defense && def.in_cover {
+    if def.grounded_defense && def.beside_terrain() {
         if pierce {
             pierce_ignored.push("Grounded Defense +1".into());
         } else {
@@ -15280,8 +15282,7 @@ fn grounded_speed_bonus_in(
     if !t.is_valid() || state.positions[si].is_empty() {
         return 0.0;
     }
-    let pts: Vec<crate::geom::V3> = state.positions[si].iter().map(|&p| crate::geom::to_f32(p)).collect();
-    if !crate::terrain::majority_in_terrain_within(&pts, &state.radii[si], DEFAULT_BASE_RADIUS_M, gs.terrain_within_in, |p| t.type_at(p)) {
+    if !most_near_terrain(state, si, gs.terrain_within_in, t, rules_epoch) {
         return 0.0;
     }
     (match kind {
@@ -15289,6 +15290,39 @@ fn grounded_speed_bonus_in(
         RUSH | CHARGE => gs.rush_mod,
         _ => 0,
     }) as f64
+}
+
+/// Whether most living models of unit `i` stand within `within_in` inches of any terrain, base edge to terrain. From
+/// `EPOCH_199_MARK_GRANTS` the joined Heroes are models of the unit (GF / AoF Advanced Rulebook 3.6.1, Hero), whichever of
+/// its members `i` names; below it only the models of `i` are counted. No board or no living model: false.
+fn most_near_terrain(state: &State, i: usize, within_in: f64, t: &Terrain, rules_epoch: u32) -> bool {
+    let whole = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let host = state.attached_to.get(i).copied().flatten().filter(|_| whole).unwrap_or(i);
+    let heroes = state.attached.get(host).filter(|_| whole).into_iter().flatten().copied();
+    let (mut at, mut radii) = (Vec::new(), Vec::new());
+    for u in std::iter::once(host).chain(heroes) {
+        for (m, &p) in state.positions[u].iter().enumerate() {
+            at.push(geom::to_f32(p));
+            radii.push(state.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
+        }
+    }
+    t.is_valid() && crate::terrain::majority_in_terrain_within(&at, &radii, DEFAULT_BASE_RADIUS_M, within_in, |p| t.type_at(p))
+}
+
+/// Measure `State::near_terrain` before the attacks that read it (Grounded Defense, Protection, Precision), for the units
+/// that carry such a rule or hold a rule given to them. A board without one is not measured, so other games keep their cost.
+fn mark_near_terrain(statics: &[UnitStatic], state: &mut State, cover: Cover, seams: Seams) {
+    let Some(t) = board_of(cover).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) else { return };
+    let asks = |i: usize| {
+        let c = &statics[state.roster.profile[i]].ctx;
+        c.grounded_defense || c.grounded_precision_hit != 0 || c.regen_pending > 0
+            || (c.shielded_alias != ShieldedAlias::None && !c.shielded) || mods::chain_has_grants(state, i)
+    };
+    let units = 0..state.positions.len();
+    if units.clone().any(asks) {
+        let within = crate::unit::STEALTH_ALIAS_TERRAIN_WITHIN_IN;
+        state.near_terrain = units.map(|i| asks(i) && most_near_terrain(state, i, within, t, seams.rules_epoch)).collect();
+    }
 }
 
 /// The Grounded Stealth read (`EPOCH_60_GROUNDED_STEALTH`, D-STEALTH
@@ -15320,29 +15354,7 @@ fn stealth_alias_terrain_gate(
         // A replayed node carries no board: the read is honest false and the
         // gate closes.
         Cover::Recorded(_) => true,
-        Cover::Board(t) => {
-            let models = state.positions.get(ti).map(|ps| ps.len()).unwrap_or(0);
-            let near = state
-                .positions
-                .get(ti)
-                .map(|ps| {
-                    ps.iter()
-                        .enumerate()
-                        .filter(|(m, p)| {
-                            let r = state.radii[ti].get(*m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)
-                                + crate::unit::STEALTH_ALIAS_TERRAIN_WITHIN_IN * IN2M;
-                            crate::terrain::base_in_terrain(
-                                crate::geom::to_f32(**p),
-                                r,
-                                t,
-                                crate::terrain::is_any,
-                            )
-                        })
-                        .count()
-                })
-                .unwrap_or(0);
-            near * 2 <= models
-        }
+        Cover::Board(t) => !most_near_terrain(state, ti, crate::unit::STEALTH_ALIAS_TERRAIN_WITHIN_IN, t, def.rules_epoch),
     };
     // Rules 3.6 (SHO-09b): the same majority read answers the conditional-AP arm, so it stamps on
     // every target this seam builds — not only on the alias carriers below (`open` is its inverse).
@@ -15528,6 +15540,7 @@ fn resolve_with(
     next.beat_teleported = None;
     next.casualty_f32 = crate::casualty::casualty_f32_at(seams.rules_epoch);
     sc.rules_epoch = seams.rules_epoch; // wave-3 mark consumers read it off Scratch
+    mark_near_terrain(statics, &mut next, cover, seams);
 
     // --- REANIMATION (main.gd:953-957), the activation trigger BEFORE the
     // action — every action kind with a tray. See `tray_reanimation`; a
@@ -16170,6 +16183,7 @@ fn resolve_with(
             }
             for (k, c) in casts.into_iter().enumerate() {
                 let debits = cast_payments.get(k).map_or(&[][..], |p| p.as_slice());
+                mark_near_terrain(statics, &mut next, cover, seams);
                 if tray_cast(statics, &mut next, si, &c, debits, cover, seams, tray, shot) == CastEnd::Hit {
                     tray.note_cast_refused(c.seq, "casts are not resolved by the core yet".into());
                     break;
@@ -16183,6 +16197,7 @@ fn resolve_with(
     if casts_only {
         return Ok(next);
     }
+    mark_near_terrain(statics, &mut next, cover, seams); // where the unit stands after its move, and the rules its spells gave
     // `Input::Paid { pre_melee }`: what the table's own pre-attack part (Dangerous, casts, beats) dealt before its capture counts too.
     let paid_pre = dice.as_ref().map_or([0, 0], |(tray, _)| tray.paid_pre_melee());
     let pre_melee_su = (cast_wounds_before_su - wounds_left(&next, si)).max(0) + paid_pre[0];

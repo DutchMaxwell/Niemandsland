@@ -1176,7 +1176,7 @@ pub(crate) fn say_armor(tray: &mut Tray, def: &Ctx, name: &str) {
 /// `Tray::say` never builds this text on a seeded tray.
 pub(crate) fn say_shielded(tray: &mut Tray, def: &Ctx, name: &str) {
     let Some((rule, mut bonus)) = shielded_label(def) else { return };
-    if def.grounded_defense && def.in_cover && def.shielded_alias == ShieldedAlias::None {
+    if def.grounded_defense && def.beside_terrain() && def.shielded_alias == ShieldedAlias::None {
         say_rule(tray, "shielded", def.side, || format!("{name} has Grounded Defense: +1 Defense near terrain"));
         bonus -= 1;
     }
@@ -3646,7 +3646,7 @@ fn mobile_artillery_mod(att: &Ctx, mod_dist_in: f64) -> i64 {
 /// read, the centre-probe stand-in for the table's majority-of-models gate,
 /// the earlier test for terrain coverage). 0 = silent.
 fn grounded_precision_mod(att: &Ctx) -> i64 {
-    if att.grounded_precision_hit != 0 && att.in_cover {
+    if att.grounded_precision_hit != 0 && att.beside_terrain() {
         att.grounded_precision_hit
     } else {
         0
