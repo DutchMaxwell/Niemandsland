@@ -1476,13 +1476,18 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var declared := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent")
 	var round_no: int = main.opr_army_manager.current_round
 	var session: Variant = _sessions.get(unit.unit_id)
+	var table_no := _tables
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
-		if not ai and step > 0 and (main.opr_army_manager.current_round != round_no
+		if not ai and step > 0 and (_tables != table_no or main.opr_army_manager.current_round != round_no
 				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))):
-			main._log_rule_event(BattleLog.Category.GENERAL,
-				"%s's action is cut short and has no effect: %s" % [unit.get_name(), "its round is over"
-				if main.opr_army_manager.current_round > round_no else "the table was loaded anew"])   # an emptied table counts from round 1
+			var line := "%s's action is cut short and has no effect: " % unit.get_name()
+			if _tables != table_no or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
+				if main.battle_log != null:   # this table only: the old one says nothing to the host any more
+					main.battle_log.log_event(BattleLog.Category.GENERAL, line + "the table was loaded anew")
+			else:
+				main._log_rule_event(BattleLog.Category.GENERAL, line + ("its round is over"
+					if main.opr_army_manager.current_round != round_no else "its activation is over"))
 			main._solo_stage_end()
 			return {"step": "cancelled"}
 		var inputs := transcript
@@ -4070,6 +4075,7 @@ static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {
 ## (absent when the unit had no stamp), dice, journal}. A session opens at the Start door (step 29) for EVERY lifecycle
 ## unit and closes at its End or Cancel (steps 35, 36).
 static var _sessions: Dictionary = {}
+static var _tables := 0   # goes up with each table that is replaced (reset_all): a waiting action sees that its own is gone
 
 
 ## Opens `gu`'s session: a core capture of the board as it stands, plus the unit's start snapshot in get_alive_models()
@@ -6086,6 +6092,7 @@ static func start_rows(gu: GameUnit) -> Array:
 ## header's). The store is static, so the game's lifecycle calls this: main's `_exit_tree` (quit to menu, which a new game
 ## follows) and its save load.
 static func reset_all(main) -> void:
+	_tables += 1
 	for id in _sessions.keys():
 		close_session(main, id)
 	if main != null and main.save_manager != null:

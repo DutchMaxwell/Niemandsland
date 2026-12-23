@@ -48,7 +48,9 @@ func _setup(rules: Array) -> void:
 	foe = t.unit("gff", 2, "Enemy", 1, TOUGH, 8, 0)
 
 
-func _host_table() -> Dictionary:
+## The host's whole table, saved in `round_no`.
+func _host_table(round_no := ROUND) -> Dictionary:
+	t.main.opr_army_manager.current_round = round_no
 	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():   # only models that stand as spawned ones are sent
 		for m: ModelInstance in unit.models:
 			m.node.reparent(t.main.object_manager)
@@ -57,12 +59,26 @@ func _host_table() -> Dictionary:
 	var state: Dictionary = t.main.save_manager.serialize_game_state()
 	state["_host_version"] = t.net.get_game_version()
 	state["turn_state"] = 1
+	t.main.opr_army_manager.current_round = ROUND
 	return state
+
+
+func _table_for(event: String) -> Dictionary:
+	return _host_table(ROUND + 1 if event == "later table" else ROUND)
+
+
+## What the old table still tells the host after `sent` frames.
+func _assert_silent_since(sent: int) -> void:
+	var after: Array = t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m in ["sync_unit_activation", "sync_unit_visible", "sync_log_event"])
+	assert_array(after).override_failure_message("the old table still speaks to the host: %s" % [after]).is_empty()
 
 
 func _interrupt(event: String, table: Dictionary) -> void:
 	if event == "round":
 		t.net.sync_round_advance()   # the host pressed Next Round
+	elif event == "activation":
+		CoreActivation.close_session(t.main, shooter.unit_id)
 	else:
 		t.net.command_received.emit("sync_game_state", {"state": JSON.parse_string(JSON.stringify(table))}, 1)
 		await _wait_until(func() -> bool: return t.net.wire.any(
@@ -71,9 +87,15 @@ func _interrupt(event: String, table: Dictionary) -> void:
 	await t.runner.simulate_frames(6)
 
 
-func _assert_attack_is_over(event: String) -> void:
+func _assert_attack_is_over(event: String, sent: int) -> void:
 	await t.runner.simulate_frames(20)
-	var why := "its round is over" if event == "round" else "the table was loaded anew"
+	var why: String = {"round": "its round is over", "activation": "its activation is over"}.get(event, "the table was loaded anew")
+	if why == "the table was loaded anew":
+		_assert_silent_since(sent)
+	else:
+		assert_int(t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool:
+			return f.t == "rpc" and f.p.m == "sync_log_event" and str(f.p.a[1]).ends_with(why)).size()) \
+			.override_failure_message("the other player does not read why the attack ended").is_equal(1)
 	assert_int(t.count("Leader's action is cut short and has no effect: %s" % why)) \
 		.override_failure_message("no plain line says why: %s" % [t.lines.slice(-6)]).is_equal(1)
 	assert_bool(t.lines.has("unknown handle")).override_failure_message("the player reads an internal text").is_false()
@@ -85,35 +107,37 @@ func _assert_attack_is_over(event: String) -> void:
 	assert_bool(await t.start(now)).override_failure_message("the unit acts again").is_true()
 
 
-func test_the_attack_question_closes(event: String, test_parameters := [["round"], ["table"]]) -> void:
+func test_the_attack_question_closes(event: String, test_parameters := [["round"], ["table"], ["later table"]]) -> void:
 	await _setup(["Versatile Attack"])
-	var table := _host_table()
+	var table := _table_for(event)
 	await t.start(shooter)
 	SoloHarness.fire(t.main, shooter, foe)
 	await _wait_until(func() -> bool: return _card() != null)
 	assert_object(_card()).override_failure_message("the attack question stands").is_not_null()
+	var sent: int = t.net.wire.size()
 	await _interrupt(event, table)
 	assert_object(_card()).override_failure_message("the old question still stands").is_null()
 	if _card() != null:
 		_card().resolve(true)
 	assert_array(_asked("request_roll")).override_failure_message("the dead attack goes on").is_empty()
-	await _assert_attack_is_over(event)
+	await _assert_attack_is_over(event, sent)
 
 
-func test_the_wait_for_saves_ends(event: String, test_parameters := [["round"], ["table"]]) -> void:
+func test_the_wait_for_saves_ends(event: String, test_parameters := [["round"], ["activation"], ["table"], ["later table"]]) -> void:
 	await _setup([])
-	var table := _host_table()
+	var table := _table_for(event)
 	await t.start(shooter)
 	SoloHarness.fire(t.main, shooter, foe)
 	await _wait_until(func() -> bool: return not _asked("request_roll").is_empty())
 	assert_int(_asked("request_roll").size()).is_equal(1)
 	var ask: Dictionary = _asked("request_roll")[0].p
+	var sent: int = t.net.wire.size()
 	await _interrupt(event, table)
 	var ones: Array = []
 	ones.resize(int(ask.count))
 	ones.fill(1)
 	SoloHarness.owner_roll_result(t.main, int(ask.req), ones)   # the host's dice still come in
-	await _assert_attack_is_over(event)
+	await _assert_attack_is_over(event, sent)
 
 
 ## A question another table waits for is not this table's own: the host's push on a rejoin leaves it open, so it is answered.
