@@ -277,3 +277,63 @@ fn no_code_keeps_or_looks_up_an_old_entry() {
     let known = [("dangerous.rs", (0, 5)), ("io.rs", (1, 0)), ("mods.rs", (1, 0)), ("rollout.rs", (1, 1)), ("rules.rs", (0, 1)), ("safe_memo.rs", (0, 1)), ("sim.rs", (0, 11))];
     assert_eq!(found, known.map(|(f, n)| (f.to_string(), n)), "(file, (looked up by key, kept in a variable))");
 }
+
+/// Every rule a printed "... Buff" of the four games gives a friendly unit without a scope is the taker's own too, like a
+/// spell's, once a unit of the game carries that Buff; without the carrier it has no entry of its own.
+#[test]
+fn a_printed_buffs_rule_is_the_units_own_until_it_is_spent() {
+    let mut seen = 0;
+    for system in ["gf", "gff", "aof", "aofs"] {
+        let path = format!("{}/../../assets/solo/rules_mechanics_{system}.json", env!("CARGO_MANIFEST_DIR"));
+        let book: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for (faction, rows) in book["factions"].as_object().unwrap() {
+            for (buff, row) in rows.as_object().unwrap() {
+                let mut row = row;
+                while let Some(next) = row.get("next").filter(|n| n["since_epoch"].as_u64().is_some_and(|e| e <= NEW as u64)) {
+                    row = next;
+                }
+                let p = &row["params"];
+                let text = |k: &str| p[k].as_str().unwrap_or("");
+                let rule = text("grants_rule");
+                if row["primitive"] != "Utility Buff" || !buff.ends_with(" Buff") || rule.is_empty() || !text("scope").is_empty()
+                    || text("target") == "enemy" || p["vs_target"] == true || ["Swift", "Rapid Advance", "Rapid Rush", "Fast"].contains(&rule)
+                {
+                    continue;
+                }
+                let lends = |rules: &[&str]| {
+                    let (_, st) = table((system, faction), rules, &["Hero"], NEW);
+                    crate::mods::lent_by_spells(&mut registries(), &st.profiles, NEW).iter().flatten().any(|r| r == rule)
+                };
+                if lends(&["Scout"]) {
+                    continue; // a spell of this book lends it already
+                }
+                assert!(lends(&["Scout", buff]), "{system} {faction} {buff}: {rule} has no entry");
+                let (statics, st) = table((system, faction), &["Scout", buff], &["Hero"], NEW);
+                let mut lent = st.clone();
+                place(&mut lent, 0, grant(rule));
+                let written = format!("{rule} (spell)");
+                assert_eq!(rules_of(&lent, 0), ["Scout".to_string(), buff.clone(), written.clone()], "{system} {faction} {buff}");
+                let own = profile("a", (system, faction), &["Scout", buff, &written], &[&["Hero", &written]]);
+                let own = UnitStatic::build_for(&mut registries(), &own, NEW);
+                assert_eq!(format!("{:?}", statics[lent.roster.profile[0]]), format!("{own:?}"), "{system} {faction} {buff}");
+                spend_once(&mut lent, 0, &[Role::Grant], false);
+                assert_eq!(st.roster.profile, lent.roster.profile, "{buff}: spent");
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 20, "the Buff rows of all four games: {seen}");
+}
+
+/// Army books 3.6.1, Kingdom of Angels: the Buff gives Versatile Warrior (the closest target), not the old Versatile Attack.
+#[test]
+fn the_versatile_warrior_buff_lends_versatile_warrior_from_199() {
+    for system in ["aof", "aofs"] {
+        let (statics, st) = table((system, "kingdom_of_angels"), &["Versatile Warrior Buff"], &[], NEW);
+        let lent = crate::mods::lent_by_spells(&mut registries(), &st.profiles, NEW);
+        assert!(lent.iter().flatten().any(|r| r == "Versatile Warrior"), "{system}: {lent:?}");
+        let mut given = st.clone();
+        place(&mut given, 0, grant("Versatile Warrior"));
+        assert!(statics[given.roster.profile[0]].ctx.versatile_closest, "{system}: the 3.6 condition");
+    }
+}
