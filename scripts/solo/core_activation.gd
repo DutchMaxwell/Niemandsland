@@ -4952,6 +4952,24 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	gu.unit_properties.erase("shot_round")
 
 
+## The activation each unit ended last, noted as it is committed: instance id -> [its round, whether the core resolved it].
+## The hand-over that follows may end the round and close the session, so `unit_activated` reads this note, not the marks.
+static var _committed: Dictionary = {}
+
+
+static func note_committed(gu: GameUnit, main) -> void:
+	_committed[gu.get_instance_id()] = [int(main.opr_army_manager.current_round), resolved_by_core(main, gu)]
+
+
+## The note of the activation `gu` just ended, read once. Without one (nothing was committed) it is judged as it stands.
+static func take_committed(main, gu: GameUnit) -> Array:
+	var note: Variant = _committed.get(gu.get_instance_id()) if gu != null else null
+	if note == null:
+		return [int(main.opr_army_manager.current_round), resolved_by_core(main, gu)]
+	_committed.erase(gu.get_instance_id())
+	return note
+
+
 ## Whether the core resolved `gu`'s activation (see `_resolved`): the table must not run the beats the core ran.
 static func resolved_by_core(main, gu: GameUnit) -> bool:
 	if gu == null or main.opr_army_manager == null:
@@ -6138,6 +6156,7 @@ static func reset_all(main) -> void:
 	_shooting = null
 	_skip_post_melee = ""
 	_resolved.clear()   # one-core-beats/human-door
+	_committed.clear()
 	_resolved_unit.clear()
 	replace_pick.clear()
 	last_target = null
