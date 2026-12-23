@@ -191,13 +191,23 @@ impl Tray {
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
     /// The supplied feed, if this tray has one.
     pub fn feed(&self) -> Option<&Feed> {
         self.feed.as_ref()
+    }
+
+    pub(crate) fn offer_split_takedown(&mut self, target: &str, model: TakedownModel) {
+        if let Some(feed) = &mut self.feed {
+            feed.split_takedown.push((target.to_owned(), model));
+        }
+    }
+
+    pub(crate) fn split_takedown(&self, target: &str) -> Option<TakedownModel> {
+        self.feed()?.split_takedown.iter().find(|(key, _)| key == target).map(|&(_, model)| model)
     }
 
     /// One-core P3: the player's own per-model end positions for this step's
@@ -694,9 +704,18 @@ pub type CastDebits = Vec<(String, i64)>;
 /// One row of `CastDebits` per planned cast in plan order.
 pub type CastPayments = Vec<CastDebits>;
 
+/// A host model by capture slot or a joined Hero by roster index.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TakedownModel {
+    Slot(usize),
+    Hero(usize),
+}
+
 /// Supplied faces for `Tray::supplied`.
 #[derive(Debug, Clone)]
 pub struct Feed {
+    /// Split fire keeps the named target key even when the order of the groups changes.
+    split_takedown: Vec<(String, TakedownModel)>,
     groups: Vec<Vec<u8>>,
     next: usize,
     /// First roll no group was supplied for: (index, faces it draws).

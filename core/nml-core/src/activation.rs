@@ -3,7 +3,7 @@
 //! `step_activation`, which resolves the activation through the step API.
 
 use crate::acts::{rule_on, EPOCH_94_PARITY_BATCH};
-use crate::dice::{CastDebits, CastPayments, FreeChoice, Tray};
+use crate::dice::{CastDebits, CastPayments, FreeChoice, TakedownModel, Tray};
 use crate::gate::INCHES_TO_METERS;
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::Landing;
@@ -1120,7 +1120,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     Check::Ok { lines }
 }
 
-/// P4.0-5: the one choice the step API offers so far — the Takedown model pick (`sim::takedown_pick`'s
+/// The Takedown model pick (`sim::takedown_pick`'s
 /// automatic answer). `Some((id, options, owner))` when the activation shoots a Takedown weapon at a
 /// target with 2+ living models: `id` = `takedown_model:<shooter key>:<target key>`, `options` = the
 /// target's living capture slots as `slot:<n>`, `owner` = the shooter's roster key (its side answers,
@@ -1130,7 +1130,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
 /// From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host, `sim::combat_unit`)
 /// asks the host's pick too; the id keeps the key the table named, which is the key it probes with, and each slot option
 /// names the unit it belongs to (`slot:<n>:<host key>`), so the table maps a click by option, never by the named key.
-fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams, shot_use: Option<bool>) -> Option<(String, Vec<String>, String)> {
+fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams, shot_use: Option<bool>, group: Option<&crate::sim::SplitGroup>) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let epoch = seams.rules_epoch;
     let named = *state.roster.index.get(target)?;
@@ -1145,8 +1145,8 @@ fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Opti
     // can supply the profile. The host still owns the single choice.
     let mut members = std::iter::once(&si).chain(&state.attached[si]);
     if living.len() + heroes.len() < 2 || !members.any(|&m| {
-        state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().any(|p| {
-            p.takedown && (p.extra_attack_q <= 0 || p.name != "Takedown Shot" || shot_use.is_none_or(|use_now| {
+        state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().enumerate().any(|(pi, p)| {
+            p.takedown && group.is_none_or(|g| g.aims(m, pi)) && (p.extra_attack_q <= 0 || p.name != "Takedown Shot" || shot_use.is_none_or(|use_now| {
                 use_now && !state.feats_used[m].contains(&p.name)
             }))
         })
@@ -1495,7 +1495,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     // CC-9b: route every `Choice` by id prefix (`takedown_model:`, `wound_alloc:`, `interference:`); any other prefix is
     // refused with a sentence. Within each kind the last entry per id wins; without one the core's automatic pick stands.
-    let mut takedown: Option<(usize, &str, &str)> = None;
+    let mut takedown: Vec<(usize, &str, &str)> = Vec::new();
     let mut wound: Vec<(usize, String, Option<Vec<usize>>)> = Vec::new();
     let mut interference: Vec<(usize, String, Option<i64>)> = Vec::new();
     let mut strike_back: Vec<(usize, String, Option<bool>)> = Vec::new();
@@ -1514,7 +1514,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             wound.retain(|w| w.1 != *id);
             wound.push((i, id.clone(), slot.map(|n| vec![n])));
         } else if id.starts_with(TAKEDOWN_MODEL) {
-            takedown = Some((i, id.as_str(), option.as_str()));
+            takedown.retain(|c| c.1 != id);
+            takedown.push((i, id, option));
         } else if id.starts_with(WOUND_ALLOC) {
             let slots = option.split(',').map(|s| s.strip_prefix("slot:")?.parse::<usize>().ok()).collect::<Option<Vec<_>>>();
             if !option.is_empty() && slots.is_none() {
@@ -1594,9 +1595,27 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     // A bonus-only pick waits for Use. Ordinary Takedown weapons still pick on Keep.
     let shot_use = free.iter().find(|c| c.1 == crate::dice::Feat::TakedownShot.id("shoot", unit))
         .map(|c| c.2.as_deref() == Some("use"));
-    let open = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref(), seams, shot_use));
-    if let Some((i, id, option)) = takedown.filter(|c| open.is_some() || !c.2.is_empty()) {
+    // From 199 each target of a split has its own Choice entry. Reuse the volley's assignment
+    // of weapons to targets, including its pooled fallback. Distances play no part in this lookup.
+    let groups = at.filter(|_| !takedown.is_empty() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
+        .and_then(|si| crate::sim::split_plan(split.as_ref(), statics, state, si, shoot.as_deref()?, seams, false).0);
+    let mut picks = Vec::new();
+    // Older recordings and unsplit fire read just the last answer for the whole volley.
+    let skip = if groups.is_none() { takedown.len().saturating_sub(1) } else { 0 };
+    for (i, id, option) in takedown.into_iter().skip(skip) {
+        let group = groups.as_ref().and_then(|gs| gs.iter().find(|g| id == format!("{TAKEDOWN_MODEL}{unit}:{}", g.key)));
+        let target = if groups.is_some() { group.map(|g| g.key.as_str()) } else { shoot.as_deref() };
+        let open = at.and_then(|si| takedown_choice(statics, state, si, target, seams, shot_use, group));
+        // A missing or dead slot leaves this group on automatic. A forged Hero is still refused.
+        let slot = option.strip_prefix("slot:").and_then(|n| n.split(':').next()?.parse::<usize>().ok());
+        let listed = open.as_ref().is_some_and(|(_, options, _)| options.iter().any(|o| o == option));
+        if group.is_some() && slot.is_some() && !listed {
+            continue;
+        }
         let Some((want, options, owner)) = open else {
+            if option.is_empty() {
+                continue;
+            }
             return ActStep::Refused { index: i, reason: format!("no choice is open in this activation (got {id})") };
         };
         if id != want {
@@ -1605,14 +1624,21 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if option.is_empty() {
             return ActStep::NeedChoice { id: want, options, owner, lines: Vec::new(), landings: Vec::new() };
         }
-        let listed = options.iter().any(|o| o == option);
-        if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
-            seams = Seams { takedown_hero: Some(*hero), ..seams };
+        let model = if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
+            TakedownModel::Hero(*hero)
         } else {
-            let Some(slot) = option.strip_prefix("slot:").and_then(|n| n.split(':').next()?.parse::<usize>().ok()).filter(|_| listed) else {
+            let Some(slot) = slot.filter(|_| listed) else {
                 return ActStep::Refused { index: i, reason: format!("{option} is not an option of {want} (options: {})", options.join(", ")) };
             };
-            seams = Seams { takedown_pick: Some(slot), ..seams };
+            TakedownModel::Slot(slot)
+        };
+        if let Some(g) = group {
+            picks.push((g.key.as_str(), model));
+        } else {
+            match model {
+                TakedownModel::Slot(slot) => seams.takedown_pick = Some(slot),
+                TakedownModel::Hero(hero) => seams.takedown_hero = Some(hero),
+            }
         }
     }
     if let Some((i, id, _)) = interference.iter().find(|c| c.2.is_some() && casts.is_empty() && c.1.starts_with(INTERFERENCE)) {
@@ -1722,6 +1748,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
             tray.indirect_held = crate::unit::indirect_hold(declared, seams.rules_epoch);
+            for &(target, model) in &picks {
+                tray.offer_split_takedown(target, model);
+            }
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
                 if let Some(pose) = pose {
@@ -2657,7 +2686,7 @@ mod tests {
 
     /// `volley_line` with split fire's second target: "bh" stands alone (not attached) 10" north of "a", which
     /// now carries a second weapon; the rifle's aim is "b", the pistol's is "bh".
-    fn split_line() -> (State, Vec<UnitStatic>, Vec<SplitShot>) {
+    pub(super) fn split_line() -> (State, Vec<UnitStatic>, Vec<SplitShot>) {
         let (mut st, mut statics) = volley_line();
         st.attached = std::rc::Rc::new(vec![Vec::new(); 4]);
         st.attached_to = std::rc::Rc::new(vec![None; 4]);
@@ -7210,6 +7239,10 @@ mod token_drain_tests;
 #[cfg(test)]
 #[path = "tests/activation_shaken_pivot.rs"]
 mod shaken_pivot_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_split_takedown.rs"]
+mod split_takedown_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {

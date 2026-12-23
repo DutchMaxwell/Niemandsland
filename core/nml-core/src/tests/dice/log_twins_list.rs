@@ -67,7 +67,6 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"Hero: {} has no models left - {} is the unit now"#, "silent"),
     ("sim.rs", r#"Hero: {} has no models left - {} strikes back fo"#, "silent"),
     ("sim.rs", r#"Hero: {} is the unit now — shots from {} at {} a"#, "twin"),
-    ("sim.rs", r#"Hero: {} is the unit now — shots from {} at {} a"#, "twin"),
     ("sim.rs", r#"Hit & Run: {} stays put - not every model in the"#, "other"),
     ("sim.rs", r#"Infiltrating Precision Strike: {} gets +1 to hit"#, "other"),
     ("sim.rs", r#"Morale: {unit} takes wounds at half strength or "#, "twin"),
