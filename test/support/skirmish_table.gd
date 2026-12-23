@@ -151,6 +151,7 @@ func unit(sys: String, player: int, name: String, models: int, tough: int, x_in:
 		mi.node.global_position += Vector3(0, 0, z_in * INCH)
 		mi.node.set_meta("network_id", 900 + 10 * player + main.opr_army_manager.game_units.size() * 4 + i)
 		mi.node.set_meta("model_instance", mi)
+		mi.node.set_meta("model_index", i)   # as the game's spawn does: a loaded file links each figure to its model by it
 	return u
 
 

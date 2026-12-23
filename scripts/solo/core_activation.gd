@@ -839,6 +839,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 				if not main._solo_is_ai_unit(unit):
 					for ph in ["counter", "back", "retaliate", "deathstrike", "selfdestruct"]:
 						ids.append("wound_alloc:%s:%s:melee:%s" % [cg.unit_id, unit.unit_id, ph])
+				ids += _blast_spill_probes(main, unit, cg) + _blast_spill_probes(main, cg, unit)
 			if choice_enabled("takedown_model"):
 				if not main._solo_is_ai_unit(unit) and cg.get_alive_models().size() >= 2 and _takedown_weapon(unit):
 					ids.append("takedown_model:%s:%s:melee" % [unit.unit_id, cg.unit_id])
@@ -865,6 +866,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			ids.append("takedown_model:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		if choice_enabled("wound_alloc"):
 			ids.append("wound_alloc:%s:%s:%d" % [unit.unit_id, (target as GameUnit).unit_id, int(e.get("group", 0))])
+			ids += _blast_spill_probes(main, unit, target)
 		# Step 29c (D-29-R1): a human-owned skirmish target's owner places the even Blast split's remainder; the core asks
 		# only where a remainder has a choice, so the probe is unseen like the wound allocation's.
 		if choice_enabled("blast_split") and RulesRegistry.is_skirmish(target) and not main._solo_is_ai_unit(target):
@@ -1021,6 +1023,20 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 	return ids
 
 
+## A skirmish Blast spill also lands on the target's side: each human owner picks their own unit's casualties
+## (`wound_alloc:<attacker>:<hit unit>:blast:<k>`, k counts the spills on that pair). A probe nothing reaches asks nothing.
+const BLAST_SPILL_IDS := 8   # more spills on one unit than an attacker and its heroes carry Blast weapons
+
+
+static func _blast_spill_probes(main, attacker: GameUnit, target: GameUnit) -> Array:
+	var ids: Array = []
+	if RulesRegistry.is_skirmish(target):
+		for gu: GameUnit in main.opr_army_manager.game_units.values():
+			if gu != target and not main._solo_is_ai_unit(gu) and gu.unit_properties.get("player_id") == target.unit_properties.get("player_id"):
+				ids += range(BLAST_SPILL_IDS).map(func(k: int) -> String: return "wound_alloc:%s:%s:blast:%d" % [attacker.unit_id, gu.unit_id, k])
+	return ids
+
+
 ## Dangerous terrain wound allocation (`wound_alloc:dangerous:<unit>:0`), probed unseen like the cast's: offered for every
 ## human-owned unit that is no regiment. The core opens it only where host + living joined heroes have a real choice.
 static func dangerous_wound_probes(main, unit: GameUnit, transcript: Array) -> Array:
@@ -1130,12 +1146,13 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 		args["protection"] = ""
 	var supplied: Array = []
 	var choice := ""
-	var printed := 0
+	var printed := 0; var table_no := _tables
 	var start_models := _start_models(main)
 	var landed := {}
 	var wounds_landed := 0
 	var label: String = "AI (%s)" % victim.get_name() if ai else main._roller_label(victim)
 	for _step in 16:
+		if _tables != table_no: _say_cut(main, victim); break
 		var r: Dictionary = core.step_effect_hits(h, victim.unit_id, args, supplied, choice)
 		var lines: Array = r.get("lines", [])
 		for i in range(printed, lines.size()):
@@ -1593,8 +1610,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				or (session != null and not is_same(session, _sessions.get(unit.unit_id)))))):
 			var line := "%s's action is cut short and has no effect: " % unit.get_name()
 			if _tables != table_no or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
-				if main.battle_log != null:   # this table only: the old one says nothing to the host any more
-					main.battle_log.log_event(BattleLog.Category.GENERAL, line + "the table was loaded anew")
+				_say_cut(main, unit)
 			else:
 				main._log_rule_event(BattleLog.Category.GENERAL, line + ("its round is over"
 					if main.opr_army_manager.current_round != round_no else "its activation is over"))
@@ -2154,8 +2170,9 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var t: Array = [{"t": "begin"}, {"t": "start"}]
 	var rolled := false
 	var successes := 0
-	var acted := false
+	var acted := false; var table_no := _tables
 	for _step in 8:
+		if _tables != table_no: _say_cut(main, unit); break
 		var inputs := t
 		if not main._solo_batch and not main._solo_both_ai:
 			var probes := reanimation_probes(main, unit, t)
@@ -6462,6 +6479,12 @@ static func note_exit(gu: GameUnit, transport: GameUnit) -> void:
 	(_sessions[gu.unit_id]["transcript"] as Array).append({"t": "exited"})
 
 
+## A load replaced the table while `unit`'s action or rule waited. This table only: the old one says nothing to the host any more.
+static func _say_cut(main, unit: GameUnit) -> void:
+	if main.battle_log != null:
+		main.battle_log.log_event(BattleLog.Category.GENERAL, "%s's action is cut short and has no effect: the table was loaded anew" % unit.get_name())
+
+
 ## Closes every open session, and the next capture sends the game header again (a loaded game's units are not the
 ## header's). The store is static, so the game's lifecycle calls this: main's `_exit_tree` (quit to menu, which a new game
 ## follows) and its save load.
@@ -6965,8 +6988,12 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 	var cite: String = OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 	var start_models: Array = _start_models(main) if session.is_empty() \
 		else (session["start_models"] as Array).filter(func(e: Dictionary) -> bool: return (e["model"] as ModelInstance).is_alive)   # its board holds the start
-	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}
+	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}; var table_no := _tables
 	for _step in 10:
+		if _tables != table_no:
+			_say_cut(main, unit)
+			if session.is_empty(): core.release(h)
+			return {}
 		r = core.step_dangerous(h, unit.unit_id, core_opts, supplied, choice) if is_dangerous else core.step_wound_morale(h, unit.unit_id, core_opts, supplied)
 		for i in range(printed, (r.get("lines", []) as Array).size()):
 			var line: Dictionary = r["lines"][i]
@@ -6983,7 +7010,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			if id.begins_with("wound_alloc:morale:"): core_opts["morale_alloc"] = opt if answer_fits(id, options, opt) else "auto"
 			elif id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
 			else:
-				main._sync_unit_property(unit, "hero_tests_morale", opt != "unit")
+				if _tables == table_no: main._sync_unit_property(unit, "hero_tests_morale", opt != "unit")
 				core_opts["use_hero"] = (opt != "unit")
 				core_opts["ask_hero_morale"] = false
 			continue
@@ -7102,11 +7129,12 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			offers.append_array(hero_morale_probes(main, gu, []))
 	var answers := {}
 	var supplied: Array = []
-	var printed := 0
+	var printed := 0; var table_no := _tables
 	var start_models := _start_models(main)
 	var landed := {}
 	var r: Dictionary = {}
 	for _step in 16:
+		if _tables != table_no: _say_cut(main, unit); core.release(h); return {}
 		r = core.step_surprise(h, unit.unit_id, offers, answers, supplied)
 		var lines: Array = r.get("lines", [])
 		for i in range(printed, lines.size()):
@@ -7121,7 +7149,7 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			var who: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner", "")), unit)
 			var opt: String = await main._owner_choice(who, id, options, choice_purpose(id), 0)
 			answers[id] = opt if answer_fits(id, options, opt) else ("auto" if id.begins_with("wound_alloc:") else ("keep" if id.begins_with("feat:") else "hero"))
-			if id.begins_with("hero_morale:"):
+			if id.begins_with("hero_morale:") and _tables == table_no:
 				main._sync_unit_property(who, "hero_tests_morale", answers[id] != "unit")
 			continue
 		if st != "need_roll":

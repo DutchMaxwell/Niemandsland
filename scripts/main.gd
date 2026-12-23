@@ -3629,14 +3629,7 @@ func _hotseat_end_round() -> void:
 		opener = core_opener
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
-	var generation := _ambush_generation
 	await _hotseat_start_round(opener)
-	if generation != _ambush_generation:
-		return
-	# 3.6 gate fix: the new round's opener holds the token, and online the guest must know it — the
-	# round-advance push carries the number, not the token. Without this the guest kept the previous
-	# side's token and would refuse the opener its own first activation.
-	if _online_turn_room(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())
 
 
 func _set_ambush_placing(slot: int) -> void:
@@ -3690,6 +3683,7 @@ func _hotseat_start_round(opener: int) -> void:
 		if generation != _ambush_generation:
 			return
 	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
+	if _online_turn_room(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())
 	_update_round_button()
 
 
@@ -3963,6 +3957,7 @@ func core_activation_start(gu: GameUnit) -> bool:
 	var host := _solo_combat_unit(gu)
 	var rean_before: Variant = host.unit_properties.get("reanimated_round") if host != null else null
 	var start_acted: bool = await begin_activation(gu)
+	if opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return true   # a load took the table away: nothing begins on the new one
 	if await TeleportLanding.offer(self, gu): start_acted = true
 	if not CoreActivation.open_session(self, gu, rean_before):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
@@ -12996,7 +12991,9 @@ func _on_next_round() -> void:
 ## button useless as a TESTING lever for round-gated rules (maintainer request).
 ## `asked_in`: the round the press belongs to. Online both players may press for the same round; the late one is dropped.
 func _do_next_round(asked_in := 0) -> void:
-	if _hotseat_side_on_turn() == 0: return
+	if _hotseat_side_on_turn() == 0:
+		hotseat_log_refusal(hotseat_turn_refusal(1))
+		return
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self):
@@ -13015,7 +13012,8 @@ func _do_next_round(asked_in := 0) -> void:
 		return
 	if opr_army_manager:
 		opr_army_manager.advance_round()
-	_solo_growth_round_start()   # coverage wave: MP has no automated round-start sequence, but per-round growth is not a Solo rule
+	if not _solo_engine_automatic():
+		_solo_growth_round_start()
 	_refresh_round_visuals()
 	# Round advance ends every activation — the painted move trails sweep clean.
 	if move_trails:
@@ -13025,16 +13023,11 @@ func _do_next_round(asked_in := 0) -> void:
 	CoreActivation.close_all(self)   # one-core P3 step 36: the open one-core activations end with the round
 	if network_manager:
 		network_manager.broadcast_round_advance()
-	# 3.4a: in an Automatic online room the host runs the round-start Shaken recovery for both sides.
-	# Each human unit's roll rides its OWNER's tray (`_owner_roll`); the guest only mirrors the result.
-	if _online_turn_room() and _turn_is_host():
-		await _solo_battleborn_recovery()
-		# 3.4b: then the Ambush step, in turn order (the side that did NOT take the last activation opens).
+	if _solo_engine_automatic():
 		var opener: int = _hotseat_turn.next_round_opener() if _hotseat_turn != null else TwoHumanTurn.NONE
-		if opener == TwoHumanTurn.NONE:
-			opener = 1
-		await _online_ambush_arrivals(opr_army_manager.current_round, opener)
-	# Hotseat/MP has no automated round-start sequence, but Reinforcement is not a Solo rule - a copy promised in
+		await _hotseat_start_round(opener)
+		return
+	# Manual tables still resolve Reinforcement. A copy promised in
 	# the last round must still arrive here, through the rules core as at every other table (the whole copy at its one
 	# moment, or the return is lost). The table that advances the round runs it (online: the host); human seats only
 	# place or lose a copy, never withdraw.
@@ -13731,7 +13724,7 @@ func _on_movement_cap_pressed(mode: int) -> void:
 
 ## One-core P3 step 69: the card's End goes through the core first; true = the activation stays open (CoreActivation.end).
 func core_activation_end(gu: GameUnit) -> bool:
-	return await CoreActivation.end(self, gu)
+	return await CoreActivation.end(self, gu) or opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu   # a load took its table away
 
 
 ## One-core P3 step 35: the Cancel of `gu`'s open activation (the card's button, step 36).
