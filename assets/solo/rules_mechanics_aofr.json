@@ -9504,8 +9504,9 @@
     "rated": false,
     "book_version": "3.6.1",
     "params": {
-     "range_bonus_in": 4,
-     "charge_mod": 2
+     "range_bonus_in": 8,
+     "charge_mod": 2,
+     "upgrades": "Royal Legion"
     },
     "since_epoch": 216
    },
@@ -9514,8 +9515,9 @@
     "rated": false,
     "book_version": "3.6.1",
     "params": {
-     "range_bonus_in": 4,
-     "charge_mod": 2
+     "range_bonus_in": 8,
+     "charge_mod": 2,
+     "upgrades": "Royal Legion"
     },
     "since_epoch": 216
    }
