@@ -305,3 +305,29 @@ fn automatic_backlash_covers_every_target_of_one_spell_only() {
     }
     assert_eq!(st.feats_used[2], [PROTECTION_FEAT]);
 }
+
+#[test]
+fn dangerous_protection_is_separate_from_hazardous_and_spent_only_on_a_roll() {
+    for (epoch, answer, expected, asked) in [(199, "", 2, true), (199, "keep", 2, true),
+        (199, "use", 1, true), (199, "auto", 1, false), (198, "use", 2, false)] {
+        let (mut st, stats) = carrier("aof", "saurians", PROTECTION_FEAT);
+        let mut tray = Tray::supplied(vec![vec![5, 4]]);
+        if answer != "auto" {
+            tray.offer_free("feat:protection:dangerous:b".into(), (!answer.is_empty()).then(|| answer.into()));
+        }
+        let mut shot = ShootResult::default();
+        let seams = Seams { rules_epoch: epoch, ..seams() };
+        let left = dangerous_regeneration(&stats, &mut st, 2, 2, Cover::Recorded(None), seams, &mut tray, &mut shot).0;
+        assert_eq!(tray.feed().unwrap().free_choices.iter().any(|c| c.reached.is_some()), asked);
+        assert_eq!(left, expected);
+        if left == 1 {
+            assert_eq!(st.feats_used[2], [PROTECTION_FEAT]);
+            assert_eq!((shot.rolls[0].count, shot.rolls[0].target), (2, 5));
+            assert_eq!(dangerous_regeneration(&stats, &mut st, 2, 1, Cover::Recorded(None), seams,
+                &mut Tray::supplied(vec![]), &mut ShootResult::default()).0, 1);
+            assert!(shot.hazardous_protected.is_empty());
+        } else {
+            assert!(shot.rolls.is_empty() && st.feats_used[2].is_empty());
+        }
+    }
+}
