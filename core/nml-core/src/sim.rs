@@ -9815,7 +9815,7 @@ fn sighted_profiles_of(
     } else {
         0.0
     };
-    let (spell_vs, spell_name) = spell_reach_vs(state, ti, sc.rules_epoch);
+    let spell_vs = spell_reach_vs(state, ti, sc.rules_epoch).0;
     let granted = granted_reach(us, state, mi, sc.rules_epoch).0;
     let mut share = None;
     if rule_on(sc.rules_epoch, EPOCH_89_SHARED_BEARERS) {

@@ -3991,7 +3991,7 @@ pub fn resolve_melee_leg_wipe(
     // EPOCH_96_PARITY_BATCH: a striker attacking a Bane-Marked unit strikes with Bane (the volley's granted-Bane twin).
     // EPOCH_196_V361_BUFF_GRANTS: a live "Bane in Melee" grant (Bane in Melee Buff) lifts the striker's weapons the same way.
     let baned = |att: &Ctx| att.bane_mark_grant || att.bane_melee_grant || att.bane_spell_grant;
-    let marked: Vec<Vec<ShootProfile>> = strikers.iter().map(|sh| if baned(&sh.att) {
+    let marked: Vec<Vec<ShootProfile>> = strikers.iter().map(|sh| if baned(sh.att) {
         let alias = if sh.att.bane_mark_grant { "Bane Mark" } else if sh.att.bane_melee_grant { crate::buff_grants::BANE_IN_MELEE } else { "Bane" };
         sh.profiles.iter().map(|p| if p.bane && p.bypass_regen { p.clone() } else {
             ShootProfile { bane: true, bypass_regen: true, bane_alias: if p.bane { p.bane_alias.clone() } else { alias.into() }, ..p.clone() }
@@ -4006,7 +4006,7 @@ pub fn resolve_melee_leg_wipe(
         let mut pending = Vec::new();
         for &(sh, k, pi) in part {
             let si = strikers.iter().position(|s| std::ptr::eq(s, sh)).unwrap_or(0);
-            let p = if baned(&sh.att) { &marked[si][pi] } else { &sh.profiles[pi] };
+            let p = if baned(sh.att) { &marked[si][pi] } else { &sh.profiles[pi] };
             let n = sh.attacks[k];
             if n <= 0 {
                 continue;
