@@ -1786,11 +1786,18 @@ fn land_blast_spill(
             } else {
                 None
             };
-            for &(post, gx) in &r.deadly_groups {
-                land_deadly_group(next, nj, post, gx, seams, &mut alloc, &mut 0);
+            if alloc.is_some() {
+                for &(post, gx) in &r.deadly_groups {
+                    land_deadly_group(next, nj, post, gx, seams, &mut alloc, &mut 0);
+                }
+                let left = land_pool_picked(next, nj, r.wounds, alloc.as_mut().unwrap(), tray, seams.rules_epoch);
+                land_pool_wounds(next, nj, left, seams.tray_exact, seams, &mut shot.log);
+            } else {
+                land_pool_wounds(next, nj, r.wounds, seams.tray_exact, seams, &mut shot.log);
+                for &(post, gx) in &r.deadly_groups {
+                    land_deadly_group(next, nj, post, gx, seams, &mut None, &mut 0);
+                }
             }
-            let left = alloc.as_mut().map_or(r.wounds, |a| land_pool_picked(next, nj, r.wounds, a, tray, seams.rules_epoch));
-            land_pool_wounds(next, nj, left, seams.tray_exact, seams, &mut shot.log);
             for (u, at, wounds) in chain {
                 if let Some(l) = landing_of(next, u, &at, &wounds, &tray.dead_slots(u)) {
                     tray.land(|| l);
