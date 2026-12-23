@@ -150,7 +150,8 @@ fn a_tag_token_goes_only_if_its_owner_says_so_from_199() {
         assert_eq!(left, kept, "{id}");
         assert!(lines.iter().any(|l| l.text == format!("{rule}: no marker removed (2 stay)")), "{lines:?}");
         assert_eq!(after("1", NEW).0, (1, 1), "{id}");
-        assert_eq!(after("0", OLD).0, (1, 1), "below 199 the token goes");
+        assert_eq!(after("", OLD).0, (1, 1), "below 199 the token goes, nobody is asked");
+        assert!(matches!(shoot_at(&statics, &st, id, Some("0"), OLD), ActStep::Refused { .. }), "no such question below 199");
         assert!(matches!(shoot_at(&statics, &st, id, Some("2"), NEW), ActStep::Refused { .. }), "one token at most");
     }
     let ActStep::Done { state, .. } = shoot(&statics, &st, None) else { panic!("no choice") };

@@ -182,11 +182,13 @@ func test_a_player_decides_whether_a_tag_token_is_removed() -> void:
 		_free(units)
 		await get_tree().process_frame
 		var ai := _pair(2, 2, tag[0])
+		SoloHarness.auto_saves(_main)   # the human's saves roll without the "Incoming fire!" card
 		assert_bool(CoreActivation.pending_choices(_main, ai[0], _intent(ai)).any(func(x: String) -> bool: return x.begins_with("spot_markers:"))) \
 			.override_failure_message("the computer is not asked").is_false()
 		var r_ai: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), ai[0], _intent(ai), false)
 		assert_str(str(r_ai["step"])).is_equal("done")
 		assert_int(int((ai[1] as GameUnit).unit_properties.get(tag[0], -1))).override_failure_message("the computer spends it").is_equal(1)
+		SoloHarness.auto_saves(_main, false)
 		_free(ai)
 
 
