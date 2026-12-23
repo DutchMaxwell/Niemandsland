@@ -37,7 +37,7 @@ use crate::acts::{
     EPOCH_71_RAPID_CHARGE_MARK, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES,
     EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_79_EV_MOVED_ROUND, EPOCH_83_LONE_HERO_TARGET, EPOCH_88_SPLIT_LONE_HERO,
     EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_137_TOUGH_OWNER_PICKS,
-    EPOCH_181_JOINED_HERO_TARGET_HOST,
+    EPOCH_181_JOINED_HERO_TARGET_HOST, EPOCH_199_MARK_GRANTS,
 };
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
@@ -1731,7 +1731,7 @@ fn blast_spill_morale(
 #[allow(clippy::too_many_arguments)]
 fn land_blast_spill(
     statics: &[UnitStatic], next: &mut State, parts: &[(usize, Scratch, Ctx)], spill: &[crate::dice::BlastSpill],
-    neighbours: &[usize], (d, mod_d): (f64, f64), melee: bool, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
+    neighbours: &[usize], (d, mod_d): (f64, f64), melee: bool, wiper: usize, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
 ) -> Vec<(usize, i64, i64)> {
     let mut hit: Vec<(usize, i64, i64)> = Vec::new();
     for (j, &nj) in neighbours.iter().enumerate() {
@@ -1768,6 +1768,7 @@ fn land_blast_spill(
                 &|_| (false, false, "trooper".into(), 0, None), &|_, _| None, None, None, &[], tray,
             );
             let before = (morale_alive(next, nj, seams), morale_wounds_left(next, nj, seams));
+            let target_alive_before = combined_alive(next, nj, seams);
             // LANDING-INVARIANT find: the spread's wounds land on the neighbour (and its joined heroes) as landings of their own -
             // the table lands only landings, so without them the neighbour kept its models on the table.
             let chain: Vec<(usize, Vec<[f64; 3]>, Vec<i64>)> = std::iter::once(nj).chain(next.attached[nj].iter().copied())
@@ -1787,6 +1788,11 @@ fn land_blast_spill(
             say_rule(tray, "blast", att.side, || line);
             shot.rolls.extend(r.rolls);
             shot.log.extend(r.log);
+            if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+                && target_alive_before > 0 && combined_alive(next, nj, seams) == 0
+            {
+                credit_kill(statics, next, wiper, nj, seams, shot, tray);
+            }
             if took && !hit.iter().any(|h| h.0 == nj) {
                 hit.push((nj, before.0, before.1));
             }
@@ -1919,6 +1925,7 @@ pub(crate) fn tray_breath_attack(
     let def = ctx_of(ut, next, ti);
     let alive_before = morale_alive(next, ti, seams);
     let wounds_before = morale_wounds_left(next, ti, seams);
+    let target_alive_before = combined_alive(next, ti, seams);
     let out = crate::dice::resolve_breath_attack_with_tray(hits, BREATH_AP, &def, &ut.name, tray);
     let landed = shot.absorb(out);
     let before = chain_snapshot(next, ti, tray);
@@ -1927,6 +1934,11 @@ pub(crate) fn tray_breath_attack(
     let left = land_beat_alloc(next, ti, &id, landed, seams, tray);
     land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, ti, before);
+    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+        && target_alive_before > 0 && combined_alive(next, ti, seams) == 0
+    {
+        credit_kill(statics, next, si, ti, seams, shot, tray);
+    }
     if shooting_morale_trigger(next, statics, seams, ut, ti, alive_before, wounds_before) {
         land_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
     }
@@ -2435,7 +2447,7 @@ pub(crate) fn tray_surprise_attack(
             next.surprise_attack_used[b] = true;
         }
         let owner = statics[next.roster.profile[b]].name.clone();
-        surprise_strike(statics, state, next, b, seams, tray, shot, spec, owner, pid, board);
+        surprise_strike(statics, state, next, b, si, seams, tray, shot, spec, owner, pid, board);
     }
 }
 
@@ -2444,7 +2456,7 @@ pub(crate) fn tray_surprise_attack(
 /// `trigger_target`, each success one AP(1) hit — the Storm Attack port's
 /// descending pick (largest `combined_alive`, first-index tie-break).
 fn surprise_strike(
-    statics: &[UnitStatic], state: &State, next: &mut State, b: usize, seams: Seams,
+    statics: &[UnitStatic], state: &State, next: &mut State, b: usize, host: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, spec: crate::unit::SurpriseAttackSpec, owner: String,
     pid: i64, board: Option<&Terrain>,
 ) {
@@ -2472,6 +2484,7 @@ fn surprise_strike(
     let ut = &statics[next.roster.profile[best]];
     let def = ctx_of(ut, next, best);
     let (ab, wb) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
+    let target_alive_before = combined_alive(next, best, seams);
     let landed = shot.absorb(crate::dice::resolve_storm_hits_with_tray(successes, spec.ap, false, false, &def, &ut.name, tray));
     let before = chain_snapshot(next, best, tray);
     // D-PAR1: the target's owner places the burst's wounds when the transcript offers `wound_alloc:<bearer>:<target>:surprise`
@@ -2480,6 +2493,11 @@ fn surprise_strike(
     let left = land_beat_alloc(next, best, &id, landed, seams, tray);
     land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
+    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+        && target_alive_before > 0 && combined_alive(next, best, seams) == 0
+    {
+        credit_kill(statics, next, host, best, seams, shot, tray);
+    }
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
         land_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
     }
@@ -2782,10 +2800,16 @@ pub(crate) fn tray_crossing_attack(
                 if crossing_models == 1 { "" } else { "s" }) });
         if wounds > 0 {
             let before = chain_snapshot(next, target, tray);   // the landing the step API hands the table
+            let target_alive_before = combined_alive(next, target, seams);
             let id = format!("wound_alloc:{}:{}:crossing", next.key(b), next.key(target));
             let left = land_beat_alloc(next, target, &id, wounds, seams, tray);
             land_wounds_with(next, target, left, seams.tray_exact, seams.rules_epoch);
             land_chain_report(statics, next, tray, target, before);
+            if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+                && target_alive_before > 0 && combined_alive(next, target, seams) == 0
+            {
+                credit_kill(statics, next, si, target, seams, shot, tray);
+            }
         }
     }
 }
@@ -2864,6 +2888,7 @@ pub(crate) fn tray_strafing(
     // the def build carries the same terrain gate.
     stealth_alias_terrain_gate(statics, next, target, cover, &mut def);
     let (alive_before, wounds_before) = (morale_alive(next, target, seams), morale_wounds_left(next, target, seams));
+    let target_alive_before = combined_alive(next, target, seams);
     // Per member (host first, then each alive attached hero): the Strafing
     // profiles in range, survivor-scaled — `profiles_of`'s shape over
     // `strafe_shoot`.
@@ -2944,6 +2969,11 @@ pub(crate) fn tray_strafing(
     let log_from = shot.log.len();
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
     say_scourge(tray, next.player[target], &shot.log[log_from..]);
+    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+        && target_alive_before > 0 && combined_alive(next, target, seams) == 0
+    {
+        credit_kill(statics, next, si, target, seams, shot, tray);
+    }
     if trigger {
         land_morale_for(next, statics, target, false, true, None, seams, tray, shot, Some(d), None);
     }
@@ -3005,6 +3035,7 @@ pub(crate) fn tray_storm_attack(
                 let ut = &statics[next.roster.profile[best]];
                 let def = ctx_of(ut, next, best);
                 let (alive_before, wounds_before) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
+                let target_alive_before = combined_alive(next, best, seams);
                 let (ap, bane, shred) = match spec.facet {
                     StormFacet::Ap1 => (1, false, false), StormFacet::Bane => (0, true, false),
                     StormFacet::Shred => (0, false, true), StormFacet::Surge => (0, false, false),
@@ -3017,6 +3048,11 @@ pub(crate) fn tray_storm_attack(
                 let left = land_beat_alloc(next, best, &id, landed, seams, tray);
                 land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
                 land_chain_report(statics, next, tray, best, before);
+                if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+                    && target_alive_before > 0 && combined_alive(next, best, seams) == 0
+                {
+                    credit_kill(statics, next, si, best, seams, shot, tray);
+                }
                 if shooting_morale_trigger(next, statics, seams, ut, best, alive_before, wounds_before) {
                     land_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
                 }
@@ -5534,6 +5570,7 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
                            tray: &mut Tray, shot: &mut ShootResult, owner_roll: bool) {
     let def_owner = statics[next.roster.profile[ti]].name.clone();
     let def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(&statics[next.roster.profile[ti]], next, ti), statics, next, ti, true, seams.rules_epoch), statics, next, ti, seams), seams.rules_epoch);
+    let target_alive_before = combined_alive(next, ti, seams);
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
     for bearer in bearers {
@@ -5567,6 +5604,11 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
         say_rule(tray, "retreating_strike", next.player[bearer], || format!(
             "{}: {} strikes while retreating — {} dice → {} wound{} on {} (no save)",
             spec.name, statics[next.roster.profile[bearer]].name, dice, w, if w == 1 { "" } else { "s" }, def_owner));
+    }
+    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+        && target_alive_before > 0 && combined_alive(next, ti, seams) == 0
+    {
+        credit_kill(statics, next, si, ti, seams, shot, tray);
     }
 }
 /// The battle-log lines a solved move brings along (`MoveNotes::lines`: a regiment block's pivot), in both logs.
@@ -7479,6 +7521,21 @@ fn growth_credit_kill(statics: &[UnitStatic], next: &mut State, wiper: usize, se
         if next.alive[h] > 0 {
             growth_on_kill(statics, next, h, tray);
         }
+    }
+}
+
+/// One kill credit for every path that fully destroys a unit: the wiper's
+/// on-kill Frenzy marker and, from the Vengeance epoch, the dead unit's
+/// Vengeance markers. Callers check that the target was alive before the
+/// landing and is fully destroyed after it, so one destruction is credited
+/// once; the existing attack paths keep their pre-199 guards.
+fn credit_kill(
+    statics: &[UnitStatic], next: &mut State, wiper: usize, dead: usize, seams: Seams,
+    shot: &mut ShootResult, tray: &mut Tray,
+) {
+    growth_credit_kill(statics, next, wiper, seams, tray);
+    if rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) {
+        vengeance_on_kill(statics, next, dead, wiper, shot, tray);
     }
 }
 
@@ -10446,7 +10503,7 @@ fn strike_phase_closest(
     // The skirmish Blast spread (ruling D12): the neighbours are no part of this melee - their wounds never join its tally,
     // and each one wounded tests morale after the melee's own test (`melee_spilled`).
     let neighbours: Vec<usize> = spread.iter().map(|n| n.0).collect();
-    for hit in land_blast_spill(statics, next, &parts, &spill, &neighbours, (0.0, 0.0), true, seams, tray, shot) {
+    for hit in land_blast_spill(statics, next, &parts, &spill, &neighbours, (0.0, 0.0), true, si, seams, tray, shot) {
         if shot.melee_spilled.iter().all(|m| m.0 != hit.0) {
             shot.melee_spilled.push(hit);
         }
@@ -10695,17 +10752,17 @@ fn self_destruct_post_melee(
     seams: Seams,
     tray: &mut Tray,
     shot: &mut ShootResult,
-) {
+) -> (bool, bool) {
     if !rule_on(seams.rules_epoch, EPOCH_41_SELF_DESTRUCT_SURVIVORS) {
-        return;
+        return (false, false);
     }
     let ut = &statics[next.roster.profile[ui]];
     if ut.ctx.self_destruct_rating <= 0 {
-        return;
+        return (false, false);
     }
     let alive = next.alive[ui];
     if alive <= 0 {
-        return;
+        return (false, false);
     }
     let hits = ut.ctx.self_destruct_rating * alive;
     let enemy_name = statics[next.roster.profile[enemy]].name.clone();
@@ -10717,8 +10774,10 @@ fn self_destruct_post_melee(
         ut.name, if hits == 1 { "" } else { "s" },
     ));
     let before_self = chain_snapshot(next, ui, tray);
+    let enemy_alive_before = combined_alive(next, enemy, seams);
     land_wounds(next, ui, 9999); // main.gd:17363 — "it is immediately killed", no saves
     land_chain_report(statics, next, tray, ui, before_self);
+    let mut credited = false;
     if next.alive[enemy] > 0 {
         let eu = &statics[next.roster.profile[enemy]];
         let mut ectx = ctx_of(eu, next, enemy);
@@ -10731,7 +10790,15 @@ fn self_destruct_post_melee(
         let sd_id = format!("wound_alloc:{}:{}:melee:selfdestruct", next.key(ui), next.key(enemy));
         land_picked_or_auto(next, enemy, &sd_id, (landed, seams.tray_exact && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES)), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, enemy, before_enemy);
+        if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+            && enemy_alive_before > 0 && combined_alive(next, enemy, seams) == 0
+            && combined_alive(next, ui, seams) > 0
+        {
+            credit_kill(statics, next, ui, enemy, seams, shot, tray);
+            credited = true;
+        }
     }
+    (true, credited)
 }
 
 pub(crate) const HERO_AURA_TOUGH: i64 = 9;
@@ -11545,8 +11612,8 @@ fn tray_charge_closest(
     // Block C4 — the survival half, the table's own order (main.gd:8431-8433):
     // the charger's carriers detonate first, then the defender's — AFTER both
     // sides have finished attacking, BEFORE the melee result / morale test.
-    self_destruct_post_melee(statics, next, si, ti, seams, tray, shot);
-    self_destruct_post_melee(statics, next, ti, si, seams, tray, shot);
+    let (sd_si, cr_si) = self_destruct_post_melee(statics, next, si, ti, seams, tray, shot);
+    let (sd_ti, cr_ti) = self_destruct_post_melee(statics, next, ti, si, seams, tray, shot);
     let mut a = by_su + chain_fear(statics, next, si, seams);
     let mut b = by_tu + chain_fear(statics, next, ti, seams);
     // Rules 3.6 (`EPOCH_73_V36`): the loser TOOK more wounds, so each side scores what its ENEMY took: wounds dealt, the
@@ -11616,6 +11683,18 @@ fn tray_charge_closest(
                     if decides { "decide it" } else { "do not decide it" }));
             }
         }
+    }
+    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) {
+        let (a_s, a_t) = (combined_alive(next, si, seams), combined_alive(next, ti, seams));
+        if a_t <= 0 && a_s > 0 && !sd_ti && !cr_si {
+            credit_kill(statics, next, si, ti, seams, shot, tray);
+        } else if a_s <= 0 && a_t > 0 && !sd_si && !cr_ti {
+            credit_kill(statics, next, ti, si, seams, shot, tray);
+        }
+    } else if next.alive[ti] <= 0 && next.alive[si] > 0 {
+        credit_kill(statics, next, si, ti, seams, shot, tray);
+    } else if next.alive[si] <= 0 && next.alive[ti] > 0 {
+        credit_kill(statics, next, ti, si, seams, shot, tray);
     }
     melee_loser(next, si, ti, a, b, seams)
 }
@@ -13130,6 +13209,7 @@ fn tray_spell_damage(
     shot.attacked.push(ti);
     let ut = &statics[state.roster.profile[ti]];
     let alive_before = morale_alive(state, ti, seams);
+    let target_alive_before = combined_alive(state, ti, seams);
     let wounds_before = morale_wounds_left(state, ti, seams);
     let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut, state, ti), statics, state, ti, false, seams.rules_epoch), statics, state, ti, seams), seams.rules_epoch);
     def.side = state.player[ti];
@@ -13244,6 +13324,11 @@ fn tray_spell_damage(
     let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
     land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
+    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+        && target_alive_before > 0 && combined_alive(state, ti, seams) == 0
+    {
+        credit_kill(statics, state, host, ti, seams, shot, tray);
+    }
     spend_protection_feat(statics, state, ti, def_incoming, seams.rules_epoch);
     if trigger_ones > 0 && hazardous {
         let per_one = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -16789,7 +16874,11 @@ fn resolve_with(
                                 let usg = &statics[next.roster.profile[g.ti]];
                                 growth_log_defender(usg, &def, next.growth_markers[g.ti], shot);
                             }
-                            let alive_before_g = next.alive[g.ti];
+                            let alive_before_g = if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) {
+                                combined_alive(&next, g.ti, seams)
+                            } else {
+                                next.alive[g.ti]
+                            };
                             let morale_alive_g = morale_alive(&next, g.ti, seams);
                             let wounds_before_g = morale_wounds_left(&next, g.ti, seams);
                             let mut feat_spends: Vec<usize> = Vec::new();
@@ -17195,7 +17284,7 @@ fn resolve_with(
                             let inline_said = ((inline_lines || td_marked) && deadly_dealt + takedown_dealt > 0).then_some(InlineSaid { said: ia.said, pool: w });
                             land_chain_report_said(statics, &next, tray, rep, chain_before, deadly_dealt + takedown_dealt, inline_said.as_ref());
                             let neighbours: Vec<usize> = spread.iter().map(|&(u, _)| u).collect();
-                            let spilled = land_blast_spill(statics, &mut next, &parts, &spill, &neighbours, (g.d, g.mod_d), false, seams, tray, shot);
+                            let spilled = land_blast_spill(statics, &mut next, &parts, &spill, &neighbours, (g.d, g.mod_d), false, si, seams, tray, shot);
                             // rules-wave3-growthmark (epoch 6) — the
                             // ignore-wound marker AFTER the landing.
                             if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
@@ -17205,18 +17294,13 @@ fn resolve_with(
                             // Frenzy): main.gd:3228/9934 credit the shooter's
                             // own kill marker when this volley just fully
                             // destroyed its target.
-                            if alive_before_g > 0 && next.alive[g.ti] <= 0 {
-                                growth_credit_kill(statics, &mut next, si, seams, tray);
-                            }
-                            // Wave 4 follow-up (port-vengeance) — the volley's
-                            // wiped target banks its Vengeance markers on the
-                            // shooter (main.gd:3310/:10043), epoch-gated like
-                            // the fold.
-                            if rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES)
-                                && alive_before_g > 0
-                                && next.alive[g.ti] <= 0
-                            {
-                                vengeance_on_kill(statics, &mut next, g.ti, si, shot, tray);
+                            let fully_dead_g = if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) {
+                                combined_alive(&next, g.ti, seams) <= 0
+                            } else {
+                                next.alive[g.ti] <= 0
+                            };
+                            if alive_before_g > 0 && fully_dead_g {
+                                credit_kill(statics, &mut next, si, g.ti, seams, shot, tray);
                             }
                             // main.gd:3244 — the exchange spends its own
                             // once-mods BEFORE the post-volley morale test.
@@ -17422,25 +17506,6 @@ fn resolve_with(
                     // Ruling D12: a bystander the melee's Blast wounded tests at the end of the activation like a shot target.
                     let spilled = std::mem::take(&mut shot.melee_spilled);
                     blast_spill_morale(statics, &mut next, &spilled, None, seams, tray, shot);
-                    // Coverage wave — growth markers (Defensive Frenzy):
-                    // main.gd:8137-8140 credits the WIPING side's own kill
-                    // marker, win-by-wipe only — a mutual wipe or a fight
-                    // that leaves both sides standing earns nothing.
-                    if next.alive[ti] <= 0 && next.alive[si] > 0 {
-                        growth_credit_kill(statics, &mut next, si, seams, tray);
-                    } else if next.alive[si] <= 0 && next.alive[ti] > 0 {
-                        growth_credit_kill(statics, &mut next, ti, seams, tray);
-                    }
-                    // Wave 4 follow-up (port-vengeance) — Vengeance at the
-                    // melee consolidation's own guards (main.gd:8226-8231):
-                    // win-by-wipe only, each direction credits the wiper.
-                    if rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) {
-                        if next.alive[ti] <= 0 && next.alive[si] > 0 {
-                            vengeance_on_kill(statics, &mut next, ti, si, shot, tray);
-                        } else if next.alive[si] <= 0 && next.alive[ti] > 0 {
-                            vengeance_on_kill(statics, &mut next, si, ti, shot, tray);
-                        }
-                    }
                 } else {
                     // The charger strikes: charging profiles, its OWN fatigue state
                     // (still the pre-charge one), the defender's plain context.

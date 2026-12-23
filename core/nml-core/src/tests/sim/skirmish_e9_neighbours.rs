@@ -52,7 +52,7 @@ fn a_spilled_hit_rolls_the_neighbours_save_and_lands() {
         let mut st = four_unit_line();
         let mut shot = ShootResult::default();
         let mut tray = Tray::supplied(vec![vec![face]]);
-        let hit = land_blast_spill(&statics, &mut st, &parts, &spill, &[3], (12.0, 12.0), false, seams, &mut tray, &mut shot);
+        let hit = land_blast_spill(&statics, &mut st, &parts, &spill, &[3], (12.0, 12.0), false, 0, seams, &mut tray, &mut shot);
         assert_eq!(st.alive[3] == 0, dies, "face {face}");
         assert_eq!(hit.iter().map(|h| h.0).collect::<Vec<_>>(), if dies { vec![3] } else { vec![] }, "face {face}");
         assert_eq!(shot.rolls.len(), 1, "only the save: {:?}", shot.rolls);

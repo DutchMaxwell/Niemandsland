@@ -1822,6 +1822,7 @@ mod great_banner;
 mod growth_bonus_score;
 mod growth_markers;
 mod growth_markers_epoch6;
+mod kill_credit_199;
 mod growth_place_pins;
 mod half_primitives;
 mod hero_size;
