@@ -9,6 +9,24 @@ var _main: Node
 var _root_before: Array
 
 
+## An online room seen from one table: what goes out is kept, to be delivered to the other side by the real receiver.
+class Wire extends "res://test/support/presence_stub_net.gd":
+	var sent: Array = []
+	var is_host := true
+	var peer_to_slot := {}
+	var player_names := {}
+	func is_multiplayer_active() -> bool:
+		return true
+	func slot_has_human_peer(_slot: int) -> bool:
+		return false
+	func get_my_player_slot() -> int:
+		return 1
+	func broadcast_unit_property(gu: GameUnit, key: String, value: Variant) -> void:
+		sent.append([gu.unit_id, key, value])
+	func broadcast_move(_id: Variant, _pos: Vector3) -> void:
+		pass
+
+
 func before_test() -> void:
 	Boot.arm_harness_mode()
 	_root_before = Boot.root_children(get_tree())
@@ -94,3 +112,37 @@ func test_the_morale_owed_in_the_last_activation_is_tested_before_the_round_is_s
 	assert_bool(tested >= 0 and tested < over).override_failure_message("the morale test is rolled before the result: %s" % [texts]).is_true()
 	assert_int(CoreActivation.wound_morale_core_runs).override_failure_message("the owed morale test is resolved") \
 		.is_equal(runs + 1)
+
+
+## Two humans against the computer: the mark travels, so the guest can take the model off, and the morale those wounds
+## owe is tested once, by the table that closes; the other one hears the mark is gone.
+func test_online_the_guest_removes_the_model_and_the_host_closes_once() -> void:
+	_main.solo_ai_slots[2] = true
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	var own := _unit(1, "Riders", 2, Vector3(0, 0, 0.3))
+	var foe := _unit(2, "Grunts", 3, Vector3(0, 0, -0.1))
+	var receiver: Node = _main.network_manager
+	var wire: Wire = auto_free(Wire.new())
+	_main.network_manager = wire
+	Hand.hand_roll(_main, own, foe)                       # the host's shot is handed back
+	var opened: Array = wire.sent.duplicate()
+	foe.unit_properties.erase("hand_wounds")              # the guest's copy before anything arrived
+	for m in opened:
+		receiver.sync_unit_property(m[0], m[1], m[2])
+	assert_bool(Hand.wheel(_main, foe.models[0].node).get("delete_model").enabled) \
+		.override_failure_message("the guest can take the model off: %s" % [opened]).is_true()
+	for i in 2:
+		Hand.remove(_main, foe.models[i])
+	var guests_copy: Variant = foe.unit_properties.get("hand_wounds")
+
+	wire.sent.clear()
+	var runs := CoreActivation.wound_morale_core_runs
+	await HandWounds.close(_main)                         # the host closes
+	assert_int(CoreActivation.wound_morale_core_runs).is_equal(runs + 1)
+	foe.unit_properties["hand_wounds"] = guests_copy      # the guest's copy again, then what the host sent
+	for m in wire.sent:
+		receiver.sync_unit_property(m[0], m[1], m[2])
+	await HandWounds.close(_main)                         # the guest reaches its own round end
+	assert_int(CoreActivation.wound_morale_core_runs).override_failure_message("tested once, not on both tables: %s" % [wire.sent]) \
+		.is_equal(runs + 1)
+	_main.network_manager = receiver
