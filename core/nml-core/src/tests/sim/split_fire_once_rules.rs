@@ -323,13 +323,26 @@ fn split_fire_with_joined_hero_keeps_unit_buff_across_host_and_hero_groups_at_19
         assert!(st1.buffs[0].is_empty(), "epoch {epoch}: host buffs spent after split volley");
     }
 
-    // Buff on the joined Hero itself: spent after the split volley (not left dangling for a second activation).
+    // Buff on the joined Hero itself: spent after the split volley when the Hero fired.
     let (statics, mut st) = split_board(NEW, ("gf", "battle_brothers"), &[], true, 24.0, 10.0, 1);
     st.buffs[1].push(once_mod("Precision Shooter Buff", 1, 0, 0, "", "shooting", false));
     let mut tray = Tray::supplied(vec![vec![4, 4], vec![6, 6], vec![4, 4], vec![6, 6]]);
     let (st1, shot) = run_action(NEW, &statics, &st, &hero_split, &mut tray);
     assert_eq!(hit_targets(&shot), [4, 3], "hero's own buff applies to hero's group");
-    assert!(st1.buffs[1].is_empty(), "joined Hero's once buff spent after volley");
+    assert!(st1.buffs[1].is_empty(), "joined Hero's once buff spent after Hero fired");
+
+    // Hero with his own once-record, no gun in range, single target: the record MUST stay.
+    let (mut statics, mut st) = split_board(NEW, ("gf", "battle_brothers"), &[], true, 24.0, 10.0, 1);
+    statics[1].shoot[0].range = 6; // HeroGun (6") is out of range of target b (10" away); host Gun1/Gun2 (24") fire.
+    st.buffs[1].push(once_mod("Precision Shooter Buff", 1, 0, 0, "", "shooting", false));
+    let single = Action {
+        kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None,
+        patient: false, split: None, traced: None, teleport: None,
+    };
+    let mut tray = Tray::supplied(vec![vec![4, 4], vec![6, 6], vec![4, 4], vec![6, 6]]);
+    let (st_kept, shot_kept) = run_action(NEW, &statics, &st, &single, &mut tray);
+    assert_eq!(hit_targets(&shot_kept), [4, 4], "only host fired at 4+");
+    assert_eq!(st_kept.buffs[1].len(), 1, "Hero with no gun in range keeps his own once-record");
 }
 
 #[test]

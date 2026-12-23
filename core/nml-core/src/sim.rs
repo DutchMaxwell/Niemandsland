@@ -16869,6 +16869,7 @@ fn resolve_with(
                         let gs: &[SplitGroup] = plan.as_deref().unwrap_or(&pooled);
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                         let (mut any_att_wounded, mut any_fired) = (false, false);
+                        let mut fired_heroes: Vec<usize> = Vec::new();
                         for (gi, g) in gs.iter().enumerate() {
                             if plan.is_some() && next.roster.index.get(g.key.as_str()).is_some_and(|&k| k != g.ti) {
                                 shot.log.push(format!("Hero: {} is the unit now — shots from {} at {} are measured and saved as the hero",
@@ -17386,6 +17387,11 @@ fn resolve_with(
                             if defer_att {
                                 any_att_wounded |= att_wounded;
                                 any_fired = true;
+                                for &(mi, ref msc, _) in &parts {
+                                    if mi != si && msc.attacks.iter().any(|&a| a > 0) && !fired_heroes.contains(&mi) {
+                                        fired_heroes.push(mi);
+                                    }
+                                }
                                 spend_def_wounded(&mut next, g.ti, false, def_incoming, seams.rules_epoch);
                                 if !shot.marks_open.is_empty() {
                                     let att_roles = [mods::Role::AttackerOwn, mods::Role::Ap, mods::Role::Grant, mods::Role::Range];
@@ -17424,9 +17430,9 @@ fn resolve_with(
                             say_marks_consumed(statics, &next, tray, shot);
                         }
                         if defer_att && any_fired {
-                            let chain: Vec<usize> = std::iter::once(si).chain(next.attached[si].iter().copied()).collect();
-                            for u in chain {
-                                spend_att_wounded(&mut next, u, false, any_att_wounded, seams.rules_epoch);
+                            spend_att_wounded(&mut next, si, false, any_att_wounded, seams.rules_epoch);
+                            for h in fired_heroes {
+                                spend_att_wounded(&mut next, h, false, any_att_wounded, seams.rules_epoch);
                             }
                         }
                     }
