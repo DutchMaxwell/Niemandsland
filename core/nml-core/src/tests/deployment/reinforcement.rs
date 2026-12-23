@@ -398,3 +398,18 @@ use super::*;
             assert_eq!(statics[st.roster.profile[i]].reinforcement.within_in, 9.0, "{sys} {faction}");
         }
     }
+
+#[test]
+fn book_199_trade_federations_return_at_full_strength() {
+    let input = HEADER.replace("\"gf\"", "\"aofs\"").replace("ratmen_clans", "trade_federations");
+    let mut cache = ProfileCache::new(read_act_header(&input).unwrap().profiles);
+    let mut st = io::state_from_json(PLAIN, &mut cache, &mut None).unwrap();
+    let statics = statics_of(&st, 199);
+    let i = idx(&st, "p1_0_a");
+    let board = empty_board();
+    beat(&statics, &board, &mut st, 1);
+    assert!(st.dormant[i]);
+    beat(&statics, &board, &mut st, 2);
+    assert!(!st.dormant[i]);
+    assert_eq!(st.alive[i], 3);
+}
