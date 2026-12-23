@@ -8975,9 +8975,7 @@ fn versatile_reach_in(reg: &mut Registries, p: &Profile, key: &str, default: f64
 /// `prof` and the tools' stand-in units. A board's live bonus (grants, spell buffs) is `sim::shoot_reach`.
 pub fn royal_legion_range_in(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> f64 {
     reg.set_rules_epoch(rules_epoch);
-    let mut expanded = p.clone();
-    apply_aura_channel(reg, &mut expanded, rules_epoch);
-    royal_legion_family_of(reg, &expanded, rules_epoch).0
+    royal_legion_family_of(reg, p, rules_epoch).0
 }
 
 /// PR-4 (act doors B6 range leg, B9): the unit's own shooting permissions read with no board.
