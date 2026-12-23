@@ -316,6 +316,9 @@ func deactivate() -> void:
 ## Takes the activation state another table states for this unit, attached heroes included: they act with it (activate())
 ## and are taken back with it (deactivate()). The host counts a hero as a unit of its own when it looks for the round's end.
 func take_activation(activated: bool, round_number: int) -> void:
+	if not activated and round_number == 0:
+		deactivate()
+		return
 	for unit in [self] + get_attached_heroes():
 		if unit is GameUnit:
 			unit.is_activated = activated

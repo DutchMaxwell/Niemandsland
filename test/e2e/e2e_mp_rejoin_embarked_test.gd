@@ -284,3 +284,24 @@ func test_the_load_path_still_restores_the_cargo(timeout := 180000) -> void:
 		assert_bool(bool((node as Node3D).get_meta("embarked", false))) \
 			.override_failure_message("the shared restore itself is broken — the join fix would inherit that") \
 			.is_true()
+
+
+## A guest resolves a defender's step. The host must give that spend back on a same-round rejoin.
+func test_guest_step_survives_a_full_rejoin() -> void:
+	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	_main.network_manager = net
+	_main.opr_army_manager.current_round = 1
+	var guard := _spawn_unit(1, "Guard", [_at(0.0)], ["Hit & Run Fighter"])
+	var id := guard.unit_id
+	var row := {"unit": id, "unknown": false, "shaken": false, "alive": 1,
+		"stamps": {"hit_and_run_round": 1, "moved_round": 1}}
+	CoreActivation.land_delta(_main, [row], [], {})
+	assert_int(guard.unit_properties.hit_and_run_round).is_equal(1)
+	net.replay_on_host(guard, ["hit_and_run_round"])
+	_main.network_manager = _fake
+	await _join_with(_host_state())
+	var restored := _restored(id)
+	assert_object(restored).is_not_null()
+	assert_int(int(restored.unit_properties.get("hit_and_run_round", -1))).is_equal(1)
