@@ -651,6 +651,11 @@ pub fn conditional_ap_bonus_vs(
     if cond_met(c, t, is_charging, dist_in, melee) { c.ap_bonus } else { 0 }
 }
 
+/// Widened Bane save re-roll floor (`Obliterate`, `Reap`, `Fragment`): 4-6 at 199, 5-6 below.
+pub fn widened_save_from(e: u32) -> i64 { if rule_on(e, crate::acts::EPOCH_199_MARK_GRANTS) { 4 } else { 5 } }
+/// Self-wounds per unmodified 1 on a `Hazardous` weapon or spell (`Blast(X)`/`Deadly(X)` -> X, else 1).
+pub fn hazardous_wounds_per_one(blast: i64, deadly: i64) -> i64 { blast.max(deadly).max(1) }
+
 /// The ONE target-condition test both 3.6 legs share: the conditional-AP match
 /// above and the save re-roll window (`dice.rs` `save_batch`). A re-roll entry
 /// names no range knobs, so its `CondAp` leaves `over_in`/`within_in` at 0.0
@@ -660,16 +665,16 @@ pub fn cond_met(c: &CondAp, t: &CondApTarget, is_charging: bool, dist_in: f64, m
         // Wave 4 (rules-wave4-boostbases) — "Havocbound Boost"'s always-on spelling.
         "always" => true,
         "vs_tough_ge" => t.tough >= c.threshold,
-        "vs_armor" => t.defense <= c.threshold,
+        "vs_armor" => (if t.defense_le > 0 { t.defense_le } else { t.defense }) <= c.threshold,
         "on_charge" => is_charging && (c.charge_over_in <= 0.0 || dist_in > c.charge_over_in),
         "ranged_over" => !melee && dist_in > c.over_in,
         // Wave 4 (rules-wave4-condap) — "Point-Blank Piercing": the cap is
         // inclusive, an unknown distance (< 0) stays shut.
         "ranged_within" => !melee && c.within_in > 0.0 && dist_in >= 0.0 && dist_in <= c.within_in,
         "over_half_range" => !melee && t.weapon_range_in > 0.0 && dist_in >= 0.0 && dist_in > t.weapon_range_in / 2.0,
-        "def_5_6" => t.defense >= 5,
+        "def_5_6" => (if t.defense_ge > 0 { t.defense_ge } else { t.defense }) >= 5,
         // Army books 3.6.1 (Fragment): the target's Defense value is 4+, 5+ or 6+.
-        "def_4_6" => t.defense >= 4,
+        "def_4_6" => (if t.defense_ge > 0 { t.defense_ge } else { t.defense }) >= 4,
         "above_half_strength" => t.above_half_strength,
         "shaken_or_fatigued" => t.shaken_or_fatigued,
         // Rules 3.6 (SHO-09b): MOST of the target's models stand within 1" of terrain.
@@ -687,6 +692,8 @@ pub fn cond_met(c: &CondAp, t: &CondApTarget, is_charging: bool, dist_in: f64, m
 pub struct CondApTarget {
     pub tough: i64,
     pub defense: i64,
+    pub defense_ge: i64,
+    pub defense_le: i64,
     /// The firing weapon's range in inches; 0 = a melee strike or no range known.
     pub weapon_range_in: f64,
     /// Rules 3.6 (SHO-20): the FIRING unit's Hold state, read only by the
@@ -706,8 +713,10 @@ impl CondApTarget {
     /// The target as the dice and EV folds see it, shot at with a `weapon_range_in` weapon.
     pub fn of(def: &Ctx, weapon_range_in: f64) -> Self {
         Self {
-            tough: def.tough.max(1),
+            tough: if def.majority.0 > 0 { def.majority.0 } else { def.tough.max(1) },
             defense: def.defense,
+            defense_ge: def.majority.1,
+            defense_le: def.majority.2,
             weapon_range_in,
             shooter_held: false,
             above_half_strength: def.above_half_strength,
@@ -721,7 +730,7 @@ impl CondApTarget {
 /// [`conditional_ap_bonus_vs`] without a weapon range: the melee leg and the
 /// granted conditions, whose legs never measure one.
 pub fn conditional_ap_bonus(c: &CondAp, target_tough: i64, target_defense: i64, is_charging: bool, dist_in: f64, melee: bool) -> i64 {
-    let t = CondApTarget { tough: target_tough, defense: target_defense, weapon_range_in: 0.0, shooter_held: false, above_half_strength: false, shaken_or_fatigued: false, near_terrain: false, attacker_closest: false };
+    let t = CondApTarget { tough: target_tough, defense: target_defense, ..Default::default() };
     conditional_ap_bonus_vs(c, &t, is_charging, dist_in, melee)
 }
 

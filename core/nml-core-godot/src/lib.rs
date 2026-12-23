@@ -6774,6 +6774,7 @@ fn cond_target_of(tough: i64, defense: i64, t: &VarDictionary) -> nml_core::comb
         shaken_or_fatigued: b("shaken_or_fatigued"),
         near_terrain: b("near_terrain"),
         attacker_closest: b("attacker_closest"),
+        ..Default::default()
     }
 }
 

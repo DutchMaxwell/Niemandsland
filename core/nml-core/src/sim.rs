@@ -227,6 +227,31 @@ fn below_half(state: &State, statics: &[UnitStatic], us: &UnitStatic, i: usize, 
     at_or_below_half(state.alive[i], us.model_count)
 }
 
+/// `EPOCH_199_MARK_GRANTS`: living-model majority Tough (lower median) and Defense (lower/upper medians).
+fn majority_target_stats(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> (i64, i64, i64) {
+    let root = morale_root(state, i, seams);
+    let chain = std::iter::once(root).chain(state.attached[root].iter().copied().filter(|_| seams.hero_attach));
+    let (mut toughs, mut defs) = (Vec::new(), Vec::new());
+    for u in chain {
+        let n = state.alive[u].max(0) as usize;
+        if n == 0 { continue; }
+        let us = &statics[state.roster.profile[u]];
+        let kits = state.kits.get(u).map_or(&[][..], |k| k.as_slice());
+        if kits.len() == n && (kits.iter().any(|k| k.wounds_max != kits[0].wounds_max) || kits[0].wounds_max > 1 || us.ctx.tough <= 1) {
+            toughs.extend(kits.iter().map(|k| k.wounds_max.max(1)));
+        } else if us.wounds_max.len() >= n && us.wounds_max.iter().any(|&w| w != us.wounds_max[0]) {
+            toughs.extend(us.wounds_max[us.wounds_max.len() - n..].iter().map(|&w| w.max(1)));
+        } else {
+            toughs.extend(std::iter::repeat_n(us.ctx.tough.max(1), n));
+        }
+        defs.extend(std::iter::repeat_n(us.ctx.defense, n));
+    }
+    if toughs.is_empty() { return (0, 0, 0); }
+    toughs.sort_unstable();
+    defs.sort_unstable();
+    (toughs[(toughs.len() - 1) / 2], defs[(defs.len() - 1) / 2], defs[defs.len() / 2])
+}
+
 /// Rules 3.6 (SHO-09s): stamp the two TARGET-STATE facts the conditional-AP arms read.
 /// `below_half` needs `statics` and `seams`, so this runs at the volley/melee seams that already
 /// hold both; passing `seams` to every `ctx_of` caller would touch the whole lane for a knob only
@@ -234,6 +259,9 @@ fn below_half(state: &State, statics: &[UnitStatic], us: &UnitStatic, i: usize, 
 pub(crate) fn with_cond_ap_state(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> Ctx {
     c.above_half_strength = !below_half(state, statics, &statics[state.roster.profile[i]], i, seams);
     c.shaken_or_fatigued = state.shaken[i] || state.fatigued[i];
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        c.majority = majority_target_stats(statics, state, i, seams);
+    }
     c
 }
 
@@ -11995,7 +12023,7 @@ fn apply_cast_effect(
     }
     if entry.effect_kind == "damage" {
         let ut = &statics[state.roster.profile[ti]];
-        let ev = spell_damage_ev_of(entry, &ctx_of(ut, state, ti), seams.rules_epoch);
+        let ev = crate::spell::spell_damage_ev_for(entry, &ctx_of(ut, state, ti), state.book(ti), seams.rules_epoch);
         apply_expected_wounds(state, ti, scale * ev, rng);
         return;
     }
@@ -12869,13 +12897,21 @@ fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx,
     }
     if has("Fracture") { applied.push("Fracture — sixes get AP(+2)".into()); }
     if has("Puncture") { applied.push("Puncture — ignores Regeneration, AP(+2) vs Defense 3 or less".into()); }
-    if has("Disintegrate") { applied.push("Disintegrate — ignores Regeneration, AP(+2) vs Tough(3)+".into()); }
+    if has("Disintegrate") {
+        applied.push(format!("Disintegrate — ignores Regeneration, AP(+2) vs Tough({})+", if facets.ap_vs_tough9 > 0 { 9 } else { 3 }));
+    }
     if has("Shatter") { applied.push("Shatter — sixes get AP(+3)".into()); }
     if facets.ap_vs_shaken > 0 && def.shaken_or_fatigued { applied.push(format!("Purge +{} AP vs {state_name}", facets.ap_vs_shaken)); }
     if facets.bane_above_half && def.above_half_strength { applied.push("Decimate — Bane vs a target above half".into()); }
-    if facets.bane_tough3_low > 1 && def.tough.max(1) >= 3 { applied.push("Obliterate — save window 5+ vs Tough(3)+, Regeneration bypassed".into()); }
-    if facets.bane_shaken_low > 1 && def.shaken_or_fatigued { applied.push(format!("Reap — save window 5+ vs {state_name}")); }
-    if facets.bane_def56_low > 1 && def.defense >= 5 { applied.push("Fragment — save window 5+ vs Defense 5+".into()); }
+    let t = crate::combat::CondApTarget::of(def, 0.0);
+    for (low, thr) in [(facets.bane_tough3_low, 3), (facets.bane_tough9_low, 9)] {
+        if low > 1 && t.tough >= thr { applied.push(format!("Obliterate — save window {low}+ vs Tough({thr})+, Regeneration bypassed")); }
+    }
+    if facets.bane_shaken_low > 1 && def.shaken_or_fatigued { applied.push(format!("Reap — save window {}+ vs {state_name}", facets.bane_shaken_low)); }
+    let def_ge = if t.defense_ge > 0 { t.defense_ge } else { t.defense };
+    for (low, min_d) in [(facets.bane_def46_low, 4), (facets.bane_def56_low, 5)] {
+        if low > 1 && def_ge >= min_d { applied.push(format!("Fragment — save window {low}+ vs Defense {min_d}+")); }
+    }
     applied
 }
 
@@ -13041,7 +13077,7 @@ fn tray_spell_damage(
     };
     let sd = spell_defense_of(statics, state, ti, &mut def, pierce, seams.rules_epoch);
     let facet_def = Ctx { defense: sd.save_def, ..def };
-    let facets = crate::spell::spell_facets(&spell.weapon_rules, seams.rules_epoch);
+    let facets = crate::spell::spell_facets_for(&spell.weapon_rules, state.book(ci), seams.rules_epoch);
     let caster_side = state.player[ci];
     if v36 {
         let mut applied = spell_applied_facets(spell, &facets, &facet_def, state, ti);
@@ -13137,13 +13173,16 @@ fn tray_spell_damage(
     land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
     spend_protection_feat(statics, state, ti, def_incoming, seams.rules_epoch);
-    // CC-7a: Hazardous ("this model's unit takes one wound on unmodified rolls of 1") lands on the caster's HOST (no save/regen) before morale.
     if trigger_ones > 0 && hazardous {
+        let per_one = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            crate::combat::hazardous_wounds_per_one(facets.blast, facets.deadly)
+        } else { 1 };
+        let self_wounds = trigger_ones * per_one;
         let before_h = chain_snapshot(state, host, tray);
-        land_pool_wounds(state, host, trigger_ones, seams.tray_exact, seams, &mut shot.log);
+        land_pool_wounds(state, host, self_wounds, seams.tray_exact, seams, &mut shot.log);
         land_chain_report_inline(statics, state, tray, host, before_h, 0);
-        let s = if trigger_ones == 1 { "" } else { "s" };
-        spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{s} of 1 — {} takes {trigger_ones} wound{s}",
+        let (rs, ws) = (if trigger_ones == 1 { "" } else { "s" }, if self_wounds == 1 { "" } else { "s" });
+        spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{rs} of 1 — {} takes {self_wounds} wound{ws}",
             spell.name, statics[state.roster.profile[host]].name));
     }
     let landed = w + deadly_dealt;
