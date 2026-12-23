@@ -173,7 +173,7 @@ func test_manual_host_keeps_the_activation_as_received() -> void:
 
 
 class SeatProbe extends RefCounted:
-	func seat_refusal(_automatic, _on_turn, _owner) -> Dictionary:
+	func seat_refusal(_automatic, _on_turn, _owner, _placing) -> Dictionary:
 		return {"side": 1, "activated": false, "round": 7, "message": "Core says wait"}
 
 

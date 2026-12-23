@@ -386,9 +386,11 @@ pub struct SeatRefusal {
 
 /// GF Core Rules v3.6.1 p.1, Playing the Game. The automatic two-human table
 /// alternates by the turn token. Manual play and solo have no such veto.
-pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64) -> Option<SeatRefusal> {
+pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64, placing: i64) -> Option<SeatRefusal> {
     (automatic && on_turn != owner).then(|| SeatRefusal {
-        message: if on_turn == 0 {
+        message: if placing != 0 {
+            format!("P{placing} is still placing from Ambush.")
+        } else if on_turn == 0 {
             "Wait for the round to start.".to_string()
         } else {
             format!("It is P{on_turn}'s turn")
@@ -768,11 +770,15 @@ mod tests {
     #[test]
     fn round_start_has_no_player_on_turn() {
         for owner in [1, 2] {
-            let refusal = super::seat_refusal(true, 0, owner).unwrap();
+            let refusal = super::seat_refusal(true, 0, owner, 0).unwrap();
             assert_eq!(refusal.message, "Wait for the round to start.");
             assert!(!refusal.activated);
             assert_eq!(refusal.round, 0);
-            assert_eq!(super::seat_refusal(false, 0, owner), None);
+            assert_eq!(super::seat_refusal(false, 0, owner, 0), None);
+            for placing in [1, 2] {
+                let named = super::seat_refusal(true, 0, owner, placing).unwrap();
+                assert_eq!(named.message, format!("P{placing} is still placing from Ambush."));
+            }
         }
     }
 
@@ -780,10 +786,10 @@ mod tests {
     fn only_the_other_seat_on_an_automatic_table_gets_a_correction() {
         use super::{seat_refusal, SeatRefusal};
         for side in [1, 2] {
-            assert_eq!(seat_refusal(false, side, 3 - side), None);
-            assert_eq!(seat_refusal(true, side, side), None);
+            assert_eq!(seat_refusal(false, side, 3 - side, 0), None);
+            assert_eq!(seat_refusal(true, side, side, 0), None);
             assert_eq!(
-                seat_refusal(true, side, 3 - side),
+                seat_refusal(true, side, 3 - side, 0),
                 Some(SeatRefusal {
                     side,
                     activated: false,

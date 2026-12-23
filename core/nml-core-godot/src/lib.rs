@@ -1585,8 +1585,8 @@ impl NmlCore {
 
     /// Empty when the owner may act. The host mirrors the correction to its peers.
     #[func]
-    fn seat_refusal(&self, automatic: bool, on_turn: i64, owner: i64) -> VarDictionary {
-        let Some(r) = nml_core::round::seat_refusal(automatic, on_turn, owner) else {
+    fn seat_refusal(&self, automatic: bool, on_turn: i64, owner: i64, placing: i64) -> VarDictionary {
+        let Some(r) = nml_core::round::seat_refusal(automatic, on_turn, owner, placing) else {
             return VarDictionary::new();
         };
         vdict! { "side" => r.side, "activated" => r.activated, "round" => r.round, "message" => r.message.as_str() }

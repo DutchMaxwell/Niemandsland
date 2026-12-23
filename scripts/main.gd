@@ -3557,7 +3557,7 @@ func hotseat_turn_refusal(slot: int) -> String:
 
 
 func _seat_refusal(slot: int) -> Dictionary:
-	return CoreActivation.rules_core().seat_refusal(_solo_engine_automatic(), _hotseat_side_on_turn(), slot)
+	return CoreActivation.rules_core().seat_refusal(_solo_engine_automatic(), _hotseat_side_on_turn(), slot, _ambush_placing)
 
 
 ## Record an activation by `slot` and hand the turn to the other side (TwoHumanTurn, TAIL-aware).
@@ -3827,6 +3827,7 @@ func _online_ambush_owner_turn(payload: Dictionary) -> void:
 
 ## Log an off-turn refusal (shared by the radial Activate door and the combat verbs).
 func hotseat_log_refusal(text: String) -> void:
+	if _ambush_placing != 0: _show_toast(text)
 	if battle_log != null and text != "":
 		battle_log.log_event(BattleLog.Category.GENERAL, text)
 
@@ -15075,7 +15076,7 @@ func _on_network_failed() -> void:
 
 
 func _on_network_disconnected() -> void:
-	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
+	if not _ambush_hosting and _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0 and not _ambush_hosting:
 		_cancel_ambush()
 	elif not _ambush_turn_waiters.get(_ambush_placing, true):
