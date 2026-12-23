@@ -1173,7 +1173,11 @@ pub(crate) fn say_armor(tray: &mut Tray, def: &Ctx, name: &str) {
 /// On a supplied tray, say `<U> is <rule>: +N Defense (saves on M+)` once before the volley announcement.
 /// `Tray::say` never builds this text on a seeded tray.
 pub(crate) fn say_shielded(tray: &mut Tray, def: &Ctx, name: &str) {
-    let Some((rule, bonus)) = shielded_label(def) else { return };
+    let Some((rule, mut bonus)) = shielded_label(def) else { return };
+    if def.grounded_defense && def.in_cover && def.shielded_alias == ShieldedAlias::None {
+        say_rule(tray, "shielded", def.side, || format!("{name} has Grounded Defense: +1 Defense near terrain"));
+        bonus -= 1;
+    }
     say_rule(tray, "shielded", def.side, || format!("{name} is {rule}: +{bonus} Defense (saves on {}+)", parts_defense(def).clamp(BEST_HIT_TARGET, 6)));
 }
 
@@ -1730,7 +1734,7 @@ fn save_batch(
             } else {
                 // Without the unit's rule (Warbound off its closest target) the weapon's own Shred pays, under its own name.
                 let own = p.shred_name.is_empty() || (p.shred_alias && !shred_alias_dice);
-                let name = if own { "Shred" } else { p.shred_name.as_str() };
+                let name = if own && p.shred_aura { "Shred when Shooting" } else if own { "Shred" } else { p.shred_name.as_str() };
                 say_rule(tray, "shred", def.side, || format!("{name}: {shreds} Defense roll{s} of 1 → +{shreds} wound{s}"));
             }
         }
@@ -1744,7 +1748,11 @@ fn save_batch(
         let own = if p.shred_stacks && p.shred_alias && shred_alias_dice { shred_faces(&faces, &reroll, 1, target) } else { 0 };
         if own > 0 {
             let s = if own == 1 { "" } else { "s" };
-            let line = format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name);
+            let line = if p.shred_aura {
+                format!("Shred when Shooting: {own} Defense roll{s} of 1 → +{own} wound{s}")
+            } else {
+                format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name)
+            };
             out.log.push(line.clone());
             say_rule(tray, "shred", def.side, || line);
         }

@@ -27,6 +27,24 @@ fn unit(printed: &[&str], alive: i64) -> EstimateUnit {
 }
 
 #[test]
+fn estimate_shred_when_shooting_always_fires_but_warbound_needs_the_closest_target() {
+    let hunters = unit(&["Warbound", "Shred when Shooting"], 1);
+    let mut read = lookup_from(&[
+        ("Warbound", entry("Shred", json!({"closest": true}))),
+        ("Shred when Shooting", entry("Shred", json!({"shooting_only": true}))),
+    ]);
+    let profile = fields(&[("range", json!(12)), ("attacks", json!(1))]);
+    let mut profiles = vec![profile.clone()];
+    stamp_profile_tail(&hunters, &mut profiles, 199, &mut read);
+    for closest in [false, true] {
+        let def = fields(&[("attacker_closest", json!(closest))]);
+        let ev = |p| crate::profile_ev::estimate_profile_ev(p, &fields(&[]), &def, 8.0, false, 199);
+        let bonus = ev(&profiles[0]) - ev(&profile);
+        assert!((bonus - (1.0 + f64::from(closest)) / 12.0).abs() < 1e-9, "{closest} {bonus}");
+    }
+}
+
+#[test]
 fn lacerate_only_and_over_in_gate_are_gated_by_the_epoch() {
     let lac = fields(&[("rules", json!(["Lacerate"]))]);
     // epoch+1 because lacerate_only takes a profile; fields below

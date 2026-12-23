@@ -1074,6 +1074,9 @@ pub(crate) fn profile_ev_with_regen(
     if p.shred || (p.shred_alias && shred_alias_fires) {
         unsaved += hits * SIX_P;
     }
+    if p.shred_aura && (p.shred_any_distance || att.target_closest) {
+        unsaved += hits * SIX_P;
+    }
     // ai_ev.gd:434-435 reads the SAME EV-imagination `unstoppable` key
     // the profiles selected by `sim::profiles_of` carry (the unit-level prefix scan) here too — EV/tray
     // split, found by #489 caveat 4.

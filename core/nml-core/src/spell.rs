@@ -474,7 +474,7 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
         h *= f.blast.clamp(1, def.models.max(1)) as f64;
     }
     six_hits = six_hits.min(h);
-    let defense = def.defense;
+    let defense = def.defense - i64::from(def.grounded_defense && def.in_cover);
     let (bane, bane_from) = bane_window(f, def);
     let ap = effective_ap(f, def);
     let mut unsaved = (h - six_hits) * (1.0 - block_chance_from(defense, ap, bane, bane_from))

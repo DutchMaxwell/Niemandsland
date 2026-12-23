@@ -7101,8 +7101,10 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             ("Grounded Defense", ShieldedAlias::GroundedReinforcement, true),
         ] {
             if (grants && mods::granted(state, i, name)) && (!terrain || c.in_cover) {
+                let beside = terrain && c.shielded && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+                c.grounded_defense |= terrain && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 c.shielded = true;
-                if c.shielded_alias == ShieldedAlias::None {
+                if !beside && c.shielded_alias == ShieldedAlias::None {
                     c.shielded_alias = alias;
                 }
                 // Rules 3.6 (row W1.TRACE) — the live Shielded grant names
@@ -10782,7 +10784,11 @@ fn drop_banner_for_cause(
         let line = format!("[Banner] {}: no +{vt361} — it activated and moved this round (Valiant holds only while it has not)", us.name);
         trace_rule("morale", "Banner", &line);
         shot.log.push(line);
-        say_rule(tray, "banner", state.player[i], || format!("Banner: {shown} gets no +{vt361} — it activated and moved this round (Valiant holds only while it has not)"));
+        if us.ctx.banner_and_hold {
+            say_rule(tray, "banner", state.player[i], || format!("Hold the Line: {shown} gets no +{vt361} — it activated and moved this round"));
+        } else {
+            say_rule(tray, "banner", state.player[i], || format!("Banner: {shown} gets no +{vt361} — it activated and moved this round (Valiant holds only while it has not)"));
+        }
     }
     let banner = banner - vt361;
     if let Some(cause) = cause {
@@ -10986,10 +10992,14 @@ fn say_morale_bonus(
         return; // a Shaken unit rolls no die and the table writes no bonus line (its "already Shaken" line is the caller's)
     }
     let target = morale_target(ctx.quality, ctx.morale_bonus);
-    let bonus = state.morale_bonus[i] - banner_gone(statics, state, i, seams) - banner_dropped;
+    let mut bonus = state.morale_bonus[i] - banner_gone(statics, state, i, seams) - banner_dropped;
+    if us.ctx.banner_and_hold && bonus > 0 && (us.ctx.valiant_always || state.act_moved_round[i] != state.round) {
+        say_rule(tray, "morale", state.player[i], || format!("Hold the Line: {shown} gets +1 to morale test rolls (passes on {target}+)"));
+        bonus -= 1;
+    }
     if bonus > 0 {
         say_rule(tray, "morale", state.player[i], || format!("{}: {shown} gets +{bonus} to morale test rolls (passes on {target}+)",
-            morale_bonus_source(us, bonus)));
+            if us.ctx.banner_and_hold { "Banner".into() } else { morale_bonus_source(us, bonus) }));
     }
     let skip_great = cause.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
     let tokens = mods::morale_tokens(state, i, melee).into_iter().filter(|(n, _)| !(skip_great && &**n == "Great Banner")).collect::<Vec<_>>();
@@ -12880,6 +12890,7 @@ struct SpellDefense {
 }
 
 fn spell_shielded_label(def: &Ctx) -> Option<(String, i64)> {
+    if def.grounded_defense && def.shielded_alias == ShieldedAlias::GroundedReinforcement { return None; }
     let bonus = def.shielded_bonus();
     if !def.shielded || bonus <= 0 {
         return None;
@@ -12943,6 +12954,15 @@ fn spell_defense_of(statics: &[UnitStatic], state: &State, ti: usize, def: &mut 
                 applied_names.push(r.name.to_string());
                 scoped_parts.push((r.name.to_string(), r.scope.to_string()));
             }
+        }
+    }
+    // Grounded Defense applies to all Defense rolls, including spell hits.
+    if def.grounded_defense && def.in_cover {
+        if pierce {
+            pierce_ignored.push("Grounded Defense +1".into());
+        } else {
+            growth_parts.push(("Grounded Defense".into(), 1));
+            growth_sum += 1;
         }
     }
     def.growth_def_mod = growth_sum;
