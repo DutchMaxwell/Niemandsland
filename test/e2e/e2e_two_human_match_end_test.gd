@@ -38,9 +38,13 @@ func _end_the_match(sys: String, seat: String) -> void:
 
 
 func _summary() -> String:
-	for layer in _t.main.find_children("GameOverLayer*", "CanvasLayer", true, false):
-		return (layer.find_child("Summary", true, false) as Label).text
-	return ""
+	return "" if _panels().is_empty() else (_panels()[0].find_child("Summary", true, false) as Label).text
+
+
+## The open result panels, known by their content: Godot renames a second layer of the same name.
+func _panels() -> Array:
+	return _t.main.get_children().filter(func(n: Node) -> bool:
+		return n is CanvasLayer and n.layer == GameOverPanel.LAYER and n.find_child("Summary", true, false) != null)
 
 
 ## A player presses Next Round and answers its question. The seat panel is refreshed first (an army import does that):
@@ -130,7 +134,7 @@ func test_a_guest_who_returns_after_the_end_reads_the_result() -> void:
 		await _t.main._rpc_sync_game_state(pushes[0]["p"]["state"])
 		await _t.runner.simulate_frames(2)
 		assert_str(_summary()).is_equal(words)
-		assert_int(_t.main.find_children("GameOverLayer*", "CanvasLayer", true, false).size()).is_equal(1)
+		assert_int(_panels().size()).is_equal(1)
 	assert_bool(_t.main._solo_game_finished).is_true()
 
 
