@@ -18,7 +18,7 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 10, "rul
 # Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
 const WANT_ALIVE_SPEND := [0, 0, 3, 3, 1, 2, 2, 2, 3, 4, 2, 5, 4, 3, 0, 3, 1, 3, 2, 2]
 # Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
-const WANT_ALIVE_STANDING := [0, 0, 3, 3, 1, 2, 2, 2, 3, 4, 2, 5, 4, 3, 0, 3, 1, 3, 2, 2]
+const WANT_ALIVE_STANDING := [0, 0, 1, 2, 0, 0, 0, 0, 2, 4, 2, 4, 3, 3, 0, 2, 1, 3, 2, 0]
 # Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
 const WANT_ALIVE_NO_POOL := [0, 2, 3, 5, 3, 3, 3, 2, 4, 4, 2, 5, 5, 4, 1, 3, 1, 4, 3, 2]
 # Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).

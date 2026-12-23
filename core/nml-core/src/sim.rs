@@ -4459,8 +4459,10 @@ fn piercing_tag_spend(next: &mut State, ti: usize, rules_epoch: u32) -> i64 {
     }
     let markers = next.piercing_tag_markers[ti].max(0);
     if rule_on(rules_epoch, EPOCH_67_MARKERS_BURSTS) && next.piercing_tag_persistent[ti] {
-        // Rules 3.6: the Target's standing token is a flat +1, never +markers.
-        return if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) { markers.min(1) } else { markers };
+        // Rules 3.6: the Target's standing token is a flat +1, never +markers — until `EPOCH_199_MARK_GRANTS`
+        // lets the stacking (X) rule add up the tokens of two bearers.
+        return if rule_on(rules_epoch, crate::acts::EPOCH_73_V36)
+            && !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { markers.min(1) } else { markers };
     }
     // Rules 3.6 (`EPOCH_73_V36`): a friendly attack spends ONE token for +1.
     let spent = if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) { markers.min(1) } else { markers };
@@ -4482,7 +4484,8 @@ fn attack_markers_spend(
     if tag_ap > 0 {
         let tn = &statics[next.roster.profile[ti]].name;
         log.push(if next.piercing_tag_persistent[ti] {
-            if v36 { format!("Piercing Target: +1 (Target) stands while {tn} lives") }
+            if v36 && tag_ap > 1 { format!("Piercing Target: +{tag_ap} AP from {tag_ap} markers stands while {tn} lives") }
+            else if v36 { format!("Piercing Target: +1 (Target) stands while {tn} lives") }
             else { format!("Piercing Target: +AP({tag_ap}) stands while {tn} lives") }
         } else if v36 {
             format!("Piercing Tag: one token spent — +1 AP on this {attack} ({} left)", next.piercing_tag_markers[ti])
