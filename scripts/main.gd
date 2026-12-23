@@ -16293,10 +16293,11 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_DIE \
 			or type == DeploymentRollOff.CMD_RESULT:
 		_roll_off_wire().on_command(type, payload, _from_peer)
-	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary and _online_turn_room():
+	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary \
+			and get_node_or_null("AuraPickPanel") != null:
 		var seat := 1 if _from_peer == 1 else _slot_for_peer(_from_peer)
 		if seat == 3 - _roll_off_my_slot() and opr_army_manager.is_deployment_phase():
-			var panel := _aura_picks_before_deployment()
+			var panel := get_node_or_null("AuraPickPanel")
 			if panel != null:
 				panel.receive(seat, type, payload)
 	elif type == "session_ended":
