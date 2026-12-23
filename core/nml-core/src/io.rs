@@ -310,7 +310,8 @@ impl PlainBuff {
             range_in: if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) { self.range_in } else { 0 },
             grants_rule: Rc::from(self.grants_rule.as_str()),
             scope: Rc::from(self.scope.as_str()),
-            attackers: self.beneficiary == "attackers",
+            // `EPOCH_199_MARK_GRANTS`: Unwieldy is the picked unit's own handicap, not a gain of whoever attacks it.
+            attackers: self.beneficiary == "attackers" && !(rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && self.grants_rule == "Unwieldy"),
             once: self.duration == "once",
             game: self.duration == "game",
             name: Rc::from(self.spell.as_str()),
