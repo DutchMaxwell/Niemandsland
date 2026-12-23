@@ -271,3 +271,27 @@ func test_the_ai_pick_is_peeked_once_and_then_consumed() -> void:
 	assert_object(solo.activate_next_ai_unit()) \
 		.override_failure_message("the peeked pick may only be activated once") \
 		.is_null()
+
+
+func test_damage_after_start_does_not_buy_a_roll_at_end_or_on_a_marker_correction() -> void:
+	SoloHarness.hold_ai_reply(_main)
+	var u := _bots("Runner", 1, 0, 3)
+	u.unit_properties["player_id"] = 1
+	_bots("Opponent", 1, 0)
+	var commits := []
+	_main.radial_menu_controller.activation_committed.connect(func(unit): commits.append(unit))
+	assert_bool(await _main.core_activation_start(u)).is_true()
+	u.models[0].wounds_current = 2
+	await SoloHarness.complete_human_attack(_main, u)
+	assert_array(commits).is_equal([u])
+	assert_bool(u.is_activated).is_true()
+	assert_int(_count("Reanimation: Runner")).is_zero()
+	var menu = _main.radial_menu_controller
+	await menu.card_toggle_activation(u)
+	assert_bool(u.is_activated).is_false()
+	await menu.card_toggle_activation(u)
+	if CoreActivation.session_open(u.unit_id):
+		await menu.card_end_activation(u)
+	assert_bool(u.is_activated).is_true()
+	assert_int(_count("Reanimation: Runner")).is_zero()
+	assert_int(u.models[0].wounds_current).is_equal(2)

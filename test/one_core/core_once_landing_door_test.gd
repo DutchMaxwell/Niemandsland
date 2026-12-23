@@ -36,6 +36,8 @@ const WANT_CONSUMED := {
 ## No once-record is left behind on any unit after the landing spent it.
 # Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
 const WANT_MODS := {"Att": [], "Def": [], "Friend": []}
+## Furious counts only in melee (GF 3.6.1 p. 2, Furious), so the volley leaves a Furious Buff on its unit.
+const WANT_FURIOUS := {"Att": ["Furious Buff//once"], "Def": [], "Friend": []}
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -105,7 +107,7 @@ func _digest(units: Array) -> Dictionary:
 	return out
 
 
-func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float) -> Dictionary:
+func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float, friend_rules: Array, friend_dx: float, lent := {}) -> Dictionary:
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction, "rules": [rule]}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -gap_x}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
@@ -116,6 +118,9 @@ func _probe(sys: String, faction: String, rule: String, seed: int, gap_x: float,
 		var fr := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Friend", "models": 3, "x_in": -gap_x - friend_dx, "rules": friend_rules}, true),
 			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
 		units.append(fr)
+	for u in units:
+		if lent.has(u.get_name()):
+			SoloHarness.record_spell_mod(_main, u, "Lent", {"grants_rule": lent[u.get_name()], "duration": "once", "quiet": true})
 	var takes := CoreSlice.takes(att)
 	_main.seed_tray_rng(seed)
 	var runs_before := CoreActivation.ai_runs
@@ -162,6 +167,7 @@ func test_the_core_places_and_spends_the_beat_record_itself() -> void:
 	for row in NAMES:
 		var ran := 0
 		var unequal: Array = []
+		var want: Dictionary = WANT_FURIOUS if row[0] == "Furious Buff" else WANT_MODS
 		for placement in PLACEMENTS:
 			for s in SEEDS:
 				var on := await _probe(row[1], row[2], row[0], s, placement[0], ["Caster(2)"], placement[1])
@@ -172,10 +178,32 @@ func test_the_core_places_and_spends_the_beat_record_itself() -> void:
 					unequal.append("seed %d at %s: ACTIVE lines %s, want one" % [s, placement, _active(on, row[0])])
 				elif not _consumed(on).is_empty():
 					unequal.append("seed %d at %s: a table consumed line %s" % [s, placement, _consumed(on)])
-				elif _mods(on) != WANT_MODS:
-					unequal.append("seed %d at %s: records on %s, want %s" % [s, placement, _mods(on), WANT_MODS])
+				elif _mods(on) != want:
+					unequal.append("seed %d at %s: records on %s, want %s" % [s, placement, _mods(on), want])
 		assert_array(unequal).override_failure_message("%s: %d unequal, e.g. %s" % [row[0], unequal.size(), unequal.slice(0, 2)]).is_empty()
 		assert_int(ran).override_failure_message("%s: the door must run the core in every seed" % row[0]).is_equal(SEEDS * PLACEMENTS.size())
+
+
+## What the AI's volley uses up of a rule lent once, and what it leaves: [case, faction, the shooter's own rule, who carries the
+## lent rule before the activation, half gap in inches, the records after it]. The first two rules come from the shooter's own beat.
+const LEFT_OR_USED := [
+	["Stealth protects its unit, which only shoots", "alien_hives", "Stealth Buff", {}, 4.0, {"Att": ["Stealth Buff//once"], "Def": []}],
+	["Regeneration ignores wounds, its unit takes none", "dark_elf_raiders", "Regeneration Buff", {}, 4.0, {"Att": ["Regeneration Buff//once"], "Def": []}],
+	["Shielded after the own volley", "battle_brothers", "", {"Att": "Shielded"}, 4.0, {"Att": ["Lent//once"], "Def": []}],
+	["Stealth, shot from 8 inches", "alien_hives", "", {"Def": "Stealth"}, 4.0, {"Att": [], "Def": ["Lent//once"]}],
+	["Stealth, shot from over 9 inches", "alien_hives", "", {"Def": "Stealth"}, 10.0, {"Att": [], "Def": []}],
+	["Grounded Defense in the open", "soul_snatcher_cults", "", {"Def": "Grounded Defense"}, 4.0, {"Att": [], "Def": ["Lent//once"]}],
+	["Shielded, shot at", "battle_brothers", "", {"Def": "Shielded"}, 4.0, {"Att": [], "Def": []}],
+]
+
+
+func test_the_ai_volley_leaves_a_lent_rule_it_did_not_use() -> void:
+	for row in LEFT_OR_USED:
+		var on := await _probe("gf", row[1], row[2], 0, row[4], [], 0.0, row[3])
+		var said := "%s: %s\n%s" % [row[0], _mods(on), "\n".join(on["lines"])]
+		assert_int(int(on["ran"])).override_failure_message(said).is_equal(1)
+		assert_bool((on["lines"] as Array).any(func(l: Variant) -> bool: return str(l).contains("Rifle"))).override_failure_message("no volley: " + said).is_true()
+		assert_dict(_mods(on)).override_failure_message(said).is_equal(row[5])
 
 
 ## The shadow (`NML_CORE_SHADOW=1`) captures the same moment a second time through `CoreActivation.capture`: its board must not replace the AI activation's snapshot.

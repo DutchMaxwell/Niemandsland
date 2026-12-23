@@ -106,15 +106,21 @@ fn beat_buffs_left_carries_utility_buff_and_debuff_records_and_keeps_plain_diges
 
 #[test]
 fn beat_buff_placed_and_spent_in_the_same_activation_is_not_left_in_beat_buffs_left() {
-    let (mut st, statics) = beat_scene("gf", "alien_hives", &["Furious Buff"], 2);
-    // Keep only bearer "a" on side 1 so Furious Buff picks "a" itself, then "a" shoots "b" and spends the once grant.
+    // Furious changes nothing in a volley, so the volley leaves it with the unit.
+    assert_eq!(left_after_the_volley("gf", "alien_hives", "Furious Buff"), ["Furious"]);
+    assert_eq!(left_after_the_volley("aof", "kingdom_of_angels", "Versatile Attack Buff"), [""; 0], "spent once beat buff must not remain in beat_buffs_left");
+}
+
+fn left_after_the_volley(system: &str, faction: &str, buff: &str) -> Vec<String> {
+    let (mut st, statics) = beat_scene(system, faction, &[buff], 2);
+    // Keep only bearer "a" on side 1 so the Buff picks "a" itself, then "a" shoots "b", over 9" away, and spends the once grant.
+    st.positions[2].iter_mut().for_each(|p| p[0] += 6.0 * crate::IN2M);
     st.alive[1] = 0;
     st.positions[1].clear();
     st.wounds[1].clear();
     let t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     let (after, _, _) = run_done(&statics, &st, &Terrain::default(), t);
-    let delta = delta_of(&st, &after);
-    assert!(delta.iter().all(|d| d.beat_buffs_left.is_empty()), "spent once beat buff must not remain in beat_buffs_left: {delta:?}");
+    delta_of(&st, &after).into_iter().flat_map(|d| d.beat_buffs_left).map(|b| b.grants_rule).collect()
 }
 
 #[test]

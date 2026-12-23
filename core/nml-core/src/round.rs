@@ -378,6 +378,7 @@ pub fn rounds_left(round: i64, rounds_total: i64) -> i64 {
 /// The side to name locally and the correction to send for an off-turn activation.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SeatRefusal {
+    pub message: String,
     pub side: i64,
     pub activated: bool,
     pub round: i64,
@@ -385,8 +386,15 @@ pub struct SeatRefusal {
 
 /// GF Core Rules v3.6.1 p.1, Playing the Game. The automatic two-human table
 /// alternates by the turn token. Manual play and solo have no such veto.
-pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64) -> Option<SeatRefusal> {
-    (automatic && on_turn != owner).then_some(SeatRefusal {
+pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64, placing: i64) -> Option<SeatRefusal> {
+    (automatic && on_turn != owner).then(|| SeatRefusal {
+        message: if placing != 0 {
+            format!("P{placing} is still placing from Ambush.")
+        } else if on_turn == 0 {
+            "Wait for the round to start.".to_string()
+        } else {
+            format!("It is P{on_turn}'s turn")
+        },
         side: on_turn,
         activated: false,
         round: 0,
@@ -760,14 +768,34 @@ mod tests {
     }
 
     #[test]
+    fn round_start_has_no_player_on_turn() {
+        for owner in [1, 2] {
+            let refusal = super::seat_refusal(true, 0, owner, 0).unwrap();
+            assert_eq!(refusal.message, "Wait for the round to start.");
+            assert!(!refusal.activated);
+            assert_eq!(refusal.round, 0);
+            assert_eq!(super::seat_refusal(false, 0, owner, 0), None);
+            for placing in [1, 2] {
+                let named = super::seat_refusal(true, 0, owner, placing).unwrap();
+                assert_eq!(named.message, format!("P{placing} is still placing from Ambush."));
+            }
+        }
+    }
+
+    #[test]
     fn only_the_other_seat_on_an_automatic_table_gets_a_correction() {
         use super::{seat_refusal, SeatRefusal};
         for side in [1, 2] {
-            assert_eq!(seat_refusal(false, side, 3 - side), None);
-            assert_eq!(seat_refusal(true, side, side), None);
+            assert_eq!(seat_refusal(false, side, 3 - side, 0), None);
+            assert_eq!(seat_refusal(true, side, side, 0), None);
             assert_eq!(
-                seat_refusal(true, side, 3 - side),
-                Some(SeatRefusal { side, activated: false, round: 0 })
+                seat_refusal(true, side, 3 - side, 0),
+                Some(SeatRefusal {
+                    side,
+                    activated: false,
+                    round: 0,
+                    message: format!("It is P{side}'s turn"),
+                })
             );
         }
     }
