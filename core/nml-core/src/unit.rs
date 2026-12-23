@@ -425,6 +425,9 @@ pub struct Ctx {
     pub in_cover: bool,
     /// `State::near_terrain` of the unit, `None` where it is not measured. Read through `Ctx::beside_terrain`.
     pub near_measured: Option<bool>,
+    /// The unit's models moved or fell after that measurement (`state::Near`).
+    #[cfg(any(test, debug_assertions))]
+    pub near_stale: bool,
     /// (`EPOCH_95_PARITY_BATCH`): the unit is mostly behind a sight blocker from this volley's shooters
     /// (`sight::screen_of`), stamped by the played volley from 95 only. Cover against shooting, NOT "standing in terrain":
     /// the Grounded family and the Shielded terrain alias keep reading `in_cover`.
@@ -1090,6 +1093,8 @@ impl Ctx {
     /// "Most of them within 1\" of terrain" (Grounded Defense, Protection and Precision, GF / AoF 3.6.1). Without a measured
     /// answer (below `EPOCH_199_MARK_GRANTS`, or no board) the unit's cover stands in for it.
     pub fn beside_terrain(&self) -> bool {
+        #[cfg(any(test, debug_assertions))]
+        assert!(!self.near_stale, "STALE TERRAIN COUNT: unit {:?} moved, fell or got the rule after it, call sim::mark_near_terrain before this read", self.unit);
         self.near_measured.unwrap_or(self.in_cover)
     }
 
@@ -4875,6 +4880,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
             && shielded_alias.as_ref().is_some_and(|(a, _)| a.is_sturdy_kind()),
         in_cover: false,
         near_measured: None,
+        #[cfg(any(test, debug_assertions))]
+        near_stale: false,
         screened: false,
         // Epoch 13 records count Counter melee-weapon bearers, capped at model
         // count; epoch 65 also recognizes a unit-wide Counter primitive alias.

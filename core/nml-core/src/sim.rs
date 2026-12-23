@@ -6691,9 +6691,14 @@ fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
     c.in_cover = state.in_cover[i];
     // Both the estimate and the tray need the live terrain and once-per-game answers.
     if rule_on(c.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        c.near_measured = state.near_terrain.get(i).copied();
-        if c.beside_terrain() && c.regen_pending > 0 && c.regen_pending_notes[2] == "Grounded Protection"
-            && c.regen_names[0] == "regeneration" && c.regen_groups[1] == 0
+        let near = state.near_terrain.get(i);
+        c.near_measured = near.map(|n| n.beside);
+        #[cfg(any(test, debug_assertions))]
+        {
+            c.near_stale = near.is_some_and(|n| n.seen.as_ref() != Some(&living_models(state, i, true)));
+        }
+        if c.regen_pending > 0 && c.regen_pending_notes[2] == "Grounded Protection"
+            && c.regen_names[0] == "regeneration" && c.regen_groups[1] == 0 && c.beside_terrain()
         {
             c.regen_groups[1] = c.regen_pending;
             c.regen_names[1] = c.regen_pending_notes[2];
@@ -12535,6 +12540,12 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: imp
     out
 }
 
+/// `cast_phase_on` of a scene without a board.
+#[cfg(test)]
+pub(crate) fn cast_phase(statics: &[UnitStatic], state: &mut State, si: usize, los: &[bool], seams: Seams, rng: Option<&mut GodotRng>) {
+    cast_phase_on(statics, state, si, los, seams, Cover::Recorded(None), rng);
+}
+
 /// `cast_phase` — after the move, before ANY
 /// attack, for EVERY activation (which is the whole point of NML-1069: the old
 /// site rode inside the shoot branch, so a melee caster never cast).
@@ -12544,12 +12555,14 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: imp
 /// the attempt and pays for it. `tokens` is read ONCE before the loop, so all
 /// three faces shop with the same purse. Later faces see the state the earlier
 /// ones already damaged — that order is load-bearing.
-pub(crate) fn cast_phase(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cast_phase_on(
     statics: &[UnitStatic],
     state: &mut State,
     si: usize,
     los: &[bool],
     seams: Seams,
+    cover: Cover,
     mut rng: Option<&mut GodotRng>,
 ) {
     // p.10: a Shaken unit spends its activation idle and never casts.
@@ -12610,6 +12623,7 @@ pub(crate) fn cast_phase(
     let mut enemies_for_plan: Vec<(usize, i64)> = Vec::new();
     let mut token_drain_pending: Option<(String, usize, i64)> = None;
     for d3 in 1..=3i64 {
+        mark_near_terrain(statics, state, cover, seams); // the losses of what came before this cast
         let Some((idx, ti, ou)) =
             pick_cast(statics, state, si, &spells, tokens, d3, caster_x, los, &origins, seams.rules_epoch)
         else { continue; };
@@ -15518,7 +15532,12 @@ fn grounded_speed_bonus_in(
 /// `EPOCH_199_MARK_GRANTS` the joined Heroes are models of the unit (GF / AoF Advanced Rulebook 3.6.1, Hero), whichever of
 /// its members `i` names; below it only the models of `i` are counted. No board or no living model: false.
 fn most_near_terrain(state: &State, i: usize, within_in: f64, t: &Terrain, rules_epoch: u32) -> bool {
-    let whole = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let (at, radii) = living_models(state, i, rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS));
+    t.is_valid() && crate::terrain::majority_in_terrain_within(&at, &radii, DEFAULT_BASE_RADIUS_M, within_in, |p| t.type_at(p))
+}
+
+/// Place and base radius of each living model of unit `i`; `whole` = with its host and the joined Heroes.
+fn living_models(state: &State, i: usize, whole: bool) -> (Vec<[f32; 3]>, Vec<f64>) {
     let host = state.attached_to.get(i).copied().flatten().filter(|_| whole).unwrap_or(i);
     let heroes = state.attached.get(host).filter(|_| whole).into_iter().flatten().copied();
     let (mut at, mut radii) = (Vec::new(), Vec::new());
@@ -15528,7 +15547,7 @@ fn most_near_terrain(state: &State, i: usize, within_in: f64, t: &Terrain, rules
             radii.push(state.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
         }
     }
-    t.is_valid() && crate::terrain::majority_in_terrain_within(&at, &radii, DEFAULT_BASE_RADIUS_M, within_in, |p| t.type_at(p))
+    (at, radii)
 }
 
 /// Measure `State::near_terrain` right before each attack that reads it (Grounded Defense, Protection, Precision), for the units
@@ -15541,9 +15560,13 @@ pub(crate) fn mark_near_terrain(statics: &[UnitStatic], state: &mut State, cover
             || (c.shielded_alias != ShieldedAlias::None && !c.shielded) || mods::chain_has_grants(state, i)
     };
     let units = 0..state.positions.len();
-    if units.clone().any(asks) {
+    if cfg!(any(test, debug_assertions)) || units.clone().any(asks) {
         let within = crate::unit::STEALTH_ALIAS_TERRAIN_WITHIN_IN;
-        state.near_terrain = units.map(|i| asks(i) && most_near_terrain(state, i, within, t, seams.rules_epoch)).collect();
+        state.near_terrain = units.map(|i| crate::state::Near {
+            beside: asks(i) && most_near_terrain(state, i, within, t, seams.rules_epoch),
+            #[cfg(any(test, debug_assertions))]
+            seen: asks(i).then(|| living_models(state, i, true)),
+        }).collect();
     }
 }
 
@@ -16385,7 +16408,7 @@ fn resolve_with(
             Some(r) => r.to_vec(),
             None => (0..next.units()).map(|j| los_clear(&next, si, j)).collect(),
         };
-        cast_phase(statics, &mut next, si, &row, seams, rng.as_deref_mut());
+        cast_phase_on(statics, &mut next, si, &row, seams, cover, rng.as_deref_mut());
     }
     // CC-5b/7a/8b: the casts offered on the tray, in plan order; their wounds (CC-6) join the melee tally like the expectation cast's.
     // Activating unit wiped by Dangerous or by its own cast ends the activation here (main.gd:1290-1301); host dead + hero alive goes on.
@@ -17801,6 +17824,7 @@ fn resolve_with(
             // MELEE step may lash out -- the shooting leg never does.
             if !shot_leg {
                 if let Some((tray, shot)) = dice.as_mut() {
+                    mark_near_terrain(statics, &mut next, cover, seams); // the melee, its push and this step
                     tray_retreating_strike(statics, &mut next, si, seams, tray, shot);
                 }
             }
