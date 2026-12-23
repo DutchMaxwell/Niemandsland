@@ -75,6 +75,7 @@ use super::*;
             shaken: vec![false; n],
             fatigued: vec![false; n],
             in_cover: vec![false; n],
+            near_terrain: Vec::new(),
             aircraft: vec![false; n],
             dormant: vec![false; n],
             dormant_models: vec![0; n],

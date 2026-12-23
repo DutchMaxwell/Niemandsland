@@ -1130,7 +1130,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
 /// From `EPOCH_192_TAKEDOWN_JOINED_HERO_PICK` a volley NAMED at a joined Hero (which hits its host, `sim::combat_unit`)
 /// asks the host's pick too; the id keeps the key the table named, which is the key it probes with, and each slot option
 /// names the unit it belongs to (`slot:<n>:<host key>`), so the table maps a click by option, never by the named key.
-fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams) -> Option<(String, Vec<String>, String)> {
+fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Option<&str>, seams: Seams, shot_use: Option<bool>) -> Option<(String, Vec<String>, String)> {
     let target = shoot?;
     let epoch = seams.rules_epoch;
     let named = *state.roster.index.get(target)?;
@@ -1145,7 +1145,11 @@ fn takedown_choice(statics: &[UnitStatic], state: &State, si: usize, shoot: Opti
     // can supply the profile. The host still owns the single choice.
     let mut members = std::iter::once(&si).chain(&state.attached[si]);
     if living.len() + heroes.len() < 2 || !members.any(|&m| {
-        state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().any(|p| p.takedown)
+        state.alive[m] > 0 && statics[state.roster.profile[m]].shoot.iter().any(|p| {
+            p.takedown && (p.extra_attack_q <= 0 || p.name != "Takedown Shot" || shot_use.is_none_or(|use_now| {
+                use_now && !state.feats_used[m].contains(&p.name)
+            }))
+        })
     }) {
         return None;
     }
@@ -1581,7 +1585,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     seams.no_dangerous |= paid_dangerous; // D-PAR3 14b: the table rolled this move's test (its end morale is the table's too)
     // An empty probe where the core opens no Takedown pick (fewer than two options) asks nothing: the automatic pick stands,
     // so the table probes without counting models or mirroring the epoch.
-    let open = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref(), seams));
+    // A bonus-only pick waits for Use. Ordinary Takedown weapons still pick on Keep.
+    let shot_use = free.iter().find(|c| c.1 == crate::dice::Feat::TakedownShot.id("shoot", unit))
+        .map(|c| c.2.as_deref() == Some("use"));
+    let open = at.and_then(|si| takedown_choice(statics, state, si, shoot.as_deref(), seams, shot_use));
     if let Some((i, id, option)) = takedown.filter(|c| open.is_some() || !c.2.is_empty()) {
         let Some((want, options, owner)) = open else {
             return ActStep::Refused { index: i, reason: format!("no choice is open in this activation (got {id})") };
@@ -3566,6 +3573,40 @@ mod tests {
         }
         let ActStep::Refused { reason, .. } = ask(&st, -1, &[(&key(1), 4)], 199, &[]) else { panic!("more lent than the price") };
         assert_eq!(reason, "cast 0: a holds 1 token(s) but Bolt asks -1 of it");
+    }
+
+    /// GF v3.6.1 Spell Accumulator: one that pays a boost, a planned or an answered interference is named in a line of its own,
+    /// on its owner's side. No line for a caster's own tokens or below 199.
+    #[test]
+    fn an_accumulator_that_boosts_or_interferes_is_named() {
+        let (mut st, mut statics) = caster_line();
+        for (u, name) in [(0, "Seer"), (1, "Throne"), (3, "Idol")] { statics[u].name = name.into(); }
+        for u in [1, 3] { (statics[u].is_caster, statics[u].spell_accumulator) = (false, true); }
+        st.attached = Rc::new(vec![vec![]; st.units()]);
+        st.attached_to = Rc::new(vec![None; st.units()]);
+        st.casts = vec![3, 3, 0, 3];
+        let key = |u: usize| st.key(u).to_string();
+        let ask = |c: CastInput, epoch: u32| {
+            let answer = if c.open { vec![Input::Choice { id: "interference:0:a:1".into(), option: "2".into() }] } else { vec![] };
+            let t = [vec![Begin, intent(HOLD, None), Input::Cast(c)], answer, vec![Faces(vec![1])]].concat();
+            let step = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: epoch, ..seams() }, &t, true);
+            let ActStep::Done { lines, .. } = step else { panic!("{step:?}") };
+            lines.iter().filter(|l| l.text.starts_with("Spell Accumulator: ")).map(|l| (l.side, l.text.clone())).collect::<Vec<_>>()
+        };
+        let one = CastInput { base: 4, threshold: 1, ..bolt(0) };
+        let boost = |from: Vec<(String, i64)>| CastInput { boost: from.iter().map(|p| p.1).sum(), boost_sources: from, ..one.clone() };
+        let planned = CastInput { interference: 1, interference_sources: vec![(key(3), 1)], ..one.clone() };
+        let open = CastInput { open: true, pools: vec![(1, vec![(key(3), 3)])], ..one.clone() };
+        let line = |side: i64, text: &str| vec![(side, format!("Spell Accumulator: {text}"))];
+        for (what, c, want) in [
+            ("a boost", boost(vec![(key(0), 1), (key(1), 2)]), line(0, "Throne lends 2 token(s) to Seer")),
+            ("own tokens", boost(vec![(key(0), 1)]), vec![]),
+            ("a planned interference", planned, line(1, "Idol lends 1 token(s) against Seer's Bolt")),
+            ("an answered interference", open, line(1, "Idol lends 2 token(s) against Seer's Bolt")),
+        ] {
+            assert_eq!(ask(c.clone(), 199), want, "{what}");
+            assert_eq!(ask(c, 198), vec![], "{what} below 199");
+        }
     }
 
     /// CC-5b: a cast the core cannot pay is refused at its input's index before any die, with the payer named: the caster short of its

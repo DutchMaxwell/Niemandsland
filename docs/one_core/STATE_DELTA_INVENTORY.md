@@ -56,6 +56,7 @@ same commit as the struct change.
 | `shaken` | battle_sim.gd:2123 | yes (`land_delta`) | yes | no |
 | `fatigued` | battle_sim.gd:2124 | yes (`_land_ledger`, except that `spend_second_wind` clears Fatigue when it grants the second activation) | no | no (delta) |
 | `in_cover` | battle_sim.gd:2112 | no | no | no (capture input) |
+| `near_terrain` | — (measured by the core before each attack) | no | no | no (core-derived) |
 | `aircraft` | battle_sim.gd:2106 | no | no | no (structural input) |
 | `dormant` | battle_sim.gd:2130 | no | no | no (round-start state) |
 | `dormant_models` | battle_sim.gd:2131 | no | no | no (arrival input) |
