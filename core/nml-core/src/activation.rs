@@ -42,6 +42,8 @@ pub enum Input {
     Placed { at: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>>, pose: Option<BlockPose> },
     /// "Cancel", allowed until the first die of the activation.
     Cancel,
+    /// The unit left its transport by its own exit in this activation: that was its Advance (`EPOCH_199_MARK_GRANTS`).
+    Exited,
     /// P4.0-5: one answer to a `NeedChoice`, by the choice's stable `id` and an option id. An EMPTY
     /// `option` asks the core what it is waiting for: the next answer is `ActStep::NeedChoice`.
     /// A transcript without a `Choice` keeps the core's automatic pick (the default policy).
@@ -660,7 +662,7 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
 /// CHARGE was declared at, known to the activation step; a player's drop has none, its target is the enemy it touches,
 /// until the player names one of them (`named`, `Drop::against`).
 #[derive(Debug, Clone, Default)]
-pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: f64, pub target: Option<usize>, pub named: bool }
+pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: f64, pub target: Option<usize>, pub named: bool, pub exited: bool }
 
 impl Drop {
     /// This drop as a charge at `target`, the enemy the player names for it (`named`).
@@ -897,7 +899,15 @@ const PLACED_OFF_POSE_IN: f64 = 0.1;
 
 /// The check of a PLAYER's drop (`NmlCore.check_move`, `CoreActivation.place`): the allowance plus float noise, no more.
 pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
+    if drop.exited && enforce && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) };
+    }
     check_move_within(statics, state, si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
+}
+
+/// "Units may enter/exit by using any move action": the exit was the move, so neither a second one nor a charge is left.
+fn exited_refusal(name: &str) -> String {
+    format!("{name} left its transport - the exit was its Advance, it cannot move or charge.")
 }
 
 /// The check of the placement an activation STEP carries: a move the move door landed may run `DOOR_BAND_SLACK_IN` past
@@ -1470,6 +1480,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     });
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
+    // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
+    let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    if exited && declared == CHARGE && enforce {
+        return ActStep::Refused { index: at_intent, reason: exited_refusal(name) };
+    }
+    let kind = if exited && declared != CHARGE { ADVANCE } else { kind };
     let recovering = at.is_some_and(|i| state.shaken[i] && shaken::block_at(state, i, seams.rules_epoch).is_some());
     if recovering && (declared != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
         || charge.is_some() || teleport.is_some() || !casts.is_empty()
@@ -1679,7 +1695,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let traced = (kind == CHARGE && paid_bounding_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: paid_bounding_in as i64 }]);
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
-        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in,
+        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
             target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
@@ -4942,6 +4958,25 @@ mod tests {
     }
 
     #[test]
+    fn a_shot_after_the_exit_is_an_advance_and_no_hold_from_199() {
+        let (st, mut statics) = bolt_board(0, &[], 6);
+        let hold_ap = crate::unit::CondAp { ap_bonus: 1, condition: "always".into(), gate: "hold_or_charge".into(), ..Default::default() };
+        statics[0].shoot = vec![ShootProfile { name: "Rifle".into(), attacks: 1, count: 1, range: 24, cond_ap: vec![hold_ap], ..Default::default() }];
+        statics[0].ctx.quality = 4;
+        // The Defense target of one hit: a Hold-only AP(+1) raises it by one.
+        let save = |exited: bool, seams: Seams| {
+            let mut t = vec![Begin];
+            if exited { t.push(Input::Exited); }
+            t.extend([intent(HOLD, Some("b")), Faces(vec![6])]);
+            let ActStep::NeedRoll { kind: "defense", target, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true)
+                else { panic!("expected the save") };
+            target
+        };
+        assert_eq!(save(true, seams()), save(false, seams()) - 1, "no Hold bonus after the exit");
+        assert_eq!(save(true, Seams { rules_epoch: 198, ..seams() }), save(false, Seams { rules_epoch: 198, ..seams() }), "198 replays");
+    }
+
+    #[test]
     fn shooting_hit_records_change_the_die_and_name_the_source() {
         // 3.6.1 GFF Shadow Leagues, Rebel Guerrillas, AoFS High Elves and Outskirt Raiders.
         let mut missing = vec![];
@@ -6084,6 +6119,31 @@ mod tests {
     }
 
     const OK: Check = Check::Ok { lines: Vec::new() };
+
+    #[test]
+    fn a_drop_after_the_exit_from_a_transport_is_refused_from_199() {
+        let (st, statics) = squad_line();
+        let drop = Drop { mode: ADVANCE, placed: east(1.0), exited: true, ..Default::default() };
+        let at = |seams: Seams, enforce: bool| check_move(&statics, &st, 0, seams, &Terrain::default(), &drop, enforce);
+        assert_eq!(at(seams(), true), refusal(&exited_refusal("Squad")), "one inch is already a second move");
+        assert_eq!(at(seams(), false), OK, "Enforce Movement Limit off stays the escape hatch");
+        assert_eq!(at(Seams { rules_epoch: 198, ..seams() }, true), OK, "198 replays");
+    }
+
+    #[test]
+    fn a_unit_that_exited_cannot_charge_and_never_holds_from_199() {
+        let (st, statics) = squad_line();
+        let step = |seams: Seams, kind: i64, exited: bool| {
+            let mut t = vec![Input::Begin];
+            if exited { t.push(Input::Exited); }
+            t.push(Input::Intent { kind, shoot: None, split: None, charge: (kind == CHARGE).then(|| "b".into()), no_step: false, no_defender_step: false, teleport: None });
+            step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true)
+        };
+        let said = |s: ActStep| matches!(s, ActStep::Refused { reason, .. } if reason == exited_refusal("Squad"));
+        assert!(said(step(seams(), CHARGE, true)), "the exit was the move");
+        assert!(!said(step(seams(), CHARGE, false)), "a unit that only rode along may charge");
+        assert!(!said(step(Seams { rules_epoch: 198, ..seams() }, CHARGE, true)), "198 replays");
+    }
 
     #[test]
     fn a_plain_unit_s_allowance_is_its_printed_band() {

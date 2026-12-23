@@ -4233,6 +4233,8 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	var rb: Variant = rean_before if not (rean_before is int and int(rean_before) == -999) \
 		else (host.unit_properties.get("reanimated_round") if host != null else null)
 	var start_t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "surprise": false}] if start_paid_input else [{"t": "begin"}]
+	if int(gu.unit_properties.get("exit_move_round", -1)) == round_no:
+		start_t.append({"t": "exited"})   # it left its transport before the Start
 	var s := {"handle": h, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"started_shaken": gu.is_shaken or (host != null and host.is_shaken),
@@ -4458,7 +4460,31 @@ static func cancel(main, gu: GameUnit) -> void:
 		return
 	for line in r.get("lines", []):
 		main._log_rule_event(int(line["category"]), str(line["text"]), false, str(line["detail"]))
+	var left: GameUnit = s.get("exit_from")
+	# The Cancel takes the exit of this activation back too - unless that transport is gone meanwhile: then the exit stands.
+	if left != null and (not bool(main.opr_army_manager.can_embark(gu, left)["ok"]) or bool(left.unit_properties.get("ambush_reserve", false))):
+		for u: GameUnit in [gu] + gu.get_attached_heroes() + [left]:   # nothing about the exit is left to undo or to report
+			s["moved_before"][u.unit_id] = u.unit_properties.get("moved_round")
+			s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
+			for snap: Dictionary in [s["journal"]["all"], s["journal"]["props"]]:
+				for key in ["embarked_in", "embark_return_spots", "cargo_unit_ids", "disembarked_round", "exit_move_round", "act_moved_round"]:
+					if u.unit_properties.has(key):
+						snap[u.get_instance_id()][key] = _copy(u.unit_properties[key])
+					else:
+						snap[u.get_instance_id()].erase(key)
+		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s stays out of %s - the transport is gone, the exit stands." % [gu.get_name(), left.get_name()])
+		left = null
+	if left != null:
+		s.erase("exit_spots")
 	reset_to_start(main, gu, "")
+	if left != null and main.opr_army_manager.set_unit_embarked(gu, left, true):
+		# Aboard again with the spots it had at the Start, not the tray slots the way back ran over.
+		gu.unit_properties["embark_return_spots"] = _copy(s["journal"]["all"][gu.get_instance_id()].get("embark_return_spots", []))
+		if main.network_manager != null:
+			main.network_manager.broadcast_unit_embark(gu.unit_id, left.unit_id, true)
+		for u: GameUnit in [gu] + gu.get_attached_heroes():
+			main._sync_unit_property(u, "disembarked_round", null)
+			main._sync_unit_property(u, "exit_move_round", null)
 	undo_journal(main, gu)
 	var host: GameUnit = main._solo_combat_unit(gu)
 	if host != null:
@@ -4614,7 +4640,7 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary) -> Dictionary:
 		drop["aircraft_bases"] = _contact_rows(gu, {})
 		drop["half"] = (main.solo_controller as SoloController)._table_half_extents()
 	return {} if core == null else core.check_move(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
-		drop.merged({"bounding_in": rolled_inches(gu)}), main.object_manager._strict_movement_enforced())
+		drop.merged({"bounding_in": rolled_inches(gu), "exited": exit_spent(gu)}), main.object_manager._strict_movement_enforced())
 
 
 ## The lines of an accepted drop. The Versatile Reach pick waits for the charge, which says it once. `named` (the player names
@@ -6378,15 +6404,21 @@ static func back_rows(gu: GameUnit) -> Array:
 	return start_rows(gu).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], [row[1], row[2]]))
 
 
+## Has `gu`'s open activation already made its move by leaving its transport?
+static func exit_spent(gu: GameUnit) -> bool:
+	return gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id]["transcript"] as Array).has({"t": "exited"})
+
+
 ## The unit just left its transport: remember where (the way back never ends on the army tray).
-static func note_exit(gu: GameUnit) -> void:
+static func note_exit(gu: GameUnit, transport: GameUnit) -> void:
 	if not _sessions.has(gu.unit_id):
 		return
 	var spots := {}
 	for row in start_rows(gu):
 		var n: Node3D = row[0]
 		spots[n] = [n.global_position, n.rotation.y]
-	_sessions[gu.unit_id]["exit_spots"] = spots
+	_sessions[gu.unit_id].merge({"exit_spots": spots, "exit_from": transport}, true)
+	(_sessions[gu.unit_id]["transcript"] as Array).append({"t": "exited"})
 
 
 ## Closes every open session, and the next capture sends the game header again (a loaded game's units are not the
