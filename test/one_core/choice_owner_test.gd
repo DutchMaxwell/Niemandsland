@@ -274,9 +274,13 @@ func test_feat_card_names_the_owner_and_keeps_on_close() -> void:
 func test_an_absent_owner_keeps_the_feat() -> void:
 	var unit: GameUnit = _pair(2)[0]
 	_session({})
+	var since: int = _main.battle_log.entries().size()
 	var answer := await SoloHarness.owner_choice(_main, unit,
 		"feat:protection:shoot:%s" % unit.unit_id, ["use", "keep"], {})
 	assert_str(answer).is_equal("keep")
+	var text := _log_text(since)
+	assert_int(text.count("no answer from")).is_equal(1)
+	assert_str(text).contains("%s: no answer from player 2 - Protection Feat is kept for later" % unit.get_name())
 	assert_bool(CoreActivation.answer_fits("feat:takedown_shot:shoot:a", ["use", "keep", "2"], "2")).is_false()
 
 
@@ -338,6 +342,10 @@ func test_remote_timeout_keeps_the_feat() -> void:
 	SoloHarness.set_owner_timeout(_main, 0.2)
 	var unit: GameUnit = _pair(2)[0]
 	var id := "feat:precision:shoot:%s" % unit.unit_id
+	var since: int = _main.battle_log.entries().size()
 	var answer := await SoloHarness.owner_choice(_main, unit, id, ["use", "keep"], {})
 	assert_int(_requests().size()).is_equal(1)
 	assert_str(answer).is_equal("keep")
+	var text := _log_text(since)
+	assert_int(text.count("no answer from")).is_equal(1)
+	assert_str(text).contains("%s: no answer from player 2 - Precision Feat is kept for later" % unit.get_name())

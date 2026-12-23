@@ -1390,6 +1390,11 @@ static func _alloc_refusal(main, id: String) -> String:
 		unit.get_name() if unit != null else "This unit", OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
 
 
+static func feat_rule_name(id: String) -> String:
+	var key := id.get_slice(":", 1)
+	return key.capitalize() + ("" if key.begins_with("takedown_") else " Feat")
+
+
 ## The sentence the fallback line and the owner's request use for a choice id.
 static func choice_purpose(id: String, transcript: Array = []) -> String:
 	match id.get_slice(":", 0):
@@ -1622,8 +1627,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if id.begins_with("feat:") and option == "use":
-					var feat := id.get_slice(":", 1)
-					var rule := feat.capitalize() + ("" if feat.begins_with("takedown_") else " Feat")
+					var rule := feat_rule_name(id)
 					for member in [owner] + owner.get_attached_heroes():
 						(landed.get_or_add("feat:" + member.unit_id, {}) as Dictionary)[rule] = true
 				if interference:
