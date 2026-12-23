@@ -306,6 +306,16 @@ use super::*;
         }
     }
 
+    /// The door that names the Shaken accumulators names a caster's second pool too, while it holds a token.
+    #[test]
+    fn a_shaken_second_pool_is_named() {
+        let (mut st, statics) = caster_and_both();
+        for (shaken, lends, want) in [(true, 1, vec![1]), (false, 1, vec![]), (true, 0, vec![])] {
+            (st.shaken[1], st.lends[1]) = (shaken, lends);
+            assert_eq!(shaken_spell_lenders(&statics, &st, 0), want, "Shaken {shaken}, {lends} token(s) to lend");
+        }
+    }
+
     /// The search's cast at a price of 2: one own token, then the accumulator token; the lender's own tokens only boost.
     #[test]
     fn the_searchs_cast_pays_from_the_accumulator_pool() {

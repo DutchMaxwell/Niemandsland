@@ -7916,7 +7916,7 @@ fn caster_boost_pool(
 
 /// NML-936: the Shaken `Spell Accumulator` batteries of `side` whose tokens cannot feed
 /// friendly casters (`solo_controller.shaken_lenders`'s twin): a living, non-dormant,
-/// non-caster battery with tokens left that is Shaken, in table unit order (a joined hero is
+/// non-caster battery (or a caster's second pool) with tokens left that is Shaken, in table unit order (a joined hero is
 /// read through its host and again as its own entry, exactly the table's walk). The
 /// `NmlCore.shaken_spell_lenders` door marshals this answer.
 pub fn shaken_spell_lenders(statics: &[UnitStatic], state: &State, side: i64) -> Vec<usize> {
@@ -7925,8 +7925,8 @@ pub fn shaken_spell_lenders(statics: &[UnitStatic], state: &State, side: i64) ->
         for &m in std::iter::once(&cu).chain(&state.attached[cu]) {
             if state.alive[m] > 0
                 && !state.dormant[m]
-                && state.casts[m] > 0
-                && shaken_battery_blocked(&statics[state.roster.profile[m]], state.shaken[m])
+                && (state.casts[m] > 0 && shaken_battery_blocked(&statics[state.roster.profile[m]], state.shaken[m])
+                    || state.lends[m] > 0 && state.shaken[m])
             {
                 out.push(m);
             }
