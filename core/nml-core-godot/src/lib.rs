@@ -1539,18 +1539,23 @@ impl NmlCore {
         nml_core::round::round_start_beats(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32).iter().map(|b| GString::from(*b)).collect()
     }
 
-    /// One Growth Markers registry entry at the round sweep, without mutating its carrier.
+    /// One Growth Markers registry entry at the round sweep, without mutating its carrier. `flags` also names the `rule` and
+    /// gives the whole `unit` it is on (`AiEv.rules_view` of the host), for the rules that ask for most models.
     #[func]
     fn growth_round_award(&self, epoch: i64, opening: bool, flags: VarDictionary, params: VarDictionary, before: i64) -> VarDictionary {
-        use nml_core::round::{growth_round_award, GrowthCarrier};
+        use nml_core::round::{growth_needs_most, growth_round_award, GrowthCarrier};
         let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let rule = flags.get("rule").map_or(String::new(), |v| plain::text(&v));
+        let (host, heroes) = plain::rules_unit(&plain::sub_dict(&flags, "unit"));
+        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
         let carrier = GrowthCarrier {
+            minority: growth_needs_most(&rule, epoch)
+                && !nml_core::unit::table_rule_on(&host, &heroes, &rule, nml_core::unit::TableQuantifier::Most, epoch),
             alive: flag("alive"), reserve: flag("reserve"), attached: flag("attached"),
             shaken: flag("shaken"), host_shaken: flag("host_shaken"),
         };
         let per_round = plain::flag(&params.get("per_round").unwrap_or_default());
         let cap = params.get("max_markers").map_or(4, |v| plain::int(&v));
-        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
         let mut out = VarDictionary::new();
         if let Some((reason, after)) = growth_round_award(epoch, opening, carrier, per_round, before, cap) {
             out.set("reason", reason);
