@@ -1,15 +1,14 @@
 //! A unit's spell tokens: its income per round, its starting tokens and the round refill. The table asks here
 //! (`NmlCore.caster_tokens`), the core's round start refills through `refill` (`rollout::round_start_refresh`).
 //!
-//! GF / AoF Core Rules v3.6.1, Caster(X): "Gets X spell tokens at the start of each round, but can't have more than 6 at
-//! once." Army books v3.6.1, Caster Group: "Pick one model with this rule in this unit to have Caster(X), where X is the
-//! total number of models with this rule in this unit. ... The caster loses all unspent spell tokens at the end of the
-//! round." GF: Firefight / AoF: Skirmish army books v3.6.1, Caster Group: the model counts as Caster(1). Spell
-//! Accumulator(X): "Gets X accumulator tokens at the start of each round, but can't hold more than 6 tokens at once."
+//! Sources: GF / AoF Core Rules v3.6.1, Caster(X) (X tokens per round, at most 6 held); army books v3.6.1, Caster
+//! Group (one model of the unit gains Caster with X = the unit's carriers, unspent tokens lost at the round's end); GF:
+//! Firefight / AoF: Skirmish army books v3.6.1, Caster Group (counts as Caster(1)); Spell Accumulator(X) (X
+//! accumulator tokens per round, at most 6 held).
 
 use crate::rules::{book, has_special_rule, unit_rating};
 
-/// Caster(X) / Spell Accumulator(X): "can't have more than 6 at once".
+/// Most spell or accumulator tokens a unit can hold at once (Core Rules v3.6.1).
 pub const CASTER_POINTS_CAP: i64 = 6;
 
 /// Whether the unit's tokens reset to its bearer count each round (Caster Group) instead of accumulating.
