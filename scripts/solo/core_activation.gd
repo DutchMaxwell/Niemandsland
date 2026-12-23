@@ -4447,16 +4447,30 @@ static func cancel(main, gu: GameUnit) -> void:
 	for line in r.get("lines", []):
 		main._log_rule_event(int(line["category"]), str(line["text"]), false, str(line["detail"]))
 	var left: GameUnit = s.get("exit_from")
+	# The Cancel takes the exit of this activation back too - unless that transport is gone meanwhile: then the exit stands.
+	if left != null and (not bool(main.opr_army_manager.can_embark(gu, left)["ok"]) or bool(left.unit_properties.get("ambush_reserve", false))):
+		for u: GameUnit in [gu] + gu.get_attached_heroes() + [left]:   # nothing about the exit is left to undo or to report
+			s["moved_before"][u.unit_id] = u.unit_properties.get("moved_round")
+			s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
+			for snap: Dictionary in [s["journal"]["all"], s["journal"]["props"]]:
+				for key in ["embarked_in", "embark_return_spots", "cargo_unit_ids", "disembarked_round", "exit_move_round", "act_moved_round"]:
+					if u.unit_properties.has(key):
+						snap[u.get_instance_id()][key] = _copy(u.unit_properties[key])
+					else:
+						snap[u.get_instance_id()].erase(key)
+		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s stays out of %s - the transport is gone, the exit stands." % [gu.get_name(), left.get_name()])
+		left = null
 	if left != null:
-		s.erase("exit_spots")   # the Cancel takes the exit of this activation back too
+		s.erase("exit_spots")
 	reset_to_start(main, gu, "")
 	if left != null and main.opr_army_manager.set_unit_embarked(gu, left, true):
 		# Aboard again with the spots it had at the Start, not the tray slots the way back ran over.
 		gu.unit_properties["embark_return_spots"] = _copy(s["journal"]["all"][gu.get_instance_id()].get("embark_return_spots", []))
 		if main.network_manager != null:
 			main.network_manager.broadcast_unit_embark(gu.unit_id, left.unit_id, true)
-		main._sync_unit_property(gu, "disembarked_round", null)
-		main._sync_unit_property(gu, "exit_move_round", null)
+		for u: GameUnit in [gu] + gu.get_attached_heroes():
+			main._sync_unit_property(u, "disembarked_round", null)
+			main._sync_unit_property(u, "exit_move_round", null)
 	undo_journal(main, gu)
 	var host: GameUnit = main._solo_combat_unit(gu)
 	if host != null:

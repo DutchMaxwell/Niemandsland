@@ -4877,6 +4877,25 @@ mod tests {
     }
 
     #[test]
+    fn a_shot_after_the_exit_is_an_advance_and_no_hold_from_199() {
+        let (st, mut statics) = bolt_board(0, &[], 6);
+        let hold_ap = crate::unit::CondAp { ap_bonus: 1, condition: "always".into(), gate: "hold_or_charge".into(), ..Default::default() };
+        statics[0].shoot = vec![ShootProfile { name: "Rifle".into(), attacks: 1, count: 1, range: 24, cond_ap: vec![hold_ap], ..Default::default() }];
+        statics[0].ctx.quality = 4;
+        // The Defense target of one hit: a Hold-only AP(+1) raises it by one.
+        let save = |exited: bool, seams: Seams| {
+            let mut t = vec![Begin];
+            if exited { t.push(Input::Exited); }
+            t.extend([intent(HOLD, Some("b")), Faces(vec![6])]);
+            let ActStep::NeedRoll { kind: "defense", target, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true)
+                else { panic!("expected the save") };
+            target
+        };
+        assert_eq!(save(true, seams()), save(false, seams()) - 1, "no Hold bonus after the exit");
+        assert_eq!(save(true, Seams { rules_epoch: 198, ..seams() }), save(false, Seams { rules_epoch: 198, ..seams() }), "198 replays");
+    }
+
+    #[test]
     fn shooting_hit_records_change_the_die_and_name_the_source() {
         // 3.6.1 GFF Shadow Leagues, Rebel Guerrillas, AoFS High Elves and Outskirt Raiders.
         let mut missing = vec![];
@@ -6011,16 +6030,6 @@ mod tests {
         assert!(said(step(seams(), CHARGE, true)), "the exit was the move");
         assert!(!said(step(seams(), CHARGE, false)), "a unit that only rode along may charge");
         assert!(!said(step(Seams { rules_epoch: 198, ..seams() }, CHARGE, true)), "198 replays");
-        // Exit, then shoot: it counts as Advance, so a selector left on Rush does not take the shot away.
-        let shot = |exited: bool| {
-            let mut t = vec![Input::Begin];
-            if exited { t.push(Input::Exited); }
-            t.push(Input::Intent { kind: RUSH, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None });
-            step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true)
-        };
-        let rushed = |s: ActStep| matches!(s, ActStep::Refused { reason, .. } if reason.contains("rushed"));
-        assert!(rushed(shot(false)), "a rushing unit does not shoot");
-        assert!(!rushed(shot(true)), "after the exit it advanced");
     }
 
     #[test]

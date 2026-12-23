@@ -14,7 +14,11 @@ var _root_before: Array
 var _strict: bool
 
 
+var _trips: int   # the Cancel's self-check ("changed by an unjournaled door") may not fire
+
+
 func before_test() -> void:
+	_trips = CoreActivation.tripwire_hits
 	Boot.arm_harness_mode()
 	_root_before = Boot.root_children(get_tree())
 	_runner = scene_runner(Boot.MAIN_SCENE)
@@ -29,6 +33,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	assert_int(CoreActivation.tripwire_hits).override_failure_message("the Cancel's self-check fired").is_equal(_trips)
 	GraphicsSettings.enforce_movement_limit = _strict
 	CoreActivation.reset_all(_main)
 	Boot.free_stray_root_nodes(get_tree(), _root_before)
@@ -61,10 +66,11 @@ func _mouse_drag(from: Vector2, to: Vector2) -> void:
 var _am: OPRArmyManager
 var _riders: GameUnit
 var _truck: GameUnit
+var _hero: GameUnit
 
 
 ## The tutorial army: `_riders` aboard `_truck` (its second unit, given Transport), the camera straight above.
-func _board() -> void:
+func _board(with_hero := false) -> void:
 	_am = _main.opr_army_manager
 	var army := _am.api_client.build_army_offline(JSON.parse_string(FileAccess.get_file_as_string("res://assets/tutorial/tutorial_army_p1.json")))
 	army.player_id = 1
@@ -75,6 +81,9 @@ func _board() -> void:
 	var units: Array = _am.get_all_game_units().filter(func(u: GameUnit) -> bool: return CoreActivation.on_move_path(_main, u))
 	_riders = units[0]
 	_truck = units[1]
+	if with_hero:
+		_hero = _am.get_all_game_units().filter(func(u: GameUnit) -> bool: return "Master" in u.get_name())[0]
+		EquipmentDistributor.attach_hero_to_unit(_hero, _riders)
 	var at := 0.0
 	for m: ModelInstance in _truck.get_alive_models_with_attached():
 		m.node.global_position = Vector3(-0.3, 0.0, at)
@@ -92,11 +101,11 @@ func _exit() -> void:
 	await Boot.settle(get_tree(), 6)
 
 
-## A real drag of the first model 4" east; returns how far it ended from where it began, in inches.
-func _drag() -> float:
+## A real drag of the first model (or `by`'s) 4" east; returns how far it ended from where it began, in inches.
+func _drag(by: GameUnit = null) -> float:
 	Transport.select(_main, _riders)
 	await Boot.settle(get_tree(), 3)
-	var node: Node3D = _riders.models[0].node
+	var node: Node3D = (by if by != null else _riders).models[0].node
 	var from: Vector3 = node.global_position
 	await _mouse_drag(_screen(from), _screen(from + Vector3(4.0 * INCH, 0, 0.01)))
 	await get_tree().create_timer(0.4).timeout
@@ -136,6 +145,39 @@ func test_cancel_takes_the_exit_back() -> void:
 	assert_int(int(_riders.unit_properties.get("disembarked_round", -1))).is_equal(-1)
 	assert_int(int(_riders.unit_properties.get("exit_move_round", -1))).is_equal(-1)
 	assert_int(int(_riders.unit_properties.get("moved_round", -1))).is_equal(-1)
+	assert_int(int(_riders.unit_properties.get("act_moved_round", -1))).is_equal(-1)
+
+
+func test_a_cancel_never_puts_the_unit_aboard_a_destroyed_transport() -> void:
+	await _board()
+	assert_bool(await _main.core_activation_start(_riders)).is_true()
+	await _exit()
+	var out_at: Vector3 = _riders.models[0].node.global_position
+	for m: ModelInstance in _truck.models:
+		m.is_alive = false
+	_main.core_activation_cancel(_riders)
+	await Boot.settle(get_tree(), 6)
+	assert_object(_am.transport_of(_riders)).is_null()
+	assert_float(_riders.models[0].node.global_position.distance_to(out_at) / INCH).override_failure_message("stays where it got out").is_less(0.1)
+	assert_int(int(_riders.unit_properties.get("moved_round", -1))).is_equal(1)
+	assert_int(int(_riders.unit_properties.get("act_moved_round", -1))).is_equal(1)
+	assert_bool(_said("the transport is gone, the exit stands")).is_true()
+	assert_bool(await _main.core_activation_start(_riders)).is_true()
+	assert_float(await _drag()).override_failure_message("the exit stands").is_less(0.1)
+
+
+func test_a_joined_hero_is_refused_and_freed_with_its_unit() -> void:
+	await _board(true)
+	assert_bool(await _main.core_activation_start(_riders)).is_true()
+	await _exit()
+	assert_int(int(_hero.unit_properties.get("moved_round", -1))).is_equal(1)
+	assert_float(await _drag(_hero)).override_failure_message("dragged by the hero's model").is_less(0.1)
+	assert_bool(_said(SPENT)).is_true()
+	_main.core_activation_cancel(_riders)
+	await Boot.settle(get_tree(), 6)
+	assert_bool(_hero.models[0].node.has_meta("embarked")).override_failure_message("the hero is aboard again").is_true()
+	assert_int(int(_hero.unit_properties.get("moved_round", -1))).is_equal(-1)
+	assert_int(int(_hero.unit_properties.get("exit_move_round", -1))).is_equal(-1)
 
 
 func test_second_wind_moves_again() -> void:
