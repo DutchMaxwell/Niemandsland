@@ -152,3 +152,45 @@ fn bypass_wounds_do_not_announce_a_protection_roll_when_kept() {
     let line = tray.all_lines().into_iter().find(|l| l.text.contains("still rolls")).unwrap();
     assert!(!line.text.contains("Protection Feat"), "{}", line.text);
 }
+
+fn cast_at_joined_hero(host: bool, hero: bool) {
+    let (mut st, mut stats) = protected("aof", "saurians", &[PROTECTION_FEAT]);
+    st.alive[3] = 1;
+    st.wounds[3] = vec![1];
+    st.positions[3] = vec![[13.0 * IN2M, 0.0, 0.0]];
+    Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+    stats[3] = stats[2].clone();
+    if !host { stats[2].ctx.regen_feat = 0; }
+    if !hero { stats[3].ctx.regen_feat = 0; }
+    let spell = Spell { name: "Bolt".into(), effect_hits: 1, ..Default::default() };
+    let mut tray = Tray::supplied(vec![vec![1], vec![5]]);
+    for key in ["b", "bh"] {
+        tray.offer_free(Feat::Protection.id("cast0", key), Some("use".into()));
+    }
+    let mut shot = ShootResult::default();
+    tray_spell_damage(&stats, &mut st, 0, 0, 0, 3, 0, &spell, Some(1), Cover::Recorded(None),
+        Seams { rules_epoch: 199, hero_attach: true, ..Default::default() }, &mut tray, &mut shot);
+    assert_eq!(shot.attacked, [3]);
+    assert_eq!(st.feats_used[2].len(), usize::from(host), "host latch");
+    assert_eq!(st.feats_used[3].len(), usize::from(host && hero), "Hero latch");
+    assert_eq!(shot.rolls.iter().filter(|r| r.target == 5).count(), usize::from(host));
+    let choices = &tray.feed().unwrap().free_choices;
+    assert!(choices[1].reached.is_none(), "no separate Hero decision");
+    assert_eq!(choices[0].reached.is_some(), host, "three host models decide the majority");
+    assert_eq!(tray.all_lines().iter().filter(|l| l.text.contains("uses Protection Feat")).count(), usize::from(host));
+    if host {
+        tray.offer_free(Feat::Protection.id("cast1", "b"), Some("use".into()));
+        for ti in [2, 3] {
+            assert_eq!(protection_defense(&stats, &st, ti, "cast1", 199, &tray).regen_feat, 0);
+        }
+    }
+}
+
+#[test]
+fn hero_alone_cannot_protect_against_a_spell_naming_it() { cast_at_joined_hero(false, true); }
+
+#[test]
+fn host_can_protect_a_named_hero_without_its_own_feat() { cast_at_joined_hero(true, false); }
+
+#[test]
+fn spell_naming_a_hero_spends_protection_once_for_all_carriers() { cast_at_joined_hero(true, true); }

@@ -589,6 +589,34 @@ func test_feat_probes_follow_the_human_for_each_attack_and_cast() -> void:
 		assert_array(asks).not_contains(["feat:protection:cast0:%s" % a.unit_id])
 
 
+func test_named_hero_offers_the_host_choice_without_losing_the_named_target() -> void:
+	_seat("hotseat")
+	var host := _unit(1, "Guard", 0.0)
+	var hero := _unit(1, "Hero", 2.0, {"models": 1, "rules": ["Hero"]})
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	var foe := _unit(2, "Foe", 12.0)
+	var charge := [{"t": "intent", "charge": hero.unit_id, "kind": AiDecision.Action.CHARGE}]
+	var cast := [{"t": "cast", "seq": 0, "caster": foe.unit_id, "targets": [hero.unit_id]}]
+	var shot := CoreActivation.pending_choices(_main, foe, _shoot(hero))
+	var melee := CoreActivation.pending_choices(_main, foe, charge)
+	for id in [hero.unit_id, host.unit_id]:
+		assert_array(shot).contains(["feat:protection:shoot:" + id])
+		assert_array(melee).contains(["feat:protection:melee:" + id, "feat:precision:melee:" + id])
+		assert_array(CoreActivation.pending_choices(_main, hero, _shoot(foe))).contains(["feat:precision:shoot:" + id])
+		assert_array(CoreActivation.pending_choices(_main, foe, cast)).contains(["feat:protection:cast0:" + id])
+
+
+func test_answering_precision_does_not_hide_an_automatic_protection_use() -> void:
+	_seat("hotseat")
+	var unit := _unit(1, "Guard", 0.0, {"game_system": "gf", "faction_folder": "robot_legions", "rules": ["Protection Feat"]})
+	var row := {"unit": unit.unit_id, "unknown": false, "alive": 3, "shaken": false, "moved": false, "removed": [],
+		"fatigued": false, "casts": 0, "feats_used": ["Protection Feat"]}
+	var done := {"feat:" + unit.unit_id: {"Precision Feat": true}}
+	await CoreActivation.land_delta(_main, [row], [], done)
+	var lines: Array = _main.battle_log.entries()
+	assert_int(lines.filter(func(line): return str(line.text).contains("Protection Feat: Guard spends")).size()).is_equal(1)
+
+
 func test_feat_probes_skip_manual_tables_and_old_replays() -> void:
 	_seat("hotseat")
 	var gun := _unit(1, "Guard", 0.0)

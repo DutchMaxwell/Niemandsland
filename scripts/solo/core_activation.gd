@@ -745,8 +745,9 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	var ask := func(key, attack: String, rules: Array) -> void:
 		var owner = main.opr_army_manager.game_units.get(key)
 		if owner is GameUnit and not main._solo_is_ai_unit(owner):
-			for kind in rules:
-				ids["feat:%s:%s:%s" % [kind, attack, key]] = true
+			for candidate in [key, main._solo_combat_unit(owner).unit_id]:
+				for kind in rules:
+					ids["feat:%s:%s:%s" % [kind, attack, candidate]] = true
 	for e in transcript:
 		match str(e.get("t", "")):
 			"cast":
@@ -1621,8 +1622,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if id.begins_with("feat:") and option == "use":
+					var feat := id.get_slice(":", 1)
+					var rule := feat.capitalize() + ("" if feat.begins_with("takedown_") else " Feat")
 					for member in [owner] + owner.get_attached_heroes():
-						landed["feat:" + member.unit_id] = true
+						(landed.get_or_add("feat:" + member.unit_id, {}) as Dictionary)[rule] = true
 				if interference:
 					_land_interference(main, cx, transcript, id, int(option))
 			elif interference:
@@ -3576,7 +3579,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_pools(main, gu, d)
 		_land_piercing(main, gu, d)
 		_land_surprise(main, gu, d)
-		_land_feats(main, gu, d, done.has("feat:" + gu.unit_id))
+		_land_feats(main, gu, d, done.get("feat:" + gu.unit_id, {}))
 		_land_once_latches(main, gu, d)
 		_land_growth(main, gu, d)
 		_land_buffs(main, gu, d)
@@ -3924,13 +3927,13 @@ static func _cast_aimed_at(done: Dictionary, gu: GameUnit) -> bool:
 ## the ignore feats (the Protection Feat family) and, the same follow-up, the once-per-game shot feats the table's own
 ## `_solo_spend_shot_feats` spends (main.gd), each with that writer's flag and sentence; any other name is a core/table split
 ## nobody mapped yet (reported).
-static func _land_feats(main, gu: GameUnit, d: Dictionary, announced := false) -> void:
+static func _land_feats(main, gu: GameUnit, d: Dictionary, announced := {}) -> void:
 	for name in d.get("feats_used", []):
 		if ignore_feats_of(gu).has(str(name)):
 			if bool(gu.unit_properties.get(_ignore_flag(str(name)), false)):
 				continue
 			main._sync_unit_property(gu, _ignore_flag(str(name)), true)
-			if not announced:
+			if not announced.has(name):
 				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s spends its once-per-game ignore roll" % [name, gu.get_name()], true)
 			continue
 		if shot_feats_of(gu).has(str(name)):
@@ -3938,7 +3941,7 @@ static func _land_feats(main, gu: GameUnit, d: Dictionary, announced := false) -
 			if bool(gu.unit_properties.get(flag, false)):
 				continue
 			main._sync_unit_property(gu, flag, true)
-			if not announced:
+			if not announced.has(name):
 				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s spends its once-per-game feat on this attack" % [name, gu.get_name()], true)
 			continue
 		# Coverage ledger m2 (gf_811): the once-per-game Takedown bonus attack (Takedown Shot / Strike) closes the table's own latch
