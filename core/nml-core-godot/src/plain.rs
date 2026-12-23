@@ -29,7 +29,7 @@ use nml_core::{
 /// writes, minus the two this port does not model (see `DROPPED`). Bit `i` of a
 /// capture mask says "the plain form carried key `i`", so `plain_of` writes back
 /// exactly the key set that came in — `state_to_plain` is `if su.has(k)` too.
-pub const UNIT_KEYS: [&str; 27] = [
+pub const UNIT_KEYS: [&str; 28] = [
     "alive",
     "wounds",
     "radii",
@@ -38,7 +38,6 @@ pub const UNIT_KEYS: [&str; 27] = [
     "fatigued",
     "activated",
     "casts",
-    "lends",
     "mods",
     "mods_base",
     "aircraft",
@@ -67,6 +66,8 @@ pub const UNIT_KEYS: [&str; 27] = [
     "anchor",
     "frontage",
     "start_models",
+    // The accumulator pool of a caster that is a Spell Accumulator too: appended, no bit moves.
+    "lends",
 ];
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
@@ -1567,6 +1568,7 @@ mod cmd_bearer_tests {
         assert_eq!(unit_mask(|k| k == "cmd_bearer", 0), 1u32 << 21);
         assert_eq!(unit_mask(|k| k != "cmd_bearer", 0) & (1u32 << 21), 0, "absent key, absent bit");
         assert_eq!(UNIT_KEYS[22], "cmd_musician", "KIT-BEARER-NAME: appended after cmd_bearer, no bit moves");
+        assert_eq!((UNIT_KEYS[6], UNIT_KEYS[26], UNIT_KEYS[27]), ("casts", "start_models", "lends"), "the second pool is appended");
         assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u32 << 22);
     }
 }
