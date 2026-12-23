@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## answers every throw with fixed faces.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SAVE := "user://waiting_rule.nml"
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 
@@ -152,3 +153,39 @@ func test_a_reanimation_that_waits_for_its_player_ends_with_its_table() -> void:
 	assert_dict(_state(_unit("Mine"))).override_failure_message("the loaded unit is not as saved: %s\n%s" % [_state(_unit("Mine")), said]).is_equal(saved)
 	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 		.override_failure_message(said).is_equal(1)
+
+
+## The link to the guest is lost while the guest is asked to throw. The table stays, so the rule goes on with the visible
+## fallback throw; it is not left to be resolved by hand.
+@warning_ignore("unused_parameter")
+func test_a_lost_link_does_not_leave_the_rule_unresolved(rule: String, how: String, test_parameters := [
+		["Surprise Attack", "rejoin fails"], ["Dangerous Terrain", "rejoin fails"], ["Surprise Attack", "leaving"]]) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var foe := _t.unit("gf", 1, "Foe", 1, 12, 4.0, 0.0, RIFLE, ["Surprise Attack(6)"] if rule == "Surprise Attack" else [])
+	foe.unit_properties["quality"] = 2
+	foe.unit_properties["faction_folder"] = "alien_hives"
+	var mine := _t.unit("gf", 2, "Mine", 3, 3, 0.0, 0.0)
+	mine.unit_properties["defense"] = 6
+	_t.seat_guest(20.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 0, 0, 0])).is_true()
+	var done := [false]
+	(func() -> void:
+		if rule == "Dangerous Terrain":
+			await CoreActivation.run_dangerous(_t.main, mine, 4)
+		else:
+			await CoreActivation.run_surprise(_t.main, foe)
+		done[0] = true).call()
+	var open := {}
+	var until := Time.get_ticks_msec() + 15000
+	while open.is_empty() and not done[0] and Time.get_ticks_msec() < until:
+		open = _pump("throw")
+		await get_tree().process_frame
+	assert_bool(open.is_empty()).override_failure_message("the guest is asked: %s" % [_t.lines]).is_false()
+	var before: int = _t.lines.size()
+	ReplacedTable.lose_the_link(_t.main, how)
+	until = Time.get_ticks_msec() + 15000
+	while not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	var said := "\n".join(_t.lines.slice(before))
+	assert_bool(done[0]).override_failure_message("the rule still waits\n" + said).is_true()
+	assert_bool(said.contains("by hand")).override_failure_message("left to the players:\n" + said).is_false()

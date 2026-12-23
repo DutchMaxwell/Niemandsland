@@ -741,6 +741,42 @@ static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: 
 	main._solo_record_spell_mod(unit, spell, effect)
 
 
+## Spends `unit`'s first live record of `spell`, as the core's landing does; false when there is
+## none.
+static func spend_spell_record(main: Node, unit: GameUnit, spell: String) -> bool:
+	for rd: Dictionary in main._solo_spell_mods.get(unit.get_instance_id(), []):
+		if str(rd.get("spell", "")) == spell:
+			main._solo_spend_records(unit, [rd])
+			return true
+	return false
+
+
+## The durable half of the record bookkeeping, written to the units' properties (what a save holds).
+static func mirror_spell_state(main: Node) -> void:
+	main._solo_mirror_spell_state()
+
+
+## The other table's record list for `unit` arrives.
+static func receive_spell_records(main: Node, unit: GameUnit, records: Array) -> void:
+	main._on_remote_spell_mods_updated(unit, records)
+
+
+## How many spell tokens the table holds on `unit`.
+static func spell_token_count(main: Node, unit: GameUnit) -> int:
+	var held: Array = main._solo_spell_tokens_active
+	return held.filter(func(e: Dictionary) -> bool: return e["unit"] == unit).size()
+
+
+static func spend_records(main: Node, unit: GameUnit, spent: Array) -> void:
+	main._solo_spend_records(unit, spent)
+
+
+## `unit`'s live records themselves, not a copy: for a fixture that builds a second record of one
+## spell.
+static func live_spell_records(main: Node, unit: GameUnit) -> Array:
+	return main._solo_spell_mods.get(unit.get_instance_id(), [])
+
+
 static func expire_spell_tokens(main: Node) -> void:
 	main._solo_expire_spell_tokens()
 
@@ -955,40 +991,3 @@ static func roll_off_decided(main: Node, side: int) -> void:
 ## The other machine's answer to a roll or choice request, as the wire delivers it.
 static func roll_result(main: Node, req: int, faces: Array) -> void:
 	main._rpc_roll_result(req, faces)
-
-
-## The HUD menu's Clear Table, confirmed.
-static func clear_table(main: Node) -> void:
-	main._do_clear_all()
-
-
-## The board this table proposed and the other one has not answered yet.
-static func new_board_asked(main: Node) -> Dictionary:
-	return main._new_board_asked
-
-
-static func set_new_board_asked(main: Node, record: Dictionary) -> void:
-	main._new_board_asked = record
-
-
-## This table proposed Automatic and waits for the other one.
-static func rules_proposal_pending(main: Node) -> bool:
-	return main._rules_proposal_pending
-
-
-## The round-1 Rapid Ambush beat, as the battle's start runs it.
-static func rapid_ambush_round_one(main: Node) -> void:
-	await main._solo_rapid_ambush_round_one()
-
-
-static func set_growth_owed(main: Node) -> void:
-	main._solo_growth_one_owed = true
-
-
-static func growth_owed(main: Node) -> bool:
-	return main._solo_growth_one_owed
-
-
-## The player's free placement after deploying (Vanguard): its ring and what it remembers.
-static func vanguard(main: Node) -> RefCounted:
-	return main._vanguard

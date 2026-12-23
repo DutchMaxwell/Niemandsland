@@ -57,6 +57,7 @@ pub fn standing_dangerous(
 
 #[derive(Debug, Clone, Default)]
 pub struct DangerousArgs {
+    pub protection: Option<String>,
     pub dice: i64, pub unstable: bool, pub wreck: bool, pub cite: String,
     pub human_owner: bool, pub check_morale: bool, pub skip_hero: bool, pub ask_hero_morale: bool,
     /// `MoraleArgs::land` / `MoraleArgs::alloc` for the test the wounds trigger.
@@ -169,6 +170,7 @@ pub fn step_dangerous(
     }
     let (skip_gb, us, side) = (sim::skip_great_banner(Some("Dangerous terrain"), seams.rules_epoch), &statics[state.roster.profile[i]], state.player[i]);
     let name = us.name.clone();
+    let mut protection = None;
     let step = step_with(supplied, |tray| {
         let mut shot = ShootResult::default();
         if args.human_owner {
@@ -194,7 +196,9 @@ pub fn step_dangerous(
         shot.rolls.push(Roll { kind: "attack", count: dice, target: DANGEROUS_TARGET, faces, owner: name.clone() });
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
         let (mut wounds_landed, mut spent_regen_grant, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, false, None, None, None, None);
+        sim::offer_protection(state, i, "dangerous", seams.rules_epoch, args.protection.as_deref(), tray);
         let (wounds, mut regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, Cover::Board(terrain), seams, tray, &mut shot);
+        protection = tray.feed().and_then(|f| f.free_choices.first().cloned());
         // Only the saves see the end of the move. Land casualties at the start so the
         // following attack can replay the full move, preserving any grants just spent.
         if owed && args.walked.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -249,6 +253,19 @@ pub fn step_dangerous(
         }
         (next, shot, wounds, wounds_landed, spent_regen_grant, regen_spent, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
+    // Speculative dice beyond the supplied prefix cannot open a question.
+    if let Some(c) = protection.filter(|_| !matches!(step, Step::Refused { .. })) {
+        if let Some((_, owner)) = c.reached.filter(|(at, _)| *at <= supplied.len()) {
+            if let Some(bad) = c.bad {
+                return DangerousStep::Refused(bad);
+            }
+            if c.answer.is_none() {
+                return DangerousStep::NeedChoice {
+                    id: c.id, options: c.hints, owner, wounds: 0, lines: c.lines, landings: c.landings,
+                };
+            }
+        }
+    }
     match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } => {
             let (spend_roles, keep_spell) = morale_face_spend(kind, skip_gb);

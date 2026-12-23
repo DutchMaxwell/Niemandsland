@@ -300,14 +300,16 @@ pub(crate) fn morale_root(state: &State, i: usize, seams: Seams) -> usize {
 /// G4R4 C-GRANTED-RANGE (`EPOCH_73_V36`, empty `reach_grants` below it) + CC-8b (`LiveMod.range_in`): the shooting reach
 /// bonus a LIVE grant ("Lust Boon" hands out Enhanced Lustbound, +8") or range spell ("Battle Rune" +6") adds on member
 /// `mi`, with the rule/spell name. A `range_in` spell stacks on top of the Royal Legion bonus (table: `spell_in + alias_in`).
-fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize) -> (f64, &'a str) {
+fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize, rules_epoch: u32) -> (f64, &'a str) {
+    let picked_only = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let live = us.reach_grants.iter().filter(|(n, _)| mods::granted(state, mi, n));
     let (grant, grant_name) = live.fold((0.0, ""), |best, (n, b)| if *b > best.0 { (*b, n.as_str()) } else { best });
     let (mut spell_in, mut spell_name) = (0.0, "");
     let mut range_buff_in = 0.0f64;
     for u in std::iter::once(mi).chain(state.attached_to[mi]).chain(state.attached[mi].iter().copied()) {
         for r in &state.buffs[u] {
-            if mods::matches(r, mods::Role::Range, false) {
+            // From 199 an attackers record lengthens the shot AT its unit (`attackers_range`), never its own.
+            if mods::matches(r, mods::Role::Range, false) && !(picked_only && r.attackers) {
                 spell_in += r.range_in as f64;
                 if spell_name.is_empty() {
                     spell_name = &r.name;
@@ -1282,19 +1284,20 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     }
     let backlash;
     let (attack, cast) = match source {
-        WoundSource::Terrain if def.regen_named && !def.groups_valid() =>
-            return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot),
-        WoundSource::Terrain => return crate::dice::regen_batch(wounds, 0, &def, &us.name, tray, &mut shot.rolls),
+        WoundSource::Terrain => ("dangerous", None),
         WoundSource::Weapon => ("hazardous", None),
         WoundSource::Spell(seq) => { backlash = format!("backlash{seq}"); (backlash.as_str(), Some(seq)) },
     };
     // Automatic play has no choice record. Later groups still share the first use.
-    let covered = shot.hazardous_protected.contains(&(host, cast));
+    let covered = source != WoundSource::Terrain && shot.hazardous_protected.contains(&(host, cast));
     def = with_protection(statics, state, host, attack, tray, def, covered);
+    if source == WoundSource::Terrain && def.regen_named && def.regen_feat == 0 && !def.groups_valid() {
+        return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot);
+    }
     let (left, rolled) = crate::dice::ignore_with_protection(wounds, 0, 0, &def, &us.name, tray, &mut shot.rolls);
     if rolled && !covered {
         finish_protection(statics, state, host, true, epoch, &def, tray);
-        shot.hazardous_protected.push((host, cast));
+        if source != WoundSource::Terrain { shot.hazardous_protected.push((host, cast)); }
     }
     left
 }
@@ -1802,7 +1805,9 @@ fn land_blast_spill(
     neighbours: &[usize], (d, mod_d): (f64, f64), melee: bool, wiper: usize, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
 ) -> Vec<(usize, i64, i64)> {
     let mut hit: Vec<(usize, i64, i64)> = Vec::new();
+    let protection = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     for (j, &nj) in neighbours.iter().enumerate() {
+        let mut covered = false;
         for s in spill {
             let h = s.hits.get(j).copied().unwrap_or(0);
             let Some((mi, _, att)) = parts.get(s.shooter) else { continue };
@@ -1820,7 +1825,13 @@ fn land_blast_spill(
             // Blast ignores cover, and so does every hit it spills; the skip says itself once, naming Blast.
             (p.ignores_cover, p.cover_rule) = (true, "Blast".into());
             let un = &statics[next.roster.profile[nj]];
-            let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(un, next, nj), statics, next, nj, false, seams.rules_epoch), statics, next, nj, seams), seams.rules_epoch);
+            let defense = if protection {
+                let attack = if melee { "melee" } else { "shoot" };
+                protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered)
+            } else {
+                ctx_live(ctx_of(un, next, nj), statics, next, nj, false, seams.rules_epoch)
+            };
+            let mut def = with_modifier_sum(with_cond_ap_state(defense, statics, next, nj, seams), seams.rules_epoch);
             stamp_blast_models(&mut def, next, nj, seams);
             def.side = next.player[nj];
             let owner = statics[next.roster.profile[*mi]].name.as_str();
@@ -1835,6 +1846,10 @@ fn land_blast_spill(
                 seams.tray_exact,
                 &|_| (false, false, "trooper".into(), 0, None), &|_, _| None, None, None, &[], tray,
             );
+            if protection && r.protection_rolled && !covered {
+                finish_protection(statics, next, nj, true, seams.rules_epoch, &def, tray);
+                covered = true;
+            }
             let before = (morale_alive(next, nj, seams), morale_wounds_left(next, nj, seams));
             let target_alive_before = combined_alive(next, nj, seams);
             let deadly: i64 = r.deadly_groups.iter().map(|d| d.0).sum();
@@ -3030,9 +3045,10 @@ pub(crate) fn tray_strafing(
         mods::spend_mark_vs(next, target, "Bane Mark");
     }
     let phantom = r.scourge_wounds;
+    let def_incoming = r.caused > 0;
     let w = shot.absorb(r);
     let members: Vec<usize> = parts.iter().map(|(b, _, _, _)| *b).collect();
-    land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
+    let att_incoming = land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
     let before = chain_snapshot(next, target, tray);   // the landing the step API hands the table
     if !seams.tray_exact {
         land_pool_wounds(next, target, w, false, seams, &mut shot.log);
@@ -3052,6 +3068,14 @@ pub(crate) fn tray_strafing(
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
     say_scourge(tray, next.player[target], &shot.log[log_from..]);
     credit_wipe(statics, next, si, target, target_alive_before, seams, shot, tray);
+    // `EPOCH_199_MARK_GRANTS`: a strafe attacks as if shooting, so it uses up what a volley uses up, on both sides.
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let blow = Blow { from_in: d, wounded: att_incoming > 0, ..Default::default() };
+        for &b in members.iter().filter(|&&b| b != si).chain(std::iter::once(&si)) {
+            spend_att_wounded(statics, next, b, blow, seams.rules_epoch);
+        }
+        spend_def_wounded(statics, next, target, Blow { wounded: def_incoming, ..blow }, seams.rules_epoch);
+    }
     if trigger {
         land_morale_for(next, statics, target, false, true, None, seams, tray, shot, Some(d), None);
     }
@@ -3149,6 +3173,11 @@ pub const REPOSITION_PICK_RANGE_IN: f64 = 6.0;
 /// instead, a param this resolver does not read — see the PR's needs-primitive
 /// list). Hardcode, not a param read: the grant record carries the NAME only.
 pub const INCREASED_SHOOTING_RANGE_MARK_IN: f64 = 6.0;
+
+/// Extra reach for whoever shoots `ti`: the spells' attackers records (`mods::attackers_range`), nothing below 199.
+fn spell_reach_vs(state: &State, ti: usize, rules_epoch: u32) -> (f64, &str) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { mods::attackers_range(state, ti) } else { (0.0, "") }
+}
 /// "...which may immediately move by up to 9\"" (mechanics param
 /// `reposition_in: 9.0`).
 pub const REPOSITION_MOVE_IN: f32 = 9.0;
@@ -3675,18 +3704,19 @@ pub(crate) fn offer_protection(state: &State, ti: usize, attack: &str, epoch: u3
 fn protection_defense(
     statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
 ) -> Ctx {
-    protection_defense_for(statics, state, ti, attack, matches!(attack, "melee" | "self_destruct"), epoch, tray)
+    protection_defense_for(statics, state, ti, attack, matches!(attack, "melee" | "self_destruct"), epoch, tray, false)
 }
 
 /// Roll Protection Feat after Regeneration and before Self-Repair. Its owner can decline it.
+#[allow(clippy::too_many_arguments)]
 fn protection_defense_for(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray, covered: bool,
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let def = ctx_live(base, statics, state, ti, melee, epoch);
-    with_protection(statics, state, ti, attack, tray, def, false)
+    with_protection(statics, state, ti, attack, tray, def, covered)
 }
 
 fn with_protection(
@@ -3777,7 +3807,8 @@ fn spend_att_wounded(statics: &[UnitStatic], state: &mut State, att: usize, blow
     let att_had = [Some(att), state.attached_to[att]].into_iter().flatten()
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
     mods::spend_once_except(state, att, att_roles, melee, |r| {
-        (v36 && (mods::keep_regen(r, att_wounded) || mods::attacked_only_grant(r))) || (marks && mods::terrain_once_mark(r)) || lent(r)
+        (v36 && (mods::keep_regen(r, att_wounded) || mods::attacked_only_grant(r))) || (marks && mods::terrain_once_mark(r))
+            || (rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && mods::matches(r, mods::Role::RangeVs, melee)) || lent(r)
     });
     if v36 && att_wounded && att_had {
         trace_rule("regen-grant", "Regeneration Buff", &format!("spent by a wounding exchange (unit {att})"));
@@ -3793,8 +3824,12 @@ fn spend_def_wounded(statics: &[UnitStatic], state: &mut State, def: usize, blow
     let def_had = [Some(def), state.attached_to[def]].into_iter().flatten()
         .any(|u| state.buffs[u].iter().any(mods::is_regen_grant));
     mods::spend_once_except(state, def, &def_roles, melee, |r| {
-        (v36 && mods::keep_regen(r, def_incoming)) || (marks && mods::terrain_once_mark(r)) || lent(r)
+        (v36 && mods::keep_regen(r, def_incoming)) || (marks && mods::terrain_once_mark(r))
+            || (rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && &*r.grants_rule == "Unwieldy") || lent(r) // Unwieldy waits for its bearer's own charge
     });
+    if !melee && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        mods::spend_once(state, def, &[mods::Role::RangeVs], melee);
+    }
     if v36 && def_incoming && def_had {
         trace_rule("regen-grant", "Regeneration Buff", &format!("spent by a wounding exchange (unit {def})"));
     }
@@ -5379,7 +5414,7 @@ fn has_shoot_target(statics: &[UnitStatic], state: &State, arty: usize, seams: S
                 .map(|p| sight_reach_for(p.range as f64 + p.reach_bonus_in, state.aircraft[e], &def, p.unstoppable || granted, seams.rules_epoch))
                 .fold(0.0_f64, f64::max)
         } else { sight_reach_in(max_range, state.aircraft[e], &def) };
-        if reach <= 0.0 || geom::dist_in(&state.positions[arty], &state.positions[e]) > reach {
+        if reach <= 0.0 || geom::dist_in(&state.positions[arty], &state.positions[e]) > reach + range_on_target(state, e, seams.rules_epoch) {
             continue;
         }
         if indirect || (rule_sight(state, board, arty, e, seams) && crate::regiment::front_arc_open(state, arty, e, seams.rules_epoch)) {
@@ -5399,6 +5434,15 @@ fn say_front_arc(statics: &[UnitStatic], state: &State, mi: usize, ti: usize, se
     shot.log.push(line);
 }
 
+/// `EPOCH_199_MARK_GRANTS`: the inches the target hands whoever shoots it, the range mark's and a spell's, added after its cut.
+fn range_on_target(state: &State, ti: usize, rules_epoch: u32) -> f64 {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return 0.0;
+    }
+    let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+    mark + spell_reach_vs(state, ti, rules_epoch).0
+}
+
 /// `EPOCH_85_INDIRECT_GATE` (table twin `_solo_pick_overlay_target`, whose per-shot sight count ignores LOS for a weapon's own Indirect;
 /// rules 3.6 SHO-01a: a Hold not kept loses the waiver where the entry says so): a living chain member's Indirect weapon that waives the
 /// sight test and reaches the target (base-edge gap against its reach) makes the target a legal pick, seen or not. `sighted_profiles_of`
@@ -5412,7 +5456,8 @@ fn indirect_waives_gate(statics: &[UnitStatic], state: &State, si: usize, ti: us
         let gap = chain_gap_in(state, ti, seams, |t| range_gap_in(state, &state.positions[m], m, t));
         um.shoot.iter().any(|p| {
             p.indirect && p.indirect_ignores_los.unwrap_or(true) && !(p.indirect_los_needs_hold && !held)
-                && gap <= sight_reach_for(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m).0), state.aircraft[ti], def, p.unstoppable || granted, seams.rules_epoch)
+                && gap <= sight_reach_for(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m, seams.rules_epoch).0), state.aircraft[ti], def, p.unstoppable || granted, seams.rules_epoch)
+                    + range_on_target(state, ti, seams.rules_epoch)
         })
     })
 }
@@ -5428,13 +5473,14 @@ fn cut_out_of_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
         return false;
     }
     let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+    let mark = mark + spell_reach_vs(state, ti, seams.rules_epoch).0;
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
     !chain.filter(|&m| state.alive[m] > 0).any(|m| {
         let um = &statics[state.roster.profile[m]];
         let granted = shooting_unstoppable_granted(statics, state, m, Some(ti), seams.rules_epoch);
         let gap = gap(m);
         um.shoot.iter().any(|p| p.range > 0
-            && sight_reach_for(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m).0), air, def, p.unstoppable || granted, seams.rules_epoch) + mark >= gap)
+            && sight_reach_for(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m, seams.rules_epoch).0), air, def, p.unstoppable || granted, seams.rules_epoch) + mark >= gap)
     })
 }
 
@@ -5444,12 +5490,13 @@ fn cut_reach_record(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
     let def = &sight_def(statics, state, ti, seams.rules_epoch);
     let air = state.aircraft[ti] && seams.sighting;
     let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+    let mark = mark + spell_reach_vs(state, ti, seams.rules_epoch).0;
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
     let (mut best, mut cut_air, mut cut_shroud) = (0.0_f64, air, def.ranged_shrouding);
     let unstop_on = rule_on(seams.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS);
     for m in chain.filter(|&m| state.alive[m] > 0) {
         let (um, granted) = (&statics[state.roster.profile[m]], shooting_unstoppable_granted(statics, state, m, Some(ti), seams.rules_epoch));
-        let gr = granted_reach(um, state, m).0;
+        let gr = granted_reach(um, state, m, seams.rules_epoch).0;
         for p in um.shoot.iter().filter(|p| p.range > 0) {
             let unstop = unstop_on && (p.unstoppable || granted);
             let r = sight_reach_for(p.range as f64 + p.reach_bonus_in.max(gr), air, def, unstop, seams.rules_epoch) + mark;
@@ -7300,6 +7347,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     };
     c.bane_grant = rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Bane when Shooting");
     c.bane_melee_grant = melee && grants && crate::buff_grants::bane_in_melee(state, i, rules_epoch);
+    // `EPOCH_199_MARK_GRANTS`: a spell that hands the unit plain Bane (Magical Surge, in melee).
+    c.bane_spell_grant = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && grants
+        && mods::granted_for_phase(state, i, "Bane", melee);
     c.unpredictable = c.unpredictable || (grants && mods::granted(state, i, "Unpredictable Fighter"));
     c.guarded = c.guarded || (grants && mods::granted(state, i, "Guarded"));
     c.melee_evasion = c.melee_evasion || (grants && mods::granted(state, i, "Melee Evasion"));
@@ -7489,6 +7539,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         } else {
             0.0
         };
+        c.range_spell_in = spell_reach_vs(state, i, rules_epoch).0;
     }
     // Wave 3 — the Shielded-family coverage legs (main.gd:5506-5525's
     // save-time read, granted half), gated on `EPOCH_6_TABLE_RULES` (frozen
@@ -7660,6 +7711,21 @@ pub fn ctx_live_vs(
         mods::granted_vs(state, target, "Shred")
     };
     c.bane_mark_grant = rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) && mods::marked_vs(state, target, "Bane Mark");
+    // `EPOCH_199_MARK_GRANTS`: what a spell on the picked unit hands whoever attacks it.
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        c.bane_spell_grant = c.bane_spell_grant || mods::granted_vs_for_phase(state, target, "Bane", melee);
+        if melee {
+            c.unpredictable = c.unpredictable || mods::granted_vs(state, target, "Unpredictable Fighter");
+            if !c.pierce_melee_grant && mods::granted_vs(state, target, "Piercing Fighter") {
+                (c.pierce_melee_grant, c.pierce_melee_from) = (true, "Piercing Fighter");
+            }
+        } else if mods::granted_vs(state, target, "Unpredictable Shooter") {
+            c.unpredictable_shooting = true;
+            if c.unpredictable_name.is_empty() {
+                c.unpredictable_name = "Unpredictable Shooter";
+            }
+        }
+    }
     if rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         c.slayer_grant = c.slayer_grant || mods::granted_vs(state, target, "Slayer");
     }
@@ -9301,7 +9367,7 @@ pub fn member_profiles_of(
             // and indexes the folded list through `keep`.
             if melee {
                 sc.attacks.push(a);
-            } else if (p.range as f64) + p.reach_bonus_in.max(granted_reach(um, state, mi).0) >= d && !spent {
+            } else if (p.range as f64) + p.reach_bonus_in.max(granted_reach(um, state, mi, seams.rules_epoch).0) >= d && !spent {
                 let idx = sc.fold.len();
                 sc.keep.push(idx);
                 sc.attacks.push(a);
@@ -9506,7 +9572,10 @@ pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti:
     if let Some(si) = si {
         let us = &statics[state.roster.profile[si]];
         let royal = if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) { us.royal_legion_range_in } else { 0.0 };
-        out.bonus_in = royal.max(granted_reach(us, state, si).0);
+        out.bonus_in = royal.max(granted_reach(us, state, si, rules_epoch).0);
+    }
+    if let Some(ti) = ti {
+        out.bonus_in += spell_reach_vs(state, ti, rules_epoch).0;
     }
     let raw_range = range_in;
     let range_in = if with_bonus { range_in + out.bonus_in } else { range_in };
@@ -9522,7 +9591,7 @@ pub fn shoot_reach(statics: &[UnitStatic], state: &State, si: Option<usize>, ti:
             } else {
                 let (mut best_unstop, mut any_gun, mut all_unstop) = (0.0_f64, false, true);
                 for m in std::iter::once(si).chain(state.attached[si].iter().copied()).filter(|&m| state.alive[m] > 0) {
-                    let (um, gr) = (&statics[state.roster.profile[m]], granted_reach(&statics[state.roster.profile[m]], state, m).0);
+                    let (um, gr) = (&statics[state.roster.profile[m]], granted_reach(&statics[state.roster.profile[m]], state, m, rules_epoch).0);
                     for p in um.shoot.iter().filter(|p| p.range > 0) {
                         (any_gun, all_unstop) = (true, all_unstop && p.unstoppable);
                         if p.unstoppable && (p.range as f64) <= raw_range + 1e-6 {
@@ -9879,11 +9948,12 @@ fn sighted_profiles_of(
     } else {
         0.0
     };
-    let granted = granted_reach(us, state, mi).0;
+    let spell_vs = spell_reach_vs(state, ti, sc.rules_epoch).0;
+    let granted = granted_reach(us, state, mi, sc.rules_epoch).0;
     let mut share = None;
     if rule_on(sc.rules_epoch, EPOCH_89_SHARED_BEARERS) {
         let keep_pre: Vec<usize> = us.shoot.iter().enumerate()
-            .filter(|(_, p)| (p.range as f64) + p.reach_bonus_in.max(granted) + mark_range >= d)
+            .filter(|(_, p)| (p.range as f64) + p.reach_bonus_in.max(granted) + mark_range + spell_vs >= d)
             .map(|(i, _)| i).collect();
         share = BearerShare::new(&us.shoot, &keep_pre, sc.rules_epoch);
     }
@@ -9892,12 +9962,12 @@ fn sighted_profiles_of(
     let arc = crate::regiment::shooting_arc(state, mi, sc.rules_epoch);
     for (i, p) in guided_shoot.as_deref().unwrap_or(&us.shoot).iter().enumerate() {
         let bonus = p.reach_bonus_in.max(granted);
-        if (p.range as f64) + bonus + mark_range < d {
+        if (p.range as f64) + bonus + mark_range + spell_vs < d {
             continue;
         }
         sc.keep.push(i);
         let unstop = p.unstoppable || granted_unstop;
-        let printed = p.range as f64 + bonus + mark_range;
+        let printed = p.range as f64 + bonus + mark_range + spell_vs;
         let reach = sight_reach_for(printed, state.aircraft[ti], def, unstop, sc.rules_epoch);
         // Indirect (GF v3.5.1) "may target enemies that are not in line of
         // sight as if in line of sight": the range gate stays, the sight test
@@ -17487,6 +17557,7 @@ fn resolve_with(
                                     if hero_own_gap && dm < g.d {
                                         // Rules-must-log: the hero's own gap kept a weapon the host's gap would have dropped.
                                         let mark = if mods::granted_vs(&next, g.ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+                                        let mark = mark + spell_reach_vs(&next, g.ti, seams.rules_epoch).0;
                                         for p in msc.keep.iter().map(|&k| &um.shoot[k]).filter(|p| p.range as f64 + p.reach_bonus_in + mark < g.d) {
                                             let line = format!("Shooting Range: {} fires {} from its own base, {dm:.1}\" away", um.name, p.name);
                                             say_rule(tray, "shooting_range", next.player[si], || line.clone());
@@ -17494,9 +17565,15 @@ fn resolve_with(
                                         }
                                     }
                                     // G4R4 C-GRANTED-RANGE: a live spell grant's reach kept a weapon the static reach would drop.
-                                    let (granted, granted_rule) = granted_reach(um, &next, mi);
+                                    let (granted, granted_rule) = granted_reach(um, &next, mi, seams.rules_epoch);
                                     for _ in msc.keep.iter().map(|&k| &um.shoot[k]).filter(|p| granted > 0.0 && (p.range as f64) + p.reach_bonus_in < dm) {
                                         let line = format!("{granted_rule}: {} gains +{granted:.0}\" reach on {}", um.name, ut_g.name);
+                                        say_rule(tray, "granted_range", next.player[si], || line.clone());
+                                        shot.log.push(line);
+                                    }
+                                    let (extra, spell) = spell_reach_vs(&next, g.ti, seams.rules_epoch);
+                                    for _ in msc.keep.iter().map(|&k| &um.shoot[k]).filter(|p| extra > 0.0 && (p.range as f64) + p.reach_bonus_in.max(granted) < dm) {
+                                        let line = format!("{spell}: {} gains +{extra:.0}\" reach on {}", um.name, ut_g.name);
                                         say_rule(tray, "granted_range", next.player[si], || line.clone());
                                         shot.log.push(line);
                                     }
@@ -17504,11 +17581,11 @@ fn resolve_with(
                                         // Shooting Range: the target's joined hero put a weapon in reach that its host's gap alone would drop.
                                         let granted_unstop = shooting_unstoppable_granted(statics, &next, mi, Some(g.ti), seams.rules_epoch);
                                         for p in msc.keep.iter().map(|&k| &um.shoot[k]) {
-                                            let printed = p.range as f64 + p.reach_bonus_in.max(granted_reach(um, &next, mi).0);
+                                            let printed = p.range as f64 + p.reach_bonus_in.max(granted_reach(um, &next, mi, seams.rules_epoch).0);
                                             let unstop = rule_on(seams.rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS)
                                                 && (p.unstoppable || granted_unstop);
                                             let shrunk = if def.ranged_shrouding && !unstop { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
-                                            if (dm..host_gap).contains(&(shrunk + def.range_mark_in)) {
+                                            if (dm..host_gap).contains(&(shrunk + def.range_mark_in + def.range_spell_in)) {
                                                 let line = format!("Shooting Range: {} fires {} - range is measured to the nearest model of {} ({dm:.1}\" away)", um.name, p.name, ut_g.name);
                                                 say_rule(tray, "shooting_range", next.player[si], || line.clone());
                                                 shot.log.push(line);
@@ -17577,7 +17654,7 @@ fn resolve_with(
                                 att.held = kind == HOLD;
                                 att.member_gap_in = hero_own_gap.then_some(dm);
                                 att.side = next.player[mi];
-                                att.granted_reach_in = granted_reach(um, &next, mi).0;
+                                att.granted_reach_in = granted_reach(um, &next, mi, seams.rules_epoch).0;
                                 parts.push((mi, msc, att));
                             }
                             // FEAT PR 2 — the deferred stamp: the unspent
@@ -18604,7 +18681,7 @@ pub(crate) fn tray_effect_hits(
     if hits <= 0 {
         return (shot, 0, false);
     }
-    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray);
+    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray, false);
     let res = crate::dice::resolve_breath_attack_with_tray(hits, ap, &def, &ut.name, tray);
     if def.protection_choice.is_some() {
         finish_protection(statics, next, ti, res.caused > 0, seams.rules_epoch, &def, tray);

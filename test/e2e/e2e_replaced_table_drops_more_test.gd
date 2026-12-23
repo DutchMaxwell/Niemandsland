@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 ## A table that is loaded over or cleared also takes the computer's peeked unit and the Vanguard placement with it. Real: the main scene, the Load dialog's hand-over, the menu's Clear Table.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SAVE := "user://replaced_table_more.nml"
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const BOTH := [["load"], ["clear"]]
@@ -37,16 +38,20 @@ func test_the_rapid_ambush_beat_ends_with_its_table(how: String, test_parameters
 	var foe := _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.get_name() == "Foe")[0] as GameUnit
 	foe.unit_properties["special_rules"] = ["Piercing Growth"]
 	foe.unit_properties["faction_folder"] = "alien_hives"   # the gf book that prints the Growth rules
-	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
 	_t.main.opr_army_manager.current_round = 1
 	var held := _t.unit("gf", 2, "Reserve", 1, 3, 60.0, 0.0, {}, ["Ambush", "Rapid Ambush"])
 	held.unit_properties["ambush_reserve"] = true
 	_t.main.solo_controller.ambush_reserve.append(held)
+	for model: ModelInstance in held.models:
+		model.node.reparent(_t.main.object_manager)
+		model.node.add_to_group("selectable")
+		model.node.add_to_group("opr_unit")
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
 	SoloHarness.instant(_t.main, false)
 	SoloHarness.fast(_t.main, false)   # the printed pause: two seconds
-	SoloHarness.set_growth_owed(_t.main)
+	ReplacedTable.set_growth_owed(_t.main)
 	var said := _t.lines.size()
-	SoloHarness.rapid_ambush_round_one(_t.main)
+	ReplacedTable.rapid_ambush_round_one(_t.main)
 	var until := Time.get_ticks_msec() + 10000
 	while not "\n".join(_t.lines.slice(said)).contains("AI Ambush:") and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
@@ -56,13 +61,17 @@ func test_the_rapid_ambush_beat_ends_with_its_table(how: String, test_parameters
 	var marked: Array = _t.main.opr_army_manager.get_all_game_units().filter(
 		func(u: GameUnit) -> bool: return int(u.unit_properties.get("growth_piercing_growth", 0)) != 0)
 	assert_array(marked).override_failure_message("the old opening still sweeps the new table: %s" % [_t.lines.slice(said)]).is_empty()
+	var lines: Array = _t.lines.slice(said)
+	var after := lines.slice(lines.find("NACHTMAHR (Erlkönig)"))
+	assert_array(after.filter(func(l: String) -> bool: return l.begins_with("Rapid Ambush"))) \
+		.override_failure_message("the old beat speaks on the new table: %s" % [lines]).is_empty()
 
 
 func _drop(how: String) -> void:
 	if how == "load":
 		await SoloHarness.load_file(_t.main, SAVE)
 	else:
-		SoloHarness.clear_table(_t.main)
+		ReplacedTable.clear_table(_t.main)
 	await E2EBoot.settle(get_tree())
 
 
@@ -75,6 +84,6 @@ func test_the_peeked_unit_ends_with_its_table(how: String, test_parameters := BO
 
 func test_the_vanguard_placement_ends_with_its_table(how: String, test_parameters := BOTH) -> void:
 	await _table()
-	var old := SoloHarness.vanguard(_t.main)
+	var old := ReplacedTable.vanguard(_t.main)
 	await _drop(how)
-	assert_bool(SoloHarness.vanguard(_t.main) == old).override_failure_message("the old placement stays").is_false()
+	assert_bool(ReplacedTable.vanguard(_t.main) == old).override_failure_message("the old placement stays").is_false()
