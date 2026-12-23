@@ -13291,39 +13291,37 @@ fn tray_spell_damage(
     let phantom = out.scourge_wounds;
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
-    let landed = if let Some((u, pslot)) = model_pick {
+    let mut model_landed = None;
+    if let Some((u, pslot)) = model_pick {
         let d_sum: i64 = std::mem::take(&mut shot.deadly_groups).into_iter().map(|(post, gx)| post * gx).sum();
         shot.deadly_lines.clear();
-        let took = land_spell_model_wounds(state, (u, pslot), w + d_sum, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot);
-        land_chain_report_inline(statics, state, tray, ti, before, 0);
-        took
-    } else {
-        let deadly: i64 = shot.deadly_groups.iter().map(|d| d.0).sum();
-        let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
-        let mut alloc = if seams.tray_exact { open_alloc_id(state, ti, &alloc_id, (w, deadly), tray) } else { None };
-        let mut deadly_dealt = 0;
-        let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
-        for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
-            let (mut dealt, mut forced) = (0, 0);
-            for (post, gx) in groups.by_ref().take(n) {
-                let d = land_deadly_group(state, ti, post, gx, seams, &mut alloc, &mut forced);
-                shot.log.push(format!("Deadly({gx}): {post} unsaved ×{gx}, no carry-over → {d} wounds dealt"));
-                dealt += d;
-            }
-            deadly_dealt += dealt;
-            let s = |n: i64| if n == 1 { "" } else { "s" };
-            if dealt > 0 {
-                say_rule(tray, "deadly", caster_side, || format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", s(dealt)));
-                if forced > 0 {
-                    say_rule(tray, "deadly", caster_side, || deadly_assignment_line(dx, forced));
-                }
+        model_landed = Some(land_spell_model_wounds(state, (u, pslot), w + d_sum, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
+    }
+    let w = if model_landed.is_some() { 0 } else { w };
+    let deadly: i64 = shot.deadly_groups.iter().map(|d| d.0).sum();
+    let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
+    let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, deadly), tray) } else { None };
+    let mut deadly_dealt = 0;
+    let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
+    for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
+        let (mut dealt, mut forced) = (0, 0);
+        for (post, gx) in groups.by_ref().take(n) {
+            let d = land_deadly_group(state, ti, post, gx, seams, &mut alloc, &mut forced);
+            shot.log.push(format!("Deadly({gx}): {post} unsaved ×{gx}, no carry-over → {d} wounds dealt"));
+            dealt += d;
+        }
+        deadly_dealt += dealt;
+        let s = |n: i64| if n == 1 { "" } else { "s" };
+        if dealt > 0 {
+            say_rule(tray, "deadly", caster_side, || format!("Deadly({dx}): {unsaved} unsaved ×{dx}, no carry-over → {dealt} wound{} dealt ({weapon})", s(dealt)));
+            if forced > 0 {
+                say_rule(tray, "deadly", caster_side, || deadly_assignment_line(dx, forced));
             }
         }
-        let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
-        land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log);
-        land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
-        w + deadly_dealt
-    };
+    }
+    let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
+    if model_landed.is_none() { land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log); }
+    land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
     spend_protection_feat(statics, state, pu, def_incoming, seams.rules_epoch);
     if trigger_ones > 0 && hazardous {
         let per_one = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -13337,6 +13335,7 @@ fn tray_spell_damage(
         spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{rs} of 1 — {} takes {self_wounds} wound{ws}",
             spell.name, statics[state.roster.profile[host]].name));
     }
+    let landed = model_landed.unwrap_or(w + deadly_dealt);
     // CC-8a (O2) + K2 W1 (Scourge): morale runs right after that target's spell damage, carrying the spell's name as its
     // cause (Banner does not apply) and tagging the morale dice onto the spell leg (`spell_morale`); Scourge phantom wounds
     // feed the trigger via `scourge_morale_trigger`.
