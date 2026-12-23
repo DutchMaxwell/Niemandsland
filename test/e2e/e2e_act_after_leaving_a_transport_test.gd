@@ -10,9 +10,15 @@ var _t: SkirmishTable
 var _squad: GameUnit
 var _seer: GameUnit
 var _foe: GameUnit
+var _enforced: bool
+
+
+func before_test() -> void:
+	_enforced = GraphicsSettings.enforce_movement_limit
 
 
 func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _enforced
 	if _t != null:
 		_t.teardown()
 	_t = null
@@ -86,3 +92,16 @@ func test_the_end_leaves_the_unit_where_it_left() -> void:
 	await _t.end(_squad)
 	assert_array([_x(_seer), _x(_squad)]).override_failure_message(_said()).is_equal(at)
 	assert_bool(_squad.is_activated).is_true()
+
+
+## With "Enforce" off the player may drag the unit once more: the walked path starts where it left its transport, so the way from the
+## tray is no ground it crossed.
+func test_a_drag_after_the_exit_starts_where_the_unit_left() -> void:
+	await _leave("gf", "H")
+	GraphicsSettings.enforce_movement_limit = false
+	var node := (_seer.models[0] as ModelInstance).node
+	var from := Vector2(node.global_position.x, node.global_position.z)
+	await _t.walk(_seer, 3.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(Vector2(node.global_position.x, node.global_position.z).distance_to(from) / SkirmishTable.INCH).is_equal_approx(3.0, 0.3)
+	var path: PackedVector2Array = CoreActivation.session_trails(_t.main, _seer, {}, true)[0]
+	assert_float(path[0].distance_to(from) / SkirmishTable.INCH).override_failure_message("%s, left at %s" % [path, from]).is_less(0.1)
