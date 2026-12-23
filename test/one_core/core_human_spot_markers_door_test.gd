@@ -157,7 +157,7 @@ func test_a_player_decides_whether_a_tag_token_is_removed() -> void:
 				assert_array(lines).contains(["%s: no marker removed (2 stay)" % tag[2]])
 		SoloHarness.instant(_main, false)   # the owner's answer: the Spotter's dialog, one token at most
 		var out := {}
-		var answer := func() -> void: out["option"] = await _main._solo_choice_local(att, id, ["0", "1"])
+		var answer := func() -> void: out["option"] = await SoloHarness.choice_local(_main, att, id, ["0", "1"])
 		answer.call()
 		var card: PromptCard = null
 		for _i in 300:
