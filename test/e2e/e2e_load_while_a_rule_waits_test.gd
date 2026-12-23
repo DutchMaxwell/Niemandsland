@@ -116,7 +116,7 @@ func test_a_rule_that_waits_for_the_guest_ends_with_its_table(rule: String, asks
 	assert_array(late).override_failure_message("the loaded game is asked for the old rule: %s\n%s" % [late, said]).is_empty()
 	assert_bool(done[0]).override_failure_message("the old rule still runs\n" + said).is_true()
 	assert_dict(_state(_unit("Mine"))).override_failure_message("the loaded unit is not as saved: %s\n%s" % [_state(_unit("Mine")), said]).is_equal(saved)
-	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was loaded anew")).size()) \
+	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 		.override_failure_message(said).is_equal(1)
 
 
@@ -150,5 +150,5 @@ func test_a_reanimation_that_waits_for_its_player_ends_with_its_table() -> void:
 	var said := "\n".join(_t.lines.slice(before_load))
 	assert_bool(done[0]).override_failure_message("the old rule still runs\n" + said).is_true()
 	assert_dict(_state(_unit("Mine"))).override_failure_message("the loaded unit is not as saved: %s\n%s" % [_state(_unit("Mine")), said]).is_equal(saved)
-	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was loaded anew")).size()) \
+	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 		.override_failure_message(said).is_equal(1)

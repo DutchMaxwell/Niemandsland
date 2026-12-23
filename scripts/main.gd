@@ -2357,7 +2357,8 @@ func _solo_alternation_ready(gu: GameUnit) -> bool:
 ## objectives, then advance the round (or end the game after SOLO_GAME_ROUNDS).
 func _solo_after_activation() -> void:
 	_solo_clear_announce(_solo_live_announce)   # leak sweep (the AI's set only): an aborted await path leaves rings behind
-	if _solo_game_finished or solo_controller == null or _solo_ai_busy or not _solo_alternation_active():
+	# A cleared table has no round to end: the cut action of the old one comes through here.
+	if _solo_game_finished or solo_controller == null or _solo_ai_busy or not _solo_alternation_active() or opr_army_manager.game_units.is_empty():
 		return
 	if not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty():
 		return
@@ -7688,8 +7689,9 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
 	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": roll_kind,
 		"count": count, "target": target, "purpose": purpose, "ask": ask})
+	# "gone": the table it was asked about is, so nothing is rolled or said.
 	if not bool(reply.get("done", false)):
-		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
+		return [] if reply.get("gone", false) else await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT, "%s rolled their %s" % [owner_name, what], true)
 	return reply.get("faces", [])
@@ -7759,6 +7761,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
+		if reply.get("gone", false):
+			return ""
 	if id.begins_with("feat:"):
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no answer from %s - %s is kept for later" % [
 			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id)], true)
@@ -12907,8 +12911,8 @@ func _on_clear_all() -> void:
 
 
 func _do_clear_all() -> void:
+	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
 	object_manager.clear_all_objects()
-	_solo_deploy_fsm = {}
 	if terrain_overlay != null:
 		terrain_overlay.clear_scout_phase_overlay()
 	sync_scout_phase_overlay()
@@ -16177,6 +16181,9 @@ func _on_load_replacing_table() -> void:
 	_solo_deploy_fsm = {}
 	_solo_deploy_ui_hide()
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
+	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table
+	_new_board_asked = {}   # and a late yes must lay no board over the new one,
+	_cancel_rules_proposal()   # nor switch it to Automatic
 
 
 ## Load completed callback
@@ -16572,6 +16579,7 @@ func _end_play_on_replaced_table() -> void:
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
 	_close_own_questions()
+	_owner_requests_instance().release()
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)

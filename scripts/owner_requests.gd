@@ -134,6 +134,7 @@ func release(peer: int = 0) -> void:
 		if peer == 0 or target == peer:
 			if not bool(waiter.get("done", false)) and not bool(waiter.get("aborted", false)):
 				waiter["aborted"] = true
+				waiter["gone"] = peer == 0   # every request at once: the table itself is gone
 				_send_cancelled(int(req), target)
 
 

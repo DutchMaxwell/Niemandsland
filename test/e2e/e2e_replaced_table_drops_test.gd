@@ -83,22 +83,42 @@ func test_a_rules_proposal_ends_with_its_table(how: String, test_parameters := B
 	assert_bool(SoloHarness.rules_proposal_pending(_t.main)).override_failure_message("a late yes would switch this table").is_false()
 
 
-## The computer's charge waits on this table when it is cleared: one line says it was cut, and nothing of it follows.
-func test_clear_table_ends_a_computer_charge() -> void:
-	await _table("S")
-	assert_bool(await _t.start(_unit("Mine"))).is_true()
-	await _t.end(_unit("Mine"))
-	var until := Time.get_ticks_msec() + 20000
-	while _t.count("Foe charges Mine") == 0 and Time.get_ticks_msec() < until:
+## The computer's action waits for its player's answer when the table is cleared: the question goes, one line says why the
+## action was cut, and nothing of it follows.
+@warning_ignore("unused_parameter")
+func test_clear_table_ends_a_computer_action_that_waits(action: String, test_parameters := [["shot"], ["charge"], ["card"]]) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 6.0 if action == "charge" else 14.0, 0.0,
+		{"name": "Weapon", "range_in": 0 if action == "charge" else 24, "attacks": 8, "count": 1, "rules": []})
+	foe.unit_properties["quality"] = 2
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0, {}, ["Versatile Defense"] if action == "card" else [])
+	mine.unit_properties["defense"] = 6
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.fast(_t.main)
+	SoloHarness.auto_saves(_t.main)
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	var open := func() -> bool: return _card("Versatile Defense") != null if action == "card" else SoloHarness.model_pick_open(_t.main)
+	var until := Time.get_ticks_msec() + 30000
+	while not open.call() and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
-	assert_int(_t.count("Foe charges Mine")).override_failure_message(_said()).is_equal(1)
+	assert_bool(open.call()).override_failure_message("the player is asked: %s" % [_t.lines]).is_true()
 	var said := _t.lines.size()
 	await _drop("clear")
-	for _i in 180:
+	until = Time.get_ticks_msec() + 2000
+	while Time.get_ticks_msec() < until:
 		await get_tree().process_frame
+	assert_bool(open.call()).override_failure_message("the old question stands on the cleared table").is_false()
 	var after: Array = _t.lines.slice(said)
 	assert_array(after).override_failure_message("after Clear Table: %s" % [after]) \
-		.contains_exactly(["Foe's action is cut short and has no effect: the table was cleared"])
+		.contains_exactly(["Foe's action is cut short and has no effect: the table was replaced"])
+
+
+func _card(title: String) -> PromptCard:
+	for card in _t.main.find_children("*", "PromptCard", false, false):
+		if (card as PromptCard).title == title and not card.is_queued_for_deletion():
+			return card
+	return null
 
 
 ## Online the guest is asked for its saves when the table goes: the released question ends in silence.

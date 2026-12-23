@@ -6463,10 +6463,10 @@ static func note_exit(gu: GameUnit, transport: GameUnit) -> void:
 	(_sessions[gu.unit_id]["transcript"] as Array).append({"t": "exited"})
 
 
-## A load replaced the table while `unit`'s action or rule waited. This table only: the old one says nothing to the host any more.
+## A load or Clear Table replaced the table while `unit`'s action or rule waited. This table only: the old one says nothing to the host any more.
 static func _say_cut(main, unit: GameUnit) -> void:
 	if main.battle_log != null:
-		main.battle_log.log_event(BattleLog.Category.GENERAL, "%s's action is cut short and has no effect: the table was loaded anew" % unit.get_name())
+		main.battle_log.log_event(BattleLog.Category.GENERAL, "%s's action is cut short and has no effect: the table was replaced" % unit.get_name())
 
 
 ## Closes every open session, and the next capture sends the game header again (a loaded game's units are not the
@@ -7007,7 +7007,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
 		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
 		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
-		if faces.is_empty():
+		if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
 			if session.is_empty(): core.release(h)
 			_hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
@@ -7144,7 +7144,7 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 		var what := "Surprise Attack hits: %d+" % tgt if kind == "surprise" else "%s (%d+) vs Surprise Attack" % [kind.capitalize(), tgt]
 		var faces: Array = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
 			{"label": main._roller_label(roller), "what": what})
-		if faces.is_empty():
+		if faces.is_empty() and _tables == table_no:
 			core.release(h); hold.call("empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
 	if str(r.get("step", "")) != "done":
