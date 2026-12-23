@@ -326,6 +326,7 @@ var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
 var second_wind_wait: Dictionary = {}        # the guest seat the host waits on for Second Wind (SecondWindPrompt)
 var _ambush_turn_timeout_s := 120.0         # 3.4b: tests shorten it; play never does
+var _ambush_turn_waited_s := 0.0            # the time the open question has had; asked again, it starts anew
 var solo_panel_box: VBoxContainer = null     # left-panel "Solo" section (per-army AI toggles)
 var rules_panel_box: VBoxContainer = null    # left-panel "Rules" section (the Rules automation switch)
 var solo_mission_option: OptionButton = null # left-panel Mission picker (MissionCatalog + "Duel (no mission)")
@@ -3743,10 +3744,10 @@ func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": slot}, peer)
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for P%d — Ambush (round %d)" % [slot, round_number], true)
-			var waited := 0.0
-			while not bool(_ambush_turn_waiters.get(slot, false)) and waited < _ambush_turn_timeout_s:
+			_ambush_turn_waited_s = 0.0
+			while not bool(_ambush_turn_waiters.get(slot, false)) and _ambush_turn_waited_s < _ambush_turn_timeout_s:
 				await get_tree().create_timer(0.1).timeout
-				waited += 0.1
+				_ambush_turn_waited_s += 0.1
 			var answered := bool(_ambush_turn_waiters.get(slot, false))
 			_ambush_turn_waiters.erase(slot)
 			if not answered:
@@ -15004,6 +15005,10 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	network_manager.sync_rulers_to_peer(peer_id)
 	if keep_agreed:
 		network_manager.send_command("restore_rules_automation", {}, peer_id)
+		for slot: int in _ambush_turn_waiters:   # its open arrival question went with the table this push replaced
+			if not _ambush_turn_waiters[slot] and _solo_peer_for_slot(slot) == peer_id:
+				network_manager.send_command("request_ambush_turn", {"round": opr_army_manager.current_round, "slot": slot}, peer_id)
+				_ambush_turn_waited_s = 0.0
 	if _rules_start_question_due():
 		_ask_rules_start_question()
 
@@ -16255,6 +16260,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		if _online_turn_room() and _turn_is_host() and payload is Dictionary:
 			_do_next_round(int((payload as Dictionary).get("round", 0)))
 	elif type == "request_ambush_turn" and payload is Dictionary:
+		await save_manager.restore_settled()   # asked again on a rejoin: the host's table is still being built here
 		# 3.4b: the host asked THIS machine (the owner) to run its own Ambush prompt; the bare call
 		# starts the coroutine, which answers with ambush_turn_done when done.
 		_online_ambush_owner_turn(payload)
