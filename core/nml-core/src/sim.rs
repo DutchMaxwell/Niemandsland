@@ -3070,7 +3070,9 @@ pub(crate) fn tray_strafing(
     } else { None };
     for &(post, dx) in std::mem::take(&mut shot.deadly_groups).iter() {
         let dl = land_deadly_group(next, target, post, dx, seams, &mut alloc, &mut 0);
-        shot.log.push(format!("Deadly({dx}): {post} unsaved ×{dx}, no carry-over → {dl} wounds dealt"));
+        let line = format!("Deadly({dx}): {post} unsaved ×{dx}, no carry-over → {dl} wounds dealt");
+        if strike_choices { say_rule(tray, "deadly", side, || line.clone()); }
+        shot.log.push(line);
     }
     if seams.tray_exact {
         let w = alloc.as_mut().map_or(w, |a| land_pool_picked(next, target, w, a, tray, seams.rules_epoch));
