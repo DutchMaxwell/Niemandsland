@@ -217,3 +217,59 @@ fn a_declined_live_grant_writes_one_log_line() {
     let stderr = run_trace_child("majority");
     assert_eq!(decline_lines(&stderr), 0, "majority: no decline line:\n{stderr}");
 }
+
+/// RED: from epoch 73 on the live "most models" fold read this rule by name, so a unit that carries it without Angelic
+/// Blessing got the ignore back below 199. A game recorded before must keep what the unit's own profile says.
+#[test]
+fn a_carried_enhanced_angelic_blessing_changes_no_live_reading_below_199() {
+    for system in ["gf", "gff", "aof", "aofs"] {
+        for (host, hero) in [(vec!["Enhanced Angelic Blessing"], "Hero"), (vec!["Enhanced Angelic Blessing (spell)"], "Enhanced Angelic Blessing (spell)")] {
+            for epoch in [181, GATE - 1] {
+                let fx = fixture(system, &host, &[hero], epoch);
+                let (own, now) = (fx.statics[0].ctx, live(&fx, epoch));
+                assert_eq!((now.regeneration, regen_tuple(&now)), (own.regeneration, regen_tuple(&own)), "{system} at {epoch}: {host:?}, hero {hero}");
+            }
+        }
+    }
+    let fx = fixture("aof", &["Enhanced Angelic Blessing"], &["Hero"], GATE);
+    assert!(live(&fx, GATE).regeneration, "from 199 most models are enough");
+}
+
+fn ignore_reading(c: &Ctx) -> String {
+    format!("{:?} {:?} {:?} {:?} {:?}", regen_tuple(c), c.regen_groups, c.regen_names, c.regen_gated, c.regen_open_name)
+}
+
+/// The names with a distance gate hold this rule without a gate on the epoch. That is harmless: its row before 199 has no
+/// target to ignore a wound on, so beside the unit's other rules the borrowed form says nothing. From 199 it opens the gate.
+#[test]
+fn a_borrowed_enhanced_angelic_blessing_reads_like_angelic_blessing_alone_below_199() {
+    for system in ["aof", "aofs"] {
+        for own in [&["Angelic Blessing"][..], &["Angelic Blessing", "Regeneration"]] {
+            let read = |borrowed: bool, epoch| {
+                let mut rules = own.to_vec();
+                if borrowed { rules.push("Enhanced Angelic Blessing (spell)"); }
+                ignore_reading(&fixture(system, &rules, &rules, epoch).statics[0].ctx)
+            };
+            for epoch in [181, GATE - 1] {
+                assert_eq!(read(true, epoch), read(false, epoch), "{system} at {epoch}: {own:?}");
+            }
+            assert_ne!(read(true, GATE), read(false, GATE), "{system} from 199: {own:?}");
+        }
+    }
+}
+
+/// RED: a unit whose gate is off kept its "unmoved" flag before 199; no die reads it without a gate, but a recorded game
+/// rebuilds the same reading.
+#[test]
+fn the_unmoved_flag_without_a_gate_is_kept_below_199() {
+    for system in ["gf", "gff"] {
+        let read = |epoch| {
+            let text = FIXTURE.replace("SYSTEM", system).replace("kingdom_of_angels", "knight_brothers")
+                .replace("HOST_RULES", &rules_json(&["Knightborn", "Enhanced Knightborn"])).replace("HERO_RULES", "[]").replace("HERO_RULE", "[]");
+            let header = read_act_header(&text).expect("fixture header parses");
+            let c = UnitStatic::build_for(&mut Registries::new(&repo_root()), &header.profiles.list[0], epoch).ctx;
+            (c.regen_gate_over_in, c.regen_gate_charge_in, c.regen_gate_unmoved)
+        };
+        assert_eq!([read(181), read(GATE - 1), read(GATE)], [(0.0, 0.0, true), (0.0, 0.0, true), (0.0, 0.0, false)], "{system}");
+    }
+}

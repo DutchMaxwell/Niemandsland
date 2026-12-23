@@ -209,3 +209,14 @@ fn no_answer_keeps_the_automatic_piercing_tag_pick() {
     assert_eq!((state.piercing_tag_markers[2], state.piercing_tag_markers[3]), (1, 1), "auto spread over the two enemies");
     assert!(state.piercing_tag_used[0]);
 }
+
+#[test]
+fn book_199_city_runners_place_the_rated_tag_once() {
+    let (mut st, mut statics) = tag_line(0);
+    // Move the friendly model out of the firing line. The book requires sight.
+    st.positions[1][0] = [0.0, 0.0, 5.0 * IN2M];
+    statics[0] = firefight_books::carrier("city_runners", &["Precision Tag(2)"], &[], 199);
+    let ActStep::Done { state, .. } = run_on(&st, &statics, Some("b")) else { panic!("tag activation {:?}", statics[0].utility_buffs) };
+    assert_eq!(state.tag_markers[2], 2);
+    assert_eq!(state.precision_used[0], ["Precision Tag"]);
+}

@@ -73,18 +73,23 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
 /// `aircraft_landing` along `heading` (XZ) for `move_in` inches inside the table's `half_m` (world metres), judged by the
 /// same legality checker as `unit_move_of`, in the same answer shape. An Aircraft ignores terrain while stopping, so no
 /// tier floor is answered (`heights` empty) and each trail is the model's straight start-end pair.
+#[allow(clippy::too_many_arguments)]
 pub fn aircraft_move_of(state: &State, t: &Terrain, unit: &str, heading: [f32; 2], move_in: f64, half_m: [f64; 2],
-    rules_epoch: u32) -> VarDictionary {
+    rules_epoch: u32, mut bases: Vec<nml_core::combat::ContactBase>) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     if !move_in.is_finite() || move_in < 0.0 {
         return not_ok("move_in must be a finite nonnegative number of inches");
     }
-    let land = nml_core::mv::step::aircraft_landing(state, si, heading, move_in, half_m);
+    let live = nml_core::acts::rule_on(rules_epoch, nml_core::acts::EPOCH_199_MARK_GRANTS);
+    let land = nml_core::mv::step::aircraft_landing(state, si, heading, move_in, half_m, live.then_some(&bases));
+    if live {
+        for (b, p) in bases.iter_mut().zip(&land.end) { b.at = nml_core::geom::to_f64(*p); }
+        if bases.len() != land.end.len() || !nml_core::mv::step::aircraft_on_board(&bases, half_m) {
+            return not_ok("Aircraft base crosses the table edge");
+        }
+    }
     let (kept, mut illegal) = legal::move_new_illegal(state, t, &land, false, false, rules_epoch);
-    // The run's table edge is the trails' own clamp (each model CENTRE stays `BOUNDS_MARGIN_M` inside `half_m`, its base
-    // radius unread), as the table landed it before the door: a large base may hang past the edge by up to its radius
-    // less that margin. Reading the base edge here would change live outcomes, so the checker's `off_board` is not the
-    // run's clause; every other clause stands.
+    // Aircraft use the exact turned bases above (legacy recordings used centres), not the generic bounding circle.
     illegal.retain(|i| !(i.kind == "off_board" && land.movers.iter().any(|m| m.unit == i.unit && m.model == i.model)));
     let mut d = answer(state, t, &land);
     let mut trails = VarArray::new();

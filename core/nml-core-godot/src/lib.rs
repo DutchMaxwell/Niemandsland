@@ -523,6 +523,37 @@ impl NmlCore {
         vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
     }
 
+    #[func]
+    fn instinctive_check(&mut self, h: i64, unit: GString, kind: i64, targets: PackedStringArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle"); };
+        let seams = self.seams_for_step();
+        let board = self.header.as_ref().map(|hd| &hd.terrain).filter(|t| t.is_valid());
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit"); };
+        let mut refused = VarDictionary::new();
+        for t in targets.as_slice() {
+            let tk = t.to_string();
+            if let Some(why) = state.roster.index.get(&tk).copied()
+                .and_then(|ti| nml_core::sim::instinctive_target_refusal(&slot.statics, state, board, si, kind, ti, seams))
+            {
+                refused.set(tk, why);
+            }
+        }
+        let declined = targets.is_empty()
+            .then(|| nml_core::sim::instinctive_declined_line(&slot.statics, state, board, si, seams)).flatten();
+        let (mk, mt) = targets.is_empty()
+            .then(|| nml_core::sim::instinctive_mandatory_attack(&slot.statics, state, board, si, seams)).flatten()
+            .map_or((-1i64, ""), |(k, e)| (k, state.key(e)));
+        let has_valid = if targets.is_empty() {
+            mk >= 0
+        } else {
+            nml_core::sim::instinctive_has_valid(&slot.statics, state, board, si, kind == nml_core::sim::CHARGE, seams)
+        };
+        vdict! { "ok" => true, "has_valid" => has_valid, "refused" => &refused,
+            "declined" => declined.unwrap_or_default(), "mandatory_kind" => mk, "mandatory_target" => mt }
+    }
+
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
     #[func]
     fn rush_blocks_shooting(&self, kind: i64) -> bool {
@@ -726,9 +757,22 @@ impl NmlCore {
         out
     }
 
+    /// The longest charge (inches) `unit` has on handle `h` against any living enemy, with `bounding_in` rolled inches: the
+    /// player's drag cap on Charge (`activation::charge_most`). 0.0 = unknown handle or unit, or no enemy.
+    #[func]
+    fn charge_most(&mut self, h: i64, unit: GString, bounding_in: f64) -> f64 {
+        let Some(i) = self.index(h) else { return 0.0 };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        slot.cap.state.roster.index.get(&unit.to_string()).map_or(0.0, |&si| nml_core::activation::charge_most(&slot.statics, &slot.cap.state, si, bounding_in, seams, terrain))
+    }
+
     /// One-core P3: the move check of one drop of `unit` on handle `h`. `drop` = `{"mode": int (1 Advance, 2 Rush, 3 Charge),
     /// "positions": PackedVector3Array, "trails": Array of PackedVector2Array (per model, world XZ metres; absent = none)}`.
     /// A regiment adds `"pose": {"anchor": Vector3, "facing": float}` and is checked as one block, mode 0 (Hold) included.
+    /// `"target"`: the enemy the player names for a Charge that already stands; the drop is held to the band against it.
     /// Returns `{"ok": true, "lines": [..]}` or `{"ok": false, "reason"}`; an overrun is refused when `enforce`, else accepted
     /// with one line. A dictionary, not more parameters: later steps add keys without changing the signature.
     #[func]
@@ -946,12 +990,22 @@ impl NmlCore {
     /// (XZ) for `move_in` inches inside the table's half extents `half_m` (world metres), checked by the door's legality
     /// checker; answers `movecall::aircraft_move_of` in `unit_move`'s shape (`ok` false = the table holds).
     #[func]
-    fn aircraft_move(&mut self, h: i64, unit: GString, heading: Vector2, move_in: f64, half_m: Vector2, rules_epoch: i64) -> VarDictionary {
+    #[allow(clippy::too_many_arguments)]
+    fn aircraft_move(&mut self, h: i64, unit: GString, heading: Vector2, move_in: f64, half_m: Vector2, rules_epoch: i64,
+        rows: PackedFloat64Array) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         movecall::aircraft_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), [heading.x, heading.y],
-            move_in, [half_m.x as f64, half_m.y as f64], u32::try_from(rules_epoch).unwrap_or(0))
+            move_in, [half_m.x as f64, half_m.y as f64], u32::try_from(rules_epoch).unwrap_or(0), contact_bases(&rows, rules_epoch))
+    }
+
+    /// The fraction of a flight that fits, and the clearance at its requested end in metres.
+    #[func]
+    fn aircraft_lane(&self, rows: PackedFloat64Array, delta: Vector2, half: Vector2, rules_epoch: i64) -> Vector2 {
+        let (scale, margin) = nml_core::mv::step::aircraft_lane(&contact_bases(&rows, rules_epoch),
+            [delta.x, 0.0, delta.y], [half.x as f64, half.y as f64]);
+        Vector2::new(scale as f32, margin as f32)
     }
 
     /// DOOR (T25): whether `unit` may take an activation of its own on handle `h` at `rules_epoch` — the core's

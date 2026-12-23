@@ -439,14 +439,53 @@ pub fn aircraft_trails(starts: &[V3], heading: V2, move_in: f64, half_m: [f64; 2
     starts.iter().map(|&p| [p, geom::add(p, delta)]).collect()
 }
 
-/// The move door's Aircraft run (one-core-move MV-6): `aircraft_trails` for every mover of `u` (own models first, then
+/// Fraction of the straight run available to the whole formation and signed clearance (m)
+/// at the requested endpoint. Project each ellipse onto the table axes, including its turn.
+pub fn aircraft_lane(bases: &[crate::combat::ContactBase], delta: V3, half: [f64; 2]) -> (f64, f64) {
+    let (mut scale, mut margin) = (1.0_f64, f64::INFINITY);
+    for b in bases {
+        let [rx, rz] = match b.foot {
+            geom::Footprint::Round(r) => [r, r],
+            geom::Footprint::Oval { sx, sz, yaw } => {
+                let (s, c) = f64::from(yaw).sin_cos();
+                [(sx * c).hypot(sz * s), (sx * s).hypot(sz * c)]
+            }
+        };
+        for (i, limit) in [(0, half[0] - rx), (2, half[1] - rz)] {
+            let (p, d) = (b.at[i], f64::from(delta[i]));
+            margin = margin.min(limit - (p + d).abs());
+            if d != 0.0 { scale = scale.min((limit - p * d.signum()) / d.abs()); }
+        }
+    }
+    (scale.max(0.0), margin)
+}
+
+/// Allow a tenth of a micrometre for the rounding of an f32 landing.
+pub fn aircraft_on_board(bases: &[crate::combat::ContactBase], half: [f64; 2]) -> bool {
+    !bases.is_empty() && aircraft_lane(bases, [0.0; 3], half).1 >= -1e-7
+}
+
+pub(crate) fn aircraft_bases(state: &State, u: usize) -> Vec<crate::combat::ContactBase> {
+    movers_of(state, u).into_iter().map(|m| crate::combat::ContactBase {
+        at: state.positions[m.unit][m.model], foot: state.base_shape(m.unit).footprint(radius_of(state, m)),
+    }).collect()
+}
+
+/// Aircraft run with live bases from epoch 199, legacy `aircraft_trails` otherwise (own models first, then
 /// each attached hero's) as a `Landing` the legality checker can judge. `budget_in` is the mandatory length; `arc_in` the
 /// longest model shift; no climb, no Dangerous test (GF 3.6.1 p.2 Aircraft: ignores units and terrain while moving and
 /// stopping). `trails` stay empty: the door publishes each model's straight start-end pair itself.
-pub fn aircraft_landing(state: &State, u: usize, heading: V2, move_in: f64, half_m: [f64; 2]) -> Landing {
+pub fn aircraft_landing(state: &State, u: usize, heading: V2, move_in: f64, half_m: [f64; 2],
+    bases: Option<&[crate::combat::ContactBase]>) -> Landing {
     let movers = movers_of(state, u);
     let starts: Vec<V3> = movers.iter().map(|&m| pos_of(state, m)).collect();
-    let end: Vec<V3> = aircraft_trails(&starts, heading, move_in, half_m).into_iter().map(|[_, e]| e).collect();
+    let end: Vec<V3> = if let Some(bases) = bases {
+        let run = geom::mul(geom::mul([heading[0], 0.0, heading[1]], move_in), IN2M);
+        let delta = geom::mul(run, aircraft_lane(bases, run, half_m).0);
+        starts.iter().map(|&p| geom::add(p, delta)).collect()
+    } else {
+        aircraft_trails(&starts, heading, move_in, half_m).into_iter().map(|[_, e]| e).collect()
+    };
     let arc_in = starts.iter().zip(&end).map(|(&a, &b)| f64::from(geom::length(geom::sub(b, a))) / IN2M).fold(0.0, f64::max);
     Landing { sidestep_spent: false, shorten_covered: false, dangerous: vec![false; movers.len()], trails: Vec::new(),
         movers, end, budget_in: move_in, arc_in, climb_in: 0.0, call: None, charge_cut: false, notes: MoveNotes::default(), pose: None, hit: None }
@@ -866,6 +905,14 @@ pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<
 }
 
 impl Move<'_> {
+
+/// Wall clearance and unit spacing in planner inches, shared by planning and retracing.
+fn planner_spacing(&self) -> (f64, Vec<Zone>) {
+    let clearance = self.own_r_m / IN2M + super::CLEARANCE_EPS_IN;
+    let zones = spacing_zones(self.state, self.t, self.si, self.ci, self.own_r_m, self.rules_epoch);
+    (clearance, zones)
+}
+
     /// STANDALONE_SWEEP_A_2026-09-14, row `Difficult Terrain Debuff` — the
     /// FROZEN `EPOCH_27_TERRAIN_DEBUFF`: the granted "Difficult Terrain" the
     /// unit CARRIES caps its move the same way the p.11 cell consult does.
@@ -954,6 +1001,7 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
     } else {
         super::charge::charge_contact_slots(&mpos, &radii, &tgt_bases)
     };
+    let (clearance, zones) = self.planner_spacing();
     MoveCall {
         unit: state.key(si).to_string(),
         act: 0,
@@ -968,8 +1016,8 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
         board_in: board[0],
         opts: CallOpts {
             radii,
-            clearance: own_r_m / IN2M + super::CLEARANCE_EPS_IN,
-            zones: spacing_zones(state, t, si, ci, own_r_m, self.rules_epoch),
+            clearance,
+            zones,
             avoid_cells,
             avoid_fine,
             forbid_cells,
@@ -1667,6 +1715,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     let cap = self.allow_contact && rule_on(self.rules_epoch, EPOCH_77_CHARGE_CAP) && pre_gate.len() == planned.len();
     let mut charge_cut = false;
     let route = (!rule_on(self.rules_epoch, EPOCH_87_WALKED_DANGEROUS)).then(|| trails.clone()); // the count's trails
+    let mut edge_spacing = None;
     for (i, leg) in trails.iter_mut().enumerate() {
         let trail = if i < planned.len() {
             let (mut tr, mut end_p, boxed) = wall_true(leg, i, planned[i]);
@@ -1674,7 +1723,8 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
             // past band + contact epsilon slides back along pre-gate -> gated to the farthest end that still fits.
             let limit = if cap { self.charge_band_in(leg, radii_m.get(i).copied().unwrap_or(0.0), budget_in)
                 + crate::sim::BASE_CONTACT_EPSILON_IN - CHARGE_CAP_MARGIN_IN } else { f64::INFINITY };
-            if priced(&tr) > limit {
+            let cost = priced(&tr);
+            if cost > limit {
                 (tr, end_p, _) = wall_true(leg, i, pre_gate[i]);
                 let (mut lo, mut hi) = (0.0f64, 1.0f64);
                 for _ in 0..CHARGE_CAP_BISECT {
@@ -1686,6 +1736,44 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                 notes.charge_cut += 1;
             } else if end_p != planned[i] {
                 *(if boxed { &mut notes.container_cut } else { &mut notes.wall_kept }) += 1;
+            } else if !self.allow_contact && cost > budget_in + DOOR_BAND_SLACK_IN && tr.len() > 2
+                && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                // The outer grid cells can take the route past the placement margin.
+                // Keep both ends and bring the bends inside it too, so the final hop
+                // back to the gated end is paid for within the same band.
+                let edge = BOUNDS_MARGIN_M / IN2M;
+                let high = t.board_in().map(|side| (side - edge) as f32);
+                let mut bounded = tr.clone();
+                if bounded.last() != Some(&end_p) { bounded.push(end_p); }
+                let last = bounded.len() - 1;
+                let clamp = |p: V2| [p[0].clamp(edge as f32, high[0]), p[1].clamp(edge as f32, high[1])];
+                for (p, &prev) in bounded[1..last].iter_mut().zip(&tr) {
+                    let projected = clamp(*p);
+                    if projected == *p { continue; }
+                    // Meet the margin along the original approach. Moving the entire
+                    // leg inward can cut through a neighbour's spacing zone.
+                    if clamp(prev) == prev {
+                        let mut fraction = 1.0_f64;
+                        for axis in 0..2 {
+                            if projected[axis] != p[axis] {
+                                fraction = fraction.min((projected[axis] - prev[axis]) as f64
+                                    / (p[axis] - prev[axis]) as f64);
+                            }
+                        }
+                        *p = clamp(g2::lerp(prev, *p, fraction));
+                    } else {
+                        *p = projected;
+                    }
+                }
+                let r = radii_m.get(i).copied().unwrap_or(0.0);
+                let (clearance, zones) = edge_spacing.get_or_insert_with(|| self.planner_spacing());
+                let step = super::cost::StepOpts::new(*clearance, if self.through_units() { &[] } else { zones });
+                if priced(&bounded) <= budget_in
+                    && !bounded.windows(2).any(|s| super::cost::step_blocked(s[0], s[1], &walls, &step))
+                    && (self.ignores_difficult || budget_in <= DIFFICULT_MOVE_CAP_IN
+                        || !leg_crosses(&bounded, r, t, terrain::is_difficult)) {
+                    tr = bounded;
+                }
             }
             planned[i] = end_p;
             tr
@@ -2503,6 +2591,100 @@ pub(crate) mod tests {
             },
             ..Default::default()
         })
+    }
+
+    // The last grid column lies outside the placement margin. Replay an Advance
+    // and a bent Rush there, starting from the planner's paid route in inches.
+    fn edge_landing(t: &Terrain, band: f64, route: &[V2], rules_epoch: u32, other: Option<V2>) -> Landing {
+        let start = route[0];
+        let pos = t.from_inch(start, 0.0);
+        let mut units = vec![vec![pos]];
+        if let Some(centre) = other { units.push(vec![t.from_inch(centre, 0.0)]); }
+        let count = units.len();
+        let state = units_state(units, vec![vec![0.0125]; count], vec![vec![]; count]);
+        let goal = *route.last().unwrap();
+        let mv = Move {
+            rules_epoch, state: &state, t, si: 0, ci: None, movers: movers_of(&state, 0),
+            pos: vec![pos], goal: t.from_inch(goal, 0.0), own_r_m: DEFAULT_BASE_RADIUS_M,
+            avoid_dang: false, flying: false, traversal: false, ignores_difficult: false,
+            half: t.board_in().map(|side| side * IN2M / 2.0), fast_planner: true,
+            guard: crate::mv::FAST_PLANNER_GUARD, allow_contact: false, player: false,
+        };
+        mv.execute_from(band, false, &[0.0125], (band, vec![goal], vec![route.to_vec()], None))
+    }
+
+    fn check_board_edge(band: f64, route: &[V2]) {
+        let t = board(vec![]);
+        let start = route[0];
+        let land = |epoch| edge_landing(&t, band, route, epoch, None);
+        let old = land(crate::acts::EPOCH_198_GRANT_SCOPE);
+        assert!(old.arc_in > band + DOOR_BAND_SLACK_IN, "{band}: {}", old.arc_in);
+        let now = land(crate::acts::EPOCH_199_MARK_GRANTS);
+        assert_eq!(now.end, old.end);
+        let world = |p| crate::mv::gate::to_world_f32(p, t.board_in()).map(f64::from);
+        let path: Vec<_> = now.trails[0].iter().copied().map(world).collect();
+        assert_eq!(path[0], world(start));
+        assert_eq!(path.last(), Some(&[now.end[0][0] as f64, now.end[0][2] as f64]));
+        let walked = trail_walk_in_epoch(&path, &[], crate::acts::EPOCH_199_MARK_GRANTS).0;
+        assert!(walked <= band, "{band}: walked {walked} via {path:?}");
+        assert!(now.arc_in > g2::distance_to(start, *now.trails[0].last().unwrap()), "lost the bend");
+        assert!(now.arc_in <= band, "{band}: {}", now.arc_in);
+    }
+
+    #[test]
+    fn board_edge_return_hop_advance() {
+        check_board_edge(6.0, &[[2.0, 24.0], [0.5, 29.809475]]);
+    }
+
+    #[test]
+    fn board_edge_return_hop_bent_rush() {
+        check_board_edge(12.0, &[[2.0, 24.0], [0.5, 26.0], [0.5, 35.5]]);
+    }
+
+    #[test]
+    fn board_edge_return_hop_keeps_the_clear_approach_to_the_margin() {
+        let t = board(vec![]);
+        let route = &[[2.5, 24.0], [0.65, 29.7]];
+        let other = [3.98, 26.35];
+        let land = |epoch| edge_landing(&t, 6.0, route, epoch, Some(other));
+        let old = land(crate::acts::EPOCH_198_GRANT_SCOPE);
+        let now = land(crate::acts::EPOCH_199_MARK_GRANTS);
+        assert!(old.arc_in > 6.0 + DOOR_BAND_SLACK_IN);
+        assert_eq!(now.end, old.end);
+        assert!(now.arc_in <= 6.0, "{}", now.arc_in);
+        let radius = UNIT_SPACING_IN + (DEFAULT_BASE_RADIUS_M + 0.0125) / IN2M;
+        assert!(now.trails[0].windows(2).all(|s| !crate::mv::cost::zone_blocks(s[0], s[1], other, radius)));
+    }
+
+    fn check_edge_obstacle(t: &Terrain, other: Option<V2>) {
+        let route = &[[2.0, 24.0], [0.5, 26.0], [0.5, 35.5]];
+        let land = |epoch| edge_landing(t, 12.0, route, epoch, other);
+        let old = land(crate::acts::EPOCH_198_GRANT_SCOPE);
+        let now = land(crate::acts::EPOCH_199_MARK_GRANTS);
+        assert!(old.arc_in > 12.0 + DOOR_BAND_SLACK_IN);
+        assert_eq!(now.trails, old.trails);
+    }
+
+    #[test]
+    fn board_edge_return_hop_cannot_cut_through_a_wall() {
+        // The wall crosses the margin at y = 29 in, leaving the original route clear.
+        let t = board(vec![[[-35.3 * IN2M, 5.0 * IN2M], [-35.1 * IN2M, 5.0 * IN2M]]]);
+        check_edge_obstacle(&t, None);
+    }
+
+    #[test]
+    fn board_edge_return_hop_keeps_a_base_clear_of_a_parallel_wall() {
+        // The wall at x = 1.26 in stays 0.76 in from the outer lane. Moving the
+        // bend to the margin leaves only 0.47 in, less than a 25 mm base radius.
+        let t = board(vec![[[-34.74 * IN2M, 4.0 * IN2M], [-34.74 * IN2M, 8.0 * IN2M]]]);
+        check_edge_obstacle(&t, None);
+    }
+
+    #[test]
+    fn board_edge_return_hop_preserves_another_units_spacing() {
+        // Bases clear each other on both paths. Only the inward shift takes
+        // the edge-to-edge gap below one inch halfway along the long leg.
+        check_edge_obstacle(&board(vec![]), Some([2.7, 30.0]));
     }
 
     /// THE conversion the two wall sources disagree about. The act header writes

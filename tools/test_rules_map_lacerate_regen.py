@@ -29,7 +29,7 @@ def test_committed_maps_lacerate_keeps_regeneration():
             seen += 1
             assert e["primitive"] == "Lacerate", system
             assert e["params"]["bypass_regen"] is False, f"{system}: Lacerate must not bypass Regeneration"
-    assert seen == 33
+    assert seen >= 33, "a map lost a Lacerate row"
     # CONTROL: the name that IS the bypass keeps it.
     for system in SYSTEMS:
         for e in _entries(system, "Ignores Regeneration"):

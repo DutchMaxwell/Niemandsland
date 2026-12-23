@@ -13,11 +13,11 @@ impl Ctx {
 fn wounds(groups: &[Shooter<'_>], def: &Ctx, gap_in: f64, charging: bool, impacts: &[(i64, i64)]) -> f64 {
     let mut total = 0.0;
     for group in groups {
-        let att = Ctx { hit_mod: group.att.hit_mod + def.vs_hit_mod, ..*group.att };
+        let att = Ctx { hit_mod: group.att.hit_mod + def.vs_hit_mod, hit_minus: group.att.hit_minus + def.vs_hit_minus, ..*group.att };
         for (&i, &n) in group.keep.iter().zip(group.attacks) {
             let mut p = group.profiles[i].clone();
             p.unstoppable_ev = p.unstoppable || att.unstoppable_mark || (p.range > 0 && att.unstoppable_aura);
-            total += crate::combat::profile_ev(&p, n, &att, def, gap_in, charging);
+            total += crate::combat::profile_ev_with_regen(&p, n, &att, def, gap_in, charging, def.regeneration);
         }
     }
     let armor = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
@@ -35,7 +35,7 @@ pub(crate) fn pick(groups: &[Shooter<'_>], def: &Ctx, name: &str, gap_in: f64, c
         return None;
     }
     let save = Ctx { guarded_charge_over_in: crate::combat::charge_gate_in(def.rules_epoch), ..*def };
-    let evade = Ctx { guarded: false, vs_hit_mod: def.vs_hit_mod - 1, ..*def };
+    let evade = Ctx { guarded: false, vs_hit_mod: def.vs_hit_mod - 1, vs_hit_minus: def.vs_hit_minus - 1, ..*def };
     if let Some(guarded) = impact_save { return Some(if guarded { save } else { evade }); }
     let expected = |d: &Ctx| wounds(groups, d, gap_in, charging, impacts);
     let mut hit = expected(&save) - expected(&evade) > 1e-9;

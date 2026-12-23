@@ -59,3 +59,21 @@ fn one_pick_per_melee_strike() {
     assert_eq!(hits(&r), [4, 4], "{:?}", r.rolls);
     assert_eq!(r.log.iter().filter(|l| l.contains("Versatile Defense")).count(), 1);
 }
+
+/// RED: the picked -1 was taken for a negative bonus, so an Unstoppable weapon kept it. It ignores the -1 and keeps a +1 that
+/// stands on the target; the plain weapon beside it gets both.
+#[test]
+fn an_unstoppable_weapon_ignores_the_picked_penalty_and_keeps_a_bonus_on_the_target() {
+    for (bonus, want) in [(0, vec![4, 3]), (1, vec![3, 2])] {
+        let def = Ctx { vs_hit_mod: bonus, ..target(199) };
+        let gun = ShootProfile { ap: 4, ..rifle(8) };
+        let volley = shoot(&def, &[gun.clone(), ShootProfile { unstoppable: true, ..gun }], &[8, 8]);
+        assert_eq!(hits(&volley), want, "shot, bonus {bonus}: {:?}", volley.log);
+        let att = Ctx { rules_epoch: 199, ..shooter(3) };
+        let sword = ShootProfile { ap: 4, ..blade(8) };
+        let swords = [sword.clone(), ShootProfile { unstoppable: true, ..sword }];
+        let strikers = [Shooter { profiles: &swords, keep: &[0, 1], attacks: &[8, 8], att: &att, owner: "Striker" }];
+        let strike = resolve_melee_with_tray(&strikers, &def, "Guard", true, true, true, &mut Tray::seeded(3));
+        assert_eq!(hits(&strike), want, "strike, bonus {bonus}: {:?}", strike.log);
+    }
+}

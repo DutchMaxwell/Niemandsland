@@ -131,8 +131,9 @@
         "scripts/main.gd:_solo_sighted_count": "packs the two chains' position snapshot for the core door NmlSight.sighted (Who Can Shoot) and returns its count and sight pairs, decides nothing",
         "scripts/main.gd:_solo_sight_rows": "packs a unit chain's standing models as the snapshot rows NmlSight.sighted reads (sight_row, facing, chain place), decides nothing",
         "scripts/main.gd:_solo_los_answer": "packs every game unit's live facts (key, host, reserve flag, joined heroes) for the core door los_blockers and returns its answer (which units block a sight line, the endpoints' see-through chains); decides nothing",
-        "scripts/main.gd:_solo_validate_target": "asks the core doors shoot_verdict (the shoot leg) and melee_verdict (the melee leg) for the target verdict and words its answer as the refusal text; the alive reads are the core door combined_alive; decides nothing",
+        "scripts/main.gd:_solo_validate_target": "asks the core doors shoot_verdict (the shoot leg), melee_verdict and charge_target_refusal (the melee leg) for the target verdict and words its answer as the refusal text; the alive reads are the core door combined_alive; decides nothing",
         "scripts/solo/core_activation.gd:melee_verdict": "packs the two melee_gap measuring queries (the nearest pair within the epoch's vertical strike reach and the flat pair) for the core door melee_engage_verdict and returns its answer; decides nothing",
+        "scripts/solo/core_activation.gd:charge_target_refusal": "packs the open activation's Charge drop and the enemy the player names for the core door check_move and returns its refusal; decides nothing",
         "scripts/solo/solo_controller.gd:combined_alive": "packs AiEv.rules_view and returns the core door rules_combined_alive's living-model count; decides nothing"
       }
     },

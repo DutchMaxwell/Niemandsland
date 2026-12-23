@@ -1755,6 +1755,7 @@
 // fixtures every family shares stay here, in the module root.
 mod aircraft;
 mod shroud_sight_live;
+mod skirmish_books;
 mod skirmish_buff_targets;
 mod closest_base_utility;
 mod move_space;
@@ -1834,6 +1835,7 @@ mod grounded_speed;
 mod teleport;
 mod revive_spot;
 mod attack_markers_199;
+mod unstoppable_199;
 mod spot_markers_choice;
 mod spot_target_choice;
 mod tag_target_choice;
@@ -1844,6 +1846,7 @@ mod start_only;
 mod step_lines;
 mod hit_and_run_score;
 mod immobile;
+mod firefight_books;
 mod instinctive;
 mod limited_weapons;
 mod mark_beneficiary;

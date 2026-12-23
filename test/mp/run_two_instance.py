@@ -320,6 +320,7 @@ class Run:
         self.args = args
         self.run_dir = run_dir
         self.rules_online = False
+        self.second_wind = getattr(args, "second_wind_only", False)
         self.start_question = ""  # "yes" / "no": the host's rules-automation start question
         self.leave = ""  # "menu" = End Battle, "close" = the game window is closed
         self.silence = ""  # bug 4: "host" / "guest" = that peer's connection goes silent (stall proxy)
@@ -567,8 +568,39 @@ class Run:
             time.sleep(0.05)
         raise HarnessFailure("snapshots did not become quiescent within 5s")
 
+    def second_wind_scenario(self) -> None:
+        """Second Wind online: at the round's close the host is asked first, then the guest on its own screen; the guest's
+        choice is booked by the host and mirrored back, and the round goes on."""
+        carriers = ("mp2_sw_host", "mp2_sw_guest")
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        self.command_both("setup_second_wind")
+        self.wait_condition("both carriers on both tables", lambda s: all(self._unit(s, r, u) for r in s for u in carriers))
+        self.command("host", "second_wind_activate", {"unit": "mp2_sw_host", "slot": 1})
+        cards = lambda s: "cards=%r log=%r" % ({r: s[r].get("sw_card") for r in s}, s["host"].get("battle_log_tail", [])[-4:])
+        self.wait_condition("the host's seat is asked first",
+                            lambda s: "P1" in s["host"].get("sw_card", "") and not s["guest"].get("sw_card"), diagnostic=cards)
+        self.command("host", "second_wind_press", {"button": "Not this round"})
+        self.wait_condition("the guest is asked on its own screen",
+                            lambda s: "P2" in s["guest"].get("sw_card", ""), timeout=20, diagnostic=cards)
+        self.command("guest", "second_wind_press", {"button": "Retinue"})
+        states = self.wait_condition(
+            "the guest's carrier stands open and used on both tables, the round goes on",
+            lambda s: self.require_unit_value(s, "mp2_sw_guest", "activated", False)
+            and self.require_unit_value(s, "mp2_sw_guest", "second_wind_used", True)
+            and all(v.get("round") == 1 and v.get("turn") == 2 and not v.get("sw_card") for v in s.values()),
+            diagnostic=cards,
+        )
+        self.checkpoint("second-wind-taken", states)
+        print("[mp2] PASS second wind (host asked first, the guest took its second activation)")
+
     def scenario(self) -> None:
         self.scenario_deadline = time.monotonic() + self.args.timeout
+        if self.second_wind:
+            self.second_wind_scenario()
+            return
         if self.start_question:
             self._start_question_scenario()
             return
@@ -895,6 +927,9 @@ class Run:
         atomic_json(self.run_dir / f"{name}-after.json", {"name": f"{name}-after", **after})
         print(f"[mp2] PASS {name} ({expect}): round on both peers after {latency:.1f}s, ids {ids} kept")
 
+    def host_handshakes(self) -> int:
+        return sum("passed handshake" in line for line in self.clients["host"].lines)
+
     def link_cut_scenario(self) -> None:
         """Step 23 / test 5 on the laptop: the host's link is cut for LINK_CUT_S (the Windows host's
         WLAN off), then restored. Proven here, on the production code path: the host comes back with
@@ -934,6 +969,7 @@ class Run:
         )
         self.checkpoint("link-cut-pending", states)
         assert self.proxy is not None
+        handshakes = self.host_handshakes()
         started = time.monotonic()
         self.proxy.cut(LINK_CUT_S)
         print(f"[mp2] link-cut: host link cut for {LINK_CUT_S:.0f}s")
@@ -943,6 +979,10 @@ class Run:
             "the host rejoined with the owner prompt still open",
             lambda s: ("relay_reconnected" in [e.get("e") for e in s["host"].get("link_events", [])]
                        or "host_rejoined" in [e.get("e") for e in s["host"].get("link_events", [])])
+            # A host that rejoined still holds the guest's old seat until the relay flushes it: only the guest's new
+            # handshake says that the session stands again.
+            and ("relay_reconnected" in [e.get("e") for e in s["host"].get("link_events", [])]
+                 or self.host_handshakes() > handshakes)
             and s["host"].get("session_ready") and s["guest"].get("session_ready")
             and s["host"].get("save_prompt_visible") is True
             and s["guest"].get("remote_save_wounds", -1) == -1,
@@ -1654,6 +1694,12 @@ class Run:
             lambda s: all(v.get("round") == 2 for v in s.values()) and oc(s, "host", "checks_ok") == 1, diagnostic=diag))
         if any(oc(self.checkpoints[-1], r, "activation_mismatch") for r in ("host", "guest")):
             raise HarnessFailure(f"one-core: a mismatch on equal tables: {self.checkpoints[-1]['host']['one_core']}")
+        # the guest's unit rolled its Bounding inches at its start: one roll, the same number and the same line on both tables
+        rolls = [self._unit(self.checkpoints[-1], r, "mp2_oc_g1").get("bounding_roll") for r in ("host", "guest")]
+        said = [[t for t in self.checkpoints[-1][r].get("rolled_lines", []) if t.startswith("Wolfborn: ")] for r in ("host", "guest")]
+        if not rolls[0] or rolls[0] != rolls[1] or len(said[0]) != 1 or said[0] != said[1]:
+            raise HarnessFailure(f"one-core: the start roll differs: host {rolls[0]} {said[0]}, guest {rolls[1]} {said[1]}")
+        print(f"[mp2] PASS the guest's start roll reached the host: {said[0][0]}")
         turn = self.checkpoints[-1]["host"].get("turn")
         self.command("host", "plant_desync")
         self.command("guest", "resend_check")
@@ -1982,6 +2028,11 @@ def parse_args() -> argparse.Namespace:
         help="Run only the roll-off scenario: each player presses for their own die, host draws from the core, both agree.",
     )
     parser.add_argument(
+        "--second-wind-only",
+        action="store_true",
+        help="Run only the Second Wind scenario: the round-close ask on both screens, the guest's choice mirrored.",
+    )
+    parser.add_argument(
         "--mission-reserves-only",
         action="store_true",
         help="Run only the roles-mission scenario: the host rolls the mission reserves, the guest places the winner.",
@@ -2119,6 +2170,11 @@ def main() -> int:
         if args.ambush_redeploy_only:
             run_once(root / "ambush-redeploy-01", False, None, ambush_redeploy=True)
             print("[mp2] RESULT PASS: ambush re-deployment")
+            return 0
+        if args.second_wind_only:
+            for number in range(1, args.repeat + 1):
+                reference = run_once(root / f"second-wind-{number:02d}", False, reference)
+            print(f"[mp2] RESULT PASS: second wind ({args.repeat} run(s))")
             return 0
         if args.regiment_only:
             for number in range(1, args.repeat + 1):

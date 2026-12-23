@@ -14,7 +14,8 @@ const INCH := 0.0254
 ## The receive doors main connects in _ready ([signal of the manager, main's handler]) that the O seat rewires.
 const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_updated"],
 	["turn_state_received", "_on_turn_state_received"], ["command_received", "_on_network_command"],
-	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"]]
+	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
+	["player_disconnected", "_on_player_left"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
 static var pins: Array[int] = []
@@ -34,10 +35,16 @@ class WireNet extends "res://scripts/network_manager.gd":
 	var human_slots: Array = []   # the slots a human peer plays (their units are asked through the wire)
 	func slot_has_human_peer(slot: int) -> bool:
 		return human_slots.has(slot)
+	func _is_session_host() -> bool:   # asks the tree's multiplayer API too
+		return is_host
 	func get_my_peer_id() -> int:
 		return 1
 	func get_my_player_slot() -> int:
 		return 1
+	func push_roster_to_peer(_peer_id: int) -> void:   # both ask the tree's multiplayer API, and this net stands outside the tree
+		pass
+	func push_busy_state_to_peer(_peer_id: int) -> void:
+		pass
 
 
 var main: Node
@@ -385,8 +392,15 @@ func toast_shows(needle: String) -> bool:
 func seat_guest(timeout_s: float) -> void:
 	net.human_slots = [2]
 	net.peer_to_slot = {1: 1, 2: 2}
+	net.slot_to_peer = {1: 1, 2: 2}
 	net.connected_peers.assign([2])
 	main._owner_requests_instance().timeout_s = timeout_s
+
+
+## The guest's link closes: the manager's own handler frees the seat and tells the table.
+func guest_leaves() -> void:
+	net.human_slots = []
+	net._on_peer_disconnected(2)
 
 
 ## The guest's answer frame to the owner request `req`, through the host's command receive door.

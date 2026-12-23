@@ -57,7 +57,7 @@ pub fn side_ev(profiles: &[EvProfile], att: &Ctx, def: &Ctx, ranged: bool, dist_
 pub fn spell_modifier_delta(profiles: &[EvProfile], att: &Ctx, def: &Ctx, effect: &SpellEffect, ranged: bool, dist_in: f64, charging: bool) -> f64 {
     if profiles.is_empty() || (effect.scope == "melee" && ranged) || (effect.scope == "shooting" && !ranged) || (effect.scope == "charging" && !charging) { return 0.0; }
     let (mut att2, mut def2, mut changed) = (*att, *def, false);
-    if let Some(hm) = effect.hit_mod { att2.hit_mod += hm; changed = true; }
+    if let Some(hm) = effect.hit_mod { att2.add_hit_mod(hm); changed = true; }
     if let Some(dm) = effect.def_mod { def2.defense = modified_hit_target(def.defense, dm); changed = true; }
     let flag = grant_facet(&effect.grants_rule);
     let mut profiles2;

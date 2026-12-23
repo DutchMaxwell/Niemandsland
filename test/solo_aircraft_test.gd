@@ -316,7 +316,10 @@ func test_aircraft_trails_match_the_table_over_a_blocker_and_at_the_edge() -> vo
 		var node: Node3D = air.models[i].node
 		node.set_meta("network_id", i + 10)
 		node.rotation.y = 0.5
+	var live := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 198
 	sc._aircraft_move(air, heading, 30.0)
+	AiActRecorder.rules_epoch = live
 	var core := CoreActivation.rules_core()
 	assert_bool(core.has_method("aircraft_trails")).is_true()
 	if not core.has_method("aircraft_trails"):
@@ -380,12 +383,14 @@ func _overhang_in(at: Vector3, base: Array, half: Vector2) -> float:
 	return maxf(absf(at.x) + semi.x - half.x, absf(at.z) + semi.y - half.y) / IN2M
 
 
-## one-core-move MV-6, bit identity (no rules epoch): the move door's Aircraft run lands every model EXACTLY where the
+## one-core-move MV-6, bit identity through epoch 198: the move door's Aircraft run lands every model EXACTLY where the
 ## table's own straight move put it (`NmlCore.aircraft_trails` on the table's positions, heading and half extents), for
 ## every base the books give, on every table size the size chooser offers, over 20 headings from the centre and from
 ## starts that clamp at the X edge, at the Z edge and at both, with an enemy inside 1" of a landing (an Aircraft ignores
 ## units while stopping). Prints the largest overhang past the table edge the straight move leaves per base.
 func test_the_door_lands_the_aircraft_run_bit_identical_to_the_straight_trails() -> void:
+	var live := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 198
 	var core := CoreActivation.rules_core()
 	var cases := 0
 	var clamped := {"x": 0, "z": 0}
@@ -435,12 +440,15 @@ func test_the_door_lands_the_aircraft_run_bit_identical_to_the_straight_trails()
 	# the sweep reaches both edge clamps, so a half-extent or clamp mismatch cannot hide
 	assert_int(int(clamped["x"])).is_greater(100)
 	assert_int(int(clamped["z"])).is_greater(100)
+	AiActRecorder.rules_epoch = live
 
 
-## The reviewers' probes (PR review 21.12.): a 50 mm and a 100 mm Aircraft from the centre of a 4x4 table, where every
-## 30" run clamps (24" half width), land exactly at the straight move's clamped spot at the live epoch, base hanging
+## The reviewers' probes (PR review 21.12.): a 50 mm and a 100 mm Aircraft from the centre of a 4x4 table, where a due east
+## 30" run clamps (24" half width), land exactly at the straight move's clamped spot through epoch 198, base hanging
 ## 0.197" / 1.181" past the edge as before the door - not refused as off the board.
 func test_a_large_base_aircraft_lands_its_clamped_run_like_the_straight_move() -> void:
+	var live := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 198
 	var half := Vector2(4, 4) * 0.3048 * 0.5
 	for probe in [[50, 0.197], [100, 1.181]]:
 		var starts := PackedVector3Array([Vector3.ZERO])
@@ -452,6 +460,7 @@ func test_a_large_base_aircraft_lands_its_clamped_run_like_the_straight_move() -
 		assert_bool(air.models[0].node.global_position == want).override_failure_message("%d mm: %s vs %s" % [
 			probe[0], var_to_str(air.models[0].node.global_position), var_to_str(want)]).is_true()
 		assert_float(_overhang_in(want, [probe[0]], half)).is_equal_approx(float(probe[1]), 0.001)
+	AiActRecorder.rules_epoch = live
 
 
 ## A refused run ends the activation where the unit stands: no shot from the old spot (one hold line, no target).
@@ -495,3 +504,69 @@ func test_a_refused_aircraft_run_holds_the_unit_with_a_log_line() -> void:
 	assert_str(" ".join(PackedStringArray(sc.board_clamp_notes))).contains("Wing holds: the rules core refused the Aircraft run")
 	sc._aircraft_move(air, heading, 30.0)   # at the live epoch the same run lands on the enemy's spot
 	assert_vector(air.models[0].node.global_position).is_equal(landing)
+
+
+func test_aircraft_edge_uses_each_turned_oval_and_one_shared_translation() -> void:
+	var starts := [Vector3(-0.08, 0, 0), Vector3(0.08, 0, 0)]
+	var air := _with_base(_unit(2, starts, ["Aircraft"], "Wing"), [120, 92])
+	var sc := _controller([air])
+	air.models[1].node.rotation.y = PI / 4
+	assert_bool(sc._aircraft_move(air, Vector2.RIGHT, 30.0)).is_true()
+	var extent := sqrt((0.060 ** 2 + 0.046 ** 2) / 2)
+	for i in 2:
+		var end: Vector3 = air.models[i].node.global_position
+		assert_float(end.x).is_equal_approx(0.6096 - extent - (1 - i) * 0.16, 0.000001)
+		assert_vector(sc.last_move_paths[i].end).is_equal(end)
+	assert_int(sc.board_clamp_notes.size()).is_equal(1)
+	assert_str(" ".join(sc.board_clamp_notes)).contains("table edge")
+
+
+func test_aircraft_prefers_full_diagonal_and_only_shortens_when_none_fit() -> void:
+	var single := _with_base(_unit(2, [Vector3.ZERO], ["Aircraft"], "Solo"), [120, 92])
+	var solo := _controller([single])
+	var full := solo._act_aircraft(single, ActIntent.blank_report(single))
+	assert_bool(full.get("flight_logged", false)).is_false()
+	assert_float(single.models[0].node.global_position.length()).is_equal_approx(30 * IN2M, 0.000001)
+	assert_array(solo.board_clamp_notes).is_empty()
+	var wing := _with_base(_unit(2, [Vector3(-0.06, 0, 0), Vector3(0.06, 0, 0)], ["Aircraft"], "Wing"), [100])
+	var sc := _controller([wing])
+	var short_run := sc._act_aircraft(wing, ActIntent.blank_report(wing))
+	assert_bool(short_run.get("flight_logged", false)).is_true()
+	# Both diagonals fit equally far. The first of the 16 compass headings wins.
+	var end: Vector3 = wing.models[1].node.global_position
+	assert_float(end.x).is_equal_approx(0.6096 - 0.05, 0.000001)
+	assert_float(end.z).is_equal_approx(0.6096 - 0.05 - 0.06, 0.000001)
+	assert_int(sc.board_clamp_notes.size()).is_equal(1)
+
+
+## Same 1,760 combinations as the legacy sweep. Start both bases fully on the table.
+func test_live_aircraft_run_keeps_both_bases_inside_every_edge() -> void:
+	var cases := 0
+	for feet in [TableSizeDialog.FEET_4X4, TableSizeDialog.FEET_6X4]:
+		var table: SizedTable = auto_free(SizedTable.new())
+		table.table_size = feet
+		add_child(table)
+		table.add_to_group("table")
+		var half: Vector2 = feet * 0.3048 * 0.5
+		var origins := [Vector2.ZERO, Vector2(half.x - 0.14, 0), Vector2(0, 0.1 - half.y),
+			Vector2(0.14 - half.x, half.y - 0.12)]
+		for base in SWEEP_BASES:
+			var gap := float(base[0]) * 0.001 + 0.01
+			var air := _with_base(_unit(2, [Vector3.ZERO, Vector3.ZERO], ["Aircraft"], "Wing"), base)
+			var sc := _controller([air])
+			for o in origins:
+				for heading in _sweep_headings():
+					var start := Vector3(o.x - gap / 2, 0, o.y)
+					air.models[0].node.global_position = start
+					air.models[1].node.global_position = start + Vector3.RIGHT * gap
+					var r := CoreActivation.aircraft_move(sc, air, heading, 30.0)
+					assert_bool(r.ok).override_failure_message("%s at %s heading %s: %s" % [base, o, heading, r]).is_true()
+					var first: Vector3 = air.models[0].node.global_position
+					var second: Vector3 = air.models[1].node.global_position
+					assert_float(_overhang_in(first, base, half)).is_less(0.00001)
+					assert_float(_overhang_in(second, base, half)).is_less(0.00001)
+					assert_float((second - first).distance_to(Vector3.RIGHT * gap)).is_less(0.000001)
+					cases += 1
+		table.remove_from_group("table")
+		remove_child(table)
+	assert_int(cases).is_equal(1760)

@@ -84,6 +84,29 @@ use super::*;
         ("Enhanced Warbound Aura", "aof", "daemons_of_war", "Enhanced Warbound", true),
     ];
 
+    #[test]
+    fn book_199_high_elf_item_grants_shred_only_when_shooting() {
+        let tpl = AMBUSH_FAMILY_HEADER.replace(RIFLE_ONLY, RIFLE_AND_BLADE);
+        let header = read_act_header(&tpl).expect("carrier header");
+        let mut p = header.profiles.get("carrier").expect("carrier").clone();
+        p.faction_folder = "high_elf_fleets".into();
+        p.item_grants = vec!["Shred when Shooting Aura".into()];
+        for epoch in [198, 199] {
+            let item = UnitStatic::build_for(&mut Registries::new(&repo_root()), &p, epoch);
+            assert_eq!(item.shoot[0].shred || item.shoot[0].shred_alias, epoch == 199);
+            assert!(!item.melee[0].shred && !item.melee[0].shred_alias);
+        }
+    }
+
+    #[test]
+    fn book_199_high_elf_printed_aura_already_works_when_shooting() {
+        for epoch in [198, 199] {
+            let printed = aura_carrier("gf", "high_elf_fleets", &["Shred when Shooting Aura"], epoch);
+            assert!(printed.shoot[0].shred || printed.shoot[0].shred_alias);
+            assert!(!printed.melee[0].shred && !printed.melee[0].shred_alias);
+        }
+    }
+
     /// One Rifle+Blade carrier in `system/faction` printing `rules`, built
     /// through the REAL registry at `epoch` — the aura row's unit under test.
     fn aura_carrier(system: &str, faction: &str, rules: &[&str], epoch: u32) -> UnitStatic {
@@ -308,4 +331,39 @@ use super::*;
             }
         }
         assert_eq!(GRANT_ROWS.len() + 8, 41, "the ledger's full auras family: 33 grant + 8 direct");
+    }
+
+    fn aof_item_aura(faction: &str, aura: &str, epoch: u32) -> UnitStatic {
+        let header = read_act_header(AMBUSH_FAMILY_HEADER).expect("carrier header");
+        let mut p = header.profiles.get("carrier").expect("carrier").clone();
+        p.game_system = "aof".into();
+        p.faction_folder = faction.into();
+        p.item_grants = vec![aura.into()];
+        UnitStatic::build_for(&mut Registries::new(&repo_root()), &p, epoch)
+    }
+
+    #[test]
+    fn book_199_vampiric_undead_gain_fearless_from_the_item() {
+        for epoch in [198, 199] {
+            let item = aof_item_aura("vampiric_undead", "Fearless Aura", epoch);
+            assert_eq!(item.ctx.fearless, epoch == 199);
+        }
+    }
+
+    #[test]
+    fn book_199_saurians_ignore_wounds_on_five_from_the_item() {
+        for (epoch, target) in [(198, 0), (199, 5)] {
+            let item = aof_item_aura("saurians", "Regeneration Aura", epoch);
+            assert_eq!(item.ctx.regen_target, target);
+        }
+    }
+
+    #[test]
+    fn book_199_aof_auras_already_work_as_printed_unit_rules() {
+        for epoch in [198, 199] {
+            let undead = aura_carrier("aof", "vampiric_undead", &["Fearless Aura"], epoch);
+            assert!(undead.ctx.fearless);
+            let saurians = aura_carrier("aof", "saurians", &["Regeneration Aura"], epoch);
+            assert_eq!(saurians.ctx.regen_target, 5);
+        }
     }

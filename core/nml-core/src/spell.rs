@@ -488,7 +488,7 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
         unsaved += h * SIX_P;
     }
     // A1 (`EPOCH_72_PLAYTEST_RULES`): only Bane / Disintegrate bypass; below 72 Lacerate's `bane` did too.
-    if def.regeneration && !(f.ignores_regen || (f.bane && !def.playtest_rules)) {
+    if def.regeneration && def.regen_target_spell > 0 && !(f.ignores_regen || (f.bane && !def.playtest_rules)) {
         // Block B10 — the SPELL-wound leg reads the spell twin
         // (the table's `from_spell` flag in `unit::table_regen_target`): a whole-unit
         // Resistance carrier ignores on `ignore_target_spell` (2+), every

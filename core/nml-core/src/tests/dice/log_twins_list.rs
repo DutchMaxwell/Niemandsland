@@ -70,8 +70,6 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"Hit & Run: {} stays put - not every model in the"#, "other"),
     ("sim.rs", r#"Infiltrating Precision Strike: {} gets +1 to hit"#, "other"),
     ("sim.rs", r#"Morale: {unit} takes wounds at half strength or "#, "twin"),
-    ("sim.rs", r#"Piercing Target: +1 (Target) stands while {tn} l"#, "twin"),
-    ("sim.rs", r#"Piercing Target: +AP({tag_ap}) stands while {tn}"#, "twin"),
     ("sim.rs", r#"{grant}: +{rapid_mark_in:.0}\" charge reach agai"#, "other"),
     ("sim.rs", r#"Regenerative Strength: {} banks {} marker(s) for"#, "other"),
     ("sim.rs", r#"Regroup: {} starts out of coherency - its action"#, "other"),

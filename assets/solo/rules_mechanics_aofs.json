@@ -2464,6 +2464,17 @@
      "lost_if_bearer_killed": true
     }
    },
+   "Ravage": {
+    "primitive": "Ravage",
+    "rated": true,
+    "book_version": "3.6.1",
+    "params": {
+     "rating": "X",
+     "wound_target": 6,
+     "no_save": true
+    },
+    "since_epoch": 199
+   },
    "Repel Ambushers": {
     "primitive": "Repel Ambushers",
     "rated": false,
@@ -4167,6 +4178,16 @@
     },
     "since_epoch": 176
    },
+   "Instinctive": {
+    "primitive": "Instinctive",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "force_closest_target": true,
+     "hit_bonus": 1
+    },
+    "since_epoch": 199
+   },
    "Melee Evasion": {
     "primitive": "Melee Evasion",
     "rated": false,
@@ -4742,6 +4763,16 @@
      "hit_bonus": 1,
      "melee_only": true
     }
+   },
+   "Hazardous": {
+    "primitive": "Hazardous",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap": 4,
+     "self_wound_on_natural_hit_1": true
+    },
+    "since_epoch": 199
    },
    "Infiltrate": {
     "primitive": "Infiltrate",
@@ -5920,6 +5951,16 @@
    }
   },
   "hidden_syndicates": {
+   "Ambush Re-Deployment": {
+    "primitive": "Ambush",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "re_reserve": true,
+     "uses_per_game": 1
+    },
+    "since_epoch": 199
+   },
    "Counter-Attack": {
     "primitive": "Counter",
     "rated": false,
@@ -6697,6 +6738,15 @@
     "primitive": "Unpredictable Fighter",
     "rated": false,
     "book_version": "3.5.3"
+   },
+   "Vanguard": {
+    "primitive": "Vanguard",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "place_in": 9.0
+    },
+    "since_epoch": 199
    }
   },
   "human_empire": {
@@ -9448,6 +9498,18 @@
       "lost_if_bearer_killed": true
      }
     }
+   },
+   "Vengeance": {
+    "primitive": "Vengeance",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "trigger": "on_destroyed",
+     "target": "destroyer",
+     "markers": "models_with_rule_at_star",
+     "hit_bonus_per_marker": 1
+    },
+    "since_epoch": 199
    }
   },
   "plague_disciples": {
@@ -10206,6 +10268,15 @@
       "lost_if_bearer_killed": true
      }
     }
+   },
+   "Lacerate": {
+    "primitive": "Lacerate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bypass_regen": false
+    },
+    "since_epoch": 199
    },
    "Resistance": {
     "primitive": "Resistance",
@@ -12692,6 +12763,20 @@
      "lost_if_bearer_killed": true
     }
    },
+   "Reinforcement": {
+    "primitive": "Reinforcement",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "trigger": "shaken_or_destroyed",
+     "redeploy": "table_edge",
+     "within_in": 9,
+     "timing": "next_round_after_ambush",
+     "no_objective_on_arrival": true,
+     "once": true
+    },
+    "since_epoch": 199
+   },
    "Repel Ambushers": {
     "primitive": "Repel Ambushers",
     "rated": false,
@@ -12892,6 +12977,20 @@
       "beneficiary": "attackers"
      }
     }
+   },
+   "Precision Spotter": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bonus": "per_removed_marker",
+     "markers": 1,
+     "range_in": 30,
+     "target": "enemy",
+     "needs_los": true,
+     "place_roll": 4
+    },
+    "since_epoch": 199
    },
    "Relentless Aura": {
     "primitive": "Aura Channel",

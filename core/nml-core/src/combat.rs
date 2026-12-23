@@ -741,6 +741,12 @@ fn parry_cancels(def: &Ctx, hits: f64) -> f64 {
     dice.min(hits) / 6.0
 }
 
+// A live protection family may have no roll (open ground or a spent Feat).
+// Zero is a sentinel here. success_chance would clamp it to a 2+ roll.
+fn has_regen_save(def: &Ctx) -> bool {
+    def.regeneration && def.regen_target > 0
+}
+
 /// `AiEv.profile_ev` ai_ev.gd:322-437 — both halves. `melee` is the GDScript's
 /// own derivation (`profile.range <= 0`, :330), never a caller's opinion;
 /// `charging` only ever reaches it from `melee_ev(.., true)`.
@@ -766,6 +772,14 @@ pub fn profile_ev(
     def: &Ctx,
     dist_in: f64,
     charging: bool,
+) -> f64 {
+    profile_ev_with_regen(p, attacks, att, def, dist_in, charging, has_regen_save(def))
+}
+
+/// Versatile Defense also uses this calculation during recorded resolution.
+/// Keep its original regeneration flag separate from the planner's live save check.
+pub(crate) fn profile_ev_with_regen(
+    p: &ShootProfile, attacks: i64, att: &Ctx, def: &Ctx, dist_in: f64, charging: bool, use_regen: bool,
 ) -> f64 {
     let attacks_f = attacks.max(0) as f64;
     if attacks_f <= 0.0 {
@@ -813,7 +827,8 @@ pub fn profile_ev(
             // whole sum keeps the old single clamp.
             if p.unstoppable_ev {
                 if rule_on(att.rules_epoch, EPOCH_73_V36) {
-                    melee_mod = (att.hit_mod + enemy_mod).max(0);
+                    let plus = att.hit_plus();
+                    melee_mod = plus + (att.hit_mod + enemy_mod - plus).max(0);
                 } else if melee_mod < 0 {
                     melee_mod = 0;
                 }
@@ -875,7 +890,8 @@ pub fn profile_ev(
         // the Artillery shooter's own +1 stays outside it.
         if p.unstoppable_ev {
             if rule_on(att.rules_epoch, EPOCH_73_V36) {
-                shoot_mod = art_own + (att.hit_mod + enemy_mod).max(0);
+                let plus = att.hit_plus();
+                shoot_mod = art_own + plus + (att.hit_mod + enemy_mod - plus).max(0);
             } else if shoot_mod < 0 {
                 shoot_mod = 0; // GF v3.5.1 p.15, head wave 1 — clamp BEFORE weapon bonuses.
             }
@@ -1043,7 +1059,7 @@ pub fn profile_ev(
     // ai_ev.gd:434-435 reads the SAME EV-imagination `unstoppable` key
     // the profiles selected by `sim::profiles_of` carry (the unit-level prefix scan) here too — EV/tray
     // split, found by #489 caveat 4.
-    if def.regeneration && !(p.bypass_regen || p.rending || p.unstoppable_ev) {
+    if use_regen && !(p.bypass_regen || p.rending || p.unstoppable_ev) {
         let keep = 1.0 - success_chance(def.regen_target);
         unsaved *= keep;
         // A4 (`EPOCH_72_PLAYTEST_RULES`, ai_ev.gd since #1914): all X wounds are rolled before the cap.
@@ -1103,7 +1119,7 @@ pub fn ravage_ev(att: &Ctx, def: &Ctx) -> f64 {
         return 0.0;
     }
     let mut wounds = dice as f64 * success_chance(RAVAGE_WOUND_TARGET);
-    if def.regeneration {
+    if has_regen_save(def) {
         wounds *= 1.0 - success_chance(def.regen_target);
     }
     wounds
@@ -1162,7 +1178,7 @@ pub fn impact_ev(att: &Ctx, def: &Ctx) -> f64 {
     plain_hits -= (cancels - heavy_cut).min(plain_hits);
     let mut wounds = plain_hits * (1.0 - block_chance(defense, 0, false))
         + heavy_hits * (1.0 - block_chance(defense, 1, false));
-    if def.regeneration {
+    if has_regen_save(def) {
         wounds *= 1.0 - success_chance(def.regen_target);
     }
     wounds
