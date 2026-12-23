@@ -7210,6 +7210,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     };
     c.bane_grant = rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Bane when Shooting");
     c.bane_melee_grant = melee && grants && crate::buff_grants::bane_in_melee(state, i, rules_epoch);
+    // `EPOCH_199_MARK_GRANTS`: a spell that hands the unit plain Bane (Magical Surge, in melee).
+    c.bane_spell_grant = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && grants
+        && mods::granted_for_phase(state, i, "Bane", melee);
     c.unpredictable = c.unpredictable || (grants && mods::granted(state, i, "Unpredictable Fighter"));
     c.guarded = c.guarded || (grants && mods::granted(state, i, "Guarded"));
     c.melee_evasion = c.melee_evasion || (grants && mods::granted(state, i, "Melee Evasion"));
@@ -7570,7 +7573,7 @@ pub fn ctx_live_vs(
     c.bane_mark_grant = rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) && mods::marked_vs(state, target, "Bane Mark");
     // `EPOCH_199_MARK_GRANTS`: what a spell on the picked unit hands whoever attacks it.
     if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        c.bane_spell_grant = mods::granted_vs_for_phase(state, target, "Bane", melee);
+        c.bane_spell_grant = c.bane_spell_grant || mods::granted_vs_for_phase(state, target, "Bane", melee);
         if melee {
             c.unpredictable = c.unpredictable || mods::granted_vs(state, target, "Unpredictable Fighter");
             if !c.pierce_melee_grant && mods::granted_vs(state, target, "Piercing Fighter") {

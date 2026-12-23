@@ -110,3 +110,18 @@ fn the_table_spends_a_range_record_with_the_volley_at_its_unit() {
     assert_eq!(spent(&own, false, CURRENT_RULES_EPOCH - 1), vec![0], "below 199 as recorded");
     assert_eq!(spent(&attacked, false, CURRENT_RULES_EPOCH - 1), Vec::<usize>::new());
 }
+
+/// Magical Surge: the spell's Bane on a friendly unit, in melee only.
+#[test]
+fn a_melee_bane_spell_on_a_friendly_unit_arms_its_melee() {
+    let (mut st, statics) = buff_line();
+    let mut surge = on_the_enemy("Bane", "melee", 0);
+    surge.attackers = false;
+    st.buffs[0].push(surge);
+    let armed = |melee, epoch| ctx_live(Ctx::default(), &statics, &st, 0, melee, epoch).bane_spell_grant;
+    assert!(armed(true, CURRENT_RULES_EPOCH), "its strikes get Bane");
+    assert!(!armed(false, CURRENT_RULES_EPOCH), "its shots do not");
+    assert!(!armed(true, CURRENT_RULES_EPOCH - 1), "below 199 as recorded");
+    let attacking = ctx_live_vs(Ctx::default(), &statics, &st, 0, 2, true, CURRENT_RULES_EPOCH);
+    assert!(attacking.bane_spell_grant, "the target-side read keeps it");
+}
