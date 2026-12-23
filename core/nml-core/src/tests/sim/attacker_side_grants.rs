@@ -92,3 +92,21 @@ fn an_unwieldy_spell_sits_on_the_picked_unit_itself() {
         assert_eq!(charger_strikes_last(&statics, &marked, 2, seams), last);
     }
 }
+
+/// The table spends the same way: the picked unit's own shot keeps its range record, the volley at it spends it.
+#[test]
+fn the_table_spends_a_range_record_with_the_volley_at_its_unit() {
+    let row = crate::mods::TableMod {
+        range_in: 6, attackers: true, duration: "once".into(), spell: "Eternal Guidance".into(), ..Default::default()
+    };
+    let spent = |roles: &[&str], melee: bool, epoch: u32| {
+        let roles: Vec<String> = roles.iter().map(|r| r.to_string()).collect();
+        crate::mods::spend_once_ids(std::slice::from_ref(&row), &roles, melee, "", false, &[], epoch)
+    };
+    let (own, attacked) = (["attacker_own", "grant", "range"], ["vs_target", "defense", "grant", "grant_vs"]);
+    assert_eq!(spent(&own, false, CURRENT_RULES_EPOCH), Vec::<usize>::new(), "its own shot keeps it");
+    assert_eq!(spent(&attacked, false, CURRENT_RULES_EPOCH), vec![0], "the volley at it spends it");
+    assert_eq!(spent(&attacked, true, CURRENT_RULES_EPOCH), Vec::<usize>::new(), "a melee does not");
+    assert_eq!(spent(&own, false, CURRENT_RULES_EPOCH - 1), vec![0], "below 199 as recorded");
+    assert_eq!(spent(&attacked, false, CURRENT_RULES_EPOCH - 1), Vec::<usize>::new());
+}
