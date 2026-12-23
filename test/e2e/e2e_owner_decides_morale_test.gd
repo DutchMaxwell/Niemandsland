@@ -127,19 +127,22 @@ func _boot(seat: String) -> void:
 
 
 func _attack(path: String, sys: String, mates_ready := Callable()) -> GameUnit:
-	var spell := path == "spell"
+	var spell := path.begins_with("spell")
 	var mates := _mates(sys, 6 if spell else 3, 5 if spell else 2, 8.0 if spell else 12.0 if path != "strafe" else 3.0, 3.0 if path == "spill" else 0.0)
 	var at: Vector3 = (mates.models[0] as ModelInstance).node.global_position / INCH
 	_captain(sys, 2, mates, at.x, at.z + 5.0)
-	var squad := _t.unit(sys, 2, "Squad", 2, 1, 12.0, 0.0) if path == "spill" else null
+	var squad := _t.unit(sys, 2, "Squad", 2, 1, 12.0 if path == "spill" else 0.0, 0.0 if path == "spill" else -14.0) \
+		if path in ["spill", "spell, then shot"] else null
 	if mates_ready.is_valid():
 		mates_ready.call(mates)
-	var shooter := await _shooter(sys, {"spill": MORTAR, "shot": RIFLE, "strafe": STRAFE}.get(path, {}), [6, 6] if path == "shot" else [6, 6, 6, 6, 1] if _t.net == null else [6])
+	var shooter := await _shooter(sys, {"spill": MORTAR, "shot": RIFLE, "strafe": STRAFE, "spell, then shot": RIFLE}.get(path, {}), [6, 6] if path == "shot" else [6, 6, 6, 6, 1] if _t.net == null else [6])
 	match path:
 		"spell":
-			await _play(func() -> void:   # the end of the activation runs the cast's inputs through the core once more
+			await _play(func() -> void: await _t.main._run_human_cast_core(shooter, shooter, TEMPEST, [mates]))
+		"spell, then shot":   # the shot runs the cast through the core once more
+			await _play(func() -> void:
 				await _t.main._run_human_cast_core(shooter, shooter, TEMPEST, [mates])
-				await _t.end(shooter))
+				await _t.shoot(shooter, squad))
 		"strafe":
 			var node: Node3D = (shooter.models[0] as ModelInstance).node
 			var from := node.global_position
@@ -182,7 +185,7 @@ func test_the_earlier_choice_is_kept(path: String, stored: bool, test_parameters
 
 ## No answer: the core takes the Hero for this test, asks once and keeps nothing.
 @warning_ignore("unused_parameter")
-func test_without_an_answer_the_core_decides_this_test(path: String, test_parameters := [["spill"], ["spell"]]) -> void:
+func test_without_an_answer_the_core_decides_this_test(path: String, test_parameters := [["spill"], ["spell, then shot"]]) -> void:
 	await _boot("O")
 	_says = ""
 	var mates := await _attack(path, "gff")
@@ -190,6 +193,7 @@ func test_without_an_answer_the_core_decides_this_test(path: String, test_parame
 	assert_int(_asked.count("hero_morale:%s" % mates.unit_id)).override_failure_message(why).is_equal(1)
 	assert_int(_hero_lines().size()).override_failure_message(why).is_equal(1)
 	assert_bool(mates.unit_properties.has("hero_tests_morale")).override_failure_message(why).is_false()
+	assert_int(_t.count("Gunner fires")).override_failure_message("fixture: no shot\n" + why).is_greater(0)
 
 
 ## The loser of a melee: a charger that chose the unit keeps it.
