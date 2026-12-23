@@ -4574,6 +4574,26 @@ fn piercing_tag_spend(next: &mut State, ti: usize, rules_epoch: u32) -> i64 {
     spent
 }
 
+/// How many of the `spent` Tag tokens (of `held` on the target) this attack really removes. Army books v3.6.1, Precision
+/// Tag / Piercing Tag: friendly units "may" remove one token. From `EPOCH_199_MARK_GRANTS` the attacker's owner answers
+/// `spot_markers:<attacker>:<target>:tag[:ap]` with 0 or 1, the Spotter's question; no answer removes it (the AI, and
+/// every recorded game). A kept token is named.
+#[allow(clippy::too_many_arguments)]
+fn tag_taken(next: &State, si: usize, ti: usize, (rule, kind): (&str, &str), (spent, held): (i64, i64), rules_epoch: u32,
+    log: &mut Vec<String>, tray: &mut Tray) -> i64 {
+    if spent == 0 || !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return spent;
+    }
+    let (a, b) = (next.key(si), next.key(ti));
+    let id = if kind.is_empty() { format!("spot_markers:{a}:{b}:tag") } else { format!("spot_markers:{a}:{b}:tag:ap") };
+    let taken = tray.interference(&id, spent, next.key(si)).unwrap_or(spent);
+    if taken == 0 {
+        log.push(spotter_line(rule, 0, held, ""));
+        say_rule(tray, "marker_spend", next.player[si], || log.last().cloned().unwrap_or_default());
+    }
+    taken
+}
+
 /// The marker tokens on `ti` for ONE attack of `si`, a volley or a melee attack (`attack` is the word the lines use): the
 /// Piercing Tag's token or the standing Piercing Target, the Piercing Spotter's, then the Precision Spotter's and Tag's.
 /// `hits` false = the attacker hits on an unmodified 6 only, so the tokens that help to hit stay where they are.
@@ -4584,7 +4604,12 @@ fn attack_markers_spend(
 ) -> AttackMarkers {
     let side = next.player[si];
     let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
-    let tag_ap = piercing_tag_spend(next, ti, rules_epoch);
+    let held = next.piercing_tag_markers[ti];
+    let mut tag_ap = piercing_tag_spend(next, ti, rules_epoch);
+    let spent = held - next.piercing_tag_markers[ti]; // 0 for the standing Piercing Target: nothing to keep there
+    if tag_taken(next, si, ti, ("Piercing Tag", ":ap"), (spent, held), rules_epoch, log, tray) < spent {
+        (next.piercing_tag_markers[ti], tag_ap) = (held, 0);
+    }
     if tag_ap > 0 {
         let tn = &statics[next.roster.profile[ti]].name;
         log.push(if next.piercing_tag_persistent[ti] { // tray twin: piercing_tag_spend
@@ -5027,16 +5052,18 @@ fn precision_markers_spend(
     if tag > 0 {
         // Rules 3.6 (`EPOCH_73_V36`): a friendly attack spends ONE token for +1.
         let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
-        tag_spent = if v36 { 1 } else { tag };
+        tag_spent = tag_taken(next, si, ti, ("Precision Tag", ""), (if v36 { 1 } else { tag }, tag), rules_epoch, log, tray);
         next.tag_markers[ti] = tag - tag_spent;
-        log.push(if v36 {
-            format!("Precision Tag: one token spent — +1 to hit this {attack} ({} left)", tag - 1)
-        } else {
-            format!(
-                "Precision Tag: {tag} marker{} removed — +{tag} to hit this {attack}",
-                if tag == 1 { "" } else { "s" })
-        });
-        say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
+        if tag_spent > 0 {
+            log.push(if v36 {
+                format!("Precision Tag: one token spent — +1 to hit this {attack} ({} left)", tag - 1)
+            } else {
+                format!(
+                    "Precision Tag: {tag} marker{} removed — +{tag} to hit this {attack}",
+                    if tag == 1 { "" } else { "s" })
+            });
+            say_rule(tray, "marker_spend", side, || log.last().cloned().unwrap_or_default());
+        }
     }
     (spot, tag_spent)
 }

@@ -818,12 +818,12 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	return ids
 
 
-## A human attacker picks how many Precision and Piercing Spotter markers to remove from its target (the core asks where the
-## volley or the melee attack spends them; no answer takes them all, as the AI does).
+## A human attacker picks how many Precision and Piercing Spotter markers to remove from its target, and whether its Tag
+## token goes (the core asks where the volley or the melee attack spends them; no answer takes them, as the AI does).
 static func _spot_marker_probes(main, attacker: GameUnit, target: GameUnit) -> Array:
 	var ids: Array = []
 	if choice_enabled("spot_markers") and not main._solo_is_ai_unit(attacker):
-		for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""]]:
+		for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""], ["piercing_tag_markers", ":tag:ap"], ["tag_markers", ":tag"]]:
 			if int(target.unit_properties.get(pool[0], 0)) > 0:
 				ids.append("spot_markers:%s:%s%s" % [attacker.unit_id, target.unit_id, pool[1]])
 	return ids
@@ -1372,7 +1372,7 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 		"versatile_mode":
 			return "Versatile Attack mode"
 		"spot_markers":
-			return "Piercing Spotter markers" if id.ends_with(":ap") else "Precision Spotter markers"
+			return ("%s Tag marker" if ":tag" in id else "%s Spotter markers") % ("Piercing" if id.ends_with(":ap") else "Precision")
 		"tag_target":
 			return "Precision Tag target"
 		"blast_split":
