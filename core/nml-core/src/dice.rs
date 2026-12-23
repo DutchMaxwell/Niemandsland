@@ -1777,10 +1777,17 @@ fn save_batch(
         }
         // EPOCH_124_SHRED_STACKS (R-1): the paid rule above is the unit's (Warbound, ...); the weapon's own Shred is a
         // second, differently named rule and pays its own +1 on every unmodified 1 beside it.
-        let own = if p.shred_stacks && p.shred_alias && shred_alias_dice { shred_faces(&faces, &reroll, 1, target) } else { 0 };
+        let lent_shred = rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && shred_grant && p.shred_alias && shred_alias_dice && !p.shred_stacks
+            && !p.shred_name.is_empty() && !p.shred_name.contains("Shred");
+        let own = if (p.shred_stacks && p.shred_alias && shred_alias_dice) || lent_shred {
+            shred_faces(&faces, &reroll, 1, target)
+        } else { 0 };
         if own > 0 {
             let s = if own == 1 { "" } else { "s" };
-            let line = if aura {
+            let line = if lent_shred {
+                format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the lent Shred, beside {})", p.shred_name)
+            } else if aura {
                 format!("{kind}: {own} Defense roll{s} of 1 → +{own} wound{s}")
             } else {
                 format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name)
