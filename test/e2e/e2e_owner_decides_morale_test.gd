@@ -120,8 +120,8 @@ func _boot(seat: String) -> void:
 	if seat == "O":
 		_t.seat_guest(30.0)
 		return
-	var ask := func(e: Dictionary) -> void:   # the headless batch asks nothing: off once the Mates' last loss is on the table
-		if str(e["text"]).begins_with("Mates loses a model (1/"):
+	var ask := func(e: Dictionary) -> void:   # the headless batch asks nothing: off once the last loss is on the table
+		if str(e["text"]).begins_with("Mates loses a model (1/") or str(e["text"]).begins_with("Charger loses a model"):
 			SoloHarness.instant(_t.main, false)
 	_t.main.battle_log.entry_added.connect(ask)
 
@@ -142,6 +142,11 @@ func _attack(path: String, sys: String, mates_ready := Callable()) -> GameUnit:
 			shooter.unit_properties["faction_folder"] = "alien_hives"   # an army that fields the rule
 			shooter.unit_properties["special_rules"] = ["Surprise Attack(1)"]
 			await _play(func() -> void: await CoreActivation.run_surprise(_t.main, shooter))
+		"terrain":
+			await _play(func() -> void: await CoreActivation.run_dangerous(_t.main, mates, 2, {"check_morale": true}))
+		"wounds":   # one model has just fallen, its test is still owed
+			(mates.models[1] as ModelInstance).apply_damage(1)
+			await _play(func() -> void: await CoreActivation.run_wound_morale(_t.main, mates, 3, 8))
 		"strafe":
 			var node: Node3D = (shooter.models[0] as ModelInstance).node
 			var from := node.global_position
@@ -184,7 +189,8 @@ func test_the_earlier_choice_is_kept(path: String, stored: bool, test_parameters
 
 ## No answer: the core takes the Hero for this test, asks once and keeps nothing.
 @warning_ignore("unused_parameter")
-func test_without_an_answer_the_core_decides_this_test(path: String, sys: String, test_parameters := [["spill", "gff"], ["surprise", "gf"]]) -> void:
+func test_without_an_answer_the_core_decides_this_test(path: String, sys: String, test_parameters := [["spill", "gff"], ["surprise", "gf"],
+		["terrain", "gf"], ["wounds", "gf"]]) -> void:
 	await _boot("O")
 	_says = ""
 	var mates := await _attack(path, sys)
@@ -194,21 +200,39 @@ func test_without_an_answer_the_core_decides_this_test(path: String, sys: String
 	assert_bool(mates.unit_properties.has("hero_tests_morale")).override_failure_message(why).is_false()
 
 
-## The loser of a melee: a charger that chose the unit keeps it.
-func test_a_losing_charger_keeps_its_earlier_choice() -> void:
+## A Shaken unit fails without a die: there is nothing to choose, so the first choice of the game stays open.
+@warning_ignore("unused_parameter")
+func test_a_shaken_unit_is_not_asked(path: String, sys: String, test_parameters := [["shot", "gf"], ["surprise", "gf"], ["terrain", "gf"],
+		["wounds", "gf"]]) -> void:
 	await _boot("O")
+	var mates := await _attack(path, sys, func(u: GameUnit) -> void: u.is_shaken = true)
+	var why := "%s\n%s" % [_asked, "\n".join(_t.lines)]
+	assert_bool(why.contains("Mates is already Shaken")).override_failure_message("fixture: " + why).is_true()
+	assert_int(_asked.count("hero_morale:%s" % mates.unit_id)).override_failure_message(why).is_equal(0)
+	assert_bool(mates.unit_properties.has("hero_tests_morale")).override_failure_message(why).is_false()
+
+
+## The loser of a melee: a charger that chose the unit keeps it. Against the computer the player is asked at the first test.
+@warning_ignore("unused_parameter")
+func test_a_losing_charger_tests_as_its_owner_says(seat: String, stored: bool, test_parameters := [["O", true], ["S", false]]) -> void:
+	await _boot(seat)
 	var charger := _t.unit("aofs", 1, "Charger", 3, 1, 10.7, 0.0, {"name": "Knife", "range_in": 0, "attacks": 1, "count": 3, "rules": []})
 	charger.unit_properties["quality"] = 6
-	charger.unit_properties["hero_tests_morale"] = false
+	if stored:
+		charger.unit_properties["hero_tests_morale"] = false
 	_captain("aofs", 1, charger, 6.0, 0.0)
 	_t.unit("aofs", 1, "Other", 1, 3, 0.0, 12.0)
-	var foe := _t.unit("aofs", 2, "Foe", 1, 12, 12.0, 0.0, {"name": "Axe", "range_in": 0, "attacks": 2, "count": 1, "rules": ["AP(4)"]})
+	var foe := _t.unit("aofs", 2, "Foe", 1, 12, 12.0, 0.0, {"name": "Axe", "range_in": 0, "attacks": 1 if seat == "S" else 2, "count": 1, "rules": ["AP(4)"]})
 	foe.unit_properties["quality"] = 2
 	assert_bool(await _t.start(charger)).is_true()
-	assert_bool(SkirmishTable.next_dice(_t.main, [2, 2, 2, 1, 3])).is_true()   # no hit, a failed save, a morale die the Hero would pass
+	# No hit, (the computer's one hit), a failed save, a morale die the Hero would pass.
+	assert_bool(SkirmishTable.next_dice(_t.main, [2, 2, 2, 6, 1, 3] if seat == "S" else [2, 2, 2, 1, 3])).is_true()
 	await _play(func() -> void: await _t.main._run_human_attack(charger, foe, true))
 	var why := "\n".join(_t.lines)
 	assert_bool(why.contains("Charger loses the melee")).override_failure_message("fixture: " + why).is_true()
+	assert_array(_asked.filter(func(id: String) -> bool: return id == "card" or id.begins_with("hero_morale:"))).override_failure_message(why) \
+		.is_equal([] if stored else ["card"])
+	assert_bool(charger.unit_properties.get("hero_tests_morale", true)).override_failure_message(why).is_false()
 	assert_bool(why.contains("Captain lends its Quality")).override_failure_message(why).is_false()
 	assert_bool(charger.is_shaken).override_failure_message(why).is_true()
 
@@ -233,3 +257,19 @@ func test_the_owner_places_the_no_retreat_wound(sys: String, folder: String, ans
 	assert_int(mates.get_alive_count()).override_failure_message("fixture: " + why).is_equal(1)
 	assert_int(_to_place).override_failure_message(why).is_equal(1)
 	assert_bool(mates.models[0].is_alive).override_failure_message("the named model falls:\n" + why).is_equal(not answers)
+
+
+## The same after a burst: the owner's prompt names the one wound, so one click ends it.
+func test_a_burst_names_the_no_retreat_wound() -> void:
+	await _boot("O")
+	var mates := _mates("gf", 4, 3, 4.0, 0.0, ["No Retreat"], "robot_legions")
+	mates.models[0].properties["equipment"] = ["Musician"]
+	var bearer := _t.unit("gf", 1, "Bearer", 1, 3, 0.0, 0.0, {}, ["Surprise Attack(1)"])
+	bearer.unit_properties["faction_folder"] = "alien_hives"   # an army that fields the rule
+	assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
+	await _play(func() -> void: await CoreActivation.run_surprise(_t.main, bearer))
+	var why := "%s\n%s" % [_asked, "\n".join(_t.lines)]
+	assert_int(_asked.count("wound_alloc:morale:%s:0" % mates.unit_id)).override_failure_message(why).is_equal(1)
+	assert_int(_to_place).override_failure_message(why).is_equal(1)
+	assert_int(mates.get_alive_count()).override_failure_message(why).is_equal(1)
+	assert_bool(mates.models[0].is_alive).override_failure_message("the named model falls:\n" + why).is_false()
