@@ -516,10 +516,10 @@ impl Tray {
     }
 
     /// Step 29b: an attack names its Blast choice id and the spread's units (target first) before its dice. Each weapon that
-    /// leaves a remainder is a question of its own: `id`, then `id:1`, `id:2`. The core opens them itself from number `opens` on.
-    pub fn blast_units(&mut self, id: String, keys: Vec<String>, opens: Option<usize>) {
+    /// leaves a remainder gets its own question (`id`, `id:1`, `id:2`). Shooting keeps the original probe at index zero.
+    pub(crate) fn blast_units(&mut self, id: String, keys: Vec<String>, from: usize, picks: BlastPicks) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.blast_at = Some((id, keys, opens));
+            feed.blast_at = (from > 0 || picks != BlastPicks::Automatic).then_some((id, keys, from, picks));
         }
     }
 
@@ -528,15 +528,21 @@ impl Tray {
     /// (nothing offered, only asked, or no option: the core's own, target first).
     pub fn blast_split_pick(&mut self, open: &[usize], left: usize) -> Option<Vec<usize>> {
         let feed = self.feed.as_mut()?;
-        let (base, keys, opens) = feed.blast_at.clone()?;
+        let (base, keys, from, picks) = feed.blast_at.clone()?;
         let n = feed.blast_left.iter().filter(|b| **b == base).count();
+        if n >= from && picks == BlastPicks::Automatic {
+            return None;
+        }
         let id = if n == 0 { base.clone() } else { format!("{base}:{n}") };
         feed.blast_left.push(base);
-        if opens.is_some_and(|from| n >= from) && !feed.blast_choices.iter().any(|c| c.id == id) {
+        if n >= from && picks == BlastPicks::Ask && !feed.blast_choices.iter().any(|c| c.id == id) {
             self.offer_blast_split(id.clone(), None);
         }
         let feed = self.feed.as_mut()?;
         let c = feed.blast_choices.iter_mut().find(|c| c.id == id && c.reached.is_none())?;
+        if n >= from && picks == BlastPicks::Replay && c.answer.is_none() {
+            return None;
+        }
         let mut sets: Vec<Vec<usize>> = vec![Vec::new()];
         for &i in open.iter().rev() {
             sets = sets.into_iter().flat_map(|s| [s.clone(), [vec![i], s].concat()]).filter(|s| s.len() <= left).collect();
@@ -774,8 +780,8 @@ pub struct Feed {
     pub blast_choices: Vec<BlastChoice>,
     /// Step 29d: the transcript's free-answer choices (`push_to:`), `Tray::offer_free`.
     pub free_choices: Vec<FreeChoice>,
-    /// Step 29b: the shooting leg's open Blast choice id and the units its spread reaches, target first (`Tray::blast_units`).
-    blast_at: Option<(String, Vec<String>, Option<usize>)>,
+    /// Attack id, spread keys (target first), index of the first epoch 199 remainder and how to handle those picks.
+    blast_at: Option<(String, Vec<String>, usize, BlastPicks)>,
     /// The attack (`blast_at`'s id) of every Blast remainder so far.
     blast_left: Vec<String>,
     /// Monotonic reach ordinal across both choice families (breaks ties when two choices occur at the same draw).
@@ -847,8 +853,15 @@ pub struct FreeChoice {
     pub order: usize,
 }
 
-/// Step 29d: a choice whose answer is free text (the push spot), not one of a list. `reached` = (draws so far, owner key);
-/// `bad` = why the core refused the answer.
+/// Recorded games have no human seats. They can supply answers but cannot open new questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlastPicks {
+    Automatic,
+    Replay,
+    Ask,
+}
+
+/// One spare hit allocation, with its options in spread order.
 #[derive(Debug, Clone)]
 pub struct BlastChoice {
     pub id: String,

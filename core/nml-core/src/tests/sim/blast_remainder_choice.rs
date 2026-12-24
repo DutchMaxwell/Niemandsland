@@ -104,6 +104,13 @@ fn owner_places(what: &str, board: &((State, Vec<UnitStatic>), Vec<Input>), seat
     for (seats, epoch) in [(0, NEW), (ME + FOE - seat, NEW), (seat, NEW - 1)] {
         assert_eq!(lost(&run(seats, epoch, &[])), [2, 1], "{what}: seats {seats}, epoch {epoch}");
     }
+    for (seats, epoch) in [(seat, NEW - 1), (0, NEW - 1), (ME + FOE - seat, NEW), (0, NEW)] {
+        for option in ["", keys[near].as_str()] {
+            let replay = seats == 0 && epoch == NEW && !option.is_empty();
+            let want = if replay { [1, 2] } else { [2, 1] };
+            assert_eq!(lost(&run(seats, epoch, &[choice(id, option)])), want, "{what}: seats {seats}, epoch {epoch}, {option:?}");
+        }
+    }
 }
 
 #[test]
@@ -137,6 +144,23 @@ fn every_blast_weapon_asks_for_its_own_odd_hit() {
         assert_eq!(asked(&run(&[choice(id, "bh")])).map(|q| q.0), Some(next.clone()), "{what}");
         let end = run(&[choice(id, "bh"), choice(&next, "bh")]);
         assert_eq!(alive(&end)[2..], [1, 0], "{what}: 1 + 1 on the target, 2 + 2 beside it");
+    }
+}
+
+#[test]
+fn only_the_first_shooting_remainder_accepts_an_old_probe_or_answer() {
+    let shot = [Input::Begin, shoot_intent("b", None)];
+    let guns = spill_board(vec![blast("Mortar A", 24), blast("Mortar B", 24)], vec![], &[1, 1, 1, 1], false);
+    let first = "blast_split:a:b";
+    let next = "blast_split:a:b:1";
+    for (seats, epoch) in [(FOE, NEW - 1), (0, NEW - 1), (ME, NEW), (0, NEW)] {
+        let run = |picks: &[Input]| drive(seats, epoch, &guns, &shot, picks);
+        assert_eq!(asked(&run(&[choice(first, "")])).map(|q| q.0).as_deref(), Some(first));
+        for option in ["", "bh"] {
+            let end = run(&[choice(first, "bh"), choice(next, option)]);
+            let replay = seats == 0 && epoch == NEW && !option.is_empty();
+            assert_eq!(alive(&end)[2..], if replay { [1, 0] } else { [0, 1] }, "seats {seats}, epoch {epoch}, {option:?}");
+        }
     }
 }
 

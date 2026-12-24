@@ -1627,9 +1627,18 @@ fn blast_spread_units(state: &State, ti: usize, seams: Seams) -> Vec<(usize, i64
 /// Names the question who takes the odd hits of a Blast on `ti` (`dice::blast_split_at`). From 199 the core opens it itself for a
 /// person's unit, from the attack's `from`-th remainder on: a table can probe the first one of a shot, and no other.
 fn name_blast_split(next: &State, ti: usize, spread: &[(usize, i64)], (id, from): (String, usize), seams: Seams, tray: &mut Tray) {
-    let asks = seams.tray_exact && seams.human_seat(next.player[ti]) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    use crate::dice::BlastPicks;
+    let picks = if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        BlastPicks::Automatic
+    } else if seams.human_seats == 0 {
+        BlastPicks::Replay
+    } else if seams.tray_exact && seams.human_seat(next.player[ti]) {
+        BlastPicks::Ask
+    } else {
+        BlastPicks::Automatic
+    };
     let keys = std::iter::once(ti).chain(spread.iter().map(|n| n.0)).map(|u| next.key(u).to_string()).collect();
-    tray.blast_units(id, keys, asks.then_some(from));
+    tray.blast_units(id, keys, from, picks);
 }
 
 /// The skirmish Pushing rule (3.6 p.15, ruling D15): a push holds against an enemy unit this activation's attack hit
