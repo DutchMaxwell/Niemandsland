@@ -534,7 +534,7 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		"charge_hint": CoreActivation.session_open(acting) and charge_hint_offered.is_valid() \
 			and charge_hint_offered.call(unit),
 		"can_cancel": CoreActivation.can_cancel(acting),
-		"can_place_for_me": CoreActivation.fall_pending(unit.unit_id),
+		"can_place_for_me": CoreActivation.fall_pending(acting),
 		"command_picks": "Done picking" if CommandPicks.picking == unit and CommandPicks.picking_rule.is_empty() else ("Command picks" \
 			if is_inside_tree() and CommandPicks.refusal(get_node_or_null("/root/Main"), unit).is_empty() else ""),
 		# Each skirmish aura picks its own two units at deployment: [rule, button label] per aura that may pick now.
