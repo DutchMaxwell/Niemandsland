@@ -225,7 +225,7 @@ func test_a_guest_keeps_the_save_card_only_until_the_host_loads() -> void:
 	await _table("O")
 	_t.seat_guest(30.0)
 	_t.net.is_host = false
-	_t.net.local_slot = 2
+	_t.net.my_slot = 2
 	SoloHarness.auto_saves(_t.main, false)
 	var owner := OwnerResend.new(_t.main)
 	var cards := func() -> int:

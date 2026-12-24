@@ -157,12 +157,12 @@ func _deliver_to_guest(frame: Dictionary) -> void:
 
 
 func _guest_response(question: Dictionary, answer: String) -> void:
-	_t.net.local_slot = 2
+	_t.net.my_slot = 2
 	await _deliver_to_guest(question)
 	assert_int(_t.main._solo_model_pick.get("spots", []).size()).is_equal(3)
 	if answer in ["pick", "right"]:
 		await _click(2 if answer == "pick" else -1)
-		_t.net.local_slot = 1
+		_t.net.my_slot = 1
 		var reply := _frame("roll_result")
 		assert_dict(reply).is_not_empty()
 		if not reply.is_empty():
@@ -180,7 +180,7 @@ func _guest_response(question: Dictionary, answer: String) -> void:
 	await _t.runner.simulate_frames(4)
 	assert_bool(_t.main._solo_model_pick.is_empty()).is_true()
 	assert_dict(_frame("roll_result")).is_empty()
-	_t.net.local_slot = 1
+	_t.net.my_slot = 1
 	if answer == "disconnect":
 		_t.net.active = true
 		_t.guest_leaves()
@@ -212,7 +212,7 @@ func test_host_load_while_guest_chooses(deliver_cancel: bool, test_parameters :=
 		return
 	_host = _t
 	await _setup("O", 2)
-	_t.net.local_slot = 2
+	_t.net.my_slot = 2
 	_t.net.is_host = false
 	SoloHarness.instant(_t.main, false)
 	await _deliver_to_guest(question)

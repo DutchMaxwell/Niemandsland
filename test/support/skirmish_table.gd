@@ -24,7 +24,6 @@ static var pins: Array[int] = []
 ## The REAL NetworkManager with its transport swapped out (as core_activation_mp_test.gd): every frame lands in `wire`.
 class WireNet extends "res://scripts/network_manager.gd":
 	var active := true
-	var local_slot := 1
 	var wire: Array = []
 	func is_multiplayer_active() -> bool:
 		return active
@@ -40,8 +39,9 @@ class WireNet extends "res://scripts/network_manager.gd":
 		return is_host
 	func get_my_peer_id() -> int:
 		return 1
+	var my_slot := 1   # 2 for a guest's table
 	func get_my_player_slot() -> int:
-		return local_slot
+		return my_slot
 	func push_roster_to_peer(_peer_id: int) -> void:   # both ask the tree's multiplayer API, and this net stands outside the tree
 		pass
 	func push_busy_state_to_peer(_peer_id: int) -> void:
