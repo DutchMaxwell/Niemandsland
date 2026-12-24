@@ -5,10 +5,14 @@
 use super::*;
 
 /// Army books 3.6.1: the bearer places these Marks before attacking, independently of the attack target.
-const PLACED_BEFORE: [&str; 11] = [
+const PLACED_BEFORE: [&str; 15] = [
+    "Bane Mark",
     "Furious Mark",
+    "Increased Shooting Range Mark",
     "Piercing Fighting Mark",
     "Piercing Shooting Mark",
+    "Precision Fighting Mark",
+    "Quick Shot Mark",
     "Rapid Charge Mark",
     "Relentless Mark",
     "Rending Mark",
@@ -21,9 +25,9 @@ const PLACED_BEFORE: [&str; 11] = [
 /// The AP grant the Piercing Shooting Mark leaves on the marked unit (its row prints the value, not a rule name).
 const MARK_AP_GRANT: &str = "AP(+1) when shooting";
 
-/// Both the owner's card and the record use the rule granted by the Mark.
+/// A numeric hit bonus adds no named rule to the attackers' record.
 fn mark_grant(b: &UtilityBuff) -> &str {
-    if !b.grants_rule.is_empty() {
+    if !b.grants_rule.is_empty() || b.hit_mod != 0 {
         &b.grants_rule
     } else if b.ap_mod > 0 {
         MARK_AP_GRANT
@@ -31,6 +35,10 @@ fn mark_grant(b: &UtilityBuff) -> &str {
         // The Unstoppable Mark rows give only vs_target, as in tray_vs_marks.
         b.name.strip_suffix(" Mark").unwrap_or(&b.name)
     }
+}
+
+fn mark_effect(b: &UtilityBuff) -> String {
+    if b.hit_mod != 0 { format!("{:+} to hit in {}", b.hit_mod, b.scope) } else { mark_grant(b).to_owned() }
 }
 
 /// The rows this module owns from 199: the Buff loop and the attack seam leave them.
@@ -194,7 +202,7 @@ fn gets(b: &UtilityBuff, several: bool) -> String {
         return format!("{subject} takes a Morale test, on a fail its caster loses {} spell tokens", b.spell_token_drain);
     }
     if PLACED_BEFORE.contains(&b.name.as_str()) {
-        let grant = mark_grant(b);
+        let grant = mark_effect(b);
         return format!("friendly units get {grant} against {object}{once}");
     }
     let mut bits: Vec<String> = Vec::new();
@@ -276,13 +284,16 @@ fn place_mark(
     statics: &[UnitStatic], next: &mut State, bearer: usize, b: &UtilityBuff, ti: usize, how: &str, tray: &mut Tray,
     shot: &mut ShootResult,
 ) {
-    let grant = mark_grant(b);
+    let grant = mark_effect(b);
     let record = mods::LiveMod {
-        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-        grants_rule: Rc::from(grant), scope: Rc::from(b.scope.as_str()), model: false, attackers: true, once: true, game: false,
+        hit_mod: b.hit_mod, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+        grants_rule: Rc::from(mark_grant(b)), scope: Rc::from(b.scope.as_str()), model: false, attackers: true, once: true, game: false,
         name: Rc::from(b.name.as_str()),
     };
     if !next.buffs[ti].contains(&record) {
+        if record.hit_mod != 0 {
+            next.beat_buffs.push((ti, record.clone(), false));
+        }
         next.buffs[ti].push(record);
         shot.marks_open.push((b.name.clone(), ti, ti));
     }
@@ -290,7 +301,7 @@ fn place_mark(
         statics[next.roster.profile[bearer]].name, statics[next.roster.profile[ti]].name);
     say_rule(tray, "mark", next.player[bearer], || line.clone());
     shot.log.push(line);
-    let scope = if b.scope.is_empty() { String::new() } else { format!(" ({} only)", b.scope) };
+    let scope = if b.scope.is_empty() || b.hit_mod != 0 { String::new() } else { format!(" ({} only)", b.scope) };
     say_rule(tray, "mark", next.player[bearer], || format!("{} on {} is ACTIVE: grants {grant}{scope} — applies ONCE", b.name,
         statics[next.roster.profile[ti]].name));
 }

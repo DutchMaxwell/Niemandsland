@@ -2292,6 +2292,10 @@ fn marks_left(before: &[LiveMod], after: &State, u: usize) -> Vec<(String, Strin
     let mut out = Vec::new();
     let all_scopes = rule_on(after.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     for r in after.buffs[u].iter().filter(|r| r.attackers && r.once && (all_scopes || &*r.scope == "melee")) {
+        // A numeric Mark reaches the table with its hit modifier in beat_buffs_left, once.
+        if all_scopes && r.hit_mod != 0 && after.beat_buffs.iter().any(|(i, b, spent)| *i == u && !spent && b == r) {
+            continue;
+        }
         match known.iter().position(|b| *b == r) {
             Some(i) => {
                 known.remove(i);
