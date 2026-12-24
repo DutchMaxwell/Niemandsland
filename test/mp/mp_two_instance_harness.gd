@@ -1178,7 +1178,8 @@ func _setup_push_replace(attacker: int) -> bool:
 
 ## Step 29e-2b, the attacker's machine: Activate through the production door, then the step driver with the dice in its
 ## transcript (two hits kill two of four, the morale test fails, the push die is a 5) - the scenario must not hang on luck.
-## Push? is answered yes, the spot is a drag of the squad's first survivor 1.9 in east; the re-place is the defender's.
+## Push? is answered yes, the spot is a real drag of the squad's first survivor (an enemy model here) 1.9 in east, held
+## for three seconds so the other table has to show it lifted; the re-place is the defender's.
 func _one_core_push() -> void:
 	var gunner := _unit(PR_ATTACKER)
 	var squad := _unit(PR_DEFENDER)
@@ -1205,10 +1206,20 @@ func _one_core_push() -> void:
 		if not CoreActivation.push_pick.is_empty() and not dragged:
 			dragged = true
 			var n: Node3D = (squad.get_alive_models()[0] as ModelInstance).node
+			var om: Node3D = _main.object_manager
+			var camera: Camera3D = _main.get_viewport().get_camera_3d()
 			var from := n.global_position
-			n.global_position = from + Vector3(1.9 * 0.0254, 0.0, 0.0)
-			await SoloHarness.drop(_main, [{"node": n, "inches": 1.9, "from_raw": from,
-				"path": PackedVector2Array([Vector2(from.x, from.z), Vector2(n.global_position.x, n.global_position.z)])}])
+			om._deselect_all()
+			om._add_to_selection(n)
+			om._start_dragging(camera.unproject_position(from))
+			if not om._is_dragging:
+				_failure = "the picked enemy model does not lift"
+				break
+			var hold := Time.get_ticks_msec() + 3000
+			while Time.get_ticks_msec() < hold:
+				om._update_drag(camera.unproject_position(from + Vector3(1.9 * 0.0254, 0.0, 0.0)))
+				await get_tree().process_frame
+			om._stop_dragging()
 	SoloHarness.instant(_main)
 
 
