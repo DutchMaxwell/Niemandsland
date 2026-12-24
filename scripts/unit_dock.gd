@@ -572,6 +572,9 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		if not nm.is_empty() and not granted_by_item.has(nm) and not seen_rules.has(nm):
 			seen_rules[nm] = true
 			data["rules_list"].append(nm)
+	# A spell's mark says nothing new while the bare name stands beside it.
+	data["rules_list"] = data["rules_list"].filter(func(nm: String) -> bool:
+		return not (nm.ends_with(" (spell)") and seen_rules.has(nm.trim_suffix(" (spell)"))))
 	# The upgrade ITEMS themselves (NML-969): an item only a SUBSET of the models bought (a Spotting
 	# Laser, a Weapon Team) never reaches special_rules — it lives in item_grants and on the carriers'
 	# per-model equipment. Its granted rule is hidden by the loop above, so without this the card showed

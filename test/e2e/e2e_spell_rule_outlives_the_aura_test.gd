@@ -144,8 +144,17 @@ func test_the_spell_keeps_the_rule_when_the_bearer_falls(row: int, test_paramete
 	await _bearer_falls()
 	assert_bool(_has()).override_failure_message("the spell stands, %s is gone: %s" % [_rule, _squad.get_special_rules()]) \
 		.is_true()
-	prints("BESIDE", _system, _rule, "card after the bearer fell:", _card_names())
-	assert_int(_card_names().size()).override_failure_message("card: %s" % [_card_names()]).is_equal(1)
+	assert_array(_card_names()).override_failure_message("card: %s" % [_card_names()]).is_equal([_rule + " (spell)"])
+
+
+func test_the_spell_ends_when_only_its_mark_is_left(row: int, test_parameters := [[0], [1], [2], [3]]) -> void:
+	await _table(PAIRS[row])
+	await _cast()
+	await _bearer_falls()
+	assert_array(_card_names()).is_equal([_rule + " (spell)"])
+	_spell_ends()
+	assert_bool(_has()).override_failure_message("the spell ended: %s" % [_squad.get_special_rules()]).is_false()
+	assert_array(_card_names()).override_failure_message("card: %s" % [_card_names()]).is_empty()
 
 
 ## The other way round: the spell is cast while the bearer is down, then he comes back.
@@ -157,7 +166,7 @@ func test_spell_first_then_the_aura(row: int, test_parameters := [[0], [1]]) -> 
 	assert_bool(_has()).is_true()
 	await _bearer_returns()
 	assert_bool(_has()).is_true()
-	prints("BESIDE", _system, _rule, "card, mark written first, bearer back:", _card_names())
+	assert_array(_card_names()).override_failure_message("mark written first, bearer back: %s" % [_card_names()]).is_equal([_rule])
 	await _bearer_falls()
 	assert_bool(_has()).is_true()
 
@@ -165,7 +174,7 @@ func test_spell_first_then_the_aura(row: int, test_parameters := [[0], [1]]) -> 
 func test_the_spell_ends_while_the_aura_stands(row: int, test_parameters := [[0], [1], [2], [3]]) -> void:
 	await _table(PAIRS[row])
 	await _cast()
-	prints("BESIDE", _system, _rule, "card while both stand:", _card_names(), _squad.get_special_rules())
+	assert_array(_card_names()).override_failure_message("card while both stand: %s" % [_card_names()]).is_equal([_rule])
 	_spell_ends()
 	assert_bool(_has()).override_failure_message("the aura stands: %s" % [_squad.get_special_rules()]).is_true()
 	assert_int(_card_names().size()).is_equal(1)
