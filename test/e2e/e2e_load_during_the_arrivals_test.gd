@@ -84,7 +84,8 @@ func _load() -> void:
 	var loaded := [false]
 	_t.main.save_manager.load_completed.connect(func(_count: int) -> void: loaded[0] = true, CONNECT_ONE_SHOT)
 	SoloHarness.load_file(_t.main, SAVE)   # not awaited: it goes on into the question
-	assert_bool(await _until(func() -> bool: return loaded[0])).override_failure_message("fixture: the file does not load").is_true()
+	# A load waits up to 30 s for the live miniature catalogue (ScenarioLoader.prepare_models).
+	assert_bool(await _until(func() -> bool: return loaded[0], 40000)).override_failure_message("fixture: the file does not load").is_true()
 	await _t.runner.simulate_frames(4)
 
 
