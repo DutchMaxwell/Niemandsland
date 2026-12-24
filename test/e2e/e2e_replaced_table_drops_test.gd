@@ -218,6 +218,30 @@ func test_a_rejoin_of_the_host_keeps_the_waiting_requests() -> void:
 	assert_str(str(picked[0])).override_failure_message("the answer after the rejoin is lost:\n" + _said()).is_equal("y")
 
 
+## An incoming save has no model rings. A rejoin keeps it open, but even a replacement
+## without request_cancelled must close the card before any roll or reply.
+func test_a_guest_keeps_the_save_card_only_until_the_host_loads() -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	SoloHarness.auto_saves(_t.main, false)
+	var owner := OwnerResend.new(_t.main)
+	var cards := func() -> int:
+		return _t.main.find_children("*", "PromptCard", true, false).filter(func(c: PromptCard) -> bool:
+			return c.visible and c.title.to_lower().contains("incoming fire")).size()
+	owner.owner_receives({"req": 4, "rs": "game", "unit": _unit("Foe").unit_id, "kind": "defense",
+		"count": 2, "target": 4, "ask": {"weapon": "Rifles", "striker": "Raiders", "defense": 4, "ap": 0}}, 1)
+	await _t.runner.simulate_frames(3)
+	assert_int(cards.call()).is_equal(1)
+	await _drop("rejoin")
+	assert_int(cards.call()).is_equal(1)
+	await _drop("host load")
+	assert_int(cards.call()).is_zero()
+	assert_int(owner.dice_log_count()).is_zero()
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "roll_result")).is_empty()
+
+
 ## Only the host's load marks its table as a new one; a join or rejoin sends the same table.
 func test_the_host_says_whether_its_table_is_a_new_one(after_load: bool, test_parameters := [[true], [false]]) -> void:
 	await _table("O")

@@ -147,6 +147,8 @@ func test_waiting_state_reverts_on_timeout() -> void:
 func test_the_start_question_is_due_once_per_online_room_without_an_ai_seat() -> void:
 	_main.opr_army_manager.rules_automation = MANUAL
 	_main.solo_ai_slots = {}
+	assert_bool(_main._rules_start_question_due()).is_false()   # nobody else in the room could agree
+	_fake.connected_peers.append(2)
 	assert_bool(_main._rules_start_question_due()).is_true()
 	_main.solo_ai_slots = {2: true}
 	assert_bool(_main._rules_start_question_due()).is_false()   # an AI seat: automation is locked on
@@ -199,4 +201,5 @@ func test_the_start_question_is_due_again_after_recreating_a_room() -> void:
 	# registers its name with the room.
 	_main._on_internet_room_ready("NEW")
 	assert_str(str(_fake.player_names.get(1, ""))).is_equal("Ada")
-	assert_bool(_main._rules_start_question_due()).is_true()    # room B — question is due again
+	_fake.connected_peers.append(2)
+	assert_bool(_main._rules_start_question_due()).is_true()    # room B with its second player — question is due again

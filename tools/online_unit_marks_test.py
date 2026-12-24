@@ -16,6 +16,7 @@ item_grants name player_id quality regiment_mode rule_descriptions size special_
 OTHER_PATHS = {
     "ambush_reserve",  # reserve visibility message
     "cargo_unit_ids", "embark_return_spots", "embarked_in",  # unit_embark
+    "coordinate_bearer",  # coordinate_activation, and the whole table at a rejoin
     "origin", "origin_round", "recycled",  # created with the replacement
     "spell_records", "spell_tokens",  # sync_spell_mods
     "aura_granted",  # derived from the aura picks

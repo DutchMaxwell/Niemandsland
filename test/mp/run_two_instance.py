@@ -628,7 +628,10 @@ class Run:
             self.feat_marks_scenario()
             return
         if self.one_core:
-            self._one_core_scenario()
+            if getattr(self.args, "push_drag_only", None):
+                self._push_drag_scenario()
+            else:
+                self._one_core_scenario()
             return
         if self.dangerous_alloc:
             self._dangerous_alloc_scenario()
@@ -1899,6 +1902,10 @@ class Run:
             lambda s: all(self._unit(s, r, gun) and self._unit(s, r, squad) for r in ("host", "guest")))
         self.command(defender, "answer_push_replace", {"plant_shift_in": float(getattr(self.args, "plant_push_shift", 0.0))})
         self.command(attacker, "one_core_push")
+        self.wait_condition(
+            f"the {defender} sees its own model lifted while the {attacker} drags it",
+            lambda s: any(len(p) >= 3 and p[1] > 0.04 for p in self._unit(s, defender, squad).get("positions", [])),
+            diagnostic=lambda s: "%s squad=%r" % (defender, self._unit(s, defender, squad).get("positions")))
         pr = lambda s: s[defender]["one_core"]["push_replace"]
 
         def on_spot(s: dict, role: str) -> bool:
@@ -1908,9 +1915,23 @@ class Run:
 
         self.checkpoint("one-core-push-replace", self.wait_condition(
             f"the {defender}'s dragged spot stands on both peers to 1 mm",
-            lambda s: pr(s).get("opened", 0) >= 1 and on_spot(s, "host") and on_spot(s, "guest"),
+            lambda s: pr(s).get("opened", 0) >= 1 and on_spot(s, "host") and on_spot(s, "guest")
+            and self._unit(s, "host", squad).get("positions") == self._unit(s, "guest", squad).get("positions"),
             diagnostic=lambda s: "defender=%s prompt=%r host=%r guest=%r" % (
                 defender, pr(s), self._unit(s, "host", squad).get("positions"), self._unit(s, "guest", squad).get("positions"))))
+
+    def _push_drag_scenario(self) -> None:
+        """The push phase alone, with `--push-drag-only host|guest` naming the side that attacks and drags the enemy model."""
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.checkpoint("push-drag-automatic", self.wait_condition(
+            "agreed Automatic room, P1 opens", lambda s: all(v.get("rules") == 1 and v.get("turn") == 1 for v in s.values())))
+        if self.args.push_drag_only == "guest":
+            self.command("host", "one_core_activate_move_end", {"unit": "mp2_oc_h1"})
+            self.checkpoint("push-drag-guest-turn", self.wait_condition(
+                "the guest's turn", lambda s: all(v.get("turn") == 2 for v in s.values())))
+        self._push_replace_phase()
 
     def _wound_alloc_phase(self) -> None:
         """P4.D-25 (the wound-allocation choice, the switch at its default - ON since P4.D-27): the host shoots the guest's three
@@ -2113,6 +2134,11 @@ def parse_args() -> argparse.Namespace:
         help="Run only one-core P3 step 54: the activation digest check, a planted desync and its correction.",
     )
     parser.add_argument(
+        "--push-drag-only",
+        choices=("host", "guest"),
+        help="Run only the push phase with this side attacking: its real drag of the enemy model, seen on both tables.",
+    )
+    parser.add_argument(
         "--dangerous-alloc-only",
         action="store_true",
         help="Run only the dangerous terrain remote wound_alloc and peer-drop mid-prompt fallback scenario.",
@@ -2266,6 +2292,10 @@ def main() -> int:
         if args.feat_marks_only:
             run_once(root / "feat-marks-01", False, None, feat_marks=True)
             print("[mp2] RESULT PASS: feat marks")
+            return 0
+        if args.push_drag_only:
+            run_once(root / "push-drag-01", False, None, one_core=True)
+            print(f"[mp2] RESULT PASS: push drag ({args.push_drag_only} attacks)")
             return 0
         if args.one_core_only:
             run_once(root / "one-core-01", False, None, one_core=True)

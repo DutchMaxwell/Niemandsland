@@ -1095,11 +1095,9 @@ static func reanimation_round_open(reanimated_round: int, current_round: int) ->
 	return bool(rules_core().reanimation_round_open(reanimated_round, current_round))
 
 
-## one-core-reanimation (2.3): probe `reanimation:<unit>` for a human-owned activation start outside online rooms.
+## one-core-reanimation (2.3): probe `reanimation:<unit>` for a human-owned activation start.
 static func reanimation_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	if not choice_enabled("reanimation") or unit == null or main._solo_is_ai_unit(unit):
-		return []
-	if main.network_manager != null and main.network_manager.is_multiplayer_active():
 		return []
 	if transcript.size() < 2 or str((transcript[1] as Dictionary).get("t", "")) != "start":
 		return []
@@ -1270,15 +1268,16 @@ static func mind_control_probes(main, unit: GameUnit, transcript: Array) -> Arra
 
 ## Step 29e-1 (D-29 Q2): the attacker's push spot - every living model of `target` wears a ring 2 in past its base; the
 ## attacker drags one, and the drop is the answer `<slot>:<x>,<y>,<z>` (the model goes back to its spot: the core moves it
-## when it takes the push). Esc skips ("skip"). The drag is the table's own; nothing takes the mouse.
+## when it takes the push). Esc skips ("skip"). The drag is the table's own; nothing takes the mouse. `whole` = the answer
+## moves the whole unit (Mind Control and its spell twins): its joined Heroes wear rings and can be dragged too.
 static var push_pick: Dictionary = {}
 
 
-static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Push") -> String:
+static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Push", whole := false) -> String:
 	if target == null:
 		return "skip"
-	push_pick = {"target": target, "out": [], "rings": []}
-	for m in target.get_alive_models():
+	push_pick = {"target": target, "out": [], "rings": [], "whole": whole}
+	for m in target.get_alive_models_with_attached() if whole else target.get_alive_models():
 		var ring: MeshInstance3D = main._solo_spawn_picked_ring((m as ModelInstance).node.global_position)
 		var r := SoloController.model_base_radius_m(m) + range_in * 0.0254
 		(ring.mesh as TorusMesh).inner_radius = r - 0.003
@@ -1295,21 +1294,35 @@ static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Pu
 	return str(out[0]) if not out.is_empty() else "skip"
 
 
-## A table drop while the push spot is asked: a model of the target is the answer (true, the drop is taken and the model
-## restored); anything else is an ordinary drop (false).
-static func take_push_drop(main, mv: Dictionary) -> bool:
-	if push_pick.is_empty():
+## True when `gu`'s models are a handle of the standing pick: its target, and a joined Hero when the whole unit moves.
+static func push_handle(gu: GameUnit) -> bool:
+	if gu == null or push_pick.is_empty():
 		return false
+	var target: GameUnit = push_pick["target"]
+	return gu == target or (bool(push_pick.get("whole", false)) and target.get_attached_heroes().has(gu))
+
+
+## A table drop while the push spot is asked: a model of the target is the answer (true, the drop is taken and every
+## handle of it restored - `moves`: a unit dragged as a whole); anything else is an ordinary drop (false).
+static func take_push_drop(main, mv: Dictionary, moves: Array) -> bool:
 	var node := mv.get("node") as Node3D
 	var gu := UnitUtils.get_game_unit(node)
-	if gu == null or gu != push_pick["target"]:
+	if not push_handle(gu):
 		return false
 	var m: ModelInstance = gu.get_model_for_node(node)
-	var slot := gu.get_alive_models().find(m)
-	if slot < 0:
+	var own: Array = (push_pick["target"] as GameUnit).get_alive_models()
+	var slot := own.find(m) if gu == push_pick["target"] else 0
+	if m == null or slot < 0 or own.is_empty():
 		return false
 	var p := node.global_position
-	main.solo_controller._apply_model_positions([m], [mv.get("from_raw", p)])
+	var from: Vector3 = mv.get("from_raw", p)
+	for other: Dictionary in moves:
+		var n := other.get("node") as Node3D
+		var o := UnitUtils.get_game_unit(n)
+		if push_handle(o):
+			main.solo_controller._apply_model_positions([o.get_model_for_node(n)], [other.get("from_raw", n.global_position)])
+	if gu != push_pick["target"]:   # the unit moves as one: the Hero's drag, named on the unit's own first model
+		p = (own[0] as ModelInstance).node.global_position + (p - from)
 	(push_pick["out"] as Array).append("%d:%f,%f,%f" % [slot, p.x, p.y, p.z])
 	return true
 
@@ -1396,7 +1409,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 static func replacing(gu: GameUnit) -> bool:
 	var ru: GameUnit = replace_pick.get("unit") if not replace_pick.is_empty() else null
 	return gu != null and ((ru != null and (gu == ru or ru.get_attached_heroes().has(gu)))
-		or (not push_pick.is_empty() and push_pick.get("target") == gu) or fall_pending(gu.unit_id))
+		or push_handle(gu) or fall_pending(gu.unit_id))
 
 
 ## Enter (true) or Esc (false) while the rest is placed; true = the key is taken.
@@ -2126,6 +2139,23 @@ static var start_paid_input := true
 static var ai_refusals := 0
 
 
+## Index each member's local models in core order for the picker and for applying its answer.
+static func reanimation_models(unit: GameUnit, alive_slots: Dictionary, dead_pools: Dictionary) -> void:
+	for m_u in [unit] + unit.get_attached_heroes():
+		var gu := m_u as GameUnit
+		if gu == null:
+			continue
+		var al: Array = []
+		var dp: Array = []
+		for m in gu.models:
+			var mi := m as ModelInstance
+			if mi.is_alive and mi.node != null and is_instance_valid(mi.node):
+				al.append(mi)
+			elif not mi.is_alive:
+				dp.append(mi)
+		alive_slots[gu.unit_id] = al
+		dead_pools[gu.unit_id] = dp
+
 ## one-core-reanimation (2.1 / 2.3): resolve the activation start (Reanimation) through `step_activation` `[begin, start]`.
 ## Returns `{"acted": bool}` (true when a pool die was rolled or any model/wound was restored, so Activate locks Cancel).
 static func run_start(main, unit: GameUnit) -> Dictionary:
@@ -2147,20 +2177,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var ai: bool = main._solo_is_ai_unit(unit)
 	var alive_slots := {}
 	var dead_pools := {}
-	for m_u in [unit] + unit.get_attached_heroes():
-		var gu := m_u as GameUnit
-		if gu == null:
-			continue
-		var al: Array = []
-		var dp: Array = []
-		for m in gu.models:
-			var mi := m as ModelInstance
-			if mi.is_alive and mi.node != null and is_instance_valid(mi.node):
-				al.append(mi)
-			elif not mi.is_alive:
-				dp.append(mi)
-		alive_slots[gu.unit_id] = al
-		dead_pools[gu.unit_id] = dp
+	reanimation_models(unit, alive_slots, dead_pools)
 	var t: Array = [{"t": "begin"}, {"t": "start"}]
 	var rolled := false
 	var successes := 0
@@ -2189,8 +2206,8 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		if kind_step == "need_choice":
 			var id := str(r.get("id", ""))
 			var options: Array = r.get("options", [])
-			var answer: String = await main._solo_prompt_core_reanimation(
-				unit, successes, options, core.revive_spots(h, unit.unit_id), alive_slots, dead_pools)
+			var answer: String = await main._owner_choice(unit, id, options, choice_purpose(id),
+				successes, {"spots": core.revive_spots(h, unit.unit_id)})
 			if not answer_fits(id, options, answer):
 				answer = "auto"
 			t.append({"t": "choice", "id": id, "option": answer})
