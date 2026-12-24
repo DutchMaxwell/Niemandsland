@@ -83,7 +83,7 @@ pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_i
     if gap_in <= DIFFICULT_MOVE_CAP_IN || gap_in.is_infinite() {
         return false;
     }
-    if honour_no_difficult && state.charge_no_difficult[attacker] {
+    if honour_no_difficult && crate::sim::ignores_difficult(state, attacker, rules_epoch) {
         return false;
     }
     // G4-T8: from `EPOCH_73_V36` the corridor ends at the CONTACT point, not the target's centre.
@@ -94,8 +94,8 @@ pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_i
 /// NML-1038, the move-to-point twin of [`difficult_capped`] (the table's `reach_capped_by_difficult`): a move of
 /// `dist_in` from `from` toward `to` whose straight corridor and both 4" doglegs cross difficult ground is capped at 6"
 /// (GF / AoF 3.6 Difficult Terrain); Strider / Flying ignore it. The corridor runs to `to` itself.
-pub fn reach_capped(state: &State, terrain: &Terrain, unit: usize, dist_in: f64, from: V3, to: V3) -> bool {
-    if dist_in <= DIFFICULT_MOVE_CAP_IN || dist_in.is_infinite() || state.charge_no_difficult[unit] {
+pub fn reach_capped(state: &State, terrain: &Terrain, unit: usize, dist_in: f64, from: V3, to: V3, rules_epoch: u32) -> bool {
+    if dist_in <= DIFFICULT_MOVE_CAP_IN || dist_in.is_infinite() || crate::sim::ignores_difficult(state, unit, rules_epoch) {
         return false;
     }
     corridor_forced_through(from, to, state.charge_probe_r[unit], terrain)

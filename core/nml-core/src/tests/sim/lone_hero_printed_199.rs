@@ -39,6 +39,7 @@ fn table(system: &str, faction: &str, rules: &[&str], hero: &[&str], left: usize
     st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
     st.attached_to = Rc::new(vec![None, Some(0), None, None]);
     st.round = 4;
+    st.charge_no_difficult = units.iter().map(|u| crate::unit::charge_ignores_difficult(&u.1.special_rules)).collect(); // as the table stamps it
     let x = (12.0 - gap) * IN2M;
     st.positions[0] = vec![[x, 0.0, 0.05], [x, 0.0, -0.05]];
     st.positions[1] = vec![[x, 0.0, 0.0]];
@@ -111,6 +112,69 @@ fn move_a_fallen_squad_lends_its_hero_no_strider() {
 #[test]
 fn move_a_fallen_squad_lends_its_hero_no_traversal() {
     assert_eq!(answers("aof", "ghostly_undead", "Traversal", RUSH, 3.0, 9), ENDS);
+}
+
+/// What the unit at x 0" with `left` models of the squad may do 12" away behind a deep Forest: (the inches of its charge, may
+/// declare that charge, may move to that point, the close-in through the Forest finds contact, a Rush there is worth it).
+fn through_a_forest(epoch: u32, system: &str, squad: &[&str], hero: &[&str], left: usize) -> (i64, bool, bool, bool, bool) {
+    let t = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
+        cells: (15..=18).flat_map(|x| (8..=22).map(move |z| [x as f64, z as f64, crate::terrain::FOREST as f64])).collect(),
+        cell_params: crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+        ..Default::default()
+    });
+    let (mut st, statics) = table(system, "daemons_of_change", squad, hero, left, 12.0);
+    st.charge_probe_r = vec![0.016; 4];
+    let rules = crate::mv::step::MoveRules { rules_epoch: epoch };
+    let land = rules.charge_move(&st, &t, 0, 2, 12.0, true, false, 32).unwrap();
+    let (a, b) = ([0.0, 0.0, 0.0], crate::geom::centre(&st.positions[2]));
+    let clauses = crate::gate::charge_clauses(&st, &t, 0, 2, 12.0, 11.0, a, b, epoch);
+    let mut closed = st.clone();
+    let start: Vec<[f64; 3]> = [0, 1].iter().flat_map(|&u: &usize| st.positions[u].clone()).collect();
+    let n = rules.charge_close_in_from(&mut closed, &t, 0, 2, start.clone(), vec![12.0; start.len()], 12.0, true);
+    ((land.end.last().unwrap()[0] as f64 / IN2M).round() as i64, !clauses.difficult, !crate::gate::reach_capped(&st, &t, 0, 11.0, a, b, epoch),
+        n > 0, !crate::playout::rush_dominated(&st, &statics, &t, 0, [11.0 * IN2M, 0.0, 0.0], epoch))
+}
+
+/// Difficult Terrain holds a move to 6": Strider and Flying of the member that stands lift it, those of the fallen squad do not.
+#[test]
+fn move_a_lone_hero_is_held_by_difficult_ground_by_his_own_rules() {
+    let held = through_a_forest(E, "gf", &[], &["Hero"], 0);
+    let free = through_a_forest(E, "gf", &["Strider"], &["Hero", "Strider"], 0);
+    assert!(held.0 <= 6 && free.0 >= 10, "{held:?} {free:?}");
+    assert_eq!([(held.1, held.2, held.3, held.4), (free.1, free.2, free.3, free.4)], [(false, false, false, false), (true, true, true, true)]);
+    for system in ["gf", "aof"] {
+        for rule in ["Strider", "Flying"] {
+            assert_eq!(through_a_forest(E, system, &[rule], &["Hero"], 0), held, "{system} {rule} of the squad");
+            assert_eq!(through_a_forest(E, system, &[], &["Hero", rule], 0), free, "{system} {rule} of the Hero");
+            for left in [1, 2] { // the squad lives: its rules, not his
+                assert_eq!(through_a_forest(E, system, &[], &["Hero", rule], left), through_a_forest(E, system, &[], &["Hero"], left), "{left} {rule}");
+                assert_ne!(through_a_forest(E, system, &[rule], &["Hero"], left), through_a_forest(E, system, &[], &["Hero"], left), "{left} {rule}");
+            }
+        }
+    }
+    for (epoch, system) in [(E - 1, "gf"), (E, "aofr")] { // as before: the squad's
+        assert!(through_a_forest(epoch, system, &["Strider"], &["Hero"], 0).1, "{epoch} {system}");
+        assert!(!through_a_forest(epoch, system, &[], &["Hero", "Strider"], 0).1, "{epoch} {system}");
+    }
+}
+
+/// The step back after a melee: walls stop who walks, and the Hero that is left walks.
+#[test]
+fn move_a_fallen_squad_does_not_lift_its_hero_over_a_wall_after_a_melee() {
+    let t = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
+        cell_params: crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+        walls: vec![[[10.0 * IN2M, -6.0 * IN2M], [10.0 * IN2M, 6.0 * IN2M]]],
+        ..Default::default()
+    });
+    let back = |squad: &[&str], hero: &[&str], left| {
+        let (mut st, _) = table("gf", "daemons_of_change", squad, hero, left, 0.0);
+        let r = st.radii[2][0];
+        for u in 0..2 { for p in &mut st.positions[u] { p[0] = 12.0 * IN2M - r - 0.016; } }
+        let seams = Seams { rules_epoch: E, hero_attach: true, movement: true, ..Seams::default() };
+        solve_post_melee_separation(&st, &t, 0, 2, seams).map(|s| s.separated_1in)
+    };
+    assert_eq!(back(&["Flying"], &["Hero"], 0), back(&[], &["Hero"], 0));
+    assert_ne!(back(&[], &["Hero", "Flying"], 0), back(&[], &["Hero"], 0));
 }
 
 /// While one model of the squad lives, its rules are the unit's as before; the Hero's own Flying does not lift the squad.

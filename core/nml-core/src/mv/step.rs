@@ -24,7 +24,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::geom::{self, V3};
-use crate::sim::acting_rules;
+use crate::sim::{acting_rules, ignores_difficult};
 use crate::state::State;
 use crate::terrain::{self, Terrain};
 use crate::IN2M;
@@ -2029,7 +2029,7 @@ pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usi
     if origin.len() != from.len() || budget.len() != from.len() { return 0; }
     let rules = acting_rules(state, si, self.rules_epoch);
     let flying = rules.iter().any(|r| r == "Flying");
-    let ignores = state.charge_no_difficult.get(si).copied().unwrap_or(flying);
+    let ignores = ignores_difficult(state, si, self.rules_epoch);
     let n = super::close_in::CloseIn {
         t, movers: from.iter().map(|m| (m.unit, m.model)).collect(), foes: to.iter().map(|m| (m.unit, m.model)).collect(),
         origin, budget, chain_in: state.book(si).chain_in_at(self.rules_epoch), flying,
@@ -2230,7 +2230,7 @@ fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
     let rules = acting_rules(state, si, self.rules_epoch);
     let flying = rules.iter().any(|r| r == "Flying");
     let traversal = rules.iter().any(|r| r == "Traversal");
-    let ignores_difficult = state.charge_no_difficult.get(si).copied().unwrap_or(flying);
+    let ignores_difficult = ignores_difficult(state, si, self.rules_epoch);
     // :4791-4797 — pass 1 routes AROUND difficult/dangerous unless the targets
     // themselves lie in it (then going around is impossible).
     let avoid_diff = !ignores_difficult

@@ -302,10 +302,10 @@ use super::*;
             ..Default::default()
         });
         let (a, b) = (crate::geom::centre(&st.positions[0]), crate::geom::centre(&st.positions[2]));
-        assert!(crate::gate::reach_capped(&st, &t, 0, 10.0, a, b), "every corridor ends in the forest");
+        assert!(crate::gate::reach_capped(&st, &t, 0, 10.0, a, b, crate::acts::CURRENT_RULES_EPOCH), "every corridor ends in the forest");
         assert!(!crate::gate::difficult_capped(&st, &t, 0, 8.0, a, b, crate::acts::CURRENT_RULES_EPOCH, true),
             "the charge cap probes to the contact point");
-        assert!(!crate::gate::reach_capped(&st, &t, 0, 5.0, a, b), "within 6\"");
+        assert!(!crate::gate::reach_capped(&st, &t, 0, 5.0, a, b, crate::acts::CURRENT_RULES_EPOCH), "within 6\"");
         st.charge_no_difficult[0] = true;
-        assert!(!crate::gate::reach_capped(&st, &t, 0, 10.0, a, b), "Strider / Flying");
+        assert!(!crate::gate::reach_capped(&st, &t, 0, 10.0, a, b, crate::acts::CURRENT_RULES_EPOCH), "Strider / Flying");
     }

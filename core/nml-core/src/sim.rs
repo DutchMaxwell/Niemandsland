@@ -14,7 +14,7 @@ mod hero_alone;
 mod melee_losses;
 mod split_ask;
 
-pub(crate) use hero_alone::{acting_rules, rules_member, standing_member};
+pub(crate) use hero_alone::{acting_rules, ignores_difficult, rules_member, standing_member};
 use charge_closest::ChargeClosest;
 use hero_alone::{note_step, step_taken, this_round};
 use std::borrow::Cow;
@@ -16083,8 +16083,9 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
         let end = movers.iter().map(|m| geom::to_f32(next.positions[m.unit][m.model])).collect();
         return Some(PostMeleeSep { movers, end, dist_in: 0.0, separated_1in: true });
     }
-    let flying = next.profile(si).special_rules.iter().any(|r| r == "Flying");
-    let traversal = next.profile(si).special_rules.iter().any(|r| r == "Traversal");
+    let rules = acting_rules(next, si, seams.rules_epoch);
+    let flying = rules.iter().any(|r| r == "Flying");
+    let traversal = rules.iter().any(|r| r == "Traversal");
     let walls: Vec<[[f32; 2]; 2]> = if flying {
         Vec::new()
     } else {

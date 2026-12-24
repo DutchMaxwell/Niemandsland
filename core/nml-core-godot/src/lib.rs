@@ -1431,7 +1431,8 @@ impl NmlCore {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
-        movecall::reach_capped_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), dist_in, from, to)
+        let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
+        movecall::reach_capped_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), dist_in, from, to, epoch)
     }
 
     /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from
