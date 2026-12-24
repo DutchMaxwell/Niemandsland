@@ -1278,8 +1278,9 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# Show an Aircraft's mandatory flight before recovery. The radial updates markers and peers.
 	if bool(report.get("idle_shaken", false)):
 		var takes: bool = not bool(report.get("aircraft", false)) and CoreActivation.takes_ai_activation(self, unit, report)
-		if takes and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and CoreActivation.surprise_due(self, unit):
-			report["core_surprise"] = true
+		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and CoreActivation.surprise_due(self, unit):
+			if takes: report["core_surprise"] = true
+			else: await CoreActivation.run_surprise(self, unit)   # the core did not take the unit: its chance is gone all the same
 		if int(report.get("dangerous_dice", 0)) > 0:
 			# P4.D-36: a plain unit's idle Dangerous test is the core's - one call, a Hold that tests and recovers
 			if takes:
