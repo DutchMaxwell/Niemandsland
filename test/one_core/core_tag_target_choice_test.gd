@@ -140,9 +140,9 @@ func _mark_enemy(rule: String, faction: String, melee: bool, spent := false) -> 
 	if records.size() == 1:
 		assert_str(records[0].beneficiary).is_equal("attackers")
 		match rule:
-			"Precision Fighting Mark":
+			"Precision Fighting Mark", "Precision Shooting Mark":
 				assert_int(int(records[0].get("hit_mod", 0))).is_equal(1)
-				assert_str(records[0].scope).is_equal("melee")
+				assert_str(records[0].scope).is_equal("melee" if melee else "shooting")
 			"Increased Shooting Range Mark":
 				assert_str(records[0].grants_rule).is_equal('+6" shooting range')
 			"Piercing Shooting Mark":
@@ -203,6 +203,27 @@ func test_owner_places_quick_shot_mark(
 		do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
 	await _mark_enemy("Quick Shot Mark", "daemons_of_lust", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_indirect_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Indirect Mark", "robot_legions", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_precision_shooting_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Precision Shooting Mark", "soul_snatcher_cults", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_shred_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Shred Mark", "custodian_brothers", false)
 
 
 @warning_ignore("unused_parameter")

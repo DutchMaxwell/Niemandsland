@@ -13,6 +13,10 @@ fn seams() -> Seams {
 /// Positions in inches. All bases have a half-inch radius. Four visible enemies fit,
 /// including c at 17.9" edge to edge. One enemy is just beyond 18" and one behind a container.
 fn scene(system: &str, faction: &str, mark: &str) -> (State, Vec<UnitStatic>, Terrain) {
+    matchup(system, faction, mark, None)
+}
+
+fn matchup(system: &str, faction: &str, mark: &str, defense: Option<&str>) -> (State, Vec<UnitStatic>, Terrain) {
     let mut profiles = json!({});
     let mut units = json!({});
     for (key, x, z) in [
@@ -20,12 +24,13 @@ fn scene(system: &str, faction: &str, mark: &str) -> (State, Vec<UnitStatic>, Te
         ("e", -14., 0.), ("far", 13.5, 13.5), ("hidden", -7., -7.),
     ] {
         let own = key == "a";
-        let rules = if own { vec![mark] } else { vec![] };
+        let rules = if own { vec![mark] } else if key == "b" { defense.into_iter().collect() } else { vec![] };
+        let weapon = if defense.is_some() && own { ("Blade", 0) } else { ("Rifle", 24) };
         profiles[key] = json!({
             "unit_id":key, "name":key, "quality":4, "defense":4, "tough":1, "wounds_max":[1], "model_count":1,
             "caster_value":0, "base_radius":0.5*IN2M, "game_system":system, "faction_folder":faction,
             "special_rules":rules, "item_grants":[], "attached_hero_rules":[], "move_bands":{"advance":6.0,"rush":12.0},
-            "weapons":[{"name":"Rifle","range":24,"attacks":1,"count":1,"ap":0,"rules":[]}],
+            "weapons":[{"name":weapon.0,"range":weapon.1,"attacks":1,"count":1,"ap":0,"rules":[]}],
         });
         units[key] = json!({
             "player":if own {1} else {2}, "alive":1, "wounds":[1], "radii":[0.5*IN2M], "positions":[[x*IN2M,0.0,z*IN2M]],
@@ -72,6 +77,8 @@ fn check_pick(system: &str, faction: &str, mark: &str) {
     let skirmish = matches!(system, "gff" | "aofs");
     let (grant, scope) = match mark {
         "Piercing Fighting Mark" => ("AP(+1) in melee", "melee"),
+        "Precision Shooting Mark" => ("+1 to hit when shooting", "shooting"),
+        "Indirect Mark" => ("Indirect", "shooting"),
         "Precision Fighting Mark" => ("+1 to hit in melee", "melee"),
         "Increased Shooting Range Mark" => (crate::mods::RANGE_MARK_GRANT, "shooting"),
         "Quick Shot Mark" => ("Quick Shot", "shooting"),
@@ -105,7 +112,7 @@ fn check_pick(system: &str, faction: &str, mark: &str) {
             let b = records[0];
             assert!(b.attackers && b.once);
             assert_eq!(b.scope.as_ref(), scope);
-            if mark == "Precision Fighting Mark" {
+            if matches!(mark, "Precision Fighting Mark" | "Precision Shooting Mark") {
                 assert_eq!((b.hit_mod, b.grants_rule.as_ref()), (1, ""));
             } else {
                 assert_eq!(b.grants_rule.as_ref(), grant);
@@ -122,20 +129,29 @@ fn check_pick(system: &str, faction: &str, mark: &str) {
 /// Read what the attack actually gets, then spend the record on c alone.
 fn check_exchange(before: &State, mut state: State, statics: &[UnitStatic], mark: &str, skirmish: bool) {
     let c = state.roster.keys.iter().position(|k| k == "c").unwrap();
-    let melee = mark == "Precision Fighting Mark";
+    let melee = matches!(mark, "Precision Fighting Mark" | "Unstoppable Mark");
     match mark {
-        "Precision Fighting Mark" => {
+        "Precision Fighting Mark" | "Precision Shooting Mark" => {
             let row = crate::activation::delta_of(before, &state).into_iter().find(|r| r.key == "c").unwrap();
             assert!(row.marks_left.is_empty(), "a numeric bonus must not also land as a named grant");
             assert_eq!(row.beat_buffs_left.len(), 1);
             let b = &row.beat_buffs_left[0];
-            assert_eq!((b.hit_mod, b.beneficiary.as_str(), b.scope.as_str()), (1, "attackers", "melee"));
-            assert_eq!(ctx_live(Ctx::default(), statics, &state, c, false, EPOCH).vs_hit_mod, 0);
-            spend_exchange_wounded(&mut state, 0, c, false, false, false, EPOCH);
-            assert_eq!(ctx_live(Ctx::default(), statics, &state, c, true, EPOCH).vs_hit_mod, 1);
+            assert_eq!((b.hit_mod, b.beneficiary.as_str(), b.scope.as_str()), (1, "attackers", if melee { "melee" } else { "shooting" }));
+            assert_eq!(ctx_live(Ctx::default(), statics, &state, c, !melee, EPOCH).vs_hit_mod, 0);
+            spend_exchange_wounded(&mut state, 0, c, !melee, false, false, EPOCH);
+            assert_eq!(ctx_live(Ctx::default(), statics, &state, c, melee, EPOCH).vs_hit_mod, 1);
         }
         "Increased Shooting Range Mark" => assert_eq!(ctx_live(Ctx::default(), statics, &state, c, false, EPOCH).range_mark_in, 6.0),
         "Quick Shot Mark" => assert!(crate::sim::quick_shot_marked(&state, 0, c, EPOCH)),
+        "Indirect Mark" => assert!(ctx_live(Ctx::default(), statics, &state, c, false, EPOCH).indirect_mark),
+        "Unstoppable Mark" => {
+            let attack = |melee, epoch| ctx_live_vs(Ctx::default(), statics, &state, 0, c, melee, epoch);
+            assert!(attack(false, EPOCH).unstoppable_mark);
+            assert!(!attack(true, EPOCH - 1).unstoppable_mark);
+            let m = attack(true, EPOCH);
+            assert!(m.unstoppable_mark && m.unstoppable_grant && m.unstoppable_regen_melee);
+        }
+        "Shred Mark" => assert!(ctx_live_vs(Ctx::default(), statics, &state, 0, c, false, EPOCH).shred_grant),
         "Bane Mark" => assert!(ctx_live_vs(Ctx::default(), statics, &state, 0, c, false, EPOCH).bane_mark_grant),
         _ => return,
     }
@@ -178,6 +194,13 @@ mark_case!(gff_surge, "gff", "security_forces", "Surge Mark");
 mark_case!(gff_slayer, "gff", "worker_unions", "Slayer Mark");
 mark_case!(aofs_slayer, "aofs", "hidden_syndicates", "Slayer Mark");
 mark_case!(aofs_relentless, "aofs", "merchant_unions", "Relentless Mark");
+
+mark_case!(gf_indirect, "gf", "robot_legions", "Indirect Mark");
+mark_case!(aof_indirect, "aof", "dragon_empire", "Indirect Mark");
+mark_case!(gf_precision_shooting, "gf", "soul_snatcher_cults", "Precision Shooting Mark");
+mark_case!(aof_precision_shooting, "aof", "duchies_of_vinci", "Precision Shooting Mark");
+mark_case!(gf_shred, "gf", "custodian_brothers", "Shred Mark");
+mark_case!(aof_shred, "aof", "saurians", "Shred Mark");
 
 mark_case!(gf_bane, "gf", "saurian_starhosts", "Bane Mark");
 mark_case!(aof_bane, "aof", "ghostly_undead", "Bane Mark");
@@ -245,4 +268,144 @@ fn automatic_answer_keeps_the_attacked_enemy_first() {
 #[test]
 fn automatic_answer_skips_a_shot_target_beyond_mark_range() {
     assert_eq!(automatic("far"), ["b", "c", "d"]);
+}
+
+fn friendly_pick(faction: &str, rule: &str, effect: &str, mods: (i64, i64)) {
+    let (mut st, statics, board) = scene("aof", faction, rule);
+    for key in ["b", "d", "e"] {
+        st.player[st.roster.index[key]] = st.player[0];
+    }
+    let id = format!("tag_target:a:{rule}");
+    let old = Seams { rules_epoch: EPOCH - 1, ..seams() };
+    assert!(!open_pick_ids(&statics, &st, 0, old).contains(&id));
+    let step = |option: &str| {
+        let mut t = hold(None);
+        t.push(Input::Choice { id: id.clone(), option: option.into() });
+        step_activation(&statics, &st, "a", &board, seams(), &t, false)
+    };
+    let ActStep::NeedChoice { id: asked, owner, options, .. } = step("") else { panic!("{rule}: no owner pick") };
+    assert_eq!((asked, owner), (id.clone(), "a".to_owned()));
+    assert_eq!(options, ["max:1", "a", "b", "d"]);
+    let card = pick_card(&statics, &st, &id, 1).unwrap();
+    assert_eq!(card.title, rule);
+    assert!(card.text.contains("1 friendly unit") && card.text.contains(effect), "{}", card.text);
+    let ActStep::Done { state, .. } = step("d") else { panic!("{rule}: pick refused") };
+    assert_eq!(state.buffs.iter().map(Vec::len).sum::<usize>(), 1);
+    let b = &state.buffs[st.roster.index["d"]][0];
+    assert_eq!(b.name.as_ref(), rule);
+    assert!(b.once && !b.attackers);
+    assert_eq!((b.morale_mod, b.move_mod), mods);
+}
+
+#[test]
+fn great_banner() {
+    friendly_pick("ogres", "Great Banner", "+1 to Morale tests", (1, 0));
+}
+
+#[test]
+fn great_musician() {
+    friendly_pick("plague_disciples", "Great Musician", "moves 1\" faster", (0, 1));
+}
+
+/// Check the ids exposed to the table from real, epoch-resolved profiles. Any new
+/// Utility Buff must get an owner pick or a documented exception here.
+#[test]
+fn every_utility_buff_has_an_owner_pick_or_an_exception() {
+    let (st, mut statics, _) = scene("gf", "robot_legions", "Indirect Mark");
+    let mut profile = st.profile(0).clone();
+    let mut reg = super::lent_rules::registries();
+    reg.set_rules_epoch(EPOCH);
+    let mut missing = Vec::new();
+    for system in ["gf", "gff", "aof", "aofs"] {
+        let path = format!("{}/../../assets/solo/rules_mechanics_{system}.json", env!("CARGO_MANIFEST_DIR"));
+        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let factions = data["factions"].as_object().unwrap().iter().map(|(f, rows)| (f.as_str(), rows));
+        let mut count = 0;
+        for (faction, entries) in std::iter::once(("", &data["common"])).chain(factions) {
+            for name in entries.as_object().unwrap().keys() {
+                let row = reg.rules_for(system).lookup(faction, name);
+                if row.and_then(|e| e.primitive.as_deref()) != Some("Utility Buff") {
+                    continue;
+                }
+                count += 1;
+                profile.game_system = system.into();
+                profile.faction_folder = faction.into();
+                profile.special_rules = vec![name.clone()];
+                let unit = UnitStatic::build_for(&mut reg, &profile, EPOCH);
+                assert!(unit.utility_buffs.iter().any(|b| b.name == *name), "{system}/{faction}/{name} missing");
+                statics[st.roster.profile[0]] = unit;
+                let ids = open_pick_ids(&statics, &st, 0, seams());
+                let expected = match name.as_str() {
+                    "Precision Tag" | "Precision Target" => vec!["tag_target:a".to_owned()], // token placement
+                    "Precision Spotter" => vec![], // separate spot_target question
+                    "Re-Position Artillery" => vec![], // legacy movement
+                    "Rending when Shooting Aura" | "Thrust in Melee Aura" | "Unstoppable when Shooting Aura" => vec![], // joined unit
+                    _ => vec![format!("tag_target:a:{name}")],
+                };
+                if ids != expected {
+                    missing.push(format!("{system}/{faction}/{name}: {ids:?}"));
+                }
+            }
+        }
+        assert!(count > 0, "no Utility Buff in {system}");
+        eprintln!("{system}: {count} Utility Buff rows");
+    }
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+/// Charge b with a single Quality 4+ attack and fail its save. A 6 would regenerate
+/// the wound, and Melee Evasion would make a natural 4 miss. Mark d as the control.
+fn charge(defense: &str, picked: &str, hit: u8) -> (i64, Vec<String>) {
+    let (st, statics, board) = matchup("gf", "battle_brothers", "Unstoppable Mark", Some(defense));
+    let mut t = vec![Input::Begin, Input::Intent {
+        kind: CHARGE, shoot: None, split: None, charge: Some("b".into()),
+        no_step: false, no_defender_step: false, teleport: None,
+    }, Input::Choice { id: "tag_target:a:Unstoppable Mark".into(), option: picked.into() }];
+    for roll in 0..16 {
+        match step_activation(&statics, &st, "a", &board, seams(), &t, false) {
+            ActStep::NeedRoll { faces, .. } => {
+                let face = match roll { 0 => hit, 1 => 1, _ => 6 };
+                t.push(Input::Faces(vec![face; faces]));
+            }
+            ActStep::Done { state, lines, .. } => {
+                let b = state.roster.index["b"];
+                assert!(state.buffs[b].is_empty());
+                assert_eq!(state.buffs[state.roster.index["d"]].len(), usize::from(picked == "d"));
+                return (state.alive[b], lines.into_iter().map(|l| l.text).collect());
+            }
+            other => panic!("charge: {other:?}"),
+        }
+    }
+    panic!("charge did not finish")
+}
+
+#[test]
+fn charge_at_unstoppable_mark_ignores_regeneration() {
+    let (alive, control) = charge("Regeneration", "d", 6);
+    assert_eq!(alive, 1, "{control:?}");
+    let (alive, lines) = charge("Regeneration", "b", 6);
+    assert_eq!(alive, 0, "{lines:?}");
+    assert!(lines.iter().any(|l| l.contains("Unstoppable Mark") && l.contains("Regeneration is ignored")));
+}
+
+#[test]
+fn charge_at_unstoppable_mark_ignores_penalty_to_hit() {
+    let (alive, control) = charge("Melee Evasion", "d", 4);
+    assert_eq!(alive, 1, "{control:?}");
+    let (alive, lines) = charge("Melee Evasion", "b", 4);
+    assert_eq!(alive, 0, "{lines:?}");
+}
+
+#[test]
+fn already_marked_enemy_keeps_one_mark_and_one_honest_line() {
+    let (mut st, statics, board) = scene("gf", "battle_brothers", "Unstoppable Mark");
+    let mut t = hold(None);
+    t.push(Input::Choice { id: "tag_target:a:Unstoppable Mark".into(), option: "b".into() });
+    let step = |st: &State| step_activation(&statics, st, "a", &board, seams(), &t, false);
+    let ActStep::Done { state, .. } = step(&st) else { panic!("first placement") };
+    st.buffs = state.buffs;
+    let ActStep::Done { state, lines, .. } = step(&st) else { panic!("second placement") };
+    assert_eq!(state.buffs[st.roster.index["b"]].len(), 1);
+    let marks: Vec<_> = lines.into_iter().map(|l| l.text).filter(|l| l.contains("Unstoppable Mark")).collect();
+    assert_eq!(marks, ["b already carries Unstoppable Mark"]);
 }
