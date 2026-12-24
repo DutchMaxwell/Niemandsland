@@ -645,12 +645,20 @@ fn charge_touching(statics: &[UnitStatic], state: &State, si: usize, drop: &Drop
 }
 
 /// The board of an open activation once its unit left the transport (`EPOCH_199_MARK_GRANTS`): the board of the Start has the unit
-/// where the table parks who is aboard, now it stands at `at` (its models, then its joined Heroes'), and all that follows is measured
-/// from there. `None` when `at` does not name each of its models, or below 199.
+/// where the table parks who is aboard, now it stands at `at` (its models, then its joined Heroes'), all that follows is measured
+/// from there, and the exit is its Advance for the round (`moved_round` and `act_moved_round`, both sides). `None` when `at` does
+/// not name each of its models, or below 199.
 pub fn stand_after_exit(state: &State, unit: &str, at: &[[f64; 3]], seams: Seams) -> Option<State> {
     let si = *state.roster.index.get(unit)?;
-    (at.len() == placed_chain_len(state, si) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
-        .then(|| placed_state(state, si, at, Seams { hero_attach: true, ..seams }))
+    (at.len() == placed_chain_len(state, si) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).then(|| {
+        let mut stood = placed_state(state, si, at, Seams { hero_attach: true, ..seams });
+        let chain: Vec<usize> = std::iter::once(si).chain(stood.attached[si].iter().copied()).collect();
+        for u in chain {
+            stood.moved_round[u] = stood.round;
+            stood.act_moved_round[u] = stood.round;
+        }
+        stood
+    })
 }
 
 /// `state` with unit `si` (and its joined Heroes, when `placed` names them too) standing at `placed`.
@@ -5598,6 +5606,25 @@ mod tests {
         let stood = stand(&near, 199).expect("the core takes the spots");
         assert_eq!(far(&stood), (false, near.clone()), "and both stay where they are");
         assert!(stand(&near, 198).is_none() && stand(&near[1..], 199).is_none());
+    }
+
+    /// Leaving a transport is the unit's Advance (army books 3.6.1, Transport): the open activation's state takes the exit's
+    /// `moved_round` and `act_moved_round` for the unit and its joined Hero, so a later cast keeps them and Melee Shrouding ends.
+    #[test]
+    fn after_the_exit_the_board_stamps_the_unit_and_its_hero_as_moved_this_round() {
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        st.round = 2;
+        st.shroud = vec![Some([2.0, 6.0]), None, None, None];
+        statics[0].melee_shroud_unmoved = true;
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+        (st.positions[0], st.positions[1]) = (vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.0]], vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.1]]);
+        let near = [st.positions[0].clone(), vec![[0.0, 0.0, -2.0 * INCHES_TO_METERS]]].concat();
+        assert_eq!(crate::gate::melee_shroud_charge_in(12.0, &st, &statics, 0), 10.0, "unmoved: the cut stands");
+        let stood = stand_after_exit(&st, "a", &near, seams()).expect("the core takes the spots");
+        assert_eq!((stood.moved_round[0], stood.act_moved_round[0]), (2, 2), "the unit moved on its exit");
+        assert_eq!((stood.moved_round[1], stood.act_moved_round[1]), (2, 2), "and its joined Hero moved with it");
+        assert_eq!((stood.moved_round[2], stood.act_moved_round[2]), (-1, -1), "another unit keeps no stamp");
+        assert_eq!(crate::gate::melee_shroud_charge_in(12.0, &stood, &statics, 0), 12.0, "moved this round: no cut");
     }
 
     /// GF v3.6.1 p.2 Caster(X), "once (next time the effect would apply)": the move used the speed spell cast before it, so the same
