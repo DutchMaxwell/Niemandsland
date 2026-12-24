@@ -63,5 +63,15 @@ func next_round_opener() -> int:
 	return NONE if _last_activator == NONE else other(_last_activator)
 
 
+## What a save file keeps: [the side on turn, the side that activated last].
+func to_save() -> Array:
+	return [side_on_turn, _last_activator]
+
+
+func from_save(saved: Array) -> void:
+	side_on_turn = int(saved[0])
+	_last_activator = int(saved[1])
+
+
 func _count(eligible_counts: Dictionary, slot: int) -> int:
 	return int(eligible_counts.get(slot, 0))
