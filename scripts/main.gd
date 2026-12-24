@@ -16375,7 +16375,7 @@ func _on_load_completed(object_count: int) -> void:
 	var pending := pending_round > 1 and pending_round == opr_army_manager.current_round
 	var open := _take_open_arrivals()
 	# The round's start goes on. Until it is done nobody is on turn, in the table that goes to the guests either.
-	var goes_on := (pending or not open.is_empty()) and (playing or pending and _solo_alternation_active() \
+	var goes_on := _turn_is_host() and (pending or not open.is_empty()) and (playing or pending and _solo_alternation_active() \
 			or _solo_engine_automatic() and not opr_army_manager.is_deployment_phase())
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:

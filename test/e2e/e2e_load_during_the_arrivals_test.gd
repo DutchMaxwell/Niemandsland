@@ -84,10 +84,12 @@ func _load_into(fresh: bool) -> int:
 	return said
 
 
-func _load() -> void:
+func _load(joins_a_room := false) -> void:
 	var loaded := [false]
 	_t.main.save_manager.load_completed.connect(func(_count: int) -> void: loaded[0] = true, CONNECT_ONE_SHOT)
 	SoloHarness.load_file(_t.main, SAVE)   # not awaited: it goes on into the question
+	if joins_a_room:
+		_t.net.is_host = false
 	# A load waits up to 30 s for the live miniature catalogue (ScenarioLoader.prepare_models).
 	assert_bool(await _until(func() -> bool: return loaded[0], 40000)).override_failure_message("fixture: the file does not load").is_true()
 	await _t.runner.simulate_frames(4)
@@ -502,6 +504,20 @@ func test_round_one_of_two_players(fresh: bool, test_parameters := [[true], [fal
 	Reserve.keep_waiting(_t.main)
 	await _opens(1)
 	assert_int(int(_unit("Hive").unit_properties.get("growth_piercing_growth", 0))).override_failure_message("the growth that waited").is_equal(1)
+
+
+## A load asks at its start whether this player is a guest, and then waits for models. Who joins a room meanwhile starts no round there.
+func test_a_player_who_became_a_guest_starts_no_round() -> void:
+	await _two_players(1)
+	Reserve.start_round(_t.main, 2)
+	assert_bool(await _asked("Theirs")).is_true()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	await _load(true)
+	await _t.runner.simulate_frames(20)
+	assert_array(_turns()).override_failure_message("a guest named the side on turn: %s" % [_turns()]).is_empty()
+	assert_bool(Reserve.prompt_open(_t.main)).is_false()
 
 
 func _guest_joins() -> void:
