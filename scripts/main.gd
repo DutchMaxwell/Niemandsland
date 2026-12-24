@@ -1627,7 +1627,10 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
 	if _solo_engine_automatic() and gu != null and not _solo_is_ai_unit(gu):
 		_ensure_solo_controller()   # a table that never attacked has no controller yet
-		await _solo_try_ambush_redeploy(gu)
+		if await _solo_try_ambush_redeploy(gu):
+			# Off the table no activation is open. The next round may ask for the return before this End is through, and the
+			# drag from the tray is no move of the old activation. (Against the computer the End closes it before the question.)
+			CoreActivation.close_session(self, gu.unit_id)
 
 
 ## The withdrawal itself (decision already taken): the unit leaves the table into Ambush reserve with
