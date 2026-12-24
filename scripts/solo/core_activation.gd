@@ -6213,7 +6213,7 @@ static func cap_interference_helpers(spell_name: String, effect_kind: String, ta
 
 static func _boardless_profile(unit: GameUnit) -> Dictionary:
 	return {"unit_id": unit.unit_id, "name": unit.get_name(),
-		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
+		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": AuraPicks.live_rules(unit, unit.get_special_rules()),
 		"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "item_grants": BattleSim._granted_rules(unit)}
 
 

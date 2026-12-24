@@ -3070,6 +3070,22 @@ fn apply_picked_aura_grants(reg: &mut Registries, p: &mut Profile, rules_epoch: 
     }
 }
 
+/// `apply_picked_aura_grants` for the reads outside the static build (morale bonus, range without a board): they took the
+/// rule list as written, so a picked unit had no Bravery, Courage or Increased Shooting Range there. From
+/// `EPOCH_199_MARK_GRANTS`; below it every recorded game keeps its reading.
+fn read_picked_grants(reg: &mut Registries, p: &mut Profile, rules_epoch: u32) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        apply_picked_aura_grants(reg, p, rules_epoch);
+    }
+}
+
+/// The name the table's move bands look the rule `raw` up under: a picked grant's (`picked_aura_read`) from
+/// `EPOCH_199_MARK_GRANTS`, every other rule as it is written.
+pub fn move_rule_read(reg: &mut Registries, system: &str, faction: &str, raw: &str, rules_epoch: u32) -> String {
+    let read = if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { picked_aura_read(reg, system, faction, raw, rules_epoch) } else { None };
+    read.unwrap_or_else(|| raw.to_string())
+}
+
 /// The name a picked "<X> (aura)" grant is read under at `rules_epoch` (`apply_picked_aura_grants`), `None` when the
 /// grant is read as it stands. The table asks it too (`NmlCore.picked_aura_grant_read`): its solo "not automated" note
 /// stays silent for a grant the core plays this way, so the core is the one list.
@@ -3952,6 +3968,7 @@ pub fn capture_reads_for_epoch(
 ) -> CaptureReads {
     let mut p = p.clone();
     apply_aura_channel(reg, &mut p, rules_epoch);
+    read_picked_grants(reg, &mut p, rules_epoch);
     let p = &p;
     let trace73 = rule_on(rules_epoch, EPOCH_73_V36) && crate::mv::plain_memo::trace_rules_on();
     // `EPOCH_75_TABLE_FIXES`: the Bravery family is its own best-of across host AND heroes (the
@@ -9011,6 +9028,7 @@ pub fn royal_legion_range_in(reg: &mut Registries, p: &Profile, rules_epoch: u32
     }
     let mut expanded = p.clone();
     apply_aura_channel(reg, &mut expanded, rules_epoch);
+    read_picked_grants(reg, &mut expanded, rules_epoch);
     royal_legion_family_of(reg, &expanded, rules_epoch).0
 }
 
@@ -10020,7 +10038,9 @@ pub fn captured_morale(
     let mut bravery = (0, String::new());
     let mut rating = 0;
     for member in std::iter::once(host).chain(heroes).filter(|m| m.alive > 0) {
-        let p = &member.p;
+        let mut p = member.p.clone();
+        read_picked_grants(reg, &mut p, epoch);
+        let p = &p;
         // First source wins ties. Check the named Banner before this member's aliases.
         if unit_rule_active(reg, p, "Banner") {
             banner = true;
