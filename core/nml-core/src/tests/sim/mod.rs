@@ -86,7 +86,8 @@
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
-            aura_bearers: Vec::new(),
+            bearers: Vec::new(),
+            carried_rules: Vec::new(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); 4],
             mods_base: (0..4).map(|_| Rc::new(Mods::default())).collect(),
@@ -1762,6 +1763,7 @@ mod shroud_sight_live;
 mod skirmish_books;
 mod skirmish_buff_targets;
 mod closest_base_utility;
+mod carried_rules_199;
 mod move_space;
 mod ap_def_record;
 mod ap_def_reads;

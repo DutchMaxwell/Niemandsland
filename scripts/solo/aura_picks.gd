@@ -323,10 +323,35 @@ static func _say(line: String) -> void:
 		main.battle_log.log_event(BattleLog.Category.GENERAL, line)
 
 
-## `kit` (`BattleSim._model_kit`) with the `auras` of model `m`, which the automatic casualty order reads; no key on any other.
+## `kit` (`BattleSim._model_kit`) with what the items of model `m` give: `auras`, which the automatic casualty order reads,
+## and `carries`, the other rules (from 199); no key on a model that gives none.
 static func kit_of(kit: Dictionary, m: ModelInstance) -> Dictionary:
 	var lent := lent_by(m)
-	return kit if lent.is_empty() else kit.merged({"auras": lent})
+	var out := kit if lent.is_empty() else kit.merged({"auras": lent})
+	var carries := carried_by(m)
+	return out if carries.is_empty() else out.merged({"carries": carries})
+
+
+## The rules other than auras the items of model `m` give, without their ratings, read live off `item_grants` and the
+## model's equipment (a game saved earlier has both). An item no model carries by name says nothing.
+static func carried_by(m: ModelInstance) -> Array:
+	var u := m.unit as GameUnit
+	var items: Dictionary = u.unit_properties.get("item_grants", {}) if u != null and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else {}
+	var carried := []
+	for item in m.properties.get("equipment", []) if not items.is_empty() else []:
+		for rule in items.get(item, []):
+			if not str(rule).ends_with(" Aura"):
+				carried.append(str(rule).get_slice("(", 0).strip_edges())
+	return carried
+
+
+## `carried_rules` of a unit's state entry: rule -> how many of its models, fallen ones included, have it from their items.
+static func carried_start(u: GameUnit) -> Dictionary:
+	var start := {}
+	for m: ModelInstance in u.models:
+		for rule in carried_by(m):
+			start[rule] = int(start.get(rule, 0)) + 1
+	return start
 
 
 ## The auras the items of model `m` lend its unit (`NmlCore.lent_auras` judges; here only what it carries is packed).

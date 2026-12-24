@@ -32,9 +32,12 @@ pub(crate) struct PlainKit {
     equipment: u16,
     #[serde(default)]
     wounds_max: i64,
-    /// `State::aura_bearers`; absent on every model that carries none and in every older record.
+    /// `State::bearers`; absent on every model that carries none and in every older record.
     #[serde(default)]
     auras: Vec<String>,
+    /// The other rules this model's item gives (`State::bearers`); same list, same absence.
+    #[serde(default)]
+    carries: Vec<String>,
 }
 
 /// Tray-exact S1b: how many parsed units carried a `kits` list that did not cover exactly their
@@ -68,7 +71,7 @@ pub fn seam_reads_kits(rules_epoch: u32) -> bool {
 
 /// Intern raw per-model kits into unit-local weapon ids (shared by `carry_kits` and `casualty`).
 pub(crate) fn intern_raw_kits(raw: Vec<RawKit>) -> (Vec<Kit>, Vec<String>) {
-    let plain = raw.into_iter().map(|(weapons, equipment, wounds_max)| PlainKit { weapons, equipment, wounds_max, auras: Vec::new() }).collect();
+    let plain = raw.into_iter().map(|(weapons, equipment, wounds_max)| PlainKit { weapons, equipment, wounds_max, auras: Vec::new(), carries: Vec::new() }).collect();
     intern_kits(plain)
 }
 
@@ -77,19 +80,39 @@ pub fn carry_kits(ui: usize, raw: Vec<RawKit>, n_models: usize, rules_epoch: u32
     if !seam_reads_kits(rules_epoch) {
         return (Vec::new(), Vec::new());
     }
-    let plain = raw.into_iter().map(|(weapons, equipment, wounds_max)| PlainKit { weapons, equipment, wounds_max, auras: Vec::new() }).collect();
+    let plain = raw.into_iter().map(|(weapons, equipment, wounds_max)| PlainKit { weapons, equipment, wounds_max, auras: Vec::new(), carries: Vec::new() }).collect();
     carry_plain_kits(ui, plain, n_models)
 }
 
-/// `State::aura_bearers` of one unit from its models' `auras` lists; none where the unit carries no `kits`.
-pub fn aura_bearers_of(kits: &[Kit], auras: Vec<Vec<String>>) -> Rc<Vec<(usize, String)>> {
+/// `State::bearers` of one unit from its models' `auras` lists; none where the unit carries no `kits`.
+pub fn bearers_of(kits: &[Kit], auras: Vec<Vec<String>>) -> Rc<Vec<(usize, String)>> {
     let named = auras.into_iter().take(kits.len()).enumerate();
     Rc::new(named.flat_map(|(slot, names)| names.into_iter().map(move |aura| (slot, aura))).collect())
 }
 
+/// `State::carried_rules` of one unit: what its entry says, else the carries of its kits (every model of a new game lives).
+pub fn carried_of(said: std::collections::BTreeMap<String, i64>, bearers: &[(usize, String)]) -> Rc<std::collections::BTreeMap<String, i64>> {
+    let mut start = said;
+    if start.is_empty() {
+        for (_, rule) in bearers.iter().filter(|b| !b.1.ends_with(" Aura")) {
+            *start.entry(rule.clone()).or_insert(0) += 1;
+        }
+    }
+    Rc::new(start)
+}
+
 /// The auras slot `slot` of unit `u` lends, as its `kits` entry writes them.
 pub fn auras_at(st: &State, u: usize, slot: usize) -> Vec<String> {
-    st.aura_bearers.get(u).map_or_else(Vec::new, |a| a.iter().filter(|b| b.0 == slot).map(|b| b.1.clone()).collect())
+    lent_at(st, u, slot, true)
+}
+
+/// The `carries` of slot `slot` of unit `u`, as its `kits` entry writes them.
+pub fn carries_at(st: &State, u: usize, slot: usize) -> Vec<String> {
+    lent_at(st, u, slot, false)
+}
+
+fn lent_at(st: &State, u: usize, slot: usize, auras: bool) -> Vec<String> {
+    st.bearers.get(u).map_or_else(Vec::new, |a| a.iter().filter(|b| b.0 == slot && b.1.ends_with(" Aura") == auras).map(|b| b.1.clone()).collect())
 }
 
 /// The inverse of `carry_kits`, for the seam's `plain_of` (names resolved from the unit table).
@@ -201,6 +224,9 @@ pub(crate) struct PlainUnit {
     /// `cmd_bearer`.
     #[serde(default)]
     cmd_musician: Option<i64>,
+    /// `State::carried_rules`; absent = counted off the kits (a game's first state), none without kits.
+    #[serde(default)]
+    carried_rules: std::collections::BTreeMap<String, i64>,
     /// AoF: Regiments (RG-01, design L14): the tray's yaw (radians, Godot `rotation.y`), the centre of its front edge
     /// (metres), its files and its starting size. All four absent = no regiment pose (every other unit, every record
     /// before them); `start_models` absent = the models on the table.
@@ -1203,7 +1229,8 @@ pub(crate) fn state_of(
         command_epoch: rules_epoch,
         cmd_bearer: Vec::with_capacity(n),
         cmd_musician: Vec::with_capacity(n),
-        aura_bearers: Vec::with_capacity(n),
+        bearers: Vec::with_capacity(n),
+        carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -1307,9 +1334,10 @@ pub(crate) fn state_of(
         st.positions.push(u.positions);
         st.wounds.push(u.wounds);
         Rc::make_mut(&mut st.radii).push(u.radii);
-        let auras = u.kits.iter().map(|k| k.auras.clone()).collect();
+        let auras = u.kits.iter().map(|k| [k.auras.clone(), k.carries.clone()].concat()).collect();
         let (kits, kit_names) = carry_plain_kits(ui, u.kits, st.model_slots(ui));
-        st.aura_bearers.push(aura_bearers_of(&kits, auras));
+        st.bearers.push(bearers_of(&kits, auras));
+        st.carried_rules.push(carried_of(u.carried_rules, &st.bearers[ui]));
         st.kits.push(Rc::new(kits));
         st.kit_names.push(Rc::new(kit_names));
         st.cmd_bearer.push(match u.cmd_bearer {
@@ -1706,6 +1734,10 @@ pub fn plain_of(st: &State) -> serde_json::Value {
                 if !auras.is_empty() {
                     kit["auras"] = auras.into();
                 }
+                let carries = carries_at(st, i, slot);
+                if !carries.is_empty() {
+                    kit["carries"] = carries.into();
+                }
                 kit
             }).collect()));
         }
@@ -1723,6 +1755,9 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         // KIT-BEARER-NAME: the Musician's own bearer, only where it is not the Banner's (a record without one keeps its bytes)
         if let Some(m) = st.cmd_musician.get(i).copied().filter(|m| Some(*m) != st.cmd_bearer.get(i).copied()) {
             u.insert("cmd_musician".into(), m.map_or(-1, |b| b as i64).into());
+        }
+        if let Some(c) = st.carried_rules.get(i).filter(|c| !c.is_empty()) {
+            u.insert("carried_rules".into(), serde_json::json!(**c));
         }
         // AoF: Regiments: the pose, only where one is carried (a record without one keeps its bytes).
         if let Some(p) = st.regiment.get(i).copied().flatten() {
@@ -2269,7 +2304,7 @@ mod tests {
         let ui = st.roster.index[&key];
         assert_eq!((st.kits[ui].len(), st.kits[ui][0].weapons.clone()), (n, vec![0, 1]));
         assert_eq!(st.kit_names[ui].as_slice(), ["Rifle", "Missile Launcher"]);
-        assert_eq!(*st.aura_bearers[ui], vec![(1, "Courage Aura".to_string())]);
+        assert_eq!(*st.bearers[ui], vec![(1, "Courage Aura".to_string())]);
         assert_eq!(plain_of(&st)["units"][&key]["kits"], serde_json::Value::Array(kits));
         assert!(!plain_of(&state_of(LEDGER_PLAIN)).to_string().contains("\"kits\""));
     }
