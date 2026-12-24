@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SAVE := "user://computer_turn.nml"
+const RESUMED := "user://computer_turn_arrivals.nml"
 const OWED := "user://computer_turn_owed.nml"
 const GUN := {"name": "Weapon", "range_in": 24, "attacks": 8, "count": 1, "rules": []}
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 8, "count": 1, "rules": []}
@@ -405,3 +406,28 @@ func test_no_interference_dialog_opens_while_the_table_leaves() -> void:
 	ReplacedTable.interference_while_leaving(_t.main, mine, answers)
 	await _t.runner.simulate_frames(3)
 	assert_array(answers).is_equal([""])
+
+
+## A file saved at a round-one arrival question goes on there. A load over that resumed question does not wait for it,
+## and the table that goes keeps its note until it is gone, so a save made meanwhile asks again.
+func test_a_resumed_arrival_question_does_not_hold_the_next_load() -> void:
+	await _board(1, 30.0, GUN)
+	_t.main.opr_army_manager.current_round = 1
+	var held := _t.unit("gf", 1, "Held", 1, 3, 60.0, 0.0, {}, ["Ambush", "Rapid Ambush"])
+	held.unit_properties["ambush_reserve"] = true
+	_save(RESUMED)
+	ReplacedTable.rapid_ambush_round_one(_t.main)
+	var asked := func() -> bool: return ReplacedTable.arrival_prompt_open(_t.main)
+	assert_bool(await _until(asked)).override_failure_message("no arrival is asked for: %s" % [_t.lines]).is_true()
+	_save(RESUMED)
+	await SoloHarness.load_file(_t.main, RESUMED)
+	assert_bool(await _until(asked)).override_failure_message("the loaded game does not ask again: %s" % [_t.lines]).is_true()
+	var noted := []
+	var real: Callable = _t.main.save_manager.before_table_replaced
+	_t.main.save_manager.before_table_replaced = func() -> void:
+		var from := Time.get_ticks_msec()
+		await real.call()
+		noted.append_array([Time.get_ticks_msec() - from, ReplacedTable.arrivals_noted(_t.main)])
+	await SoloHarness.load_file(_t.main, RESUMED)
+	assert_int(noted[0]).override_failure_message("the load stands still for %d ms" % noted[0]).is_less(1000)
+	assert_bool(noted[1]).override_failure_message("the note went while the old table stood").is_true()

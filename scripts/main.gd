@@ -1367,7 +1367,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 			unit.get_name(), solo_controller.last_move_climb_in, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
 	if has_move:
 		await _solo_pace_attention()   # (f) before attacks resolve
-		_solo_spend_once_kind(unit, ["speed"])   # NML-006: speed once-mods are spent by the executed move
+		_solo_spend_once_kind(unit, ["speed"], "", int(report["action"]))
 	# Dangerous terrain (goal 003 P3 + Bug 23): every affected model — crossed OR activated in it —
 	# rolls its TOUGH value in dice (GF v3.5.1 p.12); each 1 wounds the unit.
 	var dangerous_models: int = int(report.get("dangerous_models", 0))
@@ -1575,12 +1575,12 @@ func _solo_begin_rapid_ambush_round_one() -> void:
 	TableLeaving.counted(self, _solo_rapid_ambush_round_one)
 
 
-func _solo_rapid_ambush_round_one() -> void:
-	if battle_log != null:
+func _solo_rapid_ambush_round_one(open := {}) -> void:
+	if battle_log != null and open.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Rapid Ambush: reserves may arrive at the start of round 1 (after deployment and the Scout phase)", true)
 	var generation := _ambush_generation
-	await _solo_alternate_ambush_arrivals(1)
+	await _solo_alternate_ambush_arrivals(1, open)
 	if generation != _ambush_generation and solo_controller != null:   # replaced table, not a removed AI (no controller then)
 		if _solo_leaving: _solo_ai_busy = false   # ended by the wait, on the old table
 		return   # else the replacement released the busy flag; it may be the new game's by now
@@ -1641,7 +1641,10 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
 	if _solo_engine_automatic() and gu != null and not _solo_is_ai_unit(gu):
 		_ensure_solo_controller()   # a table that never attacked has no controller yet
-		await _solo_try_ambush_redeploy(gu)
+		if await _solo_try_ambush_redeploy(gu):
+			# Off the table no activation is open. The next round may ask for the return before this End is through, and the
+			# drag from the tray is no move of the old activation. (Against the computer the End closes it before the question.)
+			CoreActivation.close_session(self, gu.unit_id)
 
 
 ## The withdrawal itself (decision already taken): the unit leaves the table into Ambush reserve with
@@ -1955,7 +1958,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but the unit's own
 		# activation is still the door of its beats: the core resolved them (`core_beats`), or the players resolve them by hand.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
-			_solo_spend_moved_speed_once(gu, ended[0], ended[2])   # MOVE_GAPS D4
+			_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats)   # MOVE_GAPS D4
 			if not core_beats:
 				CoreActivation.hold_beats(self, gu, "activation")
 				await CoreActivation.run_surprise(self, gu)   # DOOR-1b / OD-4: a room without an AI seat gets the burst too
@@ -1974,7 +1977,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	# one-core-beats DOOR-2b: no table beat at the human activation door. The core's End / shot resolved the unit's beats
 	# (`core_beats`); any other activation names them for the players to resolve by hand (OD-B1). The Surprise Attack burst is
 	# the activation start's (its own door), not a beat.
-	_solo_spend_moved_speed_once(gu, ended[0], ended[2])   # MOVE_GAPS D4
+	_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats)   # MOVE_GAPS D4
 	if not core_beats:
 		CoreActivation.hold_beats(self, gu, "activation")
 		# Surprise Attack burst: YOUR bearer's first activation fires it too, through the rules core (DOOR-1b): the core's
@@ -1992,12 +1995,12 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 
 
 ## Spend before Utility Buff so a new grant survives for the next move.
-func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int, waits: String) -> void:
+func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int, waits: String, core_beats: bool) -> void:
 	if gu == null or opr_army_manager == null:
 		return
 	if CoreActivation.rules_core().spend_moved_speed_once(
 			round_no, int(gu.unit_properties.get("moved_round", -1))):
-		_solo_spend_once_kind(gu, ["speed"], waits)
+		_solo_spend_once_kind(gu, ["speed_after_core" if core_beats else "speed"], waits)
 
 
 ## The tail of a human activation: the AI's owed reply and the alternation pump. Split out because
@@ -2912,10 +2915,10 @@ func _solo_end_round() -> void:
 
 ## The host owns the opener and the owed replies: after the opener has played, the guest adopts the
 ## remaining count on the existing turn-state frame (the round frame went out before the Ambush wait).
-func _solo_start_round_and_open() -> void:
+func _solo_start_round_and_open(open := {}) -> void:
 	var table := _table_generation
 	# Live and resumed rounds await recovery and placement (GF 3.6.1 p.2, Ambush) before the AI can act.
-	if not await _solo_round_start(opr_army_manager.current_round):
+	if not await _solo_round_start(opr_army_manager.current_round, open):
 		return
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
@@ -3710,6 +3713,7 @@ func _set_ambush_placing(slot: int) -> void:
 
 func _cancel_ambush() -> void:
 	_ambush_generation += 1
+	if not _solo_leaving: _rule_state().erase("open_arrivals")   # a save made while the table is leaving keeps the question
 	_ambush_turn_waiters.clear()
 	if not _arrival_pool_ids.is_empty():
 		_solo_deploy_ui_hide()
@@ -5147,7 +5151,7 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 ## D8a adapter: the round's reserve rolls — the rules core draws and judges each covered side's dice on the bound
 ## stream (mission_arrivals_draw), the tray shows the core's faces, each arrival stamp and log line lands, and the
 ## arrival zone and gates are handed to the controller for the arrivals that follow.
-func _solo_mission_reserve_rolls(round_number: int) -> void:
+func _solo_mission_reserve_rolls(round_number: int, thrown := false) -> void:
 	_solo_recycle_reserves_lost(round_number)
 	var cfg := _solo_reserve_cfg()
 	if cfg.is_empty():
@@ -5156,7 +5160,7 @@ func _solo_mission_reserve_rolls(round_number: int) -> void:
 	if not bool(ask.get("open", false)):
 		return
 	var on: int = int(ask["arrive_on"])
-	for side: Dictionary in ask["sides"]:
+	for side: Dictionary in ([] if thrown else ask["sides"]):
 		var slot := int(side["slot"])
 		var held: Array = side["rolls"]
 		if held.is_empty():
@@ -6401,7 +6405,7 @@ func _solo_defensive_grants(records: Array) -> Dictionary:
 ## order, `keep_spell`, `only` and the epoch's defensive grants, as original record indices.
 ## Reverts the NML-006 side effects (grant overlay off, props stamps recomputed), removes the
 ## paired library token and logs each spend (rules-must-log).
-func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: String = "", attacking: bool = false, only: Array = []) -> void:
+func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: String = "", attacking: bool = false, only: Array = [], move_kind: int = -1) -> void:
 	var key := uu.get_instance_id()
 	var records: Array = _solo_spell_mods.get(key, [])
 	if records.is_empty():
@@ -6411,13 +6415,13 @@ func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: 
 	var spent: Array = []
 	for i in ids:
 		spent.append(records[int(i)])
-	_solo_spend_records(uu, spent)
+	_solo_spend_records(uu, spent, move_kind)
 
 
 ## C-15: the spend of the once-records `spent` on ONE unit: the record goes, its grant overlay and library token come off, each spend is
 ## logged, the stamps follow and the change travels to the peer and into the save mirror. `_solo_spend_once_mods` picks the records by
 ## role; the one-core landing hands over the records the core's delta names.
-func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
+func _solo_spend_records(uu: GameUnit, spent: Array, move_kind: int = -1) -> void:
 	if spent.is_empty():
 		return
 	var key := uu.get_instance_id()
@@ -6437,7 +6441,11 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 				_solo_spell_tokens_active.erase(e)
 		if battle_log != null and not said.has(spell):
 			said[spell] = true
-			if regen.has(i):
+			if spell == "Speed Debuff" and int(rd.get("advance_in", 0)) != 0:
+				var action := move_kind if move_kind >= 0 else CoreActivation.declared_mode(self)
+				var inches := int(rd["rush_in" if action in [AiDecision.Action.RUSH, AiDecision.Action.CHARGE] else "advance_in"])
+				_log_rule_event(BattleLog.Category.MOVEMENT, "Speed Debuff: %s moves %d\" (spent)" % [uu.get_name(), inches], true)
+			elif regen.has(i):
 				_log_rule_event(BattleLog.Category.COMBAT,
 					"Regeneration Buff: %s's Regeneration is spent by a wounding exchange" % uu.get_name(), true)
 			else:
@@ -6464,13 +6472,13 @@ func _solo_mark_regen_grant_used(uu: GameUnit) -> void:
 
 ## NML-006 — the event-specific once-consumers (casting after the cast die, morale after the test
 ## die, speed after the executed move): spend the given roles on a member AND its host.
-func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = "") -> void:
+func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = "", move_kind: int = -1) -> void:
 	if member == null:
 		return
 	for u in [member, member.get_attached_to() if member.has_method("get_attached_to") else null]:
 		var uu := u as GameUnit
 		if uu != null:
-			_solo_spend_once_mods(uu, roles, false, keep_spell)
+			_solo_spend_once_mods(uu, roles, false, keep_spell, false, [], move_kind)
 	for hero in member.get_attached_heroes():   # a rule on a joined hero's record is the whole unit's
 		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered" or r.begins_with("rule:")), false)
 
@@ -9660,7 +9668,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	await _solo_animate_move(solo_controller.last_move_paths)
 	if has_move:
 		await _solo_pace_attention()
-		_solo_spend_once_kind(unit, ["speed"])   # NML-006: speed once-mods are spent by the executed move
+		_solo_spend_once_kind(unit, ["speed"], "", verb)
 	if end_rush:
 		# Await the owner's dice and wound pick before the activation signal books the reply.
 		await radial_menu_controller.card_end_activation(unit)
@@ -11433,14 +11441,16 @@ func _on_solo_round_advanced(_round_number: int) -> void:
 ## any activation and AWAITED by its caller (finding 4: reserves are on the table and the prompt resolved before the
 ## opener activates). The rules core names the beat order (`round_start_beats`); the table runs each beat. The callers
 ## run it after advance_round, so the round is >= 2 (Ambush: "at the start of any round after the first").
-func _solo_round_start(round_number: int) -> bool:
+## `open`: a loaded file that was saved during the arrivals; the beats before them are done.
+func _solo_round_start(round_number: int, open := {}) -> bool:
 	if solo_ai_slots.is_empty() and not _solo_both_ai:
 		return false
 	if solo_controller != null:
 		solo_controller.reset_round_claims()   # albtraum v2: the overkill ledger never outlives a round
 	var generation := _ambush_generation
 	_solo_round_generation = generation
-	for beat in SoloController.round_start_beats():
+	var beats := SoloController.round_start_beats()
+	for beat in (beats if open.is_empty() else beats.slice(beats.find("ambush"))):
 		match str(beat):
 			"growth":
 				_solo_growth_round_start()
@@ -11452,7 +11462,7 @@ func _solo_round_start(round_number: int) -> bool:
 				for slot in ([1, 2] if _solo_both_ai else [0]):
 					if slot != 0:
 						_solo_set_active_side(slot)
-					await _solo_alternate_ambush_arrivals(round_number)
+					await _solo_alternate_ambush_arrivals(round_number, open)
 					if generation != _ambush_generation:
 						return false
 			"reinforcement":   # the core's arrivals, losses and AI withdrawals
@@ -11833,17 +11843,24 @@ func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
 	return CoreActivation.rules_core().round_start_recovery(view, AiActRecorder.rules_epoch)
 
 
+## The round's Ambush arrivals while they are open: the side that placed last and the sides that keep waiting. It rides the save file, so
+## a load goes on at the question the file was saved at.
+func _note_arrivals(round_number: int, last: int, passed: Dictionary) -> void:
+	_rule_state()["open_arrivals"] = {"round": round_number, "last": last, "passed": passed.keys(), "growth": _solo_growth_one_owed}
+
+
 ## B12 (GF v3.5.1 p.13, verified in the PDF): "Players alternate in placing Ambushers, starting with
 ## the player that activates next." One unit per turn — the AI's arrival keeps its paced, announced
 ## beat; the human is asked PER UNIT ("Deploy now" / "Keep waiting", race-proof via
 ## _solo_await_confirm — the old all-at-once dialog could be closed by a stray click and read as a
 ## silent "Keep waiting", which is why the prompt "never fired" in test game 2). B8: every placement
 ## searches around ALL standing bases (both sides), so a reserve can no longer land on its own army.
-func _solo_alternate_ambush_arrivals(round_number: int) -> void:
+## `open`: the place a loaded file was saved at (`_note_arrivals`); its reserve dice are thrown and its answers stand.
+func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	if solo_controller == null or table == null or opr_army_manager == null or not _turn_is_host():
 		return
 	var generation := _ambush_generation
-	await _solo_mission_reserve_rolls(round_number)   # D8a: a roles mission's reserve dice; no-op otherwise
+	await _solo_mission_reserve_rolls(round_number, not open.is_empty())   # D8a: a roles mission's reserve dice; no-op otherwise
 	if generation != _ambush_generation:
 		return
 	var human_is_ai: bool = solo_ai_slots.has(solo_controller.human_slot)
@@ -11859,10 +11876,13 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	# legal spot is passed for the rest of the round.
 	var last_activator: int = ai_slot if _solo_ai_took_last_activation else hs
 	var passed := {}
-	var last := 0
+	for slot in open.get("passed", []):
+		passed[int(slot)] = true
+	var last := int(open.get("last", 0))
 	while true:
 		if generation != _ambush_generation:
 			return
+		_note_arrivals(round_number, last, passed)
 		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
 		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator, AiActRecorder.rules_epoch)
 		var slot := int(step.get("slot", 0))
@@ -11888,6 +11908,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 				if battle_log != null:
 					_log_rule_event(BattleLog.Category.GENERAL, _solo_ambush_arrival_text(unit), true)
 					_solo_log_ambush_variant_lines(unit, round_number, true)
+				_note_arrivals(round_number, last, passed)   # it has landed: a file saved in the pause asks the other side
 				await _solo_pace_attention()
 		else:
 			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
@@ -11902,6 +11923,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 				for g in placed:
 					occupied.append({"pos": Vector2(solo_controller.unit_centre(g as GameUnit).x,
 						solo_controller.unit_centre(g as GameUnit).z), "radius": 0.05})
+	_rule_state().erase("open_arrivals")
 	_solo_hide_toast()   # NML-955: the phase-boundary clear leaves a sticky AI explanation standing
 	var held_ai: int = solo_controller.ambush_reserve_ready(round_number)
 	if held_ai > 0 and battle_log != null:
@@ -16344,6 +16366,8 @@ func _on_load_completed(object_count: int) -> void:
 	# any sync or await so a second load notification cannot roll the same reserves again.
 	var pending_round := int(_rule_state().get("pending_round_start", 0))
 	_rule_state().erase("pending_round_start")
+	var open: Dictionary = _rule_state().get("open_arrivals", {})
+	_rule_state().erase("open_arrivals")
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:
 		_sync_loaded_state_to_clients()
@@ -16354,13 +16378,22 @@ func _on_load_completed(object_count: int) -> void:
 		_on_solo_round_advanced(pending_round)
 		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
 		await TableLeaving.counted(self, _solo_start_round_and_open)
+	elif playing and int(open.get("round", 0)) == opr_army_manager.current_round:
+		_ensure_solo_controller()
+		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
+		if opr_army_manager.current_round > 1:
+			await TableLeaving.counted(self, _solo_start_round_and_open.bind(open))
+		else:
+			_solo_growth_one_owed = bool(open.get("growth", false))
+			_solo_ai_busy = true
+			await TableLeaving.counted(self, _solo_rapid_ambush_round_one.bind(open))
 	elif reply != null or playing and _solo_next_step() in [SoloController.AltStep.REPLY, SoloController.AltStep.TAIL] \
 			and not _solo_saved_before_the_arrivals():
 		await _solo_pump(reply)   # GF v3.6.1 p.1, Playing the Game: a load does not change whose turn it is
 
 
-## Nobody has acted in this round and the players have only reserves: the file was saved while their arrival was being asked. The rest
-## of the round is not the computer's then.
+## An older file, without `open_arrivals`: nobody has acted in this round and the players have only reserves, so it was saved while their
+## arrival was being asked. The rest of the round is not the computer's then.
 func _solo_saved_before_the_arrivals() -> bool:
 	var units := opr_army_manager.get_all_game_units()
 	return _solo_players_left() == 0 and not units.any(func(u: GameUnit) -> bool: return u.is_activated) \
@@ -20248,7 +20281,7 @@ func _solo_utility_record(sp: Dictionary) -> Dictionary:
 	var def_mod := int(sp.get("def_mod", 0)) + int(sp.get("defense_mod", 0))
 	var modifier := {"hit_mod": int(sp.get("hit_mod", 0)), "casting_mod": int(sp.get("casting_mod", 0)),
 		"morale_mod": int(sp.get("morale_mod", 0)), "def_mod": def_mod,
-		"advance_in": move_mod, "rush_in": move_mod}
+		"advance_in": move_mod, "rush_in": int(sp.get("rush_in", move_mod))}
 	return {"modifier": modifier, "model": bool(sp.get("model", false)),
 		"grants_rule": str(sp.get("grants_rule", "")), "scope": str(sp.get("scope", "")),
 		"beneficiary": str(sp.get("beneficiary", "")),

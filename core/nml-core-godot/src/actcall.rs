@@ -337,6 +337,9 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
             bd.set("morale_mod", b.morale_mod);
             bd.set("def_mod", b.def_mod);
             bd.set("move_mod", b.move_mod);
+            if b.rush_in != b.move_mod {
+                bd.set("rush_in", b.rush_in);
+            }
             bd.set("grants_rule", b.grants_rule.as_str());
             bd.set("scope", b.scope.as_str());
             bd.set("beneficiary", b.beneficiary.as_str());

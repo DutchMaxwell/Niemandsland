@@ -141,6 +141,11 @@ static func arrival_prompt_open(main: Node) -> bool:
 	return main._solo_deploy_ui != null and is_instance_valid(main._solo_deploy_ui) and main._solo_deploy_ui.visible
 
 
+## Whether the standing table still holds its note of open Ambush arrivals, which a save carries.
+static func arrivals_noted(main: Node) -> bool:
+	return main._rule_state().has("open_arrivals")
+
+
 ## The table's own pacing switches, which a waiting replacement borrows: [batch, auto saves].
 static func pacing(main: Node) -> Array:
 	return [main._solo_batch, main._solo_auto_saves]
