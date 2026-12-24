@@ -13150,7 +13150,8 @@ func _do_next_round(asked_in := 0) -> void:
 func _on_remote_round_advanced() -> void:
 	_cancel_table_coordinate()
 	SecondWindPrompt.close(self)
-	_solo_growth_round_start()   # coverage wave: same tick as the local MP branch — both peers land identical counters
+	if not (_online_turn_room() or _online_ai_room()):   # there the host awards the markers and sends them
+		_solo_growth_round_start()   # coverage wave: same tick as the local MP branch — both peers land identical counters
 	_refresh_after_round_advance()
 	CoreActivation.close_all(self)   # one-core P3 step 36: the open one-core activations end with the round
 	var start_state := {}
@@ -16407,6 +16408,7 @@ func _restore_turn_after_load() -> int:
 	var opener := _hotseat_turn.next_round_opener()
 	if _hotseat_turn.side_on_turn == 0:   # nobody was on turn: the round's start was running
 		_hotseat_turn.start_round(opener if opener > 0 else _hotseat_turn.slot_a, _hotseat_eligible_counts())
+		_hotseat_turn.from_save([_hotseat_turn.side_on_turn, saved[1]])   # a second save in this round start still names the opener
 	_update_round_button()
 	return opener
 
@@ -20357,7 +20359,7 @@ func _solo_growth_round_start(opening := false) -> void:
 			var line: String
 			match award.reason:
 				"gain":
-					# A guest awards itself when it hears of the round: too early for an arrival, never for the round of a loaded file.
+					# The host alone awards here: a guest hears of the round before the arrivals, and of a loaded file's round never.
 					if (_online_turn_room() or _online_ai_room()) and _turn_is_host():
 						_sync_unit_property(gu, key, award.after)
 					else:

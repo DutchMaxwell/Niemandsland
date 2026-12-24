@@ -370,6 +370,21 @@ func test_a_player_who_waits_is_not_asked_again() -> void:
 	assert_int(_since(said, "P2 Ambush (round 2)")).override_failure_message("asked again: %s" % [_t.lines]).is_equal(0)
 
 
+## The loaded arrivals can be saved again. The file still names the side that opens the round.
+func test_a_second_save_keeps_the_opener() -> void:
+	await _two_players(1)
+	Reserve.start_round(_t.main, 2)
+	assert_bool(await _asked("Theirs")).is_true()
+	for i in 2:
+		await _save_and_load(true)
+		if not await _asked_again("Theirs"):
+			return
+	await _place("Theirs", 0.0, 20.0)
+	if await _asked_again("Reserve"):
+		await _place("Reserve", 0.0)
+	await _opens(2)
+
+
 ## The save every new round makes by itself is written before its first die. The load plays the round's start, once.
 func test_the_rounds_own_save(fresh: bool, test_parameters := [[true], [false]]) -> void:
 	await _two_players(1, 1)
