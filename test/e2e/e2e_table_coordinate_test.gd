@@ -176,6 +176,31 @@ func test_the_hand_off_survives_a_load(seat: int, fresh: bool, test_parameters :
 	assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("the other player's turn: %s" % [t.lines]).is_true()
 
 
+## A mark whose unit can no longer act: it holds nobody, gives nobody the turn and hides no real hand-off (`and_real`).
+func test_a_mark_without_a_turn_does_nothing(why: String, and_real: bool, test_parameters := [["destroyed", false], ["in reserve", false], ["destroyed", true]]) -> void:
+	await _setup("gff", "H")
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+		unit.unit_properties["player_id"] = 3 - int(unit.unit_properties["player_id"])   # the marks are player 2's
+		for model: ModelInstance in unit.models:
+			model.node.reparent(t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	other.mark_activated_via_coordinate()
+	if why == "destroyed":
+		for model: ModelInstance in other.models:
+			model.is_alive = false
+	else:
+		other.unit_properties["ambush_reserve"] = true
+	if and_real:
+		friend.mark_activated_via_coordinate()
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("player 1, on turn as after every load: %s" % [t.lines]).is_equal(not and_real)
+	if and_real:
+		assert_bool(await t.start(_loaded("Scout"))).override_failure_message("the real hand-off: %s" % [t.lines]).is_true()
+
+
 ## The loaded hand-off ends with its round, like one of the running game.
 func test_a_loaded_hand_off_ends_with_the_round() -> void:
 	await _setup("gff", "H")

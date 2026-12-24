@@ -16340,16 +16340,17 @@ func _solo_restore_coordinate_hold() -> void:
 	_solo_coordinate_hold_id = 0
 	_table_coordinate_bearer_id = 0
 	for unit in opr_army_manager.get_all_game_units():
-		if not unit.was_activated_via_coordinate() or unit.is_activated or _solo_is_ai_unit(unit):
-			continue
 		var slot := unit_owner_slot(unit.unit_properties)
-		if _online_ai_room() and slot != _local_slot():
+		if not unit.was_activated_via_coordinate() or _solo_is_ai_unit(unit) or _online_ai_room() and slot != _local_slot():
 			continue
 		_solo_coordinate_hold_id = unit.get_instance_id()
+		if not _solo_coordinate_hold_active():
+			continue   # the core: a unit that has acted, is destroyed or left the table holds nobody
 		if solo_ai_slots.is_empty():
 			_table_coordinate_bearer_id = -1   # the file does not name the bearer; the round's end still cancels the hand-off
 			if _turn_is_host():
 				_apply_turn_token(slot)   # a hand-off keeps the side's turn, and the file does not say whose turn it was
+		return
 
 
 ## The saved marker metadata arrives before load_completed; the GameUnit model nodes exist now.
