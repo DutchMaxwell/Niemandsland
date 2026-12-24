@@ -1831,6 +1831,7 @@ mod kill_credit_199;
 mod growth_place_pins;
 mod half_primitives;
 mod hero_alone;
+mod hero_alone_pays;
 mod closest_fighter;
 mod hero_size;
 mod joined_hero_fatigue;

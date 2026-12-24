@@ -231,7 +231,7 @@ pub fn step_dangerous(
                     .flatten()
                     .any(|u| next.buffs[u].iter().any(mods::is_regen_grant));
                 spent_regen_grant = wounds_landed > 0 && had_grant;
-                if args.check_morale && next.alive[i] > 0 && shooting_morale_trigger(&next, statics, seams, us, i, alive_before, wounds_before) {
+                if args.check_morale && sim::standing_member(&next, i, seams).is_some() && shooting_morale_trigger(&next, statics, seams, us, i, alive_before, wounds_before) {
                     if let Some(t) = shooting_morale_line(&next, statics, seams, us, i, alive_before, wounds_before) { tray.say(|| combat_line("morale", side, t)); }
                     if args.ask_hero_morale && !unit_shaken(&next, i, seams) && hero_morale_available(statics, &next, i, seams) { hero_ask = Some((tray.all_lines(), tray.all_landings())); }
                     else {
