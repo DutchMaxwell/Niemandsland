@@ -1,6 +1,11 @@
 extends RefCounted
 class_name RoundSpellHelper
-## Test facade for round-boundary spell-record expiry through the rules core.
+## Test facade for placing spell records and checking their expiry through the rules core.
+
+
+## Apply a utility spell using the movement fields supplied by the core, in inches.
+static func record_utility_spell(main: Node, unit: GameUnit, spell: String, fields: Dictionary) -> void:
+	SoloHarness.record_spell_mod(main, unit, spell, main._solo_utility_record(fields))
 
 
 static func place_mixed_records(main: Node, unit: GameUnit) -> void:

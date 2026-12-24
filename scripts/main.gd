@@ -1363,7 +1363,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 			unit.get_name(), solo_controller.last_move_climb_in, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
 	if has_move:
 		await _solo_pace_attention()   # (f) before attacks resolve
-		_solo_spend_once_kind(unit, ["speed"])   # NML-006: speed once-mods are spent by the executed move
+		_solo_spend_once_kind(unit, ["speed"], "", int(report["action"]))
 	# Dangerous terrain (goal 003 P3 + Bug 23): every affected model — crossed OR activated in it —
 	# rolls its TOUGH value in dice (GF v3.5.1 p.12); each 1 wounds the unit.
 	var dangerous_models: int = int(report.get("dangerous_models", 0))
@@ -1949,7 +1949,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but the unit's own
 		# activation is still the door of its beats: the core resolved them (`core_beats`), or the players resolve them by hand.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
-			_solo_spend_moved_speed_once(gu, ended[0], ended[2])   # MOVE_GAPS D4
+			_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats)   # MOVE_GAPS D4
 			if not core_beats:
 				CoreActivation.hold_beats(self, gu, "activation")
 				await CoreActivation.run_surprise(self, gu)   # DOOR-1b / OD-4: a room without an AI seat gets the burst too
@@ -1968,7 +1968,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	# one-core-beats DOOR-2b: no table beat at the human activation door. The core's End / shot resolved the unit's beats
 	# (`core_beats`); any other activation names them for the players to resolve by hand (OD-B1). The Surprise Attack burst is
 	# the activation start's (its own door), not a beat.
-	_solo_spend_moved_speed_once(gu, ended[0], ended[2])   # MOVE_GAPS D4
+	_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats)   # MOVE_GAPS D4
 	if not core_beats:
 		CoreActivation.hold_beats(self, gu, "activation")
 		# Surprise Attack burst: YOUR bearer's first activation fires it too, through the rules core (DOOR-1b): the core's
@@ -1986,12 +1986,12 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 
 
 ## Spend before Utility Buff so a new grant survives for the next move.
-func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int, waits: String) -> void:
+func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int, waits: String, core_beats: bool) -> void:
 	if gu == null or opr_army_manager == null:
 		return
 	if CoreActivation.rules_core().spend_moved_speed_once(
 			round_no, int(gu.unit_properties.get("moved_round", -1))):
-		_solo_spend_once_kind(gu, ["speed"], waits)
+		_solo_spend_once_kind(gu, ["speed_after_core" if core_beats else "speed"], waits)
 
 
 ## The tail of a human activation: the AI's owed reply and the alternation pump. Split out because
@@ -6392,7 +6392,7 @@ func _solo_defensive_grants(records: Array) -> Dictionary:
 ## order, `keep_spell`, `only` and the epoch's defensive grants, as original record indices.
 ## Reverts the NML-006 side effects (grant overlay off, props stamps recomputed), removes the
 ## paired library token and logs each spend (rules-must-log).
-func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: String = "", attacking: bool = false, only: Array = []) -> void:
+func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: String = "", attacking: bool = false, only: Array = [], move_kind: int = -1) -> void:
 	var key := uu.get_instance_id()
 	var records: Array = _solo_spell_mods.get(key, [])
 	if records.is_empty():
@@ -6402,13 +6402,13 @@ func _solo_spend_once_mods(uu: GameUnit, roles: Array, melee: bool, keep_spell: 
 	var spent: Array = []
 	for i in ids:
 		spent.append(records[int(i)])
-	_solo_spend_records(uu, spent)
+	_solo_spend_records(uu, spent, move_kind)
 
 
 ## C-15: the spend of the once-records `spent` on ONE unit: the record goes, its grant overlay and library token come off, each spend is
 ## logged, the stamps follow and the change travels to the peer and into the save mirror. `_solo_spend_once_mods` picks the records by
 ## role; the one-core landing hands over the records the core's delta names.
-func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
+func _solo_spend_records(uu: GameUnit, spent: Array, move_kind: int = -1) -> void:
 	if spent.is_empty():
 		return
 	var key := uu.get_instance_id()
@@ -6428,7 +6428,11 @@ func _solo_spend_records(uu: GameUnit, spent: Array) -> void:
 				_solo_spell_tokens_active.erase(e)
 		if battle_log != null and not said.has(spell):
 			said[spell] = true
-			if regen.has(i):
+			if spell == "Speed Debuff" and int(rd.get("advance_in", 0)) != 0:
+				var action := move_kind if move_kind >= 0 else CoreActivation.declared_mode(self)
+				var inches := int(rd["rush_in" if action in [AiDecision.Action.RUSH, AiDecision.Action.CHARGE] else "advance_in"])
+				_log_rule_event(BattleLog.Category.MOVEMENT, "Speed Debuff: %s moves %d\" (spent)" % [uu.get_name(), inches], true)
+			elif regen.has(i):
 				_log_rule_event(BattleLog.Category.COMBAT,
 					"Regeneration Buff: %s's Regeneration is spent by a wounding exchange" % uu.get_name(), true)
 			else:
@@ -6455,13 +6459,13 @@ func _solo_mark_regen_grant_used(uu: GameUnit) -> void:
 
 ## NML-006 — the event-specific once-consumers (casting after the cast die, morale after the test
 ## die, speed after the executed move): spend the given roles on a member AND its host.
-func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = "") -> void:
+func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = "", move_kind: int = -1) -> void:
 	if member == null:
 		return
 	for u in [member, member.get_attached_to() if member.has_method("get_attached_to") else null]:
 		var uu := u as GameUnit
 		if uu != null:
-			_solo_spend_once_mods(uu, roles, false, keep_spell)
+			_solo_spend_once_mods(uu, roles, false, keep_spell, false, [], move_kind)
 	for hero in member.get_attached_heroes():   # a rule on a joined hero's record is the whole unit's
 		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered" or r.begins_with("rule:")), false)
 
@@ -9647,7 +9651,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	await _solo_animate_move(solo_controller.last_move_paths)
 	if has_move:
 		await _solo_pace_attention()
-		_solo_spend_once_kind(unit, ["speed"])   # NML-006: speed once-mods are spent by the executed move
+		_solo_spend_once_kind(unit, ["speed"], "", verb)
 	if end_rush:
 		# Await the owner's dice and wound pick before the activation signal books the reply.
 		await radial_menu_controller.card_end_activation(unit)
@@ -20233,7 +20237,7 @@ func _solo_utility_record(sp: Dictionary) -> Dictionary:
 	var def_mod := int(sp.get("def_mod", 0)) + int(sp.get("defense_mod", 0))
 	var modifier := {"hit_mod": int(sp.get("hit_mod", 0)), "casting_mod": int(sp.get("casting_mod", 0)),
 		"morale_mod": int(sp.get("morale_mod", 0)), "def_mod": def_mod,
-		"advance_in": move_mod, "rush_in": move_mod}
+		"advance_in": move_mod, "rush_in": int(sp.get("rush_in", move_mod))}
 	return {"modifier": modifier, "model": bool(sp.get("model", false)),
 		"grants_rule": str(sp.get("grants_rule", "")), "scope": str(sp.get("scope", "")),
 		"beneficiary": str(sp.get("beneficiary", "")),

@@ -317,3 +317,87 @@ func _faces(want: Array) -> void:
 			_t.main.seed_tray_rng(s)
 			return
 	fail("no seed for faces %s" % str(want))
+
+
+## AoFS Orcs 3.6.1, Speed Debuff. The peer and the save mirror keep the separate penalties until a real move.
+@warning_ignore("unused_parameter")
+func test_speed_debuff_on_a_lone_model(seat: String, printed: String, cap: int, usual: float, penalty: int,
+		test_parameters := [["H", "Swift", ADVANCE, 6.0, -2], ["O", "Slow", RUSH, 8.0, -4], ["G", "Swift", RUSH, 12.0, -4]]) -> void:
+	await _table(seat, "aofs", "orcs", "Speed Debuff", [printed])
+	RoundSpellHelper.record_utility_spell(_t.main, _seer, _spell, {"move_mod": -2, "rush_in": -4})
+	if seat != "H":
+		var wire: Array = SoloHarness.spell_mods_of(_t.main, _seer).duplicate(true)
+		SoloHarness.receive_spell_records(_t.main, _seer, JSON.parse_string(JSON.stringify(wire)))
+	_t.main.solo_rehydrate_spell_state()
+	assert_int(_records()).is_equal(1)
+	assert_bool(await _t.start(_seer)).override_failure_message(_said()).is_true()
+	if seat == "H":
+		await _t.shoot(_seer, _foe)
+		assert_int(_records()).override_failure_message(_said()).is_equal(1)
+		await _next_round()
+	assert_float(_reach(cap)).override_failure_message(_said()).is_equal_approx(usual + penalty, 0.01)
+	assert_float(await _drag(usual, cap)).override_failure_message(_said()).is_equal_approx(usual + penalty, 0.2)
+	await _t.end(_seer)
+	_t.main.solo_rehydrate_spell_state()
+	assert_int(_records()).override_failure_message(_said()).is_equal(0)
+	assert_int(_t.count("Speed Debuff: Seer moves %d\"" % penalty)).override_failure_message(_said()).is_equal(1)
+	assert_int(_consumed()).override_failure_message(_said()).is_equal(0)
+	if seat == "H":
+		await _next_round()
+		assert_float(_reach(cap)).is_equal_approx(usual, 0.01)
+
+
+func _give_speed_debuff() -> void:
+	RoundSpellHelper.record_utility_spell(_t.main, _seer, _spell, {"move_mod": -2, "rush_in": -4})
+	_t.main.solo_rehydrate_spell_state()
+	assert_int(_records()).is_equal(1)
+
+
+func _still_due() -> void:
+	assert_int(_records()).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("Speed Debuff: Seer moves")).override_failure_message(_said()).is_equal(0)
+
+
+func test_speed_debuff_stays_after_hold_and_hit_and_run() -> void:
+	await _table("H", "gff", "machine_cults", "Speed Debuff", ["Hit & Run Shooter"])
+	_give_speed_debuff()
+	assert_bool(await _t.start(_seer)).is_true()
+	_t.main.object_manager.set_movement_cap(CoreActivation.CAP_OFF)
+	assert_int(CoreActivation.human_shot_mode(_t.main, _seer)).is_equal(AiDecision.Action.HOLD)
+	# Drive the shot separately so the step lands before the table ends the activation.
+	assert_bool(await CoreActivation.human_shoot(_t.main, _seer, _foe)).is_true()
+	assert_bool(CoreActivation.hit_and_run(_t.main.solo_controller, _seer, true)).override_failure_message(_said()).is_true()
+	assert_int(_seer.unit_properties.get("hit_and_run_round", -1)).override_failure_message(_said()).is_equal(1)
+	assert_int(_seer.unit_properties.get("moved_round", -1)).is_equal(1)
+	assert_bool(_seer.is_activated).override_failure_message(_said()).is_false()
+	await _t.end(_seer)
+	assert_bool(_seer.is_activated).override_failure_message(_said()).is_true()
+	_still_due()
+	await _next_round()
+	assert_float(_reach(ADVANCE)).override_failure_message(_said()).is_equal_approx(4.0, 0.01)
+	assert_float(await _drag(6.0, ADVANCE)).is_equal_approx(4.0, 0.2)
+	await _t.end(_seer)
+	assert_int(_records()).override_failure_message(_said()).is_equal(0)
+	assert_int(_t.count("Speed Debuff: Seer moves -2\"")).override_failure_message(_said()).is_equal(1)
+
+
+func test_speed_debuff_stays_after_second_wind_holds() -> void:
+	await _table("H", "gff", "human_inquisition", "Speed Debuff", ["Inquisitorial Agent"])
+	_t.unit("gff", 1, "Waiting", 1, 3, -16.0, 10.0)
+	_foe.is_activated = true
+	assert_bool(await _t.start(_seer)).is_true()
+	assert_float(await _drag(3.0, ADVANCE)).is_equal_approx(3.0, 0.2)
+	await _t.end(_seer)
+	_give_speed_debuff()
+	_t.main.solo_begin_second_wind(_seer)
+	await _t.runner.simulate_frames(3)
+	for card in _t.main.find_children("*", "CanvasLayer", true, false):
+		if card is PromptCard and not card.is_queued_for_deletion():
+			card.resolve(true)
+			break
+	await _t.runner.simulate_frames(10)
+	assert_bool(_seer.is_activated).override_failure_message(_said()).is_false()
+	assert_bool(await _t.start(_seer)).is_true()
+	await _t.end(_seer)
+	assert_bool(_seer.is_activated).is_true()
+	_still_due()

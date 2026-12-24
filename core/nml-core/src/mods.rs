@@ -77,6 +77,23 @@ pub struct LiveMod {
     pub name: Rc<str>,
 }
 
+// GF Dwarf Guilds and AoF Dwarves 3.6.1, Speed Debuff. Inches on the next move of a lone model.
+pub(crate) const SPEED_DEBUFF: &str = "Speed Debuff";
+pub(crate) const SPEED_DEBUFF_ADVANCE_IN: i64 = -2;
+pub(crate) const SPEED_DEBUFF_RUSH_IN: i64 = -4;
+
+impl LiveMod {
+    /// Older records and joined targets carry a Slow grant instead.
+    pub(crate) fn speed_debuff(&self) -> bool {
+        self.once && self.grants_rule.is_empty() && &*self.name == SPEED_DEBUFF
+    }
+
+    /// Table records already include both changes in their bands, so their zero stays zero.
+    pub(crate) fn move_in(&self, rush: bool) -> i64 {
+        if rush && self.move_mod != 0 && self.speed_debuff() { SPEED_DEBUFF_RUSH_IN } else { self.move_mod }
+    }
+}
+
 /// `AiSpell.mods_for`'s `role` argument (ai_spell.gd:346-355). The "range"
 /// role this port has no seam for yet is absent for the same reason its
 /// field is. `Defense` is the GDScript's own "defense" role
@@ -96,6 +113,8 @@ pub enum Role {
     Ap,
     Defense,
     Speed,
+    /// End on the table after the core resolved the activation. Only the core knows which move was made.
+    SpeedAfterCore,
     Range,
     /// The attackers records' reach: the picked unit's, read by whoever shoots it.
     RangeVs,
@@ -124,12 +143,12 @@ pub fn matches(r: &LiveMod, role: Role, melee: bool) -> bool {
         // `beneficiary`). The Utility-Buff call site hard-codes
         // `beneficiary: ""` (main.gd:16541) so the two readings cannot
         // diverge in practice; match the GDScript anyway.
-        Role::Speed => r.move_mod != 0,
+        Role::Speed => r.move_mod != 0 || r.speed_debuff(),
         // Mirrors `AiSpell.mods_for`'s "range" arm (ai_spell.gd:496-498): no `attackers` filter, scope-filtered above.
         // `EPOCH_199_MARK_GRANTS` drops the attackers records at the read and the spend (`RangeVs` carries them).
         Role::Range => r.range_in != 0,
         Role::RangeVs => r.attackers && r.range_in != 0,
-        Role::Offered => false,
+        Role::Offered | Role::SpeedAfterCore => false,
     }
 }
 
@@ -314,6 +333,7 @@ pub fn table_role(name: &str) -> Option<Role> {
         "morale" => Role::Morale,
         "range" => Role::Range,
         "speed" => Role::Speed,
+        "speed_after_core" => Role::SpeedAfterCore,
         "grant" => Role::Grant,
         "grant_vs" => Role::GrantVs,
         "offered" => Role::Offered,
@@ -342,7 +362,9 @@ pub fn table_matches(r: &TableMod, role: Role, melee: bool, spell: bool) -> bool
         Role::Morale => r.morale_mod != 0,
         Role::Range => r.range_in != 0,
         Role::RangeVs => r.attackers && r.range_in != 0,
-        Role::Speed => r.advance_in != 0 || r.rush_in != 0,
+        // The round stamp also counts extra steps and earlier activations. buffs_spent owns Speed Debuff.
+        Role::Speed | Role::SpeedAfterCore => (r.advance_in != 0 || r.rush_in != 0)
+            && (role == Role::Speed || r.spell != SPEED_DEBUFF),
         Role::Grant => !r.attackers && !r.grants_rule.is_empty(),
         Role::GrantVs => r.attackers && !r.grants_rule.is_empty(),
         Role::Ap => false,
