@@ -6118,7 +6118,7 @@ static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	var own: Variant = unit.unit_properties.get("spell_records", [])
 	var vs: Variant = target.unit_properties.get("spell_records", []) if target != null and target != unit else []
 	var heroes := unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0)
-	var profile := _boardless_profile(unit).merged({"own_dead": unit.get_alive_count() == 0, "attached_hero_rules": heroes.map(func(h: GameUnit) -> Array: return _boardless_profile(h)["special_rules"])})
+	var profile := _boardless_profile(unit).merged({"own_dead": not unit.models.is_empty() and unit.is_destroyed(), "attached_hero_rules": heroes.map(func(h: GameUnit) -> Array: return _boardless_profile(h)["special_rules"])})
 	return bool(_boardless_core().quick_shot_allows(profile, own, vs, AiActRecorder.rules_epoch))
 
 
