@@ -1599,10 +1599,8 @@ func _solo_rapid_ambush_round_one(open := {}) -> void:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Rapid Ambush: %s waits for a later round — no legal round-1 landing spot (the rule is a 'may')" % ", ".join(waiting), true)
 	_solo_ai_busy = false
-	if _solo_pending_replies > 0:
+	if _solo_pending_replies > 0 or _solo_open_for_nobody():
 		await _solo_pump()
-	else:
-		_solo_open_for_nobody()
 	if generation == _ambush_generation and _online_ai_room() and _turn_is_host():   # a guest that got the table from a load waits for it
 		network_manager.broadcast_turn_state(_hotseat_side_on_turn(), _solo_pending_replies, _solo_ai_took_last_activation)
 
@@ -5603,18 +5601,16 @@ func _solo_deploy_done_tail() -> void:
 					"NACHTMAHR won the roll-off — it takes the first turn", true)
 			_solo_pending_replies = maxi(_solo_pending_replies, 1)
 			_solo_pump()
-		else:
-			_solo_open_for_nobody()
+		elif _solo_open_for_nobody():
+			_solo_pump()
 
 
-## A player who won the roll-off with every unit in reserve cannot go first, so the computer plays.
-func _solo_open_for_nobody() -> void:
-	if _solo_ai_busy or CoreActivation.human_seats(self).is_empty() or _solo_players_left() > 0:
-		return
+## A player who won the roll-off with every unit in reserve cannot go first, so the computer plays. True when it is up to the pump.
+func _solo_open_for_nobody() -> bool:
+	if _solo_ai_busy or CoreActivation.human_seats(self).is_empty() or _solo_players_left() > 0: return false
 	if _solo_next_step() == SoloController.AltStep.TAIL:
-		_log_rule_event(BattleLog.Category.GENERAL, "Round 1: NACHTMAHR goes first, the player has no unit on the table (%s)" % \
-			OPRApiClient.rules_cite(_solo_rules_system()), true)
-	_solo_pump()
+		_log_rule_event(BattleLog.Category.GENERAL, "Round 1: NACHTMAHR goes first, the player has no unit on the table (%s)" % OPRApiClient.rules_cite(_solo_rules_system()), true)
+	return true
 
 
 var _sandbox_shapes_cache := {"frame": -1, "shapes": []}
