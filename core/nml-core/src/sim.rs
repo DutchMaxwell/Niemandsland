@@ -2707,22 +2707,20 @@ fn surprise_strike(
 /// the state already carries (radii are metres too) — then the table's own
 /// pick: the crossed unit NEAREST the acting unit's centre (main.gd:17115-17118
 /// for the Crossing Attack, main.gd:3000-3004 for Strafing), first index on a
-/// tie. `None` = nothing crossed (or nothing moved). `bidx` is whose OWN legs
-/// are tested (D20 a, `EPOCH_67_MARKERS_BURSTS`: an attached hero's own
-/// trail, not always the activating unit's); `si` still centres the
+/// tie. `None` = nothing crossed. The caller supplies the eligible trails.
+/// `bidx` owns the target choice and `si` still centres the
 /// nearest-pick — the table sorts by `MoveIntent.distance_inches(unit_centre
 /// (unit), …)`, the ACTIVATING unit, not each bearer's own centre.
 #[allow(clippy::too_many_arguments)] // the tray asks the owner: the rule's name and the step tray join the trail read
 fn crossed_enemy_of(
-    statics: &[UnitStatic], state: &State, next: &State, si: usize, bidx: usize, seams: Seams, rule: &str, tray: &mut Tray,
+    statics: &[UnitStatic], legs: &[([f64; 2], [f64; 2])], next: &State, si: usize, bidx: usize, seams: Seams, rule: &str, tray: &mut Tray,
 ) -> Option<(usize, String, &'static str)> {
     let pid = next.player[bidx];
-    let legs = bearer_legs(state, next, bidx);
     let mut crossed: Vec<usize> = (0..next.units())
         .filter(|&ti| {
             next.player[ti] != pid && next.alive[ti] > 0 && !next.dormant[ti]
                 && !(seams.hero_attach && next.joined(ti))
-                && legs_cross_unit(next, &legs, ti)
+                && legs_cross_unit(next, legs, ti)
         })
         .collect();
     let centre = geom::centre(&next.positions[si]);
@@ -2979,11 +2977,12 @@ pub(crate) fn tray_crossing_attack(
         // Alive, un-reserved, UNATTACHED enemies whose bases an executed trail
         // touches, then the table's own pick — the shared
         // `crossed_enemy_of` read above (main.gd:17115-17118).
-        let Some((target, tname, how)) = crossed_enemy_of(statics, state, next, si, legs_of, seams, "Crossing Attack", tray) else {
+        let legs = bearer_legs(state, next, legs_of);
+        let Some((target, tname, how)) = crossed_enemy_of(statics, &legs, next, si, legs_of, seams, "Crossing Attack", tray) else {
             continue;
         };
         let crossing_models = if epoch67 {
-            crossing_models_against(next, &bearer_legs(state, next, b), target)
+            crossing_models_against(next, &legs, target)
         } else {
             1
         };
@@ -3042,7 +3041,7 @@ fn offer_strike_alloc(state: &State, ti: usize, id: &str, seams: Seams, tray: &m
 /// — no move-through seam existed, so a strafing aircraft flew past in silence.
 /// The port mirrors the table beat by beat:
 ///   * TRIGGER — the EXECUTED move's trails (`last_move_paths`): one straight
-///     leg per alive model of the acting unit, `state` -> `next`, exactly
+///     leg per alive model of each eligible member, `state` -> `next`, exactly
 ///     `tray_crossing_attack`'s legs; a leg that moves nothing crosses nothing
 ///     (the table's own empty-path early-out, main.gd:2965).
 ///   * CROSSING TEST — `SoloController.trails_cross_unit_bases`
@@ -3077,14 +3076,23 @@ pub(crate) fn tray_strafing(
     // The chain's carriers (main.gd:2967-2985): the unit + its joined heroes,
     // each firing its OWN Strafing profiles at its own Quality. No carrier, no
     // strafe — the table's `shots.is_empty()` early-out (main.gd:2986-2987).
-    if !bearers.iter().any(|&b| next.alive[b] > 0
-        && !statics[next.roster.profile[b]].strafe_shoot.is_empty()) { return; }
-    // The crossing test and the table's pick — the shared `crossed_enemy_of`
-    // read (the table's `trails_cross_unit_bases` test, main.gd:3000-3004).
-    // Strafing is untouched by D20 (a): always the ACTIVATING unit's own legs.
-    let rule = crate::unit::strafing_rule_name(bearers.iter().filter(|&&b| next.alive[b] > 0)
+    bearers.retain(|&b| next.alive[b] > 0 && !statics[next.roster.profile[b]].strafe_shoot.is_empty());
+    if bearers.is_empty() { return; }
+    let rule = crate::unit::strafing_rule_name(bearers.iter()
         .flat_map(|&b| statics[next.roster.profile[b]].strafe_shoot.iter()));
-    let Some((target, tname, how)) = crossed_enemy_of(statics, state, next, at, at, seams, rule, tray) else { return; };
+    // AoF Kingdom of Angels 3.6.1, Crossing Strike. One pick for the unit, only
+    // weapons whose bearers crossed the chosen enemy join the volley.
+    let own_paths = seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+        && matches!(statics[next.roster.profile[si]].system, "gf" | "aof");
+    let legs = if own_paths {
+        bearers.iter().flat_map(|&b| bearer_legs(state, next, b)).collect()
+    } else {
+        bearer_legs(state, next, at)
+    };
+    let Some((target, tname, how)) = crossed_enemy_of(statics, &legs, next, at, at, seams, rule, tray) else { return; };
+    if own_paths && bearers.len() > 1 {
+        bearers.retain(|&b| legs_cross_unit(next, &bearer_legs(state, next, b), target));
+    }
     // Rules-must-log — ONE line per strafe, the table's own log line
     // (main.gd:3005-3006).
     // The line names the rule the weapon carries: Crossing Strike (3.6) or Strafing (3.5).
@@ -3112,7 +3120,6 @@ pub(crate) fn tray_strafing(
     // profiles in range, survivor-scaled — `profiles_of`'s shape over
     // `strafe_shoot`.
     let parts: Vec<(usize, Scratch, Ctx)> = bearers.iter().filter_map(|&b| {
-        if next.alive[b] <= 0 { return None; }
         let um = &statics[next.roster.profile[b]];
         // Per member (host first, then each alive attached hero): the Strafing
         // profiles in range, survivor-scaled — `profiles_of`'s shape over
@@ -3730,7 +3737,7 @@ fn ebr_relay_ok(
     seams: Seams,
 ) -> bool {
     let Some(params) = statics[state.roster.profile[ti]].ebr.as_ref() else { return false; };
-    let relay_carries = statics[state.roster.profile[relay]].ebr.is_some()
+    let relay_carries = (state.alive[relay] > 0 && statics[state.roster.profile[relay]].ebr.is_some())
         || (seams.hero_attach
             && state.attached[relay].iter().any(|&h| {
                 state.alive[h] > 0 && statics[state.roster.profile[h]].ebr.is_some()
@@ -10573,6 +10580,7 @@ fn chain_has_no_melee(statics: &[UnitStatic], state: &State, i: usize) -> bool {
 /// `EPOCH_73_V36` the host-only read stands, so every recorded corpus replays byte-exact.
 fn chain_fear(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> i64 {
     let mut f = statics[state.roster.profile[i]].ctx.fear;
+    if standing_member(state, i, seams).is_some_and(|m| m != i) { f = 0; } // its bearers are gone, only a Hero fights on
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && seams.hero_attach {
         for &h in &state.attached[i] {
             if state.alive[h] > 0 {
@@ -10752,6 +10760,7 @@ fn strike_phase_closest(
     cover: Cover,
 ) -> (i64, i64, i64, i64) {
     mark_near_terrain(statics, next, cover, seams); // the losses of the strikes before this one
+    let ti = standing_member(next, ti, seams).unwrap_or(ti); // a Hero left alone is struck on its own Defense
     let mut parts = melee_parts(statics, next, si, ti, seams);
     if set != StrikeSet::All {
         let want_counter = set == StrikeSet::CounterOnly;
@@ -11248,10 +11257,10 @@ fn strike_phase_closest(
     // land through `land_wounds` alone, never through another strike phase,
     // so retaliation wounds can never re-trigger anyone's Retaliate.
     let mut retaliated = 0i64;
-    let hits: i64 = if next.alive[si] > 0 {
-        bearers.iter().map(|b| b.retaliate(next, tray, shot)).sum()
-    } else { 0 };
-    if hits > 0 {
+    // GF and AoF Core Rules v3.6.1 p. 2, Hero: a joined Hero that strikes alone is the unit, so the answer lands on it.
+    let struck = standing_member(next, si, seams);
+    let hits: i64 = struck.map_or(0, |_| bearers.iter().map(|b| b.retaliate(next, tray, shot)).sum());
+    if let (Some(si), true) = (struck, hits > 0) {
         let su = &statics[next.roster.profile[si]];
         // The lash-back wounds the holder: read its LIVE ctx so a granted
         // Regeneration is asked about them (the defender side already does).
@@ -11290,11 +11299,10 @@ fn strike_phase_closest(
     // unlike Retaliate, there is NO tally credit: main.gd:6174 never touches
     // `_solo_retaliate_credit`. NON-CHAINING: the wounds land through
     // `land_wounds` alone, never through a new strike phase.
-    let su = &statics[next.roster.profile[si]];
-    let hits: i64 = if next.alive[si] > 0 {
-        bearers.iter().map(|b| b.deathstrike(next, &su.name, tray, shot)).sum()
-    } else { 0 };
-    if hits > 0 {
+    let struck = standing_member(next, si, seams);
+    let su = &statics[next.roster.profile[struck.unwrap_or(si)]];
+    let hits: i64 = struck.map_or(0, |_| bearers.iter().map(|b| b.deathstrike(next, &su.name, tray, shot)).sum());
+    if let (Some(si), true) = (struck, hits > 0) {
         let mut sctx = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
             protection_defense(statics, next, si, "deathstrike", seams.rules_epoch, tray)
         } else {
@@ -11516,9 +11524,10 @@ fn impact_phase(
     let meta = [("Impact", rating_of(us.ctx.impact, |c| c.impact)), ("Heavy Impact", rating_of(us.ctx.heavy_impact, |c| c.heavy_impact))];
     let mut caused = 0;
     for (i, (dice, ap)) in pools.into_iter().enumerate() {
-        if dice <= 0 || next.alive[ti] <= 0 {
+        let Some(at) = standing_member(next, ti, seams).filter(|_| dice > 0) else {
             continue; // :6304 — nothing left to hit, no dice
-        }
+        };
+        let ut = &statics[next.roster.profile[at]]; // the Heavy Impact after the unit's last model hits its Hero
         tray.owner_next(Some(si));
         let (roll, hits) = crate::dice::impact_hit_roll(dice, &us.name, tray);
         shot.rolls.push(roll);
@@ -11528,9 +11537,9 @@ fn impact_phase(
         if hits <= 0 {
             continue;
         }
-        let mut def = ctx_of_melee(ut, next, ti, rules_epoch);
-        def.side = next.player[ti];
-        if versatile {
+        let mut def = ctx_of_melee(ut, next, at, rules_epoch);
+        def.side = next.player[at];
+        if versatile && at == ti {
             def = Ctx { guarded: shot.impact_save == Some(true), round: next.round, act_moved_round: next.act_moved_round[ti], rules_epoch, ..def };
         }
         let r = crate::dice::impact_saves_with_tray(
@@ -11541,11 +11550,11 @@ fn impact_phase(
         let ignored = r.caused - r.wounds;
         shot.regen_ignored += ignored;
         let w = shot.absorb(r);
-        let before = chain_snapshot(next, ti, tray);
-        let imp_id = format!("wound_alloc:{}:{}:melee:impact", next.key(si), next.key(ti));
-        land_picked_or_auto(next, ti, &imp_id, (w, exact), seams, tray, &mut shot.log);
-        land_chain_report(statics, next, tray, ti, before);
-        growth_from_effect(statics, next, ti, ignored, rules_epoch, tray, shot);
+        let before = chain_snapshot(next, at, tray);
+        let imp_id = format!("wound_alloc:{}:{}:melee:impact", next.key(si), next.key(at));
+        land_picked_or_auto(next, at, &imp_id, (w, exact), seams, tray, &mut shot.log);
+        land_chain_report(statics, next, tray, at, before);
+        growth_from_effect(statics, next, at, ignored, rules_epoch, tray, shot);
     }
     caused
 }
@@ -11587,6 +11596,7 @@ fn self_destruct_post_melee(
         return (false, false);
     }
     let hits = ut.ctx.self_destruct_rating * alive;
+    let enemy = standing_member(next, enemy, seams).unwrap_or(enemy);
     let enemy_name = statics[next.roster.profile[enemy]].name.clone();
     shot.log.push(format!(
         "Self-Destruct: {alive} surviving models detonate, {hits} hits to {enemy_name}"
@@ -12417,7 +12427,7 @@ fn tray_charge_closest(
         if (slot == 0) != charger_last {
             // :8079 — the charger strikes only while BOTH sides still stand;
             // an Impact pool that wiped the defender ends the melee here.
-            if side_up(next, si, seams) && next.alive[ti] > 0 {
+            if side_up(next, si, seams) && standing_member(next, ti, seams).is_some() {
                 // R3-X2a (`EPOCH_73_V36`, lead ruling 2): the charger's host died in its Dangerous test, a joined hero stands.
                 if let Some(h) = next.attached[si].iter().copied().find(|&h| next.alive[h] > 0).filter(|_| next.alive[si] <= 0) {
                     shot.log.push(format!("Hero: {} has no models left - {} charges on as the unit",
@@ -18884,7 +18894,7 @@ fn resolve_with(
     // `shooting_morale_trigger` the volley morale test above already uses; a
     // failure here is always Shaken, never a Rout (Rout exists only in melee).
     if let Some((alive_before, wounds_before)) = dangerous_morale_due {
-        if next.alive[si] > 0 {
+        if standing_member(&next, si, seams).is_some() {
             if let Some((tray, shot)) = dice.as_mut() {
                 let us = &statics[pi_s];
                 if shooting_morale_trigger(&next, statics, seams, us, si, alive_before, wounds_before) {

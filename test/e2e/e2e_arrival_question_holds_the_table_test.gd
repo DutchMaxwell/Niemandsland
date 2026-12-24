@@ -184,11 +184,13 @@ func test_a_lost_prompt_releases_the_table() -> void:
 
 
 ## The old question goes with the old table and leaves no lock. The file was saved during the arrivals, so the loaded table asks again.
-func test_save_during_placement_asks_again_after_the_load() -> void:
+## The side that was to open the round opens it after the load too.
+@warning_ignore("unused_parameter")
+func test_save_during_placement_asks_again_after_the_load(opener: int, test_parameters := [[1], [2]]) -> void:
 	await _table("H", 2)
 	_prepare_save()
-	var ready := _mine.unit_id
-	Reserve.start_round(_t.main, 2)
+	var ready := _mine.unit_id if opener == 1 else _theirs.unit_id
+	Reserve.start_round(_t.main, opener)
 	await _t.runner.simulate_frames(4)
 	await _refused(_mine, 2)
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)

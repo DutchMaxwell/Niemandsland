@@ -1134,6 +1134,42 @@ func test_dangerous_regeneration_is_live_at_the_live_epoch(timeout := 120000) ->
 	assert_int(_ignored_terrain_lines()).is_equal(2)
 
 
+func _regenerating_rex(epoch: int) -> GameUnit:
+	_reset_board([2], epoch)
+	var rex := _make_unit(2, "Rex", 1, -3.0, {
+		"faction_folder": "alien_hives", "rules": ["Regenerative Strength", "Regeneration"],
+		"ledger": {"growth_regenerative_strength": 2},
+	})
+	_seed_faces([1, 6])  # Failed defense or terrain test, then a successful Regeneration roll.
+	return rex
+
+
+func test_regenerative_strength_standalone_hit() -> void:
+	for epoch in [198, 199]:
+		var rex := _regenerating_rex(epoch)
+		var hit := {"name": "Breath", "hits_dice": "", "hits": 1, "ap": 6}
+		assert_int(await CoreActivation.run_effect_hits(_main, rex, hit)).is_zero()
+		var lines := "\n".join(_log_lines())
+		assert_int(lines.count("Regenerative Strength: Rex banks 1")).override_failure_message(lines).is_equal(1 if epoch == 199 else 0)
+		assert_int(rex.unit_properties.growth_regenerative_strength).is_equal(3 if epoch == 199 else 2)
+
+
+func test_regenerative_strength_terrain_walk() -> void:
+	for epoch in [198, 199]:
+		var rex := _regenerating_rex(epoch)
+		_painted = DangerousHarness.paint_dangerous_cells(_main, [Vector3.ZERO])
+		var walked := {"t": "placed", "positions": [Vector3(3, 0, 0) * INCH],
+			"trails": [[Vector2(-3, 0) * INCH, Vector2.ZERO, Vector2(3, 0) * INCH]]}
+		var r := await CoreActivation.run_dangerous(_main, rex, 0, {"from_terrain": true, "walked": walked})
+		assert_str(r.get("step", "")).is_equal("done")
+		assert_int(_ignored_terrain_lines()).override_failure_message("\n".join(_log_lines())).is_equal(1)
+		var delta: Array = r.get("delta", [])
+		assert_int(delta.size()).is_equal(1 if epoch == 199 else 0)
+		if not delta.is_empty():
+			assert_dict(delta[0].growth_by_rule).is_equal({"Regenerative Strength": 3})
+		assert_int(rex.unit_properties.growth_regenerative_strength).is_equal(3 if epoch == 199 else 2)
+
+
 func test_dangerous_regeneration_mixed(timeout := 120000) -> void:
 	_reset_board([2], 156)
 	var u := _make_unit(2, "Survivors", 3, 0.0, {"rules": ["Regeneration"]})
