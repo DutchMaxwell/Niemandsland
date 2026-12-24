@@ -188,9 +188,9 @@ pub fn moved(statics: &[UnitStatic], state: &mut State, i: usize, kind: i64) {
     let us = &statics[state.roster.profile[i]];
     let slow = mods::granted(state, i, "Slow") || us.solo_move_grant_mods.as_ref().is_some_and(|m| m.slow_printed);
     let Some(k) = [ADVANCE, RUSH, CHARGE].iter().position(|k| *k == kind) else { return };
-    let late = std::mem::take(&mut state.lent_late);
-    mods::spend_once_except(state, i, &[Role::Grant], false, |r| {
-        late.iter().any(|l| l.1 == *r) || !use_in(us, r).is_some_and(|u| u.part == Part::Move && u.moves[k] && (slow || !u.slow))
+    let late = state.lent_late.clone();
+    mods::spend_once_owned(state, i, &[Role::Grant], false, |u, r| {
+        late.iter().any(|l| l.0 == u && l.1 == *r) || !use_in(us, r).is_some_and(|u| u.part == Part::Move && u.moves[k] && (slow || !u.slow))
     });
 }
 
@@ -205,7 +205,7 @@ pub fn cast_before_move(statics: &[UnitStatic], state: &mut State, i: usize, lan
         let Some(u) = use_in(us, &r).filter(|u| u.part == Part::Move) else { continue };
         let name = movement_rule_base_name(&r.grants_rule);
         let had = crate::rules::has_special_rule(&state.profile(i).special_rules, name)
-            || std::iter::once(i).chain(state.attached_to[i]).flat_map(|u| &state.buffs[u]).filter(|b| !b.attackers && movement_rule_base_name(&b.grants_rule) == name).count() > 1;
+            || mods::chain(state, i).into_iter().flat_map(|u| &state.buffs[u]).filter(|b| !b.attackers && movement_rule_base_name(&b.grants_rule) == name).count() > 1;
         if u.start {
             wait.push(r);
         } else if !had && (slow || !u.slow) {
@@ -231,7 +231,7 @@ pub fn rolled(statics: &[UnitStatic], state: &mut State, i: usize, die: &str) {
 /// What `rolled` uses up, as roles for `mods::spend_once_ids` (the table's records).
 pub fn morale_roles(statics: &[UnitStatic], state: &State, i: usize, die: &str) -> Vec<String> {
     let us = &statics[state.roster.profile[i]];
-    let lent = std::iter::once(i).chain(state.attached_to[i]).flat_map(|u| &state.buffs[u]);
+    let lent = mods::chain(state, i).into_iter().flat_map(|u| &state.buffs[u]);
     lent.filter(|r| use_in(us, r).is_some_and(|u| u.part == Part::Morale && u.die == die)).map(|r| format!("{RULE_ROLE}{}", r.grants_rule)).collect()
 }
 

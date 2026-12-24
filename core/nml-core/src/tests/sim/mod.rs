@@ -1978,6 +1978,7 @@ mod v36_g4r2_hero_spill;
 mod v36_g4r4_consolidation;
 mod v36_melee;
 mod v36_melee_rows;
+mod lent_joined;
 mod lent_morale;
 mod lent_moves;
 mod lent_rules;

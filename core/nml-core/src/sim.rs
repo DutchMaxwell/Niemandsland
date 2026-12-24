@@ -18725,6 +18725,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
         }
     }
     clear_spells_tried(&mut next, si, seams.hero_attach);
+    next.lent_late.clear();
     // Block B8 — Second Wind: only once NEITHER side has a unit left that can
     // still activate (the round would otherwise close now); see
     // `second_wind_candidate`'s own doc comment for the "acting side" and

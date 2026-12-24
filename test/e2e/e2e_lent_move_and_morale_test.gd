@@ -18,20 +18,19 @@ var _spell: String
 
 func after_test() -> void:
 	if _t != null:
-		print("LAST ", _t.lines.slice(-6))
 		_t.teardown()
 	_t = null
 
 
 ## A caster of player 1 and an enemy 20" away. `seat`: "H" one table, "S" solo, "O" online as the host, "G" as the guest.
-func _table(seat: String, sys: String, book: String, spell: String, rules: Array = []) -> void:
+func _table(seat: String, sys: String, book: String, spell: String, rules: Array = [], tough := 9) -> void:
 	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
 	if seat == "G":
 		_t.net.is_host = false
 	_sys = sys
 	_book = book
 	_spell = spell
-	_seer = _t.unit(sys, 1, "Seer", 1, 9, -10.0, 0.0, {}, ["Caster(3)"] + rules)
+	_seer = _t.unit(sys, 1, "Seer", 1, tough, -10.0, 0.0, {}, ["Caster(3)"] + rules)
 	_foe = _t.unit(sys, 2, "Foe", 1, 9, 10.0, 0.0)
 	_seer.unit_properties["faction_folder"] = book
 	_seer.casts_current = 0
@@ -145,6 +144,34 @@ func test_a_rule_lent_after_the_move_waits(seat: String, test_parameters := [["H
 	assert_int(_records()).override_failure_message(_said()).is_equal(0)
 
 
+## Leaving a transport is the unit's Advance. A rule cast after it waits for the next move though nobody walked since; one it
+## carried goes with the exit.
+@warning_ignore("unused_parameter")
+func test_a_rule_cast_after_leaving_a_transport_waits(seat: String, sys: String, book: String, spell: String, carried: bool, test_parameters := [
+		["H", "gf", "eternal_dynasty", "Spirit Power", false], ["S", "gff", "robot_legions", "Inspiring Bots", false],
+		["O", "gff", "robot_legions", "Inspiring Bots", false], ["H", "gff", "robot_legions", "Inspiring Bots", true]]) -> void:
+	await _table(seat, sys, book, spell, [], 3)
+	var tray := Node3D.new()
+	_t.main.add_child(tray)
+	_t.main.opr_army_manager.army_trays[1] = tray
+	var truck := _t.unit(sys, 1, "Truck", 1, 9, -13.0, 0.0, {}, ["Transport(11)"])
+	assert_bool(_t.main.opr_army_manager.set_unit_embarked(_seer, truck, true)).is_true()
+	if carried:
+		RoundSpellHelper.place_once_grant(_t.main, _seer, spell, "Rapid Advance")
+		assert_int(_records()).is_equal(1)
+	else:
+		_seer.casts_current = int(SpellsRegistry.entry_for(sys, book, spell)["threshold"])
+	assert_bool(await _t.start(_seer)).override_failure_message(_said()).is_true()
+	_t.disembark(_seer)
+	if not carried:
+		await _cast()
+	assert_object(_t.main.opr_army_manager.transport_of(_seer)).override_failure_message(_said()).is_null()
+	await _t.end(_seer)
+	assert_int(_records()).override_failure_message(_said()).is_equal(0 if carried else 1)
+	assert_int(_consumed()).override_failure_message(_said()).is_equal(1 if carried else 0)
+	assert_int(_t.count("%s on Seer: cast after the move, it counts for the next one" % spell)).override_failure_message(_said()).is_equal(0 if carried else 1)
+
+
 ## The free inches are for the start of an activation. Cast after it, the rule stays through this move, one line says so, and the
 ## next activation rolls two dice and uses it up.
 func test_the_free_inches_cast_after_the_start_wait() -> void:
@@ -226,6 +253,27 @@ func test_the_recovery_die_uses_steadfast_up(seat: String, sys: String, book: St
 	assert_int(rolled).override_failure_message(_said()).is_equal(1 if shaken else 0)
 	assert_int(_records()).override_failure_message("after the round start:\n" + _said()).is_equal(0 if shaken else 1)
 	assert_int(_consumed()).override_failure_message(_said()).is_equal(1 if shaken else 0)
+
+
+## A joined Hero shares its unit's rules (GF and AoF): the unit's recovery die and its Fearless die use a record on the Hero up as well.
+@warning_ignore("unused_parameter")
+func test_the_units_die_uses_the_heros_rule_up(sys: String, book: String, spell: String, rule: String, test_parameters := [
+		["aof", "saurians", "Fateful Guidance", "Steadfast"], ["aof", "halflings", "Shortling Courage", "Fearless"], ["gf", "dao_union", "Aura of Peace", "Fearless"]]) -> void:
+	await _table("H", sys, book, spell)
+	var squad := _t.unit(sys, 1, "Squad", 3, 1, -10.0, 1.5)
+	squad.unit_properties["faction_folder"] = book
+	EquipmentDistributor.attach_hero_to_unit(_seer, squad)
+	RoundSpellHelper.place_once_grant(_t.main, _seer, spell, rule)
+	assert_int(_records()).is_equal(1)
+	if rule == "Steadfast":
+		squad.is_shaken = true
+		_seer.is_shaken = true
+		await ArrivalFacade.hotseat_start_round(_t.main, 1)
+	else:
+		_faces([1, 6])
+		assert_bool(await MoraleHarness.morale_test(_t.main, squad, "You", false)).override_failure_message(_said()).is_true()
+	assert_int(_records()).override_failure_message(_said()).is_equal(0)
+	assert_int(_consumed()).override_failure_message(_said()).is_equal(1)
 
 
 ## Teleport is a placement the player may leave out: the placement uses the rule up, Skip leaves it with the unit.

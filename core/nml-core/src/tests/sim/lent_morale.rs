@@ -141,3 +141,30 @@ fn the_recovery_die_uses_its_rule_up() {
         assert_eq!(offer, Some((lend.to_string(), target)), "{book:?}: at the table");
     }
 }
+
+/// The table's own spend names the rule at every epoch: below 199 it uses nothing up.
+#[test]
+fn a_named_rule_is_used_up_from_199_only() {
+    let record = TableMod { spell: "Fateful Guidance".into(), grants_rule: "Steadfast".into(), duration: "once".into(), ..Default::default() };
+    let spent = |epoch| spend_once_ids(std::slice::from_ref(&record), &["rule:Steadfast".into()], false, "", false, &[], epoch);
+    assert_eq!((spent(NEW - 1), spent(NEW)), (vec![], vec![0]));
+}
+
+/// A morale rule on a record of the joined Hero: the unit's test and its recovery die use it up as well.
+#[test]
+fn a_joined_heros_morale_rule_goes_with_the_units_die() {
+    let joined = |book, lend: &str, shaken: bool| {
+        let (statics, st) = table(book, &[], &["Hero"], NEW);
+        let mut st = board(&st, "", shaken);
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+        place(&mut st, 1, grant(lend));
+        (statics, st)
+    };
+    let (statics, mut st) = joined(("aof", "halflings"), "Fearless", false);
+    assert_eq!(crate::lent::morale_roles(&statics, &st, 0, "fearless"), ["rule:Fearless"], "the table hears its name");
+    test_in_core(&statics, &mut st, &[1, 6], NEW);
+    assert!(st.buffs[1].is_empty(), "Fearless");
+    let (statics, mut st) = joined(("aof", "saurians"), "Steadfast", true);
+    crate::rollout::battleborn_recovery_roll(&statics, &mut st, 0, &mut crate::rng::GodotRng::new(1), true);
+    assert!(st.buffs[1].is_empty(), "Steadfast");
+}

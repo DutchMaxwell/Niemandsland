@@ -27,6 +27,14 @@ fn board(st: &State, charge: bool) -> State {
     st
 }
 
+/// The same board with the Hero `ah` joined to `a`.
+pub(super) fn joined_board(st: &State) -> State {
+    let mut st = board(st, false);
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+    st.positions[1] = vec![[0.0, 0.0, 15.8 * IN2M]];
+    st
+}
+
 /// Open ground. A charge needs a real board to land on.
 fn open_ground() -> crate::terrain::Terrain {
     crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
@@ -37,7 +45,7 @@ fn open_ground() -> crate::terrain::Terrain {
 
 /// Plays one step and gives the board after it. Moves go 90" along the free side, so a unit walks all its rules allow.
 /// "Teleport" = an Advance with the placement 2" to the side.
-fn step(statics: &[UnitStatic], st: &State, step: &str, epoch: u32) -> State {
+pub(super) fn step(statics: &[UnitStatic], st: &State, step: &str, epoch: u32) -> State {
     let own = !step.starts_with("enemy");
     let (unit, target) = if own { ("a", "b") } else { ("b", "a") };
     let kind = match step { "Advance" | "Teleport" => ADVANCE, "Rush" => RUSH, "Charge" | "enemy charge" => CHARGE, _ => HOLD };
@@ -258,4 +266,143 @@ fn a_move_rule_cast_before_the_move_counts_for_it() {
         }
     }
     assert_eq!(seen.len(), 11, "{seen:?}");
+}
+
+/// What a player's cast in the middle of its activation leaves: the unit `a` casts `rule` on itself.
+struct Cast {
+    statics: Vec<UnitStatic>,
+    board: State,
+    rule: &'static str,
+}
+
+impl Cast {
+    fn new(book: (&str, &str), printed: &[&str], rule: &'static str) -> Cast {
+        Cast::with(book, printed, &[], rule)
+    }
+
+    /// `hero`: what the entry of the Hero `ah` prints.
+    fn with(book: (&str, &str), printed: &[&str], hero: &[&str], rule: &'static str) -> Cast {
+        let (mut statics, st) = table(book, printed, hero, NEW);
+        let spell = crate::rules::Spell { name: format!("s {rule}"), effect_kind: "buff".into(), threshold: 1, target_count: 1, grants_rule: rule.into(), ..Default::default() };
+        statics.iter_mut().for_each(|s| s.spells = vec![spell.clone()]); // also where the unit stands while it has a lent rule
+        let mut board = board(&st, false);
+        board.casts[0] = 3;
+        Cast { statics, board, rule }
+    }
+
+    fn play(&self, st: &State, inputs: &[crate::activation::Input]) -> (State, Vec<String>) {
+        let seams = Seams { rules_epoch: NEW, tray_exact: true, movement: true, bands_prefolded: true, ..Seams::default() };
+        match crate::activation::step_activation(&self.statics, st, "a", &open_ground(), seams, inputs, true) {
+            crate::activation::ActStep::Done { state, lines, .. } => (state, lines.into_iter().map(|l| l.text).collect()),
+            other => panic!("{}: {other:?}", self.rule),
+        }
+    }
+
+    /// The board after the cast, and how often the log says that it waits. `made` = what the unit did before it.
+    fn cast(&self, st: &State, made: &[crate::activation::Input]) -> (State, usize) {
+        self.cast_rolling(6, st, made)
+    }
+
+    fn cast_rolling(&self, face: u8, st: &State, made: &[crate::activation::Input]) -> (State, usize) {
+        use crate::activation::{CastInput, Input};
+        let c = CastInput { caster: "a".into(), spell: format!("s {}", self.rule), targets: vec!["a".into()], base: 4, threshold: 1, once: true, ..Default::default() };
+        let t: Vec<_> = std::iter::once(Input::Begin).chain(made.iter().cloned()).chain([Input::Casts, Input::Cast(c), Input::Faces(vec![face])]).collect();
+        let (mut next, lines) = self.play(st, &t);
+        next.spells_tried = st.spells_tried.clone();
+        (next, lines.iter().filter(|l| l.contains("counts for the next one")).count())
+    }
+
+    /// The end of the activation that made `made`. Returns how many records are left.
+    fn end(&self, st: &State, made: &[crate::activation::Input], kind: i64) -> (State, usize) {
+        use crate::activation::Input;
+        let end = Input::Intent { kind, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
+        let t: Vec<_> = std::iter::once(Input::Begin).chain(made.iter().cloned()).chain([end]).collect();
+        let next = self.play(st, &t).0;
+        let left = next.buffs[0].len();
+        (next, left)
+    }
+
+    fn at(&self, inches: f64) -> crate::activation::Input {
+        let at = self.board.positions[0].iter().map(|p| [p[0], p[1], p[2] - inches * IN2M]).collect();
+        crate::activation::Input::Placed { pose: None, at, trails: Vec::new() }
+    }
+}
+
+/// Leaving a transport was the unit's Advance. A rule it had goes with that; one cast after it waits for the next move, also where
+/// nobody walked since.
+#[test]
+fn a_rule_cast_after_leaving_a_transport_waits_for_the_next_move() {
+    use crate::activation::Input::Exited;
+    for (book, rule) in [(("gf", "eternal_dynasty"), "Flying"), (("aofs", "trade_federations"), "Flying"), (("aof", "wood_elves"), "Rapid Advance")] {
+        let c = Cast::new(book, &[], rule);
+        let mut had = c.board.clone();
+        place(&mut had, 0, mods::LiveMod { name: format!("s {rule}").into(), ..grant(rule) });
+        assert_eq!(c.end(&had, &[Exited], HOLD).1, 0, "{rule}: lent before, the exit uses it up");
+        let (before, _) = c.cast(&c.board, &[]);
+        assert_eq!(c.end(&before, &[Exited], HOLD).1, 0, "{rule}: cast before the exit, too");
+        for (what, st, made) in [("cast after it", &c.board, vec![Exited]), ("a second one after it", &had, vec![Exited]), ("after a drag, too", &c.board, vec![Exited, c.at(2.0)])] {
+            let (after, waits) = c.cast(st, &made);
+            assert_eq!(waits, 1, "{rule}, {what}: one line says so");
+            let (next, left) = c.end(&after, &made, ADVANCE);
+            assert_eq!(left, 1, "{rule}, {what}: it waits");
+            assert_eq!(c.end(&next, &[c.at(5.0)], ADVANCE).1, 0, "{rule}, {what}: the next Advance uses it up");
+        }
+    }
+}
+
+/// A drop on the start is no move: the promise that a rule for the start of the activation waits holds as without that drop, and a
+/// rule for the move counts for the move that follows.
+#[test]
+fn a_drop_on_the_start_changes_nothing_for_a_cast_rule() {
+    for made in [0.0, 0.05] {
+        let c = Cast::new(("gff", "wolf_brothers"), &["Wolfborn"], "Enhanced Wolfborn");
+        for (what, made) in [("no drop", vec![]), ("a drop", vec![c.at(made)])] {
+            let (after, waits) = c.cast(&c.board, &made);
+            assert_eq!((waits, c.end(&after, &[c.at(3.0)], ADVANCE).1), (1, 1), "{what}, {made:?}: it waits for the next activation");
+        }
+        let c = Cast::new(("aof", "wood_elves"), &[], "Rapid Advance");
+        let (after, waits) = c.cast(&c.board, &[c.at(made)]);
+        assert_eq!((waits, after.bands[0].advance, c.end(&after, &[c.at(9.0)], ADVANCE).1), (0, 10.0, 0), "{made}: this move has the inches");
+    }
+}
+
+/// The move a unit makes after its cast, by who had the rule before (`bands` = what the table's bands have then): the inches come
+/// once. A rule printed on the Hero alone moves the Hero, not its unit.
+#[test]
+fn a_rule_the_joined_hero_carries_and_a_cast_one_count_once() {
+    for (what, hero, carried, bands) in [("nobody", "Hero", None, 6.0), ("the unit", "Hero", Some(0), 10.0), ("its Hero", "Hero", Some(1), 10.0), ("the Hero's print", "Rapid Advance", None, 6.0)] {
+        let mut c = Cast::with(("aof", "wood_elves"), &[], &[hero], "Rapid Advance");
+        let mut st = joined_board(&c.board);
+        (st.casts[0], st.bands[0].advance) = (3, bands);
+        carried.into_iter().for_each(|u| place(&mut st, u, mods::LiveMod { name: "Another spell".into(), ..grant("Rapid Advance") }));
+        c.board = st;
+        assert_eq!(c.cast(&c.board, &[]).0.bands[0].advance, 10.0, "{what}");
+    }
+}
+
+/// The Hero has the very record that its unit casts on itself after the move: the move uses the Hero's up, the new one waits. A cast
+/// that fails leaves none.
+#[test]
+fn the_heros_old_record_goes_when_the_unit_casts_the_same_one_late() {
+    let c = Cast::new(("aof", "wood_elves"), &[], "Rapid Advance");
+    let record = c.cast(&c.board, &[]).0.buffs[0][0].clone();
+    let mut st = joined_board(&c.board);
+    st.casts[0] = 3;
+    place(&mut st, 1, record);
+    let left = |face: u8| {
+        let made = [c.at(3.0)];
+        let next = c.end(&c.cast_rolling(face, &st, &made).0, &made, ADVANCE).0;
+        [0, 1].map(|u| next.buffs[u].len())
+    };
+    assert_eq!([left(6), left(1)], [[1, 0], [0, 0]], "the unit, its Hero: after a cast that works, after one that fails");
+}
+
+/// A rule for the start of the activation, cast after the unit walked: it waits, and one line says so.
+#[test]
+fn a_rule_for_the_start_cast_after_the_move_waits_with_one_line() {
+    let c = Cast::new(("gff", "wolf_brothers"), &["Wolfborn"], "Enhanced Wolfborn");
+    for made in [vec![c.at(2.0)], vec![crate::activation::Input::Exited]] {
+        let (after, waits) = c.cast(&c.board, &made);
+        assert_eq!((waits, after.lent_late.len(), c.end(&after, &made, ADVANCE).1), (1, 1, 1), "{made:?}");
+    }
 }

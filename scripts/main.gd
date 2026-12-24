@@ -6409,7 +6409,7 @@ func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = 
 		if uu != null:
 			_solo_spend_once_mods(uu, roles, false, keep_spell)
 	for hero in member.get_attached_heroes():   # a rule on a joined hero's record is the whole unit's
-		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered"), false)
+		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered" or r.begins_with("rule:")), false)
 
 
 ## Ask the rules core (`NmlCore.round_begin`) which live spell records expire at the round change.
