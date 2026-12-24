@@ -1599,7 +1599,7 @@ func _solo_rapid_ambush_round_one(open := {}) -> void:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Rapid Ambush: %s waits for a later round — no legal round-1 landing spot (the rule is a 'may')" % ", ".join(waiting), true)
 	_solo_ai_busy = false
-	if _solo_pending_replies > 0:
+	if _solo_pending_replies > 0 or _solo_open_for_nobody():
 		await _solo_pump()
 	if generation == _ambush_generation and _online_ai_room() and _turn_is_host():   # a guest that got the table from a load waits for it
 		network_manager.broadcast_turn_state(_hotseat_side_on_turn(), _solo_pending_replies, _solo_ai_took_last_activation)
@@ -3663,6 +3663,22 @@ func _hotseat_close_round(last_slot := TwoHumanTurn.NONE) -> void:
 		_hotseat_handover(last_slot)
 
 
+## GF and AoF Core Rules v3.6.1 p. 1: the winner of the deployment roll-off goes first in round 1, without a roll-off P1.
+## The core passes a side with nobody on the table, asked after the Rapid Ambush arrivals.
+func _hotseat_open_round(opener: int, rolled := false) -> void:
+	_apply_turn_token(opener)
+	var first: bool = opr_army_manager.current_round == 1
+	if not (first and _hotseat_round_spent()):   # with nobody on the table the winner keeps the turn, and Next Round goes on
+		_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
+		var why := ", it won the deployment roll-off" if rolled else ""   # a loaded file knows the side, not the dice
+		if _hotseat_side_on_turn() != opener:
+			why = ", %s has no unit on the table" % _solo_player_label(opener)
+		if first: _log_rule_event(BattleLog.Category.GENERAL, "Round 1: %s goes first%s (%s)" % [
+			_solo_player_label(_hotseat_side_on_turn()), why, OPRApiClient.rules_cite(_solo_rules_system())])
+	if _online_turn_room(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())
+	_update_round_button()
+
+
 func _hotseat_handover(slot: int) -> void:
 	_hotseat_handover_line(slot)
 	_update_round_button()
@@ -3745,7 +3761,7 @@ func _hotseat_start_round(opener: int, open := {}) -> void:
 	_apply_turn_token(0)
 	if _online_turn_room(): network_manager.broadcast_turn_state(0)
 	if opener == TwoHumanTurn.NONE:
-		opener = _hotseat_turn.slot_a
+		opener = int(open.get("opener", _hotseat_turn.slot_a))
 	var round_no: int = opr_army_manager.current_round
 	var generation := _ambush_generation
 	var beats := SoloController.round_start_beats()
@@ -3772,9 +3788,7 @@ func _hotseat_start_round(opener: int, open := {}) -> void:
 				push_error("round start: the rules core named an unknown beat '%s'" % beat)
 		if generation != _ambush_generation:
 			return
-	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
-	if _online_turn_room(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())
-	_update_round_button()
+	_hotseat_open_round(opener)
 
 
 ## Step 2.6c: the hotseat round-start Ambush step. There is no AI seat to pace its own arrivals, so
@@ -3792,7 +3806,7 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int, open := {}) -> voi
 	var last := int(open.get("last", 0))
 	var passed: Dictionary = open.get("passed", {})
 	while generation == _ambush_generation:
-		_note_arrivals(round_number, last, passed)
+		_note_arrivals(round_number, last, passed, opener)
 		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
 		var step := _arrival_ask(round_number, opener, last, held, passed, 0, null, "hotseat")
 		var slot := int(step.get("slot", 0))
@@ -3854,7 +3868,7 @@ func _online_ambush_arrivals(round_number: int, opener: int, open := {}) -> void
 	var last := int(open.get("last", 0))
 	var passed: Dictionary = open.get("passed", {})
 	while generation == _ambush_generation and solo_controller != null and opr_army_manager != null:
-		_note_arrivals(round_number, last, passed)
+		_note_arrivals(round_number, last, passed, opener)
 		# Read the room again after a local placement, a guest reply or a timeout.
 		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
 		var step := _arrival_ask(opr_army_manager.current_round, opener, last, held, passed, 0, null, "online")
@@ -5588,6 +5602,16 @@ func _solo_deploy_done_tail() -> void:
 					"NACHTMAHR won the roll-off — it takes the first turn", true)
 			_solo_pending_replies = maxi(_solo_pending_replies, 1)
 			_solo_pump()
+		elif _solo_open_for_nobody():
+			_solo_pump()
+
+
+## A player who won the roll-off with every unit in reserve cannot go first, so the computer plays. True when it is up to the pump.
+func _solo_open_for_nobody() -> bool:
+	if solo_controller == null or _solo_ai_busy or CoreActivation.human_seats(self).is_empty() or _solo_players_left() > 0: return false
+	if _solo_next_step() == SoloController.AltStep.TAIL:
+		_log_rule_event(BattleLog.Category.GENERAL, "Round 1: NACHTMAHR goes first, the player has no unit on the table (%s)" % OPRApiClient.rules_cite(_solo_rules_system()), true)
+	return true
 
 
 var _sandbox_shapes_cache := {"frame": -1, "shapes": []}
@@ -11889,11 +11913,11 @@ func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
 	return CoreActivation.rules_core().round_start_recovery(view, AiActRecorder.rules_epoch)
 
 
-## The round's Ambush arrivals while they are open: the side that placed last and the sides that keep waiting. It rides the save file, so
+## The round's Ambush arrivals while they are open: the side that placed last, the sides that keep waiting and who opens. It rides the save file, so
 ## a load goes on at the question the file was saved at.
-func _note_arrivals(round_number: int, last: int, passed: Dictionary) -> void:
+func _note_arrivals(round_number: int, last: int, passed: Dictionary, opener := 1) -> void:
 	var done := passed.keys().filter(func(slot: int) -> bool: return passed[slot])   # a side that placed a unit may have another
-	_rule_state()["open_arrivals"] = {"round": round_number, "last": last, "passed": done, "growth": _solo_growth_one_owed}
+	_rule_state()["open_arrivals"] = {"round": round_number, "last": last, "passed": done, "growth": _solo_growth_one_owed, "opener": opener}
 
 
 ## The loaded file's note for this round, read once ({} = none): a second load notification must not ask again. A file knows no
@@ -16358,6 +16382,12 @@ func _on_save_completed(path: String) -> void:
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true) -> void:
 	_load_found_agreed_level = _online_turn_room()
+	if table_gone:   # the next game rolls off again, and it or the file names who is on turn
+		_forget_roll_off()
+		if _turn_is_host() or not save_manager.is_restore_in_flight():   # a room played by hand sends no turn, so a guest clears its own
+			_hotseat_turn = TwoHumanTurn.new()
+			if _turn_is_host() and _online_turn_room() and not save_manager.is_restore_in_flight():   # Clear Table; a load's table names the turn itself
+				network_manager.broadcast_turn_state(_hotseat_side_on_turn())
 	if _hotseat_side_on_turn() == 0 and _turn_is_host(): _apply_turn_token(1)   # a guest keeps the turn the host's table names
 	if _solo_ai_busy: _solo_end_turn_view()   # its pump wakes later and touches neither banner nor view
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
@@ -16885,6 +16915,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	var unit_count = state.get("game_units", []).size()
 	# 3.3a: adopt the host's token (it is mirrored, never advanced here) — a late joiner / reconnect
 	# gets the side on turn with the rest of the state.
+	if roll_off_result() != state.get("roll_off", {}): _forget_roll_off()   # dice of an older game or an own table do not count here
 	if state.has("turn_state"):
 		_apply_turn_token(int(state["turn_state"]))
 	print("[StateSync] Received game state from host: %d objects, %d game_units" % [obj_count, unit_count])
@@ -19009,10 +19040,8 @@ func _on_game_phase_changed(phase: int) -> void:
 		_redeploy_setup.reset(self)
 	_vanguard.preview(null)
 	_vanguard = VanguardPlacement.new(self)
-	_deploy_first_slot = 0
-	if _roll_off != null:
-		_roll_off.reset()   # a new deployment rolls off again
-		_roll_off_table.reset()
+	var rolled := not roll_off_result().is_empty()
+	_forget_roll_off()   # a new deployment rolls off again
 	_sync_move_trails_deployment()
 	_update_round_button()
 	sync_scout_phase_overlay()
@@ -19062,12 +19091,14 @@ func _on_game_phase_changed(phase: int) -> void:
 	if not after:
 		_solo_growth_round_one()
 	var table := _table_generation
+	var opener := _hotseat_side_on_turn()
 	if _online_turn_room():
 		await _online_rapid_ambush_round_one()
 	else:
 		await _hotseat_rapid_ambush_round_one()
 	if table != _table_generation:
 		return   # another table replaced this one: its opening is its own
+	_hotseat_open_round(opener, rolled)
 	if not _online_turn_room():
 		_solo_rapid_round_one_done = true   # also close an opening with no reserves
 	if after and opr_army_manager.current_round == 1 and _solo_rapid_round_one_done:
@@ -19298,9 +19329,18 @@ func _aura_picks_before_deployment() -> Node:
 	return panel
 
 
+func _forget_roll_off() -> void:
+	_deploy_first_slot = 0
+	if _roll_off != null:
+		_roll_off.reset()
+		_roll_off_table.reset()
+
+
 ## The roll-off decided who deploys first (`side`): deployment begins, so the auras pick now.
 func _roll_off_decided(side: int) -> void:
 	_deploy_first_slot = side
+	if solo_ai_slots.is_empty():
+		_apply_turn_token(side)   # of two players the winner also goes first (GF and AoF Core Rules v3.6.1 p. 1)
 	_aura_picks_before_deployment()
 
 

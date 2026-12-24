@@ -512,6 +512,54 @@ func test_round_one_of_two_players(fresh: bool, test_parameters := [[true], [fal
 	assert_int(int(_unit("Hive").unit_properties.get("growth_piercing_growth", 0))).override_failure_message("the growth that waited").is_equal(1)
 
 
+## A file written during the deployment, or before the first activation, keeps the side that opens. An older file names no side:
+## player 1 opens, unless the players roll off again.
+func test_a_loaded_game_keeps_who_opens(started: bool, older_file: bool, opener: int,
+		test_parameters := [[true, false, 2], [false, false, 2], [false, true, 1]]) -> void:
+	await _two_players(TwoHumanTurn.NONE, 1)
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	SoloHarness.turn_to(_t.main, 2)
+	if started:
+		_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+		assert_bool(await _until(func() -> bool: return _opened(2) == 1)).override_failure_message(_said()).is_true()
+	if older_file:
+		_t.main.save_manager.table_turn_getter = Callable()
+	await _save_and_load(true)
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_equal(not started)
+	if not started:
+		_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+		assert_bool(await _until(func() -> bool: return _opened(opener) == 1)).override_failure_message(_said()).is_true()
+	await _opens(opener)
+
+
+## How often the log says that `side` opens round 1.
+func _opened(side: int) -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.begins_with("Round 1: P%d" % side) and l.contains(" goes first")).size()
+
+
+func _said() -> String:
+	return "\n".join(PackedStringArray(_t.lines))
+
+
+## Player 2 won the roll-off: a file saved while the first arrivals are asked keeps that, also when it is saved a second time.
+func test_the_roll_off_winner_opens_after_loads_too(fresh: bool, test_parameters := [[true], [false]]) -> void:
+	await _two_players(TwoHumanTurn.NONE, 1, ["Rapid Ambush"])
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	SoloHarness.turn_to(_t.main, 2)
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	for load_no in 2:
+		if not await _asked_again("Theirs"):
+			return
+		await _save_and_load(fresh)
+	if not await _asked_again("Theirs"):
+		return
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _asked("Reserve")).is_true()
+	Reserve.keep_waiting(_t.main)
+	await _opens(2)
+	assert_int(_opened(2)).override_failure_message(_said()).is_equal(1)
+
+
 ## A load asks at its start whether this player is a guest, and then waits for models. Who joins a room meanwhile starts no round there.
 func test_a_player_who_became_a_guest_starts_no_round() -> void:
 	await _two_players(1)
@@ -565,6 +613,35 @@ func test_a_guest_is_asked_on_after_the_hosts_load(seat: String, test_parameters
 	var grown: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:
 		return f.t == "rpc" and f.p.m == "sync_unit_property" and f.p.a[1] == "growth_piercing_growth")
 	assert_array(grown.map(func(f: Dictionary) -> int: return int(f.p.a[2]))).override_failure_message("the guest's Growth marker").is_equal([1])
+
+
+## The same in a room: the guest won the roll-off, is asked first again after each load, and opens round 1.
+func test_a_guest_who_won_the_roll_off_opens_after_loads_too() -> void:
+	await _two_players(TwoHumanTurn.NONE, 1, ["Rapid Ambush"], "O")
+	_guest_joins()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	SoloHarness.turn_to(_t.main, 2)
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	for load_no in 3:
+		assert_bool(await _until(func() -> bool: return not _asks().is_empty())).override_failure_message("nobody asks: %s" % [_t.lines]).is_true()
+		if _asks().is_empty():
+			return
+		assert_dict(_asks()[0].p).override_failure_message("after %d loads" % load_no).is_equal({"round": 1, "slot": 2})
+		if load_no == 2:
+			break
+		assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+		_t.teardown()
+		_t = await SkirmishTable.boot(self, "O")
+		_guest_joins()
+		_t.net.wire.clear()
+		await _load()
+		var order: Array = _t.net.wire.map(func(f: Dictionary) -> String: return str(f.p.m) if f.t == "rpc" else str(f.t))
+		assert_int(order.find("sync_turn_state")).override_failure_message("the table names the turn, nothing before it: %s" % [order]) \
+			.is_greater(order.find("sync_game_state"))
+	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2}, 42)
+	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _until(func() -> bool: return _turns().back() == 2)).override_failure_message("player 2 opens: %s" % [_turns()]).is_true()
 
 
 ## What the players answered before the save stands in the room too: the side that placed last is not next, and who waits is not asked again.
