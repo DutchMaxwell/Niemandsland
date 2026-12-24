@@ -2957,6 +2957,15 @@ impl NmlCore {
         }
     }
 
+    /// The name the move bands look the rule `rule` of a unit of `system` / `faction` up under (`unit::move_rule_read`).
+    #[func]
+    fn move_rule_read(&mut self, system: GString, faction: GString, rule: GString, rules_epoch: i64) -> GString {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let read = nml_core::unit::move_rule_read(reg, &system.to_string(), &faction.to_string(), &rule.to_string(), rules_epoch.max(0) as u32);
+        GString::from(read.as_str())
+    }
+
     /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
     #[func]
     fn movement_rule_names(&self, rules: PackedStringArray) -> PackedStringArray {
