@@ -4518,11 +4518,10 @@ static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
 
 
-## The unit whose open activation `unit` is part of: a joined Hero has none of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so
-## its card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
+## The unit that acts when `unit` does: a joined Hero has no activation of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so its
+## card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
 static func acting(unit: GameUnit) -> GameUnit:
-	var host: GameUnit = unit.get_attached_to() if unit != null and unit.is_attached() else null
-	return host if host != null and session_open(host.unit_id) else unit
+	return unit.get_attached_to() if unit != null and unit.is_attached() else unit
 
 
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the

@@ -13912,8 +13912,8 @@ func _on_movement_cap_pressed(mode: int) -> void:
 	if object_manager and object_manager.has_method("set_movement_cap"):
 		object_manager.set_movement_cap(mode)
 		# A Rush or Charge pressed before the unit's Start is the player's declaration: the Start keeps it (CoreActivation.open_session).
-		var picked := UnitUtils.get_unique_units(object_manager.get_selected_objects())
-		_movement_cap_picked_for = (picked[0] as GameUnit).unit_id if picked.size() == 1 else ""
+		var picked := _selected_acting_unit()
+		_movement_cap_picked_for = picked.unit_id if picked != null else ""
 	_update_movement_cap_display()
 	dice_controls_changed.emit(&"movecap", mode)
 
@@ -13939,11 +13939,19 @@ func core_activation_cancel(gu: GameUnit) -> void:
 func _core_mode_switch_unit(mode: int) -> GameUnit:
 	if object_manager == null or mode == object_manager._movement_cap or mode == ObjectManager.MovementCap.OFF:
 		return null
-	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
-	if units.size() != 1 or not CoreActivation.session_open(units[0].unit_id) \
-			or not CoreActivation.on_move_path(self, units[0]) or CoreActivation.last_move_open(units[0]):
+	var unit := _selected_acting_unit()
+	if unit == null or not CoreActivation.session_open(unit.unit_id) \
+			or not CoreActivation.on_move_path(self, unit) or CoreActivation.last_move_open(unit):
 		return null
-	return units[0]
+	return unit
+
+
+## The one unit the selected models belong to, a joined Hero counted with its unit; null for none or several.
+func _selected_acting_unit() -> GameUnit:
+	var units := {}
+	for unit in UnitUtils.get_unique_units(object_manager.get_selected_objects()):
+		units[CoreActivation.acting(unit)] = true
+	return units.keys()[0] if units.size() == 1 else null
 
 
 ## Highlight the active movement-cap button.
@@ -13964,9 +13972,9 @@ func _refresh_movement_cap_row(_selected: Array = []) -> void:
 	if _refreshing_cap_row or off == null or not is_instance_valid(off) or object_manager == null:
 		return
 	_refreshing_cap_row = true
-	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
-	var on_path: bool = units.size() == 1 and not (units[0] as GameUnit).is_activated \
-		and CoreActivation.on_move_path(self, units[0]) and not CoreActivation.can_select_hold(units[0], self)
+	var unit := _selected_acting_unit()
+	var on_path: bool = unit != null and not unit.is_activated \
+		and CoreActivation.on_move_path(self, unit) and not CoreActivation.can_select_hold(unit, self)
 	(off as Button).visible = not on_path
 	if on_path and object_manager._movement_cap == ObjectManager.MovementCap.OFF:
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)

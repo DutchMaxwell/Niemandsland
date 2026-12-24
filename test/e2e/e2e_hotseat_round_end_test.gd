@@ -64,7 +64,7 @@ func _hotseat_automatic() -> void:
 func _activate(unit: GameUnit) -> void:
 	await _main.radial_menu_controller._toggle_activation({"game_unit": unit})
 	await _runner.simulate_frames(4)
-	if not unit.is_activated and CoreActivation.session_open(unit.unit_id):
+	if not unit.is_activated and CoreActivation.session_open(CoreActivation.acting(unit).unit_id):
 		await _main.radial_menu_controller._toggle_activation({"game_unit": unit})   # a core activation is Start then End
 		await _runner.simulate_frames(4)
 	await E2EBoot.settle(get_tree())
@@ -265,7 +265,7 @@ func _press(unit: GameUnit) -> void:
 		return
 	_main.radial_menu_controller._toggle_activation({"game_unit": unit})
 	await _runner.simulate_frames(6)
-	if not unit.is_activated and CoreActivation.session_open(unit.unit_id):
+	if not unit.is_activated and CoreActivation.session_open(CoreActivation.acting(unit).unit_id):
 		_main.radial_menu_controller._toggle_activation({"game_unit": unit})
 	await _runner.simulate_frames(10)
 
