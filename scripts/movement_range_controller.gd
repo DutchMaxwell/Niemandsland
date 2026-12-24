@@ -63,6 +63,7 @@ static func base_radius_for_props(props: Dictionary) -> float:
 ## upstream text edit could change what the table plays without a commit. Aura- and item-granted
 ## rules still reach the bands, through the STRUCTURED path (`OPRArmyManager.expand_auras_of`
 ## stamps the granted rule NAME into special_rules).
+## A rule picked for a skirmish aura goes through the core's `move_rule_read`: the book may know it by the aura's name only.
 ## Returns advance, rush and charge distances, each clamped at zero.
 ## STATIC + pure (reads only `props`): so callers WITHOUT a live controller instance — the Solo AI
 ## when no MovementRangeController is injected — resolve Fast/Slow through this ONE band source
@@ -76,7 +77,7 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	var reg_faction := str(props.get("faction_folder", ""))
 	var raw_rules := PackedStringArray()
 	for r in props.get("special_rules", []):
-		raw_rules.append(str(r))
+		raw_rules.append(core.move_rule_read(reg_system, reg_faction, str(r), AiActRecorder.rules_epoch) if str(r).ends_with(AuraPicks.MARK) else str(r))
 	var names: PackedStringArray = core.movement_rule_names(raw_rules)
 	var printed: Dictionary = core.printed_movement(reg_system, names)
 	# Keep every lookup aligned with its name, including misses and repeated Aura aliases.
@@ -336,6 +337,7 @@ func _props_of(model_node: Node3D) -> Dictionary:
 	# An unchanged base returns the unit's own dictionary. Keep the sampler and trace local to this query.
 	if is_same(effective, game_unit.unit_properties):
 		effective = effective.duplicate()
+	effective["special_rules"] = AuraPicks.live_rules(game_unit, game_unit.get_special_rules())
 	# Fold in aura-granted movement rules from the rest of the combined unit, so a hero's "Swift
 	# Aura" (which grants Swift to the whole unit) affects every model's reach — not just the
 	# hero's (#79 aura).
