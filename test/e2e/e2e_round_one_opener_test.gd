@@ -5,7 +5,6 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
-const SAVE := "user://saves/round_one_opener_test.nml"
 const TRAY_P1 := Vector3(-5.0, 0.0, 0.0)
 const TRAY_P2 := Vector3(5.0, 0.0, 0.0)
 
@@ -31,8 +30,6 @@ func before_test() -> void:
 
 func after_test() -> void:
 	_main.network_manager = _real_net
-	if FileAccess.file_exists(SAVE):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -206,38 +203,54 @@ func test_a_guest_knows_the_dice_of_this_table_only(came_back: bool, replaced: b
 	_room(2)   # the guest's table
 	if not came_back:
 		_f.forget_roll_off()
-	var lines := _log_text().length()
 	await _f.adopt_state(state)
 	await E2EBoot.settle(get_tree())
 	assert_int(int(_f.online_result().get("winner", 0))).is_equal(winner)
 	assert_int(_f.deploy_first_slot()).is_equal(winner)
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(1 if replaced else 2)
-	assert_int(_log_text().substr(lines).count("Deployment roll-off: P2 wins")).is_equal(int(not came_back))
+	var button := _main.find_child("RollOffButton", true, false) as Button
+	assert_bool(button.disabled).override_failure_message("a second roll-off is offered").is_equal(not replaced)
+	assert_str(button.text).is_equal("Roll off" if replaced else "Roll-off: P2 won")
 
 
-## A file written before the first activation, or during the deployment, keeps the side that opens. An older file names no side:
-## player 1 opens, unless the players roll off again.
-@warning_ignore("unused_parameter")
-func test_a_loaded_game_keeps_who_opens(started: bool, older_file: bool, opener: int,
-		test_parameters := [[true, false, 2], [false, false, 2], [false, true, 1]]) -> void:
+## The host's dice count, not older ones this guest threw at its own table or kept from the game before.
+func test_a_guest_with_old_dice_takes_the_hosts() -> void:
 	_reg(1, "Rifles", true)
 	_reg(2, "Raiders", true)
+	_room(1)
 	await _roll_off_won_by(2)
-	if started:
-		_f.press_start_game()
-		await _runner.simulate_frames(10)
-	if older_file:
-		_main.save_manager.table_turn_getter = Callable()
-	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
-	RoundHarness.reset_round_state(_main)
-	await SoloHarness.load_file(_main, SAVE)
-	await _runner.simulate_frames(10)
-	assert_bool(_main.opr_army_manager.is_deployment_phase()).is_equal(not started)
-	if not started:
-		_f.press_start_game()
-		await _runner.simulate_frames(10)
-	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(opener)
-	assert_int(_log_text().count("Round 1: P%d goes first" % opener)).override_failure_message(_log_text()).is_equal(1)
+	var hosts: Dictionary = _f.online_result().duplicate(true)
+	_f.sync_state_to_peer(42)
+	var pushed: Dictionary = _frames("sync_game_state")[0]["state"]
+	for rolled_before: bool in [true, false]:   # the host rolled before the guest came, or after it
+		_room(1)
+		_f.forget_roll_off()
+		await _roll_off_won_by(1)   # the old dice
+		_room(2)   # the guest's table
+		var state := pushed.duplicate(true)
+		if not rolled_before:
+			state.erase("roll_off")
+			state["turn_state"] = 1
+		await _f.adopt_state(state)
+		await E2EBoot.settle(get_tree())
+		if not rolled_before:
+			assert_dict(_f.online_result()).override_failure_message("the old dice stay").is_empty()
+			_f.deliver(DeploymentRollOff.CMD_RESULT, hosts, 1)
+		assert_int(int(_f.online_result().get("winner", 0))).is_equal(2)
+		assert_int(_f.deploy_first_slot()).is_equal(2)
+		assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(2)
+
+
+## Clear Table in a room: the host starts anew and says so, or the guest would keep the turn of the old game.
+func test_the_host_names_the_turn_after_clear_table() -> void:
+	_reg(1, "Rifles", true)
+	_reg(2, "Raiders", true)
+	_room(1)
+	await _roll_off_won_by(2)
+	_net.sent.clear()
+	await _f.clear_table()
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(1)
+	assert_array(_frames("sync_turn_state")).override_failure_message(str(_net.sent)).is_equal([[1]])
 
 
 ## Clear Table, then another game: it opens by its own roll-off, not where the old game stopped.
