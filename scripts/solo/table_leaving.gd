@@ -17,9 +17,10 @@ static func counted(main: Node, step: Callable) -> void:
 
 ## A model's glide: over after `seconds`, or at once when the table is leaving.
 static func glide(main: Node, seconds: float) -> void:
-	var timer := main.get_tree().create_timer(seconds)
-	while timer.time_left > 0.0 and not main._solo_leaving:
-		await main.get_tree().process_frame
+	var tree := main.get_tree()
+	var timer := tree.create_timer(seconds)
+	while timer.time_left > 0.0 and is_instance_valid(main) and not main._solo_leaving:   # the scene may be torn down mid-glide
+		await tree.process_frame
 
 
 static func finish(main: Node) -> void:
