@@ -1963,6 +1963,7 @@ mod cover_screen;
 mod grant_scope_leak;
 mod attacker_side_grants;
 mod pick_cards;
+mod owner_picks;
 mod unstoppable_aura;
 mod utility_move_buff_pins;
 mod v36_ai;
