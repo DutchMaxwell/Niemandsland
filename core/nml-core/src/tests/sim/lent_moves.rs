@@ -36,7 +36,7 @@ pub(super) fn joined_board(st: &State) -> State {
 }
 
 /// Open ground. A charge needs a real board to land on.
-fn open_ground() -> crate::terrain::Terrain {
+pub(super) fn open_ground() -> crate::terrain::Terrain {
     crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
         cell_params: crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
         ..Default::default()

@@ -3382,9 +3382,22 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 let model = b.name == "Casting Buff" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 let ti = if model { caster_member_of(statics, next, ti, seams).unwrap_or(ti) } else { ti };
                 let tn = statics[next.roster.profile[ti]].name.clone();
-                // Rules 3.6 Speed Debuff: an ordinary model of a multi-model
-                // unit is no legal pick; a single-model unit or a joined hero
-                // keeps the unit-level Slow grant.
+                // GF Dwarf Guilds / AoF Dwarves 3.6.1: a lone model loses inches independently of Slow and Swift.
+                if speed_debuff && b.name == mods::SPEED_DEBUFF && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+                    && next.profile(ti).game_system != crate::regiment::REGIMENTS
+                    && next.alive[ti] == 1 && next.attached[ti].iter().all(|&h| next.alive[h] == 0)
+                    && next.attached_to[ti].is_none_or(|h| next.alive[h] == 0)
+                {
+                    if !next.buffs[ti].iter().any(mods::LiveMod::speed_debuff) {
+                        let mut effect = b.clone();
+                        effect.grants_rule.clear();
+                        effect.move_mod = mods::SPEED_DEBUFF_ADVANCE_IN;
+                        record_buff(next, ti, &effect, seams.rules_epoch);
+                    }
+                    say(format!("Speed Debuff: {member} picks {tn} for its next move"));
+                    continue;
+                }
+                // Groups and earlier readings keep their existing target and grant handling.
                 let blocked = speed_debuff && e73 && next.alive[ti] > 1 && next.attached[ti].is_empty();
                 if speed_debuff && e73 {
                     let verdict = if blocked { "no effect (ordinary model of a multi-model unit)" } else { "Slow on the whole unit (single model or joined hero)" };
@@ -3464,7 +3477,7 @@ fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) 
         trace_rule("utility-buff", &b.name, "ap/def row recorded (epoch 7)");
     }
     if move_row {
-        trace_rule("utility-buff", &b.name, &format!("move row recorded: +{}\" on move actions (epoch 12)", b.move_mod));
+        trace_rule("utility-buff", &b.name, &format!("move row recorded: {:+}\" on move actions (epoch 12)", b.move_mod));
     }
     true
 }
@@ -15160,25 +15173,33 @@ fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i6
 /// recorded carry a non-zero `move_mod` (see `mods::LiveMod`), so a replayed
 /// corpus's already-folded `state.bands` are never added to twice — the
 /// `speed_feat_band_in` asymmetry, written down.
-fn live_move_bonus_in(state: &State, statics: &[UnitStatic], i: usize, rules_epoch: u32) -> f64 {
+fn live_move_bonus_in(state: &State, statics: &[UnitStatic], i: usize, kind: i64, rules_epoch: u32) -> f64 {
     if !rule_on(rules_epoch, EPOCH_12_MOVE_BUFF) {
         return 0.0;
     }
     mods::sum_logged(state, i, mods::Role::Speed, false,
-        &statics[state.roster.profile[i]].name, "move", |r| r.move_mod) as f64
+        &statics[state.roster.profile[i]].name, "move", |r| r.move_in(matches!(kind, RUSH | CHARGE))) as f64
 }
 
 /// E1 (`EPOCH_76_MOVE_FIXES`) — the buffed unit's NEXT move uses the Great Musician +1" up: every `once` speed row on
 /// the unit and its host (the chain `live_move_bonus_in` reads) goes, as the table spends it after an executed move
 /// (main.gd `_solo_spend_once_kind(unit, ["speed"])`). Rules-must-log: one trace line per spent row.
-fn spend_move_rows(statics: &[UnitStatic], next: &mut State, si: usize) {
+fn spend_move_rows(statics: &[UnitStatic], next: &mut State, si: usize, kind: i64, epoch: u32, tray: Option<&mut Tray>) {
     let unit = &statics[next.roster.profile[si]].name;
+    let applies = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(kind, ADVANCE | RUSH | CHARGE);
+    // The table logs its pre-folded rows when it removes the record, including moves it pays before the core call.
+    if applies && next.buffs[si].iter().any(|r| r.move_mod != 0 && r.speed_debuff()) {
+        let inches = if kind == ADVANCE { mods::SPEED_DEBUFF_ADVANCE_IN } else { mods::SPEED_DEBUFF_RUSH_IN };
+        if let Some(t) = tray {
+            say_rule(t, "speed_debuff", next.player[si], || format!("Speed Debuff: {unit} moves {inches}\" (spent)"));
+        }
+    }
     for u in [Some(si), next.attached_to[si]].into_iter().flatten() {
         for r in next.buffs[u].iter().filter(|r| r.once && r.move_mod != 0) {
             trace_rule("utility-buff", &r.name, &format!("on {unit} is consumed by this move (applies once)"));
         }
     }
-    mods::spend_once(next, si, &[mods::Role::Speed], false);
+    mods::spend_once_except(next, si, &[mods::Role::Speed], false, |r| !applies && r.speed_debuff());
 }
 
 /// `EPOCH_184_TRAY_TERRAIN_MARK`: spend the terrain once-marks (`mods::terrain_once_mark`) on the unit and its host this
@@ -15318,7 +15339,7 @@ pub fn live_bands_of(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f
     // non-empty `grants_rule` on the joined chain, so with none the move-grant delta is exactly `0.0`
     // (`x + 0.0` is spelled out to keep the bit pattern) and no terrain debuff is carried (`difficult`
     // is false). ONE `chain_has_grants` walk replaces the twelve `chain_grant` walks of the full body.
-    if !mods::chain_has_grants(state, i) {
+    if !mods::chain_has_grants(state, i) && !state.buffs[i].iter().any(|r| r.move_mod != 0 && r.speed_debuff()) {
         let b = &state.bands[i];
         let stamped = statics
             .get(state.roster.profile[i])
@@ -15352,6 +15373,10 @@ pub(crate) fn live_bands_walk(statics: &[UnitStatic], state: &State, i: usize) -
                 statics, state, i, RUSH, EPOCH_19_MOVE_GRANTS_FOLD, false, false,
             ),
         )
+    };
+    let (advance, rush) = match state.buffs[i].iter().find(|r| r.move_mod != 0 && r.speed_debuff()) {
+        Some(r) => ((advance + r.move_in(false) as f64).max(0.0), (rush + r.move_in(true) as f64).max(0.0)),
+        None => (advance, rush),
     };
     let (difficult, _) = terrain_debuff_folds(statics, state, i);
     if difficult {
@@ -16471,7 +16496,7 @@ pub(crate) fn band_parts(
     let vr = versatile_reach_charge_in(statics, next, si, kind, ci, bounding_in, vr_on, seams.rules_epoch);
     let gs = grounded_speed_bonus_in(statics, state, si, cover, seams.rules_epoch, kind);
     let feat = speed_feat_band_in(statics, next, si, kind, seams);
-    let buff = live_move_bonus_in(next, statics, si, seams.rules_epoch);
+    let buff = live_move_bonus_in(next, statics, si, kind, seams.rules_epoch);
     let grant = solo_move_grant_delta_in(statics, next, si, kind, seams.rules_epoch, seams.bands_prefolded, trace);
     let rapid_mark = rapid_charge_mark_bonus_in(statics, next, si, ci, kind, seams.rules_epoch);
     let b = &next.bands[si];
@@ -17066,7 +17091,7 @@ fn resolve_with(
     // E1 (`EPOCH_76_MOVE_FIXES`): the move that ran spends the Great Musician +1" (the band above already rode it).
     // Below 76 the row stays and rides every later move, the frozen replay reading.
     if moved && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
-        spend_move_rows(statics, &mut next, si);
+        spend_move_rows(statics, &mut next, si, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
         lent::moved(statics, &mut next, si, kind);
     }
     // --- DANGEROUS TERRAIN (`dangerous_dice` -> `dangerous_wounds`) ---

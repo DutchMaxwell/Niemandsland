@@ -167,3 +167,21 @@ static func connect_drag_owner(main: Node, net: Node) -> void:
 
 static func rapid_ambush_round_one(main: Node) -> void:
 	main._hotseat_rapid_ambush_round_one()
+
+
+## The game starts as the last player's Start does it: round 1's Rapid Ambush arrivals and the Growth sweep they hold back.
+static func begin_round_one(main: Node) -> void:
+	main._solo_growth_one_owed = true
+	main._solo_begin_rapid_ambush_round_one()
+
+
+## The computer's reserves, as its deployment lists them.
+static func hold_for_ai(main: Node, units: Array) -> void:
+	for unit: GameUnit in units:
+		unit.unit_properties["ambush_reserve"] = true
+		main.solo_controller.ambush_reserve.append(unit)
+
+
+## Whether the computer is placing or activating now.
+static func computer_busy(main: Node) -> bool:
+	return main._solo_ai_busy
