@@ -21,8 +21,12 @@ fn debuff_line(second_enemy: bool) -> (State, Vec<UnitStatic>) {
 }
 
 fn declare(st: &State, statics: &[UnitStatic], answer: Option<&str>) -> crate::activation::ActStep {
+    declare_at(CURRENT_RULES_EPOCH, st, statics, answer)
+}
+
+fn declare_at(rules_epoch: u32, st: &State, statics: &[UnitStatic], answer: Option<&str>) -> crate::activation::ActStep {
     use crate::activation::{step_activation, ActStep, Input};
-    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, ..Seams::default() };
+    let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
     let board = crate::terrain::Terrain::default();
     let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     t.extend(answer.map(|o| Input::Choice { id: format!("tag_target:{}:{}", "a", statics[0].utility_buffs[0].name), option: o.into() }));
@@ -54,6 +58,37 @@ fn the_owner_picks_who_gets_a_debuff_when_there_is_a_choice() {
     assert!(b && !bh && said.contains("automatic"), "a closed card takes the automatic pick and says so: {said}");
     let (b, bh, _) = on(None);
     assert!(b && !bh, "nothing offered (computer, recorded games): the automatic pick as before");
+}
+
+/// Below 199 the same table input asks nothing: no id is offered and the automatic pick stays.
+#[test]
+fn below_199_nobody_is_asked_and_the_automatic_pick_stays() {
+    use crate::activation::ActStep;
+    let below = crate::acts::EPOCH_199_MARK_GRANTS - 1;
+    let (st, statics) = debuff_line(true);
+    let seams = Seams { rules_epoch: below, ..Seams::default() };
+    assert!(crate::sim::open_pick_ids(&statics, &st, 0, seams).is_empty());
+    for answer in [Some(""), Some("bh"), None] {
+        let ActStep::Done { state, lines, .. } = declare_at(below, &st, &statics, answer) else { panic!("no question: {answer:?}") };
+        assert!(!state.buffs[2].is_empty() && state.buffs[3].is_empty(), "the automatic pick: {answer:?}");
+        assert!(!lines.iter().any(|l| l.text.contains("picked by the owner")), "{answer:?}");
+    }
+}
+
+/// An answer that is not a legal pick is refused at its own input with the reason. A refused step hands back no state, so
+/// nothing is spent: the legal answer to the same question still places the Debuff once.
+#[test]
+fn an_answer_that_is_not_a_legal_target_is_refused_and_spends_nothing() {
+    use crate::activation::ActStep;
+    let (st, statics) = debuff_line(true);
+    // An own unit, more picks than the row has, an unknown key, the same key twice.
+    for answer in ["ah", "b,bh", "zz", "bh,bh"] {
+        let ActStep::Refused { index, reason } = declare(&st, &statics, Some(answer)) else { panic!("refused: {answer}") };
+        assert_eq!(index, 2, "{answer}");
+        assert!(reason.starts_with("Defense Debuff: ") && reason.ends_with("picks up to 1 of the legal targets"), "{reason}");
+    }
+    let ActStep::Done { state, .. } = declare(&st, &statics, Some("bh")) else { panic!("the legal answer resolves") };
+    assert_eq!((state.buffs[2].len(), state.buffs[3].len()), (0, 1));
 }
 
 #[test]
