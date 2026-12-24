@@ -66,6 +66,7 @@ func test_contact_is_the_one_placement_on_the_wire_and_after_undo() -> void:
 	_table.main.undo_manager.undo_for(_table.net.get_my_peer_id())
 	assert_float(_x()).is_equal_approx(START + 2.0, 0.01)
 	_check_placement()
+	CoreActivation.close_session(_table.main, _unit.unit_id)
 
 
 func test_ending_a_group_move_keeps_the_middle_model_out_of_overlap() -> void:
@@ -92,6 +93,7 @@ func test_snap_past_the_limit_tries_a_shorter_walk() -> void:
 	assert_float(_x()).is_between(START + 5.735, START + 5.751)
 	_check_placement()
 	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
 
 
 func test_no_shorter_landing_outside_the_snap_restores_the_drop() -> void:
@@ -102,6 +104,7 @@ func test_no_shorter_landing_outside_the_snap_restores_the_drop() -> void:
 	assert_float(_x()).is_equal_approx(START + 5.7, 0.01)
 	_check_placement()
 	assert_str("\n".join(_table.lines)).contains("Drop refused.")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
 
 
 func test_overlap_pushed_back_inside_the_floor_stays_a_hold_at_end() -> void:
@@ -134,3 +137,4 @@ func test_rush_cannot_search_past_one_base_and_an_inch() -> void:
 	assert_float(_x()).is_equal_approx(START, 0.001)
 	assert_int(_placements().size()).is_equal(0)
 	assert_str("\n".join(_table.lines)).contains("Drop refused.")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
