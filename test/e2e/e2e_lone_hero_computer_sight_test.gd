@@ -1,15 +1,24 @@
 extends GdUnitTestSuite
 ## Task 171 part 2: what the computer sees of a unit whose joined Hero stands alone.
 
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const INCH := 0.0254
 
 var _t: SkirmishTable
+var _epoch0: int
+var _root_before: Array
+
+func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
+	_root_before = E2EBoot.root_children(get_tree())
 
 func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	AiActRecorder.rules_epoch = _epoch0
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 
 func _lone(sys: String, player: int, name: String, x_in: float, z_in: float, opts: Dictionary = {}) -> GameUnit:
 	var host := _t.unit(sys, player, name, 1, int(opts.get("host_tough", 1)), x_in, z_in,
