@@ -149,12 +149,22 @@ static func close(main: Node) -> void:
 		main.radial_menu_controller.radial_menu.close()
 
 
+## Whose rule the ring asks for: the unit's, or its living joined Hero's when that is all that is left (the core judges it so).
+static func carrier(main: Node, unit: GameUnit) -> GameUnit:
+	var host: GameUnit = main._solo_combat_unit(unit)
+	if host != null and host.is_destroyed():
+		for hero: GameUnit in host.get_attached_heroes():
+			if not hero.is_destroyed():
+				return hero
+	return host
+
+
 ## The ring's "Second Wind" on a spent carrier: on its side's own turn, after a confirmation. A guest's is judged by
 ## the host.
 static func restart(main: Node, unit: GameUnit) -> void:
 	if main.solo_controller == null or unit == null or _is_asking(main) or not main.second_wind_offered(unit):
 		return
-	var host: GameUnit = main._solo_combat_unit(unit)
+	var host := carrier(main, unit)
 	var guest: bool = main._online_turn_room() and not main._turn_is_host()
 	var why := _refusal(main, host, not guest)
 	if not why.is_empty():
@@ -218,8 +228,9 @@ static func _mirror(main: Node, unit: GameUnit, p: Dictionary) -> void:
 	_reopen(main, unit)
 
 
-## The unit and its joined heroes stand open and rested again.
+## The unit and its joined heroes stand open and rested again. A player's activation of a Hero alone starts its empty unit.
 static func _reopen(main: Node, unit: GameUnit) -> void:
+	unit = main._solo_combat_unit(unit)
 	unit.deactivate()
 	CoreActivation.forget_activation(main, unit)
 	for hero in unit.get_attached_heroes():

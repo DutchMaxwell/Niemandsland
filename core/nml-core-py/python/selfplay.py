@@ -88,6 +88,7 @@ from typing import Any
 import nml_core
 
 from list_to_profile import (
+    REGISTRY_DIR,
     _faction_from_path,
     _granted_rules_of_item,
     deploy_unit_specs,
@@ -713,6 +714,20 @@ def _reread_picked(core, state, profiles: dict[str, dict], live: dict[str, list[
     return core.reread_picked(state, bands)
 
 
+def _read_joined_auras(profiles: dict[str, dict], attached: dict[str, list[str]], rules_epoch: int) -> None:
+    """Every member of a joined unit reads what an aura in it gives (`joined_auras::joined_aura_rules`, the table's
+    `AuraPicks.live_rules`), its move bands with it. Here the reading is the list's: a bearer that falls later does not take
+    the rule along, as with every other aura of these lists."""
+    for host, heroes in attached.items():
+        members = [(True, list(profiles[key]["special_rules"])) for key in (host, *heroes)] if heroes else []
+        for (_, own), key in zip(members, (host, *heroes)):
+            p = profiles[key]
+            read = nml_core.joined_aura_rules(str(REGISTRY_DIR.parents[1]), p["game_system"], p["faction_folder"], own, members, rules_epoch)
+            if read != own:
+                p["special_rules"] = read
+                p["move_bands"] = _move_bands(read, p["game_system"], p["faction_folder"], rules_epoch)
+
+
 def _write_aura_prof(plain: dict[str, Any], profiles: dict[str, dict], live: dict[str, list[str]]) -> None:
     """The live aura grants ride each holder's `prof` block (the per-activation profile reading the table sends, which the
     core applies in `state_of`): its own rules, and a joined hero's in its host's `attached_hero_rules`. A unit whose
@@ -781,12 +796,13 @@ def derive_attachment(
 _KITS_MISSING: set[str] = set()
 
 
-def kits_sidecar(list_path, player: int) -> dict[str, list[dict[str, Any]]] | None:
+def kits_sidecar(list_path, player: int, rules_epoch: int = nml_core.CURRENT_RULES_EPOCH) -> dict[str, list[dict[str, Any]]] | None:
     """The table's per-model kits for one list — `BattleSim._model_kit` over the table's own
     import (`tools/export_model_kits.gd`), keyed by THIS seat's unit ids (`p<player>_<index>_<id>`,
     the import's deterministic id). The AI-list dirs are read-only reference corpora, so the
     sidecar `<stem>.kits.json` lives in NML_KITS_DIR, else next to the list. None — logged once —
-    when there is none: that army plays without kits (the core's slot-order casualties)."""
+    when there is none: that army plays without kits (the core's slot-order casualties). A game
+    below the epoch of the aura carriers has no `auras` in a kit: its casualty order did not know them."""
     p = Path(list_path)
     side = Path(os.environ.get("NML_KITS_DIR") or p.parent) / (p.stem + ".kits.json")
     if not side.is_file():
@@ -795,6 +811,8 @@ def kits_sidecar(list_path, player: int) -> dict[str, list[dict[str, Any]]] | No
             print("kits: no sidecar %s - %s plays without kits" % (side, p.name), file=sys.stderr)
         return None
     units = json.loads(side.read_text(encoding="utf-8")).get("units", {})
+    if rules_epoch < nml_core.EPOCH_199_MARK_GRANTS:
+        units = {k: [{n: v for n, v in kit.items() if n != "auras"} for kit in kits] for k, kits in units.items()}
     return {"p%d_%s" % (player, k): v for k, v in units.items()}
 
 
@@ -3187,7 +3205,7 @@ def _play_game(
     units1 = load_army(list_p1, 1, rules_epoch)
     units2 = load_army(list_p2, 2, rules_epoch)
     # Tray-exact S3: the table's per-model kits, when the lists have sidecars ({} = none).
-    kits = {**(kits_sidecar(list_p1, 1) or {}), **(kits_sidecar(list_p2, 2) or {})}
+    kits = {**(kits_sidecar(list_p1, 1, rules_epoch) or {}), **(kits_sidecar(list_p2, 2, rules_epoch) or {})}
     bearers = named_bearers(list_p1, list_p2, rules_epoch)
     if not units1 or not units2:
         raise ValueError("empty army (%s / %s)" % (list_p1, list_p2))
@@ -3210,6 +3228,7 @@ def _play_game(
         selections = dict(load_selections(list_p1, 1, rules_epoch))
         selections.update(load_selections(list_p2, 2, rules_epoch))
         attached, attached_to = derive_attachment(units, selections)
+        _read_joined_auras(profiles, attached, rules_epoch)
         for u in units:
             u["attached_hero_rules"] = [
                 profiles[h]["special_rules"] for h in attached[u["unit_id"]]
