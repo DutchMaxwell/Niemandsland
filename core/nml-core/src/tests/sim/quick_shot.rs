@@ -71,3 +71,23 @@ use super::*;
             assert!(fired(system, now - 1, [false, true], "", rush_shoot("b")).0.is_empty(), "{system}: recorded below 199");
         }
     }
+
+    /// The table's board-free door (`quick_shot_allows`): from 199 in GF and AoF a joined Hero's own rule opens the Rush
+    /// shot too; the caller sends the living Heroes' rules.
+    #[test]
+    fn the_table_door_counts_a_joined_heros_quick_shot() {
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let mut asks = |system: &str, hero: &str, rules_epoch: u32| {
+            let p: crate::state::Profile = serde_json::from_str(&format!(
+                r#"{{"unit_id":"a","name":"a","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"base_radius":0.016,
+                "game_system":"{system}","faction_folder":"goblin_reclaimers","attached_hero_rules":[["Hero","{hero}"]]}}"#)).unwrap();
+            crate::unit::quick_shot_allows(&mut reg, &p, &[], &[], rules_epoch)
+        };
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        for hero in ["Quick Shot", "Quick Shot Aura"] {
+            assert!(asks("gf", hero, now), "{hero}");
+            assert!(!asks("gf", hero, now - 1), "{hero}: recorded below 199");
+            assert!(!asks("gff", hero, now), "{hero}: no joined Heroes in the skirmish games");
+        }
+        assert!(!asks("gf", "Fearless", now));
+    }

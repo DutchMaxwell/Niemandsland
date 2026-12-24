@@ -10328,8 +10328,10 @@ func _solo_open_shot_pick(unit: GameUnit, verb: int) -> bool:
 	if mark_quick and not targets.any(func(e: GameUnit) -> bool: return CoreActivation.quick_shot(unit, e)):
 		return false
 	var label := "Quick Shot" if quick else "Advance & Shoot"
+	var by_model := quick and not unit.get_attached_heroes().is_empty()   # not every model may fire: the core says what reaches
 	var lit: Array = targets.filter(func(e: GameUnit) -> bool:
-		return (not mark_quick or CoreActivation.quick_shot(unit, e)) and _solo_volley_sighted(unit, e) > 0)
+		return (not mark_quick or CoreActivation.quick_shot(unit, e)) and _solo_volley_sighted(unit, e) > 0 \
+			and (not by_model or bool(CoreActivation.shoot_verdict(self, unit, e)["ok"])))
 	if lit.is_empty():
 		if mark_quick:
 			return false
