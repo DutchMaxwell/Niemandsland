@@ -6432,14 +6432,22 @@ fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Se
 /// The owner supplies positions. Only a legal move can spend the step and trigger the strike.
 fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams,
                  t: &Terrain, (tray, shot): (&mut Tray, &mut ShootResult), (rule, band): (&str, f32)) -> bool {
-    if !strike_available(statics, next, ti, seams) { return false; }
+    let strike = strike_available(statics, next, ti, seams);
     let key = next.roster.keys[ti].clone();
     let id = format!("post_melee:{key}:step");
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
+    // The full step has three book names. Fighter and the six-inch boosts already carry their own.
+    let rule = if rule == "Hit & Run" {
+        let p = next.profile(ti);
+        ["Hit & Run", "Guerrilla", "Harassing"].into_iter().find(|r|
+            crate::rules::has_special_rule(&p.special_rules, r) || crate::rules::has_special_rule(&p.item_grants, r)
+                || crate::mods::granted_exact(next, ti, r)).unwrap_or(rule)
+    } else { rule };
     // Both sides may already have moved since pile-in. Show those bases before asking.
     land_melee_positions(next, si, tray);
     land_melee_positions(next, ti, tray);
-    let hints = vec![band.to_string(), "step".into(), rule.into(), RETREATING_STRIKE_REACH_IN.to_string()];
+    let mut hints = vec![band.to_string(), "step".into(), rule.into()];
+    if strike { hints.push(RETREATING_STRIKE_REACH_IN.to_string()); }
     let Some(answer) = tray.reach_free_hinted(&id, &key, hints) else { return true };
     let name = &statics[next.roster.profile[ti]].name;
     let moved = if answer == "stay" {
@@ -6453,11 +6461,15 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
     if moved {
         next.hit_and_run_round[ti] = next.round;
         next.moved_round[ti] = next.round;
-        let text = format!("{rule}: {name} steps up to {band}\" out of the melee");
+        lent::spend(statics, next, ti, Part::Step, true);
+        if !strike { land_melee_positions(next, ti, tray); }
+    }
+    if moved || !strike {
+        let text = if moved { format!("{rule}: {name} steps up to {band}\" out of the melee") } else { format!("{rule}: {name} stays put") };
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[ti], detail: None, text });
     }
-    owner_strike(statics, next, ti, seams, tray, shot, moved);
+    if strike { owner_strike(statics, next, ti, seams, tray, shot, moved); }
     true
 }
 
@@ -6496,8 +6508,7 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seam
 /// `EPOCH_117_DEFENDER_STEP` - the CHARGED unit's once-per-round Hit & Run step after the melee it was charged in (the
 /// table's `_run_human_attack` tail, now for every charge): the same step and the same Retreating Strike the acting unit
 /// takes, with `after_shoot = false` (the full rule or the Fighter half). With `no_defender_step` the player moves
-/// the unit. From epoch 199, an available Retreating Strike lets the owner supply the step here. Otherwise the
-/// announcement leaves the round's use open.
+/// the unit. From epoch 199 the owner can supply the step here, with or without a strike.
 fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
     mark_near_terrain(statics, next, cover, seams); // for the Retreating Strike of the step
     let ut = &statics[next.roster.profile[ti]];
@@ -6519,9 +6530,9 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
         return;
     } else if tray.no_defender_step() {
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
+            if next.shaken[ti] || next.alive[si] <= 0 || next.dormant[si] || next.dormant[ti] { return; }
             if let Cover::Board(t) = cover {
                 if owner_retreat(statics, next, (si, ti), seams, t, (tray, shot), (rule, band)) {
-                    lent::spend(statics, next, ti, Part::Step, true);
                     return;
                 }
             }
