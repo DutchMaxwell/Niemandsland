@@ -1967,6 +1967,7 @@ mod grant_scope_leak;
 mod attacker_side_grants;
 mod pick_cards;
 mod owner_picks;
+mod pick_line_owner;
 mod marks_before_attacking;
 mod unstoppable_aura;
 mod utility_move_buff_pins;
