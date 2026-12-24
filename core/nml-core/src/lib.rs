@@ -29,6 +29,7 @@ pub mod gate;
 pub mod fitted;
 pub mod geom;
 pub mod io;
+pub mod joined_auras;
 pub mod landing;
 pub mod lent;
 pub mod limited;

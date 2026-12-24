@@ -209,8 +209,18 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 	return lines
 
 
-## The live table only packs the source chains and reports each loss once.
+## The rules `u` has now, as every reader of the core takes them: a picked skirmish aura ends with its bearer, and a member of
+## a joined unit reads what a living member's aura gives it (GF / AoF; `NmlCore.joined_aura_rules`).
 static func live_rules(u: GameUnit, rules: Array) -> Array:
+	var live := _picked_rules(u, rules)
+	if u == null or not (u.is_attached() or u.get_attached_heroes().size() > 0):
+		return live
+	return CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u), RulesRegistry.faction_of_unit(u), live,
+		_members(u.get_attached_to() if u.is_attached() else u), AiActRecorder.rules_epoch)
+
+
+## The live table only packs the source chains and reports each loss once.
+static func _picked_rules(u: GameUnit, rules: Array) -> Array:
 	var army := army_ref()
 	if army == null or u == null:
 		return rules

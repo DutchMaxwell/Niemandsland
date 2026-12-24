@@ -71,7 +71,6 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"Infiltrating Precision Strike: {} gets +1 to hit"#, "other"),
     ("sim.rs", r#"Morale: {unit} takes wounds at half strength or "#, "twin"),
     ("sim.rs", r#"{grant}: +{rapid_mark_in:.0}\" charge reach agai"#, "other"),
-    ("sim.rs", r#"Regenerative Strength: {} banks {} marker(s) for"#, "other"),
     ("sim.rs", r#"Regroup: {} starts out of coherency - its action"#, "other"),
     ("sim.rs", r#"Routed: {} is destroyed with {}"#, "silent"),
     ("sim.rs", r#"Speed Feat: {} — +{feat_in:.0}\" {} band this ac"#, "other"),
