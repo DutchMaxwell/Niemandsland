@@ -2664,9 +2664,14 @@ pub(crate) fn resolve_volley_with_pick_label(
                 (att.versatile_pick_hit, att.versatile_pick_ap)
             } else if p.versatile_both {
                 (1, 1)
-            } else if let Some(&(_, pick)) = versatile_made.iter().find(|(u, _)| *u == att.unit) {
+            } else if let Some(&(_, pick)) = versatile_made.iter().find(|(key, _)| *key == att.versatile_defer) {
+                if let Some(mi) = att.unit {
+                    if !out.versatile_picks.iter().any(|&(u, _)| u == mi) {
+                        out.versatile_picks.push((mi, pick.1 > 0));
+                    }
+                }
                 pick
-            } else if att.versatile_defer {
+            } else if att.versatile_defer.is_some() {
                 // EPOCH_94_PARITY_BATCH: the activation's first eligible shot decides on the number it rolls at (the table's
                 // `to_hit` after every modifier), the Defense after the Guarded fold (`shot_base`) and AP with the Unpredictable bonus.
                 let guarded = def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded;
@@ -2678,7 +2683,7 @@ pub(crate) fn resolve_volley_with_pick_label(
                 );
                 // Step 22a (OD-2): the player's own pick (`versatile_mode:<unit>`) replaces the best mode; unanswered = the best mode.
                 let pick = match tray.versatile_mode() { Some(true) => (0, 1), Some(false) => (1, 0), None => best };
-                versatile_made.push((att.unit, pick));
+                versatile_made.push((att.versatile_defer, pick));
                 if let Some(mi) = att.unit {
                     out.versatile_picks.push((mi, pick.1 > 0));
                 }
@@ -2700,7 +2705,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             // earlier epoch's replay is byte-identical. At 36 the latched
             // activation already named its pick at the stamp — once per
             // activation, never per volley.
-            if !p.versatile_name.is_empty() && !att.versatile_latched && !att.versatile_defer {
+            if !p.versatile_name.is_empty() && !att.versatile_latched && att.versatile_defer.is_none() {
                 let what = if p.versatile_both {
                     "AP(+1) and +1 to hit"
                 } else if ap_mod > 0 {
