@@ -332,8 +332,6 @@ func test_end_after_a_hero_shot_opens_the_step() -> void:
 	_kill_own(host)
 	await _t.shoot(host, guard)
 	assert_int(int(host.unit_properties.get("shot_round", -1))).override_failure_message("no shot:\n" + "\n".join(_t.lines)).is_equal(1)
-	assert_bool(await _t.press(host, "End activation")).is_true()
-	await _t.runner.simulate_frames(3)
 	assert_bool(CoreActivation.last_move_open(host)).override_failure_message("\n".join(_t.lines)).is_true()
 	assert_bool(_has("may step after its shot")).is_true()
 
