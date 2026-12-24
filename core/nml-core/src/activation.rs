@@ -1130,7 +1130,7 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
     let vr_line = ((drop.target.is_none() || drop.named) && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| LogLine { rule: "versatile_reach", category: Category::Movement, side: state.player[si],
         text: format!("Versatile Reach: {name} picks +{vr_in:.0}\" when charging"), detail: None });
-    let strode = strider_line(state, si, name, seams, walk.strode, x, slack_in);
+    let strode = strider_line(state, si, name, seams, walk.strode && y > DIFFICULT_MOVE_CAP_IN, x, slack_in);
     let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line).chain(strode);
     if x <= y + slack_in {
         return Check::Ok { lines: drop_line.chain(jump_lines).collect() };
@@ -1198,7 +1198,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         }
         lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
-    lines.extend(strider_line(state, si, &us.name, seams, strode, x, slack_in));
+    lines.extend(strider_line(state, si, &us.name, seams, strode && y > DIFFICULT_MOVE_CAP_IN, x, slack_in));
     lines.extend(mv.lines.into_iter().map(|text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None }));
     if quick && !mv.path.ahead() {
         let text = format!("Quick Shot: {} rushes sideways or back, up to half its move", us.name);

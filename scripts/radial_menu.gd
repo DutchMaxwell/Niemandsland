@@ -567,7 +567,7 @@ func is_open() -> bool:
 
 static func _activation_item(unit: GameUnit, icon: String) -> RadialMenuItem:
 	# The controller checks the spent flag first. Otherwise this same wedge ends an open activation.
-	if not unit.is_activated and CoreActivation.session_open(unit.unit_id):
+	if not unit.is_activated and CoreActivation.session_open(CoreActivation.acting(unit).unit_id):
 		return RadialMenuItem.new("toggle_activate", "End activation", icon, true, "End activation")
 	var tip := "Mark unit as not activated" if unit.is_activated else "Mark unit as activated this round"
 	# A spent unit's wedge takes the mark back; beside "Second Wind" it must not read as a second "Activate".

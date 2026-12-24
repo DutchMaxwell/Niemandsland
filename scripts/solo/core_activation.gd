@@ -1670,7 +1670,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)))
 			if not cx.is_empty() and str(line.get("rule", "")) == "cast":
 				log_text = _append_cast_spell_text(main, cx, log_text)
-			main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
+			if not str(line["text"]) in _sessions.get(unit.unit_id, {}).get("said_drop", []):
+				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		printed = maxi(printed, lines.size())
 		var prev_cl := _charge_landing
 		_charge_landing = prev_cl or is_charge
@@ -2098,7 +2099,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 		return
 	landed[idx] = true
 	var c: Dictionary = (cx["casts"] as Array)[idx]
-	var targets := _cast_targets(c)
+	var targets := _cast_targets(c).map(chain_holder)   # an empty unit's spell stands on its living Hero, as the core lands it
 	if targets.is_empty():
 		return
 	var caster: GameUnit = c["caster"]
@@ -3042,7 +3043,7 @@ static func _prune_cast_losses(main, unit: GameUnit, s: Dictionary, delta: Array
 	for d in delta:
 		if str((d as Dictionary).get("unit", "")) != unit.unit_id:
 			continue
-		if int((d as Dictionary).get("alive", 1)) <= 0:
+		if int((d as Dictionary).get("alive", 1)) <= 0 and SoloController.unit_gone(unit):   # a living Hero is the unit: it ends its activation itself
 			_note_resolved(main, unit)
 			close_session(main, unit.unit_id)
 			return
@@ -4114,7 +4115,7 @@ static func _land_spell_buffs(main, gu: GameUnit, d: Dictionary, done: Dictionar
 		var idx := -1
 		for i in (cx.get("casts", []) as Array).size():
 			var c: Dictionary = cx["casts"][i]
-			if str(c.get("name", "")) == str(name) and (c.get("targets", []) as Array).has(gu) \
+			if str(c.get("name", "")) == str(name) and ((c.get("targets", []) as Array).has(gu) or _cast_targets(c).map(chain_holder).has(gu)) \
 					and (idx < 0 or not (cx["landed"] as Dictionary).has(i) and (cx["landed"] as Dictionary).has(idx)):
 				idx = i
 		if idx < 0:
@@ -4517,6 +4518,13 @@ static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
 
 
+## The unit whose open activation `unit` is part of: a joined Hero has none of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so
+## its card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
+static func acting(unit: GameUnit) -> GameUnit:
+	var host: GameUnit = unit.get_attached_to() if unit != null and unit.is_attached() else null
+	return host if host != null and session_open(host.unit_id) else unit
+
+
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
 ## boost choice through the roll and effect, until human_cast replaces its board handle.
 static func set_cast_pending(unit: GameUnit, pending: bool) -> void:
@@ -4765,7 +4773,7 @@ static func pickup_paths(main, gu: GameUnit) -> Dictionary:
 	return paths
 
 
-const DROP_STATE_KEYS := ["overrun", "core_jump", "table_strike", "strafe_receipt", "pick_line", "dragged_while_shaken"]
+const DROP_STATE_KEYS := ["overrun", "core_jump", "table_strike", "strafe_receipt", "pick_line", "dragged_while_shaken", "said_drop"]
 
 
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
@@ -4848,11 +4856,13 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void:
 	var said: bool = named and s.get("overrun", false)
 	s.erase("pick_line")
+	var before: Array = s.get("said_drop", [])   # a line a drop said is not said again, by a further drag or by the step
+	s["said_drop"] = lines.map(func(l: Dictionary) -> String: return str(l["text"]))
 	for line in lines:
 		var rule := str(line["rule"])
 		if rule == "move_overrun": s["overrun"] = true
 		if rule == "versatile_reach": s["pick_line"] = str(line["text"])
-		elif not named or (rule == "move_overrun" and not said):
+		elif (not named or (rule == "move_overrun" and not said)) and not str(line["text"]) in before:
 			main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
 
 
