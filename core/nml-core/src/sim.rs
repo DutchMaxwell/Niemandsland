@@ -7033,10 +7033,8 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
         }
     }
     if gap.is_finite() { return gap; }
-    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && (state.positions[si].is_empty() || state.positions[ti].is_empty()) {
-        return f64::INFINITY;
-    }
     match reach_m {
+        _ if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && (state.positions[si].is_empty() || state.positions[ti].is_empty()) => f64::INFINITY,
         None => centre(),
         Some(_) => {
             let flat = |ps: &[[f64; 3]]| { let c = geom::centre(ps); [c[0], 0.0, c[2]] };

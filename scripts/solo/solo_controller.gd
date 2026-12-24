@@ -566,8 +566,7 @@ static func _volley_silence(code: String) -> String:
 	return {"no_living_bearers": "no living bearers", "no_sighted": "no models in range or sight", "no_attacks": "no attacks"}.get(code, "")
 
 
-## Transport (GF Core Rules 3.6.1 p.2). Units aboard still activate. Only their place on the
-## field is absent, including a joined Hero whose host carries the transport id.
+## Transport (GF Core Rules 3.6.1 p.2). Passengers still activate. A joined Hero follows its host.
 static func is_passenger(u: GameUnit) -> bool:
 	if u == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS:
 		return false
@@ -722,7 +721,7 @@ func _take_peeked_unit() -> GameUnit:
 ## (main re-gates range + LOS as ever). No legal exit spot → the unit holds inside.
 func _act_disembark(unit: GameUnit) -> Dictionary:
 	var tr: GameUnit = army_manager.transport_of(unit)
-	var foe := _nearest_enemy_of(unit)
+	var foe := _nearest_enemy_of(tr if is_passenger(unit) else unit)
 	var toward: Vector3 = unit_centre(foe) if foe != null else Vector3.INF
 	# GF 3.6.1 p.2, Transport. Require a whole exit formation before unloading.
 	# The manager's fallback restores saved positions even when no formation fits.
@@ -2791,6 +2790,8 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 ## own volley picker would shoot right now, falling back to the nearest enemy when nothing is in
 ## reach.
 func suggest_target(unit: GameUnit, verb: int) -> GameUnit:
+	if is_passenger(unit):
+		return null
 	match verb:
 		AiDecision.Action.CHARGE:
 			return _nearest_enemy_where(unit, func(gu: GameUnit) -> bool:

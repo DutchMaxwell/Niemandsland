@@ -1230,9 +1230,7 @@ pub fn candidates_tuned(
     // `holds_only` / `cumbersome_at` read it — so a game at 72 keeps the pre-3.6 walls and a game at 73
     // sees through a ruin.
     let rules_epoch = statics.get(state.roster.profile[unit]).map_or(0, |s| s.rules_epoch);
-    if state.positions[unit].is_empty() && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        return vec![Candidate::new(key, HOLD)];
-    }
+    if state.positions[unit].is_empty() && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return vec![Candidate::new(key, HOLD)]; }
     // Rules 3.6 Aircraft (`EPOCH_73_V36`): the table flies a plane whatever is picked (:1847): ONE Advance row, shot priced there.
     if rule_on(rules_epoch, EPOCH_73_V36) && state.aircraft[unit] {
         if let Some(d) = crate::sim::aircraft_delta(statics, state, unit, terrain, false, rules_epoch) {

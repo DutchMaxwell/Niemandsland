@@ -174,3 +174,41 @@ func test_the_wreck_puts_the_passenger_back_on_the_field(slot: bool, test_parame
 		messages.append(entry.text)
 	assert_str("\n".join(messages)).contains("Dangerous Terrain test")
 	assert_object(sc.nearest_hurtable_enemy(gunner)).is_same(rider)
+
+
+func test_the_computer_aims_an_exit_from_the_truck(slot: bool, test_parameters := [[true], [false]]) -> void:
+	await _load(slot)
+	sc.ai_slot = 2
+	sc.human_slot = 1
+	var guard := t.unit("gf", 1, "Guard", 1, 3, x - 5, z + 8.45)
+	AiActRecorder.rules_epoch = 198
+	assert_object(sc._nearest_enemy_of(rider)).is_same(gunner)
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_199_MARK_GRANTS
+	assert_object(sc.suggest_target(rider, AiDecision.Action.HOLD)).is_null()
+	var report := sc._act_disembark(rider)
+	assert_bool(report.disembarked).is_true()
+	assert_bool(report.can_shoot).is_true()
+	assert_object(army.transport_of(rider)).is_null()
+	assert_object(report.target).is_same(guard)
+	assert_float(sc.unit_centre(rider).x).is_less(sc.unit_centre(truck).x)
+
+
+func test_sight_ignores_riders_but_checks_the_last_hero(slot: bool, test_parameters := [[true], [false]]) -> void:
+	await _load(slot)
+	var shooter := t.unit("gf", 1, "Shooter", 1, 3, -12, 0)
+	var host := t.unit("gf", 2, "Escort", 1, 3, 10, 0)
+	var hero := t.unit("gf", 2, "Hero", 1, 3, 12, 0, {}, ["Hero"])
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	assert_bool(host.models[0].apply_damage(3)).is_true()
+	assert_bool(sc.unit_los_checker.call(shooter, host)).is_true()
+	var overlay: Node3D = t.main.terrain_overlay
+	for i in range(-4, 5):
+		overlay.grid_cells[overlay.world_to_cell(Vector3(i * SkirmishTable.INCH, 0, 0))] = overlay.TerrainType.CONTAINER
+	overlay._sight_dirty = true
+	assert_bool(sc.unit_los_checker.call(shooter, host)).is_false()
+	for stamp in [198, AiActRecorder.EPOCH_199_MARK_GRANTS]:
+		AiActRecorder.rules_epoch = stamp
+		var units: Dictionary = BattleSim.capture(army, Callable(), Callable(), 1, 4, Callable(), sc.unit_los_checker).units
+		assert_bool(units[shooter.unit_id].los.get(host.unit_id, true)).is_false()
+		assert_bool(units[gunner.unit_id].los.get(rider.unit_id, true)).is_equal(stamp == 198)
+		assert_bool(units[rider.unit_id].los.get(gunner.unit_id, true)).is_equal(stamp == 198)

@@ -35,7 +35,7 @@ fn the_casting_pool_follows_the_exit() {
     let (state, units) = passengers();
     assert!(!side_has_caster_tokens(&units, &state, 1));
     let seams = Seams { rules_epoch: 199, ..Seams::default() };
-    let stand = |places: &[[f64; 3]]| crate::activation::stand_after_exit(&state, "b", places, seams);
+    let stand = |places: &[[f64; 3]]| crate::activation::stand_after_exit(&state, "b", places, seams, &crate::terrain::Terrain::default());
     let at = [[5.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 0.0], [7.0 * IN2M, 0.0, 0.0]];
     assert!(stand(&at[..2]).is_none() && stand(&[[0.0; 3]; 4]).is_none());
     let after = stand(&at).unwrap();
@@ -55,4 +55,23 @@ fn second_wave_does_not_head_for_a_shaken_passenger() {
     state.positions[0] = vec![[25.0 * IN2M, 0.0, 0.0]];
     state.objectives.clear();
     assert!(crate::menu::second_wave(&state, 0).is_none());
+}
+
+#[test]
+fn sight_is_checked_both_ways_from_the_exit() {
+    let (mut state, _) = passengers();
+    state.los[0] = Some(std::rc::Rc::new(HashMap::from([("b".to_string(), false)])));
+    state.los[2] = Some(std::rc::Rc::new(HashMap::from([("a".to_string(), false)])));
+    state.rebuild_sees();
+    let seams = Seams { rules_epoch: 199, ..Seams::default() };
+    let board = forest_bar_board();
+    for (x, expected) in [(-12.0, true), (12.0, false)] {
+        let at = [[x * IN2M, 0.0, 0.0]; 3];
+        let outside = crate::activation::stand_after_exit(&state, "b", &at, seams, &board).unwrap();
+        for (i, j) in [(0, 2), (2, 0)] {
+            assert!(!state.sees_idx(i, j));
+            assert_eq!(outside.sees_idx(i, j), expected);
+            assert_eq!(outside.sees(i, state.key(j)), expected);
+        }
+    }
 }

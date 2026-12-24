@@ -388,7 +388,9 @@ impl NmlCore {
         let Some(i) = self.index(copy) else { return 0 };
         let at: Vec<_> = positions.as_slice().iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect();
         let state = &mut self.slab[i].as_mut().unwrap().cap.state;
-        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, seams) else { self.release(copy); return 0 };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, seams, terrain) else { self.release(copy); return 0 };
         *state = stood;
         copy
     }

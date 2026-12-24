@@ -281,11 +281,14 @@ static func _stamp_los(units: Dictionary, los_of: Callable, key: Variant) -> voi
 			su["los"] = ((cached as Dictionary)[k] as Dictionary).duplicate()
 			continue
 		var matrix := {}
-		if not su["positions"].is_empty():
+		if not su.get("dormant", false):   # a sleeper neither sees nor is probed
+			# Missing sight answers mean clear sight. An empty host may still have a standing Hero.
+			var aboard := SoloController.is_passenger(su["unit"])
 			for ok in units:
 				var other: Dictionary = units[ok]
-				if not other["positions"].is_empty() and int(other["player"]) != int(su["player"]):
-					matrix[ok] = bool(los_of.call(su["unit"], other["unit"]))
+				if not other.get("dormant", false) and int(other["player"]) != int(su["player"]):
+					matrix[ok] = not aboard and not SoloController.is_passenger(other["unit"]) \
+						and bool(los_of.call(su["unit"], other["unit"]))
 		su["los"] = matrix
 		fresh[k] = matrix.duplicate()
 	if key == null or cached is Dictionary:
@@ -297,7 +300,7 @@ static func _stamp_los(units: Dictionary, los_of: Callable, key: Variant) -> voi
 
 ## The cache key of one board: the checker itself, the caller's environment (the wired checkers and the terrain
 ## revision), the rules epoch and EVERY unit - not only a pair's two - because other units' bases block sight
-## (GF/AoF v3.5.1 p.5): its reserve state, joins, Aircraft flag and per standing model the node, place, facing and
+## (GF/AoF v3.5.1 p.5): its reserve and transport state, joins, Aircraft flag and per standing model the node, place, facing and
 ## base. Compared by value (a Dictionary key), so two different boards never share answers. Plain values only: a
 ## Callable kept in a static outlives its script at shutdown and corrupts the heap (`los_env` holds ids, no Callables).
 static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -> Array:
@@ -315,7 +318,7 @@ static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -
 			if node != null and is_instance_valid(node):
 				models.append_array([node.get_instance_id(), node.global_position, node.global_rotation.y,
 					SoloController.model_base_radius_m(m), SoloController.sight_axes_mm(m)])
-		board.append([uid, u.get_instance_id(), SoloController.off_field(u),
+		board.append([uid, u.get_instance_id(), SoloController.unit_in_reserve(u), SoloController.is_passenger(u),
 			(host as GameUnit).get_instance_id() if host is GameUnit else 0, heroes, SoloController.is_aircraft(u), models])
 	return board
 
