@@ -4613,7 +4613,10 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 		var legal := func() -> bool:
 			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true).get("ok", false))
 		if main.object_manager.shorter_landing(legal):
+			var reason := str(r.get("reason", ""))
 			r = place(main, gu, mode, main.object_manager.drag_paths())
+			if r.get("ok", false):
+				main._log_rule_event(BattleLog.Category.MOVEMENT, reason + " Move shortened.")
 	if r.is_empty() or bool(r.get("ok", false)):
 		if whole_unit_shaken(gu):
 			_sessions[gu.unit_id]["dragged_while_shaken"] = true
@@ -4711,7 +4714,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 	if not bool(r.get("ok", false)):
 		# Ask the core whether this refusal is the movement cap. Never retry
 		# an impassable landing or a broken trail, and never log a trial.
-		if main.object_manager is ObjectManager:
+		if main.object_manager.has_method("shorter_landing"):
 			var soft := _check_drop(main, gu, drop, false)
 			r["past_limit"] = (soft.get("lines", []) as Array).any(
 				func(line: Dictionary) -> bool: return line["rule"] == "move_overrun" and line["text"] == r["reason"])

@@ -7,6 +7,7 @@ const START := -10.0
 
 var _table: SkirmishTable
 var _unit: GameUnit
+var _foe: GameUnit
 var _enforce: bool
 
 
@@ -20,17 +21,19 @@ func after_test() -> void:
 		_table.teardown()
 
 
-func _start(gap: float, seat := "H", system := "gf", count := 1) -> void:
+func _start(gap: float, seat := "H", system := "gf", count := 1, rules := []) -> void:
 	_table = await SkirmishTable.boot(self, seat)
 	if seat == "O":
 		_table.main.object_manager._network_manager = _table.net
 	GraphicsSettings.enforce_movement_limit = true
-	_unit = _table.unit(system, 1, "Scout", count, 3, START, 0.0)
+	_unit = _table.unit(system, 1, "Scout", count, 3, START, 0.0, {}, rules)
+	if not rules.is_empty():
+		_unit.unit_properties["faction_folder"] = "custodian_brothers"
 	for i in count:
 		(_unit.models[i] as ModelInstance).node.global_position.z = (
 			(i - (count - 1) * 0.5) * 1.8 * INCH
 		)
-	_table.unit(system, 2, "Foe", 1, 3, START + gap + 0.032 / INCH, 0.0)
+	_foe = _table.unit(system, 2, "Foe", 1, 3, START + gap + 0.032 / INCH, 0.0)
 	assert_bool(await _table.start(_unit)).is_true()
 
 
@@ -137,4 +140,69 @@ func test_rush_cannot_search_past_one_base_and_an_inch() -> void:
 	assert_float(_x()).is_equal_approx(START, 0.001)
 	assert_int(_placements().size()).is_equal(0)
 	assert_str("\n".join(_table.lines)).contains("Drop refused.")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_undo_shortened_landing_restores_the_whole_allowance() -> void:
+	await _start(6.25, "O")
+	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_between(START + 5.735, START + 5.751)
+	_check_placement()
+	var log_text := "\n".join(_table.lines)
+	assert_int(log_text.count("Move shortened.")).is_equal(1)
+	assert_str(log_text).contains('the Advance allowance is 6.0". Move shortened.')
+	_table.main.undo_manager.undo_for(_table.net.get_my_peer_id())
+	assert_float(_x()).is_equal_approx(START, 0.001)
+	assert_array(_placements()).is_empty()
+	await _table.walk(_unit, -6.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START - 6.0, 0.001)
+	_check_placement()
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func _click() -> void:
+	var moved: int = _unit.unit_properties.get("moved_round", -1)
+	var om: Node3D = _table.main.object_manager
+	var node: Node3D = (_unit.models[0] as ModelInstance).node
+	om._deselect_all()
+	om._add_to_selection(node)
+	var camera := _table.main.get_viewport().get_camera_3d() as Camera3D
+	om._start_dragging(camera.unproject_position(node.global_position))
+	om._stop_dragging()
+	await _table.runner.simulate_frames(3)
+	assert_float(_x()).is_equal_approx(START, 0.001)
+	if CoreActivation.session_open(_unit.unit_id):
+		assert_array(_placements()).is_empty()
+	assert_int(_unit.unit_properties.get("moved_round", -1)).is_equal(moved)
+
+
+func test_click_beside_an_enemy_does_not_move_into_contact() -> void:
+	await _start(0.3)
+	await _click()
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_click_after_shooting_does_not_report_a_refused_move() -> void:
+	await _start(0.3)
+	_unit.unit_properties["shot_round"] = _table.main.opr_army_manager.current_round
+	await _click()
+	assert_str("\n".join(_table.lines)).not_contains("has already shot")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_click_after_shooting_keeps_the_hit_and_run_step() -> void:
+	await _start(10.0, "H", "gf", 1, ["Hit & Run Shooter"])
+	var round_no: int = _table.main.opr_army_manager.current_round
+	_table.main.seed_tray_rng(1)
+	# Resolve the volley and keep the shooter's turn open for the step.
+	assert_bool(await CoreActivation.human_shoot(_table.main, _unit, _foe)).is_true()
+	assert_object(CoreActivation.last_target).is_same(_foe)
+	_unit.unit_properties["shot_round"] = round_no
+	await CoreActivation.end(_table.main, _unit)
+	(_foe.models[0] as ModelInstance).node.global_position.x = (START + 0.3) * INCH + 0.032
+	await _click()
+	assert_int(_unit.unit_properties.get("hit_and_run_round", -1)).is_equal(-1)
+	await _table.walk(_unit, -1.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_int(_unit.unit_properties.get("hit_and_run_round", -1)).is_equal(round_no)
+	assert_float(_x()).is_equal_approx(START - 1.0, 0.001)
 	CoreActivation.close_session(_table.main, _unit.unit_id)

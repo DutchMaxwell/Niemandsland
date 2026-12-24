@@ -1557,7 +1557,8 @@ func _stop_dragging() -> void:
 		for obj in _drag_start_positions:
 			if is_instance_valid(obj):
 				_release_positions[obj] = obj.global_position
-		_drop_separated = _resolve_drop_separation()
+		# A click near an enemy must not snap into contact and spend a move.
+		_drop_separated = _drag_moved_at_all() and _resolve_drop_separation()
 		_refuse_drops_on_painted_terrain()
 		if _snapback_off_turn_drag():
 			_reset_drag_state()
@@ -2349,6 +2350,7 @@ func _refuse_drops_on_painted_terrain() -> void:
 			obj.global_position = _drag_start_positions[obj]
 			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
 			print("[Terrain] drop refused: %s overlaps painted grid terrain, back to its start" % obj.get("prop_id"))
+			_release_positions.erase(obj)
 			refused.append(obj)
 	if not refused.is_empty():
 		terrain_drop_refused.emit(refused)
