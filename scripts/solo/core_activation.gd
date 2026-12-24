@@ -4858,30 +4858,38 @@ static func note_cast(gu: GameUnit) -> void:
 		(_sessions[gu.unit_id] as Dictionary)["cast"] = true
 
 
-## Takes back one drop's placement in `unit`'s open session (or its host's): restores the transcript's single placed
-## row to the one that stood before the drop (or none), restores every drop state key from the entry, and removes the
-## entry from the session's drop stack. A negative drop id or no matching entry is a no-op.
+## Takes back one drop's placement in the moving unit's open session first, then in its host's: restores the
+## transcript's single placed row to the one that stood before the drop (or none), restores every drop state key from
+## the entry, and removes the entry from that session's drop stack. Only the session holding `drop_id` changes; a
+## negative drop id or no matching entry is a no-op.
 static func forget_drop(unit: GameUnit, drop_id: int) -> void:
-	var owner: GameUnit = unit.get_attached_to() if unit != null and unit.is_attached() else unit
-	var s: Dictionary = _sessions.get(owner.unit_id, {}) if owner != null else {}
-	if drop_id < 0 or s.is_empty():
+	if unit == null or drop_id < 0:
 		return
-	var drops: Array = s.get("drops", [])
-	for i in range(drops.size() - 1, -1, -1):
-		var d: Dictionary = drops[i]
-		if int(d.get("id", -2)) != drop_id:
+	var candidates: Array[GameUnit] = [unit]
+	if unit.is_attached():
+		var host: GameUnit = unit.get_attached_to() as GameUnit
+		if host != null and host != unit:
+			candidates.append(host)
+	for gu in candidates:
+		var s: Dictionary = _sessions.get(gu.unit_id, {})
+		if s.is_empty():
 			continue
-		var row: Variant = d.get("row")
-		s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
-			+ ([row] if row is Dictionary else [])
-		for k in DROP_STATE_KEYS:
-			s.erase(k)
-		for k in (d.get("state", {}) as Dictionary):
-			s[k] = d["state"][k]
-		drops.remove_at(i)
-		if drops.is_empty():
-			s.erase("drops")
-		return
+		var drops: Array = s.get("drops", [])
+		for i in range(drops.size() - 1, -1, -1):
+			var d: Dictionary = drops[i]
+			if int(d.get("id", -2)) != drop_id:
+				continue
+			var row: Variant = d.get("row")
+			s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
+				+ ([row] if row is Dictionary else [])
+			for k in DROP_STATE_KEYS:
+				s.erase(k)
+			for k in (d.get("state", {}) as Dictionary):
+				s[k] = d["state"][k]
+			drops.remove_at(i)
+			if drops.is_empty():
+				s.erase("drops")
+			return
 
 
 static func has_instinctive(unit: GameUnit) -> bool:

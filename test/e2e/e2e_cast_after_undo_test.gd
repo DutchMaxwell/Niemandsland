@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const INCH := 0.0254
 const SPELL := ["orc_marauders", "Death Bolt"]
+const DANGEROUS_TEST := "takes one Dangerous terrain test for the whole unit"
 
 var _t: SkirmishTable
 var _seer: GameUnit
@@ -27,7 +28,8 @@ func after_test() -> void:
 
 ## `seat`: "S" solo, "H" hot-seat, "G" online as the guest. The lone caster at -10", the foe at `foe_x`.
 func _setup(seat: String, foe_x: float, enforce := true, weapon: Dictionary = {}, rules: Array = ["Caster(3)"],
-		with_hero := false, caster_models := 1, caster_tough := 3, faction := "orc_marauders") -> void:
+		with_hero := false, caster_models := 1, caster_tough := 3, faction := "orc_marauders",
+		start_hero := false) -> void:
 	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
 	if seat == "G":
 		_t.net.is_host = false
@@ -40,7 +42,7 @@ func _setup(seat: String, foe_x: float, enforce := true, weapon: Dictionary = {}
 		EquipmentDistributor.attach_hero_to_unit(_hero, _seer)
 	_seer.unit_properties["faction_folder"] = faction
 	_seer.casts_current = int(SpellsRegistry.entry_for("gf", SPELL[0], SPELL[1])["threshold"])   # none left to boost with
-	assert_bool(await _t.start(_seer)).is_true()
+	assert_bool(await _t.start(_hero if start_hero else _seer)).is_true()
 
 
 func _x(gu: GameUnit) -> float:
@@ -238,3 +240,26 @@ func test_a_cast_loss_after_a_drop_prunes_the_stored_earlier_row() -> void:
 	earlier = drops[row_index]["row"]
 	assert_int((earlier["positions"] as Array).size()).override_failure_message("the stored earlier row is pruned: " + msg).is_equal(2)
 	assert_int((earlier["trails"] as Array).size()).override_failure_message("the stored earlier trails are pruned: " + msg).is_equal(2)
+
+## A joined Hero can open its own activation from its model menu. Its own session takes the accepted drop
+## through Dangerous terrain, so Ctrl+Z must forget that drop in the Hero's session (the unit's own first, then
+## its host's): the row is gone and End rolls no terrain die, keeping the Hero where it stands.
+func test_a_hero_with_its_own_session_takes_back_its_drop_before_end() -> void:
+	await _setup("S", 20.0, true, {}, [], true, 1, 3, "orc_marauders", true)
+	assert_bool(CoreActivation.session_open(_hero.unit_id)).override_failure_message("the Hero's own session is open").is_true()
+	assert_bool(CoreActivation.session_open(_seer.unit_id)).override_failure_message("the host has no session").is_false()
+	var o: Node3D = _t.main.terrain_overlay
+	o.grid_cells[o.world_to_cell(Vector3(-11.0 * INCH, 0, 2.0 * INCH))] = TerrainRules.TerrainType.DANGEROUS
+	await _t.walk(_hero, -3.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x(_hero)).override_failure_message("the hero moved across the Dangerous cell").is_equal_approx(-13.0, 0.2)
+	var s: Dictionary = CoreActivation._sessions[_hero.unit_id]
+	assert_bool((s["transcript"] as Array).any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")).override_failure_message("the Hero's own session took the placed row").is_true()
+	_t.main._undo()
+	assert_float(_x(_hero)).override_failure_message("Ctrl+Z puts the hero back").is_equal_approx(-10.0, 0.1)
+	assert_bool((s["transcript"] as Array).any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")).override_failure_message("Ctrl+Z removes the placed row from the Hero's session").is_false()
+	assert_bool(s.has("drops")).override_failure_message("Ctrl+Z removes the Hero's drop stack").is_false()
+	await _t.end(_hero)
+	var msg := "hero at x %.1f\" (undone spot x -10.0\"); log:\n%s" % [_x(_hero), _said()]
+	assert_int(_t.count(DANGEROUS_TEST)).override_failure_message("the End rolled a terrain die from the undone path: " + msg).is_equal(0)
+	assert_str(_said()).override_failure_message(msg).contains("Hero activated")
+	assert_float(_x(_hero)).override_failure_message("the End put the hero back on the undone spot: " + msg).is_equal_approx(-10.0, 0.1)
