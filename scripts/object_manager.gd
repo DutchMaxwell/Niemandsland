@@ -1465,11 +1465,13 @@ func _destroy_box_select_rect() -> void:
 
 
 ## The currently-selected objects this player may MOVE: own (or unowned) live objects.
-## In multiplayer another player's models can be selected (to inspect / ring) but not dragged.
-func _movable_selection() -> Array[Node3D]:
+## In multiplayer another player's models can be selected (to inspect / ring) but not dragged, with one exception:
+## `for_drag` also takes the models of the enemy unit that this machine's push / Mind Control pick drags.
+func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
+	var pushed: Variant = CoreActivation.push_pick.get("target") if for_drag else null
 	for obj in _selected_objects:
-		if is_instance_valid(obj) and _foreign_owner_slot(obj) <= 0:
+		if is_instance_valid(obj) and (_foreign_owner_slot(obj) <= 0 or (pushed != null and _drag_unit_of(obj) == pushed)):
 			out.append(obj)
 	return out
 
@@ -1480,7 +1482,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 
 	# Only OWN (or unowned) objects are draggable; another player's models stay selected
 	# (for inspection / rings) but never move.
-	var movable := _movable_selection()
+	var movable := _movable_selection(true)
 	movable = _drag_gate(movable, true)   # one-core P3 step 30: nothing is lifted for a unit whose activation is not open
 	if movable.is_empty():
 		return
@@ -1828,7 +1830,7 @@ var _drop_preview: bool = false
 ## anti-stacking) runs, x/z and the settled y (as _stop_dragging reads it) are read, and every node
 ## goes back to its position. Returns {node: Vector3}. Display only: nothing is emitted or synced.
 func preview_drop_landing() -> Dictionary:
-	var movable := _movable_selection()
+	var movable := _movable_selection(true)
 	var before: Dictionary = {}
 	for obj in movable:
 		before[obj] = obj.global_position
@@ -1936,7 +1938,7 @@ func _resolve_drop_separation() -> void:
 	var army := get_node_or_null("/root/Main/OPRArmyManager")
 	if army == null or not army.has_method("get_all_game_units"):
 		return
-	var movable := _movable_selection()
+	var movable := _movable_selection(true)
 	if movable.is_empty():
 		return
 
