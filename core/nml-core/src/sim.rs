@@ -4243,20 +4243,25 @@ fn control_morale_passed(
     false
 }
 
-/// `tray_fatigue_debuff`, called in
-/// the table's own pre-attack order (right after Utility Buffs, before the
-/// Piercing Tag). Per BEARER — the acting unit, then each attached hero, the
-/// table's members loop (`tray_fatigue_debuff`) — the ONE stamped Mind Control entry
-/// ("Fatigue Debuff", `fatigue_debuff_of`) picks the best enemy within its
-/// range via the SAME `utility_targets` scoring the table's
-/// per-member "enemy" pick makes, then rolls ONE die
-/// against the target's Quality on the real tray (`control_morale_passed`).
-///
-/// The DISPLACEMENT arm (an entry with no `effect` param) is its own tray
-/// function, `tray_mind_control` below. The `_solo_is_ai_unit` gate
-/// (:16999) is not ported for the same reason `tray_piercing_tag`'s is not:
-/// selfplay stamps both slots AI. GATED `rule_on(rules_epoch,
-/// EPOCH_7_TABLE_RULES)`.
+/// Mind Control and Fatigue Debuff share the owner's pick before the first Morale die.
+#[allow(clippy::too_many_arguments)]
+fn control_targets(
+    statics: &[UnitStatic], next: &State, bearer: usize, pick: &UtilityBuff, seams: Seams,
+    board: Option<&Terrain>, tray: &mut Tray, shot: &mut ShootResult,
+) -> Vec<usize> {
+    let auto = utility_targets(statics, next, bearer, pick, seams, board);
+    let (targets, how) = before_attacking::picks(statics, next, bearer, pick, auto, seams, board, Some(tray));
+    if !how.is_empty() {
+        let owner = &statics[next.roster.profile[bearer]].name;
+        let names = targets.iter().map(|&u| statics[next.roster.profile[u]].name.as_str()).collect::<Vec<_>>().join(", ");
+        let line = format!("{}: {owner} picks {names}{how}", pick.name);
+        say_rule(tray, "mind_control", next.player[bearer], || line.clone());
+        shot.log.push(line);
+    }
+    targets
+}
+
+/// Each living bearer forces one enemy to test after Utility Buffs and before Piercing Tag.
 pub(crate) fn tray_fatigue_debuff(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, board: Option<&Terrain>,
@@ -4270,8 +4275,9 @@ pub(crate) fn tray_fatigue_debuff(
         for spec in &statics[next.roster.profile[bearer]].fatigue_debuff {
             if spec.effect != "fatigue" { continue; }
             let pick = spec.as_pick();
-            let Some(&ti) = utility_targets(statics, next, bearer, &pick, seams, board).first() else { continue; };
-            fatigue_test_on(statics, next, bearer, ti, &spec.name, seams, tray, shot);
+            for ti in control_targets(statics, next, bearer, &pick, seams, board, tray, shot) {
+                fatigue_test_on(statics, next, bearer, ti, &spec.name, seams, tray, shot);
+            }
         }
     }
 }
@@ -4330,15 +4336,7 @@ pub(crate) fn tray_mind_control(
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
             let board = board_of(cover);
-            let auto = utility_targets(statics, next, bearer, &pick, seams, board);
-            let (targets, how) = before_attacking::picks(statics, next, bearer, &pick, auto, seams, board, Some(tray));
-            if !how.is_empty() {
-                let owner = &statics[next.roster.profile[bearer]].name;
-                let names = targets.iter().map(|&u| statics[next.roster.profile[u]].name.as_str()).collect::<Vec<_>>().join(", ");
-                let line = format!("Mind Control: {owner} picks {names}{how}");
-                say_rule(tray, "mind_control", next.player[bearer], || line.clone());
-                shot.log.push(line);
-            }
+            let targets = control_targets(statics, next, bearer, &pick, seams, board, tray, shot);
             let limit = if rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE) {
                 targets.len()
             } else {

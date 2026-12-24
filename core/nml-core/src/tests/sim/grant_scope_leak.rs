@@ -340,6 +340,10 @@ fn aofs_precision_fighting_mark_stays_out_of_shooting_and_caps_at_three_from_198
 
 // Spread the four enemies across the bearer's view so none blocks another on a live board.
 fn mind_control_line(system: &str, faction: &str, epoch: u32) -> (State, Vec<UnitStatic>) {
+    control_line(system, faction, epoch, "Mind Control")
+}
+
+fn control_line(system: &str, faction: &str, epoch: u32, rule: &str) -> (State, Vec<UnitStatic>) {
     let mut reg = Registries::new(&repo_root());
     let mk_prof = |id: &str, name: &str, rules: Value| json!({
         "unit_id": id, "name": name, "quality": 4, "defense": 4, "tough": 1,
@@ -355,7 +359,7 @@ fn mind_control_line(system: &str, faction: &str, epoch: u32) -> (State, Vec<Uni
         "mods": {}, "mods_base": {}, "bands": {"advance": 6.0, "rush": 12.0}, "ledger": {}
     });
     let header_json = json!({"kind": "header", "knobs": {}, "profiles": {
-        "b0": mk_prof("b0", "Bearer", json!(["Mind Control"])),
+        "b0": mk_prof("b0", "Bearer", json!([rule])),
         "e1": mk_prof("e1", "E1", json!([])),
         "e2": mk_prof("e2", "E2", json!([])),
         "e3": mk_prof("e3", "E3", json!([])),
@@ -403,11 +407,15 @@ mod mind_control {
     const PICK: &str = "tag_target:b0:Mind Control";
 
     fn step(st: &State, statics: &[UnitStatic], epoch: u32, answer: Option<&str>, faces: &[u8]) -> ActStep {
+        play(st, statics, epoch, &[(PICK, answer)], faces)
+    }
+
+    fn play(st: &State, statics: &[UnitStatic], epoch: u32, answers: &[(&str, Option<&str>)], faces: &[u8]) -> ActStep {
         let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
         let mut t = vec![Input::Begin, Input::Intent {
             kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None,
         }];
-        t.extend(answer.map(|s| Input::Choice { id: PICK.into(), option: s.into() }));
+        t.extend(answers.iter().filter_map(|&(id, answer)| answer.map(|s| Input::Choice { id: id.into(), option: s.into() })));
         t.extend(faces.iter().map(|&face| Input::Faces(vec![face])));
         step_activation(statics, st, "b0", &Terrain::default(), seams, &t, false)
     }
@@ -511,5 +519,89 @@ mod mind_control {
             assert_eq!(options.join(","), expected);
         }
         assert!(matches!(step(&st, &statics, 199, Some("e2"), &[]), ActStep::NeedRoll { owner_key, .. } if owner_key == "e2"));
+    }
+
+    const FATIGUE: &str = "tag_target:b0:Fatigue Debuff";
+
+    #[test]
+    fn fatigue_debuff_owner_chooses_one_before_its_morale_die() {
+        for (system, faction) in [("gf", "daemons_of_war"), ("aof", "daemons_of_war"), ("aof", "volcanic_dwarves"),
+            ("aofr", "rift_daemons_of_war"), ("aofr", "volcanic_dwarves")] {
+            let (st, statics) = control_line(system, faction, 199, "Fatigue Debuff");
+            let run = |option, faces: &[u8]| play(&st, &statics, 199, &[(FATIGUE, Some(option))], faces);
+            let ActStep::NeedChoice { id, options, owner, .. } = run("", &[])
+                else { panic!("{system}/{faction}: ask before Morale") };
+            assert_eq!((id.as_str(), owner.as_str()), (FATIGUE, "b0"));
+            assert_eq!(options.join(","), "max:1,e1,e2,e3,e4");
+            let card = pick_card(&statics, &st, &id, 1).unwrap();
+            assert_eq!((card.title.as_str(), card.ok, card.cancel), ("Fatigue Debuff", "Pick", "Automatic"));
+            assert_eq!(card.text, "{unit}'s Fatigue Debuff: check 1 enemy unit. It takes a Morale test. If it fails, it becomes Fatigued.");
+            for bad in ["b0", "e1,e4"] {
+                assert!(matches!(run(bad, &[]), ActStep::Refused { .. }));
+            }
+            assert!(matches!(run("e4", &[]), ActStep::NeedRoll { owner_key, .. } if owner_key == "e4"));
+            for face in [1, 6] {
+                let ActStep::Done { state, lines, .. } = run("e4", &[face]) else { panic!("resolve") };
+                assert_eq!(state.fatigued[st.roster.index["e4"]], face == 1);
+                assert!(!state.fatigued[st.roster.index["e1"]]);
+                assert_eq!(lines.iter().filter(|l| l.text == "Fatigue Debuff: Bearer picks E4 (picked by the owner)").count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn fatigue_debuff_automatic_replay_and_no_choice_keep_the_original_target() {
+        for epoch in [198, 199] {
+            let (mut st, statics) = control_line("gf", "daemons_of_war", epoch, "Fatigue Debuff");
+            let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+            assert_eq!(open_pick_ids(&statics, &st, st.roster.index["b0"], seams).contains(&FATIGUE.to_string()), epoch == 199);
+            for answer in [None, Some("auto")] {
+                let ActStep::NeedRoll { owner_key, lines, .. } = play(&st, &statics, epoch, &[(FATIGUE, answer)], &[])
+                    else { panic!("automatic") };
+                assert_eq!(owner_key, "e1");
+                assert_eq!(lines.iter().filter(|l| l.text == "Fatigue Debuff: Bearer picks E1 (automatic)").count(),
+                    usize::from(epoch == 199 && answer.is_some()));
+            }
+            for key in ["e2", "e3", "e4"] { st.dormant[st.roster.index[key]] = true; }
+            let run = |s: &State| play(s, &statics, epoch, &[(FATIGUE, Some(""))], &[]);
+            assert!(matches!(run(&st), ActStep::NeedRoll { owner_key, .. } if owner_key == "e1"));
+            st.dormant[st.roster.index["e1"]] = true;
+            assert!(matches!(run(&st), ActStep::Done { .. }));
+        }
+    }
+
+    #[test]
+    fn fatigue_debuff_counts_a_joined_enemy_only_once_even_after_the_host_falls() {
+        let (mut st, statics) = control_line("gf", "daemons_of_war", 199, "Fatigue Debuff");
+        let (host, hero) = (st.roster.index["e1"], st.roster.index["e2"]);
+        std::rc::Rc::make_mut(&mut st.attached)[host].push(hero);
+        std::rc::Rc::make_mut(&mut st.attached_to)[hero] = Some(host);
+        for (alive, expected) in [(1, "max:1,e1,e3,e4"), (0, "max:1,e2,e3,e4")] {
+            st.alive[host] = alive;
+            st.wounds[host][0] = alive;
+            let ActStep::NeedChoice { options, .. } = play(&st, &statics, 199, &[(FATIGUE, Some(""))], &[]) else { panic!("pick") };
+            assert_eq!(options.join(","), expected);
+        }
+    }
+
+    #[test]
+    fn fatigue_debuff_asks_each_bearer_once() {
+        let (mut st, mut statics) = control_line("gf", "daemons_of_war", 199, "Fatigue Debuff");
+        let (host, hero) = (st.roster.index["b0"], st.roster.index["e1"]);
+        st.player[hero] = st.player[host];
+        st.positions[hero][0] = [0.0, 0.0, -2.0 * IN2M]; // Beside the host, with sight past E2.
+        statics[st.roster.profile[hero]].fatigue_debuff = statics[st.roster.profile[host]].fatigue_debuff.clone();
+        std::rc::Rc::make_mut(&mut st.attached)[host].push(hero);
+        std::rc::Rc::make_mut(&mut st.attached_to)[hero] = Some(host);
+        let id = "tag_target:e1:Fatigue Debuff";
+        let seams = Seams { rules_epoch: 199, hero_attach: true, ..Seams::default() };
+        assert_eq!(open_pick_ids(&statics, &st, host, seams), [FATIGUE, id]);
+        let run = |second, dice: &[u8]| play(&st, &statics, 199, &[(FATIGUE, Some("e4")), (id, Some(second))], dice);
+        let ask = run("", &[6]);
+        assert!(matches!(&ask, ActStep::NeedChoice { owner, .. } if owner == "e1"), "{ask:?}");
+        let ActStep::Done { state, lines, .. } = run("e2", &[6, 1]) else { panic!("two tests") };
+        assert_eq!(lines.iter().filter(|l| l.text.contains("picked by the owner")).count(), 2);
+        assert!(state.fatigued[st.roster.index["e2"]]);
+        assert!(!state.fatigued[st.roster.index["e4"]]);
     }
 }
