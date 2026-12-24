@@ -539,7 +539,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_tray_rmb_press_pos = mouse_event.position
 				_tray_rmb_moved = false
 				if _tray_rmb_tray == null:
-					var clicked_object = _get_object_at_position(mouse_event.position)
+					var clicked_object = _get_object_at_position(mouse_event.position, true)
 					if clicked_object:
 						# A DEAD model (parked on the tray) allows only one action: revive. Don't
 						# select/drag it — hand it straight to the context menu, which shows a
@@ -1077,7 +1077,7 @@ func _army_tray_at_position(screen_pos: Vector2) -> Node3D:
 	return null
 
 
-func _get_object_at_position(screen_pos: Vector2) -> Node3D:
+func _get_object_at_position(screen_pos: Vector2, allow_embarked := false) -> Node3D:
 	var camera = get_viewport().get_camera_3d()
 	if not camera:
 		return null
@@ -1094,7 +1094,7 @@ func _get_object_at_position(screen_pos: Vector2) -> Node3D:
 
 	if result and result.collider:
 		if result.collider.is_in_group("selectable"):
-			if not is_object_locked(result.collider):
+			if not is_object_locked(result.collider, allow_embarked):
 				# Right-click keeps the actual model (the radial menu acts per model:
 				# wounds, markers...). Left-click selection resolves to the tray block.
 				return result.collider
@@ -5532,13 +5532,15 @@ func _set_object_locked(obj: Node3D, locked: bool) -> void:
 
 
 ## Check if object is locked
-func is_object_locked(obj: Node3D) -> bool:
+func is_object_locked(obj: Node3D, allow_embarked := false) -> bool:
 	# NML-1085: while a placement prompt owns the table for particular units (the Ambush arrival),
 	# everything else is locked for its duration — see placement_only_nodes.
 	if not placement_only_nodes.is_empty() and not placement_only_nodes.has(obj):
 		return true
 	# NML-105: an EMBARKED model is un-draggable while inside its transport — selection and the
 	# move gesture treat it like a locked object; its radial (Disembark) routes separately.
+	if allow_embarked:
+		return obj.get_meta("locked", false)
 	return obj.get_meta("locked", false) or obj.get_meta("embarked", false)
 
 

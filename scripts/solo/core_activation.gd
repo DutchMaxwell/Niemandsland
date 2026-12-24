@@ -2099,7 +2099,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 		return
 	landed[idx] = true
 	var c: Dictionary = (cx["casts"] as Array)[idx]
-	var targets := _cast_targets(c)
+	var targets := _cast_targets(c).map(chain_holder)   # an empty unit's spell stands on its living Hero, as the core lands it
 	if targets.is_empty():
 		return
 	var caster: GameUnit = c["caster"]
@@ -3043,7 +3043,7 @@ static func _prune_cast_losses(main, unit: GameUnit, s: Dictionary, delta: Array
 	for d in delta:
 		if str((d as Dictionary).get("unit", "")) != unit.unit_id:
 			continue
-		if int((d as Dictionary).get("alive", 1)) <= 0:
+		if int((d as Dictionary).get("alive", 1)) <= 0 and SoloController.unit_gone(unit):   # a living Hero is the unit: it ends its activation itself
 			_note_resolved(main, unit)
 			close_session(main, unit.unit_id)
 			return
@@ -4115,7 +4115,7 @@ static func _land_spell_buffs(main, gu: GameUnit, d: Dictionary, done: Dictionar
 		var idx := -1
 		for i in (cx.get("casts", []) as Array).size():
 			var c: Dictionary = cx["casts"][i]
-			if str(c.get("name", "")) == str(name) and (c.get("targets", []) as Array).has(gu) \
+			if str(c.get("name", "")) == str(name) and ((c.get("targets", []) as Array).has(gu) or _cast_targets(c).map(chain_holder).has(gu)) \
 					and (idx < 0 or not (cx["landed"] as Dictionary).has(i) and (cx["landed"] as Dictionary).has(idx)):
 				idx = i
 		if idx < 0:
@@ -4516,6 +4516,13 @@ static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
 ## Whether `unit_id`'s activation is open (Started and not yet ended or cancelled).
 static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
+
+
+## The unit whose open activation `unit` is part of: a joined Hero has none of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so
+## its card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
+static func acting(unit: GameUnit) -> GameUnit:
+	var host: GameUnit = unit.get_attached_to() if unit != null and unit.is_attached() else null
+	return host if host != null and session_open(host.unit_id) else unit
 
 
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
@@ -6134,14 +6141,16 @@ static func spell_amplifier_mod(unit: GameUnit) -> int:
 	return int(_boardless_core().spell_amplifier_casting_mod(profile, AiActRecorder.rules_epoch))
 
 
-## Quick Shot "may shoot after using Rush actions" (`NmlCore.quick_shot_allows`): own rule, own shooting grant,
-## or an attackers-side Quick Shot mark on `target` (`target` null = own rule and own grants only).
+## Quick Shot, shooting after a Rush (`NmlCore.quick_shot_allows`): own rule, a living joined Hero's,
+## own shooting grant, or an attackers-side Quick Shot mark on `target` (`target` null = no mark read).
 static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	if unit == null:
 		return false
 	var own: Variant = unit.unit_properties.get("spell_records", [])
 	var vs: Variant = target.unit_properties.get("spell_records", []) if target != null and target != unit else []
-	return bool(_boardless_core().quick_shot_allows(_boardless_profile(unit), own, vs, AiActRecorder.rules_epoch))
+	var heroes := unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0)
+	var profile := _boardless_profile(unit).merged({"own_dead": not unit.models.is_empty() and unit.is_destroyed(), "attached_hero_rules": heroes.map(func(h: GameUnit) -> Array: return _boardless_profile(h)["special_rules"])})
+	return bool(_boardless_core().quick_shot_allows(profile, own, vs, AiActRecorder.rules_epoch))
 
 
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2

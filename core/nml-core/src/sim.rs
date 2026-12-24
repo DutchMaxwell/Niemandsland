@@ -1421,7 +1421,8 @@ pub const MEND_TARGET: i64 = 1;
 /// casts, before attacking. When the acting unit or an alive attached hero
 /// bears Mend (registry-gated, `unit_rule_active` :5234-5238), the most-wounded
 /// alive Tough model (per-model `wounds_max > 1`) of the bearer's player within
-/// 3" of any bearer model heals D3 off ONE tray die. Ties prefer heroes
+/// 3" of a bearer model (GF / AoF from 199: of a model that has Mend; else of
+/// any model of the acting unit) heals D3 off ONE tray die. Ties prefer heroes
 /// (`key = lost * 2 + hero`, strict `>` :5361-5364). No bearer, no patient —
 /// or an actor that just died to terrain (:1054) — draws NOTHING, and that
 /// matters: every later face of the activation sits behind this draw. The tray
@@ -1448,11 +1449,13 @@ pub(crate) fn tray_mend(
     if seams.hero_attach {
         bearers.extend(next.attached[si].iter().copied());
     }
-    if !bearers
-        .iter()
-        .any(|&b| next.alive[b] > 0 && statics[next.roster.profile[b]].mend_active)
-    {
+    let has_mend = |b: usize| next.alive[b] > 0 && statics[next.roster.profile[b]].mend_active;
+    if !bearers.iter().any(|&b| has_mend(b)) {
         return;
+    }
+    // From 199 the GF / AoF reach runs from a living model that has Mend: a companion in its unit extends nothing.
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(next.profile(si).game_system.as_str(), "gf" | "aof") {
+        bearers.retain(|&b| has_mend(b));
     }
     // The bearer models' positions (:5330-5340) — the reach any patient must
     // fall into (`mend_reach_in`: base to base from epoch 159, model centre
@@ -16705,6 +16708,39 @@ pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> 
     profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
 }
 
+/// Army books 3.6.1, Quick Shot lets the model that has it shoot after a Rush. The living models of unit `si` and its
+/// joined Heroes, split into (may, may not). From 199 in GF and AoF it is the model's rule; an Aura in the unit or a grant
+/// to it covers everybody. Earlier recordings and the other games take the unit's own rule for all.
+pub(crate) fn rush_shooters(statics: &[UnitStatic], state: &State, si: usize, rules_epoch: u32) -> (Vec<usize>, Vec<usize>) {
+    let living: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied()).filter(|&m| state.alive[m] > 0).collect();
+    let by_model = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(state.profile(si).game_system.as_str(), "gf" | "aof");
+    let all = mods::granted(state, si, "Quick Shot") || if by_model {
+        living.iter().any(|&m| crate::rules::has_special_rule(&state.profile(m).special_rules, "Quick Shot Aura"))
+    } else {
+        statics[state.roster.profile[si]].quick_shot_active
+    };
+    // Where the rule does not count by model, the unit's one answer stands, also once nobody of it lives.
+    let asked = if !by_model && living.is_empty() { vec![si] } else { living };
+    asked.into_iter().partition(|&m| all || (by_model && statics[state.roster.profile[m]].quick_shot_active))
+}
+
+/// The estimate's weapon list holds one entry per (living member, weapon) in member order (`member_profiles_reach`):
+/// the members that may not shoot after a Rush roll no attacks in it.
+fn silence_members(statics: &[UnitStatic], state: &State, si: usize, silent: &[usize], sc: &mut Scratch) {
+    let mut idx = 0usize;
+    for m in std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| !sc.fold.is_empty())) {
+        if state.alive[m] <= 0 {
+            continue;
+        }
+        for _ in &statics[state.roster.profile[m]].shoot {
+            if let Some(k) = sc.keep.iter().position(|&x| x == idx).filter(|_| silent.contains(&m)) {
+                sc.attacks[k] = 0;
+            }
+            idx += 1;
+        }
+    }
+}
+
 /// `EPOCH_199_MARK_GRANTS` (199): whether enemy `ti` carries an attackers-side `Quick Shot` mark usable by `si`.
 pub(crate) fn quick_shot_marked(state: &State, si: usize, ti: usize, rules_epoch: u32) -> bool {
     rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
@@ -17573,14 +17609,17 @@ fn resolve_with(
     // "may shoot after using Rush actions": its move-and-shoot band becomes
     // its RUSH distance). The `moved` decline right below still applies to a
     // Quick Shot RUSH exactly as it already does to a moved ADVANCE.
-    let quick_shot_own = has_quick_shot(&statics[pi_s], &next, si);
+    let (rush_may, rush_may_not) = rush_shooters(statics, &next, si, seams.rules_epoch);
+    let quick_shot_own = !rush_may.is_empty();
     let quick_shot_mark = kind == RUSH
-        && !quick_shot_own
+        && !rush_may_not.is_empty()
         && !shoot_key.is_empty()
         && next.roster.index.get(shoot_key.as_str()).copied()
             .map(|t| combat_unit(&next, t, seams))
             .is_some_and(|t| quick_shot_marked(&next, si, t, seams.rules_epoch));
     let quick_shot_active = quick_shot_own || quick_shot_mark;
+    // The models that hold their fire after this Rush; a mark on the target covers everybody.
+    let rush_silent: &[usize] = if kind == RUSH && !quick_shot_mark { &rush_may_not } else { &[] };
     // Rules 3.6 Cumbersome (SHO-16): a unit that moved fires no volley. The key
     // is dropped here, so the Hit & Run shot leg below sees no attack either.
     let shoot_key = if fell && !shoot_key.is_empty() {
@@ -17761,6 +17800,7 @@ fn resolve_with(
                     let us = &statics[pi_s];
                     let ut = &statics[next.roster.profile[ti]];
                     member_profiles_reach(statics, &next, si, ti, d_ev, seams, &mut sc);
+                    silence_members(statics, &next, si, rush_silent, &mut sc);
                     let mut att = ctx_of(us, &next, si);
                     // SHO-06e: the volley's own action decides the Artillery shooter's Hold.
                     att.held = !moved;
@@ -17830,8 +17870,12 @@ fn resolve_with(
                                 let mark = mods::grant_source(&next, si, ti, "Quick Shot");
                                 let mark = if mark.is_empty() { "Quick Shot Mark" } else { mark };
                                 format!("{mark}: {} shoots {} after its Rush action (once)", statics[pi_s].name, statics[next.roster.profile[ti]].name)
-                            } else {
+                            } else if rush_silent.is_empty() {
                                 format!("Quick Shot: {} shoots after its Rush action", statics[pi_s].name)
+                            } else {
+                                let names = |units: &[usize]| units.iter().map(|&u| statics[next.roster.profile[u]].name.as_str())
+                                    .collect::<Vec<_>>().join(" and ");
+                                format!("Quick Shot: {} shoots after its Rush action, {} does not have it", names(&rush_may), names(rush_silent))
                             };
                             if rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT) {
                                 say_rule(tray, "quick_shot", next.player[si], || line.clone());
@@ -17980,7 +18024,7 @@ fn resolve_with(
                             let mut parts: Vec<(usize, Scratch, Ctx)> = Vec::new();
                             let attached = Rc::clone(&next.attached);
                             for &mi in std::iter::once(&si).chain(attached[si].iter()) {
-                                if next.alive[mi] <= 0 {
+                                if next.alive[mi] <= 0 || rush_silent.contains(&mi) {
                                     continue;
                                 }
                                 let um = &statics[next.roster.profile[mi]];

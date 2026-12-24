@@ -252,11 +252,17 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 	if bool(first_obj.get_meta("embarked", false)):
 		var emb_unit = UnitUtils.get_game_unit(first_obj)
 		if emb_unit != null and army_manager != null:
-			var emb_tr: GameUnit = army_manager.transport_of(emb_unit)
+			var emb_ride: GameUnit = emb_unit
+			var emb_tr: GameUnit = army_manager.transport_of(emb_ride)
+			if emb_tr == null and emb_unit.is_attached():
+				var emb_host := emb_unit.get_attached_to() as GameUnit
+				if emb_host != null:
+					emb_ride = emb_host
+					emb_tr = army_manager.transport_of(emb_ride)
 			if emb_tr != null:
-				context["disembark_unit"] = emb_unit
+				context["disembark_unit"] = emb_ride
 				radial_menu.open(screen_position, RadialMenu.create_embarked_model_menu(
-					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_unit)), context)
+					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_ride)), context)
 		return
 
 	var game_unit = UnitUtils.get_game_unit(first_obj)
@@ -625,6 +631,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 	var game_unit = context.get("game_unit") as GameUnit
 	if not game_unit:
 		return
+	if not marker_correction:
+		game_unit = CoreActivation.acting(game_unit)
 
 	var coordinating := false
 	var ended := false   # one-core P3 step 52c: this press ended an activation (a round end below refreshes the flag)
@@ -1204,7 +1212,7 @@ func card_end_activation(unit: GameUnit) -> void:
 func card_cancel_activation(unit: GameUnit) -> void:
 	var main_node := get_node_or_null("/root/Main")
 	if unit != null and main_node != null and main_node.has_method("core_activation_cancel"):
-		main_node.call("core_activation_cancel", unit)
+		main_node.call("core_activation_cancel", CoreActivation.acting(unit))
 
 
 ## Plan step 27c-3: the card's "Place for me" after a fall - the core's 1 in placer (CoreActivation.place_for_me).
