@@ -198,6 +198,7 @@ func test_a_mark_without_a_turn_does_nothing(why: String, and_real: bool, test_p
 	await t.runner.simulate_frames(4)
 	assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("player 1, on turn as after every load: %s" % [t.lines]).is_equal(not and_real)
 	if and_real:
+		assert_bool(await t.start(_loaded("Leader"))).override_failure_message("another unit of the side: %s" % [t.lines]).is_false()
 		assert_bool(await t.start(_loaded("Scout"))).override_failure_message("the real hand-off: %s" % [t.lines]).is_true()
 
 
