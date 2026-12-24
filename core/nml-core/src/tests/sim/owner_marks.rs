@@ -72,14 +72,13 @@ fn check_pick(system: &str, faction: &str, mark: &str) {
     let skirmish = matches!(system, "gff" | "aofs");
     let (grant, scope) = match mark {
         "Piercing Fighting Mark" => ("AP(+1) in melee", "melee"),
+        "Precision Fighting Mark" => ("+1 to hit in melee", "melee"),
+        "Increased Shooting Range Mark" => (crate::mods::RANGE_MARK_GRANT, "shooting"),
+        "Quick Shot Mark" => ("Quick Shot", "shooting"),
         "Rapid Charge Mark" => ("Rapid Charge", "melee"),
         "Unpredictable Shooter Mark" => ("Unpredictable Shooter", "shooting"),
         _ => (mark.strip_suffix(" Mark").unwrap(), ""),
     };
-    let card = crate::sim::pick_card(&statics, &st, &id, if skirmish { 3 } else { 1 }).unwrap();
-    assert_eq!(card.title, mark);
-    assert!(card.text.contains(if skirmish { "up to 3 enemy units" } else { "1 enemy unit" }), "{}", card.text);
-    assert!(card.text.contains(&format!("friendly units get {grant} against")), "{}", card.text);
     // A Hold without a shot leaves all the records unspent and available for inspection.
     let mut t = hold(None);
     t.push(Input::Choice { id: id.clone(), option: String::new() });
@@ -96,7 +95,7 @@ fn check_pick(system: &str, faction: &str, mark: &str) {
     assert!(crate::sim::open_pick_ids(&statics, &st, 0, seams()).contains(&id));
     let picked = if skirmish { "c,d,e" } else { "c" };
     t.pop();
-    t.push(Input::Choice { id, option: picked.into() });
+    t.push(Input::Choice { id: id.clone(), option: picked.into() });
     let ActStep::Done { state, .. } = step(&t) else { panic!("{mark}: owner's pick did not finish the Hold") };
     for (key, buffs) in state.roster.keys.iter().zip(&state.buffs) {
         let records: Vec<_> = buffs.iter().filter(|b| b.name.as_ref() == mark).collect();
@@ -105,9 +104,47 @@ fn check_pick(system: &str, faction: &str, mark: &str) {
         if wanted {
             let b = records[0];
             assert!(b.attackers && b.once);
-            assert_eq!((b.grants_rule.as_ref(), b.scope.as_ref()), (grant, scope));
+            assert_eq!(b.scope.as_ref(), scope);
+            if mark == "Precision Fighting Mark" {
+                assert_eq!((b.hit_mod, b.grants_rule.as_ref()), (1, ""));
+            } else {
+                assert_eq!(b.grants_rule.as_ref(), grant);
+            }
         }
     }
+    check_exchange(&st, state, &statics, mark, skirmish);
+    let card = crate::sim::pick_card(&statics, &st, &id, if skirmish { 3 } else { 1 }).unwrap();
+    assert_eq!(card.title, mark);
+    assert!(card.text.contains(if skirmish { "up to 3 enemy units" } else { "1 enemy unit" }), "{}", card.text);
+    assert!(card.text.contains(&format!("friendly units get {grant} against")), "{}", card.text);
+}
+
+/// Read what the attack actually gets, then spend the record on c alone.
+fn check_exchange(before: &State, mut state: State, statics: &[UnitStatic], mark: &str, skirmish: bool) {
+    let c = state.roster.keys.iter().position(|k| k == "c").unwrap();
+    let melee = mark == "Precision Fighting Mark";
+    match mark {
+        "Precision Fighting Mark" => {
+            let row = crate::activation::delta_of(before, &state).into_iter().find(|r| r.key == "c").unwrap();
+            assert!(row.marks_left.is_empty(), "a numeric bonus must not also land as a named grant");
+            assert_eq!(row.beat_buffs_left.len(), 1);
+            let b = &row.beat_buffs_left[0];
+            assert_eq!((b.hit_mod, b.beneficiary.as_str(), b.scope.as_str()), (1, "attackers", "melee"));
+            assert_eq!(ctx_live(Ctx::default(), statics, &state, c, false, EPOCH).vs_hit_mod, 0);
+            spend_exchange_wounded(&mut state, 0, c, false, false, false, EPOCH);
+            assert_eq!(ctx_live(Ctx::default(), statics, &state, c, true, EPOCH).vs_hit_mod, 1);
+        }
+        "Increased Shooting Range Mark" => assert_eq!(ctx_live(Ctx::default(), statics, &state, c, false, EPOCH).range_mark_in, 6.0),
+        "Quick Shot Mark" => assert!(crate::sim::quick_shot_marked(&state, 0, c, EPOCH)),
+        "Bane Mark" => assert!(ctx_live_vs(Ctx::default(), statics, &state, 0, c, false, EPOCH).bane_mark_grant),
+        _ => return,
+    }
+    spend_exchange_wounded(&mut state, 0, c, melee, false, false, EPOCH);
+    assert!(state.buffs[c].is_empty(), "{mark} spent on c");
+    for row in crate::activation::delta_of(before, &state).iter().filter(|r| r.key == "c") {
+        assert!(row.marks_left.is_empty() && row.beat_buffs_left.is_empty(), "{mark} must stay spent");
+    }
+    assert_eq!(state.buffs.iter().map(Vec::len).sum::<usize>(), if skirmish { 2 } else { 0 });
 }
 
 macro_rules! mark_case {
@@ -141,6 +178,21 @@ mark_case!(gff_surge, "gff", "security_forces", "Surge Mark");
 mark_case!(gff_slayer, "gff", "worker_unions", "Slayer Mark");
 mark_case!(aofs_slayer, "aofs", "hidden_syndicates", "Slayer Mark");
 mark_case!(aofs_relentless, "aofs", "merchant_unions", "Relentless Mark");
+
+mark_case!(gf_bane, "gf", "saurian_starhosts", "Bane Mark");
+mark_case!(aof_bane, "aof", "ghostly_undead", "Bane Mark");
+mark_case!(gff_bane, "gff", "psycho_cults", "Bane Mark");
+mark_case!(gf_range, "gf", "eternal_dynasty", "Increased Shooting Range Mark");
+mark_case!(aof_range, "aof", "duchies_of_vinci", "Increased Shooting Range Mark");
+mark_case!(gff_range, "gff", "mega_corps", "Increased Shooting Range Mark");
+mark_case!(gf_precision, "gf", "dark_elf_raiders", "Precision Fighting Mark");
+mark_case!(aof_precision, "aof", "human_empire", "Precision Fighting Mark");
+mark_case!(aofs_precision, "aofs", "human_empire", "Precision Fighting Mark");
+mark_case!(aofs_precision_hunters, "aofs", "treasure_hunters", "Precision Fighting Mark");
+mark_case!(gf_quick, "gf", "daemons_of_lust", "Quick Shot Mark");
+mark_case!(aof_quick, "aof", "daemons_of_lust", "Quick Shot Mark");
+mark_case!(aof_quick_elves, "aof", "wood_elves", "Quick Shot Mark");
+mark_case!(aofs_quick, "aofs", "hired_guards", "Quick Shot Mark");
 
 // An attack spends the first Mark. Read the placements in order, before consumption.
 fn marked(lines: impl Iterator<Item = String>) -> Vec<String> {

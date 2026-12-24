@@ -139,8 +139,16 @@ func _mark_enemy(rule: String, faction: String, melee: bool, spent := false) -> 
 	assert_int(records.size()).is_equal(0 if spent else 1)
 	if records.size() == 1:
 		assert_str(records[0].beneficiary).is_equal("attackers")
-		var grant := "AP(+1) when shooting" if rule == "Piercing Shooting Mark" else rule.trim_suffix(" Mark")
-		assert_str(records[0].grants_rule).is_equal(grant)
+		match rule:
+			"Precision Fighting Mark":
+				assert_int(int(records[0].get("hit_mod", 0))).is_equal(1)
+				assert_str(records[0].scope).is_equal("melee")
+			"Increased Shooting Range Mark":
+				assert_str(records[0].grants_rule).is_equal('+6" shooting range')
+			"Piercing Shooting Mark":
+				assert_str(records[0].grants_rule).is_equal("AP(+1) when shooting")
+			_:
+				assert_str(records[0].grants_rule).is_equal(rule.trim_suffix(" Mark"))
 	assert_array(SoloHarness.spell_mods_of(_main, attacked)).is_empty()
 	var placed := _lines.find_custom(func(l: String) -> bool: return l.contains(rule) and l.contains("marks " + chosen))
 	assert_int(placed).is_greater_equal(0)
@@ -160,6 +168,41 @@ func test_fighter_mark_keeps_an_enemy_outside_the_melee(
 		do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
 	await _mark_enemy("Unpredictable Fighter Mark", "alien_hives", true)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_bane_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Bane Mark", "saurian_starhosts", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_range_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Increased Shooting Range Mark", "eternal_dynasty", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_precision_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Precision Fighting Mark", "dark_elf_raiders", true)
+
+
+@warning_ignore("unused_parameter")
+func test_charge_spends_precision_mark_without_landing_a_second_copy(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Precision Fighting Mark", "dark_elf_raiders", true, true)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_quick_shot_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Quick Shot Mark", "daemons_of_lust", false)
 
 
 @warning_ignore("unused_parameter")
