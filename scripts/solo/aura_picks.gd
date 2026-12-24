@@ -215,24 +215,35 @@ static func live_rules(u: GameUnit, rules: Array) -> Array:
 	return _joined_read(u, _picked_rules(u, rules), true).rules
 
 
-## The rules of `u` as its list names them, without those that are gone with their aura's last bearer: for the readers that ask
+## The rules of `u` as its list names them, without those that are gone (`gone_rules`): for the readers that ask
 ## for a rule by its printed name.
-static func kept_rules(u: GameUnit) -> Array:
+static func kept_rules(u: GameUnit, say := true) -> Array:
 	var rules := u.get_special_rules()
-	var gone: Array = _joined_read(u, rules, true).lost
+	var gone: Array = _joined_read(u, rules, say).lost
 	return rules if gone.is_empty() else rules.filter(func(r: Variant) -> bool: return not gone.has(r))
 
 
-## The rules the items of `u` give, without an aura whose last carrier has fallen.
+## Whether `u` has `rule` now: its list names it, and neither the aura's bearer nor the model that carried it is gone.
+## `say` = false for a card or a menu: a look logs nothing.
+static func has_rule(u: GameUnit, rule: String, say := true) -> bool:
+	return u.has_special_rule(rule) and kept_rules(u, say).any(func(r: Variant) -> bool:
+		return GameUnit.rule_name_matches(str(r.get("name", "")) if r is Dictionary else str(r), rule))
+
+
+## The rules the items of `u` give, without those whose last carrier has fallen.
 static func item_rules(u: GameUnit) -> Array:
 	var gone := gone_rules(u)
+	return _item_names(u).filter(func(rule: String) -> bool: return not gone.has(rule))
+
+
+static func _item_names(u: GameUnit) -> Array:
 	var out := []
 	for names in (u.unit_properties.get("item_grants", {}) as Dictionary).values():
 		out.append_array(Array(names).map(func(rule: Variant) -> String: return str(rule)))
-	return out.filter(func(rule: String) -> bool: return not gone.has(rule))
+	return out
 
 
-## The rules of `u` that are gone with an aura's last bearer, a fallen carrier's aura among them: what the unit card leaves out.
+## The rules of `u` that are gone with an aura's last bearer or with the models that carried their item: what the unit card leaves out.
 ## Logs nothing.
 static func gone_rules(u: GameUnit) -> Array:
 	return _joined_read(u, u.get_special_rules(), false).lost
@@ -241,8 +252,9 @@ static func gone_rules(u: GameUnit) -> Array:
 static func _joined_read(u: GameUnit, rules: Array, say: bool) -> Dictionary:
 	var host: GameUnit = u.get_attached_to() if u != null and u.is_attached() else u
 	var granted: Variant = u.unit_properties.get("aura_granted", []) if u != null else []
+	var items: Dictionary = u.unit_properties.get("item_grants", {}) if u != null else {}
 	# While a save loads the joined units are still ids: nobody has fallen yet.
-	if u == null or (granted.is_empty() and host.get_attached_heroes().is_empty()) \
+	if u == null or (granted.is_empty() and items.is_empty() and host.get_attached_heroes().is_empty()) \
 			or ([u.unit_properties.get("attached_to")] + u.get_attached_heroes()).any(func(x: Variant) -> bool: return x is String and x != ""):
 		return {"rules": rules, "lost": []}
 	var read: Dictionary = CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u), RulesRegistry.faction_of_unit(u),
@@ -250,6 +262,7 @@ static func _joined_read(u: GameUnit, rules: Array, say: bool) -> Dictionary:
 	# A fallen squad is asked for its living Hero. Counted here: `SoloController.unit_gone` reads the rules, so it would come back here.
 	if say and ([u] + u.get_attached_heroes()).any(func(m: GameUnit) -> bool: return m.get_alive_count() > 0):
 		_report(host, granted, read.lost)
+		_report(u, _item_names(u).filter(func(r: String) -> bool: return not r.ends_with(" Aura") and not granted.has(r)), read.lost, "the model that carried it")
 	return read
 
 
@@ -280,14 +293,14 @@ static func _picked_rules(u: GameUnit, rules: Array) -> Array:
 
 
 ## Says each of `u`'s `lent` rules once when it is lost, and again when a bearer stood up in between and fell once more.
-static func _report(u: GameUnit, lent: Array, lost: Array) -> void:
+static func _report(u: GameUnit, lent: Array, lost: Array, giver := "the aura's bearer") -> void:
 	for r in lent:
 		var key := "%s|%s" % [u.unit_id, r]
 		if not lost.has(r):
 			_said.erase(key)
 		elif not _said.has(key):
 			_said[key] = true
-			_say("%s loses %s - the aura's bearer has fallen" % [u.get_name(), str(r).trim_suffix(MARK)])
+			_say("%s loses %s - %s has fallen" % [u.get_name(), str(r).trim_suffix(MARK), giver])
 
 
 ## Before a reserve unit arrives: settle every fallen aura's picks while the arriving pick is still off the table.

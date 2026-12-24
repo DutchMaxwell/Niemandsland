@@ -217,8 +217,7 @@ static func unit_rule_active(unit: GameUnit, rule_name: String) -> bool:
 	if unit == null:
 		return false
 	# Keep the loader lazy. Unprinted rules never register a book or fold an unknown system.
-	var printed := unit.has_special_rule(rule_name) \
-		and AuraPicks.kept_rules(unit).any(func(r: Variant) -> bool: return GameUnit.rule_name_matches(str(r.get("name", "")) if r is Dictionary else str(r), rule_name))
+	var printed := AuraPicks.has_rule(unit, rule_name)
 	var missing := printed and map_for(system_of_unit(unit)).is_empty()
 	var registered := printed and not missing and has_primitive(system_of_unit(unit), faction_of_unit(unit), rule_name)
 	return CoreActivation.rules_core().printed_rule_active(printed, missing, registered)

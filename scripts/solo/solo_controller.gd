@@ -3407,7 +3407,7 @@ static func _caster_rule_active(gu: GameUnit) -> bool:
 		return false
 	var system := RulesRegistry.system_of_unit(gu)
 	var faction := RulesRegistry.faction_of_unit(gu)
-	return CoreActivation.rules_core().caster_rule_active(gu.has_special_rule("Caster"), gu.has_special_rule("Caster Group"),
+	return CoreActivation.rules_core().caster_rule_active(AuraPicks.has_rule(gu, "Caster"), AuraPicks.has_rule(gu, "Caster Group"),
 		RulesRegistry.map_for(system).is_empty(), RulesRegistry.has_primitive(system, faction, "Caster"),
 		RulesRegistry.has_primitive(system, faction, "Caster Group"))
 
@@ -4888,7 +4888,7 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
 			"reserve": off_field(u), "attached": u.is_attached(), "shaken": u.is_shaken,
 			"of": (u.get_attached_to() if u.is_attached() else u).get_instance_id()}
-		if u.has_special_rule("Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
+		if AuraPicks.has_rule(u, "Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
 			row.conduit_in = float(RulesRegistry.unit_param(u, "Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN))
 			row.steady = bool(RulesRegistry.unit_param(u, "Spell Conduit", "requires_not_shaken", true))
 		rows.append(row)
@@ -5156,7 +5156,7 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 			var member := m as GameUnit
 			if member == null:
 				continue
-			var is_battery: bool = member.has_special_rule("Spell Accumulator") \
+			var is_battery: bool = AuraPicks.has_rule(member, "Spell Accumulator") \
 					or not RulesRegistry.unit_rules_of_primitive(member, "Spell Accumulator").is_empty()
 			var id := member.get_instance_id()
 			var at: GameUnit = member if member.models.size() > 0 else host

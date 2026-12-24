@@ -677,7 +677,7 @@ static func _spotter_member_of(game_unit: GameUnit) -> GameUnit:
 		var mu := m as GameUnit
 		if mu == null or mu.get_alive_count() <= 0:
 			continue
-		if mu.has_special_rule("Precision Spotter") \
+		if AuraPicks.has_rule(mu, "Precision Spotter", false) \
 				or not RulesRegistry.unit_rules_of_primitive(mu, "Precision Spotter").is_empty():
 			return mu
 	return null

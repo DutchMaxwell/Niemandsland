@@ -2837,7 +2837,7 @@ static func carries_beat(unit: GameUnit) -> bool:
 	for u in [unit] + unit.get_attached_heroes():
 		var gu := u as GameUnit
 		if gu != null and gu.get_alive_count() > 0 \
-				and (CoreSlice.carries(gu, BEAT_PRIMITIVES) or gu.has_special_rule("Precision Spotter")):
+				and (CoreSlice.carries(gu, BEAT_PRIMITIVES) or AuraPicks.has_rule(gu, "Precision Spotter")):
 			return true
 	return false
 
@@ -2852,7 +2852,7 @@ static func hold_beats(main, unit: GameUnit, reason: String, prims: Array = BEAT
 		if gu == null or gu.get_alive_count() <= 0:
 			continue
 		var own: Array = CoreSlice.rules_of(gu, prims)
-		if prims.has("Precision Spotter") and gu.has_special_rule("Precision Spotter"):
+		if prims.has("Precision Spotter") and AuraPicks.has_rule(gu, "Precision Spotter"):
 			own.append("Precision Spotter")
 		for n in own:
 			if not names.has(n):

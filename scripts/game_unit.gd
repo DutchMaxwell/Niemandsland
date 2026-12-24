@@ -375,7 +375,7 @@ func reset_to_import_state() -> void:
 func is_caster() -> bool:
 	# NML-216 wave B: Caster Group makes the unit a caster too ("pick one model with this
 	# rule to have Caster(X)" — in our unit-level token model the unit carries the pool).
-	return has_special_rule("Caster") or has_special_rule("Caster Group")
+	return AuraPicks.has_rule(self, "Caster", false) or AuraPicks.has_rule(self, "Caster Group", false)
 
 
 ## The rules core's answer for this unit's spell tokens (`NmlCore.caster_tokens`, Caster(X) / Caster Group / Spell
