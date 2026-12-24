@@ -51,12 +51,34 @@ fn spell_drain_picks_before_attacking_also_on_a_hold() {
     assert!(shot.log.iter().any(|l| l.starts_with("Spell Drain:")), "no drain without a shot at the enemy: {:?}", shot.log);
 }
 
+/// Versatile Warrior Buff lends Versatile Warrior, whose pick pays against the closest valid target.
 #[test]
-fn the_core_writes_the_card_of_spell_drain() {
+fn a_lent_versatile_warrior_pays_on_the_closest_target() {
+    let (mut st, statics) = buff_line();
+    st.buffs[0].push(crate::mods::LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+        grants_rule: "Versatile Attack".into(), scope: "".into(), model: false, attackers: false, once: true, game: false,
+        name: "Versatile Warrior Buff".into(),
+    });
+    let closest = |epoch| ctx_live(Ctx::default(), &statics, &st, 0, false, epoch).versatile_closest;
+    assert!(closest(CURRENT_RULES_EPOCH), "closest valid target from 199");
+    assert!(!closest(CURRENT_RULES_EPOCH - 1), "below 199 as recorded");
+}
+
+#[test]
+fn the_core_writes_the_cards_of_spell_drain_and_piercing_target() {
     let (st, mut statics) = buff_line();
     statics[0].utility_buffs = vec![UtilityBuff { range_in: 18.0, target: "enemy".into(), spell_token_drain: 2, ..ub("Spell Drain") }];
     assert_eq!(pick_card(&statics, &st, "tag_target:a:Spell Drain", 2).expect("a card").text,
         "{unit}'s Spell Drain: check up to 2 enemy models, each takes a Morale test, on a fail its caster loses 2 spell tokens.");
+    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, ..Seams::default() };
+    let (mut tagger_st, tagger) = super::tag_line("Piercing Target", 2, 18.0);
+    assert_eq!(crate::sim::open_pick_ids(&tagger, &tagger_st, 0, seams), vec!["tag_target:a".to_string()]);
+    let text = |st: &State, max| pick_card(&tagger, st, "tag_target:a", max).expect("a card").text;
+    assert_eq!(text(&tagger_st, 2), "{unit}'s Piercing Target: check up to 2 enemies (1 token each):");
+    assert_eq!(text(&tagger_st, 1), "{unit}'s Piercing Target: check 1 enemy (1 token):");
+    tagger_st.piercing_tag_used[0] = true;
+    assert!(crate::sim::open_pick_ids(&tagger, &tagger_st, 0, seams).is_empty());
 }
 
 /// "a" drains (18"); the enemy "b" (no caster) stands at `host_at`" with its joined Hero "bh", a caster with 3 tokens, at
@@ -217,4 +239,37 @@ fn an_automatic_mark_takes_the_first_legal_group_of_a_split_volley() {
         &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap().1;
     let line = shot.log.iter().find(|l| l.starts_with("Piercing Shooting Mark: a marks")).cloned().unwrap_or_default();
     assert!(line.contains("marks bh "), "{line}");
+}
+
+/// One line says the whole drain, where the table reads it: the rule, the target, who chose, and what happened.
+#[test]
+fn one_line_names_the_drain_its_target_and_who_chose() {
+    use crate::activation::{step_activation, ActStep, Input};
+    let (mut st, mut statics) = buff_line();
+    statics[0].utility_buffs = bearer_of("aof", "beastmen", "Spell Drain").utility_buffs;
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    st.positions[3] = vec![[14.0 * IN2M, 0.0, 6.0 * IN2M]];
+    Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+    (st.wounds[3], st.alive[3]) = (vec![1], 1);
+    (statics[3].is_caster, st.casts[3]) = (true, 3);
+    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, ..Seams::default() };
+    let board = crate::terrain::Terrain::default();
+    let said = |answer: Option<&str>| {
+        let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+        t.extend(answer.map(|o| Input::Choice { id: format!("tag_target:{}:Spell Drain", "a"), option: o.into() }));
+        for _ in 0..20 {
+            match step_activation(&statics, &st, "a", &board, seams, &t, false) {
+                ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![1; faces])),
+                ActStep::Done { lines, .. } => {
+                    return lines.into_iter().filter(|l| l.text.starts_with("Spell Drain")).map(|l| l.text).collect::<Vec<_>>();
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        panic!("no end in 20 steps")
+    };
+    assert_eq!(said(Some("bh")), ["Spell Drain: a picks bh (picked by the owner) — bh loses 2 spell tokens"]);
+    assert_eq!(said(Some("auto")), ["Spell Drain: a picks bh (automatic) — bh loses 2 spell tokens"]);
+    assert_eq!(said(None), ["Spell Drain: a picks bh — bh loses 2 spell tokens"]);
 }

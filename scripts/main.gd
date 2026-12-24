@@ -3549,10 +3549,14 @@ func _hotseat_round() -> Dictionary:
 	if opr_army_manager != null:
 		for u in opr_army_manager.get_all_game_units():
 			if u != null:
+				var host := u.get_attached_to() as GameUnit
+				var ride: GameUnit = opr_army_manager.transport_of(u)
 				rows.append(unit_owner_slot(u.unit_properties))
 				rows.append(int(u.is_activated))
 				rows.append(u.get_alive_count())
+				rows.append(host.get_alive_count() if host != null else -1)
 				rows.append(int(SoloController.unit_in_reserve(u)))
+				rows.append(int(SoloController.unit_in_reserve(ride)) if ride != null else -1)
 	return CoreActivation.rules_core().hotseat_round(rows)
 
 
@@ -9000,20 +9004,17 @@ func _solo_log_rule_inventory(player_id: int, human := false) -> void:
 
 
 func _solo_rule_inventory_for(player_id: int) -> Dictionary:
-	var names: Array = []
-	var first_unit: GameUnit = null
+	var inv := {"resolved": {}, "decision": {}, "unknown": {}}
 	for u in opr_army_manager.get_game_units_for_player(player_id):
 		var gu := u as GameUnit
 		if gu == null:
 			continue
-		if first_unit == null:
-			first_unit = gu
-		names.append_array(_solo_rules_without_items(gu.get_special_rules(), gu.unit_properties.get("item_grants", {})))
-		for w in _solo_all_weapons(gu):
-			if w is Object and (w as Object).get("special_rules") != null:
-				names.append_array((w as Object).special_rules)
-	var inv := SoloController.classify_rule_inventory(names,
-		_solo_modeled_rules_for(first_unit), _solo_decision_rules_for(first_unit))
+		var names := _solo_carried_rules(gu)
+		var played: Array = names.filter(_solo_plays_rule(gu)).map(func(r) -> String: return RulesRegistry.base_rule_name(str(r)))
+		var part := SoloController.classify_rule_inventory(names, played, _solo_decision_rules_for(gu))
+		for group: String in part:
+			for n in part[group]:
+				inv[group][n] = int(inv[group].get(n, 0)) + int(part[group][n])
 	var by_hand: Array = (inv["unknown"] as Dictionary).keys()
 	by_hand.sort()
 	return {"resolved": _solo_inventory_list(inv["resolved"]),
@@ -9102,10 +9103,28 @@ static func _solo_rules_without_items(rules: Array, item_grants: Variant) -> Arr
 func _solo_log_unmodeled_rules(unit: GameUnit) -> void:
 	if unit == null or battle_log == null:
 		return
-	var rules: Array = _solo_rules_without_items(unit.get_special_rules(), unit.unit_properties.get("item_grants", {}))
+	var plays := _solo_plays_rule(unit)
+	for r in _solo_carried_rules(unit):
+		var rule_name := RulesRegistry.base_rule_name(str(r))
+		if rule_name.is_empty() or _solo_unmodeled_logged.has(rule_name):
+			continue
+		_solo_unmodeled_logged[rule_name] = true
+		if not plays.call(r):
+			battle_log.log_event(BattleLog.Category.GENERAL, "Note: \"%s\" is not automated in solo — apply it manually" % rule_name, true)
+
+
+## The rules of `unit` and of its weapons as they are written there, an item replaced by the rules it grants.
+func _solo_carried_rules(unit: GameUnit) -> Array:
+	var rules := _solo_rules_without_items(unit.get_special_rules(), unit.unit_properties.get("item_grants", {}))
 	for w in _solo_all_weapons(unit):
 		if w is Object and (w as Object).get("special_rules") != null:
 			rules.append_array((w as Object).special_rules)
+	return rules
+
+
+## Does the table or the core play a rule that `unit` carries? The answer is a question to put to each of its rules. The note
+## in the log and the start card both ask here, so they cannot tell the player different things.
+func _solo_plays_rule(unit: GameUnit) -> Callable:
 	var modeled_tokens: Array = _solo_modeled_rules_for(unit)   # system-scoped (wave 5), const fallback
 	# NML-1112: an EXACT name (or its rated / "(spell)" form), never a prefix — "Fearsome X" is not "Fear".
 	var is_modeled := func(n: String) -> bool: return modeled_tokens.any(func(k) -> bool: return GameUnit.rule_name_matches(n, str(k)))
@@ -9115,17 +9134,12 @@ func _solo_log_unmodeled_rules(unit: GameUnit) -> void:
 	var core_grants: PackedStringArray = CoreActivation.rules_core().play_time_grants()
 	var system := RulesRegistry.system_of_unit(unit)
 	var faction := RulesRegistry.faction_of_unit(unit)
-	for r in rules:
+	return func(r) -> bool:
 		var rule_name := RulesRegistry.base_rule_name(str(r))
-		if rule_name.is_empty() or _solo_unmodeled_logged.has(rule_name):
-			continue
-		var modeled: bool = is_modeled.call(rule_name) or (granted_by.get(rule_name, []) as Array).any(
+		return is_modeled.call(rule_name) or (granted_by.get(rule_name, []) as Array).any(
 			func(c) -> bool: return is_modeled.call(str(c))) or (str(r).ends_with(SOLO_SPELL_GRANT_SUFFIX)
 			and core_grants.has(str(r).trim_suffix(SOLO_SPELL_GRANT_SUFFIX).strip_edges())) \
 			or not str(CoreActivation.rules_core().picked_aura_grant_read(system, faction, str(r), AiActRecorder.rules_epoch)).is_empty()
-		_solo_unmodeled_logged[rule_name] = true
-		if not modeled:
-			battle_log.log_event(BattleLog.Category.GENERAL, "Note: \"%s\" is not automated in solo — apply it manually" % rule_name, true)
 
 
 ## Rules 3.6: "4", or "4 (Fear: 1, self-inflicted: 2)" for what sits on top of the `struck` wounds the enemy dealt.
@@ -12384,9 +12398,9 @@ func _solo_reset_all_fatigue() -> void:
 
 
 ## #172 — the owner clicks their wounds onto their own models; RMB or the strip button ends the list. Returns the count
-## not clicked (0 when every wound was clicked). P4.D-24: the core lands the wounds; `NmlCore.wound_alloc_options` decides
-## the open wound budget, legal next slots, hero-last refusal and kill-pip status after each partial pick. A click wounds
-## nothing - it appends the model's slot index to `collect` and previews a pip on this screen. `wounds` 0 = unknown.
+## not clicked (0 when every wound asked for was clicked; the ask is capped at the wounds the unit has left). P4.D-24:
+## the core lands the wounds; `NmlCore.wound_alloc_options` decides the open budget, legal next slots, hero-last refusal
+## and kill-pip status. A click wounds nothing - it appends the slot to `collect`, previews a pip. `wounds` 0 = unknown.
 func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array) -> int:
 	var alive: Array = target.get_alive_models_with_attached()
 	var cap: Dictionary = _solo_capture_for_morale(target)
@@ -12406,15 +12420,15 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
 	var open := wounds <= 0
-	var left := int(opts["total_remaining"]) if open else wounds
+	var left := int(opts["total_remaining"]) if open else mini(wounds, int(opts["total_remaining"]))
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: allocate %s — CLICK a model per wound; right-click auto-allocates the rest" % [
-			target.get_name(), count.call(wounds)], false)
-	_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(wounds), target.get_name()],
+			target.get_name(), count.call(left)], false)
+	_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
 		"Auto-allocate the rest", func() -> void: skipped.append(true))
-	while left > 0:
+	while left > 0 and not (opts["legal"] as PackedInt64Array).is_empty():
 		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			if not is_inside_tree(): break
 			await get_tree().process_frame
@@ -12450,7 +12464,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 		if opts.is_empty():
 			push_error("NmlCore.wound_alloc_options refused %s: %s" % [target.get_name(), str(core.last_error())])
 			break
-		if left > 0:
+		if left > 0 and not (opts["legal"] as PackedInt64Array).is_empty():
 			_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
 				"Auto-allocate the rest", func() -> void: skipped.append(true))
 	core.release(h)

@@ -12,7 +12,7 @@ use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
-use crate::sim::{band_parts, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
+use crate::sim::{band_parts, standing_member, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
 use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -464,6 +464,23 @@ pub fn simulation_bands(raw: crate::state::Bands, bonus: f64) -> Option<[f64; 3]
     add_band_bonus([raw.advance, raw.rush, raw.charge.unwrap_or(raw.rush)], bonus)
 }
 
+/// The bands `[advance, rush, charge]` (inches) a unit of `system` / `faction` with `rules` is captured with: the fold of the
+/// table's `move_bands_for_props` and `sim_move_bands`, for a caller without a table (self-play's list import). No spell, no
+/// placement and no board, so Ethereal and Grounded Speed give what they give there.
+pub fn captured_move_bands(reg: &mut crate::rules::Registries, system: &str, faction: &str, rules: &[String], rules_epoch: u32) -> [f64; 3] {
+    let names: Vec<String> = rules.iter()
+        .map(|r| crate::rules::movement_rule_base_name(&crate::unit::move_rule_read(reg, system, faction, r, rules_epoch)).to_string()).collect();
+    let map = reg.rules_for(system);
+    let row = |name: &str| map.lookup(faction, name).cloned().unwrap_or_default();
+    let owned = |list: Vec<&str>| list.into_iter().map(str::to_owned).collect();
+    let (delta, consumed, applied) = map.printed_movement(&names);
+    let printed = PrintedMovement { delta, consumed: owned(consumed), applied: owned(applied) };
+    let bands = registry_move_bands(printed, names.iter().map(|n| (n.clone(), row(n))), -1, 0, rules_epoch, [0, 0], |_| None).bands;
+    let musician = crate::unit::musician_move_bonus_in(rules, map.empty, &row("Musician"));
+    let raw = bands.map(|b| b as f64);
+    add_band_bonus(raw, musician).unwrap_or(raw)
+}
+
 /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
 /// `scripts/movement_range_controller.gd:220-226`, `NmlCore.fold_move_bands`): the active spell movement offsets join the
 /// printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is added BEFORE the
@@ -569,6 +586,7 @@ pub struct ActBands {
 pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: impl Into<Option<usize>>, bounding_in: f64, feat: [f64; 2], vr_in: f64,
     seams: Seams, terrain: &Terrain) -> ActBands {
     let ti = ti.into();
+    let si = standing_member(state, si, seams).unwrap_or(si);
     let us = &statics[state.roster.profile[si]];
     let part = |k: i64| BandParts {
         feat: if k == ADVANCE { feat[0] } else { feat[1] },
@@ -653,6 +671,13 @@ pub fn stand_after_exit(state: &State, unit: &str, mut remaining: &[[f64; 3]], s
         let (places, rest) = remaining.split_at_checked(state.model_slots(u))?;
         after.positions[u] = places.to_vec();
         remaining = rest;
+    }
+    // Leaving a transport is the unit's Advance for the round (`moved_round` and `act_moved_round`, both sides), stamped
+    // before the sight is measured again.
+    let chain: Vec<usize> = std::iter::once(si).chain(after.attached[si].iter().copied()).collect();
+    for u in chain {
+        after.moved_round[u] = after.round;
+        after.act_moved_round[u] = after.round;
     }
     // The table stamped both directions false while aboard. The exiting models can also block other shots.
     let zones = crate::sight::zones_of_with_at(terrain, seams.shelf_sight, seams.rules_epoch);
@@ -954,6 +979,7 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
+    let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
             return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
@@ -1067,7 +1093,9 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
     // Teleport / Ethereal (army book): once per activation, before attacking, the unit is PLACED within the rule's reach of
     // where it stands - a placement, not a walk. The table pays it before the core call (`teleport_used`), so a trail ends
     // where the walk ended and the hop on to the placed model is held to the reach, never to the move allowance.
-    let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| state.teleport_used[si])
+    // The table notes it on the unit, also where the Hero alone is left.
+    let hopped = state.teleport_used[si] || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
+    let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
     let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(state, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,
@@ -1378,7 +1406,8 @@ const SPOT_MARKERS: &str = "spot_markers:";
 /// refuses any other); no answer spots the nearest (the AI's rule).
 const SPOT_TARGET: &str = "spot_target:";
 /// The owner's Precision Tag target (`tag_target:<bearer>`, a free answer: one enemy key to stack X tokens, or at 3.6+ 2..=X
-/// comma-separated enemy keys to spread 1 token each); no answer keeps the automatic `tag_picks` rule (AI and recorded games).
+/// comma-separated enemy keys to spread 1 token each); `auto` (the card's Automatic) or no answer keeps the automatic
+/// `tag_picks` rule (AI and recorded games).
 const TAG_TARGET: &str = "tag_target:";
 /// E-24: the ids of the defender's strike-back choice (`strike_back:<charger>:<defender>`, options `strike` / `hold`) start with this.
 const STRIKE_BACK: &str = "strike_back:";
@@ -2305,6 +2334,10 @@ fn marks_left(before: &[LiveMod], after: &State, u: usize) -> Vec<(String, Strin
     let mut out = Vec::new();
     let all_scopes = rule_on(after.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     for r in after.buffs[u].iter().filter(|r| r.attackers && r.once && (all_scopes || &*r.scope == "melee")) {
+        // A numeric Mark reaches the table with its hit modifier in beat_buffs_left, once.
+        if all_scopes && r.hit_mod != 0 && after.beat_buffs.iter().any(|(i, b, spent)| *i == u && !spent && b == r) {
+            continue;
+        }
         match known.iter().position(|b| *b == r) {
             Some(i) => {
                 known.remove(i);
@@ -5611,6 +5644,25 @@ mod tests {
         let stood = stand(&near, 199).expect("the core takes the spots");
         assert_eq!(far(&stood), (false, near.clone()), "and both stay where they are");
         assert!(stand(&near, 198).is_none() && stand(&near[1..], 199).is_none());
+    }
+
+    /// Leaving a transport is the unit's Advance (army books 3.6.1, Transport): the open activation's state takes the exit's
+    /// `moved_round` and `act_moved_round` for the unit and its joined Hero, so a later cast keeps them and Melee Shrouding ends.
+    #[test]
+    fn after_the_exit_the_board_stamps_the_unit_and_its_hero_as_moved_this_round() {
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        st.round = 2;
+        st.shroud = vec![Some([2.0, 6.0]), None, None, None];
+        statics[0].melee_shroud_unmoved = true;
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+        (st.positions[0], st.positions[1]) = (vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.0]], vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.1]]);
+        let near = [st.positions[0].clone(), vec![[0.0, 0.0, -2.0 * INCHES_TO_METERS]]].concat();
+        assert_eq!(crate::gate::melee_shroud_charge_in(12.0, &st, &statics, 0), 10.0, "unmoved: the cut stands");
+        let stood = stand_after_exit(&st, "a", &near, seams(), &Terrain::default()).expect("the core takes the spots");
+        assert_eq!((stood.moved_round[0], stood.act_moved_round[0]), (2, 2), "the unit moved on its exit");
+        assert_eq!((stood.moved_round[1], stood.act_moved_round[1]), (2, 2), "and its joined Hero moved with it");
+        assert_eq!((stood.moved_round[2], stood.act_moved_round[2]), (-1, -1), "another unit keeps no stamp");
+        assert_eq!(crate::gate::melee_shroud_charge_in(12.0, &stood, &statics, 0), 12.0, "moved this round: no cut");
     }
 
     /// GF v3.6.1 p.2 Caster(X), "once (next time the effect would apply)": the move used the speed spell cast before it, so the same

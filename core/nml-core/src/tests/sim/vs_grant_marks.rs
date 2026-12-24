@@ -108,7 +108,7 @@ fn mark_line(rule: &str, faction: &str, epoch: u32) -> (State, Vec<UnitStatic>) 
 }
 
 /// Relentless Mark (gf human_defense_force, `grants_rule: "Relentless"`,
-/// vs_target): the attack seam places the mark, the once-grant pays +1 hit
+/// vs_target): the bearer places the mark before shooting, the once-grant pays +1 hit
 /// per unmodified 6 PAST the 9" long-range gate (12" here) — seed 9's eight
 /// faces carry two 6s, so the marked volley out-hits the spent one by exactly
 /// 2 — and the rule-less control pays nothing anywhere.
@@ -118,13 +118,14 @@ fn relentless_mark_pays_the_extra_six_hits_once_against_the_marked_target() {
     let e = CURRENT_RULES_EPOCH;
     let stamp = mark_carrier("Relentless Mark", "human_defense_force", e);
     assert_eq!(stamp.utility_buffs.len(), 1, "the mark reads as the vs_target Utility Buff");
-    assert!(stamp.utility_buffs[0].vs_target, "the mark rides the attack seam");
+    assert!(stamp.utility_buffs[0].vs_target, "the mark benefits attackers");
     assert_eq!(stamp.utility_buffs[0].grants_rule, "Relentless", "the entry's grants_rule");
 
-    let (st, statics) = mark_line("Relentless Mark", "human_defense_force", e);
+    let (st, mut statics) = mark_line("Relentless Mark", "human_defense_force", e);
     let action = buff_action(Some("b"));
     let (next1, r1) = run_marks_epoch(&st, &statics, &action, 9, e);
-    assert_eq!(next1.vs_mark_round[0], st.round, "the attack seam placed the mark");
+    assert!(r1.log.iter().any(|l| l.starts_with("Relentless Mark: ")), "{:?}", r1.log);
+    assert!(next1.buffs[2].is_empty(), "the exchange spends the Mark");
     let sixes = r1
         .rolls
         .first()
@@ -135,7 +136,9 @@ fn relentless_mark_pays_the_extra_six_hits_once_against_the_marked_target() {
         .count() as i64;
     assert!(sixes >= 1, "fixture guard: the eight attack faces carry an unmodified 6");
     let v1 = defense_count(&r1);
-    let (next2, r2) = run_marks_epoch(&next1, &statics, &action, 9, e);
+    // The second activation must measure the spent grant without placing a fresh Mark.
+    statics[0].utility_buffs.clear();
+    let (_, r2) = run_marks_epoch(&next1, &statics, &action, 9, e);
     let v2 = defense_count(&r2);
     assert_eq!(
         v1 - v2, sixes,
@@ -143,10 +146,6 @@ fn relentless_mark_pays_the_extra_six_hits_once_against_the_marked_target() {
         v1, v2
     );
     assert!(v2 >= 1, "the spent volley still rolls its plain hits");
-    assert_eq!(
-        next2.vs_mark_round[0], next1.vs_mark_round[0],
-        "once per round: the mark does not re-place"
-    );
 
     // The unmarked control: without the rule the same seed rolls no bonus at
     // all, in either volley.
@@ -172,17 +171,20 @@ fn rending_mark_saves_the_marked_target_sixes_at_ap4_once() {
     let e = CURRENT_RULES_EPOCH;
     let stamp = mark_carrier("Rending Mark", "orc_marauders", e);
     assert_eq!(stamp.utility_buffs.len(), 1, "the mark reads as the vs_target Utility Buff");
-    assert!(stamp.utility_buffs[0].vs_target, "the mark rides the attack seam");
+    assert!(stamp.utility_buffs[0].vs_target, "the mark benefits attackers");
     assert_eq!(stamp.utility_buffs[0].grants_rule, "Rending", "the entry's grants_rule");
 
-    let (st, statics) = mark_line("Rending Mark", "orc_marauders", e);
+    let (st, mut statics) = mark_line("Rending Mark", "orc_marauders", e);
     let action = buff_action(Some("b"));
     let (next1, r1) = run_marks_epoch(&st, &statics, &action, 9, e);
-    assert_eq!(next1.vs_mark_round[0], st.round, "the attack seam placed the mark");
+    assert!(r1.log.iter().any(|l| l.starts_with("Rending Mark: ")), "{:?}", r1.log);
+    assert!(next1.buffs[2].is_empty(), "the exchange spends the Mark");
     assert!(
         r1.rolls.iter().any(|x| x.kind == "defense" && x.count == 2 && x.target == 6),
         "the two unmodified 6s save one batch at defense 4 + AP(4) = 8, clamped to 6+"
     );
+    // The second activation must measure the spent grant without placing a fresh Mark.
+    statics[0].utility_buffs.clear();
     let (_, r2) = run_marks_epoch(&next1, &statics, &action, 9, e);
     assert!(
         r2.rolls.iter().all(|x| x.kind != "defense" || x.target == 4),

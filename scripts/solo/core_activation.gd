@@ -1717,7 +1717,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			elif id not in requested and AiActRecorder.rules_epoch >= 199 and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense", "hero_morale"]:
 				# The core reopens its own questions on every replay, including the shot after a move.
 				transcript.append({"t": "choice", "id": id, "option": "auto"})
-			elif interference or (id.begins_with("tag_target:") and id.count(":") > 1):   # no answer is sent on: the log says automatic
+			elif interference or id.begins_with("tag_target:"):   # no answer is sent on: the log says automatic
 				transcript.append({"t": "choice", "id": id, "option": "0" if interference else "auto"})   # O3: no answer is no interference
 			continue
 		if str(r["step"]) == "done":
