@@ -1832,6 +1832,7 @@ mod growth_place_pins;
 mod half_primitives;
 mod hero_alone;
 mod hero_size;
+mod joined_hero_attacks;
 mod joined_hero_fatigue;
 mod playtest_morale;
 mod fearless_shaken;
