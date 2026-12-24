@@ -72,3 +72,19 @@ static func battleborn_recovery(main: Node) -> void:
 static func remote_clear(table: SkirmishTable) -> void:
 	table.real_net().clear_objects_networked()
 	table.main.object_manager.clear_all_objects(false)
+
+
+## The host's table arriving at a guest: `replaced` as after the host's load, else as on its join or rejoin.
+static func receive_table(main: Node, replaced: bool) -> void:
+	var state := {"_host_version": main.network_manager.get_game_version(), "table": {}}
+	if replaced:
+		state["table_replaced"] = true
+	await main._rpc_sync_game_state(state)
+
+
+## The two ways a host sends its table: after its load to all, or to one peer that joins or rejoins.
+static func send_table(main: Node, after_load: bool) -> void:
+	if after_load:
+		main._sync_loaded_state_to_clients()
+	else:
+		main._sync_state_to_peer(2)

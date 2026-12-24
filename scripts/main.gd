@@ -16194,7 +16194,7 @@ func _on_save_completed(path: String) -> void:
 
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
-func _on_load_replacing_table() -> void:
+func _on_load_replacing_table(table_gone := true) -> void:
 	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0: _solo_ai_busy = false   # an arrival beat of this table holds it
 	_cancel_ambush()
@@ -16208,9 +16208,10 @@ func _on_load_replacing_table() -> void:
 	_vanguard.preview(null)   # Clear Table changes no phase, so the placement is renewed here too
 	_vanguard = VanguardPlacement.new(self)
 	if solo_controller != null: solo_controller._peeked_unit = null
-	_new_board_asked = {}   # and a late yes must lay no board over the new one,
-	_cancel_rules_proposal()   # nor switch it to Automatic,
-	get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
+	if table_gone:   # not after the host's rejoin: there the same table stands and each still waits for the other
+		_new_board_asked = {}   # and a late yes must lay no board over the new one,
+		_cancel_rules_proposal()   # nor switch it to Automatic,
+		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
 
 
 ## Load completed callback
@@ -16590,21 +16591,23 @@ func _sync_loaded_state_to_clients() -> void:
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
 	state["_host_version"] = network_manager.get_game_version()
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
+	state["table_replaced"] = true   # a load: what waits for the old table's units goes with them
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 
 
 ## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
 ## rejoin). Before the units go, no open question, pick or activation outlives them; an End that still waits for an answer
-## hands nothing over.
-func _end_play_on_replaced_table() -> void:
-	_on_load_replacing_table()
+## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
+## questions and requests stand.
+func _end_play_on_replaced_table(table_gone := true) -> void:
+	_on_load_replacing_table(table_gone)
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
 	_close_own_questions()
-	_owner_requests_instance().release(0, true)
+	if table_gone: _owner_requests_instance().release(0, true)
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
@@ -16646,7 +16649,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# owns the table, and this sync stops at its next await instead of spawning into it.
 	var restore_gen: int = await save_manager.begin_restore()
 
-	_end_play_on_replaced_table()
+	_end_play_on_replaced_table(bool(state.get("table_replaced", false)))   # the host's load; a join or rejoin sends the same
 	_ambush_placing = int(state.get("ambush_placing", 0))
 	# Clear current objects (broadcast=false to avoid clearing host's objects)
 	object_manager.clear_all_objects(false)

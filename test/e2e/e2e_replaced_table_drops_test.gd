@@ -48,6 +48,8 @@ func _drop(how: String) -> void:
 		await SoloHarness.load_file(_t.main, SAVE)
 	elif how == "remote":
 		ReplacedTable.remote_clear(_t)
+	elif how == "host load" or how == "rejoin":
+		await ReplacedTable.receive_table(_t.main, how == "host load")
 	else:
 		ReplacedTable.clear_table(_t.main)
 	await E2EBoot.settle(get_tree())
@@ -98,7 +100,8 @@ func test_the_ended_records_leave_with_the_table(how: String, test_parameters :=
 ## The other table's question card is open when the table goes: the card goes with it, and that is no answer: nothing is
 ## sent, nothing changes, no line on the new table.
 func test_the_other_tables_question_closes_with_its_table(question: String, how: String, test_parameters := [
-		["rules", "load"], ["rules", "clear"], ["rules", "remote"], ["board", "load"], ["board", "clear"], ["board", "remote"]]) -> void:
+		["rules", "load"], ["rules", "clear"], ["rules", "remote"], ["rules", "host load"], ["board", "load"], ["board", "clear"],
+		["board", "remote"], ["board", "host load"]]) -> void:
 	await _table("O")
 	if question == "rules":
 		ReplacedTable.receive_rules_proposal(_t.main, 2)
@@ -192,3 +195,35 @@ func test_a_released_choice_is_silent(how: String, test_parameters := BOTH) -> v
 		await get_tree().process_frame
 	assert_str(str(picked[0])).is_equal("")
 	assert_bool(_said().contains("no answer")).override_failure_message("the old rule speaks:\n" + _said()).is_false()
+
+
+## The host comes back after an outage and sends the same table again: it is not replaced, so the question the other
+## table still waits on stays open and its answer still counts.
+func test_a_rejoin_of_the_host_keeps_the_waiting_requests() -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	ReplacedTable.receive_rules_proposal(_t.main, 2)
+	var picked := [null]
+	(func() -> void: picked[0] = await SoloHarness.owner_choice(_t.main, _unit("Foe"), "wound_alloc:a:b:0", ["x", "y"], {})).call()
+	await get_tree().process_frame
+	var asked: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")
+	assert_int(asked.size()).override_failure_message("the guest is asked").is_equal(1)
+	await _drop("rejoin")
+	assert_int(_t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion()).size()) \
+		.override_failure_message("the other table's question is gone:\n" + _said()).is_equal(1)
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_cancelled")) \
+		.override_failure_message("the waiting request was cancelled").is_empty()
+	_t.answer_owner(int((asked[0]["p"] as Dictionary)["req"]), ["y"])
+	for _i in 60:
+		await get_tree().process_frame
+	assert_str(str(picked[0])).override_failure_message("the answer after the rejoin is lost:\n" + _said()).is_equal("y")
+
+
+## Only the host's load marks its table as a new one; a join or rejoin sends the same table.
+func test_the_host_says_whether_its_table_is_a_new_one(after_load: bool, test_parameters := [[true], [false]]) -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	ReplacedTable.send_table(_t.main, after_load)
+	var frames: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state")
+	assert_int(frames.size()).is_equal(1)
+	assert_bool(bool(((frames[0]["p"] as Dictionary)["state"] as Dictionary).get("table_replaced", false))).is_equal(after_load)
