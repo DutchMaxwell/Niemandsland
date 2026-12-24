@@ -56,16 +56,39 @@ fn beat_scene(system: &str, faction: &str, bearer_rules: &[&str], foe_models: i6
 }
 
 fn run_done(statics: &[UnitStatic], st: &State, terrain: &Terrain, t: Vec<Input>) -> (State, Vec<LogLine>, Vec<Landing>) {
+    let ActStep::Done { state, lines, landings, .. } = finish(statics, st, terrain, t) else { unreachable!() };
+    (state, lines, landings)
+}
+
+fn finish(statics: &[UnitStatic], st: &State, terrain: &Terrain, t: Vec<Input>) -> ActStep {
     let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, tray_exact: true, hero_attach: true, ..Seams::default() };
     let mut t = t;
     for _ in 0..32 {
         match step_activation(statics, st, "a", terrain, seams, &t, true) {
             ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![4; faces])),
-            ActStep::Done { state, lines, landings, .. } => return (state, lines, landings),
+            done @ ActStep::Done { .. } => return done,
             other => panic!("expected Done, got {other:?}"),
         }
     }
     panic!("step_activation did not finish");
+}
+
+#[test]
+fn speed_move_reports_the_executed_band_even_when_the_declaration_falls_back_to_hold() {
+    let (st, statics) = beat_scene("gff", "human_defense_force", &[], 1);
+    for (kind, inches, expected) in [
+        (HOLD, 0.0, None), (ADVANCE, 0.0, None), (RUSH, 0.0, None),
+        (ADVANCE, 3.0, Some(ADVANCE)), (RUSH, 4.0, Some(RUSH)), (CHARGE, 6.0, Some(CHARGE)),
+    ] {
+        let t = vec![
+            Input::Begin,
+            Input::Placed { at: vec![[inches * crate::IN2M, 0.0, 0.0]], trails: vec![], pose: None },
+            Input::Intent { kind, shoot: None, split: None, charge: (kind == CHARGE).then(|| "b".into()),
+                no_step: true, no_defender_step: true, teleport: None },
+        ];
+        let ActStep::Done { speed_move, .. } = finish(&statics, &st, &Terrain::default(), t) else { unreachable!() };
+        assert_eq!(speed_move, expected, "kind {kind} at {inches} inches");
+    }
 }
 
 #[test]
