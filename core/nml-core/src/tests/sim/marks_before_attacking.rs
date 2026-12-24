@@ -62,6 +62,12 @@ fn the_core_writes_the_card_of_spell_drain() {
 /// "a" drains (18"); the enemy "b" (no caster) stands at `host_at`" with its joined Hero "bh", a caster with 3 tokens, at
 /// `hero_at`". Every die shows 1. Returns b's and bh's tokens and whether "bh" was offered by its own name.
 fn drain_line(host_at: f64, hero_at: f64, host_casts: bool, answer: &str) -> (i64, i64, Vec<String>) {
+    let (b, bh, offered, _) = drain_run(CURRENT_RULES_EPOCH, None, host_at, hero_at, host_casts, answer);
+    (b, bh, offered)
+}
+
+/// The same at `epoch` while "a" shoots `shoot`, with the number of the lost-tokens lines the table is handed.
+fn drain_run(epoch: u32, shoot: Option<&str>, host_at: f64, hero_at: f64, host_casts: bool, answer: &str) -> (i64, i64, Vec<String>, usize) {
     use crate::activation::{step_activation, ActStep, Input};
     let (mut st, mut statics) = buff_line();
     statics[0].utility_buffs = bearer_of("aof", "beastmen", "Spell Drain").utility_buffs;
@@ -75,20 +81,30 @@ fn drain_line(host_at: f64, hero_at: f64, host_casts: bool, answer: &str) -> (i6
     statics[2].is_caster = host_casts;
     statics[3].is_caster = true;
     (st.casts[2], st.casts[3]) = (if host_casts { 3 } else { 0 }, 3);
-    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, ..Seams::default() };
+    let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
     let board = crate::terrain::Terrain::default();
     let id = format!("tag_target:{}:Spell Drain", "a");
-    let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+    let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: shoot.map(Into::into), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     t.push(Input::Choice { id: id.clone(), option: answer.into() });
     for _ in 0..40 {
         match step_activation(&statics, &st, "a", &board, seams, &t, false) {
             ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![1; faces])),
-            ActStep::NeedChoice { options, .. } => return (-1, -1, options),
-            ActStep::Done { state, .. } => return (state.casts[2], state.casts[3], Vec::new()),
+            ActStep::NeedChoice { options, .. } => return (-1, -1, options, 0),
+            ActStep::Done { state, lines, .. } => {
+                return (state.casts[2], state.casts[3], Vec::new(), lines.iter().filter(|l| l.rule == "drain").count())
+            }
             other => panic!("{other:?}"),
         }
     }
     panic!("no end in 40 steps")
+}
+
+/// A recorded game below 199 replays with the lines it had: the loss has no table line of its own there.
+#[test]
+fn the_lost_tokens_line_starts_with_199() {
+    let old = crate::acts::EPOCH_199_MARK_GRANTS - 1;
+    assert_eq!(drain_run(old, Some("b"), 12.0, 14.0, true, "b"), (1, 3, vec![], 0));
+    assert_eq!(drain_run(CURRENT_RULES_EPOCH, Some("b"), 12.0, 14.0, true, "b"), (1, 3, vec![], 1));
 }
 
 /// Spell Drain picks a MODEL: the host group and each joined Hero by its own distance, and only the picked one loses tokens.

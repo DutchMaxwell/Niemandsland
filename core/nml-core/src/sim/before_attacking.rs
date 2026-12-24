@@ -285,7 +285,7 @@ pub(super) fn drain_tokens(
         next.casts[cm] = after;
         let member_name = statics[next.roster.profile[cm]].name.clone();
         shot.log.push(format!("Spell Drain: {} loses {} spell tokens", member_name, before - after));
-        say_rule(tray, "drain", next.player[cm], || shot.log[shot.log.len() - 1].clone()); // the table prints it
+        if by_member { say_rule(tray, "drain", next.player[cm], || shot.log[shot.log.len() - 1].clone()); } // from 199 the table prints it
         trace_rule("cast", "Spell Drain", &format!("{} drains {} via {}: two tokens {} -> {}",
             owner, target_name, member_name, before, after));
     } else {
