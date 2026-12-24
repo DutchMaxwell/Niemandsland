@@ -611,7 +611,7 @@ static func retired_card_lines(unit: GameUnit) -> Dictionary:
 	if not heroes.is_empty():
 		out["joined"] = "Joined Hero: " + ", ".join(heroes)
 	if unit.is_caster():
-		out["casts"] = "Casts %d/%d" % [unit.casts_current, GameUnit.CASTER_POINTS_CAP] + (" +%d to lend" % unit.pool.casts_current if unit.pool != null else "")
+		out["casts"] = "Casts %d/%d" % [unit.casts_current, GameUnit.CASTER_POINTS_CAP] + (" +%d to lend" % unit.pool.casts_current if unit.lends_tokens() else "")
 	var cur := 0
 	var most := 0
 	for m in unit.models:

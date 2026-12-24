@@ -3,10 +3,14 @@ extends GdUnitTestSuite
 ## own tokens each round. Its spell tokens are its own, its accumulator tokens are for friendly casters of other units near it.
 ## Real: the main scene, the spell picker, the table's cast, the core's resolution, the foe's answer, the save.
 ## RED before: one count for both, so the accumulator's X was lost.
+## GF / AoF: two models of a unit may buy one of the rules each; from 199 each pool ends with its own model.
 
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const BOOKS := {"gf": ["human_inquisition", "Searing Burst"], "gff": ["human_inquisition", "Searing Burst"],
 	"aof": ["high_elves", "Magic Arrows"], "aofs": ["high_elves", "Magic Arrows"]}   # a spell of price 3 at an enemy
+
+const CASTER := "Odd Relic"   # made-up items
+const LENDER := "Odd Vessel"
 
 var _t: SkirmishTable
 var _seer: GameUnit
@@ -105,6 +109,102 @@ func test_another_caster_takes_the_accumulator_token(sys: String, seat: String, 
 		assert_array(_pools()).is_equal([3, 1])
 	await _t.end(_seer)
 	assert_int((_pools()[0])).is_equal(3)
+
+
+## The Idol is a unit of three: the first model has Caster(1) from its item, the second Spell Accumulator(1). `fallen`: whose model fell.
+func _two_models(sys: String, seat: String, own: int, fallen: String) -> void:
+	await _table(sys, seat, own)
+	_t.need_epoch(199)
+	_t.main.opr_army_manager.game_units.erase(_idol.unit_id)
+	for m: ModelInstance in _idol.models:
+		m.node.free()
+	_idol = _t.unit(sys, 1, "Idols", 3, 1, -6.0, 0.0, BLADE.merged({"count": 3}, true))
+	var rules: Array[String] = ["Caster(1)", "Spell Accumulator(1)"]
+	_idol.unit_properties.merge({"faction_folder": BOOKS[sys][0], "special_rules": rules,
+		"item_grants": {CASTER: ["Caster(1)"], LENDER: ["Spell Accumulator(1)"]}}, true)
+	for i in 2:
+		(_idol.models[i] as ModelInstance).properties["equipment"] = [[CASTER, LENDER][i]]
+	_idol.initialize_caster_points()
+	assert_array(_pools()).is_equal([1, 1])
+	if not fallen.is_empty():
+		_stand(fallen, false)
+
+
+func _stand(item: String, stands: bool) -> void:
+	var m := _idol.models[[CASTER, LENDER].find(item)] as ModelInstance
+	m.is_alive = stands
+	m.wounds_current = m.wounds_max if stands else 0
+
+
+## The caster model fell: another caster still borrows the accumulator token, and the token the fallen one left stays where it is.
+@warning_ignore("unused_parameter")
+func test_another_caster_borrows_after_the_caster_model_fell(sys: String, seat: String, test_parameters := [["gf", "H"], ["gf", "S"],
+		["gf", "O"], ["gf", "G"], ["aof", "H"]]) -> void:
+	await _two_models(sys, seat, 2, CASTER)
+	assert_bool(await _t.start(_seer)).is_true()
+	await _cast()
+	var log := "\n".join(_t.lines)
+	assert_int(_seer.casts_current).override_failure_message(log).is_equal(0)
+	assert_array(_pools()).override_failure_message(log).is_equal([1, 0])
+	assert_int(_t.count("Spell Accumulator: Seer pays %s with 2 own token(s) and 1 from Idols" % BOOKS[sys][1])).override_failure_message(log).is_equal(1)
+	await _t.end(_seer)
+	assert_array(_pools()).override_failure_message(log).is_equal([1, 0])
+
+
+## What the fallen caster left pays no price and no boost; without the model that lends, the token of its pool does not either.
+func test_the_tokens_of_a_fallen_model_pay_no_price(fallen: String, pools: Array, test_parameters := [[CASTER, [3, 0]], [LENDER, [0, 3]]]) -> void:
+	await _two_models("gf", "H", 2, fallen)
+	_idol.casts_current = pools[0]
+	_idol.pool.casts_current = pools[1]
+	assert_bool(await _t.start(_seer)).is_true()
+	assert_bool((await _offered(_seer)).get("Searing Burst  (3 tokens)", true)).is_false()
+
+
+func test_the_tokens_of_a_fallen_model_pay_no_boost(fallen: String, pools: Array, test_parameters := [[CASTER, [3, 0]], [LENDER, [0, 3]]]) -> void:
+	await _two_models("gf", "H", 3, fallen)
+	_idol.casts_current = pools[0]
+	_idol.pool.casts_current = pools[1]
+	assert_bool(await _t.start(_seer)).is_true()
+	await _cast(2)
+	assert_int(_seer.casts_current).override_failure_message("the spell was cast: " + "\n".join(_t.lines)).is_equal(0)
+	assert_array(_pools()).override_failure_message("\n".join(_t.lines)).is_equal(pools)
+
+
+## The accumulator tokens still pay a player's boost after the caster model fell; the tokens it left stay.
+func test_a_boost_takes_the_accumulator_tokens_after_the_caster_model_fell() -> void:
+	await _two_models("gf", "H", 3, CASTER)
+	_idol.casts_current = 3
+	_idol.pool.casts_current = 2
+	assert_bool(await _t.start(_seer)).is_true()
+	await _cast(2)
+	assert_array(_pools()).override_failure_message("\n".join(_t.lines)).is_equal([3, 0])
+	assert_int(_seer.casts_current).is_equal(0)
+
+
+## The round start adds to the pool whose model stands; a model that stands up again gets its pool back. The card names a pool to lend
+## only while it can be lent.
+func test_the_round_start_after_a_loss(fallen: String, other: String, one: Array, back: Array, card: String, test_parameters := [
+		[CASTER, LENDER, [1, 2], [2, 2], ""], [LENDER, CASTER, [2, 1], [2, 2], "Casts 2/6"]]) -> void:
+	await _two_models("gf", "H", 3, fallen)
+	_idol.add_round_caster_points()
+	assert_array(_pools()).is_equal(one)
+	assert_str(str(UnitDock.retired_card_lines(_idol).get("casts", ""))).is_equal(card)
+	_stand(other, false)
+	_idol.add_round_caster_points()
+	assert_array(_pools()).is_equal(one)
+	_stand(fallen, true)
+	_idol.add_round_caster_points()
+	assert_array(_pools()).is_equal(back)
+
+
+## A game saved between the two losses has both pools again, each with its own count.
+func test_a_game_saved_after_the_caster_model_fell() -> void:
+	await _two_models("gf", "H", 3, CASTER)
+	_idol.casts_current = 2
+	_idol = GameUnit.from_dict(JSON.parse_string(JSON.stringify(_idol.to_dict())))
+	assert_array(_pools()).is_equal([2, 1])
+	_idol.add_round_caster_points()
+	assert_array(_pools()).is_equal([2, 2])
 
 
 ## One own token too few and the lender's own three do not help: the spell is offered disabled.

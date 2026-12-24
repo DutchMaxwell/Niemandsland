@@ -400,11 +400,18 @@ func initialize_caster_points() -> void:
 
 
 ## Opens the second pool when the rules core gives this unit one (`NmlCore.caster_tokens`: lends). `held` < 0: a full round's income.
+## Asked with the rules as bought: a game saved after the caster model fell still has both pools.
 func _open_pool(held: int) -> void:
-	var income := int(_caster_tokens()["lends"])
+	var bought := AiEv.rules_view(self, false).merged({"special_rules": get_special_rules()}, true)
+	var income := int(CoreActivation.rules_core().caster_tokens(bought, 0, 0, AiActRecorder.rules_epoch)["lends"])
 	if income > 0:
 		pool = GameUnit.from_dict({"unit_id": unit_id + "+", "unit_properties": {"name": get_name()},
 			"casts_per_round": income, "casts_current": income if held < 0 else held})
+
+
+## Whether this unit has a second pool and the model that lends from it stands.
+func lends_tokens() -> bool:
+	return pool != null and AuraPicks.has_rule(self, "Spell Accumulator", false)
 
 
 ## The round-start refill, the rules core's number: a Caster Group resets to its living models, any other caster adds
@@ -413,8 +420,9 @@ func add_round_caster_points() -> void:
 	var t := _caster_tokens()
 	if bool(t["group"]):
 		casts_per_round = int(t["value"])
-	casts_current = int(t["refill"]) if int(t["value"]) > 0 or AuraPicks.gone_rules(self).is_empty() else casts_current
-	if pool != null and AuraPicks.has_rule(self, "Spell Accumulator", false):
+	if (int(t["value"]) > 0 or AuraPicks.gone_rules(self).is_empty()) and (pool == null or is_caster()):
+		casts_current = int(t["refill"])
+	if lends_tokens():
 		pool.add_round_caster_points()
 	# Rules-must-log (DAT-16a): the refill is a rule effect, so it names the rule and the new
 	# token count. GameUnit is a RefCounted, so it writes through the live collector.

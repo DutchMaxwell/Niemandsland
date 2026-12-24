@@ -286,6 +286,61 @@ use super::*;
         assert_eq!(payers(&st, &statics, 0, 199), None, "Shaken");
     }
 
+    /// The same two pools, each from the item of another model, `fallen` of them has fallen: the statics are those of the rules left.
+    fn two_items(fallen: &str) -> (State, Vec<UnitStatic>) {
+        let (mut st, mut statics) = caster_and_both();
+        st.command_epoch = 199;
+        st.carried_rules = vec![Rc::default(); st.units()];
+        st.carried_rules[1] = Rc::new([("Caster".to_string(), 1), ("Spell Accumulator".to_string(), 1)].into());
+        let u = &mut statics[1];
+        match fallen {
+            "Caster" => (u.is_caster, u.casts_per_round, u.lends_per_round) = (false, 1, 0),
+            "Spell Accumulator" => (u.spell_accumulator, u.lends_per_round) = (false, 0),
+            _ => (),
+        }
+        (st, statics)
+    }
+
+    /// GF / AoF army books 3.6.1, Caster(X) and Spell Accumulator(X) of two models of one unit: each pool ends with its own model.
+    /// The caster model fell: what is lent are the accumulator tokens, the spell tokens it left pay nothing, and the round start adds
+    /// to the accumulator pool only. The other fell: nothing is lent and its pool gets nothing.
+    #[test]
+    fn each_of_two_pools_ends_with_its_own_model() {
+        let payers = |st: &State, statics: &[UnitStatic], own: i64| {
+            let mut st = st.clone();
+            st.casts[0] = own;
+            payers(&st, statics, 0, 199)
+        };
+        for (fallen, two, one, round) in [
+            ("", Some(vec![(0, 2), (1, 1)]), None, (6, 2)),
+            ("Caster", Some(vec![(0, 2), (1, 1)]), None, (3, 2)),
+            ("Spell Accumulator", None, None, (6, 1)),
+        ] {
+            let (mut st, statics) = two_items(fallen);
+            assert_eq!((payers(&st, &statics, 2), payers(&st, &statics, 1)), (two.clone(), one), "without the {fallen}");
+            if two.is_some() {
+                assert_eq!(crate::sim::lender_key(&statics, &st, 1), format!("{}+", st.key(1)), "without the {fallen}");
+            }
+            st.shaken[1] = true;
+            assert_eq!(payers(&st, &statics, 2), None, "Shaken, without the {fallen}");
+            crate::rollout::round_start_refresh(&statics, &mut st, 1);
+            assert_eq!((st.casts[1], st.lends[1]), round, "without the {fallen}");
+            st.command_epoch = 198;
+            assert_eq!(crate::sim::own_tokens(&statics, &st, 1), fallen != "Caster", "below 199 only a living caster counts");
+        }
+    }
+
+    /// The search's cast at a price of 2 with one own token: the accumulator token fills it, and no boost comes from the spell tokens
+    /// of the fallen caster.
+    #[test]
+    fn the_searchs_cast_leaves_the_tokens_of_a_fallen_caster() {
+        let (mut st, statics) = two_items("Caster");
+        st.casts[0] = 1;
+        cast_phase(&statics, &mut st, 0, &[true; 4], epoch(199), None);
+        assert_eq!((st.casts[1], st.lends[1]), (3, 0), "{:?}", st.cast_events);
+        assert!(logged_events(&st, "Spell Accumulator"), "rules-must-log: {:?}", st.cast_events);
+    }
+
     /// Its own cast spends its spell tokens alone: "Casters from OTHER friendly units".
     #[test]
     fn its_own_cast_takes_no_accumulator_token() {
