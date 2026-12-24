@@ -7138,6 +7138,10 @@ func _on_remote_spell_mods_updated(gu: GameUnit, records: Array) -> void:
 			"duration": str(src.get("duration", "round")),
 		}
 		if bool(src.get("offered", false)): rec["offered"] = true
+		# The keys only some records carry: the AP once-record's number, the Regeneration spend mark, the overlay veto.
+		if int(src.get("ap_mod", 0)) != 0: rec["ap_mod"] = int(src["ap_mod"])
+		if src.has("used"): rec["used"] = bool(src["used"])
+		if bool(src.get("no_live_grant", false)): rec["no_live_grant"] = true
 		adopted.append(rec)
 	if adopted.is_empty():
 		_solo_spell_mods.erase(key)
