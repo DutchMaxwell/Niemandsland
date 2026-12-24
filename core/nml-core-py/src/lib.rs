@@ -2400,16 +2400,30 @@ fn default_command_picks(system: &str, rules: Vec<String>, player: i64, at: (f64
     nmlcore::rules::default_command_picks_of(player, [at.0, at.1], &others)
 }
 
-/// The bands (advance, rush, charge in inches) the table captures a unit with these rules with
-/// (`activation::captured_move_bands`). The mechanics maps of `repo_root` stay loaded for this thread.
-#[pyfunction]
-fn captured_move_bands(repo_root: &str, system: &str, faction: &str, rules: Vec<String>, rules_epoch: u32) -> (f64, f64, f64) {
+/// `f` on the mechanics maps of `repo_root` at `rules_epoch`. They stay loaded for this thread.
+fn with_maps<T>(repo_root: &str, rules_epoch: u32, f: impl FnOnce(&mut Registries) -> T) -> T {
     thread_local!(static MAPS: RefCell<BTreeMap<String, Registries>> = const { RefCell::new(BTreeMap::new()) });
     MAPS.with_borrow_mut(|maps| {
         let reg = maps.entry(repo_root.to_string()).or_insert_with(|| Registries::new(repo_root));
         reg.set_rules_epoch(rules_epoch);
-        nmlcore::activation::captured_move_bands(reg, system, faction, &rules, rules_epoch).into()
+        f(reg)
     })
+}
+
+/// The bands (advance, rush, charge in inches) the table captures a unit with these rules with
+/// (`activation::captured_move_bands`).
+#[pyfunction]
+fn captured_move_bands(repo_root: &str, system: &str, faction: &str, rules: Vec<String>, rules_epoch: u32) -> (f64, f64, f64) {
+    with_maps(repo_root, rules_epoch, |reg| nmlcore::activation::captured_move_bands(reg, system, faction, &rules, rules_epoch).into())
+}
+
+/// The rules of one member of a joined unit as every reader takes them (`joined_auras::joined_aura_rules`); `members` = (alive,
+/// rules) of the host and each joined Hero.
+#[pyfunction]
+fn joined_aura_rules(
+    repo_root: &str, system: &str, faction: &str, own: Vec<String>, members: Vec<(bool, Vec<String>)>, rules_epoch: u32,
+) -> Vec<String> {
+    with_maps(repo_root, rules_epoch, |reg| nmlcore::joined_auras::joined_aura_rules(reg, system, faction, &own, &members, rules_epoch))
 }
 
 #[pyfunction]
@@ -3352,6 +3366,7 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hero_join_refusal, m)?)?;
     m.add_function(wrap_pyfunction!(command_limit, m)?)?;
     m.add_function(wrap_pyfunction!(captured_move_bands, m)?)?;
+    m.add_function(wrap_pyfunction!(joined_aura_rules, m)?)?;
     m.add_function(wrap_pyfunction!(default_command_picks, m)?)?;
     m.add("RULE_VOCAB_VERSION", nmlcore::RULE_VOCAB_VERSION)?;
     m.add("LEGACY_VOCAB_VERSION", nmlcore::LEGACY_VOCAB_VERSION)?;

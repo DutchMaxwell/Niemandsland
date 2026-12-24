@@ -275,8 +275,9 @@ use super::*;
 
         // Thrust in Melee Aura (aof/goblins): the Utility-Buff record whose
         // grants_rule "Thrust" (melee scope, friendly, 0") — the entry's own
-        // record, read by the family's generic carrier walk.
-        let us = aura_carrier("aof", "goblins", &["Thrust in Melee Aura"], crate::acts::CURRENT_RULES_EPOCH);
+        // record, read by the family's generic carrier walk. From `EPOCH_199_MARK_GRANTS` the melee weapons carry it instead
+        // (`joined_aura_rules_199.rs`).
+        let us = aura_carrier("aof", "goblins", &["Thrust in Melee Aura"], crate::acts::EPOCH_199_MARK_GRANTS - 1);
         let rec = us
             .utility_buffs
             .iter()

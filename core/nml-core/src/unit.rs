@@ -6921,6 +6921,17 @@ pub(crate) fn buff_lends(reg: &mut Registries, p: &Profile, rules_epoch: u32) ->
         .collect()
 }
 
+const THRUST_AURA: &str = "Thrust in Melee Aura";
+
+/// Army books 3.6.1, Thrust in Melee Aura: the melee weapons of the bearer and its unit have Thrust. From
+/// `EPOCH_199_MARK_GRANTS` it is stamped on them as Thrust in Melee is, no longer a buff the bearer gives itself. AoF: Regiments
+/// keeps the buff.
+fn thrust_aura_borne(p: &Profile, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && p.game_system != crate::regiment::REGIMENTS
+        && p.special_rules.iter().chain(&p.item_grants).any(|r| base_rule_name(r) == THRUST_AURA)
+}
+
 /// Every "Utility Buff" entry the unit carries, in `unit_rules_of_primitive`'s
 /// own order (own rules then item grants, each base name once — rules_registry
 /// .gd:155-176). The two printed defaults that differ between the arms are
@@ -6939,6 +6950,9 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
             continue;
         }
         seen.push(n.clone());
+        if n == THRUST_AURA && thrust_aura_borne(p, rules_epoch) {
+            continue;
+        }
         let Some(e) = map.lookup(&p.faction_folder, &n) else { continue };
         // EPOCH_96_PARITY_BATCH: the 3.6 text is a Mark (once per activation, before attacking, one enemy within 18" in line of sight;
         // friendly attacks against it get Bane once), so the Bane-primitive entry rides this path with the Shred Mark's knobs.
@@ -9597,7 +9611,8 @@ impl UnitStatic {
         // Thrust on the model's weapons in melee. Read by name off the Thrust primitive walk (own rules and item
         // grants); ranged profiles and the weapon tag `Thrust` stay untouched.
         if rule_on(rules_epoch, crate::acts::EPOCH_195_V361_UNREAD_UNIT_RULES)
-            && rules_of_primitive(reg, p, "Thrust").iter().any(|h| h.name == "Thrust in Melee")
+            && (rules_of_primitive(reg, p, "Thrust").iter().any(|h| h.name == "Thrust in Melee")
+                || thrust_aura_borne(p, rules_epoch))
         {
             for sp in melee.iter_mut() {
                 if !sp.thrust {
