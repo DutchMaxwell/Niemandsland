@@ -15168,9 +15168,13 @@ func _on_peer_version_validated(peer_id: int) -> void:
 ## Host, second player seated: is the one-time "play with rules automation?" question due? Never on a local
 ## table, with an AI seat ticked (automation is locked on there), once Automatic is on, or twice in a room.
 func _rules_start_question_due() -> bool:
-	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() \
-		and network_manager != null and network_manager.is_multiplayer_active() and opr_army_manager != null \
-		and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
+	return not _rules_start_asked and _rules_start_can_be_agreed()
+
+
+func _rules_start_can_be_agreed() -> bool:
+	return RulesAutomation.ui_enabled() and solo_ai_slots.is_empty() \
+		and network_manager != null and network_manager.is_multiplayer_active() and not network_manager.connected_peers.is_empty() \
+		and opr_army_manager != null and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
 
 
 ## Yes sends the usual proposal (the guest gets the confirm card); Not now leaves the room Manual - the
@@ -15188,8 +15192,12 @@ func _ask_rules_start_question() -> void:
 			if child is InviteCard and (child as InviteCard).visible:
 				card.beside_rect((child as InviteCard).card_rect())
 				break
-	if bool(await card.answer(false)):
+	if not bool(await card.answer(false)):
+		return
+	if _rules_start_can_be_agreed():
 		propose_rules_automation()
+	elif network_manager.connected_peers.is_empty():
+		_rules_start_asked = false   # the other player left: asked again at the return
 
 
 ## #196 — a human peer occupies `slot`: any AI designation on it is void. Logged, because a
@@ -16234,6 +16242,7 @@ func _on_load_completed(object_count: int) -> void:
 	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
+	_settle_room_after_load()
 	var reply := _solo_loaded_reply(restart, restart_id)
 	_solo_rebind_ai_reserves_after_load(reply != null)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
@@ -16242,7 +16251,6 @@ func _on_load_completed(object_count: int) -> void:
 	# any sync or await so a second load notification cannot roll the same reserves again.
 	var pending_round := int(_rule_state().get("pending_round_start", 0))
 	_rule_state().erase("pending_round_start")
-	_settle_room_level_after_load()
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:
 		_sync_loaded_state_to_clients()
@@ -16486,12 +16494,23 @@ func _clamp_rules_online(who: String) -> void:
 		network_manager.send_command("sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 0)
 
 
-## A game the host loads into a room stays Automatic only when both players had agreed to that before (plan 3.0). Otherwise the
-## room is Manual, and the start question is due again unless it is still open.
-func _settle_room_level_after_load() -> void:
-	if network_manager.is_multiplayer_active() and not (_load_found_agreed_level and _online_turn_room()):
+## A game the host loads into a room: a seat that a player holds is no computer seat, whatever the file says. The room stays
+## Automatic only when both players had agreed to that before (plan 3.0). Otherwise it is Manual, and the start question is due
+## again; one that is still open stays only while the players can agree.
+func _settle_room_after_load() -> void:
+	if not network_manager.is_multiplayer_active():
+		return
+	for slot: int in solo_ai_slots.keys():
+		if network_manager.slot_has_human_peer(slot):
+			_solo_release_slot_to_human(slot)
+	if not (_load_found_agreed_level and _online_turn_room()):
 		_clamp_rules_online("the loaded game")
-		_rules_start_asked = has_node("RulesStartQuestion")
+		_rules_start_asked = false
+	var open := get_node_or_null("RulesStartQuestion")
+	if open != null and _rules_start_can_be_agreed():
+		_rules_start_asked = true
+	elif open != null:
+		open.queue_free()
 
 
 ## #673 co-op: the wire shape of the AI-slot designation sync — sorted player ids, one message
@@ -16730,6 +16749,10 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if opr_army_manager != null:
 		opr_army_manager.restore_embarked_after_load()
 
+	# #673 co-op: a late joiner adopts the designation that rode the full-state push (the join
+	# happens after any import, so the @rpc broadcast was missed — this is the join-time catch-up).
+	if state.get("solo_ai_slots") is Array:
+		_rpc_sync_ai_slots(state["solo_ai_slots"])
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
 
@@ -16739,10 +16762,6 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 
 	print("Synced %d objects from host (counter=%d)" % [loaded_count, object_manager._object_counter])
 
-	# #673 co-op: a late joiner adopts the designation that rode the full-state push (the join
-	# happens after any import, so the @rpc broadcast was missed — this is the join-time catch-up).
-	if state.get("solo_ai_slots") is Array:
-		_rpc_sync_ai_slots(state["solo_ai_slots"])
 	# The deployment roll-off rides the push (after the phase above, whose change resets it): the same checked door
 	# as the host's live result frame, so the guest shows the host's dice and its button names the winner.
 	if state.get("roll_off") is Dictionary:
