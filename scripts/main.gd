@@ -6783,7 +6783,7 @@ func _solo_sighted_count(shooter: GameUnit, target: GameUnit, range_in: int, ign
 	if shooter == null or target == null:
 		return 0
 	var _prof_sight_t0 := PhaseTimer.start()   # NML-1072: LOS/sight computation
-	var view: Object = blockers if blockers != null or ignore_los else _solo_los_blockers(shooter, target)
+	var view: Object = blockers if blockers != null or ignore_los else _solo_los_blockers(shooter.get_meta(&"sight_source", shooter), target)
 	if view == null:
 		view = ClassDB.instantiate("NmlSight")   # no board, or sight waived: nothing hides anything
 	var got: PackedFloat64Array = view.sighted(_solo_sight_rows(shooter), _solo_sight_rows(target), float(range_in),

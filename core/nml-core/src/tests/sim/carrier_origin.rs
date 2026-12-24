@@ -147,3 +147,36 @@ fn the_carriers_own_base_sets_the_limit() {
     st.carried_rules = vec![Rc::new(std::collections::BTreeMap::from([(rule.to_owned(), 1)]))];
     assert!(!reaches(&st, &units, rule, NEW, None));
 }
+
+#[test]
+fn the_conduits_hero_cannot_shorten_the_spells_half_range() {
+    // All radii are 1 inch. Only the joined Hero is within half of 18 inches.
+    for rule in ["Pierce", "Smash"] {
+        for (epoch, hero_on, over_half) in [(NEW - 1, 0, false), (NEW, 2, false), (NEW, 0, true)] {
+            let (mut st, units) = line("gf", "Spell Conduit");
+            st.positions[0][0][0] = -2. * IN2M;
+            st.positions[1][0][0] = -6. * IN2M;
+            st.positions[2].fill([12. * IN2M, 0., 0.]);
+            st.player[3] = st.player[hero_on];
+            st.alive[3] = 1;
+            st.wounds[3] = vec![1];
+            st.positions[3] = vec![[if hero_on == 0 { 2. } else { 10. } * IN2M, 0., 0.]];
+            Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+            Rc::make_mut(&mut st.attached)[hero_on].push(3);
+            Rc::make_mut(&mut st.attached_to)[3] = Some(hero_on);
+            let spell = Spell {
+                name: "Bolt".into(),
+                range_in: 18.,
+                effect_hits: 1,
+                weapon_rules: vec![rule.into()],
+                ..Default::default()
+            };
+            let seams = Seams { hero_attach: true, rules_epoch: epoch, ..Default::default() };
+            let mut tray = Tray::supplied(vec![vec![6]]);
+            tray_spell_damage(&units, &mut st, 1, 0, 1, 2, 0, &spell, Some(1), Cover::Recorded(None),
+                seams, &mut tray, &mut ShootResult::default());
+            let applied = tray.lines_upto(0).iter().any(|l| l.text.contains("over half range"));
+            assert_eq!(applied, over_half, "{rule}, epoch {epoch}, Hero on {hero_on}");
+        }
+    }
+}

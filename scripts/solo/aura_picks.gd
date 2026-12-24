@@ -341,6 +341,7 @@ static func origin(u: GameUnit, rule: String) -> GameUnit:
 		return u
 	var view := GameUnit.new()
 	view.models.assign(models)
+	view.set_meta(&"sight_source", u)
 	view.unit_properties = u.unit_properties.merged({"attached_heroes": []}, true)
 	return view
 

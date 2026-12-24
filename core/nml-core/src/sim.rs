@@ -12921,6 +12921,7 @@ fn best_spell_target(
     let mut best: Option<(usize, usize)> = None;
     let mut best_ev = -1.0f64;
     let mut best_d = f64::INFINITY;
+    let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, si, u, rules_epoch))).collect();
     for ti in 0..state.units() {
         if state.player[ti] == player || state.alive[ti] <= 0 {
             continue;
@@ -12933,21 +12934,20 @@ fn best_spell_target(
         // origin in walk order that reaches the target is the cast's
         // origin for it — walk and break, no EV-shopping over origins.
         let mut reach: Option<(usize, f64)> = None;
-        for &(ou, _) in origins {
-            let source = spell_origin(state, si, ou, rules_epoch);
+        for &(ou, ref source) in &sources {
             let seen = if !sight_required {
                 true
             } else if ou == si {
                 state.sees_idx(si, ti) && los[ti]
-            } else if matches!(source, std::borrow::Cow::Owned(_)) {
-                rule_sight(&source, board, ou, ti, seams)
+            } else if matches!(source, Cow::Owned(_)) {
+                rule_sight(source, board, ou, ti, seams)
             } else {
                 state.sees_idx(ou, ti) && state.los_clear(ou, ti)
             };
             if !seen {
                 continue;
             }
-            let d = spell_reach_in(&source, ou, ti, rules_epoch);
+            let d = spell_reach_in(source, ou, ti, rules_epoch);
             if d > entry.range_in + CONTROL_EPS {
                 continue;
             }
@@ -14220,7 +14220,9 @@ fn tray_spell_damage(
         stealth_alias_terrain_gate(statics, state, pu, cover, &mut def);
     }
     let over_half = (pierce || smash) && spell.range_in > 0.0 && {
-        let d = volley_distance_in(&spell_origin(state, ci, origin, seams.rules_epoch), origin, ti, seams);
+        let mut source = spell_origin(state, ci, origin, seams.rules_epoch);
+        if let Cow::Owned(s) = &mut source { Rc::make_mut(&mut s.attached)[origin].clear(); }
+        let d = volley_distance_in(&source, origin, ti, seams);
         d.is_finite() && d > spell.range_in / 2.0
     };
     let sd = spell_defense_of(statics, state, pu, &mut def, pierce, seams.rules_epoch);

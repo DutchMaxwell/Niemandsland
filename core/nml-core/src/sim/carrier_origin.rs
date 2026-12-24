@@ -1,15 +1,12 @@
-//! GF/GFF and AoF/AoFS army books 3.6.1. A model's own pick measures from its base.
-//! Keep the shared slot numbers for casualties. Only the geometry used for this query changes.
+//! GF/GFF and AoF/AoFS army books 3.6.1. Measure from carrier bases without changing casualty slots.
 use super::*;
-use std::borrow::Cow;
 
 pub(super) fn rule_origin<'a>(state: &'a State, u: usize, rule: &str, epoch: u32) -> Cow<'a, State> {
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS)
         || !matches!(rule, "Precision Spotter" | "Piercing Spotter" | "Precision Target" | "Piercing Target"
             | "Precision Tag" | "Piercing Tag" | "Mend" | "Spell Drain" | "Spell Conduit" | "Spell Accumulator"
             | "Stealth Buff" | "Precision Fighter Buff" | "Versatile Warrior Buff" | "Enhanced Angelic Blessing Buff"
-            | "Precision Debuff" | "Morale Debuff")
-    {
+            | "Precision Debuff" | "Morale Debuff") {
         return Cow::Borrowed(state);
     }
     let count = state.carrier_count(u, rule) as usize;
@@ -20,7 +17,7 @@ pub(super) fn rule_origin<'a>(state: &'a State, u: usize, rule: &str, epoch: u32
     }
     let mut source = state.clone();
     source.positions[u] = state.carrier_slots(u, rule).filter_map(|s| state.positions[u].get(s).copied()).collect();
-    std::rc::Rc::make_mut(&mut source.radii)[u] = state.carrier_slots(u, rule)
+    Rc::make_mut(&mut source.radii)[u] = state.carrier_slots(u, rule)
         .map(|s| state.radii[u].get(s).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)).collect();
     Cow::Owned(source)
 }
