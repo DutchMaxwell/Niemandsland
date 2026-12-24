@@ -92,7 +92,7 @@ func test_the_computer_takes_the_turn_that_is_due(fresh: bool, player_done: bool
 	assert_int(acted.size()).override_failure_message("both act in round 2:\n" + text.call()).is_equal(2)
 
 
-## It is the player's turn, or the armies still deploy, or the game is over: nobody acts by itself.
+## It is the player's turn, or the armies still deploy, or the last round is played out: nobody acts by itself, and no round is settled again.
 func test_a_load_starts_no_turn_that_is_not_due(when: String, fresh: bool, test_parameters := [
 		["own turn", false], ["own turn", true], ["deploying", false], ["deploying", true], ["game over", false], ["game over", true]]) -> void:
 	await _board(when != "own turn")
@@ -107,8 +107,8 @@ func test_a_load_starts_no_turn_that_is_not_due(when: String, fresh: bool, test_
 	var said := await _load(fresh)
 	await get_tree().create_timer(3.0).timeout
 	assert_int(_foes_done()).is_equal(done)
-	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool:
-		return l.begins_with("Foe") or l.containsn("wins") or l.containsn("draw") or l.begins_with("Round "))).is_empty()
+	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return not l.begins_with("NACHTMAHR ("))).is_empty()   # its name only
+	assert_str(_t.main.next_round_btn.text).is_equal("End Round 4" if when == "game over" else "Next Round → 3")
 
 
 ## Coordinate: the unit that was handed the turn acts before the computer replies, also when the file is loaded in between.
