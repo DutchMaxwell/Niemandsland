@@ -14,15 +14,18 @@ var _t: SkirmishTable
 var _runner: GameUnit
 var _guard: GameUnit
 var _enforced: bool
+var _epoch: int
 
 
 func before_test() -> void:
+	_epoch = AiActRecorder.rules_epoch
 	_enforced = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
 
 
 func after_test() -> void:
 	GraphicsSettings.enforce_movement_limit = _enforced
+	AiActRecorder.rules_epoch = _epoch
 	if _t != null:
 		_t.teardown()
 	_t = null
@@ -493,7 +496,6 @@ func test_a_second_activation_has_the_step_the_first_one_left(first_steps: bool,
 	assert_int(_offers(SHOOTER, 3)).override_failure_message(_said()).is_equal(1 if first_steps else 2)
 
 
-## Control: a rule that gives no step after a shot changes nothing, the shot ends the activation.
 ## No weapon fired, no step: the target stands out of range (with and without a move before), or the player ended without a shot.
 func test_no_shot_gives_no_step(seat: String, walked: float, shoots: bool, test_parameters := [["H", 0.0, true], ["H", 4.0, true],
 		["S", 0.0, true], ["S", 4.0, true], ["O", 4.0, true], ["G", 4.0, true], ["H", 4.0, false], ["S", 4.0, false]]) -> void:
@@ -513,6 +515,28 @@ func test_no_shot_gives_no_step(seat: String, walked: float, shoots: bool, test_
 	assert_int(_stepped()).is_equal(0)
 
 
+## A game from before the core said whether a weapon rolled: the shot counts as it always did there.
+func test_a_shot_in_an_older_game_still_counts(seat: String, two_targets: bool, test_parameters := [["H", false], ["S", false],
+		["O", false], ["H", true]]) -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_106_CORE_TIERS
+	await _table(seat, "gf", [])
+	if two_targets:
+		var cannon := OPRApiClient.OPRWeapon.new()
+		cannon.name = "Cannon"
+		cannon.range_value = 24
+		cannon.attacks = 4
+		(_runner.source_data as OPRApiClient.OPRUnit).weapons.append(cannon)
+		var other := _t.unit("gf", 2, "Other", 1, 18, 12.0, 4.0, RIFLE)
+		assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+		await SoloHarness.split_fire(_t.main, _runner, _guard, other, ["Cannon"])
+		assert_str(_said()).contains("Rifle").contains("Cannon")
+	else:
+		await _start_and_shoot()
+	assert_int(int(_runner.unit_properties.get("shot_round", -1))).override_failure_message("the shot is not booked:\n" + _said()).is_equal(1)
+	await _handed_over(seat)
+
+
+## Control: a rule that gives no step after a shot changes nothing, the shot ends the activation.
 func test_a_unit_without_a_last_move_ends_with_its_shot(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
 	await _table(seat, "gf", ["Hit & Run Fighter"], "orc_marauders")
 	await _start_and_shoot()

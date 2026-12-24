@@ -4961,7 +4961,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target
-		last_volley_fired = bool(r["volley_fired"])
+		last_volley_fired = bool(r.get("volley_fired", true))
 		_note_resolved(main, attacker)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size() and auto:
@@ -5034,7 +5034,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target_a
-		last_volley_fired = bool(r["volley_fired"])
+		last_volley_fired = bool(r.get("volley_fired", true))
 		_note_resolved(main, attacker)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
@@ -6888,7 +6888,8 @@ static func digest(units: Array) -> String:
 static var last_target: GameUnit = null
 
 ## Whether a weapon rolled in the shot that set `last_target`, the core's answer. With no weapon in range or sight the activation
-## is over as well, but the unit has not shot: no rule that follows a shot applies.
+## is over as well, but the unit has not shot: no rule that follows a shot applies. A game from before epoch 151 has no such
+## answer: there a shot counts, as it did when it was recorded.
 static var last_volley_fired := false
 ## Step 50: unit_id -> the round in which THIS table ran and announced that unit's activation (step 52 reads it).
 static var _announced: Dictionary = {}
