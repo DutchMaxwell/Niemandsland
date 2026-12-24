@@ -119,6 +119,7 @@ func test_a_charge_of_a_unit_reanimated_this_round_takes_the_test() -> void:
 	await _table("H")
 	_runner.unit_properties["reanimated_round"] = _t.main.opr_army_manager.current_round
 	await _t.walk(_runner, 9.0 - 1.26, 0.0, CoreActivation.CAP_CHARGE)
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0])).is_true()   # a 1 on all three kills it before the charge
 	SoloHarness.human_charge(_t.main, _runner, _foe)
 	var until := Time.get_ticks_msec() + 20000
 	while _count("Runner activated") == 0 and Time.get_ticks_msec() < until:
