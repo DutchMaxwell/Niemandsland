@@ -9112,11 +9112,21 @@ pub fn shoot_flags(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Shoot
 pub fn quick_shot_allows(
     reg: &mut Registries,
     p: &Profile,
+    own_dead: bool,
     own: &[crate::mods::TableMod],
     target: &[crate::mods::TableMod],
     rules_epoch: u32,
 ) -> bool {
-    if shoot_flags(reg, p, rules_epoch).quick_shot {
+    // From 199 in GF / AoF it is the model's rule (`sim::rush_shooters`): a unit whose own models are dead (`own_dead`)
+    // brings none, a joined Hero that has it shoots for itself; the caller sends the living ones.
+    let by_model = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(p.game_system.as_str(), "gf" | "aof");
+    if !(by_model && own_dead) && shoot_flags(reg, p, rules_epoch).quick_shot {
+        return true;
+    }
+    if by_model && p.attached_hero_rules.iter().any(|hr| {
+        let hero = Profile { special_rules: hr.clone(), ..p.clone() };
+        has_special_rule(hr, "Quick Shot Aura") || unit_rule_active(reg, &hero, "Quick Shot")
+    }) {
         return true;
     }
     let vs: &[crate::mods::TableMod] = if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
