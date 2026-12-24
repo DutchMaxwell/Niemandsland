@@ -95,6 +95,24 @@ fn units_off_the_table_and_aircraft_are_not_measured() {
     }
 }
 
+/// AoF: Regiments keeps its own movement rules: neither a block that moves nor a block beside the move is measured.
+#[test]
+fn regiments_blocks_are_not_measured() {
+    for block in [0, 2] {
+        let (mut st, _) = board(0.0, 8.0);
+        let mut profiles = Profiles { list: st.profiles.list.clone(), index: Default::default() };
+        profiles.list[block].game_system = "aofr".into();
+        st.profiles = Rc::new(profiles);
+        st.regiment = vec![None; st.units()];
+        st.regiment[block] = Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: st.positions[block][0], frontage: 5, start_models: 2 });
+        assert!(crate::regiment::block(&st, block).is_some(), "unit {block} stands as a block");
+        let at = vec![[5.5 * IN2M, 0.0, 0.0], [5.5 * IN2M, 0.0, 0.0], [5.5 * IN2M, 0.0, 4.0 * IN2M]];
+        let mut after = st.clone();
+        (after.positions[0], after.positions[1]) = (at[..2].to_vec(), at[2..].to_vec());
+        assert_eq!(crate::mv::legal::crowded(&st, &after, 0, NEW), None, "block {block}");
+    }
+}
+
 /// A charge is the one move that may end closer: the friend it ends beside gets no line.
 #[test]
 fn a_charge_is_not_named() {
