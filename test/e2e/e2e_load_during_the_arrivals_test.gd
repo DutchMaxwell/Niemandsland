@@ -369,6 +369,9 @@ func _opens(side: int) -> void:
 ## The side that was asked is asked again, a unit that stands stays, and the right side opens the round.
 func test_two_players_go_on_at_the_question(placed: bool, fresh: bool, test_parameters := [[false, true], [true, true], [false, false]]) -> void:
 	await _two_players(1)
+	if placed:   # player 2 holds one more: only who placed last says that player 1 is next
+		_held("Late", -12.0, [], 2)
+		_stand()
 	Reserve.start_round(_t.main, 2)
 	assert_bool(await _asked("Theirs")).is_true()
 	if placed:
@@ -382,6 +385,9 @@ func test_two_players_go_on_at_the_question(placed: bool, fresh: bool, test_para
 		await _place("Theirs", 0.0, 20.0)
 		assert_bool(await _asked("Reserve")).override_failure_message("the other side is next: %s" % [_t.lines]).is_true()
 	await _place("Reserve", 0.0)
+	if placed:
+		assert_bool(await _asked("Late")).override_failure_message("then player 2 again: %s" % [_t.lines]).is_true()
+		await _place("Late", -16.0, 20.0)
 	assert_int(_waiting("Reserve") + _waiting("Theirs")).is_equal(0)
 	await _opens(2)
 
@@ -559,3 +565,28 @@ func test_a_guest_is_asked_on_after_the_hosts_load(seat: String, test_parameters
 	var grown: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:
 		return f.t == "rpc" and f.p.m == "sync_unit_property" and f.p.a[1] == "growth_piercing_growth")
 	assert_array(grown.map(func(f: Dictionary) -> int: return int(f.p.a[2]))).override_failure_message("the guest's Growth marker").is_equal([1])
+
+
+## What the players answered before the save stands in the room too: the side that placed last is not next, and who waits is not asked again.
+func test_a_room_goes_on_in_turn(waits: bool, test_parameters := [[false], [true]]) -> void:
+	await _two_players(1)
+	if not waits:
+		_held("Late", -12.0, [], 2)
+		_stand()
+	Reserve.start_round(_t.main, 2)
+	assert_bool(await _asked("Theirs")).is_true()
+	if waits:
+		Reserve.keep_waiting(_t.main)
+	else:
+		await _place("Theirs", 0.0, 20.0)
+	assert_bool(await _asked("Reserve")).is_true()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	_guest_joins()
+	await _load()
+	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
+	assert_array(_asks()).override_failure_message("the guest is asked first").is_empty()
+	Reserve.keep_waiting(_t.main)
+	await _t.runner.simulate_frames(20)
+	assert_int(_asks().size()).override_failure_message("then the guest: %s" % [_t.lines]).is_equal(0 if waits else 1)
