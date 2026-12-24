@@ -622,3 +622,108 @@ func test_online_the_guests_hero_alone_is_booked_on_both_tables(timeout := 12000
 		u.is_activated = true
 	await _command("second_wind_spent", booked[0].p, 1)
 	assert_bool(hero.is_activated or (hero.get_attached_to() as GameUnit).is_activated).is_false()
+
+
+## How many status tokens of this kind lie on the table.
+func _tokens(marker: String) -> int:
+	return _main.find_children(marker, "", true, false).size()
+
+
+## The unit is open and rested again, so its Activated and Fatigued tokens leave the table: of a whole unit, of a Hero alone, and on
+## the guest's table when the host booked it.
+@warning_ignore("unused_parameter")
+func test_no_status_token_stays_after_second_wind(alone: bool, guest: bool, test_parameters := [
+		[false, false], [true, false], [false, true], [true, true]]) -> void:
+	if guest:
+		_session(false)
+	else:
+		_table([2])
+	var pid := 2 if guest else 1
+	var unit := _hero_alone(pid, P1_LINE) if alone else _carrier(pid, "Missionary", P1_LINE)
+	unit.is_fatigued = true
+	_unit(3 - pid, "Grenzer", P2_LINE)
+	await _runner.simulate_frames(10)   # the units stand with their outlines, as in a game
+	_main.radial_menu_controller.initialize_status_markers_for_unit(unit)
+	assert_array([_tokens("ActivatedMarker"), _tokens("FatiguedMarker")]).override_failure_message("fixture: no tokens").is_equal([1, 1])
+	if guest:
+		await _command("second_wind_spent", {"unit_id": unit.unit_id, "uses": {"2:2": 1}}, 1)
+	else:
+		_main.solo_begin_second_wind(unit)
+		var card: PromptCard = await _wait_for_card()
+		assert_object(card).override_failure_message("no confirmation:\n" + _log_text()).is_not_null()
+		if card == null:
+			return
+		card.ok_button.pressed.emit()
+		await _runner.simulate_frames(10)
+	assert_bool(unit.is_activated or unit.is_fatigued).is_false()
+	assert_array([_tokens("ActivatedMarker"), _tokens("FatiguedMarker")]).is_equal([0, 0])
+
+
+## The computer's unit too: its Hero is rested as well when it starts again, and no token of the first activation stays. Read at the
+## line that names the rule: the round's end behind the second activation would hide it.
+func test_the_computers_unit_rests_with_its_hero(timeout := 120000) -> void:
+	_table([2])
+	SoloHarness.fast(_main)
+	var unit := _carrier(2, "Retinue", P2_LINE)
+	var hero := _carrier(2, "Inquisitor", P2_LINE + Vector3(0.0, 0.0, 0.05))   # every model needs the rule
+	EquipmentDistributor.attach_hero_to_unit(hero, unit)
+	unit.is_fatigued = true
+	hero.is_fatigued = true
+	_unit(1, "Grenzer", P1_LINE).is_activated = true
+	await _runner.simulate_frames(10)   # the units stand with their outlines, as in a game
+	_main.radial_menu_controller.initialize_status_markers_for_unit(unit)
+	var seen: Array = []
+	_main.battle_log.entry_added.connect(func(entry: Dictionary) -> void:
+		if "Retinue activates a SECOND time this round" in entry.text:
+			seen.append([unit.is_activated, unit.is_fatigued, hero.is_activated, hero.is_fatigued, _tokens("FatiguedMarker")]))
+	await RoundHarness.after_activation(_main)
+	assert_array(seen).override_failure_message("unit activated/fatigued, Hero activated/fatigued, tokens: %s\n%s" % [seen, _log_text()]) \
+		.is_equal([[false, false, false, false, 0]])
+
+
+## A new activation starts clean on the unit and on its Hero: the shot, the start, the Reanimation, the rolled inches and the Mark of
+## the first one are forgotten. That they moved stays, for the rules that ask for it (Shrouded, Entrenched) speak of the round.
+@warning_ignore("unused_parameter")
+func test_nothing_of_the_first_activation_stays_on_the_hero(who: String, test_parameters := [["player"], ["computer"], ["guest"]]) -> void:
+	if who == "guest":
+		_session(false)
+	else:
+		_table([2])
+	SoloHarness.fast(_main)
+	var pid := 1 if who == "player" else 2
+	var round_no: int = _main.opr_army_manager.current_round
+	var unit := _carrier(pid, "Retinue", P1_LINE)
+	var hero := _carrier(pid, "Inquisitor", P1_LINE + Vector3(0.0, 0.0, 0.05))
+	EquipmentDistributor.attach_hero_to_unit(hero, unit)
+	_unit(3 - pid, "Grenzer", P2_LINE).is_activated = who == "computer"
+	var gone := ["shot_round", "activation_started_round", "reanimated_round", "bounding_roll"]
+	if who != "guest":
+		gone.append("vs_mark_round")   # the host sends this one by itself
+	for u: GameUnit in [unit, hero]:
+		for mark: String in gone:
+			u.unit_properties[mark] = {"round": round_no, "in": 2.0, "rule": "Bounding"} if mark == "bounding_roll" else round_no
+		for mark in ["moved_round", "act_moved_round"]:
+			u.unit_properties[mark] = round_no
+	var seen: Array = []
+	var read := func() -> void:
+		seen.append([unit, hero].map(func(u: GameUnit) -> Array: return [gone.filter(func(m: String) -> bool: return u.unit_properties.has(m)),
+			u.unit_properties.get("moved_round"), u.unit_properties.get("act_moved_round")]))
+	_main.battle_log.entry_added.connect(func(entry: Dictionary) -> void:
+		if "Retinue activates a SECOND time this round" in entry.text:
+			read.call())
+	match who:
+		"guest":
+			await _command("second_wind_spent", {"unit_id": unit.unit_id, "uses": {"%d:2" % round_no: 1}}, 1)
+			read.call()
+		"computer":
+			await RoundHarness.after_activation(_main)
+		"player":
+			_main.solo_begin_second_wind(unit)
+			var card: PromptCard = await _wait_for_card()
+			assert_object(card).override_failure_message("no confirmation:\n" + _log_text()).is_not_null()
+			if card == null:
+				return
+			card.ok_button.pressed.emit()
+			await _runner.simulate_frames(10)
+	assert_array(seen).override_failure_message("left on unit and Hero: %s\n%s" % [seen, _log_text()]) \
+		.is_equal([[[[], round_no, round_no], [[], round_no, round_no]]])

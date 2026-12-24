@@ -5353,10 +5353,9 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	_resolved.erase(gu.unit_id)
 	_resolved_unit.erase(gu.unit_id)
 	main._solo_replied_ids.erase(gu.unit_id)
-	gu.unit_properties.erase("shot_round")
-	gu.unit_properties.erase("activation_started_round")
-	gu.unit_properties.erase("reanimated_round")
 	for u in [gu] + gu.get_attached_heroes():
+		for mark in ["shot_round", "activation_started_round", "reanimated_round", "bounding_roll"]:
+			u.unit_properties.erase(mark)   # that a model moved stays: the rules that ask for it speak of the round
 		main.move_trails.ledger.close_moves(u.unit_id)   # the first activation's moves are no part of the new one
 
 

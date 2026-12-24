@@ -2439,6 +2439,7 @@ func _solo_after_activation() -> void:
 	var sw := solo_controller.second_wind_candidate()
 	var sw_rule := solo_controller.spend_second_wind(sw) if sw != null else ""
 	if not sw_rule.is_empty():
+		SecondWindPrompt.reopen(self, sw)
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)
@@ -2680,6 +2681,7 @@ func _solo_run_both_ai_round(opener: int) -> int:
 		var sw_rule := solo_controller.spend_second_wind(sw)
 		if sw_rule.is_empty():
 			break
+		SecondWindPrompt.reopen(self, sw)
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)
