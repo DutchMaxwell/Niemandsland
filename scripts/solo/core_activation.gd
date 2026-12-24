@@ -1178,6 +1178,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			for d in r.get("delta", []):
 				if main.opr_army_manager.game_units.has(d.unit):
 					_land_feats(main, main.opr_army_manager.game_units[d.unit], d, {"Protection Feat": true})
+					_land_growth(main, main.opr_army_manager.game_units[d.unit], d)
 			if bool(r.get("spent_regen_grant", false)):
 				main._solo_mark_regen_grant_used(victim)
 				main._solo_mirror_spell_state()
@@ -7295,6 +7296,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		for d in r.get("delta", []):
 			if main.opr_army_manager.game_units.has(d.unit):
 				_land_feats(main, main.opr_army_manager.game_units[d.unit], d, {"Protection Feat": true})
+				_land_growth(main, main.opr_army_manager.game_units[d.unit], d)
 		var w := int(r.get("wounds_landed", 0))
 		if r.has("regen_spent"):
 			for member in [unit, unit.get_attached_to()] + unit.get_attached_heroes():
