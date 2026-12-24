@@ -162,3 +162,21 @@ func test_a_round_without_a_carrier_is_unchanged(timeout := 120000) -> void:
 		.override_failure_message("round returned %d — the plain alternation did not settle last_side" % last_side) \
 		.is_equal(2)
 	await E2EBoot.settle(get_tree())
+
+
+## In the books only Heroes carry Coordinate: the computer hands off for a unit whose JOINED Hero carries it.
+func test_the_computer_hands_off_for_a_joined_heros_coordinate(timeout := 120000) -> void:
+	var host := _register(1, "Line Squad", P1_LINE)
+	var hero := _carrier(1, "Line Captain", P1_LINE + Vector3(0.0, 0.0, 0.04))
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var receiver := _register(1, "Line Troops", P1_LINE + Vector3(0.08, 0.0, 0.0))
+	receiver.is_shaken = true   # idler: the round loop alone would never activate it
+	_register(2, "Grenzer", P2_LINE)
+
+	await _main._solo_run_both_ai_round(1)
+
+	assert_bool(receiver.was_activated_via_coordinate()) \
+		.override_failure_message("no hand-off for the joined carrier:\n%s" % _log_text()).is_true()
+	assert_str(_log_text()).contains("Coordinate: Line Squad hands off to Line Troops")
+	await E2EBoot.settle(get_tree())
