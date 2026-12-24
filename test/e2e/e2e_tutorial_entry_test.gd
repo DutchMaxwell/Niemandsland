@@ -45,6 +45,30 @@ func _finish_board_load() -> void:
 	await Boot.settle(get_tree())
 
 
+func _click_pointer(vp: Viewport, c: Control) -> void:
+	var at := c.get_global_rect().get_center()
+	Boot.motion_canvas(vp, at)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var under := vp.gui_get_hovered_control()
+	assert_bool(under == c or (under != null and c.is_ancestor_of(under))).override_failure_message(
+		"control '%s' is covered at %s by %s" % [c.name, at, under.get_path() if under != null else "nothing"]).is_true()
+	Boot.click_canvas(vp, at, true)
+	await get_tree().process_frame
+	Boot.click_canvas(vp, at, false)
+	for _i in 3:
+		await get_tree().process_frame
+
+
+func _wait_until(cond: Callable, ms := 8000) -> bool:
+	var until := Time.get_ticks_msec() + ms
+	while Time.get_ticks_msec() < until:
+		if cond.call():
+			return true
+		await get_tree().process_frame
+	return cond.call()
+
+
 func test_tutorial_entry_routes_to_the_bundled_board_and_logs_it(timeout := 60000) -> void:
 	# Arm the same flags StartupMenu._arm_tutorial_flags() sets. Must happen BEFORE the
 	# scene is instantiated: main.gd reads-and-clears both settings synchronously inside
@@ -187,6 +211,34 @@ func test_loading_an_own_save_mid_tutorial_gives_it_autosave_back(timeout := 600
 	SoloHarness.tutorial_mode(_main, false)
 	_piece.free()
 	await _finish_board_load()
+
+
+func test_unavailable_models_main_menu_returns_to_menu(timeout := 60000) -> void:
+	ProjectSettings.set_setting("niemandsland/tutorial_mode", true)
+	ProjectSettings.set_setting("niemandsland/tutorial_lesson", "")
+	_runner = scene_runner(Boot.MAIN_SCENE)
+	_main = _runner.scene()
+	var library: ModelLibrary = _main.opr_army_manager.model_library
+	library.apply_manifest_text('{"models":{}}')
+	await Boot.settle(get_tree())
+	var prompt: PromptCard
+	for child in _main.get_children():
+		if child is PromptCard and child.title == "Miniatures unavailable":
+			prompt = child as PromptCard
+	assert_object(prompt).override_failure_message("Miniatures unavailable card did not open").is_not_null()
+	if prompt == null:
+		return
+	assert_str(prompt.cancel_button.text).is_equal("Main menu")
+	await _click_pointer(_main.get_viewport(), prompt.cancel_button)
+	assert_bool(await _wait_until(func() -> bool:
+		return get_tree().current_scene != null and str(get_tree().current_scene.scene_file_path).ends_with("scenes/startup_menu.tscn"))).override_failure_message(
+			"Main menu did not switch to the menu scene").is_true()
+	if is_instance_valid(library):
+		library.apply_manifest_text(FileAccess.get_file_as_string(ModelLibrary.BUNDLED_MANIFEST_PATH))
+	var menu := get_tree().current_scene
+	if menu != null:
+		menu.queue_free()
+	await get_tree().process_frame
 
 
 func test_unavailable_models_hold_the_board_until_retry(timeout := 60000) -> void:
