@@ -1750,7 +1750,9 @@ impl NmlCore {
             let s = self.slab[i].as_ref().unwrap();
             let (mut out, next) = roundcall::dangerous_step_of(&s.cap.state, nml_core::dangerous::step_dangerous(&s.statics, &s.cap.state, &unit.to_string(), terrain, &args, seams, &faces, &choice.to_string()));
             if let Some(st) = &next {
-                if st.feats_used != s.cap.state.feats_used {
+                if st.feats_used != s.cap.state.feats_used
+                    || st.growth_regenerative_strength != s.cap.state.growth_regenerative_strength
+                {
                     out.set("delta", &actcall::delta_array(&s.cap.state, st, &s.statics, seams.rules_epoch));
                 }
             }
