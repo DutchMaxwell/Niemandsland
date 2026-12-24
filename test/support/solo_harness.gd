@@ -746,11 +746,6 @@ static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: 
 	main._solo_record_spell_mod(unit, spell, effect)
 
 
-## Apply a utility spell using the movement fields supplied by the core, in inches.
-static func record_utility_spell(main: Node, unit: GameUnit, spell: String, fields: Dictionary) -> void:
-	record_spell_mod(main, unit, spell, main._solo_utility_record(fields))
-
-
 ## Spends `unit`'s first live record of `spell`, as the core's landing does; false when there is
 ## none.
 static func spend_spell_record(main: Node, unit: GameUnit, spell: String) -> bool:

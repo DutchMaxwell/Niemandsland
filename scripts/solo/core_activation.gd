@@ -1573,7 +1573,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
 	for e in transcript:
-		if str((e as Dictionary).get("t", "")) == "intent" and (e as Dictionary).has("teleport"):
+		if str((e as Dictionary).get("t", "")) != "intent":
+			continue
+		landed["move_kind"] = int(e.get("kind", -1))
+		if (e as Dictionary).has("teleport"):
 			var tp: Variant = (e as Dictionary)["teleport"]
 			if tp is Vector2:
 				landed["teleport_to"] = tp
@@ -1584,10 +1587,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var r: Dictionary = {}
 	var requested := pending_choices(main, unit, transcript, h)
 	var probes := requested.duplicate()
-	var is_charge := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent" and int(e.get("kind", -1)) == AiDecision.Action.CHARGE)
+	var move_kind := int(landed.get("move_kind", -1))
+	var is_charge := move_kind == AiDecision.Action.CHARGE
 	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
 	var spot: Dictionary = {} if ai else (_sessions.get(unit.unit_id, {}) as Dictionary).get("spot_pick", {})
-	var declared := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent")
+	var declared := landed.has("move_kind")
 	var round_no: int = main.opr_army_manager.current_round
 	var session: Variant = _sessions.get(unit.unit_id)
 	var table_no := _tables
@@ -1618,7 +1622,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		core_us += us
 		max_us = maxi(max_us, us)
 		if str(r.get("waits", "")) not in ["", str(_sessions.get(unit.unit_id, {}).get("late_speed", ""))]:
-			main._solo_spend_once_kind(unit, ["speed"])   # cast after the move: the move used what the unit carried
+			main._solo_spend_once_kind(unit, ["speed"], "", move_kind)   # cast after the move: the move used what the unit carried
 		var lines: Array = r.get("lines", [])
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]
@@ -3695,7 +3699,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_feats(main, gu, d, done.get("feat:" + gu.unit_id, {}))
 		_land_once_latches(main, gu, d)
 		_land_growth(main, gu, d)
-		_land_buffs(main, gu, d)
+		_land_buffs(main, gu, d, int(done.get("move_kind", -1)))
 		_land_spell_buffs(main, gu, d, done)
 		_land_marks_left(main, gu, d)
 		_land_beat_buffs(main, gu, d)
@@ -3874,7 +3878,7 @@ static func _land_growth(main, gu: GameUnit, d: Dictionary) -> void:
 ## token, log line, wire message); a record the table no longer holds is no news. This replaces the table's own spend after a volley
 ## and after the morale die (P4.0-4b / -4c), which picked the records by role and knew no grant. From epoch 81 the core keeps a
 ## once morale buff through a Shaken unit's auto-failed test, as the table does (#2804).
-static func _land_buffs(main, gu: GameUnit, d: Dictionary) -> void:
+static func _land_buffs(main, gu: GameUnit, d: Dictionary, move_kind: int = -1) -> void:
 	# One spend for the whole delta: records of the same spell stacked on the unit (a cast that was not used up in an earlier round) are
 	# all spent by the core's exchange; the table says that once (`_solo_spend_records` dedupes the sentence), not once per record.
 	var spend: Array = []
@@ -3885,7 +3889,7 @@ static func _land_buffs(main, gu: GameUnit, d: Dictionary) -> void:
 		if not hit.is_empty():
 			spend.append(hit[0])
 			pool.erase(hit[0])   # equal records are interchangeable: the next entry takes the next one
-	main._solo_spend_records(gu, spend)
+	main._solo_spend_records(gu, spend, move_kind)
 	# A lent rule for the move after a volley stays until its player has taken that move (role "offered"), the unit starts again or the round ends (both the core's).
 	for rd in pool.filter(func(r: Dictionary) -> bool: return d.get("buffs_offered", []).has([str(r.get("spell", "")), str(r.get("scope", ""))])):
 		rd["offered"] = true

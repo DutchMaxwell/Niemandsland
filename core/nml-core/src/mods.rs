@@ -111,6 +111,8 @@ pub enum Role {
     Ap,
     Defense,
     Speed,
+    /// End on the table after the core resolved the activation. Only the core knows which move was made.
+    SpeedAfterCore,
     Range,
     /// The attackers records' reach: the picked unit's, read by whoever shoots it.
     RangeVs,
@@ -144,7 +146,7 @@ pub fn matches(r: &LiveMod, role: Role, melee: bool) -> bool {
         // `EPOCH_199_MARK_GRANTS` drops the attackers records at the read and the spend (`RangeVs` carries them).
         Role::Range => r.range_in != 0,
         Role::RangeVs => r.attackers && r.range_in != 0,
-        Role::Offered => false,
+        Role::Offered | Role::SpeedAfterCore => false,
     }
 }
 
@@ -329,6 +331,7 @@ pub fn table_role(name: &str) -> Option<Role> {
         "morale" => Role::Morale,
         "range" => Role::Range,
         "speed" => Role::Speed,
+        "speed_after_core" => Role::SpeedAfterCore,
         "grant" => Role::Grant,
         "grant_vs" => Role::GrantVs,
         "offered" => Role::Offered,
@@ -357,7 +360,9 @@ pub fn table_matches(r: &TableMod, role: Role, melee: bool, spell: bool) -> bool
         Role::Morale => r.morale_mod != 0,
         Role::Range => r.range_in != 0,
         Role::RangeVs => r.attackers && r.range_in != 0,
-        Role::Speed => r.advance_in != 0 || r.rush_in != 0,
+        // The round stamp also counts extra steps and earlier activations. buffs_spent owns Speed Debuff.
+        Role::Speed | Role::SpeedAfterCore => (r.advance_in != 0 || r.rush_in != 0)
+            && (role == Role::Speed || r.spell != SPEED_DEBUFF),
         Role::Grant => !r.attackers && !r.grants_rule.is_empty(),
         Role::GrantVs => r.attackers && !r.grants_rule.is_empty(),
         Role::Ap => false,

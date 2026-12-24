@@ -127,11 +127,34 @@ func _want_sig(rule: String) -> String:
 	return JSON.stringify(rec, "", true)
 
 
+func test_speed_debuff_uses_the_computers_charge_even_with_advance_selected() -> void:
+	var blade := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "dwarf_guilds"}
+	var mover := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Guard", "models": 1, "x_in": -4.1, "rules": []}, true), blade)
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Foe", "models": 1, "x_in": -3.0, "rules": []}, true), blade)
+	RoundSpellHelper.record_utility_spell(_main, mover, "Speed Debuff", {"move_mod": -2, "rush_in": -4})
+	_main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE)
+	# At contact, the core resolves the charge with the spell still on the unit.
+	mover.unit_properties["moved_round"] = _main.opr_army_manager.current_round
+	var report := {"unit": mover, "target": foe, "action": AiDecision.Action.CHARGE, "charge_from_in": 7.0, "moved": true}
+	var lines: Array = []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	var resolved := await CoreActivation.run_ai_charge(_main, mover, report)
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_bool(resolved).override_failure_message(str(lines)).is_true()
+	assert_int(_unit_sigs(mover).size()).override_failure_message(str(lines)).is_equal(0)
+	assert_int(lines.count("MOVEMENT|Speed Debuff: Guard moves -4\" (spent)")).override_failure_message(str(lines)).is_equal(1)
+	CoreActivation.reset_all(_main)
+	Harness._free_units(_main, [mover, foe])
+	SoloHarness.clear_spell_mods(_main)
+
+
 func test_speed_debuff_uses_the_computers_rush_even_with_advance_selected() -> void:
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "dwarf_guilds"}
 	var mover := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Guard", "models": 1, "x_in": -10.0, "rules": ["Swift"]}, true), {})
 	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Foe", "models": 1, "x_in": 10.0, "rules": []}, true), {})
-	SoloHarness.record_utility_spell(_main, mover, "Speed Debuff", {"move_mod": -2, "rush_in": -4})
+	RoundSpellHelper.record_utility_spell(_main, mover, "Speed Debuff", {"move_mod": -2, "rush_in": -4})
 	_main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE)
 	var sc: SoloController = _main.solo_controller
 	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
