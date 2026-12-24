@@ -1304,9 +1304,9 @@ static func push_handle(gu: GameUnit) -> bool:
 	return gu == target or (bool(push_pick.get("whole", false)) and target.get_attached_heroes().has(gu))
 
 
-## A table drop while the push spot is asked: a model of the target is the answer (true, the drop is taken and the model
-## restored); anything else is an ordinary drop (false).
-static func take_push_drop(main, mv: Dictionary) -> bool:
+## A table drop while the push spot is asked: a model of the target is the answer (true, the drop is taken and every
+## handle of it restored - `moves`: a unit dragged as a whole); anything else is an ordinary drop (false).
+static func take_push_drop(main, mv: Dictionary, moves: Array) -> bool:
 	var node := mv.get("node") as Node3D
 	var gu := UnitUtils.get_game_unit(node)
 	if not push_handle(gu):
@@ -1318,7 +1318,11 @@ static func take_push_drop(main, mv: Dictionary) -> bool:
 		return false
 	var p := node.global_position
 	var from: Vector3 = mv.get("from_raw", p)
-	main.solo_controller._apply_model_positions([m], [from])
+	for other: Dictionary in moves:
+		var n := other.get("node") as Node3D
+		var o := UnitUtils.get_game_unit(n)
+		if push_handle(o):
+			main.solo_controller._apply_model_positions([o.get_model_for_node(n)], [other.get("from_raw", n.global_position)])
 	if gu != push_pick["target"]:   # the unit moves as one: the Hero's drag, named on the unit's own first model
 		p = (own[0] as ModelInstance).node.global_position + (p - from)
 	(push_pick["out"] as Array).append("%d:%f,%f,%f" % [slot, p.x, p.y, p.z])

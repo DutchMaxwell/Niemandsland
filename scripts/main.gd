@@ -19153,7 +19153,7 @@ func _on_units_dropped(moves: Array) -> void:
 	var placement := false
 	for mv in moves:
 		# A push consumes its answer. Stop at the first push, replacement or fall.
-		if CoreActivation.take_push_drop(self, mv) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)) \
+		if CoreActivation.take_push_drop(self, mv, moves) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)) \
 				or _is_arrival_placement((mv as Dictionary).get("node") as Node3D):   # an arrival is no move
 			placement = true
 			break

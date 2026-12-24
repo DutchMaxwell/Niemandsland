@@ -33,9 +33,9 @@ func _table(seat: String) -> void:
 	SoloHarness.instant(_t.main, false)   # a batch table asks no question
 	if seat in ["O", "G"]:
 		_t.main.object_manager._network_manager = _t.net   # arms the ownership lock
-	_mine = _t.unit("gff", 1, "Mine", 1, 3, -8.0, 0.0)
-	_theirs = _t.unit("gff", 2, "Theirs", 3, 1, 8.0, 0.0)
-	_other = _t.unit("gff", 2, "Other", 1, 3, 8.0, 8.0)
+	_mine = _t.unit("gf", 1, "Mine", 1, 3, -8.0, 0.0)
+	_theirs = _t.unit("gf", 2, "Theirs", 3, 1, 8.0, 0.0)
+	_other = _t.unit("gf", 2, "Other", 1, 3, 8.0, 8.0)
 	_answer = ""
 
 
@@ -50,11 +50,18 @@ func _ask(kind: String) -> void:
 
 ## A real drag of `model` by `dx_in` inches; true when the model was lifted.
 func _drag(model: ModelInstance, dx_in := 1.0) -> bool:
+	return await _drag_all([model], dx_in)
+
+
+## The same with every model of `models` selected at once; the pointer holds the first one.
+func _drag_all(models: Array, dx_in := 1.0) -> bool:
 	var om: Node3D = _t.main.object_manager
+	var model: ModelInstance = models[0]
 	var at: Vector3 = model.node.global_position
 	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
 	om._deselect_all()
-	om._add_to_selection(model.node)
+	for m in models:
+		om._add_to_selection((m as ModelInstance).node)
 	om._start_dragging(cam.unproject_position(Vector3(at.x, 0, at.z)))
 	var lifted: bool = om._is_dragging
 	if lifted:
@@ -86,7 +93,7 @@ func _sent(model: ModelInstance) -> Array:
 
 ## A Hero joined to "Theirs", two inches behind it.
 func _join_hero() -> GameUnit:
-	var hero := _t.unit("gff", 2, "Hero", 1, 3, 10.0, -3.0, {}, ["Hero"])
+	var hero := _t.unit("gf", 2, "Hero", 1, 3, 10.0, -3.0, {}, ["Hero"])
 	EquipmentDistributor.attach_hero_to_unit(hero, _theirs)
 	return hero
 
@@ -160,3 +167,32 @@ func test_a_joined_hero_is_a_handle_of_a_whole_unit_move(seat: String, kind: Str
 	var xyz := _answer.get_slice(":", 1).split_floats(",")
 	assert_vector(Vector2(xyz[0] - first.x, xyz[2] - first.z)).is_equal_approx(Vector2(INCH, 0.0), Vector2.ONE * 0.002)
 	assert_vector(model.node.global_position).is_equal_approx(from, Vector3.ONE * 0.001)
+
+
+## A unit dragged at once (box select, or a click that takes the unit): every model goes back where it stood, and the
+## answer is the drag of the first one. A joined Hero in front of its unit counts the same drag once, not twice.
+@warning_ignore("unused_parameter")
+func test_a_dragged_unit_goes_back_whole(seat: String, kind: String,
+		test_parameters := [["H", "push"], ["S", "push"], ["O", "push"], ["H", "mind"], ["O", "mind"], ["G", "spell"]]) -> void:
+	await _table(seat)
+	for k in _theirs.models.size():   # bases clear of each other, so no drop nudge moves the answer
+		(_theirs.models[k] as ModelInstance).node.global_position.z = 2.0 * k * INCH
+	var models: Array = _theirs.models.duplicate()
+	var first: Vector3 = (_theirs.models[0] as ModelInstance).node.global_position
+	if kind != "push":
+		models.push_front(_join_hero().models[0])
+	var from := models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	await _ask(kind)
+	assert_bool(await _drag_all(models)).override_failure_message("the picked unit lifts").is_true()
+	assert_str(_answer).starts_with("0:")
+	if not _answer.begins_with("0:"):
+		return
+	var xyz := _answer.get_slice(":", 1).split_floats(",")
+	assert_vector(Vector2(xyz[0] - first.x, xyz[2] - first.z)).is_equal_approx(Vector2(INCH, 0.0), Vector2.ONE * 0.002)
+	for i in models.size():
+		var m: ModelInstance = models[i]
+		assert_vector(m.node.global_position).override_failure_message("model %d stands where it stood" % i) \
+			.is_equal_approx(from[i], Vector3.ONE * 0.001)
+		if seat in ["O", "G"]:
+			assert_vector(_sent(m).back()).override_failure_message("model %d: the other table too" % i) \
+				.is_equal_approx(from[i], Vector3.ONE * 0.001)
