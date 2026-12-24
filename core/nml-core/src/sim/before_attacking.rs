@@ -109,19 +109,12 @@ fn step_sentence(rule: &str) -> Option<String> {
     }
 }
 
-/// Every wounded model on the bearer's side, keyed as Mend's options are, with the wounds it has left.
-fn wounded_models(statics: &[UnitStatic], state: &State, bearer: usize) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for u in (0..state.units()).filter(|&u| state.player[u] == state.player[bearer]) {
-        let max = &statics[state.roster.profile[u]].wounds_max;
-        let off = max.len().saturating_sub(state.positions[u].len()); // casualties come off the front
-        for (m, &left) in state.wounds[u].iter().enumerate() {
-            if let Some(&full) = max.get(off + m).filter(|&&full| left < full) {
-                out.push((format!("{}#{m}", state.roster.keys[u]), format!(" ({left} of {full} wounds left)")));
-            }
-        }
-    }
-    out
+/// The words the table writes after an option's unit name: the wounds of a model Mend can heal, carried by the option itself
+/// (`<unit>#<model>#<left>#<full>`), so the card names the wounds of the step that asks.
+pub fn option_note(option: &str) -> Option<String> {
+    let mut parts = option.split('#').skip(2);
+    let (left, full) = (parts.next()?, parts.next()?);
+    Some(format!(" ({left} of {full} wounds left)"))
 }
 
 /// The card a human owner answers: the table prints these words and works none of them out. `{unit}` stands for the bearer's
@@ -133,8 +126,6 @@ pub struct PickCard {
     pub cancel: &'static str,
     /// The short name the other table's waiting line uses.
     pub name: String,
-    /// Words the table writes after an option's unit name, by option (the wounds of a model Mend can heal).
-    pub notes: Vec<(String, String)>,
     pub max: usize,
 }
 
@@ -183,11 +174,11 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
                 ids.push(format!("tag_target:{}:{rule}", state.roster.keys[b]));
             }
         }
-        // One strafe per activation for the whole chain, asked of the acting unit.
+        // One strafe per activation for the whole chain, asked of the unit or of the Hero that stands for it: offered under each.
         let strafes: Vec<_> = chain.iter().flat_map(|&b| statics[state.roster.profile[b]].strafe_shoot.iter()).collect();
         if !strafes.is_empty() {
             let rule = crate::unit::strafing_rule_name(strafes);
-            ids.push(format!("tag_target:{}:{rule}", state.roster.keys[si]));
+            ids.extend(chain.iter().map(|&b| format!("tag_target:{}:{rule}", state.roster.keys[b])));
         }
     }
     ids
@@ -198,7 +189,7 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
     let mut parts = id.split(':');
     let (kind, key, third) = (parts.next()?, parts.next()?, parts.next());
     let card = |title: &str, text: String, ok, cancel| {
-        Some(PickCard { title: title.to_string(), text, ok, cancel, name: format!("{title} target"), max, notes: Vec::new() })
+        Some(PickCard { title: title.to_string(), text, ok, cancel, name: format!("{title} target"), max })
     };
     if kind == "post_melee" && id.ends_with(":target") {
         return card("Retreating Strike", "{unit}'s Retreating Strike: check 1 enemy:".into(), "Strike", "Nearest");
@@ -218,8 +209,7 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         return card(rule, text, "Tag", "Automatic");
     };
     if let Some(text) = step_sentence(rule) {
-        let notes = if rule == "Mend" { wounded_models(statics, state, bearer) } else { Vec::new() };
-        return card(rule, text, "Pick", "Automatic").map(|c| PickCard { notes, ..c });
+        return card(rule, text, "Pick", "Automatic");
     }
     let b = statics[state.roster.profile[bearer]].utility_buffs.iter().find(|b| b.name == rule)?;
     let side = if b.target == "enemy" || owns(b) { "enemy" } else { "friendly" };

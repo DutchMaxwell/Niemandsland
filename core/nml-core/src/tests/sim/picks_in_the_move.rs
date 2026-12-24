@@ -1,7 +1,7 @@
 //! The owner's picks that fall inside a step: the model Mend heals and the unit a Crossing rule hits.
 use super::*;
 use crate::acts::CURRENT_RULES_EPOCH;
-use crate::sim::{open_pick_ids, pick_card, tray_crossing_attack};
+use crate::sim::{open_pick_ids, option_note, pick_card, tray_crossing_attack};
 
 fn seams() -> Seams {
     Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, ..Seams::default() }
@@ -30,9 +30,9 @@ fn mend(st: &State, statics: &[UnitStatic], tray: &mut Tray) -> (i64, i64, Vec<S
 fn the_owner_picks_the_model_mend_heals() {
     // "ah" (2 of 4) is today's pick on the tie; "t"'s first model is at 1 of 3.
     let (st, statics) = mend_line();
-    let mut tray = offered("tag_target:a:Mend", Some("t#0"), 1);
+    let mut tray = offered("tag_target:a:Mend", Some("t#0#1#3"), 1);
     let (hero, model, log) = mend(&st, &statics, &mut tray);
-    assert_eq!((hints(&tray), hero, model), (vec!["max:1".to_string(), "ah#0".into(), "t#0".into()], 2, 3), "{log:?}");
+    assert_eq!((hints(&tray), hero, model), (vec!["max:1".to_string(), "ah#0#2#4".into(), "t#0#1#3".into()], 2, 3), "{log:?}");
     let line: String = tray.lines_upto(usize::MAX).into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
     assert!(line.contains("patient t now 3/3") && line.ends_with("(picked by the owner)"), "{line}");
     let (hero, model, _) = mend(&st, &statics, &mut offered("tag_target:a:Mend", Some("auto"), 1));
@@ -112,9 +112,48 @@ fn the_core_writes_the_cards_of_the_picks_in_the_move() {
     assert_eq!(open_pick_ids(&statics, &st, 0, seams()), vec!["tag_target:a:Mend".to_string()]);
     let text = |rule: &str| pick_card(&statics, &st, &format!("tag_target:{}:{rule}", "a"), 1).expect("a card").text;
     assert_eq!(text("Mend"), "{unit}'s Mend: check 1 wounded friendly model to heal.");
-    let notes = pick_card(&statics, &st, "tag_target:a:Mend", 1).expect("a card").notes;
-    assert_eq!(notes, vec![("ah#0".to_string(), " (2 of 4 wounds left)".to_string()), ("t#0".to_string(), " (1 of 3 wounds left)".to_string())]);
+    assert_eq!(option_note("ah#0#2#4").as_deref(), Some(" (2 of 4 wounds left)"));
+    assert_eq!(option_note("b"), None, "a unit option has no note");
     for rule in ["Crossing Attack", "Crossing Strike", "Strafing"] {
         assert_eq!(text(rule), format!("{{unit}}'s {rule}: check 1 enemy unit it crossed."));
     }
+}
+
+#[test]
+fn the_card_numbers_are_those_of_the_running_step() {
+    let (st, statics) = mend_line();
+    // Dangerous Terrain in the same step, before Mend: "t" loses its front model, the other takes a wound.
+    let mut moved = st.clone();
+    moved.positions[2].remove(0);
+    moved.wounds[2] = vec![2];
+    let mut tray = offered("tag_target:a:Mend", None, 1);
+    mend(&moved, &statics, &mut tray);
+    assert_eq!(hints(&tray), vec!["max:1".to_string(), "ah#0#2#4".into(), "t#0#2#3".into()]);
+    let (hero, model, log) = mend(&moved, &statics, &mut offered("tag_target:a:Mend", Some("t#0#2#3"), 1));
+    assert_eq!((hero, model), (2, 3), "the picked model heals: {log:?}");
+}
+
+#[test]
+fn a_hero_alone_is_asked_under_its_own_name() {
+    let (mut st, mut statics) = mend_line();
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    statics[1].mend_active = true;
+    (st.alive[0], st.positions[0], st.wounds[0]) = (0, vec![], vec![]);
+    assert_eq!(open_pick_ids(&statics, &st, 0, seams()), vec!["tag_target:ah:Mend".to_string()]);
+    let mut tray = offered("tag_target:ah:Mend", None, 1);
+    mend(&st, &statics, &mut tray);
+    assert!(!hints(&tray).is_empty(), "the Hero was not asked");
+}
+
+#[test]
+fn a_hero_alone_is_offered_its_strafing_question() {
+    let (mut st, mut statics) = mend_line();
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    statics[1].strafe_shoot = super::strafing::strafe_line().1[0].strafe_shoot.clone();
+    (st.alive[0], st.positions[0], st.wounds[0]) = (0, vec![], vec![]);
+    let rule = crate::unit::strafing_rule_name(statics[1].strafe_shoot.iter());
+    let ids = open_pick_ids(&statics, &st, 0, seams());
+    assert!(ids.contains(&format!("tag_target:{}:{rule}", "ah")), "{ids:?}");
 }
