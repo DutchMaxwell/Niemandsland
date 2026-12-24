@@ -141,6 +141,11 @@ pub(super) fn one_of(tray: &mut Tray, next: &State, seams: Seams, bearer: usize,
     (found, " (picked by the owner)")
 }
 
+/// `bearer` has its burst still to come.
+fn surprise_open(statics: &[UnitStatic], state: &State, bearer: usize) -> bool {
+    statics[state.roster.profile[bearer]].surprise_attack.is_some() && !state.surprise_attack_used[bearer]
+}
+
 /// The picks that fall inside a step, as their card's sentence.
 fn step_sentence(rule: &str) -> Option<String> {
     match rule {
@@ -185,11 +190,11 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         if open_tag(statics, state, bearer, rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).is_some() {
             ids.push(format!("tag_target:{key}"));
         }
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && surprise_open(statics, state, bearer) {
+            ids.push(format!("tag_target:{key}:{SURPRISE_ATTACK}"));
+        }
         if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             continue;
-        }
-        if statics[state.roster.profile[bearer]].surprise_attack.is_some() && !state.surprise_attack_used[bearer] {
-            ids.push(format!("tag_target:{key}:{SURPRISE_ATTACK}"));
         }
         for b in statics[state.roster.profile[bearer]].utility_buffs.iter().filter(|b| asks(b)) {
             let id = format!("tag_target:{key}:{}", b.name);
@@ -214,6 +219,9 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
     if kind != "tag_target" {
         return None;
     }
+    if let (Some(rule), Some(text), true) = (third, third.and_then(step_sentence), state.roster.index.contains_key(key)) {
+        return card(rule, text, "Pick", "Automatic");
+    }
     let bearer = *state.roster.index.get(key)?;
     let Some(rule) = third else {
         let rule = open_tag(statics, state, bearer, true).unwrap_or("Precision Tag");
@@ -225,9 +233,6 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         };
         return card(rule, text, "Tag", "Automatic");
     };
-    if let Some(text) = step_sentence(rule) {
-        return card(rule, text, "Pick", "Automatic");
-    }
     let b = statics[state.roster.profile[bearer]].utility_buffs.iter().find(|b| b.name == rule)?;
     let side = if b.target == "enemy" || owns(b) { "enemy" } else { "friendly" };
     let noun = if PICKS_A_MODEL.contains(&rule) { "model" } else { "unit" };
