@@ -91,7 +91,14 @@ fn shot_inputs(st: &State, kind: i64, hero_in: f64) -> Vec<Input> {
 fn the_shot_check_accepts_a_stationary_joined_unit_after_declaring_rush() {
     for system in ["gf", "aof"] {
         let (st, statics) = joined(system);
-        let blocked = |epoch, dx| crate::activation::rush_shot_refusal_at(&statics, &st, 0, RUSH, &shot_inputs(&st, RUSH, dx)[..2], epoch).is_some();
+        // The table includes the Hero in its preview when it has a trail, even on a return to the start.
+        let blocked = |epoch, dx| {
+            let at = placed(&st, 0.0, dx);
+            let z = st.positions[1][0][2];
+            let trails = vec![vec![], vec![], vec![[0., z], [IN2M, z], [dx * IN2M, z]]];
+            let t = [Input::Begin, Input::Placed { at, trails, pose: None }];
+            crate::activation::rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, epoch).is_some()
+        };
         assert!(blocked(EPOCH_198_GRANT_SCOPE, 0.0), "{system}: old replay");
         assert!(blocked(EPOCH_199_MARK_GRANTS, 1.0), "{system}: only the Hero moved");
         assert!(!blocked(EPOCH_199_MARK_GRANTS, 0.0), "{system}: the whole unit held");
