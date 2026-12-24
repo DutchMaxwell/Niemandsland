@@ -33,8 +33,11 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 		return active
 	func slot_has_human_peer(_slot: int) -> bool:
 		return false
+	var is_host := true
 	func broadcast_round_advance() -> void:
 		sent.append({"kind": "round_advance"})
+	func broadcast_unit_property(_unit: GameUnit, _key: String, _value: Variant) -> void:
+		sent.append({"kind": "unit_property"})
 
 
 var _runner: GdUnitSceneRunner
@@ -106,8 +109,8 @@ func test_local_next_round_ticks_per_round_growth_in_plain_mp(timeout := 120000)
 		.override_failure_message("the local peer's round advance did not tick per-round growth in MP") \
 		.is_equal(1)
 	assert_array(_fake.sent) \
-		.override_failure_message("fixture check: the MP branch must still broadcast the round advance") \
-		.is_not_empty()
+		.override_failure_message("the round goes out and nothing else: a marker sent before it would count twice on the other table") \
+		.is_equal([{"kind": "round_advance"}])
 
 
 # === 2. The receiving peer =======================================================================
@@ -115,7 +118,12 @@ func test_local_next_round_ticks_per_round_growth_in_plain_mp(timeout := 120000)
 ## …and the peer that RECEIVED the round advance over the network (which never runs
 ## _do_next_round — the RPC already advanced its state) ticks the SAME counter through
 ## _on_remote_round_advanced, so both sides land identical without any extra wire traffic.
-func test_remote_round_advance_ticks_per_round_growth_in_plain_mp(timeout := 120000) -> void:
+## With automatic rules the host awards and sends the markers; a count of its own would also stand in the log twice.
+func test_remote_round_advance_ticks_per_round_growth_in_plain_mp(automatic: bool, markers: int,
+		test_parameters := [[false, 1], [true, 0]]) -> void:
+	_fake.is_host = false
+	if automatic:
+		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	var u := _reg(1, "Riflemen", [_at(6.0)], ["Piercing Growth"])
 	assert_int(_growth_of(u)).is_equal(0)
 
@@ -123,7 +131,7 @@ func test_remote_round_advance_ticks_per_round_growth_in_plain_mp(timeout := 120
 
 	assert_int(_growth_of(u)) \
 		.override_failure_message("the receiving peer's round advance did not tick per-round growth in MP") \
-		.is_equal(1)
+		.is_equal(markers)
 	assert_array(_fake.sent) \
 		.override_failure_message("the tick must be pure bookkeeping — no growth traffic may leave this client") \
 		.is_empty()
