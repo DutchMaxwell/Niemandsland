@@ -2136,3 +2136,4 @@ mod split_fire_once_rules;
 mod effect_hits_live_defense;
 mod blast_remainder_choice;
 mod blast_spill_owner_choice;
+mod passenger;

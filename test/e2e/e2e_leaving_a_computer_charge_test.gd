@@ -144,8 +144,8 @@ func _card(title: String) -> PromptCard:
 
 
 ## The computer's action waits for its player's answer (the wounds of a shot or of a charge, or how the unit defends) when a file is
-## loaded. The question goes with its table, the old action ends with one line, and it never touches the loaded game: not even
-## when a unit has started to act there, which takes over the number of the old board.
+## loaded. The load answers the question as unanswered, the action comes to its end on its own table, and it never touches the
+## loaded game: not even when a unit has started to act there, which takes over the number of the old board.
 @warning_ignore("unused_parameter")
 func test_a_computer_action_that_waits_for_its_player_leaves_the_loaded_game_alone(action: String, test_parameters := [
 		["shot"], ["charge"], ["card"]]) -> void:
@@ -170,6 +170,7 @@ func test_a_computer_action_that_waits_for_its_player_leaves_the_loaded_game_alo
 	await SoloHarness.load_file(_t.main, SAVE)
 	await E2EBoot.settle(get_tree())
 	assert_bool(open.call()).override_failure_message("the old question stands in the loaded game").is_false()
+	var said := _t.lines.size()
 	var now := _unit("Mine")
 	assert_bool(await _t.start(now)).is_true()
 	if open.call():   # what the player would do next
@@ -180,7 +181,8 @@ func test_a_computer_action_that_waits_for_its_player_leaves_the_loaded_game_alo
 	until = Time.get_ticks_msec() + 2000
 	while Time.get_ticks_msec() < until:
 		await get_tree().process_frame
-	assert_int(_t.count("Foe's action is cut short and has no effect: the table was replaced")).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return l.contains("Foe"))) \
+		.override_failure_message("the old action speaks in the loaded game:\n" + "\n".join(_t.lines.slice(said))).is_empty()
 	assert_int(CoreActivation.ai_refusals - refused).override_failure_message("the old action asked the core again").is_zero()
 	assert_array(now.models.map(func(m: ModelInstance) -> int: return m.wounds_current)).override_failure_message("\n".join(_t.lines)).is_equal([3, 3, 3])
 	assert_bool(_unit("Foe").is_activated).is_false()

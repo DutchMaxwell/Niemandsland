@@ -218,7 +218,7 @@ pub fn max_range_inches(weapons: &[Weapon]) -> i64 {
 /// side, in the state's own iteration (capture) order.
 pub fn enemy_keys(state: &State, i: usize) -> Vec<usize> {
     let player = state.player[i];
-    (0..state.units()).filter(|&k| state.player[k] != player && state.alive[k] > 0).collect()
+    (0..state.units()).filter(|&k| state.player[k] != player && state.on_field(i) && state.on_field(k)).collect()
 }
 
 /// `AiPlanner._below_half` ai_planner.gd:1203-1206 — v0: model count against the
@@ -1111,7 +1111,7 @@ pub fn second_wave(state: &State, i: usize) -> Option<Candidate> {
     }
     if goal.is_none() {
         for f in 0..state.units() {
-            if f == i || state.player[f] != me || state.alive[f] <= 0 {
+            if f == i || state.player[f] != me || !state.on_field(f) {
                 continue;
             }
             if state.shaken[f] || below_half(state, f) {
@@ -1230,6 +1230,7 @@ pub fn candidates_tuned(
     // `holds_only` / `cumbersome_at` read it — so a game at 72 keeps the pre-3.6 walls and a game at 73
     // sees through a ruin.
     let rules_epoch = statics.get(state.roster.profile[unit]).map_or(0, |s| s.rules_epoch);
+    if state.positions[unit].is_empty() && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return vec![Candidate::new(key, HOLD)]; }
     // Rules 3.6 Aircraft (`EPOCH_73_V36`): the table flies a plane whatever is picked (:1847): ONE Advance row, shot priced there.
     if rule_on(rules_epoch, EPOCH_73_V36) && state.aircraft[unit] {
         if let Some(d) = crate::sim::aircraft_delta(statics, state, unit, terrain, false, rules_epoch) {
