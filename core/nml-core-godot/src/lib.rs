@@ -2962,6 +2962,23 @@ impl NmlCore {
         GString::from(read.as_str())
     }
 
+    /// The rules `rules` of one member of a joined unit as every reader takes them (`joined_auras::joined_aura_rules`); `members`
+    /// = [alive count, rules] of the host and each joined Hero. An imported army has typed lists (`Array[String]`), so each list is
+    /// read as any array. An entry the core does not read under an aura's name stays as it is.
+    #[func]
+    fn joined_aura_rules(&mut self, system: GString, faction: GString, rules: Variant, members: VarArray, rules_epoch: i64) -> VarArray {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let rows: Vec<_> = members.iter_shared().filter_map(|m| m.try_to::<VarArray>().ok())
+            .map(|m| (plain::int(&m.at(0)) > 0, names(&m.at(1)))).collect();
+        let own = names(&rules);
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let read = nml_core::joined_auras::joined_aura_rules(reg, &system.to_string(), &faction.to_string(), &own, &rows,
+            u32::try_from(rules_epoch).unwrap_or(0));
+        plain::any_array(&rules).iter_shared().zip(own.iter().zip(&read))
+            .map(|(entry, (was, now))| if was == now { entry } else { now.to_variant() }).collect()
+    }
+
     /// The bands `[advance, rush, charge]` self-play's list import gives a unit with `rules` (`activation::captured_move_bands`).
     /// No game path asks it: the suite that walks every rule row holds it to the table's own bands.
     #[func]
@@ -3350,7 +3367,9 @@ impl NmlCore {
     fn arrival_rings(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
-        let r = nml_core::deployment::arrival_rings(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        // A joined Hero brings the profile of the living unit it joined (`host`).
+        let host = profile.get("host").and_then(|h| h.try_to::<VarDictionary>().ok()).map(|h| crate::plain::profile_of(&h));
+        let r = nml_core::deployment::arrival_rings_joined(reg, &crate::plain::profile_of(&profile), host.as_ref(), rules_epoch.max(0) as u32);
         let mut d = VarDictionary::new();
         d.set("ring_m", r.ring_m);
         d.set("repel_m", r.repel_m);

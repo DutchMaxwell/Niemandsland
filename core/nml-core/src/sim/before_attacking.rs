@@ -216,6 +216,9 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
                 ids.push(id);
             }
         }
+        if statics[state.roster.profile[bearer]].fatigue_debuff.iter().any(|spec| spec.effect == "fatigue") {
+            ids.push(format!("tag_target:{key}:Fatigue Debuff"));
+        }
         if !statics[state.roster.profile[bearer]].mind_control.is_empty() {
             ids.push(format!("tag_target:{key}:Mind Control"));
         }
@@ -240,6 +243,13 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         return card(rule, text, "Pick", "Automatic");
     }
     let bearer = *state.roster.index.get(key)?;
+    if let Some(rule @ "Fatigue Debuff") = third {
+        if statics[state.roster.profile[bearer]].fatigue_debuff.is_empty() {
+            return None;
+        }
+        let text = format!("{{unit}}'s {rule}: check 1 enemy unit. It takes a Morale test. If it fails, it becomes Fatigued.");
+        return card(rule, text, "Pick", "Automatic");
+    }
     if let Some(rule @ "Mind Control") = third {
         let us = &statics[state.roster.profile[bearer]];
         let distance = us.mind_control.first()?.move_in;

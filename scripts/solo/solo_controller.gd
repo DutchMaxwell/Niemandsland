@@ -7913,7 +7913,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 static func arrival_rings_of(gu: GameUnit) -> Dictionary:
 	if _claim_core == null:
 		_claim_core = ClassDB.instantiate("NmlCore")
-	return _claim_core.arrival_rings(BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
+	return _claim_core.arrival_rings(BattleSim.arrival_profile(gu), AiActRecorder.rules_epoch)
 
 
 ## How the deployment doors treat the unit, asked of the rules core (`NmlCore.deploy_unit_kind`, read off the unit's
