@@ -374,14 +374,14 @@ static func _keep_plan(aura: String, ids: Array, members: Array) -> Dictionary:
 	return CoreActivation.rules_core().fallen_aura_keeps(AiActRecorder.rules_epoch, aura, rows, members)
 
 
-## Per member of the bearer's joined unit: how many live, its rules and, with `items`, the names an aura gave it, what each
-## item gives and per model that carried it whether it lives.
+## Per member of the bearer's joined unit: how many live and its rules, without the aura of a fallen carrier. With `items` all
+## its rules, the names an aura gave it, what each item gives and per model that carried it whether it lives.
 static func _members(bearer: GameUnit, items := false) -> Array:
 	var members := []
 	for item in [bearer] + bearer.get_attached_heroes():
 		var member := item as GameUnit
 		if member != null:
-			members.append([member.get_alive_count(), member.get_special_rules()] + ([member.unit_properties.get("aura_granted", []), _items(member)] if items else []))
+			members.append([member.get_alive_count(), member.get_special_rules() if items else kept_rules(member, false)] + ([member.unit_properties.get("aura_granted", []), _items(member)] if items else []))
 	return members
 
 
