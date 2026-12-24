@@ -99,7 +99,7 @@
             charge_no_difficult: vec![false; 4],
             charge_probe_r: vec![0.0; 4],
             buffs: vec![Vec::new(); 4],
-            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), casualty_f32: false,
+            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
             dash_round: vec![-1; 4],
@@ -1980,6 +1980,9 @@ mod v36_g4r2_hero_spill;
 mod v36_g4r4_consolidation;
 mod v36_melee;
 mod v36_melee_rows;
+mod lent_joined;
+mod lent_morale;
+mod lent_moves;
 mod lent_rules;
 mod lent_shred_beside;
 mod lent_spending;

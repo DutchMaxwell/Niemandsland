@@ -98,7 +98,7 @@ fn owed_dice(statics: &[UnitStatic], state: &State, moved: &mut State, i: usize,
 
 #[derive(Debug)]
 pub enum DangerousStep {
-    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, spend_roles: &'static [&'static str], keep_spell: &'static str, lines: Vec<LogLine>, landings: Vec<Landing> },
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, spend_roles: Vec<String>, keep_spell: &'static str, lines: Vec<LogLine>, landings: Vec<Landing> },
     NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
     Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, wounds_landed: i64, spent_regen_grant: bool, regen_spent: Option<Vec<(usize, usize)>>, morale: Option<MoraleRun>, skip_great_banner: bool },
     Refused(String),
@@ -268,7 +268,7 @@ pub fn step_dangerous(
     }
     match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } => {
-            let (spend_roles, keep_spell) = morale_face_spend(kind, skip_gb);
+            let (spend_roles, keep_spell) = morale_face_spend(statics, state, i, kind, skip_gb);
             DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, spend_roles, keep_spell, lines, landings }
         }
         Step::Refused { reason, .. } => DangerousStep::Refused(reason),
@@ -360,13 +360,13 @@ mod tests {
         let args = DangerousArgs { dice: 4, check_morale: true, ..Default::default() };
         match step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36), &[], "") {
             DangerousStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
-                assert_eq!((kind, spend_roles, keep_spell), ("dangerous", &[][..], ""))
+                assert_eq!((kind, spend_roles, keep_spell), ("dangerous", vec![], ""))
             }
             other => panic!("expected dangerous NeedRoll, got {other:?}"),
         }
         match step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36), &[vec![1, 1, 5, 6]], "") {
             DangerousStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
-                assert_eq!((kind, spend_roles, keep_spell), ("morale", &["morale"][..], "Great Banner"))
+                assert_eq!((kind, spend_roles, keep_spell), ("morale", vec!["morale".to_string()], "Great Banner"))
             }
             other => panic!("expected morale NeedRoll on the retry, got {other:?}"),
         }

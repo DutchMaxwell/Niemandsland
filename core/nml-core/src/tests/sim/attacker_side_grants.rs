@@ -191,7 +191,8 @@ fn a_strafe_spends_the_spell_it_used_like_a_volley() {
 fn an_attackers_record_is_spent_though_the_targets_book_names_the_rule() {
     use crate::lent::{LentUse, Part};
     let (mut st, mut statics) = buff_line();
-    let bane = LentUse { part: Part::Attack, melee: None, charge: false, over_in: 0.0, unmoved: false, still: false, terrain: false, tough: 0, to_hit: false };
+    let bane = LentUse { part: Part::Attack, melee: None, charge: false, over_in: 0.0, unmoved: false, still: false, terrain: false, tough: 0, to_hit: false,
+        moves: [false; 3], inches: [0.0; 3], start: false, slow: false, die: "" };
     statics[2].lent_uses = Some(Rc::new([("Bane".to_string(), bane)].into()));
     st.buffs[2].push(on_the_enemy("Bane", "", 0));
     let mut action = buff_action(Some("b"));

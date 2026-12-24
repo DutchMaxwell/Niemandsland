@@ -710,6 +710,9 @@ pub struct State {
     /// (`lent::offer`): the drag is judged by the unit's rules, so they stay as long as a printed rule allows it. The offer ends
     /// with that drag (the table's), when the unit starts again (`lent::end_offers`) and with the round. Not serialised.
     pub step_offered: Vec<(usize, crate::mods::LiveMod, bool)>,
+    /// The rules lent to a unit after the move of its open activation: that move did not have them, so it does not use them up
+    /// (`lent::moved`). Written by a cast after the move, read and cleared when the activation is resolved. Not serialised.
+    pub lent_late: Vec<(usize, crate::mods::LiveMod)>,
     /// `EPOCH_94_PARITY_BATCH`: the casualty order measures a model's distance to the centroid the table's way (f32, see
     /// `casualty::casualty_order_of`). Set from the seams at the activation's start (`sim::resolve_with`), not serialised;
     /// false on every board that never ran one, so a capture reads the old order.

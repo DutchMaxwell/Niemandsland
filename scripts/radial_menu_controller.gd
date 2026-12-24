@@ -2908,10 +2908,11 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 
 ## #209 — whether the transport activation economy is running. Embark/disembark are "any move
 ## action" then (GF v3.5.1 p.15), so they consume the acting unit's activation; during
-## deployment's reserve loading nothing is consumed, like dice and rulers. Solo AND MP (audit
-## row 48 — the flag is the same bookkeeping a player could already set by hand via the manual
-## Activate toggle; no turn-order enforcement is implied), but NOT the free offline sandbox:
-## there the transport move stays free, exactly as before.
+## deployment's reserve loading nothing is consumed, like dice and rulers. Solo, MP and a local
+## table for two people with rules on Automatic (audit row 48 — the flag is the same bookkeeping
+## a player could already set by hand via the manual Activate toggle; no turn-order enforcement
+## is implied), but NOT the free offline sandbox: there the transport move stays free, exactly
+## as before.
 func _activation_economy_on() -> bool:
 	if army_manager != null and army_manager.is_deployment_phase():
 		return false
@@ -2919,7 +2920,7 @@ func _activation_economy_on() -> bool:
 		return true
 	var main_node := get_node_or_null("/root/Main")
 	return main_node != null and main_node.has_method("_solo_alternation_active") \
-			and main_node._solo_alternation_active()
+			and (main_node._solo_alternation_active() or main_node._solo_engine_automatic())
 
 
 ## The unit may still spend its activation on a transport move (#209). Refusal is logged —

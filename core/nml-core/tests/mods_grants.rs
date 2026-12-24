@@ -54,7 +54,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
             profile: vec![0, 0],
         }),
         profiles: Rc::new(Profiles { list: vec![profile], index: HashMap::new() }),
-        step_offered: vec![],
+        step_offered: vec![], lent_late: vec![],
         round: 0,
         rounds_total: 1,
         scoring: Rc::from(""),
