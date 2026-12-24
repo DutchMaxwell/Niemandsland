@@ -68,11 +68,14 @@ pub fn joined_aura_rules(
     let borne: Vec<&str> = members.iter().flat_map(|m| m.rules.iter().map(|r| r.trim()).filter(|r| r.ends_with(" Aura") && m.bears(r))).collect();
     // The Hero that is left is the unit (GF / AoF Core Rules v3.6.1 p. 2), but the questions go to the squad (member 0): it has what the Hero prints.
     let left = members.iter().filter(|m| m.alive && !reader.alive).flat_map(|m| m.rules.iter().filter(|r| !m.lent.contains(r)).cloned());
+    // Firefight and Skirmish: the unit loses what the aura of its own fallen carrier gave it.
+    let fallen: Vec<String> = reader.rules.iter().filter(|r| reader.carrier_fell(r.trim())).filter_map(|r| aura_gives(map, faction, r.trim())).collect();
     let given: Vec<String> = borne.iter().filter_map(|aura| aura_gives(map, faction, aura)).chain(left).collect();
     own.iter().map(|r| {
         let (name, lent) = (r.trim(), reader.lent.contains(r));
         let ends = if lent || name.ends_with(" Aura") {
-            joins && (lent && !given.contains(r) || name.ends_with(" Aura") && !borne.contains(&name) && (!reader.alive || reader.carrier_fell(name)))
+            lent && !given.contains(r) && (joins || fallen.contains(r))
+                || name.ends_with(" Aura") && !borne.contains(&name) && (joins && !reader.alive || reader.carrier_fell(name))
         } else {
             reader.carrier_fell(name) && !given.contains(r) && crate::rules::base_rule_name(name) != COUNTED_AT_THE_START
                 && !reader.other_tokens_stand(name)

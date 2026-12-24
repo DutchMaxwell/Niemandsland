@@ -227,3 +227,25 @@ fn a_carried_rule_ends_with_its_model() {
         assert_eq!(kept, ["Fear(1)"], "{system}: the Hero that is left prints the rule itself");
     }
 }
+
+/// Firefight and Skirmish army books 3.6.1, a picking aura an item gives one model: with its last carrier the bearer's own unit loses the
+/// aura and what it gave. An aura the unit prints, a second carrier, a rule of another aura and the same aura picked onto the unit by
+/// a second bearer stay.
+#[test]
+fn a_skirmish_aura_of_an_item_ends_with_its_model() {
+    let (aura, rule, picked) = ("Regeneration Aura", "Regeneration", "Regeneration (aura)");
+    let own = names(&["Tough(3)", aura, rule, picked, "Stealth"]);
+    let read = |system: &str, epoch: u32, lent: &[&str], items: Vec<AuraItem>| {
+        let member = Member { alive: true, rules: own.clone(), lent: names(lent), items };
+        kept(joined_aura_rules(&mut reg(epoch), system, "", &own, 0, &[member], epoch))
+    };
+    let item = |carriers: &[bool]| AuraItem { rules: names(&[aura]), carriers: carriers.to_vec() };
+    for system in ["gff", "aofs"] {
+        assert_eq!(read(system, E, &[rule, "Stealth"], vec![item(&[false])]), ["Tough(3)", picked, "Stealth"], "{system}: Stealth came from another aura");
+        assert_eq!(read(system, E, &[], vec![item(&[false])]), ["Tough(3)", rule, picked, "Stealth"], "{system}: the unit prints the rule itself");
+        for items in [vec![item(&[true])], vec![item(&[false, true])], vec![item(&[false]), item(&[true])], vec![item(&[])], vec![]] {
+            assert_eq!(read(system, E, &[rule], items), own, "{system}: a bearer lives");
+        }
+        assert_eq!(read(system, E - 1, &[rule], vec![item(&[false])]), own, "{system}: a recorded game");
+    }
+}
