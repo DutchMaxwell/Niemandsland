@@ -471,11 +471,6 @@ static func wound_prompt_unit(main: Node) -> GameUnit:
 	return pick["unit"] if waiting else null
 
 
-## The label of the open #172 wound-allocation prompt.
-static func wound_prompt_text(main: Node) -> String:
-	return main._solo_deploy_ui_label.text if main._solo_deploy_ui_label != null else ""
-
-
 ## The owner's #172 wound prompt (`_solo_prompt_wound_allocation`) waiting for a click:
 ## click `target`'s model `index` (-1 = right-click, which ends the list).
 ## False when no click is waiting.

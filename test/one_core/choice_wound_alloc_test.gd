@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const WoundPromptFacade := preload("res://test/support/wound_prompt_facade.gd")
 const GUEST_PEER := 42
 const ALLOC := "slot:2,slot:2,slot:2"   # p.15 Tough: the owner finishes the model it started on
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
@@ -469,7 +470,7 @@ func test_the_prompt_asks_for_what_the_unit_has_left_and_closes_after_it(timeout
 		if not SoloHarness.model_pick_open(_main) or clicks.is_empty():
 			return
 		if labels.is_empty():
-			labels.append(SoloHarness.wound_prompt_text(_main))
+			labels.append(WoundPromptFacade.prompt_text(_main))
 		var next: Array = clicks[0]
 		if SoloHarness.wound_pick(_main, next[0], int(next[1])):
 			clicks.pop_front())
