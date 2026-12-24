@@ -2418,12 +2418,14 @@ fn captured_move_bands(repo_root: &str, system: &str, faction: &str, rules: Vec<
 }
 
 /// The rules of one member of a joined unit as every reader takes them (`joined_auras::joined_aura_rules`); `members` = (alive,
-/// rules) of the host and each joined Hero.
+/// rules) of the host and each joined Hero. The list's reading: no name is marked as lent, so none ends with its bearer.
 #[pyfunction]
 fn joined_aura_rules(
     repo_root: &str, system: &str, faction: &str, own: Vec<String>, members: Vec<(bool, Vec<String>)>, rules_epoch: u32,
 ) -> Vec<String> {
-    with_maps(repo_root, rules_epoch, |reg| nmlcore::joined_auras::joined_aura_rules(reg, system, faction, &own, &members, rules_epoch))
+    let members: Vec<_> = members.into_iter().map(|(alive, rules)| nmlcore::joined_auras::Member { alive, rules, ..Default::default() }).collect();
+    let read = with_maps(repo_root, rules_epoch, |reg| nmlcore::joined_auras::joined_aura_rules(reg, system, faction, &own, 0, &members, rules_epoch));
+    read.into_iter().flatten().collect()
 }
 
 #[pyfunction]

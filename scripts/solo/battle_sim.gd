@@ -405,10 +405,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			"fatigued": u.is_fatigued,
 			"activated": u.is_activated,
 			"casts": u.casts_current,
-		}.merged({"lends": u.pool.casts_current} if u.pool != null else {})   # as the core writes it: only with a second pool
-		var carried := AuraPicks.carried_start(u)
-		if not carried.is_empty():
-			units[uid]["carried_rules"] = carried
+		}.merged({"lends": u.pool.casts_current} if u.pool != null else {}).merged(AuraPicks.carried_entry(u))   # both only if held
 		# AoF: Regiments pose from the tray's layout (`RegimentTray.core_pose`).
 		if not dormant and not positions.is_empty() and str(u.unit_properties.get("game_system", "")) == "aofr":
 			var raw_reg: Variant = army.regiments.get(u.unit_id) if army.regiments is Dictionary else null
@@ -527,8 +524,7 @@ const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "in_cover", "shaken", "fatig
 	"attached", "attached_to",   # NML-1073 S1: capture()'s attachment keys, verbatim
 	"kits",   # tray-exact S2: casualty_order's per-model read, aligned with positions (io.rs PlainKit)
 	"cmd_bearer",   # ruling D16: the command-group bearer's slot, -1 = killed (io.rs `cmd_bearer`)
-	"cmd_musician",   # KIT-BEARER-NAME: the Musician's own bearer slot when another model carries it (io.rs `cmd_musician`)
-	"carried_rules"]   # rule -> models that had it from their items at the start; absent = none (io.rs `carried_rules`)
+	"cmd_musician", "carried_rules"]   # KIT-BEARER-NAME: the Musician's own slot; rule -> item carriers at the start (io.rs)
 ## `with_profile` false skips the per-unit STATIC profile (identical on every
 ## node of one game — a recorder that already wrote it once, e.g. NML-1073's
 ## nodes.jsonl header line, passes false to save the recompute AND the bytes).
@@ -667,7 +663,7 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 		# Carried so the `strength_by_points` eval arm can weight presence by price.
 		"cost": u.get_cost(),
 		"wounds_max": wounds_max, "model_count": u.models.size(), "weapons": weapons,
-		"special_rules": u.get_special_rules(), "caster_value": u.get_caster_value(),
+		"special_rules": AuraPicks.kept_rules(u), "caster_value": u.get_caster_value(),
 		"move_bands": {"advance": float(bands.get("advance", 6)),
 			"rush": float(bands.get("rush", 12)), "charge": float(bands.get("charge", bands.get("rush", 12)))},
 		"base_radius": SoloController.model_base_radius_m(u.models[0]) \
@@ -756,11 +752,7 @@ static func unit_profile_dyn(u: GameUnit) -> Dictionary:
 ## Flattened item-granted rule names, in the iteration order rules_registry.gd:167
 ## walks them (`item_grants.values()` then each list in order).
 static func _granted_rules(u: GameUnit) -> Array:
-	var out: Array = []
-	for granted_list in (u.unit_properties.get("item_grants", {}) as Dictionary).values():
-		for granted in granted_list:
-			out.append(str(granted))
-	return out
+	return AuraPicks.item_rules(u)
 
 
 ## Special rules of every ALIVE attached hero — the quantifier the core's ev_rule_on_all
@@ -770,6 +762,6 @@ static func _attached_hero_rules(u: GameUnit) -> Array:
 	for h in u.get_attached_heroes():
 		var hero := h as GameUnit
 		if hero != null and hero.get_alive_count() > 0:
-			out.append(hero.get_special_rules())
+			out.append(AuraPicks.kept_rules(hero))
 	return out
 

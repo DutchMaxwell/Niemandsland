@@ -59,3 +59,29 @@ func test_the_export_names_the_command_group_bearers() -> void:
 	)
 	var gf: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FIXTURE))
 	assert_bool(ModelKitsExport.kits_of_list(gf, holder).has("bearers")).is_false()
+
+
+## A rule one model's item gives (a Combat Shield on one of three): the sidecar names it in that
+## model's `carries`, from version 199 on. Self-play's Python list import has no per-model items -
+## this sidecar is where it gets them.
+func test_the_export_names_the_rule_one_models_item_gives() -> void:
+	var path := "res://test/fixtures/wolf_brothers_3000.json"
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var holder: Node = auto_free(Node.new())
+	add_child(holder)
+	var before := AiActRecorder.rules_epoch
+	var new_rules := AiActRecorder.EPOCH_199_MARK_GRANTS
+	for epoch: int in [new_rules, new_rules - 1]:
+		AiActRecorder.rules_epoch = epoch
+		var units: Dictionary = ModelKitsExport.kits_of_list(data, holder).get("units", {})
+		var keys := units.keys().filter(
+			func(k: Variant) -> bool: return str(k).ends_with("_Zva7oXHgx")
+		)
+		assert_bool(keys.is_empty()).is_false()
+		var carries: Array = (units[keys[0]] as Array).map(
+			func(k: Dictionary) -> Array: return k.get("carries", [])
+		)
+		var named: Array = carries.filter(func(c: Array) -> bool: return not c.is_empty())
+		var want: Array = [["Shielded"]] if epoch >= new_rules else []
+		assert_array(named).override_failure_message("%d: %s" % [epoch, carries]).is_equal(want)
+	AiActRecorder.rules_epoch = before

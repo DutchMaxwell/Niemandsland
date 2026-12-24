@@ -217,7 +217,7 @@ static func unit_rule_active(unit: GameUnit, rule_name: String) -> bool:
 	if unit == null:
 		return false
 	# Keep the loader lazy. Unprinted rules never register a book or fold an unknown system.
-	var printed := unit.has_special_rule(rule_name)
+	var printed := AuraPicks.has_rule(unit, rule_name)
 	var missing := printed and map_for(system_of_unit(unit)).is_empty()
 	var registered := printed and not missing and has_primitive(system_of_unit(unit), faction_of_unit(unit), rule_name)
 	return CoreActivation.rules_core().printed_rule_active(printed, missing, registered)
@@ -246,9 +246,8 @@ static func unit_rules_of_primitive(unit: GameUnit, primitive: String) -> Array:
 	var faction := faction_of_unit(unit)
 	# The binding accepts untyped arrays. Imported units may store Array[String] or typed grant lists.
 	var printed: Array = []
-	printed.assign(unit.get_special_rules())
-	var grants: Array = []
-	grants.assign((unit.unit_properties.get("item_grants", {}) as Dictionary).values())
+	printed.assign(AuraPicks.kept_rules(unit))   # a rule an aura gave ends with its bearer
+	var grants: Array = [AuraPicks.item_rules(unit)]
 	var read := func(n: String) -> Dictionary: return lookup(system, faction, n)
 	return CoreActivation.rules_core().rules_primitive_rows(printed, grants, primitive, read)
 

@@ -51,18 +51,7 @@ pub(super) fn ask_attacker(statics: &[UnitStatic], board: &State, si: usize, gro
         if cut_out_of_reach(statics, board, si, g.ti, seams, |m| member_gap(board, si, m, g, aim.base_edge, seams)) {
             continue;
         }
-        let b = board.key(g.ti);
-        let piercing_tag = if board.piercing_tag_persistent[g.ti] { 0 } else { board.piercing_tag_markers[g.ti].min(1) };
-        for (id, pool) in [
-            (format!("spot_markers:{a}:{b}:tag:ap"), piercing_tag),
-            (format!("spot_markers:{a}:{b}:ap"), board.piercing_spot_markers[g.ti]),
-            (format!("spot_markers:{a}:{b}"), board.spot_markers[g.ti]),
-            (format!("spot_markers:{a}:{b}:tag"), board.tag_markers[g.ti].min(1)),
-        ] {
-            if pool > 0 {
-                tray.interference(&id, pool, a);
-            }
-        }
+        let mut fires = false;
         for mi in std::iter::once(si).chain(board.attached[si].iter().copied()).filter(|&m| board.alive[m] > 0) {
             let um = &statics[board.roster.profile[mi]];
             let (mut sc, mut spends) = (Scratch { rules_epoch: epoch, bearers_last: seams.casualties_bearers_last, ..Default::default() }, Vec::new());
@@ -71,6 +60,10 @@ pub(super) fn ask_attacker(statics: &[UnitStatic], board: &State, si: usize, gro
             }
             if spends.last() == Some(&mi) {
                 keep_takedown(statics, board, (si, mi), &mut sc, false, epoch, tray);
+            }
+            if !fires && sc.attacks.iter().any(|&n| n > 0) {
+                fires = true; // the tokens on the target are only up for a group that has a shot
+                ask_markers(&mut next, a, g.ti, epoch, tray);
             }
             for (feat, carried) in [(Feat::Precision, um.precision_feat_hit), (Feat::Piercing, um.piercing_feat_ap)] {
                 if carried > 0 {
@@ -86,6 +79,23 @@ pub(super) fn ask_attacker(statics: &[UnitStatic], board: &State, si: usize, gro
             {
                 tray.versatile_mode();
             }
+        }
+    }
+}
+
+/// Reaches the question of every kind of marker token that lies on `ti`, for the attacker `a`.
+fn ask_markers(next: &mut State, a: &str, ti: usize, epoch: u32, tray: &mut Tray) {
+    let homes = std::iter::once(ti).chain(hero_alone::take_over_tokens(next, ti, epoch));
+    let piercing_tag = homes.filter(|&u| !next.piercing_tag_persistent[u]).map(|u| next.piercing_tag_markers[u].min(1)).sum();
+    let b = next.key(ti);
+    for (id, pool) in [
+        (format!("spot_markers:{a}:{b}:tag:ap"), piercing_tag),
+        (format!("spot_markers:{a}:{b}:ap"), next.piercing_spot_markers[ti]),
+        (format!("spot_markers:{a}:{b}"), next.spot_markers[ti]),
+        (format!("spot_markers:{a}:{b}:tag"), next.tag_markers[ti].min(1)),
+    ] {
+        if pool > 0 {
+            tray.interference(&id, pool, a);
         }
     }
 }

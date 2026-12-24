@@ -878,13 +878,17 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 
 
 ## A human attacker picks how many Precision and Piercing Spotter markers to remove from its target, and whether its Tag
-## token goes (the core asks where the volley or the melee attack spends them; no answer takes them, as the AI does).
+## token goes (the core asks where the volley or the melee attack spends them; no answer takes them, as the AI does). Once only
+## a joined Hero is left the core asks with the Hero's name, for its unit's markers too: both names are offered.
 static func _spot_marker_probes(main, attacker: GameUnit, target: GameUnit) -> Array:
 	var ids: Array = []
 	if choice_enabled("spot_markers") and not main._solo_is_ai_unit(attacker):
+		var struck := [target] + target.get_attached_heroes()
 		for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""], ["piercing_tag_markers", ":tag:ap"], ["tag_markers", ":tag"]]:
-			if int(target.unit_properties.get(pool[0], 0)) > 0:
-				ids.append("spot_markers:%s:%s%s" % [attacker.unit_id, target.unit_id, pool[1]])
+			if struck.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get(pool[0], 0)) > 0):
+				for by: GameUnit in [attacker] + attacker.get_attached_heroes():
+					for at: GameUnit in struck:
+						ids.append("spot_markers:%s:%s%s" % [by.unit_id, at.unit_id, pool[1]])
 	return ids
 
 
@@ -2099,7 +2103,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 		return
 	landed[idx] = true
 	var c: Dictionary = (cx["casts"] as Array)[idx]
-	var targets := _cast_targets(c)
+	var targets := _cast_targets(c).map(chain_holder)   # an empty unit's spell stands on its living Hero, as the core lands it
 	if targets.is_empty():
 		return
 	var caster: GameUnit = c["caster"]
@@ -2833,7 +2837,7 @@ static func carries_beat(unit: GameUnit) -> bool:
 	for u in [unit] + unit.get_attached_heroes():
 		var gu := u as GameUnit
 		if gu != null and gu.get_alive_count() > 0 \
-				and (CoreSlice.carries(gu, BEAT_PRIMITIVES) or gu.has_special_rule("Precision Spotter")):
+				and (CoreSlice.carries(gu, BEAT_PRIMITIVES) or AuraPicks.has_rule(gu, "Precision Spotter")):
 			return true
 	return false
 
@@ -2848,7 +2852,7 @@ static func hold_beats(main, unit: GameUnit, reason: String, prims: Array = BEAT
 		if gu == null or gu.get_alive_count() <= 0:
 			continue
 		var own: Array = CoreSlice.rules_of(gu, prims)
-		if prims.has("Precision Spotter") and gu.has_special_rule("Precision Spotter"):
+		if prims.has("Precision Spotter") and AuraPicks.has_rule(gu, "Precision Spotter"):
 			own.append("Precision Spotter")
 		for n in own:
 			if not names.has(n):
@@ -3007,7 +3011,10 @@ static func _casts_tail(main) -> void:
 ## Core Rules v3.6.1, Dangerous Terrain: one model of the unit that moves across it is enough for the unit's test. While no hero
 ## walked it is left out: the core keeps it where it started, and a unit that stood stays a Hold.
 static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
-	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
+	var own := unit.get_alive_models().size()
+	# The drop measured the joined Heroes too; their rows are read afresh below, so only the unit's own part is kept here.
+	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed" and own > 0).slice(-1).map(
+		func(e: Dictionary) -> Dictionary: return e.merged({"positions": e["positions"].slice(0, own), "trails": e["trails"].slice(0, own)}, true))
 	var row := func(u: GameUnit) -> Dictionary:
 		var at: Array = u.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))
 		return {"t": "placed", "positions": at, "trails": session_trails(main, u, {}, false, at, unit)}
@@ -3043,7 +3050,7 @@ static func _prune_cast_losses(main, unit: GameUnit, s: Dictionary, delta: Array
 	for d in delta:
 		if str((d as Dictionary).get("unit", "")) != unit.unit_id:
 			continue
-		if int((d as Dictionary).get("alive", 1)) <= 0:
+		if int((d as Dictionary).get("alive", 1)) <= 0 and SoloController.unit_gone(unit):   # a living Hero is the unit: it ends its activation itself
 			_note_resolved(main, unit)
 			close_session(main, unit.unit_id)
 			return
@@ -4115,7 +4122,7 @@ static func _land_spell_buffs(main, gu: GameUnit, d: Dictionary, done: Dictionar
 		var idx := -1
 		for i in (cx.get("casts", []) as Array).size():
 			var c: Dictionary = cx["casts"][i]
-			if str(c.get("name", "")) == str(name) and (c.get("targets", []) as Array).has(gu) \
+			if str(c.get("name", "")) == str(name) and ((c.get("targets", []) as Array).has(gu) or _cast_targets(c).map(chain_holder).has(gu)) \
 					and (idx < 0 or not (cx["landed"] as Dictionary).has(i) and (cx["landed"] as Dictionary).has(idx)):
 				idx = i
 		if idx < 0:
@@ -4502,7 +4509,7 @@ static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
 		return -1
-	var at: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3:
+	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3:
 		var p: Variant = now.get(int(m.node.get_meta("network_id", 0)))
 		return Vector3(p[-1].x, 0.0, p[-1].y) if p != null else main.object_manager.resting_position(m.node))
 	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
@@ -4516,6 +4523,18 @@ static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
 ## Whether `unit_id`'s activation is open (Started and not yet ended or cancelled).
 static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
+
+
+## The unit that acts when `unit` does: a joined Hero has no activation of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so its
+## card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
+static func acting(unit: GameUnit) -> GameUnit:
+	return unit.get_attached_to() if unit != null and unit.is_attached() else unit
+
+
+## The models a drag inside `gu`'s activation moves and the core measures: from 199 its joined Heroes' after its own (GF / AoF
+## Core Rules v3.6.1 p. 2, Hero), so a unit whose own models have fallen is its Hero. Without a Hero: the unit's own.
+static func drag_models(gu: GameUnit) -> Array[ModelInstance]:
+	return gu.get_alive_models_with_attached() if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else gu.get_alive_models()
 
 
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
@@ -4758,7 +4777,7 @@ static func _last_move_refused(main, gu: GameUnit) -> bool:
 static func pickup_paths(main, gu: GameUnit) -> Dictionary:
 	if gu == null or not session_open(gu.unit_id) or not on_move_path(main, gu) or replacing(gu) or last_move_open(gu):
 		return {}
-	var alive := gu.get_alive_models()
+	var alive := drag_models(gu)
 	var trails := session_trails(main, gu, {}, true)
 	var paths := {}
 	for i in alive.size():
@@ -4779,7 +4798,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		push_error("drop_refused: no core for %s's open activation - the drop is not checked" % gu.get_name())
 		return {}
 	var s: Dictionary = _sessions[gu.unit_id]
-	var at: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
+	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
 	var drop := {"mode": mode, "positions": PackedVector3Array(at), "trails": trails}
 	var r := _check_drop(main, gu, drop)
@@ -4881,16 +4900,18 @@ static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> Strin
 ## open activation `gu`, its joined hero, walks in.
 static func session_trails(main, gu: GameUnit, now: Dictionary, preview := false, sent: Array = [], host: GameUnit = null) -> Array:
 	var s: Dictionary = _sessions[(gu if host == null else host).unit_id]
+	var models: Array = drag_models(gu) if host == null else gu.get_alive_models()   # `host` set: one member's own row
+	var ids: Array = models.map(func(m: ModelInstance) -> String: return (m.unit as GameUnit).unit_id)
 	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
 	var walked := {}   # model id -> its paths in drop order
 	for i in range(mini(int(s["ledger_mark"]), entries.size()), entries.size()):
-		if str(entries[i]["unit"]) == gu.unit_id:
+		if ids.has(str(entries[i]["unit"])):
 			(walked.get_or_add(int(entries[i]["model"]), []) as Array).append(entries[i]["points"])
 	var begun := {}   # model -> where the core captured it
 	for e in s["start_models"]:
 		begun[e["model"]] = Vector2((e["at"] as Vector3).x, (e["at"] as Vector3).z)
 	var out: Array = []
-	for m in gu.get_alive_models():
+	for m in models:
 		var id := int(m.node.get_meta("network_id", 0))
 		var paths: Array = walked.get(id, [])
 		if now.has(id):
@@ -5759,7 +5780,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 	var round_no := int(sc._current_round())
 	var core: Object = sc._core_node_ready()
-	if gu == null or gu.is_destroyed() or core == null or not core.has_method("dash_step") \
+	if gu == null or SoloController.unit_gone(gu) or core == null or not core.has_method("dash_step") \
 			or int(gu.unit_properties.get("dash_round", -1)) == round_no:
 		return {}
 	var h := capture_sc(sc)
@@ -6018,7 +6039,7 @@ static func indirect_waives(unit: GameUnit, held: bool, chain := false) -> bool:
 	var profiles: Array = []
 	for m in [unit] + (unit.get_attached_heroes() if chain else []):
 		var p := BattleSim._unit_profile(m as GameUnit)
-		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, p["special_rules"])   # the live reading (unit_profile_dyn)
+		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, (m as GameUnit).get_special_rules())   # the live reading (unit_profile_dyn)
 		profiles.append(p)
 	return bool(_boardless_core().indirect_waiver(profiles, held, AiActRecorder.rules_epoch))
 
@@ -6065,7 +6086,7 @@ static func _reach_signature(sc: SoloController) -> int:
 	var parts: Array = [sc.army_manager.current_round, AiActRecorder.rules_epoch]
 	for u in sc.army_manager.game_units.values():
 		var gu := u as GameUnit
-		parts.append([gu.unit_id, gu.get_alive_count(), gu.unit_properties.get("ambush_reserve", false), gu.get_special_rules(),
+		parts.append([gu.unit_id, gu.models.map(func(m: ModelInstance) -> bool: return m.is_alive), gu.unit_properties.get("ambush_reserve", false), gu.get_special_rules(),
 			gu.unit_properties.get("act_moved_round", -1), gu.unit_properties.get("spell_records", []),
 			gu.unit_properties.get("item_grants", {}),
 			gu.get_attached_heroes().map(func(x: Variant) -> String: return (x as GameUnit).unit_id)])
@@ -6134,14 +6155,16 @@ static func spell_amplifier_mod(unit: GameUnit) -> int:
 	return int(_boardless_core().spell_amplifier_casting_mod(profile, AiActRecorder.rules_epoch))
 
 
-## Quick Shot "may shoot after using Rush actions" (`NmlCore.quick_shot_allows`): own rule, own shooting grant,
-## or an attackers-side Quick Shot mark on `target` (`target` null = own rule and own grants only).
+## Quick Shot, shooting after a Rush (`NmlCore.quick_shot_allows`): own rule, a living joined Hero's,
+## own shooting grant, or an attackers-side Quick Shot mark on `target` (`target` null = no mark read).
 static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	if unit == null:
 		return false
 	var own: Variant = unit.unit_properties.get("spell_records", [])
 	var vs: Variant = target.unit_properties.get("spell_records", []) if target != null and target != unit else []
-	return bool(_boardless_core().quick_shot_allows(_boardless_profile(unit), own, vs, AiActRecorder.rules_epoch))
+	var heroes := unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0)
+	var profile := _boardless_profile(unit).merged({"own_dead": not unit.models.is_empty() and unit.is_destroyed(), "attached_hero_rules": heroes.map(func(h: GameUnit) -> Array: return _boardless_profile(h)["special_rules"])})
+	return bool(_boardless_core().quick_shot_allows(profile, own, vs, AiActRecorder.rules_epoch))
 
 
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2
@@ -6172,7 +6195,7 @@ static func _counter_member(u: GameUnit) -> Dictionary:
 		for w in (u.source_data as OPRApiClient.OPRUnit).weapons:
 			weapons.append({"name": w.name, "range": w.range_value, "attacks": w.attacks, "count": w.count,
 				"rules": w.special_rules})
-	return {"alive": u.get_alive_count(), "special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
+	return {"alive": u.get_alive_count(), "special_rules": AuraPicks.kept_rules(u), "item_grants": BattleSim._granted_rules(u),
 		"game_system": RulesRegistry.system_of_unit(u), "faction_folder": RulesRegistry.faction_of_unit(u),
 		"weapons": weapons, "limited_used": u.unit_properties.get("limited_used", [])}
 
@@ -6538,7 +6561,7 @@ static func owner_strafing_pick(main, gu: GameUnit, trails: Array) -> Dictionary
 ## faction.
 static func _rules_profile(gu: GameUnit) -> Dictionary:
 	var rules: Array = []
-	for r in gu.get_special_rules():
+	for r in AuraPicks.kept_rules(gu):
 		rules.append(str(r) if r is String else str((r as Dictionary).get("name", "")))
 	return {"special_rules": rules, "item_grants": BattleSim._granted_rules(gu),
 		"game_system": str(gu.unit_properties.get("game_system", "")),

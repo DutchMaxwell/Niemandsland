@@ -212,11 +212,75 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 ## The rules `u` has now, as every reader of the core takes them: a picked skirmish aura ends with its bearer, and a member of
 ## a joined unit reads what a living member's aura gives it (GF / AoF; `NmlCore.joined_aura_rules`).
 static func live_rules(u: GameUnit, rules: Array) -> Array:
-	var live := _picked_rules(u, rules)
-	if u == null or not (u.is_attached() or u.get_attached_heroes().size() > 0):
-		return live
-	return CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u), RulesRegistry.faction_of_unit(u), live,
-		_members(u.get_attached_to() if u.is_attached() else u), AiActRecorder.rules_epoch)
+	return _joined_read(u, _picked_rules(u, rules), true).rules.duplicate()
+
+
+## The rules of `u` as its list names them, without those that are gone (`gone_rules`): for the readers that ask
+## for a rule by its printed name.
+static func kept_rules(u: GameUnit, say := true) -> Array:
+	var rules := u.get_special_rules()
+	var gone: Array = _joined_read(u, rules, say).lost
+	return rules if gone.is_empty() else rules.filter(func(r: Variant) -> bool: return not gone.has(r))
+
+
+## Whether `u` has `rule` now: its list names it, and neither the aura's bearer nor the model that carried it is gone.
+## `say` = false for a card or a menu: a look logs nothing.
+static func has_rule(u: GameUnit, rule: String, say := true) -> bool:
+	return u.has_special_rule(rule) and kept_rules(u, say).any(func(r: Variant) -> bool:
+		return GameUnit.rule_name_matches(str(r.get("name", "")) if r is Dictionary else str(r), rule))
+
+
+## The rules the items of `u` give, without those whose last carrier has fallen.
+static func item_rules(u: GameUnit) -> Array:
+	var gone := gone_rules(u)
+	return _item_names(u).filter(func(rule: String) -> bool: return not gone.has(rule))
+
+
+static func _item_names(u: GameUnit) -> Array:
+	var out := []
+	for names in (u.unit_properties.get("item_grants", {}) as Dictionary).values():
+		out.append_array(Array(names).map(func(rule: Variant) -> String: return str(rule)))
+	return out
+
+
+## The rules of `u` that are gone with an aura's last bearer or with the models that carried their item: what the unit card leaves out.
+## Logs nothing.
+static func gone_rules(u: GameUnit) -> Array:
+	return _joined_read(u, u.get_special_rules(), false).lost
+
+
+static func _joined_read(u: GameUnit, rules: Array, say: bool) -> Dictionary:
+	var host: GameUnit = u.get_attached_to() if u != null and u.is_attached() else u
+	var granted: Variant = u.unit_properties.get("aura_granted", []) if u != null else []
+	var items: Dictionary = u.unit_properties.get("item_grants", {}) if u != null else {}
+	# While a save loads the joined units are still ids: nobody has fallen yet.
+	if u == null or (granted.is_empty() and items.is_empty() and host.get_attached_heroes().is_empty()) \
+			or ([u.unit_properties.get("attached_to")] + u.get_attached_heroes()).any(func(x: Variant) -> bool: return x is String and x != ""):
+		return {"rules": rules, "lost": []}
+	var read := _last_answer(u, [host] + host.get_attached_heroes(), rules)
+	# A fallen squad is asked for its living Hero. Counted here: `SoloController.unit_gone` reads the rules, so it would come back here.
+	if say and not read.has("said") and ([u] + u.get_attached_heroes()).any(func(m: GameUnit) -> bool: return m.get_alive_count() > 0):
+		read["said"] = true
+		_report(host, granted, read.lost)
+		_report(u, _item_names(u).filter(func(r: String) -> bool: return not r.ends_with(" Aura") and not granted.has(r)), read.lost, "the model that carried it")
+	return read
+
+
+## The core's answer for `u` in its joined unit `chain`. Every rule check comes here, so it is kept on the unit and asked for again
+## only when something it hangs on has changed: the rules and items of each member, and which models live, not how many.
+static func _last_answer(u: GameUnit, chain: Array, rules: Array) -> Dictionary:
+	var now := [AiActRecorder.rules_epoch, u.unit_properties.get("game_system"), u.unit_properties.get("faction_folder"), rules]
+	for member: GameUnit in chain:
+		var has := member.unit_properties
+		now.append_array([member.get_instance_id(), member.get_special_rules(), has.get("aura_granted"), has.get("item_grants")])
+		for m: ModelInstance in member.models:
+			now.append_array([m.is_alive, m.properties.get("equipment")])
+	var last: Array = u.get_meta("joined_answer", [[], {}])
+	if last[0] != now:
+		last = [now.duplicate(true), CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u),
+			RulesRegistry.faction_of_unit(u), rules, chain.find(u), _members(chain[0], true), AiActRecorder.rules_epoch)]
+		u.set_meta("joined_answer", last)
+	return last[1]
 
 
 ## The live table only packs the source chains and reports each loss once.
@@ -241,12 +305,19 @@ static func _picked_rules(u: GameUnit, rules: Array) -> Array:
 	var plan: Dictionary = CoreActivation.rules_core().live_aura_rules(u.unit_id, u.get_special_rules(), rules, sources)
 	if plan.is_empty():
 		return rules
-	for r in plan.lost:
-		var key := "%s|%s" % [u.unit_id, r]
-		if not _said.has(key):
-			_said[key] = true
-			_say("%s loses %s - the aura's bearer has fallen" % [u.get_name(), str(r).trim_suffix(MARK)])
+	_report(u, plan.lost, plan.lost)
 	return plan.rules
+
+
+## Says each of `u`'s `lent` rules once when it is lost, and again when a bearer stood up in between and fell once more.
+static func _report(u: GameUnit, lent: Array, lost: Array, giver := "the aura's bearer") -> void:
+	for r in lent:
+		var key := "%s|%s" % [u.unit_id, r]
+		if not lost.has(r):
+			_said.erase(key)
+		elif not _said.has(key):
+			_said[key] = true
+			_say("%s loses %s - %s has fallen" % [u.get_name(), str(r).trim_suffix(MARK), giver])
 
 
 ## Before a reserve unit arrives: settle every fallen aura's picks while the arriving pick is still off the table.
@@ -303,12 +374,14 @@ static func _keep_plan(aura: String, ids: Array, members: Array) -> Dictionary:
 	return CoreActivation.rules_core().fallen_aura_keeps(AiActRecorder.rules_epoch, aura, rows, members)
 
 
-static func _members(bearer: GameUnit) -> Array:
+## Per member of the bearer's joined unit: how many live, its rules and, with `items`, the names an aura gave it, what each
+## item gives and per model that carried it whether it lives.
+static func _members(bearer: GameUnit, items := false) -> Array:
 	var members := []
 	for item in [bearer] + bearer.get_attached_heroes():
 		var member := item as GameUnit
 		if member != null:
-			members.append([member.get_alive_count(), member.get_special_rules()])
+			members.append([member.get_alive_count(), member.get_special_rules()] + ([member.unit_properties.get("aura_granted", []), _items(member)] if items else []))
 	return members
 
 
@@ -321,6 +394,15 @@ static func _say(line: String) -> void:
 	var main = _main()
 	if main != null and main.get("battle_log") != null:
 		main.battle_log.log_event(BattleLog.Category.GENERAL, line)
+
+
+static func _items(u: GameUnit) -> Array:
+	var rows := []
+	var grants: Dictionary = u.unit_properties.get("item_grants", {})
+	for item in grants:
+		var carriers := u.models.filter(func(m: ModelInstance) -> bool: return m.properties.get("equipment", []).has(item))
+		rows.append([grants[item], carriers.map(func(m: ModelInstance) -> bool: return m.is_alive)])
+	return rows
 
 
 ## `kit` (`BattleSim._model_kit`) with what the items of model `m` give: `auras`, which the automatic casualty order reads,
@@ -359,13 +441,14 @@ static func carried_by(m: ModelInstance) -> Array:
 	return carried
 
 
-## `carried_rules` of a unit's state entry: rule -> how many of its models, fallen ones included, have it from their items.
-static func carried_start(u: GameUnit) -> Dictionary:
+## What a unit's state entry gets: `carried_rules`, rule -> how many of its models, fallen ones included, have it from
+## their items; {} where none does.
+static func carried_entry(u: GameUnit) -> Dictionary:
 	var start := {}
 	for m: ModelInstance in u.models:
 		for rule in carried_by(m):
 			start[rule] = int(start.get(rule, 0)) + 1
-	return start
+	return {} if start.is_empty() else {"carried_rules": start}
 
 
 ## The auras the items of model `m` lend its unit (`NmlCore.lent_auras` judges; here only what it carries is packed).

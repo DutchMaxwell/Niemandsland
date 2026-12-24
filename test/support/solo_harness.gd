@@ -309,8 +309,8 @@ static func finish_load(main: Node, object_count := 0) -> void:
 
 
 ## One AI activation, as the solo loop runs it.
-static func activate_one_ai(main: Node) -> GameUnit:
-	return await main._solo_activate_one_ai()
+static func activate_one_ai(main: Node, restart: GameUnit = null) -> GameUnit:
+	return await main._solo_activate_one_ai(restart)
 
 
 ## The glide of an executed move (`last_move_paths` entries). It also stamps the round its

@@ -160,3 +160,41 @@ func test_weapon_entry_format_melee_ranged_ap_and_named_rules() -> void:
 	assert_str(str(multi["name"])).is_equal("2x Daemon Claws")
 	assert_str(str(multi["meta"])).is_equal("A4 AP1")
 	assert_str(str(multi["rules"])).is_equal("AP(1), Counter, Deadly(2)")
+
+
+## GF / AoF army books 3.6.1: "<X> Aura" gives X to the bearer's unit. The card shows X while the bearer stands and not after.
+func test_card_data_leaves_out_a_rule_whose_aura_bearer_fell(stands: bool, test_parameters := [[true], [false]]) -> void:
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 199
+	var units: Array[GameUnit] = [GameUnit.new(), GameUnit.new()]
+	for i in 2:
+		units[i].unit_properties = {"name": ["Warriors", "Hero"][i], "game_system": "gf", "faction_folder": "alien_hives",
+			"special_rules": [["Fearless"], ["Hero", "Regeneration Aura"]][i]}
+		var m := ModelInstance.new()
+		m.unit = units[i]
+		m.is_alive = stands or i == 0
+		units[i].models.append(m)
+	EquipmentDistributor.attach_hero_to_unit(units[1], units[0])
+	OPRArmyManager.expand_auras_of([units[0]], {units[0]: units[0]})
+	var dock: UnitDock = auto_free(UnitDock.new())
+	assert_array(dock._card_data(units[0])["rules_list"]).is_equal(["Fearless", "Regeneration"] if stands else ["Fearless"])
+	AiActRecorder.rules_epoch = epoch
+
+
+## The same for a banner one model carries: with the model the item leaves the card. A shield another model carried stays.
+func test_card_data_leaves_out_a_fallen_banner(stands: bool, test_parameters := [[true], [false]]) -> void:
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 199
+	var unit := GameUnit.new()
+	unit.unit_properties = {"name": "Warriors", "game_system": "gf", "faction_folder": "alien_hives",
+		"special_rules": ["Regeneration Aura"], "item_grants": {"Banner": ["Regeneration Aura"], "Shield": ["Shielded"]}}
+	for i in 2:
+		var m := ModelInstance.new()
+		m.unit = unit
+		m.is_alive = stands or i == 1
+		m.properties["equipment"] = [["Banner", "Shield"][i]]
+		unit.models.append(m)
+	OPRArmyManager.expand_auras_of([unit], {unit: unit})
+	var dock: UnitDock = auto_free(UnitDock.new())
+	assert_array(dock._card_data(unit)["rules_list"]).is_equal(["Regeneration", "Banner", "Shield"] if stands else ["Shield"])
+	AiActRecorder.rules_epoch = epoch

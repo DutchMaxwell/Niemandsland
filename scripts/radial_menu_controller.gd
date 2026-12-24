@@ -252,11 +252,17 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 	if bool(first_obj.get_meta("embarked", false)):
 		var emb_unit = UnitUtils.get_game_unit(first_obj)
 		if emb_unit != null and army_manager != null:
-			var emb_tr: GameUnit = army_manager.transport_of(emb_unit)
+			var emb_ride: GameUnit = emb_unit
+			var emb_tr: GameUnit = army_manager.transport_of(emb_ride)
+			if emb_tr == null and emb_unit.is_attached():
+				var emb_host := emb_unit.get_attached_to() as GameUnit
+				if emb_host != null:
+					emb_ride = emb_host
+					emb_tr = army_manager.transport_of(emb_ride)
 			if emb_tr != null:
-				context["disembark_unit"] = emb_unit
+				context["disembark_unit"] = emb_ride
 				radial_menu.open(screen_position, RadialMenu.create_embarked_model_menu(
-					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_unit)), context)
+					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_ride)), context)
 		return
 
 	var game_unit = UnitUtils.get_game_unit(first_obj)
@@ -440,7 +446,7 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 		var ei := int(action_id.trim_prefix("embark_"))
 		if ei >= 0 and ei < embark_list.size():
 			context["embark_target"] = embark_list[ei]
-			if await _solo_activation_rules(_get_game_unit_from_context(context)):
+			if await _solo_activation_rules(CoreActivation.acting(_get_game_unit_from_context(context))):
 				_embark_unit(context)
 		return
 
@@ -622,7 +628,7 @@ func _open_marker_dialog(context: Dictionary) -> void:
 func _toggle_activation(context: Dictionary, marker_correction := false) -> void:
 	if match_finished.call():
 		return
-	var game_unit = context.get("game_unit") as GameUnit
+	var game_unit := CoreActivation.acting(context.get("game_unit") as GameUnit)
 	if not game_unit:
 		return
 
@@ -727,14 +733,15 @@ func _toggle_fatigued(context: Dictionary, manual: bool = false) -> void:
 	if manual and _hotseat_manual_toggle_refused(game_unit):
 		return
 
-	game_unit.is_fatigued = not game_unit.is_fatigued
-	_update_fatigued_markers(game_unit)
+	var on: bool = not game_unit.is_fatigued
+	for member: GameUnit in _marked_by(game_unit, manual):
+		member.is_fatigued = on
+		_update_fatigued_markers(member)
+		# Broadcast fatigued change to remote peers
+		if network_manager:
+			network_manager.broadcast_unit_marker(member, "FatiguedMarker", on)
 	if manual:
-		_log_manual_toggle(game_unit, "Fatigued", game_unit.is_fatigued)
-
-	# Broadcast fatigued change to remote peers
-	if network_manager:
-		network_manager.broadcast_unit_marker(game_unit, "FatiguedMarker", game_unit.is_fatigued)
+		_log_manual_toggle(CoreActivation.acting(game_unit), "Fatigued", on)
 
 
 func _toggle_shaken(context: Dictionary, manual: bool = false) -> void:
@@ -744,14 +751,21 @@ func _toggle_shaken(context: Dictionary, manual: bool = false) -> void:
 	if manual and _hotseat_manual_toggle_refused(game_unit):
 		return
 
-	game_unit.is_shaken = not game_unit.is_shaken
-	_update_shaken_markers(game_unit)
+	var on: bool = not game_unit.is_shaken
+	for member: GameUnit in _marked_by(game_unit, manual):
+		member.is_shaken = on
+		_update_shaken_markers(member)
+		# Broadcast shaken change to remote peers
+		if network_manager:
+			network_manager.broadcast_unit_marker(member, "ShakenMarker", on)
 	if manual:
-		_log_manual_toggle(game_unit, "Shaken", game_unit.is_shaken)
+		_log_manual_toggle(CoreActivation.acting(game_unit), "Shaken", on)
 
-	# Broadcast shaken change to remote peers
-	if network_manager:
-		network_manager.broadcast_unit_marker(game_unit, "ShakenMarker", game_unit.is_shaken)
+
+## A mark set by hand is the whole unit's, a joined Hero with it (it is Shaken and Fatigued with its unit); the rules mark each member.
+func _marked_by(unit: GameUnit, manual: bool) -> Array:
+	var whole := CoreActivation.acting(unit)
+	return [whole] + whole.get_attached_heroes() if manual else [unit]
 
 
 ## Plan 2.8: in an Automatic game one "Manual: ..." line via the channel owner's _log_rule_event (main).
@@ -804,7 +818,7 @@ func _undo_offered(game_unit: GameUnit) -> bool:
 ## D22: the wheel's Speed Feat entry — the core holds the unit's one feat open for the player.
 func _speed_feat_offered(game_unit: GameUnit) -> bool:
 	var main_node := get_node_or_null("/root/Main")
-	return main_node != null and main_node.has_method("solo_speed_feat_open") and main_node.solo_speed_feat_open(game_unit)
+	return main_node != null and main_node.has_method("solo_speed_feat_open") and main_node.solo_speed_feat_open(CoreActivation.acting(game_unit))
 
 
 ## Radial gate for the engine-executed verbs (Charge / Advance & Shoot / Rush) — delegates to
@@ -866,9 +880,10 @@ func _solo_begin_spot(context: Dictionary) -> void:
 		main_node.call("solo_begin_spot", unit)
 
 
-## D22 (NML-984): the once-per-game Speed Feat — main owns the spend (flag, move bonus, log line, rings).
+## D22 (NML-984): the once-per-game Speed Feat — main owns the spend (flag, move bonus, log line, rings). An aura hands it to the
+## joined Hero too: one spend for the whole unit.
 func _solo_spend_speed_feat(context: Dictionary) -> void:
-	var unit := _get_game_unit_from_context(context)
+	var unit := CoreActivation.acting(_get_game_unit_from_context(context))
 	var main_node := get_node_or_null("/root/Main")
 	if unit != null and main_node != null and main_node.has_method("solo_spend_speed_feat"):
 		main_node.call("solo_spend_speed_feat", unit)
@@ -1184,7 +1199,7 @@ func card_toggle_activation(unit: GameUnit) -> void:
 
 ## The primary action starts a player's turn. The separate Activated chip corrects a marker.
 func card_can_start_activation(unit: GameUnit) -> bool:
-	return unit != null and not unit.is_activated and not match_finished.call() and not _is_ai_unit(unit)
+	return unit != null and not CoreActivation.acting(unit).is_activated and not match_finished.call() and not _is_ai_unit(unit)
 
 
 ## D23 stage 2: the card's "Activate" button — the committed start (main.begin_activation, then the unit
@@ -1196,7 +1211,7 @@ func card_start_activation(unit: GameUnit) -> void:
 
 ## One-core P3 step 36: the card's "End activation" - the one door that ends an activation (a unit already spent is left).
 func card_end_activation(unit: GameUnit) -> void:
-	if unit != null and not unit.is_activated:
+	if unit != null and not CoreActivation.acting(unit).is_activated:
 		await _toggle_activation({"game_unit": unit})   # step 69b: the door asks the core (CoreActivation.end) itself
 
 
@@ -1204,14 +1219,14 @@ func card_end_activation(unit: GameUnit) -> void:
 func card_cancel_activation(unit: GameUnit) -> void:
 	var main_node := get_node_or_null("/root/Main")
 	if unit != null and main_node != null and main_node.has_method("core_activation_cancel"):
-		main_node.call("core_activation_cancel", unit)
+		main_node.call("core_activation_cancel", CoreActivation.acting(unit))
 
 
 ## Plan step 27c-3: the card's "Place for me" after a fall - the core's 1 in placer (CoreActivation.place_for_me).
 func card_place_for_me(unit: GameUnit) -> void:
 	var main_node := get_node_or_null("/root/Main")
 	if unit != null and main_node != null:
-		CoreActivation.place_for_me(main_node, unit)
+		CoreActivation.place_for_me(main_node, CoreActivation.acting(unit))
 
 
 func card_toggle_fatigued(unit: GameUnit, manual: bool = false) -> void:
@@ -2646,6 +2661,7 @@ var battle_log: BattleLog = null
 func _append_transport_items(game_unit: GameUnit, context: Dictionary, items: Array) -> void:
 	if army_manager == null or game_unit == null:
 		return
+	game_unit = CoreActivation.acting(game_unit)   # a joined Hero boards with its unit
 	var targets := _embark_targets_for(game_unit)
 	var economy := _activation_economy_on()
 	# NML-953, the same defect on the other side of the door: a unit that already acted may not also
@@ -2752,7 +2768,7 @@ func _joined_gap_to_m(unit: GameUnit, other: GameUnit) -> float:
 
 
 func _embark_unit(context: Dictionary) -> void:
-	var unit := context.get("game_unit") as GameUnit
+	var unit := CoreActivation.acting(context.get("game_unit") as GameUnit)
 	var tr := context.get("embark_target") as GameUnit
 	if unit == null or tr == null or army_manager == null:
 		return

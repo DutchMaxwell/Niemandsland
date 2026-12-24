@@ -17,9 +17,11 @@ const INCH := 0.0254
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _epoch_before: int
 
 
 func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -33,6 +35,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -114,7 +117,12 @@ func test_a_shaken_unit_does_not_reanimate_and_says_so() -> void:
 		.is_equal(0)
 
 
-func test_the_aura_ends_with_its_carrier_and_a_prefix_lookalike_never_fires() -> void:
+## From epoch 199 the unit loses the lent rule when its bearer falls, and that line gives the reason; an older record names it when
+## the unit does not reanimate.
+func test_the_aura_ends_with_its_carrier_and_a_prefix_lookalike_never_fires(epoch: int, reason: String, test_parameters := [
+		[198, "Reanimation: Legion does not reanimate — the Reanimation Aura bearer has fallen"],
+		[199, "Legion loses Reanimation - the aura's bearer has fallen"]]) -> void:
+	AiActRecorder.rules_epoch = epoch
 	# ROT-Fall (2): the unit carries "Reanimation" only because the import expanded the hero's aura.
 	var host := _bots("Legion", 4, 2)
 	host.unit_properties["aura_granted"] = ["Reanimation"]
@@ -137,11 +145,12 @@ func test_the_aura_ends_with_its_carrier_and_a_prefix_lookalike_never_fires() ->
 	assert_int(_count("Reanimation: Legion rolls")) \
 		.override_failure_message("an aura-granted rule must not outlive its carrier") \
 		.is_equal(1)
-	assert_str(_log_text()).contains("Reanimation: Legion does not reanimate — the Reanimation Aura bearer has fallen")
+	assert_int(_count(reason)).override_failure_message(_log_text()).is_equal(1)
 	# The notice is a once-per-unit line, not a per-activation nag.
 	_main.opr_army_manager.current_round += 1
 	await _main.begin_activation(host)
-	assert_int(_count("Reanimation Aura bearer has fallen")).is_equal(1)
+	assert_int(_count("Reanimation: Legion rolls")).is_equal(1)
+	assert_int(_count("bearer has fallen")).override_failure_message(_log_text()).is_equal(1)
 
 
 func test_a_full_strength_unit_rolls_nothing_at_all() -> void:

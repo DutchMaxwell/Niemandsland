@@ -722,6 +722,9 @@ func test_moved_host_with_joined_caster_hero_measures_pierce_from_moved_spot(
 		_main, host, CoreActivation.declared_mode(_main), {}
 	)
 	assert_bool(bool(placed.get("ok", false))).override_failure_message(str(placed)).is_true()
+	var drops := func() -> Array:
+		return (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
+	var dropped := str(drops.call())
 	var since: int = _main.battle_log.entries().size()
 	_main.seed_tray_rng(1)
 	await SoloHarness.cast(_main, host, DEATH_BOLT, [foe], hero)
@@ -733,14 +736,13 @@ func test_moved_host_with_joined_caster_hero_measures_pierce_from_moved_spot(
 		)
 		. contains("Pierce +1 AP (over half range)")
 	)
-	var stored: Array = (s["transcript"] as Array).filter(
-		func(e: Dictionary) -> bool: return str(e["t"]) == "placed"
-	)
 	(
-		assert_int(((stored[0] as Dictionary)["positions"] as Array).size())
-		. override_failure_message("human_cast mutated s['transcript']'s host placement")
-		. is_equal(host.get_alive_count())
+		assert_str(str(drops.call()))
+		. override_failure_message("human_cast mutated the drop in s['transcript']")
+		. is_equal(dropped)
 	)
+	# the drop carries the joined Hero's model after the unit's
+	assert_int(len(drops.call()[0]["positions"])).is_equal(host.get_alive_count() + hero.get_alive_count())
 	var shot_taken: bool = await CoreActivation.human_shoot(_main, host, foe)
 	assert_bool(shot_taken).is_true()
 	assert_bool(CoreActivation.last_target == foe).is_true()

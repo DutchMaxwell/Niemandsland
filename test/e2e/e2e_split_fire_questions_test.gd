@@ -71,7 +71,7 @@ func _fire(take: Dictionary, split := true, swapped := false) -> Array:
 			if (card as PromptCard).title != "Spotted target!" or seen.has(card.get_instance_id()):
 				continue
 			var said := " ".join(card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
-			var who := "Far" if "attacks Far." in said else "Near" if "attacks Near." in said else "nobody"
+			var who := "Far" if "attacks Far." in said or "attacks Far Hero." in said else "Near" if "attacks Near." in said else "nobody"
 			seen[card.get_instance_id()] = [who, _any_shot_fired()]
 			(card as PromptCard).resolve(int(take.get(who, 0)))
 		await get_tree().process_frame
@@ -97,6 +97,20 @@ func test_both_targets_get_their_own_answer(seat: String, test_parameters := [["
 	assert_array(await _fire({"Near": 0, "Far": 1})).override_failure_message(_log()).is_equal([["Near", false], ["Far", false]])
 	assert_int(int(_near.unit_properties.get("spot_markers", 0))).override_failure_message(_log()).is_equal(2)
 	assert_int(int(_far.unit_properties.get("spot_markers", 0))).override_failure_message(_log()).is_equal(1)
+
+
+## Of the second target only its joined Hero is left: one question before any die, for the tokens on the unit and on the Hero.
+@warning_ignore("unused_parameter")
+func test_a_hero_left_alone_is_asked_for_with_its_units_tokens(sys: String, seat: String, test_parameters := [["gf", "H"], ["aof", "S"], ["gf", "O"], ["aof", "G"]]) -> void:
+	await _ready_shot(sys, seat)
+	var hero := _t.unit(sys, 2, "Far Hero", 1, 3, 12.0, 4.0, {}, ["Hero"])
+	EquipmentDistributor.attach_hero_to_unit(hero, _far)
+	for model: ModelInstance in _far.models:
+		model.is_alive = false
+	_far.unit_properties["spot_markers"] = 2
+	hero.unit_properties["spot_markers"] = 1
+	assert_array(await _fire({"Far": 2})).override_failure_message(_log()).is_equal([["Far", false]])
+	assert_array([_far, hero].map(func(u: GameUnit) -> int: return int(u.unit_properties.get("spot_markers", 0)))).override_failure_message(_log()).is_equal([0, 1])
 
 
 ## The same shot with the two targets swapped: the same two answers, whichever target is named first.
