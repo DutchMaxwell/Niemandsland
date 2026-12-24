@@ -220,7 +220,7 @@ static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 ## models, objectives within 3"): horizontal table-plane distance to the nearest living model, INF when empty.
 ## Packs the positions, decides nothing.
 static func nearest_model_gap_in(unit: GameUnit, pos: Vector3) -> float:
-	var points: Array = SoloController.alive_positions(unit) if unit != null else []
+	var points: Array = SoloController.alive_positions(unit) if unit != null and not SoloController.is_passenger(unit) else []
 	return float(rules_core().nearest_model_gap_in(PackedVector3Array(points), pos))
 
 
@@ -235,8 +235,8 @@ static func spell_already_active(target: GameUnit, fields: Dictionary) -> bool:
 ## Pre-charge / nearest-model measure asked of `NmlCore.charge_from_in` (`combat::charge_from_distance_in`): packs
 ## living bases (host plus joined heroes, with pre-drag `start_xz` applied) and forwards `centre_in` and `rules_epoch`.
 static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
-	return float(rules_core().charge_from_in(_contact_rows(a, start_xz), _contact_rows(b, {}), centre_in,
-		AiActRecorder.rules_epoch))
+	return float(rules_core().charge_from_in(_contact_rows(a, start_xz), _contact_rows(b, {}),
+		INF if SoloController.is_passenger(a) or SoloController.is_passenger(b) else centre_in, AiActRecorder.rules_epoch))
 
 
 ## The nearest charger-model / target-model pair, the rules core's answer (`NmlCore.nearest_contact_pair` over
@@ -357,7 +357,7 @@ static func strikers_centre(striker_positions: Array, enemy_positions: Array) ->
 ## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
 static func _contact_rows(unit: GameUnit, start_xz: Dictionary, own_only := false) -> PackedFloat64Array:
 	var rows := PackedFloat64Array()
-	if unit == null:
+	if unit == null or SoloController.is_passenger(unit):
 		return rows
 	for m in (unit.get_alive_models() if own_only else unit.get_alive_models_with_attached()):
 		var node := (m as ModelInstance).node
@@ -2415,7 +2415,7 @@ static func chords_of(paths: Array) -> Array:
 static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> bool:
 	for e in main.opr_army_manager.get_game_units_for_player(main.solo_controller.enemy_slot_of(gu)):
 		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu) or eu.is_attached():
+		if eu == null or eu.get_alive_count() <= 0 or SoloController.off_field(eu) or eu.is_attached():
 			continue
 		if trails_cross_bases(chords, eu.models) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
 			return false
@@ -6313,7 +6313,7 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 			if mi != null and mi.is_alive and mi.node != null and is_instance_valid(mi.node):
 				discs.append_array(PackedFloat64Array([mi.node.global_position.x, mi.node.global_position.z, SoloController.model_base_radius_m(mi)]))
 		units.append(eu)
-		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.unit_in_reserve(eu),
+		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.off_field(eu),
 			"attached": eu.has_method("is_attached") and eu.is_attached(),
 			"supported": is_plain_target_human(eu),
 			"centre": main.solo_controller.unit_centre(eu), "discs": discs})

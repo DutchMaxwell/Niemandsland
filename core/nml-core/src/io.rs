@@ -1292,7 +1292,7 @@ pub(crate) fn state_of(
         st.positions.push(u.positions);
         st.wounds.push(u.wounds);
         Rc::make_mut(&mut st.radii).push(u.radii);
-        let (kits, kit_names) = carry_plain_kits(ui, u.kits, st.positions[ui].len());
+        let (kits, kit_names) = carry_plain_kits(ui, u.kits, st.model_slots(ui));
         st.kits.push(Rc::new(kits));
         st.kit_names.push(Rc::new(kit_names));
         st.cmd_bearer.push(match u.cmd_bearer {

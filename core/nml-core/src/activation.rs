@@ -644,13 +644,18 @@ fn charge_touching(statics: &[UnitStatic], state: &State, si: usize, drop: &Drop
         }).max_by(|a, b| a.0.total_cmp(&b.0))
 }
 
-/// The board of an open activation once its unit left the transport (`EPOCH_199_MARK_GRANTS`): the board of the Start has the unit
-/// where the table parks who is aboard, now it stands at `at` (its models, then its joined Heroes'), and all that follows is measured
-/// from there. `None` when `at` does not name each of its models, or below 199.
+/// Place the entire passenger on exit, host first and joined Heroes next, from epoch 199.
 pub fn stand_after_exit(state: &State, unit: &str, at: &[[f64; 3]], seams: Seams) -> Option<State> {
     let si = *state.roster.index.get(unit)?;
-    (at.len() == placed_chain_len(state, si) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
-        .then(|| placed_state(state, si, at, Seams { hero_attach: true, ..seams }))
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return None; }
+    let mut after = state.clone();
+    let mut remaining = at;
+    for u in std::iter::once(si).chain(state.attached[si].iter().copied()) {
+        let (places, rest) = remaining.split_at_checked(state.model_slots(u))?;
+        after.positions[u] = places.to_vec();
+        remaining = rest;
+    }
+    remaining.is_empty().then_some(after)
 }
 
 /// `state` with unit `si` (and its joined Heroes, when `placed` names them too) standing at `placed`.

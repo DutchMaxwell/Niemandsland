@@ -566,6 +566,19 @@ static func _volley_silence(code: String) -> String:
 	return {"no_living_bearers": "no living bearers", "no_sighted": "no models in range or sight", "no_attacks": "no attacks"}.get(code, "")
 
 
+## Transport (GF Core Rules 3.6.1 p.2). Units aboard still activate. Only their place on the
+## field is absent, including a joined Hero whose host carries the transport id.
+static func is_passenger(u: GameUnit) -> bool:
+	if u == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS:
+		return false
+	var host: GameUnit = u.get_attached_to() if u.is_attached() else u
+	return host != null and not str(host.unit_properties.get("embarked_in", "")).is_empty()
+
+
+static func off_field(u: GameUnit) -> bool:
+	return unit_in_reserve(u) or is_passenger(u)
+
+
 static func unit_in_reserve(u: GameUnit) -> bool:
 	return u != null and bool(u.unit_properties.get("ambush_reserve", false))
 
@@ -871,7 +884,7 @@ func activation_payoff(unit: GameUnit) -> float:
 	var us := AiEv.ctx_for(unit, false, 0)
 	for e in army_manager.get_game_units_for_player(human_slot):
 		var enemy := e as GameUnit
-		if enemy == null or enemy.get_alive_count() <= 0 or unit_in_reserve(enemy):
+		if enemy == null or enemy.get_alive_count() <= 0 or off_field(enemy):
 			continue
 		if enemy.has_method("is_attached") and enemy.is_attached():
 			continue
@@ -1253,7 +1266,7 @@ func _no_shot_reason(unit: GameUnit, base_range: int) -> String:
 		if hu == null:
 			continue
 		var destroyed := hu.is_destroyed()
-		var reserve := unit_in_reserve(hu)
+		var reserve := off_field(hu)
 		var attached := hu.has_method("is_attached") and hu.is_attached()
 		var reach_in := 0
 		var gap_in := 0.0
@@ -1299,7 +1312,7 @@ func _fallback_shot_verdicts(rows: Array, sight: Callable, granted: Callable) ->
 
 
 func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
-	if army_manager == null:
+	if army_manager == null or is_passenger(ai_unit):
 		return null
 	var weapons := _unit_weapons(ai_unit)
 	var base_range: int = CoreActivation.joined_reach_in(self, ai_unit)
@@ -1316,7 +1329,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 		if hu == null:
 			continue
 		pool.append(hu)
-		rows.append({"reserve": unit_in_reserve(hu), "destroyed": hu.is_destroyed(), "combined_alive": combined_alive(hu),
+		rows.append({"reserve": off_field(hu), "destroyed": hu.is_destroyed(), "combined_alive": combined_alive(hu),
 			"attached": hu.is_attached(), "reach_in": int(CoreActivation.reach_vs(self, float(base_range), hu, ai_unit)),
 			"gap_in": shoot_reach_gap_in(ai_unit, hu, MoveIntent.distance_inches(from, unit_centre(hu))), "indirect": indirect})
 	# GF v3.6.1 pp. 1-2 Shooting, Hero, Aircraft, Indirect and the Indirect Mark: the rules core says which candidates
@@ -1359,7 +1372,7 @@ var last_target_passed_activated: bool = false
 
 func nearest_human_unit(ai_unit: GameUnit) -> GameUnit:
 	last_target_passed_activated = false
-	if army_manager == null:
+	if army_manager == null or is_passenger(ai_unit):
 		return null
 	var from := unit_centre(ai_unit)
 	# An Aircraft can't be charged (GF v3.5.1) — for a unit with NO ranged weapons it is no valid
@@ -1368,7 +1381,7 @@ func nearest_human_unit(ai_unit: GameUnit) -> GameUnit:
 	var cands: Array = []
 	for h in army_manager.get_game_units_for_player(enemy_slot_of(ai_unit)):   # B6: actor-derived side
 		var hu := h as GameUnit
-		if hu == null or unit_in_reserve(hu):
+		if hu == null or off_field(hu):
 			continue   # skip any unit still off-table in Ambush reserve (findings 3/4)
 		# G4R5 R8b (EPOCH_73_V36, Hero rule): a chain whose host models are all dead but whose joined hero lives is
 		# not destroyed - the hero IS the unit now and stays the target through its host.
@@ -1602,7 +1615,7 @@ func _sticky_move_target(unit: GameUnit, new_target: GameUnit, report: Dictionar
 		if hu != null and hu.unit_id == prev_id:
 			prev = hu
 			break
-	if prev == null or prev.is_destroyed() or unit_in_reserve(prev):
+	if prev == null or prev.is_destroyed() or off_field(prev):
 		return new_target   # commitment released — the target is gone
 	var from := unit_centre(unit)
 	var d_new := MoveIntent.distance_inches(from, unit_centre(new_target))
@@ -1665,14 +1678,14 @@ func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
 ## nearest_human_unit: reserves, joined heroes, aircraft for melee-only units). Null when every
 ## enemy is beyond the floor — the caller then keeps its original target (contest beats idle).
 func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
-	if army_manager == null:
+	if army_manager == null or is_passenger(unit):
 		return null
 	var from := unit_centre(unit)
 	var best: GameUnit = null
 	var best_d := INF
 	for h in army_manager.get_game_units_for_player(enemy_slot_of(unit)):
 		var hu := h as GameUnit
-		if hu == null or hu.is_destroyed() or unit_in_reserve(hu):
+		if hu == null or hu.is_destroyed() or off_field(hu):
 			continue
 		if hu.has_method("is_attached") and hu.is_attached():
 			continue
@@ -2800,7 +2813,7 @@ func _nearest_enemy_where(unit: GameUnit, accept: Callable) -> GameUnit:
 	var best_d := INF
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
+		if gu == null or gu.is_destroyed() or off_field(gu):
 			continue
 		if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 			continue
@@ -3011,7 +3024,7 @@ func _aircraft_heading(unit: GameUnit, centre: Vector3, move_in: float, weapons:
 	if army_manager != null:
 		for h in army_manager.get_game_units_for_player(human_slot):
 			var hu := h as GameUnit
-			if hu == null or hu.is_destroyed() or unit_in_reserve(hu):
+			if hu == null or hu.is_destroyed() or off_field(hu):
 				continue
 			if hu.has_method("is_attached") and hu.is_attached():
 				continue
@@ -3346,7 +3359,7 @@ func _commander_close_order(unit: GameUnit, default_target: GameUnit, prev: Dict
 		return {"target": default_target, "continuity": "issue",
 			"why": "issue standing close order — adopt an enemy and keep closing across rounds"}
 	var pu := _unit_by_id(prev_id)
-	if pu == null or pu.is_destroyed() or unit_in_reserve(pu) \
+	if pu == null or pu.is_destroyed() or off_field(pu) \
 			or (pu.has_method("is_attached") and pu.is_attached()):
 		return {"target": default_target, "continuity": "abort",
 			"why": "abort standing close order: target gone — re-adopt the nearest enemy"}
@@ -4236,7 +4249,7 @@ func _terrain_meter(unit: GameUnit, report: Dictionary) -> void:
 		return
 	for other in army_manager.get_game_units_for_player(enemy_slot_of(unit)):
 		var gu := other as GameUnit
-		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
+		if gu == null or gu.is_destroyed() or off_field(gu):
 			continue
 		var rng := AiArchetype.max_range_inches(_unit_weapons(gu)) + CoreActivation.range_bonus_in(self, gu)
 		if rng <= 0:
@@ -4389,7 +4402,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 	if army_manager != null:
 		for g in army_manager.get_all_game_units():
 			var gu := g as GameUnit
-			if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
+			if gu == null or gu.is_destroyed() or off_field(gu):
 				continue
 			if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 				continue
@@ -4484,7 +4497,7 @@ func _enemy_by_centre(unit: GameUnit, centre2: Vector2) -> GameUnit:
 	var best_d := INF
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
+		if gu == null or gu.is_destroyed() or off_field(gu):
 			continue
 		if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 			continue
@@ -4552,7 +4565,7 @@ static func caster_casting_net(unit: GameUnit, conduit_mod: int = 0, base: int =
 
 ## The first friendly Spell Conduit the caster may cast through, plus the Shaken ones that sat it out.
 func caster_conduit(unit: GameUnit) -> Dictionary:
-	if army_manager == null or unit == null:
+	if army_manager == null or unit == null or is_passenger(unit):
 		return {"shaken": []}
 	var rows: Array = []
 	var sources: Array[Dictionary] = []
@@ -4562,7 +4575,7 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 		var cu_unit: GameUnit = cu.get_attached_to() if cu.is_attached() else cu
 		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
 			sources.append({"rule": rule, "unit": cu})
-			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": unit_in_reserve(cu),
+			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": off_field(cu),
 				"gap_in": CoreActivation.melee_gap_in(cu, unit), "shaken": cu.is_shaken, "params": rule.get("params", {}),
 				"same": cu_unit == own})
 	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows, AiActRecorder.rules_epoch)
@@ -4832,6 +4845,8 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 ## cast flow highlights these and lets the PLAYER choose; the AI path ranks them by EV below).
 ## own_slot/other_slot define the perspective — side "friendly" draws from own_slot.
 func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int) -> Array:
+	if is_passenger(unit):
+		return []
 	var target_spec: Dictionary = entry.get("target", {})
 	var friendly := str(target_spec.get("side", "enemy")) == "friendly"
 	var pool_slot: int = own_slot if friendly else other_slot
@@ -4847,7 +4862,7 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 	for u: GameUnit in units:
 		var row := {"side": -1 if stray and u == unit else int(u.unit_properties.get("player_id", 0)),
 			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
-			"reserve": unit_in_reserve(u), "attached": u.is_attached(), "shaken": u.is_shaken,
+			"reserve": off_field(u), "attached": u.is_attached(), "shaken": u.is_shaken,
 			"of": (u.get_attached_to() if u.is_attached() else u).get_instance_id()}
 		if u.has_special_rule("Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
 			row.conduit_in = float(RulesRegistry.unit_param(u, "Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN))
@@ -4981,7 +4996,7 @@ func _nearest_enemy_by_slot(cand: GameUnit, flip_sides: bool) -> GameUnit:
 	var best := INF
 	for e in army_manager.get_game_units_for_player(enemy_slot):
 		var eu := e as GameUnit
-		if eu == null or eu.is_destroyed() or unit_in_reserve(eu):
+		if eu == null or eu.is_destroyed() or off_field(eu):
 			continue
 		if eu.has_method("is_attached") and eu.is_attached():
 			continue
@@ -5096,6 +5111,8 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radius
 
 func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced := {}) -> Array:
+	if is_passenger(caster_unit):
+		return []
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
 	var from := unit_centre(caster_unit)
 	# A Shaken battery cannot lend. The core distinguishes it from a real caster's own tokens.
@@ -5110,7 +5127,7 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 		if host == null:
 			continue
 		var host_live := not host.is_destroyed()
-		var held := unit_in_reserve(host)
+		var held := off_field(host)
 		for m in [host] + host.get_attached_heroes():
 			var member := m as GameUnit
 			if member == null:
@@ -5254,7 +5271,7 @@ func _friendly_fire_corridors(mover: GameUnit) -> Array:
 	var mover_weight: int = mover.get_cost() if mover.get_cost() > 0 else mover.get_alive_count()
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu == mover or gu.is_destroyed() or gu.is_shaken or unit_in_reserve(gu):
+		if gu == null or gu == mover or gu.is_destroyed() or gu.is_shaken or off_field(gu):
 			continue
 		if int(gu.unit_properties.get("player_id", 0)) != own_pid or gu.is_activated:
 			continue
@@ -5289,7 +5306,7 @@ func _nearest_enemy_of(unit: GameUnit) -> GameUnit:
 	var best_d := INF
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
+		if gu == null or gu.is_destroyed() or off_field(gu):
 			continue
 		if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 			continue
@@ -5314,7 +5331,7 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 ## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
 ## A living model without a node adds wounds to the joined total but cannot trigger the test.
 func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
-	var flags := {"aircraft": is_aircraft(unit), "reserve": unit_in_reserve(unit),
+	var flags := {"aircraft": is_aircraft(unit), "reserve": off_field(unit),
 		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
 		"flying": unit.has_special_rule("Flying"), "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
 	var rows := PackedFloat64Array()
@@ -5468,7 +5485,7 @@ func _spacing_zones_world(unit: GameUnit, charge_target: GameUnit) -> Array:
 		var gu := g as GameUnit
 		if gu == null:
 			continue
-		var reserve := unit_in_reserve(gu)
+		var reserve := off_field(gu)
 		var aircraft := is_aircraft(gu)
 		for model in gu.get_alive_models():
 			var shape := SeparationChecker.shape_for_model(model as ModelInstance)
@@ -5843,7 +5860,7 @@ var is_ai_seat := Callable()
 
 func face_nearest_enemy(unit: GameUnit, engaged: GameUnit = null, across_zone: bool = false) -> void:
 	if not face_enemy or _preview_depth > 0 or unit == null or army_manager == null or _is_regiment(unit) \
-			or unit_in_reserve(unit) or int(unit.unit_properties.get("player_id", 0)) != ai_slot \
+			or off_field(unit) or int(unit.unit_properties.get("player_id", 0)) != ai_slot \
 			or (is_ai_seat.is_valid() and not bool(is_ai_seat.call(ai_slot))):
 		return
 	var across_yaw := NAN
@@ -5866,7 +5883,7 @@ func face_nearest_enemy(unit: GameUnit, engaged: GameUnit = null, across_zone: b
 		var half := _table_half_extents()
 		for g in pool:
 			var gu := g as GameUnit
-			if gu == null or unit_in_reserve(gu) or int(gu.unit_properties.get("player_id", 0)) == ai_slot:
+			if gu == null or off_field(gu) or int(gu.unit_properties.get("player_id", 0)) == ai_slot:
 				continue
 			for p in alive_positions(gu):   # the army trays (reserves, the undeployed, cargo) stand off the table
 				if absf((p as Vector3).x) <= half.x and absf((p as Vector3).z) <= half.y:
@@ -6054,7 +6071,7 @@ func _plan_for_round() -> Dictionary:
 	var units_in: Array = []
 	for g in army_manager.get_game_units_for_player(ai_slot):
 		var gu := g as GameUnit
-		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
+		if gu == null or gu.is_destroyed() or off_field(gu):
 			continue
 		if gu.has_method("is_attached") and gu.is_attached():
 			continue
@@ -6135,7 +6152,7 @@ func _units_controlling(obj: Vector3, slot: int, exclude: GameUnit) -> int:
 	var n := 0
 	for u in army_manager.get_game_units_for_player(slot):
 		var gu := u as GameUnit
-		if gu == null or gu == exclude or gu.is_destroyed() or gu.is_shaken or unit_in_reserve(gu):
+		if gu == null or gu == exclude or gu.is_destroyed() or gu.is_shaken or off_field(gu):
 			continue
 		if gu.has_method("is_attached") and gu.is_attached():
 			continue
@@ -6192,7 +6209,7 @@ func _kite_would_abandon_objective(unit: GameUnit) -> bool:
 	var own_pid: int = int(unit.unit_properties.get("player_id", 0))
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu == unit or gu.is_destroyed() or unit_in_reserve(gu):
+		if gu == null or gu == unit or gu.is_destroyed() or off_field(gu):
 			continue
 		if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 			continue   # friendly
@@ -6222,7 +6239,7 @@ func _enemy_in_way(from: Vector3, obj: Vector3) -> bool:
 	var reach_m := IN_THE_WAY_IN * INCHES_TO_METERS
 	for h in army_manager.get_game_units_for_player(human_slot):
 		var hu := h as GameUnit
-		if hu == null or hu.is_destroyed() or unit_in_reserve(hu):
+		if hu == null or hu.is_destroyed() or off_field(hu):
 			continue   # an Ambush-reserve unit is off-table — it blocks no path (findings 4/5)
 		var c := unit_centre(hu)
 		if _seg_dist(a, b, Vector2(c.x, c.z)) <= reach_m:
@@ -7749,7 +7766,7 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null) -> Array:
 	var half := _table_half_extents()
 	for u in army_manager.get_game_units_for_player(slot):
 		var gu := u as GameUnit
-		if gu == null or gu == except_unit or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
+		if gu == null or gu == except_unit or gu.get_alive_count() <= 0 or off_field(gu):
 			continue
 		var is_scout := unit_has_scout(gu)
 		var is_vanguard := bool(deploy_unit_kind(gu)["vanguard"])
@@ -8474,7 +8491,7 @@ func _repel_ambush_note(unit: GameUnit, enemy_positions: Array) -> String:
 	var carriers: Array = []
 	for u in army_manager.get_all_game_units():
 		var gu := u as GameUnit
-		if gu != null and gu != unit and gu.get_alive_count() > 0 and not unit_in_reserve(gu) \
+		if gu != null and gu != unit and gu.get_alive_count() > 0 and not off_field(gu) \
 				and int(gu.unit_properties.get("player_id", 0)) != my_pid and float(arrival_rings_of(gu)["repel_m"]) > 0.0:
 			carriers.append(gu.get_name())
 	if carriers.is_empty():
@@ -8629,7 +8646,7 @@ func occupied_from_live_bases() -> Array:
 		return out
 	for u in army_manager.get_all_game_units():
 		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
+		if gu == null or gu.get_alive_count() <= 0 or off_field(gu):
 			continue
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance

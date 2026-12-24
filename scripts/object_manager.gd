@@ -5176,7 +5176,7 @@ func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void
 	for u in main_node.opr_army_manager.get_all_game_units():
 		if u == null or int(u.unit_properties.get("player_id", 0)) == own_pid:
 			continue
-		if SoloController.unit_in_reserve(u):
+		if SoloController.off_field(u):
 			continue
 		for m in u.get_alive_models():
 			var mi := m as ModelInstance
