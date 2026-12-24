@@ -149,7 +149,10 @@ func test_only_the_placed_unit_returns(seat: String, test_parameters := [["H"], 
 	await _ends(first)
 	await _ends(second)
 	await _next_round_asks()
-	_put_on_table(first)
+	# Drag the whole unit from its actual tray before either side has the turn.
+	var at: Vector3 = first.models[0].node.global_position
+	await t.walk(first, -at.x / SkirmishTable.INCH, 12.0 - at.z / SkirmishTable.INCH, ObjectManager.MovementCap.OFF)
+	assert_float(first.models[0].node.global_position.z).is_equal_approx(12.0 * SkirmishTable.INCH, 0.001)
 	Reserve.unit_placed(t.main)
 	await t.runner.simulate_frames(20)
 	assert_bool(SoloController.unit_in_reserve(first)).is_false()
