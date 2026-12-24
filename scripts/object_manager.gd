@@ -873,7 +873,8 @@ func _pickup_budget() -> void:
 		# without an open core session (an AI-seat model moved by hand): count its own
 		# trail across pickups instead of an activation.
 		_free_play = unit != null and move_trails != null and main.has_method("core_bands") \
-				and (not CoreActivation.applies(main) or not CoreActivation.session_open(unit.unit_id))
+				and (not CoreActivation.applies(main) or not CoreActivation.session_open(unit.unit_id)) \
+				and not CoreActivation.last_move_open(unit)
 		return
 	for node in paths:
 		if node == anchor or _drag_start_positions.has(node):
@@ -5228,7 +5229,7 @@ func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void
 	for u in main_node.opr_army_manager.get_all_game_units():
 		if u == null or int(u.unit_properties.get("player_id", 0)) == own_pid:
 			continue
-		if SoloController.unit_in_reserve(u):
+		if SoloController.off_field(u):
 			continue
 		for m in u.get_alive_models():
 			var mi := m as ModelInstance

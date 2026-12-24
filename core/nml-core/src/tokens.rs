@@ -308,7 +308,7 @@ fn objective_token(state: &State, side: i64, statics: &[UnitStatic], oi: usize) 
     let (mut cm, mut ct) = (0i64, 0i64);
     let (mut rm, mut rt) = (0i64, 0i64);
     for i in 0..state.units() {
-        if state.alive[i] <= 0 {
+        if !state.on_field(i) {
             continue;
         }
         let mine_side = state.player[i] == side;
@@ -498,7 +498,7 @@ fn candidate_token(
 
     let (mut enemy_from_dest, mut enemy_from_actor) = (f64::INFINITY, f64::INFINITY);
     for i in 0..state.units() {
-        if state.alive[i] <= 0 || state.player[i] == side {
+        if !state.on_field(i) || state.player[i] == side {
             continue;
         }
         enemy_from_dest = enemy_from_dest.min(geom::centre_dist_in(std::slice::from_ref(&dest), &state.positions[i]));
@@ -673,6 +673,7 @@ pub fn build(
 
 #[cfg(test)]
 mod tests {
+    include!("tests/tokens_passenger.rs");
     use super::*;
     use crate::acts::read_act_header;
     use crate::io::state_from_json;

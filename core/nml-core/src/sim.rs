@@ -5671,7 +5671,7 @@ fn nearest_enemy_reposition(statics: &[UnitStatic], state: &State, arty: usize) 
     let from = geom::centre(&state.positions[arty]);
     let (mut best, mut best_activated, mut best_d) = (None, true, f32::INFINITY);
     for e in 0..state.units() {
-        if state.player[e] == pid || state.alive[e] <= 0 || state.dormant[e] {
+        if state.player[e] == pid || !state.on_field(arty) || !state.on_field(e) || state.dormant[e] {
             continue;
         }
         if melee_only && state.aircraft[e] {
@@ -5790,7 +5790,7 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
     let (mut best, mut best_d) = (None, f32::INFINITY);
     for e in 0..state.units() {
         if state.player[e] == pid
-            || state.alive[e] <= 0
+            || !state.on_field(si) || !state.on_field(e)
             || state.attached_to[e].is_some()
             || state.dormant[e]
         {
@@ -5807,7 +5807,7 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
 
 /// Living, independent enemies and their closest base gaps in inches.
 fn enemy_gaps(state: &State, si: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
-    (0..state.units()).filter(move |&e| state.player[e] != state.player[si] && state.alive[e] > 0
+    (0..state.units()).filter(move |&e| state.player[e] != state.player[si] && state.on_field(si) && state.on_field(e)
         && state.attached_to[e].is_none() && !state.dormant[e])
         .map(move |e| (e, range_gap_in(state, &state.positions[si], si, e)))
 }
@@ -6228,6 +6228,8 @@ pub struct HitAndRunProposal {
     pub refused: bool,
     pub hit_and_run_round: i64,
     pub rule: String,
+    /// How far the rule lets the unit step, in inches (0 when it is refused).
+    pub move_in: f64,
     pub log: String,
     pub note: String,
 }
@@ -6239,7 +6241,7 @@ pub fn hit_and_run_proposal(
     let name = &state.profile(si).name;
     let mut answer = HitAndRunProposal {
         refused: false, hit_and_run_round: state.hit_and_run_round[si],
-        rule: String::new(), log: String::new(), note: String::new(),
+        rule: String::new(), move_in: 0.0, log: String::new(), note: String::new(),
     };
     if replacing || shot_round != state.round {
         return answer;
@@ -6266,11 +6268,16 @@ pub fn hit_and_run_proposal(
         {
             answer.note = format!("{rule}: {name} stays put - not every model in the unit has the rule");
         } else {
+            // The Enhanced form of the rule names its own inches, as in the computer's step.
+            let (boost, enhanced) = crate::unit::hit_and_run_boost_of(reg, state.profile(si), epoch);
+            let (band, rule) = if boost > 0.0 { (f64::from(boost), enhanced) } else {
+                (crate::unit::unit_param_f(reg, state.profile(si), &rule, "move_in", f64::from(HIT_AND_RUN_MOVE_IN)), rule)
+            };
             // The table gives a drag 0.05 inches of measuring tolerance.
-            let band = crate::unit::unit_param_f(reg, state.profile(si), &rule, "move_in", f64::from(HIT_AND_RUN_MOVE_IN));
             if distance_in <= band + 0.05 && answer.hit_and_run_round != state.round {
                 answer.log = format!("{rule}: {name} steps up to {distance_in:.1}\" after shooting");
                 answer.hit_and_run_round = state.round;
+                answer.move_in = band;
                 answer.rule = rule;
                 return answer;
             }
@@ -7026,6 +7033,7 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
     }
     if gap.is_finite() { return gap; }
     match reach_m {
+        _ if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && (state.positions[si].is_empty() || state.positions[ti].is_empty()) => f64::INFINITY,
         None => centre(),
         Some(_) => {
             let flat = |ps: &[[f64; 3]]| { let c = geom::centre(ps); [c[0], 0.0, c[2]] };
@@ -8418,7 +8426,7 @@ pub(crate) fn lends_price(statics: &[UnitStatic], state: &State, u: usize, ci: u
     let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
     let s = &statics[state.roster.profile[u]];
     rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && (!s.is_caster || s.lends_per_round > 0) && !state.shaken[u]
-        && state.player[u] == state.player[ci] && state.alive[u] > 0 && !state.dormant[u] && root(u) != root(ci)
+        && state.player[u] == state.player[ci] && state.on_field(ci) && state.on_field(u) && !state.dormant[u] && root(u) != root(ci)
 }
 
 /// Who pays `threshold` for a cast of `ci` on this board, `(unit, tokens)` in spend order: its own tokens first (always the
@@ -13531,7 +13539,7 @@ fn say_shaken_batteries(statics: &[UnitStatic], state: &State, side: i64, tray: 
 fn side_has_caster_tokens(statics: &[UnitStatic], state: &State, side: i64) -> bool {
     (0..state.units()).any(|u| {
         state.player[u] == side
-            && state.alive[u] > 0
+            && state.on_field(u)
             && statics[state.roster.profile[u]].is_caster
             && state.casts[u] > 0
     })
