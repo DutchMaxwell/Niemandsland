@@ -107,3 +107,26 @@ static func computer_activation(main: Node, ended: Array = []) -> void:
 
 static func on_activation_done(main: Node, told: Callable) -> void:
 	main.solo_activation_done = told
+
+
+## The banner or the thinking overlay of a running computer turn is on screen.
+static func turn_view_shows(main: Node) -> bool:
+	return is_instance_valid(main._solo_ai_banner) or is_instance_valid(main._solo_dream_overlay)
+
+
+static func queue_decision(main: Node) -> void:
+	main.solo_controller.decision_log.append({"unit": "queued"})
+
+
+static func queued_decisions(main: Node) -> int:
+	return main.solo_controller.decision_log.filter(func(r: Dictionary) -> bool: return str(r.get("unit", "")) == "queued").size()
+
+
+static func camera_follows(main: Node) -> bool:
+	return main.camera_pivot._away_home != null
+
+
+## The round's opener, as after the round start; an online room sends the turn when it is done.
+static func open_round(main: Node, ended: Array = []) -> void:
+	await main._solo_start_round_and_open()
+	ended.append(true)

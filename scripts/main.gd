@@ -2173,6 +2173,14 @@ func solo_speed_feat_open(unit: GameUnit) -> bool:
 	return unit != null and not _solo_is_ai_unit(unit) and bool(CoreActivation.speed_feat_spend(solo_controller, unit).get("open", false))
 
 
+## The computer's turn leaves the screen: banner, thinking overlay, camera.
+func _solo_end_turn_view() -> void:
+	_hide_solo_ai_banner()
+	_hide_dream_overlay()
+	if camera_pivot != null and camera_pivot.has_method("end_away"):
+		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
+
+
 ## Drive the alternation state machine until it waits for the human or the round ends. TAIL activations
 ## (the AI playing out its remaining units unprompted) run with a readable pause between them and a
 ## non-blocking "NACHTMAHR is taking its turn" banner so the player stays oriented.
@@ -2204,8 +2212,10 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		await get_tree().process_frame
 	# GF v3.6.1 p.1, Playing the Game. The snapshot follows the pass choice and reply debit.
 	# Finish that activation once before asking whose turn follows, even with zero debt.
-	if restart != null and table == _table_generation:
+	if table != _table_generation: return   # replaced: flag, banner, view and decisions are the new turn's
+	if restart != null:
 		await _solo_activate_one_ai(restart)
+		if table != _table_generation: return
 		_solo_flush_dev()
 	var tail_count := 0
 	while not _solo_game_finished and table == _table_generation:
@@ -2221,25 +2231,24 @@ func _solo_pump(restart: GameUnit = null) -> void:
 				continue
 			_solo_pending_replies -= 1
 			var replied: GameUnit = await _solo_activate_one_ai()
+			if table != _table_generation: return
 			_solo_flush_dev()
-			if replied == null and table == _table_generation:
+			if replied == null:
 				_solo_pending_replies = 0   # AI side exhausted — no more replies owed this round
 		elif step == SoloController.AltStep.TAIL:
 			_show_solo_ai_banner()
 			if tail_count > 0:
 				await get_tree().create_timer(SOLO_AI_TAIL_DELAY_S).timeout
 			tail_count += 1
-			var tailed: GameUnit = await _solo_activate_one_ai() if table == _table_generation else null
+			if table != _table_generation: return
+			var tailed: GameUnit = await _solo_activate_one_ai()
+			if table != _table_generation: return
 			_solo_flush_dev()
 			if tailed == null:
 				break   # defensive: eligible flipped mid-activation
 		else:
 			break   # WAIT for the human, or END_ROUND (handled below)
-	_hide_solo_ai_banner()
-	_hide_dream_overlay()
-	if camera_pivot != null and camera_pivot.has_method("end_away"):
-		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
-	if table != _table_generation: return   # replaced: the flag is free, or already the new table's turn
+	_solo_end_turn_view()
 	_solo_resuming_reply = false
 	_solo_ai_busy = false
 	await _solo_after_activation()
@@ -2873,6 +2882,7 @@ func _solo_end_round() -> void:
 ## The host owns the opener and the owed replies: after the opener has played, the guest adopts the
 ## remaining count on the existing turn-state frame (the round frame went out before the Ambush wait).
 func _solo_start_round_and_open() -> void:
+	var table := _table_generation
 	# Live and resumed rounds await recovery and placement (GF 3.6.1 p.2, Ambush) before the AI can act.
 	if not await _solo_round_start(opr_army_manager.current_round):
 		return
@@ -2887,6 +2897,7 @@ func _solo_start_round_and_open() -> void:
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
 		await _solo_pump()
+	if table != _table_generation: return   # a load during the opener: the loaded game has its own turn
 	if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(first, _solo_pending_replies, _solo_ai_took_last_activation)
 
 
@@ -16189,6 +16200,7 @@ func _on_save_completed(path: String) -> void:
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true) -> void:
 	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
+	if _solo_ai_busy: _solo_end_turn_view()   # its pump wakes later and touches neither banner nor view
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
 	_solo_resuming_reply = false
 	_table_generation += 1   # and a turn that wakes later stops

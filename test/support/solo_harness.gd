@@ -298,8 +298,9 @@ static func load_file(main: Node, path: String) -> void:
 	await main._on_load_file_selected(path)
 
 
-## The load-completed hand-off after a suite restored a saved state directly.
+## A load's two hand-offs, for a suite that restores a saved state directly: the table goes, then the load is done.
 static func finish_load(main: Node, object_count := 0) -> void:
+	main.save_manager.table_replacing.emit()
 	main._on_load_completed(object_count)
 
 

@@ -221,3 +221,79 @@ func test_a_computer_activation_of_a_gone_table_reports_nothing() -> void:
 		await get_tree().process_frame
 	assert_array(ended).override_failure_message("the activation never ends: %s" % [_t.lines]).is_not_empty()
 	assert_array(reported).override_failure_message("the old activation reports: %s" % [_t.lines]).is_empty()
+
+
+## The computer's turn of the replaced table wakes after the next table's turn has begun: banner and overlay are the new turn's.
+func test_an_old_turn_that_wakes_late_leaves_the_new_turns_banner() -> void:
+	await _table()
+	_t.unit("gf", 2, "Second", 1, 12, 14.0, 0.0, BLADE)
+	for model: ModelInstance in _unit("Mine").models:
+		model.node.global_position.x -= 22.0 * 0.0254   # out of reach: the computer asks the player nothing
+	_t.main.opr_army_manager.current_round = 2
+	SoloHarness.instant(_t.main, false)
+	_unit("Mine").is_activated = true
+	ReplacedTable.computer_turns(_t.main)
+	var done := func() -> int: return ["Foe", "Second"].filter(func(n: String) -> bool: return _unit(n).is_activated).size()
+	var until := Time.get_ticks_msec() + 30000
+	while int(done.call()) == 0 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_int(done.call()).override_failure_message("the computer never starts: %s" % [_t.lines]).is_equal(1)
+	await _t.runner.simulate_frames(5)   # the old turn now waits between its two activations
+	ReplacedTable.replace_table(_t.main)
+	assert_bool(ReplacedTable.turn_view_shows(_t.main)).override_failure_message("the old turn's view stays").is_false()
+	ReplacedTable.on_activation_done(_t.main, func(_u: Variant) -> void: await get_tree().create_timer(5.0).timeout)
+	ReplacedTable.computer_turns(_t.main)
+	await _t.runner.simulate_frames(5)
+	ReplacedTable.queue_decision(_t.main)
+	await get_tree().create_timer(1.5).timeout   # past the old turn's pause, inside the new activation
+	assert_bool(ReplacedTable.computer_busy(_t.main)).override_failure_message("the new turn is over too early to tell").is_true()
+	assert_bool(ReplacedTable.turn_view_shows(_t.main)).override_failure_message("the old turn took the new one's banner: %s" % [_t.lines]).is_true()
+	assert_bool(ReplacedTable.camera_follows(_t.main)).override_failure_message("the old turn sent the camera home").is_true()
+	assert_int(ReplacedTable.queued_decisions(_t.main)).override_failure_message("the old turn took the new one's decisions").is_equal(1)
+
+
+## The table goes while the computer opens the round in an online room: the other table gets no turn of the old round.
+func test_an_opener_of_a_gone_table_sends_no_turn() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.unit("gf", 2, "Foe", 1, 12, 14.0, 0.0, BLADE)
+	_t.unit("gf", 1, "Mine", 1, 12, -22.0, 0.0, BLADE)
+	SoloHarness.start(_t.main, [2], 1)   # the computer in the online room
+	RoundHarness.set_ai_took_last(_t.main, false)   # the player took the last activation: the computer opens
+	_t.main.opr_army_manager.current_round = 2
+	SoloHarness.instant(_t.main, false)
+	var turns := func() -> int: return _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return str(f["t"]) == "rpc" and str(f["p"].get("m", "")) == "sync_turn_state").size()
+	var before: int = turns.call()
+	var ended := []
+	ReplacedTable.open_round(_t.main, ended)
+	var until := Time.get_ticks_msec() + 20000
+	while not ReplacedTable.computer_busy(_t.main) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(ReplacedTable.computer_busy(_t.main)).override_failure_message("the computer never opens: %s" % [_t.lines]).is_true()
+	ReplacedTable.replace_table(_t.main)
+	while ended.is_empty() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_array(ended).override_failure_message("the opener never ends").is_not_empty()
+	assert_int(turns.call()).override_failure_message("a turn of the old round is sent: %s" % [_t.net.wire.slice(-4)]).is_equal(before)
+
+
+## The other table clears the board while the computer's unit glides: the move's timer outlives the model.
+func test_a_glide_whose_model_is_gone_ends_quietly() -> void:
+	await _table()
+	SoloHarness.instant(_t.main, false)
+	await assert_error(func() -> void: await _clear_mid_glide()).is_success()
+
+
+func _clear_mid_glide() -> void:
+	var model: ModelInstance = _unit("Foe").models[0]
+	var from: Vector3 = model.node.global_position
+	var to := from + Vector3(0.0, 0.0, 0.3)
+	var ended := []
+	(func() -> void:
+		await SoloHarness.glide(_t.main, [{"model": model, "path": [from, to], "end": to, "radius_m": 0.016}])
+		ended.append(true)).call()
+	var until := Time.get_ticks_msec() + 20000
+	while model.node.global_position.distance_to(from) < 0.02 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	ReplacedTable.remote_clear(_t)
+	await get_tree().create_timer(6.0).timeout
