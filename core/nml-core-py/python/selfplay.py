@@ -88,6 +88,7 @@ from typing import Any
 import nml_core
 
 from list_to_profile import (
+    REGISTRY_DIR,
     _faction_from_path,
     _granted_rules_of_item,
     deploy_unit_specs,
@@ -711,6 +712,20 @@ def _reread_picked(core, state, profiles: dict[str, dict], live: dict[str, list[
         b = _move_bands(_live_rules(p, live.get(key, [])), p["game_system"], p["faction_folder"], rules_epoch)
         bands[key] = (b["advance"], b["rush"], b.get("charge"))
     return core.reread_picked(state, bands)
+
+
+def _read_joined_auras(profiles: dict[str, dict], attached: dict[str, list[str]], rules_epoch: int) -> None:
+    """Every member of a joined unit reads what an aura in it gives (`joined_auras::joined_aura_rules`, the table's
+    `AuraPicks.live_rules`), its move bands with it. Here the reading is the list's: a bearer that falls later does not take
+    the rule along, as with every other aura of these lists."""
+    for host, heroes in attached.items():
+        members = [(True, list(profiles[key]["special_rules"])) for key in (host, *heroes)] if heroes else []
+        for (_, own), key in zip(members, (host, *heroes)):
+            p = profiles[key]
+            read = nml_core.joined_aura_rules(str(REGISTRY_DIR.parents[1]), p["game_system"], p["faction_folder"], own, members, rules_epoch)
+            if read != own:
+                p["special_rules"] = read
+                p["move_bands"] = _move_bands(read, p["game_system"], p["faction_folder"], rules_epoch)
 
 
 def _write_aura_prof(plain: dict[str, Any], profiles: dict[str, dict], live: dict[str, list[str]]) -> None:
@@ -3210,6 +3225,7 @@ def _play_game(
         selections = dict(load_selections(list_p1, 1, rules_epoch))
         selections.update(load_selections(list_p2, 2, rules_epoch))
         attached, attached_to = derive_attachment(units, selections)
+        _read_joined_auras(profiles, attached, rules_epoch)
         for u in units:
             u["attached_hero_rules"] = [
                 profiles[h]["special_rules"] for h in attached[u["unit_id"]]
