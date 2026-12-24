@@ -148,13 +148,25 @@ func test_start_game_sets_aside_both_players_ambushers(timeout := 120000) -> voi
 func test_a_human_defender_keeps_its_hit_and_run(timeout := 120000) -> void:
 	var rifles := _reg(1, "Rifles", Vector3.ZERO)
 	var raiders := _reg(2, "Raiders", Vector3(1.0 * INCH, 0.0, 0.0), ["Hit & Run"], 3)
+	_main.seed_tray_rng(1)
 	raiders.unit_properties["faction_folder"] = "custodian_brothers"   # a book that fields Hit & Run
 	_automatic()
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	await _activate(rifles)
 	var start: int = _main.battle_log.entries().size()
-	await _main._run_human_attack(rifles, raiders, true, true)
-	assert_str(_log_from(start)).contains("Raiders may step up to 3\" out of the melee - its player moves it")
+	var done: Array = []
+	(func() -> void:
+		await _main._run_human_attack(rifles, raiders, true, true)
+		done.append(true)
+	).call()
+	for _frame in 2400:
+		if not done.is_empty():
+			break
+		if CoreActivation.replacing(raiders):
+			CoreActivation.finish_replace_pick(false)
+		await get_tree().process_frame
+	assert_array(done).is_equal([true])
+	assert_str(_log_from(start)).contains("Hit & Run: Raiders stays put")
 	_refute(_log_from(start), "Raiders steps up to", "the engine moved P2's unit out of the melee")
 	assert_int(int(raiders.unit_properties.get("hit_and_run_round", -1))) \
 		.override_failure_message("the round's use stays open for the player's drag").is_equal(-1)
