@@ -89,8 +89,8 @@ func _interrupt(event: String, table: Dictionary) -> void:
 
 func _assert_attack_is_over(event: String, sent: int) -> void:
 	await t.runner.simulate_frames(20)
-	var why: String = {"round": "its round is over", "activation": "its activation is over"}.get(event, "the table was loaded anew")
-	if why == "the table was loaded anew":
+	var why: String = {"round": "its round is over", "activation": "its activation is over"}.get(event, "the table was replaced")
+	if why == "the table was replaced":
 		_assert_silent_since(sent)
 	else:
 		assert_int(t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool:

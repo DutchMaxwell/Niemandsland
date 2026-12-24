@@ -193,6 +193,7 @@ var _lines: Array = []
 ## MoveLedger.extend_path). Feeds the consumed-inches readout, live trail, ledger + log.
 var _drag_path_points: PackedVector2Array = PackedVector2Array()
 var _drag_anchor_object: Node3D = null
+var _drag_drop_id: int = -1
 ## D2a floor picking: the ray-probe start height for every settle/lift this drag. Reset to
 ## SURFACE_PROBE_TOP_Y (the top) at drag start; the mouse wheel steps it down/up while
 ## dragging a model so the player can pick which floor of a multi-storey ruin to land on.
@@ -1553,6 +1554,8 @@ func _stop_dragging() -> void:
 		_reset_drag_state()
 		return
 	if _is_dragging and not _selected_objects.is_empty():
+		if _drag_drop_id < 0:
+			_drag_drop_id = Time.get_ticks_msec()
 		# Anti-stacking + charge-snap: nudge dropped bases out of any overlap with other
 		# units and snap a near-miss to enemy contact. Done BEFORE the batch / undo below
 		# so the resolved position flows the normal move path (undo + MP broadcast).
@@ -1627,7 +1630,7 @@ func _stop_dragging() -> void:
 		var base_path: PackedVector2Array = MoveLedger.simplify(_drag_path_points)
 		# ONE drop identity for this physical drop (#162): shared by the trail commit, the
 		# ledger entries, the MP messages and the take-back, so an undo can find them all.
-		var drop_id: int = Time.get_ticks_msec()
+		var drop_id: int = _drag_drop_id
 		var moves: Array = []
 		for obj in _selected_objects:
 			if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
@@ -1708,6 +1711,7 @@ func _snapback_off_turn_drag() -> bool:
 	# Fable A6/F6: a unit that already attacked this activation is spent — its later drag snaps back.
 	# Only a REAL move counts, so a plain click on an activated unit logs no refusal.
 	if not snap and _drag_moved_at_all() and main.has_method("attacked_unit_drag_refused"):
+		_drag_drop_id = Time.get_ticks_msec()
 		snap = bool(main.call("attacked_unit_drag_refused", gu, _drag_distance_in()))
 	# A deployment drop into impassable terrain (a solid board cell) goes back too.
 	if not snap and _drag_moved_at_all() and main.has_method("deploy_drop_refused"):
@@ -1733,6 +1737,9 @@ func _snapback_off_turn_drag() -> bool:
 		_network_manager.broadcast_move_batch(restore_batch)
 	return true
 
+
+func drag_drop_id() -> int:
+	return _drag_drop_id
 
 ## One-core P3 step 66: the drag in flight, per dragged model (network id) that moved more than the 0.1" floor, the path
 ## its drop will record: the anchor's simplified path shifted to the model's base, its position now appended.
@@ -1798,6 +1805,7 @@ func _reset_drag_state() -> void:
 	_drag_anchor_object = null
 	_drag_path_points = PackedVector2Array()
 	_strict_cap_meters = 0.0
+	_drag_drop_id = -1
 	_destroy_drag_line()
 
 

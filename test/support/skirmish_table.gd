@@ -45,6 +45,12 @@ class WireNet extends "res://scripts/network_manager.gd":
 		pass
 	func push_busy_state_to_peer(_peer_id: int) -> void:
 		pass
+	func disconnect_game() -> void:   # the real one needs the tree's multiplayer API; the room is gone all the same
+		active = false
+		is_host = false
+		connected_peers.clear()
+		peer_to_slot.clear()
+		slot_to_peer.clear()
 
 	## Replay only the requested guest writes on a host without those local properties.
 	func replay_on_host(u: GameUnit, keys: Array, keep_previous := false) -> Array:
@@ -510,9 +516,10 @@ func offer_main_turn(placed: Array) -> void:
 	main._solo_deploy_phase_advance()
 
 
-func disembark(unit: GameUnit) -> void:
+## `spots`: where the player puts the models (world metres), the unit's first, then its joined Heroes'; none = the table picks.
+func disembark(unit: GameUnit, spots := []) -> void:
 	main.radial_menu_controller.network_manager = net
-	main.radial_menu_controller._disembark_unit(unit)
+	main.radial_menu_controller._disembark_unit(unit, spots)
 
 
 func land_beats(actor: GameUnit, row: Dictionary) -> void:
