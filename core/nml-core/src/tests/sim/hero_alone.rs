@@ -134,7 +134,7 @@ fn dead_models_do_not_make_a_unit_mixed() {
 }
 
 /// Four by four feet of open ground.
-fn bare_board() -> crate::terrain::Terrain {
+pub(super) fn bare_board() -> crate::terrain::Terrain {
     use crate::terrain::{CellParams, PlainTerrain, Terrain};
     Terrain::build(&PlainTerrain {
         cell_params: CellParams { table_size_feet: [4.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
@@ -143,7 +143,7 @@ fn bare_board() -> crate::terrain::Terrain {
 }
 
 /// The unit "a" that is only its Hero, `gap` inches from "b", and what the rules know of them. The dead models were Slow.
-fn alone_and_slow() -> (State, Vec<UnitStatic>) {
+pub(super) fn alone_and_slow() -> (State, Vec<UnitStatic>) {
     let (mut st, statics) = buff_line();
     st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
     st.attached_to = Rc::new(vec![None, Some(0), None, None]);

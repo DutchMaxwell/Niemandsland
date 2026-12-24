@@ -154,6 +154,38 @@ use super::*;
         assert_eq!((buffed(now, 1), buffed(now - 1, 1), buffed(now, 0)), (1, 0, 0));
     }
 
+    /// From 199 the rule goes with its bearers: a Hero whose unit is dead reaches the carrier 16" away only if it has the
+    /// rule itself. In an older record a Hero alone picked nobody.
+    #[test]
+    fn a_dead_unit_relays_no_more_for_its_hero() {
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        let buffed = |rules_epoch: u32, unit_alive: i64, own_rule: bool| {
+            let (mut st, mut statics) = ebr_line(rules_epoch, true, true);
+            (statics[1].is_hero, statics[1].wounds_max) = (true, vec![1]);
+            statics[1].utility_buffs = std::mem::take(&mut statics[0].utility_buffs);
+            statics[1].ebr = if own_rule { statics[2].ebr.clone() } else { None };
+            statics[0].is_hero = false;
+            st.alive = vec![unit_alive, 1, 1, 0];
+            if unit_alive == 0 {
+                (st.wounds[0], st.positions[0]) = (vec![], vec![]);
+            }
+            (st.wounds[1], st.positions[1]) = (vec![1], vec![[0.0; 3]]);
+            st.radii = Rc::new(vec![vec![IN2M; unit_alive as usize], vec![IN2M], vec![IN2M], vec![]]);
+            st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+            st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+            let action = Action {
+                kind: HOLD, unit: "a".into(), dest: None, shoot: None,
+                charge: None, patient: false, split: None, traced: None, teleport: None, };
+            let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+            let next = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+                &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11)).unwrap().0;
+            assert_eq!(ebr_relayed(&statics, &st, 1, seams).contains(&2), unit_alive > 0 || own_rule);
+            next.buffs[2].len()
+        };
+        assert_eq!((buffed(now, 1, false), buffed(now, 0, false), buffed(now, 0, true)), (1, 0, 1));
+        assert_eq!(buffed(now - 1, 0, false), 0, "an older record");
+    }
+
     /// The control from the other end: only the RELAY's joined Hero is within the 24" link (23.75"; the relay's host
     /// 24.25"). Without that Hero, and below 199, the link does not reach.
     #[test]
