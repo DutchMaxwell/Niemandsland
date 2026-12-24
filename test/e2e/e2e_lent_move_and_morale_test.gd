@@ -347,8 +347,8 @@ func test_speed_debuff_on_a_lone_model(seat: String, printed: String, cap: int, 
 		assert_float(_reach(cap)).is_equal_approx(usual, 0.01)
 
 
-func _give_speed_debuff() -> void:
-	RoundSpellHelper.record_utility_spell(_t.main, _seer, _spell, {"move_mod": -2, "rush_in": -4})
+func _give_speed(inches: int) -> void:
+	RoundSpellHelper.record_utility_spell(_t.main, _seer, _spell, {"move_mod": inches, "rush_in": 2 * inches})
 	_t.main.solo_rehydrate_spell_state()
 	assert_int(_records()).is_equal(1)
 
@@ -358,10 +358,7 @@ func _still_due() -> void:
 	assert_int(_t.count("Speed Debuff: Seer moves")).override_failure_message(_said()).is_equal(0)
 
 
-func test_speed_debuff_stays_after_hold_and_hit_and_run() -> void:
-	await _table("H", "gff", "machine_cults", "Speed Debuff", ["Hit & Run Shooter"])
-	_give_speed_debuff()
-	assert_bool(await _t.start(_seer)).is_true()
+func _hold_shoot_step_and_end() -> void:
 	_t.main.object_manager.set_movement_cap(CoreActivation.CAP_OFF)
 	assert_int(CoreActivation.human_shot_mode(_t.main, _seer)).is_equal(AiDecision.Action.HOLD)
 	# Drive the shot separately so the step lands before the table ends the activation.
@@ -372,6 +369,29 @@ func test_speed_debuff_stays_after_hold_and_hit_and_run() -> void:
 	assert_bool(_seer.is_activated).override_failure_message(_said()).is_false()
 	await _t.end(_seer)
 	assert_bool(_seer.is_activated).override_failure_message(_said()).is_true()
+
+
+func test_shock_speed_stays_after_hold_and_hit_and_run() -> void:
+	await _table("H", "gff", "machine_cults", "Shock Speed", ["Hit & Run Shooter"])
+	_give_speed(2)
+	assert_bool(await _t.start(_seer)).is_true()
+	assert_float(_reach(ADVANCE)).is_equal_approx(8.0, 0.01)
+	await _hold_shoot_step_and_end()
+	assert_int(_records()).override_failure_message(_said()).is_equal(1)
+	assert_int(_consumed()).is_equal(0)
+	await _next_round()
+	assert_float(_reach(ADVANCE)).override_failure_message(_said()).is_equal_approx(8.0, 0.01)
+	assert_float(await _drag(8.0, ADVANCE)).is_equal_approx(8.0, 0.2)
+	await _t.end(_seer)
+	assert_int(_records()).is_equal(0)
+	assert_int(_consumed()).is_equal(1)
+
+
+func test_speed_debuff_stays_after_hold_and_hit_and_run() -> void:
+	await _table("H", "gff", "machine_cults", "Speed Debuff", ["Hit & Run Shooter"])
+	_give_speed(-2)
+	assert_bool(await _t.start(_seer)).is_true()
+	await _hold_shoot_step_and_end()
 	_still_due()
 	await _next_round()
 	assert_float(_reach(ADVANCE)).override_failure_message(_said()).is_equal_approx(4.0, 0.01)
@@ -381,14 +401,16 @@ func test_speed_debuff_stays_after_hold_and_hit_and_run() -> void:
 	assert_int(_t.count("Speed Debuff: Seer moves -2\"")).override_failure_message(_said()).is_equal(1)
 
 
-func test_speed_debuff_stays_after_second_wind_holds() -> void:
-	await _table("H", "gff", "human_inquisition", "Speed Debuff", ["Inquisitorial Agent"])
+@warning_ignore("unused_parameter")
+func test_second_wind_holds_without_spending_speed(spell: String, inches: int,
+		test_parameters := [["Speed Debuff", -2], ["Shock Speed", 2]]) -> void:
+	await _table("H", "gff", "human_inquisition", spell, ["Inquisitorial Agent"])
 	_t.unit("gff", 1, "Waiting", 1, 3, -16.0, 10.0)
 	_foe.is_activated = true
 	assert_bool(await _t.start(_seer)).is_true()
 	assert_float(await _drag(3.0, ADVANCE)).is_equal_approx(3.0, 0.2)
 	await _t.end(_seer)
-	_give_speed_debuff()
+	_give_speed(inches)
 	_t.main.solo_begin_second_wind(_seer)
 	await _t.runner.simulate_frames(3)
 	for card in _t.main.find_children("*", "CanvasLayer", true, false):
@@ -401,3 +423,13 @@ func test_speed_debuff_stays_after_second_wind_holds() -> void:
 	await _t.end(_seer)
 	assert_bool(_seer.is_activated).is_true()
 	_still_due()
+	assert_int(_consumed()).is_equal(0)
+
+
+func test_shock_speed_is_spent_on_a_rush() -> void:
+	await _table("H", "gff", "human_defense_force", "Shock Speed")
+	await _start_and_cast()
+	assert_float(await _drag(16.0, RUSH)).override_failure_message(_said()).is_equal_approx(16.0, 0.2)
+	await _t.end(_seer)
+	assert_int(_records()).override_failure_message(_said()).is_equal(0)
+	assert_int(_consumed()).override_failure_message(_said()).is_equal(1)
