@@ -1043,7 +1043,7 @@ func _cargo_should_wait_for_ride(u: GameUnit) -> bool:
 	if u == null or army_manager == null:
 		return false
 	var tr: GameUnit = army_manager.transport_of(u)
-	if tr == null or unit_gone(tr) or tr.is_activated:
+	if tr == null or tr.is_destroyed() or tr.is_activated:
 		return false
 	return int(tr.unit_properties.get("player_id", 0)) == int(u.unit_properties.get("player_id", 0))
 
@@ -5639,7 +5639,7 @@ static func combined_alive(unit: GameUnit) -> int:
 static func unit_gone(unit: GameUnit) -> bool:
 	if unit == null:
 		return true
-	if AiActRecorder.rules_epoch < 199:
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS:
 		return unit.is_destroyed()
 	return combined_alive(unit) <= 0
 

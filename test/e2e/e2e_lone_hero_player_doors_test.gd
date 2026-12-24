@@ -21,6 +21,10 @@ func _kill_own(u: GameUnit) -> void:
 	for m in u.models:
 		(m as ModelInstance).is_alive = false
 
+func _has(needle: String) -> bool:
+	return _t.lines.any(func(l: Variant) -> bool: return str(l).contains(needle))
+
+
 func _lone(sys: String, player: int, name: String, x: float, z: float, host_rules: Array = []) -> GameUnit:
 	var host := _t.unit(sys, player, name, 1, 1, x, z, {}, host_rules)
 	var hero := _t.unit(sys, player, name + " Hero", 1, 1, x, z + 2.0, {}, ["Hero"])
@@ -51,17 +55,41 @@ func test_human_auto_charge_list_has_lone_hero() -> void:
 	await _t.main.solo_begin_auto(attacker, AiDecision.Action.CHARGE)
 	assert_bool((_t.main._solo_target_mode.get("auto_valid", []) as Array).has(host)).is_true()
 
-func test_cast_after_ground_test_keeps_lone_hero() -> void:
-	_t = await SkirmishTable.boot(self, "S")
-	var caster := _t.unit("gf", 1, "Caster", 1, 1, 0.0, 0.0, {}, ["Caster(2)"])
+func test_cast_after_dangerous_test_asks_the_casters_own_models() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var caster := _t.unit("gf", 1, "Seer", 1, 1, 0.0, 0.0, {}, ["Caster(2)"])
 	caster.unit_properties["faction_folder"] = "human_inquisition"
 	caster.casts_current = 2
-	var target := _lone("gf", 2, "Target", 8.0, 0.0)
-	_t.unit("gf", 1, "Other", 1, 3, 0.0, 12.0)
+	var captain := _t.unit("gf", 1, "Captain", 1, 3, 0.0, 2.0, {}, ["Hero"])
+	_attach(caster, captain)
+	var target := _lone("gf", 2, "Foe", 8.0, 0.0)
+	var painted := Harness._paint_cover(_t.main, caster, _t.main.terrain_overlay.TerrainType.DANGEROUS)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 6, 6, 6, 6])).is_true()
 	assert_bool(await _t.start(caster)).is_true()
-	CoreActivation._sessions[caster.unit_id]["transcript"].append({"t": "paid", "dangerous": true})
 	await _t.main._run_human_cast_core(caster, caster, TEMPEST, [target])
-	assert_int(_t.count("fell in Dangerous terrain before the cast")).is_equal(0)
+	Harness._unpaint_cover(_t.main, painted)
+	assert_bool(_has("Seer fell in Dangerous terrain before the cast: no spell, no token spent")).is_true()
+	assert_bool(_has("cast roll ")).is_false()
+	assert_int(caster.casts_current).is_equal(2)
+
+
+func test_a_hero_caster_casts_while_the_host_own_models_are_dead() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var host := _t.unit("gf", 1, "Host", 1, 1, 0.0, 0.0)
+	var hero := _t.unit("gf", 1, "Captain", 1, 1, 0.0, 2.0, {}, ["Hero", "Caster(2)"])
+	hero.unit_properties["faction_folder"] = "human_inquisition"
+	hero.casts_current = 2
+	_attach(host, hero)
+	_kill_own(host)
+	var target := _t.unit("gf", 2, "Foe", 1, 1, 8.0, 0.0)
+	assert_bool(await _t.start(host)).is_true()
+	CoreActivation._sessions[host.unit_id]["transcript"].append({"t": "paid", "dangerous": true})
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6, 6])).is_true()
+	await _t.main._run_human_cast_core(host, hero, TEMPEST, [target])
+	var why := "\n".join(_t.lines)
+	assert_bool(_has("fell in Dangerous terrain before the cast")).override_failure_message(why).is_false()
+	assert_bool(_has("cast roll ")).override_failure_message(why).is_true()
+	assert_int(hero.casts_current).override_failure_message(why).is_less(2)
 
 func test_cast_targets_keep_lone_hero() -> void:
 	_t = await SkirmishTable.boot(self, "S")
@@ -75,13 +103,24 @@ func test_spell_token_lands_on_lone_hero() -> void:
 	_t.main._solo_place_spell_tokens("Aura Mark", [target], {"kind": "buff", "grants_rule": "Aura"})
 	assert_bool(target.unit_properties.has("spell_records")).is_true()
 
-func test_cast_runner_keeps_lone_hero_caster() -> void:
+func test_cast_runner_skips_a_caster_whose_own_models_are_dead() -> void:
 	_t = await SkirmishTable.boot(self, "S")
-	var caster := _lone("gf", 1, "Caster", 0.0, 0.0)
-	var report := {"casts": [{"caster": caster, "caster_unit": caster, "name": "Mend", "spell": {}, "targets": []}]}
+	var host := _lone("gf", 1, "Caster", 0.0, 0.0)
+	var report := {"casts": [{"caster": host, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
 	var cx := CoreActivation.cast_context(_t.main, report)
-	await CoreActivation._cast_line(_t.main, caster, cx,
-		{"rule": "cast", "text": "%s: cast roll 4" % caster.get_name()})
+	await CoreActivation._cast_line(_t.main, host, cx,
+		{"rule": "cast", "text": "%s: cast roll 4" % host.get_name()})
+	assert_bool((cx["cur"] as Dictionary).is_empty()).is_true()
+
+
+func test_cast_runner_keeps_a_living_hero_caster() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var host := _lone("gf", 1, "Caster", 0.0, 0.0)
+	var hero := host.get_attached_heroes()[0] as GameUnit
+	var report := {"casts": [{"caster": hero, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
+	var cx := CoreActivation.cast_context(_t.main, report)
+	await CoreActivation._cast_line(_t.main, host, cx,
+		{"rule": "cast", "text": "%s: cast roll 4" % host.get_name()})
 	assert_bool((cx["cur"] as Dictionary).is_empty()).is_false()
 
 func test_ground_morale_keeps_lone_hero() -> void:
@@ -113,6 +152,18 @@ func test_choice_probes_keep_lone_hero() -> void:
 	var push: Array = CoreActivation._push_probes(_t.main, attacker)
 	assert_bool(push.any(func(id: Variant) -> bool: return str(id).begins_with("push:%s:%s" % [attacker.unit_id, target.unit_id]))).is_true()
 
+func test_surprise_bearer_asks_its_own_models() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var bearer := _t.unit("gff", 1, "Breath", 1, 1, 0.0, 0.0, {}, ["Breath Attack"])
+	bearer.unit_properties["faction_folder"] = "alien_hives"
+	var hero := _t.unit("gff", 1, "Attendant", 1, 1, 0.0, 2.0, {}, ["Hero"])
+	_attach(bearer, hero)
+	var target := _t.unit("gff", 2, "Foe", 1, 1, 8.0, 0.0)
+	_kill_own(bearer)
+	var probes: Array = CoreActivation.surprise_alloc_probes(_t.main, bearer, [])
+	assert_bool(probes.any(func(id: Variant) -> bool: return str(id).contains(":%s:breath" % target.unit_id))).is_false()
+
+
 func test_crossed_plain_sees_lone_hero() -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	var attacker := _t.unit("gf", 1, "Mover", 1, 1, 0.0, 0.0)
@@ -120,21 +171,15 @@ func test_crossed_plain_sees_lone_hero() -> void:
 	SlicePin.narrow()
 	var chords: Array = [[Vector3(0.0, 0.0, 2.0 * 0.0254), Vector3(16.0 * 0.0254, 0.0, 2.0 * 0.0254)]]
 	assert_bool(CoreActivation.crossed_plain(_t.main, attacker, chords, false)).is_false()
-
-func test_transport_cargo_and_can_embark_keep_lone_hero() -> void:
+func test_cargo_units_keep_lone_hero_passenger() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	var truck := _t.unit("gf", 1, "Truck", 1, 5, 0.0, 0.0, {}, ["Transport(6)"])
-	var truck_hero := _t.unit("gf", 1, "Truck Hero", 1, 1, 0.0, 2.0, {}, ["Hero"])
-	_attach(truck, truck_hero)
-	var cargo := _t.unit("gf", 1, "Riders", 1, 1, 1.0, 0.0)
+	var cargo := _lone("gf", 1, "Riders", 1.0, 0.0)
 	assert_bool(_t.main.opr_army_manager.set_unit_embarked(cargo, truck, true)).is_true()
-	_kill_own(truck)
 	assert_bool(_t.main.opr_army_manager.cargo_units(truck).has(cargo)).is_true()
-	var other := _t.unit("gf", 1, "Other Riders", 1, 1, 2.0, 0.0)
-	assert_bool(bool(_t.main.opr_army_manager.can_embark(other, truck).get("ok", false))).is_true()
-	assert_bool(_t.main.solo_controller._cargo_should_wait_for_ride(cargo)).is_true()
 
-func test_transport_spill_keeps_cargo_of_lone_hero_truck() -> void:
+
+func test_a_transport_carries_in_its_own_model() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	var truck := _t.unit("gf", 1, "Truck", 1, 5, 0.0, 0.0, {}, ["Transport(6)"])
 	var truck_hero := _t.unit("gf", 1, "Truck Hero", 1, 1, 0.0, 2.0, {}, ["Hero"])
@@ -142,8 +187,11 @@ func test_transport_spill_keeps_cargo_of_lone_hero_truck() -> void:
 	var cargo := _t.unit("gf", 1, "Riders", 1, 1, 1.0, 0.0)
 	assert_bool(_t.main.opr_army_manager.set_unit_embarked(cargo, truck, true)).is_true()
 	_kill_own(truck)
+	var other := _t.unit("gf", 1, "Other Riders", 1, 1, 2.0, 0.0)
+	assert_bool(bool(_t.main.opr_army_manager.can_embark(other, truck).get("ok", false))).is_false()
+	assert_bool(_t.main.solo_controller._cargo_should_wait_for_ride(cargo)).is_false()
 	_t.main.opr_army_manager._spill_destroyed_transport(truck)
-	assert_bool(_t.main.opr_army_manager.transport_of(cargo) == truck).is_true()
+	assert_bool(_t.main.opr_army_manager.transport_of(cargo) == null).is_true()
 
 func test_split_second_needs_a_living_second_target() -> void:
 	_t = await SkirmishTable.boot(self, "S")

@@ -9893,9 +9893,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
 	var stands: bool = await CoreActivation.ground_test(self, unit)
-	if stands and SoloController.unit_gone(member):
+	if stands and member.get_alive_count() == 0:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
-	if not stands or SoloController.unit_gone(member):
+	if not stands or member.get_alive_count() == 0:
 		CoreActivation.set_cast_pending(unit, false)
 		human_cast_resolved.emit(unit)
 		return
@@ -19330,7 +19330,7 @@ func _on_units_dropped(moves: Array) -> void:
 			# Ruling R2 (3.6.1 not-moved rules, from epoch 110): a player's own drag is a move in that unit's own activation.
 			# A push / a place after a push / a fall returned above; the core stamps every move it executes itself.
 			_sync_unit_property(unit, "act_moved_round", opr_army_manager.current_round)
-			if unit.is_attached() and AiActRecorder.rules_epoch >= 199:
+			if unit.is_attached() and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS:
 				var host := unit.get_attached_to() as GameUnit
 				if host != null:
 					_sync_unit_property(host, "moved_round", opr_army_manager.current_round)

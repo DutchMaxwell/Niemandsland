@@ -912,7 +912,7 @@ static func surprise_alloc_probes(main, unit: GameUnit, transcript: Array) -> Ar
 	var tails := {}   # bearer unit_id -> the id tails its beats may open
 	for b in [unit] + unit.get_attached_heroes():
 		var bu := b as GameUnit
-		if bu == null or SoloController.unit_gone(bu):
+		if bu == null or bu.get_alive_count() <= 0:
 			continue
 		var t: Array = tails.get(bu.unit_id, [])
 		if main.solo_controller != null and main.solo_controller.surprise_attack_bearer_ready(bu):
@@ -1876,7 +1876,7 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -
 		var casts: Array = cx["casts"]
 		var idx := int(cx["next"])
 		while idx < casts.size() and ((casts[idx] as Dictionary).get("caster") == null \
-				or SoloController.unit_gone((casts[idx] as Dictionary)["caster"] as GameUnit)):
+				or ((casts[idx] as Dictionary)["caster"] as GameUnit).get_alive_count() == 0):
 			idx += 1   # a caster that is gone before its turn casts silently nothing (the table skips it)
 		if idx >= casts.size():
 			return
