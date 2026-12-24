@@ -338,40 +338,46 @@ fn aofs_precision_fighting_mark_stays_out_of_shooting_and_caps_at_three_from_198
     }
 }
 
+// Spread the four enemies across the bearer's view so none blocks another on a live board.
+fn mind_control_line(system: &str, faction: &str, epoch: u32) -> (State, Vec<UnitStatic>) {
+    let mut reg = Registries::new(&repo_root());
+    let mk_prof = |id: &str, name: &str, rules: Value| json!({
+        "unit_id": id, "name": name, "quality": 4, "defense": 4, "tough": 1,
+        "wounds_max": [1], "model_count": 1, "caster_value": 0, "base_radius": 0.016,
+        "game_system": system, "faction_folder": faction, "special_rules": rules,
+        "item_grants": [], "attached_hero_rules": [], "move_bands": {"advance": 6.0, "rush": 12.0}, "weapons": []
+    });
+    let mk_unit = |player: i64, x_in: f64, z_in: f64| json!({
+        "player": player, "alive": 1, "wounds": [1], "radii": [0.016],
+        "positions": [[x_in * IN2M, 0.0, z_in * IN2M]], "in_cover": false, "shaken": false, "fatigued": false,
+        "activated": false, "casts": 0, "morale_bonus": 0, "aircraft": false, "dormant": false,
+        "ambush_arrived_round": -1, "earliest_arrival_round": -1, "wound_frac": 0.0,
+        "mods": {}, "mods_base": {}, "bands": {"advance": 6.0, "rush": 12.0}, "ledger": {}
+    });
+    let header_json = json!({"kind": "header", "knobs": {}, "profiles": {
+        "b0": mk_prof("b0", "Bearer", json!(["Mind Control"])),
+        "e1": mk_prof("e1", "E1", json!([])),
+        "e2": mk_prof("e2", "E2", json!([])),
+        "e3": mk_prof("e3", "E3", json!([])),
+        "e4": mk_prof("e4", "E4", json!([])),
+    }}).to_string();
+    let plain_json = json!({"round": 1, "rounds_total": 4, "scoring": "end", "units": {
+        "b0": mk_unit(1, 0.0, 0.0), "e1": mk_unit(2, 10.0, -6.0), "e2": mk_unit(2, 10.0, -2.0), "e3": mk_unit(2, 10.0, 2.0), "e4": mk_unit(2, 10.0, 6.0)
+    }}).to_string();
+    let header = crate::read_act_header(&header_json).expect("header");
+    let mut cache = crate::ProfileCache::new(header.profiles);
+    let mut roster = None;
+    let st = crate::io::state_from_json_with_epoch(&plain_json, &mut cache, &mut roster, epoch).expect("state");
+    let statics: Vec<UnitStatic> = st.profiles.list.iter().map(|p| UnitStatic::build_for(&mut reg, p, epoch)).collect();
+    (st, statics)
+}
+
 /// Pattern 11 (PR B): `gff/jackals` and `aofs/vampiric_undead` `Mind Control` pick up to 3 enemies from 198,
 /// while `<= 197` and mass-battle `gf/jackals` keep 1 target.
 #[test]
 fn skirmish_mind_control_picks_up_to_three_targets_while_gf_keeps_one_from_198() {
-    let mut reg = Registries::new(&repo_root());
-    let mut run_four_enemies = |system: &str, faction: &str, epoch: u32| -> usize {
-        let mk_prof = |id: &str, name: &str, rules: Value| json!({
-            "unit_id": id, "name": name, "quality": 4, "defense": 4, "tough": 1,
-            "wounds_max": [1], "model_count": 1, "caster_value": 0, "base_radius": 0.016,
-            "game_system": system, "faction_folder": faction, "special_rules": rules,
-            "item_grants": [], "attached_hero_rules": [], "move_bands": {"advance": 6.0, "rush": 12.0}, "weapons": []
-        });
-        let mk_unit = |player: i64, x_in: f64| json!({
-            "player": player, "alive": 1, "wounds": [1], "radii": [0.016],
-            "positions": [[x_in * IN2M, 0.0, 0.0]], "in_cover": false, "shaken": false, "fatigued": false,
-            "activated": false, "casts": 0, "morale_bonus": 0, "aircraft": false, "dormant": false,
-            "ambush_arrived_round": -1, "earliest_arrival_round": -1, "wound_frac": 0.0,
-            "mods": {}, "mods_base": {}, "bands": {"advance": 6.0, "rush": 12.0}, "ledger": {}
-        });
-        let header_json = json!({"kind": "header", "knobs": {}, "profiles": {
-            "b0": mk_prof("b0", "Bearer", json!(["Mind Control"])),
-            "e1": mk_prof("e1", "E1", json!([])),
-            "e2": mk_prof("e2", "E2", json!([])),
-            "e3": mk_prof("e3", "E3", json!([])),
-            "e4": mk_prof("e4", "E4", json!([])),
-        }}).to_string();
-        let plain_json = json!({"round": 1, "rounds_total": 4, "scoring": "end", "units": {
-            "b0": mk_unit(1, 0.0), "e1": mk_unit(2, 4.0), "e2": mk_unit(2, 6.0), "e3": mk_unit(2, 8.0), "e4": mk_unit(2, 10.0)
-        }}).to_string();
-        let header = crate::read_act_header(&header_json).expect("header");
-        let mut cache = crate::ProfileCache::new(header.profiles);
-        let mut roster = None;
-        let mut st = crate::io::state_from_json_with_epoch(&plain_json, &mut cache, &mut roster, epoch).expect("state");
-        let statics: Vec<UnitStatic> = st.profiles.list.iter().map(|p| UnitStatic::build_for(&mut reg, p, epoch)).collect();
+    let run_four_enemies = |system: &str, faction: &str, epoch: u32| -> usize {
+        let (mut st, statics) = mind_control_line(system, faction, epoch);
         let bi = st.roster.index["b0"];
         let mut tray = Tray::seeded(1);
         let mut shot = ShootResult::default();
@@ -386,4 +392,104 @@ fn skirmish_mind_control_picks_up_to_three_targets_while_gf_keeps_one_from_198()
 
     // Mass-battle control: GF Jackals Mind Control stays 1 target at 198.
     assert_eq!(run_four_enemies("gf", "jackals", GATE), 1, "gf/jackals: mass-battle Mind Control keeps 1 target at 198");
+}
+
+mod mind_control {
+    use super::*;
+    use crate::activation::{step_activation, ActStep, Input};
+    use crate::sim::{open_pick_ids, pick_card};
+    use crate::terrain::Terrain;
+
+    const PICK: &str = "tag_target:b0:Mind Control";
+
+    fn step(st: &State, statics: &[UnitStatic], epoch: u32, answer: Option<&str>, dice: usize) -> ActStep {
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+        let mut t = vec![Input::Begin, Input::Intent {
+            kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None,
+        }];
+        t.extend(answer.map(|s| Input::Choice { id: PICK.into(), option: s.into() }));
+        t.extend((0..dice).map(|_| Input::Faces(vec![6])));
+        step_activation(statics, st, "b0", &Terrain::default(), seams, &t, false)
+    }
+
+    fn owner_pick(system: &str, faction: &str, max: usize) {
+        let (st, statics) = mind_control_line(system, faction, 199);
+        let ActStep::NeedChoice { id, options, owner, lines, .. } = step(&st, &statics, 199, Some(""), 0)
+            else { panic!("{system}: the owner must pick before any Morale die") };
+        assert_eq!((id.as_str(), owner.as_str()), (PICK, "b0"));
+        assert_eq!(options.join(","), format!("max:{max},e1,e2,e3,e4"));
+        assert!(!lines.iter().any(|l| l.text.contains("forces a morale test")));
+        let seams = Seams { rules_epoch: 199, ..Seams::default() };
+        assert!(open_pick_ids(&statics, &st, st.roster.index["b0"], seams).contains(&id));
+        let card = pick_card(&statics, &st, &id, max).expect("owner card");
+        assert_eq!((card.title.as_str(), card.ok, card.cancel), ("Mind Control", "Pick", "Automatic"));
+        assert!(card.text.contains(if max == 1 { "1 enemy unit" } else { "up to 3 enemy units" }));
+        let ActStep::NeedRoll { owner_key, lines, .. } = step(&st, &statics, 199, Some("e4"), 0)
+            else { panic!("only the fourth enemy rolls") };
+        assert_eq!(owner_key, "e4");
+        assert!(lines.iter().any(|l| l.text == "Mind Control: Bearer picks E4 (picked by the owner)"));
+        assert!(matches!(step(&st, &statics, 199, Some("e4"), 1), ActStep::Done { .. }));
+    }
+
+    #[test]
+    fn gf() { owner_pick("gf", "jackals", 1); }
+    #[test]
+    fn gff() { owner_pick("gff", "jackals", 3); }
+    #[test]
+    fn aof() { owner_pick("aof", "vampiric_undead", 1); }
+    #[test]
+    fn aofs() { owner_pick("aofs", "vampiric_undead", 3); }
+    #[test]
+    fn aofr() { owner_pick("aofr", "vampiric_undead", 1); }
+
+    #[test]
+    fn only_a_real_choice_opens_and_the_default_stays_the_same() {
+        for epoch in [198, 199] {
+            let (mut st, statics) = mind_control_line("gff", "jackals", epoch);
+            let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+            assert_eq!(open_pick_ids(&statics, &st, st.roster.index["b0"], seams).is_empty(), epoch < 199);
+            for answer in [None, Some("auto"), Some("e4,e2")] {
+                let picked = epoch == 199 && answer == Some("e4,e2");
+                let ActStep::Done { lines, .. } = step(&st, &statics, epoch, answer, if picked { 2 } else { 3 })
+                    else { panic!("resolve {epoch} {answer:?}") };
+                let tests: Vec<_> = lines.iter().filter(|l| l.text.contains("forces a morale test")).map(|l| l.text.as_str()).collect();
+                let expected = if picked { vec!["E4", "E2"] } else { vec!["E1", "E2", "E3"] };
+                assert_eq!(tests.len(), expected.len());
+                for (line, name) in tests.iter().zip(&expected) {
+                    assert!(line.contains(name), "{line}");
+                }
+                let picks: Vec<_> = lines.iter().filter(|l| l.text.starts_with("Mind Control: Bearer picks")).collect();
+                assert_eq!(picks.len(), usize::from(epoch == 199 && answer.is_some()));
+                if let Some(line) = picks.first() {
+                    let how = if picked { "picked by the owner" } else { "automatic" };
+                    assert_eq!(line.text, format!("Mind Control: Bearer picks {} ({how})", expected.join(", ")));
+                }
+            }
+            st.dormant[st.roster.index["e4"]] = true;
+            assert!(matches!(step(&st, &statics, epoch, Some(""), 0), ActStep::NeedRoll { .. }));
+        }
+    }
+
+    #[test]
+    fn illegal_target_duplicate_and_fourth_pick_are_refused_before_the_first_roll() {
+        let (st, statics) = mind_control_line("gff", "jackals", 199);
+        for answer in ["b0", "e4,e4", "e1,e2,e3,e4"] {
+            assert!(matches!(step(&st, &statics, 199, Some(answer), 0), ActStep::Refused { .. }), "{answer}");
+        }
+    }
+
+    #[test]
+    fn lone_hero_is_the_enemy_unit_only_once() {
+        let (mut st, statics) = mind_control_line("gf", "jackals", 199);
+        let (host, hero) = (st.roster.index["e1"], st.roster.index["e2"]);
+        std::rc::Rc::make_mut(&mut st.attached)[host].push(hero);
+        std::rc::Rc::make_mut(&mut st.attached_to)[hero] = Some(host);
+        for (alive, expected) in [(1, "max:1,e1,e3,e4"), (0, "max:1,e2,e3,e4")] {
+            st.alive[host] = alive;
+            st.wounds[host][0] = alive;
+            let ActStep::NeedChoice { options, .. } = step(&st, &statics, 199, Some(""), 0) else { panic!("pick") };
+            assert_eq!(options.join(","), expected);
+        }
+        assert!(matches!(step(&st, &statics, 199, Some("e2"), 0), ActStep::NeedRoll { owner_key, .. } if owner_key == "e2"));
+    }
 }

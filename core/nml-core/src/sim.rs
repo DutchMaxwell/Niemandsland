@@ -3619,7 +3619,9 @@ fn utility_targets(
         if (state.player[u] == own) == enemy || state.alive[u] <= 0 || state.dormant[u] {
             continue;
         }
-        if seams.hero_attach && !by_member && state.attached_to[u].is_some() {
+        if seams.hero_attach && !by_member && state.attached_to[u].is_some_and(|host| {
+            b.name != "Mind Control" || standing_member(state, host, seams) != Some(u)
+        }) {
             continue;
         }
         if b.target == "friendly_caster" && !if by_member { statics[state.roster.profile[u]].is_caster } else { caster_member(statics, state, u, seams) } {
@@ -4328,7 +4330,16 @@ pub(crate) fn tray_mind_control(
         if next.alive[bearer] <= 0 { continue; }
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
-            let targets = utility_targets(statics, next, bearer, &pick, seams, board_of(cover));
+            let board = board_of(cover);
+            let auto = utility_targets(statics, next, bearer, &pick, seams, board);
+            let (targets, how) = before_attacking::picks(statics, next, bearer, &pick, auto, seams, board, Some(tray));
+            if !how.is_empty() {
+                let owner = &statics[next.roster.profile[bearer]].name;
+                let names = targets.iter().map(|&u| statics[next.roster.profile[u]].name.as_str()).collect::<Vec<_>>().join(", ");
+                let line = format!("Mind Control: {owner} picks {names}{how}");
+                say_rule(tray, "mind_control", next.player[bearer], || line.clone());
+                shot.log.push(line);
+            }
             let limit = if rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE) {
                 targets.len()
             } else {

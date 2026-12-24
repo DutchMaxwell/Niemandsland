@@ -53,9 +53,9 @@ pub(super) fn picks(
     (chosen, " (picked by the owner)")
 }
 
-/// The rows whose owner picks: every Buff and Debuff, and the rows this module owns.
+/// The owner picks for Mind Control, Buffs and Debuffs, and the rows this module owns.
 fn asks(b: &UtilityBuff) -> bool {
-    owns(b) || (!b.vs_target && b.reposition_in == 0.0 && (b.name.ends_with(" Buff") || b.name.ends_with(" Debuff")))
+    b.name == "Mind Control" || owns(b) || (!b.vs_target && b.reposition_in == 0.0 && (b.name.ends_with(" Buff") || b.name.ends_with(" Debuff")))
 }
 
 fn every_target(
@@ -117,7 +117,11 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             continue;
         }
-        for b in statics[state.roster.profile[bearer]].utility_buffs.iter().filter(|b| asks(b)) {
+        let us = &statics[state.roster.profile[bearer]];
+        if !us.mind_control.is_empty() {
+            ids.push(format!("tag_target:{key}:Mind Control"));
+        }
+        for b in us.utility_buffs.iter().filter(|b| asks(b)) {
             let id = format!("tag_target:{key}:{}", b.name);
             if !ids.contains(&id) {
                 ids.push(id);
@@ -151,7 +155,14 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         };
         return card(rule, text, "Tag", "Automatic");
     };
-    let b = statics[state.roster.profile[bearer]].utility_buffs.iter().find(|b| b.name == rule)?;
+    let us = &statics[state.roster.profile[bearer]];
+    if rule == "Mind Control" {
+        let distance = us.mind_control.first()?.move_in;
+        let count = if max > 1 { format!("up to {max} enemy units") } else { "1 enemy unit".into() };
+        let text = format!("{{unit}}'s {rule}: check {count}. Each takes a Morale test. On a failure you may move it up to {distance}\" in a straight line.");
+        return card(rule, text, "Pick", "Automatic");
+    }
+    let b = us.utility_buffs.iter().find(|b| b.name == rule)?;
     let side = if b.target == "enemy" || owns(b) { "enemy" } else { "friendly" };
     let noun = if PICKS_A_MODEL.contains(&rule) { "model" } else { "unit" };
     let count = if max > 1 { format!("up to {max} {side} {noun}s") } else { format!("1 {side} {noun}") };
