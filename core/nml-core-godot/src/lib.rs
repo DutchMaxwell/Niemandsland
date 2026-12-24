@@ -515,6 +515,11 @@ impl NmlCore {
         out.set("cancel", c.cancel);
         out.set("name", c.name.as_str());
         out.set("max", c.max as i64);
+        let mut notes = VarDictionary::new();
+        for (option, note) in &c.notes {
+            notes.set(option.as_str(), note.as_str());
+        }
+        out.set("notes", &notes);
         out
     }
 
