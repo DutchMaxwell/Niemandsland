@@ -2236,8 +2236,13 @@ func _solo_pump(restart: GameUnit = null) -> void:
 
 ## Whose activation comes next, by the core's `solo_turn` on this table's counts (`SoloController.AltStep`).
 func _solo_next_step() -> int:
-	return SoloController.alternation_next(_solo_pending_replies,
-		solo_controller.units_left_for(solo_controller.human_slot), solo_controller.eligible_ai_units().size())
+	return SoloController.alternation_next(_solo_pending_replies, _solo_players_left(), solo_controller.eligible_ai_units().size())
+
+
+## The units the players can still activate, over every seat a person plays: two players against the computer take turns with it
+## as one side (GF v3.6.1 p.1, Playing the Game).
+func _solo_players_left() -> int:
+	return CoreActivation.human_seats(self).reduce(func(sum: int, seat: int) -> int: return sum + solo_controller.units_left_for(seat), 0)
 
 
 ## Non-blocking status banner while the AI plays out its tail activations (same widget pattern as the
@@ -2364,14 +2369,14 @@ func _solo_after_activation() -> void:
 	_solo_clear_announce(_solo_live_announce)   # leak sweep (the AI's set only): an aborted await path leaves rings behind
 	if _solo_game_finished or solo_controller == null or _solo_ai_busy or not _solo_alternation_active():
 		return
-	if not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty():
+	if CoreActivation.human_seats(self).any(func(seat: int) -> bool: return not solo_controller.eligible_units_for(seat).is_empty()):
 		return
 	if not solo_controller.eligible_ai_units().is_empty():
 		return
 	# #338: embarked HUMAN cargo is not in the eligible pool (nothing may auto-activate
 	# it) but it still owns an activation — disembark or stay aboard. The round waits
 	# for that choice; the hint tells the player why nothing advances.
-	if not solo_controller.human_cargo_pending().is_empty():
+	if _solo_players_left() > 0:
 		if _solo_cargo_hint_round != opr_army_manager.current_round:
 			_solo_cargo_hint_round = opr_army_manager.current_round
 			_log_rule_event(BattleLog.Category.GENERAL,
@@ -16235,8 +16240,17 @@ func _on_load_completed(object_count: int) -> void:
 		_on_solo_round_advanced(pending_round)
 		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
 		await _solo_start_round_and_open()
-	elif reply != null or playing and _solo_next_step() in [SoloController.AltStep.REPLY, SoloController.AltStep.TAIL]:
+	elif reply != null or playing and _solo_next_step() in [SoloController.AltStep.REPLY, SoloController.AltStep.TAIL] \
+			and not _solo_saved_before_the_arrivals():
 		await _solo_pump(reply)   # GF v3.6.1 p.1, Playing the Game: a load does not change whose turn it is
+
+
+## Nobody has acted in this round and the players have only reserves: the file was saved while their arrival was being asked. The rest
+## of the round is not the computer's then.
+func _solo_saved_before_the_arrivals() -> bool:
+	var units := opr_army_manager.get_all_game_units()
+	return _solo_players_left() == 0 and not units.any(func(u: GameUnit) -> bool: return u.is_activated) \
+		and units.any(func(u: GameUnit) -> bool: return SoloController.unit_in_reserve(u) and not u.is_destroyed() and not _solo_is_ai_unit(u))
 
 
 ## Older saves name the unit only. Never infer an AI reply from a shared human name.
@@ -16262,8 +16276,8 @@ func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 	var mission: Array = []
 	_solo_coordinate_hold_id = 0
 	for unit in opr_army_manager.get_all_game_units():
-		if unit.was_activated_via_coordinate() and not unit.is_activated and _solo_alternation_active():
-			_solo_coordinate_hold_id = unit.get_instance_id()   # Coordinate: it still acts before the computer replies
+		if unit.was_activated_via_coordinate() and not unit.is_activated and _solo_alternation_active() and not _solo_is_ai_unit(unit):
+			_solo_coordinate_hold_id = unit.get_instance_id()   # Coordinate: a player's unit still acts before the computer replies
 		if solo_ai_slots.has(int(unit.unit_properties.get("player_id", 0))) \
 				and SoloController.unit_in_reserve(unit) and not unit.is_destroyed():
 			if bool(unit.unit_properties.get("mission_reserve", false)):

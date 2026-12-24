@@ -805,7 +805,7 @@ func _activation_supplement(slot: int, pool: int) -> Dictionary:
 		rows.append(u.get_alive_count())
 		rows.append(int(u.is_attached()))
 		rows.append(int(unit_in_reserve(ride)) if ride != null else -1)
-	var result: Dictionary = CoreActivation.rules_core().activation_supplement(ids, rows, slot == human_slot, pool)
+	var result: Dictionary = CoreActivation.rules_core().activation_supplement(ids, rows, slot != ai_slot, pool)
 	var pending: Array = []
 	for i in result.indices:
 		pending.append(units[i])
