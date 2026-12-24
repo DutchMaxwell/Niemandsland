@@ -1564,9 +1564,10 @@ func _stop_dragging() -> void:
 		if _snapback_off_turn_drag():
 			_reset_drag_state()
 			return
-		# A click must not shift a base a little further with every release.
-		if not moved and _drag_unit_of(_drag_anchor_object) != null:
-			_restore_drag_start()
+		# Undo click drift but keep a turn with R. Automatic facing hasn't run yet.
+		if not moved and (_drag_anchor_object is RegimentTray
+				or _drag_unit_of(_drag_anchor_object) != null):
+			_restore_drag_start(false)
 			_finish_drop([])
 			_reset_drag_state()
 			return
@@ -1732,22 +1733,18 @@ func _snapback_off_turn_drag() -> bool:
 		snap = bool(main.call("deploy_drop_refused", gu))
 	if not snap:
 		return false
-	_restore_drag_start()
+	_restore_drag_start(true)
 	return true
 
 
-func _restore_drag_start() -> void:
-	var turns: Array = []
+func _restore_drag_start(restore_facing: bool) -> void:
 	var restore_batch: Array = []
 	for obj in _selected_objects:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
 			continue
 		obj.global_position = _drag_start_positions[obj]
-		var yaw := float(_drag_start_rotations.get(obj, obj.rotation.y))
-		if obj.has_meta("network_id") and obj.rotation.y != yaw:
-			turns.append(int(obj.get_meta("network_id")))
-			turns.append(yaw)
-		obj.rotation.y = yaw
+		if restore_facing:
+			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
 		if obj.has_meta("network_id"):
 			restore_batch.append(int(obj.get_meta("network_id")))
 			restore_batch.append(obj.global_position.x)
@@ -1759,8 +1756,6 @@ func _restore_drag_start() -> void:
 			obj.freeze = false
 	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_move_batch(restore_batch)
-		if not turns.is_empty():
-			_network_manager.broadcast_rotation_batch(turns)
 
 
 func drag_drop_id() -> int:
