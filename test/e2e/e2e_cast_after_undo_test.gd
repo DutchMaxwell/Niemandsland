@@ -246,13 +246,15 @@ func test_a_cast_loss_after_a_drop_prunes_the_stored_earlier_row() -> void:
 ## Dangerous terrain: the drop that stands rolls the unit's terrain test at End, the one Ctrl+Z took back rolls none.
 func test_a_hero_started_from_its_card_takes_back_its_drop_before_end(taken_back: bool, test_parameters := [[true], [false]]) -> void:
 	await _setup("S", 20.0, true, {}, [], true, 1, 3, "orc_marauders", false)
-	var o: Node3D = _t.main.terrain_overlay   # before the start: the core takes the board in with the activation
-	o.grid_cells[o.world_to_cell(Vector3(-11.0 * INCH, 0, 2.0 * INCH))] = TerrainRules.TerrainType.DANGEROUS
+	# Before the start, the core takes the board in with the activation. The 3" cell is where the drag ends, not where the Hero
+	# starts: a unit that activates in Dangerous terrain rolls in any case.
+	var o: Node3D = _t.main.terrain_overlay
+	o.grid_cells[o.world_to_cell(Vector3(-13.0 * INCH, 0, 2.0 * INCH))] = TerrainRules.TerrainType.DANGEROUS
 	await _t.main.radial_menu_controller.card_start_activation(_hero)
 	assert_bool(CoreActivation.session_open(_seer.unit_id)).override_failure_message("the unit's session is open").is_true()
 	assert_bool(CoreActivation.session_open(_hero.unit_id)).override_failure_message("the Hero has none of its own").is_false()
 	await _t.walk(_hero, -3.0, 0.0, CoreActivation.CAP_ADVANCE)
-	assert_float(_x(_hero)).override_failure_message("the hero moved across the Dangerous cell").is_equal_approx(-13.0, 0.2)
+	assert_float(_x(_hero)).override_failure_message("the hero moved into the Dangerous cell").is_equal_approx(-13.0, 0.2)
 	if taken_back:
 		_t.main._undo()
 		assert_float(_x(_hero)).override_failure_message("Ctrl+Z puts the hero back").is_equal_approx(-10.0, 0.1)
