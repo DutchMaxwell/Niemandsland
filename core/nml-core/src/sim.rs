@@ -14808,6 +14808,24 @@ fn guarded_folds(def: &Ctx, over_in: f64, gate_in: f64, rules_epoch: u32) -> boo
     rule_on(rules_epoch, EPOCH_73_V36) && def.guarded && def.guarded_gap_open(over_in, gate_in) && !def.sturdy_boost_gates_guarded
 }
 
+/// Watchborn and Vinci Tech (army books 3.6.1) choose once for the activating unit.
+/// Each attack still checks the bearer's own eligibility before taking that choice.
+fn versatile_unit(st: &State, statics: &[UnitStatic], mi: usize, epoch: u32) -> Option<usize> {
+    (rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(statics[st.roster.profile[mi]].system, "gf" | "aof"))
+        .then(|| st.attached_to[mi].unwrap_or(mi))
+}
+
+/// Only eligible members carry the stamp. The first can be a Hero firing at a different target.
+fn versatile_mode(st: &State, statics: &[UnitStatic], mi: usize, epoch: u32) -> Option<i64> {
+    let picked = |&u: &usize| st.versatile_pick_round[u] == st.round;
+    if picked(&mi) {
+        return Some(st.versatile_pick_mode[mi]);
+    }
+    let si = versatile_unit(st, statics, mi, epoch)?;
+    let bearer = std::iter::once(si).chain(st.attached[si].iter().copied()).find(picked)?;
+    Some(st.versatile_pick_mode[bearer])
+}
+
 #[allow(clippy::too_many_arguments)]
 fn versatile_latch(
     next: &mut State,
@@ -14821,8 +14839,9 @@ fn versatile_latch(
     mut tray: Option<&mut Tray>,
     rules_epoch: u32,
 ) -> (i64, i64, bool) {
-    if next.versatile_pick_round[mi] == next.round {
-        let mode = next.versatile_pick_mode[mi];
+    if let Some(mode) = versatile_mode(next, statics, mi, rules_epoch) {
+        next.versatile_pick_round[mi] = next.round;
+        next.versatile_pick_mode[mi] = mode;
         return ((mode == 1) as i64, (mode == 2) as i64, true);
     }
     let (ap, bane, rule_name, say_name) = match prof {
@@ -18076,10 +18095,10 @@ fn resolve_with(
                                     };
                                     if (prof36.is_some() || att.versatile_grant)
                                         && rule_on(seams.rules_epoch, EPOCH_94_PARITY_BATCH)
-                                        && next.versatile_pick_round[*mi] != next.round
+                                        && versatile_mode(&next, statics, *mi, seams.rules_epoch).is_none()
                                     {
                                         // The dice decide on the number the first eligible shot rolls at; stamped after the volley below.
-                                        att.versatile_defer = true;
+                                        att.versatile_defer = Some(versatile_unit(&next, statics, *mi, seams.rules_epoch).unwrap_or(*mi));
                                     } else if prof36.is_some() || att.versatile_grant {
                                         let (vh, va, vl) = versatile_latch(&mut next, statics, *mi,
                                             crate::combat::reliable_quality(att.quality,

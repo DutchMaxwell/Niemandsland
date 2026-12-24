@@ -2033,6 +2033,7 @@ mod legal_rest;
 mod move_door_notes;
 mod versatile_reach;
 mod watchborn_latch;
+mod joined_watchborn;
 mod weapons;
 
     /// aifix D1 — Quality 4+ (fail 3/6) used to fail every imagined test and
