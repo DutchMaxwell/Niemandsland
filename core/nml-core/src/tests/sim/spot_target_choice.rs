@@ -148,10 +148,15 @@ fn card_line(rule: &str) -> (State, Vec<UnitStatic>) {
     (st, statics)
 }
 
+fn card_id(rule: &str) -> String {
+    let key = "a";
+    format!("tag_target:{key}:{rule}")
+}
+
 fn card_step(st: &State, statics: &[UnitStatic], epoch: u32, rule: &str, answer: Option<&str>, button: Option<&str>, face: Option<u8>) -> ActStep {
     let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     t.extend(button.map(|o| Input::Choice { id: "spot_target:a".into(), option: o.into() }));
-    t.extend(answer.map(|o| Input::Choice { id: format!("tag_target:a:{rule}"), option: o.into() }));
+    t.extend(answer.map(|o| Input::Choice { id: card_id(rule), option: o.into() }));
     t.extend(face.map(|f| Input::Faces(vec![f; if rule == PIERCE { 1 } else { 2 }])));
     step_activation(statics, st, "a", &crate::terrain::Terrain::default(), Seams { rules_epoch: epoch, ..Seams::default() }, &t, false)
 }
@@ -160,7 +165,7 @@ fn owner_card(rule: &str) {
     let (st, statics) = card_line(rule);
     let play = |answer, face| card_step(&st, &statics, 199, rule, Some(answer), None, face);
     let ActStep::NeedChoice { id, options, owner, .. } = play("", None) else { panic!("{rule} must ask before rolling") };
-    assert_eq!(id, format!("tag_target:a:{rule}"));
+    assert_eq!(id, card_id(rule));
     assert_eq!(owner, "a");
     assert_eq!(options.join(","), "max:1,b,bh");
     let seams = Seams { rules_epoch: 199, ..Seams::default() };
@@ -208,7 +213,7 @@ fn spotters_keep_their_own_defaults_and_skip_a_forced_pick() {
     for rule in [PIERCE, PRECISION] {
         let (mut st, mut statics) = card_line(rule);
         statics[3].ctx.tough = 10; // Piercing prefers this unit, Precision the nearer one.
-        let id = format!("tag_target:a:{rule}");
+        let id = card_id(rule);
         let seams = Seams { rules_epoch: 198, ..Seams::default() };
         assert!(!open_pick_ids(&statics, &st, 0, seams).contains(&id));
         for (epoch, answer) in [(198, Some("")), (199, None), (199, Some("auto"))] {
