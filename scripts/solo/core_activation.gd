@@ -4214,7 +4214,7 @@ static func _reposition_beat_name(actor: GameUnit) -> String:
 
 
 ## Per-round stamps whose first writer is the rules core when the beats guard holds pre-attack beats (`_beat_actor != null`).
-const BEAT_STAMPS := ["mind_control_moved_round", "piercing_spot_round", "spot_round",
+const BEAT_STAMPS := ["piercing_spot_round", "spot_round",
 	"reckless_rolled_round", "reckless_ap_round", "reckless_backfire_round"]
 ## Marker pools whose first writer is the rules core when the beats guard holds pre-attack beats (`_beat_actor != null`).
 const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers", "piercing_spot_markers"]
@@ -4251,6 +4251,7 @@ static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
 		first_pick = first_pick or key == "act_moved_round"   # lead ruling R2: the core is the only writer of the own-activation move stamp
 		first_pick = first_pick or key == "vs_mark_round"   # the core is the only writer of the Mark latch: the table writer left the volley with #3546
 		first_pick = first_pick or key == "spot_round"   # R5: the core is the only writer of the Spotter's stamp (the radial records a pick)
+		first_pick = first_pick or key == "mind_control_moved_round"   # the core is the only writer: an ability or a spell moves the target there
 		if not (_charge_landing and key in ["growth_strike_round", "moved_round", "vs_mark_round", "retreating_strike_round"]) and not first_pick and not (_beat_actor != null and BEAT_STAMPS.has(key)):
 			stamp_splits += 1
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), prop, was, value])
