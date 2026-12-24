@@ -91,11 +91,11 @@ pub struct PickCard {
 }
 
 /// The tag rule of `bearer` that is still open, in the order its beats ask (Piercing Tag first).
-fn open_tag(statics: &[UnitStatic], state: &State, bearer: usize) -> Option<&'static str> {
+fn open_tag(statics: &[UnitStatic], state: &State, bearer: usize, from_199: bool) -> Option<&'static str> {
     let s = &statics[state.roster.profile[bearer]];
-    let tag = s.piercing_tags.iter().any(|t| t.name == "Piercing Tag");
-    if tag && !state.piercing_tag_used[bearer] {
-        return Some("Piercing Tag");
+    let tag = s.piercing_tags.iter().find_map(|t| ["Piercing Tag", "Piercing Target"].into_iter().find(|name| t.name == *name && (from_199 || *name == "Piercing Tag")));
+    if tag.is_some() && !state.piercing_tag_used[bearer] {
+        return tag;
     }
     ["Precision Target", "Precision Tag"].into_iter().find(|name| {
         s.utility_buffs.iter().any(|b| b.name == *name) && !state.precision_used[bearer].iter().any(|u| u == name)
@@ -111,7 +111,7 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
     }
     for bearer in bearers.into_iter().filter(|&u| state.alive[u] > 0) {
         let key = &state.roster.keys[bearer];
-        if open_tag(statics, state, bearer).is_some() {
+        if open_tag(statics, state, bearer, rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).is_some() {
             ids.push(format!("tag_target:{key}"));
         }
         if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -142,10 +142,10 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
     }
     let bearer = *state.roster.index.get(key)?;
     let Some(rule) = third else {
-        let rule = open_tag(statics, state, bearer).unwrap_or("Precision Tag");
+        let rule = open_tag(statics, state, bearer, true).unwrap_or("Precision Tag");
         let text = match (rule, max > 1) {
-            ("Precision Target", true) => format!("{{unit}}'s {rule}: check up to {max} enemies (1 token each):"),
-            ("Precision Target", false) => format!("{{unit}}'s {rule}: check 1 enemy (1 token):"),
+            ("Precision Target" | "Piercing Target", true) => format!("{{unit}}'s {rule}: check up to {max} enemies (1 token each):"),
+            ("Precision Target" | "Piercing Target", false) => format!("{{unit}}'s {rule}: check 1 enemy (1 token):"),
             (_, true) => format!("{{unit}}'s {rule}: check 1 enemy to stack {max}, or up to {max} for 1 each:"),
             (_, false) => format!("{{unit}}'s {rule}: check 1 enemy:"),
         };

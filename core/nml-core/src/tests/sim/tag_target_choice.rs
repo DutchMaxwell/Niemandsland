@@ -35,7 +35,11 @@ fn tag_line(markers: i64) -> (State, Vec<UnitStatic>) {
 }
 
 fn run_on(st: &State, statics: &[UnitStatic], answer: Option<&str>) -> ActStep {
-    let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
+    run_at(crate::acts::CURRENT_RULES_EPOCH, st, statics, answer)
+}
+
+fn run_at(rules_epoch: u32, st: &State, statics: &[UnitStatic], answer: Option<&str>) -> ActStep {
+    let seams = Seams { rules_epoch, ..Seams::default() };
     let board = crate::terrain::Terrain::default();
     let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     t.extend(answer.map(|o| Input::Choice { id: "tag_target:a".into(), option: o.into() }));
@@ -137,23 +141,28 @@ fn piercing_tag_line(markers: i64) -> (State, Vec<UnitStatic>) {
 #[test]
 fn the_owner_picks_the_precision_target_units() {
     let (st, statics) = precision_target_line(2);
-    let ActStep::NeedChoice { id, options, owner, .. } = run_on(&st, &statics, Some("")) else { panic!("the probe asks") };
+    // From 199 two targets and two picks are no choice: nothing is asked, both are tagged.
+    let ActStep::Done { state, .. } = run_on(&st, &statics, Some("")) else { panic!("no question without a choice") };
+    assert_eq!((state.buffs[2].len(), state.buffs[3].len()), (1, 1));
+    // Below 199 the recorded question stays.
+    let below = crate::acts::EPOCH_199_MARK_GRANTS - 1;
+    let ActStep::NeedChoice { id, options, owner, .. } = run_at(below, &st, &statics, Some("")) else { panic!("the probe asks") };
     assert_eq!((id.as_str(), options, owner.as_str()),
         ("tag_target:a", vec!["max:2".to_string(), "b".into(), "bh".into()], "a"));
 
-    let ActStep::Done { state, lines, .. } = run_on(&st, &statics, Some("bh")) else { panic!("single pick") };
+    let ActStep::Done { state, lines, .. } = run_at(below, &st, &statics, Some("bh")) else { panic!("single pick") };
     assert_eq!(state.buffs[2].len(), 0, "only the picked unit is tagged");
     assert_eq!(state.buffs[3].len(), 1, "bh carries one persistent record");
     assert_eq!(state.buffs[3][0].hit_mod, 1, "Target places one flat +1 token, never the rating as a stack");
     assert_eq!(state.precision_used[0], vec!["Precision Target".to_string()]);
     assert!(lines.iter().any(|l| l.text.contains("Precision Target: a places 1 token on each of bh")), "{lines:?}");
 
-    let ActStep::Done { state, lines, .. } = run_on(&st, &statics, Some("b,bh")) else { panic!("two picks") };
+    let ActStep::Done { state, lines, .. } = run_at(below, &st, &statics, Some("b,bh")) else { panic!("two picks") };
     assert_eq!((state.buffs[2].len(), state.buffs[3].len()), (1, 1), "both picked units tagged");
     assert_eq!((state.buffs[2][0].hit_mod, state.buffs[3][0].hit_mod), (1, 1), "one flat +1 each");
     assert!(lines.iter().any(|l| l.text.contains("Precision Target: a places 1 token on each of b, bh")), "{lines:?}");
 
-    let ActStep::Refused { index, reason } = run_on(&st, &statics, Some("ah")) else { panic!("own unit rejected") };
+    let ActStep::Refused { index, reason } = run_at(below, &st, &statics, Some("ah")) else { panic!("own unit rejected") };
     assert_eq!((index, reason.as_str()),
         (2, "Precision Target: a cannot tag ah - not an enemy within 18\" in line of sight"));
 
@@ -171,6 +180,32 @@ fn no_answer_keeps_the_automatic_precision_target_pick() {
     assert_eq!((state.buffs[2].len(), state.buffs[3].len()), (1, 1), "two enemies in reach, both tagged");
     assert_eq!((state.buffs[2][0].hit_mod, state.buffs[3][0].hit_mod), (1, 1), "one token each");
     assert_eq!(state.precision_used[0], vec!["Precision Target".to_string()]);
+}
+
+/// RED before: Piercing Target auto-picks through `tag_picks` and never asks the owner.
+#[test]
+fn the_owner_picks_the_piercing_target_units() {
+    let (st, statics) = super::tag_line("Piercing Target", 1, 18.0);
+    let ActStep::NeedChoice { id, options, owner, .. } = run_on(&st, &statics, Some("")) else { panic!("the probe asks") };
+    assert_eq!((id.as_str(), options, owner.as_str()), ("tag_target:a", vec!["max:1".to_string(), "b".into(), "bh".into()], "a"));
+    for (pick, markers) in [("b", (1, 0)), ("bh", (0, 1))] {
+        let ActStep::Done { state, lines, .. } = run_on(&st, &statics, Some(pick)) else { panic!("the pick") };
+        assert_eq!((state.piercing_tag_markers[2], state.piercing_tag_markers[3]), markers, "{pick}");
+        assert!(state.piercing_tag_used[0] && state.piercing_tag_persistent[if pick == "b" { 2 } else { 3 }], "{pick}");
+        assert!(lines.iter().any(|l| l.text.contains(&format!("Piercing Target: tagger places 1 token on each of {pick} "))), "{lines:?}");
+    }
+    let ActStep::Refused { reason, .. } = run_on(&st, &statics, Some("b,bh")) else { panic!("over the limit") };
+    assert_eq!(reason, "Piercing Target: tagger can tag at most 1 enemy unit");
+}
+
+/// Below 199 Piercing Target plays as recorded: no id is offered and nothing is asked.
+#[test]
+fn piercing_target_below_199_plays_as_recorded() {
+    let below = crate::acts::EPOCH_199_MARK_GRANTS - 1;
+    let (st, statics) = super::tag_line("Piercing Target", 1, 18.0);
+    assert!(matches!(run_at(below, &st, &statics, Some("")), ActStep::Done { .. }), "nothing is asked");
+    let seams = Seams { rules_epoch: below, ..Seams::default() };
+    assert!(crate::sim::open_pick_ids(&statics, &st, 0, seams).is_empty());
 }
 
 /// RED before: Piercing Tag auto-picks through `tag_picks` and never asks the owner.

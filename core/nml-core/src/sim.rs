@@ -4891,10 +4891,19 @@ fn tray_piercing_tag(
             }
             let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
             if v36 && t.name == "Piercing Target" {
+                // The owner is asked from 199; below, the recorded pick.
+                let asks = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+                let hit = if asks {
+                    let Some((hit, _per)) = tag_target_pick(
+                        statics, next, bearer, &probe, t.markers, "Piercing Target", false, true, seams, board, tray,
+                    ) else { continue; };
+                    hit
+                } else {
+                    tag_picks(statics, next, bearer, &probe, t.markers, true, seams, board).0
+                };
                 if !spotter {
                     next.piercing_tag_used[bearer] = true;
                 }
-                let (hit, _per) = tag_picks(statics, next, bearer, &probe, t.markers, true, seams, board);
                 for &u in &hit {
                     next.piercing_tag_markers[u] += 1;
                     next.piercing_tag_persistent[u] = true;
@@ -5290,6 +5299,10 @@ fn tag_target_pick(
     let options: Vec<usize> = precision_candidates(next, bearer, probe, seams, board).into_iter().map(|(_, u)| u).collect();
     if options.is_empty() { return None; }
     let max_spread = if v36 { markers.max(1) as usize } else { 1 };
+    // From 199 no question without a choice: the only target (a stack), or no more targets than tags to place.
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && (options.len() == 1 || (!stack && options.len() <= max_spread)) {
+        return auto();
+    }
     let hints = std::iter::once(format!("max:{max_spread}"))
         .chain(options.iter().map(|&u| next.roster.keys[u].clone())).collect();
     let Some(pick) = tray.reach_free_hinted(&id, &key, hints) else { return auto(); };
@@ -7589,6 +7602,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         c.slayer_grant = grants && mods::granted(state, i, "Slayer");
         c.surge_grant = grants && mods::granted(state, i, "Enhanced Primal");
         c.versatile_grant = grants && mods::granted(state, i, "Versatile Attack");
+        // Versatile Warrior Buff lends the 3.6 rule, whose pick pays against the closest valid target.
+        c.versatile_closest = c.versatile_closest
+            || (grants && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && mods::lent_by(state, i, "Versatile Warrior Buff"));
         // The live grant only ADDS to the static Expert flag (`unit::ctx_for`); assigning would drop it.
         c.versatile_no_gate = c.versatile_no_gate
             || (rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Enhanced Watchborn"));
