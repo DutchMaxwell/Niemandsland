@@ -16376,7 +16376,8 @@ func _on_load_replacing_table(table_gone := true) -> void:
 		_forget_roll_off()
 		if _turn_is_host():
 			_hotseat_turn = TwoHumanTurn.new()
-			if _online_turn_room(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())   # or a guest keeps the old side
+			if _online_turn_room() and not save_manager.is_restore_in_flight():   # Clear Table; a load's table names the turn itself
+				network_manager.broadcast_turn_state(_hotseat_side_on_turn())
 	if _hotseat_side_on_turn() == 0 and _turn_is_host(): _apply_turn_token(1)   # a guest keeps the turn the host's table names
 	if _solo_ai_busy: _solo_end_turn_view()   # its pump wakes later and touches neither banner nor view
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,

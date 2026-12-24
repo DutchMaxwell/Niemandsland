@@ -633,7 +633,11 @@ func test_a_guest_who_won_the_roll_off_opens_after_loads_too() -> void:
 		_t.teardown()
 		_t = await SkirmishTable.boot(self, "O")
 		_guest_joins()
+		_t.net.wire.clear()
 		await _load()
+		var order: Array = _t.net.wire.map(func(f: Dictionary) -> String: return str(f.p.m) if f.t == "rpc" else str(f.t))
+		assert_int(order.find("sync_turn_state")).override_failure_message("the table names the turn, nothing before it: %s" % [order]) \
+			.is_greater(order.find("sync_game_state"))
 	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2}, 42)
 	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
 	Reserve.keep_waiting(_t.main)
