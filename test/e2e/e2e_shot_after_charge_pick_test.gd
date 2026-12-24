@@ -19,12 +19,18 @@ const CHARGE := ObjectManager.MovementCap.CHARGE
 var _t: SkirmishTable
 var _gun: GameUnit
 var _foe: GameUnit
+var _epoch0: int
+
+
+func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
 
 
 func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	AiActRecorder.rules_epoch = _epoch0   # the table of a test body is gone here, and its teardown puts nothing back
 
 
 ## Seat "G": this table is the online guest. The gun, three models, at x = -5 in; the enemy, which has had its turn, at x = 7 in.
