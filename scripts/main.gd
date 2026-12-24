@@ -3766,7 +3766,7 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int, open := {}) -> voi
 	var generation := _ambush_generation
 	await _solo_mission_reserve_rolls(round_number, not open.is_empty())   # D8a: a roles mission's reserve dice; no-op otherwise
 	var last := int(open.get("last", 0))
-	var passed := _arrivals_passed(open)
+	var passed: Dictionary = open.get("passed", {})
 	while generation == _ambush_generation:
 		_note_arrivals(round_number, last, passed)
 		var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
@@ -3828,7 +3828,7 @@ func _online_ambush_arrivals(round_number: int, opener: int, open := {}) -> void
 	if solo_controller != null:   # a roles mission's reserve dice (GF v3.6.0 p.26): the host rolls, the owner places
 		await _solo_mission_reserve_rolls(round_number, not open.is_empty())
 	var last := int(open.get("last", 0))
-	var passed := _arrivals_passed(open)
+	var passed: Dictionary = open.get("passed", {})
 	while generation == _ambush_generation and solo_controller != null and opr_army_manager != null:
 		_note_arrivals(round_number, last, passed)
 		# Read the room again after a local placement, a guest reply or a timeout.
@@ -11844,12 +11844,14 @@ func _note_arrivals(round_number: int, last: int, passed: Dictionary) -> void:
 	_rule_state()["open_arrivals"] = {"round": round_number, "last": last, "passed": passed.keys(), "growth": _solo_growth_one_owed}
 
 
-## The sides that keep waiting, from a loaded file's note.
-func _arrivals_passed(open: Dictionary) -> Dictionary:
+## The loaded file's note, read once ({} = none): a second load notification must not ask again. A file knows no whole numbers.
+func _take_open_arrivals() -> Dictionary:
+	var open: Dictionary = _rule_state().get("open_arrivals", {})
+	_rule_state().erase("open_arrivals")
 	var passed := {}
 	for slot in open.get("passed", []):
 		passed[int(slot)] = true
-	return passed
+	return {} if open.is_empty() else open.merged({"passed": passed}, true)
 
 
 ## B12 (GF v3.5.1 p.13, verified in the PDF): "Players alternate in placing Ambushers, starting with
@@ -11878,7 +11880,7 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	# took the last activation (the fact handed here), the sides alternate, and a side that keeps waiting or finds no
 	# legal spot is passed for the rest of the round.
 	var last_activator: int = ai_slot if _solo_ai_took_last_activation else hs
-	var passed := _arrivals_passed(open)
+	var passed: Dictionary = open.get("passed", {})
 	var last := int(open.get("last", 0))
 	while true:
 		if generation != _ambush_generation:
@@ -16366,8 +16368,7 @@ func _on_load_completed(object_count: int) -> void:
 	# any sync or await so a second load notification cannot roll the same reserves again.
 	var pending_round := int(_rule_state().get("pending_round_start", 0))
 	_rule_state().erase("pending_round_start")
-	var open: Dictionary = _rule_state().get("open_arrivals", {})
-	_rule_state().erase("open_arrivals")
+	var open := _take_open_arrivals()
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:
 		_sync_loaded_state_to_clients()
