@@ -9,10 +9,12 @@
 //! on. With `cast` off the LEGACY spell rider inside the shoot
 //! branch runs instead, which is what the shipped rollouts still do.
 
+mod charge_closest;
 mod hero_alone;
 mod split_ask;
 
 pub(crate) use hero_alone::standing_member;
+use charge_closest::ChargeClosest;
 use hero_alone::{note_step, step_taken, this_round};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -10639,7 +10641,7 @@ fn strike_phase(
     set: StrikeSet,
     cover: Cover,
 ) -> (i64, i64, i64, i64) {
-    strike_phase_closest(statics, next, si, ti, charging, charge_from_in, false, seams, tray, shot, set, cover)
+    strike_phase_closest(statics, next, si, ti, charging, charge_from_in, &ChargeClosest::default(), seams, tray, shot, set, cover)
 }
 
 /// The marker tokens a melee attack spends (`EPOCH_199_MARK_GRANTS`; a strike-back and a Counter strike are attacks too). A
@@ -10691,7 +10693,7 @@ fn strike_phase_closest(
     ti: usize,
     charging: bool,
     charge_from_in: f64,
-    charge_closest: bool,
+    charge_closest: &ChargeClosest,
     seams: Seams,
     tray: &mut Tray,
     shot: &mut ShootResult,
@@ -10807,7 +10809,7 @@ fn strike_phase_closest(
     // carrying it — the pick itself is never constrained.
     for (mi, sc, att) in parts.iter_mut() {
         // Lead ruling R1: the charge was judged on the pre-move board (`charge_closest`, the caller's); a strike-back never is.
-        att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && charging && charge_closest;
+        att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && charging && charge_closest.for_member(*mi);
         let inst_ok = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             att.target_closest
         } else {
@@ -12241,7 +12243,7 @@ fn tray_charge_with_self_wounds(
     pre_melee_su: i64,
     pre_melee_tu: i64,
 ) -> Option<usize> {
-    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, true, cover, charger_self_wounds, pre_melee_su, pre_melee_tu);
+    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu);
     loser
 }
 
@@ -12264,7 +12266,7 @@ fn tray_charge_closest(
     tray: &mut Tray,
     shot: &mut ShootResult,
     charge_from_in: f64,
-    charge_closest: bool,
+    charge_closest: &ChargeClosest,
     cover: Cover,
     charger_self_wounds: i64,
     pre_melee_su: i64,
@@ -18515,12 +18517,7 @@ fn resolve_with(
                 let tu_before = wounds_left(&next, ti);
                 let su_before = wounds_left(&next, si);
                 // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
-                let charge_board = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-                    .then(|| board_of(cover)).flatten();
-                let charge_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                    && closest_valid_target(state, si, ti, seams.rules_epoch, |e| {
-                        valid_charge_target_on(state, charge_board, statics, si, e, seams)
-                    });
+                let charge_closest = ChargeClosest::measure(statics, state, si, ti, seams, cover);
                 // D1-B5a: with `dice="table"` the whole melee is resolved on the
                 // tray instead, phase by phase in the table's own order. The
                 // loser's morale test began as the expected-value outcome the EV
@@ -18542,7 +18539,7 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
-                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
+                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
                     if let Some(li) = li {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the
@@ -18589,25 +18586,8 @@ fn resolve_with(
                 } else {
                     // The charger strikes: charging profiles, its OWN fatigue state
                     // (still the pre-charge one), the defender's plain context.
-                    let (ev, phantom_on_tu) = {
-                        let us = &statics[pi_s];
-                        let ut = &statics[next.roster.profile[ti]];
-                        let mut att = ctx_of_melee(us, &next, si, seams.rules_epoch);
-                        att.target_closest = charge_closest;
-                        att.resolution_cond_ap = seams.cond_ap_dice || rule_on(seams.rules_epoch, 1);
-                        let def = with_cond_ap_state(ctx_of(ut, &next, ti), statics, &next, ti, seams);
-                        // NML-1132: the charger's strike phase is the host's melee set
-                        // PLUS every alive attached hero's, the way the table builds it.
-                        member_profiles_of(statics, &next, si, true, 0.0, seams, &mut sc);
-                        // D-GATE6: priced at the pre-charge gap (`state` is the pre-move snapshot).
-                        let gap = charge_estimate_gap_in(seams.rules_epoch, || modifier_distance_in(state, si, ti, seams));
-                        let ev = melee_ev(folded_slice(&us.melee, &sc), &sc.attacks, &att, &def, true, gap);
-                        let phantom = scourge_phantom_ev(
-                            folded_slice(&us.melee, &sc), None, &sc.attacks, &att, &def, gap,
-                            true, seams.rules_epoch,
-                        );
-                        (ev, phantom)
-                    };
+                    let gap = charge_estimate_gap_in(seams.rules_epoch, || modifier_distance_in(state, si, ti, seams));
+                    let (ev, phantom_on_tu) = charge_closest.estimate(statics, &next, si, ti, seams, gap, &mut sc);
                     apply_expected_wounds(&mut next, ti, ev, rng.as_deref_mut());
                     set_melee_fatigue(&mut next, si, seams);
                     let mut phantom_on_su = 0.0;
