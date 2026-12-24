@@ -29,8 +29,8 @@ func after_test() -> void:
 
 ## Player 1's squad (with the caster as its Hero when `joined`, else the caster alone) sits in a truck, 9" from the enemy, and leaves
 ## it in its activation, or before it when `early`. `seat`: "H" one table, "S" solo, "O" online as the host, "G" as the guest.
-## `tokens`: what the caster holds.
-func _leave(sys: String, seat: String, joined := false, tokens := 0, early := false) -> void:
+## `tokens`: what the caster holds. `at`: where the player puts the models (inches), the table picks when it is empty.
+func _leave(sys: String, seat: String, joined := false, tokens := 0, early := false, at: Array[Vector2] = []) -> void:
 	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
 	if seat == "G":
 		_t.net.is_host = false
@@ -48,11 +48,12 @@ func _leave(sys: String, seat: String, joined := false, tokens := 0, early := fa
 	var truck := _t.unit(sys, 1, "Truck", 1, 6, -23.0, 0.0, {}, ["Transport(11)"])
 	assert_bool(_t.main.opr_army_manager.set_unit_embarked(_squad, truck, true)).is_true()
 	assert_float(_x(_seer)).override_failure_message("aboard = parked on the army tray").is_less(-40.0)
+	var spots := at.map(func(p: Vector2) -> Vector3: return Vector3(p.x, 0.0, p.y) * SkirmishTable.INCH)
 	if early:
-		_t.disembark(_squad)
+		_t.disembark(_squad, spots)
 	assert_bool(await _t.start(_squad)).is_true()
 	if not early:
-		_t.disembark(_squad)
+		_t.disembark(_squad, spots)
 	assert_float(_x(_seer)).is_greater(-32.0)
 	_t.main.seed_tray_rng(7)
 
@@ -85,7 +86,10 @@ func test_the_shot_reaches_from_where_the_unit_left(sys: String, seat: String, j
 func test_a_spell_is_measured_from_where_the_unit_left(sys: String, seat: String, joined: bool, test_parameters := [
 		["gf", "H", false], ["aof", "S", false], ["aof", "O", true], ["gf", "G", false]]) -> void:
 	var spell := SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1])
-	await _leave(sys, seat, joined, int(spell["threshold"]))   # none left to boost with
+	var at: Array[Vector2] = [Vector2(-19.0, 0.0)]   # 5" from the enemy: within half the range of both spells
+	if joined:
+		at = [Vector2(-19.5, 1.6), Vector2(-19.5, 3.2), Vector2(-19.0, 0.0)]
+	await _leave(sys, seat, joined, int(spell["threshold"]), false, at)   # no token left to boost with
 	await SoloHarness.cast(_t.main, _squad, spell, [_foe], _seer)
 	assert_str(_said()).override_failure_message("the cast went off:\n" + _said()).contains("%s: cast roll 6 vs 4+" % SPELLS[sys][1])
 	assert_str(_said()).override_failure_message(_said()).not_contains("over half range")
