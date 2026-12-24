@@ -2042,7 +2042,7 @@ pub(crate) fn tray_breath_attack(
         if next.player[ti] == pid || next.alive[ti] <= 0 {
             continue;
         }
-        if seams.hero_attach && next.attached_to[ti].is_some() {
+        if seams.hero_attach && next.joined(ti) {
             continue;
         }
         let gap = geom::edge_gap_in(
@@ -2624,14 +2624,15 @@ pub(crate) fn tray_surprise_attack(
 /// The burst body: pick one enemy (alive, un-reserved, unattached, within the
 /// rule's own range, in line of sight when the entry asks), roll the rating at
 /// `trigger_target`, each success one AP(1) hit — the Storm Attack port's
-/// descending pick (largest `combined_alive`, first-index tie-break).
+/// descending pick (largest `combined_alive`, first-index tie-break). From
+/// `EPOCH_199_MARK_GRANTS` a human owner offered the choice picks instead.
 fn surprise_strike(
     statics: &[UnitStatic], state: &State, next: &mut State, b: usize, host: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, spec: crate::unit::SurpriseAttackSpec, owner: String,
     pid: i64, board: Option<&Terrain>,
 ) {
     let targets: Vec<usize> = (0..next.units())
-        .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.attached_to[ti].is_some()))
+        .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
         .filter(|&ti| geom::edge_gap_in(&next.positions[b], &next.radii[b], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
         .filter(|&ti| !spec.needs_los || rule_sight(state, board, b, ti, seams))
         .collect();
@@ -2640,6 +2641,9 @@ fn surprise_strike(
     for &t in targets.iter().skip(1) {
         if combined_alive(next, t, seams) > combined_alive(next, best, seams) { best = t; }
     }
+    let keys: Vec<String> = targets.iter().map(|&t| next.key(t).to_string()).collect();
+    let (pick, how) = before_attacking::one_of(tray, next, seams, b, before_attacking::SURPRISE_ATTACK, &keys);
+    if let Some(i) = pick { best = targets[i]; }
     tray.name_next("surprise"); // the step path names the burst's draw: the door maps it to the table's tray kind "attack"
     let faces = tray.roll(spec.dice.max(1) as usize);
     shot.rolls.push(crate::dice::Roll {
@@ -2649,9 +2653,10 @@ fn surprise_strike(
     let successes = crate::dice::faces_to_hits(&faces, spec.trigger as u8) as i64;
     shot.log.push(format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit", spec.dice));
     // The table's own line (`surprise_strike`), said on the step path.
-    tray.say(|| LogLine { rule: "surprise_attack", category: Category::Combat, side: pid, detail: None,
-        text: format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit (AP({}))", spec.dice, spec.ap) });
     let ut = &statics[next.roster.profile[best]];
+    let whom = if how.is_empty() { String::new() } else { format!(" on {}{how}", ut.name) };
+    tray.say(|| LogLine { rule: "surprise_attack", category: Category::Combat, side: pid, detail: None,
+        text: format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit (AP({})){whom}", spec.dice, spec.ap) });
     let def = effect_hit_defense(statics, next, best, "surprise", seams, tray);
     let (ab, wb) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
     let target_alive_before = combined_alive(next, best, seams);
@@ -2695,7 +2700,7 @@ fn crossed_enemy_of(
     let crossed: Vec<usize> = (0..next.units())
         .filter(|&ti| {
             next.player[ti] != pid && next.alive[ti] > 0 && !next.dormant[ti]
-                && !(seams.hero_attach && next.attached_to[ti].is_some())
+                && !(seams.hero_attach && next.joined(ti))
                 && legs_cross_unit(next, &legs, ti)
         })
         .collect();
@@ -3207,7 +3212,7 @@ pub(crate) fn tray_storm_attack(
             // The pool is THIS entry's: every alive, un-reserved, unattached
             // enemy within the rule's own range of the ACTING unit's models.
             let mut targets: Vec<usize> = (0..next.units())
-                .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.attached_to[ti].is_some()))
+                .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
                 .filter(|&ti| geom::edge_gap_in(&next.positions[at], &next.radii[at], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
                 .collect();
             // no enemy in reach — the once-per-game is NOT spent
@@ -3346,15 +3351,14 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             if b.vs_target || b.reposition_in > 0.0 || (rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::owns(b)) {
                 continue;
             }
-            // The owner's pick is read before the line writer below borrows the tray.
+            // The precision rows ride `utility_buffs` too (`bonus`): `tray_precision_markers` asks and logs, the table's
+            // Utility Buff loop never sees them.
+            let talk = b.bonus.is_empty();
             let auto = utility_targets(statics, next, bearer, b, seams, board_of(cover));
-            let (picks, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board_of(cover), tray.as_deref_mut());
+            let (picks, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board_of(cover), tray.as_deref_mut().filter(|_| talk));
             let speed_debuff = b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow";
             let e73 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
             let (side, member) = (next.player[si], statics[pb].name.clone());
-            // The precision rows ride `utility_buffs` too (`bonus`): `tray_precision_markers` says their lines, the table's
-            // Utility Buff loop never sees them.
-            let talk = b.bonus.is_empty();
             let mut say = |text: String| if let (true, Some(t)) = (talk, tray.as_deref_mut()) {
                 t.say(|| LogLine { rule: "utility_buff", category: Category::Combat, side, text, detail: None });
             };
@@ -3753,7 +3757,7 @@ pub fn ebr_relayed(statics: &[UnitStatic], state: &State, caster: usize, seams: 
     let own = state.player[relay];
     (0..state.units())
         .filter(|&u| u != relay && state.player[u] == own && state.alive[u] > 0 && !state.dormant[u])
-        .filter(|&u| !(seams.hero_attach && state.attached_to[u].is_some()))
+        .filter(|&u| !(seams.hero_attach && state.joined(u)))
         .filter(|&u| ebr_relay_ok(statics, state, relay, u, seams))
         .collect()
 }
@@ -4330,7 +4334,16 @@ pub(crate) fn tray_mind_control(
         if next.alive[bearer] <= 0 { continue; }
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
-            let targets = utility_targets(statics, next, bearer, &pick, seams, board_of(cover));
+            let board = board_of(cover);
+            let auto = utility_targets(statics, next, bearer, &pick, seams, board);
+            let (targets, how) = before_attacking::picks(statics, next, bearer, &pick, auto, seams, board, Some(tray));
+            if !how.is_empty() {
+                let owner = &statics[next.roster.profile[bearer]].name;
+                let names = targets.iter().map(|&u| statics[next.roster.profile[u]].name.as_str()).collect::<Vec<_>>().join(", ");
+                let line = format!("Mind Control: {owner} picks {names}{how}");
+                say_rule(tray, "mind_control", next.player[bearer], || line.clone());
+                shot.log.push(line);
+            }
             let limit = if rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE) {
                 targets.len()
             } else {
@@ -4718,7 +4731,7 @@ fn units_controlling(next: &State, side: i64, obj: V3) -> i64 {
                 && next.alive[u] > 0
                 && !next.shaken[u]
                 && !next.dormant[u]
-                && next.attached_to[u].is_none()
+                && !next.joined(u)
                 && !next.aircraft[u]
                 && next
                     .positions[u]
@@ -4865,9 +4878,13 @@ fn tray_piercing_tag(
                 max_targets: 1,
                 ..UtilityBuff::default()
             };
-            let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else {
-                continue;
+            let auto = utility_targets(statics, next, bearer, &probe, seams, board);
+            let target = if spotter {
+                spotter_target(statics, next, bearer, &probe, auto, seams, board, tray)
+            } else {
+                auto.into_iter().next().map(|ti| (ti, ""))
             };
+            let Some((ti, how)) = target else { continue; };
             if spotter {
                 next.piercing_spot_round[bearer] = next.round;
                 let record = rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
@@ -4881,7 +4898,7 @@ fn tray_piercing_tag(
                 let face = faces.first().copied().unwrap_or(1) as i64;
                 if face < t.place_roll {
                     let line = format!(
-                        "{}: {} misses the mark on {} (needed {}+)",
+                        "{}: {} misses the mark on {} (needed {}+){how}",
                         t.name,
                         statics[pb].name,
                         statics[next.roster.profile[ti]].name,
@@ -4923,7 +4940,7 @@ fn tray_piercing_tag(
                 ) else { continue; };
                 (hit, per)
             } else {
-                tag_picks(statics, next, bearer, &probe, t.markers, v36_tag, seams, board)
+                (vec![ti], t.markers) // Keep the chosen enemy through the placement roll.
             };
             if !spotter {
                 next.piercing_tag_used[bearer] = true;
@@ -4948,7 +4965,7 @@ fn tray_piercing_tag(
             }
             // Rules-must-log — the table's own line, main.gd:17025-17027.
             let line = format!(
-                "{}: {} places {} marker{} on {} — friendly attackers may spend them for +AP",
+                "{}: {} places {} marker{} on {} — friendly attackers may spend them for +AP{how}",
                 t.name,
                 statics[pb].name,
                 t.markers,
@@ -5177,7 +5194,7 @@ fn tray_precision_markers(
             if b.place_roll > 0 {
                 // SPOTTER — the owner's pick (`spot_target:<bearer>`), else the
                 // NEAREST enemy within the entry's range in sight.
-                let Some(ti) = spotter_pick(statics, next, bearer, b, seams, board, tray) else { continue; };
+                let Some((ti, how)) = spotter_pick(statics, next, bearer, b, seams, board, tray) else { continue; };
                 next.spot_round[bearer] = next.round;
                 // NML-980, EPOCH_67_MARKERS_BURSTS: "roll one die" is per MODEL
                 // (GF p.4) — this bearer's own alive model count, one laser
@@ -5198,24 +5215,24 @@ fn tray_precision_markers(
                 let tn = statics[next.roster.profile[ti]].name.clone();
                 if hits <= 0 {
                     shot.log.push(format!(
-                        "Precision Spotter: {} misses the mark on {} (needed {}+, {} di{})",
+                        "Precision Spotter: {} misses the mark on {} (needed {}+, {} di{}){how}",
                         owner, tn, b.place_roll, dice, if dice == 1 { "e" } else { "ce" }));
                     // The table's wording (`tray_precision_markers`): "die" / "dies".
                     say_rule(tray, "marker_place", next.player[bearer], || format!(
-                        "Precision Spotter: {owner} misses the mark on {tn} (needed {}+, {dice} die{})", b.place_roll, if dice == 1 { "" } else { "s" }));
+                        "Precision Spotter: {owner} misses the mark on {tn} (needed {}+, {dice} die{}){how}", b.place_roll, if dice == 1 { "" } else { "s" }));
                     continue;
                 }
                 let before = next.spot_markers[ti];
                 let placed = b.markers * hits;
                 next.spot_markers[ti] += placed;
                 shot.log.push(format!(
-                    "Precision Spotter: {} marks {} ({} marker{} — attackers may remove markers for +1 to hit each)",
+                    "Precision Spotter: {} marks {} ({} marker{} — attackers may remove markers for +1 to hit each){how}",
                     owner, tn, placed, if placed == 1 { "" } else { "s" }));
                 // GF DAO Union v3.6.1, Precision Spotter. Add one marker per hit in one update above, then report each running count.
                 for k in 1..=hits {
                     let n = before + b.markers * k;
                     say_rule(tray, "marker_place", next.player[bearer], || format!(
-                        "Precision Spotter: {owner} marks {tn} ({n} marker{} — attackers may remove markers for +1 to hit each)", if n == 1 { "" } else { "s" }));
+                        "Precision Spotter: {owner} marks {tn} ({n} marker{} — attackers may remove markers for +1 to hit each){how}", if n == 1 { "" } else { "s" }));
                 }
             } else {
                 // TAG / TARGET — the piercing twins' TOUGHEST-enemy pick.
@@ -5331,10 +5348,18 @@ fn tag_target_pick(
     Some((chosen, per, " (picked by the owner)"))
 }
 
-/// The Spotter's target: the owner's answer to `spot_target:<bearer key>` (an
-/// enemy key among `precision_candidates`), else the nearest - the AI's pick,
-/// and a player's who picked nothing. Only an offered id computes the options;
-/// an answer that is no option is refused at its input (no spot, no stamp).
+/// Both Spotters choose before rolling. Each keeps its own automatic target.
+#[allow(clippy::too_many_arguments)]
+fn spotter_target(
+    statics: &[UnitStatic], next: &State, bearer: usize, b: &UtilityBuff, auto: Vec<usize>,
+    seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
+) -> Option<(usize, &'static str)> {
+    let (targets, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board, Some(tray));
+    Some((*targets.first()?, how))
+}
+
+/// Precision Spotter honours a radial Spot answer first. Without one, offer the card.
+#[allow(clippy::too_many_arguments)]
 fn spotter_pick(
     statics: &[UnitStatic],
     next: &State,
@@ -5343,25 +5368,29 @@ fn spotter_pick(
     seams: Seams,
     board: Option<&Terrain>,
     tray: &mut Tray,
-) -> Option<usize> {
+) -> Option<(usize, &'static str)> {
     let key = next.roster.keys[bearer].clone();
     let id = format!("spot_target:{key}");
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
-        return nearest_precision_target(next, bearer, b, seams, board);
+        let auto = nearest_precision_target(next, bearer, b, seams, board).into_iter().collect();
+        return spotter_target(statics, next, bearer, b, auto, seams, board, tray);
     }
     let options: Vec<usize> = precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
     if options.is_empty() {
         return None;
     }
     let pick = tray.reach_free_hinted(&id, &key, options.iter().map(|&u| next.roster.keys[u].clone()).collect());
-    let Some(pick) = pick else { return nearest_precision_target(next, bearer, b, seams, board) };
+    let Some(pick) = pick else {
+        return nearest_precision_target(next, bearer, b, seams, board).map(|ti| (ti, ""));
+    };
     let found = options.iter().copied().find(|&u| next.roster.keys[u] == pick);
     if found.is_none() {
         let name = |u: usize| statics[next.roster.profile[u]].name.clone();
         let shown = next.roster.index.get(&pick).map_or(pick.clone(), |&u| name(u));
         tray.refuse_free(&id, format!("Precision Spotter: {} cannot spot {shown} - not an enemy within {}\" in line of sight", name(bearer), b.range_in));
     }
-    found
+    let how = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { " (picked by the owner)" } else { "" };
+    found.map(|ti| (ti, how))
 }
 
 /// The Precision Spotter's once-per-ACTIVATION gate (book 3.6: "Once per activation, pick one enemy unit ...
@@ -5424,7 +5453,7 @@ fn precision_candidates(
         if next.player[u] == own || next.alive[u] <= 0 || next.dormant[u] {
             continue;
         }
-        if seams.hero_attach && next.attached_to[u].is_some() {
+        if seams.hero_attach && next.joined(u) {
             continue;
         }
         let at = reach_member(next, bearer, u, b.range_in, b.needs_los, seams, board);
@@ -5516,7 +5545,7 @@ fn reposition_artillery_for(
         if next.player[u] != pid || next.alive[u] <= 0 || next.dormant[u] {
             continue;
         }
-        if seams.hero_attach && next.attached_to[u].is_some() {
+        if seams.hero_attach && next.joined(u) {
             continue;
         }
         let uc = ctx_of(&statics[next.roster.profile[u]], next, u);
@@ -5810,7 +5839,7 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
     for e in 0..state.units() {
         if state.player[e] == pid
             || !state.on_field(si) || !state.on_field(e)
-            || state.attached_to[e].is_some()
+            || state.joined(e)
             || state.dormant[e]
         {
             continue;
@@ -5827,7 +5856,7 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
 /// Living, independent enemies and their closest base gaps in inches.
 fn enemy_gaps(state: &State, si: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
     (0..state.units()).filter(move |&e| state.player[e] != state.player[si] && state.on_field(si) && state.on_field(e)
-        && state.attached_to[e].is_none() && !state.dormant[e])
+        && !state.joined(e) && !state.dormant[e])
         .map(move |e| (e, range_gap_in(state, &state.positions[si], si, e)))
 }
 
@@ -5862,7 +5891,7 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
     if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let d = range_gap_in(state, &state.positions[from], from, ti);
         return !(0..state.units()).any(|e| {
-            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
+            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && !state.joined(e)
                 && !state.dormant[e] && valid(e) && range_gap_in(state, &state.positions[from], from, e) < d - CLOSEST_TIE_BAND_IN
         });
     }
@@ -5870,7 +5899,7 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
     let d = geom::length(geom::sub(centre(from), centre(ti)));
     let band = (0.5 * IN2M) as f32;
     !(0..state.units()).any(|e| {
-        e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
+        e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && !state.joined(e)
             && !state.dormant[e] && valid(e) && geom::length(geom::sub(centre(from), centre(e))) < d - band
     })
 }
@@ -5924,7 +5953,7 @@ fn nearest_valid_for(
     if !charge && r <= 0.0 { return None; }
     (0..state.units())
         .filter(|&e| state.player[e] != state.player[si] && state.alive[e] > 0
-            && state.attached_to[e].is_none() && !state.dormant[e]
+            && !state.joined(e) && !state.dormant[e]
             && if charge { valid_charge_target_on(state, board, statics, si, e, seams) }
                else { valid_shot_target_on(state, board, si, e, r, seams) })
         .map(|e| (e, range_gap_in(state, &state.positions[si], si, e)))
@@ -5992,7 +6021,7 @@ fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) 
     if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let d = range_gap_in(state, &state.positions[from], from, ti);
         return !(0..state.units()).any(|e| {
-            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
+            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && !state.joined(e)
                 && !state.dormant[e] && range_gap_in(state, &state.positions[from], from, e) < d - CLOSEST_TIE_BAND_IN
         });
     }
@@ -6005,7 +6034,7 @@ fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) 
         if e == ti
             || state.player[e] == state.player[from]
             || state.alive[e] <= 0
-            || state.attached_to[e].is_some()
+            || state.joined(e)
             || state.dormant[e]
         {
             continue;
@@ -15547,7 +15576,7 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
     let base_r = state.radii[si].iter().copied().fold(DEFAULT_BASE_RADIUS_M, f64::max);
     let own_r = crate::deployment::deploy_footprint_radius(state.alive[si] as usize, base_r);
     let lim = [board[0] * 0.5 * IN2M - 0.02 - own_r, board[1] * 0.5 * IN2M - 0.02 - own_r];
-    let foes: Vec<usize> = crate::menu::enemy_keys(state, si).into_iter().filter(|&e| !state.dormant[e] && state.attached_to[e].is_none()).collect();
+    let foes: Vec<usize> = crate::menu::enemy_keys(state, si).into_iter().filter(|&e| !state.dormant[e] && !state.joined(e)).collect();
     let mut heads: Vec<V3> = foes.iter().map(|&e| geom::sub(geom::centre(&state.positions[e]), c))
         .filter(|d| d[0].hypot(d[2]) > 0.001).map(|d| geom::normalized([d[0], 0.0, d[2]])).collect();
     heads.extend((0..AIRCRAFT_HEADINGS).map(|i| (std::f64::consts::TAU * i as f64 / AIRCRAFT_HEADINGS as f64) as f32)
@@ -15728,7 +15757,7 @@ fn holders_at(next: &State, winner: usize, o: V3, own: bool, skip: Option<usize>
     let pid = next.player[winner];
     let near = |p: &[f64; 3]| table_inches(geom::to_f32(*p), o) <= crate::OBJECTIVE_CONTROL_IN + 0.001;
     (0..next.units()).filter(|&k| Some(k) != skip && (next.player[k] == pid) == own && next.alive[k] > 0 && !next.shaken[k] && !next.dormant[k]
-        && next.attached_to[k].is_none() && !next.aircraft[k] && next.positions[k].iter().any(near)).count()
+        && !next.joined(k) && !next.aircraft[k] && next.positions[k].iter().any(near)).count()
 }
 
 /// meleefix (`EPOCH_96_PARITY_BATCH`): the table's goal for a melee winner's 3 in move (`consolidate_after_melee_win` ->

@@ -337,7 +337,6 @@ fn every_utility_buff_has_an_owner_pick_or_an_exception() {
                 let ids = open_pick_ids(&statics, &st, 0, seams());
                 let expected = match name.as_str() {
                     "Precision Tag" | "Precision Target" => vec![format!("tag_target:{}", st.roster.keys[0])], // token placement
-                    "Precision Spotter" => vec![], // separate spot_target question
                     "Re-Position Artillery" => vec![], // legacy movement
                     "Rending when Shooting Aura" | "Thrust in Melee Aura" | "Unstoppable when Shooting Aura" => vec![], // joined unit
                     _ => vec![format!("tag_target:{}:{name}", st.roster.keys[0])],

@@ -257,6 +257,62 @@ func test_computer_instinctive_judges_sight_from_the_start_of_its_move() -> void
 	Harness._free_units(_main, [ai, near, far])
 
 
+## The move of the two rest cases: every model of `ai` by `by` (table metres), Near then hidden by a container at `wall`.
+func _move_and_hide(ai: GameUnit, near: GameUnit, by: Vector3, wall: Vector3, painted: Dictionary) -> void:
+	var sc: SoloController = _main.solo_controller
+	var o: Node3D = _main.terrain_overlay
+	assert_bool(bool(sc.unit_los_checker.call(ai, near))).override_failure_message("premise: Near in sight at the start").is_true()
+	sc.last_move_paths = []
+	for m: ModelInstance in ai.get_alive_models():
+		var from: Vector3 = m.node.global_position
+		m.node.global_position += by
+		sc.last_move_paths.append({"model": m, "path": [from, m.node.global_position], "end": m.node.global_position})
+	var cell: Vector2i = o.world_to_cell(wall)
+	painted[cell] = o.grid_cells.get(cell)
+	o.grid_cells[cell] = o.TerrainType.CONTAINER
+	assert_bool(bool(sc.unit_los_checker.call(ai, near))).override_failure_message("premise: Near hidden after the move").is_false()
+
+
+func _volley_lines(ai: GameUnit, near: GameUnit, extra: Dictionary, move: Callable, painted: Dictionary) -> Array:
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	await MovedVolley.shoot(_main,
+		{"unit": ai, "target": near, "action": AiDecision.Action.ADVANCE, "shoot": true, "can_shoot": true}.merged(extra), move)
+	_main.battle_log.entry_added.disconnect(tap)
+	var o: Node3D = _main.terrain_overlay
+	for cell in painted:
+		if painted[cell] == null:
+			o.grid_cells.erase(cell)
+		else:
+			o.grid_cells[cell] = painted[cell]
+	_main.solo_controller.last_move_paths = []
+	return lines
+
+
+## (b5) The table paid the activation's start, so the core rebuilds its board before the volley: "closest" is still what
+## it was before the move. Near is hidden afterwards, so there is no legal shot - Far must not be fired at.
+func test_computer_instinctive_keeps_the_start_sight_when_the_board_is_rebuilt() -> void:
+	_seat("solo")
+	var ai := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
+	var near := _unit(1, "Near", 18.0, {"models": 1}, [])
+	var far := _unit(1, "Far", 0.0, {"models": 1}, [])
+	E2EBoot.place_unit_at(far, Vector3(0.0, 0.0, -21.0 * 0.0254))
+	var painted := {}
+	var by := Vector3(0.0, 0.0, -6.0 * 0.0254)
+	var spots := func() -> Array: return ai.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	var arrived: Array = spots.call().map(func(at: Vector3) -> Vector3: return at + by)
+	var move := _move_and_hide.bind(ai, near, by, Vector3(13.5 * 0.0254, 0.0, -1.5 * 0.0254), painted)
+	var lines := await _volley_lines(ai, near, {"table_paid": true}, move, painted)
+	var stand: Array = spots.call()
+	for i in arrived.size():
+		assert_vector(stand[i]).override_failure_message("the read left a model off its spot: %s" % [stand]) \
+			.is_equal_approx(arrived[i], Vector3.ONE * 0.001)
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("at Far"))) \
+		.override_failure_message("Far is not the closest target of the start board: %s" % [lines]).is_false()
+	Harness._free_units(_main, [ai, near, far])
+
+
 ## (a) Player across solo, hotseat, and online: shooting or charging a non-closest valid target (Far) is refused
 ## with an Instinctive reason naming Near; shooting Near succeeds with +1 to hit.
 func test_player_instinctive_refuses_non_closest_shot_and_charge_across_seats() -> void:
