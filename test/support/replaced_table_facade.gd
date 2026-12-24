@@ -148,3 +148,28 @@ static func pacing(main: Node) -> Array:
 
 static func round_flow(main: Node) -> int:
 	return main._solo_round_flow
+
+
+## The combat stage's card, if one was built.
+static func stage_card(main: Node) -> Control:
+	var found: Array = main.combat_stage.find_children("CombatStageCard", "PanelContainer", true, false)
+	return null if found.is_empty() else found[0]
+
+
+## A new unit's ghost, as Split opens it, while a computer turn runs (the turn itself is stood in for by its flag).
+static func split_ghost_under_a_turn(main: Node, chosen: Array) -> void:
+	main._solo_ai_busy = true
+	var shape := SoloController.reinforcement_shape([0.016], OPRArmyManager.BASE_EDGE_GAP_M)
+	chosen.append(await main._solo_rule_unit_ghost(shape, PlacementGhost.edge_strip_zone(0.3), [], Rect2(-1.0, -1.0, 2.0, 2.0)))
+	main._solo_ai_busy = false
+
+
+## The Interference choice as it would open while the table is leaving.
+static func interference_while_leaving(main: Node, unit: GameUnit, answers: Array) -> void:
+	main._solo_leaving = true
+	answers.append(await main._solo_choice_local(unit, "interference:1", ["0", "1"], 0, {"caster": "Foe", "spell": "Bolt"}))
+	main._solo_leaving = false
+
+
+static func busy(main: Node) -> bool:
+	return main._solo_ai_busy

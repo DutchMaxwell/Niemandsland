@@ -1166,7 +1166,7 @@ func _run_solo_ai_turn() -> void:
 	if not _solo_batch:
 		await get_tree().process_frame
 	var moved := 0
-	while true:
+	while not _solo_leaving:
 		var unit: GameUnit = await _solo_activate_one_ai()
 		_solo_flush_dev()
 		if unit == null:
@@ -1572,7 +1572,7 @@ func _solo_begin_rapid_ambush_round_one() -> void:
 	if _solo_deploy_fsm.has("winner_is_ai"):
 		_solo_ai_took_last_activation = not bool(_solo_deploy_fsm.get("winner_is_ai", false))
 	_solo_ai_busy = true
-	_solo_rapid_ambush_round_one()
+	TableLeaving.counted(self, _solo_rapid_ambush_round_one)
 
 
 func _solo_rapid_ambush_round_one() -> void:
@@ -1582,7 +1582,8 @@ func _solo_rapid_ambush_round_one() -> void:
 	var generation := _ambush_generation
 	await _solo_alternate_ambush_arrivals(1)
 	if generation != _ambush_generation and solo_controller != null:   # replaced table, not a removed AI (no controller then)
-		return   # the replacement released the busy flag; it may be the new game's by now
+		if _solo_leaving: _solo_ai_busy = false   # ended by the wait, on the old table
+		return   # else the replacement released the busy flag; it may be the new game's by now
 	_solo_growth_round_one_owed()   # from EPOCH_136 the round-1 Growth sweep follows the arrivals
 	# "May" cuts both ways: a carrier that found no worthwhile landing spot simply waits — named, so
 	# the passed-up arrival is not silent (rules-must-log). Who could have landed now is the core door arrival_window's.
@@ -7888,6 +7889,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if _solo_is_ai_unit(unit):
 		return ""
 	if id.get_slice(":", 0) == "interference":   # CC-14b: the table's own prompt never looked at the batch flag, neither does the door's
+		if _solo_leaving: return ""   # a table that goes opens no new dialog
 		return await _solo_pick_interference(options, ctx)
 	if id.get_slice(":", 0) == "strike_back":   # Plan E-25: the table's own prompt, asked whatever the batch flag (as on the table)
 		var defender := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
@@ -8637,6 +8639,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 		var tw: Tween = null
 		var total := 0.0
 		var yaw := node.rotation.y
+		snap = snap or _solo_leaving   # a table that leaves mid-walk: the remaining models jump
 		var turn: bool = solo_glide_faces_travel and not snap and not (solo_controller != null
 			and model.unit is GameUnit and solo_controller._is_regiment(model.unit as GameUnit))
 		if turn:
@@ -8656,7 +8659,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 					tw.parallel().tween_property(node, "rotation:y", yaw, minf(dur, SOLO_GLIDE_TURN_M / speed))
 				total += dur
 		if total > 0.0:
-			await get_tree().create_timer(total).timeout
+			await TableLeaving.glide(self, total)
 		if table != _table_generation: break
 		if tw != null and tw.is_valid():
 			tw.kill()
@@ -20580,7 +20583,6 @@ func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, boun
 		if not is_inside_tree():
 			return []   # left the tree (End Battle) — no placement
 		await get_tree().process_frame
-	ghost.queue_free()
 	return chosen
 
 

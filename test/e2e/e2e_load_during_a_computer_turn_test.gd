@@ -40,6 +40,25 @@ func _unit(called: String) -> GameUnit:
 	return null
 
 
+## Loads the save and returns how long the load waited for the computer, in ms (the load itself is not counted).
+func _load_wait() -> int:
+	var waited := [-1]
+	var real: Callable = _t.main.save_manager.before_table_replaced
+	_t.main.save_manager.before_table_replaced = func() -> void:
+		var from := Time.get_ticks_msec()
+		await real.call()
+		waited[0] = Time.get_ticks_msec() - from
+	await SoloHarness.load_file(_t.main, SAVE)
+	return waited[0]
+
+
+func _open_questions() -> Array:
+	var titles := []
+	for card in _t.main.find_children("*", "PromptCard", false, false):
+		titles.append((card as PromptCard).title)
+	return titles
+
+
 func _until(cond: Callable, ms := 20000) -> bool:
 	var end := Time.get_ticks_msec() + ms
 	while not cond.call() and Time.get_ticks_msec() < end:
@@ -267,3 +286,122 @@ func test_a_round_start_that_hangs_is_waited_for_once() -> void:
 	assert_int(took).override_failure_message("the next load waits again, %d ms" % took).is_less(4500)
 	assert_bool(await _until(func() -> bool: return not ended.is_empty())).override_failure_message("the old start never wakes").is_true()
 	assert_int(ReplacedTable.round_flow(_t.main)).is_equal(0)
+
+
+## Round 1, Rapid Ambush: the person is asked for a reserve unit. Neither a load nor Clear Table stands still for it.
+@warning_ignore("unused_parameter")
+func test_the_rapid_ambush_question_does_not_hold_a_replacement(how: String, test_parameters := [["load"], ["clear"]]) -> void:
+	await _board(1, 30.0, GUN)
+	_t.main.opr_army_manager.current_round = 1
+	var held := _t.unit("gf", 1, "Held", 1, 3, 60.0, 0.0, {}, ["Ambush", "Rapid Ambush"])
+	held.unit_properties["ambush_reserve"] = true
+	_save()
+	var pacing := ReplacedTable.pacing(_t.main)
+	ReplacedTable.rapid_ambush_round_one(_t.main)
+	assert_bool(await _until(func() -> bool: return ReplacedTable.arrival_prompt_open(_t.main))) \
+		.override_failure_message("no arrival is asked for: %s" % [_t.lines]).is_true()
+	var waited := 0
+	if how == "load":
+		waited = await _load_wait()
+	else:
+		var from := Time.get_ticks_msec()
+		await ReplacedTable.clear_table(_t.main)
+		waited = Time.get_ticks_msec() - from
+	assert_int(waited).override_failure_message("%s stands still for %d ms" % [how, waited]).is_less(1000)
+	assert_array(ReplacedTable.pacing(_t.main)).is_equal(pacing)
+
+
+## A walk that is already under way is cut short: eight models would glide one after the other for longer than the wait.
+func test_a_load_does_not_wait_for_a_long_walk() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.main.opr_army_manager.current_round = 2
+	_t.unit("gf", 2, "Column", 8, 1, 11.0, -4.0, {"name": "Blade", "range_in": 0, "attacks": 1, "count": 8, "rules": []})
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0)
+	_save()
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.fast(_t.main, false)   # the printed pace, 8" a second
+	SoloHarness.auto_saves(_t.main)
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	var column := _unit("Column")
+	var places := func() -> Array: return column.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	var last := [places.call(), 0, false]
+	var glides := func() -> bool:
+		var now: Array = places.call()
+		last[1] = int(last[1]) + 1 if now != last[0] else 0
+		last[2] = last[2] or int(last[1]) >= 5   # a glide moves every frame; a placement moves once
+		last[0] = now
+		return last[2]
+	var walked := await _until(glides, 40000)
+	assert_bool(walked).override_failure_message("the column never walks: %s / %s / busy %s" % [_t.lines, _open_questions(),
+		ReplacedTable.busy(_t.main)]).is_true()
+	var waited := await _load_wait()
+	assert_int(waited).override_failure_message("the load waits for the whole walk, %d ms" % waited).is_less(2000)
+
+
+## The computer charges, loses the fight and the player is asked to consolidate: the drag falls back by itself.
+func test_a_load_does_not_wait_for_the_players_consolidation() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.main.opr_army_manager.current_round = 2
+	_t.unit("gf", 2, "Foe", 1, 1, 6.0, 0.0, BLADE)
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0, {"name": "Blade", "range_in": 0, "attacks": 40, "count": 3, "rules": []})
+	mine.unit_properties["quality"] = 2
+	mine.unit_properties["defense"] = 2
+	_save()
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.fast(_t.main)
+	SoloHarness.auto_saves(_t.main)
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	var asked := func() -> bool:
+		for card in _t.main.find_children("*", "PromptCard", false, false):
+			if (card as PromptCard).title.begins_with("Strike back") and not card.is_queued_for_deletion():
+				(card as PromptCard).resolve(true)
+		if SoloHarness.model_pick_open(_t.main):   # a die got through: the player's own wound
+			SoloHarness.click_model_pick(_t.main, mine, 0)
+		return not CoreActivation.replace_pick.is_empty()
+	var came := await _until(asked, 30000)
+	assert_bool(came).override_failure_message("no consolidation is asked for: %s / %s / pick %s" % [_t.lines, _open_questions(),
+		SoloHarness.model_pick_open(_t.main)]).is_true()
+	var waited := await _load_wait()
+	assert_int(waited).override_failure_message("the load waits for the drag, %d ms" % waited).is_less(2000)
+
+
+## A combat card the player holds moves on, and the old game's card does not stay on the loaded table.
+func test_a_load_does_not_wait_for_a_held_combat_card() -> void:
+	var mine := await _board(1, 14.0, GUN)
+	_save()
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.fast(_t.main)
+	SoloHarness.auto_saves(_t.main)
+	_t.main.combat_stage.force_for_tests = true
+	_t.main.combat_stage.toggle_pause()
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	var held := func() -> bool: return ReplacedTable.stage_card(_t.main) != null and ReplacedTable.stage_card(_t.main).visible
+	assert_bool(await _until(held)).override_failure_message("no combat card: %s" % [_t.lines]).is_true()
+	_t.main.combat_stage.force_for_tests = false   # as in a real game, where the borrowed batch switch mutes the stage
+	var waited := await _load_wait()
+	assert_int(waited).override_failure_message("the held card holds the load, %d ms" % waited).is_less(2000)
+	await get_tree().create_timer(4.0).timeout
+	assert_bool(ReplacedTable.stage_card(_t.main).visible).override_failure_message("the old card stays").is_false()
+
+
+func test_a_load_cancels_a_placing_ghost() -> void:
+	await _board(1, 30.0, GUN)
+	_save()
+	var chosen := []
+	ReplacedTable.split_ghost_under_a_turn(_t.main, chosen)
+	await _t.runner.simulate_frames(3)
+	var waited := await _load_wait()
+	assert_int(waited).override_failure_message("the load waits for the ghost, %d ms" % waited).is_less(1000)
+	await _t.runner.simulate_frames(3)
+	assert_array(chosen).is_equal([[]])
+
+
+func test_no_interference_dialog_opens_while_the_table_leaves() -> void:
+	var mine := await _board(1, 30.0, GUN)
+	var answers := []
+	ReplacedTable.interference_while_leaving(_t.main, mine, answers)
+	await _t.runner.simulate_frames(3)
+	assert_array(answers).is_equal([""])
