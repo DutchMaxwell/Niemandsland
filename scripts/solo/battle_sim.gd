@@ -215,6 +215,8 @@ static func default_command_picks(army: OPRArmyManager, core: Object = null) -> 
 
 ## The centre (world XZ) of a unit's living models on the table, the core's `geom::centre`; null when none stands.
 static func _living_centre(u: GameUnit) -> Variant:
+	if SoloController.is_passenger(u):
+		return null
 	var sum := Vector2.ZERO
 	var n := 0
 	for m in u.models:
@@ -280,10 +282,13 @@ static func _stamp_los(units: Dictionary, los_of: Callable, key: Variant) -> voi
 			continue
 		var matrix := {}
 		if not su.get("dormant", false):   # a sleeper neither sees nor is probed
+			# Missing sight answers mean clear sight. An empty host may still have a standing Hero.
+			var aboard := SoloController.is_passenger(su["unit"])
 			for ok in units:
 				var other: Dictionary = units[ok]
 				if not other.get("dormant", false) and int(other["player"]) != int(su["player"]):
-					matrix[ok] = bool(los_of.call(su["unit"], other["unit"]))
+					matrix[ok] = not aboard and not SoloController.is_passenger(other["unit"]) \
+						and bool(los_of.call(su["unit"], other["unit"]))
 		su["los"] = matrix
 		fresh[k] = matrix.duplicate()
 	if key == null or cached is Dictionary:
@@ -295,7 +300,7 @@ static func _stamp_los(units: Dictionary, los_of: Callable, key: Variant) -> voi
 
 ## The cache key of one board: the checker itself, the caller's environment (the wired checkers and the terrain
 ## revision), the rules epoch and EVERY unit - not only a pair's two - because other units' bases block sight
-## (GF/AoF v3.5.1 p.5): its reserve state, joins, Aircraft flag and per standing model the node, place, facing and
+## (GF/AoF v3.5.1 p.5): its reserve and transport state, joins, Aircraft flag and per standing model the node, place, facing and
 ## base. Compared by value (a Dictionary key), so two different boards never share answers. Plain values only: a
 ## Callable kept in a static outlives its script at shutdown and corrupts the heap (`los_env` holds ids, no Callables).
 static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -> Array:
@@ -313,7 +318,7 @@ static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -
 			if node != null and is_instance_valid(node):
 				models.append_array([node.get_instance_id(), node.global_position, node.global_rotation.y,
 					SoloController.model_base_radius_m(m), SoloController.sight_axes_mm(m)])
-		board.append([uid, u.get_instance_id(), SoloController.unit_in_reserve(u),
+		board.append([uid, u.get_instance_id(), SoloController.unit_in_reserve(u), SoloController.is_passenger(u),
 			(host as GameUnit).get_instance_id() if host is GameUnit else 0, heroes, SoloController.is_aircraft(u), models])
 	return board
 
@@ -341,6 +346,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		if not dormant and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 			var host_gu: Variant = u.get_attached_to()
 			dormant = host_gu is GameUnit and SoloController.unit_in_reserve(host_gu as GameUnit)
+		var aboard := SoloController.is_passenger(u)
 		var dormant_wounds: Array = []
 		for m in u.models:
 			if dormant:
@@ -348,7 +354,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 					dormant_wounds.append(m.wounds_current)
 				continue
 			if m.is_alive and m.node != null:
-				positions.append(m.node.global_position)
+				if not aboard:
+					positions.append(m.node.global_position)
 				wounds.append(m.wounds_current)
 				# BASE RADIUS per living model, aligned with positions: the book
 				# measures a marker from the closest point of the BASE, not from
@@ -381,9 +388,9 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			"ambush_arrived_round": int(u.unit_properties.get("ambush_arrived_round", -1)),
 			"player": int(u.unit_properties.get("player_id", 0)),
 			"positions": positions,
-			"alive": positions.size(),
+			"alive": wounds.size(),
 			"wounds": wounds,
-			"in_cover": bool(cover_of.call(u)) if cover_of.is_valid() else false,
+			"in_cover": bool(cover_of.call(u)) if not aboard and cover_of.is_valid() else false,
 			# Gap 18a: Banner/attached-hero morale bonus, stamped ONCE — the rollout
 			# must never walk the rules registry per activation.
 			"morale_bonus": SoloController.morale_bonus_of(u),

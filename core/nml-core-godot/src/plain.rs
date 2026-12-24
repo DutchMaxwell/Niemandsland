@@ -703,7 +703,7 @@ pub fn build_state(
         Rc::make_mut(&mut st.radii).push(darr(&u, "radii").iter_shared().map(|v| num(&v)).collect());
         // Tray-exact S2: the capture writes `kits` (aligned with positions); same refusal as io.rs.
         // From epoch 75 only (`seam_reads_kits`): an older record replays without them, as it was played.
-        let (kits, kit_names) = nml_core::io::carry_kits(st.kits.len(), raw_kits(&u), st.positions[st.kits.len()].len(), rules_epoch);
+        let (kits, kit_names) = nml_core::io::carry_kits(st.kits.len(), raw_kits(&u), st.model_slots(st.kits.len()), rules_epoch);
         st.kits.push(Rc::new(kits));
         st.kit_names.push(Rc::new(kit_names));
         // Ruling D16: absent = never set (a command group starts with its last slot), -1 = killed.
