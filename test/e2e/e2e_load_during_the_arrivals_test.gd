@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## `fresh` = a table that has not played yet, as after the game's start.
 
 const Reserve := preload("res://test/support/reserve_facade.gd")
-const SAVE := "user://open_arrivals.nml"
+static var SAVE := "user://open_arrivals_%d.nml" % OS.get_process_id()   # two runs on one machine must not share the file
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const ASKED := "place ONE reserve unit"
 
@@ -24,8 +24,8 @@ func _unit(called: String) -> GameUnit:
 	return _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.get_name() == called)[0]
 
 
-func _held(called: String, z_in: float, rules: Array = []) -> GameUnit:
-	var unit := _t.unit("gf", 1, called, 1, 12, -200.0, z_in, BLADE, rules)
+func _held(called: String, z_in: float, rules: Array = [], player := 1) -> GameUnit:
+	var unit := _t.unit("gf", player, called, 1, 12, -200.0, z_in, BLADE, rules)
 	unit.unit_properties["ambush_reserve"] = true
 	return unit
 
@@ -72,6 +72,10 @@ func _asked(called := "Reserve") -> bool:
 ## Saves, and loads the file into this table or a fresh one. Returns how many lines the log held before the load.
 func _save_and_load(fresh := false) -> int:
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	return await _load_into(fresh)
+
+
+func _load_into(fresh: bool) -> int:
 	if fresh:
 		_t.teardown()
 		_t = await SkirmishTable.boot(self, "H", false)
@@ -80,10 +84,12 @@ func _save_and_load(fresh := false) -> int:
 	return said
 
 
-func _load() -> void:
+func _load(joins_a_room := false) -> void:
 	var loaded := [false]
 	_t.main.save_manager.load_completed.connect(func(_count: int) -> void: loaded[0] = true, CONNECT_ONE_SHOT)
 	SoloHarness.load_file(_t.main, SAVE)   # not awaited: it goes on into the question
+	if joins_a_room:
+		_t.net.is_host = false
 	# A load waits up to 30 s for the live miniature catalogue (ScenarioLoader.prepare_models).
 	assert_bool(await _until(func() -> bool: return loaded[0], 40000)).override_failure_message("fixture: the file does not load").is_true()
 	await _t.runner.simulate_frames(4)
@@ -94,9 +100,9 @@ func _done(prefix := "Foe") -> int:
 		return u.get_name().begins_with(prefix) and u.is_activated).size()
 
 
-func _place(called: String, z_in: float) -> void:
+func _place(called: String, z_in: float, x_in := -20.0) -> void:
 	for model: ModelInstance in _unit(called).models:
-		model.node.global_position = Vector3(-20.0, 0.0, z_in) * SkirmishTable.INCH
+		model.node.global_position = Vector3(x_in, 0.0, z_in) * SkirmishTable.INCH
 	Reserve.confirm_placed(_t.main)
 	await _t.runner.simulate_frames(4)
 
@@ -258,11 +264,14 @@ func test_a_mission_reserve_rolls_once() -> void:
 
 
 ## Two players against the computer: the host loads. The guest's table waits for the arrivals, and then learns who is on turn.
-func test_a_guests_table_waits_for_the_arrivals() -> void:
-	await _table()
+func test_a_guests_table_waits_for_the_arrivals(round_number: int, test_parameters := [[2], [1]]) -> void:
+	await _table(round_number, ["Rapid Ambush"] if round_number == 1 else [])
 	_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
 	_stand()
-	Reserve.solo_round_and_opener(_t.main)
+	if round_number == 1:
+		Reserve.begin_round_one(_t.main)
+	else:
+		Reserve.solo_round_and_opener(_t.main)
 	assert_bool(await _asked()).is_true()
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
 	_t.teardown()
@@ -271,10 +280,40 @@ func test_a_guests_table_waits_for_the_arrivals() -> void:
 	await _load()
 	if not await _asked_again():
 		return
-	assert_int(_turns().back()).override_failure_message("the guest's table: %s" % [_turns()]).is_equal(0)
+	assert_array(_turns()).override_failure_message("nobody is on turn yet").not_contains([1, 2])
 	Reserve.keep_waiting(_t.main)
-	assert_bool(await _until(func() -> bool: return _turns().back() == 1)).override_failure_message("player 1 opens the round").is_true()
+	assert_bool(await _until(func() -> bool: return _turns().has(1))).override_failure_message("player 1 opens the round").is_true()
 	assert_int(_done()).is_equal(0)
+
+
+## The table the host sends after its load must not name a side on turn while the round's start still runs: the guest would act.
+func test_the_sent_table_names_the_side_on_turn(computer: bool, moment: String, side: int, test_parameters := [
+		[false, "arrivals", 0], [false, "own save", 0], [false, "mid round", 2], [true, "arrivals", 0], [true, "own save", 0]]) -> void:
+	if computer:
+		await _table()
+		_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
+		_stand()
+	else:
+		await _two_players(1)
+	if moment == "own save":
+		_t.main.opr_army_manager.rule_state["pending_round_start"] = 2
+	elif moment == "mid round":
+		SoloHarness.turn_to(_t.main, 2)
+	elif computer:
+		Reserve.solo_round_and_opener(_t.main)
+	else:
+		Reserve.start_round(_t.main, 2)
+	if moment == "arrivals":
+		assert_bool(await _until(func() -> bool: return Reserve.prompt_open(_t.main))).is_true()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.connected_peers.append(42)
+	await _load()
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "sync_game_state")
+	assert_int(sent.size()).override_failure_message("fixture: the table goes out once").is_equal(1)
+	assert_int(int(sent[0].p.state.turn_state)).is_equal(side)
+	assert_bool(RoundHarness.is_alternation_active(_t.main)).is_equal(computer)
 
 
 func _turns() -> Array:
@@ -299,3 +338,255 @@ func test_closed_arrivals_stay_closed() -> void:
 	assert_int(_since(said, "stay in reserve")).override_failure_message("the round starts again: %s" % [_t.lines]).is_equal(0)
 	assert_int(_done()).is_equal(0)
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
+
+
+# --- Two players, no computer ---------------------------------------------------------------------
+
+
+## Each player holds one unit back and has one on the table. `last` activated last in the round before, so the other side opens.
+func _two_players(last: int, round_number := 2, rules: Array = [], seat := "H") -> void:
+	_t = await SkirmishTable.boot(self, seat)
+	_held("Reserve", 0.0, rules)
+	_held("Theirs", 12.0, rules, 2)
+	_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
+	_t.unit("gf", 2, "Other", 1, 12, 20.0, 20.0, BLADE)
+	_t.main.opr_army_manager.current_round = round_number
+	RoundHarness.last_to_act(_t.main, last)
+	_stand()
+
+
+func _turn() -> int:
+	return RoundHarness.hotseat_side_on_turn(_t.main)
+
+
+func _opens(side: int) -> void:
+	assert_bool(await _until(func() -> bool: return not Reserve.prompt_open(_t.main) and _turn() == side)) \
+		.override_failure_message("P%d is on turn: %s" % [_turn(), _t.lines]).is_true()
+	assert_bool(_t.main.opr_army_manager.rule_state.has("open_arrivals")).override_failure_message("a later file would ask again").is_false()
+	assert_bool(await _t.start(_unit("Mine" if side == 1 else "Other"))).override_failure_message("the opener acts: %s" % [_t.lines]).is_true()
+
+
+## The side that was asked is asked again, a unit that stands stays, and the right side opens the round.
+func test_two_players_go_on_at_the_question(placed: bool, fresh: bool, test_parameters := [[false, true], [true, true], [false, false]]) -> void:
+	await _two_players(1)
+	if placed:   # player 2 holds one more: only who placed last says that player 1 is next
+		_held("Late", -12.0, [], 2)
+		_stand()
+	Reserve.start_round(_t.main, 2)
+	assert_bool(await _asked("Theirs")).is_true()
+	if placed:
+		await _place("Theirs", 0.0, 20.0)
+		assert_bool(await _asked("Reserve")).is_true()
+	await _save_and_load(fresh)
+	if not await _asked_again("Reserve" if placed else "Theirs"):
+		return
+	assert_bool(SoloController.unit_in_reserve(_unit("Theirs"))).is_equal(not placed)
+	if not placed:
+		await _place("Theirs", 0.0, 20.0)
+		assert_bool(await _asked("Reserve")).override_failure_message("the other side is next: %s" % [_t.lines]).is_true()
+	await _place("Reserve", 0.0)
+	if placed:
+		assert_bool(await _asked("Late")).override_failure_message("then player 2 again: %s" % [_t.lines]).is_true()
+		await _place("Late", -16.0, 20.0)
+	assert_int(_waiting("Reserve") + _waiting("Theirs")).is_equal(0)
+	await _opens(2)
+
+
+## Who keeps waiting is not asked a second time in the round.
+func test_a_player_who_waits_is_not_asked_again() -> void:
+	await _two_players(1)
+	_held("Second", -12.0)
+	_stand()
+	Reserve.start_round(_t.main, 2)
+	assert_bool(await _asked("Theirs")).is_true()
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _asked("Reserve")).is_true()
+	var said := await _save_and_load(true)
+	if not await _asked_again("Reserve"):
+		return
+	await _place("Reserve", 0.0)
+	assert_bool(await _asked("Second")).override_failure_message("player 1 goes on alone: %s" % [_t.lines]).is_true()
+	Reserve.keep_waiting(_t.main)
+	await _opens(2)
+	assert_int(_since(said, "P2 Ambush (round 2)")).override_failure_message("asked again: %s" % [_t.lines]).is_equal(0)
+
+
+## The loaded arrivals can be saved again. The file still names the side that opens the round.
+func test_a_second_save_keeps_the_opener() -> void:
+	await _two_players(1)
+	Reserve.start_round(_t.main, 2)
+	assert_bool(await _asked("Theirs")).is_true()
+	for i in 2:
+		await _save_and_load(true)
+		if not await _asked_again("Theirs"):
+			return
+	await _place("Theirs", 0.0, 20.0)
+	if await _asked_again("Reserve"):
+		await _place("Reserve", 0.0)
+	await _opens(2)
+
+
+## The save every new round makes by itself is written before its first die. The load plays the round's start, once.
+func test_the_rounds_own_save(fresh: bool, test_parameters := [[true], [false]]) -> void:
+	await _two_players(1, 1)
+	var shaken := _t.unit("gf", 1, "Brave", 1, 12, -20.0, -20.0, BLADE, ["Battleborn"])
+	shaken.is_shaken = true
+	_stand()
+	# The real autosave writes into the player's own slots. This one listens to the same signal and writes the test's file.
+	_t.main.opr_army_manager.round_advanced.connect(func(_round: int) -> void: _t.main.save_manager.save_game(SAVE), CONNECT_ONE_SHOT)
+	Reserve.next_round(_t.main)
+	assert_bool(await _asked("Theirs")).is_true()
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _asked("Reserve")).is_true()
+	var said := await _load_into(fresh)
+	if not await _asked_again("Theirs"):
+		return
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+	assert_int(_since(said, "recovers from Shaken") + _since(said, "stays Shaken")).override_failure_message("one recovery die: %s" % [_t.lines]).is_equal(1)
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _asked("Reserve")).is_true()
+	Reserve.keep_waiting(_t.main)
+	await _opens(2)
+
+
+## Saved between two activations, in an open one, and while the side that is not on turn answers a question.
+func test_the_file_says_whose_turn_it_is(moment: String, fresh: bool, side: int, test_parameters := [
+		["between", true, 2], ["between", false, 2], ["open", true, 2], ["asked", true, 2], ["older", true, 1]]) -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.unit("gf", 1, "Mine", 1, 12, -10.0, 0.0, BLADE)
+	_t.unit("gf", 1, "Squad", 3, 3, 0.0, 0.0, BLADE).unit_properties["defense"] = 6
+	_t.unit("gf", 2, "Other", 1, 12, 12.0, 0.0, {"name": "Gun", "range_in": 24, "attacks": 8, "count": 1, "rules": []}).unit_properties["quality"] = 2
+	_stand()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _t.end(_unit("Mine"))
+	assert_int(_turn()).is_equal(2)
+	if moment in ["open", "asked"]:
+		assert_bool(await _t.start(_unit("Other"))).is_true()
+	if moment == "asked":
+		SoloHarness.instant(_t.main, false)
+		SoloHarness.fire(_t.main, _unit("Other"), _unit("Squad"))
+		assert_bool(await _until(func() -> bool: return SoloHarness.model_pick_open(_t.main))).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+	if moment == "older":
+		_t.main.save_manager.table_turn_getter = Callable()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	if not fresh:
+		SoloHarness.turn_to(_t.main, 1)
+	await _load_into(fresh)
+	assert_int(_turn()).override_failure_message("P%d is on turn" % _turn()).is_equal(side)
+	assert_bool(await _t.start(_unit("Other"))).is_equal(side == 2)
+
+
+## A computer's table keeps its own order. Its file names no turn, and a two-player file brings its turn and its seats.
+func test_the_turn_and_the_seats_belong_together(from: String, into: String, test_parameters := [["S", "H"], ["H", "S"]]) -> void:
+	_t = await SkirmishTable.boot(self, from)
+	_t.unit("gf", 1, "Mine", 1, 12, -20.0, 0.0, BLADE)
+	_t.unit("gf", 2, "Other", 1, 12, 20.0, 0.0, BLADE)
+	_stand()
+	SoloHarness.turn_to(_t.main, 2)
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, into)
+	await _load()
+	assert_bool(RoundHarness.is_alternation_active(_t.main)).is_equal(from == "S")
+	assert_int(_turn()).is_equal(1 if from == "S" else 2)
+	assert_bool(await _t.start(_unit("Mine"))).is_equal(from == "S")
+
+
+## Round 1 of two players: only Rapid Ambush arrives, and the round's Growth waits for both.
+func test_round_one_of_two_players(fresh: bool, test_parameters := [[true], [false]]) -> void:
+	await _two_players(TwoHumanTurn.NONE, 1, ["Rapid Ambush"])
+	var grower := _t.unit("gf", 1, "Hive", 1, 12, -20.0, -20.0, BLADE, ["Piercing Growth"])
+	grower.unit_properties["faction_folder"] = "alien_hives"
+	_stand()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	assert_bool(await _asked("Reserve")).is_true()
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _asked("Theirs")).is_true()
+	await _save_and_load(fresh)
+	if not await _asked_again("Theirs"):
+		return
+	assert_int(int(_unit("Hive").unit_properties.get("growth_piercing_growth", 0))).override_failure_message("before the arrivals are over").is_equal(0)
+	Reserve.keep_waiting(_t.main)
+	await _opens(1)
+	assert_int(int(_unit("Hive").unit_properties.get("growth_piercing_growth", 0))).override_failure_message("the growth that waited").is_equal(1)
+
+
+## A load asks at its start whether this player is a guest, and then waits for models. Who joins a room meanwhile starts no round there.
+func test_a_player_who_became_a_guest_starts_no_round() -> void:
+	await _two_players(1)
+	Reserve.start_round(_t.main, 2)
+	assert_bool(await _asked("Theirs")).is_true()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	await _load(true)
+	await _t.runner.simulate_frames(20)
+	assert_array(_turns()).override_failure_message("a guest named the side on turn: %s" % [_turns()]).is_empty()
+	assert_bool(Reserve.prompt_open(_t.main)).is_false()
+
+
+func _guest_joins() -> void:
+	_t.net.peer_to_slot = {1: 1, 42: 2}
+	_t.net.connected_peers.append(42)
+
+
+func _asks() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "request_ambush_turn")
+
+
+## Online the host loads a file from one table or from a room. The guest gets the table, is asked for its own unit, and learns
+## whose turn it is, and what the round brought, when both are done.
+func test_a_guest_is_asked_on_after_the_hosts_load(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	await _two_players(1, 2, [], seat)
+	_t.unit("gf", 1, "Hive", 1, 12, -20.0, -20.0, BLADE, ["Piercing Growth"]).unit_properties["faction_folder"] = "alien_hives"
+	_stand()
+	if seat == "O":
+		_guest_joins()
+	Reserve.start_round(_t.main, 2)
+	var open := func() -> bool: return Reserve.prompt_open(_t.main) if seat == "H" else not _asks().is_empty()
+	assert_bool(await _until(open)).is_true()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	_guest_joins()
+	await _load()
+	assert_bool(await _until(func() -> bool: return not _asks().is_empty())).override_failure_message("nobody asks the guest: %s" % [_t.lines]).is_true()
+	if _asks().is_empty():
+		return
+	assert_array([_asks()[0].to, _asks()[0].p]).is_equal([42, {"round": 2, "slot": 2}])
+	var order: Array = _t.net.wire.map(func(f: Dictionary) -> String: return f.t)
+	assert_int(order.find("sync_game_state")).override_failure_message("the table goes first: %s" % [order]).is_between(0, order.find("request_ambush_turn"))
+	assert_int(_turns().back()).override_failure_message("nobody is on turn yet").is_equal(0)
+	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2}, 42)   # the guest keeps waiting
+	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _until(func() -> bool: return _turns().back() == 2)).override_failure_message("player 2 opens: %s" % [_turns()]).is_true()
+	var grown: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m == "sync_unit_property" and f.p.a[1] == "growth_piercing_growth")
+	assert_array(grown.map(func(f: Dictionary) -> int: return int(f.p.a[2]))).override_failure_message("the guest's Growth marker").is_equal([1])
+
+
+## What the players answered before the save stands in the room too: the side that placed last is not next, and who waits is not asked again.
+func test_a_room_goes_on_in_turn(waits: bool, test_parameters := [[false], [true]]) -> void:
+	await _two_players(1)
+	if not waits:
+		_held("Late", -12.0, [], 2)
+		_stand()
+	Reserve.start_round(_t.main, 2)
+	assert_bool(await _asked("Theirs")).is_true()
+	if waits:
+		Reserve.keep_waiting(_t.main)
+	else:
+		await _place("Theirs", 0.0, 20.0)
+	assert_bool(await _asked("Reserve")).is_true()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	_guest_joins()
+	await _load()
+	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
+	assert_array(_asks()).override_failure_message("the guest is asked first").is_empty()
+	Reserve.keep_waiting(_t.main)
+	await _t.runner.simulate_frames(20)
+	assert_int(_asks().size()).override_failure_message("then the guest: %s" % [_t.lines]).is_equal(0 if waits else 1)
