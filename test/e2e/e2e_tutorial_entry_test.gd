@@ -131,6 +131,7 @@ func _boot_tutorial_with_recorder() -> RecordingSaveManager:
 	var recorder: RecordingSaveManager = auto_free(RecordingSaveManager.new())
 	var autosave := SoloHarness.autosave(_main)
 	autosave._save_manager = recorder
+	autosave.test_slot_dir = "user://"
 	# The gate's "empty table stays silent" rule must not be what keeps the save out: one placed piece.
 	_piece = Node3D.new()
 	_piece.add_to_group("selectable")
