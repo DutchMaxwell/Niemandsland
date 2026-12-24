@@ -17286,7 +17286,14 @@ fn resolve_with(
     }
 
     if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
-        before_attacking::tray_picks_before_attacking(statics, &mut next, si, seams, cover, tray, shot);
+        // The units this activation attacks, in the order of its shot groups.
+        let groups: Vec<&String> = match action.split.as_ref().filter(|s| !s.is_empty()) {
+            Some(split) => split.iter().map(|s| &s.target).collect(),
+            None => action.charge.iter().chain(&action.shoot).collect(),
+        };
+        let attacked: Vec<usize> = groups.iter().filter_map(|k| next.roster.index.get(k.as_str()).copied())
+            .map(|t| combat_unit(&next, t, seams)).collect();
+        before_attacking::tray_picks_before_attacking(statics, &mut next, si, &attacked, seams, cover, tray, shot);
     }
 
     // --- MIND CONTROL / Fatigue Debuff (main.gd:1070, the table's own slot

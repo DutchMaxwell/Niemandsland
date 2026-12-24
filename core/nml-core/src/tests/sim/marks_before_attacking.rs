@@ -172,3 +172,49 @@ fn a_joined_hero_still_drains_when_the_units_own_models_are_gone() {
         other => panic!("{other:?}"),
     }
 }
+
+/// An automatic Mark takes the enemy this activation attacks where that is legal, and only else the usual order (the computer,
+/// and a card left unanswered). "b" (Tough 3) is the usual pick.
+#[test]
+fn an_automatic_mark_takes_the_attacked_enemy_first() {
+    let (mut st, mut statics) = buff_line();
+    statics[0].utility_buffs = bearer_of("aofs", "furious_tribes", "Piercing Shooting Mark").utility_buffs;
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    statics[2].ctx.tough = 3;
+    st.positions[3] = vec![[14.0 * IN2M, 0.0, 6.0 * IN2M]];
+    Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+    (st.wounds[3], st.alive[3]) = (vec![1], 1);
+    let marked = |shoot: Option<&str>| {
+        let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, tray_exact: true, ..Seams::default() };
+        let board = crate::terrain::Terrain::default();
+        let shot = resolve_stochastic_tray_on_board(&statics, &st, &buff_action(shoot), &board, seams,
+            &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap().1;
+        shot.log.iter().find(|l| l.starts_with("Piercing Shooting Mark: a marks")).cloned().unwrap_or_default()
+    };
+    assert!(marked(None).contains("marks b "), "{}", marked(None));
+    assert!(marked(Some("bh")).contains("marks bh "), "{}", marked(Some("bh")));
+}
+
+/// A split volley: the Mark takes the first attacked group it may pick. "ah" plays an enemy at 25" (out of the Mark's reach),
+/// "b" (Tough 3) is the usual pick, "bh" is the other group.
+#[test]
+fn an_automatic_mark_takes_the_first_legal_group_of_a_split_volley() {
+    let (mut st, mut statics) = buff_line();
+    statics[0].utility_buffs = bearer_of("aofs", "furious_tribes", "Piercing Shooting Mark").utility_buffs;
+    statics[2].ctx.tough = 3;
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]));
+    st.player[1] = st.player[2];
+    st.positions[1] = vec![[0.0, 0.0, 25.0 * IN2M]];
+    st.positions[3] = vec![[14.0 * IN2M, 0.0, 6.0 * IN2M]];
+    Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+    (st.wounds[3], st.alive[3]) = (vec![1], 1);
+    let aim = |target: &str| crate::io::SplitShot { member: "a".into(), weapon: "Rifle".into(), target: target.into() };
+    let mut action = buff_action(Some("ah"));
+    action.split = Some(vec![aim("ah"), aim("bh")]);
+    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, tray_exact: true, ..Seams::default() };
+    let shot = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+        &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap().1;
+    let line = shot.log.iter().find(|l| l.starts_with("Piercing Shooting Mark: a marks")).cloned().unwrap_or_default();
+    assert!(line.contains("marks bh "), "{line}");
+}
