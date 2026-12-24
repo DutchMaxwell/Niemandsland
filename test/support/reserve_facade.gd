@@ -185,3 +185,8 @@ static func hold_for_ai(main: Node, units: Array) -> void:
 ## Whether the computer is placing or activating now.
 static func computer_busy(main: Node) -> bool:
 	return main._solo_ai_busy
+
+
+## The units of `slot` the arrival step offers.
+static func held_of(main: Node, slot: int) -> Array:
+	return main._arrival_held_of(slot)

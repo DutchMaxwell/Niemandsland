@@ -12,7 +12,7 @@ use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
-use crate::sim::{band_parts, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
+use crate::sim::{band_parts, standing_member, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
 use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -464,6 +464,23 @@ pub fn simulation_bands(raw: crate::state::Bands, bonus: f64) -> Option<[f64; 3]
     add_band_bonus([raw.advance, raw.rush, raw.charge.unwrap_or(raw.rush)], bonus)
 }
 
+/// The bands `[advance, rush, charge]` (inches) a unit of `system` / `faction` with `rules` is captured with: the fold of the
+/// table's `move_bands_for_props` and `sim_move_bands`, for a caller without a table (self-play's list import). No spell, no
+/// placement and no board, so Ethereal and Grounded Speed give what they give there.
+pub fn captured_move_bands(reg: &mut crate::rules::Registries, system: &str, faction: &str, rules: &[String], rules_epoch: u32) -> [f64; 3] {
+    let names: Vec<String> = rules.iter()
+        .map(|r| crate::rules::movement_rule_base_name(&crate::unit::move_rule_read(reg, system, faction, r, rules_epoch)).to_string()).collect();
+    let map = reg.rules_for(system);
+    let row = |name: &str| map.lookup(faction, name).cloned().unwrap_or_default();
+    let owned = |list: Vec<&str>| list.into_iter().map(str::to_owned).collect();
+    let (delta, consumed, applied) = map.printed_movement(&names);
+    let printed = PrintedMovement { delta, consumed: owned(consumed), applied: owned(applied) };
+    let bands = registry_move_bands(printed, names.iter().map(|n| (n.clone(), row(n))), -1, 0, rules_epoch, [0, 0], |_| None).bands;
+    let musician = crate::unit::musician_move_bonus_in(rules, map.empty, &row("Musician"));
+    let raw = bands.map(|b| b as f64);
+    add_band_bonus(raw, musician).unwrap_or(raw)
+}
+
 /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
 /// `scripts/movement_range_controller.gd:220-226`, `NmlCore.fold_move_bands`): the active spell movement offsets join the
 /// printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is added BEFORE the
@@ -569,6 +586,7 @@ pub struct ActBands {
 pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: impl Into<Option<usize>>, bounding_in: f64, feat: [f64; 2], vr_in: f64,
     seams: Seams, terrain: &Terrain) -> ActBands {
     let ti = ti.into();
+    let si = standing_member(state, si, seams).unwrap_or(si);
     let us = &statics[state.roster.profile[si]];
     let part = |k: i64| BandParts {
         feat: if k == ADVANCE { feat[0] } else { feat[1] },
@@ -961,6 +979,7 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
+    let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
             return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
@@ -1074,7 +1093,9 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
     // Teleport / Ethereal (army book): once per activation, before attacking, the unit is PLACED within the rule's reach of
     // where it stands - a placement, not a walk. The table pays it before the core call (`teleport_used`), so a trail ends
     // where the walk ended and the hop on to the placed model is held to the reach, never to the move allowance.
-    let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| state.teleport_used[si])
+    // The table notes it on the unit, also where the Hero alone is left.
+    let hopped = state.teleport_used[si] || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
+    let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
     let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(state, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,

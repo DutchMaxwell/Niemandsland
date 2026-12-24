@@ -213,13 +213,24 @@ func test_manual_tables_do_not_auto_advance(timeout := 120000) -> void:
 ## P2's unit in Ambush reserve with somebody who carries no reserve flag of their own: a joined Hero, or a squad inside a transport.
 func _waiting(kind: String) -> GameUnit:
 	var held := _register(2, "Held", Vector3(3.0, 0.0, 0.0))
-	var other := _register(2, "Captain" if kind == "hero" else "Riders", Vector3(3.0, 0.0, 0.1))
-	if kind == "hero":
+	var other := _register(2, "Riders" if kind == "passenger" else "Captain", Vector3(3.0, 0.0, 0.1))
+	if kind != "passenger":
 		EquipmentDistributor.attach_hero_to_unit(other, held)
 	else:
 		held.unit_properties["special_rules"] = ["Transport(6)"]
 		assert_bool(_main.opr_army_manager.set_unit_embarked(other, held, true)).is_true()
+	if kind == "hero alone aboard":   # its unit boarded, then lost its last model
+		var truck := _register(2, "Truck", Vector3(3.0, 0.0, 0.2))
+		truck.unit_properties.merge({"special_rules": ["Transport(6)"], "ambush_reserve": true}, true)
+		assert_bool(_main.opr_army_manager.set_unit_embarked(held, truck, true)).is_true()
+		for model in held.models:
+			model.is_alive = false
+		return truck
 	held.unit_properties["ambush_reserve"] = true
+	if kind == "hero alone":   # all that is left of its unit, which went back to reserve (Ambush Re-Deployment)
+		held.unit_properties.merge({"ambush_redeploy_used": true, "ambush_return_round": 2})
+		for model in held.models:
+			model.is_alive = false
 	return held
 
 
@@ -267,7 +278,8 @@ func _log_text() -> String:
 ## along. When everybody on the table has acted, the round ends.
 @warning_ignore("unused_parameter")
 func test_nobody_waits_for_a_unit_in_reserve(kind: String, online: bool,
-		test_parameters := [["hero", false], ["hero", true], ["passenger", false], ["passenger", true]]) -> void:
+		test_parameters := [["hero", false], ["hero", true], ["passenger", false], ["passenger", true],
+			["hero alone", false], ["hero alone", true], ["hero alone aboard", false]]) -> void:
 	var p2 := _register(2, "Raiders", Vector3(0.3, 0.0, 0.0))
 	var p1 := _register(1, "Rifles", Vector3(-0.3, 0.0, 0.0))
 	_waiting(kind)
@@ -279,14 +291,15 @@ func test_nobody_waits_for_a_unit_in_reserve(kind: String, online: bool,
 	await _press(p1)
 	assert_int(_main.opr_army_manager.current_round).override_failure_message(
 		"the round waits for a unit that is not on the table:\n" + _log_text()).is_equal(2)
-	if online:
+	if online and kind != "hero alone":
 		assert_array(_net.sent).contains(["request_ambush_turn"])
 
 
 ## With another unit left the same side goes on, instead of a turn for somebody who has nobody to play.
 @warning_ignore("unused_parameter")
 func test_the_turn_does_not_go_to_a_side_that_only_waits(kind: String, online: bool,
-		test_parameters := [["hero", false], ["hero", true], ["passenger", false], ["passenger", true]]) -> void:
+		test_parameters := [["hero", false], ["hero", true], ["passenger", false], ["passenger", true],
+			["hero alone", false], ["hero alone", true]]) -> void:
 	var p1 := _register(1, "Rifles", Vector3(-0.3, 0.0, 0.0))
 	var last := _register(1, "Guards", Vector3(0.0, 0.0, -0.3))
 	_register(2, "Raiders", Vector3(0.3, 0.0, 0.0)).is_activated = true
