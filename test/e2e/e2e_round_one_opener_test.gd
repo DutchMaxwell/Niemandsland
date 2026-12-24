@@ -93,6 +93,17 @@ func _roll_off_won_by(winner: int) -> void:
 	assert_int(int(_f.online_result().get("winner", 0))).is_equal(winner)
 
 
+func _next_round_goes_on() -> void:
+	var bar := _main.get_node("UI/HUD/TopBar") as TopBar
+	var button: Button = bar.items()["next"]
+	assert_bool(button.disabled).is_false()
+	button.pressed.emit()
+	await _runner.simulate_frames(2)
+	SoloHarness.action_confirm(_main).resolve(true)
+	await _runner.simulate_frames(10)
+	assert_int(_main.opr_army_manager.current_round).is_equal(2)
+
+
 @warning_ignore("unused_parameter")
 func test_who_opens_round_one(winner: int, p1_deployed: bool, p2_deployed: bool, opener: int, test_parameters := [
 		[1, true, true, 1], [2, true, true, 2], [0, true, true, 1],
@@ -109,14 +120,7 @@ func test_who_opens_round_one(winner: int, p1_deployed: bool, p2_deployed: bool,
 		p1.unit_properties, p2.unit_properties, _log_text()]).is_equal(opener)
 	assert_int(_log_text().count("Round 1: P")).override_failure_message(_log_text()).is_equal(int(p1_deployed or p2_deployed))
 	if not p1_deployed and not p2_deployed:   # nobody can act: the round is spent
-		var bar := _main.get_node("UI/HUD/TopBar") as TopBar
-		var button: Button = bar.items()["next"]
-		assert_bool(button.disabled).is_false()
-		button.pressed.emit()
-		await _runner.simulate_frames(2)
-		SoloHarness.action_confirm(_main).resolve(true)
-		await _runner.simulate_frames(10)
-		assert_int(_main.opr_army_manager.current_round).is_equal(2)
+		await _next_round_goes_on()
 		return
 	assert_int(_log_text().count("Round 1: P%d goes first" % opener)).override_failure_message(_log_text()).is_equal(1)
 	var first := p1 if opener == 1 else p2
@@ -150,6 +154,24 @@ func test_a_guest_sees_the_same_first_turn(winner: int, p1_deployed: bool, p2_de
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(winner)
 	RoundHarness.turn_token(_main, int(token[0]) if not token.is_empty() else 0)
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(opener)
+	_main.opr_army_manager.start_game()   # the guest's own phase change may come after the host's word: it names nobody
+	await _runner.simulate_frames(6)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(opener)
+
+
+## Everything of both sides in reserve, online: the host's Next Round goes on for both tables.
+func test_with_nobody_on_the_table_the_host_goes_on() -> void:
+	_reg(1, "Rifles", false)
+	_reg(2, "Raiders", false)
+	_room(1)
+	RoundHarness.set_online_wait_bound(_main, 0.3)
+	await _roll_off_won_by(2)
+	_f.host_starts_the_game()
+	await _runner.simulate_frames(10)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(2)
+	await _next_round_goes_on()
+	assert_int(_frames("sync_round_advance").size()).is_equal(1)
+	await E2EBoot.settle(get_tree())
 
 
 ## A guest who joins or comes back before the first activation takes the turn from the host's state.
@@ -166,15 +188,19 @@ func test_a_late_guest_takes_the_first_turn_from_the_host() -> void:
 	assert_int(int(pushes[0]["state"].get("turn_state", 0))).is_equal(2)
 
 
-## A file written before the first activation, or during the deployment, keeps the side that opens.
+## A file written before the first activation, or during the deployment, keeps the side that opens. An older file names no side:
+## player 1 opens, unless the players roll off again.
 @warning_ignore("unused_parameter")
-func test_a_loaded_game_keeps_who_opens(started: bool, test_parameters := [[true], [false]]) -> void:
+func test_a_loaded_game_keeps_who_opens(started: bool, older_file: bool, opener: int,
+		test_parameters := [[true, false, 2], [false, false, 2], [false, true, 1]]) -> void:
 	_reg(1, "Rifles", true)
 	_reg(2, "Raiders", true)
 	await _roll_off_won_by(2)
 	if started:
 		_f.press_start_game()
 		await _runner.simulate_frames(10)
+	if older_file:
+		_main.save_manager.table_turn_getter = Callable()
 	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
 	RoundHarness.reset_round_state(_main)
 	await SoloHarness.load_file(_main, SAVE)
@@ -183,18 +209,20 @@ func test_a_loaded_game_keeps_who_opens(started: bool, test_parameters := [[true
 	if not started:
 		_f.press_start_game()
 		await _runner.simulate_frames(10)
-	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(2)
-	assert_str(_log_text()).contains("Round 1: P2 goes first").not_contains("no deployment roll-off")
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(opener)
+	assert_int(_log_text().count("Round 1: P%d goes first" % opener)).override_failure_message(_log_text()).is_equal(1)
 
 
 ## Clear Table, then another game: it opens by its own roll-off, not where the old game stopped.
 @warning_ignore("unused_parameter")
-func test_the_next_game_on_the_table_opens_anew(winner: int, opener: int, test_parameters := [[0, 1], [2, 2]]) -> void:
+func test_the_next_game_on_the_table_opens_anew(started: bool, winner: int, opener: int,
+		test_parameters := [[true, 0, 1], [true, 2, 2], [false, 0, 1]]) -> void:
 	_reg(1, "Rifles", true)
 	_reg(2, "Raiders", true)
 	await _roll_off_won_by(3 - opener)
-	_f.press_start_game()
-	await _runner.simulate_frames(10)
+	if started:
+		_f.press_start_game()
+		await _runner.simulate_frames(10)
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(3 - opener)
 	await _f.clear_table()
 	await _runner.simulate_frames(4)
@@ -202,13 +230,17 @@ func test_the_next_game_on_the_table_opens_anew(winner: int, opener: int, test_p
 	_reg(1, "Guards", true)
 	_reg(2, "Beasts", true)
 	_f.refresh_phase_ui()
+	assert_dict(_f.online_result()).override_failure_message("the old dice stay").is_empty()
+	var lines := _log_text().length()
 	if winner != 0:
 		await _roll_off_won_by(winner)
 	_f.press_start_game()
 	await _runner.simulate_frames(10)
 	assert_bool(_main.opr_army_manager.is_deployment_phase()).is_false()
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(opener)
-	assert_int(_log_text().count("Round 1: P")).override_failure_message(_log_text()).is_equal(2)
+	var said := _log_text().substr(lines)
+	assert_int(said.count("Round 1: P%d goes first" % opener)).override_failure_message(said).is_equal(1)
+	assert_bool(said.contains("it won the deployment roll-off")).override_failure_message(said).is_equal(winner != 0)
 
 
 ## Against the computer: a player with everything in reserve has nobody to start, so the computer plays and round 2 begins.

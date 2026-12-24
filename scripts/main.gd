@@ -16363,7 +16363,9 @@ func _on_save_completed(path: String) -> void:
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true) -> void:
 	_load_found_agreed_level = _online_turn_room()
-	if table_gone and _turn_is_host(): _hotseat_turn = TwoHumanTurn.new()   # the next game or the file names its own
+	if table_gone:   # the next game rolls off again, and it or the file names who is on turn
+		_forget_roll_off()
+		if _turn_is_host(): _hotseat_turn = TwoHumanTurn.new()
 	if _hotseat_side_on_turn() == 0 and _turn_is_host(): _apply_turn_token(1)   # a guest keeps the turn the host's table names
 	if _solo_ai_busy: _solo_end_turn_view()   # its pump wakes later and touches neither banner nor view
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
@@ -19015,11 +19017,8 @@ func _on_game_phase_changed(phase: int) -> void:
 		_redeploy_setup.reset(self)
 	_vanguard.preview(null)
 	_vanguard = VanguardPlacement.new(self)
-	_deploy_first_slot = 0
 	var rolled := not roll_off_result().is_empty()
-	if _roll_off != null:
-		_roll_off.reset()   # a new deployment rolls off again
-		_roll_off_table.reset()
+	_forget_roll_off()   # a new deployment rolls off again
 	_sync_move_trails_deployment()
 	_update_round_button()
 	sync_scout_phase_overlay()
@@ -19305,6 +19304,13 @@ func _aura_picks_before_deployment() -> Node:
 	add_child(panel)
 	panel.begin(self, pending, _roll_off_my_slot())
 	return panel
+
+
+func _forget_roll_off() -> void:
+	_deploy_first_slot = 0
+	if _roll_off != null:
+		_roll_off.reset()
+		_roll_off_table.reset()
 
 
 ## The roll-off decided who deploys first (`side`): deployment begins, so the auras pick now.
