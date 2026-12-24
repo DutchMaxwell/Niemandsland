@@ -6,7 +6,7 @@ use crate::rules::Spell;
 use crate::state::Kit;
 use crate::terrain::Terrain;
 
-fn step_seams(epoch: u32) -> Seams {
+pub(super) fn step_seams(epoch: u32) -> Seams {
     Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() }
 }
 
@@ -15,7 +15,7 @@ fn step_seams(epoch: u32) -> Seams {
 /// - `ah` (index 1, player 0): unused spare far away (or joined Hero to `bh` when `hero_on_bh` is true!)
 /// - `b` (index 2, player 1): declared target (3 models at Def 2+ so its saves pass)
 /// - `bh` (index 3, player 1): neighbour within 1.5" of `b` (mixed models with distinct loadouts & x/z positions)
-fn spill_board(
+pub(super) fn spill_board(
     shoot: Vec<ShootProfile>,
     melee: Vec<ShootProfile>,
     bh_wounds: &[i64],
@@ -91,7 +91,7 @@ fn spill_board(
     (st, statics)
 }
 
-fn shoot_intent(target: &str, split: Option<Vec<SplitShot>>) -> Input {
+pub(super) fn shoot_intent(target: &str, split: Option<Vec<SplitShot>>) -> Input {
     Input::Intent {
         kind: HOLD,
         shoot: Some(target.into()),

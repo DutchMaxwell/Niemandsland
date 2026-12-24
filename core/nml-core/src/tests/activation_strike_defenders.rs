@@ -82,6 +82,19 @@ fn crossing_blast_lands_on_the_neighbour_for_the_computer_from_199() {
 }
 
 #[test]
+fn crossing_blast_ignores_unopened_picks_and_replays_recorded_answers_from_199() {
+    for sys in ["gff", "aofs"] {
+        for (epoch, seats, automatic) in [(NEW - 1, HUMAN, (0, 3)), (NEW - 1, 0, (0, 3)), (NEW, 1 << 1, (1, 2)), (NEW, 0, (1, 2))] {
+            for option in ["", "b2"] {
+                let state = done(crossing(sys, epoch, seats, false, vec![pick(SPLIT, option)]));
+                let replay = seats == 0 && epoch == NEW && !option.is_empty();
+                assert_eq!((state.alive[2], state.alive[3]), if replay { (2, 1) } else { automatic }, "{sys}: seats {seats}, epoch {epoch}, {option:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn crossing_blast_asks_the_owner_for_the_odd_hit_and_the_neighbours_casualties() {
     for sys in ["gff", "aofs"] {
         let run = |p| crossing(sys, NEW, HUMAN, false, p);
