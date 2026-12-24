@@ -52,12 +52,13 @@ pub(super) fn ask_attacker(statics: &[UnitStatic], board: &State, si: usize, gro
             continue;
         }
         let b = board.key(g.ti);
-        let piercing_tag = if board.piercing_tag_persistent[g.ti] { 0 } else { board.piercing_tag_markers[g.ti].min(1) };
+        let homes = std::iter::once(g.ti).chain(hero_alone::take_over_tokens(&mut next, g.ti, epoch));
+        let piercing_tag = homes.filter(|&u| !next.piercing_tag_persistent[u]).map(|u| next.piercing_tag_markers[u].min(1)).sum();
         for (id, pool) in [
             (format!("spot_markers:{a}:{b}:tag:ap"), piercing_tag),
-            (format!("spot_markers:{a}:{b}:ap"), board.piercing_spot_markers[g.ti]),
-            (format!("spot_markers:{a}:{b}"), board.spot_markers[g.ti]),
-            (format!("spot_markers:{a}:{b}:tag"), board.tag_markers[g.ti].min(1)),
+            (format!("spot_markers:{a}:{b}:ap"), next.piercing_spot_markers[g.ti]),
+            (format!("spot_markers:{a}:{b}"), next.spot_markers[g.ti]),
+            (format!("spot_markers:{a}:{b}:tag"), next.tag_markers[g.ti].min(1)),
         ] {
             if pool > 0 {
                 tray.interference(&id, pool, a);

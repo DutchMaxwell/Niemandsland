@@ -30,3 +30,26 @@ pub(crate) fn note_step(state: &mut State, unit: usize, at: usize) {
         state.moved_round[u] = state.round;
     }
 }
+
+/// The marker tokens of a unit and its joined Hero count together (GF and AoF Core Rules v3.6.1 p. 2, Hero): when an attack at `ti`
+/// begins, those on the others of its unit go over to it. So the Hero that is all that is left has its unit's, and a unit that
+/// comes back has what its Hero kept. The Piercing Tag's token and a standing Piercing Target never share a pool: where one of the
+/// two lies on either of them, the other member keeps its own and is the answer, so the attack reads it there.
+pub(super) fn take_over_tokens(state: &mut State, ti: usize, epoch: u32) -> Option<usize> {
+    let unit = state.attached_to[ti].unwrap_or(ti);
+    if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) || unit != ti && state.alive[unit] > 0 {
+        return None;
+    }
+    let (heroes, mut stands) = (Rc::clone(&state.attached), None);
+    for &other in std::iter::once(&unit).chain(&heroes[unit]).filter(|&&u| u != ti) {
+        for pool in [&mut state.spot_markers, &mut state.tag_markers, &mut state.piercing_spot_markers] {
+            pool[ti] += std::mem::take(&mut pool[other]);
+        }
+        if !state.piercing_tag_persistent[other] && !state.piercing_tag_persistent[ti] {
+            state.piercing_tag_markers[ti] += std::mem::take(&mut state.piercing_tag_markers[other]);
+        } else if state.piercing_tag_markers[other] > 0 {
+            stands = Some(other);
+        }
+    }
+    stands
+}

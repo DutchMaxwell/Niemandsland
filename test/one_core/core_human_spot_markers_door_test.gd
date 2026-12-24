@@ -222,6 +222,64 @@ func test_a_melee_asks_the_human_owner_of_a_charge_and_of_a_strike_back() -> voi
 		_free(units)
 
 
+## Tokens lie on a unit, and its joined Hero is the unit once the other models are gone (GF v3.6.1 p. 2, Hero): the player is asked
+## for the tokens on the unit when it shoots at the Hero, and when its own Hero alone strikes back. RED: no question, the tokens stay.
+func test_the_tokens_of_a_unit_are_asked_for_when_only_a_hero_is_left() -> void:
+	for pool: Array in [["spot_markers", ""], ["piercing_spot_markers", ":ap"], ["tag_markers", ":tag"], ["piercing_tag_markers", ":tag:ap"]]:
+		var units := _pair(1, 2, pool[0])   # two tokens on the unit, none on the Hero
+		var hero := _hero_alone(units[1])
+		assert_array(await _left_after_one(units[0], _intent(units), "spot_markers:%s:%s%s" % [units[0].unit_id, hero.unit_id, pool[1]], [units[1], hero], pool[0])) \
+			.override_failure_message("%s: one is gone, the other lies on the Hero" % pool[0]).is_equal([0, 1])
+		_free(units + [hero])
+		await get_tree().process_frame
+
+
+## The unit is back (Reanimation) and the tokens lie on its Hero: the player is asked for them when it shoots at the unit.
+func test_the_tokens_its_hero_kept_are_asked_for_when_the_unit_is_back() -> void:
+	for pool: Array in [["spot_markers", ""], ["piercing_spot_markers", ":ap"], ["tag_markers", ":tag"], ["piercing_tag_markers", ":tag:ap"]]:
+		var units := _pair(1, 0, pool[0])
+		var hero := _hero_alone(units[1])
+		for m: ModelInstance in units[1].models:
+			m.is_alive = true
+		hero.unit_properties[pool[0]] = 2
+		assert_array(await _left_after_one(units[0], _intent(units), "spot_markers:%s:%s%s" % [units[0].unit_id, units[1].unit_id, pool[1]], [units[1], hero], pool[0])) \
+			.override_failure_message("%s: one is gone, the other lies on the unit" % pool[0]).is_equal([1, 0])
+		_free(units + [hero])
+		await get_tree().process_frame
+
+
+func test_a_hero_alone_that_strikes_back_is_asked() -> void:
+	SoloHarness.auto_saves(_main, true)
+	var units: Array = [2, 1].map(func(player: int) -> GameUnit: return ParityTable._make_unit(_main,
+		SIDE.merged({"player": player, "name": "P%d" % player, "models": 3, "tough": 6, "x_in": 0.0 if player == 2 else 6.0}, true), BLADE))
+	var hero := _hero_alone(units[1])
+	units[0].unit_properties["spot_markers"] = 2
+	var intent := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": (units[1] as GameUnit).unit_id}]
+	assert_array(await _left_after_one(units[0], intent, "spot_markers:%s:%s" % [hero.unit_id, units[0].unit_id], [units[0]], "spot_markers")).is_equal([1])
+	SoloHarness.auto_saves(_main, false)
+	_free(units + [hero])
+
+
+## `u`'s own models are gone; the Hero that is left of it, six wounds, a Blade.
+func _hero_alone(u: GameUnit) -> GameUnit:
+	var at: Vector3 = (u.models[0] as ModelInstance).node.global_position
+	var hero := ParityTable._make_unit(_main, SIDE.merged({"player": u.unit_properties["player_id"], "name": "Hero", "models": 1,
+		"tough": 6, "x_in": 0.0, "rules": ["Hero"]}, true), BLADE)
+	(hero.models[0] as ModelInstance).node.global_position = at
+	EquipmentDistributor.attach_hero_to_unit(hero, u)
+	for m: ModelInstance in u.models:
+		m.is_alive = false
+	return hero
+
+
+## `id` is asked and answered with one token; how many of `pool` are left on each of `on`.
+func _left_after_one(actor: GameUnit, intent: Array, id: String, on: Array, pool: String) -> Array:
+	assert_array(CoreActivation.pending_choices(_main, actor, intent)).override_failure_message("the player is asked: %s" % id).contains([id])
+	var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), actor, intent + [{"t": "choice", "id": id, "option": "1"}], false)
+	assert_str(str(r["step"])).override_failure_message(str(r)).is_equal("done")
+	return on.map(func(u: GameUnit) -> int: return int(u.unit_properties.get(pool, 0)))
+
+
 ## Online: the volley sends the count that is left, and the other player's table takes it (the receiver's allow-list).
 func test_the_other_players_table_hears_how_many_piercing_spotter_tokens_are_left() -> void:
 	var units := _pair(1, MARKERS, "piercing_spot_markers")
