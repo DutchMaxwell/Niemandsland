@@ -8650,7 +8650,7 @@ static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 	for h in gu.get_attached_heroes():
 		var hero := h as GameUnit
 		if hero != null and hero.get_alive_count() > 0:
-			heroes.append(hero.get_special_rules() + BattleSim._granted_rules(hero))
+			heroes.append(AuraPicks.kept_rules(hero) + BattleSim._granted_rules(hero))
 	profile["attached_hero_rules"] = heroes
 	return [profile, not unit_gone(gu), bool(gu.unit_properties.get("ambush_redeploy_used", false)),
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()]

@@ -6025,7 +6025,7 @@ static func indirect_waives(unit: GameUnit, held: bool, chain := false) -> bool:
 	var profiles: Array = []
 	for m in [unit] + (unit.get_attached_heroes() if chain else []):
 		var p := BattleSim._unit_profile(m as GameUnit)
-		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, p["special_rules"])   # the live reading (unit_profile_dyn)
+		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, (m as GameUnit).get_special_rules())   # the live reading (unit_profile_dyn)
 		profiles.append(p)
 	return bool(_boardless_core().indirect_waiver(profiles, held, AiActRecorder.rules_epoch))
 
@@ -6072,7 +6072,7 @@ static func _reach_signature(sc: SoloController) -> int:
 	var parts: Array = [sc.army_manager.current_round, AiActRecorder.rules_epoch]
 	for u in sc.army_manager.game_units.values():
 		var gu := u as GameUnit
-		parts.append([gu.unit_id, gu.get_alive_count(), gu.unit_properties.get("ambush_reserve", false), gu.get_special_rules(),
+		parts.append([gu.unit_id, gu.models.map(func(m: ModelInstance) -> bool: return m.is_alive), gu.unit_properties.get("ambush_reserve", false), gu.get_special_rules(),
 			gu.unit_properties.get("act_moved_round", -1), gu.unit_properties.get("spell_records", []),
 			gu.unit_properties.get("item_grants", {}),
 			gu.get_attached_heroes().map(func(x: Variant) -> String: return (x as GameUnit).unit_id)])
@@ -6181,7 +6181,7 @@ static func _counter_member(u: GameUnit) -> Dictionary:
 		for w in (u.source_data as OPRApiClient.OPRUnit).weapons:
 			weapons.append({"name": w.name, "range": w.range_value, "attacks": w.attacks, "count": w.count,
 				"rules": w.special_rules})
-	return {"alive": u.get_alive_count(), "special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
+	return {"alive": u.get_alive_count(), "special_rules": AuraPicks.kept_rules(u), "item_grants": BattleSim._granted_rules(u),
 		"game_system": RulesRegistry.system_of_unit(u), "faction_folder": RulesRegistry.faction_of_unit(u),
 		"weapons": weapons, "limited_used": u.unit_properties.get("limited_used", [])}
 
@@ -6547,7 +6547,7 @@ static func owner_strafing_pick(main, gu: GameUnit, trails: Array) -> Dictionary
 ## faction.
 static func _rules_profile(gu: GameUnit) -> Dictionary:
 	var rules: Array = []
-	for r in gu.get_special_rules():
+	for r in AuraPicks.kept_rules(gu):
 		rules.append(str(r) if r is String else str((r as Dictionary).get("name", "")))
 	return {"special_rules": rules, "item_grants": BattleSim._granted_rules(gu),
 		"game_system": str(gu.unit_properties.get("game_system", "")),

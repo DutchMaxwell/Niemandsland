@@ -28,6 +28,7 @@ use std::sync::{Once, OnceLock};
 
 use godot::prelude::*;
 
+use nml_core::joined_auras::{joined_aura_rules, AuraItem, Member};
 use nml_core::state::{ProfileCache, Profiles, Roster};
 use nml_core::terrain::Terrain;
 use nml_core::unit::{StaticsCache, UnitStatic};
@@ -2989,21 +2990,30 @@ impl NmlCore {
         GString::from(read.as_str())
     }
 
-    /// The rules `rules` of one member of a joined unit as every reader takes them (`joined_auras::joined_aura_rules`); `members`
-    /// = [alive count, rules] of the host and each joined Hero. An imported army has typed lists (`Array[String]`), so each list is
-    /// read as any array. An entry the core does not read under an aura's name stays as it is.
+    /// What member `me` of a joined unit reads (`joined_auras::joined_aura_rules`): `{rules, lost}`. `members` = one
+    /// `[living models, rules, the names an aura gave it, items]` each, an item `[rules, per carrier: it lives]`. An imported army
+    /// has typed lists (`Array[String]`), so each list is read as any array; an entry the core leaves stays as it is.
     #[func]
-    fn joined_aura_rules(&mut self, system: GString, faction: GString, rules: Variant, members: VarArray, rules_epoch: i64) -> VarArray {
+    fn joined_aura_rules(&mut self, system: GString, faction: GString, rules: Variant, me: i64, members: VarArray, rules_epoch: i64) -> VarDictionary {
         let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
-        let rows: Vec<_> = members.iter_shared().filter_map(|m| m.try_to::<VarArray>().ok())
-            .map(|m| (plain::int(&m.at(0)) > 0, names(&m.at(1)))).collect();
-        let own = names(&rules);
+        let item = |v: Variant| plain::any_array(&v);
+        let members: Vec<Member> = members.iter_shared().map(item).map(|m| Member {
+            alive: plain::int(&m.at(0)) > 0,
+            rules: names(&m.at(1)),
+            lent: names(&m.at(2)),
+            items: plain::any_array(&m.at(3)).iter_shared().map(item)
+                .map(|i| AuraItem { rules: names(&i.at(0)), carriers: plain::any_array(&i.at(1)).iter_shared().map(|c| c.booleanize()).collect() }).collect(),
+        }).collect();
+        let (own, me) = (names(&rules), usize::try_from(me).unwrap_or(usize::MAX));
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
-        let read = nml_core::joined_auras::joined_aura_rules(reg, &system.to_string(), &faction.to_string(), &own, &rows,
+        let read = joined_aura_rules(reg, &system.to_string(), &faction.to_string(), &own, me, &members,
             u32::try_from(rules_epoch).unwrap_or(0));
-        plain::any_array(&rules).iter_shared().zip(own.iter().zip(&read))
-            .map(|(entry, (was, now))| if was == now { entry } else { now.to_variant() }).collect()
+        let printed = plain::any_array(&rules);
+        let kept = printed.iter_shared().zip(own.iter().zip(&read));
+        let rules: VarArray = kept.filter_map(|(entry, (was, now))| now.as_ref().map(|n| if n == was { entry } else { n.to_variant() })).collect();
+        let lost = own.iter().zip(&read).filter(|(_, now)| now.is_none()).map(|(was, _)| was.to_variant());
+        vdict! { "rules" => &rules, "lost" => &lost.collect::<VarArray>() }
     }
 
     /// The bands `[advance, rush, charge]` self-play's list import gives a unit with `rules` (`activation::captured_move_bands`).

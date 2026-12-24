@@ -381,7 +381,9 @@ func test_frozen_table_golden_matches_core_start(timeout := 180000) -> void:
 		elif cname == "joined_hero_lacks_rule" or cname == "shaken_with_joined_hero_lacking_rule":
 			assert_bool(got_lines.any(func(s: String) -> bool: return s.contains("a joined model lacks the rule"))).is_true()
 		elif cname == "aura_bearer_fallen":
-			assert_bool(got_lines.any(func(s: String) -> bool: return s.contains("Aura bearer has fallen"))).is_true()
+			# From epoch 199 the unit has lost the lent rule before its start, and that line gives the reason.
+			assert_int(got_lines.filter(func(s: String) -> bool: return s.ends_with(" loses Reanimation - the aura's bearer has fallen")).size()) \
+				.override_failure_message("%s: %s" % [cname, got_lines]).is_equal(1)
 		var core: Object = _main.solo_controller._core_node_ready()
 		assert_int(int(core.live_handles())).override_failure_message("%s leaked core handle" % cname).is_equal(0)
 	await E2EBoot.settle(get_tree())

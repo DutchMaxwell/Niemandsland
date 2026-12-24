@@ -3058,7 +3058,7 @@ func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vecto
 	if legs.is_empty():
 		return false
 	var rules: Array = []
-	rules.assign(gu.get_special_rules())
+	rules.assign(AuraPicks.kept_rules(gu))
 	return bool(CoreActivation.rules_core().drag_difficult(rules, legs,
 		Callable(terrain_overlay, "get_terrain_at_world_position"), AiActRecorder.rules_epoch))
 

@@ -6070,7 +6070,7 @@ fn table_aura_granted_pairs(reg: &mut Registries, p: &Profile, rules_epoch: u32,
 }
 
 /// The rule a carried "<X> Aura" gives: what an `Aura Channel` entry `grants`, else X. `None` for any other name.
-fn aura_gives(map: &crate::rules::RulesMap, faction: &str, aura: &str) -> Option<String> {
+pub(crate) fn aura_gives(map: &crate::rules::RulesMap, faction: &str, aura: &str) -> Option<String> {
     let bare = aura.strip_suffix(" Aura")?.trim();
     let channel = map.lookup(faction, aura).filter(|e| e.primitive.as_deref() == Some("Aura Channel"));
     let carried = channel.map_or("", |e| e.param_s("grants").trim());
