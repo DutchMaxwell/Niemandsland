@@ -3615,7 +3615,11 @@ fn utility_targets(
         {
             continue;
         }
-        if utility_reach_in(state, bearer, u, seams.rules_epoch) > b.range_in {
+        // A rule that picks a MODEL keeps the unit's own measure here; its joined Heroes are candidates of their own.
+        let at = if before_attacking::PICKS_A_MODEL.contains(&b.name.as_str()) { u } else {
+            reach_member(state, bearer, u, b.range_in, b.needs_los, seams, board)
+        };
+        if utility_reach_in(state, bearer, at, seams.rules_epoch) > b.range_in {
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
             // extended target.
@@ -3623,7 +3627,7 @@ fn utility_targets(
                 continue;
             }
         }
-        if b.needs_los && !rule_sight(state, board, bearer, u, seams) {
+        if b.needs_los && !rule_sight(state, board, bearer, at, seams) {
             continue;
         }
         let mut v = state.alive[u] as f64 + uc.tough as f64;
@@ -3661,6 +3665,13 @@ fn ebr_relay_ok(
             }));
     if !relay_carries || !ebr_relay_has_hero(statics, state, relay, params.hero_link_in, seams) {
         return false;
+    }
+    // From 199 the link joins any living models of the two units, measured like a unit pick (`reach_member`).
+    if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let (range, epoch) = (params.relay_range_in, seams.rules_epoch);
+        return std::iter::once(relay)
+            .chain(state.attached[relay].iter().copied().filter(|&h| state.alive[h] > 0))
+            .any(|m| utility_reach_in(state, m, reach_member(state, m, ti, range, false, seams, None), epoch) <= range);
     }
     let gap = geom::edge_gap_in(
         &state.positions[relay], &state.radii[relay], &state.positions[ti], &state.radii[ti],
@@ -5397,11 +5408,12 @@ fn precision_candidates(
         if seams.hero_attach && next.attached_to[u].is_some() {
             continue;
         }
-        let d = utility_reach_in(next, bearer, u, seams.rules_epoch);
+        let at = reach_member(next, bearer, u, b.range_in, b.needs_los, seams, board);
+        let d = utility_reach_in(next, bearer, at, seams.rules_epoch);
         if d > b.range_in {
             continue;
         }
-        if b.needs_los && !rule_sight(next, board, bearer, u, seams) {
+        if b.needs_los && !rule_sight(next, board, bearer, at, seams) {
             continue;
         }
         out.push((d, u));
@@ -6914,6 +6926,21 @@ fn utility_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> 
     }
     let d = geom::sub(geom::centre(&state.positions[from]), geom::centre(&state.positions[to]));
     (geom::length(d) / IN2M as f32) as f64
+}
+
+/// The member of unit `u` a UNIT pick measures to. From 199: its nearest living model, itself or a joined Hero, that is within
+/// `range` and, where the rule needs it, in sight; else `u`. Older records measure the unit alone.
+#[allow(clippy::too_many_arguments)] // the seam's range, sight and board arguments, as `utility_targets` holds them
+fn reach_member(state: &State, bearer: usize, u: usize, range: f64, sight: bool, seams: Seams, board: Option<&Terrain>) -> usize {
+    if !(seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
+        return u;
+    }
+    let gap = |m: usize| utility_reach_in(state, bearer, m, seams.rules_epoch);
+    std::iter::once(u)
+        .chain(state.attached[u].iter().copied().filter(|&h| state.alive[h] > 0))
+        .filter(|&m| gap(m) <= range && (!sight || rule_sight(state, board, bearer, m, seams)))
+        .min_by(|&a, &b| gap(a).total_cmp(&gap(b)))
+        .unwrap_or(u)
 }
 
 /// G4R5 F-TARGET-CHAIN-GAP (`EPOCH_73_V36`, `hero_attach`): the range gap to a target is measured to the nearest
