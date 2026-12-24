@@ -116,6 +116,7 @@ func test_the_coordinated_unit_acts_first(fresh: bool, test_parameters := [[fals
 	var mine := await _board(false, ["Coordinate"], "gff")
 	mine.unit_properties["faction_folder"] = "human_defense_force"
 	var friend := _t.unit("gff", 1, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	_t.unit("gff", 1, "Other", 1, 12, -20.0, -12.0, BLADE)   # the player has a turn left afterwards: one reply, not the rest of the army
 	SoloHarness.instant(_t.main, false)   # an instant table lets the hand-off go unused
 	await _t.prepare_pick(friend)
 	assert_bool(await _t.start(mine)).is_true()
@@ -134,6 +135,8 @@ func test_the_coordinated_unit_acts_first(fresh: bool, test_parameters := [[fals
 	assert_bool(await _t.start(friend)).is_true()
 	(func() -> void: await _t.end(friend)).call()
 	assert_bool(await _until(func() -> bool: return _foes_done() > 0)).override_failure_message("no reply:\n" + "\n".join(_t.lines.slice(said))).is_true()
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("one reply:\n" + "\n".join(_t.lines.slice(said))).is_equal(1)
 
 
 ## Online the host's computer plays what it owes. The guest's table owes nothing: its next activation earns one reply, not two.
