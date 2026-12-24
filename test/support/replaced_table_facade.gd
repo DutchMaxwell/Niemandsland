@@ -88,3 +88,8 @@ static func send_table(main: Node, after_load: bool) -> void:
 		main._sync_loaded_state_to_clients()
 	else:
 		main._sync_state_to_peer(2)
+
+
+## The computer's turns, as after the player's own activation.
+static func computer_turns(main: Node) -> void:
+	await main._solo_pump()

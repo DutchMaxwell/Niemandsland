@@ -139,3 +139,29 @@ func test_the_vanguard_placement_ends_with_its_table(how: String, test_parameter
 	var old := ReplacedTable.vanguard(_t.main)
 	await _drop(how)
 	assert_bool(ReplacedTable.vanguard(_t.main) == old).override_failure_message("the old placement stays").is_false()
+
+
+## A save from the player's turn is loaded while the computer, with the player done, waits between two of its own
+## activations. The old turn ends with its table: on the loaded one the player acts first.
+func test_the_computers_running_turn_ends_with_its_table() -> void:
+	await _table()
+	_t.unit("gf", 2, "Second", 1, 12, 14.0, 0.0, BLADE)
+	for model: ModelInstance in _unit("Second").models:
+		model.node.reparent(_t.main.object_manager)
+		model.node.add_to_group("selectable")
+		model.node.add_to_group("opr_unit")
+	_t.main.opr_army_manager.current_round = 2
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_unit("Mine").is_activated = true
+	var said := _t.lines.size()
+	ReplacedTable.computer_turns(_t.main)
+	var done := func() -> int: return ["Foe", "Second"].filter(func(n: String) -> bool: return _unit(n).is_activated).size()
+	var until := Time.get_ticks_msec() + 20000
+	while int(done.call()) == 0 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_int(done.call()).override_failure_message("the computer never starts: %s" % [_t.lines.slice(said)]).is_equal(1)
+	await _drop("load")
+	await get_tree().create_timer(6.0).timeout
+	var lines: Array = _t.lines.slice(said)
+	assert_int(done.call()).override_failure_message("the old turn plays the loaded table: %s" % [lines]).is_equal(0)
+	assert_bool(ReplacedTable.computer_busy(_t.main)).override_failure_message("the computer's side stays taken").is_false()

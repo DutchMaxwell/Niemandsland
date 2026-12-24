@@ -408,6 +408,7 @@ var _solo_ai_took_last_activation: bool:
 var _lesson_return_view: Callable
 var _solo_resuming_reply := false
 var _solo_ai_busy: bool = false              # an AI activation chain is running (guards re-entry)
+var _table_generation := 0               # goes up with each replaced table: a running computer turn ends with it
 var _solo_game_finished: bool = false        # summary shown after SOLO_GAME_ROUNDS — no further auto-advance
 var _result_panel: CanvasLayer = null
 var _match_words := ""                       # the shown result; online it rides the full-state push to a guest who rejoins
@@ -2189,6 +2190,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	if network_manager != null and network_manager.slot_has_human_peer(solo_controller.ai_slot):
 		return
 	_solo_ai_busy = true
+	var table := _table_generation
 	_solo_resuming_reply = restart != null
 	if camera_pivot != null and camera_pivot.has_method("begin_away"):
 		camera_pivot.begin_away()
@@ -2204,7 +2206,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		await _solo_activate_one_ai(restart)
 		_solo_flush_dev()
 	var tail_count := 0
-	while not _solo_game_finished:
+	while not _solo_game_finished and table == _table_generation:
 		var step: int = SoloController.alternation_next(_solo_pending_replies,
 			solo_controller.units_left_for(solo_controller.human_slot),
 			solo_controller.eligible_ai_units().size())
@@ -2218,14 +2220,14 @@ func _solo_pump(restart: GameUnit = null) -> void:
 			_solo_pending_replies -= 1
 			var replied: GameUnit = await _solo_activate_one_ai()
 			_solo_flush_dev()
-			if replied == null:
+			if replied == null and table == _table_generation:
 				_solo_pending_replies = 0   # AI side exhausted — no more replies owed this round
 		elif step == SoloController.AltStep.TAIL:
 			_show_solo_ai_banner()
 			if tail_count > 0:
 				await get_tree().create_timer(SOLO_AI_TAIL_DELAY_S).timeout
 			tail_count += 1
-			var tailed: GameUnit = await _solo_activate_one_ai()
+			var tailed: GameUnit = await _solo_activate_one_ai() if table == _table_generation else null
 			_solo_flush_dev()
 			if tailed == null:
 				break   # defensive: eligible flipped mid-activation
@@ -2233,10 +2235,11 @@ func _solo_pump(restart: GameUnit = null) -> void:
 			break   # WAIT for the human, or END_ROUND (handled below)
 	_hide_solo_ai_banner()
 	_hide_dream_overlay()
-	_solo_resuming_reply = false
-	_solo_ai_busy = false
 	if camera_pivot != null and camera_pivot.has_method("end_away"):
 		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
+	if table != _table_generation: return   # replaced: the flag is free, or already the new table's turn
+	_solo_resuming_reply = false
+	_solo_ai_busy = false
 	await _solo_after_activation()
 
 
@@ -16196,7 +16199,8 @@ func _on_save_completed(path: String) -> void:
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true) -> void:
 	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
-	if _ambush_placing != 0: _solo_ai_busy = false   # an arrival beat of this table holds it
+	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
+	_table_generation += 1   # and a turn that wakes later stops
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
