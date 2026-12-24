@@ -274,7 +274,8 @@ func test_rapid_ambush_waiting_list_keeps_lone_hero() -> void:
 	carrier.unit_properties["special_rules"] = ["Rapid Ambush"]
 	carrier.unit_properties["ambush_reserve"] = true
 	_t.main.solo_controller.ambush_reserve = [carrier]
-	assert_bool(_t.main._solo_rapid_ambush_waiting_names().has("Carrier")).is_true()
+	await _t.main._solo_rapid_ambush_round_one({"passed": [1, 2]})
+	assert_bool(_has("Rapid Ambush: Carrier waits for a later round")).is_true()
 
 func test_arrival_ask_keeps_lone_hero_reserve() -> void:
 	_t = await SkirmishTable.boot(self, "S")

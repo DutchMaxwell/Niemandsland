@@ -1575,16 +1575,6 @@ func _solo_begin_rapid_ambush_round_one() -> void:
 	TableLeaving.counted(self, _solo_rapid_ambush_round_one)
 
 
-func _solo_rapid_ambush_waiting_names() -> PackedStringArray:
-	var waiting: PackedStringArray = []
-	if solo_controller != null:
-		for u in solo_controller.ambush_reserve:
-			var gu := u as GameUnit
-			if gu != null and not SoloController.unit_gone(gu) and bool(SoloController.arrival_window_of(gu, 1).get("now", false)):
-				waiting.append(gu.get_name())
-	return waiting
-
-
 func _solo_rapid_ambush_round_one(open := {}) -> void:
 	if battle_log != null and open.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -1597,7 +1587,12 @@ func _solo_rapid_ambush_round_one(open := {}) -> void:
 	_solo_growth_round_one_owed()   # from EPOCH_136 the round-1 Growth sweep follows the arrivals
 	# "May" cuts both ways: a carrier that found no worthwhile landing spot simply waits — named, so
 	# the passed-up arrival is not silent (rules-must-log). Who could have landed now is the core door arrival_window's.
-	var waiting: PackedStringArray = _solo_rapid_ambush_waiting_names()
+	var waiting: PackedStringArray = []
+	if solo_controller != null:
+		for u in solo_controller.ambush_reserve:
+			var gu := u as GameUnit
+			if gu != null and not SoloController.unit_gone(gu) and bool(SoloController.arrival_window_of(gu, 1).get("now", false)):
+				waiting.append(gu.get_name())
 	if not waiting.is_empty() and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Rapid Ambush: %s waits for a later round — no legal round-1 landing spot (the rule is a 'may')" % ", ".join(waiting), true)

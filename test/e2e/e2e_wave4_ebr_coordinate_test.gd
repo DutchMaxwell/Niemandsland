@@ -91,6 +91,9 @@ class CoordinateProbe:
 	func melee_gap(a, b, reach, epoch) -> PackedFloat64Array:
 		return real.melee_gap(a, b, reach, epoch)
 
+	func rules_combined_alive(view) -> int:
+		return real.rules_combined_alive(view)
+
 	func coordinate_receivers(alive, bearer, reach, gaps) -> PackedInt64Array:
 		if keep_offer:
 			return real.coordinate_receivers(alive, bearer, reach, gaps)
