@@ -832,6 +832,12 @@ pub fn attackers_range(state: &State, target: usize) -> (f64, &str) {
         .fold((0.0, ""), |(sum, name), r| (sum + r.range_in as f64, if name.is_empty() { &r.name } else { name }))
 }
 
+/// An own-side record the rule `name` put on `i`'s joined chain.
+pub fn lent_by(state: &State, i: usize, name: &str) -> bool {
+    let mut chain = std::iter::once(i).chain(state.attached_to[i]).chain(state.attached[i].iter().copied());
+    chain.any(|u| state.buffs[u].iter().any(|r| !r.attackers && &*r.name == name))
+}
+
 /// `EPOCH_96_PARITY_BATCH`: an attackers-side record on the TARGET's joined chain that a mark of exactly this NAME placed (its
 /// `grants_rule` "Bane" is shared with the spell grants, which this read leaves alone).
 pub fn marked_vs(state: &State, target: usize, mark: &str) -> bool {
