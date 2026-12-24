@@ -70,6 +70,13 @@ static func after_activation(main: Node) -> void:
 	await main._solo_after_activation()
 
 
+## What the other table sends reaches this one as in a room; `net` stands in for the connection.
+static func hear_the_other_table(main: Node, net: Node) -> void:
+	for door: Array in SkirmishTable.RECEIVE_DOORS + [["remote_unit_visibility_updated", "_on_remote_unit_visibility_updated"]]:
+		if net.has_signal(door[0]) and main.has_method(door[1]):
+			net.connect(door[0], Callable(main, door[1]))
+
+
 static func hotseat_side_on_turn(main: Node) -> int:
 	return int(main._hotseat_side_on_turn())
 
