@@ -82,6 +82,29 @@ fn a_charge_goes_on_against_the_hero_impact_left() {
     }
 }
 
+/// AoF Dark Elves v3.6.1, Regenerative Strength: the token goes to the model that ignores the wound. The Heavy Impact
+/// after the unit's last model is ignored by the Hero, so only the Hero's own rule banks; the dead unit's gives nothing.
+#[test]
+fn the_token_for_an_ignored_impact_goes_to_the_hero_that_is_left() {
+    let charge = Action { unit: "b".into(), charge: Some("a".into()), ..at_b() };
+    for (epoch, on_unit, on_hero, tokens) in [(NEW, false, true, 1), (NEW, true, true, 1), (NEW, true, false, 0), (OLD, true, true, 0)] {
+        let faces = vec![vec![6, 1, 1], vec![1], vec![6, 6, 6], vec![1, 1, 1], vec![5, 5, 1], vec![1, 1]];
+        let (_, lines) = alone(epoch, &charge, faces, |st, s| {
+            touching(st);
+            (st.alive[0], st.wounds[0], st.positions[0]) = (1, vec![1], vec![[0.0, 0.0, 2.2 * IN2M]]);
+            Rc::make_mut(&mut st.radii)[0] = vec![IN2M];
+            st.bands[2] = st.bands[1];
+            (s[2].ctx.impact, s[2].ctx.heavy_impact, s[2].melee) = (1, 1, vec![gun("Claw", 2, 0)]);
+            s[1].ctx = Ctx { regeneration: true, regen_named: true, regen_target: 5, regen_target_spell: 5, ..s[1].ctx };
+            for (i, carries) in [(0, on_unit), (1, on_hero)] {
+                if carries { s[i].growth = super::growth_markers::mixed_growth(); }
+            }
+        });
+        assert_eq!(said(&lines, "Regenerative Strength: ah banks 2 marker(s) for ignoring wounds"), tokens, "epoch {epoch}: {lines:?}");
+        assert_eq!(lines.iter().filter(|l| l.contains(" banks ")).count(), tokens, "epoch {epoch}: {lines:?}");
+    }
+}
+
 /// One strike phase kills the last model and goes on to the Hero: both count as wounds of the unit in the melee result.
 #[test]
 fn the_unit_and_its_hero_lose_the_melee_together() {
