@@ -6934,7 +6934,8 @@ mod tests {
         let mut p = st.profiles.list[0].clone();
         p.special_rules.push("Strider".into());
         st.profiles = Rc::new(crate::state::Profiles { list: vec![p], index: Default::default() });
-        assert_eq!(go(&st, 5.0, 8.0, true), OK, "Strider ignores Difficult");
+        let Check::Ok { lines } = go(&st, 5.0, 8.0, true) else { panic!("Strider ignores Difficult") };
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Strider: Squad moves 8.0\" through Difficult terrain, not held to 6\""]);
     }
 
     /// The last `Placed`'s walked paths reach the move check: a 4"+4" walk (chord 5.66") is refused
